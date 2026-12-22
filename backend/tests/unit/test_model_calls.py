@@ -30,8 +30,6 @@ from jbrain.llm.types import (
     UserMessage,
 )
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
 Writes = list[tuple[str, dict[str, Any]]]
 
 

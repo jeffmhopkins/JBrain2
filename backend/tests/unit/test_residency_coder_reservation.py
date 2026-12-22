@@ -2,7 +2,7 @@
 6.25 GB (CODER_SESSIONS_PLAN §3 Memory budget).
 
 Pinned: an idle model is evicted by the normal ranking to admit a sandbox; the active pooled
-engine's model (jerv's and Coder's both) is never the victim — with Flash-Next the only
+engine's model (jerv's and Coder's both) is never the victim — with Gufo's model the only
 resident model the sandbox is refused "beside" it; code mode's hold refuses outright; a box
 with no ledger refuses; and a charge the ledger refuses never leaves a row behind.
 """
@@ -29,11 +29,15 @@ from jbrain.llm.ledger import Charge
 from jbrain.llm.residency import ResidencyCoordinator, ResidencyError, ResidencyWiring
 from tests.unit.fakes import FakeLocalGateway
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
-FLASH = "qwen3.8-flash-next"
-SMALL = "qwen3.5-4b"
+FLASH = local_catalog.GUFO_FLASH_NEXT_ID
+SMALL = local_catalog.GUFO_QWEN4_ID
 NAME = "coder:abcdefghijk"
+
+
+@pytest.fixture(autouse=True)
+def _serve_flash() -> None:
+    # Gufo serves the selected model; these tests have Flash-Next be it.
+    local_catalog.set_gufo_selection(FLASH)
 
 
 class Ledger:
@@ -107,12 +111,11 @@ def _coord(
 async def test_it_fits_beside_what_is_resident_with_no_eviction() -> None:
     gw = FakeLocalGateway(running={FLASH})
     ledger = Ledger([_row(FLASH, 80.0)], free_gb=30.0)
-    coord, _ = _coord(gw, ledger, engine=engines.FLASH_NEXT)
+    coord, _ = _coord(gw, ledger, engine=engines.GUFO)
     assert await coord.admit_reservation(NAME, host_gb=6.25, device_gb=6.25) == "inst-1"
     assert ledger.charged == [(NAME, 6.25, KIND_CODER)] and gw.unloaded == []
 
 
-@pytest.mark.usefixtures("legacy_models")
 async def test_an_idle_model_is_evicted_to_admit_a_sandbox() -> None:
     gw = FakeLocalGateway(running={SMALL})
     ledger = Ledger([_row(SMALL, 110.0)], free_gb=4.0)
@@ -125,13 +128,12 @@ async def test_an_idle_model_is_evicted_to_admit_a_sandbox() -> None:
 async def test_the_active_engine_model_is_never_the_victim() -> None:
     gw = FakeLocalGateway(running={FLASH})
     ledger = Ledger([_row(FLASH, 110.0)], free_gb=4.0)
-    coord, _ = _coord(gw, ledger, engine=engines.FLASH_NEXT)
+    coord, _ = _coord(gw, ledger, engine=engines.GUFO)
     with pytest.raises(ResidencyError, match=f"not enough memory beside {FLASH}"):
         await coord.admit_reservation(NAME, host_gb=6.25, device_gb=6.25)
     assert gw.unloaded == [] and ledger.charged == []
 
 
-@pytest.mark.usefixtures("legacy_models")
 async def test_a_model_a_live_session_holds_is_protected() -> None:
     gw = FakeLocalGateway(running={SMALL})
     ledger = Ledger([_row(SMALL, 110.0)], free_gb=4.0)
@@ -182,13 +184,12 @@ async def test_an_unreadable_capacity_still_plans() -> None:
 
 
 def test_flash_is_the_pooled_sole_model() -> None:
-    sole = local_catalog.sole_model(engines.FLASH_NEXT)
+    sole = local_catalog.sole_model(engines.GUFO)
     assert sole is not None and sole.served_model == FLASH
 
 
-@pytest.mark.usefixtures("legacy_models")
 async def test_only_as_many_models_as_needed_are_evicted_biggest_first() -> None:
-    tiny = "qwen3.5-0.8b"
+    tiny = local_catalog.GUFO_QWEN4_Q8_ID
     gw = FakeLocalGateway(running={SMALL, tiny})
     ledger = Ledger([_row(SMALL, 100.0), _row(tiny, 2.0)], free_gb=12.0)
     coord, _ = _coord(gw, ledger)

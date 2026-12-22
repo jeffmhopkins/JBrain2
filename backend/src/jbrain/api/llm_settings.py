@@ -646,12 +646,7 @@ def _remap_note(pick: str, runs: str, engine: engines.Engine) -> str | None:
     """The owner's sentence for a pick the active engine remaps, or None when it runs as is."""
     if runs == pick:
         return None
-    if engine in local_catalog.SOLE_MODEL_ENGINES:
-        return f"→ {engines.LABEL[engine]} (engine active)"
-    # The pick names a sole-model engine's model while a roster engine serves.
-    own = local_catalog.engine_of(pick.partition(":")[2] or pick)
-    off = own if own != engine else engines.FLASH_NEXT
-    return f"→ task default ({engines.LABEL[off]} is off)"
+    return f"→ {engines.LABEL[engine]} (engine active)"
 
 
 def _effective(
@@ -1194,14 +1189,13 @@ async def _regen_gateway_config(settings: Settings, store: SqlSettingsStore) -> 
 
     Best-effort by contract: the settings are already persisted, so a failure here only delays
     the gateway catching up and must never fail the load that called it."""
-    windows, slots, extra, floors = await _saved_override_maps(store, queue.SYSTEM_CTX)
+    windows, slots, extra, _floors = await _saved_override_maps(store, queue.SYSTEM_CTX)
     # The ACTIVE engine's file only: it is the gateway about to load. The other engine's file
     # is re-stamped by the deploy CLI and by whatever starts that engine.
     engine = await store.llm_local_engine_effective(queue.SYSTEM_CTX)
     # Read and passed explicitly, not left to the process-global: another request's settings
     # read can re-stamp that with an older value inside this coroutine's awaits, and the file
     # would then name a different model from the one about to load.
-    flash = await store.llm_local_flash_model(queue.SYSTEM_CTX)
     gufo = await store.llm_local_gufo_model(queue.SYSTEM_CTX)
     path = Path(settings.local_models_dir or ".") / engines.CONFIG_FILE[engine]
     before_text = path.read_text() if path.exists() else None
@@ -1210,9 +1204,7 @@ async def _regen_gateway_config(settings: Settings, store: SqlSettingsStore) -> 
         windows,
         slots,
         extra,
-        floors,
         engine=engine,
-        flash_model=flash,
         gufo_model=gufo,
     )
     after_text = path.read_text() if path.exists() else None
@@ -1296,10 +1288,8 @@ def _try_regenerate(
     windows: dict[str, int],
     slots: dict[str, int],
     extra: dict[str, list[str]] | None = None,
-    image_min_tokens: dict[str, int] | None = None,
     *,
     engine: engines.Engine,
-    flash_model: str | None = None,
     gufo_model: str | None = None,
 ) -> None:
     """Re-stamp `engine`'s llama-swap config with the current per-model windows AND slot counts
@@ -1317,10 +1307,8 @@ def _try_regenerate(
             windows=windows,
             slots=slots,
             extra_args=extra,
-            image_min_tokens=image_min_tokens,
             engine=engine,
             rejected=rejected,
-            flash_model=flash_model,
             gufo_model=gufo_model,
         )
         # Written, but a model's stored flags were dropped: say which and why on the settings
@@ -1404,36 +1392,27 @@ async def reconcile_gateway_config(
     slots: Mapping[str, int],
     gateway: LocalGateway,
     extra_args: Mapping[str, Sequence[str]] | None = None,
-    image_min_tokens: Mapping[str, int] | None = None,
     engine: engines.Engine = engines.DEFAULT_ENGINE,
-    flash_model: str | None = None,
     gufo_model: str | None = None,
 ) -> bool:
-    """Re-stamp llama-swap.yaml with the operator's SAVED per-model overrides — context window,
-    `-np` slots, extra launch flags and the image floor — and
-    ONLY if the served config actually changed, evict any resident local model so its next
-    request reloads at the corrected `-c`. Returns True when it re-stamped, False on a no-op.
+    """Re-stamp Gufo's llama-swap config with the operator's SAVED per-model overrides — pool
+    size, sessions and extra launch flags — and ONLY if the served config actually changed, evict
+    the resident model so its next request reloads on the corrected command. Returns True when it
+    re-stamped, False on a no-op.
 
-    Why this exists: the DEPLOY re-stamp (`deploy/local-models-sync.sh` step 5 →
-    `python -m jbrain.llm.llama_swap_config`) regenerates the config from the BASE catalog manifest
-    and passes NO overrides, so a model whose saved window exceeds its catalog default (Nemotron 3.5
-    Lightning at 500k over a 32k base) is silently reset to that base on every deploy — and the
-    agent's own system+tools prefix (~33k tokens) then overflows every turn ('ran out of context').
-    The runtime settings path (`_try_regenerate`) DOES apply the overrides; this reconciles them
-    back at boot so a deploy self-heals. Idempotent: when the on-disk config already matches the
-    saved overrides it is a no-op and nothing is evicted, so a plain restart keeps its warm model.
-    ALL FOUR override kinds have to come in here, not just the window. This rendered with
-    windows+slots only, so `desired` could never match an on-disk config that carried an operator
-    flag or a raised image floor: every boot re-stamped both of them AWAY and then evicted every
-    resident model to "correct" a config that had just been made wrong. A launch-flag experiment
-    therefore silently reverted on the next restart, which is worse than not having the knob —
-    the flag reads as ineffective rather than absent, and the measurement taken after it is a lie.
+    Why this exists: the DEPLOY re-stamp (`deploy/local-models-sync.sh` →
+    `python -m jbrain.llm.llama_swap_config`) can fall back to catalog defaults when the settings
+    store is unreachable, and the runtime settings path (`_try_regenerate`) is the only other
+    writer. This reconciles the overrides back at boot so a deploy self-heals. Idempotent: when
+    the on-disk config already matches the saved overrides it is a no-op and nothing is evicted,
+    so a plain restart keeps its warm model. Every override kind has to come in here: rendering
+    `desired` without one means it can never match a config that carries it, so every boot would
+    strip that override and then evict the model to "correct" a config it had just made wrong.
 
     Best-effort — a render/glob miss or a down gateway is logged, never raised into boot.
 
-    Reconciles `engine`'s file and evicts only that engine's models: the running gateway is
-    the active engine's, and the other engine's names cannot be resident on it. `flash_model`
-    is the stored Pooled-engine selection, passed explicitly (see `_regen_gateway_config`)."""
+    Reconciles `engine`'s file and evicts only that engine's models. `gufo_model` is the stored
+    selection, passed explicitly (see `_regen_gateway_config`)."""
     rejected: dict[str, str] = {}
     try:
         desired = llama_swap_config.render(
@@ -1442,10 +1421,8 @@ async def reconcile_gateway_config(
             windows=windows,
             slots=slots,
             extra_args=extra_args,
-            image_min_tokens=image_min_tokens,
             engine=engine,
             rejected=rejected,
-            flash_model=flash_model,
             gufo_model=gufo_model,
         )
     except Exception as exc:  # noqa: BLE001 — a missing weight/glob must never fail boot
@@ -1464,9 +1441,7 @@ async def reconcile_gateway_config(
         windows=windows,
         slots=slots,
         extra_args=extra_args,
-        image_min_tokens=image_min_tokens,
         engine=engine,
-        flash_model=flash_model,
         gufo_model=gufo_model,
     )
     log.info("llm_settings.gateway_config_reconciled")
@@ -1500,10 +1475,9 @@ async def reconcile_gateway_windows_on_boot(
     if not settings.local_llm_enabled:
         return False
     try:
-        windows, slots, extra, floors = await _saved_override_maps(store, ctx)
+        windows, slots, extra, _floors = await _saved_override_maps(store, ctx)
         manifest = [asdict(m) for m in local_catalog.selected(settings.local_models)]
         engine = await store.llm_local_engine_effective(ctx)
-        flash = await store.llm_local_flash_model(ctx)
         gufo = await store.llm_local_gufo_model(ctx)
     except Exception as exc:  # noqa: BLE001 — never fail boot on a reconcile-setup hiccup
         log.warning("llm_settings.gateway_reconcile_load_failed", error=str(exc))
@@ -1515,9 +1489,7 @@ async def reconcile_gateway_windows_on_boot(
         slots=slots,
         gateway=gateway,
         extra_args=extra,
-        image_min_tokens=floors,
         engine=engine,
-        flash_model=flash,
         gufo_model=gufo,
     )
 
@@ -2805,7 +2777,7 @@ async def gateway_props(
     gateway: LocalGatewayClient,
     windows: Mapping[str, int] | None = None,
 ) -> dict[str, object]:
-    """llama-server's `/props` for one model — build identity, real `n_ctx`, slot count.
+    """The engine's `/props` for one model — build identity, real `n_ctx`, slot count.
 
     On a pooled model llama-server's `n_ctx` is the most ONE slot may grow to, not the pool,
     so the pool and its role caps ride along as `kv_pool` for whoever reads the number — at
@@ -2822,7 +2794,7 @@ async def gateway_props(
 async def gateway_slots(
     model_id: str, settings: Settings, gateway: LocalGatewayClient
 ) -> dict[str, object]:
-    """llama-server's `/slots` for one model — the only reliable answer to "is speculation
+    """The engine's `/slots` for one model — the only reliable answer to "is speculation
     actually drafting?", since `/props`'s `speculative.types` reads "none" on every build."""
     model = _require_provisioned(settings, model_id)
     try:
@@ -2834,7 +2806,7 @@ async def gateway_slots(
 async def gateway_metrics(
     model_id: str, settings: Settings, gateway: LocalGatewayClient
 ) -> dict[str, object]:
-    """llama-server's Prometheus `/metrics` for one model, plus the speculative counters
+    """The engine's Prometheus `/metrics` for one model, plus the speculative counters
     pulled out of it.
 
     `spec` is the point: drafted vs accepted tokens, and the derived accept rate. That is the

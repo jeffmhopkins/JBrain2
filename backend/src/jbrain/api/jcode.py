@@ -395,13 +395,13 @@ async def warm_model(owner: OwnerDep, request: Request) -> dict[str, object]:
 
 
 # --- Master power switch (the launcher's on/off) -----------------------------------
-# Toggles the jcode-ONLY services and the coder's residency. `local-llm` — the shared
-# llama-swap gateway that serves ALL on-box inference (chat, vision, extraction), not just
-# the coder — is deliberately NOT in this set: turning code mode off must free the coder
-# WITHOUT taking the whole LLM stack down with it (an earlier version bundled local-llm
-# here, so an owner who switched code mode off lost chat/vision too). OFF now stops only the
-# jcode-only services and frees the coder's memory by UNLOADING it from the still-running
-# gateway, then re-warms the box's general hot set (gpt-oss-120b + vision). ON starts them
+# Toggles the jcode-ONLY services and the coder's residency. The engine — the shared gateway
+# that serves ALL on-box inference (chat, vision, extraction), not just the coder — is
+# deliberately NOT in this set: turning code mode off must free the coder WITHOUT taking the
+# whole LLM stack down with it (an earlier version bundled the gateway here, so an owner who
+# switched code mode off lost chat/vision too). OFF now stops only the jcode-only services and
+# frees the coder's memory by UNLOADING it from the still-running gateway, then re-warms the
+# box's general hot set. ON starts them
 # back; the screen then warms the coder via the existing /jcode/model/warm path and watches
 # the load bar. A LIVE control — it reflects the actual container + model state and stores no
 # flag, mirroring the ComfyUI image-service toggle. Service control is the supervisor's
@@ -419,18 +419,9 @@ async def _power_on_services(request: Request, owner_id: str) -> tuple[str, ...]
     is) so the coder has somewhere to load — but OFF never stops it (that's what unloading
     the coder is for). Gateway, then the control server.
 
-    The gateway is Gufo's, the only engine left (owner, 2026-12-21). A retired engine's
-    container still found up is never started and never joined by Gufo — two engines up at
-    once is a freeze on this box (FLASH_NEXT_ENGINE_PLAN §4d) — so then only the control
-    server is powered on, and the next engine switch or Ops → Update stops it."""
-    states = await _service_states(request)
-    running = [
-        e
-        for e in llm_engine.ENGINES
-        if llm_engine.holds_memory(states.get(llm_engine.SERVICE[e], ""))
-    ]
-    if running and llm_engine.DEFAULT_ENGINE not in running:
-        return _JCODE_SERVICES
+    The gateway is Gufo's, the only engine left (owner, 2026-12-21); the update removes a
+    retired engine's container (`local_engine_retire`) and the supervisor refuses to start
+    one, so there is no other engine to find up here."""
     return (llm_engine.SERVICE[llm_engine.DEFAULT_ENGINE], *_JCODE_SERVICES)
 
 
@@ -530,10 +521,10 @@ async def _toggle_services(request: Request, action: str, services: Sequence[str
 
 
 async def _free_coder_and_restore(request: Request, owner_id: str) -> None:
-    """Power-OFF's model housekeeping — the reason OFF no longer stops `local-llm`. Free the
+    """Power-OFF's model housekeeping — the reason OFF no longer stops the engine. Free the
     coder's memory by UNLOADING it from the still-running shared gateway (not by stopping the
     gateway, which would take chat/vision down with it), then re-warm the box's general hot
-    set (gpt-oss-120b + vision) via the residency coordinator so the next chat/agent turn is
+    set via the residency coordinator so the next chat/agent turn is
     ready instead of cold-loading. Best-effort throughout: local hosting off, no gateway, or a
     gateway hiccup just leaves the coder resident (no worse than before) and never fails the
     toggle. The re-warm follows the box's configured steady state (co-residency + staged set),

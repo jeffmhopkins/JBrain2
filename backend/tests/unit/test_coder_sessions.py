@@ -28,9 +28,7 @@ from jbrain.llm.ledger import CoderRow
 from jbrain.llm.residency import ResidencyError
 from jbrain.settings_store import CoderSettings
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
-MODEL = "qwen3.8-flash-next"
+MODEL = "qwen4-35b-a3b-q8e-gufo"
 OWNER = "00000000-0000-0000-0000-000000000001"
 CTX = cs.owner_ctx(OWNER)
 GW_IP = "10.230.0.40"
@@ -432,7 +430,7 @@ def make_deps(
     sup: Sup | None = None,
     *,
     repo: FakeRepo | None = None,
-    engine: str = engines.FLASH_NEXT,
+    engine: str = engines.GUFO,
     limits: CoderSettings | None = None,
     gateway: Gateway | None = None,
     **kw: Any,
@@ -490,7 +488,7 @@ async def test_prepare_refusals() -> None:
     assert await refused(make_deps(address=Unknown())) == 503
     assert await refused(make_deps(address=None)) == 503
     assert await refused(make_deps(ledger=None)) == 503
-    assert await refused(make_deps(engine=engines.STANDARD)) == 409
+    assert await refused(make_deps(engine="standard")) == 409
     assert await refused(make_deps(), model="qwen4-35b-a3b") == 409
     # One model at a time: a live session on another model blocks, naming it.
     other = FakeRepo([_row("running", sid="zzzzzzzzzzz", model="other-model")])
@@ -1042,7 +1040,7 @@ async def test_start_refusals() -> None:
     assert (await refused(make_deps(repo=FakeRepo()))).status == 404
     assert (await refused(make_deps(repo=FakeRepo([_stopped()]), address=Unknown()))).status == 503
     assert (await refused(make_deps(repo=FakeRepo([_stopped()]), ledger=None))).status == 503
-    standard = make_deps(repo=FakeRepo([_stopped()]), engine=engines.STANDARD)
+    standard = make_deps(repo=FakeRepo([_stopped()]), engine="standard")
     assert (await refused(standard)).status == 409
     # The engine now serves another model: refused, never switched behind the owner's back.
     moved = FakeRepo([_stopped(model="qwen4-35b-a3b")])

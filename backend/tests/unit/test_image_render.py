@@ -582,7 +582,7 @@ async def test_gufo_ledger_room_reads_the_ledger_only_on_gufo() -> None:
     room = gufo_ledger_room(engine, lambda: ledger)
     # Host 120 - 6 - 56 = 58, device 108 - 6 - 40 = 62: the tighter layer binds.
     assert await room() == pytest.approx(58.0)
-    engine.value = engine_mod.FLASH_NEXT
+    engine.value = "flash-next"  # a stale value the reader no longer hands it
     assert await room() is None
     assert ledger.reads == 2  # one pools() and one live(), both on Gufo
 
@@ -659,7 +659,7 @@ async def test_gufo_pause_holds_a_lend_whose_unload_did_not_land() -> None:
 
 async def test_gufo_pause_never_touches_the_other_engines() -> None:
     ledger = _Ledger(served=_GUFO)
-    for other in (engine_mod.STANDARD, engine_mod.FLASH_NEXT):
+    for other in ("standard", "flash-next"):
         pause = gufo_render_pause(_Engine(other), lambda: ledger, lambda: False)
         assert await pause() is None
     assert ledger.reads == 0

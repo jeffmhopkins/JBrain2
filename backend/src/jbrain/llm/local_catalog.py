@@ -67,55 +67,13 @@ QWEN38_TEMPLATE_DEFAULT_EFFORT = "xhigh"
 QWEN4_EFFORT_LEVELS: dict[str, str] = {"low": "low", "medium": "high"}
 QWEN4_TEMPLATE_DEFAULT_EFFORT = "high"
 
-# Qwen3.8-27B is NOT a plain dense transformer: its config declares `full_attention_interval:
-# 4`, so of 64 layers only 16 are full attention and the other 48 are Gated DeltaNet (linear
-# attention), which carries a constant state rather than a growing KV cache. Only that quarter
-# of the layers grows with context.
-#
-# DERIVED, not estimated. Per token, per attention layer, KV is
-# `2 (K and V) x n_kv_heads x head_dim x bytes_per_element`; for this model that is
-# 2 x 4 x 256 x 2 (f16) = 4 KiB, and x16 attention layers = 64 KiB/token -> 8.0 GiB per 128k.
-#
-# Now q8_0, and this number is MEASURED rather than derived — the two disagree, and the
-# measurement wins because it is the one the box has to survive.
-#
-# The derivation (MODEL_PROMPTING.md) gives the cache alone: 2 (K+V) x 4 kv-heads x 256
-# head-dim x 1.0625 bytes x 16 attention layers = 34 KiB/token = 4.25 GiB per 128k at q8_0,
-# against 8.0 at the f16 default we used to inherit. That much halves.
-#
-# But a sweep of this model at four served windows (2026-08-21, 8k/32k/64k/128k, one model
-# resident, device delta read per load) fits a slope of 9.53 GiB per 128k at f16 — 1.53 above
-# the 8.0 the cache accounts for. So something ELSE grows with the window by that much, and it
-# will not halve with the cache. The MTP draft context is the likely home: `MTP_OVERHEAD_GB`
-# is booked flat at 1.0 while its own comment says it "scales with context and with n-max".
-# That has not been isolated, so the residual rides here instead of hiding: under-reserving is
-# the direction that takes the host down, and a term that is measured but unattributed is
-# still better budgeted than dropped.
-#
-#   4.25 (q8_0 cache, derived) + 1.53 (window-scaling residual, measured) = 5.78
-#
-# MOVES WITH THE SERVING FLAG. The `-ctk`/`-ctv q8_0` on all three Qwen3.8 27B entries and
-# this number are one decision in two places; changing either alone mis-budgets every load.
-_QWEN38_KV_GB_PER_128K = 5.78
-
 # Everything a load pins that is neither weights nor KV, for this model family:
 #   ~0.14 GiB  Gated DeltaNet recurrent state across the 48 linear-attention layers (f32,
 #              constant — it does not grow with context)
 #   ~0.40 GiB  compute + output buffers at the served `-ub`
-#   ~0.96 GiB  the MTP draft context, on speculative entries only (see MTP_OVERHEAD_GB)
 # The first two apply to every entry and were simply missing: weights + KV alone predicted
 # 16.4 GiB for the MTP entry against ~19.5 GiB measured on-box, and this is half of that gap.
 RUNTIME_OVERHEAD_GB = 0.55
-
-# `--spec-type draft-mtp` builds a SECOND llama_context against the same model — no duplicated
-# weights. For `qwen35` that context takes the plain-KV branch with a filter selecting only the
-# single nextn block, so it allocates ONE attention layer's KV (~128 MiB at f16/32k) and zero
-# recurrent state, plus its own compute/output buffers and sampler chains. The hybrid shape
-# makes MTP cheaper here, not dearer.
-#
-# ~1 GiB at our configuration (32k context, --spec-draft-n-max 3). It scales with context and
-# with n-max, so a much larger window or draft depth needs this revisited rather than reused.
-MTP_OVERHEAD_GB = 1.0
 
 # llama.cpp's in-RAM prompt cache (`--cache-ram` / `-cram`), which defaults to 8192 MiB and
 # is therefore paid by EVERY resident model whether or not we ever write the flag.
@@ -179,39 +137,6 @@ CTX_CHECKPOINTS = 16
 # deliberate zero on `checkpoint_gb`: a measurement earns the memory, a guess does not.
 CTX_CHECKPOINTS_UNMEASURED = 2
 
-# Qwen3.8-Flash-Next's per-token cache, MEASURED (FLASH_NEXT_ENGINE_PLAN §3a, F2 2026-10-01):
-# cold loads at five layouts fit GTT ≈ 60.2 GiB + 7.0 GiB per 262,144 cells, and the slot count
-# costs ~nothing (2 x 64k read the same as 1 x 131k). 7.0 per 262k is 3.5 per 128k — ~1.75x the
-# §3 derivation from the GGUF headers (attention KV 1.594 + QSA indexer 0.398 = 1.99/128k), the
-# same "derivations run light" the Qwen3.8 27B showed. Served as one `--kv-unified` pool, so
-# `_kv_gb` charges this once against the pool's cells, never per slot.
-#
-# MOVES WITH THE SERVING FLAG: `-ctk`/`-ctv q8_0` on the entry and this number are one decision.
-_FLASH_NEXT_KV_GB_PER_128K = 3.5
-
-# Everything a Flash-Next load pins beyond weights, KV and the vision buffer: nothing. The fit's
-# fixed term (60.2 GiB) already holds compute buffers, recurrent state and the projector, and
-# the slot count moved GTT by noise, so the derived 1.5 GiB compute + 0.11 per slot would book
-# memory no reading showed.
-_FLASH_NEXT_RUNTIME_OVERHEAD_GB = 0.0
-
-# What of the GGUF on disk the GPU never holds, MEASURED rather than taken from the header. The
-# engram (PLE) table — the IQ4_NL `per_layer_token_embd` tensor, 26.82 GiB — is served
-# memory-mapped and pinned to CPU (`--lazy-mode on`, `-ot per_layer_token_embd=CPU`; it
-# exceeds Vulkan's 4 GiB binding limit anyway), its working set a few GB of reclaimable page
-# cache. The F2 fit (§3a) shows ~1.6 GiB more stays off the GPU than the engram alone: its
-# fixed term is 60.2 GiB INCLUDING the projector and vision workspace, against 61.3 GiB of
-# on-disk weights less the engram. Booking the measured share keeps the device column on the
-# fit instead of 1.6 GiB above it, without dropping the vision term the other entries carry:
-#
-#   88.1 on disk - 28.4 = 59.7 weights + 0.47 vision = 60.2 fixed (the fit's)
-#   + 14.0 KV for the 512k pool (3.5 x 4)             = 74.2 device (the fit's 74.2)
-#   + 9.7 host-only checkpoints (8 per slot x 11 x 0.11)  = 83.9 footprint (eviction and meter)
-#
-# A load is admitted on the device figure alone — see `_lazy_checkpoints` — so with the 6 GiB
-# floor it needs ~80 GiB free.
-_FLASH_NEXT_FILE_BACKED_GB = 28.4
-
 
 def ctx_checkpoints(checkpoint_gb: float | None, served: int | None = 0) -> int:
     """Per-slot context checkpoints to serve a model with (`--ctx-checkpoints`).
@@ -236,68 +161,10 @@ def ctx_checkpoints(checkpoint_gb: float | None, served: int | None = 0) -> int:
 # end. The two are one setting and are raised together. llama.cpp rejects anything below 64.
 CHECKPOINT_MIN_STEP = 1024
 
-# The CLIP/mtmd vision encoder's attention buffer — the real cost behind llama.cpp #27146, and
-# NOT what this code previously claimed it was.
-#
-# What it actually is: with flash attention off in the CLIP graph, `clip_graph::build_attn`
-# materializes the full attention matrix as F32 `[n_patches, n_patches, n_head]`. So it grows
-# with the SQUARE of the image token count, and has nothing to do with the projector file's
-# size. A fixed-resolution projector (Gemma) costs a few hundred MiB; only a dynamic-resolution
-# one at a high token ceiling reaches double-digit GB.
-#
-# Two corrections to what this module used to assert, both of which matter:
-#   - On the standard engine it is NOT a load-time cost. Load warms up at a capped 46x46 = 2116
-#     tokens; the large allocation lands on the first FULL-RESOLUTION image encode, which can be
-#     much later. The Flash engine's pin warms at the ceiling, so there it is taken at load.
-#   - It is NOT transient. `ggml_gallocr_reserve_n_impl` only ever grows the buffer — there is
-#     no shrink path — and it is freed at model unload. A smaller subsequent image releases
-#     nothing. So it is a RESIDENT high-water mark, and belongs in footprint_gb too.
-#
-# The old flat 33.0 came from back-solving one freeze against a bug report that is (a) a
-# different GPU (gfx1150 / 32 GB, not this box), and (b) a `total-vm` figure — virtual address
-# space, with `anon-rss: 4 kB` — not resident memory. It was not a measurement of anything.
-_CLIP_ATTN_HEADS = 16
-_CLIP_MERGE = 2
-# The image-token ceiling for the Qwen3-VL projector family, which Flash-Next and Qwen4 use.
-# The standard engine's llama.cpp defaults it to 4096 (`set_limit_image_tokens(8, 4096)`).
-# From the Flash engine's 882b189 pin, #33377 drops that default to the 2116-token warmup, so
-# the flash renderer passes `--image-max-tokens` with this value to keep small text legible.
-# Either way this is the worst case we are exposed to. A lower ceiling would cut it (1024 ->
-# ~1 GiB) at some cost to grounding accuracy on small text.
+# The image-token ceiling for the Qwen3-VL projector family, which Flash-Next and Qwen4 use: the
+# worst case one picture is charged against a slot's cap. A lower ceiling would cost grounding
+# accuracy on small text.
 VISION_MAX_IMAGE_TOKENS = 4096
-# What the standard engine's llama.cpp warms the projector at during LOAD
-# (`set_warmup_n_tokens(46 * 46)`). The gap between this and the ceiling above is why the
-# balloon shows up long after a load reported success. From 882b189 the warmup reserves the
-# ceiling itself, so on the Flash engine the full buffer is taken at load.
-_VISION_WARMUP_IMAGE_TOKENS = 46 * 46
-
-
-# Bytes per patch of CLIP attention workspace WITH flash attention on, anchored to a measured
-# figure: 248.10 MiB at the 2116-token warmup (8464 patches). Flash attention never
-# materializes the [n_patches, n_patches] matrix — it tiles — so the cost is linear in patches
-# rather than quadratic, which is the whole difference.
-_CLIP_FA_BYTES_PER_PATCH = 248.10 * 1024**2 / (2116 * _CLIP_MERGE**2)
-
-
-def vision_attn_buffer_gb(
-    max_image_tokens: int = VISION_MAX_IMAGE_TOKENS, *, flash_attention: bool = True
-) -> float:
-    """Resident GB the CLIP attention workspace reaches at `max_image_tokens`.
-
-    MEASURED ON THIS BOX, no longer assumed. Loading `qwen3.8-27b-q4` beside a resident
-    gpt-oss moved GTT 67.71 -> 93.73 GiB (+26.02, against 25.60 predicted for flash attention
-    ON and 29.62 for OFF), and a subsequent full-resolution 2.1 MB image encode moved it only
-    93.73 -> 93.84 (+0.11 GiB). With flash attention off that image would have allocated up to
-    16 GiB. It is on — `-fa 1` reaches the CLIP graph — so the default is the linear branch.
-    The previous default was the quadratic one, which over-reserved by ~145x.
-
-    `flash_attention=False` keeps the quadratic worst case for a build or backend where it
-    does not apply: `n_patches**2 * n_head * 4` bytes (F32, softmax in-place so 1x not 2x).
-    Anything that drops `-fa` from the served flags has to revisit this."""
-    n_patches = max_image_tokens * _CLIP_MERGE**2
-    if flash_attention:
-        return round(n_patches * _CLIP_FA_BYTES_PER_PATCH / 1024**3, 2)
-    return round(n_patches**2 * _CLIP_ATTN_HEADS * 4 / 1024**3, 2)
 
 
 def _flag_value(args: Sequence[str], flag: str) -> str | None:
@@ -446,24 +313,6 @@ class LocalModel:
     # recurrent memory and reaches GGML_ABORT, i.e. the server dies), and prefix reuse here is
     # mediated entirely by context checkpoints.
     recurrent: bool = False
-    # KV-slot save/restore opt-in for entries the blanket rules would exclude. The default
-    # rule (llama_swap_config + kv_prefix) admits plain attention models only; a HYBRID
-    # (recurrent) model was excluded because a restore leaves the slot with no context
-    # checkpoints — but llama.cpp's hybrid memory serializes BOTH halves of the state
-    # (llama_memory_hybrid::state_write covers mem_attn and mem_recr), so a byte-stable
-    # prefix (the load warm) restores soundly: the recurrent state lands exactly at the
-    # prefix end, and the first divergence merely reprocesses from zero (today's cost,
-    # fail-soft). MTP self-drafting is likewise safe: the draft derives from the target's
-    # hidden states and is always verified — a restore costs brief draft acceptance, never
-    # correctness. Set per entry once reasoned through; verified live per model.
-    kv_slot_restorable: bool = False
-    # Disk save/restore admitted only while the engine's llama-server carries the
-    # checkpoint-sidecar patch (deploy/patches/0001). Without it a restore clears the slot's
-    # context checkpoints and a hybrid re-prefills from zero even on a perfect match
-    # (upstream Discussion #27950), so the file buys nothing. `kv_prefix` proves the patch at
-    # runtime: a save that writes no `.ckpt` sidecar marks the build unpatched and the model
-    # leaves the disk layer until the api restarts (FLASH_NEXT_ENGINE_PLAN §4b).
-    kv_restore_needs_patch: bool = False
     # GiB per context checkpoint, per slot. Non-zero only for a HYBRID (recurrent) model,
     # where a checkpoint is a full copy of the recurrent state and is device-resident —
     # ~150 MiB for Qwen3.8 (llama.cpp #20145, #23371). Zero on an attention model, whose
@@ -524,10 +373,12 @@ class LocalModel:
     # model is generating a thinking trace, else `sampling`. None when the card is unified
     # (Nemotron/GLM) or the model has no thinking mode — `sampling` then applies always.
     sampling_thinking: Sampling | None = None
-    # Which on-box engine serves this model (jbrain.llm.engine): the standard `local-llm`
-    # gateway, or the Flash-Next container. Each engine renders only its own models, so the
-    # standard gateway never tries to load a model its llama.cpp build cannot serve.
-    engine: str = "standard"
+    # Which on-box engine serves this model (jbrain.llm.engine): Gufo, the only one.
+    engine: str = engines.GUFO
+    # False for a weights base that is never served on its own (`qwen4-35b-a3b-q8e`): it is
+    # installed and removed with the entries that read it (`weights_from`), and every reader
+    # that lists, renders, routes or offers a model skips it (`listed`).
+    serves: bool = True
     # The `-np` served when the operator has saved no slot count. 1 for every standard entry;
     # Flash-Next uses its slots as floating prefix caches (FLASH_NEXT_ENGINE_PLAN §4a).
     default_slots: int = 1
@@ -556,10 +407,6 @@ class LocalModel:
     # What sets this build apart from a sibling with the same quant (the Q8 engram table), for
     # display beside the quant. `quant` itself names files on disk, so it can't carry this.
     variant: str = ""
-    # Whether the engine takes `id_slot` and slot save/restore/erase. False on Gufo, which has
-    # no slot pinning (any session serves any request, its own cache restores the prefix), so
-    # every pinning and slot-work path is gated on this rather than on `kv_pool`.
-    pins_slots: bool = True
     # A catalog id whose downloaded files this entry serves too (GUFO_ENGINE_PLAN §2): the Gufo
     # entry links q8e's shard 1 and reads q8e's Q8_0 engram, adding only its own files. Set,
     # `gguf_include` names only this entry's own shards, and installing it installs the base.
@@ -658,10 +505,8 @@ class LocalModel:
     def is_mtp_speculative(self) -> bool:
         """Speculative via the model's own MTP head (`--spec-type draft-mtp`). Unlike an
         external draft model, the MTP draft derives from the TARGET model's hidden states
-        — there is no separate draft KV a slot file would miss — and speculative decoding
-        verifies every draft against the target, so a KV restore can cost draft
-        acceptance for a few tokens but never correctness. This is what lets these
-        entries into the kv_prefix disk store while other speculative shapes stay out."""
+        and speculative decoding verifies every draft against the target, so a restored
+        prefix can cost draft acceptance for a few tokens but never correctness."""
         args = list(self.extra_server_args)
         try:
             return args[args.index("--spec-type") + 1] == "draft-mtp"
@@ -711,210 +556,46 @@ class LocalModel:
         return self.native_context_window or self.context_window
 
 
-# The Pooled engine's Flash-Next entry (llama.cpp UD-IQ4_XS), retired from CATALOG with that
-# engine (owner, 2026-12-21, Gufo-only) and kept here, unlisted, because the entries below are
-# derived from it: `_qwen4` copies its serving fields and the Gufo Flash-Next build its sampling.
-_FLASH_NEXT_TEMPLATE = LocalModel(
-    id="qwen3.8-flash-next",
-    label="Qwen3.8 Flash-Next · vision + reasoning (Pooled engine)",
-    served_model="qwen3.8-flash-next",
-    # Same Qwen3.8 hybrid sampling split as the 27B entries: non-thinking temp 0.7 / top_p
-    # 0.8 / presence_penalty 1.5; thinking temp 1.0 / top_p 0.95.
-    sampling=Sampling(temperature=0.7, top_p=0.8, top_k=20, min_p=0.0, presence_penalty=1.5),
-    sampling_thinking=Sampling(temperature=1.0, top_p=0.95, top_k=20, min_p=0.0),
-    tiers=("vision", "high"),
-    supports_vision=True,
-    supports_tools=True,
-    # Never pulled by a plain enable: ~88 GiB, and it only runs on its own engine.
-    recommended=False,
-    hf_repo="unsloth/Qwen3.8-Flash-Next-GGUF",
-    gguf_include="*UD-IQ4_XS*.gguf",
-    # Exact name, as on the 27B entries, so the BF16 projector beside it is not pulled.
-    mmproj_include="mmproj-F16.gguf",
-    image_min_tokens=2048,
-    supports_video=True,
-    quant="UD-IQ4_XS",
-    # GiB on disk (the catalog's unit): HF's 93.7 decimal GB of UD-IQ4_XS shards is 87.3
-    # GiB — the 60.4 GiB of weights plus the 26.8 GiB engram table in the plan's §3 — plus
-    # the 904 MB (0.84 GiB) F16 projector. Kept at the GiB sum so the install bar does not
-    # cap at 94% and read as a stall (the Nemotron note).
-    size_gb=88.1,
-    note="125B MoE (~6B active) + a 51B n-gram engram table, text + vision — a hybrid "
-    "reasoner meant to replace the gpt-oss-120b + Qwen3.8-27B pair on its own engine "
-    "(FLASH_NEXT_ENGINE_PLAN). Served from the separate Flash-Next container as one shared "
-    "512k-token pool across eleven floating slots (warm role prefixes and live "
-    "conversations); never co-resident with the standard gateway. ~88 GiB on disk; booked at "
-    "the measured ~74 GiB on the GPU plus up to ~10 GiB of host-side prompt checkpoints "
-    "(~84 GiB in all), and a load needs ~80 GiB free.",
-    supports_reasoning=True,
-    reasoning_format="deepseek",
-    hybrid_thinking=True,
-    thinking_effort_map=dict(QWEN38_EFFORT_LEVELS),
-    template_default_effort=QWEN38_TEMPLATE_DEFAULT_EFFORT,
-    # Verified live 2026-10-04 on the served template (`preserve_thinking` /
-    # `last_query_index`); the 27B entries are not set until theirs is shown to match.
-    preserves_reasoning=True,
-    # The longest single sequence: any slot may grow to `n_ctx_train` inside the pool. The
-    # served shape is `kv_pool`, which the window and slot overrides cannot change; each
-    # role's own limit is its pool cap (slot_roles).
-    context_window=262144,
-    native_context_window=262144,
-    kv_gb_per_128k=_FLASH_NEXT_KV_GB_PER_128K,
-    runtime_overhead_gb=_FLASH_NEXT_RUNTIME_OVERHEAD_GB,
-    recurrent=True,
-    # DERIVED (~0.11 GiB, the recurrent state a checkpoint copies), not measured — F2 check
-    # 4 replaces it. Booked rather than left at zero because the plan's resident budget
-    # (§3) counts it, and the count is pinned below so the measured-cost rule cannot hand
-    # this guess 16 per slot.
-    checkpoint_gb=0.11,
-    served_ctx_checkpoints=8,
-    # The image builds the sidecar patch in (F4); the store still proves it per save.
-    kv_restore_needs_patch=True,
-    engine=engines.FLASH_NEXT,
-    # Slots are floating prefix caches over one shared pool (§4a, WARM_SLOT_POOL_PLAN);
-    # `effective_slots` serves the pool's count whatever this says, so the two are kept
-    # equal.
-    default_slots=slot_roles.FLASH_NEXT_POOL.n_slots,
-    kv_pool=slot_roles.FLASH_NEXT_POOL,
-    file_backed_gb=_FLASH_NEXT_FILE_BACKED_GB,
-    extra_server_args=(
-        # Read the GPU weights with a buffered read rather than through the mapping. With
-        # `--lazy-mode on` the engram table below is STILL mapped (lazy tensors are mmapped
-        # whatever the load mode, prefetch 0), so it stays file-backed; only the ~60 GiB
-        # bound for Vulkan changes path. `mmap` MAP_POPULATEs those shards into page cache
-        # before uploading, which is what drove a 1M-pool load under the guard's 6 GB host
-        # floor twice. MEASURED 2026-10-03 at 512k: `none` loaded in 27 s (mmap 41), the
-        # read's cache peaked at 52 GiB and fell back to ~18, steady host free 25.8 GB
-        # against mmap's 16.5. What the read leaves in cache is unmapped and dropped by
-        # range during the load (local_weights.drop_weights_page_cache_except_mapped).
-        # The old note here — "`--no-mmap` exhausted RAM in the published runs" — predates
-        # lazy mode, which is what keeps the engram out of that read. Catalog flags
-        # supersede the shared command's `--no-mmap` (llama_swap_config), so this is the
-        # ONLY load-mode flag on the line. `dio` would fall back to buffered on Vulkan's
-        # pinned staging, so it buys nothing over `none`.
-        "--load-mode",
-        "none",
-        # The 26.8 GiB engram tensor exceeds Vulkan's 4 GiB binding limit; GPU placement
-        # aborted in the published runs. Pin it to CPU, paged in from the mapping. The
-        # page-cache drop reads this rule to know which byte ranges to leave
-        # (`cpu_mapped_tensor_patterns`).
-        "-ot",
-        "per_layer_token_embd=CPU",
-        "--lazy-mode",
-        "on",
-        # q8_0 KV — `_FLASH_NEXT_KV_GB_PER_128K` MOVES WITH THIS. `-fa` is served
-        # unconditionally, which a quantized cache requires.
-        "-ctk",
-        "q8_0",
-        "-ctv",
-        "q8_0",
-        # Server-wide video sampling rate. Two frames merge into one image's tokens, so
-        # the engine's default 4 fps costs >= 4k tokens per second of clip and a minute
-        # fits no slot; at 1 fps a 60 s clip is ~30 pairs. Rendered from the same
-        # constant the slot charge uses so the two cannot drift; NATIVE_VIDEO_PLAN V0's
-        # on-box measurement confirms or moves it.
-        "--video-fps",
-        f"{slot_roles.VIDEO_FPS:g}",
-    ),
-)
+# Qwen3.8's hybrid sampling split: non-thinking temp 0.7 / top_p 0.8 / presence_penalty 1.5;
+# thinking temp 1.0 / top_p 0.95. Qwen4 and Flash-Next share it.
+_QWEN_SAMPLING = Sampling(temperature=0.7, top_p=0.8, top_k=20, min_p=0.0, presence_penalty=1.5)
+_QWEN_SAMPLING_THINKING = Sampling(temperature=1.0, top_p=0.95, top_k=20, min_p=0.0)
 
-
-# Qwen4-35B-A3B (FLASH_ENGINE_QWEN4_MTP_PLAN Q2): the Flash-Next family at about a third of the
-# size — 40 layers, the same 3:1 Gated DeltaNet / QSA layout (10 attention layers, 2 KV heads x
-# 256), 256 experts with ~3B active, and a 20.5B-parameter engram table in the same
-# `per_layer_token_embd` tensor. So it runs on Flash-Next's engine with Flash-Next's serving
-# flags (load mode, the engram pinned to CPU, lazy mode, q8_0 KV, video fps) and its slots, and
-# the engine serves ONE of them at a time (`sole_model`). Unsloth's two-shard layout keeps the
-# engram alone in shard 2, as Flash-Next's repo does, so the page-cache drop and the file-backed
-# booking work unchanged. Pinned to the HF commit they were picked at: a day-old repo is
-# re-uploaded as llama.cpp fixes land (#33685 keeps qwen4exp control tensors unquantized).
-# 400b9113 is Unsloth's official MTP update (2026-12-07): only shard 1's MTP layer changed, so
-# a box holding the first pin is grafted in place (deploy/mtpgraft) rather than re-downloaded.
+# Qwen4-35B-A3B's Unsloth GGUFs, pinned to the HF commit they were picked at: a day-old repo is
+# re-uploaded as llama.cpp fixes land. 400b9113 is Unsloth's official MTP update (2026-12-07):
+# only shard 1's MTP layer changed, so a box holding the first pin is grafted in place
+# (deploy/mtpgraft) rather than re-downloaded.
 _QWEN4_HF_REVISION = "400b9113d44de8dfb8541a690aebbeaf8f597d3b"
 _QWEN4_MTP_GRAFT_FROM = "85a51187d937d87d799be9a10fa30732ee31432c"
-
-# MEASURED (2026-12-05, Q3): the resident footprint grew 17.3 from a 1M to a 2M pool (44.5 ->
-# 61.8), 2.16 per 128k cells, booked at 2.25 so the estimate is never under the load. The
-# derived 2.92 (Flash-Next's per-layer cost x 10/12) ran high.
-_QWEN4_KV_GB_PER_128K = 2.25
-# DERIVED: compute buffers and the vision workspace, which Flash-Next's measured fit folded into
-# its fixed term. Booked rather than zero until a cold load replaces it.
-_QWEN4_RUNTIME_OVERHEAD_GB = 2.0
-# DERIVED: one context checkpoint is the recurrent state, 30 DeltaNet layers x 32 heads x
-# 128 x 128 x f32 (~60 MiB), plus the conv rows.
-_QWEN4_CHECKPOINT_GB = 0.07
-
-
-def _qwen4(
-    *,
-    model_id: str,
-    label: str,
-    quant: str,
-    size_gb: float,
-    engram_gb: float,
-    note: str,
-    gguf_include: str | None = None,
-    ple_include: str | None = None,
-    variant: str = "",
-) -> LocalModel:
-    return dataclasses.replace(
-        _FLASH_NEXT_TEMPLATE,
-        id=model_id,
-        label=label,
-        served_model=model_id,
-        hf_repo="unsloth/Qwen4-35B-A3B-GGUF",
-        hf_revision=_QWEN4_HF_REVISION,
-        mtp_graft_from=_QWEN4_MTP_GRAFT_FROM,
-        gguf_include=gguf_include or f"*{quant}*.gguf",
-        ple_include=ple_include,
-        # Exact name: the repo also ships mmproj-BF16 and -F32, which a glob would pull too.
-        mmproj_include="mmproj-F16.gguf",
-        quant=quant,
-        variant=variant,
-        size_gb=size_gb,
-        note=note,
-        # Measured on the box (2026-12-16): a 13 s phone clip sent as an `input_video` part
-        # came back described in order with its cut times (11.6k prompt tokens at the
-        # engine's default rate, 44 s). The engine's 1 fps rate is kept from Flash-Next.
-        supports_video=True,
-        thinking_effort_map=dict(QWEN4_EFFORT_LEVELS),
-        template_default_effort=QWEN4_TEMPLATE_DEFAULT_EFFORT,
-        # The model card turns `preserve_thinking` on by default: the model expects to see its
-        # own earlier thinking on each step. Without it a tool loop shows the model its calls
-        # without the reasoning behind them, which can send it round the same calls again
-        # (owner, 2026-12-11). The owner can still turn the replay off per engine on the LLM
-        # screen's reasoning card (`EngineEfforts.replays`).
-        preserves_reasoning=True,
-        context_window=slot_roles.QWEN4_CTX_TRAIN,
-        native_context_window=slot_roles.QWEN4_CTX_TRAIN,
-        kv_gb_per_128k=_QWEN4_KV_GB_PER_128K,
-        runtime_overhead_gb=_QWEN4_RUNTIME_OVERHEAD_GB,
-        checkpoint_gb=_QWEN4_CHECKPOINT_GB,
-        kv_pool=slot_roles.QWEN4_POOL,
-        default_slots=slot_roles.QWEN4_POOL.n_slots,
-        file_backed_gb=engram_gb,
-    )
-
 
 # Order is the order the settings screen and install prompt present them.
 CATALOG: tuple[LocalModel, ...] = (
     # The Q4 weights with the Q8_0 engram table in place of the shipped IQ4_NL one (owner,
     # 2026-12-05): Unsloth measures mean KLD 0.0375 -> 0.0352 on UD-Q4_K_XL, ~6%, and BF16 no
-    # better than Q8_0. A WEIGHTS BASE now, never served: its Pooled engine is retired (owner,
-    # 2026-12-21, Gufo-only), and Gufo's Qwen4 Q4 entry reads shard 1 and this Q8_0 engram from
-    # its folder (`weights_from`). It keeps `engine=FLASH_NEXT`, an engine that never runs, so
-    # every engine-filtered reader skips it; the on-box models list leaves it out, and
-    # `with_bases` / `linked_bases` install and keep it with the Gufo entry.
+    # better than Q8_0. A WEIGHTS BASE, never served (`serves=False`): its Pooled engine is
+    # retired (owner, 2026-12-21, Gufo-only), and Gufo's Qwen4 Q4 entry reads shard 1 and this
+    # Q8_0 engram from its folder (`weights_from`). `with_bases` / `linked_bases` install and
+    # keep it with the Gufo entry; `orphaned_bases` retires it once nothing reads it.
     # GiB: shard 1 24.72 GB + the Q8_0 engram 21.76 GB + the 0.90 GB projector = 47.38 GB.
-    _qwen4(
-        model_id="qwen4-35b-a3b-q8e",
+    LocalModel(
+        id="qwen4-35b-a3b-q8e",
         label="Qwen4 35B-A3B · Q8 engram weights (read by Gufo's Qwen4)",
+        served_model="qwen4-35b-a3b-q8e",
+        tiers=(),
+        supports_vision=False,
+        supports_tools=False,
+        recommended=False,
+        serves=False,
+        hf_repo="unsloth/Qwen4-35B-A3B-GGUF",
+        hf_revision=_QWEN4_HF_REVISION,
+        mtp_graft_from=_QWEN4_MTP_GRAFT_FROM,
+        gguf_include="*UD-Q4_K_XL*-00001-of-00002.gguf",
+        ple_include="*engram-Q8_0.gguf_file",
+        # Exact name: the repo also ships mmproj-BF16 and -F32, which a glob would pull too.
+        mmproj_include="mmproj-F16.gguf",
         quant="UD-Q4_K_XL",
         variant="Q8 engram",
         size_gb=44.1,
-        engram_gb=20.27,
-        gguf_include="*UD-Q4_K_XL*-00001-of-00002.gguf",
-        ple_include="*engram-Q8_0.gguf_file",
         note="The Qwen4 35B-A3B Q4 shard and Q8_0 engram table that Gufo's Qwen4 (Q8 engram) "
         "reads. Not served on its own; installed and removed with that model. ~44 GiB on disk.",
     ),
@@ -972,14 +653,13 @@ _GUFO_QWEN4_FILE_BACKED_GB = 31.0
 # What the Gufo entry downloads itself: shard 2 (10.73 GiB) and the projector (0.84 GiB).
 _GUFO_QWEN4_OWN_SIZE_GB = 11.57
 GUFO_QWEN4_ID = "qwen4-35b-a3b-q8e-gufo"
-_QWEN4_Q8E = next(m for m in CATALOG if m.id == "qwen4-35b-a3b-q8e")
 CATALOG = CATALOG + (
     LocalModel(
         id=GUFO_QWEN4_ID,
         label="Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)",
         served_model=GUFO_QWEN4_ID,
-        sampling=_QWEN4_Q8E.sampling,
-        sampling_thinking=_QWEN4_Q8E.sampling_thinking,
+        sampling=_QWEN_SAMPLING,
+        sampling_thinking=_QWEN_SAMPLING_THINKING,
         tiers=("vision", "high"),
         supports_vision=True,
         supports_tools=True,
@@ -1017,7 +697,6 @@ CATALOG = CATALOG + (
         engine=engines.GUFO,
         default_slots=slot_roles.GUFO_QWEN4_POOL.n_slots,
         kv_pool=slot_roles.GUFO_QWEN4_POOL,
-        pins_slots=False,
         weights_from="qwen4-35b-a3b-q8e",
         own_size_gb=_GUFO_QWEN4_OWN_SIZE_GB,
         kv_gb_per_128k=_GUFO_QWEN4_KV_GB_PER_128K[GUFO_KV_Q8_0],
@@ -1094,8 +773,8 @@ _GUFO_FLASH_NEXT = dataclasses.replace(
     # Its disk tier waits on the owner: the Qwen4 entry's prefix store is what he asked for.
     cache_disk_gb=0.0,
     served_model=GUFO_FLASH_NEXT_ID,
-    sampling=_FLASH_NEXT_TEMPLATE.sampling,
-    sampling_thinking=_FLASH_NEXT_TEMPLATE.sampling_thinking,
+    sampling=_QWEN_SAMPLING,
+    sampling_thinking=_QWEN_SAMPLING_THINKING,
     hf_repo="unsloth/Qwen3.8-Flash-Next-GGUF",
     hf_revision=_FLASH_NEXT_GUFO_REVISION,
     gguf_include="*UD-Q4_K_XL*.gguf",
@@ -1321,21 +1000,11 @@ def pool_of(served_model: str) -> slot_roles.KvPool | None:
     return model.kv_pool if model is not None else None
 
 
-def pins_slots(served_model: str) -> bool:
-    """Whether calls to `served_model` may name a slot (`id_slot`) and its slots may be saved,
-    restored or erased. False only for an entry that says so (Gufo, whose sessions float and
-    whose own cache restores prefixes); a name outside the catalog keeps llama-server's
-    behavior."""
+def self_caches(served_model: str) -> bool:
+    """Whether `served_model` is a catalog model, served by Gufo, which keeps its own prompt
+    cache (`gufo_cache`). A name outside the catalog is no model this box serves."""
     model = _BY_SERVED.get(served_model)
-    return model.pins_slots if model is not None else True
-
-
-def slot_pool_of(served_model: str) -> slot_roles.KvPool | None:
-    """The pool whose SLOTS this process may pin, tend and save for `served_model`: its pool
-    when the engine pins slots, else None. Every slot-work path (placement, `id_slot`, the
-    keeper, the pool guard, slot save/restore/erase, the probes) reads this; the role caps,
-    the meter and pricing keep reading `pool_of`, which Gufo still has (GUFO_ENGINE_PLAN §4)."""
-    return pool_of(served_model) if pins_slots(served_model) else None
+    return model is not None and model.serves
 
 
 def effective_pool(
@@ -1354,89 +1023,48 @@ def effective_pool(
     return model.kv_pool.resized((windows or {}).get(model.id))
 
 
-def cpu_mapped_tensor_patterns(model: LocalModel) -> tuple[str, ...]:
-    """The tensor-name regexes the catalog pins to CPU (`-ot <regex>=CPU`) on a file-backed
-    model — the tensors whose pages the engine serves from the file mapping, so a page-cache
-    drop must leave them (`local_weights.drop_weights_page_cache_except_mapped`).
-
-    Read off the catalog's own flags rather than a second field, so the placement rule and the
-    drop that respects it cannot drift apart. Empty for a model with no file-backed share."""
-    if model.file_backed_gb <= 0:
-        return ()
-    args = list(model.extra_server_args)
-    out: list[str] = []
-    for flag, value in zip(args, args[1:], strict=False):
-        if flag not in ("-ot", "--override-tensor"):
-            continue
-        for rule in value.split(","):
-            pattern, _, buffer = rule.rpartition("=")
-            if pattern and buffer.upper() == "CPU":
-                out.append(pattern)
-    return tuple(out)
-
-
 def engine_of(served_model: str) -> engines.Engine:
-    """The engine that serves `served_model`. A name outside the catalog is an operator-served
-    model on the standard gateway, the only one an unlisted model can be added to."""
+    """The engine that serves `served_model`: Gufo, for every name."""
     model = _BY_SERVED.get(served_model)
-    return engines.parse(model.engine) if model is not None else engines.STANDARD
+    return engines.parse(model.engine) if model is not None else engines.DEFAULT_ENGINE
 
 
-# Which model the Pooled engine serves, as this process last read it from the settings store
-# (`set_flash_selection`, refreshed beside the effective engine — `engine.ActiveEngine`). The
-# engine holds one model at a time, so this is a process-wide fact like the effective engine,
-# and the sync readers below (the remap, effort levels, the switch's smoke pick) must agree with
-# the async refresh that set it. None, or an id that is not a flash-engine entry, reads as the
-# first flash-engine entry — Flash-Next — which is what every box served before Qwen4.
-_flash_selection: str | None = None
 # This process's installed catalog ids (LOCAL_MODELS), read once: a selection that is not
-# installed is not what the engine serves — its config falls back to the first installed flash
-# model (`served_flash_model`), so the remap and every reader here must fall back the same way.
-_flash_installed: frozenset[str] | None = None
+# installed is not what the engine serves — its config falls back to the first installed Gufo
+# model (`served_gufo_model`), so the remap and every reader here must fall back the same way.
+_installed: frozenset[str] | None = None
 
 
-def set_flash_selection(model_id: object) -> None:
-    global _flash_selection
-    _flash_selection = model_id if isinstance(model_id, str) and model_id else None
-
-
-def set_flash_installed(model_ids: Sequence[str] | None) -> None:
+def set_installed(model_ids: Sequence[str] | None) -> None:
     """Pin the installed set (tests); None re-reads it from the settings on next use."""
-    global _flash_installed
-    _flash_installed = frozenset(model_ids) if model_ids is not None else None
+    global _installed
+    _installed = frozenset(model_ids) if model_ids is not None else None
 
 
 def _installed_ids() -> frozenset[str]:
-    global _flash_installed
-    if _flash_installed is None:
+    global _installed
+    if _installed is None:
         try:
             from jbrain.config import get_settings  # lazy: config is heavier than the catalog
 
-            _flash_installed = frozenset(get_settings().local_models)
+            _installed = frozenset(get_settings().local_models)
         except Exception:  # noqa: BLE001 — no settings (a bare script): filter nothing
-            _flash_installed = frozenset()
-    return _flash_installed
+            _installed = frozenset()
+    return _installed
 
 
 def engine_models(engine: engines.Engine) -> tuple[LocalModel, ...]:
-    """Every catalog entry `engine` can serve, in catalog order."""
-    return tuple(m for m in CATALOG if engines.parse(m.engine) == engine)
-
-
-def flash_models() -> tuple[LocalModel, ...]:
-    """Every catalog entry the Pooled engine can serve, Flash-Next first."""
-    return engine_models(engines.FLASH_NEXT)
-
-
-# Engines that serve ONE model for every local call (the remap sends each call to it). The
-# standard gateway serves a roster.
-SOLE_MODEL_ENGINES: frozenset[engines.Engine] = frozenset({engines.FLASH_NEXT, engines.GUFO})
+    """Every catalog entry `engine` can serve, in catalog order: never a weights base."""
+    return tuple(m for m in CATALOG if m.serves and engines.parse(m.engine) == engine)
 
 
 # Which model the Gufo engine serves, as this process last read it from the settings store
-# (`set_gufo_selection`), kept exactly like `_flash_selection` (GUFO_ENGINE_PLAN G7). None, or
-# an id that is not a Gufo entry, reads as the first Gufo entry (Qwen4 with the Q8 engram), the
-# one every box served before the engine had a choice.
+# (`set_gufo_selection`, refreshed beside the effective engine — `engine.ActiveEngine`). The
+# engine holds one model at a time, so this is a process-wide fact like the effective engine,
+# and the sync readers below (the remap, effort levels, the switch's smoke pick) must agree
+# with the async refresh that set it (GUFO_ENGINE_PLAN G7). None, or an id that is not a Gufo
+# entry, reads as the first Gufo entry (Qwen4 with the Q8 engram), the one every box served
+# before the engine had a choice.
 _gufo_selection: str | None = None
 
 
@@ -1458,9 +1086,12 @@ def gufo_model(selection: str | None = None) -> LocalModel | None:
 
 
 def served_gufo_model(selection: str | None, installed: Collection[str]) -> LocalModel | None:
-    """What the Gufo engine serves: the selected entry when it is installed, else its first
-    installed entry, else the selection as named — `served_flash_model`'s rule, so the render,
-    the remap and the switch cannot disagree."""
+    """The one place that decides what the Gufo engine serves: the selected entry when it is
+    installed, else its first installed entry in catalog order, else the selection as named
+    (nothing installed, or the installed set unknown — empty). The rendered config, the remap
+    and the switch all go through it, so a selection whose weights were uninstalled can never
+    route calls to a name the config does not carry."""
+    # None is this process's selection (the renders pass none and rely on the stamp).
     pick = _gufo_selection if selection is None else selection
     chosen = gufo_model(pick or "")
     if not installed or (chosen is not None and chosen.id in installed):
@@ -1471,99 +1102,34 @@ def served_gufo_model(selection: str | None, installed: Collection[str]) -> Loca
     return chosen
 
 
-def engine_model(engine: engines.Engine, selection: str | None = None) -> LocalModel | None:
-    """`flash_model` or `gufo_model` for a sole-model engine; None for a roster engine."""
-    if engine == engines.GUFO:
-        return gufo_model(selection)
-    if engine == engines.FLASH_NEXT:
-        return flash_model(selection)
-    return None
-
-
-def served_engine_model(
-    engine: engines.Engine, selection: str | None, installed: Collection[str]
-) -> LocalModel | None:
-    """`served_flash_model` or `served_gufo_model` for a sole-model engine."""
-    if engine == engines.GUFO:
-        return served_gufo_model(selection, installed)
-    if engine == engines.FLASH_NEXT:
-        return served_flash_model(selection, installed)
-    return None
-
-
-def flash_model(selection: str | None = None) -> LocalModel | None:
-    """The flash-engine entry `selection` names, falling back to the first one when it names
-    none. With no argument: the model the engine actually SERVES in this process — the
-    selection, unless it is not installed (`served_flash_model`)."""
-    if selection is None:
-        return served_flash_model(_flash_selection, _installed_ids())
-    models = flash_models()
-    for m in models:
-        if m.id == selection:
-            return m
-    return models[0] if models else None
-
-
-def served_flash_model(selection: str | None, installed: Collection[str]) -> LocalModel | None:
-    """The one place that decides what the Pooled engine serves: the selected entry when it is
-    installed, else the first installed flash entry in catalog order, else the selection as
-    named (nothing installed, or the installed set unknown — empty). The rendered config, the
-    remap and the switch all go through it, so a selection whose weights were uninstalled can
-    never route calls to a name the config does not carry."""
-    # None is this process's selection (the renders pass none and rely on the stamp).
-    pick = _flash_selection if selection is None else selection
-    chosen = flash_model(pick or "")
-    if not installed or (chosen is not None and chosen.id in installed):
-        return chosen
-    for m in flash_models():
-        if m.id in installed:
-            return m
-    return chosen
-
-
-def sole_model(engine: engines.Engine) -> LocalModel | None:
-    """The one model `engine` serves for every local call, or None for an engine that serves a
-    roster. The Pooled engine serves ONE model (plan §4c: every local call remaps to it), chosen
-    by the owner among its entries; the standard gateway has many, so there is nothing to remap
-    onto."""
-    if engine == engines.GUFO:
-        return gufo_model()
-    if engine == engines.FLASH_NEXT:
-        return flash_model()
-    return None
+def sole_model(engine: engines.Engine = engines.DEFAULT_ENGINE) -> LocalModel | None:
+    """The one model the engine serves for every local call (every local call remaps to it),
+    chosen by the owner among its entries."""
+    return gufo_model()
 
 
 def load_blocked_reason(m: LocalModel, active: engines.Engine) -> str | None:
-    """Why a Load of `m` cannot work while `active` serves, or None: another engine's model,
-    or a Pooled-engine model other than the selected one (its config names only that one)."""
-    own = engines.parse(m.engine)
-    blocked = engines.blocked_reason(own, active)
-    if blocked is not None:
-        return blocked
+    """Why a Load of `m` cannot work, or None: a weights base, or a Gufo model other than the
+    selected one (the engine's config names only that one)."""
+    if not m.serves:
+        return "A weights base that another model reads — load that model instead"
     sole = sole_model(active)
-    if own in SOLE_MODEL_ENGINES and sole is not None and sole.id != m.id:
+    if sole is not None and sole.id != m.id:
         return (
-            f"The {engines.LABEL[own]} engine is serving {sole.label} — change its model "
+            f"The {engines.LABEL[active]} engine is serving {sole.label} — change its model "
             "to load this one"
         )
     return None
 
 
 def remap_for_engine(served_model: str, active: engines.Engine) -> str | None:
-    """The served name a local call for `served_model` must use while `active` serves.
-
-    Its own name when it belongs to `active`; the active engine's sole model when that engine
-    has one (Flash-Next on: every local call goes to it); None when the active engine has a
-    roster and the name is not on it (a Flash-Next pick while Standard serves) — the caller
-    then falls back to its own default instead of refusing. Stored picks are never rewritten;
-    this is applied per call (FLASH_NEXT_ENGINE_PLAN §4c). A flash name other than the selected
-    flash model is remapped too (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2)."""
+    """The served name a local call for `served_model` must use while `active` serves: the
+    engine's sole model, whatever was named. Another model's name (a stored pick, a GrowBot
+    preference or a debug spec still naming a retired model, or the Gufo model not selected)
+    goes to the one that is served: the engine's config names only it, so the name as given
+    would evict and then fail to load. Stored picks are never rewritten; this is applied per
+    call. None when nothing is installed to serve."""
     sole = sole_model(active)
-    if engine_of(served_model) == active and (sole is None or served_model == sole.served_model):
-        return served_model
-    # Another flash model's name (a stored pick, a GrowBot preference or a debug spec still
-    # naming Flash-Next while Qwen4 serves) goes to the one that is served: the engine's config
-    # names only it, so the name as given would evict and then fail to load.
     return sole.served_model if sole is not None else None
 
 
@@ -1730,8 +1296,7 @@ def footprint_gb(
         + checkpoints
         + CACHE_RAM_GB
         + engine_cache_host_gb(model)
-        + _runtime_overhead_gb(model)
-        + _vision_resident_gb(model),
+        + _runtime_overhead_gb(model),
         2,
     )
 
@@ -1751,27 +1316,10 @@ def _runtime_overhead_gb(model: LocalModel) -> float:
     any linear-attention layers, compute and output buffers, and the MTP draft context on a
     speculative entry. Small individually, but omitting all of them is what made the MTP
     entry's estimate 3 GiB light against the measurement."""
-    base = (
+    # Gufo's MTP cache is in its per-token K/V figure, and it builds no second context.
+    return (
         model.runtime_overhead_gb if model.runtime_overhead_gb is not None else RUNTIME_OVERHEAD_GB
     )
-    # Gufo's MTP cache is in its per-token K/V figure, and it builds no second context.
-    mtp = model.is_speculative and model.engine != engines.GUFO
-    return base + (MTP_OVERHEAD_GB if mtp else 0.0)
-
-
-def _vision_resident_gb(model: LocalModel) -> float:
-    """The CLIP attention buffer a vision model reaches once it has encoded a full-resolution
-    image, and then holds until unload (there is no shrink path — see vision_attn_buffer_gb).
-
-    In `footprint_gb` rather than only in the load estimate because it is PERSISTENT: the
-    earlier code had this backwards, reserving it for the load and hiding it from the eviction
-    budget, which is the arrangement that lets a box drift into trouble after the load
-    succeeded. Nothing for a text-only entry, nor on Gufo, whose image rows are allocated per
-    image from the pool's shared cap (GUFO_ENGINE_PLAN P2) and whose projector weights are in
-    `size_gb`."""
-    if model.engine == engines.GUFO:
-        return 0.0
-    return vision_attn_buffer_gb() if model.mmproj_include else 0.0
 
 
 def load_footprint_gb(
@@ -1783,14 +1331,9 @@ def load_footprint_gb(
 ) -> float:
     """Device memory to have free before loading `model`, in GiB.
 
-    Weights + KV at the window it will actually be SERVED at + runtime overhead, and for a
-    vision model the CLIP attention buffer at its LOAD-TIME warmup size rather than its
-    eventual peak. The standard engine's llama.cpp warms the projector at a capped 46x46 = 2116
-    image tokens (`set_warmup_n_tokens`), and the full-resolution buffer only materializes on
-    the first real image — which may be much later, or never. Reserving the peak here would
-    refuse loads that are genuinely safe; the peak is the eviction budget's problem
-    (`footprint_gb`), which is where it now lives. The Flash engine's pin (#33377) warms at the
-    ceiling the renderer passes, so its load books the full buffer.
+    Weights + KV at the window it will actually be SERVED at + runtime overhead. Gufo
+    allocates an image's rows per image from the pool's shared cap (GUFO_ENGINE_PLAN P2) and
+    its projector weights are in `size_gb`, so vision adds no term of its own.
 
     `window` and `slots` are the OPERATOR-RESOLVED values (Settings → LLM per-model overrides),
     the same pair the gateway config generator writes as `-c` / `-np` and the same pair the
@@ -1815,13 +1358,6 @@ def load_footprint_gb(
         + _kv_gb(model, served_window, n_slots, kv_type)
         + _runtime_overhead_gb(model)
     )
-    if model.mmproj_include and model.engine != engines.GUFO:
-        warmup = (
-            VISION_MAX_IMAGE_TOKENS
-            if model.engine == engines.FLASH_NEXT
-            else _VISION_WARMUP_IMAGE_TOKENS
-        )
-        total += vision_attn_buffer_gb(warmup)
     return round(total, 2)
 
 
@@ -1846,21 +1382,12 @@ def declared_gb(
     doing work today. Those cost host RAM and add nothing to the GTT cap pressure that is this
     box's documented hang mode, so charging them to the device column would refuse loads that
     are safe, and charging them to neither is how the host ran out while GTT looked
-    comfortable.
-
-    The vision attention buffer is counted at its RESIDENT size, not the load-time warmup size
-    `load_footprint_gb` uses. That difference is deliberate and points the other way from the
-    usual: a pre-flight asks "what will be allocated in the next three minutes", where the
-    warmup cap is right; a reservation asks "what will this instance be holding for its whole
-    life", and `ggml_gallocr_reserve_n_impl` only ever grows the allocation — a smaller later
-    image releases nothing. Declaring the warmup figure would silently under-reserve every
-    vision model from its first real image onward."""
+    comfortable."""
     slots = _slots_or_default(model, slots)
     device = (
         resident_weights_gb(model, disk_gb)
         + _kv_gb(model, window, slots)
         + _runtime_overhead_gb(model)
-        + _vision_resident_gb(model)
     )
     checkpoints = 0.0 if _lazy_checkpoints(model) else _checkpoints_gb(model, slots)
     host_only = checkpoints + CACHE_RAM_GB + engine_cache_host_gb(model)
@@ -1939,10 +1466,10 @@ def own_size_gb(model: LocalModel) -> float:
 
 
 def listed(model: LocalModel) -> bool:
-    """Whether the owner sees `model` as a model of its own: only entries a selectable engine
-    serves. A weights base whose engine is retired (`qwen4-35b-a3b-q8e`) is installed and removed
-    with the entries that read it (`with_bases`), never on its own."""
-    return engines.parse(model.engine) in engines.SELECTABLE
+    """Whether the owner sees `model` as a model of its own: every entry that serves. A weights
+    base (`qwen4-35b-a3b-q8e`) is installed and removed with the entries that read it
+    (`with_bases`), never on its own."""
+    return model.serves
 
 
 def orphaned_bases(readers: Iterable[str]) -> tuple[str, ...]:
@@ -1974,9 +1501,8 @@ def jcode_models(
     proxy's allow-list (api.jcode_llm). jcode is a tool-using agent, so non-tool models are
     excluded; empty when local hosting is off (nothing installed to serve).
 
-    Only `engine`'s models: the other engine's gateway is down, so offering one of its models
-    would offer a load that cannot be served (FLASH_NEXT_ENGINE_PLAN §4). On the Pooled engine,
-    only the model it serves (`_engine_roster`)."""
+    Only the model the engine serves (`_engine_roster`): its config names that one alone, so
+    offering another would offer a load that cannot be served. Never a weights base."""
     installed = set(local_models)
     return _engine_roster(
         tuple(
@@ -1985,6 +1511,7 @@ def jcode_models(
             if local_llm_enabled
             and m.id in installed
             and m.supports_tools
+            and m.serves
             and engines.parse(m.engine) == engine
         ),
         engine,
@@ -1994,8 +1521,8 @@ def jcode_models(
 def _engine_roster(
     models: tuple[LocalModel, ...], engine: engines.Engine
 ) -> tuple[LocalModel, ...]:
-    """`models` as the engine actually serves them: everything on a roster engine, and only the
-    selected model on the Pooled engine, whose config names that one alone."""
+    """`models` as the engine actually serves them: only the selected model, since the engine's
+    config names that one alone."""
     sole = sole_model(engine)
     if sole is None:
         return models
@@ -2015,7 +1542,10 @@ def growbot_models(
         tuple(
             m
             for m in CATALOG
-            if local_llm_enabled and m.id in installed and engines.parse(m.engine) == engine
+            if local_llm_enabled
+            and m.id in installed
+            and m.serves
+            and engines.parse(m.engine) == engine
         ),
         engine,
     )

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import json
 from types import SimpleNamespace
 from typing import cast
 
@@ -19,14 +18,12 @@ from fastapi.testclient import TestClient
 from jbrain.api import jcode_llm
 from jbrain.llm import engine, local_catalog, openai_slot_fit, prefill, slot_roles
 from jbrain.llm.engine_effort import EngineEfforts
-from jbrain.llm.kv_pool_guard import KvPoolGuard
 from jbrain.llm.openai_slot_fit import DEFAULT_OUTPUT_TOKENS
-from jbrain.llm.slot_roles import FLASH_NEXT_POOL, JCODE_ROLE
-from tests.unit.fakes import FakeSlotPlacer
-
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+from jbrain.llm.slot_roles import JCODE_ROLE
 
 _AUTH = {"Authorization": "Bearer sk-test"}
+_Q4 = local_catalog.GUFO_QWEN4_ID
+_FLASH = local_catalog.GUFO_FLASH_NEXT_ID
 
 
 class _RecordingResidency:
@@ -39,15 +36,11 @@ class _RecordingResidency:
         self.calls.append(served)
 
 
-# Where the fake placer puts a jcode request; the busy guard below leaves only it idle.
-_JCODE_SLOT = 4
-
-
 def _app(
     *,
     token: str = "sk-test",
     enabled: bool = True,
-    models: tuple[str, ...] = ("gpt-oss-120b", "qwen3-coder-next"),
+    models: tuple[str, ...] = (_Q4,),
     gateway: str = "http://gw:8080/v1",
     residency: object | None = None,
 ) -> FastAPI:
@@ -60,8 +53,8 @@ def _app(
         local_llm_url=gateway,
     )
     app.state.residency = residency
-    # The api's slot map, faked: every pooled request is placed in the same slot.
-    app.state.kv_prefix = FakeSlotPlacer(slot=_JCODE_SLOT)
+    # Gufo serves one model: the first one named here (conftest resets the pick).
+    local_catalog.set_gufo_selection(models[0] if models else None)
     return app
 
 
@@ -106,7 +99,7 @@ def test_requires_the_shared_token() -> None:
     # compare, never a 500.
     bad = {"Authorization": "Bearer n\xf6".encode("latin-1")}
     assert client.get(_MODELS, headers=bad).status_code == 401
-    body = {"model": "qwen3-coder-next", "messages": []}
+    body = {"model": _Q4, "messages": []}
     assert client.post(_COMPLETIONS, json=body).status_code == 401
 
 
@@ -117,10 +110,10 @@ def test_empty_configured_token_fails_closed() -> None:
 
 
 def test_models_lists_installed_tool_capable() -> None:
-    client = TestClient(_app(models=("qwen3.5-4b", "qwen3.5-0.8b")))
+    client = TestClient(_app(models=(_FLASH,)))
     data = client.get(_MODELS, headers=_AUTH).json()
     # JSON `id` is the real served name (the API model id).
-    assert {m["id"] for m in data["data"]} == {"qwen3.5-4b", "qwen3.5-0.8b"}
+    assert {m["id"] for m in data["data"]} == {_FLASH}
     # The shell-friendly form: alias|served|label|window per line, one config.toml block each.
     lines = client.get(f"{_MODELS}?format=lines", headers=_AUTH).text.strip().splitlines()
     by_served = {}
@@ -130,7 +123,7 @@ def test_models_lists_installed_tool_capable() -> None:
         by_served[served] = alias
     # The handle is the served name itself: the short handles went with the standard engine's
     # small Qwens.
-    assert by_served == {"qwen3.5-4b": "qwen3.5-4b", "qwen3.5-0.8b": "qwen3.5-0.8b"}
+    assert by_served == {_FLASH: _FLASH}
 
 
 def test_models_empty_when_hosting_off() -> None:
@@ -159,16 +152,15 @@ def test_completions_make_room_for_the_chosen_model_then_forward(
     _fake_gateway(monkeypatch, sent, chunks=(b'{"choices":[],"usage":{}}',))
     client = TestClient(app)
 
-    body = {"model": "gpt-oss-120b", "messages": [{"role": "user", "content": "plan"}]}
+    body = {"model": _Q4, "messages": [{"role": "user", "content": "plan"}]}
     r = client.post(_COMPLETIONS, json=body, headers=_AUTH)
     assert r.status_code == 200
     assert r.content == b'{"choices":[],"usage":{}}'
-    # Room was made for the CALLER's model (a switch cold-swaps), not pinned to the coder.
-    assert res.calls == ["gpt-oss-120b"]
-    # Forwarded verbatim to the gateway's OpenAI endpoint; the model choice is honored.
+    assert res.calls == [_Q4]
+    # Forwarded to the gateway's OpenAI endpoint; the model choice is honored.
     assert sent["base_url"] == "http://gw:8080/v1"
     assert sent["path"] == "/chat/completions"
-    assert sent["payload"]["model"] == "gpt-oss-120b"  # type: ignore[index]
+    assert sent["payload"]["model"] == _Q4  # type: ignore[index]
 
 
 def test_completions_survive_a_residency_hiccup(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -182,7 +174,7 @@ def test_completions_survive_a_residency_hiccup(monkeypatch: pytest.MonkeyPatch)
     client = TestClient(app)
     r = client.post(
         _COMPLETIONS,
-        json={"model": "qwen3-coder-next", "messages": []},
+        json={"model": _Q4, "messages": []},
         headers=_AUTH,
     )
     # Housekeeping failure degrades to the gateway's own load — the completion still forwards.
@@ -190,9 +182,9 @@ def test_completions_survive_a_residency_hiccup(monkeypatch: pytest.MonkeyPatch)
 
 
 @pytest.mark.asyncio
-async def test_concurrent_different_model_requests_serialize() -> None:
-    # Two overlapping requests for DIFFERENT models must not have their load/serve windows
-    # interleave — the swap lock makes the second wait, so only one model is ever active.
+async def test_concurrent_requests_serialize() -> None:
+    # Two overlapping requests must not have their load/serve windows interleave: the swap
+    # lock makes the second wait. A retired name runs on the engine's model too.
     app = _app()
     app.state.jcode_llm_swap_lock = asyncio.Lock()
     events: list[str] = []
@@ -233,22 +225,19 @@ async def test_concurrent_different_model_requests_serialize() -> None:
     async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
         r1, r2 = await asyncio.gather(
             c.post(_COMPLETIONS, json={"model": "gpt-oss-120b", "messages": []}, headers=_AUTH),
-            c.post(_COMPLETIONS, json={"model": "qwen3-coder-next", "messages": []}, headers=_AUTH),
+            c.post(_COMPLETIONS, json={"model": _Q4, "messages": []}, headers=_AUTH),
         )
     assert r1.status_code == 200 and r2.status_code == 200
-
-    # Each model's start…end window is contiguous — no other model started inside it.
-    def contiguous(model: str) -> bool:
-        s, e = events.index(f"start:{model}"), events.index(f"end:{model}")
-        return not any(x.startswith("start:") for x in events[s + 1 : e])
-
-    assert contiguous("gpt-oss-120b") and contiguous("qwen3-coder-next")
+    # Each start…end window is contiguous: the second request started only after the first.
+    assert [e.split(":")[0] for e in events] == ["room", "start", "end"] * 2
+    assert set(events) == {f"room:{_Q4}", f"start:{_Q4}", f"end:{_Q4}"}
 
 
-# --- the pooled engine: jcode's slot, its cap, and the window grok is told -----------------
+# --- the pooled engine: jcode's cap, and the window grok is told ---------------------------
 
-_FLASH = "qwen3.8-flash-next"
-_JCODE_CAP = FLASH_NEXT_POOL.cap(JCODE_ROLE)
+_POOL = slot_roles.GUFO_FLASH_NEXT_POOL
+assert _POOL is not None
+_JCODE_CAP = _POOL.cap(JCODE_ROLE)
 
 
 @pytest.fixture
@@ -257,10 +246,10 @@ def _fresh_ratio(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _flash_app(*, residency: object | None = None) -> FastAPI:
-    app = _app(models=(_FLASH, "gpt-oss-120b"), residency=residency)
+    app = _app(models=(_FLASH,), residency=residency)
 
     async def _load() -> str:
-        return "flash-next"
+        return "gufo"
 
     app.state.active_engine = engine.ActiveEngine(_load, ttl_s=0.0)
     return app
@@ -274,14 +263,14 @@ def _post(app: FastAPI, monkeypatch: pytest.MonkeyPatch, body: dict) -> tuple[ht
 
 
 @pytest.mark.usefixtures("_fresh_ratio")
-def test_a_pooled_request_is_pinned_to_the_jcode_slot_with_its_budget_filled_in(
+def test_a_pooled_request_has_its_budget_filled_in(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     r, payload = _post(_flash_app(), monkeypatch, {"messages": [{"role": "user", "content": "hi"}]})
     assert r.status_code == 200
-    assert payload["id_slot"] == _JCODE_SLOT
-    # Without a budget llama-server would generate until the slot hits the trained context;
-    # the default is a coding turn's worth, since the guard charges all of it to the pool.
+    assert "id_slot" not in payload
+    # Without a budget the engine would generate until the session hits the trained context;
+    # the default is a coding turn's worth.
     assert payload["max_tokens"] == DEFAULT_OUTPUT_TOKENS
 
 
@@ -292,30 +281,8 @@ def test_the_client_cannot_choose_a_slot_or_bypass_the_budget(
     body = {"messages": [], "id_slot": 0, "slot_id": 0, "n_predict": -1, "max_tokens": 500}
     r, payload = _post(_flash_app(), monkeypatch, body)
     assert r.status_code == 200
-    assert payload["id_slot"] == _JCODE_SLOT
-    assert "slot_id" not in payload and "n_predict" not in payload
+    assert not {"id_slot", "slot_id", "n_predict"} & payload.keys()
     assert payload["max_tokens"] == 500
-
-
-@pytest.mark.usefixtures("_fresh_ratio")
-def test_a_live_guard_on_the_pool_layout_pins_the_jcode_slot(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def eight_slots(model: str) -> list[dict[str, object]]:
-        return [
-            {"id": i, "is_processing": False, "n_prompt_tokens": 0}
-            for i in range(FLASH_NEXT_POOL.n_slots)
-        ]
-
-    async def erase(model: str, slot: int) -> bool:
-        raise AssertionError("an empty pool needs no room made")
-
-    app = _flash_app()
-    app.state.kv_pool_guard = guard = KvPoolGuard(eight_slots, erase)
-    r, payload = _post(app, monkeypatch, {"messages": [], "max_tokens": 1000})
-    assert r.status_code == 200
-    assert payload["id_slot"] == _JCODE_SLOT
-    assert guard._pending == {}  # released once the stream ended
 
 
 class _RemapsToFlash:
@@ -327,61 +294,22 @@ class _RemapsToFlash:
 def test_a_remap_after_admission_is_fitted_to_the_model_actually_sent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The engine switched between the proxy's read and residency's: gpt-oss was asked for,
-    # Flash-Next admitted. The request is held to the jcode slot of the model it goes to.
+    # The engine's model changed between the proxy's read and residency's: Qwen4 was asked
+    # for, Flash-Next admitted. The request is held to the jcode cap of the model it goes to.
     sent: dict[str, object] = {}
     _fake_gateway(monkeypatch, sent, chunks=(b"ok",))
     client = TestClient(_app(residency=_RemapsToFlash()))
-    body = {"model": "gpt-oss-120b", "messages": [], "n_predict": -1}
+    body = {"model": _Q4, "messages": [], "n_predict": -1}
     assert client.post(_COMPLETIONS, json=body, headers=_AUTH).status_code == 200
     payload = cast("dict", sent["payload"])
     assert payload["model"] == _FLASH and "n_predict" not in payload
-    assert payload["id_slot"] == _JCODE_SLOT
     assert payload["max_tokens"] == DEFAULT_OUTPUT_TOKENS
     # Too long for the slot it was remapped to: too late for a 400, so nothing is forwarded
     # and the 200's body carries OpenAI's overflow error instead of being empty.
     sent.clear()
-    long = {"model": "gpt-oss-120b", "messages": [{"role": "user", "content": "x" * 1_200_000}]}
+    long = {"model": _Q4, "messages": [{"role": "user", "content": "x" * 1_200_000}]}
     r = client.post(_COMPLETIONS, json=long, headers=_AUTH)
     assert r.json()["error"]["code"] == "context_length_exceeded" and "payload" not in sent
-
-
-def _busy_guard() -> KvPoolGuard:
-    # Every other slot busy decoding near its cap: no room for a jcode call, and no wait.
-    async def full(model: str) -> list[dict[str, object]]:
-        return [
-            {
-                "id": i,
-                "is_processing": i != _JCODE_SLOT,
-                "n_prompt_tokens": 0 if i == _JCODE_SLOT else 200_000,
-                "next_token": [{"n_remain": -1, "n_decoded": 1}],
-            }
-            for i in range(FLASH_NEXT_POOL.n_slots)
-        ]
-
-    async def erase(model: str, slot: int) -> bool:
-        raise AssertionError("busy slots are never erased")
-
-    return KvPoolGuard(full, erase, wait_s=0.0)
-
-
-@pytest.mark.usefixtures("_fresh_ratio")
-@pytest.mark.parametrize("stream", [True, False])
-def test_a_busy_pool_answers_with_an_openai_error_not_a_cut_stream(
-    monkeypatch: pytest.MonkeyPatch, stream: bool
-) -> None:
-    app = _flash_app()
-    app.state.kv_pool_guard = _busy_guard()
-    body = {"messages": [], "max_tokens": 1000, "stream": stream}
-    r, payload = _post(app, monkeypatch, body)
-    assert r.status_code == 200 and payload == {}
-    if stream:
-        frames = [f for f in r.text.split("\n\n") if f]
-        assert frames[-1] == "data: [DONE]"
-        error = json.loads(frames[0].removeprefix("data: "))["error"]
-    else:
-        error = r.json()["error"]
-    assert error["code"] == "kv_pool_busy" and error["type"] == "server_error"
 
 
 @pytest.mark.usefixtures("_fresh_ratio")
@@ -426,31 +354,6 @@ def test_a_request_too_long_for_the_slot_is_refused_in_openais_shape(
     assert res.calls == [] and payload == {}
 
 
-@pytest.mark.usefixtures("_fresh_ratio")
-def test_a_stale_slot_layout_sends_the_request_unpinned(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def four_slots(model: str) -> list[dict[str, object]]:
-        return [{"id": i, "is_processing": False} for i in range(4)]
-
-    async def erase(model: str, slot: int) -> bool:
-        raise AssertionError("nothing to erase")
-
-    app = _flash_app()
-    app.state.kv_pool_guard = KvPoolGuard(four_slots, erase)
-    r, payload = _post(app, monkeypatch, {"messages": [], "max_tokens": 1000})
-    assert r.status_code == 200
-    assert "id_slot" not in payload and payload["max_tokens"] == 1000
-
-
-def test_a_standard_engine_request_is_neither_pinned_nor_budgeted(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    sent: dict[str, object] = {}
-    _fake_gateway(monkeypatch, sent, chunks=(b"ok",))
-    body = {"model": "gpt-oss-120b", "messages": []}
-    assert TestClient(_app()).post(_COMPLETIONS, json=body, headers=_AUTH).status_code == 200
-    assert sent["payload"] == {"model": "gpt-oss-120b", "messages": []}
-
-
 def test_grok_is_told_the_jcode_slots_cap_as_a_pooled_models_window() -> None:
     model = local_catalog.get_by_served(_FLASH)
     assert model is not None
@@ -458,9 +361,9 @@ def test_grok_is_told_the_jcode_slots_cap_as_a_pooled_models_window() -> None:
         262_144,
         tuple(
             dataclasses.replace(r, cap_tokens=100_000) if r.role is JCODE_ROLE else r
-            for r in FLASH_NEXT_POOL.reservations
+            for r in _POOL.reservations
         ),
-        n_slots=FLASH_NEXT_POOL.n_slots,
+        n_slots=_POOL.n_slots,
     )
     assert jcode_llm._window(dataclasses.replace(model, kv_pool=small)) == 100_000
     assert jcode_llm._window(dataclasses.replace(model, kv_pool=None)) == model.context_window
@@ -514,7 +417,7 @@ def test_a_forwarded_bodys_reasoning_content_is_counted() -> None:
 class _Store:
     """The two code-mode picks the proxy reads to tell a planner request from an executor."""
 
-    def __init__(self, executor: str = "qwen3-coder-next", planner: str = "gpt-oss-120b") -> None:
+    def __init__(self, executor: str = _FLASH, planner: str = _Q4) -> None:
         self.executor, self.planner = executor, planner
 
     async def jcode_model(self, ctx: object) -> str:
@@ -533,21 +436,18 @@ class _Efforts:
 
 
 _LEVELS = {
-    ("flash-next", "task", "jcode.executor"): "low",
-    ("flash-next", "task", "jcode.planner"): "high",
+    ("gufo", "task", "jcode.executor"): "low",
+    ("gufo", "task", "jcode.planner"): "high",
 }
 
 
-def _coder_app(
-    rows: dict[tuple[str, str, str], str], *, store: _Store | None = None, flash: bool = True
-) -> FastAPI:
-    app = _app(models=(_FLASH, "gpt-oss-120b", "qwen3-coder-next"))
-    if flash:
+def _coder_app(rows: dict[tuple[str, str, str], str], *, store: _Store | None = None) -> FastAPI:
+    app = _app(models=(_FLASH,))
 
-        async def _load() -> str:
-            return "flash-next"
+    async def _load() -> str:
+        return "gufo"
 
-        app.state.active_engine = engine.ActiveEngine(_load, ttl_s=0.0)
+    app.state.active_engine = engine.ActiveEngine(_load, ttl_s=0.0)
     app.state.settings_store = store or _Store()
     app.state.engine_efforts = _Efforts(rows)
     return app
@@ -567,8 +467,8 @@ def _send(app: FastAPI, monkeypatch: pytest.MonkeyPatch, body: dict) -> dict:
     [
         # grok's default block is the executor; its `plan` pin is the planner. Both run on
         # Flash-Next, each at its own level (our `high` is Qwen3.8's template `xhigh`).
-        ("qwen3-coder-next", "low"),
-        ("gpt-oss-120b", "xhigh"),
+        (_FLASH, "low"),
+        (_Q4, "xhigh"),
     ],
 )
 def test_each_role_runs_on_flash_next_at_its_own_level(
@@ -584,10 +484,10 @@ def test_a_role_without_a_row_takes_the_code_tier_and_none_turns_thinking_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rows = {
-        ("flash-next", "tier", "code"): "none",
-        ("flash-next", "task", "jcode.executor"): "low",
+        ("gufo", "tier", "code"): "none",
+        ("gufo", "task", "jcode.executor"): "low",
     }
-    payload = _send(_coder_app(rows), monkeypatch, {"model": "gpt-oss-120b", "messages": []})
+    payload = _send(_coder_app(rows), monkeypatch, {"model": _Q4, "messages": []})
     assert payload["chat_template_kwargs"] == {"enable_thinking": False}
 
 
@@ -596,7 +496,7 @@ def test_the_owners_level_replaces_every_reasoning_field_grok_sent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     body = {
-        "model": "qwen3-coder-next",
+        "model": _FLASH,
         "messages": [],
         "reasoning_effort": "high",
         "reasoning": {"effort": "high"},
@@ -616,7 +516,7 @@ def test_the_owners_level_replaces_every_reasoning_field_grok_sent(
 def test_with_no_row_grok_s_own_level_goes_through_untouched(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    body = {"model": "qwen3-coder-next", "messages": [], "reasoning_effort": "medium"}
+    body = {"model": _FLASH, "messages": [], "reasoning_effort": "medium"}
     payload = _send(_coder_app({}), monkeypatch, body)
     assert payload["reasoning_effort"] == "medium" and "chat_template_kwargs" not in payload
 
@@ -626,15 +526,13 @@ def test_with_no_row_grok_s_own_level_goes_through_untouched(
     "store",
     [
         _Store(planner="same"),  # single-model: the plan subagent is the executor
-        _Store(executor="gpt-oss-120b", planner="gpt-oss-120b"),  # one model in both picks
+        _Store(executor=_Q4, planner=_Q4),  # one model in both picks
     ],
 )
 def test_single_model_code_mode_is_all_executor(
     monkeypatch: pytest.MonkeyPatch, store: _Store
 ) -> None:
-    payload = _send(
-        _coder_app(_LEVELS, store=store), monkeypatch, {"model": "gpt-oss-120b", "messages": []}
-    )
+    payload = _send(_coder_app(_LEVELS, store=store), monkeypatch, {"model": _Q4, "messages": []})
     assert payload["chat_template_kwargs"]["reasoning_effort"] == "low"
 
 
@@ -646,13 +544,6 @@ def test_a_failed_level_read_forwards_groks_own_level(monkeypatch: pytest.Monkey
 
     app = _coder_app(_LEVELS)
     app.state.engine_efforts = _Broken()
-    body = {"model": "qwen3-coder-next", "messages": [], "reasoning_effort": "medium"}
+    body = {"model": _FLASH, "messages": [], "reasoning_effort": "medium"}
     payload = _send(app, monkeypatch, body)
     assert payload["reasoning_effort"] == "medium" and "chat_template_kwargs" not in payload
-
-
-def test_on_standard_the_body_is_forwarded_byte_for_byte(monkeypatch: pytest.MonkeyPatch) -> None:
-    rows = {**_LEVELS, ("flash-next", "tier", "code"): "none"}
-    body = {"model": "gpt-oss-120b", "messages": [], "reasoning_effort": "high"}
-    payload = _send(_coder_app(rows, flash=False), monkeypatch, body)
-    assert payload == body

@@ -1,8 +1,8 @@
-"""Flash-Next F3a (docs/archive/FLASH_NEXT_ENGINE_PLAN.md): the owner engine switch and its ONE
-orchestration (jbrain.llm.engine_switch), the cross-process drain (jbrain.llm.drain), the
-nightly guard, and the remap — every `local:*` route onto Flash-Next while it serves, and a
-Flash-Next pick back to the task default while Standard serves — at every entry point. The
-supervisor, the gateway and the providers are faked; nothing touches docker or a model."""
+"""The owner engine switch and its ONE orchestration (jbrain.llm.engine_switch,
+docs/archive/FLASH_NEXT_ENGINE_PLAN.md F3a) on the one engine left, Gufo: bringing it up, its
+smoke and rollback, the cross-process drain (jbrain.llm.drain), the nightly guard, and every
+local route running on the model Gufo serves. The supervisor, the gateway and the providers are
+faked; nothing touches docker or a model."""
 
 from __future__ import annotations
 
@@ -38,16 +38,13 @@ from jbrain.llm.engine_switch import (
     SwitchRefused,
     Timings,
     reset_after_restart,
-    smoke_model,
 )
 from jbrain.llm.local_gateway import LocalGatewayClient, LocalGatewayError
-from jbrain.llm.residency import ResidencyCoordinator, ResidencyError, ResidencyWiring
+from jbrain.llm.residency import ResidencyCoordinator, ResidencyWiring
 from jbrain.llm.router import (
     LlmRouter,
-    context_window_for_spec,
     resolve_tasks,
     resolve_tiers,
-    spec_on_engine,
     warm_reasoning_effort,
 )
 from jbrain.main import create_app
@@ -56,14 +53,12 @@ from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 from tests.unit.streamed import whole_answer
 from tests.unit.test_debug_flash_next import _Gateway, _Supervisor
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
-FN = "qwen3.8-flash-next"
+FN = local_catalog.GUFO_FLASH_NEXT_ID
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
 _FAST = Timings(
     drain_s=0.0, settle_s=0.0, memory_settle_s=0.0, poll_s=0.0, gate_wait_s=0.0, engine_cache_s=0.0
 )
-_INSTALLED = ["gpt-oss-120b", "qwen3.5-4b", FN]
+_INSTALLED = [FN]
 _TERMINAL = {"done", "rolled_back", "failed"}
 
 
@@ -74,33 +69,14 @@ def _engine_loader(value: dict[str, Any]) -> Callable[[], Awaitable[engines.Engi
     return _load
 
 
+@pytest.fixture(autouse=True)
+def _serve_flash_next() -> Iterator[None]:
+    local_catalog.set_gufo_selection(FN)
+    yield
+    local_catalog.set_gufo_selection(None)
+
+
 # --- the remap: catalog + module-level helpers ----------------------------------------------
-
-
-def test_remap_for_engine_both_directions() -> None:
-    assert local_catalog.remap_for_engine("gpt-oss-120b", engines.FLASH_NEXT) == FN
-    assert local_catalog.remap_for_engine("an-operator-model", engines.FLASH_NEXT) == FN
-    assert local_catalog.remap_for_engine(FN, engines.FLASH_NEXT) == FN
-    assert local_catalog.remap_for_engine("gpt-oss-120b", engines.STANDARD) == "gpt-oss-120b"
-    # Standard has a roster, not a sole model: a Flash-Next pick has nothing to map onto.
-    assert local_catalog.remap_for_engine(FN, engines.STANDARD) is None
-    assert local_catalog.sole_model(engines.STANDARD) is None
-
-
-def test_spec_on_engine_and_the_module_level_capabilities() -> None:
-    gpt = "local:gpt-oss-120b"
-    assert spec_on_engine(gpt, engines.FLASH_NEXT, "local:test-model") == f"local:{FN}"
-    assert spec_on_engine(f"local:{FN}", engines.STANDARD, "local:test-model") == "local:test-model"
-    # Every local name runs on Flash-Next's sole model while it serves, the box default too.
-    assert spec_on_engine("local:local", engines.FLASH_NEXT, "x:y") == f"local:{FN}"
-    # Engine passed explicitly: the window and vision are those of the model that RUNS.
-    assert context_window_for_spec(gpt, engines.FLASH_NEXT) == 262144
-    assert context_window_for_spec(gpt, engines.STANDARD) == local_catalog.context_window(
-        "gpt-oss-120b"
-    )
-    settings = Settings(database_url=_DB, local_llm_enabled=True, local_models=_INSTALLED)
-    assert providers.supports_vision_for_spec(settings, gpt, engines.STANDARD) is False
-    assert providers.supports_vision_for_spec(settings, gpt, engines.FLASH_NEXT) is True
 
 
 def test_a_stored_flash_next_pick_reverse_maps_whichever_engine_serves() -> None:
@@ -155,7 +131,7 @@ def _router(
 
 @pytest.mark.asyncio
 async def test_every_local_pick_runs_on_flash_next_with_its_own_sampling_and_effort() -> None:
-    engine_now = {"engine": engines.FLASH_NEXT}
+    engine_now = {"engine": engines.GUFO}
     picks = {"agent.turn": {"spec": "local:gpt-oss-120b", "reasoning_effort": "high"}}
     router, local, _, admit = _router(engine_now, picks)
 
@@ -171,20 +147,8 @@ async def test_every_local_pick_runs_on_flash_next_with_its_own_sampling_and_eff
 
 
 @pytest.mark.asyncio
-async def test_a_non_reasoning_pick_gains_the_task_effort_on_flash_next() -> None:
-    engine_now = {"engine": engines.FLASH_NEXT}
-    router, local, _, _ = _router(engine_now, {"fact.adjudicate": {"spec": "local:qwen3-30b-a3b"}})
-    await router.complete("fact.adjudicate", system="s", user_text="u")
-    assert local.calls[-1]["model"] == FN and local.calls[-1]["reasoning_effort"] == "high"
-    engine_now["engine"] = engines.STANDARD
-    await router.complete("fact.adjudicate", system="s", user_text="u")
-    assert local.calls[-1]["model"] == "qwen3-30b-a3b"
-    assert local.calls[-1]["reasoning_effort"] is None
-
-
-@pytest.mark.asyncio
 async def test_tiers_env_pins_and_per_call_overrides_are_remapped() -> None:
-    engine_now = {"engine": engines.FLASH_NEXT}
+    engine_now = {"engine": engines.GUFO}
     router, local, _, _ = _router(
         engine_now,
         tasks={"wiki.ground": "local:qwen3.8-27b"},
@@ -199,77 +163,12 @@ async def test_tiers_env_pins_and_per_call_overrides_are_remapped() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_flash_next_pick_falls_back_to_the_task_default_while_standard_serves() -> None:
-    engine_now = {"engine": engines.STANDARD}
-    router, local, cloud, _ = _router(engine_now, {"agent.turn": {"spec": f"local:{FN}"}})
-    await router.complete("agent.turn", system="s", user_text="u")
-    assert local.calls[-1]["model"] == "local"  # the box default, its static route
-    # With a local static route, the fallback is that model, never a refusal.
-    router, local, _, _ = _router(
-        engine_now,
-        {"agent.turn": {"spec": f"local:{FN}"}},
-        tasks={"agent.turn": "local:gpt-oss-120b"},
-    )
-    await router.complete("agent.turn", system="s", user_text="u")
-    assert local.calls[-1]["model"] == "gpt-oss-120b"
-    # Static route also Flash-Next: left for residency to refuse with the sentence.
-    router, local, _, admit = _router(engine_now, tasks={"agent.turn": f"local:{FN}"})
-    await router.complete("agent.turn", system="s", user_text="u")
-    assert admit.calls == [FN]
-
-
-@pytest.mark.asyncio
-async def test_the_warm_keepers_target_and_the_followed_title_move_to_flash_next() -> None:
-    engine_now = {"engine": engines.FLASH_NEXT}
-    router, local, _, _ = _router(engine_now, {"agent.turn": {"spec": "local:gpt-oss-120b"}})
-    assert await router.primary_local_served_model() == FN
-    await router.complete("research.title", system="s", user_text="u")
-    assert local.calls[-1]["model"] == FN
-    engine_now["engine"] = engines.STANDARD
-    assert await router.primary_local_served_model() == "gpt-oss-120b"
-
-
-@pytest.mark.asyncio
 async def test_window_vision_and_effective_spec_follow_the_remap() -> None:
-    engine_now = {"engine": engines.FLASH_NEXT}
+    engine_now = {"engine": engines.GUFO}
     router, _, _, _ = _router(engine_now, {"agent.turn": {"spec": "local:gpt-oss-120b"}})
     assert await router.context_window("agent.turn") == 262144
     assert await router.supports_vision("agent.turn") is True
     assert await router.effective_spec("agent.turn") == ("local", FN)
-
-
-@pytest.mark.asyncio
-async def test_a_local_call_held_at_the_gate_resolves_again_after_the_switch() -> None:
-    engine_now = {"engine": engines.STANDARD}
-
-    async def gate() -> bool:
-        engine_now["engine"] = engines.FLASH_NEXT  # the switch lands while the call waits
-        return True
-
-    router, local, _, _ = _router(
-        engine_now, {"agent.turn": {"spec": "local:gpt-oss-120b"}}, gate=gate
-    )
-    turn = await router.converse("agent.turn", system="s", messages=[])
-    assert turn is not None and local.converse_calls[-1]["model"] == FN
-
-
-@pytest.mark.asyncio
-async def test_a_closed_gate_refuses_local_calls() -> None:
-    async def closed() -> bool:
-        raise drain.LocalAdmissionClosedError("switching")
-
-    engine_now = {"engine": engines.STANDARD}
-    router, local, cloud, _ = _router(
-        engine_now, {"agent.turn": {"spec": "local:gpt-oss-120b"}}, gate=closed
-    )
-    with pytest.raises(ResidencyError):
-        await router.complete("agent.turn", system="s", user_text="u")
-    with pytest.raises(ResidencyError):
-        await router.complete("fact.adjudicate", system="s", user_text="u")
-    assert local.calls == [] and cloud.calls == []
-
-
-# --- residency -----------------------------------------------------------------------------
 
 
 def _coord(
@@ -293,22 +192,8 @@ async def test_residency_never_evicts_flash_next_for_an_old_name(
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (128.0, 90.0)
     )
     gw = FakeLocalGateway(running={FN})
-    await _coord({"engine": engines.FLASH_NEXT}, gw).ensure_room("gpt-oss-120b")
+    await _coord({"engine": engines.GUFO}, gw).ensure_room("gpt-oss-120b")
     assert gw.unloaded == [] and gw.loaded == []
-
-
-@pytest.mark.asyncio
-async def test_residency_waits_at_the_gate_before_any_eviction() -> None:
-    async def closed() -> bool:
-        raise drain.LocalAdmissionClosedError("switching")
-
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
-    coord = _coord({"engine": engines.STANDARD}, gw, closed)
-    with pytest.raises(drain.LocalAdmissionClosedError):
-        await coord.ensure_room("qwen3.5-4b")
-    with pytest.raises(drain.LocalAdmissionClosedError):
-        await coord.free_room("qwen3.5-4b")
-    assert gw.unloaded == []
 
 
 @pytest.mark.asyncio
@@ -318,29 +203,10 @@ async def test_restore_puts_flash_next_back_in_place_of_a_displaced_standard_mod
     monkeypatch.setattr(
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (128.0, 0.0)
     )
-    coord = _coord({"engine": engines.FLASH_NEXT}, FakeLocalGateway())
+    coord = _coord({"engine": engines.GUFO}, FakeLocalGateway())
     coord._displaced.add("gpt-oss-120b")
     plan = await coord._restore_plan({"gpt-oss-120b"}, 0.15, {}, {})
     assert plan == [FN] and coord._displaced == {FN}
-
-
-@pytest.mark.asyncio
-async def test_a_restore_during_a_drain_is_skipped_and_rearmed(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def closed() -> bool:
-        raise drain.LocalAdmissionClosedError("switching")
-
-    gw = FakeLocalGateway()
-    coord = _coord({"engine": engines.STANDARD}, gw, closed)
-    coord._displaced.add("gpt-oss-120b")
-    rearmed: list[bool] = []
-    monkeypatch.setattr(coord, "_rearm_restore", lambda: rearmed.append(True))
-    await coord._restore()
-    assert rearmed == [True] and gw.loaded == []
-
-
-# --- the admission gate --------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -479,6 +345,8 @@ def _deps(
     store: FakeSettingsStore,
     **kw: Any,
 ) -> SwitchDeps:
+    # The store stamps its Gufo pick on every effective read: Flash-Next, as the fixture's.
+    store.values.setdefault("llm_local_gufo_model", FN)
     return SwitchDeps(
         supervisor=sup,
         gateway=gw,  # type: ignore[arg-type]
@@ -510,40 +378,37 @@ async def _run(sw: EngineSwitcher, deps: SwitchDeps, target: engines.Engine, **k
 
 @pytest.mark.asyncio
 async def test_happy_path_switches_and_writes_a_box_event(recorded: list) -> None:
-    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    sup = _Sup({"gufo": "exited"})
     gw = FakeLocalGateway(running={"gpt-oss-120b"})
     store = FakeSettingsStore()
-    status = await _run(EngineSwitcher(_FAST), _deps(sup, gw, store), engines.FLASH_NEXT)
+    status = await _run(EngineSwitcher(_FAST), _deps(sup, gw, store), engines.GUFO)
 
     assert status["stage"] == "done" and status["reason"] is None
-    assert sup.events == ["stop local-llm", "start flash-next"]
+    assert sup.events == ["start gufo"]
     assert gw.unloaded == ["gpt-oss-120b"] and gw.loaded == [FN]
     assert gw.probed == [f"text {FN}", f"tool {FN}", f"image {FN}"]
-    assert store.values["llm_local_engine"] == "flash-next"
-    assert store.values["llm_local_engine_effective"] == "flash-next"
+    assert store.values["llm_local_engine"] == "gufo"
+    assert store.values["llm_local_engine_effective"] == "gufo"
     assert store.values["llm_local_admission"] == drain.OPEN_ROW
     assert status == store.values["llm_local_engine_switch"]
-    assert recorded == [
-        (box_events.ENGINE_SWITCH, "flash-next", "switched from standard to flash-next", "ok")
-    ]
+    assert recorded == [(box_events.ENGINE_SWITCH, "gufo", "switched from gufo to gufo", "ok")]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("probe", ["text", "tool", "image"])
 async def test_a_failed_smoke_probe_rolls_back(recorded: list, probe: str) -> None:
-    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    sup = _Sup({"gufo": "exited"})
     gw = FakeLocalGateway(running={"gpt-oss-120b"})
     gw.fail_probes = {probe}  # type: ignore[attr-defined]
     store = FakeSettingsStore()
-    status = await _run(EngineSwitcher(_FAST), _deps(sup, gw, store), engines.FLASH_NEXT)
+    status = await _run(EngineSwitcher(_FAST), _deps(sup, gw, store), engines.GUFO)
 
     assert status["stage"] == "rolled_back"
     assert f"smoke test failed: {probe} probe" in status["reason"]
-    assert "standard was put back" in status["reason"]
-    assert sup.events[-2:] == ["stop flash-next", "start local-llm"]
+    assert "none was put back" in status["reason"]
+    assert sup.events == ["start gufo", "stop gufo"]
     assert FN in gw.unloaded  # released through the client before the stop
     assert "llm_local_engine" not in store.values
-    assert store.values["llm_local_engine_effective"] == "standard"
     assert store.values["llm_local_admission"] == drain.OPEN_ROW
     assert recorded[-1][3] == "failed" and "rolled back" in str(recorded[-1][2])
     assert {s["probe"]: s["ok"] for s in status["smoke"]}[probe] is False
@@ -552,43 +417,43 @@ async def test_a_failed_smoke_probe_rolls_back(recorded: list, probe: str) -> No
 @pytest.mark.asyncio
 async def test_an_injected_smoke_fault_rolls_back_after_the_probes_pass() -> None:
     # The debug route's `fail_smoke`: proves the rollback from the console on a healthy box.
-    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    sup = _Sup({"gufo": "exited"})
     gw = FakeLocalGateway(running={"gpt-oss-120b"})
     store = FakeSettingsStore()
     sw = EngineSwitcher(_FAST)
-    status = await _run(sw, _deps(sup, gw, store), engines.FLASH_NEXT, fail_smoke=True)
+    status = await _run(sw, _deps(sup, gw, store), engines.GUFO, fail_smoke=True)
     assert status["stage"] == "rolled_back" and "fail_smoke" in status["reason"]
     assert [s["ok"] for s in status["smoke"]] == [True, True, True, False]
-    assert sup.events[-2:] == ["stop flash-next", "start local-llm"]
+    assert sup.events[-2:] == ["start gufo", "stop gufo"]
     # The fault is one run's: the next switch smokes for real.
-    status = await _run(sw, _deps(sup, gw, store), engines.FLASH_NEXT)
+    status = await _run(sw, _deps(sup, gw, store), engines.GUFO)
     assert status["stage"] == "done"
 
 
 @pytest.mark.asyncio
 async def test_a_smoke_fault_with_nothing_to_smoke_says_so() -> None:
     # A console run meant to prove the rollback must not read as a plain pass.
-    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    sup = _Sup({"gufo": "exited"})
     store = FakeSettingsStore()
     sw = EngineSwitcher(_FAST)
-    status = await _run(sw, _deps(sup, None, store), engines.FLASH_NEXT, fail_smoke=True)
+    status = await _run(sw, _deps(sup, None, store), engines.GUFO, fail_smoke=True)
     assert status["stage"] == "done"
     assert "fail_smoke had no effect: no smoke test ran" in status["notes"]
 
 
 @pytest.mark.asyncio
 async def test_a_failed_load_rolls_back() -> None:
-    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    sup = _Sup({"gufo": "exited"})
     gw = FakeLocalGateway(running={"gpt-oss-120b"}, fail_load=True)
     store = FakeSettingsStore()
-    status = await _run(EngineSwitcher(_FAST), _deps(sup, gw, store), engines.FLASH_NEXT)
+    status = await _run(EngineSwitcher(_FAST), _deps(sup, gw, store), engines.GUFO)
     assert status["stage"] == "rolled_back" and "did not load" in status["reason"]
-    assert sup.state["local-llm"] == "running" and sup.state["flash-next"] == "exited"
+    assert sup.state["gufo"] == "exited"
 
 
 @pytest.mark.asyncio
 async def test_the_drain_waits_for_in_flight_calls_and_holds_admission_closed() -> None:
-    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    sup = _Sup({"gufo": "exited"})
     store = FakeSettingsStore()
     seen: list[object] = []
 
@@ -605,7 +470,7 @@ async def test_the_drain_waits_for_in_flight_calls_and_holds_admission_closed() 
     timings = Timings(
         drain_s=60, settle_s=0, memory_settle_s=0, poll_s=0, gate_wait_s=0, engine_cache_s=0
     )
-    status = await _run(EngineSwitcher(timings), _deps(sup, gw, store), engines.FLASH_NEXT)
+    status = await _run(EngineSwitcher(timings), _deps(sup, gw, store), engines.GUFO)
 
     assert status["stage"] == "done" and gw.polls == 3
     assert all(drain.closure_from(row, time.time()) is not None for row in seen)
@@ -615,12 +480,10 @@ async def test_the_drain_waits_for_in_flight_calls_and_holds_admission_closed() 
 
 @pytest.mark.asyncio
 async def test_the_drain_is_bounded_then_proceeds() -> None:
-    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    sup = _Sup({"gufo": "exited"})
     gw = FakeLocalGateway(running={"gpt-oss-120b"})
     gw.busy_slots = {"gpt-oss-120b"}  # type: ignore[attr-defined]
-    status = await _run(
-        EngineSwitcher(_FAST), _deps(sup, gw, FakeSettingsStore()), engines.FLASH_NEXT
-    )
+    status = await _run(EngineSwitcher(_FAST), _deps(sup, gw, FakeSettingsStore()), engines.GUFO)
     assert status["stage"] == "done"
     assert any("drain timed out" in n and "gpt-oss-120b" in n for n in status["notes"])
 
@@ -647,12 +510,12 @@ async def test_memory_settles_before_the_start_or_says_it_did_not() -> None:
     async def falling() -> float | None:
         return next(readings)
 
-    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    sup = _Sup({"gufo": "exited"})
     timings = Timings(
         drain_s=0, settle_s=0, memory_settle_s=60, poll_s=0, gate_wait_s=0, engine_cache_s=0
     )
     deps = _deps(sup, FakeLocalGateway(), FakeSettingsStore(), memory_used_gb=falling)
-    status = await _run(EngineSwitcher(timings), deps, engines.FLASH_NEXT)
+    status = await _run(EngineSwitcher(timings), deps, engines.GUFO)
     assert status["stage"] == "done" and not status["notes"]
 
     moving = iter([60.0, 50.0, 40.0])
@@ -660,9 +523,9 @@ async def test_memory_settles_before_the_start_or_says_it_did_not() -> None:
     async def still_moving() -> float | None:
         return next(moving)
 
-    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    sup = _Sup({"gufo": "exited"})
     deps = _deps(sup, FakeLocalGateway(), FakeSettingsStore(), memory_used_gb=still_moving)
-    status = await _run(EngineSwitcher(_FAST), deps, engines.FLASH_NEXT)
+    status = await _run(EngineSwitcher(_FAST), deps, engines.GUFO)
     assert any("still moving" in n for n in status["notes"])
 
 
@@ -671,17 +534,17 @@ async def test_the_nightly_guard_refuses_unless_forced() -> None:
     async def nightly() -> str | None:
         return "the scheduled wiki_build run fires in 12 min"
 
-    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    sup = _Sup({"gufo": "exited"})
     store = FakeSettingsStore()
     deps = _deps(sup, FakeLocalGateway(), store, quiet_guard=nightly)
     sw = EngineSwitcher(_FAST)
     with pytest.raises(SwitchRefused) as exc:
-        await sw.begin(deps, engines.FLASH_NEXT, source="owner")
+        await sw.begin(deps, engines.GUFO, source="owner")
     assert (
         exc.value.status == 409 and "wiki_build" in exc.value.detail and "force" in exc.value.detail
     )
     assert sup.events == [] and "llm_local_admission" not in store.values
-    status = await _run(sw, deps, engines.FLASH_NEXT, force=True)
+    status = await _run(sw, deps, engines.GUFO, force=True)
     assert status["stage"] == "done" and status["force"] is True
 
 
@@ -689,53 +552,29 @@ async def test_the_nightly_guard_refuses_unless_forced() -> None:
 async def test_refusals_touch_nothing() -> None:
     store = FakeSettingsStore()
     sw = EngineSwitcher(_FAST)
-    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    sup = _Sup({"gufo": "exited"})
     sup.busy = "update"
     with pytest.raises(SwitchRefused, match="update"):
-        await sw.begin(_deps(sup, FakeLocalGateway(), store), engines.FLASH_NEXT, source="owner")
-    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+        await sw.begin(_deps(sup, FakeLocalGateway(), store), engines.GUFO, source="owner")
+    sup = _Sup({"gufo": "exited"})
     with pytest.raises(SwitchRefused, match="weights are not installed"):
         await sw.begin(
             _deps(sup, FakeLocalGateway(), store, local_models=["gpt-oss-120b"]),
-            engines.FLASH_NEXT,
+            engines.GUFO,
             source="owner",
         )
     sup.unreachable = True
     with pytest.raises(SwitchRefused) as exc:
-        await sw.begin(_deps(sup, FakeLocalGateway(), store), engines.FLASH_NEXT, source="owner")
+        await sw.begin(_deps(sup, FakeLocalGateway(), store), engines.GUFO, source="owner")
     assert exc.value.status == 502
     assert sup.events == [] and not sw.busy and "llm_local_admission" not in store.values
-
-
-@pytest.mark.asyncio
-async def test_a_second_switch_while_one_runs_is_a_409() -> None:
-    release = asyncio.Event()
-
-    class _SlowLoad(FakeLocalGateway):
-        async def load(self, served_model: str, **kw: Any) -> None:
-            await release.wait()
-            await super().load(served_model)
-
-    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
-    deps = _deps(sup, _SlowLoad(), FakeSettingsStore())
-    sw = EngineSwitcher(_FAST)
-    first = await sw.begin(deps, engines.FLASH_NEXT, source="owner")
-    for _ in range(20):
-        await asyncio.sleep(0)
-    with pytest.raises(SwitchRefused, match="already in progress"):
-        await sw.begin(deps, engines.STANDARD, source="debug")
-    live = await sw.status(deps)
-    assert live is not None and live["id"] == first["id"] and live["stage"] == "loading"
-    release.set()
-    await sw.wait()
-    assert not sw.busy
 
 
 @pytest.mark.asyncio
 async def test_a_crash_inside_the_switch_fails_it_and_reopens_admission(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    sup = _Sup({"gufo": "exited"})
     store = FakeSettingsStore()
     sw = EngineSwitcher(_FAST)
 
@@ -743,31 +582,9 @@ async def test_a_crash_inside_the_switch_fails_it_and_reopens_admission(
         raise RuntimeError("boom")
 
     monkeypatch.setattr(sw, "_unload_resident", boom)
-    status = await _run(sw, _deps(sup, FakeLocalGateway(), store), engines.FLASH_NEXT)
+    status = await _run(sw, _deps(sup, FakeLocalGateway(), store), engines.GUFO)
     assert status["stage"] == "failed" and "crashed" in status["reason"]
     assert store.values["llm_local_admission"] == drain.OPEN_ROW and not sw.busy
-
-
-@pytest.mark.asyncio
-async def test_a_switch_with_nothing_installed_on_standard_skips_the_smoke() -> None:
-    sup = _Sup({"local-llm": "exited", "flash-next": "running"})
-    store = FakeSettingsStore()
-    status = await _run(
-        EngineSwitcher(_FAST),
-        _deps(sup, FakeLocalGateway(), store, local_models=[FN]),
-        engines.STANDARD,
-    )
-    assert status["stage"] == "done" and "smoke test skipped" in status["notes"][0]
-
-
-def test_smoke_model_choice() -> None:
-    flash = smoke_model(engines.FLASH_NEXT, _INSTALLED, None)
-    assert flash is not None and flash.id == FN
-    assert smoke_model(engines.FLASH_NEXT, ["gpt-oss-120b"], None) is None
-    primary = smoke_model(engines.STANDARD, _INSTALLED, "gpt-oss-120b")
-    assert primary is not None and primary.id == "gpt-oss-120b"
-    smallest = smoke_model(engines.STANDARD, _INSTALLED, None)
-    assert smallest is not None and smallest.id == "qwen3.5-4b"
 
 
 @pytest.mark.asyncio
@@ -788,7 +605,7 @@ async def test_a_restart_reopens_admission_and_marks_an_unfinished_switch() -> N
 @pytest.mark.asyncio
 async def test_a_restart_releases_the_dead_switchs_supervisor_hold() -> None:
     store = FakeSettingsStore()
-    sup = _Sup({"local-llm": "exited", "flash-next": "exited"})
+    sup = _Sup({"gufo": "exited"})
     await store.set_llm_local_engine_switch(None, {"id": "abc123", "stage": "loading"})
     await reset_after_restart(store, None, sup)  # type: ignore[arg-type]
     assert sup.released == ["abc123"]
@@ -815,10 +632,10 @@ async def test_the_hold_is_short_and_kept_alive_by_a_heartbeat() -> None:
             await release.wait()
             await super().load(served_model)
 
-    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
+    sup = _Sup({"gufo": "exited"})
     sw = EngineSwitcher(dataclasses.replace(_FAST, hold_ttl_s=4.0))
     deps = _deps(sup, _SlowLoad(), FakeSettingsStore())
-    await sw.begin(deps, engines.FLASH_NEXT, source="owner")
+    await sw.begin(deps, engines.GUFO, source="owner")
     assert sup.holds[0][1] == 4.0  # never the 30-minute admission deadline
     renewals = len(sup.holds)
     await asyncio.sleep(1.3)  # one heartbeat interval (ttl / 4, floored at 1 s)
@@ -887,11 +704,11 @@ def owner_box(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple
     events: list[str] = []
     with TestClient(app) as client:
         app.state.auth_repo = repo
-        app.state.settings_store = FakeSettingsStore()
-        app.state.local_gateway = _Gateway(events, {"gpt-oss-120b"})
-        app.state.supervisor_client = _Supervisor(
-            events, {"api": "running", "local-llm": "running", "flash-next": "exited"}
-        )
+        store = FakeSettingsStore()
+        store.values["llm_local_gufo_model"] = FN
+        app.state.settings_store = store
+        app.state.local_gateway = _Gateway(events, set())
+        app.state.supervisor_client = _Supervisor(events, {"api": "running", "gufo": "exited"})
         app.state.gpu_probe = None
         app.state.residency = None
         app.state.engine_switcher = EngineSwitcher(_FAST)
@@ -934,55 +751,39 @@ def _poll(client: TestClient, switch_id: str) -> dict[str, Any]:
 def test_a_switch_onto_gufo_needs_its_container_and_weights_then_runs(
     owner_box: tuple[TestClient, Any],
 ) -> None:
-    """Gufo is selectable once G2 landed, but only a provisioned engine with its weights
-    installed may be started: each missing piece is refused before anything moves."""
+    """Only a provisioned engine with its weights installed may be started: each missing piece
+    is refused before anything moves."""
     client, app = owner_box
     sup = app.state.supervisor_client
+    del sup.states["gufo"]
     resp = client.post("/api/settings/llm/engine", json={"engine": "gufo"})
     assert resp.status_code == 409 and "not provisioned" in resp.json()["detail"]
 
     sup.states["gufo"] = "exited"
+    app.state.settings.local_models = []
     resp = client.post("/api/settings/llm/engine", json={"engine": "gufo"})
-    assert resp.status_code == 409 and "qwen4-35b-a3b-q8e-gufo" in resp.json()["detail"]
-    assert sup.states == {
-        "api": "running",
-        "local-llm": "running",
-        "flash-next": "exited",
-        "gufo": "exited",
-    }
+    assert resp.status_code == 409 and FN in resp.json()["detail"]
+    assert sup.states == {"api": "running", "gufo": "exited"}
 
-    app.state.settings.local_models = [
-        *_INSTALLED,
-        "qwen4-35b-a3b-q8e",
-        "qwen4-35b-a3b-q8e-gufo",
-    ]
+    app.state.settings.local_models = list(_INSTALLED)
     resp = client.post("/api/settings/llm/engine", json={"engine": "gufo"})
-    assert resp.status_code == 202
+    assert resp.status_code == 202 and resp.json()["source"] == "owner"
     body = _poll(client, resp.json()["id"])
     assert body["switch"]["stage"] == "done" and body["effective"] == "gufo"
     assert body["running"] == ["gufo"] and sup.violations == []
 
 
-def test_owner_switch_end_to_end(owner_box: tuple[TestClient, Any]) -> None:
-    client, app = owner_box
+def test_the_engine_card_before_any_switch(owner_box: tuple[TestClient, Any]) -> None:
+    client, _ = owner_box
     before = client.get("/api/settings/llm/engine").json()
-    # The engine card reports Gufo alone, whatever the switch machinery is tested against.
-    assert before["effective"] == "standard" and before["installed"] == {"gufo": False}
+    assert before["effective"] == "gufo" and before["installed"] == {"gufo": True}
     assert before["switch"] is None and before["admission"]["closed"] is False
     assert before["memory"]["gtt_used_gb"] is None and before["guard"] is None
-
-    resp = client.post("/api/settings/llm/engine", json={"engine": "flash-next"})
-    assert resp.status_code == 202 and resp.json()["source"] == "owner"
-    body = _poll(client, resp.json()["id"])
-    assert body["switch"]["stage"] == "done" and body["effective"] == "flash-next"
-    assert app.state.supervisor_client.violations == []
 
 
 def test_the_owner_route_cannot_inject_a_smoke_fault(owner_box: tuple[TestClient, Any]) -> None:
     client, app = owner_box
-    resp = client.post(
-        "/api/settings/llm/engine", json={"engine": "flash-next", "fail_smoke": True}
-    )
+    resp = client.post("/api/settings/llm/engine", json={"engine": "gufo", "fail_smoke": True})
     assert resp.status_code == 422
     assert app.state.supervisor_client.violations == []
 
@@ -997,9 +798,9 @@ def test_owner_switch_respects_the_nightly_guard_and_force(
 
     monkeypatch.setattr(engine_api, "quiet_window_guard", nightly)
     assert client.get("/api/settings/llm/engine").json()["guard"].endswith("is executing")
-    resp = client.post("/api/settings/llm/engine", json={"engine": "flash-next"})
+    resp = client.post("/api/settings/llm/engine", json={"engine": "gufo"})
     assert resp.status_code == 409 and "nightly_sweep" in resp.json()["detail"]
-    resp = client.post("/api/settings/llm/engine", json={"engine": "flash-next", "force": True})
+    resp = client.post("/api/settings/llm/engine", json={"engine": "gufo", "force": True})
     assert resp.status_code == 202
     assert _poll(client, resp.json()["id"])["switch"]["force"] is True
 
@@ -1030,8 +831,8 @@ async def test_admission_reopens_only_after_other_processes_engine_caches_expire
         sleep=_sleep,
         clock=lambda: clock["t"],
     )
-    sup = _Sup({"local-llm": "running", "flash-next": "exited"})
-    status = await _run(sw, _deps(sup, FakeLocalGateway(), store), engines.FLASH_NEXT)
+    sup = _Sup({"gufo": "exited"})
+    status = await _run(sw, _deps(sup, FakeLocalGateway(), store), engines.GUFO)
     assert status["stage"] == "done" and 5 in slept
     assert store.values["llm_local_admission"] == drain.OPEN_ROW
 
@@ -1056,37 +857,21 @@ def test_owner_read_reports_device_memory(owner_box: tuple[TestClient, Any]) -> 
 def test_snapshot_marks_loadable_and_the_remap(owner_box: tuple[TestClient, Any]) -> None:
     client, app = owner_box
     store: FakeSettingsStore = app.state.settings_store
+    app.state.settings.local_models = [FN, local_catalog.GUFO_QWEN4_Q8_ID]
     store.values["llm_task_overrides"] = {
         "agent.turn": {"spec": "local:gpt-oss-120b", "reasoning_effort": "low"},
-        "wiki.rewrite": {"spec": f"local:{FN}", "reasoning_effort": "low"},
     }
     body = client.get("/api/settings/llm").json()
     models = {m["id"]: m for m in body["local_models"]}
-    assert models["gpt-oss-120b"]["loadable_now"] is True
-    assert models[FN]["loadable_now"] is False
-    blocked = "Runs on the Pooled engine — switch engines to load it"
-    assert models[FN]["blocked_reason"] == blocked
-    assert models["llama-3.3-70b"]["blocked_reason"].startswith("Not installed")
-    tasks = {t["id"]: t for t in body["tasks"]}
-    assert tasks["agent.turn"]["remapped"] is False
-    assert tasks["agent.turn"]["effective_spec"] == "local:gpt-oss-120b"
-    assert tasks["wiki.rewrite"]["remapped"] is True
-    assert tasks["wiki.rewrite"]["effective_spec"] == "local:gpt-oss-120b"
-    assert tasks["wiki.rewrite"]["remap_note"] == "→ task default (Pooled is off)"
-    # The Load button's 409 carries the snapshot's own sentence.
-    resp = client.post(f"/api/settings/llm/local-models/{FN}/load")
-    assert resp.status_code == 409 and resp.json()["detail"] == blocked
-
-    store.values["llm_local_engine_effective"] = "flash-next"
-    body = client.get("/api/settings/llm").json()
-    models = {m["id"]: m for m in body["local_models"]}
     assert models[FN]["loadable_now"] is True
-    assert models["gpt-oss-120b"]["blocked_reason"] == (
-        "Runs on the Standard engine — switch engines to load it"
-    )
+    # The engine serves one model: another installed one is refused with the reason.
+    other = models[local_catalog.GUFO_QWEN4_Q8_ID]
+    assert other["loadable_now"] is False and other["blocked_reason"]
+    resp = client.post(f"/api/settings/llm/local-models/{local_catalog.GUFO_QWEN4_Q8_ID}/load")
+    assert resp.status_code == 409 and resp.json()["detail"] == other["blocked_reason"]
+    # A stored pick naming a retired model runs on the served one.
     tasks = {t["id"]: t for t in body["tasks"]}
     assert tasks["agent.turn"]["effective_spec"] == f"local:{FN}"
-    assert tasks["agent.turn"]["remap_note"] == "→ Pooled (engine active)"
     assert tasks["fact.adjudicate"]["effective_spec"] == f"local:{FN}"  # follows the chat model
 
     store.values["llm_local_admission"] = drain.closed_row("s", ttl_s=600, now=time.time())
@@ -1100,9 +885,6 @@ def test_chat_capabilities_describe_the_model_that_runs(
     client, app = owner_box
     store: FakeSettingsStore = app.state.settings_store
     store.values["llm_task_overrides"] = {"agent.turn": {"spec": "local:gpt-oss-120b"}}
-    caps = client.get("/api/chat/capabilities").json()
-    assert caps["supports_vision"] is False
-    store.values["llm_local_engine_effective"] = "flash-next"
     caps = client.get("/api/chat/capabilities").json()
     assert caps["supports_vision"] is True and caps["context_window"] == 262144
 
@@ -1159,7 +941,7 @@ def _jcode_app(engine_now: dict[str, Any], sent: dict[str, Any]) -> TestClient:
 
 def test_jcode_proxy_remaps_a_stale_name_onto_flash_next() -> None:
     sent: dict[str, Any] = {}
-    client = _jcode_app({"engine": engines.FLASH_NEXT}, sent)
+    client = _jcode_app({"engine": engines.GUFO}, sent)
     resp = client.post(
         "/api/jcode/llm/v1/chat/completions",
         headers={"Authorization": "Bearer t"},
@@ -1167,20 +949,6 @@ def test_jcode_proxy_remaps_a_stale_name_onto_flash_next() -> None:
     )
     assert resp.status_code == 200
     assert sent["payload"]["model"] == FN and sent["admitted"] == [FN]
-
-
-def test_jcode_proxy_falls_back_from_flash_next_to_the_configured_model() -> None:
-    sent: dict[str, Any] = {}
-    client = _jcode_app({"engine": engines.STANDARD}, sent)
-    resp = client.post(
-        "/api/jcode/llm/v1/chat/completions",
-        headers={"Authorization": "Bearer t"},
-        json={"model": FN, "messages": []},
-    )
-    assert resp.status_code == 200 and sent["payload"]["model"] == "gpt-oss-120b"
-
-
-# --- the gateway's smoke probes ------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -1214,16 +982,14 @@ def _sw() -> EngineSwitcher:
     return EngineSwitcher(_FAST)
 
 
-def _standard_up() -> _Sup:
-    return _Sup({"local-llm": "running", "flash-next": "exited"})
+def _gufo_down() -> _Sup:
+    return _Sup({"gufo": "exited"})
 
 
 @pytest.mark.asyncio
 async def test_the_switch_holds_the_supervisor_and_its_own_start_carries_the_id() -> None:
-    sup = _standard_up()
-    status = await _run(
-        _sw(), _deps(sup, FakeLocalGateway(), FakeSettingsStore()), engines.FLASH_NEXT
-    )
+    sup = _gufo_down()
+    status = await _run(_sw(), _deps(sup, FakeLocalGateway(), FakeSettingsStore()), engines.GUFO)
     assert status["stage"] == "done"
     held_ids = {h[0] for h in sup.holds}
     assert held_ids == {status["id"]} and len(sup.holds) >= 5  # taken, then renewed per stage
@@ -1235,156 +1001,76 @@ async def test_the_switch_holds_the_supervisor_and_its_own_start_carries_the_id(
 async def test_a_refused_hold_refuses_the_switch_and_touches_nothing() -> None:
     store = FakeSettingsStore()
     for answer, code in (("refused", 409), ("error", 502)):
-        sup = _standard_up()
+        sup = _gufo_down()
         sup.hold_answer = answer
         sw = _sw()
         with pytest.raises(SwitchRefused) as exc:
-            await sw.begin(_deps(sup, FakeLocalGateway(), store), engines.FLASH_NEXT, source="o")
+            await sw.begin(_deps(sup, FakeLocalGateway(), store), engines.GUFO, source="o")
         assert exc.value.status == code and not sw.busy
         assert sup.events == [] and "llm_local_admission" not in store.values
 
 
 @pytest.mark.asyncio
 async def test_an_older_supervisor_without_the_hold_still_switches_and_says_so() -> None:
-    sup = _standard_up()
+    sup = _gufo_down()
     sup.hold_answer = "missing"
-    status = await _run(
-        _sw(), _deps(sup, FakeLocalGateway(), FakeSettingsStore()), engines.FLASH_NEXT
-    )
+    status = await _run(_sw(), _deps(sup, FakeLocalGateway(), FakeSettingsStore()), engines.GUFO)
     assert status["stage"] == "done"
     assert any("predates the switch hold" in n for n in status["notes"])
 
 
 @pytest.mark.asyncio
 async def test_a_oneshot_that_appears_mid_switch_stops_the_start(recorded: list) -> None:
-    sup = _standard_up()
+    sup = _gufo_down()
     sup.busy_after_preflight = "update"
     store = FakeSettingsStore()
-    status = await _run(_sw(), _deps(sup, FakeLocalGateway(), store), engines.FLASH_NEXT)
-    assert status["stage"] == "failed"
+    status = await _run(_sw(), _deps(sup, FakeLocalGateway(), store), engines.GUFO)
+    assert status["stage"] == "rolled_back"
     assert "update one-shot started" in status["reason"] and "NOT started" in status["reason"]
-    assert "start flash-next" not in sup.events
-    # Nothing is up and the update owns the box: said plainly, and recorded.
-    assert "NO local engine is up" in status["reason"]
-    assert store.values["llm_local_engine_effective"] == "standard"
+    assert "start gufo" not in sup.events
+    # Nothing was up before and nothing is now: said plainly, and recorded.
+    assert "none was put back" in status["reason"]
     assert recorded[-1][3] == "failed"
 
 
 @pytest.mark.asyncio
-async def test_an_unconfirmed_stop_is_reissued_and_what_is_up_is_recorded() -> None:
-    sup = _standard_up()
-    sup.stuck.add("local-llm")
-    store = FakeSettingsStore()
-    status = await _run(_sw(), _deps(sup, FakeLocalGateway(), store), engines.FLASH_NEXT)
-    assert status["stage"] == "failed"
-    assert sup.events == ["stop local-llm", "stop local-llm"]
-    assert (
-        "local-llm did not stop" in status["reason"] and "standard is serving" in status["reason"]
-    )
-    assert store.values["llm_local_engine_effective"] == "standard"
-
-
-@pytest.mark.asyncio
-async def test_a_refused_stop_of_the_other_engine_starts_nothing() -> None:
-    sup = _standard_up()
-    sup.stop_error.add("local-llm")
-    status = await _run(
-        _sw(), _deps(sup, FakeLocalGateway(), FakeSettingsStore()), engines.FLASH_NEXT
-    )
-    assert status["stage"] == "failed" and "start flash-next" not in sup.events
-
-
-@pytest.mark.asyncio
-async def test_a_stop_that_takes_but_never_confirms_with_nothing_up_puts_previous_back() -> None:
-    """The stop is refused and /status was unreadable while waiting, then shows it down:
-    the previous engine is restarted once it is confirmed down."""
-    sup = _standard_up()
-    sup.stop_error.add("local-llm")
-    sup.state["local-llm"] = "running"
-    reads = {"n": 0}
-    real_states = sup.states
-
-    async def flaky_states() -> dict[str, str]:
-        reads["n"] += 1
-        if reads["n"] == 4:  # after both stop attempts gave up, it has gone down
-            sup.state["local-llm"] = "exited"
-        if 2 <= reads["n"] < 4:
-            raise SupervisorError("no route")
-        return await real_states()
-
-    sup.states = flaky_states  # type: ignore[method-assign]
-    store = FakeSettingsStore()
-    status = await _run(_sw(), _deps(sup, FakeLocalGateway(), store), engines.FLASH_NEXT)
-    assert status["stage"] == "rolled_back" and "standard was put back" in status["reason"]
-    assert (
-        sup.events[-1] == "start local-llm"
-        and store.values["llm_local_engine_effective"] == "standard"
-    )
-
-
-@pytest.mark.asyncio
 async def test_rollback_with_the_target_not_confirmed_down_restores_nothing() -> None:
-    sup = _standard_up()
+    sup = _gufo_down()
     gw = FakeLocalGateway(fail_load=True)
-    sup.stuck.add("flash-next")
+    sup.stuck.add("gufo")
     store = FakeSettingsStore()
-    status = await _run(_sw(), _deps(sup, gw, store), engines.FLASH_NEXT)
+    status = await _run(_sw(), _deps(sup, gw, store), engines.GUFO)
     assert status["stage"] == "failed" and "nothing was restored" in status["reason"]
-    assert "start local-llm" not in sup.events
-    assert store.values["llm_local_engine_effective"] == "flash-next"  # what IS up
+    assert store.values["llm_local_engine_effective"] == "gufo"  # what IS up
     meta = store.values["llm_local_engine_effective_meta"]
     assert isinstance(meta, dict) and "nothing was restored" in str(meta["reason"])
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("how", ["refused", "crash"])
-async def test_a_restore_that_fails_says_no_local_engine_is_up(recorded: list, how: str) -> None:
-    sup = _standard_up()
-    sup.start_404.add("flash-next")
-    if how == "refused":
-        sup.start_error.add("local-llm")
-    else:
-        sup.start_crash.add("local-llm")
-    store = FakeSettingsStore()
-    status = await _run(_sw(), _deps(sup, FakeLocalGateway(), store), engines.FLASH_NEXT)
-    assert status["stage"] == "failed"
-    assert "could NOT be put back" in status["reason"]
-    assert "NO local engine is up" in status["reason"]
-    assert status["no_engine_up"] is True
-    out = engine_api.SwitchStatusOut.model_validate(status)
-    assert out.no_engine_up is True and out.was_up == ["standard"]
-    assert store.values["llm_local_engine_effective"] == "standard"
-    assert "NO local engine is up" in str(recorded[-1][2])
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize("how", ["404", "error", "crash"])
 async def test_every_start_failure_rolls_back(how: str) -> None:
-    sup = _standard_up()
-    {"404": sup.start_404, "error": sup.start_error, "crash": sup.start_crash}[how].add(
-        "flash-next"
-    )
+    sup = _gufo_down()
+    {"404": sup.start_404, "error": sup.start_error, "crash": sup.start_crash}[how].add("gufo")
     store = FakeSettingsStore()
-    status = await _run(_sw(), _deps(sup, FakeLocalGateway(), store), engines.FLASH_NEXT)
-    assert status["stage"] == "rolled_back" and "standard was put back" in status["reason"]
-    assert sup.events[-1] == "start local-llm"
-    assert store.values["llm_local_engine_effective"] == "standard"
+    status = await _run(_sw(), _deps(sup, FakeLocalGateway(), store), engines.GUFO)
+    assert status["stage"] == "rolled_back" and "none was put back" in status["reason"]
+    assert sup.events[0] == "start gufo"
 
 
 @pytest.mark.asyncio
 async def test_an_unload_failure_names_what_was_already_released() -> None:
     class _HalfUnload(FakeLocalGateway):
         async def unload(self, served_model: str) -> None:
-            if served_model == "qwen3.5-4b":
+            if served_model == "test-other":
                 raise LocalGatewayError("stuck")
             await super().unload(served_model)
 
-    sup = _standard_up()
-    gw = _HalfUnload(running={"gpt-oss-120b", "qwen3.5-4b"})
-    status = await _run(_sw(), _deps(sup, gw, FakeSettingsStore()), engines.FLASH_NEXT)
+    sup = _gufo_down()
+    gw = _HalfUnload(running={"test-model", "test-other"})
+    status = await _run(_sw(), _deps(sup, gw, FakeSettingsStore()), engines.GUFO)
     assert status["stage"] == "failed"
-    assert "could not unload qwen3.5-4b (stuck)" in status["reason"]
-    assert "already unloaded" in status["reason"] and "gpt-oss-120b" in status["reason"]
+    assert "could not unload test-other (stuck)" in status["reason"]
+    assert "already unloaded" in status["reason"] and "test-model" in status["reason"]
     assert sup.events == []
 
 
@@ -1400,12 +1086,12 @@ async def test_admission_and_the_hold_are_extended_at_every_stage() -> None:
             await super().set_llm_local_admission(ctx, row)
 
     sw = EngineSwitcher(_FAST, wall=lambda: wall["t"])
-    sup = _standard_up()
-    status = await _run(sw, _deps(sup, FakeLocalGateway(), _Store()), engines.FLASH_NEXT)
+    sup = _gufo_down()
+    status = await _run(sw, _deps(sup, FakeLocalGateway(), _Store()), engines.GUFO)
     assert status["stage"] == "done"
     closed = [r for r in rows if isinstance(r, dict) and r.get("closed")]
     untils = [float(r["until"]) for r in closed]  # type: ignore[arg-type]
-    assert len(closed) >= 5 and untils == sorted(untils) and untils[-1] > untils[0]
+    assert len(closed) >= 4 and untils == sorted(untils) and untils[-1] > untils[0]
     # Never reopened until the very end.
     assert rows[-1] == drain.OPEN_ROW and all(r != drain.OPEN_ROW for r in rows[:-1])
 
@@ -1415,12 +1101,12 @@ async def test_a_guard_that_cannot_be_read_fails_closed() -> None:
     async def broken() -> str | None:
         raise RuntimeError("db down")
 
-    sup = _standard_up()
+    sup = _gufo_down()
     deps = _deps(sup, FakeLocalGateway(), FakeSettingsStore(), quiet_guard=broken)
     with pytest.raises(SwitchRefused) as exc:
-        await _sw().begin(deps, engines.FLASH_NEXT, source="owner")
+        await _sw().begin(deps, engines.GUFO, source="owner")
     assert exc.value.status == 409 and "force" in exc.value.detail and "db down" in exc.value.detail
-    status = await _run(_sw(), deps, engines.FLASH_NEXT, force=True)
+    status = await _run(_sw(), deps, engines.GUFO, force=True)
     assert status["stage"] == "done"
 
 
@@ -1432,7 +1118,7 @@ async def test_a_failed_box_event_still_ends_the_switch(monkeypatch: pytest.Monk
     monkeypatch.setattr(box_events, "record", broken)
     sw = _sw()
     status = await _run(
-        sw, _deps(_standard_up(), FakeLocalGateway(), FakeSettingsStore()), engines.FLASH_NEXT
+        sw, _deps(_gufo_down(), FakeLocalGateway(), FakeSettingsStore()), engines.GUFO
     )
     assert status["stage"] == "done" and not sw.busy
 
@@ -1472,25 +1158,13 @@ class _RemappingAdmit:
 
     async def ensure_room(self, served_model: str) -> str:
         if self.flip is not None:
-            self.flip["engine"] = engines.FLASH_NEXT
+            self.flip["engine"] = engines.GUFO
         return self.admitted
 
 
 @pytest.mark.asyncio
-async def test_the_router_sends_what_residency_admitted_after_a_switch() -> None:
-    engine_now: dict[str, Any] = {"engine": engines.STANDARD}
-    router, local, _, _ = _router(engine_now, {"agent.turn": {"spec": "local:gpt-oss-120b"}})
-    router._residency = _RemappingAdmit(FN, engine_now)
-    await router.complete("agent.turn", system="s", user_text="u")
-    # Re-resolved on the new engine: Flash-Next with ITS effort and sampling.
-    assert local.calls[-1]["model"] == FN
-    flash = local_catalog.get(FN)
-    assert flash is not None and local.calls[-1]["sampling"] == flash.sampling_thinking
-
-
-@pytest.mark.asyncio
 async def test_the_router_sends_the_admitted_name_when_a_resolve_still_disagrees() -> None:
-    engine_now: dict[str, Any] = {"engine": engines.FLASH_NEXT}
+    engine_now: dict[str, Any] = {"engine": engines.GUFO}
     router, local, _, _ = _router(engine_now, {"agent.turn": {"spec": "local:gpt-oss-120b"}})
     router._residency = _RemappingAdmit("qwen3-30b-a3b")
     await router.complete("agent.turn", system="s", user_text="u")
@@ -1504,30 +1178,9 @@ async def test_residency_returns_the_name_it_admitted(monkeypatch: pytest.Monkey
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (128.0, 90.0)
     )
     gw = FakeLocalGateway(running={FN})
-    assert await _coord({"engine": engines.FLASH_NEXT}, gw).ensure_room("gpt-oss-120b") == FN
+    assert await _coord({"engine": engines.GUFO}, gw).ensure_room("gpt-oss-120b") == FN
     coord = ResidencyCoordinator(gw, ResidencyWiring.inert(enabled=False))
     assert await coord.ensure_room("gpt-oss-120b") == "gpt-oss-120b"
-
-
-def test_the_jcode_proxy_sends_what_residency_admitted() -> None:
-    sent: dict[str, Any] = {}
-    client = _jcode_app({"engine": engines.STANDARD}, sent)
-    app = client.app
-
-    class _Flip:
-        async def ensure_room(self, served: str) -> str:
-            return FN
-
-    app.state.residency = _Flip()  # type: ignore[attr-defined]
-    resp = client.post(
-        "/api/jcode/llm/v1/chat/completions",
-        headers={"Authorization": "Bearer t"},
-        json={"model": "gpt-oss-120b", "messages": []},
-    )
-    assert resp.status_code == 200 and sent["payload"]["model"] == FN
-
-
-# --- api routes refuse engine-affecting work while a switch runs ----------------------------
 
 
 def test_engine_affecting_routes_refuse_while_a_switch_runs(
@@ -1540,10 +1193,10 @@ def test_engine_affecting_routes_refuse_while_a_switch_runs(
         for method, path, body in (
             ("POST", "/api/ops/update", None),
             ("POST", "/api/ops/rebuild", {"service": "api"}),
-            ("POST", "/api/ops/restart", {"service": "local-llm"}),
+            ("POST", "/api/ops/restart", {"service": "gufo"}),
             ("POST", "/api/ops/restart", {"service": "all"}),
             ("POST", "/api/ops/restart", {"service": "api"}),
-            ("POST", "/api/ops/start", {"service": "flash-next"}),
+            ("POST", "/api/ops/start", {"service": "gufo"}),
             ("POST", "/api/ops/local-provision", None),
             ("POST", "/api/ops/export", None),
             ("POST", "/api/ops/reset", None),
@@ -1577,19 +1230,19 @@ def test_effective_since_and_the_fallback_reason(owner_box: tuple[TestClient, An
         )
     )
     body = client.get("/api/settings/llm/engine").json()
-    assert body["effective_since"] and body["fallback_reason"].startswith("the Pooled engine")
-    store.values["llm_local_engine"] = "standard"
-    assert client.get("/api/settings/llm/engine").json()["fallback_reason"] is None
+    # Both stale names read as Gufo, so the desired engine is the effective one: no fallback.
+    assert body["effective_since"] and body["fallback_reason"] is None
 
 
 def test_decode_tps_reads_the_resident_models_gauge(owner_box: tuple[TestClient, Any]) -> None:
     client, app = owner_box
+    app.state.local_gateway = _Gateway([], {FN})
     app.state.local_gateway.metrics_text = (
         "# HELP llamacpp:predicted_tokens_seconds Average generation throughput in tokens/s.\n"
         "llamacpp:predicted_tokens_seconds 31.47\n"
     )
     body = client.get("/api/settings/llm/engine").json()
-    assert body["decode_tps"] == 31.5 and body["decode_model"] == "gpt-oss-120b"
+    assert body["decode_tps"] == 31.5 and body["decode_model"] == FN
     app.state.local_gateway = FakeLocalGateway()
     body = client.get("/api/settings/llm/engine").json()
     assert body["decode_tps"] is None and body["decode_model"] is None
@@ -1606,7 +1259,7 @@ async def test_a_draining_switch_can_be_cancelled_and_nothing_stops(recorded: li
             await release.wait()
             return [{"id": 0, "is_processing": True}]
 
-    sup = _standard_up()
+    sup = _gufo_down()
     store = FakeSettingsStore()
     sw = EngineSwitcher(
         Timings(
@@ -1616,7 +1269,7 @@ async def test_a_draining_switch_can_be_cancelled_and_nothing_stops(recorded: li
     deps = _deps(sup, _Busy(running={"gpt-oss-120b"}), store)
     with pytest.raises(SwitchRefused):
         sw.cancel()  # nothing running
-    await sw.begin(deps, engines.FLASH_NEXT, source="owner")
+    await sw.begin(deps, engines.GUFO, source="owner")
     for _ in range(5):
         await asyncio.sleep(0)
     sw.cancel()
@@ -1639,8 +1292,8 @@ async def test_a_switch_past_draining_cannot_be_cancelled() -> None:
             await super().load(served_model)
 
     sw = _sw()
-    deps = _deps(_standard_up(), _SlowLoad(), FakeSettingsStore())
-    await sw.begin(deps, engines.FLASH_NEXT, source="owner")
+    deps = _deps(_gufo_down(), _SlowLoad(), FakeSettingsStore())
+    await sw.begin(deps, engines.GUFO, source="owner")
     for _ in range(30):
         await asyncio.sleep(0)
     with pytest.raises(SwitchRefused, match="stage: loading"):
@@ -1659,8 +1312,8 @@ def test_cancel_routes(owner_box: tuple[TestClient, Any]) -> None:
 async def test_missing_weights_point_at_on_box_models() -> None:
     with pytest.raises(SwitchRefused, match="under On-box models first"):
         await _sw().begin(
-            _deps(_standard_up(), FakeLocalGateway(), FakeSettingsStore(), local_models=[]),
-            engines.FLASH_NEXT,
+            _deps(_gufo_down(), FakeLocalGateway(), FakeSettingsStore(), local_models=[]),
+            engines.GUFO,
             source="owner",
         )
 
@@ -1723,7 +1376,7 @@ def _reasoning_on_wire(body: dict[str, Any]) -> list[Any]:
 @pytest.mark.asyncio
 async def test_a_standard_pick_remapped_to_flash_next_replays_its_thinking() -> None:
     router, seen = _wire_router(
-        {"engine": engines.FLASH_NEXT}, {"agent.turn": {"spec": "local:gpt-oss-120b"}}
+        {"engine": engines.GUFO}, {"agent.turn": {"spec": "local:gpt-oss-120b"}}
     )
     turn = await router.converse("agent.turn", system="s", messages=_in_flight_step(FN))
     assert _reasoning_on_wire(seen["local"][-1]) == ["plan"]
@@ -1732,22 +1385,10 @@ async def test_a_standard_pick_remapped_to_flash_next_replays_its_thinking() -> 
 
 
 @pytest.mark.asyncio
-async def test_a_standard_fallback_never_gets_the_flash_next_thinking() -> None:
-    # The Flash-Next pick while Standard serves falls back to the task's static route.
-    router, seen = _wire_router(
-        {"engine": engines.STANDARD}, {"agent.turn": {"spec": f"local:{FN}"}}
-    )
-    turn = await router.converse("agent.turn", system="s", messages=_in_flight_step(FN))
-    assert _reasoning_on_wire(seen["local"][-1]) == [None]
-    assert "chat_template_kwargs" not in seen["local"][-1]
-    assert turn.model == "local" and turn.replayed_tokens == 0
-
-
-@pytest.mark.asyncio
 async def test_a_mid_turn_engine_switch_drops_the_other_models_thinking() -> None:
     # The steps so far were thought on gpt-oss (Standard); Flash-Next now serves the next round.
     router, seen = _wire_router(
-        {"engine": engines.FLASH_NEXT}, {"agent.turn": {"spec": "local:gpt-oss-120b"}}
+        {"engine": engines.GUFO}, {"agent.turn": {"spec": "local:gpt-oss-120b"}}
     )
     await router.converse("agent.turn", system="s", messages=_in_flight_step("gpt-oss-120b"))
     assert _reasoning_on_wire(seen["local"][-1]) == [None]

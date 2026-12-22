@@ -2335,9 +2335,8 @@ async def jcode_logs(
     return PlainTextResponse("\n\n".join(sections))
 
 
-# Which engine answered a gateway/upstream log read. Both engines carry the `local-llm`
-# network alias and only one is ever up, so the gateway client reaches whichever is running
-# with no per-engine URL — this header is how a reader knows which one that was.
+# Which engine answered a gateway/upstream log read. Gufo carries the `local-llm` network
+# alias the gateway client reaches; this header names the engine a reader got.
 _ENGINE_HEADER = "X-JBrain-Engine"
 
 
@@ -2370,9 +2369,8 @@ async def gateway_logs(
     cap could drop the window an operator was looking for. Sits beside /logs/{service}
     (the container's stdout via the supervisor). 502 if the gateway can't be reached.
 
-    Engine-aware (FLASH_NEXT_ENGINE_PLAN §4d): both engines answer at the `local-llm` alias
-    and only one is ever up, so this reads whichever is running. The `X-JBrain-Engine`
-    header names the selected engine, and a 502 names that engine's container log."""
+    The `X-JBrain-Engine` header names the engine (Gufo, at the `local-llm` alias), and a
+    502 names its container log."""
     engine = await _active_engine(request)
     request.state.debug_detail = f"gateway {engine} (tail {tail})"
     try:
@@ -2391,7 +2389,7 @@ async def upstream_logs(
     stream: Annotated[str, Query(pattern=r"^[A-Za-z0-9._-]+$")] = "upstream",
     tail: Annotated[int, Query(ge=1, le=20000)] = 400,
 ) -> PlainTextResponse:
-    """llama-server's own stdout, which /llm/gateway-logs cannot show: the slot lifecycle,
+    """The engine's own stdout, which /llm/gateway-logs cannot show: the slot lifecycle,
     per-request prompt-eval throughput, context-checkpoint evictions, and the engine's
     account of why a load failed.
 
@@ -2401,15 +2399,15 @@ async def upstream_logs(
     MEASURED, and the reason this docstring no longer promises a memory breakdown: on the
     box's build the model LOADER prints nothing. A load shows as a ~1.4 s gap between
     `load_model: loading model` and `init: llama threadpool init` with no `llama_model_loader`,
-    no `load_tensors`, and no `model buffer size` — not here, and not in the `local-llm`
+    no `load_tensors`, and no `model buffer size` — not here, and not in the engine's
     container log either. That output is simply not emitted at the default verbosity 3 (we
     pass no `-lv`), so the per-buffer split has no known reachable source on this build and
     should not be claimed to have one. The load's memory is measured by the device delta
     instead (`local_gateway._record_measured_footprint`), which needs no log at all.
 
     `stream` defaults to `upstream` (every model's output interleaved) and also accepts a
-    served model id to isolate one model's load. Engine-aware like `gateway-logs`: it reads
-    whichever engine is up, and the `X-JBrain-Engine` header names it. An empty body means the
+    served model id to isolate one model's load. Like `gateway-logs`, the `X-JBrain-Engine`
+    header names the engine. An empty body means the
     engine has printed nothing since llama-swap started — usually a box with no load since
     boot, not a fault.
     502 if the gateway can't be reached."""
@@ -2457,10 +2455,7 @@ async def gufo_cache_log(
     are logged at Gufo's default level; its debug level (the `--log-level` launch flag) adds
     shared-prefix waits and disk-step refusals, and per-request lines that push cache lines out
     of the buffer sooner. `events=false`
-    returns the counts alone. 409 when Gufo is not the engine running."""
-    engine = await _active_engine(request)
-    if engine != llm_engine.GUFO:
-        raise HTTPException(status_code=409, detail=f"the {engine} engine is running, not Gufo")
+    returns the counts alone."""
     try:
         full = await _gateway(request).tail_upstream_logs("upstream")
     except LocalGatewayError as exc:
@@ -5138,7 +5133,7 @@ async def set_parallel_slots(
 async def model_props(
     model_id: str, request: Request, settings: SettingsDep, _p: DebugDep
 ) -> dict[str, object]:
-    """llama-server's `/props` for one model: `build_info` (the only build identity available
+    """The engine's `/props` for one model: `build_info` (the only build identity available
     over HTTP — and this box rebuilds llama.cpp on master by default, so it changes), the real
     `n_ctx`, and `total_slots`. REFUSES a model that is not already resident — reaching it
     would make the gateway load it outside the residency budget, the path that froze this
@@ -5152,7 +5147,7 @@ async def model_props(
 async def model_slots(
     model_id: str, request: Request, settings: SettingsDep, _p: DebugDep
 ) -> dict[str, object]:
-    """llama-server's `/slots` for one RESIDENT model — per-slot state, and on a speculative
+    """The engine's `/slots` for one RESIDENT model — per-slot state, and on a speculative
     build the `speculative` object that says whether drafting is actually running.
 
     This exists because `/props`'s `speculative.types` CANNOT answer that: the server builds
@@ -5168,7 +5163,7 @@ async def model_slots(
 async def model_metrics(
     model_id: str, request: Request, settings: SettingsDep, _p: DebugDep
 ) -> dict[str, object]:
-    """llama-server's Prometheus `/metrics` for one RESIDENT model, with the speculative
+    """The engine's Prometheus `/metrics` for one RESIDENT model, with the speculative
     counters parsed out (`spec`: drafted, accepted, and the derived accept rate).
 
     The accept rate is the direct measure of whether MTP is earning its keep and whether

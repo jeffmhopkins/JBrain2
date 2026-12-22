@@ -33,8 +33,6 @@ from jbrain.llm import local_catalog, prefill
 from jbrain.storage import FsInternalSecrets
 from tests.unit.test_growbot_llm import _COMPLETIONS, _IMAGE, _VL, _chat, _Gateway, _Residency
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
 _PERSONA = "0b7c2f4e-1a2b-4c3d-8e9f-0a1b2c3d4e5f"
 DEBUG = PrincipalInfo(id="cap1", kind="capability_token", label="token")
 
@@ -77,7 +75,9 @@ def _app(
     app.include_router(growbot_calls.internal_router, prefix="/internal")
     app.include_router(growbot_calls.debug_router, prefix="/api")
     app.state.settings = SimpleNamespace(
-        local_llm_enabled=True, local_models=["qwen3-vl-30b"], local_llm_url="http://gw/v1"
+        local_llm_enabled=True,
+        local_models=[local_catalog.GUFO_QWEN4_ID],
+        local_llm_url="http://gw/v1",
     )
     app.state.residency = residency or _Residency()
     app.state.growbot_llm_client_factory = gateway or _Gateway()
@@ -633,8 +633,10 @@ def test_only_the_exact_warm_flag_marks_a_turn(tmp_path: Path) -> None:
     assert "warmup" not in rec.request
 
 
-def test_a_warm_up_never_loads_a_model(tmp_path: Path) -> None:
-    """Off a slot pool a turn may swap models in; a warm-up a room noise started must not."""
+def test_a_warm_up_never_loads_a_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Off a slot pool a turn may swap models in; a warm-up a room noise started must not.
+    Every Gufo model is pooled, so the pool is taken away here."""
+    monkeypatch.setattr(growbot_llm.local_catalog, "pool_of", lambda _served: None)
     log = _Log()
     app, auth = _app(tmp_path, log)
     with TestClient(app) as client:

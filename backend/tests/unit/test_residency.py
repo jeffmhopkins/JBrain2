@@ -17,18 +17,77 @@ from jbrain.llm.residency import (
 from jbrain.settings_store import RENDER_HOLD_NAME
 from tests.unit.fakes import FakeLocalGateway
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
+# Residency is model-agnostic memory arithmetic, and Gufo serves one model at a time, so these
+# tests plan over synthetic entries of the sizes the eviction cases need (`_SYNTHETIC`), added
+# to the catalog for each test. Footprints at default windows (weights + KV + runtime):
+#   big-120b    = 59.0 + 5.01*2 (full history)  at 131072
+#   vision-30b  = 32.0 + 6.0*32768/128k, plus its projector's buffer
+#   coder-80b   = 49.6 + 5.0*262144/128k
+#   hybrid-27b  = 16.8 + KV + its context checkpoints
+#   small-4b    =  4.3 + 1.2*32768/128k, with a measured 3.5 runtime overhead
+#   tiny-1b     =  0.9 + 0.5*32768/128k, with a measured 3.3 runtime overhead
+# Where a case needs a figure, it asks the catalog rather than repeating it.
 
-# Footprints at default windows (weights + KV) used by these tests, from the catalog:
-#   gpt-oss-120b        = 59.0 + 5.01*2         = 69.02 (kv_full_history: --swa-full)
-#     — the 5.01 was 4.5 until it was MEASURED on the box at four windows and found 11.4%
-#       light. Where a case below needs this figure, it asks the catalog rather than
-#       repeating it: a literal here is a number that goes stale the next time it is measured,
-#       silently, in a file whose whole subject is memory arithmetic.
-#   qwen3-vl-30b-a3b    = 32.0 + 6.0*32768/128k = 33.5
-#   qwen3-coder-next    = 49.6 + 5.0*262144/128k = 59.6
-#   qwen3.5-4b          =  4.3 + 1.2*32768/128k =  4.6
-#   qwen3.5-0.8b        =  0.9 + 0.5*32768/128k ≈  1.0  (the tiny model)
+
+def _synthetic(model_id: str, size_gb: float, kv: float, **kw: object) -> local_catalog.LocalModel:
+    fields: dict[str, object] = {
+        "supports_vision": False,
+        "mmproj_include": None,
+        **kw,
+    }
+    return local_catalog.LocalModel(
+        id=model_id,
+        label=model_id,
+        served_model=model_id,
+        tiers=("high",),
+        supports_tools=True,
+        recommended=False,
+        hf_repo="",
+        gguf_include="*.gguf",
+        quant="",
+        size_gb=size_gb,
+        kv_gb_per_128k=kv,
+        **fields,  # type: ignore[arg-type]
+    )
+
+
+_SYNTHETIC = (
+    _synthetic(
+        "vision-30b",
+        32.0,
+        6.0,
+        supports_vision=True,
+        mmproj_include="mmproj*.gguf",
+        native_context_window=262144,
+    ),
+    _synthetic("big-120b", 59.0, 5.01, context_window=131072, kv_full_history=True),
+    _synthetic(
+        "hybrid-27b",
+        16.8,
+        5.78,
+        supports_vision=True,
+        mmproj_include="mmproj-F16.gguf",
+        native_context_window=262144,
+        recurrent=True,
+        checkpoint_gb=0.28,
+        extra_server_args=("--spec-type", "draft-mtp", "--spec-draft-n-max", "3"),
+    ),
+    _synthetic("coder-80b", 49.6, 5.0, context_window=262144, native_context_window=262144),
+    _synthetic("tiny-1b", 0.9, 0.5, runtime_overhead_gb=3.3, native_context_window=262144),
+    _synthetic("small-4b", 4.3, 1.2, runtime_overhead_gb=3.5, native_context_window=262144),
+)
+
+
+@pytest.fixture(autouse=True)
+def _synthetic_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    catalog = _SYNTHETIC + local_catalog.CATALOG
+    monkeypatch.setattr(local_catalog, "CATALOG", catalog)
+    monkeypatch.setattr(local_catalog, "_BY_ID", {m.id: m for m in catalog})
+    monkeypatch.setattr(
+        local_catalog,
+        "_BY_SERVED",
+        {**local_catalog._BY_SERVED, **{m.served_model: m for m in _SYNTHETIC}},
+    )
 
 
 def _coord(
@@ -84,11 +143,11 @@ async def test_ensure_room_evicts_the_big_model_and_keeps_the_tiny_one(
     # gpt-oss (68.0) + the tiny model resident, used=66; loading the coder (59.6) would blow
     # the 25% floor (ceiling 96 of 128). Evict the FEWEST to fit: drop gpt-oss alone (frees
     # enough), keep the tiny model — never evict the tiny one when a big one suffices.
-    gw = FakeLocalGateway(running={"gpt-oss-120b", "qwen3.5-0.8b"})
+    gw = FakeLocalGateway(running={"big-120b", "tiny-1b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=66.0)
-    await coord.ensure_room("qwen3-coder-next")
-    assert gw.unloaded == ["gpt-oss-120b"]
-    assert "qwen3.5-0.8b" in await gw.running()
+    await coord.ensure_room("coder-80b")
+    assert gw.unloaded == ["big-120b"]
+    assert "tiny-1b" in await gw.running()
 
 
 @pytest.mark.asyncio
@@ -96,18 +155,18 @@ async def test_ensure_room_records_the_evicted_model_for_restore(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The evicted model is remembered so the end-of-turn restore can bring it back.
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=90.0)
-    await coord.ensure_room("qwen3-coder-next")  # 90+59.6 > 96 → evict gpt-oss
-    assert gw.unloaded == ["gpt-oss-120b"]
-    assert coord._displaced == {"gpt-oss-120b"}  # noqa: SLF001
+    await coord.ensure_room("coder-80b")  # 90+59.6 > 96 → evict gpt-oss
+    assert gw.unloaded == ["big-120b"]
+    assert coord._displaced == {"big-120b"}  # noqa: SLF001
 
 
 @pytest.mark.asyncio
 async def test_ensure_room_evicts_nothing_when_it_fits(monkeypatch: pytest.MonkeyPatch) -> None:
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=40.0)
-    await coord.ensure_room("qwen3.5-4b")  # 4.6 → 44.6, well under the 96 ceiling
+    await coord.ensure_room("small-4b")  # 4.6 → 44.6, well under the 96 ceiling
     assert gw.unloaded == []
     assert coord._displaced == set()  # noqa: SLF001
 
@@ -126,12 +185,10 @@ async def test_hold_refuses_a_non_reserved_load_and_evicts_nothing(
     # While code mode holds the box, a load of a model OUTSIDE its reserved set (and not
     # resident) is refused with ResidencyError and evicts NOTHING — nothing pulls a reserved
     # model out or co-loads a second large model past physical RAM (the OOM this guards).
-    gw = FakeLocalGateway(running={"qwen3-coder-next"})
-    coord = _coord(
-        gw, monkeypatch, total=128.0, used=59.6, hold_loader=lambda: _held("qwen3-coder-next")
-    )
+    gw = FakeLocalGateway(running={"coder-80b"})
+    coord = _coord(gw, monkeypatch, total=128.0, used=59.6, hold_loader=lambda: _held("coder-80b"))
     with pytest.raises(ResidencyError):
-        await coord.ensure_room("gpt-oss-120b")
+        await coord.ensure_room("big-120b")
     assert gw.unloaded == []  # the coder was never evicted
 
 
@@ -139,10 +196,8 @@ async def test_hold_refuses_a_non_reserved_load_and_evicts_nothing(
 async def test_hold_allows_the_reserved_coder_itself(monkeypatch: pytest.MonkeyPatch) -> None:
     # A reserved model is exempt — it must be able to (re)load while the hold is set.
     gw = FakeLocalGateway(running=set())
-    coord = _coord(
-        gw, monkeypatch, total=128.0, used=40.0, hold_loader=lambda: _held("qwen3-coder-next")
-    )
-    await coord.ensure_room("qwen3-coder-next")  # no raise; fits, so no eviction
+    coord = _coord(gw, monkeypatch, total=128.0, used=40.0, hold_loader=lambda: _held("coder-80b"))
+    await coord.ensure_room("coder-80b")  # no raise; fits, so no eviction
     assert gw.unloaded == []
 
 
@@ -151,16 +206,16 @@ async def test_hold_exempts_the_reserved_planner_too(monkeypatch: pytest.MonkeyP
     # The reserved SET is executor + planner (jcode's own plan↔execute), so the planner load
     # (grok's `plan` subagent) is NOT refused even though it's a distinct model — only chat /
     # vision / background work is. Here the coder is resident and the planner loads beside it.
-    gw = FakeLocalGateway(running={"qwen3-coder-next"})
+    gw = FakeLocalGateway(running={"coder-80b"})
     coord = _coord(
         gw,
         monkeypatch,
         total=128.0,
         used=59.6,
-        hold_loader=lambda: _held("qwen3-coder-next", "gpt-oss-120b"),
+        hold_loader=lambda: _held("coder-80b", "big-120b"),
     )
-    await coord.ensure_room("gpt-oss-120b")  # reserved planner → no raise (normal evict-to-fit)
-    assert "gpt-oss-120b" not in gw.unloaded  # the planner wasn't refused
+    await coord.ensure_room("big-120b")  # reserved planner → no raise (normal evict-to-fit)
+    assert "big-120b" not in gw.unloaded  # the planner wasn't refused
 
 
 @pytest.mark.asyncio
@@ -169,21 +224,19 @@ async def test_hold_allows_an_already_resident_model_to_keep_serving(
 ) -> None:
     # A model already resident may keep serving (no new load, no memory pressure) — only a
     # NON-resident, non-reserved model is refused. gpt-oss is resident beside the coder here.
-    gw = FakeLocalGateway(running={"qwen3-coder-next", "gpt-oss-120b"})
-    coord = _coord(
-        gw, monkeypatch, total=128.0, used=100.0, hold_loader=lambda: _held("qwen3-coder-next")
-    )
-    await coord.ensure_room("gpt-oss-120b")  # already resident → no raise, no evict
+    gw = FakeLocalGateway(running={"coder-80b", "big-120b"})
+    coord = _coord(gw, monkeypatch, total=128.0, used=100.0, hold_loader=lambda: _held("coder-80b"))
+    await coord.ensure_room("big-120b")  # already resident → no raise, no evict
     assert gw.unloaded == []
 
 
 @pytest.mark.asyncio
 async def test_hold_empty_is_normal_eviction(monkeypatch: pytest.MonkeyPatch) -> None:
     # Code mode off (empty set held) → the loader is inert and normal eviction applies.
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=90.0, hold_loader=lambda: _held())
-    await coord.ensure_room("qwen3-coder-next")  # 90+59.6 > 96 → normal evict of gpt-oss
-    assert gw.unloaded == ["gpt-oss-120b"]
+    await coord.ensure_room("coder-80b")  # 90+59.6 > 96 → normal evict of gpt-oss
+    assert gw.unloaded == ["big-120b"]
 
 
 @pytest.mark.asyncio
@@ -191,14 +244,12 @@ async def test_hold_skips_the_opportunistic_restore(monkeypatch: pytest.MonkeyPa
     # A restore load bypasses ensure_room's refusal, so while code mode holds the box the
     # opportunistic restore must NOT reload displaced members beside code mode's own — they
     # stay pending until the hold clears (jcode OFF clears it before firing its own restore).
-    gw = FakeLocalGateway(running={"qwen3-coder-next"})
-    coord = _coord(
-        gw, monkeypatch, total=128.0, used=59.6, hold_loader=lambda: _held("qwen3-coder-next")
-    )
-    coord.note_evicted(["qwen3-vl-30b-a3b"])
+    gw = FakeLocalGateway(running={"coder-80b"})
+    coord = _coord(gw, monkeypatch, total=128.0, used=59.6, hold_loader=lambda: _held("coder-80b"))
+    coord.note_evicted(["vision-30b"])
     await coord._restore()  # noqa: SLF001
     assert gw.loaded == []  # nothing restored while held
-    assert coord._displaced == {"qwen3-vl-30b-a3b"}  # noqa: SLF001  # still pending
+    assert coord._displaced == {"vision-30b"}  # noqa: SLF001  # still pending
 
 
 # --- the live free-RAM floor override (fraction_loader) ----------------------
@@ -215,9 +266,9 @@ async def test_fraction_loader_override_lowers_the_floor_and_co_resides(
     async def loader() -> float:
         return 0.15
 
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     coord = _coord(gw, monkeypatch, total=160.0, used=63.5, fraction_loader=loader)
-    await coord.ensure_room("qwen3-vl-30b-a3b")
+    await coord.ensure_room("vision-30b")
     assert gw.unloaded == []
     assert coord._displaced == set()  # noqa: SLF001
 
@@ -228,10 +279,10 @@ async def test_without_override_the_config_default_floor_evicts(
 ) -> None:
     # The same box with NO override: the 0.25 config default applies (ceiling 96), so
     # gpt-oss is evicted to make room for qwen3-vl — the behavior the override changes.
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=63.5)
-    await coord.ensure_room("qwen3-vl-30b-a3b")
-    assert gw.unloaded == ["gpt-oss-120b"]
+    await coord.ensure_room("vision-30b")
+    assert gw.unloaded == ["big-120b"]
 
 
 @pytest.mark.asyncio
@@ -248,10 +299,10 @@ async def test_fraction_loader_invalid_or_failing_falls_back_to_config(
         raise RuntimeError("settings store down")
 
     for loader in (junk, boom):
-        gw = FakeLocalGateway(running={"gpt-oss-120b"})
+        gw = FakeLocalGateway(running={"big-120b"})
         coord = _coord(gw, monkeypatch, total=128.0, used=63.5, fraction_loader=loader)
-        await coord.ensure_room("qwen3-vl-30b-a3b")
-        assert gw.unloaded == ["gpt-oss-120b"], f"loader={loader.__name__}"
+        await coord.ensure_room("vision-30b")
+        assert gw.unloaded == ["big-120b"], f"loader={loader.__name__}"
 
 
 @pytest.mark.asyncio
@@ -261,20 +312,20 @@ async def test_ensure_room_gives_a_too_big_model_the_whole_box(
     # A model larger than the whole floor can't fit under it no matter what — so evict
     # EVERYTHING and load it anyway (the paradigm: load any model, unload until we can). On a
     # 64 GB box (ceiling 48) the coder (59.6) exceeds the floor even on a bare box.
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     coord = _coord(gw, monkeypatch, total=64.0, used=63.5)
-    await coord.ensure_room("qwen3-coder-next")
-    assert gw.unloaded == ["gpt-oss-120b"]  # everything freed to make what room we can
-    assert coord._displaced == {"gpt-oss-120b"}  # noqa: SLF001
+    await coord.ensure_room("coder-80b")
+    assert gw.unloaded == ["big-120b"]  # everything freed to make what room we can
+    assert coord._displaced == {"big-120b"}  # noqa: SLF001
 
 
 @pytest.mark.asyncio
 async def test_ensure_room_is_a_noop_when_already_resident(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    gw = FakeLocalGateway(running={"qwen3.5-4b"})
+    gw = FakeLocalGateway(running={"small-4b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=120.0)  # tight, but it's already up
-    await coord.ensure_room("qwen3.5-4b")
+    await coord.ensure_room("small-4b")
     assert gw.unloaded == []
 
 
@@ -286,9 +337,9 @@ async def test_ensure_room_clears_a_loaded_model_from_the_displaced_set(
     # restore", so it drops out of the displaced set even though ensure_room evicts nothing.
     gw = FakeLocalGateway(running=set())
     coord = _coord(gw, monkeypatch, total=128.0, used=10.0)
-    coord.note_evicted(["qwen3.5-4b"])
-    assert coord._displaced == {"qwen3.5-4b"}  # noqa: SLF001
-    await coord.ensure_room("qwen3.5-4b")
+    coord.note_evicted(["small-4b"])
+    assert coord._displaced == {"small-4b"}  # noqa: SLF001
+    await coord.ensure_room("small-4b")
     assert coord._displaced == set()  # noqa: SLF001
 
 
@@ -296,9 +347,9 @@ async def test_ensure_room_clears_a_loaded_model_from_the_displaced_set(
 async def test_ensure_room_is_a_noop_when_disabled() -> None:
     # enabled False (cloud-only box) → the app evicts nothing even with a full box (no
     # read_memory_gb call needed — it returns on the first line).
-    gw = FakeLocalGateway(running={"gpt-oss-120b", "qwen3-vl-30b-a3b"})
+    gw = FakeLocalGateway(running={"big-120b", "vision-30b"})
     coord = ResidencyCoordinator(gw, ResidencyWiring.inert(enabled=False))
-    await coord.ensure_room("qwen3-coder-next")
+    await coord.ensure_room("coder-80b")
     assert gw.unloaded == []
 
 
@@ -306,10 +357,10 @@ async def test_ensure_room_is_a_noop_when_disabled() -> None:
 async def test_ensure_room_best_effort_when_memory_unreadable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     monkeypatch.setattr("jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": None)
     coord = ResidencyCoordinator(gw, ResidencyWiring.inert(models_dir="", enabled=True))
-    await coord.ensure_room("qwen3-coder-next")  # can't measure RAM → evict nothing, no raise
+    await coord.ensure_room("coder-80b")  # can't measure RAM → evict nothing, no raise
     assert gw.unloaded == []
 
 
@@ -319,14 +370,14 @@ async def test_ensure_room_best_effort_when_memory_unreadable(
 def test_note_evicted_records_only_known_catalog_models() -> None:
     gw = FakeLocalGateway(running=set())
     coord = ResidencyCoordinator(gw, ResidencyWiring.inert(enabled=True))
-    coord.note_evicted(["gpt-oss-120b", "not-a-real-model"])
-    assert coord._displaced == {"gpt-oss-120b"}  # noqa: SLF001 — the unknown name is ignored
+    coord.note_evicted(["big-120b", "not-a-real-model"])
+    assert coord._displaced == {"big-120b"}  # noqa: SLF001 — the unknown name is ignored
 
 
 def test_note_evicted_is_a_noop_when_disabled() -> None:
     gw = FakeLocalGateway(running=set())
     coord = ResidencyCoordinator(gw, ResidencyWiring.inert(enabled=False))
-    coord.note_evicted(["gpt-oss-120b"])
+    coord.note_evicted(["big-120b"])
     assert coord._displaced == set()  # noqa: SLF001
 
 
@@ -339,11 +390,11 @@ async def test_plan_load_reports_the_eviction_without_touching_the_box(
 ) -> None:
     # gpt-oss resident, used=90; loading the coder (59.6) would blow the 96 ceiling — the plan
     # says evict gpt-oss, projects the landing point, and unloads NOTHING.
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=90.0)
-    plan = await coord.plan_load("qwen3-coder-next")
+    plan = await coord.plan_load("coder-80b")
     assert plan is not None
-    assert plan.victims == ("gpt-oss-120b",)
+    assert plan.victims == ("big-120b",)
     assert plan.fits is False and plan.over is False and plan.already_resident is False
     assert plan.resident_gb == 90.0
     # Both terms come from the catalog, not from literals. This assertion is about the
@@ -356,8 +407,8 @@ async def test_plan_load_reports_the_eviction_without_touching_the_box(
     # other added, the two mistakes canceled exactly. The assertion passed for years while
     # neither of its numbers was right, and it only surfaced when a measurement moved one of
     # them and broke the symmetry.
-    evicted = local_catalog.footprint_gb(_model("gpt-oss-120b"), 131072)
-    arriving = local_catalog.load_footprint_gb(_model("qwen3-coder-next"), 262144)
+    evicted = local_catalog.footprint_gb(_model("big-120b"), 131072)
+    arriving = local_catalog.load_footprint_gb(_model("coder-80b"), 262144)
     assert plan.target_gb == pytest.approx(arriving)
     assert plan.projected_gb == pytest.approx(90.0 - evicted + arriving)
     assert plan.ceiling_gb == 96.0
@@ -376,33 +427,33 @@ async def test_a_second_slot_doubles_the_kv_in_the_eviction_budget(
     # silently overcommit the box). used=25 on a 128 GB box, ceiling 96:
     # 25+68.55=93.6 fits, 25+77.55=102.6 does not.
     async def two_slots() -> dict[str, int]:
-        return {"gpt-oss-120b": 2}
+        return {"big-120b": 2}
 
-    gw = FakeLocalGateway(running={"qwen3.5-4b"})  # a tiny model resident, evictable
+    gw = FakeLocalGateway(running={"small-4b"})  # a tiny model resident, evictable
     # Single slot (default loader): fits, no eviction.
-    fits = await _coord(gw, monkeypatch, total=128.0, used=25.0).plan_load("gpt-oss-120b")
+    fits = await _coord(gw, monkeypatch, total=128.0, used=25.0).plan_load("big-120b")
     assert fits is not None and fits.victims == () and fits.fits is True
     # Two slots: the extra 9.0 GB KV tips it over the ceiling → must evict the tiny model.
     over = await _coord(gw, monkeypatch, total=128.0, used=25.0, slots_loader=two_slots).plan_load(
-        "gpt-oss-120b"
+        "big-120b"
     )
-    assert over is not None and over.victims == ("qwen3.5-4b",)
+    assert over is not None and over.victims == ("small-4b",)
 
 
 @pytest.mark.asyncio
 async def test_plan_load_fits_with_no_victims(monkeypatch: pytest.MonkeyPatch) -> None:
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=40.0)
-    plan = await coord.plan_load("qwen3.5-4b")  # 4.6 → 44.6, well under 96
+    plan = await coord.plan_load("small-4b")  # 4.6 → 44.6, well under 96
     assert plan is not None
     assert plan.fits is True and plan.victims == ()
 
 
 @pytest.mark.asyncio
 async def test_plan_load_flags_already_resident(monkeypatch: pytest.MonkeyPatch) -> None:
-    gw = FakeLocalGateway(running={"qwen3.5-4b"})
+    gw = FakeLocalGateway(running={"small-4b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=50.0)
-    plan = await coord.plan_load("qwen3.5-4b")
+    plan = await coord.plan_load("small-4b")
     assert plan is not None
     assert plan.already_resident is True and plan.fits is True and plan.victims == ()
 
@@ -413,25 +464,25 @@ async def test_plan_load_flags_over_when_it_takes_the_whole_box(
 ) -> None:
     # 64 GB box (ceiling 48): the coder (59.6) exceeds the floor even after evicting gpt-oss —
     # over is True (it takes the box), and it still lists what it would evict.
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     coord = _coord(gw, monkeypatch, total=64.0, used=63.5)
-    plan = await coord.plan_load("qwen3-coder-next")
+    plan = await coord.plan_load("coder-80b")
     assert plan is not None
-    assert plan.victims == ("gpt-oss-120b",) and plan.over is True
+    assert plan.victims == ("big-120b",) and plan.over is True
 
 
 @pytest.mark.asyncio
 async def test_plan_load_is_none_when_disabled_or_unmeasurable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     assert (
-        await ResidencyCoordinator(gw, ResidencyWiring.inert(enabled=False)).plan_load("qwen3.5-4b")
+        await ResidencyCoordinator(gw, ResidencyWiring.inert(enabled=False)).plan_load("small-4b")
         is None
     )
     monkeypatch.setattr("jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": None)
     coord = ResidencyCoordinator(gw, ResidencyWiring.inert(models_dir="", enabled=True))
-    assert await coord.plan_load("qwen3.5-4b") is None
+    assert await coord.plan_load("small-4b") is None
 
 
 # --- free_room: the operator's deliberate load (evict, but don't record) -----
@@ -443,27 +494,25 @@ async def test_free_room_evicts_to_fit_but_does_not_record_for_restore(
 ) -> None:
     # Same eviction as ensure_room, but a manual load is a steady-state change — the evicted
     # model is NOT queued for restore (else the next turn's restore would undo the operator).
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=90.0)
-    await coord.free_room("qwen3-coder-next")
-    assert gw.unloaded == ["gpt-oss-120b"]
+    await coord.free_room("coder-80b")
+    assert gw.unloaded == ["big-120b"]
     assert coord._displaced == set()  # noqa: SLF001 — deliberately not recorded
 
 
 @pytest.mark.asyncio
 async def test_free_room_evicts_nothing_when_it_fits(monkeypatch: pytest.MonkeyPatch) -> None:
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=40.0)
-    await coord.free_room("qwen3.5-4b")
+    await coord.free_room("small-4b")
     assert gw.unloaded == []
 
 
 @pytest.mark.asyncio
 async def test_free_room_is_a_noop_when_disabled() -> None:
-    gw = FakeLocalGateway(running={"gpt-oss-120b", "qwen3-vl-30b-a3b"})
-    await ResidencyCoordinator(gw, ResidencyWiring.inert(enabled=False)).free_room(
-        "qwen3-coder-next"
-    )
+    gw = FakeLocalGateway(running={"big-120b", "vision-30b"})
+    await ResidencyCoordinator(gw, ResidencyWiring.inert(enabled=False)).free_room("coder-80b")
     assert gw.unloaded == []
 
 
@@ -477,7 +526,7 @@ async def test_plan_load_flags_over_box_when_it_cannot_fit(
     # A 20 GB box can't hold gpt-oss (63.5) no matter what — over_box is set.
     gw = FakeLocalGateway(running=set())
     coord = _coord(gw, monkeypatch, total=20.0, used=2.0)
-    plan = await coord.plan_load("gpt-oss-120b")
+    plan = await coord.plan_load("big-120b")
     assert plan is not None
     assert plan.over_box is True and plan.over is True
 
@@ -488,10 +537,10 @@ async def test_ensure_room_refuses_an_over_box_load_without_evicting(
 ) -> None:
     # gpt-oss (63.5) can't fit a 20 GB box even after evicting the resident tiny model — refuse
     # with ResidencyError and evict NOTHING (never destroy a resident model for a doomed load).
-    gw = FakeLocalGateway(running={"qwen3.5-4b"})
+    gw = FakeLocalGateway(running={"small-4b"})
     coord = _coord(gw, monkeypatch, total=20.0, used=6.0)
     with pytest.raises(ResidencyError):
-        await coord.ensure_room("gpt-oss-120b")
+        await coord.ensure_room("big-120b")
     assert gw.unloaded == []
     assert coord._displaced == set()  # noqa: SLF001 — nothing recorded
 
@@ -500,10 +549,10 @@ async def test_ensure_room_refuses_an_over_box_load_without_evicting(
 async def test_free_room_refuses_an_over_box_load_without_evicting(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    gw = FakeLocalGateway(running={"qwen3.5-4b"})
+    gw = FakeLocalGateway(running={"small-4b"})
     coord = _coord(gw, monkeypatch, total=20.0, used=6.0)
     with pytest.raises(ResidencyError):
-        await coord.free_room("gpt-oss-120b")
+        await coord.free_room("big-120b")
     assert gw.unloaded == []
 
 
@@ -513,12 +562,12 @@ async def test_ensure_room_takes_the_box_when_it_fits_total_even_if_over_the_flo
 ) -> None:
     # The "take the box" case is NOT refused: the coder (59.6) is over the 48 floor of a 64 GB
     # box but fits total, so it evicts everything and loads (over, but not over_box).
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     coord = _coord(gw, monkeypatch, total=64.0, used=63.5)
-    plan = await coord.plan_load("qwen3-coder-next")
+    plan = await coord.plan_load("coder-80b")
     assert plan is not None and plan.over is True and plan.over_box is False
-    await coord.ensure_room("qwen3-coder-next")  # no raise — it fits the box
-    assert gw.unloaded == ["gpt-oss-120b"]
+    await coord.ensure_room("coder-80b")  # no raise — it fits the box
+    assert gw.unloaded == ["big-120b"]
 
 
 # --- restore: put the displaced (and staged) set back -----------------------
@@ -532,9 +581,9 @@ async def test_restore_reloads_the_displaced_set(monkeypatch: pytest.MonkeyPatch
     # room than it did when a vision model was costed as weights + KV alone.
     gw = FakeLocalGateway(running=set())
     coord = _coord(gw, monkeypatch, total=200.0, used=10.0)
-    coord.note_evicted(["qwen3-vl-30b-a3b", "gpt-oss-120b"])
+    coord.note_evicted(["vision-30b", "big-120b"])
     await coord._restore()  # noqa: SLF001
-    assert set(gw.loaded) == {"qwen3-vl-30b-a3b", "gpt-oss-120b"}
+    assert set(gw.loaded) == {"vision-30b", "big-120b"}
     assert coord._displaced == set()  # noqa: SLF001
 
 
@@ -545,10 +594,10 @@ async def test_restore_only_loads_members_that_fit(monkeypatch: pytest.MonkeyPat
     # than evicting a member to squeeze it in.
     gw = FakeLocalGateway(running=set())
     coord = _coord(gw, monkeypatch, total=128.0, used=10.0)
-    coord.note_evicted(["gpt-oss-120b", "qwen3-vl-30b-a3b"])
+    coord.note_evicted(["big-120b", "vision-30b"])
     await coord._restore()  # noqa: SLF001
-    assert gw.loaded == ["gpt-oss-120b"]
-    assert coord._displaced == {"qwen3-vl-30b-a3b"}  # noqa: SLF001 — kept for a later restore
+    assert gw.loaded == ["big-120b"]
+    assert coord._displaced == {"vision-30b"}  # noqa: SLF001 — kept for a later restore
 
 
 @pytest.mark.asyncio
@@ -557,9 +606,9 @@ async def test_restore_clears_a_member_that_came_back_on_its_own(
 ) -> None:
     # A displaced model that an on-demand request already reloaded is dropped from the set
     # (it's back) without a redundant load.
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=63.5)
-    coord.note_evicted(["gpt-oss-120b"])
+    coord.note_evicted(["big-120b"])
     await coord._restore()  # noqa: SLF001
     assert gw.loaded == []
     assert coord._displaced == set()  # noqa: SLF001
@@ -581,7 +630,7 @@ async def test_restore_suppresses_a_load_failure_and_clears_the_entry(
     # we don't spin retrying it every turn (a genuinely-wanted model re-displaces when evicted).
     gw = FakeLocalGateway(running=set(), fail_load=True)
     coord = _coord(gw, monkeypatch, total=128.0, used=10.0)
-    coord.note_evicted(["gpt-oss-120b"])
+    coord.note_evicted(["big-120b"])
     await coord._restore()  # noqa: SLF001
     assert coord._displaced == set()  # noqa: SLF001
 
@@ -590,7 +639,7 @@ async def test_restore_suppresses_a_load_failure_and_clears_the_entry(
 async def test_restore_is_a_noop_when_disabled() -> None:
     gw = FakeLocalGateway(running=set())
     coord = ResidencyCoordinator(gw, ResidencyWiring.inert(enabled=False))
-    coord.note_evicted(["gpt-oss-120b"])  # no-op (disabled), so nothing to restore
+    coord.note_evicted(["big-120b"])  # no-op (disabled), so nothing to restore
     await coord._restore()  # noqa: SLF001
     assert gw.loaded == []
 
@@ -604,10 +653,10 @@ async def test_schedule_restore_warms_in_the_background(
 ) -> None:
     gw = FakeLocalGateway(running=set())
     coord = _coord(gw, monkeypatch, total=200.0, used=10.0)  # ceiling 150 — both members fit
-    coord.note_evicted(["qwen3-vl-30b-a3b", "gpt-oss-120b"])
+    coord.note_evicted(["vision-30b", "big-120b"])
     coord.schedule_restore()
     await asyncio.gather(*list(coord._tasks))  # noqa: SLF001 — drain the fire-and-forget task
-    assert set(gw.loaded) == {"qwen3-vl-30b-a3b", "gpt-oss-120b"}
+    assert set(gw.loaded) == {"vision-30b", "big-120b"}
 
 
 @pytest.mark.asyncio
@@ -616,7 +665,7 @@ async def test_schedule_restore_coalesces_and_no_ops_on_empty_set(
 ) -> None:
     gw = FakeLocalGateway(running=set())
     coord = _coord(gw, monkeypatch, total=128.0, used=10.0)
-    coord.note_evicted(["qwen3-vl-30b-a3b"])
+    coord.note_evicted(["vision-30b"])
     coord.schedule_restore()
     coord.schedule_restore()  # one already in flight → dropped, not a second task
     assert len(coord._tasks) == 1  # noqa: SLF001
@@ -629,7 +678,7 @@ async def test_schedule_restore_coalesces_and_no_ops_on_empty_set(
 
     # Disabled box never schedules either.
     disabled = ResidencyCoordinator(gw, ResidencyWiring.inert(enabled=False))
-    disabled.note_evicted(["gpt-oss-120b"])
+    disabled.note_evicted(["big-120b"])
     disabled.schedule_restore()
     assert disabled._tasks == set()  # noqa: SLF001
 
@@ -638,17 +687,17 @@ async def test_schedule_restore_coalesces_and_no_ops_on_empty_set(
 async def test_evict_then_restore_round_trips(monkeypatch: pytest.MonkeyPatch) -> None:
     # The whole cycle: a big load evicts a resident model (recorded), then once it's gone the
     # restore puts the evicted model back.
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=90.0)
-    await coord.ensure_room("qwen3-coder-next")  # evicts gpt-oss, records it
-    assert coord._displaced == {"gpt-oss-120b"}  # noqa: SLF001
+    await coord.ensure_room("coder-80b")  # evicts gpt-oss, records it
+    assert coord._displaced == {"big-120b"}  # noqa: SLF001
     # The coder session ends and its model is gone; the box is empty again with room to spare.
     monkeypatch.setattr(
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (128.0, 10.0)
     )
     gw._running = set()  # noqa: SLF001 — the coder unloaded on power-off
     await coord._restore()  # noqa: SLF001
-    assert gw.loaded == ["gpt-oss-120b"]
+    assert gw.loaded == ["big-120b"]
     assert coord._displaced == set()  # noqa: SLF001
 
 
@@ -704,7 +753,7 @@ async def test_box_lock_covers_the_evict_and_releases_before_the_load(
     # model and then left the box empty. The charge row, not the lock, is what a concurrent
     # process's plan sees during the load.
     events: list[str] = []
-    gw = _RecordingGateway(events, running={"gpt-oss-120b"})
+    gw = _RecordingGateway(events, running={"big-120b"})
     monkeypatch.setattr(
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (128.0, 90.0)
     )
@@ -714,8 +763,8 @@ async def test_box_lock_covers_the_evict_and_releases_before_the_load(
             models_dir="", enabled=True, free_ram_fraction=0.25, box_lock=_recording_lock(events)
         ),
     )
-    await coord.ensure_room("qwen3-coder-next")  # 90+59.6 > 96 → evict gpt-oss, then load it
-    assert events == ["lock", "unload:gpt-oss-120b", "unlock", "load:qwen3-coder-next"]
+    await coord.ensure_room("coder-80b")  # 90+59.6 > 96 → evict gpt-oss, then load it
+    assert events == ["lock", "unload:big-120b", "unlock", "load:coder-80b"]
 
 
 @pytest.mark.asyncio
@@ -724,7 +773,7 @@ async def test_box_lock_fast_path_takes_no_lock_when_already_resident(
 ) -> None:
     # The common case (model already up) must not pay the cross-process lock or reload.
     events: list[str] = []
-    gw = _RecordingGateway(events, running={"gpt-oss-120b"})
+    gw = _RecordingGateway(events, running={"big-120b"})
     monkeypatch.setattr(
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (128.0, 90.0)
     )
@@ -734,7 +783,7 @@ async def test_box_lock_fast_path_takes_no_lock_when_already_resident(
             models_dir="", enabled=True, free_ram_fraction=0.25, box_lock=_recording_lock(events)
         ),
     )
-    await coord.ensure_room("gpt-oss-120b")  # already resident
+    await coord.ensure_room("big-120b")  # already resident
     assert events == []  # no lock, no unload, no load
     assert gw.loaded == []
 
@@ -750,7 +799,7 @@ async def test_box_lock_degrades_to_unlocked_when_acquire_fails(
         raise RuntimeError("db down")
         yield  # pragma: no cover - unreachable, satisfies the generator contract
 
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     monkeypatch.setattr(
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (128.0, 90.0)
     )
@@ -760,9 +809,9 @@ async def test_box_lock_degrades_to_unlocked_when_acquire_fails(
             models_dir="", enabled=True, free_ram_fraction=0.25, box_lock=failing_lock
         ),
     )
-    await coord.ensure_room("qwen3-coder-next")
-    assert gw.unloaded == ["gpt-oss-120b"]  # still evicted, unlocked
-    assert gw.loaded == ["qwen3-coder-next"]  # and still loaded
+    await coord.ensure_room("coder-80b")
+    assert gw.unloaded == ["big-120b"]  # still evicted, unlocked
+    assert gw.loaded == ["coder-80b"]  # and still loaded
 
 
 # --- the prefix-lost hook ----------------------------------------------------
@@ -773,8 +822,8 @@ async def test_box_lock_degrades_to_unlocked_when_acquire_fails(
 async def test_note_evicted_reports_the_dropped_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
     lost: list[str] = []
     coord = _coord(FakeLocalGateway(), monkeypatch, total=128, used=10, on_prefix_lost=lost.append)
-    coord.note_evicted(["gpt-oss-120b"])
-    assert lost == ["gpt-oss-120b"]
+    coord.note_evicted(["big-120b"])
+    assert lost == ["big-120b"]
 
 
 async def test_unknown_served_name_reports_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -793,8 +842,8 @@ async def test_a_raising_hook_never_breaks_an_eviction(monkeypatch: pytest.Monke
         raise RuntimeError("listener exploded")
 
     coord = _coord(FakeLocalGateway(), monkeypatch, total=128, used=10, on_prefix_lost=boom)
-    coord.note_evicted(["gpt-oss-120b"])  # must not raise
-    assert "gpt-oss-120b" in coord._displaced
+    coord.note_evicted(["big-120b"])  # must not raise
+    assert "big-120b" in coord._displaced
 
 
 async def test_disabled_box_reports_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -807,7 +856,7 @@ async def test_disabled_box_reports_nothing(monkeypatch: pytest.MonkeyPatch) -> 
         enabled=False,
         on_prefix_lost=lost.append,
     )
-    coord.note_evicted(["gpt-oss-120b"])
+    coord.note_evicted(["big-120b"])
     assert lost == []
 
 
@@ -825,10 +874,10 @@ async def test_the_restore_is_skipped_when_the_operator_turned_it_off(
 
     gw = FakeLocalGateway(running=set())
     coord = _coord(gw, monkeypatch, total=160.0, used=10.0, auto_restore_loader=_off)
-    coord.note_evicted(["gpt-oss-120b"])
+    coord.note_evicted(["big-120b"])
     await coord._restore()  # noqa: SLF001
     assert gw.loaded == []
-    assert coord._displaced == {"gpt-oss-120b"}  # noqa: SLF001 — still pending, not dropped
+    assert coord._displaced == {"big-120b"}  # noqa: SLF001 — still pending, not dropped
 
 
 @pytest.mark.asyncio
@@ -843,9 +892,9 @@ async def test_the_restore_defaults_on_when_the_switch_cannot_be_read(
 
     gw = FakeLocalGateway(running=set())
     coord = _coord(gw, monkeypatch, total=160.0, used=10.0, auto_restore_loader=_explodes)
-    coord.note_evicted(["gpt-oss-120b"])
+    coord.note_evicted(["big-120b"])
     await coord._restore()  # noqa: SLF001
-    assert gw.loaded == ["gpt-oss-120b"]
+    assert gw.loaded == ["big-120b"]
 
 
 async def test_a_device_refusal_from_the_gateway_reaches_the_caller() -> None:
@@ -868,7 +917,7 @@ async def test_a_device_refusal_from_the_gateway_reaches_the_caller() -> None:
         gw, ResidencyWiring.inert(enabled=True, free_ram_fraction=0.05, box_lock=None)
     )
     with pytest.raises(gpu_guard.GpuBudgetError):
-        await coord._guarded_load("qwen3.8-27b-q4", projected_gb=21.0)
+        await coord._guarded_load("hybrid-27b", projected_gb=21.0)
 
 
 async def test_the_load_measurement_is_logged_against_the_prediction() -> None:
@@ -892,8 +941,8 @@ async def test_the_load_measurement_is_logged_against_the_prediction() -> None:
     coord = ResidencyCoordinator(
         gw, ResidencyWiring.inert(enabled=True, gpu_probe=_ClimbingProbe(), box_lock=None)
     )
-    await coord._guarded_load("qwen3.8-27b-q4", projected_gb=21.0)
-    assert gw.loaded == ["qwen3.8-27b-q4"] and gw.unloaded == []
+    await coord._guarded_load("hybrid-27b", projected_gb=21.0)
+    assert gw.loaded == ["hybrid-27b"] and gw.unloaded == []
 
 
 async def test_a_failed_load_is_not_reported_as_a_measured_one(
@@ -921,7 +970,7 @@ async def test_a_failed_load_is_not_reported_as_a_measured_one(
     coord = ResidencyCoordinator(
         gw, ResidencyWiring.inert(enabled=True, gpu_probe=_SteadyProbe(), box_lock=None)
     )
-    await coord._guarded_load("qwen3.8-27b-q4", projected_gb=21.0)  # non-fatal, as before
+    await coord._guarded_load("hybrid-27b", projected_gb=21.0)  # non-fatal, as before
     text = capsys.readouterr().out
     assert "residency.load_failed" in text
     assert "load_measured" not in text
@@ -942,8 +991,8 @@ async def test_a_healthy_load_still_goes_through_untouched() -> None:
     coord = ResidencyCoordinator(
         gw, ResidencyWiring.inert(enabled=True, gpu_probe=_SteadyProbe(), box_lock=None)
     )
-    await coord._guarded_load("qwen3.8-27b-q4", projected_gb=21.0)
-    assert gw.loaded == ["qwen3.8-27b-q4"] and gw.unloaded == []
+    await coord._guarded_load("hybrid-27b", projected_gb=21.0)
+    assert gw.loaded == ["hybrid-27b"] and gw.unloaded == []
 
 
 async def test_without_a_probe_the_load_path_is_unchanged() -> None:
@@ -953,8 +1002,8 @@ async def test_without_a_probe_the_load_path_is_unchanged() -> None:
     coord = ResidencyCoordinator(
         gw, ResidencyWiring.inert(enabled=True, gpu_probe=None, box_lock=None)
     )
-    await coord._guarded_load("qwen3.8-27b-q4", projected_gb=21.0)
-    assert gw.loaded == ["qwen3.8-27b-q4"]
+    await coord._guarded_load("hybrid-27b", projected_gb=21.0)
+    assert gw.loaded == ["hybrid-27b"]
 
 
 # --- the already-resident short-circuit, and WHY it fired ---------------------------
@@ -973,10 +1022,10 @@ async def test_short_circuit_narrates_a_not_ready_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen = _warnings(monkeypatch)
-    gw = FakeLocalGateway({"gpt-oss-120b"})
-    gw.states = {"gpt-oss-120b": "stopping"}
+    gw = FakeLocalGateway({"big-120b"})
+    gw.states = {"big-120b": "stopping"}
     coord = _coord(gw, monkeypatch, total=121.0, used=10.0)
-    await coord.ensure_room("gpt-oss-120b")
+    await coord.ensure_room("big-120b")
     assert "residency.short_circuit_not_ready" in seen
     # Still a no-op on the box: the behavior change is the NEXT wave.
     assert gw.unloaded == []
@@ -987,10 +1036,10 @@ async def test_short_circuit_is_silent_for_a_ready_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen = _warnings(monkeypatch)
-    gw = FakeLocalGateway({"gpt-oss-120b"})
-    gw.states = {"gpt-oss-120b": "ready"}
+    gw = FakeLocalGateway({"big-120b"})
+    gw.states = {"big-120b": "ready"}
     coord = _coord(gw, monkeypatch, total=121.0, used=10.0)
-    await coord.ensure_room("gpt-oss-120b")
+    await coord.ensure_room("big-120b")
     assert seen == []
 
 
@@ -1000,9 +1049,9 @@ async def test_short_circuit_is_silent_when_the_build_reports_no_state(
     """An unknown state is not evidence of a problem — it must not cry wolf on a
     gateway build that reports no state at all."""
     seen = _warnings(monkeypatch)
-    gw = FakeLocalGateway({"gpt-oss-120b"})
+    gw = FakeLocalGateway({"big-120b"})
     coord = _coord(gw, monkeypatch, total=121.0, used=10.0)
-    await coord.ensure_room("gpt-oss-120b")
+    await coord.ensure_room("big-120b")
     assert seen == []
 
 
@@ -1025,17 +1074,17 @@ async def test_the_stage_preview_does_not_count_as_a_skipped_admission(
     says "No side effects" — but it shares `_plan` with `ensure_room`/`free_room`. Narrating
     from inside `_plan` counted every preview the operator opened, which would have read back
     as evidence of the very bug the counter exists to confirm."""
-    gw = _StoppingGateway(running={"gpt-oss-120b"})
+    gw = _StoppingGateway(running={"big-120b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=40.0, enabled=True)
     seen: list[str] = []
     monkeypatch.setattr("jbrain.llm.residency.log.warning", lambda ev, **kw: seen.append(ev))
 
-    await coord.plan_load("gpt-oss-120b")  # the preview: resident+stopping, short circuit hit
+    await coord.plan_load("big-120b")  # the preview: resident+stopping, short circuit hit
     assert "residency.short_circuit_not_ready" not in seen, (
         "the stage preview inflated the counter the next wave reads"
     )
 
-    await coord.ensure_room("gpt-oss-120b")  # a REAL admission skipping on the same read
+    await coord.ensure_room("big-120b")  # a REAL admission skipping on the same read
     assert "residency.short_circuit_not_ready" in seen, "a real skipped admission went unnarrated"
 
 
@@ -1050,14 +1099,14 @@ async def test_an_operator_load_evicts_code_modes_model_but_says_so(
 
     Both halves are pinned here: the eviction still happens (authority preserved), and it is
     narrated as the held model it was (traceability restored)."""
-    gw = FakeLocalGateway(running={"qwen3-coder-next"})
+    gw = FakeLocalGateway(running={"coder-80b"})
     coord = _coord(
         gw,
         monkeypatch,
         total=128.0,
         used=90.0,
         enabled=True,
-        hold_loader=lambda: _held("qwen3-coder-next"),
+        hold_loader=lambda: _held("coder-80b"),
     )
     warnings: list[dict[str, object]] = []
     monkeypatch.setattr(
@@ -1065,13 +1114,13 @@ async def test_an_operator_load_evicts_code_modes_model_but_says_so(
         lambda ev, **kw: warnings.append({"event": ev, **kw}),
     )
 
-    await coord.free_room("gpt-oss-120b")
+    await coord.free_room("big-120b")
 
-    assert gw.unloaded == ["qwen3-coder-next"], "the operator's load must still win"
+    assert gw.unloaded == ["coder-80b"], "the operator's load must still win"
     held_warnings = [w for w in warnings if w["event"] == "residency.evicted_held_model"]
     assert held_warnings, "code mode lost its model with no warning — the silent break"
-    assert held_warnings[0]["model"] == "qwen3-coder-next"
-    assert held_warnings[0]["for_model"] == "gpt-oss-120b"
+    assert held_warnings[0]["model"] == "coder-80b"
+    assert held_warnings[0]["for_model"] == "big-120b"
 
 
 @pytest.mark.asyncio
@@ -1088,19 +1137,19 @@ async def test_a_failed_unload_does_not_claim_code_mode_lost_its_model(
         async def unload(self, served_model: str) -> None:
             raise LocalGatewayError("gateway refused")
 
-    gw = _RefusingGateway(running={"qwen3-coder-next"})
+    gw = _RefusingGateway(running={"coder-80b"})
     coord = _coord(
         gw,
         monkeypatch,
         total=128.0,
         used=90.0,
         enabled=True,
-        hold_loader=lambda: _held("qwen3-coder-next"),
+        hold_loader=lambda: _held("coder-80b"),
     )
     warnings: list[str] = []
     monkeypatch.setattr("jbrain.llm.residency.log.warning", lambda ev, **kw: warnings.append(ev))
 
-    await coord.free_room("gpt-oss-120b")
+    await coord.free_room("big-120b")
 
     assert "residency.evicted_held_model" not in warnings, (
         "claimed code mode lost its model, but the unload failed and it is still resident"
@@ -1115,14 +1164,14 @@ async def test_an_operator_load_clears_a_victim_that_was_awaiting_restore(
     EARLIER transient displacement was still sitting in `_displaced`, so the next
     `schedule_restore` reloaded it. The restore fighting the operator is exactly what this path
     exists to avoid, and it made the new vitals reason ("will NOT be restored") false."""
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=90.0, enabled=True)
-    coord._displaced.add("gpt-oss-120b")  # pending restore from an earlier image render
+    coord._displaced.add("big-120b")  # pending restore from an earlier image render
 
-    await coord.free_room("qwen3-coder-next")
+    await coord.free_room("coder-80b")
 
-    assert gw.unloaded == ["gpt-oss-120b"]
-    assert "gpt-oss-120b" not in coord._displaced, (
+    assert gw.unloaded == ["big-120b"]
+    assert "big-120b" not in coord._displaced, (
         "the operator's victim is still queued for restore — it will come back behind them"
     )
 
@@ -1135,21 +1184,21 @@ async def test_the_code_mode_short_circuit_is_measured_too(
     plan, and the code-mode hold branch. The hold branch went unmeasured, so the counter the
     running()/ready() split is gated on under-reported precisely while code mode owned the box
     — a state the owner is in for hours at a time."""
-    gw = _StoppingGateway(running={"gpt-oss-120b"})
+    gw = _StoppingGateway(running={"big-120b"})
     coord = _coord(
         gw,
         monkeypatch,
         total=128.0,
         used=40.0,
         enabled=True,
-        hold_loader=lambda: _held("qwen3-coder-next"),
+        hold_loader=lambda: _held("coder-80b"),
     )
     seen: list[dict[str, object]] = []
     monkeypatch.setattr(
         "jbrain.llm.residency.log.warning", lambda ev, **kw: seen.append({"event": ev, **kw})
     )
 
-    await coord.ensure_room("gpt-oss-120b")  # resident+stopping, and code mode holds the box
+    await coord.ensure_room("big-120b")  # resident+stopping, and code mode holds the box
 
     hits = [e for e in seen if e["event"] == "residency.short_circuit_not_ready"]
     assert hits, "the code-mode short circuit skipped an admission without measuring it"
@@ -1167,7 +1216,7 @@ async def test_the_over_box_refusal_does_not_blame_the_model_for_the_whole_box(
     coord = _coord(gw, monkeypatch, total=121.0, used=110.0, enabled=True)
 
     with pytest.raises(ResidencyError) as exc:
-        await coord.ensure_room("gpt-oss-120b")
+        await coord.ensure_room("big-120b")
 
     msg = str(exc.value)
     assert "121 GB" in msg, "the box's real size is missing"
@@ -1198,12 +1247,12 @@ async def test_a_busy_box_skips_the_restore_and_keeps_the_members(
 
     gw = FakeLocalGateway(running=set())
     coord = _coord(gw, monkeypatch, total=128.0, used=40.0, enabled=True, box_try_lock=_busy)
-    coord._displaced.update({"gpt-oss-120b", "qwen3.5-4b"})
+    coord._displaced.update({"big-120b", "small-4b"})
 
     await coord._restore()
 
     assert not gw.loaded, "restored while another process was changing the box"
-    assert coord._displaced == {"gpt-oss-120b", "qwen3.5-4b"}, (
+    assert coord._displaced == {"big-120b", "small-4b"}, (
         "a skipped restore dropped its members — they would never be restored"
     )
 
@@ -1220,11 +1269,11 @@ async def test_an_idle_box_restores_under_the_try_lock(
 
     gw = FakeLocalGateway(running=set())
     coord = _coord(gw, monkeypatch, total=128.0, used=10.0, enabled=True, box_try_lock=_free)
-    coord._displaced.add("qwen3.5-4b")
+    coord._displaced.add("small-4b")
 
     await coord._restore()
 
-    assert gw.loaded == ["qwen3.5-4b"]
+    assert gw.loaded == ["small-4b"]
     assert not coord._displaced
 
 
@@ -1266,12 +1315,12 @@ async def test_the_restore_releases_the_box_lock_BEFORE_it_loads_anything(
 
     gw = _NotingGateway(running=set())
     coord = _coord(gw, monkeypatch, total=128.0, used=10.0, enabled=True, box_try_lock=_recording)
-    coord._displaced.add("qwen3.5-4b")
+    coord._displaced.add("small-4b")
 
     await coord._restore()
 
-    assert gw.loaded == ["qwen3.5-4b"]
-    assert events == ["lock", "unlock", "load:qwen3.5-4b"], (
+    assert gw.loaded == ["small-4b"]
+    assert events == ["lock", "unlock", "load:small-4b"], (
         f"the lock was still held while the model loaded: {events}"
     )
 
@@ -1296,14 +1345,14 @@ async def test_a_skipped_restore_arms_a_retry_rather_than_waiting_for_the_next_t
     coord = _coord(
         gw, monkeypatch, total=128.0, used=10.0, enabled=True, box_try_lock=_busy_then_free
     )
-    coord._displaced.add("qwen3.5-4b")
+    coord._displaced.add("small-4b")
 
     await coord._restore()
     assert not gw.loaded, "it restored while the box was busy"
 
     busy = False
     await asyncio.sleep(0.05)  # let the armed retry fire
-    assert gw.loaded == ["qwen3.5-4b"], "the skip never came back for the displaced member"
+    assert gw.loaded == ["small-4b"], "the skip never came back for the displaced member"
 
 
 # --- pg_box_try_lock: the helper itself -------------------------------------
@@ -1417,16 +1466,16 @@ async def test_ledger_plan_counts_a_concurrent_processes_in_flight_load() -> Non
     # this process plans gpt-oss: the measured planner would say "10 used + 69 fits", the
     # ledger term says 103.0 usable − 59.6 promised < 69 — and with nothing resident to
     # evict, the plan must come back over (charge would refuse), never fits.
-    coder = local_catalog.get_by_served("qwen3-coder-next")
+    coder = local_catalog.get_by_served("coder-80b")
     assert coder is not None
     coder_gb, _ = local_catalog.declared_gb(coder, coder.context_window)
     gw = FakeLocalGateway(running=set())
     ledger = _FakeLedger(
-        [_row("qwen3-coder-next", Phase.STARTING, coder_gb)],
+        [_row("coder-80b", Phase.STARTING, coder_gb)],
         host=Pool(total_gb=121.2, reserve_gb=6.0, measured_free_gb=111.0),
         device=Pool(total_gb=121.2, reserve_gb=6.0, measured_free_gb=111.0),
     )
-    plan = await _ledger_coord(gw, ledger).plan_load("gpt-oss-120b")
+    plan = await _ledger_coord(gw, ledger).plan_load("big-120b")
     assert plan is not None
     assert not plan.fits
     assert plan.victims == ()
@@ -1439,18 +1488,18 @@ async def test_ledger_plan_evicts_by_charged_size_until_the_charge_would_admit()
     # ~45 left — one eviction, credited back to BOTH terms at its charged size, and the same
     # `admit` that will run inside the load says yes. Victims come from what the ledger
     # holds, not from a fresh prediction.
-    gpt = local_catalog.get_by_served("gpt-oss-120b")
+    gpt = local_catalog.get_by_served("big-120b")
     assert gpt is not None
     gpt_gb, _ = local_catalog.declared_gb(gpt, gpt.context_window)
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     ledger = _FakeLedger(
-        [_row("gpt-oss-120b", Phase.RESIDENT, gpt_gb)],
+        [_row("big-120b", Phase.RESIDENT, gpt_gb)],
         host=Pool(total_gb=121.2, reserve_gb=6.0, measured_free_gb=43.0),
         device=Pool(total_gb=121.2, reserve_gb=6.0, measured_free_gb=43.0),
     )
-    plan = await _ledger_coord(gw, ledger, free_ram_fraction=0.05).plan_load("qwen3-coder-next")
+    plan = await _ledger_coord(gw, ledger, free_ram_fraction=0.05).plan_load("coder-80b")
     assert plan is not None
-    assert plan.victims == ("gpt-oss-120b",)
+    assert plan.victims == ("big-120b",)
     assert not plan.fits and not plan.over and not plan.over_box
 
 
@@ -1460,16 +1509,16 @@ async def test_ledger_plan_admits_a_co_resident_pair_with_no_eviction() -> None:
     # free memory 43 GB, and the vision model (33.5 declared) wants in. Both of admission's
     # terms have room, so the plan must load it BESIDE gpt-oss — no victims — where a
     # headroom-vs-overhead disagreement in a second budget could have evicted.
-    gpt = local_catalog.get_by_served("gpt-oss-120b")
+    gpt = local_catalog.get_by_served("big-120b")
     assert gpt is not None
     gpt_gb, _ = local_catalog.declared_gb(gpt, gpt.context_window)
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     ledger = _FakeLedger(
-        [_row("gpt-oss-120b", Phase.RESIDENT, gpt_gb)],
+        [_row("big-120b", Phase.RESIDENT, gpt_gb)],
         host=Pool(total_gb=121.2, reserve_gb=6.0, measured_free_gb=43.0),
         device=Pool(total_gb=121.2, reserve_gb=6.0, measured_free_gb=43.0),
     )
-    plan = await _ledger_coord(gw, ledger, free_ram_fraction=0.05).plan_load("qwen3-vl-30b-a3b")
+    plan = await _ledger_coord(gw, ledger, free_ram_fraction=0.05).plan_load("vision-30b")
     assert plan is not None
     assert plan.fits and plan.victims == ()
 
@@ -1481,7 +1530,7 @@ async def test_ledger_plan_falls_back_to_measured_when_the_ledger_is_unreadable(
     # A DB hiccup must not take eviction planning down with it — the measured planner is
     # still wired underneath, and its verdict (evict gpt-oss for the coder at these numbers)
     # comes through.
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"big-120b"})
     monkeypatch.setattr(
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (128.0, 90.0)
     )
@@ -1495,24 +1544,24 @@ async def test_ledger_plan_falls_back_to_measured_when_the_ledger_is_unreadable(
             ledger=broken,  # type: ignore[arg-type]
         ),
     )
-    plan = await coord.plan_load("qwen3-coder-next")
+    plan = await coord.plan_load("coder-80b")
     assert plan is not None
-    assert plan.victims == ("gpt-oss-120b",)
+    assert plan.victims == ("big-120b",)
 
 
 @pytest.mark.asyncio
 async def test_ledger_plan_infeasible_refuses_before_evicting_anything() -> None:
     # A model bigger than the box's whole usable pool is INFEASIBLE in admission's terms —
     # over_box here — and ensure_room must refuse (ResidencyError) without unloading a thing.
-    gw = FakeLocalGateway(running={"qwen3.5-4b"})
+    gw = FakeLocalGateway(running={"small-4b"})
     ledger = _FakeLedger(
-        [_row("qwen3.5-4b", Phase.RESIDENT, 4.6)],
+        [_row("small-4b", Phase.RESIDENT, 4.6)],
         host=Pool(total_gb=60.0, reserve_gb=6.0, measured_free_gb=50.0),
         device=Pool(total_gb=60.0, reserve_gb=6.0, measured_free_gb=50.0),
     )
     coord = _ledger_coord(gw, ledger)
     with pytest.raises(ResidencyError):
-        await coord.ensure_room("gpt-oss-120b")
+        await coord.ensure_room("big-120b")
     assert gw.unloaded == []
 
 
@@ -1522,18 +1571,18 @@ async def test_ledger_plan_evicts_the_biggest_first_and_spares_the_tiny_model() 
     # ranking must be biggest-first — a smallest-first order would burn the tiny model's
     # eviction for ~nothing and still have to take the big one (the mutant an adversarial
     # review proved the single-resident tests could not kill, 2026-08-23).
-    gpt = local_catalog.get_by_served("gpt-oss-120b")
+    gpt = local_catalog.get_by_served("big-120b")
     assert gpt is not None
     gpt_gb, _ = local_catalog.declared_gb(gpt, gpt.context_window)
-    gw = FakeLocalGateway(running={"gpt-oss-120b", "qwen3.5-4b"})
+    gw = FakeLocalGateway(running={"big-120b", "small-4b"})
     ledger = _FakeLedger(
-        [_row("gpt-oss-120b", Phase.RESIDENT, gpt_gb), _row("qwen3.5-4b", Phase.RESIDENT, 4.6)],
+        [_row("big-120b", Phase.RESIDENT, gpt_gb), _row("small-4b", Phase.RESIDENT, 4.6)],
         host=Pool(total_gb=121.2, reserve_gb=6.0, measured_free_gb=43.0),
         device=Pool(total_gb=121.2, reserve_gb=6.0, measured_free_gb=43.0),
     )
-    plan = await _ledger_coord(gw, ledger, free_ram_fraction=0.05).plan_load("qwen3-coder-next")
+    plan = await _ledger_coord(gw, ledger, free_ram_fraction=0.05).plan_load("coder-80b")
     assert plan is not None
-    assert plan.victims == ("gpt-oss-120b",), "one big eviction, the tiny model spared"
+    assert plan.victims == ("big-120b",), "one big eviction, the tiny model spared"
 
 
 @pytest.mark.asyncio
@@ -1549,7 +1598,7 @@ async def test_a_generous_floor_is_never_reported_as_would_crash_the_box() -> No
         host=Pool(total_gb=121.2, reserve_gb=6.0, measured_free_gb=110.0),
         device=Pool(total_gb=121.2, reserve_gb=6.0, measured_free_gb=110.0),
     )
-    plan = await _ledger_coord(gw, ledger, free_ram_fraction=0.45).plan_load("gpt-oss-120b")
+    plan = await _ledger_coord(gw, ledger, free_ram_fraction=0.45).plan_load("big-120b")
     assert plan is not None
     assert not plan.over_box, "a floor refusal is transient, not 'cannot exist'"
     assert plan.over
@@ -1572,23 +1621,21 @@ async def test_a_pin_saves_the_big_model_and_spends_the_small_ones(
     """The failure this exists for, on 2026-09-22.
 
     The operator loaded a 4.3 GB pet model from the settings screen and the coordinator threw
-    gpt-oss-120b — 59 GB of weights, a minute to reload — out of the box to seat it, because
+    big-120b — 59 GB of weights, a minute to reload — out of the box to seat it, because
     victims were ranked biggest-footprint first. That ranking minimizes the NUMBER of unloads,
     which is not the cost; the reload is, and it scales with exactly what got evicted first.
     The owner: *"I would rather keep OSS 120 loaded all the time and then the Qwen models be
     able to hotswap first."*
     """
-    # The owner's own box, in miniature: gpt-oss-120b (69.57) and the 27B (24.75) resident,
+    # The owner's own box, in miniature: big-120b (69.57) and the 27B (24.75) resident,
     # a pet model (8.10) to seat. Ceiling 96 of 128, used 104, so 112.1 predicted and 16.1 to
     # find. The 27B alone covers it and gets to 87.3 — but only if the ranking reaches for it
     # first, and it used to reach for gpt-oss.
-    gw = FakeLocalGateway(running={"gpt-oss-120b", "qwen3.8-27b-q4"})
-    coord = _coord(
-        gw, monkeypatch, total=128.0, used=104.0, keep_loaded_loader=_pins("gpt-oss-120b")
-    )
-    await coord.ensure_room("qwen3.5-4b")
-    assert gw.unloaded == ["qwen3.8-27b-q4"], gw.unloaded
-    assert "gpt-oss-120b" in await gw.running()
+    gw = FakeLocalGateway(running={"big-120b", "hybrid-27b"})
+    coord = _coord(gw, monkeypatch, total=128.0, used=104.0, keep_loaded_loader=_pins("big-120b"))
+    await coord.ensure_room("small-4b")
+    assert gw.unloaded == ["hybrid-27b"], gw.unloaded
+    assert "big-120b" in await gw.running()
 
 
 @pytest.mark.asyncio
@@ -1597,10 +1644,10 @@ async def test_without_a_pin_the_ranking_is_the_one_it_always_was(
 ) -> None:
     """The pin sorts AHEAD of the footprint rather than replacing it, so an unpinned box
     behaves exactly as it did — biggest-first, fewest unloads."""
-    gw = FakeLocalGateway(running={"gpt-oss-120b", "qwen3.8-27b-q4"})
+    gw = FakeLocalGateway(running={"big-120b", "hybrid-27b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=104.0)
-    await coord.ensure_room("qwen3.5-4b")
-    assert gw.unloaded == ["gpt-oss-120b"], gw.unloaded
+    await coord.ensure_room("small-4b")
+    assert gw.unloaded == ["big-120b"], gw.unloaded
 
 
 @pytest.mark.asyncio
@@ -1610,24 +1657,20 @@ async def test_a_pin_is_a_last_resort_and_not_a_lock(monkeypatch: pytest.MonkeyP
     The module's paradigm is "load any model, unload until it fits". A hard lock would turn a
     load the operator explicitly asked for into a refusal they cannot clear without
     remembering this setting exists — which is a worse trap than the eviction it prevents."""
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
-    coord = _coord(
-        gw, monkeypatch, total=128.0, used=90.0, keep_loaded_loader=_pins("gpt-oss-120b")
-    )
-    await coord.ensure_room("qwen3-coder-next")  # 59.6 on top of 90, ceiling 96
-    assert gw.unloaded == ["gpt-oss-120b"]
+    gw = FakeLocalGateway(running={"big-120b"})
+    coord = _coord(gw, monkeypatch, total=128.0, used=90.0, keep_loaded_loader=_pins("big-120b"))
+    await coord.ensure_room("coder-80b")  # 59.6 on top of 90, ceiling 96
+    assert gw.unloaded == ["big-120b"]
 
 
 @pytest.mark.asyncio
 async def test_a_pin_on_a_model_that_is_not_in_the_way_changes_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    gw = FakeLocalGateway(running={"gpt-oss-120b", "qwen3.8-27b-q4"})
-    coord = _coord(
-        gw, monkeypatch, total=128.0, used=104.0, keep_loaded_loader=_pins("qwen3.5-0.8b")
-    )
-    await coord.ensure_room("qwen3.5-4b")
-    assert gw.unloaded == ["gpt-oss-120b"], gw.unloaded
+    gw = FakeLocalGateway(running={"big-120b", "hybrid-27b"})
+    coord = _coord(gw, monkeypatch, total=128.0, used=104.0, keep_loaded_loader=_pins("tiny-1b"))
+    await coord.ensure_room("small-4b")
+    assert gw.unloaded == ["big-120b"], gw.unloaded
 
 
 @pytest.mark.asyncio
@@ -1640,10 +1683,10 @@ async def test_a_settings_read_that_fails_does_not_block_the_eviction(
     async def boom() -> set[str]:
         raise RuntimeError("settings row is unreadable")
 
-    gw = FakeLocalGateway(running={"gpt-oss-120b", "qwen3.8-27b-q4"})
+    gw = FakeLocalGateway(running={"big-120b", "hybrid-27b"})
     coord = _coord(gw, monkeypatch, total=128.0, used=104.0, keep_loaded_loader=boom)
-    await coord.ensure_room("qwen3.5-4b")
-    assert gw.unloaded == ["gpt-oss-120b"], gw.unloaded
+    await coord.ensure_room("small-4b")
+    assert gw.unloaded == ["big-120b"], gw.unloaded
 
 
 @pytest.mark.asyncio
@@ -1653,13 +1696,11 @@ async def test_the_preview_names_the_same_victim_the_load_will_take(
     """`plan_load` is what the settings screen shows before the operator commits. If it ranked
     differently from the load, the screen would promise one eviction and the box would make
     another — which is worse than no preview at all."""
-    gw = FakeLocalGateway(running={"gpt-oss-120b", "qwen3.8-27b-q4"})
-    coord = _coord(
-        gw, monkeypatch, total=128.0, used=104.0, keep_loaded_loader=_pins("gpt-oss-120b")
-    )
-    plan = await coord.plan_load("qwen3.5-4b")
+    gw = FakeLocalGateway(running={"big-120b", "hybrid-27b"})
+    coord = _coord(gw, monkeypatch, total=128.0, used=104.0, keep_loaded_loader=_pins("big-120b"))
+    plan = await coord.plan_load("small-4b")
     assert plan is not None
-    assert plan.victims == ("qwen3.8-27b-q4",)
+    assert plan.victims == ("hybrid-27b",)
     assert gw.unloaded == [], "a preview must not touch the box"
 
 
@@ -1675,11 +1716,11 @@ async def test_a_render_the_owner_approved_gets_its_model_back_with_the_switch_o
 
     gw = FakeLocalGateway(running=set())
     coord = _coord(gw, monkeypatch, total=160.0, used=10.0, auto_restore_loader=_off)
-    coord.note_evicted(["qwen3.5-0.8b"])
-    coord.give_back(["gpt-oss-120b"])
+    coord.note_evicted(["tiny-1b"])
+    coord.give_back(["big-120b"])
     await asyncio.gather(*list(coord._tasks))  # noqa: SLF001
-    assert gw.loaded == ["gpt-oss-120b"]
-    assert coord._displaced == {"qwen3.5-0.8b"}  # noqa: SLF001
+    assert gw.loaded == ["big-120b"]
+    assert coord._displaced == {"tiny-1b"}  # noqa: SLF001
 
 
 @pytest.mark.asyncio
@@ -1690,7 +1731,7 @@ async def test_a_promised_model_that_does_not_fit_yet_is_tried_again(
     gw = FakeLocalGateway(running=set())
     coord = _coord(gw, monkeypatch, total=160.0, used=150.0)
     monkeypatch.setattr(coord, "_rearm_restore", lambda delay_s=None: rearmed.append(1))
-    coord.give_back(["gpt-oss-120b"])
+    coord.give_back(["big-120b"])
     await asyncio.gather(*list(coord._tasks))  # noqa: SLF001
     assert gw.loaded == [] and rearmed == [1]
 
@@ -1700,10 +1741,10 @@ async def test_a_render_hold_refuses_even_code_modes_reserved_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def _held() -> frozenset[str]:
-        return frozenset({"gpt-oss-120b", RENDER_HOLD_NAME})
+        return frozenset({"big-120b", RENDER_HOLD_NAME})
 
     coord = _coord(
         FakeLocalGateway(running=set()), monkeypatch, total=160.0, used=10.0, hold_loader=_held
     )
     with pytest.raises(ResidencyError, match="render you approved"):
-        await coord.ensure_room("gpt-oss-120b")
+        await coord.ensure_room("big-120b")

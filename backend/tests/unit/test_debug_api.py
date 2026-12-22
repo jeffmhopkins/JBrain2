@@ -20,13 +20,13 @@ from jbrain.api import endpoint as endpoint_api
 from jbrain.api.debug import VisionRequest, _jsonable, _run_vision
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
+from jbrain.llm import local_catalog
 from jbrain.llm.errors import LlmError
+from jbrain.llm.local_catalog import GUFO_FLASH_NEXT_ID
 from jbrain.llm.types import LlmResult, LlmTurn, LlmUsage, ToolCall, ToolResultMessage
 from jbrain.main import create_app
 from jbrain.web.fetch import WebFetcher
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
-
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
 
@@ -417,7 +417,6 @@ def test_the_page_cache_drop_polls_first_so_a_departed_flash_next_loses_its_engr
         "drop_weights_page_cache_except_mapped",
         lambda _d, m: dropped.append(f"{m}:keep-mapped") or 0.5,
     )
-    monkeypatch.setattr(local_weights, "drop_kvslot_page_cache", lambda _d, _m: None)
     gateway = local_gateway.LocalGatewayClient(
         "http://gw/v1",
         transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"running": []})),
@@ -1027,11 +1026,13 @@ def test_cache_ram_route_goes_through_the_owner_settings_path(
     assert client.put(url, headers=_auth(key), json={"nope": 1}).status_code == 422
 
 
-def test_slots_route_sets_and_bounds_a_local_models_slot_count() -> None:
-    """The debug twin shares the owner route's rules: a standard model takes 1..2, and a pooled
-    model (Flash-Next) only a no-op, refusing a change with the same 409 reason."""
-    flash = "qwen3.8-flash-next"
-    app = create_app(_settings(local_llm_enabled=True, local_models=["gpt-oss-120b", flash]))
+def test_a_pooled_models_slots_and_window_are_fixed_on_the_debug_twin() -> None:
+    """The debug twin shares the owner route's rules: a Gufo model's session count and
+    window are fixed, so a change is refused with the same 409 reason and its own count
+    is a no-op."""
+    flash = GUFO_FLASH_NEXT_ID
+    app = create_app(_settings(local_llm_enabled=True, local_models=[flash]))
+    local_catalog.set_installed([flash])
     repo = FakeAuthRepo()
     store = FakeSettingsStore()
     with TestClient(app) as client:
@@ -1039,17 +1040,11 @@ def test_slots_route_sets_and_bounds_a_local_models_slot_count() -> None:
         app.state.settings_store = store
         app.state.local_gateway = FakeLocalGateway()
         key, _ = asyncio.run(auth_service.mint_capability(repo, "claude", ttl_hours=24))
-        gpt = "/api/debug/llm/local-models/gpt-oss-120b/parallel-slots"
-        resp = client.put(gpt, headers=_auth(key), json={"slots": 2})
-        assert resp.status_code == 200, resp.text
-        assert store.values["llm_local_parallel_slots"] == {"gpt-oss-120b": 2}
-        for bad in (0, 3):
-            assert client.put(gpt, headers=_auth(key), json={"slots": bad}).status_code == 422
         url = f"/api/debug/llm/local-models/{flash}/parallel-slots"
         for change in (1, 4, 8):
             resp = client.put(url, headers=_auth(key), json={"slots": change})
             assert resp.status_code == 409 and "slot count is fixed" in resp.json()["detail"]
-        assert store.values["llm_local_parallel_slots"] == {"gpt-oss-120b": 2}
+        assert "llm_local_parallel_slots" not in store.values
         resp = client.put(url, headers=_auth(key), json={"slots": 11})
         assert {m["id"]: m for m in resp.json()["local_models"]}[flash]["parallel_slots"] == 11
         window = f"/api/debug/llm/local-models/{flash}/context-window"
@@ -1342,11 +1337,11 @@ def test_jcode_logs_aggregates_the_system(debug_client: tuple[TestClient, str]) 
     client, key = debug_client
     resp = client.get("/api/debug/jcode/logs", headers=_auth(key), params={"tail": 100})
     assert resp.status_code == 200
-    for svc in ("jcode", "local-llm"):
+    for svc in ("jcode", "gufo"):
         assert f"===== {svc} =====" in resp.text
     assert "log line one" in resp.text
     calls = [u for u, _ in _state(client).supervisor_client.calls]
-    assert calls == ["/logs/jcode", "/logs/local-llm"]
+    assert calls == ["/logs/jcode", "/logs/gufo"]
 
 
 def test_jcode_logs_tolerates_a_not_running_service(debug_client: tuple[TestClient, str]) -> None:
@@ -1357,7 +1352,7 @@ def test_jcode_logs_tolerates_a_not_running_service(debug_client: tuple[TestClie
     resp = client.get("/api/debug/jcode/logs", headers=_auth(key))
     assert resp.status_code == 200
     assert "===== jcode =====\n(service not running)" in resp.text
-    assert "log line one" in resp.text  # local-llm still came through
+    assert "log line one" in resp.text  # the engine still came through
 
 
 def test_update_status_proxies_to_supervisor(debug_client: tuple[TestClient, str]) -> None:
@@ -1659,7 +1654,8 @@ def test_host_metrics_requires_a_valid_bearer(debug_client: tuple[TestClient, st
 
 
 def test_read_and_switch_routing() -> None:
-    app = create_app(_settings(local_llm_enabled=True, local_models=["gpt-oss-120b"]))
+    app = create_app(_settings(local_llm_enabled=True, local_models=[GUFO_FLASH_NEXT_ID]))
+    local_catalog.set_installed([GUFO_FLASH_NEXT_ID])
     repo = FakeAuthRepo()
     with TestClient(app) as client:
         app.state.auth_repo = repo
@@ -1670,11 +1666,11 @@ def test_read_and_switch_routing() -> None:
         resp = client.put(
             "/api/debug/llm",
             headers=_auth(key),
-            json={"tasks": {"agent.turn": {"provider": "gpt-oss-120b"}}},
+            json={"tasks": {"agent.turn": {"provider": GUFO_FLASH_NEXT_ID}}},
         )
         assert resp.status_code == 200, resp.text
         task = next(t for t in resp.json()["tasks"] if t["id"] == "agent.turn")
-        assert task["provider"] == "gpt-oss-120b"
+        assert task["provider"] == GUFO_FLASH_NEXT_ID
 
 
 # --- tool-calling probe -----------------------------------------------------

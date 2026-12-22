@@ -65,7 +65,7 @@ _WHOLE_ASKS = 3
 
 
 def _timings_cached(body: Any) -> int:
-    """llama-server's own `timings.cache_n` (prompt tokens reused from the slot), for a build
+    """The engine's own `timings.cache_n` (prompt tokens reused from the slot), for a build
     whose usage block carries no `cached_tokens`; 0 when absent or malformed."""
     timings = body.get("timings") if isinstance(body, dict) else None
     value = timings.get("cache_n") if isinstance(timings, dict) else None
@@ -73,7 +73,7 @@ def _timings_cached(body: Any) -> int:
 
 
 def _timing_ms(body: Any, key: str) -> float | None:
-    """llama-server's `timings.<key>` in milliseconds, None when absent or malformed."""
+    """The engine's `timings.<key>` in milliseconds, None when absent or malformed."""
     timings = body.get("timings") if isinstance(body, dict) else None
     value = timings.get(key) if isinstance(timings, dict) else None
     if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:

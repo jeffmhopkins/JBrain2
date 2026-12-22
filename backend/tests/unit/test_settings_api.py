@@ -71,15 +71,9 @@ def test_get_settings_defaults_to_full_analysis(
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,
         "brain_answer_robot": False,
-        "local_llm_auto_update": True,
         "base_image_refresh": True,
-        "local_llm_patch_restore_checkpoint": False,
-        "llm_kv_prefix_budget_gb": 100,
-        "llm_kv_conversation_cache": True,
-        "llm_slot_idle_timeout_min": 720,
         "llm_compact_suggest_tokens": None,
         "llm_compact_force_tokens": None,
-        "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
     }
@@ -107,15 +101,9 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,
         "brain_answer_robot": False,
-        "local_llm_auto_update": True,
         "base_image_refresh": True,
-        "local_llm_patch_restore_checkpoint": False,
-        "llm_kv_prefix_budget_gb": 100,
-        "llm_kv_conversation_cache": True,
-        "llm_slot_idle_timeout_min": 720,
         "llm_compact_suggest_tokens": None,
         "llm_compact_force_tokens": None,
-        "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
     }
@@ -138,15 +126,9 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,
         "brain_answer_robot": False,
-        "local_llm_auto_update": True,
         "base_image_refresh": True,
-        "local_llm_patch_restore_checkpoint": False,
-        "llm_kv_prefix_budget_gb": 100,
-        "llm_kv_conversation_cache": True,
-        "llm_slot_idle_timeout_min": 720,
         "llm_compact_suggest_tokens": None,
         "llm_compact_force_tokens": None,
-        "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
     }
@@ -169,15 +151,9 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,
         "brain_answer_robot": False,
-        "local_llm_auto_update": True,
         "base_image_refresh": True,
-        "local_llm_patch_restore_checkpoint": False,
-        "llm_kv_prefix_budget_gb": 100,
-        "llm_kv_conversation_cache": True,
-        "llm_slot_idle_timeout_min": 720,
         "llm_compact_suggest_tokens": None,
         "llm_compact_force_tokens": None,
-        "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
     }
@@ -207,15 +183,9 @@ def test_put_settings_round_trips_the_timezone(
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,
         "brain_answer_robot": False,
-        "local_llm_auto_update": True,
         "base_image_refresh": True,
-        "local_llm_patch_restore_checkpoint": False,
-        "llm_kv_prefix_budget_gb": 100,
-        "llm_kv_conversation_cache": True,
-        "llm_slot_idle_timeout_min": 720,
         "llm_compact_suggest_tokens": None,
         "llm_compact_force_tokens": None,
-        "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
     }
@@ -503,36 +473,12 @@ def test_put_settings_with_empty_patch_changes_nothing(
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,
         "brain_answer_robot": False,
-        "local_llm_auto_update": True,
         "base_image_refresh": True,
-        "local_llm_patch_restore_checkpoint": False,
-        "llm_kv_prefix_budget_gb": 100,
-        "llm_kv_conversation_cache": True,
-        "llm_slot_idle_timeout_min": 720,
         "llm_compact_suggest_tokens": None,
         "llm_compact_force_tokens": None,
-        "llm_kv_restore_gate": "awaiting_probe",
         "pronunciation_lexicon": {},
         "browse_loop": "fast",
     }
-
-
-def test_gateway_auto_update_defaults_on_and_can_be_turned_off(
-    client: tuple[TestClient, FakeSettingsStore],
-) -> None:
-    """The switch governing whether an update loads a model into the GPU at all lived only
-    in the box's `.env` — unreachable for an owner running it remotely with no terminal
-    (CLAUDE.md #10). Default ON, because tracking llama.cpp master is what makes a
-    freshly-released model work with no manual step."""
-    c, _store = client
-
-    assert c.get("/api/settings").json()["local_llm_auto_update"] is True
-
-    patched = c.put("/api/settings", json={"local_llm_auto_update": False})
-
-    assert patched.status_code == 200
-    assert patched.json()["local_llm_auto_update"] is False
-    assert c.get("/api/settings").json()["local_llm_auto_update"] is False
 
 
 def test_base_image_refresh_defaults_on_and_can_be_turned_off(
@@ -551,21 +497,24 @@ def test_base_image_refresh_defaults_on_and_can_be_turned_off(
     assert c.get("/api/settings").json()["base_image_refresh"] is False
 
 
-def test_gateway_patch_restore_defaults_off_and_can_be_turned_on(
+def test_the_llama_cpp_settings_are_gone_with_their_engine(
     client: tuple[TestClient, FakeSettingsStore],
 ) -> None:
-    """The Fast-Qwen-loads patch (patched llama-server → fast qwen MTP-hybrid disk restores)
-    lived only in the box's `.env`, unreachable for a no-terminal owner (CLAUDE.md #10).
-    Default OFF, because the patch is a ~20-30 min from-source rebuild the owner opts into."""
-    c, _store = client
-
-    assert c.get("/api/settings").json()["local_llm_patch_restore_checkpoint"] is False
-
-    patched = c.put("/api/settings", json={"local_llm_patch_restore_checkpoint": True})
-
-    assert patched.status_code == 200
-    assert patched.json()["local_llm_patch_restore_checkpoint"] is True
-    assert c.get("/api/settings").json()["local_llm_patch_restore_checkpoint"] is True
+    """Gufo is the only engine: the llama.cpp auto-update and restore patch, the disk prompt
+    cache's budget and conversation toggle, the slot idle timeout and the restore gate went
+    with it, so the screen neither shows nor stores them."""
+    c, store = client
+    gone = {
+        "local_llm_auto_update",
+        "local_llm_patch_restore_checkpoint",
+        "llm_kv_prefix_budget_gb",
+        "llm_kv_conversation_cache",
+        "llm_slot_idle_timeout_min",
+        "llm_kv_restore_gate",
+    }
+    assert not gone & c.get("/api/settings").json().keys()
+    c.put("/api/settings", json={"llm_kv_prefix_budget_gb": 60})
+    assert "llm_kv_prefix_budget_gb" not in store.values
 
 
 def test_a_callsign_is_stored_upper_cased(client: tuple[TestClient, FakeSettingsStore]) -> None:
@@ -600,50 +549,6 @@ def test_a_mangled_callsign_is_refused_not_cleaned(
     # Refused rather than stripped: a callsign that quietly lost a character filters for
     # a station that does not exist, and an empty heard log reads as a deaf radio.
     assert c.put("/api/settings", json={"owner_callsign": bad}).status_code == 422
-
-
-def test_the_prompt_cache_budget_and_conversation_toggle_round_trip_and_apply_live(
-    client: tuple[TestClient, FakeSettingsStore],
-) -> None:
-    """The owner's two prompt-cache knobs (FLASH_NEXT_ENGINE_PLAN F4c): stored, bounded at the
-    edge like the debug twin, and handed to the api's live store without a restart."""
-    c, store = client
-
-    class _Live:
-        def __init__(self) -> None:
-            self.applied: list[dict[str, object]] = []
-
-        def configure(self, **kw: object) -> None:
-            self.applied.append(kw)
-
-        async def clear_conversations(self) -> int:
-            self.applied.append({"cleared": True})
-            return 0
-
-    live = _Live()
-    c.app.state.kv_prefix = live  # type: ignore[attr-defined]
-    got = c.put(
-        "/api/settings", json={"llm_kv_prefix_budget_gb": 60, "llm_kv_conversation_cache": False}
-    ).json()
-    assert got["llm_kv_prefix_budget_gb"] == 60 and got["llm_kv_conversation_cache"] is False
-    assert store.values["llm_kv_prefix_budget_gb"] == 60
-    assert store.values["llm_kv_conversation_cache"] is False
-    # Off also deletes every saved conversation file.
-    assert live.applied == [
-        {"max_store_bytes": 60 * 1024**3},
-        {"conversations": False},
-        {"cleared": True},
-    ]
-    assert c.put("/api/settings", json={"llm_kv_prefix_budget_gb": 1}).status_code == 422
-    assert c.put("/api/settings", json={"llm_kv_prefix_budget_gb": 501}).status_code == 422
-    # The conversation-slot idle timeout (WARM_SLOT_POOL_PLAN §2): stored, applied live, bounded.
-    live.applied.clear()
-    got = c.put("/api/settings", json={"llm_slot_idle_timeout_min": 450}).json()
-    assert got["llm_slot_idle_timeout_min"] == 450
-    assert store.values["llm_slot_idle_timeout_min"] == 450
-    assert live.applied == [{"idle_timeout_s": 450 * 60.0}]
-    assert c.put("/api/settings", json={"llm_slot_idle_timeout_min": 359}).status_code == 422
-    assert c.put("/api/settings", json={"llm_slot_idle_timeout_min": 1441}).status_code == 422
 
 
 def test_put_settings_round_trips_the_browse_loop(

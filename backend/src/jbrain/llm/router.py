@@ -312,11 +312,10 @@ def context_window_for_spec(spec: str, engine: engines.Engine) -> int:
     live overrides — the spec-based twin of LlmRouter.context_window. The capabilities
     endpoint uses it to seed the composer's context meter before the first turn, so the
     window reads consistently with the vision flag (both off the same resolved spec).
-    A local window comes from the catalog default; a live per-model `-c` override only
-    takes effect once a turn actually streams (the meter corrects itself then).
+    A pooled model reads as its interactive session's cap, which is what the chat gets.
 
-    `engine` is the active engine, explicit because this is module-level: a local spec of
-    the other engine reads as the model it is remapped onto (plan §4c)."""
+    `engine` is the active engine, explicit because this is module-level: a local spec Gufo
+    does not serve reads as the model it is remapped onto."""
     _provider, _, model = spec.partition(":")
     served = local_catalog.remap_for_engine(model, engine) or model
     pool = local_catalog.pool_of(served)
@@ -1030,15 +1029,12 @@ class LlmRouter:
     async def _engine_effort(self, task: str, model: str, effort: str | None) -> str | None:
         """`effort`, replaced by the owner's level for `task` on the engine `model` runs on —
         the task's own row, else its tier's (jbrain.llm.engine_effort). Keyed off the model that
-        will run, AFTER the remap, so a stored Standard pick, an env pin, a tier and a per-call
-        `spec_override` that all land on Flash-Next get Flash-Next's level alike. A Standard
-        model never reads the table, so Standard routing is exactly what it was; a failed read
-        keeps `effort` rather than failing the call."""
+        will run, AFTER the remap, so a stored pick naming a retired model, an env pin, a tier and
+        a per-call `spec_override` that all land on the served model get its level alike; a
+        failed read keeps `effort` rather than failing the call."""
         if self._engine_efforts_loader is None:
             return effort
         engine = local_catalog.engine_of(model)
-        if engine == engines.STANDARD:
-            return effort
         try:
             efforts = await self._engine_efforts_loader()
         except Exception:  # noqa: BLE001 — EngineEffortCache never raises; a bare loader might
@@ -1054,8 +1050,6 @@ class LlmRouter:
         if provider != local_catalog.LOCAL_PROVIDER or self._engine_efforts_loader is None:
             return True
         engine = local_catalog.engine_of(model)
-        if engine == engines.STANDARD:
-            return True
         try:
             efforts = await self._engine_efforts_loader()
         except Exception:  # noqa: BLE001 — EngineEffortCache never raises; a bare loader might

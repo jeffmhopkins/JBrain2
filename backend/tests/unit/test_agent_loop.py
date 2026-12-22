@@ -81,8 +81,6 @@ from jbrain.llm.errors import LlmToolArgumentsError
 from jbrain.llm.slot_roles import SlotRole, video_tokens_charge
 from jbrain.models.note_conversation import state_for_stop
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
 OWNER = SessionContext(principal_kind="owner")
 
 
@@ -1331,7 +1329,7 @@ async def test_run_stream_keeps_a_think_tag_models_narration_in_the_answer() -> 
             ["Found two orders — checking the older one."],
             [" It is order 18758819."],
         ],
-        model="qwen3.8-flash-next",
+        model="qwen3.8-flash-next-gufo",
     )
     events = await collect(AgentLoop(router, registry_with(make_tool("search", search))))
     assert not any(isinstance(e, ReasoningReclassify) for e in events)
@@ -1356,7 +1354,7 @@ async def test_run_still_hides_a_think_tag_sub_agents_tool_round_text() -> None:
     router, _ = stream_router_local(
         turns,
         stream_chunks=[["Now search the follow-up."], ["Here are the URLs."]],
-        model="qwen3.8-flash-next",
+        model="qwen3.8-flash-next-gufo",
     )
     reasoning: list[str] = []
     result = await AgentLoop(router, registry_with(make_tool("search", search))).run(
@@ -2593,7 +2591,7 @@ async def test_run_carries_each_tool_steps_reasoning_into_the_next_round() -> No
 
 
 async def test_run_stream_carries_each_tool_steps_reasoning_into_the_next_round() -> None:
-    router, fake = stream_router_local(_thinking_tool_turns(), model="qwen3.8-flash-next")
+    router, fake = stream_router_local(_thinking_tool_turns(), model="qwen3.8-flash-next-gufo")
     await collect(AgentLoop(router, registry_with(make_tool("search", search))))
     step = fake.stream_calls[1]["messages"][1]
     assert isinstance(step, AssistantMessage)
@@ -2641,7 +2639,7 @@ async def test_a_folded_tool_round_is_not_replayed_as_reasoning_twice() -> None:
         LlmTurn("done", (), "end_turn", LlmUsage(8, 3)),
     ]
     router, fake = stream_router_local(
-        turns, stream_chunks=[["Now search."], ["done"]], model="qwen3.8-flash-next"
+        turns, stream_chunks=[["Now search."], ["done"]], model="qwen3.8-flash-next-gufo"
     )
     await AgentLoop(router, registry_with(make_tool("search", search))).run(
         session=OWNER,
@@ -2655,7 +2653,7 @@ async def test_a_folded_tool_round_is_not_replayed_as_reasoning_twice() -> None:
         text="Now search.",
         tool_calls=turns[0].tool_calls,
         reasoning="Plan: search.",
-        reasoning_model="qwen3.8-flash-next",
+        reasoning_model="qwen3.8-flash-next-gufo",
     )
 
 
@@ -2710,7 +2708,7 @@ async def test_replayed_thinking_is_not_billed_against_the_cost_guardrail(
         LlmTurn("", (ToolCall("c2", "search", {"q": "y"}),), "tool_use", LlmUsage(10_100, 10)),
         LlmTurn("the answer", (), "end_turn", LlmUsage(10_200, 10)),
     ]
-    router, fake = stream_router_local(turns, model="qwen3.8-flash-next")
+    router, fake = stream_router_local(turns, model="qwen3.8-flash-next-gufo")
     result = await AgentLoop(
         router,
         registry_with(make_tool("search", search)),
@@ -2767,7 +2765,7 @@ async def test_a_budget_warning_does_not_stop_the_earlier_steps_replaying() -> N
     )
     router, fake = stream_router_local(
         [step, step, step, LlmTurn("done", (), "end_turn", LlmUsage(1, 1))],
-        model="qwen3.8-flash-next",
+        model="qwen3.8-flash-next-gufo",
     )
     await AgentLoop(
         router, registry_with(make_tool("search", search)), guardrails=Guardrails(max_steps=4)

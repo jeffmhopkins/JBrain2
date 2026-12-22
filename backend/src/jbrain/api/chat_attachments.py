@@ -210,7 +210,7 @@ class ChatCapabilities(BaseModel):
     # The agent.turn model's total context window — the meter's denominator. Sent here
     # so the composer can show the (near-empty) meter in a fresh session, before the
     # first turn's usage event reports the live figure. A model capability, not
-    # per-session; a live local `-c` override only lands once a turn streams.
+    # per-session.
     context_window: int
 
 
@@ -228,8 +228,8 @@ async def chat_capabilities(
     overrides = await store.llm_task_overrides(ctx)
     default = box_default_spec(settings)
     spec = (overrides.get("agent.turn") or {}).get("spec") or default
-    # The model the turn will RUN on: a pick of the other engine's model is remapped (or falls
-    # back to the default), so the paperclip and the meter describe that model.
+    # The model the turn will RUN on: a pick Gufo does not serve is remapped (or falls back to
+    # the default), so the paperclip and the meter describe that model.
     engine = await store.llm_local_engine_effective(ctx)
     spec = spec_on_engine(spec, engine, default)
     return ChatCapabilities(

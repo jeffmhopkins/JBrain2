@@ -580,10 +580,9 @@ class LocalGatewayClient:
     def _drop_mapped_residue(self, served_model: str) -> None:
         """After a memory-mapped model unloads, its page cache — the whole mapped GGUF, ~88 GiB
         for Flash-Next — is residue that `host_metrics.read_memory_gb` counts as used, and it
-        would block the next load's admission (e.g. the standard engine coming back after a
-        switch). A `--no-mmap` model's cache was already dropped at load, so only mapped
-        models need this. The 200 above means the process is gone, so nothing is serving
-        from these pages any more."""
+        would block the next load's admission (e.g. Gufo coming back on another model). Only a
+        file-backed model needs this. The 200 above means the process is gone, so nothing is
+        serving from these pages any more."""
         model = local_catalog.get_by_served(served_model)
         if model is None or not self._models_dir or not local_weights.serves_file_backed(model.id):
             return
@@ -651,7 +650,7 @@ class LocalGatewayClient:
                     await self._reservations.discharge_model(served)
 
     async def props(self, served_model: str) -> dict[str, object]:
-        """llama-server's own `/props` for one RESIDENT model — `build_info` (the ONLY build
+        """The engine's own `/props` for one RESIDENT model — `build_info` (the ONLY build
         identity available over HTTP), `total_slots`, and the resolved generation settings
         including the real `n_ctx`.
 
@@ -673,7 +672,7 @@ class LocalGatewayClient:
             body["cache_ram"] = False
 
     async def slots(self, served_model: str) -> list[dict[str, object]]:
-        """llama-server's `/slots` for one RESIDENT model — per-slot state, and on a
+        """The engine's `/slots` for one RESIDENT model — per-slot state, and on a
         speculative build the `speculative` object that says whether drafting is actually
         running. `/props`'s `speculative.types` CANNOT answer that (the server builds it from
         a `task_params` it never populates, so it reads "none" on every build); this can.
@@ -710,7 +709,7 @@ class LocalGatewayClient:
         return body if isinstance(body, list) else []
 
     async def metrics(self, served_model: str) -> str:
-        """llama-server's Prometheus `/metrics` for one RESIDENT model, as raw text.
+        """The engine's Prometheus `/metrics` for one RESIDENT model, as raw text.
 
         Carries the speculative-decoding counters — drafted vs accepted tokens — which are the
         only direct measure of whether MTP is earning its keep and whether `--spec-draft-n-max`
@@ -914,11 +913,7 @@ class LocalGatewayClient:
                     if model_id in in_use
                     else local_weights.drop_weights_page_cache
                 )
-                for got in (
-                    weights(models_dir, model_id),
-                    local_weights.drop_kvslot_page_cache(models_dir, model_id),
-                ):
-                    total += got or 0.0
+                total += weights(models_dir, model_id) or 0.0
             return total
 
         cache_before = host_metrics.read_page_cache_gb()
@@ -1477,14 +1472,12 @@ class LocalGatewayClient:
 
     async def tool_probe(self, served_model: str) -> None:
         """Send one tool-CARRYING completion (1 token, discarded) to verify the build's
-        tool-call path doesn't crash the upstream — the post-upgrade smoke guard
-        (jbrain.llm.smoketest) for the opt-in `LOCAL_LLM_AUTO_UPDATE` path. A rolling
-        llama.cpp build once regressed gpt-oss's harmony tool grammar so tool turns
-        returned HTTP 500; this catches that class of breakage before the box keeps the
-        new build. Raises LocalGatewayError on any non-2xx or unreachable, which the
-        update path reads as 'roll back to the pinned base'. A readiness probe like
-        `_warm` (not a functional LLM call), so it lives here rather than on the adapter.
-        The tool is enum-free on purpose (STRIX_HALO_SETUP.md's gpt-oss enum caveat)."""
+        tool-call path doesn't crash the upstream — the post-update smoke guard
+        (jbrain.llm.smoketest). A rolling engine build once regressed a tool grammar so tool
+        turns returned HTTP 500; this catches that class of breakage before the box keeps the
+        new build. Raises LocalGatewayError on any non-2xx or unreachable. A readiness probe
+        like `_warm` (not a functional LLM call), so it lives here rather than on the adapter.
+        The tool is enum-free on purpose."""
         body = {
             "model": served_model,
             "messages": [{"role": "user", "content": "ping"}],
@@ -1654,12 +1647,11 @@ class LocalGatewayClient:
         weights files, so Postgres's working set and the rest of the box's cache survive.
 
         Safe on a RESIDENT model: `POSIX_FADV_DONTNEED` drops clean page cache, never the
-        GTT copy llama-server is serving from, and weights are read-only so nothing can be
+        GTT copy the engine is serving from, and weights are read-only so nothing can be
         lost. A resident FILE-BACKED model gets the range-aware drop: the engram pages it
-        serves from stay, the residue of its load goes. A model NOT serving also loses its
-        saved KV-slot files' cache (`local_weights.drop_kvslot_page_cache`), which the weights
-        walk never reached. "Serving" is the last `running()` poll, so a caller that wants a
-        departed model's whole cache gone polls first (the debug route does). Synchronous — a
+        serves from stay, the residue of its load goes. "Serving" is the last `running()`
+        poll, so a caller that wants a departed model's whole cache gone polls first (the debug
+        route does). Synchronous — a
         handful of `posix_fadvise` calls with no I/O of their own."""
         if not self._models_dir:
             return {}
@@ -1683,11 +1675,6 @@ class LocalGatewayClient:
                 log.info("local_gateway.page_cache_dropped_keeping_mapped", model=model_id)
             else:
                 got = local_weights.drop_weights_page_cache(self._models_dir, model_id)
-            if model_id not in serving:
-                # A model not serving owns no working set in its slot files' cache either.
-                slots = local_weights.drop_kvslot_page_cache(self._models_dir, model_id)
-                if slots is not None:
-                    got = (got or 0.0) + slots
             # Absent directories return None from the walk too, and reporting those as
             # "unmeasurable" would bury the real ones. Only provisioned models get a row.
             if got is not None or local_catalog.get(model_id) is not None:
@@ -1729,7 +1716,7 @@ class LocalGatewayClient:
             raise LocalGatewayError(str(exc)) from exc
 
     async def tail_upstream_logs(self, stream: str = "upstream", idle_s: float = 1.0) -> str:
-        """llama-server's OWN stdout — slot lifecycle, per-request throughput, context-checkpoint
+        """The engine's OWN stdout — slot lifecycle, per-request throughput, context-checkpoint
         evictions, a failed load's reason — which `tail_logs` cannot reach.
 
         llama-swap buffers upstream output separately from the proxy log and exposes it only

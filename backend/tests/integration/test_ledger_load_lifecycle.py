@@ -26,11 +26,10 @@ from tests.integration.test_rls import database_url  # noqa: F401
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
-    # The load path sizes a charge from the catalog; these were measured on the retired VL.
-    pytest.mark.usefixtures("legacy_models"),
 ]
 
-MODEL = "qwen3-vl-30b-a3b"
+# The load path sizes a charge from the catalog, so a real entry: Qwen4 on Gufo (~63 GB host).
+MODEL = "qwen4-35b-a3b-q8e-gufo"
 
 
 @pytest.fixture(autouse=True)
@@ -132,7 +131,7 @@ async def test_the_ledger_in_shadow_never_refuses_a_load(maker: async_sessionmak
     not obeyed. If this fails, the ledger has started governing a box nobody has checked its
     arithmetic against."""
     full = ReservationLedger(maker, source="worker")
-    await full.charge("gpt-oss-120b", host_gb=115.0, device_gb=115.0)
+    await full.charge("another-model", host_gb=115.0, device_gb=115.0)
 
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"choices": [{"message": {"content": ""}}]})
@@ -154,7 +153,7 @@ async def test_a_shadow_refusal_reaches_the_surface_the_owner_reads(
     box_events.configure(maker, source="api")
     try:
         full = ReservationLedger(maker, source="worker")
-        await full.charge("gpt-oss-120b", host_gb=115.0, device_gb=115.0)
+        await full.charge("another-model", host_gb=115.0, device_gb=115.0)
 
         async def handler(request: httpx.Request) -> httpx.Response:
             return httpx.Response(200, json={"choices": [{"message": {"content": ""}}]})

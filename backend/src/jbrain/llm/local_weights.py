@@ -16,14 +16,10 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import fnmatch
-import functools
 import glob
 import os
 import platform
-import re
 import shutil
-import struct
-from typing import BinaryIO
 
 import structlog
 
@@ -181,273 +177,22 @@ def drop_weights_page_cache(models_dir: str, model_id: str) -> float | None:
 
 def drop_weights_page_cache_except_mapped(models_dir: str, model_id: str) -> float | None:
     """`drop_weights_page_cache` for a file-backed model that may be loading or serving: drop
-    every byte range of its GGUF shards EXCEPT the tensors the engine serves from the file
-    mapping. Returns GiB released (measured, as `_drop_page_cache`), or None when the model's
-    directory is missing or the drop cannot be measured.
+    every weight file's cache EXCEPT the engram table the engine serves from the file mapping.
+    Returns GiB released (measured, as `_drop_page_cache`), or None when the model's directory
+    is missing or the drop cannot be measured.
 
-    Why ranges: Flash-Next's page cache is two different things in one file. The engram table
-    (`per_layer_token_embd`, 26.8 GiB, CPU-pinned and lazily mapped) is the working set — evict
-    it and the next tokens read it from disk again. Everything else is residue of the read that
-    uploaded ~60 GiB of weights to Vulkan, and nothing reads it again. Skipping the whole model
-    (what the gateway used to do, on the assumption that all of it was engram) left that residue
-    in `Cached`, which `host_metrics.read_memory_gb` counts as used — the 1M-pool loads that
-    tripped the guard's 6 GB host floor on 2026-10-03. Counting the cache as free instead is
-    the 2026-08-19 livelock (`MemAvailable` saw ~39 GiB of clean cache as headroom), so the
-    residue has to actually go.
-
-    The kept ranges come from each shard's GGUF header (`_tensor_ranges`), matched against the
-    catalog's `-ot <regex>=CPU` rules (`local_catalog.cpu_mapped_tensor_patterns`); a shard
-    with no kept tensor (the projector, a metadata-only first shard) is dropped whole. A shard
-    whose header cannot be parsed is LEFT ALONE — dropping it whole might evict the engram, and
-    a parse failure must cost memory, never the served model's latency. `POSIX_FADV_DONTNEED`
-    rounds inward to whole pages, so a kept tensor's edge pages are never touched."""
+    Why: a Gufo entry's page cache is two different things. The engram table (a whole shard or
+    an engram file of its own, `local_catalog.kept_engram_glob`) is the working set — evict it
+    and the next tokens read it from disk again. Everything else is residue of the read that
+    uploaded the weights to the GPU, and nothing reads it again. Leaving that residue in
+    `Cached`, which `host_metrics.read_memory_gb` counts as used, tripped the guard's host floor
+    on 2026-10-03; counting the cache as free instead is the 2026-08-19 livelock
+    (`MemAvailable` saw ~39 GiB of clean cache as headroom), so the residue has to actually go."""
     model = local_catalog.get(model_id)
-    patterns = local_catalog.cpu_mapped_tensor_patterns(model) if model is not None else ()
-    root = os.path.join(models_dir, model_id)
-    if not patterns:
-        # Gufo reads its table as a file of its own (a whole shard or an engram file), so the
-        # whole file is kept rather than a tensor range.
-        engram = local_catalog.kept_engram_glob(model) if model is not None else ""
-        return _drop_page_cache(root, _LLM_WEIGHT_SUFFIXES, (engram,) if engram else ())
-    if not os.path.isdir(root):
-        return None
-    keep = [re.compile(p) for p in patterns]
-    freed_pages = 0
-    measured = False
-    for path in _weight_files(root, _LLM_WEIGHT_SUFFIXES):
-        # Anything at all going wrong with one shard leaves THAT shard's cache alone: it costs
-        # memory, and evicting the engram by mistake would cost every token a disk read.
-        try:
-            got = _drop_shard_except(path, keep)
-        except _KnownUnparseable:
-            continue  # already logged when it first failed
-        except Exception as exc:  # noqa: BLE001 — see above; logged, never raised
-            log.warning("local_weights.shard_left_alone", path=path, error=str(exc))
-            continue
-        if got is not None:
-            measured = True
-            freed_pages += got
-    if not measured:
-        return None
-    return round(freed_pages * _PAGE_SIZE / _BYTES_PER_GIB, 2)
-
-
-# Where llama-server saves KV-slot files, under the models volume (one folder per catalog id).
-# Mirrors `llama_swap_config.KVSLOT_DIR`; a test pins the two together, since importing that
-# module here would pull the config generator into every weights read.
-KVSLOT_DIR = ".kvslots"
-
-
-def drop_kvslot_page_cache(models_dir: str, model_id: str) -> float | None:
-    """Drop the page cache of `model_id`'s saved KV-slot files (`.kvslots/<id>`), returning GiB
-    released (measured, as `_drop_page_cache`), or None when there is no folder or no measure.
-
-    Those files are WRITTEN, so their pages land in `Cached` like the weights' do: a Flash-Next
-    session that saves and restores 512k-pool prefixes leaves gigabytes there, which
-    `host_metrics.read_memory_gb` counts as used, and nothing under the weights folders drops
-    them. Clean pages only (`POSIX_FADV_DONTNEED`), so a save still in writeback is untouched;
-    the cost of a drop is that the next restore reads its file from disk."""
-    return _drop_page_cache(os.path.join(models_dir, KVSLOT_DIR, model_id), ("",))
-
-
-def drop_ranges(size: int, kept: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    """The `[lo, hi)` byte ranges of a `size`-byte file that are NOT in any `kept` range —
-    the complement, merged and clipped, in file order. Pure, so the arithmetic that decides
-    what the kernel may evict is testable without a page cache."""
-    out: list[tuple[int, int]] = []
-    pos = 0
-    for lo, hi in sorted((max(0, lo), min(size, hi)) for lo, hi in kept):
-        if hi <= lo:
-            continue
-        if lo > pos:
-            out.append((pos, lo))
-        pos = max(pos, hi)
-    if pos < size:
-        out.append((pos, size))
-    return out
-
-
-def _drop_shard_except(path: str, keep: list[re.Pattern[str]]) -> int | None:
-    """Drop one shard's cache outside the tensors matching `keep`; pages freed, or None when
-    unmeasurable. Raises on a header it cannot read (the caller leaves the shard alone)."""
-    size = os.path.getsize(path)
-    ranges = _tensor_ranges(path)
-    kept = [(lo, hi) for name, lo, hi in ranges if any(k.search(name) for k in keep)]
-    fd = os.open(path, os.O_RDONLY)
-    try:
-        before = _cached_pages(fd)
-        for lo, hi in drop_ranges(size, kept):
-            os.posix_fadvise(fd, lo, hi - lo, os.POSIX_FADV_DONTNEED)
-        after = _cached_pages(fd)
-    finally:
-        os.close(fd)
-    if before is None or after is None:
-        return None
-    return max(0, before - after)
-
-
-class GgufError(ValueError):
-    """A GGUF header this parser cannot read (bad magic, unknown type, truncated, or a size
-    past the parser's bounds)."""
-
-
-# GGUF metadata value types (ggml/include/gguf.h `enum gguf_type`) -> fixed byte width; STRING
-# (8) and ARRAY (9) are variable and handled in `_skip_value`.
-_GGUF_FIXED = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
-_GGUF_STRING, _GGUF_ARRAY, _GGUF_UINT32 = 8, 9, 4
-_GGUF_DEFAULT_ALIGNMENT = 32
-
-# Bounds on what a header may claim, so a corrupt or hostile file is refused instead of driving
-# a huge read or a near-endless loop. Generous against real files: llama.cpp's own keys and
-# tensor names are tens of bytes; the largest real VALUE strings are chat templates (~10-20 KB),
-# which are skipped by seek, never read, so they get a looser bound than the names that are.
-_GGUF_MAX_NAME = 64 * 1024
-_GGUF_MAX_VALUE_STRING = 16 * 1024 * 1024
-_GGUF_MAX_DEPTH = 8
-_GGUF_MAX_COUNT = 1_000_000
-
-
-class _Reader:
-    """Header reads that can never run past the file: every length is checked against the
-    bytes actually left before anything is read or skipped."""
-
-    def __init__(self, handle: BinaryIO, size: int) -> None:
-        self._h = handle
-        self._size = size
-
-    def _left(self) -> int:
-        return self._size - self._h.tell()
-
-    def take(self, n: int) -> bytes:
-        if n < 0 or n > self._left():
-            raise GgufError("truncated header")
-        data = self._h.read(n)
-        if len(data) != n:
-            raise GgufError("truncated header")
-        return data
-
-    def u32(self) -> int:
-        return int(struct.unpack("<I", self.take(4))[0])
-
-    def u64(self) -> int:
-        return int(struct.unpack("<Q", self.take(8))[0])
-
-    def name(self) -> str:
-        """A key or tensor name: read, so bounded tightly."""
-        n = self.u64()
-        if n > _GGUF_MAX_NAME:
-            raise GgufError(f"a {n}-byte name is past the {_GGUF_MAX_NAME}-byte bound")
-        return self.take(n).decode("utf-8", "replace")
-
-    def skip(self, n: int) -> None:
-        if n < 0 or n > self._left():
-            raise GgufError("truncated header")
-        self._h.seek(n, os.SEEK_CUR)
-
-    def tell(self) -> int:
-        return self._h.tell()
-
-    def left(self) -> int:
-        return self._left()
-
-
-def _skip_value(r: _Reader, kind: int, depth: int = 0) -> None:
-    if depth > _GGUF_MAX_DEPTH:
-        raise GgufError(f"metadata arrays nested past depth {_GGUF_MAX_DEPTH}")
-    if kind in _GGUF_FIXED:
-        r.skip(_GGUF_FIXED[kind])
-    elif kind == _GGUF_STRING:
-        n = r.u64()
-        if n > _GGUF_MAX_VALUE_STRING:
-            raise GgufError(f"a {n}-byte string is past the {_GGUF_MAX_VALUE_STRING}-byte bound")
-        r.skip(n)
-    elif kind == _GGUF_ARRAY:
-        inner, count = r.u32(), r.u64()
-        if inner in _GGUF_FIXED:
-            r.skip(_GGUF_FIXED[inner] * count)
-        else:
-            # Strings (the tokenizer vocab) or nested arrays: walked one by one, with seeks. A
-            # count the remaining bytes could not hold (8 per string length, 12 per nested
-            # array header) is refused before the loop rather than discovered at its end.
-            if count * 8 > r.left():
-                raise GgufError(f"an array of {count} elements cannot fit the file")
-            for _ in range(count):
-                _skip_value(r, inner, depth + 1)
-    else:
-        raise GgufError(f"unknown metadata type {kind}")
-
-
-def _parse_tensor_ranges(path: str) -> tuple[tuple[str, int, int], ...]:
-    file_size = os.path.getsize(path)
-    with open(path, "rb") as handle:
-        r = _Reader(handle, file_size)
-        if r.take(4) != b"GGUF":
-            raise GgufError("not a GGUF file")
-        version = r.u32()
-        if version not in (2, 3):
-            raise GgufError(f"GGUF v{version} is not supported")
-        n_tensors, n_kv = r.u64(), r.u64()
-        if n_tensors > _GGUF_MAX_COUNT or n_kv > _GGUF_MAX_COUNT:
-            raise GgufError(f"{n_tensors} tensors / {n_kv} keys is past the parser's bound")
-        alignment = _GGUF_DEFAULT_ALIGNMENT
-        for _ in range(n_kv):
-            key, kind = r.name(), r.u32()
-            if key == "general.alignment" and kind == _GGUF_UINT32:
-                alignment = r.u32() or _GGUF_DEFAULT_ALIGNMENT
-            else:
-                _skip_value(r, kind)
-        infos: list[tuple[str, int]] = []
-        for _ in range(n_tensors):
-            name = r.name()
-            n_dims = r.u32()
-            if n_dims > _GGUF_MAX_DEPTH:
-                raise GgufError(f"tensor {name!r} claims {n_dims} dimensions")
-            r.skip(8 * n_dims)
-            r.skip(4)  # the ggml type
-            infos.append((name, r.u64()))
-        data_start = -(-r.tell() // alignment) * alignment
-    # A tensor's extent is up to the next tensor's offset (or the end of the file): exact up to
-    # alignment padding, and it needs no table of ggml block sizes that new quant types outrun.
-    infos.sort(key=lambda t: t[1])
-    out: list[tuple[str, int, int]] = []
-    for i, (name, offset) in enumerate(infos):
-        end = infos[i + 1][1] + data_start if i + 1 < len(infos) else file_size
-        out.append((name, data_start + offset, end))
-    return tuple(out)
-
-
-class _KnownUnparseable(GgufError):
-    """A shard already remembered as unparseable: refused again without a re-parse or a log."""
-
-
-# Shards whose header failed to parse, by (path, size, mtime) -> the reason, so the in-load
-# sweep (every couple of seconds) does not re-parse and re-log a bad shard each time. A
-# re-downloaded shard has a new size or mtime and gets a fresh attempt.
-_UNPARSEABLE: dict[tuple[str, int, int], str] = {}
-
-
-@functools.lru_cache(maxsize=32)
-def _tensor_ranges_cached(path: str, size: int, mtime_ns: int) -> tuple[tuple[str, int, int], ...]:
-    del size, mtime_ns  # part of the cache key only: a re-downloaded shard re-parses
-    return _parse_tensor_ranges(path)
-
-
-def _tensor_ranges(path: str) -> tuple[tuple[str, int, int], ...]:
-    """(tensor name, first byte, end byte) of every tensor in one GGUF shard, absolute file
-    offsets, in file order. Header-only read (a few MB on a vocab-carrying first shard), cached
-    by path+size+mtime since a shard does not change under a running engine — and a failure is
-    remembered by the same key. Raises `GgufError` on anything it cannot read."""
-    st = os.stat(path)
-    key = (path, st.st_size, st.st_mtime_ns)
-    if key in _UNPARSEABLE:
-        raise _KnownUnparseable(_UNPARSEABLE[key])
-    try:
-        return _tensor_ranges_cached(*key)
-    except (GgufError, struct.error, UnicodeError, OverflowError, MemoryError) as exc:
-        if len(_UNPARSEABLE) > 256:
-            _UNPARSEABLE.clear()
-        _UNPARSEABLE[key] = str(exc) or type(exc).__name__
-        raise GgufError(_UNPARSEABLE[key]) from exc
+    engram = local_catalog.kept_engram_glob(model) if model is not None else ""
+    return _drop_page_cache(
+        os.path.join(models_dir, model_id), _LLM_WEIGHT_SUFFIXES, (engram,) if engram else ()
+    )
 
 
 def _weight_files(root: str, suffixes: tuple[str, ...]) -> list[str]:

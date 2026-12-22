@@ -49,12 +49,11 @@ from jbrain.llm import (
     gufo_cache,
     local_catalog,
 )
+from jbrain.llm.local_catalog import GUFO_FLASH_NEXT_ID, GUFO_QWEN4_ID
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.main import create_app
 from jbrain.settings_store import CoderSettings
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
-
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 NOW = datetime(2026, 6, 12, tzinfo=UTC)
 
@@ -711,12 +710,13 @@ def test_chat_runs_the_turn_on_a_per_conversation_model_pick(
         local_enabled=True,
     )
     resp = client.post(
-        "/api/chat", json={"session_id": "sess-1", "message": "hi", "model": "gpt-oss-120b"}
+        "/api/chat", json={"session_id": "sess-1", "message": "hi", "model": GUFO_QWEN4_ID}
     )
     assert resp.status_code == 200
-    assert local.stream_calls[0]["model"] == "gpt-oss-120b"
+    assert local.stream_calls[0]["model"] == GUFO_QWEN4_ID
     usage = next(e for e in sse_events(resp.text) if e["type"] == "usage")
-    assert usage["context_window"] == 131072  # the local model's window, not the default 256k
+    # The served model's interactive cap, not the default 256k.
+    assert usage["context_window"] == 1_048_576
 
 
 def test_chat_ignores_an_unknown_model_pick(
@@ -758,12 +758,12 @@ def test_chat_carries_the_picks_reasoning_level(
         json={
             "session_id": "sess-1",
             "message": "hi",
-            "model": "gpt-oss-120b",
+            "model": GUFO_QWEN4_ID,
             "reasoning_effort": "high",
         },
     )
     assert resp.status_code == 200
-    assert local.stream_calls[0]["model"] == "gpt-oss-120b"
+    assert local.stream_calls[0]["model"] == GUFO_QWEN4_ID
     assert local.stream_calls[0]["reasoning_effort"] == "high"
 
 
@@ -789,7 +789,7 @@ def test_chat_drops_an_unknown_reasoning_level(
         json={
             "session_id": "sess-1",
             "message": "hi",
-            "model": "gpt-oss-120b",
+            "model": GUFO_QWEN4_ID,
             "reasoning_effort": "turbo",
         },
     )
@@ -5232,7 +5232,7 @@ def test_a_local_follow_up_extends_the_previous_turns_last_prompt(
     fake = FakeLlmClient(turns=_fetching_turns())
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", "qwen3.8-flash-next")},
+        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "do they agree?"})
@@ -5302,7 +5302,7 @@ def test_a_follow_up_shows_the_pictures_a_tool_showed_the_last_turn_again(
     )
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", "qwen3.8-flash-next")},
+        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "check the video"})
@@ -5371,7 +5371,7 @@ def test_a_follow_up_shows_a_watched_clip_again(
     )
     router = LlmRouter(
         {"local": fake},
-        {"agent.turn": ("local", "qwen3.8-flash-next")},
+        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
         pinned=frozenset({"agent.turn"}),
     )
 
@@ -5419,7 +5419,7 @@ def test_a_local_turn_sizes_its_compaction_against_its_own_slot(
     fake = FakeLlmClient(turns=[LlmTurn("ok", (), "end_turn", LlmUsage(5, 1))])
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", "qwen3.8-flash-next")},
+        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     resp = client.post("/api/chat", json={"session_id": "sess-j", "message": "and the five?"})
@@ -5478,7 +5478,7 @@ def test_presence_and_resume_are_sent_but_never_recorded_or_replayed(
     fake = FakeLlmClient(turns=[LlmTurn("ok", (), "end_turn", LlmUsage(5, 1))])
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", "qwen3.8-flash-next")},
+        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "where am I?"})
@@ -5611,7 +5611,7 @@ def test_a_long_plan_block_is_sent_but_not_recorded(
     fake = FakeLlmClient(turns=[LlmTurn("ok", (), "end_turn", LlmUsage(5, 1))])
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", "qwen3.8-flash-next")},
+        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "go on"})
@@ -5638,7 +5638,7 @@ def test_a_plan_that_cannot_be_read_says_earlier_copies_do_not_hold(
     fake = FakeLlmClient(turns=[LlmTurn("ok", (), "end_turn", LlmUsage(5, 1))])
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": fake},
-        {"agent.turn": ("local", "qwen3.8-flash-next")},
+        {"agent.turn": ("local", GUFO_FLASH_NEXT_ID)},
         pinned=frozenset({"agent.turn"}),
     )
     client.post("/api/chat", json={"session_id": "sess-j", "message": "go on"})
@@ -5829,37 +5829,6 @@ def test_session_context_reads_the_model_and_its_pool(
     assert mine["suggest_default"] == levels.suggest and mine["force"] == levels.force
 
 
-class _SmallLocalSettings(_ContextSettings):
-    """A model with no shared pool, its window saved per model."""
-
-    async def llm_task_overrides(self, ctx):  # type: ignore[no-untyped-def]
-        return {"agent.turn": {"spec": "local:qwen3.5-4b"}}
-
-    async def llm_local_engine_effective(self, ctx):  # type: ignore[no-untyped-def]
-        return "standard"
-
-    async def llm_local_context_windows(self, ctx):  # type: ignore[no-untyped-def]
-        return {"qwen3.5-4b": 200_000}
-
-
-def test_session_context_compaction_follows_the_route(
-    client: TestClient,
-    repo: FakeAuthRepo,
-    sessions_store: FakeAgentSessions,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    login(client, repo)
-    sessions_store.add(
-        AgentSessionInfo("sess-1", "Hello", "active", ("general",), (), NOW, NOW, agent="jerv")
-    )
-    app = client.app
-    # A local model without a pool reads its saved window, as the router does.
-    app.state.settings_store = _SmallLocalSettings()  # type: ignore[attr-defined]
-    body = client.get("/api/sessions/sess-1/context").json()
-    assert body["pool"] is None
-    assert body["compaction"]["window"] == 200_000
-
-
 class _GufoSettings(_ContextSettings):
     async def llm_task_overrides(self, ctx):  # type: ignore[no-untyped-def]
         return {"agent.turn": {"spec": "local:qwen4-35b-a3b-q8e-gufo"}}
@@ -5960,11 +5929,12 @@ def test_session_context_leaves_the_live_parts_null_when_nothing_is_wired(
     sessions_store: FakeAgentSessions,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # No engine route: the sheet still opens, with no rows.
+    # No gateway and no model calls: the sheet still opens, with the served model's pool and
+    # no rows or gauges.
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "Hello", "active", ("general",), (), NOW, NOW))
-    body = client.get("/api/sessions/sess-1/context").json()
-    assert body["pool"] is None
+    pool = client.get("/api/sessions/sess-1/context").json()["pool"]
+    assert pool["engine_cache"] is None and pool["streams"] == []
 
 
 def test_session_live_run_carries_a_plan_steps_place(

@@ -21,8 +21,6 @@ from jbrain.llm.router import TASK_DEFAULTS
 from jbrain.main import create_app
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
 
 def _settings(**kw: Any) -> Settings:
     """Test settings off any database; local hosting stays off unless a test turns it on."""
@@ -60,12 +58,14 @@ def test_requires_auth() -> None:
 
 
 def test_get_defaults_to_the_box_model_with_bucket_efforts_for_an_empty_store() -> None:
-    c, _ = _authed_client(_settings(local_llm_enabled=True, local_models=["gpt-oss-120b"]))
+    c, _ = _authed_client(
+        _settings(local_llm_enabled=True, local_models=["qwen3.8-flash-next-gufo"])
+    )
     body = c.get("/api/settings/llm").json()
     assert body["reasoning_efforts"] == ["none", "low", "medium", "high"]
     assert body["reasoning_default"] == "low"
     # Only the box's own models are offered: there is no cloud provider to pick.
-    assert [p["id"] for p in body["providers"]] == ["gpt-oss-120b"]
+    assert [p["id"] for p in body["providers"]] == ["qwen3.8-flash-next-gufo"]
     assert body["providers"][0]["supports_reasoning"] is True
     # Every routed task lists EXCEPT the auto-title tasks, which are hidden from the
     # picker (they run on the chat's own model, not a separate route).
@@ -82,8 +82,8 @@ def test_get_defaults_to_the_box_model_with_bucket_efforts_for_an_empty_store() 
     # Effort follows the task's reasoning bucket: the arbiters default high, the one-shots
     # low, everything else medium.
     effort = {t["id"]: t["reasoning_effort"] for t in body["tasks"]}
-    assert all(t["provider"] == "gpt-oss-120b" for t in body["tasks"])
-    assert all(t["effective_spec"] == "local:gpt-oss-120b" for t in body["tasks"])
+    assert all(t["provider"] == "qwen3.8-flash-next-gufo" for t in body["tasks"])
+    assert all(t["effective_spec"] == "local:qwen3.8-flash-next-gufo" for t in body["tasks"])
     assert effort["fact.adjudicate"] == "high"
     assert effort["wiki.ground"] == "high"
     assert effort["agent.turn"] == "medium"
@@ -120,20 +120,22 @@ def test_jcode_section_defaults_disabled(
 
 
 def test_jcode_model_selector_lists_installed_tool_capable_and_round_trips() -> None:
-    # Hosting on with one installed tool-capable model (qwen3.5-0.8b) → it's the sole
+    # Hosting on with one installed tool-capable model (qwen4-35b-a3b-q8-gufo) → it's the sole
     # dropdown option; the default (Gufo's Qwen4, not installed) is the effective
     # model until the owner picks one.
     c, _ = _authed_client(
-        _settings(jcode_enabled=True, local_llm_enabled=True, local_models=["qwen3.5-0.8b"])
+        _settings(
+            jcode_enabled=True, local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8-gufo"]
+        )
     )
     jc = c.get("/api/settings/llm").json()["jcode"]
     assert jc["enabled"] is True
-    assert {o["id"] for o in jc["options"]} == {"qwen3.5-0.8b"}
+    assert {o["id"] for o in jc["options"]} == {"qwen4-35b-a3b-q8-gufo"}
     assert jc["model"] == JCODE_DEFAULT_MODEL  # default, no override yet
 
-    picked = c.put("/api/settings/llm/jcode-model", json={"model": "qwen3.5-0.8b"})
+    picked = c.put("/api/settings/llm/jcode-model", json={"model": "qwen4-35b-a3b-q8-gufo"})
     assert picked.status_code == 200
-    assert picked.json()["jcode"]["model"] == "qwen3.5-0.8b"
+    assert picked.json()["jcode"]["model"] == "qwen4-35b-a3b-q8-gufo"
 
     # An id that isn't an installed, tool-capable model is rejected.
     assert c.put("/api/settings/llm/jcode-model", json={"model": "nope"}).status_code == 422
@@ -147,16 +149,18 @@ def test_jcode_planner_selector_round_trips_and_takes_the_same_sentinel() -> Non
     # The planner half of the card: it offers the same installed set plus the "same"
     # single-model sentinel, defaults to the config split planner, and round-trips.
     c, _ = _authed_client(
-        _settings(jcode_enabled=True, local_llm_enabled=True, local_models=["qwen3.5-0.8b"])
+        _settings(
+            jcode_enabled=True, local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8-gufo"]
+        )
     )
     jc = c.get("/api/settings/llm").json()["jcode"]
     # No override yet → the config split default (even if not installed).
     assert jc["planner"] == JCODE_DEFAULT_MODEL
 
     # Pick an installed model as the planner.
-    picked = c.put("/api/settings/llm/jcode-planner", json={"planner": "qwen3.5-0.8b"})
+    picked = c.put("/api/settings/llm/jcode-planner", json={"planner": "qwen4-35b-a3b-q8-gufo"})
     assert picked.status_code == 200
-    assert picked.json()["jcode"]["planner"] == "qwen3.5-0.8b"
+    assert picked.json()["jcode"]["planner"] == "qwen4-35b-a3b-q8-gufo"
 
     # The "same" sentinel is accepted (single-model — the executor plans too) and preserved.
     same = c.put("/api/settings/llm/jcode-planner", json={"planner": "same"})
@@ -227,34 +231,44 @@ def test_free_ram_fraction_rejects_out_of_band_values(
 
 
 def test_put_round_trips_effective_values() -> None:
-    settings = _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b", "gpt-oss-120b"])
+    settings = _settings(
+        local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"]
+    )
     c, store = _authed_client(settings)
     resp = c.put(
         "/api/settings/llm",
         json={
             "tasks": {
-                "agent.turn": {"provider": "gpt-oss-120b", "reasoning_effort": "high"},
-                "correction_note.extract": {"provider": "qwen3-vl-30b", "reasoning_effort": "high"},
+                "agent.turn": {"provider": "qwen3.8-flash-next-gufo", "reasoning_effort": "high"},
+                "correction_note.extract": {
+                    "provider": "qwen4-35b-a3b-q8e-gufo",
+                    "reasoning_effort": "high",
+                },
             }
         },
     )
     assert resp.status_code == 200
     tasks = {t["id"]: t for t in resp.json()["tasks"]}
-    # gpt-oss keeps the stored effort; qwen3-vl is non-reasoning so effort is null.
-    assert tasks["agent.turn"]["provider"] == "gpt-oss-120b"
+    # Each model keeps its stored effort: every Gufo entry reasons.
+    assert tasks["agent.turn"]["provider"] == "qwen3.8-flash-next-gufo"
     assert tasks["agent.turn"]["reasoning_effort"] == "high"
-    assert tasks["correction_note.extract"]["provider"] == "qwen3-vl-30b"
-    assert tasks["correction_note.extract"]["reasoning_effort"] is None
+    assert tasks["correction_note.extract"]["provider"] == "qwen4-35b-a3b-q8e-gufo"
+    assert tasks["correction_note.extract"]["reasoning_effort"] == "high"
     # A task with no pick of its own follows the chat model.
-    assert tasks["wiki.rewrite"]["provider"] == "gpt-oss-120b"
-    # Stored shape: a non-reasoning model drops reasoning_effort entirely.
+    assert tasks["wiki.rewrite"]["provider"] == "qwen3.8-flash-next-gufo"
     stored = cast(dict[str, object], store.values["llm_task_overrides"])
-    assert stored["agent.turn"] == {"spec": "local:gpt-oss-120b", "reasoning_effort": "high"}
-    assert stored["correction_note.extract"] == {"spec": "local:qwen3-vl-30b-a3b"}
+    assert stored["agent.turn"] == {
+        "spec": "local:qwen3.8-flash-next-gufo",
+        "reasoning_effort": "high",
+    }
+    assert stored["correction_note.extract"] == {
+        "spec": "local:qwen4-35b-a3b-q8e-gufo",
+        "reasoning_effort": "high",
+    }
     # GET reflects the same effective values.
     got = {t["id"]: t for t in c.get("/api/settings/llm").json()["tasks"]}
     assert got["agent.turn"]["reasoning_effort"] == "high"
-    assert got["correction_note.extract"]["provider"] == "qwen3-vl-30b"
+    assert got["correction_note.extract"]["provider"] == "qwen4-35b-a3b-q8e-gufo"
 
 
 def test_put_rejects_unknown_task_provider_and_effort(
@@ -262,11 +276,27 @@ def test_put_rejects_unknown_task_provider_and_effort(
 ) -> None:
     c, store = client
     bad_bodies = [
-        {"tasks": {"nope.task": {"provider": "gpt-oss-120b", "reasoning_effort": "low"}}},
+        {
+            "tasks": {
+                "nope.task": {"provider": "qwen3.8-flash-next-gufo", "reasoning_effort": "low"}
+            }
+        },
         {"tasks": {"agent.turn": {"provider": "grok", "reasoning_effort": "low"}}},
         {"tasks": {"agent.turn": {"provider": "claude"}}},
-        {"tasks": {"agent.turn": {"provider": "gpt-oss-120b", "reasoning_effort": "extreme"}}},
-        {"tasks": {"agent.turn": {"provider": "gpt-oss-120b", "reasoning_effort": "low", "x": 1}}},
+        {
+            "tasks": {
+                "agent.turn": {"provider": "qwen3.8-flash-next-gufo", "reasoning_effort": "extreme"}
+            }
+        },
+        {
+            "tasks": {
+                "agent.turn": {
+                    "provider": "qwen3.8-flash-next-gufo",
+                    "reasoning_effort": "low",
+                    "x": 1,
+                }
+            }
+        },
     ]
     for body in bad_bodies:
         assert c.put("/api/settings/llm", json=body).status_code == 422
@@ -291,6 +321,9 @@ def _authed_client(
     settings: Settings, gateway: FakeLocalGateway | None = None
 ) -> tuple[TestClient, FakeSettingsStore]:
     """A logged-in client over the given settings (the fixture pins defaults)."""
+    # The box's installed set decides which Gufo model serves (`served_gufo_model`); production
+    # reads it off the process settings, so pin it to this client's.
+    local_catalog.set_installed(settings.local_models)
     app = create_app(settings)
     store = FakeSettingsStore()
     c = TestClient(app)
@@ -324,26 +357,24 @@ def _authed_client(
 def test_local_models_offered_only_when_hosting_enabled() -> None:
     settings = _settings(
         local_llm_enabled=True,
-        local_models=["qwen3-vl-30b", "gpt-oss-120b"],
+        local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"],
     )
     c, _ = _authed_client(settings)
     providers = {p["id"]: p for p in c.get("/api/settings/llm").json()["providers"]}
-    assert set(providers) == {"qwen3-vl-30b", "gpt-oss-120b"}
-    # The vision model carries its capability; the text reasoner does not.
-    assert providers["qwen3-vl-30b"]["supports_vision"] is True
-    assert providers["gpt-oss-120b"]["supports_vision"] is False
-    assert providers["qwen3-vl-30b"]["supports_reasoning"] is False
+    assert set(providers) == {"qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"}
+    # Each carries its capabilities: every Gufo entry sees and reasons.
+    assert all(p["supports_vision"] and p["supports_reasoning"] for p in providers.values())
     # The drawer rows carry the same flag, so the agent-model sheet can gate its
     # per-conversation reasoning-level control per model.
     models = {m["id"]: m for m in c.get("/api/settings/llm").json()["local_models"]}
-    assert models["gpt-oss-120b"]["supports_reasoning"] is True
-    assert models["qwen3-vl-30b"]["supports_reasoning"] is False
+    assert models["qwen3.8-flash-next-gufo"]["supports_reasoning"] is True
+    assert models["qwen4-35b-a3b-q8e-gufo"]["supports_reasoning"] is True
 
 
 def test_a_stored_cloud_pick_reads_back_as_unavailable_not_a_crash() -> None:
     # A box upgraded from the cloud era may still hold an xai/anthropic pick. The store drops
     # it on read (`settings_store`); a raw one reaching the screen surfaces as its spec.
-    settings = _settings(local_llm_enabled=True, local_models=["gpt-oss-120b"])
+    settings = _settings(local_llm_enabled=True, local_models=["qwen3.8-flash-next-gufo"])
     c, store = _authed_client(settings)
     store.values["llm_task_overrides"] = {"wiki.rewrite": {"spec": "anthropic:claude-x"}}
     resp = c.get("/api/settings/llm")
@@ -353,7 +384,9 @@ def test_a_stored_cloud_pick_reads_back_as_unavailable_not_a_crash() -> None:
 
 
 def test_put_rejects_a_removed_cloud_provider() -> None:
-    c, store = _authed_client(_settings(local_llm_enabled=True, local_models=["gpt-oss-120b"]))
+    c, store = _authed_client(
+        _settings(local_llm_enabled=True, local_models=["qwen3.8-flash-next-gufo"])
+    )
     for provider in ("grok", "claude"):
         body = {"tasks": {"agent.turn": {"provider": provider}}}
         assert c.put("/api/settings/llm", json=body).status_code == 422
@@ -365,27 +398,36 @@ def test_put_routes_a_task_to_an_enabled_local_model() -> None:
         secure_cookies=False,
         database_url="postgresql+asyncpg://nobody@localhost:1/none",
         local_llm_enabled=True,
-        local_models=["qwen3-vl-30b"],
+        local_models=["qwen4-35b-a3b-q8e-gufo"],
     )
     c, store = _authed_client(settings)
     resp = c.put(
         "/api/settings/llm",
-        json={"tasks": {"vision.ocr": {"provider": "qwen3-vl-30b", "reasoning_effort": "low"}}},
+        json={
+            "tasks": {
+                "vision.ocr": {"provider": "qwen4-35b-a3b-q8e-gufo", "reasoning_effort": "low"}
+            }
+        },
     )
     assert resp.status_code == 200
     tasks = {t["id"]: t for t in resp.json()["tasks"]}
-    assert tasks["vision.ocr"]["provider"] == "qwen3-vl-30b"
-    # Local models take no reasoning level — it drops from the stored shape.
-    assert tasks["vision.ocr"]["reasoning_effort"] is None
+    assert tasks["vision.ocr"]["provider"] == "qwen4-35b-a3b-q8e-gufo"
+    # Qwen4 reasons, so the level rides in the stored shape.
+    assert tasks["vision.ocr"]["reasoning_effort"] == "low"
     stored = cast(dict[str, object], store.values["llm_task_overrides"])
-    assert stored["vision.ocr"] == {"spec": "local:qwen3-vl-30b-a3b"}
+    assert stored["vision.ocr"] == {
+        "spec": "local:qwen4-35b-a3b-q8e-gufo",
+        "reasoning_effort": "low",
+    }
 
 
 def test_put_rejects_a_hidden_title_task() -> None:
     # The title tasks are hidden AND the router ignores their overrides; a direct PUT that
     # tries to pin one is refused (422) rather than silently stored and ignored.
-    c, _ = _authed_client(_settings(local_llm_enabled=True, local_models=["gpt-oss-120b"]))
-    body = {"tasks": {"session.title": {"provider": "gpt-oss-120b"}}}
+    c, _ = _authed_client(
+        _settings(local_llm_enabled=True, local_models=["qwen3.8-flash-next-gufo"])
+    )
+    body = {"tasks": {"session.title": {"provider": "qwen3.8-flash-next-gufo"}}}
     resp = c.put("/api/settings/llm", json=body)
     assert resp.status_code == 422
 
@@ -407,39 +449,45 @@ def test_title_tasks_are_hidden_from_the_picker() -> None:
 
 
 def test_put_accepts_a_provider_without_reasoning_effort() -> None:
-    # The screen sends just `{provider}` for non-reasoning models — no reasoning_effort. The
-    # request model must accept that; requiring the field 422s every such save before the
-    # handler runs.
-    settings = _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b", "gpt-oss-120b"])
+    # The screen may send just `{provider}` — no reasoning_effort. The request model must
+    # accept that; requiring the field 422s every such save before the handler runs.
+    settings = _settings(
+        local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"]
+    )
     c, store = _authed_client(settings)
-    # Local model with no effort (exactly the frontend's wire shape).
-    resp = c.put("/api/settings/llm", json={"tasks": {"agent.turn": {"provider": "qwen3-vl-30b"}}})
-    assert resp.status_code == 200, resp.text
-    stored = cast(dict[str, object], store.values["llm_task_overrides"])
-    assert stored["agent.turn"] == {"spec": "local:qwen3-vl-30b-a3b"}
     # A reasoning model with no effort falls back to the default rather than storing null.
-    body = {"tasks": {"agent.turn": {"provider": "gpt-oss-120b"}}}
+    body = {"tasks": {"agent.turn": {"provider": "qwen3.8-flash-next-gufo"}}}
     assert c.put("/api/settings/llm", json=body).status_code == 200
     stored = cast(dict[str, object], store.values["llm_task_overrides"])
-    assert stored["agent.turn"] == {"spec": "local:gpt-oss-120b", "reasoning_effort": "low"}
+    assert stored["agent.turn"] == {
+        "spec": "local:qwen3.8-flash-next-gufo",
+        "reasoning_effort": "low",
+    }
 
 
 def test_put_persists_reasoning_effort_for_a_local_reasoning_model() -> None:
-    # A reasoning-capable local model (gpt-oss) must keep its effort end to end —
+    # A reasoning-capable local model (Flash-Next) must keep its effort end to end —
     # stored, echoed in the effective task, and re-read — so the UI segment shows
     # selected and the router can send it. (Regression: this was grok-only.)
-    settings = _settings(local_llm_enabled=True, local_models=["gpt-oss-120b"])
+    settings = _settings(local_llm_enabled=True, local_models=["qwen3.8-flash-next-gufo"])
     c, store = _authed_client(settings)
     resp = c.put(
         "/api/settings/llm",
-        json={"tasks": {"agent.turn": {"provider": "gpt-oss-120b", "reasoning_effort": "high"}}},
+        json={
+            "tasks": {
+                "agent.turn": {"provider": "qwen3.8-flash-next-gufo", "reasoning_effort": "high"}
+            }
+        },
     )
     assert resp.status_code == 200, resp.text
     tasks = {t["id"]: t for t in resp.json()["tasks"]}
-    assert tasks["agent.turn"]["provider"] == "gpt-oss-120b"
+    assert tasks["agent.turn"]["provider"] == "qwen3.8-flash-next-gufo"
     assert tasks["agent.turn"]["reasoning_effort"] == "high"
     stored = cast(dict[str, object], store.values["llm_task_overrides"])
-    assert stored["agent.turn"] == {"spec": "local:gpt-oss-120b", "reasoning_effort": "high"}
+    assert stored["agent.turn"] == {
+        "spec": "local:qwen3.8-flash-next-gufo",
+        "reasoning_effort": "high",
+    }
     # A fresh GET reflects the stored effort (the screen highlights the segment).
     got = {t["id"]: t for t in c.get("/api/settings/llm").json()["tasks"]}
     assert got["agent.turn"]["reasoning_effort"] == "high"
@@ -454,9 +502,9 @@ def test_drawer_catalog_present_with_enabled_flags() -> None:
     body = c.get("/api/settings/llm").json()
     assert body["local_hosting_enabled"] is False
     by_id = {m["id"]: m for m in body["local_models"]}
-    assert "qwen3-vl-30b" in by_id and "gpt-oss-120b" in by_id
+    assert "qwen4-35b-a3b-q8e-gufo" in by_id and "qwen3.8-flash-next-gufo" in by_id
     assert all(m["enabled"] is False for m in body["local_models"])
-    assert by_id["qwen3-vl-30b"]["supports_vision"] is True
+    assert by_id["qwen4-35b-a3b-q8e-gufo"]["supports_vision"] is True
 
     # Enabled + a selection: only the selected catalog model reads enabled.
     c2, _ = _authed_client(
@@ -464,15 +512,15 @@ def test_drawer_catalog_present_with_enabled_flags() -> None:
             secure_cookies=False,
             database_url="postgresql+asyncpg://nobody@localhost:1/none",
             local_llm_enabled=True,
-            local_models=["gpt-oss-120b"],
+            local_models=["qwen3.8-flash-next-gufo"],
         )
     )
     body2 = c2.get("/api/settings/llm").json()
     assert body2["local_hosting_enabled"] is True
     by_id2 = {m["id"]: m for m in body2["local_models"]}
-    assert by_id2["gpt-oss-120b"]["enabled"] is True
-    assert by_id2["qwen3-vl-30b"]["enabled"] is False
-    assert by_id2["gpt-oss-120b"]["tiers"] == ["high"]
+    assert by_id2["qwen3.8-flash-next-gufo"]["enabled"] is True
+    assert by_id2["qwen4-35b-a3b-q8e-gufo"]["enabled"] is False
+    assert by_id2["qwen3.8-flash-next-gufo"]["tiers"] == ["vision", "high"]
 
 
 def test_put_rejects_local_model_when_hosting_disabled() -> None:
@@ -485,36 +533,14 @@ def test_put_rejects_local_model_when_hosting_disabled() -> None:
     # A real catalog id, but unreachable because local hosting is off.
     resp = c.put(
         "/api/settings/llm",
-        json={"tasks": {"vision.ocr": {"provider": "qwen3-vl-30b", "reasoning_effort": "low"}}},
+        json={
+            "tasks": {
+                "vision.ocr": {"provider": "qwen4-35b-a3b-q8e-gufo", "reasoning_effort": "low"}
+            }
+        },
     )
     assert resp.status_code == 422
     assert "llm_task_overrides" not in store.values
-
-
-def test_put_rejects_text_only_model_for_a_vision_task() -> None:
-    # gpt-oss is enabled but text-only; routing a vision task to it must 422 even
-    # though the provider id is otherwise valid (the UI filters this; the API
-    # enforces it so a direct PUT can't send images to a blind model).
-    c, store = _authed_client(
-        Settings(
-            secure_cookies=False,
-            database_url="postgresql+asyncpg://nobody@localhost:1/none",
-            local_llm_enabled=True,
-            local_models=["qwen3-vl-30b", "gpt-oss-120b"],
-        )
-    )
-    resp = c.put(
-        "/api/settings/llm",
-        json={"tasks": {"vision.ocr": {"provider": "gpt-oss-120b", "reasoning_effort": "low"}}},
-    )
-    assert resp.status_code == 422
-    assert "llm_task_overrides" not in store.values
-    # The vision-capable local model is still accepted for the same task.
-    ok = c.put(
-        "/api/settings/llm",
-        json={"tasks": {"vision.ocr": {"provider": "qwen3-vl-30b", "reasoning_effort": "low"}}},
-    )
-    assert ok.status_code == 200
 
 
 def test_get_surfaces_a_pinned_local_model_after_hosting_disabled() -> None:
@@ -525,13 +551,17 @@ def test_get_surfaces_a_pinned_local_model_after_hosting_disabled() -> None:
         secure_cookies=False,
         database_url="postgresql+asyncpg://nobody@localhost:1/none",
         local_llm_enabled=True,
-        local_models=["qwen3-vl-30b"],
+        local_models=["qwen4-35b-a3b-q8e-gufo"],
     )
     c, store = _authed_client(enabled)
     assert (
         c.put(
             "/api/settings/llm",
-            json={"tasks": {"vision.ocr": {"provider": "qwen3-vl-30b", "reasoning_effort": "low"}}},
+            json={
+                "tasks": {
+                    "vision.ocr": {"provider": "qwen4-35b-a3b-q8e-gufo", "reasoning_effort": "low"}
+                }
+            },
         ).status_code
         == 200
     )
@@ -548,18 +578,20 @@ def test_get_surfaces_a_pinned_local_model_after_hosting_disabled() -> None:
 
 
 def _local_settings() -> Settings:
-    return _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b", "gpt-oss-120b"])
+    return _settings(
+        local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"]
+    )
 
 
 def test_loaded_status_reflects_the_gateway() -> None:
     # The gateway reports qwen's served_model resident; the drawer marks that
     # catalog id loaded and everything else idle.
-    gw = FakeLocalGateway(running={"qwen3-vl-30b-a3b"})
+    gw = FakeLocalGateway(running={"qwen4-35b-a3b-q8e-gufo"})
     c, _ = _authed_client(_local_settings(), gw)
     body = c.get("/api/settings/llm").json()
     by_id = {m["id"]: m for m in body["local_models"]}
-    assert by_id["qwen3-vl-30b"]["loaded"] is True
-    assert by_id["gpt-oss-120b"]["loaded"] is False
+    assert by_id["qwen4-35b-a3b-q8e-gufo"]["loaded"] is True
+    assert by_id["qwen3.8-flash-next-gufo"]["loaded"] is False
     # Memory meter is populated when hosting is on (Linux/CI); tolerate off-Linux.
     mem = body["host_memory"]
     if mem is not None:
@@ -568,22 +600,22 @@ def test_loaded_status_reflects_the_gateway() -> None:
 
 def test_disk_gb_reports_the_real_footprint_when_provisioned(tmp_path: Any) -> None:
     # Lay down real weights for one provisioned model; the other isn't on disk.
-    qwen = tmp_path / "qwen3-vl-30b"
+    qwen = tmp_path / "qwen4-35b-a3b-q8e-gufo"
     qwen.mkdir()
     # Sparse: the size is read from the inode, and a real 2 GiB write fills CI and dev disks.
     with (qwen / "model.gguf").open("wb") as f:
         f.truncate(2 * 1024**3)
     settings = _settings(
         local_llm_enabled=True,
-        local_models=["qwen3-vl-30b", "gpt-oss-120b"],
+        local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"],
         local_models_dir=str(tmp_path),
     )
     c, _ = _authed_client(settings)
     by_id = {m["id"]: m for m in c.get("/api/settings/llm").json()["local_models"]}
     # Measured from the GGUF on disk, not the catalog estimate.
-    assert by_id["qwen3-vl-30b"]["disk_gb"] == 2.0
+    assert by_id["qwen4-35b-a3b-q8e-gufo"]["disk_gb"] == 2.0
     # Not provisioned here → null, so the screen falls back to the estimate.
-    assert by_id["gpt-oss-120b"]["disk_gb"] is None
+    assert by_id["qwen3.8-flash-next-gufo"]["disk_gb"] is None
 
 
 def test_disk_gb_is_null_when_hosting_disabled() -> None:
@@ -599,14 +631,14 @@ def test_loaded_status_is_false_when_gateway_unreachable() -> None:
 
 
 def test_unload_evicts_the_model_and_returns_remaining_loaded() -> None:
-    gw = FakeLocalGateway(running={"qwen3-vl-30b-a3b", "gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"})
     c, _ = _authed_client(_local_settings(), gw)
-    resp = c.post("/api/settings/llm/local-models/qwen3-vl-30b/unload")
+    resp = c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/unload")
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["reachable"] is True
-    assert body["loaded"] == ["gpt-oss-120b"]  # qwen evicted
-    assert gw.unloaded == ["qwen3-vl-30b-a3b"]  # called with the served_model
+    assert body["loaded"] == ["qwen3.8-flash-next-gufo"]  # qwen evicted
+    assert gw.unloaded == ["qwen4-35b-a3b-q8e-gufo"]  # called with the served_model
 
 
 def test_unload_unknown_or_unprovisioned_model_404() -> None:
@@ -619,13 +651,13 @@ def test_unload_unknown_or_unprovisioned_model_404() -> None:
 
 def test_unload_when_hosting_disabled_409() -> None:
     c, _ = _authed_client(_settings())  # local hosting off
-    assert c.post("/api/settings/llm/local-models/qwen3-vl-30b/unload").status_code == 409
+    assert c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/unload").status_code == 409
 
 
 def test_unload_surfaces_a_gateway_failure_as_502() -> None:
-    gw = FakeLocalGateway(running={"qwen3-vl-30b-a3b"}, fail_unload=True)
+    gw = FakeLocalGateway(running={"qwen4-35b-a3b-q8e-gufo"}, fail_unload=True)
     c, _ = _authed_client(_local_settings(), gw)
-    assert c.post("/api/settings/llm/local-models/qwen3-vl-30b/unload").status_code == 502
+    assert c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/unload").status_code == 502
 
 
 def test_unload_requires_auth() -> None:
@@ -633,156 +665,62 @@ def test_unload_requires_auth() -> None:
     with TestClient(app) as anon:
         app.state.auth_repo = FakeAuthRepo()
         app.state.local_gateway = FakeLocalGateway()
-        assert anon.post("/api/settings/llm/local-models/qwen3-vl-30b/unload").status_code == 401
+        assert (
+            anon.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/unload").status_code
+            == 401
+        )
 
 
 def test_drawer_reports_context_window_fields() -> None:
-    # Defaults: each model reports its catalog window and no override.
+    # Defaults: each model reports its catalog window (its native one) and no override.
     c, _ = _authed_client(_local_settings())
     by_id = {m["id"]: m for m in c.get("/api/settings/llm").json()["local_models"]}
-    assert by_id["gpt-oss-120b"]["context_window"] == 131072  # served default == native
-    assert by_id["qwen3-vl-30b"]["context_window"] == 32768  # catalog default
-    # The native ceiling the picker caps at — above the conservative served default.
-    assert by_id["gpt-oss-120b"]["max_context_window"] == 131072
-    assert by_id["qwen3-vl-30b"]["max_context_window"] == 262144
+    assert by_id["qwen3.8-flash-next-gufo"]["context_window"] == 262144
+    assert by_id["qwen4-35b-a3b-q8e-gufo"]["context_window"] == 1048576
+    assert by_id["qwen3.8-flash-next-gufo"]["max_context_window"] == 262144
+    assert by_id["qwen4-35b-a3b-q8e-gufo"]["max_context_window"] == 1048576
     assert all(m["context_window_override"] is None for m in by_id.values())
     # `staged` is gone from the wire — staging is now a transient client-side preview.
     assert all("staged" not in m for m in by_id.values())
 
 
-def test_set_context_window_round_trips_override() -> None:
-    c, store = _authed_client(_local_settings())
-    resp = c.put(
-        "/api/settings/llm/local-models/gpt-oss-120b/context-window",
-        json={"context_window": 65536},
-    )
-    assert resp.status_code == 200, resp.text
-    by_id = {m["id"]: m for m in resp.json()["local_models"]}
-    assert by_id["gpt-oss-120b"]["context_window_override"] == 65536
-    assert by_id["gpt-oss-120b"]["context_window"] == 131072  # the max is unchanged
-    assert store.values["llm_local_context_windows"] == {"gpt-oss-120b": 65536}
-    # Clearing with null reverts to the catalog default.
-    resp = c.put(
-        "/api/settings/llm/local-models/gpt-oss-120b/context-window",
-        json={"context_window": None},
-    )
-    assert resp.status_code == 200
-    by_id = {m["id"]: m for m in resp.json()["local_models"]}
-    assert by_id["gpt-oss-120b"]["context_window_override"] is None
-    assert store.values["llm_local_context_windows"] == {}
-
-
-def test_drawer_reports_parallel_slots_default_of_one() -> None:
+def test_drawer_reports_each_models_default_sessions() -> None:
     c, _ = _authed_client(_local_settings())
     by_id = {m["id"]: m for m in c.get("/api/settings/llm").json()["local_models"]}
-    # Every unconfigured model serves its catalog default: one slot, except an entry whose
-    # catalog sets more (Flash-Next's eight role-pinned pool slots).
+    # Every unconfigured model serves its catalog default: its pool's session count.
     assert all(
         m["parallel_slots"] == local_catalog.get(mid).default_slots  # type: ignore[union-attr]
         for mid, m in by_id.items()
     )
-    assert by_id["gpt-oss-120b"]["parallel_slots"] == 1
+    assert by_id["qwen3.8-flash-next-gufo"]["parallel_slots"] == 11
 
 
 def test_the_meter_reports_the_same_kv_the_eviction_budget_uses() -> None:
-    """The meter must not re-derive the KV formula. It did, and the two silently diverged the
-    moment `--swa-full` landed: footprint_gb doubled gpt-oss's KV and the meter did not, so the
-    number the owner reads under-reported that model by 9 GB while the budget was right. A
-    meter that disagrees with the budget is worse than no meter — it is the one an operator
-    plans a load against."""
+    """The meter must not re-derive the KV formula: a meter that disagrees with the eviction
+    budget is worse than no meter — it is the one an operator plans a load against."""
     c, _ = _authed_client(_local_settings())
     by_id = {m["id"]: m for m in c.get("/api/settings/llm").json()["local_models"]}
-    model = local_catalog.get("gpt-oss-120b")
+    model = local_catalog.get("qwen3.8-flash-next-gufo")
     assert model is not None
     expected = round(
         local_catalog.footprint_gb(model, model.context_window, disk_gb=0.0, slots=1), 2
     )
-    assert by_id["gpt-oss-120b"]["kv_gb"] == expected
-    # And it is genuinely the doubled KV figure plus the flat runtime term, not a coincidence
-    # of the formulas agreeing. (`disk_gb=0.0` above zeroes the weights, so what is left is the
-    # `--swa-full` doubled KV and the compute/output/state overhead every entry carries.)
-    kv_doubled = model.kv_gb_per_128k * model.context_window / 131072 * 2
-    assert expected == round(
-        kv_doubled + local_catalog.RUNTIME_OVERHEAD_GB + local_catalog.CACHE_RAM_GB, 2
-    )
+    assert by_id["qwen3.8-flash-next-gufo"]["kv_gb"] == expected
 
 
-def test_set_parallel_slots_round_trips_and_doubles_the_kv_estimate() -> None:
+def test_a_pooled_models_window_and_sessions_are_fixed() -> None:
+    """Every Gufo entry serves one shared pool, so the per-model window and session overrides
+    are refused (409, naming the pool) rather than stored and ignored; the pool size has its
+    own route."""
     c, store = _authed_client(_local_settings())
-    base = {m["id"]: m for m in c.get("/api/settings/llm").json()["local_models"]}["gpt-oss-120b"]
-    resp = c.put("/api/settings/llm/local-models/gpt-oss-120b/parallel-slots", json={"slots": 2})
-    assert resp.status_code == 200, resp.text
-    m = {x["id"]: x for x in resp.json()["local_models"]}["gpt-oss-120b"]
-    assert m["parallel_slots"] == 2
-    # The meter reflects the doubled KV — and ONLY the KV. A second slot holds its own cache,
-    # but the weights and the flat runtime term (compute/output buffers, recurrent state) are
-    # shared, so the figure is not a plain doubling of the whole footprint.
-    # The flat terms are the runtime overhead AND the in-RAM prompt cache: both are per-model,
-    # not per-slot, so both stay outside the doubling.
-    flat = local_catalog.RUNTIME_OVERHEAD_GB + local_catalog.CACHE_RAM_GB
-    assert m["kv_gb"] == round((base["kv_gb"] - flat) * 2 + flat, 2)
-    assert store.values["llm_local_parallel_slots"] == {"gpt-oss-120b": 2}
-    # Clearing (1 or null) reverts to a single slot and drops the override row.
-    resp = c.put("/api/settings/llm/local-models/gpt-oss-120b/parallel-slots", json={"slots": 1})
-    m = {x["id"]: x for x in resp.json()["local_models"]}["gpt-oss-120b"]
-    assert m["parallel_slots"] == 1
-    assert store.values["llm_local_parallel_slots"] == {}
-
-
-def test_set_parallel_slots_rejects_out_of_range() -> None:
-    c, store = _authed_client(_local_settings())
-    assert (
-        c.put(
-            "/api/settings/llm/local-models/gpt-oss-120b/parallel-slots", json={"slots": 3}
-        ).status_code
-        == 422
-    )
-    assert "llm_local_parallel_slots" not in store.values  # nothing leaked
-
-
-def test_set_context_window_rejects_a_window_over_the_models_max() -> None:
-    c, store = _authed_client(_local_settings())
-    # gpt-oss native max is 131072 — 256k exceeds it.
-    assert (
-        c.put(
-            "/api/settings/llm/local-models/gpt-oss-120b/context-window",
-            json={"context_window": 262144},
-        ).status_code
-        == 422
-    )
-    # qwen3-vl serves a 32k default but its native window is 256k — a value above
-    # native (here 300k) is still rejected.
-    assert (
-        c.put(
-            "/api/settings/llm/local-models/qwen3-vl-30b/context-window",
-            json={"context_window": 300000},
-        ).status_code
-        == 422
-    )
-    # Zero/negative are rejected too.
-    assert (
-        c.put(
-            "/api/settings/llm/local-models/gpt-oss-120b/context-window",
-            json={"context_window": 0},
-        ).status_code
-        == 422
-    )
-    assert "llm_local_context_windows" not in store.values  # nothing leaked
-
-
-def test_set_context_window_allows_above_the_served_default_up_to_native() -> None:
-    # The drawer caps at the model's NATIVE window, not the conservative served
-    # default — so an operator can opt into a bigger -c the weights support. qwen3-vl
-    # serves 32k by default but accepts up to its 256k native window.
-    c, store = _authed_client(_local_settings())
-    resp = c.put(
-        "/api/settings/llm/local-models/qwen3-vl-30b/context-window",
-        json={"context_window": 131072},
-    )
-    assert resp.status_code == 200, resp.text
-    by_id = {m["id"]: m for m in resp.json()["local_models"]}
-    assert by_id["qwen3-vl-30b"]["context_window_override"] == 131072
-    assert store.values["llm_local_context_windows"] == {"qwen3-vl-30b": 131072}
+    for model_id in ("qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"):
+        base = f"/api/settings/llm/local-models/{model_id}"
+        window = c.put(f"{base}/context-window", json={"context_window": 65536})
+        assert window.status_code == 409 and "context window is fixed" in window.json()["detail"]
+        slots = c.put(f"{base}/parallel-slots", json={"slots": 2})
+        assert slots.status_code == 409 and "slot count is fixed" in slots.json()["detail"]
+    assert "llm_local_context_windows" not in store.values
+    assert "llm_local_parallel_slots" not in store.values
 
 
 def test_set_context_window_404_and_409() -> None:
@@ -798,24 +736,11 @@ def test_set_context_window_404_and_409() -> None:
     c2, _ = _authed_client(_settings())
     assert (
         c2.put(
-            "/api/settings/llm/local-models/gpt-oss-120b/context-window",
+            "/api/settings/llm/local-models/qwen3.8-flash-next-gufo/context-window",
             json={"context_window": 16384},
         ).status_code
         == 409
     )
-
-
-def test_set_context_window_unloads_a_resident_model() -> None:
-    # A new -c only applies on reload, so editing a loaded model's window evicts it
-    # (its next request reloads at the new size).
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
-    c, _ = _authed_client(_local_settings(), gw)
-    resp = c.put(
-        "/api/settings/llm/local-models/gpt-oss-120b/context-window",
-        json={"context_window": 65536},
-    )
-    assert resp.status_code == 200
-    assert gw.unloaded == ["gpt-oss-120b"]  # evicted so it reloads at 64k
 
 
 async def test_a_changed_config_waits_for_the_gateway_to_reload_before_loading(
@@ -823,10 +748,9 @@ async def test_a_changed_config_waits_for_the_gateway_to_reload_before_loading(
 ) -> None:
     """A config change must settle BEFORE the caller's load, or the reload kills what it loads.
 
-    MEASURED on the box: without this wait the gateway log reads `<gpt-oss-120b> Health check
-    passed` / `<qwen3-vl-30b-a3b-q4> Health check passed` / `reloading configuration` — the load
-    succeeds and is then silently killed by its own config change, taking the resident bystander
-    with it. llama-swap's watcher polls on a 2 s interval, so the reload lands AFTER the model is
+    MEASURED on the box: without this wait the gateway log reads `Health check passed` and then
+    `reloading configuration` — the load succeeds and is then silently killed by its own config
+    change. llama-swap's watcher polls on a 2 s interval, so the reload lands AFTER the model is
     already up.
 
     The first version of the load-time deferral had exactly this race: it fixed "editing kills
@@ -842,7 +766,7 @@ async def test_a_changed_config_waits_for_the_gateway_to_reload_before_loading(
     # (intake reaper, jpet, tasks) sleep between ticks, and a no-op sleep turns each of them into
     # a hot spin that starves the event loop. llm_settings uses asyncio for this call only.
     monkeypatch.setattr(llm_settings, "asyncio", SimpleNamespace(sleep=_fake_sleep))
-    cfg = tmp_path / "llama-swap.yaml"
+    cfg = tmp_path / "llama-swap.gufo.yaml"
     cfg.write_text("stale\n")
     rewrite = True
 
@@ -853,7 +777,7 @@ async def test_a_changed_config_waits_for_the_gateway_to_reload_before_loading(
     monkeypatch.setattr(llm_settings, "_try_regenerate", _fake_regen)
     settings = _settings(
         local_llm_enabled=True,
-        local_models=["qwen3-vl-30b", "gpt-oss-120b"],
+        local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"],
         local_models_dir=str(tmp_path),
     )
     await llm_settings.regen_gateway_config(settings, cast(Any, FakeSettingsStore()))
@@ -880,8 +804,8 @@ def test_editing_one_models_flags_never_rewrites_the_gateway_config(
     which kills EVERY running llama-server. `_try_regenerate` ran on all four settings PUTs, so
     editing a model that was not even loaded took down whatever was. Nothing in the app
     narrated it — the kill is inside llama-swap, so no `box_events` row is written — which is
-    why it read as a phantom. Confirmed live: one image-detail change took gpt-oss-120b from
-    resident to gone, llama-swap logged two reload cycles, and box_events recorded nothing.
+    why it read as a phantom. Confirmed live: one image-detail change took the resident model
+    from resident to gone, llama-swap logged two reload cycles, and box_events recorded nothing.
 
     Asserts on the WRITE, not on the file's mtime. `_try_regenerate` is best-effort and
     silently swallows a render failure, and in a test with no resolvable weight files it fails
@@ -892,12 +816,12 @@ def test_editing_one_models_flags_never_rewrites_the_gateway_config(
     monkeypatch.setattr(
         llama_swap_config, "write", lambda *a, **k: calls.append("write") or "/tmp/x.yaml"
     )
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"qwen3.8-flash-next-gufo"})
     c, _ = _authed_client(_local_settings(), gw)
 
     # Edit a DIFFERENT, non-resident model — exactly the reported gesture.
     resp = c.put(
-        "/api/settings/llm/local-models/qwen3-vl-30b/image-min-tokens",
+        "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/image-min-tokens",
         json={"image_min_tokens": 1024},
     )
     assert resp.status_code == 200
@@ -911,31 +835,32 @@ def test_editing_one_models_flags_never_rewrites_the_gateway_config(
 def test_plan_load_previews_the_eviction_without_touching_the_box(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # gpt-oss (68.55 — full-history KV + the flat runtime term) resident, used=90; staging the
-    # ceiling. The
-    # dry-run names gpt-oss as the victim (with its footprint), projects the landing point,
-    # and evicts NOTHING. (qwen3-coder-next is provisioned so it's a valid plan-load target.)
+    # Flash-Next resident, used=90; staging its q8e twin would cross the ceiling. The dry-run
+    # names the resident model as the victim (with its footprint), projects the landing
+    # point, and evicts NOTHING. (The target is provisioned so it's a valid plan-load target.)
     monkeypatch.setattr(
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (128.0, 90.0)
     )
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
-    settings = _settings(local_llm_enabled=True, local_models=["qwen3-coder-next", "gpt-oss-120b"])
+    gw = FakeLocalGateway(running={"qwen3.8-flash-next-gufo"})
+    settings = _settings(
+        local_llm_enabled=True,
+        local_models=["qwen3.8-flash-next-q8e-gufo", "qwen3.8-flash-next-gufo"],
+    )
     c, _ = _authed_client(settings, gw)
-    resp = c.post("/api/settings/llm/local-models/qwen3-coder-next/plan-load")
+    resp = c.post("/api/settings/llm/local-models/qwen3.8-flash-next-q8e-gufo/plan-load")
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["measured"] is True
     assert body["fits"] is False and body["over"] is False and body["already_resident"] is False
-    assert [v["id"] for v in body["victims"]] == ["gpt-oss-120b"]
+    assert [v["id"] for v in body["victims"]] == ["qwen3.8-flash-next-gufo"]
     # The victim's size comes from the catalog, not a literal — this test is about the ROUTE
-    # reporting the coordinator's plan faithfully, and pinning gpt-oss's footprint here would
-    # make a re-measurement of that model surface as a bug in this endpoint. (It went from 68.5
-    # to 69.6 when its KV coefficient was measured on the box and found 11.4% light.) The
-    # `-cram 0` point the old literal was making still holds: there is no in-RAM prompt-cache
-    # term, which is why this is ~69 and not ~77.
-    gpt = local_catalog.get("gpt-oss-120b")
-    assert gpt is not None
-    assert body["victims"][0]["gb"] == round(local_catalog.footprint_gb(gpt, 131072), 1)
+    # reporting the coordinator's plan faithfully, and pinning a footprint literal here would
+    # make a re-measurement of that model surface as a bug in this endpoint.
+    flash = local_catalog.get("qwen3.8-flash-next-gufo")
+    assert flash is not None
+    assert body["victims"][0]["gb"] == round(
+        local_catalog.footprint_gb(flash, flash.context_window), 1
+    )
     # 128 GB * (1 - 0.15). Was asserted at 96.0 (i.e. 0.25) because the harness above
     # omitted the fraction; production has always used the settings value.
     assert body["ceiling_gb"] == 108.8
@@ -946,8 +871,8 @@ def test_plan_load_fits_when_there_is_room(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setattr(
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (128.0, 40.0)
     )
-    c, _ = _authed_client(_local_settings(), FakeLocalGateway(running={"gpt-oss-120b"}))
-    body = c.post("/api/settings/llm/local-models/qwen3-vl-30b/plan-load").json()
+    c, _ = _authed_client(_local_settings(), FakeLocalGateway(running={"qwen3.8-flash-next-gufo"}))
+    body = c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/plan-load").json()
     assert body["fits"] is True and body["victims"] == []
 
 
@@ -956,7 +881,7 @@ def test_plan_load_is_unmeasured_when_memory_unreadable(monkeypatch: pytest.Monk
     # eviction preview rather than showing a wrong one.
     monkeypatch.setattr("jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": None)
     c, _ = _authed_client(_local_settings())
-    body = c.post("/api/settings/llm/local-models/qwen3-vl-30b/plan-load").json()
+    body = c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/plan-load").json()
     assert body["measured"] is False and body["victims"] == []
 
 
@@ -964,26 +889,35 @@ def test_plan_load_404_and_409() -> None:
     c, _ = _authed_client(_local_settings())
     assert c.post("/api/settings/llm/local-models/nope/plan-load").status_code == 404
     c2, _ = _authed_client(_settings())
-    assert c2.post("/api/settings/llm/local-models/gpt-oss-120b/plan-load").status_code == 409
+    assert (
+        c2.post("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/plan-load").status_code
+        == 409
+    )
 
 
 def test_set_available_toggles_the_roster_and_unloads_on_unavailable() -> None:
     # Both models provisioned + resident. Marking one unavailable drops it from the effective
     # roster (available False), keeps it installed (enabled True), and unloads it from memory.
-    gw = FakeLocalGateway(running={"qwen3-vl-30b-a3b", "gpt-oss-120b"})
+    gw = FakeLocalGateway(running={"qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"})
     c, store = _authed_client(_local_settings(), gw)
-    resp = c.put("/api/settings/llm/local-models/qwen3-vl-30b/available", json={"available": False})
+    resp = c.put(
+        "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/available", json={"available": False}
+    )
     assert resp.status_code == 200, resp.text
     by_id = {m["id"]: m for m in resp.json()["local_models"]}
-    assert by_id["qwen3-vl-30b"]["enabled"] is True  # still installed
-    assert by_id["qwen3-vl-30b"]["available"] is False  # out of the roster
-    assert by_id["gpt-oss-120b"]["available"] is True  # untouched
-    assert store.values["llm_local_unavailable"] == ["qwen3-vl-30b"]
-    assert gw.unloaded == ["qwen3-vl-30b-a3b"]  # freed its memory
+    assert by_id["qwen4-35b-a3b-q8e-gufo"]["enabled"] is True  # still installed
+    assert by_id["qwen4-35b-a3b-q8e-gufo"]["available"] is False  # out of the roster
+    assert by_id["qwen3.8-flash-next-gufo"]["available"] is True  # untouched
+    assert store.values["llm_local_unavailable"] == ["qwen4-35b-a3b-q8e-gufo"]
+    assert gw.unloaded == ["qwen4-35b-a3b-q8e-gufo"]  # freed its memory
 
     # Making it available again clears the flag (no gateway action).
-    resp = c.put("/api/settings/llm/local-models/qwen3-vl-30b/available", json={"available": True})
-    assert {m["id"]: m for m in resp.json()["local_models"]}["qwen3-vl-30b"]["available"] is True
+    resp = c.put(
+        "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/available", json={"available": True}
+    )
+    assert {m["id"]: m for m in resp.json()["local_models"]}["qwen4-35b-a3b-q8e-gufo"][
+        "available"
+    ] is True
     assert store.values["llm_local_unavailable"] == []
 
 
@@ -992,19 +926,22 @@ def test_set_available_404_and_409() -> None:
     unknown = c.put("/api/settings/llm/local-models/nope/available", json={"available": False})
     assert unknown.status_code == 404
     c2, _ = _authed_client(_settings())
-    off = c2.put("/api/settings/llm/local-models/gpt-oss-120b/available", json={"available": False})
+    off = c2.put(
+        "/api/settings/llm/local-models/qwen3.8-flash-next-gufo/available",
+        json={"available": False},
+    )
     assert off.status_code == 409
 
 
 def test_plan_load_flags_an_over_box_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    # A 20 GB box can't hold gpt-oss (68.55): the preview flags over_box so the screen can
+    # A 20 GB box can't hold Flash-Next: the preview flags over_box so the screen can
     # disable Load.
     monkeypatch.setattr(
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (20.0, 2.0)
     )
-    settings = _settings(local_llm_enabled=True, local_models=["gpt-oss-120b"])
+    settings = _settings(local_llm_enabled=True, local_models=["qwen3.8-flash-next-gufo"])
     c, _ = _authed_client(settings, FakeLocalGateway())
-    body = c.post("/api/settings/llm/local-models/gpt-oss-120b/plan-load").json()
+    body = c.post("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/plan-load").json()
     assert body["over_box"] is True and body["measured"] is True
 
 
@@ -1014,54 +951,39 @@ def test_load_refuses_an_over_box_model_with_409(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (20.0, 6.0)
     )
-    gw = FakeLocalGateway(running={"qwen3.5-4b"})
-    settings = _settings(local_llm_enabled=True, local_models=["gpt-oss-120b", "qwen3.5-4b"])
+    gw = FakeLocalGateway(running=set())
+    settings = _settings(local_llm_enabled=True, local_models=["qwen3.8-flash-next-gufo"])
     c, _ = _authed_client(settings, gw)
-    resp = c.post("/api/settings/llm/local-models/gpt-oss-120b/load")
+    resp = c.post("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/load")
     assert resp.status_code == 409, resp.text
-    assert gw.unloaded == []  # the resident tiny model is spared
-    assert "gpt-oss-120b" not in gw.loaded  # never attempted
-
-
-def test_load_evicts_to_fit_then_warms_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Committing the staged load: free_room evicts the same victim the preview showed, then the
-    # target is warmed. gpt-oss (68.55) resident at used=90; loading the coder evicts gpt-oss.
-    monkeypatch.setattr(
-        "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (128.0, 90.0)
-    )
-    gw = FakeLocalGateway(running={"gpt-oss-120b"})
-    settings = _settings(local_llm_enabled=True, local_models=["qwen3-coder-next", "gpt-oss-120b"])
-    c, _ = _authed_client(settings, gw)
-    resp = c.post("/api/settings/llm/local-models/qwen3-coder-next/load")
-    assert resp.status_code == 200, resp.text
-    assert gw.unloaded == ["gpt-oss-120b"]  # evicted to make room
-    assert "qwen3-coder-next" in gw.loaded  # then warmed
+    assert gw.unloaded == []
+    assert "qwen3.8-flash-next-gufo" not in gw.loaded  # never attempted
 
 
 def test_install_queues_an_unprovisioned_model() -> None:
-    # nemotron-3.5-lightning-30b is in the catalog but not in this install's local_models, so
+    # qwen4-35b-a3b-q8-gufo is in the catalog but not in this install's local_models, so
     # it can be queued for provisioning from the PWA.
     c, store = _authed_client(_local_settings())
-    resp = c.post("/api/settings/llm/local-models/nemotron-3.5-lightning-30b/install")
+    resp = c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/install")
     assert resp.status_code == 200, resp.text
     by_id = {m["id"]: m for m in resp.json()["local_models"]}
-    assert by_id["nemotron-3.5-lightning-30b"]["queued"] is True
-    assert by_id["nemotron-3.5-lightning-30b"]["enabled"] is False
+    assert by_id["qwen4-35b-a3b-q8-gufo"]["queued"] is True
+    assert by_id["qwen4-35b-a3b-q8-gufo"]["enabled"] is False
     # An already-provisioned model is never marked queued.
-    assert by_id["gpt-oss-120b"]["queued"] is False
-    assert store.values["llm_local_provision_requested"] == ["nemotron-3.5-lightning-30b"]
+    assert by_id["qwen3.8-flash-next-gufo"]["queued"] is False
+    assert store.values["llm_local_provision_requested"] == ["qwen4-35b-a3b-q8-gufo"]
     # Queuing again is idempotent (no duplicate).
-    c.post("/api/settings/llm/local-models/nemotron-3.5-lightning-30b/install")
-    assert store.values["llm_local_provision_requested"] == ["nemotron-3.5-lightning-30b"]
+    c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/install")
+    assert store.values["llm_local_provision_requested"] == ["qwen4-35b-a3b-q8-gufo"]
 
 
 def test_cancel_install_removes_from_the_queue_and_tolerates_absence() -> None:
     c, store = _authed_client(_local_settings())
-    c.post("/api/settings/llm/local-models/nemotron-3.5-lightning-30b/install")
-    resp = c.delete("/api/settings/llm/local-models/nemotron-3.5-lightning-30b/install")
+    c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/install")
+    resp = c.delete("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/install")
     assert resp.status_code == 200, resp.text
     by_id = {m["id"]: m for m in resp.json()["local_models"]}
-    assert by_id["nemotron-3.5-lightning-30b"]["queued"] is False
+    assert by_id["qwen4-35b-a3b-q8-gufo"]["queued"] is False
     assert store.values["llm_local_provision_requested"] == []
     # Canceling something not queued reconciles rather than 404 (a concurrent
     # update may have just provisioned and cleared it).
@@ -1073,19 +995,20 @@ def test_install_404_unknown_and_409_already_provisioned_or_hosting_off() -> Non
     # Not a catalog id.
     assert c.post("/api/settings/llm/local-models/nope/install").status_code == 404
     # Already provisioned in this install → nothing to queue.
-    assert c.post("/api/settings/llm/local-models/gpt-oss-120b/install").status_code == 409
+    assert (
+        c.post("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/install").status_code == 409
+    )
     # Hosting off → the GPU/gateway env is a one-time host step the PWA can't bootstrap.
     c2, _ = _authed_client(_settings())
     assert (
-        c2.post("/api/settings/llm/local-models/nemotron-3.5-lightning-30b/install").status_code
-        == 409
+        c2.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/install").status_code == 409
     )
 
 
 def test_install_download_progress_climbs_with_on_disk_bytes(tmp_path: Any) -> None:
     # A queued model mid-download reports download_gb from the bytes on disk (partial
     # shards included), so the drawer can render download_gb / size_gb as a live bar.
-    model_dir = tmp_path / "nemotron-3.5-lightning-30b"
+    model_dir = tmp_path / "qwen4-35b-a3b-q8-gufo"
     model_dir.mkdir()
     # Sparse files so the GiB sizes cost no disk (st_size is all dir_size_gb reads).
     for name, size in (
@@ -1096,38 +1019,37 @@ def test_install_download_progress_climbs_with_on_disk_bytes(tmp_path: Any) -> N
             f.truncate(size)
     settings = _settings(
         local_llm_enabled=True,
-        local_models=["qwen3-vl-30b", "gpt-oss-120b"],
+        local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"],
         local_models_dir=str(tmp_path),
     )
     c, _ = _authed_client(settings)
-    c.post("/api/settings/llm/local-models/nemotron-3.5-lightning-30b/install")
+    c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/install")
     by_id = {m["id"]: m for m in c.get("/api/settings/llm").json()["local_models"]}
-    assert by_id["nemotron-3.5-lightning-30b"]["download_gb"] == 1.5
+    assert by_id["qwen4-35b-a3b-q8-gufo"]["download_gb"] == 1.5
     # A model with nothing on disk reports null, not 0 — the drawer shows "queued".
-    assert by_id["glm-4.5-air"]["download_gb"] is None
+    assert by_id["qwen3.8-flash-next-q8e-gufo"]["download_gb"] is None
     # The bar's denominator: the catalog size, except for a linked entry's own files.
     assert (
-        by_id["nemotron-3.5-lightning-30b"]["own_size_gb"]
-        == (by_id["nemotron-3.5-lightning-30b"]["size_gb"])
+        by_id["qwen4-35b-a3b-q8-gufo"]["own_size_gb"] == (by_id["qwen4-35b-a3b-q8-gufo"]["size_gb"])
     )
     gufo = by_id["qwen4-35b-a3b-q8e-gufo"]
     assert gufo["own_size_gb"] < gufo["size_gb"]
 
 
 def test_uninstall_queues_a_provisioned_model() -> None:
-    # gpt-oss-120b is provisioned in this install, so it can be queued for uninstall.
+    # qwen3.8-flash-next-gufo is provisioned in this install, so it can be queued for uninstall.
     c, store = _authed_client(_local_settings())
-    resp = c.post("/api/settings/llm/local-models/gpt-oss-120b/uninstall")
+    resp = c.post("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/uninstall")
     assert resp.status_code == 200, resp.text
     by_id = {m["id"]: m for m in resp.json()["local_models"]}
-    assert by_id["gpt-oss-120b"]["remove_queued"] is True
-    assert by_id["gpt-oss-120b"]["enabled"] is True
+    assert by_id["qwen3.8-flash-next-gufo"]["remove_queued"] is True
+    assert by_id["qwen3.8-flash-next-gufo"]["enabled"] is True
     # An un-provisioned catalog model is never marked remove_queued.
-    assert by_id["nemotron-3.5-lightning-30b"]["remove_queued"] is False
-    assert store.values["llm_local_remove_requested"] == ["gpt-oss-120b"]
+    assert by_id["qwen4-35b-a3b-q8-gufo"]["remove_queued"] is False
+    assert store.values["llm_local_remove_requested"] == ["qwen3.8-flash-next-gufo"]
     # Queuing again is idempotent (no duplicate).
-    c.post("/api/settings/llm/local-models/gpt-oss-120b/uninstall")
-    assert store.values["llm_local_remove_requested"] == ["gpt-oss-120b"]
+    c.post("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/uninstall")
+    assert store.values["llm_local_remove_requested"] == ["qwen3.8-flash-next-gufo"]
 
 
 def test_uninstall_of_a_base_is_refused_while_its_linked_entry_stays() -> None:
@@ -1165,31 +1087,33 @@ def test_uninstall_404_unknown_and_409_unprovisioned_or_hosting_off() -> None:
     assert c.post("/api/settings/llm/local-models/nope/uninstall").status_code == 404
     # A catalog model that isn't provisioned here → nothing to uninstall.
     assert (
-        c.post("/api/settings/llm/local-models/nemotron-3.5-lightning-30b/uninstall").status_code
-        == 409
+        c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/uninstall").status_code == 409
     )
     # Hosting off → no local roster to uninstall from.
     c2, _ = _authed_client(_settings())
-    assert c2.post("/api/settings/llm/local-models/gpt-oss-120b/uninstall").status_code == 409
+    assert (
+        c2.post("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/uninstall").status_code
+        == 409
+    )
 
 
 def test_uninstall_a_disabled_model_with_orphaned_weights_is_allowed(tmp_path: Any) -> None:
-    # nemotron-3.5-lightning-30b is NOT in the roster, but its weights are orphaned on disk (an alt
+    # qwen4-35b-a3b-q8-gufo is NOT in the roster, but its weights are orphaned on disk (an alt
     # the sync's roster recompute dropped). The drawer must still queue their removal —
     # the sync prunes any remove-queue id regardless of the roster. Lay down a real .gguf
     # so _disk_gb sees it.
-    orphan = tmp_path / "nemotron-3.5-lightning-30b"
+    orphan = tmp_path / "qwen4-35b-a3b-q8-gufo"
     orphan.mkdir()
     (orphan / "model.gguf").write_bytes(b"\0" * (2 * 1024**3))
     settings = _settings(
         local_llm_enabled=True,
-        local_models=["gpt-oss-120b"],  # 235b intentionally absent from the roster
+        local_models=["qwen3.8-flash-next-gufo"],  # 235b intentionally absent from the roster
         local_models_dir=str(tmp_path),
     )
     c, store = _authed_client(settings)
-    resp = c.post("/api/settings/llm/local-models/nemotron-3.5-lightning-30b/uninstall")
+    resp = c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/uninstall")
     assert resp.status_code == 200, resp.text
-    assert store.values["llm_local_remove_requested"] == ["nemotron-3.5-lightning-30b"]
+    assert store.values["llm_local_remove_requested"] == ["qwen4-35b-a3b-q8-gufo"]
 
 
 def test_uninstall_409_when_neither_enabled_nor_on_disk(tmp_path: Any) -> None:
@@ -1197,55 +1121,63 @@ def test_uninstall_409_when_neither_enabled_nor_on_disk(tmp_path: Any) -> None:
     # nothing to remove and still 409s (the gate opens only for enabled OR on-disk).
     settings = _settings(
         local_llm_enabled=True,
-        local_models=["gpt-oss-120b"],
+        local_models=["qwen3.8-flash-next-gufo"],
         local_models_dir=str(tmp_path),
     )
     c, _ = _authed_client(settings)
     assert (
-        c.post("/api/settings/llm/local-models/nemotron-3.5-lightning-30b/uninstall").status_code
-        == 409
+        c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/uninstall").status_code == 409
     )
 
 
 def test_cancel_uninstall_removes_from_the_queue_and_tolerates_absence() -> None:
     c, store = _authed_client(_local_settings())
-    c.post("/api/settings/llm/local-models/gpt-oss-120b/uninstall")
-    resp = c.delete("/api/settings/llm/local-models/gpt-oss-120b/uninstall")
+    c.post("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/uninstall")
+    resp = c.delete("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/uninstall")
     assert resp.status_code == 200, resp.text
     by_id = {m["id"]: m for m in resp.json()["local_models"]}
-    assert by_id["gpt-oss-120b"]["remove_queued"] is False
+    assert by_id["qwen3.8-flash-next-gufo"]["remove_queued"] is False
     assert store.values["llm_local_remove_requested"] == []
     # Canceling something not queued reconciles rather than 404 (a concurrent
     # update may have just removed and cleared it).
-    assert c.delete("/api/settings/llm/local-models/qwen3-vl-30b/uninstall").status_code == 200
+    assert (
+        c.delete("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/uninstall").status_code
+        == 200
+    )
 
 
 def test_install_and_uninstall_queues_are_disjoint() -> None:
     # An id can't sit in both queues; queueing one strips the other so the sync's
     # set algebra stays unambiguous.
     c, store = _authed_client(_local_settings())
-    # nemotron-3.5-lightning-30b is unprovisioned → installable; queue it, then uninstall a
+    # qwen4-35b-a3b-q8-gufo is unprovisioned → installable; queue it, then uninstall a
     # provisioned model, then re-install/uninstall the SAME id to prove the swap.
-    c.post("/api/settings/llm/local-models/nemotron-3.5-lightning-30b/install")
-    assert store.values["llm_local_provision_requested"] == ["nemotron-3.5-lightning-30b"]
-    # gpt-oss-120b is provisioned: queue uninstall, then (hypothetically) install —
+    c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/install")
+    assert store.values["llm_local_provision_requested"] == ["qwen4-35b-a3b-q8-gufo"]
+    # qwen3.8-flash-next-gufo is provisioned: queue uninstall, then (hypothetically) install —
     # but install requires unprovisioned, so use the unprovisioned id for the swap.
-    # First: uninstall gpt-oss-120b, then install nemotron-3.5-lightning-30b stays untouched.
-    c.post("/api/settings/llm/local-models/gpt-oss-120b/uninstall")
-    assert store.values["llm_local_remove_requested"] == ["gpt-oss-120b"]
-    assert store.values["llm_local_provision_requested"] == ["nemotron-3.5-lightning-30b"]
+    # First: uninstall qwen3.8-flash-next-gufo, then install qwen4-35b-a3b-q8-gufo stays untouched.
+    c.post("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/uninstall")
+    assert store.values["llm_local_remove_requested"] == ["qwen3.8-flash-next-gufo"]
+    assert store.values["llm_local_provision_requested"] == ["qwen4-35b-a3b-q8-gufo"]
     # Now force a collision on the SAME id by seeding the remove queue with an
     # installable id, then installing it: the install must strip it from removing.
-    store.values["llm_local_remove_requested"] = ["gpt-oss-120b", "nemotron-3.5-lightning-30b"]
-    c.post("/api/settings/llm/local-models/nemotron-3.5-lightning-30b/install")
-    assert store.values["llm_local_remove_requested"] == ["gpt-oss-120b"]
-    assert store.values["llm_local_provision_requested"] == ["nemotron-3.5-lightning-30b"]
+    store.values["llm_local_remove_requested"] = [
+        "qwen3.8-flash-next-gufo",
+        "qwen4-35b-a3b-q8-gufo",
+    ]
+    c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8-gufo/install")
+    assert store.values["llm_local_remove_requested"] == ["qwen3.8-flash-next-gufo"]
+    assert store.values["llm_local_provision_requested"] == ["qwen4-35b-a3b-q8-gufo"]
     # And the reverse: seed the install queue with a provisioned id, uninstall it →
     # the uninstall strips it from the install queue.
-    store.values["llm_local_provision_requested"] = ["nemotron-3.5-lightning-30b", "gpt-oss-120b"]
-    c.post("/api/settings/llm/local-models/gpt-oss-120b/uninstall")
-    assert store.values["llm_local_provision_requested"] == ["nemotron-3.5-lightning-30b"]
-    assert store.values["llm_local_remove_requested"] == ["gpt-oss-120b"]
+    store.values["llm_local_provision_requested"] = [
+        "qwen4-35b-a3b-q8-gufo",
+        "qwen3.8-flash-next-gufo",
+    ]
+    c.post("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/uninstall")
+    assert store.values["llm_local_provision_requested"] == ["qwen4-35b-a3b-q8-gufo"]
+    assert store.values["llm_local_remove_requested"] == ["qwen3.8-flash-next-gufo"]
 
 
 def test_remove_queued_self_clears_for_a_model_no_longer_provisioned() -> None:
@@ -1254,11 +1186,11 @@ def test_remove_queued_self_clears_for_a_model_no_longer_provisioned() -> None:
     # applied the uninstall but a clear was missed) reports remove_queued False — the
     # row stops claiming "uninstalling" without waiting for the queue to be cleared.
     c, store = _authed_client(_local_settings())
-    # nemotron-3.5-lightning-30b is NOT in local_models (unprovisioned), yet sits in the queue.
-    store.values["llm_local_remove_requested"] = ["nemotron-3.5-lightning-30b"]
+    # qwen4-35b-a3b-q8-gufo is NOT in local_models (unprovisioned), yet sits in the queue.
+    store.values["llm_local_remove_requested"] = ["qwen4-35b-a3b-q8-gufo"]
     by_id = {m["id"]: m for m in c.get("/api/settings/llm").json()["local_models"]}
-    assert by_id["nemotron-3.5-lightning-30b"]["enabled"] is False
-    assert by_id["nemotron-3.5-lightning-30b"]["remove_queued"] is False
+    assert by_id["qwen4-35b-a3b-q8-gufo"]["enabled"] is False
+    assert by_id["qwen4-35b-a3b-q8-gufo"]["remove_queued"] is False
 
 
 def test_load_makes_the_model_resident(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1269,10 +1201,10 @@ def test_load_makes_the_model_resident(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     gw = FakeLocalGateway()
     c, _ = _authed_client(_local_settings(), gw)
-    resp = c.post("/api/settings/llm/local-models/qwen3-vl-30b/load")
+    resp = c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/load")
     assert resp.status_code == 200, resp.text
-    assert gw.loaded == ["qwen3-vl-30b-a3b"]  # called with the served_model
-    assert resp.json()["loaded"] == ["qwen3-vl-30b"]
+    assert gw.loaded == ["qwen4-35b-a3b-q8e-gufo"]  # called with the served_model
+    assert resp.json()["loaded"] == ["qwen4-35b-a3b-q8e-gufo"]
     # The warm-up is primed with the interactive persona (jerv) prompt so the first
     # conversation turn reuses that cached prefix instead of a cold prefill.
     from jbrain.agent.agents import AGENTS
@@ -1286,14 +1218,14 @@ def test_load_surfaces_a_gateway_failure_as_502(monkeypatch: pytest.MonkeyPatch)
     )
     gw = FakeLocalGateway(fail_load=True)
     c, _ = _authed_client(_local_settings(), gw)
-    assert c.post("/api/settings/llm/local-models/qwen3-vl-30b/load").status_code == 502
+    assert c.post("/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/load").status_code == 502
 
 
 def test_load_404_and_409() -> None:
     c, _ = _authed_client(_local_settings())
     assert c.post("/api/settings/llm/local-models/nope/load").status_code == 404
     c2, _ = _authed_client(_settings())
-    assert c2.post("/api/settings/llm/local-models/gpt-oss-120b/load").status_code == 409
+    assert c2.post("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/load").status_code == 409
 
 
 def test_extra_arg_allowlist_accepts_flags_with_their_values() -> None:
@@ -1431,39 +1363,6 @@ def test_no_mmap_stays_off_the_allowlist_because_an_entry_would_be_a_no_op() -> 
         llm_settings._validate_extra_args(["--no-mmap"])
 
 
-def test_flash_attention_cannot_be_disabled_on_a_vision_model() -> None:
-    """The guard on the one allowlist entry that could hang the box.
-
-    `-fa` is here for the "is it the GPU?" bisect, and on a TEXT-ONLY model turning it off is
-    the cheap experiment it looks like. On a vision model it is not: llama.cpp then materializes
-    the full [n_patches, n_patches] CLIP attention matrix instead of tiling it, so the workspace
-    goes from the ~0.47 GB linear branch `_vision_resident_gb` assumes to ~16 GB — unbudgeted,
-    and landing on the first full-resolution image, long after the load guard passed and the
-    watchdog stopped watching.
-
-    Refused rather than budgeted: threading the served `-fa` through `footprint_gb` is a real
-    change to the memory model, and shipping the flag before that lands would put a host hang
-    one API call away."""
-    vision = local_catalog.get("qwen3.8-27b-q4")
-    text_only = local_catalog.get("gpt-oss-120b")
-    assert vision is not None and vision.mmproj_include
-    assert text_only is not None and not text_only.mmproj_include
-
-    for off in ("0", "off", "false", "OFF"):
-        with pytest.raises(HTTPException) as exc:
-            llm_settings._validate_extra_args(["-fa", off], vision)
-        assert exc.value.status_code == 422
-        assert "quadratic" in str(exc.value.detail)
-
-    # Leaving it ON is fine on a vision model — that is the branch the budget models.
-    assert llm_settings._validate_extra_args(["-fa", "1"], vision) == ["-fa", "1"]
-    # And the bisect stays available where it is safe.
-    assert llm_settings._validate_extra_args(["-fa", "0"], text_only) == ["-fa", "0"]
-    # With no model in hand (a caller that cannot say), nothing is refused — the endpoint always
-    # passes one, so this only affects direct calls.
-    assert llm_settings._validate_extra_args(["-fa", "0"]) == ["-fa", "0"]
-
-
 def test_the_image_ceiling_is_bounded_to_what_the_vision_budget_assumes() -> None:
     """`_vision_resident_gb` sizes the CLIP workspace at a hardcoded 4096 image tokens. Raising
     the ceiling past that grows a workspace the budget does not follow, so the cap is the figure
@@ -1548,19 +1447,6 @@ def test_extra_arg_allowlist_rejects_an_unknown_flag_loudly() -> None:
         llm_settings._validate_extra_args(["0.6"])
 
 
-def test_image_min_tokens_refuses_a_model_without_a_projector() -> None:
-    """422, not a silent no-op. `--image-min-tokens` is only read by the vision path, so a
-    floor saved against a text-only model would persist, render, and do nothing — and the
-    operator would conclude the knob does not work rather than that it does not apply."""
-    c, _ = _authed_client(_local_settings())
-    r = c.put(
-        "/api/settings/llm/local-models/gpt-oss-120b/image-min-tokens",
-        json={"image_min_tokens": 2048},
-    )
-    assert r.status_code == 422
-    assert "projector" in r.json()["detail"]
-
-
 def test_image_min_tokens_is_bounded_by_what_the_engine_can_honour() -> None:
     """llama.cpp caps this projector family at 4096 (`set_limit_image_tokens(8, 4096)`), so a
     higher floor could never take effect and accepting one would promise detail the engine
@@ -1568,7 +1454,7 @@ def test_image_min_tokens_is_bounded_by_what_the_engine_can_honour() -> None:
     c, _ = _authed_client(_local_settings())
     for bad in (0, -1, 8192):
         r = c.put(
-            "/api/settings/llm/local-models/qwen3-vl-30b/image-min-tokens",
+            "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/image-min-tokens",
             json={"image_min_tokens": bad},
         )
         assert r.status_code == 422, bad
@@ -1579,21 +1465,21 @@ def test_image_min_tokens_round_trips_and_clears() -> None:
     drawer can mark the default and store null for it rather than a redundant override row."""
     c, _ = _authed_client(_local_settings())
     r = c.put(
-        "/api/settings/llm/local-models/qwen3-vl-30b/image-min-tokens",
+        "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/image-min-tokens",
         json={"image_min_tokens": 2048},
     )
     assert r.status_code == 200
-    m = next(x for x in r.json()["local_models"] if x["id"] == "qwen3-vl-30b")
+    m = next(x for x in r.json()["local_models"] if x["id"] == "qwen4-35b-a3b-q8e-gufo")
     assert m["image_min_tokens"] == 2048
     # This entry passes no floor of its own, so there is no default to fall back to — the
     # drawer marks nothing "(default)" and the operator's value stands alone.
     assert m["image_min_tokens_default"] is None
 
     r = c.put(
-        "/api/settings/llm/local-models/qwen3-vl-30b/image-min-tokens",
+        "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/image-min-tokens",
         json={"image_min_tokens": None},
     )
-    m = next(x for x in r.json()["local_models"] if x["id"] == "qwen3-vl-30b")
+    m = next(x for x in r.json()["local_models"] if x["id"] == "qwen4-35b-a3b-q8e-gufo")
     assert m["image_min_tokens"] is None  # cleared, and no catalog floor beneath it
 
 
@@ -1601,7 +1487,7 @@ def test_a_text_only_model_reports_no_image_floor_at_all() -> None:
     """None rather than a number, so the drawer renders no control instead of a dead one."""
     c, _ = _authed_client(_local_settings())
     body = c.get("/api/settings/llm").json()
-    m = next(x for x in body["local_models"] if x["id"] == "gpt-oss-120b")
+    m = next(x for x in body["local_models"] if x["id"] == "qwen3.8-flash-next-gufo")
     assert m["image_min_tokens"] is None and m["image_min_tokens_default"] is None
 
 
@@ -1623,17 +1509,20 @@ def test_neither_deliberate_warm_records_a_displacement_nothing_drains(
     )
     from jbrain.api.llm_settings import _admit_or_409
 
-    settings = _settings(local_llm_enabled=True, local_models=["qwen3-coder-next", "gpt-oss-120b"])
+    settings = _settings(
+        local_llm_enabled=True,
+        local_models=["qwen3.8-flash-next-q8e-gufo", "qwen3.8-flash-next-gufo"],
+    )
     for label in ("load", "prime"):
-        gw = FakeLocalGateway(running={"gpt-oss-120b"})
+        gw = FakeLocalGateway(running={"qwen3.8-flash-next-gufo"})
         residency = ResidencyCoordinator(
             gw,
             ResidencyWiring.inert(
                 enabled=True, free_ram_fraction=settings.local_llm_free_ram_fraction
             ),
         )
-        asyncio.run(_admit_or_409(residency, "qwen3-coder-next"))
-        assert gw.unloaded == ["gpt-oss-120b"], label
+        asyncio.run(_admit_or_409(residency, "qwen3.8-flash-next-q8e-gufo"))
+        assert gw.unloaded == ["qwen3.8-flash-next-gufo"], label
         assert not residency._displaced, (
             f"{label} recorded a displacement, but nothing on the operator path calls "
             "schedule_restore — it would surface during an unrelated later turn"
@@ -1654,12 +1543,13 @@ def test_a_device_refusal_on_the_load_button_is_a_409_not_a_500(
     class _RefusingGateway(FakeLocalGateway):
         async def load(self, served_model: str, **kw: object) -> None:
             raise gpu_guard.GpuBudgetError(
-                "refusing to load gpt-oss-120b: needs ~68.5 GB but only 34.5 GB is safely available"
+                "refusing to load qwen3.8-flash-next-gufo: needs ~95.2 GB but only 34.5 GB is "
+                "safely available"
             )
 
-    settings = _settings(local_llm_enabled=True, local_models=["gpt-oss-120b"])
+    settings = _settings(local_llm_enabled=True, local_models=["qwen3.8-flash-next-gufo"])
     c, _ = _authed_client(settings, _RefusingGateway(running=set()))
-    resp = c.post("/api/settings/llm/local-models/gpt-oss-120b/load")
+    resp = c.post("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/load")
 
     assert resp.status_code == 409, f"a device refusal surfaced as {resp.status_code}"
     assert "safely available" in resp.text, "the refusal's own arithmetic was dropped"
@@ -1670,9 +1560,11 @@ async def test_prime_still_reports_when_the_counters_cannot_be_read() -> None:
     prompt-cache counters still gets a timed prime, just without the reuse line."""
     gw = FakeLocalGateway()
     gw.fail_metrics = True
-    settings = _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b"])
+    settings = _settings(local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e-gufo"])
 
-    out = await llm_settings.gateway_prime("qwen3-vl-30b", settings, cast(Any, gw), residency=None)
+    out = await llm_settings.gateway_prime(
+        "qwen4-35b-a3b-q8e-gufo", settings, cast(Any, gw), residency=None
+    )
 
     assert "reuse" not in out
     assert isinstance(out["elapsed_ms"], int)
@@ -1693,9 +1585,11 @@ async def test_a_cold_prime_still_reports_reuse_from_a_zero_baseline() -> None:
     gw.metrics_readings = [
         "llamacpp:prompt_tokens_cached_total 30545\nllamacpp:prompt_tokens_total 1\n",
     ]
-    settings = _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b"])
+    settings = _settings(local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e-gufo"])
 
-    out = await llm_settings.gateway_prime("qwen3-vl-30b", settings, cast(Any, gw), residency=None)
+    out = await llm_settings.gateway_prime(
+        "qwen4-35b-a3b-q8e-gufo", settings, cast(Any, gw), residency=None
+    )
 
     assert out["reuse"] == {
         "cached_tokens": 30545,
@@ -1708,14 +1602,16 @@ async def test_a_warm_prime_subtracts_the_history_it_already_had() -> None:
     """The other half: an ALREADY-resident model carries counters from every earlier request,
     so its baseline must be read and subtracted. Zeroing it here would credit this prime with
     the whole server's lifetime reuse."""
-    gw = FakeLocalGateway(running={"qwen3-vl-30b-a3b"})
+    gw = FakeLocalGateway(running={"qwen4-35b-a3b-q8e-gufo"})
     gw.metrics_readings = [
         "llamacpp:prompt_tokens_cached_total 61080\nllamacpp:prompt_tokens_total 11\n",
         "llamacpp:prompt_tokens_cached_total 91625\nllamacpp:prompt_tokens_total 12\n",
     ]
-    settings = _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b"])
+    settings = _settings(local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e-gufo"])
 
-    out = await llm_settings.gateway_prime("qwen3-vl-30b", settings, cast(Any, gw), residency=None)
+    out = await llm_settings.gateway_prime(
+        "qwen4-35b-a3b-q8e-gufo", settings, cast(Any, gw), residency=None
+    )
 
     assert out["reuse"] == {
         "cached_tokens": 30545,
@@ -1731,17 +1627,27 @@ def test_keep_loaded_round_trips_and_defaults_off() -> None:
     """
     c, store = _authed_client(_local_settings())
     rows = {m["id"]: m for m in c.get("/api/settings/llm").json()["local_models"]}
-    assert rows["gpt-oss-120b"]["keep_loaded"] is False, "nothing is pinned on a fresh box"
+    assert rows["qwen3.8-flash-next-gufo"]["keep_loaded"] is False, (
+        "nothing is pinned on a fresh box"
+    )
 
-    resp = c.put("/api/settings/llm/local-models/gpt-oss-120b/keep-loaded", json={"keep": True})
+    resp = c.put(
+        "/api/settings/llm/local-models/qwen3.8-flash-next-gufo/keep-loaded", json={"keep": True}
+    )
     assert resp.status_code == 200, resp.text
     rows = {m["id"]: m for m in resp.json()["local_models"]}
-    assert rows["gpt-oss-120b"]["keep_loaded"] is True
-    assert rows["qwen3.5-4b"]["keep_loaded"] is False, "a pin is per model, not a mode"
-    assert store.values["llm_local_keep_loaded"] == ["gpt-oss-120b"]
+    assert rows["qwen3.8-flash-next-gufo"]["keep_loaded"] is True
+    assert rows["qwen3.8-flash-next-q8e-gufo"]["keep_loaded"] is False, (
+        "a pin is per model, not a mode"
+    )
+    assert store.values["llm_local_keep_loaded"] == ["qwen3.8-flash-next-gufo"]
 
-    resp = c.put("/api/settings/llm/local-models/gpt-oss-120b/keep-loaded", json={"keep": False})
-    assert {m["id"]: m for m in resp.json()["local_models"]}["gpt-oss-120b"]["keep_loaded"] is False
+    resp = c.put(
+        "/api/settings/llm/local-models/qwen3.8-flash-next-gufo/keep-loaded", json={"keep": False}
+    )
+    assert {m["id"]: m for m in resp.json()["local_models"]}["qwen3.8-flash-next-gufo"][
+        "keep_loaded"
+    ] is False
     assert store.values["llm_local_keep_loaded"] == []
 
 
@@ -1751,7 +1657,7 @@ def test_pinning_a_model_does_not_load_or_unload_anything() -> None:
     c, store = _authed_client(_local_settings())
     gw = c.app.state.local_gateway  # type: ignore[attr-defined]
     before = list(gw.loaded), list(gw.unloaded)
-    c.put("/api/settings/llm/local-models/gpt-oss-120b/keep-loaded", json={"keep": True})
+    c.put("/api/settings/llm/local-models/qwen3.8-flash-next-gufo/keep-loaded", json={"keep": True})
     assert (list(gw.loaded), list(gw.unloaded)) == before
 
 
@@ -1766,9 +1672,9 @@ def test_a_restamp_names_the_entry_that_actually_changed() -> None:
     a re-stamp is never cheap and always needs explaining.
 
     The existing narration names the model that happened to be LOADING, because it has nothing
-    else to name. Observed on the box 2026-09-22: every load of qwen3.5-4b re-stamped the
-    config and took gpt-oss-120b with it — 59 GB and a 47-second reload — recorded as
-    "changed settings for qwen3.5-4b", and the 4b's settings had not changed. A re-stamp that
+    else to name. Observed on the box 2026-09-22: every load of one small model re-stamped the
+    config and took the big resident model with it — 59 GB and a 47-second reload — recorded as
+    "changed settings for" the small one, whose settings had not changed. A re-stamp that
     cannot say what it re-stamped can only be re-observed, not fixed.
     """
     base = "models:\n  a:\n    cmd: llama -c 1024\n  b:\n    cmd: llama -c 2048\n"
@@ -1802,7 +1708,8 @@ def test_an_unreadable_config_does_not_take_down_the_load_it_describes() -> None
 
 def _gufo_settings() -> Settings:
     return _settings(
-        local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e", "qwen4-35b-a3b-q8e-gufo"]
+        local_llm_enabled=True,
+        local_models=["qwen4-35b-a3b-q8e", "qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"],
     )
 
 
@@ -1832,17 +1739,12 @@ def test_the_kv_type_route_saves_prices_and_unloads_a_resident_gufo_model() -> N
 
         bad = c.put(f"/api/settings/llm/local-models/{gufo}/kv-type", json={"kv_type": "q4_0"})
         assert bad.status_code == 422
-        fixed = c.put(
-            "/api/settings/llm/local-models/qwen4-35b-a3b-q8e/kv-type", json={"kv_type": "f16"}
-        )
+        # Flash-Next's cache is F16, a fixed type: no choice to set, and none reported.
+        flash = "qwen3.8-flash-next-gufo"
+        fixed = c.put(f"/api/settings/llm/local-models/{flash}/kv-type", json={"kv_type": "f16"})
         assert fixed.status_code == 422
-        # A fixed-type entry reports no choice.
-        q8e = next(
-            m
-            for m in c.get("/api/settings/llm").json()["local_models"]
-            if m["id"] == "qwen4-35b-a3b-q8e"
-        )
-        assert q8e["kv_type"] is None and q8e["kv_types"] == []
+        row = next(m for m in c.get("/api/settings/llm").json()["local_models"] if m["id"] == flash)
+        assert row["kv_type"] is None and row["kv_types"] == []
     finally:
         local_catalog.set_kv_type_selection({})
 
@@ -1910,26 +1812,31 @@ def test_a_checkpoint_memory_change_that_cannot_unload_is_undone() -> None:
         local_catalog.set_cache_ram_selection({})
 
 
-def test_gufo_gets_a_reasoning_card_once_it_is_installed() -> None:
+def test_gufo_always_has_a_reasoning_card() -> None:
     from jbrain.llm import engine_effort
 
     c, _ = _authed_client(_gufo_settings())
     card = c.get("/api/settings/llm").json()["engine_efforts"]["gufo"]
     assert tuple(card["levels"]) == engine_effort.levels_for("gufo") != ()
 
-    # An opt-in engine nobody installed gets no card: its levels would set nothing that runs.
+    # Gufo is the only engine, so it is always the active one and always has its card.
     bare, _ = _authed_client(_settings(local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8e"]))
-    assert "gufo" not in bare.get("/api/settings/llm").json()["engine_efforts"]
+    assert "gufo" in bare.get("/api/settings/llm").json()["engine_efforts"]
 
 
-def test_a_vision_task_with_no_pick_shows_the_vision_model_beside_a_blind_chat_model() -> None:
-    # The router never follows a chat model that cannot see onto an image task; the screen
-    # says where such a task really runs.
+def test_a_vision_task_with_no_pick_follows_a_chat_model_that_sees() -> None:
+    # Every Gufo chat model sees, so an image task with no pick follows it, and the screen
+    # says so.
     c, store = _authed_client(
-        _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b", "gpt-oss-120b"])
+        _settings(
+            local_llm_enabled=True,
+            local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"],
+        )
     )
-    store.values["llm_task_overrides"] = {"agent.turn": {"spec": "local:gpt-oss-120b"}}
+    store.values["llm_task_overrides"] = {"agent.turn": {"spec": "local:qwen3.8-flash-next-gufo"}}
+    # And Gufo serves Flash-Next, so that is where the task really runs.
+    store.values["llm_local_gufo_model"] = "qwen3.8-flash-next-gufo"
     tasks = {t["id"]: t for t in c.get("/api/settings/llm").json()["tasks"]}
-    assert tasks["wiki.rewrite"]["provider"] == "gpt-oss-120b"
-    assert tasks["vision.ocr"]["provider"] == "qwen3-vl-30b"
-    assert tasks["vision.ocr"]["effective_spec"] == "local:qwen3-vl-30b-a3b"
+    assert tasks["wiki.rewrite"]["provider"] == "qwen3.8-flash-next-gufo"
+    assert tasks["vision.ocr"]["provider"] == "qwen3.8-flash-next-gufo"
+    assert tasks["vision.ocr"]["effective_spec"] == "local:qwen3.8-flash-next-gufo"

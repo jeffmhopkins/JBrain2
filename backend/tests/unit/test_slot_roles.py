@@ -21,8 +21,6 @@ from jbrain.llm.types import (
     replayed_steps,
 )
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
 
 def test_flash_next_pool_shape() -> None:
     assert FLASH_NEXT_POOL.n_ctx == 524_288
@@ -146,19 +144,17 @@ def test_estimate_charges_images_flat() -> None:
 
 
 def test_catalog_carries_the_pool_and_it_survives_the_manifest() -> None:
-    entry = local_catalog.get("qwen3.8-flash-next")
+    entry = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
     assert entry is not None
-    assert entry.kv_pool is FLASH_NEXT_POOL
-    assert entry.default_slots == FLASH_NEXT_POOL.n_slots
-    assert local_catalog.pool_of(entry.served_model) is FLASH_NEXT_POOL
-    assert pool_shape(asdict(entry)) == (524_288, 11)
+    assert entry.kv_pool is slot_roles.GUFO_FLASH_NEXT_POOL
+    assert entry.default_slots == slot_roles.GUFO_FLASH_NEXT_POOL.n_slots
+    assert local_catalog.pool_of(entry.served_model) is entry.kv_pool
+    assert pool_shape(asdict(entry)) == (262_144, 11)
 
 
-def test_standard_entries_have_no_pool() -> None:
-    standard = [m for m in local_catalog.CATALOG if m.engine == "standard"]
-    assert standard
-    assert all(m.kv_pool is None for m in standard)
-    assert pool_shape(asdict(standard[0])) is None
+def test_every_served_entry_is_pooled() -> None:
+    # Every served Gufo entry is pooled; a name off the catalog has no pool.
+    assert all(m.kv_pool is not None for m in local_catalog.CATALOG if m.serves)
     assert local_catalog.pool_of("not-a-model") is None
 
 
@@ -203,7 +199,7 @@ def test_the_video_charge_adds_to_the_prompt_estimate() -> None:
     assert with_video - base == 8192
 
 
-FLASH = "qwen3.8-flash-next"
+FLASH = local_catalog.GUFO_FLASH_NEXT_ID
 
 
 def _replay_messages() -> list[LlmMessage]:
@@ -212,7 +208,7 @@ def _replay_messages() -> list[LlmMessage]:
         AssistantMessage(text="a", reasoning="old" * 10, reasoning_model=FLASH),
         UserMessage(text="now"),
         AssistantMessage(text="", reasoning="new" * 5, reasoning_model=FLASH),
-        AssistantMessage(text="", reasoning="other" * 3, reasoning_model="gpt-oss-120b"),
+        AssistantMessage(text="", reasoning="other" * 3, reasoning_model="another-model"),
     ]
 
 
@@ -227,7 +223,7 @@ def test_replayed_steps_are_every_step_the_same_model_thought() -> None:
     # with it on every later turn, or the follow-up's prompt diverges at that step.
     messages = _replay_messages()
     assert replayed_steps(messages, FLASH) == {1, 3}
-    assert replayed_steps(messages, "gpt-oss-120b") == {4}
+    assert replayed_steps(messages, "another-model") == {4}
     assert replayed_steps(messages, "") == frozenset()
 
 
@@ -237,9 +233,7 @@ def test_prompt_chars_ignores_reasoning_a_model_is_not_sent() -> None:
     assert slot_roles.prompt_chars("s", messages, ()) == slot_roles.prompt_chars("s", bare, ())
 
 
-def test_only_pooled_models_replay_reasoning() -> None:
-    assert local_catalog.replays_reasoning("local", "qwen3.8-flash-next")
-    assert local_catalog.replays_reasoning("local", "qwen4-35b-a3b")
-    assert local_catalog.replays_reasoning("local", "qwen4-35b-a3b-q8e")
-    assert not local_catalog.replays_reasoning("local", "qwen3.8-27b-q4")
+def test_only_catalog_models_replay_reasoning() -> None:
+    assert local_catalog.replays_reasoning("local", local_catalog.GUFO_FLASH_NEXT_ID)
+    assert local_catalog.replays_reasoning("local", local_catalog.GUFO_QWEN4_ID)
     assert not local_catalog.replays_reasoning("local", "not-in-the-catalog")
