@@ -4267,6 +4267,7 @@ def test_the_box_warms_its_painter_as_the_dream_is_written(run: _Running) -> Non
     [
         (503, "busy", (503, "busy")),
         (503, "no_room", (503, "no_room")),
+        (503, "cold", (503, "cold")),
         (503, "off", (503, "off")),
         (503, "other", (500, "broken")),
         (504, "slow", (504, "slow")),

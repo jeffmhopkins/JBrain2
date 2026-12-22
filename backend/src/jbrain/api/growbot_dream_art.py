@@ -1,5 +1,5 @@
 """The creature's dream pictures, for the GrowBot sidecar
-(docs/plans/GROWBOT_UPSTREAM_CATCHUP_PLAN.md U2): whether the box paints, the paint itself
+(docs/archive/GROWBOT_UPSTREAM_CATCHUP_PLAN.md U2): whether the box paints, the paint itself
 (growbot/dream_art.py), and the newest picture kept with the persona (the `growbot_dream_pic`
 migration).
 
@@ -43,7 +43,14 @@ _PNG_URL = re.compile(r"data:image/png;base64,[A-Za-z0-9+/]+={0,2}")
 # A dream's own time (`scratch.lastDream.t`, ms) is at most a day ahead of the box's: a value
 # far past it would pin the kept picture against every later dream's.
 _AHEAD_MS = 86_400_000
-_STATUS: dict[str, int] = {"busy": 503, "no_room": 503, "off": 503, "slow": 504, "broken": 500}
+_STATUS: dict[str, int] = {
+    "busy": 503,
+    "no_room": 503,
+    "off": 503,
+    "cold": 503,
+    "slow": 504,
+    "broken": 500,
+}
 
 Line = Annotated[str, Field(max_length=dream_art.LINE_MAX * 2)]
 

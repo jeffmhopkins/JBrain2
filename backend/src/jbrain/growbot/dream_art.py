@@ -1,4 +1,5 @@
-"""A creature's dream pictures, painted on the box (docs/plans/GROWBOT_UPSTREAM_CATCHUP_PLAN.md U2).
+"""A creature's dream pictures, painted on the box (plan U2 in
+docs/archive/GROWBOT_UPSTREAM_CATCHUP_PLAN.md).
 
 Upstream's stage (`v3/dream-stage.js`) posts one `/api/dream-art` per dream and growbot.dev paints
 it with FLUX.2 [klein] 4B through OpenRouter. The box already runs that model in ComfyUI, so the
@@ -37,9 +38,12 @@ from jbrain.image_gen.render import (
 
 log = structlog.get_logger(__name__)
 
-# What a paint answers when it has no picture. busy, no_room and off are an honest "not now",
-# which the stage's breaker does not count (apply.py); slow and broken are failures it does.
-Refusal = Literal["busy", "no_room", "off", "slow", "broken"]
+# What a paint answers when it has no picture. busy, no_room, off and cold are an honest "not
+# now", which the stage's breaker does not count (apply.py); slow and broken are failures it
+# does. cold is a paint that started before the painter was loaded and ran out of time: the
+# load goes on, so the next dream's paint is warm, and the breaker (three slow a day turns
+# pictures off) must not count a load it can't see.
+Refusal = Literal["busy", "no_room", "off", "cold", "slow", "broken"]
 
 # The stage's own caps (dream-stage.js): four beats of up to 120 characters, and the sidecar
 # trims to them before it asks.
@@ -264,6 +268,11 @@ class DreamArt:
         warming = self._warming if self._warming is not None and not self._warming.done() else None
         if warming is None and render.busy():
             raise Refused("busy")
+        cold = warming is not None or not render.is_warm(GEN_MODEL)
+        if warming is None and cold and self.warm() == "started":
+            # The load runs as a warm, shielded below, so a paint that runs out of time leaves
+            # the painter loading rather than cancelling the load with it.
+            warming = self._warming
         try:
             async with asyncio.timeout(budget):
                 if warming is not None:
@@ -282,7 +291,7 @@ class DreamArt:
                     lock_wait_s=max(0.0, min(wait_max, left - PAINT_MIN_S)),
                 )
         except TimeoutError:
-            raise Refused("slow") from None
+            raise Refused("cold" if cold else "slow") from None
         except RenderBusyError:
             raise Refused("busy") from None
         except NoRoomError as exc:

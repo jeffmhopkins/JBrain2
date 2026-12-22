@@ -1,6 +1,6 @@
 """The creature's dream painter (growbot/dream_art.py) and its sidecar routes
 (api/growbot_dream_art.py), against a fake render core and a fake persona repo: U2 of
-docs/plans/GROWBOT_UPSTREAM_CATCHUP_PLAN.md."""
+docs/archive/GROWBOT_UPSTREAM_CATCHUP_PLAN.md."""
 
 from __future__ import annotations
 
@@ -45,6 +45,7 @@ class _Render:
         self.fail: BaseException | None = None
         self.sleep = 0.0
         self.warm_gate: asyncio.Event | None = None
+        self.loaded = True
 
     def installed(self, model_id: str) -> bool:
         return self.has and model_id == GEN_MODEL
@@ -52,10 +53,14 @@ class _Render:
     def busy(self) -> bool:
         return self.held
 
+    def is_warm(self, model_id: str) -> bool:
+        return self.loaded and model_id == GEN_MODEL
+
     async def warm(self, model: str | None = None) -> bool:
         self.warms += 1
         if self.warm_gate is not None:
             await self.warm_gate.wait()
+        self.loaded = True
         return True
 
     async def render_generate(self, **kw: Any) -> tuple[bytes, object, object]:
@@ -229,6 +234,33 @@ async def test_a_paint_past_its_budget_is_slow_and_cancelled() -> None:
     with pytest.raises(Refused) as got:
         await painter.paint(Ask.of(picture="a"), face="ember", kid=True, budget_s=0.05)
     assert got.value.why == "slow"
+
+
+async def test_a_cold_paint_loads_the_painter_as_a_warm_first() -> None:
+    painter, r = _painter()
+    r.loaded = False
+    assert await painter.paint(Ask.of(picture="a"), face="ember", kid=True, budget_s=10) == PNG
+    assert r.warms == 1 and len(r.calls) == 1
+    # Warm now: the next paint loads nothing.
+    await painter.paint(Ask.of(picture="b"), face="ember", kid=True, budget_s=10)
+    assert r.warms == 1
+
+
+async def test_a_cold_paint_out_of_time_is_cold_and_the_load_goes_on() -> None:
+    painter, r = _painter()
+    r.loaded = False
+    r.warm_gate = asyncio.Event()
+    with pytest.raises(Refused) as got:
+        await painter.paint(Ask.of(picture="a"), face="ember", kid=True, budget_s=0.05)
+    # Not "slow": the stage's breaker would count a load it can't see.
+    assert got.value.why == "cold" and not r.calls
+    warming = painter._warming
+    assert warming is not None and not warming.done()
+    r.warm_gate.set()
+    await warming
+    assert r.loaded
+    assert await painter.paint(Ask.of(picture="b"), face="ember", kid=True, budget_s=10) == PNG
+    assert r.warms == 1
 
 
 async def test_a_warm_starts_once_and_a_paint_waits_for_it() -> None:
@@ -422,6 +454,16 @@ def test_a_slow_paint_is_a_504() -> None:
     body = {**WHO, "picture": "a", "budget_s": 0.05}
     got = _client(_Repo(), painter).post("/internal/growbot/dream-art", json=body)
     assert (got.status_code, got.json()["detail"]) == (504, "slow")
+
+
+def test_a_cold_paint_is_a_503_the_breaker_lets_pass() -> None:
+    painter, r = _painter()
+    r.loaded = False
+    r.warm_gate = asyncio.Event()
+    body = {**WHO, "picture": "a", "budget_s": 0.05}
+    got = _client(_Repo(), painter).post("/internal/growbot/dream-art", json=body)
+    assert (got.status_code, got.json()["detail"]) == (503, "cold")
+    r.warm_gate.set()
 
 
 def test_a_phone_that_does_not_hold_the_persona_gets_no_paint() -> None:

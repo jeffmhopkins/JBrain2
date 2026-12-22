@@ -239,7 +239,7 @@ DREAM_PATH = "/api/box/dream"
 DREAM_LATER_S = 3600.0
 # The dream's whole request (its system text, the visit, the diary): far under this.
 MAX_DREAM_BODY = 256 * 1024
-# A dream picture (docs/plans/GROWBOT_UPSTREAM_CATCHUP_PLAN.md U2): upstream's stage asks
+# A dream picture (docs/archive/GROWBOT_UPSTREAM_CATCHUP_PLAN.md U2): upstream's stage asks
 # growbot.dev; on the box the api paints it with the box's own image model. The stage's request
 # is its storybook script (a few short lines), far under this.
 DREAM_ART_PATH = "/api/dream-art"
@@ -938,14 +938,15 @@ def later_ask(raw: str, pw: int, ph: int) -> tuple[dict[str, Any], dict[str, Any
 
 def _art_refusal(up: Upstream) -> tuple[int, dict[str, str]]:
     """The api's refusal, as the stage's `{error}`: 503 only for "not now" (busy, no_room,
-    off), which the stage's breaker lets pass; a slow paint is 504, anything else broken."""
+    off, cold), which the stage's breaker lets pass; a slow paint is 504, anything else
+    broken."""
     if up.why == "timeout" or up.status == 504:
         return 504, {"error": "slow"}
     try:
         detail = json.loads(up.body).get("detail")
     except (ValueError, AttributeError):
         detail = None
-    if up.status == 503 and not up.why and detail in ("busy", "no_room", "off"):
+    if up.status == 503 and not up.why and detail in ("busy", "no_room", "off", "cold"):
         return 503, {"error": detail}
     if up.status in (404, 409):
         return up.status, {"error": "gone" if up.status == 404 else "moved"}

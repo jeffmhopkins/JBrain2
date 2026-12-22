@@ -486,6 +486,11 @@ class ImageRenderService:
         refuse at once rather than queue for minutes behind a track."""
         return self._lock.locked()
 
+    def is_warm(self, model_id: str) -> bool:
+        """Whether `model_id`'s weights are loaded now, so its next render pays no load."""
+        model = catalog.get(model_id)
+        return model is not None and self._warm_for(model)
+
     def installed(self, model_id: str) -> bool:
         """Whether every weight file for `model_id` is on this box."""
         model = catalog.get(model_id)
