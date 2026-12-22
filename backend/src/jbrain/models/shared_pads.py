@@ -1,0 +1,490 @@
+"""Shared pads (migration 0356): named text pads outside any one chat.
+
+docs/plans/SHARED_PADS_PLAN.md. Jerv keeps notes here that outlast a chat (owner 2026-12-22:
+"serves as memory for all the sessions"); a chat reaches only the pads the owner gives it, and
+only while he has switched pads on in its settings. Every change is a numbered version that
+names who made it, so any of them can be brought back.
+
+Who may see what is decided in Postgres, not here: a context reaches a pad only when it says
+who is asking (`owner_pad_context`, `jerv_pad_context`), and a Jerv chat only through its own
+grant. This repo assumes nothing about the caller and reads whatever RLS lets through.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Literal
+
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from jbrain.db.session import SessionContext
+
+MAX_PADS = 12
+MAX_PAD_BYTES = 64_000
+# Each pad keeps its newest 50 versions, none older than 90 days but the newest: the trim is
+# the versions table's own trigger (migration 0356), past what a caller may delete.
+MAX_VERSIONS = 50
+KEEP_DAYS = 90
+# A deleted pad waits this long for the owner to bring it back.
+DELETED_DAYS = 30
+MAX_TOP_LINES = 40
+# Mirrors the table's CHECK: a title the owner reads, that a tool argument can carry whole.
+NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9 ._'&()-]{0,46}[A-Za-z0-9.)])?")
+OWNER = "owner"
+
+Mode = Literal["read", "edit"]
+Kind = Literal["create", "edit", "rename", "merge", "tidy", "delete", "undelete", "restore", "top"]
+
+
+class SharedPadError(ValueError):
+    """A refused change; the message is the sentence the owner or the model gets."""
+
+
+class SharedPadNotFound(SharedPadError):
+    """No such pad or version, as this reader may see them."""
+
+
+def owner_pad_context(ctx: SessionContext) -> SessionContext:
+    """The owner's own pad routes: every pad, the deleted ones too."""
+    return dataclasses.replace(ctx, agent_role=OWNER, agent_session_id="")
+
+
+def jerv_pad_context(ctx: SessionContext, chat: uuid.UUID | str) -> SessionContext:
+    """A Jerv turn in `chat`: only the pads that chat holds a grant on, while it may."""
+    # Canonical form: the database compares it as text with the chat's own id.
+    return dataclasses.replace(ctx, agent_role="jerv", agent_session_id=str(uuid.UUID(str(chat))))
+
+
+def check_name(name: str) -> str:
+    name = " ".join(name.split())
+    if not NAME.fullmatch(name):
+        raise SharedPadError(
+            "A pad's name is 1 to 48 letters, digits, spaces and . _ ' & ( ) -,"
+            " starting with a letter or digit."
+        )
+    return name
+
+
+def check_body(body: str) -> None:
+    size = len(body.encode())
+    if size > MAX_PAD_BYTES:
+        raise SharedPadError(
+            f"That is {size // 1000} KB; a shared pad holds at most {MAX_PAD_BYTES // 1000} KB."
+        )
+
+
+def line_count(body: str) -> int:
+    return body.count("\n") + (1 if body and not body.endswith("\n") else 0)
+
+
+@dataclass(frozen=True)
+class SharedPad:
+    id: uuid.UUID
+    name: str
+    version: int
+    size: int
+    lines: int
+    top_lines: int
+    updated_at: datetime
+    deleted_at: datetime | None
+    task_id: uuid.UUID | None
+    # Who made the newest version: "owner" or a chat's id.
+    last_writer: str
+    last_kind: str
+    # How many chats hold a grant on it (as the reader may see them).
+    chats: int
+
+
+@dataclass(frozen=True)
+class PadVersion:
+    version: int
+    writer: str
+    kind: str
+    note: str
+    size: int
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class PadChat:
+    id: uuid.UUID
+    title: str
+    mode: Mode
+    on: bool
+
+
+_PAD_COLUMNS = """
+    p.id, p.name, p.version, octet_length(p.body) AS size, p.body, p.top_lines, p.updated_at,
+    p.deleted_at, p.task_id,
+    (SELECT v.writer FROM app.shared_pad_versions v
+      WHERE v.pad_id = p.id ORDER BY v.version DESC LIMIT 1) AS last_writer,
+    (SELECT v.kind FROM app.shared_pad_versions v
+      WHERE v.pad_id = p.id ORDER BY v.version DESC LIMIT 1) AS last_kind,
+    (SELECT count(*) FROM app.shared_pad_grants g WHERE g.pad_id = p.id) AS chats
+"""
+
+
+def _pad(row: Any) -> SharedPad:
+    return SharedPad(
+        id=row.id,
+        name=row.name,
+        version=row.version,
+        size=row.size,
+        lines=line_count(row.body),
+        top_lines=row.top_lines,
+        updated_at=row.updated_at,
+        deleted_at=row.deleted_at,
+        task_id=row.task_id,
+        last_writer=row.last_writer or OWNER,
+        last_kind=row.last_kind or "create",
+        chats=row.chats,
+    )
+
+
+def _refusal(exc: DBAPIError) -> SharedPadError | None:
+    """The database's own refusals, in words; anything else is a real error."""
+    msg = str(exc.orig) if exc.orig is not None else str(exc)
+    if "shared_pads_live_name_idx" in msg:
+        return SharedPadError("A pad with that name already exists.")
+    if "already 12 shared pads" in msg:
+        return SharedPadError(f"There are already {MAX_PADS} shared pads; delete one first.")
+    for words in (
+        "only the owner turns shared pads on",
+        "this chat may not use shared pads",
+        "this chat may not make shared pads",
+        "a task's own pad is not given to a chat",
+        "turn shared pads off in this chat before sharing it",
+    ):
+        if words in msg:
+            return SharedPadError(words[0].upper() + words[1:] + ".")
+    return None
+
+
+class SharedPadRepo:
+    """Reads and writes under whatever context the session carries; RLS is the firewall."""
+
+    async def list(
+        self, db: AsyncSession, *, deleted: bool = False, tasks: bool = False
+    ) -> list[SharedPad]:
+        rows = await db.execute(
+            text(
+                f"SELECT {_PAD_COLUMNS} FROM app.shared_pads p"
+                " WHERE (p.deleted_at IS NOT NULL) = :deleted"
+                " AND (p.task_id IS NOT NULL) = :tasks"
+                " ORDER BY p.updated_at DESC"
+            ),
+            {"deleted": deleted, "tasks": tasks},
+        )
+        return [_pad(r) for r in rows]
+
+    async def get(self, db: AsyncSession, pad_id: uuid.UUID) -> SharedPad | None:
+        row = (
+            await db.execute(
+                text(f"SELECT {_PAD_COLUMNS} FROM app.shared_pads p WHERE p.id = :id"),
+                {"id": pad_id},
+            )
+        ).first()
+        return _pad(row) if row else None
+
+    async def by_name(self, db: AsyncSession, name: str) -> SharedPad | None:
+        row = (
+            await db.execute(
+                text(
+                    f"SELECT {_PAD_COLUMNS} FROM app.shared_pads p"
+                    " WHERE lower(p.name) = lower(:name) AND p.deleted_at IS NULL"
+                    " AND p.task_id IS NULL"
+                ),
+                {"name": " ".join(name.split())},
+            )
+        ).first()
+        return _pad(row) if row else None
+
+    async def body(
+        self, db: AsyncSession, pad_id: uuid.UUID, version: int | None = None
+    ) -> str | None:
+        if version is None:
+            sql = "SELECT body FROM app.shared_pads WHERE id = :id"
+        else:
+            sql = "SELECT body FROM app.shared_pad_versions WHERE pad_id = :id AND version = :v"
+        return (await db.execute(text(sql), {"id": pad_id, "v": version})).scalar()
+
+    async def create(
+        self,
+        db: AsyncSession,
+        name: str,
+        body: str,
+        *,
+        writer: str,
+        task_id: uuid.UUID | None = None,
+    ) -> uuid.UUID:
+        """A new pad. The owner's routes insert it; a Jerv chat (`writer` its id) goes through
+        `app.shared_pad_create`, which also gives that chat Edit on it and nothing else."""
+        name = check_name(name)
+        check_body(body)
+        try:
+            async with db.begin_nested():
+                if writer != OWNER:
+                    return (
+                        await db.execute(
+                            text("SELECT app.shared_pad_create(:name, :body)"),
+                            {"name": name, "body": body},
+                        )
+                    ).scalar_one()
+                pad_id = (
+                    await db.execute(
+                        text(
+                            "INSERT INTO app.shared_pads (name, body, task_id)"
+                            " VALUES (:name, :body, :task) RETURNING id"
+                        ),
+                        {"name": name, "body": body, "task": task_id},
+                    )
+                ).scalar_one()
+                await self._version(db, pad_id, 1, body, writer, "create")
+                return pad_id
+        except DBAPIError as exc:
+            refused = _refusal(exc)
+            if refused is None:
+                raise
+            raise refused from exc
+
+    async def write(
+        self,
+        db: AsyncSession,
+        pad_id: uuid.UUID,
+        body: str | None,
+        *,
+        writer: str,
+        kind: Kind = "edit",
+        note: str = "",
+        expect: int | None = None,
+        name: str | None = None,
+        top_lines: int | None = None,
+        deleted: bool | None = None,
+    ) -> int:
+        """One change as one new version, under the pad's row lock. `expect` is the version the
+        writer last read: a pad another writer changed since is refused, not overwritten. A
+        `body` of None keeps the text as it stands under that lock, so a rename can't write back
+        an edit's older text."""
+        now = (
+            await db.execute(
+                text(
+                    "SELECT version, name, body, top_lines, deleted_at FROM app.shared_pads"
+                    " WHERE id = :id FOR UPDATE"
+                ),
+                {"id": pad_id},
+            )
+        ).first()
+        if now is None:
+            raise SharedPadNotFound("No such pad.")
+        text_now: str = now.body if body is None else body
+        check_body(text_now)
+        if expect is not None and now.version != expect:
+            raise SharedPadError(
+                f"The pad changed since version {expect}; it is at version {now.version}."
+                " Read it again."
+            )
+        version = now.version + 1
+        sets = {
+            "body": text_now,
+            "version": version,
+            "name": check_name(name) if name is not None else now.name,
+            "top": now.top_lines if top_lines is None else top_lines,
+        }
+        if not 0 <= sets["top"] <= MAX_TOP_LINES:
+            raise SharedPadError(f"A pad's top is 0 to {MAX_TOP_LINES} lines.")
+        gone = now.deleted_at is not None if deleted is None else deleted
+        try:
+            async with db.begin_nested():
+                await db.execute(
+                    text(
+                        "UPDATE app.shared_pads SET body = :body, version = :version,"
+                        " name = :name, top_lines = :top, updated_at = now(),"
+                        " deleted_at = CASE WHEN :gone THEN coalesce(deleted_at, now()) END"
+                        " WHERE id = :id"
+                    ),
+                    {**sets, "gone": gone, "id": pad_id},
+                )
+                await self._version(db, pad_id, version, text_now, writer, kind, note)
+        except DBAPIError as exc:
+            refused = _refusal(exc)
+            if refused is None:
+                raise
+            raise refused from exc
+        return version
+
+    async def _version(
+        self,
+        db: AsyncSession,
+        pad_id: uuid.UUID,
+        version: int,
+        body: str,
+        writer: str,
+        kind: str,
+        note: str = "",
+    ) -> None:
+        await db.execute(
+            text(
+                "INSERT INTO app.shared_pad_versions (pad_id, version, body, writer, kind, note)"
+                " VALUES (:id, :v, :body, :writer, :kind, :note)"
+            ),
+            {
+                "id": pad_id,
+                "v": version,
+                "body": body,
+                "writer": writer,
+                "kind": kind,
+                "note": note[:200],
+            },
+        )
+
+    async def change(
+        self,
+        db: AsyncSession,
+        pad_id: uuid.UUID,
+        *,
+        writer: str,
+        name: str | None = None,
+        top_lines: int | None = None,
+        deleted: bool | None = None,
+    ) -> int | None:
+        """A rename, a new top, a delete or an undelete, as one version with the text unchanged.
+        A change that changes nothing (a second delete, say) writes none and returns None."""
+        pad = await self.get(db, pad_id)
+        if pad is None:
+            raise SharedPadNotFound("No such pad.")
+        if name is not None and check_name(name) == pad.name:
+            name = None
+        if top_lines == pad.top_lines:
+            top_lines = None
+        if deleted is not None and deleted == (pad.deleted_at is not None):
+            deleted = None
+        if name is None and top_lines is None and deleted is None:
+            return None
+        kind: Kind = (
+            "rename"
+            if name is not None
+            else "top"
+            if top_lines is not None
+            else "delete"
+            if deleted
+            else "undelete"
+        )
+        return await self.write(
+            db,
+            pad_id,
+            None,
+            writer=writer,
+            kind=kind,
+            name=name,
+            top_lines=top_lines,
+            deleted=deleted,
+        )
+
+    async def restore(
+        self, db: AsyncSession, pad_id: uuid.UUID, version: int, *, writer: str
+    ) -> int:
+        """An earlier version's text as the newest version: the one it replaces is kept too."""
+        old = await self.body(db, pad_id, version)
+        if old is None:
+            raise SharedPadNotFound("No such version.")
+        return await self.write(
+            db, pad_id, old, writer=writer, kind="restore", note=f"restored v{version}"
+        )
+
+    async def history(self, db: AsyncSession, pad_id: uuid.UUID) -> list[PadVersion]:
+        rows = await db.execute(
+            text(
+                "SELECT version, writer, kind, note, octet_length(body) AS size, created_at"
+                " FROM app.shared_pad_versions WHERE pad_id = :id ORDER BY version DESC"
+            ),
+            {"id": pad_id},
+        )
+        return [PadVersion(r.version, r.writer, r.kind, r.note, r.size, r.created_at) for r in rows]
+
+    async def purge_deleted(self, db: AsyncSession) -> int:
+        """Pads deleted more than DELETED_DAYS ago, gone for good."""
+        result = await db.execute(
+            text(
+                "DELETE FROM app.shared_pads"
+                f" WHERE deleted_at < now() - interval '{DELETED_DAYS} days'"
+            )
+        )
+        return int(getattr(result, "rowcount", 0) or 0)
+
+    async def switch(self, db: AsyncSession, chat: uuid.UUID) -> bool | None:
+        return (
+            await db.execute(
+                text("SELECT shared_pads_on FROM app.agent_sessions WHERE id = :id"), {"id": chat}
+            )
+        ).scalar()
+
+    async def set_switch(self, db: AsyncSession, chat: uuid.UUID, on: bool) -> None:
+        try:
+            async with db.begin_nested():
+                await db.execute(
+                    text("SELECT 1 FROM app.agent_sessions WHERE id = :id FOR UPDATE"),
+                    {"id": chat},
+                )
+                await db.execute(
+                    text("UPDATE app.agent_sessions SET shared_pads_on = :on WHERE id = :id"),
+                    {"on": on, "id": chat},
+                )
+        except DBAPIError as exc:
+            refused = _refusal(exc)
+            if refused is None:
+                raise
+            raise refused from exc
+
+    async def grants(self, db: AsyncSession, chat: uuid.UUID) -> dict[uuid.UUID, Mode]:
+        rows = await db.execute(
+            text("SELECT pad_id, mode FROM app.shared_pad_grants WHERE agent_session_id = :chat"),
+            {"chat": chat},
+        )
+        return {r.pad_id: r.mode for r in rows}
+
+    async def set_grant(
+        self, db: AsyncSession, chat: uuid.UUID, pad_id: uuid.UUID, mode: Mode | None
+    ) -> None:
+        if mode is None:
+            await db.execute(
+                text(
+                    "DELETE FROM app.shared_pad_grants"
+                    " WHERE agent_session_id = :chat AND pad_id = :pad"
+                ),
+                {"chat": chat, "pad": pad_id},
+            )
+            return
+        try:
+            async with db.begin_nested():
+                await db.execute(
+                    text(
+                        "INSERT INTO app.shared_pad_grants (agent_session_id, pad_id, mode)"
+                        " VALUES (:chat, :pad, :mode)"
+                        " ON CONFLICT (agent_session_id, pad_id) DO UPDATE SET mode = :mode"
+                    ),
+                    {"chat": chat, "pad": pad_id, "mode": mode},
+                )
+        except IntegrityError as exc:
+            raise SharedPadError("No such chat or pad.") from exc
+        except DBAPIError as exc:
+            refused = _refusal(exc)
+            if refused is None:
+                raise
+            raise refused from exc
+
+    async def chats(self, db: AsyncSession, pad_id: uuid.UUID) -> list[PadChat]:
+        rows = await db.execute(
+            text(
+                "SELECT s.id, s.title, g.mode, s.shared_pads_on FROM app.shared_pad_grants g"
+                " JOIN app.agent_sessions s ON s.id = g.agent_session_id"
+                " WHERE g.pad_id = :pad ORDER BY s.last_active_at DESC"
+            ),
+            {"pad": pad_id},
+        )
+        return [PadChat(r.id, r.title or "", r.mode, r.shared_pads_on) for r in rows]
