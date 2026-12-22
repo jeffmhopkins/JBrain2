@@ -61,7 +61,7 @@ import { MUSIC_TOOL_NAMES, MusicComposeStatus } from "./MusicComposeStatus";
 import { dropUnshownChats, useOpenChat } from "./PastChats";
 import { ProposalTree } from "./ProposalTree";
 import { QuestionBlock } from "./QuestionBlock";
-import { ReminderStrip, clock } from "./ReminderStrip";
+import { ReminderStrip, clock, remindersSet } from "./ReminderStrip";
 import type { ReportReadAloud } from "./ReportPlayer";
 import { SessionsPanel } from "./SessionsPanel";
 import { SubagentFan } from "./SubagentFan";
@@ -895,7 +895,7 @@ export function FullBrainSurface({
         <ReminderStrip
           key={fb.active.id}
           sessionId={fb.active.id}
-          refreshKey={`${fb.messages.length}:${fb.busy ? 1 : 0}`}
+          refreshKey={`${fb.messages.length}:${fb.busy ? 1 : 0}:${remindersSet(fb.messages)}`}
           onChanged={fb.reloadSessions}
         />
       ) : null}
