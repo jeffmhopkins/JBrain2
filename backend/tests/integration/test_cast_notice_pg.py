@@ -623,7 +623,7 @@ def test_taking_it_down_from_one_tv_leaves_the_rest_and_the_notice_open(box: Box
 
 def test_a_youtube_video_is_sent_by_id_and_kept_for_hours(box: Box) -> None:
     """A YouTube cast goes to each TV's own YouTube app as its id alone; it may stay up for a
-    launch's hours (migration 0340), and the record keeps the poster as its frame."""
+    launch's hours (migration 0341), and the record keeps the poster as its frame."""
     view = asyncio.run(
         box.client.app.state.cast_notices.youtube(  # type: ignore[attr-defined]
             sender="jerv",
