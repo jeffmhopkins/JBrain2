@@ -338,14 +338,6 @@ def test_power_on_starts_gufo_whatever_engine_is_stored(stored: str) -> None:
     assert sup.calls == [("start", "gufo"), ("start", "jcode")]
 
 
-@pytest.mark.parametrize("stale", ["local-llm", "flash-next"])
-def test_power_on_neither_starts_nor_joins_a_retired_engine_still_up(stale: str) -> None:
-    # Gufo beside it would be two engines up, a freeze on this box (FLASH_NEXT_ENGINE_PLAN §4d).
-    sup = _FakeSupervisor({stale: "running", "gufo": "exited", "jcode": "exited"})
-    TestClient(_power_app(OWNER, sup)).post("/api/jcode/power", json={"on": True})
-    assert sup.calls == [("start", "jcode")]
-
-
 def test_power_on_starts_gufo_when_the_engine_is_unreadable() -> None:
     sup = _FakeSupervisor({"gufo": "exited", "jcode": "exited"})
     app = _power_app(OWNER, sup, store=_FakeStore(engine_error=True))

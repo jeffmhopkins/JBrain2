@@ -543,7 +543,7 @@ async def test_llm_local_engine_reads_and_writes_gufo_only(
     assert await store.llm_local_engine(OWNER) == "gufo"
     assert await store.set_llm_local_engine(OWNER, "gufo") == "gufo"
     # A retired engine is written as gufo (owner, 2026-12-21, Gufo-only) ...
-    assert await store.set_llm_local_engine(OWNER, "flash-next") == "gufo"
+    assert await store.set_llm_local_engine(OWNER, "flash-next") == "gufo"  # type: ignore[arg-type]
     assert await store.get(OWNER, LLM_LOCAL_ENGINE_KEY, None) == "gufo"
     # ... and one a box stored before the cut, or anything malformed, reads as gufo.
     for stale in ("standard", "flash-next", "gpt-9"):
@@ -562,7 +562,7 @@ async def test_llm_local_engine_effective_is_its_own_key_and_gufo_only(
     await store.upsert(OWNER, LLM_LOCAL_ENGINE_KEY, "desired-marker")
     assert await store.llm_local_engine_effective(OWNER) == "gufo"
     # An older update script recording the standard gateway records gufo.
-    assert await store.set_llm_local_engine_effective(OWNER, "standard") == "gufo"
+    assert await store.set_llm_local_engine_effective(OWNER, "standard") == "gufo"  # type: ignore[arg-type]
     assert await store.get(OWNER, LLM_LOCAL_ENGINE_EFFECTIVE_KEY, None) == "gufo"
     assert await store.get(OWNER, LLM_LOCAL_ENGINE_KEY, None) == "desired-marker"
     for stale in ("standard", "flash-next", "gpt-9"):

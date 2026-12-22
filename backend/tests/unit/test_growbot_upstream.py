@@ -7,10 +7,12 @@ from the real upstream history (britcruise9/GrowBot 57d5322 → 4a2cfc2, trimmed
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -19,8 +21,11 @@ from fastapi.testclient import TestClient
 from jbrain.api import growbot_upstream
 from jbrain.api.deps import current_debug_principal, owner_only
 from jbrain.auth.service import PrincipalInfo
-from jbrain.growbot import upstream
+from jbrain.growbot import upstream, upstream_site
 from jbrain.growbot.upstream import Pin, UpstreamWatch, is_policy_path, read_pin
+from jbrain.growbot.upstream_site import SitePin, SiteUnreadable, read_site_pin, site_changes
+from jbrain.main import _growbot_site_fetch
+from jbrain.web.fetch import FetchedFile, WebFetcher, WebFetchError
 
 PIN = "4a2cfc29ea5e79a2f1d5e9df30a602729d67b71b"
 OLD = "57d5322dd4c9729604728df2083b5d9d81972feb"
@@ -94,6 +99,29 @@ FILES: list[Any] = [
 ]
 
 
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+# growbot.dev as the box was built from it: the page, a module it loads, a GitHub-only file it
+# serves unchanged, and a live-pinned one.
+SITE: dict[str, bytes] = {
+    "v3/next.html": b'<script src="/v3/stage.js?v=1"></script><script src="/v3/mespeak.js">'
+    b'</script><script>import("https://cdn.example/x.js")</script>',
+    "v3/stage.js": b"import a from './dep.mjs';",
+    "v3/dep.mjs": b"dep",
+    "parts.js": b"parts",
+}
+
+
+def site_pin(**over: bytes) -> SitePin:
+    built = {rel: _sha(data) for rel, data in SITE.items()}
+    # A GitHub file the site does not serve (the repo's own README) is not news.
+    built["policies/x.json"] = _sha(b"{}")
+    built.update({k: _sha(v) for k, v in over.items()})
+    return SitePin(built, frozenset({"v3/next.html", "v3/stage.js"}), frozenset({"v3/mespeak.js"}))
+
+
 class Box:
     """The watch's world: a clock, a settings row, the notifications, and what GitHub says."""
 
@@ -106,6 +134,11 @@ class Box:
         self.compare: bytes | Exception = compare(FILES)
         self.asked: list[str] = []
         self.pin = Pin("britcruise9", "GrowBot", pin) if pin else None
+        # growbot.dev: a path's bytes (absent: a 404), or an error for the whole site.
+        self.site: dict[str, bytes] = dict(SITE)
+        self.site_down: Exception | None = None
+        self.site_pin: SitePin | None = site_pin()
+        self.site_asked: list[str] = []
 
     async def fetch_feed(self, url: str) -> bytes:
         self.asked.append(url)
@@ -138,7 +171,15 @@ class Box:
             save=self.save,
             notify=self.notify,
             now=lambda: self.now,
+            site_pin=lambda: self.site_pin,
+            fetch_site=self.fetch_site,
         )
+
+    async def fetch_site(self, url: str) -> bytes | None:
+        self.site_asked.append(url)
+        if self.site_down is not None:
+            raise self.site_down
+        return self.site.get(url.removeprefix("https://growbot.dev/"))
 
     def later(self, **kw: float) -> None:
         self.now += timedelta(**kw)
@@ -450,6 +491,8 @@ def test_routes_say_when_the_watch_is_not_running() -> None:
         ("POST", "/api/growbot/upstream/check"),
         ("GET", "/api/debug/growbot/upstream"),
         ("POST", "/api/debug/growbot/upstream/check"),
+        ("POST", "/api/growbot/upstream/site"),
+        ("POST", "/api/debug/growbot/upstream/site"),
     ],
 )
 def test_routes_need_the_owner_or_a_debug_token(method: str, path: str) -> None:
@@ -646,3 +689,241 @@ def test_a_failed_save_after_telling_the_owner_is_logged() -> None:
     status = asyncio.run(box.watch().check())
     assert status.notified_head == NEW
     assert len(box.notes) == 1
+
+
+# -- growbot.dev itself (plan U5) ------------------------------------------------------------
+
+
+def test_the_site_read_is_off_until_the_owner_turns_it_on() -> None:
+    box = Box()
+    status = asyncio.run(box.watch().check())
+    assert status.site_on is False and status.site_files is None and box.site_asked == []
+
+
+def test_an_unchanged_site_is_read_whole_and_tells_nobody() -> None:
+    box = Box()
+    status = asyncio.run(box.watch().set_site(True))
+    assert status.site_on is True and status.site_files == [] and box.notes == []
+    asked = {u.removeprefix("https://growbot.dev/") for u in box.site_asked}
+    # The page, every module it loads, the built-from files; never what the box doesn't take,
+    # nor anything off the site.
+    assert asked == {"v3/next.html", "v3/stage.js", "v3/dep.mjs", "parts.js", "policies/x.json"}
+    assert all(u.startswith("https://growbot.dev/") for u in box.site_asked)
+    # Still on at the next scheduled check, which reads it again.
+    box.later(hours=13)
+    box.site_asked = []
+    status = asyncio.run(box.watch().check())
+    assert status.site_on is True and box.site_asked
+
+
+def test_a_changed_site_notifies_once_per_set_of_files() -> None:
+    box = Box()
+    box.site["v3/next.html"] = SITE["v3/next.html"] + b'<script src="/v3/new.js"></script>'
+    box.site["v3/new.js"] = b"new"
+    del box.site["v3/stage.js"]
+    status = asyncio.run(box.watch().set_site(True))
+    assert [(f.path, f.change) for f in status.site_files or []] == [
+        ("v3/new.js", "new"),
+        ("v3/next.html", "changed"),
+        ("v3/stage.js", "gone"),
+    ]
+    assert len(box.notes) == 1
+    title, body = box.notes[0]
+    assert title == "growbot.dev has changed" and "3 files that differ" in body
+    box.later(hours=13)
+    asyncio.run(box.watch().check())
+    assert len(box.notes) == 1
+    # The same file moving again is news again.
+    box.site["v3/new.js"] = b"newer"
+    box.later(hours=13)
+    asyncio.run(box.watch().check())
+    assert len(box.notes) == 2
+
+
+def test_a_site_that_fails_keeps_what_it_last_found() -> None:
+    box = Box()
+    box.site["parts.js"] = b"changed"
+    found = asyncio.run(box.watch().set_site(True)).site_files
+    box.site_down = RuntimeError("down")
+    box.later(hours=13)
+    status = asyncio.run(box.watch().check())
+    assert status.site_files == found and "didn't answer" in status.site_error
+    box.site_down = None
+    box.site_pin = None
+    box.later(hours=13)
+    status = asyncio.run(box.watch().check())
+    assert "can't read which growbot.dev files" in status.site_error
+
+
+def test_turning_the_site_read_off_forgets_it() -> None:
+    box = Box()
+    box.site["parts.js"] = b"changed"
+    asyncio.run(box.watch().set_site(True))
+    status = asyncio.run(box.watch().set_site(False))
+    assert status.site_on is False and status.site_files is None
+    box.site_asked = []
+    box.later(hours=13)
+    asyncio.run(box.watch().check())
+    assert box.site_asked == []
+
+
+def test_a_site_without_the_creatures_page_is_unreadable() -> None:
+    async def none(url: str) -> bytes | None:
+        return None
+
+    async def app_page(url: str) -> bytes | None:
+        return b"<!DOCTYPE html><html>app</html>"
+
+    with pytest.raises(SiteUnreadable):
+        asyncio.run(site_changes(site_pin(), none))
+    # An app page answered for every path counts as no module at all.
+    got = asyncio.run(site_changes(site_pin(), app_page))
+    assert [(f.path, f.change) for f in got] == [
+        ("v3/next.html", "changed"),
+        ("v3/stage.js", "gone"),
+    ]
+
+
+def test_a_site_that_lists_endless_modules_is_unreadable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(upstream_site, "MAX_FILES", 3)
+    with pytest.raises(SiteUnreadable):
+        asyncio.run(site_changes(site_pin(), Box().fetch_site))
+
+
+def test_read_site_pin(tmp_path: Path) -> None:
+    pin = {
+        "github_files": [{"path": "a.js", "sha256": "1"}, {"path": "v3/next.html", "sha256": "2"}],
+        "live": {"files": [{"path": "v3/next.html", "sha256": "3"}], "not_taken": ["x.js", 4]},
+    }
+    (tmp_path / "upstream.json").write_text(json.dumps(pin))
+    got = read_site_pin(tmp_path)
+    assert got == SitePin(
+        {"a.js": "1", "v3/next.html": "3"}, frozenset({"v3/next.html"}), frozenset({"x.js"})
+    )
+    for bad in (
+        [],
+        {"github_files": {}, "live": {}},
+        {**pin, "live": {"files": []}},
+        {**pin, "github_files": ["x"]},
+        {**pin, "github_files": [{"path": 1, "sha256": "1"}]},
+    ):
+        (tmp_path / "upstream.json").write_text(json.dumps(bad))
+        assert read_site_pin(tmp_path) is None
+    (tmp_path / "upstream.json").write_text("{")
+    assert read_site_pin(tmp_path) is None
+
+
+def test_the_committed_pin_reads_and_skips_what_the_box_never_takes() -> None:
+    pin = read_site_pin(Path(__file__).resolve().parents[3] / "growbot" / "patches")
+    assert pin is not None and "v3/next.html" in pin.built and "v3/next.html" in pin.live
+    assert {"gb-attr.js", "v3/mespeak.js", "_vercel/insights/script.js"} <= pin.not_taken
+
+
+@pytest.mark.parametrize(
+    ("ref", "want"),
+    [
+        ("/v3/x.js?v=2#a", "v3/x.js"),
+        ("./y.mjs", "v3/y.mjs"),
+        ("../../z.js", "z.js"),
+        ("//cdn.example/x.js", None),
+        ("https://x/y.js", None),
+        ("/v3/pic.png", None),
+        ("/v3/a b.js", None),
+        ("..\\..\\etc.js", None),
+        ("%2e%2e/x.js", None),
+        ("javascript:x.js", None),
+        ("data:text/javascript,x.js", None),
+        ("/../../../v3/w.js", "v3/w.js"),
+        ("/" + "a" * 198 + ".js", None),
+    ],
+)
+def test_a_site_reference_resolves_inside_the_site_or_not_at_all(
+    ref: str, want: str | None
+) -> None:
+    assert upstream_site._resolve("v3/next.html", ref) == want
+
+
+@pytest.mark.parametrize("base", ["/api/growbot/upstream", "/api/debug/growbot/upstream"])
+def test_the_site_read_is_switched_from_the_body_tab_or_the_console(base: str) -> None:
+    box = Box()
+    client = TestClient(_app(box))
+    on = client.post(f"{base}/site", json={"on": True}).json()
+    assert on["site_on"] is True and on["site_files"] == []
+    assert client.post(f"{base}/site", json={"on": False}).json()["site_on"] is False
+    assert client.post(f"{base}/site", json={}).status_code == 422
+
+
+def test_reading_references_stays_linear_on_hostile_text() -> None:
+    hostile = (
+        "import " * 100_000
+        + "<script " * 100_000
+        + '"<script src="'
+        + "a" * 200_000
+        + '\n.src="'
+        + "a.js?" * 100_000
+        + '\nimport {a} from "./ok.js"'
+    )
+    start = time.monotonic()
+    found = upstream_site.referenced("v3/next.html", hostile)
+    assert time.monotonic() - start < 2.0
+    assert found == {"v3/a.js", "v3/ok.js"}
+
+
+def test_a_site_too_slow_to_read_is_given_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(upstream, "READ_DEADLINE_S", 0.05)
+    box = Box()
+
+    async def slow(url: str) -> bytes | None:
+        await asyncio.sleep(1)
+        return None
+
+    box.fetch_site = slow  # type: ignore[method-assign]
+    status = asyncio.run(box.watch().set_site(True))
+    assert "too slow" in status.site_error and status.site_files is None
+
+
+class _Fetcher:
+    """Only `fetch_file`: the read never reaches `fetch` (a cloud fallback) or `fetch_bytes`."""
+
+    def __init__(self, answer: FetchedFile | WebFetchError) -> None:
+        self.answer = answer
+        self.asked: list[tuple[str, int, int]] = []
+
+    async def fetch_file(self, url: str, *, max_bytes: int, page_bytes: int) -> FetchedFile:
+        self.asked.append((url, max_bytes, page_bytes))
+        if isinstance(self.answer, WebFetchError):
+            raise self.answer
+        return self.answer
+
+
+def _got(url: str, *, truncated: bool = False) -> FetchedFile:
+    return FetchedFile("text/javascript", b"x", truncated, url, "")
+
+
+def test_the_site_fetch_stays_on_growbot_dev_and_refuses_a_cut_file() -> None:
+    url = "https://growbot.dev/v3/a.js"
+
+    def run(answer: FetchedFile | WebFetchError) -> bytes | None:
+        fetcher = _Fetcher(answer)
+        fetch = _growbot_site_fetch(cast(WebFetcher, fetcher))
+
+        async def once() -> bytes | None:
+            return await fetch(url)
+
+        got = asyncio.run(once())
+        assert fetcher.asked == [(url, upstream_site.MAX_FILE_BYTES, upstream_site.MAX_FILE_BYTES)]
+        return got
+
+    assert run(_got(url)) == b"x"
+    assert run(WebFetchError("gone", status=404)) is None
+    with pytest.raises(WebFetchError):
+        run(WebFetchError("down", status=500))
+    for off in (
+        "https://evil.example/v3/a.js",
+        "http://growbot.dev/v3/a.js",
+        "https://growbot.dev.evil/x",
+    ):
+        with pytest.raises(SiteUnreadable, match="somewhere else"):
+            run(_got(off))
+    with pytest.raises(SiteUnreadable, match="bigger"):
+        run(_got(url, truncated=True))

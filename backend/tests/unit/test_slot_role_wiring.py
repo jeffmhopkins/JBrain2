@@ -19,14 +19,12 @@ from jbrain.agent.loop import AgentLoop
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.db.session import SessionContext
 from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, UserMessage
+from jbrain.llm.local_catalog import GUFO_FLASH_NEXT_ID
 from jbrain.llm.local_gateway import LocalGatewayClient
-from jbrain.llm.slot_roles import FLASH_NEXT_POOL, PROBE_ROLE, WARM_ROLE, SlotRole
-
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+from jbrain.llm.slot_roles import SlotRole
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "jbrain"
-FN = "qwen3.8-flash-next"
-STANDARD = "gpt-oss-120b"
+FN = GUFO_FLASH_NEXT_ID
 
 # Every AgentLoop construction in the app and the role expression it passes. A new site must
 # be added here deliberately — and must name its role, or it lands in jerv's slot.
@@ -132,28 +130,6 @@ def test_every_agent_turn_router_call_names_its_slot_role() -> None:
     assert missing == []
 
 
-def test_every_gateway_completion_post_is_pinned() -> None:
-    """A direct POST to a model's completions endpoint bypasses the router, so it must pin its
-    own slot or it evicts whichever role's prefix llama-server's LRU pick lands on."""
-    path = SRC / "llm" / "local_gateway.py"
-    unpinned: list[str] = []
-    for fn in ast.walk(ast.parse(path.read_text())):
-        if not isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef):
-            continue
-        posts = any(
-            isinstance(n, ast.Constant) and isinstance(n.value, str) and "/completion" in n.value
-            for n in ast.walk(fn)
-        )
-        pins = any(isinstance(n, ast.Attribute) and n.attr == "_pin_slot" for n in ast.walk(fn))
-        # The slot probe's read names its slot itself, and refuses a body that does not.
-        caller_pinned = any(
-            isinstance(n, ast.Constant) and n.value == "id_slot" for n in ast.walk(fn)
-        ) and any(isinstance(n, ast.Raise) for n in ast.walk(fn))
-        if posts and not pins and not caller_pinned:
-            unpinned.append(fn.name)
-    assert unpinned == []
-
-
 def test_the_executor_default_is_the_scheduled_slot() -> None:
     from jbrain.tasks.runner import LoopTurnExecutor
 
@@ -226,22 +202,10 @@ async def test_the_loop_streams_a_child_turn_with_its_role() -> None:
 # --- direct gateway requests to a pooled model are pinned --------------------------------
 
 
-def _gateway(
-    bodies: list[dict[str, Any]],
-    *,
-    live_slots: int = FLASH_NEXT_POOL.n_slots,
-    slot_reads: list[int] | None = None,
-    picked: list[SlotRole] | None = None,
-    slot_map: bool = True,
-) -> LocalGatewayClient:
+def _gateway(bodies: list[dict[str, Any]]) -> LocalGatewayClient:
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/running":
-            running = [{"model": m, "state": "ready"} for m in (FN, STANDARD)]
-            return httpx.Response(200, json={"running": running})
-        if request.url.path.endswith("/slots"):
-            if slot_reads is not None:
-                slot_reads.append(1)
-            return httpx.Response(200, json=[{"id": i} for i in range(live_slots)])
+            return httpx.Response(200, json={"running": [{"model": FN, "state": "ready"}]})
         if request.method == "POST" and request.url.path.endswith("/chat/completions"):
             bodies.append(json.loads(request.content))
         return httpx.Response(
@@ -249,17 +213,7 @@ def _gateway(
             json={"choices": [{"message": {"content": "OK"}}], "usage": {"prompt_tokens": 3}},
         )
 
-    gw = LocalGatewayClient("http://gw/v1", transport=httpx.MockTransport(handle))
-
-    # The api's slot map, faked: each role's keyless pick is a slot of its own.
-    def pick(served: str, role: SlotRole) -> int:
-        if picked is not None:
-            picked.append(role)
-        return list(SlotRole).index(role)
-
-    if slot_map:
-        gw.set_slot_picker(pick)
-    return gw
+    return LocalGatewayClient("http://gw/v1", transport=httpx.MockTransport(handle))
 
 
 async def _warm(gw: LocalGatewayClient, served: str) -> None:
@@ -282,72 +236,14 @@ async def _image_probe(gw: LocalGatewayClient, served: str) -> None:
     await gw.image_probe(served)
 
 
-_SENDERS: list[tuple[Callable[[LocalGatewayClient, str], Any], SlotRole]] = [
-    (_warm, WARM_ROLE),
-    # A warm without a persona (a restore, a smoke load, an engine switch) is a probe: in
-    # jerv's slot it would overwrite the persona prefix.
-    (_bare_warm, PROBE_ROLE),
-    (_tool_probe, PROBE_ROLE),
-    (_text_probe, PROBE_ROLE),
-    (_image_probe, PROBE_ROLE),
-]
-
-
-@pytest.mark.parametrize(("send", "role"), _SENDERS)
-async def test_every_gateway_request_to_a_pooled_model_is_pinned(
-    send: Callable[[LocalGatewayClient, str], Any], role: SlotRole
+@pytest.mark.parametrize("send", [_warm, _bare_warm, _tool_probe, _text_probe, _image_probe])
+async def test_no_gateway_request_names_a_slot(
+    send: Callable[[LocalGatewayClient, str], Any],
 ) -> None:
+    # Gufo's sessions float, so a direct request leaves placement to the engine.
     bodies: list[dict[str, Any]] = []
-    picked: list[SlotRole] = []
-    await send(_gateway(bodies, picked=picked), FN)
-    want = list(SlotRole).index(role)
-    assert bodies and all(b.get("id_slot") == want for b in bodies)
-    assert picked and set(picked) == {role}
-
-
-async def test_without_a_slot_map_a_direct_request_goes_unpinned() -> None:
-    # The worker has no slot map to ask: its rare direct probes run wherever llama-server puts
-    # them rather than in a slot some placement may already hold.
-    bodies: list[dict[str, Any]] = []
-    await _tool_probe(_gateway(bodies, slot_map=False), FN)
+    await send(_gateway(bodies), FN)
     assert bodies and all("id_slot" not in b for b in bodies)
-
-
-@pytest.mark.parametrize(("send", "role"), _SENDERS)
-async def test_a_standard_model_request_carries_no_slot(
-    send: Callable[[LocalGatewayClient, str], Any], role: SlotRole
-) -> None:
-    bodies: list[dict[str, Any]] = []
-    await send(_gateway(bodies), STANDARD)
-    assert bodies and all("id_slot" not in b for b in bodies)
-
-
-@pytest.mark.parametrize(("send", "role"), _SENDERS)
-async def test_a_stale_live_layout_sends_unpinned_rather_than_wrapping(
-    send: Callable[[LocalGatewayClient, str], Any], role: SlotRole
-) -> None:
-    # A config stamped before the pool serves four slots; llama-server would wrap id_slot 7
-    # onto slot 3 and evict that role's prefix, so the request goes unpinned instead.
-    bodies: list[dict[str, Any]] = []
-    await send(_gateway(bodies, live_slots=4), FN)
-    assert bodies and all("id_slot" not in b for b in bodies)
-
-
-async def test_a_model_without_a_pool_never_reads_slots() -> None:
-    reads: list[int] = []
-    gw = _gateway([], slot_reads=reads)
-    assert await gw.slot_for(STANDARD, PROBE_ROLE) is None
-    assert reads == []
-
-
-async def test_an_unreadable_layout_sends_unpinned() -> None:
-    def handle(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/running":
-            return httpx.Response(200, json={"running": [{"model": FN, "state": "ready"}]})
-        return httpx.Response(500)
-
-    gw = LocalGatewayClient("http://gw/v1", transport=httpx.MockTransport(handle))
-    assert await gw.slot_for(FN, PROBE_ROLE) is None
 
 
 @pytest.mark.parametrize(

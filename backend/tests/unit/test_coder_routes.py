@@ -20,8 +20,6 @@ from jbrain.coder import netmode, routes
 from jbrain.settings_store import CoderSettings, SqlSettingsStore
 from tests.unit.test_coder_sessions import OWNER, URL, FakeRepo, Sup, _row, make_deps
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
 
 class Store:
     def __init__(self) -> None:

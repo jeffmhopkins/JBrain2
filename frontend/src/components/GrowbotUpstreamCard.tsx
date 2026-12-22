@@ -4,7 +4,13 @@
 // it rather than offering an action that cannot work from a phone.
 
 import { useCallback, useEffect, useState } from "react";
-import { ApiError, type GrowbotUpstream, type GrowbotUpstreamPolicy, api } from "../api/client";
+import {
+  ApiError,
+  type GrowbotSiteFile,
+  type GrowbotUpstream,
+  type GrowbotUpstreamPolicy,
+  api,
+} from "../api/client";
 import { ago, day } from "../growbot";
 
 const CHANGE_TAG: Record<GrowbotUpstreamPolicy["change"], string> = {
@@ -12,6 +18,12 @@ const CHANGE_TAG: Record<GrowbotUpstreamPolicy["change"], string> = {
   changed: "warn",
   renamed: "warn",
   removed: "bad",
+};
+
+const SITE_TAG: Record<GrowbotSiteFile["change"], string> = {
+  new: "ok",
+  changed: "warn",
+  gone: "bad",
 };
 
 function short(path: string): string {
@@ -60,6 +72,19 @@ export function GrowbotUpstreamCard() {
     return () => {
       live = false;
     };
+  }, []);
+
+  const [switching, setSwitching] = useState(false);
+  const watchSite = useCallback(async (on: boolean) => {
+    setSwitching(true);
+    setFailed("");
+    try {
+      setUp(await api.growbotUpstreamSite(on));
+    } catch (e) {
+      setFailed(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSwitching(false);
+    }
   }, []);
 
   const check = useCallback(async () => {
@@ -154,6 +179,53 @@ export function GrowbotUpstreamCard() {
         </p>
       )}
       {(failed || up.error) && <p className="gb-hint gb-bad-t">{failed || up.error}</p>}
+      {up.site_on !== undefined && (
+        <div className="gb-up-site" aria-label="growbot.dev">
+          <h4>growbot.dev</h4>
+          {!up.site_on && (
+            <p className="gb-hint">
+              GrowBot's newest app is on growbot.dev weeks before GitHub. The box can read it twice
+              a day and tell you when it changes. It's off, because that is a request off the box.
+            </p>
+          )}
+          {up.site_on && up.site_files && up.site_files.length === 0 && (
+            <p className="gb-hint">growbot.dev serves what your robot was built from.</p>
+          )}
+          {up.site_on && up.site_files && up.site_files.length > 0 && (
+            <>
+              <ul className="gb-up-list">
+                {up.site_files.map((f) => (
+                  <li key={f.path}>
+                    <span className="gb-mono gb-up-nm">{f.path}</span>
+                    <span className={`gb-tag ${SITE_TAG[f.change]}`}>{f.change}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="gb-hint">
+                These come in with a catch-up, which is a code change: ask Claude to "catch GrowBot
+                up with growbot.dev". When it has merged, <strong>Ops → Update</strong> puts it on
+                the robot.
+              </p>
+            </>
+          )}
+          {up.site_on && up.site_error && <p className="gb-hint gb-bad-t">{up.site_error}</p>}
+          {up.site_on && (
+            <p className="gb-hint">
+              Read {up.site_checked_at ? ago(up.site_checked_at) : "not yet"}.
+            </p>
+          )}
+          <div className="gb-acts">
+            <button
+              type="button"
+              className="gb-btn"
+              onClick={() => void watchSite(!up.site_on)}
+              disabled={switching}
+            >
+              {switching ? "…" : up.site_on ? "Stop watching growbot.dev" : "Watch growbot.dev"}
+            </button>
+          </div>
+        </div>
+      )}
       <dl className="gb-facts">
         {up.pinned && (
           <>

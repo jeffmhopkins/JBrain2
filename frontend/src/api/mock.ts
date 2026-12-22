@@ -46,6 +46,7 @@ import type {
   JpanelMessage,
   JpanelThread,
   KeptArtifact,
+  KvPoolSlot,
   LlmProviderId,
   LlmSettings,
   LlmUsage,
@@ -502,6 +503,8 @@ interface MockGbPersona extends GrowbotPersona {
 let mockGbVmSeq = 0;
 /** The official repo as the box last found it: two commits past the served copy, with new
  *  walks and spins. `?growbot-upstream=current` shows an up-to-date box. */
+let mockGbSiteOn = false;
+
 function mockGbUpstream() {
   const current =
     new URLSearchParams(globalThis.location?.search ?? "").get("growbot-upstream") === "current";
@@ -541,6 +544,15 @@ function mockGbUpstream() {
       : `https://github.com/britcruise9/GrowBot/compare/${pin.slice(0, 12)}...${head.slice(0, 12)}`,
     checked_at: new Date(Date.now() - 12 * 60_000).toISOString(),
     error: "",
+    site_on: mockGbSiteOn,
+    site_checked_at: mockGbSiteOn ? new Date(Date.now() - 12 * 60_000).toISOString() : null,
+    site_files: mockGbSiteOn
+      ? [
+          { path: "v3/next.html", change: "changed", sha256: "1".repeat(64) },
+          { path: "v3/dream-stage.js", change: "changed", sha256: "2".repeat(64) },
+        ]
+      : null,
+    site_error: "",
   };
 }
 
@@ -1074,6 +1086,11 @@ async function mockGrowbot(
     });
   }
   if (path === "/api/growbot/upstream" || path === "/api/growbot/upstream/check") {
+    return json(mockGbUpstream());
+  }
+  if (path === "/api/growbot/upstream/site" && method === "POST") {
+    const { on } = JSON.parse(String(init?.body ?? "{}")) as { on?: boolean };
+    mockGbSiteOn = on === true;
     return json(mockGbUpstream());
   }
   if (path === "/api/growbot/robots" && method === "GET") return json(robots());
@@ -1624,13 +1641,7 @@ const SETTINGS: AppSettings = {
   brain_answer_pitch: 0,
   brain_answer_chorus: false,
   brain_answer_robot: false,
-  local_llm_auto_update: true,
-  local_llm_patch_restore_checkpoint: false,
   base_image_refresh: true,
-  llm_kv_prefix_budget_gb: 100,
-  llm_kv_conversation_cache: true,
-  llm_slot_idle_timeout_min: 720,
-  llm_kv_restore_gate: "awaiting_probe",
   pronunciation_lexicon: {},
   browse_loop: "fast",
 };
@@ -1688,8 +1699,6 @@ function sessionContextView(): SessionContextView {
     pool: {
       n_ctx: 2048 * K,
       now,
-      slots: [],
-      pins_slots: false,
       streams: MOCK_STREAMS.map((st) => ({
         whose: st.whose,
         title: st.title,
@@ -1710,7 +1719,6 @@ function sessionContextView(): SessionContextView {
         disk_tier: false,
       },
     },
-    disk: null,
     compaction: mockCompaction(),
   };
 }
@@ -1755,6 +1763,23 @@ const GUFO_MOCK_PRICES: [number, string, number][] = (
   [cells, "f16", f16],
 ]);
 
+// The roles sharing a Gufo pool and their caps (slot_roles.py), the chat-facing ones at `top`.
+function mockPoolRoles(top: number): KvPoolSlot[] {
+  const roles: [string, string, number][] = [
+    ["interactive", "jerv chat", top],
+    ["ingest", "Ingest and analysis", 131072],
+    ["scheduled", "Scheduled tasks", top],
+    ["research", "Research and sub-agents", Math.min(top, 524288)],
+    ["jcode", "jcode", top],
+    ["workshop", "Wiki, notes, intake", 131072],
+    ["pet", "Kid pet", 32768],
+    ["small", "Small prompts", 65536],
+    ["browse", "Browser agent", 131072],
+    ["growbot", "GrowBot", 65536],
+  ];
+  return roles.map(([role, label, cap], slot) => ({ slot, role, label, cap }));
+}
+
 // The on-box engine (GET/POST /api/settings/llm/engine): Gufo serving, the only engine.
 const ENGINE_STATE: EngineState = {
   desired: "gufo",
@@ -1764,7 +1789,6 @@ const ENGINE_STATE: EngineState = {
   consistent: true,
   installed: { gufo: true },
   oneshot: null,
-  perplexity_running: false,
   switching: false,
   admission: { closed: false, reason: null, until: null },
   memory: {
@@ -1917,10 +1941,6 @@ const LLM_SETTINGS: LlmSettings = {
       context_window: 1048576,
       max_context_window: 1048576,
       context_window_override: null,
-      parallel_slots: 14,
-      parallel_slots_max: 14,
-      default_slots: 14,
-      slots_drop_disk_cache: false,
       image_min_tokens: 2048,
       image_min_tokens_default: 2048,
       kv_gb: 18,
@@ -1928,7 +1948,7 @@ const LLM_SETTINGS: LlmSettings = {
       engine: "gufo",
       loadable_now: true,
       blocked_reason: null,
-      kv_pool: { n_ctx: 2097152, n_slots: 14, slots: [] },
+      kv_pool: { n_ctx: 2097152, n_slots: 14, slots: mockPoolRoles(1048576) },
     },
     {
       id: "qwen3.8-flash-next-gufo",
@@ -1953,10 +1973,6 @@ const LLM_SETTINGS: LlmSettings = {
       context_window: 262144,
       max_context_window: 262144,
       context_window_override: null,
-      parallel_slots: 11,
-      parallel_slots_max: 11,
-      default_slots: 11,
-      slots_drop_disk_cache: false,
       image_min_tokens: 2048,
       image_min_tokens_default: 2048,
       kv_gb: 7,
@@ -1964,7 +1980,7 @@ const LLM_SETTINGS: LlmSettings = {
       engine: "gufo",
       loadable_now: false,
       blocked_reason: "Gufo serves Qwen4 35B-A3B now — change its model in Ops → Engine",
-      kv_pool: { n_ctx: 262144, n_slots: 11, slots: [] },
+      kv_pool: { n_ctx: 262144, n_slots: 11, slots: mockPoolRoles(262144) },
     },
   ],
   host_memory: null,
@@ -6730,6 +6746,8 @@ export const mockFetch: typeof fetch = async (input, init) => {
     );
   }
   if (path === "/api/kept" && method === "GET") return json(mockKept);
+  if (/^\/api\/sessions\/[^/]+\/delete-preview$/.test(path) && method === "GET")
+    return json({ kept: 1, images: 3, tracks: 1, videos: 0 });
   const keptOne = path.match(/^\/api\/kept\/([^/]+)$/);
   if (keptOne && method === "DELETE") {
     const i = mockKept.findIndex((k) => k.id === decodeURIComponent(keptOne[1] ?? ""));
@@ -7091,11 +7109,6 @@ export const mockFetch: typeof fetch = async (input, init) => {
       } else if (key === "brain_llm_stream") {
         if (typeof value !== "boolean") return json({ detail: "bad brain_llm_stream" }, 422);
         SETTINGS.brain_llm_stream = value;
-      } else if (key === "llm_slot_idle_timeout_min") {
-        if (typeof value !== "number" || value < 360 || value > 1440) {
-          return json({ detail: "bad llm_slot_idle_timeout_min" }, 422);
-        }
-        SETTINGS.llm_slot_idle_timeout_min = value;
       } else if (key === "llm_compact_suggest_tokens" || key === "llm_compact_force_tokens") {
         const ok =
           typeof value === "number" &&

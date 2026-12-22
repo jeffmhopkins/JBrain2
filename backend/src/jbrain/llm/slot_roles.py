@@ -1,20 +1,13 @@
 """Which role a call on a pooled model runs as, and how much of the pool it may use.
 
-Flash-Next and Qwen4 serve one shared `--kv-unified` pool to `KvPool.n_slots` slots
-(FLASH_NEXT_ENGINE_PLAN §4a). Slots are prefix caches, not concurrency: each keeps the last
-prompt it ran warm. Since the warm slot pool (docs/plans/WARM_SLOT_POOL_PLAN.md, owner
-2026-12-06) slots FLOAT: no role owns a slot id. The api's disk store keeps a slot map
-(`jbrain.llm.slot_map`) and places every call by role and conversation key: a role with one
-stable prefix keeps a warm bare copy of it in some slot, a keyed conversation keeps the slot
-it started in, and idle conversations are released oldest-first. A role comes from the task
-name — except `agent.turn`, which the interactive chat and every background agent share, so
-those callers name their role explicitly (`role_for`'s override).
+Gufo serves one shared K/V pool to `KvPool.n_slots` sessions, and every session floats:
+nothing pins a role to a slot, and Gufo keeps its own prefix cache. What a role still
+carries is a cap (prompt + output) the router admits a call against (`admit`). A role comes
+from the task name — except `agent.turn`, which the interactive chat and every background
+agent share, so those callers name their role explicitly (`role_for`'s override).
 
-Each role carries a cap (prompt + output), which is the cap of whichever slot it occupies.
-Caps are not reservations: they add up to more than the pool, because most slots hold small
-prompts most of the time. What keeps the pool from filling is the router's pool guard, which
-frees idle slots (conversations oldest-first, then warm slots by `eviction_rank`) before a
-call would overrun the pool — never silently in the engine's own order.
+Caps are not reservations: they add up to more than the pool, because most sessions hold
+small prompts most of the time.
 
 Imports nothing from `local_catalog`, which embeds `FLASH_NEXT_POOL`, so there is no cycle.
 """
@@ -91,7 +84,7 @@ class KvPool:
     # Larger `-np` counts an operator may serve without a release, to measure what loads on the
     # box (owner, 2026-12-07: "try multiple kvs and slots"). Only ABOVE `n_slots`: the router
     # places in `0..n_slots-1` whatever is served, so a larger live count leaves the extra slots
-    # idle and never wraps a pinned id, while a smaller one would (`layout_matches`). A measured
+    # idle and never wraps a pinned id, while a smaller one would. A measured
     # count is adopted by raising `n_slots` in code, which puts every slot to work.
     slot_choices: tuple[int, ...] = ()
 
@@ -337,8 +330,8 @@ PROBE_ROLE: Final = SlotRole.SMALL
 # What one image costs against a cap: the projector's tokens per image at the catalog floor and
 # above. Images are not in the character estimate (`prompt_chars`), so they are charged flat.
 IMAGE_TOKENS_CHARGE: Final = 4096
-# The engine samples video at this rate server-wide (Flash-Next's `--video-fps` is rendered
-# from it) and merges each two consecutive frames into one image's tokens. Unknown length is
+# JBrain cuts a clip's frames at this rate (`openai_compat` sends them to Gufo with it), and
+# the engine merges each two consecutive frames into one image's tokens. Unknown length is
 # charged as the longest clip sent natively, so an unprobed video never under-books its slot.
 VIDEO_FPS: Final = 1.0
 VIDEO_UNKNOWN_SECONDS: Final = 60.0
@@ -366,48 +359,6 @@ def slot_pin(role: SlotRole | None) -> SlotPin:
     """The `slot_role` keyword for a router call, or none when no role is named — so a caller
     that names none (and a test fake without the keyword) sees the call exactly as before."""
     return {"slot_role": role} if role is not None else {}
-
-
-class ExactPin(TypedDict, total=False):
-    slot_role: SlotRole
-    exact_slot: int
-
-
-def exact_pin(role: SlotRole, slot: int | None) -> ExactPin:
-    """The keywords that pin a router call to one chosen slot instead of placing it — the
-    keeper priming a slot it claimed itself. Without a slot only the role is named, so a router
-    fake without the keyword sees the old call."""
-    pin: ExactPin = {"slot_role": role}
-    if slot is not None:
-        pin["exact_slot"] = slot
-    return pin
-
-
-class ConversationPin(TypedDict, total=False):
-    conversation_key: str
-    chat_key: str
-
-
-def conversation_pin(key: str | None, chat_key: str | None = None) -> ConversationPin:
-    """The conversation keywords for a router turn. `conversation_key` names the chat whose
-    state the disk store may save and restore (FLASH_NEXT F4c) — only a chat that cannot hold
-    firewalled data has one. `chat_key` names EVERY chat, for placement alone: the slot map
-    keeps the slot holding its live cache for it. It never leaves RAM. Each is absent when
-    there is none, for the same reason as `slot_pin`."""
-    pin: ConversationPin = {}
-    if key:
-        pin["conversation_key"] = key
-    if chat_key:
-        pin["chat_key"] = chat_key
-    return pin
-
-
-def layout_matches(pool: KvPool, slots: Sequence[object]) -> bool:
-    """Whether a live `/slots` read is this pool's layout. A server still on a pre-pool config
-    (fewer slots, until the next re-stamp) WRAPS an `id_slot` past its count onto some other
-    slot with no error, so nothing is pinned unless this holds. A trial count above the pool's
-    (`KvPool.slot_choices`) matches too: every id placed is below it, so none can wrap."""
-    return len(slots) == pool.n_slots or len(slots) in pool.slot_choices
 
 
 class SlotCapError(LlmContextOverflowError):

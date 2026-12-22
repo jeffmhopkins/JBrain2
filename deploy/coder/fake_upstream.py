@@ -9,7 +9,7 @@ answering every call "not available yet".
 
 Two uses (CODER_SESSIONS_PLAN.md C1): `scripts/coder-record-tools.sh` records the
 `tools` OpenCode sends, and a local run of `coder-smoke` gets a model that makes a few
-real tool calls (`scripted`), so the ACP driver can be exercised without a llama-server.
+real tool calls (`scripted`), so the ACP driver can be exercised without an engine.
 Every request body is appended to `log` as one JSON line.
 """
 

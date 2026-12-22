@@ -350,7 +350,6 @@ class Conversant(Protocol):
         max_tokens: int = ...,
         strength: str | None = None,
         slot_role: SlotRole | None = None,
-        chat_key: str | None = None,
         effort_override: str | None = None,
     ) -> Any: ...
 
@@ -1549,7 +1548,6 @@ class RpgRunner:
                     tools=tools,
                     max_tokens=GM_MAX_TOKENS,
                     slot_role=SlotRole.RESEARCH,
-                    chat_key=key,
                     effort_override=RETRY_EFFORT if cut else tuning.effort("gm"),
                 )
             except LlmToolArgumentsError as exc:
@@ -2807,7 +2805,6 @@ class RpgRunner:
                 # its whole transcript again each turn. Research, as the GM's, because a keyed
                 # call on the scheduled role would take that role's warm jerv slot.
                 slot_role=SlotRole.RESEARCH,
-                chat_key=key,
                 effort_override=tuning.effort("seat"),
             )
         except Exception as exc:  # noqa: BLE001 — a seat that cannot answer makes the plain choice
@@ -2922,7 +2919,6 @@ class RpgRunner:
                     tools=offered,
                     max_tokens=REPLY_MAX_TOKENS,
                     slot_role=SlotRole.RESEARCH,
-                    chat_key=key,
                     effort_override=tuning.effort("seat"),
                 )
         except Exception as exc:  # noqa: BLE001 — an unanswered line costs the game nothing

@@ -426,7 +426,6 @@ describe("Omnibox", () => {
     const load = vi.spyOn(api, "sessionContext").mockResolvedValue({
       model: { label: "Qwen4", engine: "Gufo", reasoning_effort: "high" },
       pool: null,
-      disk: null,
     });
     const box = (id: string) => (
       <Omnibox
@@ -443,7 +442,7 @@ describe("Omnibox", () => {
     expect(screen.queryByRole("dialog", { name: "Context" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Context used/ }));
     expect(screen.getByRole("dialog", { name: "Context" })).toBeInTheDocument();
-    await waitFor(() => expect(load).toHaveBeenCalledWith("sess-1", { disk: false }));
+    await waitFor(() => expect(load).toHaveBeenCalledWith("sess-1"));
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog", { name: "Context" })).not.toBeInTheDocument();
     // Switching chats closes an open sheet rather than carrying it over.
@@ -510,7 +509,7 @@ describe("Omnibox", () => {
     expect(screen.queryByText(/Reading/)).not.toBeInTheDocument();
     expect(document.querySelector<HTMLElement>(".ctx-fill-read")?.style.width).toBe("35%");
 
-    // The Pooled engine has no counts: the box's own fraction, alone.
+    // A read the engine sends no counts for: the box's own fraction, alone.
     rerender(box({ ...read, prompt_tokens: null, cached_tokens: null, read_tokens: null }));
     expect(screen.getByText("90%")).toBeInTheDocument();
 

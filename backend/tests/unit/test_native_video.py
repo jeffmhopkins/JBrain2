@@ -25,11 +25,8 @@ from jbrain.llm.errors import LlmTransientError
 from jbrain.media import NativeClip, SampledFrame, TranscodeError
 from jbrain.stream import ResolvedStream, StreamSample
 from jbrain.transcribe import Transcript, Word
-from tests.unit.fakes import FakeSlotPlacer
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
-FLASH = ("local", "qwen3.8-flash-next")
+FLASH = ("local", local_catalog.GUFO_FLASH_NEXT_ID)
 SESSION = "11111111-1111-1111-1111-111111111111"
 ATT = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 CTX = ToolContext(
@@ -101,7 +98,6 @@ def _router(
     *,
     video_spec: tuple[str, str] = FLASH,
     engine: str | None = None,
-    placer: FakeSlotPlacer | None = None,
 ) -> tuple[LlmRouter, FakeLlmClient]:
     captions = FakeLlmClient(["a caption"])
 
@@ -112,7 +108,6 @@ def _router(
         {"local": cast("LlmClient", _CaptionSplit(local, captions))},
         {"agent.vision": ("local", CAPTION_MODEL), "video.summarize": video_spec},
         engine_loader=_engine if engine else None,
-        slot_placer=placer,
     )
     return router, captions
 
@@ -149,44 +144,34 @@ async def _run(router: LlmRouter, blobs: FakeBlobs, clipper, **kw: Any):
 # --- the gate ------------------------------------------------------------------------------
 
 
-def test_the_pooled_models_declare_video_at_one_frame_a_second() -> None:
-    with_video = [m.id for m in local_catalog.CATALOG if m.supports_video and not m.video_as_frames]
-    assert with_video == ["qwen3.8-flash-next", "qwen4-35b-a3b", "qwen4-35b-a3b-q8e"]
-    assert local_catalog.supports_video("qwen3.8-flash-next")
-    assert local_catalog.supports_video("qwen4-35b-a3b-q8e")
-    # The engine samples every clip at the rate the slot charge assumes.
-    for model_id in with_video:
-        args = local_catalog._BY_ID[model_id].extra_server_args
-        assert args[args.index("--video-fps") + 1] == f"{slot_roles.VIDEO_FPS:g}"
-    assert not local_catalog.supports_video("qwen3.8-27b")
+def test_every_video_model_takes_its_frames_not_a_clip() -> None:
+    # Gufo is the only engine and takes a clip as frames JBrain cuts, so no entry is sent a
+    # clip for the engine to decode and none carries llama-server's `--video-fps`.
+    with_video = [m for m in local_catalog.CATALOG if m.supports_video]
+    assert local_catalog.GUFO_FLASH_NEXT_ID in [m.id for m in with_video]
+    assert all(m.video_as_frames for m in with_video)
+    assert not any("--video-fps" in m.extra_server_args for m in local_catalog.CATALOG)
+    assert local_catalog.supports_video(local_catalog.GUFO_FLASH_NEXT_ID)
     assert not local_catalog.supports_video("not-in-the-catalog")
 
 
 async def test_gate_keys_on_the_model_not_the_provider() -> None:
     assert await _router(FakeLlmClient())[0].supports_video("video.summarize")
-    # The Standard engine is "local" too, and its models have no video path.
-    standard, _ = _router(FakeLlmClient(), video_spec=("local", "qwen3.8-27b"))
-    assert not await standard.supports_video("video.summarize")
+    # An off-catalog served name is "local" too, and has no video path.
+    unknown, _ = _router(FakeLlmClient(), video_spec=("local", "not-in-the-catalog"))
+    assert not await unknown.supports_video("video.summarize")
     no_video, _ = _router(FakeLlmClient(), video_spec=("local", "test-model"))
     assert not await no_video.supports_video("video.summarize")
 
 
 def test_watch_video_is_for_a_clip_model_or_one_that_opts_in_to_pictures() -> None:
     watching = [m.id for m in local_catalog.CATALOG if local_catalog.watches_video(m.served_model)]
-    # The Pooled models take a clip; every Gufo one takes its frames, and falls back to
-    # pictures on an engine image that refuses them.
-    on_gufo = [m for m in local_catalog.CATALOG if m.engine == engines.GUFO]
-    assert local_catalog.GUFO_QWEN4_ID in [m.id for m in on_gufo]
-    assert watching == [
-        "qwen3.8-flash-next",
-        "qwen4-35b-a3b",
-        "qwen4-35b-a3b-q8e",
-        *(m.id for m in on_gufo),
-    ]
-    assert all(m.supports_video and m.video_as_frames and m.watches_stills for m in on_gufo)
-    # Only Gufo takes frames: llama.cpp decodes the clip itself.
-    assert [m for m in local_catalog.CATALOG if m.video_as_frames] == on_gufo
-    assert not local_catalog.watches_video("qwen3.8-27b")
+    # Every served Gufo entry takes its frames, and falls back to pictures on an engine image
+    # that refuses them. The q8e base serves nothing, so it watches nothing.
+    served = [m for m in local_catalog.CATALOG if m.serves]
+    assert local_catalog.GUFO_QWEN4_ID in [m.id for m in served]
+    assert watching == [m.id for m in served]
+    assert all(m.supports_video and m.video_as_frames and m.watches_stills for m in served)
     assert not local_catalog.watches_video("not-in-the-catalog")
 
 
@@ -207,22 +192,24 @@ async def test_the_watch_gate_keys_on_the_model_not_the_provider(
     monkeypatch.setattr(local_catalog.time, "monotonic", lambda: now + lapsed)
     assert await gufo.supports_video("video.summarize")
     assert await _router(FakeLlmClient())[0].watches_video("video.summarize")
-    standard, _ = _router(FakeLlmClient(), video_spec=("local", "qwen3.8-27b"))
-    assert not await standard.watches_video("video.summarize")
     no_video, _ = _router(FakeLlmClient(), video_spec=("local", "test-model"))
     assert not await no_video.watches_video("video.summarize")
 
 
 async def test_gate_follows_the_engine_remap() -> None:
-    # A Standard pick runs on Flash-Next while Flash-Next serves, so it gets the native path.
-    router, _ = _router(FakeLlmClient(), video_spec=("local", "qwen3.8-27b"), engine="flash-next")
+    # A pick of the q8e base, which serves nothing, runs on Gufo's model, so it gets the path.
+    local_catalog.set_gufo_selection(local_catalog.GUFO_FLASH_NEXT_ID)
+    router, _ = _router(FakeLlmClient(), video_spec=("local", "qwen4-35b-a3b-q8e"), engine="gufo")
     assert await router.supports_video("video.summarize")
 
 
 def test_a_minute_fits_the_native_slot_with_room_to_answer() -> None:
-    pool = slot_roles.FLASH_NEXT_POOL
+    pool = local_catalog.pool_of(local_catalog.GUFO_FLASH_NEXT_ID)
+    assert pool is not None
     prompt = slot_roles.estimate_prompt_tokens(
-        "qwen3.8-flash-next", chars=20_000, video_tokens=slot_roles.video_tokens_charge(60.0)
+        local_catalog.GUFO_FLASH_NEXT_ID,
+        chars=20_000,
+        video_tokens=slot_roles.video_tokens_charge(60.0),
     )
     admission = slot_roles.admit(
         pool, slot_roles.NATIVE_VIDEO_ROLE, prompt_tokens=prompt, max_tokens=4096
@@ -235,8 +222,7 @@ def test_a_minute_fits_the_native_slot_with_room_to_answer() -> None:
 
 async def test_short_clip_is_watched_natively() -> None:
     local = FakeLlmClient(["You hold up 4, 7 and 2."])
-    placer = FakeSlotPlacer()
-    router, captions = _router(local, placer=placer)
+    router, captions = _router(local)
     blobs = FakeBlobs()
 
     result = await _run(router, blobs, _clipper(12.0), transcribe=FakeTranscribe(), keep_clip=True)
@@ -248,8 +234,6 @@ async def test_short_clip_is_watched_natively() -> None:
     assert isinstance(video, LlmVideo)
     assert video.media_type == media.NATIVE_VIDEO_MEDIA_TYPE and video.seconds == 12.0
     assert call["system"] == NATIVE_SYSTEM
-    assert call["id_slot"] == 3
-    assert placer.placed[0][1] is slot_roles.NATIVE_VIDEO_ROLE and placer.released
     assert "[00:01] (said) “Here numbers.”" in call["user_text"]
     assert call["user_text"].endswith(f"Request: {SUMMARY_REQUEST}")
     a = result.analysis
@@ -258,7 +242,7 @@ async def test_short_clip_is_watched_natively() -> None:
     assert [f["caption"] for f in a["frames"]] == ["", ""]
     assert all(blobs.data[f["thumb_id"]] for f in a["frames"])
     assert blobs.data[a["native_clip_id"]] == b"MKV"
-    assert result.tool == "local:qwen3.8-flash-next"
+    assert result.tool == f"local:{local_catalog.GUFO_FLASH_NEXT_ID}"
 
 
 def _no_video(client: FakeLlmClient) -> bool:

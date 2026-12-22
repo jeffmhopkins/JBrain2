@@ -96,11 +96,10 @@ async def test_a_keeper_prime_persists_its_prefix_and_yields_its_session() -> No
     assert sent[0]["cache_persist"] is True and sent[0]["cache_sacrificial"] is True
 
 
-async def test_a_slot_pinning_model_never_sees_gufos_fields() -> None:
-    pinned = next(m for m in local_catalog.CATALOG if m.pins_slots and m.kv_pool is not None)
+async def test_a_model_outside_the_catalog_never_sees_gufos_fields() -> None:
     sent: list[dict[str, Any]] = []
     with gufo_cache.priming():
-        await _turn(_router(sent, pinned.served_model))
+        await _turn(_router(sent, "an-operator-model"))
     assert not {"cache_persist", "cache_sacrificial", "cache_ram"} & sent[0].keys()
 
 
@@ -233,8 +232,7 @@ def test_the_creatures_conversation_counts_as_a_chat_once_spoken_to() -> None:
     assert gufo_cache.keeps_creature(GUFO, "p") and not _keeps("a")
     gufo_cache.creature_turn("p", spoken=False)
     assert gufo_cache._replied == {"chat:a": 720_000, "creature:p": 60_000}
-    pinned = next(m for m in local_catalog.CATALOG if m.pins_slots and m.kv_pool is not None)
-    assert not gufo_cache.keeps_creature(pinned.served_model, "p")
+    assert not gufo_cache.keeps_creature("an-operator-model", "p")
 
 
 def test_a_relayed_client_cannot_ask_for_the_ram_cache() -> None:

@@ -31,6 +31,7 @@ from jbrain.agent.artifact_labels import (
     LabelConflict,
     load_crew,
 )
+from jbrain.agent.chat_media import ChatMediaReaper
 from jbrain.agent.kept_artifacts import can_keep
 from jbrain.agent.remindertools import Reminder, ReminderRepo
 from jbrain.agent.session import (
@@ -45,7 +46,7 @@ from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.db.session import scoped_session
 from jbrain.llm import engine as engines
-from jbrain.llm import kv_prefix, local_catalog, slot_roles
+from jbrain.llm import local_catalog, slot_roles
 from jbrain.llm.router import box_default_spec, spec_on_engine
 from jbrain.models.pad import OWNER_SCOPE, PadEntry, PadError, PadRepo
 
@@ -272,21 +273,10 @@ async def rescope_session(
     the note it reads, and it holds graph-write tools (409, not 404 — the session exists
     and the owner may read it; only this verb does not apply to it)."""
     ctx = ctx_for(principal)
-    before = await get_agent_sessions(request).get(ctx, session_id)
-    if before is not None and (
-        any(d != "general" for d in before.domain_scopes) or before.subject_ids
-    ):
-        # Its history may carry what the old scope let it read: never on disk, even once the
-        # scope narrows to `general` (FLASH_NEXT F4c). Recorded before the change lands, under
-        # the canonical id the chat keys its conversation on.
-        await _exclude_from_disk(request, ctx, str(before.id))
     try:
         await get_agent_sessions(request).set_scopes(ctx, session_id, body.domain_scopes)
     except EngineSessionRescope as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    # A conversation's saved slot state on disk was judged against its OLD scope; any change
-    # drops it (the next turn re-judges under the new one).
-    await _forget_disk_conversation(request, _canonical_id(before, session_id))
     return Response(status_code=204)
 
 
@@ -306,10 +296,13 @@ async def unarchive_session(request: Request, principal: PrincipalDep, session_i
 
 @router.delete("/{session_id}")
 async def delete_session(request: Request, principal: PrincipalDep, session_id: str) -> Response:
-    """Delete a session; its runs and transcript cascade with it — and so does any slot
-    state the disk prompt cache saved for it (FLASH_NEXT F4c)."""
+    """Delete a session; its runs and transcript cascade with it, and so do the pictures,
+    tracks and videos it made that nothing keeps (`chat_media`)."""
     ctx = ctx_for(principal)
     before = await get_agent_sessions(request).get(ctx, session_id)
+    media = _media(request) if before is not None else None
+    # Read while the chat stands: its Keep tags and its crew go with it.
+    plan = await media.plan(ctx, session_id) if media is not None else None
     # What he tagged Keep goes to the Kept shelf first; a copy that fails raises, so nothing
     # kept is deleted unsaved.
     kept = getattr(request.app.state, "kept_artifacts", None)
@@ -321,36 +314,44 @@ async def delete_session(request: Request, principal: PrincipalDep, session_id: 
         if saved and kept is not None:
             await kept.remove(ctx, saved)
         raise
-    await _forget_disk_conversation(request, _canonical_id(before, session_id))
+    if media is not None and plan is not None:
+        service = getattr(request.app.state, "video_render", None)
+        try:
+            await media.apply(ctx, plan, service.cancel if service is not None else None)
+        except Exception:
+            # The chat is gone either way; what's left is only disk to reclaim, never a 500.
+            log.exception("chat_media.apply_failed", session_id=session_id)
     return Response(status_code=204)
 
 
-def _canonical_id(info: AgentSessionInfo | None, raw: str) -> str:
-    """The id the chat keys its disk conversation on (`str(session.id)`), whatever case or form
-    the route was called with — a forget under another spelling would miss its files."""
-    if info is not None:
-        return str(info.id)
-    try:
-        return str(uuid.UUID(raw))
-    except ValueError:
-        return raw
+def _media(request: Request) -> ChatMediaReaper | None:
+    return getattr(request.app.state, "chat_media", None)
 
 
-async def _exclude_from_disk(request: Request, ctx: Any, session_id: str) -> None:
-    store = getattr(request.app.state, "settings_store", None)
-    if store is None:
-        return
-    await store.exclude_llm_kv_conversation(ctx, session_id)
+class DeletePreviewOut(BaseModel):
+    kept: int
+    images: int
+    tracks: int
+    videos: int
 
 
-async def _forget_disk_conversation(request: Request, session_id: str) -> None:
-    store = getattr(request.app.state, "kv_prefix", None)
-    if store is None:
-        return
-    try:
-        await store.forget_conversation(session_id)
-    except Exception:  # noqa: BLE001 — the session change already happened; log, never fail it
-        log.warning("sessions.kv_conversation_forget_failed", exc_info=True)
+@router.get("/{session_id}/delete-preview")
+async def delete_preview(
+    request: Request, principal: PrincipalDep, session_id: str
+) -> DeletePreviewOut:
+    """What the delete prompt says before he confirms: how many artifacts move to Kept, and
+    how many pictures, tracks and videos go with the chat."""
+    ctx = ctx_for(principal)
+    if await get_agent_sessions(request).get(ctx, session_id) is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    media = _media(request)
+    plan = await media.plan(ctx, session_id) if media is not None else None
+    return DeletePreviewOut(
+        kept=plan.kept if plan else 0,
+        images=plan.count("generated_images") if plan else 0,
+        tracks=plan.count("generated_music") if plan else 0,
+        videos=plan.count("generated_videos") if plan else 0,
+    )
 
 
 class TurnAttachmentOut(BaseModel):
@@ -939,13 +940,12 @@ async def revoke_chat_share(request: Request, principal: PrincipalDep, share_id:
 
 @router.get("/{session_id}/context")
 async def session_context(
-    request: Request, principal: PrincipalDep, session_id: str, disk: bool = True
+    request: Request, principal: PrincipalDep, session_id: str
 ) -> context_view.ContextViewOut:
-    """The composer's Context sheet: the model this chat runs on, every slot of its shared KV
-    pool with live fill and which hold this chat, and every prompt cache saved on the SSD.
-    Each part is read best-effort and left null when its source is down. `disk=false` skips
-    the SSD walk: the sheet polls every few seconds and only its Disk tab shows it. The
-    slots' chat titles are read on every poll, in one query."""
+    """The composer's Context sheet: the model this chat runs on, every session of its shared
+    KV pool with live fill, and the streams that ran on it. Each part is read best-effort and
+    left null when its source is down. The streams' chat titles are read on every poll, in one
+    query."""
     ctx = ctx_for(principal)
     repo = get_agent_sessions(request)
     try:
@@ -955,27 +955,20 @@ async def session_context(
     if found is None:
         raise HTTPException(status_code=404, detail="no such session")
     state = request.app.state
-    store = kv_prefix.process_store()
     out = context_view.ContextViewOut()
     pool: slot_roles.KvPool | None = None
-    engine: engines.Engine | None = None
-    # Whether this chat runs on the box: only then does the box's engine's disk tier say
-    # anything about what serves it.
-    on_box = False
     try:
         settings_store = state.settings_store
         overrides = await settings_store.llm_task_overrides(ctx)
         default = box_default_spec(state.settings)
         spec = (overrides.get("agent.turn") or {}).get("spec") or default
         live: engines.Engine = await settings_store.llm_local_engine_effective(ctx)
-        engine = live
         spec = spec_on_engine(spec, live, default)
         provider, _, model = spec.partition(":")
         effort: str | None = None
         with contextlib.suppress(Exception):
             effort = await state.llm_router.effective_reasoning_effort("agent.turn")
         if provider == local_catalog.LOCAL_PROVIDER:
-            on_box = True
             served = local_catalog.remap_for_engine(model, live) or model
             model_id = local_catalog.id_for_served(served)
             entry = local_catalog.get(model_id) if model_id is not None else None
@@ -992,45 +985,39 @@ async def session_context(
                 chat_title = found.title
 
                 async def titles_of(keys: list[str]) -> dict[str, str]:
-                    # One read for every other conversation slot, on the owner's RLS scope: a
+                    # One read for every other chat a stream ran for, on the owner's RLS scope: a
                     # key that is no chat of theirs (or no uuid) is left out.
                     others = [k for k in keys if k != session_id]
                     found = await repo.titles(ctx, others) if others else {}
                     return {**found, session_id: chat_title}
 
                 out.pool = await context_view.pool_view(
-                    session_id,
-                    served,
-                    pool,
-                    None if gateway is None else gateway.slots,
-                    store,
-                    titles_of,
+                    served, pool, None if gateway is None else gateway.slots
                 )
-                if not out.pool.pins_slots:
-                    maker = state.session_maker
-                    # The id as stored, however the URL spelled it: refs carry that spelling.
-                    chat_id = str(found.id)
+                maker = state.session_maker
+                # The id as stored, however the URL spelled it: refs carry that spelling.
+                chat_id = str(found.id)
 
-                    async def streams_of(
-                        served_model: str, first: tuple[str, ...]
-                    ) -> list[dict[str, Any]]:
-                        return await model_calls.streams(
-                            maker,
-                            ctx,
-                            model=served_model,
-                            seconds=context_view.STREAMS_WINDOW_S,
-                            first=first,
-                        )
-
-                    await context_view.add_floating(
-                        out.pool,
-                        chat_id,
-                        served,
-                        read_streams=streams_of,
-                        read_helpers=lambda: repo.children(ctx, chat_id),
-                        read_metrics=None if gateway is None else gateway.metrics,
-                        read_titles=titles_of,
+                async def streams_of(
+                    served_model: str, first: tuple[str, ...]
+                ) -> list[dict[str, Any]]:
+                    return await model_calls.streams(
+                        maker,
+                        ctx,
+                        model=served_model,
+                        seconds=context_view.STREAMS_WINDOW_S,
+                        first=first,
                     )
+
+                await context_view.add_floating(
+                    out.pool,
+                    chat_id,
+                    served,
+                    read_streams=streams_of,
+                    read_helpers=lambda: repo.children(ctx, chat_id),
+                    read_metrics=None if gateway is None else gateway.metrics,
+                    read_titles=titles_of,
+                )
             # The chat slot's cap, as `LlmRouter.context_window` resolves it for a chat turn:
             # the pool's, else a saved per-model window, else the catalog's. Like the rest of
             # the sheet it reads the default route; a per-chat model pick lives in the PWA.
@@ -1048,14 +1035,4 @@ async def session_context(
             out.model = context_view.ContextModelOut(label=model, reasoning_effort=effort)
     except Exception:  # noqa: BLE001 — a routing or settings hiccup blanks the live part only
         log.warning("sessions.context_live_unread", exc_info=True)
-    if disk and store is not None:
-        try:
-            listing = await store.disk_listing()
-            out.disk = context_view.disk_view(
-                session_id, listing, await repo.list(ctx), pool, engine
-            )
-            if not on_box:
-                out.disk.engine_disk_tier = True
-        except Exception:  # noqa: BLE001 — an unreadable store blanks the Disk tab only
-            log.warning("sessions.context_disk_unread", exc_info=True)
     return out

@@ -265,7 +265,6 @@ async def test_a_rejected_call_logs_its_shape_never_its_prompt() -> None:
 
     payload = {
         "model": "qwen4-x",
-        "id_slot": 3,
         "messages": [{"role": "user", "content": "my private health note"}],
         "tools": [{}, {}],
         "stream": False,
@@ -282,12 +281,7 @@ async def test_a_rejected_call_logs_its_shape_never_its_prompt() -> None:
         )
     [entry] = [e for e in logs if e["event"] == "llm.rejected"]
     assert entry["path"] == "/v1/chat/completions"
-    assert (entry["model"], entry["slot"], entry["messages"], entry["tools"]) == (
-        "qwen4-x",
-        3,
-        1,
-        2,
-    )
+    assert (entry["model"], entry["messages"], entry["tools"]) == ("qwen4-x", 1, 2)
     assert entry["said"] == "model not found"
     assert "private" not in repr(entry)
 

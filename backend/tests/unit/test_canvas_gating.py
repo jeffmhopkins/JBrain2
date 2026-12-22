@@ -64,7 +64,7 @@ def test_unqualified_models_hide_the_canvas(model: str | None) -> None:
 
 def test_flash_next_keeps_the_canvas() -> None:
     # The sole engine while it serves: without it there is no photo markup at all.
-    assert "qwen3.8-flash-next" in CANVAS_MODELS
+    assert "qwen3.8-flash-next-gufo" in CANVAS_MODELS
 
 
 def test_a_persona_without_the_canvas_hides_nothing() -> None:
@@ -77,7 +77,7 @@ def test_a_persona_without_the_canvas_hides_nothing() -> None:
 
 @pytest.mark.asyncio
 async def test_resolves_through_the_router() -> None:
-    router = _Router("qwen3.8-flash-next")
+    router = _Router("qwen3.8-flash-next-gufo")
     assert await canvas_hidden_tools(cast(Any, router), None, JERV_LIKE) == frozenset()
 
 
@@ -85,7 +85,7 @@ async def test_resolves_through_the_router() -> None:
 async def test_an_override_onto_a_text_model_hides_it() -> None:
     # The owner steering the conversation onto the fast MTP twin must not leave the
     # model drawing blind.
-    router = _Router("qwen3.8-flash-next")
+    router = _Router("qwen3.8-flash-next-gufo")
     hidden = await canvas_hidden_tools(cast(Any, router), "gpt-oss-120b", JERV_LIKE)
     assert hidden == GATED
 

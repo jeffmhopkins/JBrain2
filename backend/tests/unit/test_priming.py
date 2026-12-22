@@ -9,8 +9,6 @@ import pathlib
 from collections.abc import Collection
 from typing import Any, cast
 
-import pytest
-
 from jbrain.agent.agents import AGENTS
 from jbrain.agent.priming import jerv_prime_spec
 from jbrain.agent.readtools import OPTIONAL_CROP_TOOLS
@@ -24,8 +22,6 @@ from jbrain.agent.toolregistry import (
 )
 from jbrain.llm.openai_compat import openai_tools
 from jbrain.llm.types import LlmTool
-
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 # Both canvas tools and the crop tool ride the same model gate.
 # `canvas` is the same tool for every model since FIGURE_TOOL_PLAN F2; crop stays gated.
@@ -87,7 +83,7 @@ async def test_jerv_prime_spec_shows_the_canvas_pair_on_a_qualified_model() -> N
     # A served model on the canvas allowlist hides nothing — the primed tool block matches
     # the turn a real canvas-capable route would send.
     reg = _RecordingRegistry([])
-    await jerv_prime_spec(cast(ToolRegistry, reg), "qwen3.8-flash-next")
+    await jerv_prime_spec(cast(ToolRegistry, reg), "qwen3.8-flash-next-gufo")
     # Only the on-request tools (jstream), which a real turn hides too until named, and
     # analyze_video, analyze_image and compare_images, which a model that watches video and
     # sees pictures itself does not get.

@@ -265,7 +265,6 @@ class FixtureLlmClient:
         videos: Sequence[LlmVideo] = (),
         json_schema: dict[str, Any] | None = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
-        id_slot: int | None = None,
     ) -> LlmResult:
         prompt = _complete_prompt(
             model=model,
@@ -289,7 +288,6 @@ class FixtureLlmClient:
         messages: Sequence[LlmMessage],
         tools: Sequence[LlmTool] = (),
         max_tokens: int = DEFAULT_MAX_TOKENS,
-        id_slot: int | None = None,
         replay_reasoning: bool = False,
     ) -> LlmTurn:
         prompt = _converse_prompt(model=model, system=system, messages=messages, tools=tools)
@@ -305,7 +303,6 @@ class FixtureLlmClient:
         messages: Sequence[LlmMessage],
         tools: Sequence[LlmTool] = (),
         max_tokens: int = DEFAULT_MAX_TOKENS,
-        id_slot: int | None = None,
         replay_reasoning: bool = False,
     ) -> AsyncIterator[StreamPart]:
         turn = await self.converse(

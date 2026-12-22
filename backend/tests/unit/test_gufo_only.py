@@ -34,10 +34,9 @@ def test_any_stored_engine_reads_as_gufo(value: object) -> None:
     assert engines.selectable(value) == engines.GUFO
 
 
-def test_the_retired_names_still_parse_for_entries_that_carry_them() -> None:
-    # q8e keeps `engine="flash-next"`; reading it as Gufo would serve a weights base.
-    assert engines.parse("flash-next") == engines.FLASH_NEXT
-    assert engines.parse("standard") == engines.STANDARD
+@pytest.mark.parametrize("value", ["standard", "flash-next", None])
+def test_a_retired_name_parses_as_gufo(value: object) -> None:
+    assert engines.parse(value) == engines.GUFO
 
 
 async def test_the_active_engine_cache_reads_a_retired_engine_as_gufo() -> None:
@@ -70,10 +69,11 @@ def test_the_retired_models_are_out_of_the_catalog_and_pruned() -> None:
 def test_q8e_is_a_hidden_base_kept_with_the_gufo_qwen4() -> None:
     base = local_catalog.get(BASE)
     assert base is not None
-    # An engine that never runs, so every engine-filtered reader skips it ...
-    assert base.engine == engines.FLASH_NEXT and not local_catalog.listed(base)
+    # It serves nothing, so every engine-filtered reader skips it ...
+    assert not base.serves and not local_catalog.listed(base)
     assert base not in local_catalog.engine_models(engines.GUFO)
     assert "Gufo" in base.label
+    assert local_catalog.load_blocked_reason(base, engines.GUFO) is not None
     # ... and it still installs and stays with the entry that reads it.
     gufo = local_catalog.get(GUFO_Q4)
     assert gufo is not None and gufo.weights_from == BASE
@@ -120,20 +120,9 @@ def test_the_orphaned_bases_cli_prints_one_line(
 
 def test_every_other_entry_is_a_listed_gufo_model() -> None:
     for m in local_catalog.CATALOG:
+        assert m.engine == engines.GUFO, m.id
         if m.id != BASE:
-            assert m.engine == engines.GUFO and local_catalog.listed(m), m.id
-
-
-def test_the_derived_entries_still_copy_the_retired_templates() -> None:
-    # The Gufo Flash-Next build takes its sampling from the Pooled Flash-Next entry and q8e its
-    # serving fields from it, though neither template is in the catalog any more.
-    flash = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
-    assert flash is not None
-    assert flash.sampling == local_catalog._FLASH_NEXT_TEMPLATE.sampling  # noqa: SLF001
-    base = local_catalog.get(BASE)
-    assert base is not None
-    template = dataclasses.asdict(local_catalog._FLASH_NEXT_TEMPLATE)  # noqa: SLF001
-    assert dataclasses.asdict(base)["extra_server_args"] == template["extra_server_args"]
+            assert m.serves and local_catalog.listed(m), m.id
 
 
 def test_code_mode_defaults_to_the_gufo_qwen4() -> None:
@@ -196,9 +185,9 @@ def test_a_base_with_nothing_installed_is_not_queued() -> None:
 # --- the switch and the engine card ----------------------------------------------------------
 
 
-@pytest.mark.parametrize("target", [engines.STANDARD, engines.FLASH_NEXT])
-async def test_the_switch_refuses_a_retired_engine(target: engines.Engine) -> None:
-    sup = _Sup({"gufo": "running", "local-llm": "exited", "flash-next": "exited"})
+@pytest.mark.parametrize("target", ["standard", "flash-next"])
+async def test_the_switch_refuses_a_retired_engine(target: Any) -> None:
+    sup = _Sup({"gufo": "running"})
     store = FakeSettingsStore()
     with pytest.raises(SwitchRefused) as exc:
         await EngineSwitcher(_FAST).begin(
@@ -206,22 +195,6 @@ async def test_the_switch_refuses_a_retired_engine(target: engines.Engine) -> No
         )
     assert exc.value.status == 409 and "retired" in exc.value.detail
     assert sup.events == [] and "llm_local_engine_switch" not in store.values
-
-
-async def test_a_failed_switch_never_puts_a_retired_engine_back() -> None:
-    # A stale standard container found up is stopped for Gufo; when Gufo then cannot start, the
-    # switch ends with no engine up rather than restarting the retired one.
-    sup = _Sup({"local-llm": "running", "gufo": "exited"})
-    sup.start_crash.add("gufo")
-    store = FakeSettingsStore()
-    sw = EngineSwitcher(_FAST)
-    await sw.begin(
-        _deps(sup, None, store, local_models=[BASE, GUFO_Q4]), engines.GUFO, source="owner"
-    )
-    await sw.wait()
-    assert "start local-llm" not in sup.events
-    assert sup.events[0] == "stop local-llm"
-    assert store.values["llm_local_engine_effective"] == engines.GUFO
 
 
 def test_the_engine_card_reports_gufo_only(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -240,8 +213,47 @@ def test_the_engine_card_reports_gufo_only(monkeypatch: pytest.MonkeyPatch) -> N
     assert set(body["services"]) == {"gufo"} and set(body["installed"]) == {"gufo"}
     assert body["running"] == ["gufo"] and body["consistent"] is True
     assert body["installed"]["gufo"] is True
-    assert body["flash_model"] is None and body["flash_models"] == []
+    # The Pooled engine's fields went with it.
+    assert not {"flash_model", "flash_models", "perplexity_running"} & body.keys()
     assert body["desired"] == body["effective"] == "gufo"
     assert [m["id"] for m in body["gufo_models"]] == [
         m.id for m in local_catalog.engine_models(engines.GUFO)
     ]
+
+
+def test_a_switch_record_from_a_retired_engine_still_reads() -> None:
+    """The owner's box keeps its last switch record, written while the Pooled or standard
+    engine served; the engine read must not fail on it."""
+    from jbrain.api.engine import SwitchStatusOut
+
+    record = {
+        "id": "s1",
+        "source": "owner",
+        "target": "flash-next",
+        "previous": "standard",
+        "force": False,
+        "stage": "done",
+        "reason": None,
+        "started_at": "2026-12-20T00:00:00+00:00",
+        "updated_at": "2026-12-20T00:01:00+00:00",
+        "ended_at": "2026-12-20T00:01:00+00:00",
+        "stages": [],
+        "model": None,
+        "smoke": [],
+        "notes": [],
+        "was_up": ["flash-next", "standard"],
+    }
+    out = SwitchStatusOut.model_validate(record)
+    assert (out.target, out.previous, out.was_up) == ("gufo", "gufo", ["gufo", "gufo"])
+
+
+def test_a_weights_base_is_not_a_model_choice_or_the_default() -> None:
+    from jbrain.config import Settings
+    from jbrain.llm import providers, router
+
+    settings = Settings(local_llm_enabled=True, local_models=[BASE, GUFO_Q4])
+    ids = [c.id for c in providers._local_choices(settings, engines.GUFO)]
+    assert BASE not in ids and GUFO_Q4 in ids
+    base = local_catalog.get(BASE)
+    assert base is not None
+    assert router._strongest_served(settings, vision=False) not in (base.id, base.spec)

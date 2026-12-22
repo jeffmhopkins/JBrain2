@@ -1,5 +1,5 @@
 """The retention sweep's own rules, on a fake repo: one chat failing never stops the rest, and
-the loop outlives a failed pass (docs/plans/CHAT_PANEL_TABS_PLAN.md W2)."""
+the loop outlives a failed pass (docs/archive/CHAT_PANEL_TABS_PLAN.md W2)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import asyncio
 import pytest
 
 from jbrain.agent import chat_retention
+from jbrain.agent.chat_media import MediaPlan
 from jbrain.agent.chat_retention import chat_retention_loop, sweep_chat_retention
 from jbrain.db.session import SessionContext
 
@@ -52,13 +53,9 @@ async def test_one_failing_chat_does_not_stop_the_rest_and_a_kept_one_is_not_cou
         [("a", "archive"), ("b", "delete"), ("c", "delete"), ("d", "delete")], broken="b"
     )
     repo.kept.add("d")
-    forgot: list[str] = []
 
-    async def forget(sid: str) -> None:
-        forgot.append(sid)
-
-    assert await sweep_chat_retention(repo, CTX, forget) == (1, 1)  # type: ignore[arg-type]
-    assert (repo.archived, repo.deleted, forgot) == (["a"], ["c"], ["c"])
+    assert await sweep_chat_retention(repo, CTX) == (1, 1)  # type: ignore[arg-type]
+    assert (repo.archived, repo.deleted) == (["a"], ["c"])
 
 
 async def test_the_loop_outlives_a_failed_pass(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -96,7 +93,33 @@ async def test_kept_copies_leave_with_a_chat_that_stays_and_stay_with_one_that_w
     repo.gone.add("gone")
     repo.broken = "broke"
     shelf = FakeKept()
-    await sweep_chat_retention(repo, CTX, None, shelf)  # type: ignore[arg-type]
+    await sweep_chat_retention(repo, CTX, kept=shelf)  # type: ignore[arg-type]
     # The chat kept meanwhile and the failed delete both stayed: no strays. The one deleted by
     # hand meanwhile is gone, and its copy is all that's left of it.
     assert set(shelf.shelf.values()) == {"gone", "ok"}
+
+
+class FakeMedia:
+    def __init__(self, repo: FakeRepo) -> None:
+        self._repo = repo
+        self.planned: list[str] = []
+        self.applied: list[str] = []
+
+    async def plan(self, ctx: SessionContext, sid: str) -> MediaPlan:
+        # Read while the chat stands.
+        assert sid not in self._repo.deleted
+        self.planned.append(sid)
+        return MediaPlan(rows={"generated_images": [(f"img-{sid}", [])]})
+
+    async def apply(self, ctx: SessionContext, plan: MediaPlan) -> int:
+        self.applied += [i for i, _ in plan.rows["generated_images"]]
+        return 1
+
+
+async def test_the_sweep_takes_a_deleted_chats_media_and_spares_one_that_stayed() -> None:
+    repo = FakeRepo([("a", "archive"), ("kept", "delete"), ("gone", "delete")])
+    repo.kept.add("kept")
+    media = FakeMedia(repo)
+    await sweep_chat_retention(repo, CTX, media=media)  # type: ignore[arg-type]
+    assert media.planned == ["kept", "gone"]
+    assert media.applied == ["img-gone"]

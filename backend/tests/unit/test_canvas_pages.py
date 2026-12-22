@@ -75,7 +75,7 @@ class _Html:
 
 
 class _Router:
-    def __init__(self, model: str = "qwen3.8-flash-next", fails: bool = False) -> None:
+    def __init__(self, model: str = "qwen3.8-flash-next-gufo", fails: bool = False) -> None:
         self.model = model
         self.fails = fails
         self.calls: list[dict] = []

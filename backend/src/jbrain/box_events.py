@@ -89,25 +89,14 @@ LEDGER_REFUSAL = "ledger_refusal"
 JOB_REFUSED_NO_ROOM = "job_refused_no_room"
 
 # A background job failed for good because its prompt plus output overruns the cap of the
-# slot its task is pinned to on a pooled model (jbrain.llm.slot_roles). Same reason to be a
+# role its task runs as (jbrain.llm.slot_roles). Same reason to be a
 # row as the one above: it is the only trace the owner gets.
 JOB_TOO_LONG_FOR_SLOT = "job_too_long_for_slot"
-
-# The jerv prompt cache moving between a slot and disk (jbrain.llm.kv_prefix): a save is
-# rare (once per prefix change), a restore is the ~2 s that replaced a ~60 s prefill —
-# both owner-visible because the wait they explain lands on the owner's own turn.
-KV_PREFIX_SAVED = "kv_prefix_saved"
-KV_PREFIX_RESTORED = "kv_prefix_restored"
 
 # A local engine switch (jbrain.llm.engine_switch) reached its outcome — switched (`ok`), or
 # rolled back / failed (`failed`) with the reason. The owner's history and banner for a switch
 # that ran in the background while the GPU went quiet and then busy again.
 ENGINE_SWITCH = "engine_switch"
-
-# A request that pinned a slot (`id_slot`, a `/slots/{i}?action=` call) went out to an engine
-# that hands out its own sessions (Gufo). Expected never; the debug console counts these
-# (jbrain.llm.pin_audit).
-SLOT_PIN_ON_UNPINNED_ENGINE = "slot_pin_on_unpinned_engine"
 
 # How long rows are kept. The surface's widest window is fifteen minutes; a day gives the
 # debug console something to read back after the fact without the table ever mattering.

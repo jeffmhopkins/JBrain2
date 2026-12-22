@@ -1675,7 +1675,7 @@ steps below are what the hardening does and how to verify:
    updated from the PWA kept whatever a past host install wrote. Verify:
    ```bash
    systemctl is-active earlyoom && cat /etc/default/earlyoom
-   # EARLYOOM_ARGS="-r 60 -m 30 -m 20 -s 10 -s 5 --prefer ^llama-server$ --avoid ^(sshd|systemd|systemd-.*|dockerd|containerd|postgres|supervisor)$"
+   # EARLYOOM_ARGS="-r 60 -m 30 -m 20 -s 10 -s 5 --prefer ^[.]?gufo --avoid ^(sshd|systemd|systemd-.*|dockerd|containerd|postgres|supervisor)$"
    ```
    > **Why 30/20 and not the 10/5 this used to say.** earlyoom fires only when memory **and**
    > swap are both under their limits, and its `-m` reads **MemAvailable** — which counts page

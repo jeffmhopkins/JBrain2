@@ -1,5 +1,5 @@
 """Migration 0340 against real Postgres: a chat's retention and the owner's Never for past-chat
-search (docs/plans/CHAT_PANEL_TABS_PLAN.md W2).
+search (docs/archive/CHAT_PANEL_TABS_PLAN.md W2).
 
 Every chat starts forever, so the sweep touches only a policy the owner set; a Never ends what
 the chat was given and the database refuses a new ask, whatever the app does.
@@ -140,20 +140,14 @@ async def test_the_sweep_archives_or_deletes_only_what_ran_out(
     # A sub agent has no clock of its own, whatever its row says.
     await _policy(maker, owner, kid, 7, "archive", set_days_ago=40)
 
-    forgot: list[str] = []
-
-    async def forget(sid: str) -> None:
-        forgot.append(sid)
-
     # The worker's context, as the lifespan task runs it.
-    assert await sweep_chat_retention(repo, SYSTEM_CTX, forget) == (1, 1)
+    assert await sweep_chat_retention(repo, SYSTEM_CTX) == (1, 1)
     assert await _status(maker, owner, old) == "archived"
     assert await _status(maker, owner, fresh) == "active"
     assert await _status(maker, owner, doomed) is None
     assert await _status(maker, owner, kid) is None
-    assert forgot == [doomed]
     # An archived chat isn't archived again.
-    assert await sweep_chat_retention(repo, SYSTEM_CTX, forget) == (0, 0)
+    assert await sweep_chat_retention(repo, SYSTEM_CTX) == (0, 0)
 
 
 async def test_a_chat_kept_after_the_read_is_left_alone(

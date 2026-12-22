@@ -1,6 +1,6 @@
 # A chat's panel, tabbed: Artifacts, Settings, Sub agents
 
-> **Status:** In progress · **Last verified:** 2026-12-22 — W1, W2 and W3a built (the tabs, Settings, Sub agents, the inline past-chats approval, retention and *Never*, the Keep tag and the Kept shelf); W3b deletes the media a deleted chat made · **Waves:** W1✅ W2✅ W3a✅ W3b◻️
+> **Status:** Shipped 2026-12 · migrations 0340, 0343 · **Superseded-by:** — (the panel, retention, Keep and the Kept shelf are Living in `../reference/DESIGN.md`)
 
 Jeff (2026-12-21): "I don't like the search button. I think I want the swipe left artifact screen
 to actually be tabbed: artifacts, chat settings, (maybe something else). In chat settings we can
@@ -90,10 +90,21 @@ coordinator's pick of the two offered, 2026-12-22, easy to move later).
 - **The delete prompt:** the Settings tab's *Tap again to delete* says how many kept artifacts
   move to Kept, or suggests tagging one first.
 
-#### W3b — a deleted chat's media goes with it ◻️
+#### W3b — a deleted chat's media goes with it ✅
 
 Documents, reports, plans and uploads already go with their chat. Pictures, tracks and videos it
 made have rows of their own (`generated_images`, `generated_music`, `generated_videos`) that
-outlive it, and show in the Image gallery and Videos. W3b deletes the ones the chat made when the
-chat goes, unless kept, filed in the Music library, or shown in another chat, through
-`blob_refs` before any blob is unlinked.
+outlive it, and show in the Image gallery and Videos. `agent/chat_media.ChatMediaReaper` deletes
+the ones the chat and its crew made when the chat goes, unless tagged Keep, filed in the Music
+library, or shown in another chat's turns or on the Kept shelf. It reads its plan while the chat
+stands (the Keep tags and the crew go with it) and applies it only once the delete has
+succeeded, in the Delete route and the retention sweep alike. A running render is stopped first,
+a track's or video's JShare link goes as a one-off delete's does, and each blob is unlinked
+through `blob_refs.free_unreferenced`, so bytes anything else holds stay
+(`tests/integration/test_chat_media_pg.py`).
+
+- **Only from now on:** a chat deleted before W3b left its media behind, and nothing sweeps
+  those up (coordinator, 2026-12-22: deleting files for good needs the owner's word). That
+  leftover is carried in `ROADMAP.md`.
+- **The prompt:** `GET /api/sessions/{id}/delete-preview` gives the counts, and the armed Delete
+  says them: "1 kept artifact moves to Kept. 3 pictures and 1 track go with it for good."

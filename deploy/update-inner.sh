@@ -258,7 +258,7 @@ sdr_dvb_claimed() {
 # the 2026-08-19 livelock swap was 100% consumed for seven hours while MemAvailable held at
 # 29% — `-m 10` was never approached and this backstop never fired. Raising the memory limit
 # is safe because of that AND: swap is ~100% free on a healthy box, so `-s 10` gates it.
-EARLYOOM_ARGS_LINE='EARLYOOM_ARGS="-r 60 -m 30 -m 20 -s 10 -s 5 --prefer ^llama-server$ --avoid ^(sshd|systemd|systemd-.*|dockerd|containerd|postgres|supervisor)$"'
+EARLYOOM_ARGS_LINE='EARLYOOM_ARGS="-r 60 -m 30 -m 20 -s 10 -s 5 --prefer ^[.]?gufo --avoid ^(sshd|systemd|systemd-.*|dockerd|containerd|postgres|supervisor)$"'
 
 # Return the page cache to the kernel before a model load.
 #

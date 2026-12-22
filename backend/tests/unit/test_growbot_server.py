@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import concurrent.futures
 import html
 import http.client
 import importlib.util
 import json
+import math
 import os
 import re
 import socket
@@ -40,6 +42,7 @@ _PERSONA = "0b7c2f4e-1a2b-4c3d-8e9f-0a1b2c3d4e5f"
 _PHONE = "phone-" + "a" * 20
 _NEW_PHONE = "phone-" + "n" * 20
 _JPEG = b"\xff\xd8\xff\xe0face"
+_PNG_URL = "data:image/png;base64,iVBORw0KGgo="
 
 
 def authed_get(handler: BaseHTTPRequestHandler) -> bool:
@@ -88,6 +91,10 @@ class _Fake(BaseHTTPRequestHandler):
     cal_status = 200
     # The policy library: id -> the policy JSON the api serves.
     policies: dict[str, dict[str, Any]] = {}
+    # How long the api takes over a dream picture.
+    art_sleep = 0.0
+    # The model's text for a buffered chat completion.
+    llm_text = "hi"
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
         return None
@@ -194,6 +201,26 @@ class _Fake(BaseHTTPRequestHandler):
                 default = (200, {"version": 5, "checkpoint": "cp-1", "undo_s": 600})
             status, reply = _Fake.soul.get(self.path, default)
             self._reply(status, json.dumps(reply).encode())
+        elif self.path.startswith(("/internal/growbot/dream-art", "/internal/growbot/dreampic")):
+            if not authed:
+                self._reply(401, b"{}")
+                return
+            default: tuple[int, dict[str, Any]] = (200, {"kept": True})
+            # Every internal growbot route wants the phone named (growbot_dream_art.PhoneIn).
+            if json.loads(body or b"{}").get("phone") != _PHONE:
+                self._reply(401, b'{"detail":"unauthorized"}')
+                return
+            if self.path.endswith("/state"):
+                default = (200, {"on": True})
+            elif self.path.endswith("/get"):
+                default = (200, {"ld": 5, "png": _PNG_URL})
+            elif self.path.endswith("/dream-art"):
+                time.sleep(_Fake.art_sleep)
+                default = (200, {"dataUrl": _PNG_URL, "model": "flux", "usage": {"cost": 0}})
+                if json.loads(body).get("op") == "warm":
+                    default = (202, {"warm": "started"})
+            status, reply = _Fake.soul.get(self.path, default)
+            self._reply(status, json.dumps(reply).encode())
         elif self.path.startswith("/internal/growbot/memories/"):
             if not authed:
                 self._reply(401, b"{}")
@@ -248,7 +275,7 @@ class _Fake(BaseHTTPRequestHandler):
                 self.wfile.write(b"e\r\ndata: [DONE]\n\n\r\n0\r\n\r\n")
                 return
             time.sleep(_Fake.llm_sleep)
-            reply = {"choices": [{"message": {"content": "hi"}, "finish_reason": "stop"}]}
+            reply = {"choices": [{"message": {"content": _Fake.llm_text}, "finish_reason": "stop"}]}
             self._reply(200, json.dumps(reply).encode())
         elif self.path == "/v1/audio/transcriptions":
             if b'name="model"\r\n\r\nparakeet\r\n' in body:
@@ -353,6 +380,8 @@ def fake() -> Iterator[str]:
     _Fake.cals = {}
     _Fake.cal_status = 200
     _Fake.policies = {}
+    _Fake.art_sleep = 0.0
+    _Fake.llm_text = "hi"
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Fake)
     threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
@@ -3431,6 +3460,7 @@ def test_the_soul_routes_reach_the_api_as_this_phone(run: _Running) -> None:
     assert _soul_call(run, "GET", "/api/box/persona/state")[1] == {
         "version": 3,
         "wearing": "gb-abc123",
+        "da": 1,
         "persona": _PERSONA,
     }
     soul = {"soul_format": 3, "identity": "I am Sprout."}
@@ -4178,6 +4208,359 @@ def test_only_the_phone_holding_the_persona_reaches_its_dream(
     opened = {"op": "open", "persona": _PERSONA}
     assert _soul_call(run, "POST", "/api/box/dream", opened, cookie=other) == (200, {"ok": True})
     assert run.app._dreams == {}
+
+
+# --- dream pictures (apply.py DREAM_ART_PATCHES) -----------------------------------------------
+
+_SCRIPT = {
+    "part": "image",
+    "panorama": True,
+    "aspectRatio": "4:3",
+    "layout": "grid",
+    "script": {
+        "panels": [{"narration": "I flew."}, {"narration": "n" * 500}, 7],
+        "scene": ["sky", 3, "cat"],
+    },
+    "beats": ["a kite", "b" * 200, 9, "c", "d", "e"],
+}
+
+
+def _art_sent(path: str = "/internal/growbot/dream-art") -> list[dict[str, Any]]:
+    return [json.loads(s["body"]) for s in _Fake.seen if s["path"] == path]
+
+
+def test_a_dream_picture_is_painted_by_the_box_from_only_its_words(run: _Running) -> None:
+    # Nothing of the phone's own reaches the api: not its model or key, nor the box's own
+    # paint's longer deadline (U3).
+    asked = {**_SCRIPT, "model": "x", "key": "k", "later": True, "budget_s": 90}
+    got = _soul_call(run, "POST", "/api/dream-art", asked)
+    assert got == (200, {"dataUrl": _PNG_URL, "model": "flux", "usage": {"cost": 0}})
+    sent = _art_sent()[-1]
+    budget = sent.pop("budget_s")
+    assert 20 < budget <= 28
+    assert sent == {
+        "persona": _PERSONA,
+        "phone": _PHONE,
+        "op": "paint",
+        "beats": ["a kite", "b" * 120, "c", "d"],
+        "picture": "",
+        "narration": ["I flew.", "n" * 400],
+        "scene": "sky cat",
+        "aspect": "4:3",
+    }
+    assert (
+        _soul_call(run, "POST", "/api/dream-art", {"picture": "p" * 300, "aspectRatio": "x"})[0]
+        == 200
+    )
+    assert _art_sent()[-1]["picture"] == "p" * 120 and "aspect" not in _art_sent()[-1]
+
+
+def test_the_box_warms_its_painter_as_the_dream_is_written(run: _Running) -> None:
+    assert _soul_call(run, "POST", "/api/dream-art", {"op": "warm"}) == (202, {"warm": True})
+    assert _art_sent()[-1] == {"persona": _PERSONA, "phone": _PHONE, "op": "warm"}
+    _Fake.soul = {"/internal/growbot/dream-art": (503, {"detail": "busy"})}
+    assert _soul_call(run, "POST", "/api/dream-art", {"op": "warm"}) == (503, {"warm": False})
+
+
+@pytest.mark.parametrize(
+    ("status", "detail", "expect"),
+    [
+        (503, "busy", (503, "busy")),
+        (503, "no_room", (503, "no_room")),
+        (503, "off", (503, "off")),
+        (503, "other", (500, "broken")),
+        (504, "slow", (504, "slow")),
+        (500, "broken", (500, "broken")),
+        (409, "moved", (409, "moved")),
+        (404, "gone", (404, "gone")),
+        (401, "unauthorized", (500, "broken")),
+    ],
+)
+def test_a_refused_paint_is_told_to_the_stage_in_its_words(
+    run: _Running, status: int, detail: str, expect: tuple[int, str]
+) -> None:
+    _Fake.soul = {"/internal/growbot/dream-art": (status, {"detail": detail})}
+    assert _soul_call(run, "POST", "/api/dream-art", _SCRIPT) == (expect[0], {"error": expect[1]})
+
+
+def test_a_paint_that_is_not_a_picture_is_broken(run: _Running) -> None:
+    for reply in ({"dataUrl": "https://x/y.png"}, {"dataUrl": 7}, {}):
+        _Fake.soul = {"/internal/growbot/dream-art": (200, reply)}
+        assert _soul_call(run, "POST", "/api/dream-art", _SCRIPT) == (500, {"error": "broken"})
+
+
+def test_a_paint_the_api_never_answers_is_slow(
+    run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gb, "DREAM_ART_BUDGET_S", 0.2)
+    monkeypatch.setattr(gb, "DREAM_ART_PAINT_MIN_S", 0.05)
+    _Fake.art_sleep = 6.0
+    assert _soul_call(run, "POST", "/api/dream-art", _SCRIPT) == (504, {"error": "slow"})
+
+
+def test_a_paint_queued_behind_another_asks_only_for_what_is_left(
+    run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _Fake.art_sleep = 0.6
+
+    def two() -> tuple[int, Any]:
+        _Fake.seen = []
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            first = pool.submit(_soul_call, run, "POST", "/api/dream-art", _SCRIPT)
+            _until(lambda: len(_art_sent()) == 1)
+            second = pool.submit(_soul_call, run, "POST", "/api/dream-art", _SCRIPT)
+            assert first.result()[0] == 200
+            return second.result()
+
+    monkeypatch.setattr(gb, "DREAM_ART_PAINT_MIN_S", 0.1)
+    monkeypatch.setattr(gb, "DREAM_ART_BUDGET_S", 1.0)
+    assert two()[0] == 200
+    assert 0 < _art_sent()[1]["budget_s"] < 0.6
+    # Left too little to paint in, it is "not now" before it reaches the api: the wait was
+    # another dream's, which the stage's breaker must not count.
+    monkeypatch.setattr(gb, "DREAM_ART_PAINT_MIN_S", 0.5)
+    assert two() == (503, {"error": "busy"})
+    assert len(_art_sent()) == 1
+
+
+def test_a_paint_past_one_queued_is_busy_at_once(run: _Running) -> None:
+    _Fake.art_sleep = 0.8
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        first = pool.submit(_soul_call, run, "POST", "/api/dream-art", _SCRIPT)
+        _until(lambda: len(_art_sent()) == 1)
+        second = pool.submit(_soul_call, run, "POST", "/api/dream-art", _SCRIPT)
+        _until(lambda: run.app._painting == 2)
+        assert _soul_call(run, "POST", "/api/dream-art", _SCRIPT) == (503, {"error": "busy"})
+        assert first.result()[0] == second.result()[0] == 200
+    assert run.app._painting == 0
+
+
+def test_dream_pictures_are_only_for_a_persona_on_the_box(run: _Running) -> None:
+    g2 = run.cookie
+    assert _soul_call(run, "POST", "/api/dream-art", _SCRIPT, cookie=g2) == (503, {"error": "off"})
+    assert _soul_call(run, "GET", "/api/dream-art")[0] == 405
+    assert _soul_call(run, "POST", "/api/dream-art", ["no"])[0] == 400
+    assert _soul_call(run, "GET", "/api/box/dreampic", cookie=g2) == (204, None)
+    assert _art_sent() == []
+    cfg = json.loads(run.request("GET", "/api/config").read())
+    assert cfg["da"] == 0 and cfg["gu"] == 0 and cfg["updatedAt"] > 0
+    headers = {"Cookie": _persona_cookie(run)}
+    cfg = json.loads(run.request("GET", "/api/config", headers=headers, cookie=False).read())
+    assert cfg["da"] == 1
+    huge = json.dumps({**_SCRIPT, "beats": ["x" * 20_000]}).encode()
+    headers = {"Cookie": _persona_cookie(run), "Content-Type": "application/json"}
+    resp = run.request("POST", "/api/dream-art", huge, headers, cookie=False)
+    resp.read()
+    assert resp.status == 413
+
+
+def test_whether_the_box_paints_is_asked_once_a_minute(run: _Running) -> None:
+    _Fake.soul = {"/internal/growbot/dream-art/state": (200, {"on": False})}
+    for _ in range(3):
+        assert _soul_call(run, "GET", "/api/box/persona/state")[1]["da"] == 0
+    assert _art_sent("/internal/growbot/dream-art/state") == [
+        {"persona": _PERSONA, "phone": _PHONE}
+    ]
+    run.app._art_at = -math.inf
+    _Fake.soul = {"/internal/growbot/dream-art/state": (500, {})}
+    assert _soul_call(run, "GET", "/api/box/persona/state")[1]["da"] == 0
+    run.app._art_on, run.app._art_at = True, -math.inf
+    # A failed ask keeps the last word.
+    assert _soul_call(run, "GET", "/api/box/persona/state")[1]["da"] == 1
+
+
+def test_the_newest_dream_picture_is_kept_with_the_persona(run: _Running) -> None:
+    assert _soul_call(run, "GET", "/api/box/dreampic") == (200, {"ld": 5, "png": _PNG_URL})
+    kept = {"persona": _PERSONA, "ld": 9, "png": _PNG_URL}
+    assert _soul_call(run, "POST", "/api/box/dreampic", kept) == (200, {"kept": True})
+    assert _art_sent("/internal/growbot/dreampic")[-1] == {
+        "persona": _PERSONA,
+        "phone": _PHONE,
+        "ld": 9,
+        "png": _PNG_URL,
+    }
+    for bad in (
+        {**kept, "ld": True},
+        {**kept, "ld": "9"},
+        {**kept, "png": 3},
+        {**kept, "png": "x" * 70_000},
+        ["x"],
+    ):
+        assert _soul_call(run, "POST", "/api/box/dreampic", bad)[0] == 400
+    assert _soul_call(run, "POST", "/api/box/dreampic", {**kept, "persona": "x"}) == (
+        409,
+        {"error": "other"},
+    )
+    assert _soul_call(run, "DELETE", "/api/box/dreampic")[0] == 405
+    for status, expect in ((409, 409), (404, 404), (400, 400), (500, 503)):
+        _Fake.soul = {"/internal/growbot/dreampic": (status, {"detail": "x"})}
+        assert _soul_call(run, "POST", "/api/box/dreampic", kept)[0] == expect
+
+
+# --- pictures for the dreams the box dreams (plan U3) --------------------------------------------
+
+_PAINTED_DREAM = {
+    "dream_say": "I flew. I met a cat. We sat.",
+    "pictures": ["a kite", "a cat", " ", "me on a hill", "a fifth"],
+    "scene": ["sky", "cat"],
+}
+
+
+def _later_painted(run: _Running, **extra: Any) -> tuple[int, Any]:
+    body = {"op": "later", "persona": _PERSONA, "print": "h1234", "body": _DREAM_BODY}
+    return _soul_call(run, "POST", "/api/box/dream", {**body, "pw": 128, "ph": 96, **extra})
+
+
+def test_a_dream_the_box_dreamt_comes_with_its_picture(
+    run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gb, "DREAM_LATER_S", 0.0)
+    _Fake.llm_text = "```json\n" + json.dumps(_PAINTED_DREAM) + "\n```"
+    assert _later_painted(run) == (200, {"ok": True})
+    _until(lambda: len(_art_sent()) == 1)
+    sent = _art_sent()[-1]
+    assert sent == {
+        "persona": _PERSONA,
+        "phone": _PHONE,
+        "op": "paint",
+        "later": True,
+        "budget_s": gb.DREAM_ART_LATER_BUDGET_S,
+        "narration": ["I flew. I met a cat. We sat."],
+        "scene": "sky cat",
+        "beats": ["a kite", "a cat", "me on a hill", "a fifth"],
+        "aspect": "9:16",
+    }
+    _until(lambda: run.app._dreams[_PERSONA].pic != "")
+    got = _open(run)[1]
+    assert got["pic"] == _PNG_URL and got["shape"] == {"grid": True, "n": 4, "aspect": "9:16"}
+    assert got["raw"] == _Fake.llm_text and run.app._dreams == {}
+
+
+def test_a_dream_with_fewer_pictures_is_one_painting_at_the_stages_aspect(
+    run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert gb.pick_art_aspect(1, 128, 96) == "3:2"
+    assert gb.pick_art_aspect(6, 128, 96) == "21:9"
+    assert gb.pick_art_aspect(1, 64, 200) == "9:16"
+    monkeypatch.setattr(gb, "DREAM_LATER_S", 0.0)
+    _Fake.llm_text = json.dumps(
+        {"dream_say": "I flew.", "pictures": ["a kite", "a cat"], "scene": "sky,cat"}
+    )
+    _later_painted(run)
+    _until(lambda: len(_art_sent()) == 1)
+    sent = _art_sent()[-1]
+    assert sent["picture"] == "a kite" and "beats" not in sent and sent["scene"] == "sky cat"
+    _until(lambda: run.app._dreams[_PERSONA].pic != "")
+    assert _open(run)[1]["shape"] == {"grid": False, "n": 2, "aspect": "21:9"}
+
+
+@pytest.mark.parametrize(
+    ("text", "extra"),
+    [
+        ("hi", {}),
+        (json.dumps({"dream_say": "I flew.", "scene": "sky"}), {}),
+        (json.dumps({"pictures": [" ", 3]}), {}),
+        (json.dumps({"pictures": "a kite"}), {}),
+        ("{not json}", {}),
+        (json.dumps(["a kite"]), {}),
+        (json.dumps(_PAINTED_DREAM), {"pw": 4}),
+        (json.dumps(_PAINTED_DREAM), {"pw": None, "ph": None}),
+    ],
+)
+def test_a_dream_with_nothing_to_paint_lands_its_words_alone(
+    run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch, text: str, extra: dict
+) -> None:
+    monkeypatch.setattr(gb, "DREAM_LATER_S", 0.0)
+    _Fake.llm_text = text
+    _later_painted(run, **extra)
+    _until(lambda: _PERSONA in run.app._dreams and run.app._dreams[_PERSONA].state == "ready")
+    assert _open(run) == (200, {"ok": True, "raw": text, "print": "h1234"})
+    assert _art_sent() == []
+
+
+def test_the_box_does_not_paint_when_it_cannot(
+    run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gb, "DREAM_LATER_S", 0.0)
+    _Fake.llm_text = json.dumps(_PAINTED_DREAM)
+    _Fake.soul = {"/internal/growbot/dream-art/state": (200, {"on": False})}
+    _later_painted(run)
+    _until(lambda: _PERSONA in run.app._dreams and run.app._dreams[_PERSONA].state == "ready")
+    _until(lambda: run.app._dreams[_PERSONA].paint.done())
+    assert "pic" not in _open(run)[1] and _art_sent() == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [(503, {"detail": "busy"}), (409, {"detail": "moved"}), (500, {}), (200, {"dataUrl": "x"})],
+)
+def test_a_failed_paint_still_lands_the_dream(
+    run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch, reply: tuple
+) -> None:
+    """A persona moved since the hand-over is the api's 409: nothing is painted, and the open
+    (which the api refuses for that phone anyway) gets the words alone."""
+    monkeypatch.setattr(gb, "DREAM_LATER_S", 0.0)
+    _Fake.llm_text = json.dumps(_PAINTED_DREAM)
+    _Fake.soul = {"/internal/growbot/dream-art": reply}
+    _later_painted(run)
+    _until(lambda: len(_art_sent()) == 1)
+    _until(lambda: run.app._dreams[_PERSONA].paint.done())
+    got = _open(run)[1]
+    assert got["raw"] == _Fake.llm_text and "pic" not in got
+
+
+def test_an_open_during_the_paint_takes_the_words_in_time(
+    run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gb, "DREAM_LATER_S", 0.0)
+    monkeypatch.setattr(gb, "DREAM_PIC_WAIT_S", 0.3)
+    _Fake.llm_text = json.dumps(_PAINTED_DREAM)
+    _Fake.art_sleep = 2.0
+    _later_painted(run)
+    _until(lambda: len(_art_sent()) == 1)
+    start = time.monotonic()
+    got = _open(run)[1]
+    assert time.monotonic() - start < 1.5
+    assert got["raw"] == _Fake.llm_text and "pic" not in got
+    assert run.app._dreams == {}
+    # A paint that ends within the wait lands with its words.
+    monkeypatch.setattr(gb, "DREAM_PIC_WAIT_S", 3.0)
+    _Fake.art_sleep = 0.3
+    time.sleep(2.0)
+    _Fake.seen = []
+    _later_painted(run)
+    _until(lambda: len(_art_sent()) == 1)
+    assert _open(run)[1]["pic"] == _PNG_URL
+
+
+def test_a_paint_that_throws_still_lands_the_dream(
+    run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*args: Any) -> Any:
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(gb, "DREAM_LATER_S", 0.0)
+    monkeypatch.setattr(gb, "later_ask", boom)
+    _Fake.llm_text = json.dumps(_PAINTED_DREAM)
+    _later_painted(run)
+    _until(lambda: _PERSONA in run.app._dreams and run.app._dreams[_PERSONA].state == "ready")
+    _until(lambda: run.app._dreams[_PERSONA].paint.done())
+    assert _open(run) == (200, {"ok": True, "raw": _Fake.llm_text, "print": "h1234"})
+
+
+def test_a_new_hand_over_calls_off_the_last_ones_paint(
+    run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gb, "DREAM_LATER_S", 0.0)
+    _Fake.llm_text = json.dumps(_PAINTED_DREAM)
+    _Fake.art_sleep = 1.0
+    _later_painted(run)
+    _until(lambda: len(_art_sent()) == 1)
+    first = run.app._dreams[_PERSONA]
+    monkeypatch.setattr(gb, "DREAM_LATER_S", 60.0)
+    _later_painted(run)
+    _until(lambda: first.paint.done())
+    assert first.paint.cancelled() and first.pic == ""
 
 
 # --- the body test's log (growbot-bodytest.js) ---------------------------------------------------

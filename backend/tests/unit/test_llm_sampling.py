@@ -13,8 +13,6 @@ from jbrain.llm import local_catalog, model_sampling
 from jbrain.llm.openai_compat import REASONING_BUDGET_MESSAGE, OpenAiCompatClient
 from jbrain.llm.types import Sampling
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
-
 # --- the Sampling value object ---------------------------------------------
 
 
@@ -66,39 +64,28 @@ def test_from_mapping_rejects_non_numeric_and_bool() -> None:
 # --- the recommended-value registry ----------------------------------------
 
 
-def test_every_local_model_carries_recommended_sampling() -> None:
-    # The whole point: no catalog model is left at the engine default. Each entry pins
-    # at least a temperature (its card's headline knob).
+def test_every_served_local_model_carries_recommended_sampling() -> None:
+    # The whole point: no served catalog model is left at the engine default. Each entry pins
+    # at least a temperature (its card's headline knob). The q8e base only holds files.
     for m in local_catalog.CATALOG:
+        if not m.serves:
+            continue
         assert not m.sampling.is_empty, f"{m.id} has no recommended sampling"
         assert m.sampling.temperature is not None, f"{m.id} pins no temperature"
 
 
-def test_gpt_oss_disables_min_p_the_llama_default_would_wrongly_prune() -> None:
-    # OpenAI says sample from the full distribution; llama.cpp's default min_p 0.1 would
-    # fight that. The recommended bundle sets min_p 0.0 (and top_k 0) explicitly.
-    s = model_sampling.default_sampling("local", "gpt-oss-120b", "high")
-    assert s.temperature == 1.0 and s.top_p == 1.0 and s.top_k == 0 and s.min_p == 0.0
-
-
 def test_hybrid_reasoner_picks_thinking_vs_non_thinking_by_effort() -> None:
-    # Qwen3.8 is hybrid: its card splits sampling by mode. "none" (thinking off) → the
-    # Instruct row (temp 0.7, presence_penalty 1.5); a level or None (thinking on) → the
-    # thinking row (temp 1.0, no presence penalty).
-    off = model_sampling.default_sampling("local", "qwen3.8-27b", "none")
-    on_level = model_sampling.default_sampling("local", "qwen3.8-27b", "high")
-    on_default = model_sampling.default_sampling("local", "qwen3.8-27b", None)
-    assert off.temperature == 0.7 and off.presence_penalty == 1.5
+    # Flash-Next is hybrid: its card splits sampling by mode. "none" (thinking off) → the
+    # Instruct row; a level or None (thinking on) → the thinking row (no presence penalty).
+    flash = local_catalog.GUFO_FLASH_NEXT_ID
+    off = model_sampling.default_sampling("local", flash, "none")
+    on_level = model_sampling.default_sampling("local", flash, "high")
+    on_default = model_sampling.default_sampling("local", flash, None)
+    assert off.presence_penalty == 1.5
     assert on_level.temperature == 1.0 and on_level.presence_penalty is None
+    assert off != on_level
     # None (medium bucket) still means thinking-on for a hybrid — its native default.
     assert on_default == on_level
-
-
-def test_unified_reasoner_ignores_effort() -> None:
-    # Nemotron's card is unified (no split) — same values whether thinking is on or off.
-    a = model_sampling.default_sampling("local", "nemotron-3.5-lightning-30b", "none")
-    b = model_sampling.default_sampling("local", "nemotron-3.5-lightning-30b", "high")
-    assert a == b == Sampling(temperature=1.0, top_p=0.95, top_k=0, min_p=0.0)
 
 
 def test_unknown_model_returns_empty() -> None:

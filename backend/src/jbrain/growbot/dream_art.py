@@ -51,6 +51,10 @@ SCENE_MAX = 120
 # Under the stage's 30 s fetch, and the most a paint waits for a warm or another render.
 BUDGET_MAX_S = 28.0
 LOCK_WAIT_MAX_S = 20.0
+# A dream the box dreamt after a visit (plan U3) is painted with nobody watching a stage, and
+# always cold (an hour past keep-warm, no warm-up ran): its own deadline covers a cold load.
+BUDGET_LATER_MAX_S = 90.0
+LOCK_WAIT_LATER_MAX_S = 30.0
 # The least a paint keeps for the render itself: its lock wait ends this much before its budget
 # does, so a core that never frees answers "busy" (not counted) rather than "slow" (counted).
 PAINT_MIN_S = 4.0
@@ -236,14 +240,24 @@ class DreamArt:
         except Exception:  # noqa: BLE001 — a warm is a convenience; the paint says what failed
             log.warning("growbot.dream_art.warm_failed", exc_info=True)
 
-    async def paint(self, ask: Ask, *, face: str, kid: bool, budget_s: float) -> bytes:
+    async def paint(
+        self,
+        ask: Ask,
+        *,
+        face: str,
+        kid: bool,
+        budget_s: float,
+        later: bool = False,
+        resolution: str = RESOLUTION,
+    ) -> bytes:
         """The picture's PNG, or Refused. The whole paint, waits included, runs inside
         `budget_s`: past it the render is cancelled, which interrupts ComfyUI, so no picture
         keeps painting after the stage has given up."""
         render = self.render
         if render is None or not self.on():
             raise Refused("off")
-        budget = max(0.0, min(budget_s, BUDGET_MAX_S))
+        budget = max(0.0, min(budget_s, BUDGET_LATER_MAX_S if later else BUDGET_MAX_S))
+        wait_max = LOCK_WAIT_LATER_MAX_S if later else LOCK_WAIT_MAX_S
         prompt, aspect = build_prompt(ask, face=face, kid=kid)
         loop = asyncio.get_running_loop()
         start = loop.time()
@@ -263,9 +277,9 @@ class DreamArt:
                 png, _spec, _stats = await render.render_generate(
                     prompt=prompt,
                     aspect=aspect,
-                    resolution=RESOLUTION,
+                    resolution=resolution,
                     model=GEN_MODEL,
-                    lock_wait_s=max(0.0, min(LOCK_WAIT_MAX_S, left - PAINT_MIN_S)),
+                    lock_wait_s=max(0.0, min(wait_max, left - PAINT_MIN_S)),
                 )
         except TimeoutError:
             raise Refused("slow") from None
@@ -283,6 +297,8 @@ class DreamArt:
             "growbot.dream_art.painted",
             grid=ask.grid,
             aspect=aspect,
+            later=later,
+            resolution=resolution,
             seconds=round(loop.time() - start, 1),
         )
         return png

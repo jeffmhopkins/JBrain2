@@ -107,9 +107,6 @@ class CoderSession:
     # When this session's recent re-encodes started (monotonic): a budget per minute, so
     # one session cannot hold the supervisor's two decoders for every other one.
     reencodes: deque[float] = field(default_factory=deque)
-    # The subagent children (OpenCode session ids) holding this session's subagent slot
-    # keys, by key index, least recently used first (llm_route's `slot_key`).
-    sub_keys: OrderedDict[str, int] = field(default_factory=OrderedDict)
 
 
 # The usage list is for a report, not an audit: a runaway session must not grow it forever.

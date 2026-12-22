@@ -165,15 +165,8 @@ _TEMPLATES = {
     "/internal/growbot/robots/gb-x/cal": "/internal/growbot/robots/{code}/cal",
     f"/internal/growbot/policies/{_POLICY}": "/internal/growbot/policies/{pid}",
 }
-# Keep their own HMAC bearers (api/llm_internal.py, tested in test_llm_internal.py).
-_OWN_BEARER = {
-    "/internal/llm/regen-gateway-config",
-    "/internal/llm/slots/place",
-    "/internal/llm/slots/release",
-    "/internal/llm/slots/erased",
-    "/internal/llm/slots/renew",
-    "/internal/llm/slots/view",
-}
+# Keeps its own HMAC bearer (api/llm_internal.py, tested in test_llm_internal.py).
+_OWN_BEARER = {"/internal/llm/regen-gateway-config"}
 
 
 class _YesBodyRepo:

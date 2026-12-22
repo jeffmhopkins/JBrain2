@@ -6,7 +6,6 @@ import json
 from typing import Any
 
 import httpx
-import pytest
 
 from jbrain.llm import (
     AssistantMessage,
@@ -21,10 +20,9 @@ from jbrain.llm import (
     ToolResult,
     ToolResultMessage,
     UserMessage,
+    local_catalog,
 )
 from tests.unit.streamed import whole_answer
-
-pytestmark = pytest.mark.usefixtures("legacy_models")
 
 SEARCH = LlmTool(name="search", description="find", input_schema={"type": "object"})
 
@@ -149,7 +147,7 @@ async def test_complete_captures_reasoning_content() -> None:
         provider="local",
         transport=httpx.MockTransport(lambda _req: whole_answer(body)),
     )
-    res = await client.complete(model="qwen3.5-0.8b", system="s", user_text="u")
+    res = await client.complete(model=local_catalog.GUFO_QWEN4_ID, system="s", user_text="u")
     assert res.text == "Giraffe Height Facts"
     assert res.reasoning == "the title should name the topic…"
 
@@ -176,22 +174,10 @@ async def test_hybrid_qwen_maps_none_to_enable_thinking_false() -> None:
     # "none" is the real "reasoning off": enable_thinking=false, and no reasoning_effort
     # (which the Qwen template would ignore).
     captured, client = _capturing_client()
-    await client.complete(model="qwen3.5-0.8b", system="s", user_text="u", reasoning_effort="none")
-    assert captured["payload"]["chat_template_kwargs"] == {"enable_thinking": False}
-    assert "reasoning_effort" not in captured["payload"]
-
-
-async def test_hybrid_qwen_maps_a_level_to_enable_thinking_true() -> None:
-    # A 3.5/3.6-era hybrid has no granular effort: any non-"none" level just leaves thinking
-    # on, and no reasoning_effort is sent (that template genuinely ignores it).
-    captured, client = _capturing_client()
-    await client.converse(
-        model="qwen3.5-4b",
-        system="s",
-        messages=[UserMessage(text="u")],
-        reasoning_effort="low",
+    await client.complete(
+        model=local_catalog.GUFO_QWEN4_ID, system="s", user_text="u", reasoning_effort="none"
     )
-    assert captured["payload"]["chat_template_kwargs"] == {"enable_thinking": True}
+    assert captured["payload"]["chat_template_kwargs"] == {"enable_thinking": False}
     assert "reasoning_effort" not in captured["payload"]
 
 
@@ -203,7 +189,7 @@ async def test_qwen38_hybrid_also_sends_a_mapped_effort_level() -> None:
     # toggle. It stays a template kwarg: the top-level field is still ignored.
     captured, client = _capturing_client()
     await client.converse(
-        model="qwen3.8-27b-q4",
+        model=local_catalog.GUFO_FLASH_NEXT_ID,
         system="s",
         messages=[UserMessage(text="u")],
         reasoning_effort="low",
@@ -211,6 +197,8 @@ async def test_qwen38_hybrid_also_sends_a_mapped_effort_level() -> None:
     assert captured["payload"]["chat_template_kwargs"] == {
         "enable_thinking": True,
         "reasoning_effort": "low",
+        # Flash-Next preserves its reasoning, and says so on every turn.
+        "preserve_thinking": True,
     }
     assert "reasoning_effort" not in captured["payload"]
 
@@ -221,7 +209,7 @@ async def test_qwen38_hybrid_maps_our_top_level_onto_the_cards_xhigh() -> None:
     # back to the default, silently undoing the fix.
     captured, client = _capturing_client()
     await client.complete(
-        model="qwen3.8-27b-q4", system="s", user_text="u", reasoning_effort="high"
+        model=local_catalog.GUFO_FLASH_NEXT_ID, system="s", user_text="u", reasoning_effort="high"
     )
     assert captured["payload"]["chat_template_kwargs"]["reasoning_effort"] == "xhigh"
 
@@ -230,10 +218,12 @@ async def test_qwen4_runs_our_high_at_its_default_high_not_xhigh() -> None:
     # Qwen4 offers two thinking levels. A stored or per-call "high" (from before, or the chat
     # sheet of an old client) sends the toggle alone, so the template's high applies.
     captured, client = _capturing_client()
-    await client.complete(model="qwen4-35b-a3b", system="s", user_text="u", reasoning_effort="high")
+    await client.complete(
+        model=local_catalog.GUFO_QWEN4_ID, system="s", user_text="u", reasoning_effort="high"
+    )
     assert captured["payload"]["chat_template_kwargs"] == {"enable_thinking": True}
     await client.complete(
-        model="qwen4-35b-a3b", system="s", user_text="u", reasoning_effort="medium"
+        model=local_catalog.GUFO_QWEN4_ID, system="s", user_text="u", reasoning_effort="medium"
     )
     assert captured["payload"]["chat_template_kwargs"]["reasoning_effort"] == "high"
 
@@ -243,40 +233,21 @@ async def test_qwen38_hybrid_sends_no_level_when_thinking_is_off() -> None:
     # one alongside enable_thinking=false would be contradictory.
     captured, client = _capturing_client()
     await client.complete(
-        model="qwen3.8-27b-q4", system="s", user_text="u", reasoning_effort="none"
+        model=local_catalog.GUFO_FLASH_NEXT_ID, system="s", user_text="u", reasoning_effort="none"
     )
     assert captured["payload"]["chat_template_kwargs"] == {"enable_thinking": False}
 
 
-async def test_harmony_local_reasoner_sends_a_level_verbatim() -> None:
-    # gpt-oss reads the effort level directly from the harmony template — no template kwarg.
+async def test_an_off_catalog_model_gets_its_none_verbatim() -> None:
+    # Off the catalog there is no template to translate for, so "none" rides as sent.
     captured, client = _capturing_client()
-    await client.complete(model="gpt-oss-120b", system="s", user_text="u", reasoning_effort="high")
-    assert captured["payload"]["reasoning_effort"] == "high"
-    assert "chat_template_kwargs" not in captured["payload"]
-
-
-async def test_gpt_oss_maps_none_to_low_because_harmony_has_no_off() -> None:
-    # gpt-oss's harmony template has no true "none": llama.cpp turns "none" into
-    # enable_thinking=false + an erased effort, which the template defaults to MEDIUM — so a
-    # bare "none" would silently run medium. Sending "low" (its floor) makes the pick real.
-    captured, client = _capturing_client()
-    await client.complete(model="gpt-oss-120b", system="s", user_text="u", reasoning_effort="none")
-    assert captured["payload"]["reasoning_effort"] == "low"
-    assert "chat_template_kwargs" not in captured["payload"]
-
-
-async def test_glm_keeps_its_genuine_none() -> None:
-    # GLM (no `no_reasoning_off`) has a real off switch its own template honors, so "none"
-    # rides verbatim rather than being floored to "low".
-    captured, client = _capturing_client()
-    await client.complete(model="glm-4.5-air", system="s", user_text="u", reasoning_effort="none")
+    await client.complete(model="another-model", system="s", user_text="u", reasoning_effort="none")
     assert captured["payload"]["reasoning_effort"] == "none"
 
 
 # --- Preserved thinking, every turn ---------------------------------------------------
 
-FLASH = "qwen3.8-flash-next"
+FLASH = local_catalog.GUFO_FLASH_NEXT_ID
 _CALL = ToolCall(id="c1", name="search", arguments={"q": "x"})
 
 
@@ -325,10 +296,11 @@ async def test_the_router_decides_replay_but_the_template_kwarg_always_rides() -
 
 
 async def test_another_models_thinking_is_never_replayed() -> None:
-    # A mid-turn engine switch: the steps were thought by gpt-oss, the next round is Flash-Next.
+    # A mid-turn engine switch: the steps were thought by another
+    # model, the next round is Flash-Next.
     captured, client = _capturing_client()
     await client.converse(
-        model=FLASH, system="s", messages=_two_turns("gpt-oss-120b"), replay_reasoning=True
+        model=FLASH, system="s", messages=_two_turns("another-model"), replay_reasoning=True
     )
     assert all("reasoning_content" not in e for e in _assistant_entries(captured["payload"]))
 
@@ -383,9 +355,9 @@ async def test_a_step_with_no_trace_sends_no_reasoning_field() -> None:
 
 
 async def test_a_non_preserving_local_model_gets_no_reasoning_back() -> None:
-    # Qwen3.8-27B shares the family but its served template is not shown to preserve
-    # reasoning, so it keeps the pre-existing wire shape exactly — even if asked to replay.
-    for model in ("qwen3.8-27b-q4", "gpt-oss-120b", "not-in-the-catalog"):
+    # Off the catalog nothing shows the template preserves reasoning, so the wire keeps the
+    # plain shape exactly — even if asked to replay.
+    for model in ("another-model", "not-in-the-catalog"):
         captured, client = _capturing_client()
         await client.converse(
             model=model, system="s", messages=_two_turns(model), replay_reasoning=True

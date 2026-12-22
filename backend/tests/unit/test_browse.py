@@ -42,8 +42,6 @@ from tests.unit.browse_fakes import (
 )
 from tests.unit.streamed import whole_answer
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
 _ACTIONS_DIR = Path(browse.__file__).parent / "browse_actions"
 
 
@@ -252,7 +250,7 @@ async def test_a_run_can_override_the_step_thinking_cap() -> None:
     local = OpenAiCompatClient(
         "http://gateway:8080/v1", "", provider="local", transport=httpx.MockTransport(reply)
     )
-    router = LlmRouter({"local": local}, {"browse.step": ("local", "qwen3.8-flash-next")})
+    router = LlmRouter({"local": local}, {"browse.step": ("local", "qwen3.8-flash-next-gufo")})
     mcp = McpHttpClient("http://browser:8931/mcp", transport=FakeBrowser().transport())
     await BrowseAgent(router, mcp, loop="b1").run(GOAL, TITUSVILLE, reasoning_budget=0)
     step = sent[0]
@@ -285,7 +283,7 @@ async def test_the_extraction_runs_in_the_browse_slot_with_thinking_off_on_flash
     local = OpenAiCompatClient(
         "http://gateway:8080/v1", "", provider="local", transport=httpx.MockTransport(reply)
     )
-    router = LlmRouter({"local": local}, {"browse.step": ("local", "qwen3.8-flash-next")})
+    router = LlmRouter({"local": local}, {"browse.step": ("local", "qwen3.8-flash-next-gufo")})
     browser = FakeBrowser()
     mcp = McpHttpClient("http://browser:8931/mcp", transport=browser.transport())
     run = await BrowseAgent(router, mcp, loop="b1").run(GOAL, TITUSVILLE)

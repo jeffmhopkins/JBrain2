@@ -46,7 +46,7 @@ const METRICS: OpsMetrics = {
   gpu_busy_percent: 41,
   apu_power_w: 28.5,
   fan_rpm: { "CPU fan": 2100, "System fan": 1850 },
-  // The 120B's weights live in GTT (33 GB), so its llama-server RSS is small.
+  // Qwen4's weights live in GTT (33 GB), so Gufo's own RSS is small.
   gpu_mem: {
     gtt_used_bytes: 33 * 2 ** 30,
     gtt_total_bytes: 120 * 2 ** 30,
@@ -61,10 +61,10 @@ const METRICS: OpsMetrics = {
   containers: [{ service: "api", mem_bytes: 87 * 2 ** 20 }],
   processes: [
     {
-      service: "local-llm",
+      service: "gufo",
       pid: 101,
       rss_bytes: 1.3 * 2 ** 30,
-      command: "llama-server --model /models/gpt-oss-120b/x.gguf",
+      command: "gufo serve --port 9000 llm --model /models/qwen4-35b-a3b-q8e/x.gguf",
     },
     { service: "api", pid: 401, rss_bytes: 87 * 2 ** 20, command: "uvicorn jbrain.main:app" },
   ],
@@ -485,7 +485,7 @@ describe("OpsScreen", () => {
     // An older supervisor sends no CPU reading: no CPU tile, rather than a 0%.
     expect(vitals).not.toHaveTextContent(/CPU/);
     expect(screen.getAllByRole("button", { name: "Update" })).toHaveLength(1);
-    // The owner settled on Flash-Next: the update's engine switches are gone from the PWA.
+    // Gufo is the only engine: the retired llama.cpp rebuild switches are gone from the PWA.
     expect(screen.queryByRole("switch", { name: /Track newest llama.cpp/ })).toBeNull();
     expect(screen.queryByRole("switch", { name: /Fast Qwen loads/ })).toBeNull();
     expect(screen.queryByRole("group", { name: "Local engine" })).toBeNull();
@@ -797,6 +797,9 @@ describe("OpsScreen", () => {
     await openTile("Memory");
     expect(await screen.findByText(/reclaimable cache/)).toBeInTheDocument();
     expect(screen.getAllByText(/available/).length).toBeGreaterThan(0);
+    // An engine process is named by its own binary, with its model's folder beside it.
+    expect(screen.getAllByText("gufo · qwen4-35b-a3b-q8e").length).toBeGreaterThan(0);
+    expect(screen.queryByText("llama-server")).toBeNull();
   });
 
   it("the Storage page holds the database, disk and fans that left the vitals", async () => {
@@ -1006,64 +1009,6 @@ describe("OpsScreen", () => {
     expect(await screen.findByText("integrate_note")).toBeInTheDocument();
   });
 
-  it("the Engine page lets the owner turn the chat cache off and set its disk budget", async () => {
-    // FLASH_NEXT_ENGINE_PLAN F4: both knobs live in the PWA, never in a host file.
-    const puts: unknown[] = [];
-    serve((path, init) => {
-      if (path.endsWith("/api/settings") && init?.method === "PUT") {
-        puts.push(JSON.parse(String(init.body)));
-        return json({});
-      }
-      if (path.endsWith("/api/settings")) {
-        return json({
-          llm_kv_conversation_cache: true,
-          llm_kv_prefix_budget_gb: 40,
-          llm_kv_restore_gate: "failed",
-        });
-      }
-      return null;
-    });
-
-    render(<OpsScreen />);
-    await openTile("Engine");
-
-    const toggle = await screen.findByRole("switch", { name: /Keep chats on disk/ });
-    await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
-    // The privacy scope and the restore gate are said where the switch is.
-    expect(screen.getByText(/Brain chats never leave the database/)).toBeInTheDocument();
-    expect(screen.getAllByText(/slot check failed/).length).toBeGreaterThan(0);
-    fireEvent.click(toggle);
-    await waitFor(() => expect(puts).toEqual([{ llm_kv_conversation_cache: false }]));
-
-    const budget = screen.getByRole("combobox", { name: "Prompt cache disk budget" });
-    await waitFor(() => expect(budget).toHaveValue("40"));
-    fireEvent.change(budget, { target: { value: "80" } });
-    await waitFor(() =>
-      expect(puts).toEqual([{ llm_kv_conversation_cache: false }, { llm_kv_prefix_budget_gb: 80 }]),
-    );
-    expect(budget).toHaveValue("80");
-  });
-
-  it("shows a stored budget outside the presets and puts it back on a refusal", async () => {
-    serve((path, init) => {
-      if (path.endsWith("/api/settings") && init?.method === "PUT") {
-        return new Response(null, { status: 500 });
-      }
-      if (path.endsWith("/api/settings")) {
-        return json({ llm_kv_conversation_cache: true, llm_kv_prefix_budget_gb: 33 });
-      }
-      return null;
-    });
-
-    render(<OpsScreen />);
-    await openTile("Engine");
-
-    const budget = await screen.findByRole("combobox", { name: "Prompt cache disk budget" });
-    await waitFor(() => expect(budget).toHaveValue("33"));
-    fireEvent.change(budget, { target: { value: "120" } });
-    await waitFor(() => expect(budget).toHaveValue("33"));
-  });
-
   it("turns the Host tile red when a setting is wrong, and explains it on its page", async () => {
     // A health panel nobody opens is not a health panel. The setting that cost a freeze was
     // invisible for weeks; a quiet tile would have kept it that way.
@@ -1133,6 +1078,10 @@ describe("OpsScreen engine", () => {
     await openTile("Engine");
     expect(await screen.findByText("Gufo · Qwen4 35B-A3B · 2M · q8_0")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Local engine" })).toBeNull();
+    // Keep chats on disk and the disk budget sized the retired engines' slot files; Gufo's own
+    // disk tier is fixed per model, so the page offers neither.
+    expect(screen.queryByRole("switch", { name: /Keep chats on disk/ })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Prompt cache disk budget" })).toBeNull();
   });
 
   it("the engine banner's Details lands on the Engine page", async () => {

@@ -12,7 +12,7 @@
 # (local_catalog.RETIRED_IDS) still present on the box, and any hidden weights base no
 # installed or queued model reads (local_catalog.orphaned_bases) — so retiring a model from the
 # catalog uninstalls + prunes it on the next update, no shell needed (CLAUDE.md #10).
-# Then: downloads any missing weights, re-stamps llama-swap.yaml, rewrites only
+# Then: downloads any missing weights, re-stamps llama-swap.gufo.yaml, rewrites only
 # LOCAL_MODELS in .env (every other line — the GPU GIDs, the gateway URL — is
 # preserved, which is WHY this does not re-run the host setup script in the
 # bash-less, GPU-less updater), restarts the gateway + api, and clears the queue.
@@ -29,24 +29,18 @@ set -eu
 
 say() { printf '\n[local-llm] %s\n' "$*"; }
 
-# Hand the prompt-cache folders back to the api. This script renders configs as root, and the
-# render creates `.kvslots/<model>` for every model it lists, so a model installed from the PWA
-# got a root-owned folder that the non-root api cannot write its restore-gate verdict into: the
-# slot probe passed and recorded nothing, and that model never restored a cached prompt
-# (Qwen4, 2026-12-05). Only the folders, matched to the models dir's owner (the api's uid,
-# `scripts/local-llm-setup.sh`); llama-server's files inside stay as they are. Runs on every
-# sync, the no-change one included, so an Update repairs a box that already has one.
-# The api owns these paths and can swap any of them for a symlink, so root never follows one:
-# neither path may be a link, the work runs from inside the real folder (a later swap of the
-# path no longer reaches it), and `chown -h` changes a swapped-in link, not its target.
-own_kvslots() {
+# Remove the retired engines' saved prompt slots (`local-models/.kvslots`). llama-server wrote
+# them; Gufo keeps its prompt cache in its own volume and reads none of them, so the folder is
+# disk nothing will ever read again and the owner has no shell to `rm` it (CLAUDE.md #10).
+# Runs on every sync, the no-change one included, so an Update clears a box that has one. The
+# api owns these paths and can swap one for a symlink, so neither may be a link, and `rm -rf`
+# on the path itself removes a swapped-in link rather than following it.
+retire_kvslots() {
   models="$PWD/local-models"
   kv="$models/.kvslots"
   { [ -d "$kv" ] && [ ! -L "$kv" ] && [ ! -L "$models" ]; } || return 0
-  owner="$(stat -c %u "$models" 2>/dev/null)" || return 0
-  [ "$owner" != 0 ] || return 0
-  (cd "$kv" && find . -maxdepth 1 -type d ! -user "$owner" -exec chown -h "$owner" {} +) \
-    2>/dev/null || true
+  rm -rf -- "$kv" 2>/dev/null && say "removed the retired engines' saved prompt slots (.kvslots)" \
+    || true
 }
 
 # The ids of list $1 that are not in list $2, one per line (both whitespace-separated).
@@ -243,7 +237,7 @@ incomplete_ids() {
 # the download step never re-hashes a present shard, so an upstream MTP-only update (Qwen4,
 # 2026-12-07) would otherwise reach fresh installs but never this box. Patches ~0.6 GB in place,
 # writing only once the patched file's sha256 equals the new release's; a no-op once verified.
-# Only while no engine runs: a live llama-server has the shard mapped, and a PWA install runs
+# Only while no engine runs: a live engine has the shard mapped, and a PWA install runs
 # this sync without the update's engine stop, so that path leaves it to the next Ops → Update.
 # Best-effort: a refusal is logged and the head on disk keeps serving.
 graft_mtp() {
@@ -269,7 +263,7 @@ if [ -z "$requested_ids" ] && [ ! -s "$remove_file" ] && [ "$union" = "$current_
   if [ -z "$missing" ]; then
     say "roster unchanged and weights present — skipping re-download ($ids)"
     graft_mtp
-    own_kvslots
+    retire_kvslots
     exit 0
   fi
   say "roster unchanged but weights incomplete for: $missing — running full sync"
@@ -356,18 +350,11 @@ print(int(sum(m.get("own_size_gb") or m.get("size_gb") or 0 for m in json.load(s
   fi
   graft_mtp
 
-  # 5. Re-stamp llama-swap.yaml for the new set (the api re-renders it, resolving
-  #    each glob to a real downloaded filename). Every model is a non-swapping group
-  #    member — the app (jbrain.llm.residency) is the sole evictor, freeing the fewest
-  #    models to hold the free-RAM floor before each load, so nothing pins ~91 GB.
-  #    --user 0: the bind-mounted weights dir is root-owned (sudo setup + the root
-  #    download container), but the api image runs as non-root appuser, so the default
-  #    user can't create llama-swap.yaml there. Write as root, like the weights.
-  docker compose run --rm --no-deps -T --user 0 \
-    -e MANIFEST="$manifest" \
-    api python -m jbrain.llm.llama_swap_config /data/local-models
-  # 5b. Gufo renders its OWN config (llama-swap.gufo.yaml, jbrain.llm.engine), from the same
-  #    manifest filtered to its engine, only with a Gufo model installed.
+  # 5. Re-stamp Gufo's config (llama-swap.gufo.yaml) for the new set (the api re-renders
+  #    it, resolving each glob to a real downloaded filename), only with a Gufo model
+  #    installed. The app (jbrain.llm.residency) is the sole evictor. --user 0: the
+  #    bind-mounted weights dir is root-owned (sudo setup + the root download container),
+  #    but the api image runs as non-root appuser. Write as root, like the weights.
   if [ "$gufo_answer" = yes ]; then
     docker compose run --rm --no-deps -T --user 0 \
       -e MANIFEST="$manifest" \
@@ -387,7 +374,7 @@ if [ "$gufo_answer" = no ] && [ -f "$PWD/local-models/llama-swap.gufo.yaml" ]; t
   rm -f -- "$PWD/local-models/llama-swap.gufo.yaml"
 fi
 
-own_kvslots
+retire_kvslots
 
 # 6. Rewrite only LOCAL_MODELS in .env to the union (build the JSON array in sh —
 #    no host python). Every other line is left untouched.

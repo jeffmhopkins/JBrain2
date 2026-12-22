@@ -5,15 +5,16 @@ inside the api container against the owner-scoped settings store. Here we stub t
 engine/sessionmaker/store so the command logic is exercised without a real DB.
 """
 
+from dataclasses import replace
 from typing import Any, cast
 
 import httpx
 import pytest
 
 from jbrain import cli
+from jbrain.llm import local_catalog
+from jbrain.llm.local_catalog import GUFO_FLASH_NEXT_ID, GUFO_QWEN4_ID
 from tests.unit.fakes import FakeSettingsStore
-
-pytestmark = pytest.mark.usefixtures("legacy_models")
 
 
 def _overrides(store: FakeSettingsStore) -> dict[str, dict[str, str]]:
@@ -101,10 +102,10 @@ def test_local_activate_points_agent_turn_at_a_reasoning_model(
     patched_store: FakeSettingsStore,
 ) -> None:
     # 'install a model' also makes it active: agent.turn is re-pointed at the just-installed
-    # model, with a reasoning_effort because gpt-oss can think (same gating as the UI).
-    assert cli.main(["local-activate", "gpt-oss-120b"]) == 0
+    # model, with a reasoning_effort because it can think (same gating as the UI).
+    assert cli.main(["local-activate", GUFO_FLASH_NEXT_ID]) == 0
     assert _overrides(patched_store)["agent.turn"] == {
-        "spec": "local:gpt-oss-120b",
+        "spec": f"local:{GUFO_FLASH_NEXT_ID}",
         "reasoning_effort": "low",
     }
 
@@ -112,9 +113,14 @@ def test_local_activate_points_agent_turn_at_a_reasoning_model(
 def test_local_activate_drops_effort_for_a_non_reasoning_model(
     patched_store: FakeSettingsStore,
 ) -> None:
-    # A non-thinking model (Qwen3-VL Instruct) stores spec only — no reasoning_effort.
-    assert cli.main(["local-activate", "qwen3-vl-30b"]) == 0
-    assert _overrides(patched_store)["agent.turn"] == {"spec": "local:qwen3-vl-30b-a3b"}
+    # Every served model thinks, so a non-thinking one is stood in for: spec only.
+    flash = local_catalog.get(GUFO_FLASH_NEXT_ID)
+    assert flash is not None
+    plain = replace(flash, id="plain", supports_reasoning=False)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(local_catalog, "get", lambda mid: plain if mid == "plain" else None)
+        assert cli.main(["local-activate", "plain"]) == 0
+    assert _overrides(patched_store)["agent.turn"] == {"spec": plain.spec}
 
 
 def test_local_activate_preserves_other_task_overrides(
@@ -122,10 +128,10 @@ def test_local_activate_preserves_other_task_overrides(
 ) -> None:
     # Re-pointing agent.turn must not clobber a stored override on another task.
     patched_store.values["llm_task_overrides"] = {"note.extract": {"spec": "local:test-model"}}
-    assert cli.main(["local-activate", "gpt-oss-120b"]) == 0
+    assert cli.main(["local-activate", GUFO_QWEN4_ID]) == 0
     overrides = _overrides(patched_store)
     assert overrides["note.extract"] == {"spec": "local:test-model"}
-    assert overrides["agent.turn"]["spec"] == "local:gpt-oss-120b"
+    assert overrides["agent.turn"]["spec"] == f"local:{GUFO_QWEN4_ID}"
 
 
 def test_local_activate_is_a_no_op_for_an_unknown_id(patched_store: FakeSettingsStore) -> None:
@@ -149,7 +155,7 @@ def test_unload_releases_every_loaded_model(
         def __init__(self, _url: str, **_kw: object) -> None: ...
 
         async def running(self) -> set[str]:
-            return {"gpt-oss-120b", "qwen3.5-0.8b"}
+            return {"gufo-a", "gufo-b"}
 
         async def unload(self, served: str) -> None:
             released.append(served)
@@ -162,7 +168,7 @@ def test_unload_releases_every_loaded_model(
     monkeypatch.setattr(gateway_mod, "LocalGatewayClient", _Gateway)
 
     assert cli.main(["local-llm-unload"]) == 0
-    assert sorted(released) == ["gpt-oss-120b", "qwen3.5-0.8b"]
+    assert sorted(released) == ["gufo-a", "gufo-b"]
 
 
 def test_unload_never_fails_the_update(

@@ -10,7 +10,6 @@ from typing import Any
 
 from fastapi import Request
 
-from jbrain.llm import engine as engines
 from jbrain.llm import local_catalog
 from jbrain.llm.engine_effort import EngineEfforts
 from jbrain.llm.openai_compat import apply_local_reasoning
@@ -30,9 +29,9 @@ async def engine_efforts(request: Request) -> EngineEfforts | None:
 
 def engine_level(efforts: EngineEfforts | None, task: str, served: str) -> str | None:
     """The owner's level for `task` on the engine `served` runs on — the role's row, else the
-    "code" tier's — or None: a Standard model, or no row, and the request goes as grok sent it."""
+    "code" tier's — or None: no row, and the request goes as grok sent it."""
     engine = local_catalog.engine_of(served)
-    if efforts is None or engine == engines.STANDARD:
+    if efforts is None:
         return None
     level, _scope = efforts.resolve(engine, task, CODE_TIER)
     return level
@@ -66,7 +65,7 @@ def apply_replay(payload: dict[str, Any], efforts: EngineEfforts | None, served:
     lost its own working, and the follow-up re-read the slot from that turn's first step
     (owner, 2026-12-13). Toggle off: the traces are stripped, so none reaches the template."""
     engine = local_catalog.engine_of(served)
-    allowed = efforts is None or engine == engines.STANDARD or efforts.replays(engine)
+    allowed = efforts is None or efforts.replays(engine)
     if allowed and local_catalog.replays_reasoning(local_catalog.LOCAL_PROVIDER, served):
         kwargs = payload.get("chat_template_kwargs")
         if not isinstance(kwargs, dict):

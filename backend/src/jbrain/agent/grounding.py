@@ -49,19 +49,17 @@ _CONVENTIONS: dict[str, Convention] = {
     # a large one, a small one, and a mid-sized one — all came back in the 0-1000 base,
     # e.g. the dog's nose as [189, 642, 378, 862]. Read as 0-1 the same reply collapses
     # to a zero-width box clamped at the frame edge, so the two bases are not close: the
-    # measurement is unambiguous rather than a judgment call.
+    # measurement is unambiguous rather than a judgment call. (That model is retired; the
+    # measurement is what the Qwen3.8 family's admissions below lean on.)
     #
-    # The Q8 twin is pinned on the SAME evidence — identical weights, repo and projector
-    # (local_catalog), differing only in quantization, which does not change the output
-    # convention. If that ever stops being true it is a re-probe, not a code change.
-    # NOT probed — admitted by owner decision 2026-10-04 (see readtools.CANVAS_MODELS).
-    # Same Qwen3.8 family, and an unprompted box list it gave on the owner's photo was
-    # already 0-1000; a re-probe that disagrees is a one-line change here.
-    "qwen3.8-flash-next": Convention.NORM_1000,
-    # NOT probed yet — the same terms as Flash-Next (see readtools.CANVAS_MODELS): the Qwen3-VL
-    # ViT behind both answers in 0-1000. FLASH_ENGINE_QWEN4_MTP_PLAN Q3 runs the probe.
-    "qwen4-35b-a3b": Convention.NORM_1000,
-    "qwen4-35b-a3b-q8e": Convention.NORM_1000,
+    # NOT probed — admitted by owner decision 2026-10-04 (see readtools.CANVAS_MODELS): the
+    # Qwen3-VL ViT behind Flash-Next and Qwen4 answers in 0-1000, and an unprompted box list
+    # Flash-Next gave on the owner's photo already was. Gufo serves those weights and
+    # projectors under its own names; a re-probe that disagrees is a one-line change here.
+    "qwen4-35b-a3b-q8e-gufo": Convention.NORM_1000,
+    "qwen4-35b-a3b-q8-gufo": Convention.NORM_1000,
+    "qwen3.8-flash-next-gufo": Convention.NORM_1000,
+    "qwen3.8-flash-next-q8e-gufo": Convention.NORM_1000,
 }
 
 # `bbox_2d` is [x1, y1, x2, y2] — CORNERS, not [x, y, w, h]. A silent w/h misread

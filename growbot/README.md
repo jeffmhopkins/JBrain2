@@ -111,7 +111,18 @@ under `app/policies/`, `app/policy*.json`, the root `policies/` but its `index.j
 setting. The owner gets one notification per new upstream head that brings any, and the PWA's
 Body tab shows them on its *Walks and spins* card with *Check now* (at most once a minute).
 `GET`/`POST /api/debug/growbot/upstream[/check]` read and run the same check with a debug
-token. The api reads the pin off a read-only mount of `patches/` (`growbot_patches_dir`). `backend/tests/unit/test_growbot_site.py` holds the promises on the built
+token.
+
+GitHub trails growbot.dev by weeks, so the same check can also read growbot.dev itself
+(`upstream_site.py`, plan U5): the app's files and every module the served pages load, as
+`./sync.sh --refresh-live` takes them, through `fetch_bytes` only (never `fetch`, whose fallback
+is a cloud service), each compared with the hash the box was built from (`upstream.json`'s
+`live` files, else `github_files`, skipping `live.not_taken`). It is an outward request, so it
+is **off until the owner turns it on** with *Watch growbot.dev* on the same card
+(`POST /api/growbot/upstream/site {on}`; the debug token's twin is under `/api/debug/growbot`).
+Then each check lists the files that moved (`changed`, `new`, or a live file `gone`), and the
+owner gets one notification per new set of them. The box never pulls code from it: a catch-up
+is still a PR. The api reads the pin off a read-only mount of `patches/` (`growbot_patches_dir`). `backend/tests/unit/test_growbot_site.py` holds the promises on the built
 bytes. Upstream's licence (PolyForm Noncommercial 1.0.0) is `LICENSE`; the vendored projects'
 licence texts ship beside their files. The GrowBot name and logo are upstream's trademarks.
 
@@ -643,6 +654,31 @@ the visit owed, so a quick return still has them.
 | `POST /api/box/dream` `{op: "open", persona}` | `{ok}`, or `{ok, raw, print}` once for a dream the box finished. A waiting dream is called off; one under way is waited for (up to 120 s). |
 
 Both are 204 for a G2 session, whose creature keeps its soul on the phone and dreams there. Each first asks the api whether this phone still holds the persona (`/internal/growbot/soul/state`), and passes on its 409 `moved` or 404 `gone`, since a session outlives a hand-over; a dream planted by another phone is dropped, never handed over.
+
+### Dream pictures
+
+Upstream's dream stage paints each told dream (a 2×2 grid of its beats, or one picture) by
+asking growbot.dev, which paints with FLUX.2 [klein] 4B on the user's credits. On the box the
+api paints it with the same model through the render core, never a cloud service
+(`docs/plans/GROWBOT_UPSTREAM_CATCHUP_PLAN.md` U2). The stage loads when the box says it paints
+(`da`, on `/api/config` and the persona state; 0 for a G2 session), and a creature's "Dream
+pictures" row turns it off. The painter starts loading as the dream call goes out, and a "not
+now" from the box (503 `busy`, `no_room`, `off`) leaves the dream a storybook without counting
+against upstream's breaker (`DREAM_ART_PATCHES`). The newest picture is kept with the persona,
+for My thoughts on any phone. A dream the box dreams after a visit is painted by the box as soon
+as its words are in (one paint at a time, apart from the phones', up to 90 s for a cold load).
+The next open hands back `{raw, print, pic, shape}`, waiting up to 15 s for a paint still
+running before it lands the words alone, and the landing finishes the picture as the stage would
+and keeps it.
+
+| Route | Answer |
+| --- | --- |
+| `POST /api/dream-art` | The stage's request, reduced to its words (beats, picture, narration, scene, aspect), clipped, to `/internal/growbot/dream-art` with the persona and phone: `{dataUrl, model, usage: {cost: 0}}`. 16 KB cap; one paint at a time, within 28 s of arrival. Refusals are `{error}`: 503 `busy`, `no_room` or `off` (also a G2 session), 504 `slow`, 409 `moved`, 404 `gone`, 500 `broken`. |
+| `POST /api/dream-art` `{op: "warm"}` | 202 `{warm: true}` once the box starts loading the painter, else 503 `{warm: false}`. |
+| `GET /api/box/dreampic` | `{ld, png}` (nulls for none): the newest dream's picture, also on the soul pull as `picture`. |
+| `POST /api/box/dreampic` `{persona, ld, png}` | `{kept}`, false for an older dream than the kept one. 72 KB cap, 400 for a picture over 64K characters, 409 `other` as the soul's. |
+
+Both picture routes are 204 for a G2 session.
 
 ### Fast turns
 

@@ -67,7 +67,8 @@ def _local_choices(settings: Settings, engine: engines.Engine) -> tuple[Provider
                 "local", "Local", f"local:{settings.local_llm_model}", False, supports_vision=True
             ),
         )
-    models = (m for m in provisioned if engines.parse(m.engine) == engine)
+    # A weights base is installed but never served, so it is not a choice.
+    models = (m for m in provisioned if engines.parse(m.engine) == engine and m.serves)
     return tuple(
         ProviderChoice(
             m.id,
@@ -134,9 +135,8 @@ def supports_vision_for_spec(settings: Settings, spec: str, engine: engines.Engi
     catalog. Unknown/malformed → False (fail closed: never claim a capability we can't
     confirm).
 
-    `engine` is the active engine, explicit because this is module-level: a local spec of the
-    other engine is judged as the model it is remapped onto (Flash-Next sees images even when
-    the stored pick was text-only gpt-oss — plan §4c)."""
+    `engine` is the active engine, explicit because this is module-level: a local spec Gufo
+    does not serve is judged as the model it is remapped onto."""
     provider, _, model = spec.partition(":")
     if provider == local_catalog.LOCAL_PROVIDER:
         spec = f"{provider}:{local_catalog.remap_for_engine(model, engine) or model}"
