@@ -57,7 +57,8 @@ def owner_pad_context(ctx: SessionContext) -> SessionContext:
 
 def jerv_pad_context(ctx: SessionContext, chat: uuid.UUID | str) -> SessionContext:
     """A Jerv turn in `chat`: only the pads that chat holds a grant on, while it may."""
-    return dataclasses.replace(ctx, agent_role="jerv", agent_session_id=str(chat))
+    # Canonical form: the database compares it as text with the chat's own id.
+    return dataclasses.replace(ctx, agent_role="jerv", agent_session_id=str(uuid.UUID(str(chat))))
 
 
 def check_name(name: str) -> str:

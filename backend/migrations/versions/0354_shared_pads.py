@@ -137,7 +137,9 @@ def upgrade() -> None:
                   WHERE g.agent_session_id::text = current_setting('app.agent_session_id', true)
                     AND g.pad_id = pad
                     AND (NOT want_edit OR g.mode = 'edit')
-                    AND p.deleted_at IS NULL
+                    -- An Edit grant may write the row that deletes the pad (and its version);
+                    -- nothing reads a deleted pad, so nothing updates one back to life.
+                    AND (want_edit OR p.deleted_at IS NULL)
                     AND p.task_id IS NULL
                     AND s.shared_pads_on
                     AND {_CHAT_OK}
@@ -257,9 +259,11 @@ def upgrade() -> None:
         LANGUAGE plpgsql SECURITY DEFINER
         SET search_path = pg_catalog
         AS $$
+        DECLARE
+            pad record;
         BEGIN
-            IF NEW.version IS DISTINCT FROM
-               (SELECT p.version FROM app.shared_pads p WHERE p.id = NEW.pad_id) THEN
+            SELECT p.version, p.body INTO pad FROM app.shared_pads p WHERE p.id = NEW.pad_id;
+            IF NEW.version IS DISTINCT FROM pad.version OR NEW.body IS DISTINCT FROM pad.body THEN
                 RAISE EXCEPTION 'a version must record the pad''s own change'
                     USING ERRCODE = 'check_violation';
             END IF;
@@ -282,6 +286,35 @@ def upgrade() -> None:
     op.execute(
         "CREATE TRIGGER shared_pad_version_check BEFORE INSERT ON app.shared_pad_versions"
         " FOR EACH ROW EXECUTE FUNCTION app.shared_pad_version_check()"
+    )
+    # And no change lands without its version: at commit, the pad as it stands must be the text
+    # of a version row of that number, so a pad can't be changed silently and left looking like
+    # the last writer's.
+    op.execute(
+        """
+        CREATE FUNCTION app.shared_pad_recorded() RETURNS trigger
+        LANGUAGE plpgsql SECURITY DEFINER
+        SET search_path = pg_catalog
+        AS $$
+        DECLARE
+            pad record;
+        BEGIN
+            SELECT p.version, p.body INTO pad FROM app.shared_pads p WHERE p.id = NEW.id;
+            IF FOUND AND NOT EXISTS (
+                SELECT 1 FROM app.shared_pad_versions v
+                 WHERE v.pad_id = NEW.id AND v.version = pad.version AND v.body = pad.body
+            ) THEN
+                RAISE EXCEPTION 'a shared pad changed without a version'
+                    USING ERRCODE = 'check_violation';
+            END IF;
+            RETURN NULL;
+        END
+        $$
+        """
+    )
+    op.execute(
+        "CREATE CONSTRAINT TRIGGER shared_pad_recorded AFTER INSERT OR UPDATE ON app.shared_pads"
+        " DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION app.shared_pad_recorded()"
     )
     # Old versions go here, past what a caller may delete: the newest 50 of a pad, none older
     # than 90 days but the newest.
@@ -368,10 +401,15 @@ def upgrade() -> None:
         LANGUAGE plpgsql SECURITY DEFINER
         SET search_path = pg_catalog
         AS $$
+        DECLARE
+            on_now boolean;
         BEGIN
-            -- The row lock waits out a switch being turned on in the same moment.
-            IF EXISTS (SELECT 1 FROM app.agent_sessions s
-                       WHERE s.id = NEW.session_id AND s.shared_pads_on FOR SHARE) THEN
+            -- Locked before it is read: a switch being turned on in the same moment holds the
+            -- row, so this waits for it and reads what it committed, and a switch turned on
+            -- after waits for this link and then sees it.
+            SELECT s.shared_pads_on INTO on_now FROM app.agent_sessions s
+             WHERE s.id = NEW.session_id FOR SHARE;
+            IF on_now THEN
                 RAISE EXCEPTION 'turn shared pads off in this chat before sharing it'
                     USING ERRCODE = 'insufficient_privilege';
             END IF;
@@ -433,6 +471,8 @@ def downgrade() -> None:
     op.execute("DROP FUNCTION app.shared_pads_switch_check()")
     op.execute("DROP TABLE app.shared_pad_grants")
     op.execute("DROP FUNCTION app.shared_pad_grant_check()")
+    op.execute("DROP TRIGGER shared_pad_recorded ON app.shared_pads")
+    op.execute("DROP FUNCTION app.shared_pad_recorded()")
     op.execute("DROP TABLE app.shared_pad_versions")
     op.execute("DROP FUNCTION app.shared_pad_versions_trim()")
     op.execute("DROP FUNCTION app.shared_pad_version_check()")

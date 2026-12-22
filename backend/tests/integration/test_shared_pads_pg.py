@@ -23,6 +23,7 @@ from jbrain.models.shared_pads import (
     MAX_VERSIONS,
     OWNER,
     SharedPadError,
+    SharedPadNotFound,
     SharedPadRepo,
     jerv_pad_context,
     owner_pad_context,
@@ -346,7 +347,7 @@ async def test_no_chat_deletes_a_row_forges_a_writer_or_mark_or_rewinds_a_pad(
             await s.execute(
                 text(
                     "INSERT INTO app.shared_pad_versions (pad_id, version, body, writer, kind,"
-                    " marks) VALUES (:p, 1, 'x', :w, 'edit', '[{}]')"
+                    " marks) VALUES (:p, 1, 'roof' || chr(10), :w, 'edit', '[{}]')"
                 ),
                 {"p": house, "w": str(chat)},
             )
@@ -385,3 +386,75 @@ async def test_a_live_link_cant_be_moved_onto_a_chat_with_pads_on(
                 text("UPDATE app.chat_share_links SET session_id = :on WHERE session_id = :c"),
                 {"on": on, "c": shared},
             )
+
+
+async def test_every_change_is_its_version_and_jerv_deletes_but_never_undeletes(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    pad = await _pad(maker, owner, "House projects", "roof\n")
+    chat = await _chat(maker, owner)
+    await _allow(maker, owner, chat, pad, "edit")
+    jerv = jerv_pad_context(owner, str(chat).upper())
+    with pytest.raises(DBAPIError, match="changed without a version"):
+        async with scoped_session(maker, jerv) as s:
+            await s.execute(
+                text(
+                    "UPDATE app.shared_pads SET body = 'silent', version = version + 1"
+                    " WHERE id = :p"
+                ),
+                {"p": pad},
+            )
+    with pytest.raises(DBAPIError, match="own change"):
+        async with scoped_session(maker, jerv) as s:
+            await s.execute(
+                text(
+                    "UPDATE app.shared_pads SET body = 'real', version = version + 1 WHERE id = :p"
+                ),
+                {"p": pad},
+            )
+            await s.execute(
+                text(
+                    "INSERT INTO app.shared_pad_versions (pad_id, version, body, writer, kind)"
+                    " VALUES (:p, 2, 'fake', :w, 'edit')"
+                ),
+                {"p": pad, "w": str(chat)},
+            )
+    async with scoped_session(maker, jerv) as s:
+        assert await repo.change(s, pad, writer=str(chat), deleted=True) == 2
+    assert await _visible(maker, jerv) == 0
+    with pytest.raises(SharedPadNotFound):
+        async with scoped_session(maker, jerv) as s:
+            await repo.change(s, pad, writer=str(chat), deleted=False)
+    async with scoped_session(maker, owner_pad_context(owner)) as s:
+        (gone,) = await repo.list(s, deleted=True)
+        assert (gone.last_writer, gone.last_kind) == (str(chat), "delete")
+
+
+async def test_a_switch_and_a_link_at_the_same_moment_cant_both_land(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    import asyncio
+
+    chat = await _chat(maker, owner)
+    switched = asyncio.Event()
+
+    async def switch_on() -> None:
+        async with scoped_session(maker, owner_pad_context(owner)) as s:
+            await repo.set_switch(s, chat, True)
+            switched.set()
+            await asyncio.sleep(0.5)
+
+    async def share() -> None:
+        await switched.wait()
+        async with scoped_session(maker, owner) as s:
+            await s.execute(
+                text(
+                    "INSERT INTO app.chat_share_links (token_hash, session_id, principal_id)"
+                    " VALUES (:h, :c, CAST(:p AS uuid))"
+                ),
+                {"h": uuid.uuid4().hex, "c": chat, "p": owner.principal_id},
+            )
+
+    results = await asyncio.gather(switch_on(), share(), return_exceptions=True)
+    assert results[0] is None
+    assert isinstance(results[1], DBAPIError) and "before sharing it" in str(results[1])
