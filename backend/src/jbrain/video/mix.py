@@ -39,7 +39,7 @@ from typing import Any
 import numpy as np
 import structlog
 
-from jbrain.media import INPUT_PROTOCOLS, run_media_proc
+from jbrain.media import AV_FORMATS, INPUT_PROTOCOLS, run_media_proc
 
 log = structlog.get_logger(__name__)
 
@@ -88,6 +88,14 @@ CHECK_SHORT_OVER_LU = 4.0
 
 STEP_S = 0.1  # ffmpeg's ebur128 frame log, one line per 100 ms
 _MEASURE_TIMEOUT_S = 180.0
+# Read no further than this: past any video's 900 s and a trim into its file, and a 100 MB file
+# of low-bitrate audio could otherwise log a line per 100 ms for hours into memory.
+MAX_MEASURE_S = 1800.0
+# ffmpeg's integrated reading when nothing passed its gate (under 400 ms, or near silence).
+_UNGATED_LUFS = -70.0
+# A gain never lifts a file's true peak past the ceiling by more than this: the limiter can
+# catch a few dB, not a quiet but spiky file pushed 12 dB into it.
+PEAK_HEADROOM_DB = 6.0
 _CACHE_MAX = 64
 
 GLUE_CHAIN = {
@@ -175,11 +183,12 @@ def parse_ebur128(stderr: str) -> Loudness:
     if integrated is None:
         raise LoudnessError("ffmpeg's loudness summary has no integrated loudness")
     short = [_num(m.group(2)) for m in _FRAME.finditer(stderr[:summary])]
+    level = _num(integrated.group(1))
     # ffmpeg logs -120.7 for a window it has no signal for yet; read it as silence.
     values = np.array(short, dtype=np.float64)
     values[values < -100] = -math.inf
     return Loudness(
-        integrated=_num(integrated.group(1)),
+        integrated=level if level > _UNGATED_LUFS else -math.inf,
         lra=_num(lra.group(1)) if lra else 0.0,
         true_peak=_num(peak.group(1)) if peak else -math.inf,
         short=values,
@@ -189,7 +198,8 @@ def parse_ebur128(stderr: str) -> Loudness:
 def _measure_cmd(src: Path) -> list[str]:
     return [
         "ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-loglevel", "verbose",
-        *INPUT_PROTOCOLS, "-i", str(src), "-vn", "-map", "0:a:0?",
+        *INPUT_PROTOCOLS, *AV_FORMATS, "-t", f"{MAX_MEASURE_S:g}", "-i", str(src),
+        "-vn", "-map", "0:a:0?",
         "-af", "ebur128=peak=true:framelog=verbose", "-f", "null", "-",
     ]  # fmt: skip
 
@@ -201,6 +211,8 @@ async def measure_file(path: Path) -> Loudness | None:
     except (OSError, TimeoutError) as exc:
         raise LoudnessError(f"ffmpeg did not finish: {type(exc).__name__}") from None
     text = err.decode("utf-8", "replace")
+    if "does not contain any stream" in text:  # a video with no sound
+        return None
     if code != 0:
         raise LoudnessError(f"ffmpeg could not read the audio: {text.strip()[-200:]}")
     if "Summary:" not in text:
@@ -218,10 +230,13 @@ async def measure_bytes(data: bytes) -> Loudness | None:
     if key in _cache:
         _cache.move_to_end(key)
         return _cache[key]
-    with tempfile.TemporaryDirectory(prefix="jbrain-mix-") as tmp:
-        src = Path(tmp) / "audio"
-        await asyncio.to_thread(src.write_bytes, data)
-        result = await measure_file(src)
+    try:
+        with tempfile.TemporaryDirectory(prefix="jbrain-mix-") as tmp:
+            src = Path(tmp) / "audio"
+            await asyncio.to_thread(src.write_bytes, data)
+            result = await measure_file(src)
+    except OSError as exc:  # a full scratch disk costs this file its reading, not the build
+        raise LoudnessError(f"could not stage the audio: {type(exc).__name__}") from None
     _cache[key] = result
     while len(_cache) > _CACHE_MAX:
         _cache.popitem(last=False)
@@ -241,8 +256,8 @@ def _attrs(tag: str) -> dict[str, str]:
     out: dict[str, str] = {}
     for m in _ATTR.finditer(tag):
         raw = m.group(2) or ""
-        if raw[:1] in ("'", '"'):
-            raw = raw[1:-1]
+        # Unquoted, as in `data-volume=0.5/>`, the slash closes the tag and isn't the value's.
+        raw = raw[1:-1] if raw[:1] in ("'", '"') else raw.rstrip("/")
         out.setdefault(m.group(1).lower(), htmlmod.unescape(raw))
     return out
 
@@ -301,15 +316,20 @@ class MixReport:
     changed: bool
 
 
-def _clips(page: str, visible: str, loudness: Mapping[str, Loudness | None]) -> list[_Clip]:
+def _clips(
+    page: str, visible: str, root_end: int, loudness: Mapping[str, Loudness | None]
+) -> list[_Clip]:
+    """The `<audio>` elements inside the root: audio plays only from there, and a tag before it
+    left in place keeps the root's offsets true when it is rewritten."""
     clips: list[_Clip] = []
-    for m in _AUDIO_TAG.finditer(visible):
+    for m in _AUDIO_TAG.finditer(visible, root_end):
         tag = page[m.start() : m.end()]
         a = _attrs(tag)
         src = a.get("src", "")
         loud = loudness.get(src)
         start = _float(a.get("data-start", "0"))
-        media_start = _float(a.get("data-media-start")) or 0.0
+        # HyperFrames reads data-playback-start as the same trim.
+        media_start = _float(a.get("data-media-start") or a.get("data-playback-start")) or 0.0
         length = _float(a.get("data-duration"))
         if length is None and loud is not None:
             length = max(0.0, loud.seconds - media_start)
@@ -333,7 +353,10 @@ def _clips(page: str, visible: str, loudness: Mapping[str, Loudness | None]) -> 
 def _static_db(loud: Loudness | None, target: float) -> float:
     if loud is None or not math.isfinite(loud.integrated):
         return 0.0
-    return min(MAX_GAIN_DB, max(MIN_GAIN_DB, target - loud.integrated))
+    gain = target - loud.integrated
+    if math.isfinite(loud.true_peak):
+        gain = min(gain, CEILING_DBTP + PEAK_HEADROOM_DB - loud.true_peak)
+    return min(MAX_GAIN_DB, max(MIN_GAIN_DB, gain))
 
 
 def _slew(values: np.ndarray, fall_db_s: float, rise_db_s: float) -> np.ndarray:
@@ -365,9 +388,11 @@ def ride_db(loud: Loudness, static: float, target: float, times: np.ndarray) -> 
     gain[over] = np.maximum(MAX_CUT_DB, target + RIDE_OVER_LU - level[over])
     under = (level < target - RIDE_UNDER_LU) & (raw > SILENCE_LUFS)
     gain[under] = np.minimum(MAX_LIFT_DB, target - RIDE_UNDER_LU - level[under])
-    if len(gain) > 10:  # a 1 s average, so a single loud frame doesn't carve a notch
-        kernel = np.ones(10) / 10
-        gain = np.minimum(gain, np.convolve(gain, kernel, mode="same"))
+    if len(gain) > 10:
+        # Each side of the curve eased toward its 1 s average, so one loud frame makes a
+        # shallow dip, not a full cut, and one quiet frame no full lift.
+        avg = np.convolve(gain, np.ones(10) / 10, mode="same")
+        gain = np.where(gain < 0, np.maximum(gain, avg), np.minimum(gain, avg))
     return _slew(gain, RIDE_FALL_DB_S, RIDE_RISE_DB_S)
 
 
@@ -457,7 +482,7 @@ def mix_page(
     root_attrs = _attrs(root_tag)
     if root_attrs.get("data-mix", "").strip().lower() == "off":
         return page, MixReport(("data-mix=off: left as written",), False)
-    clips = _clips(page, visible, loudness)
+    clips = _clips(page, visible, root.end(), loudness)
     lines: list[str] = []
     new_tags: dict[int, str] = {}
 
@@ -470,11 +495,15 @@ def mix_page(
         if c.loud is not None:
             new_tags[i] = _set_attr(c.tag, "data-volume", f"{volume:.3f}")
             lines.append(f"{c.attrs.get('id', '?')}: voice {gain:+.1f} dB")
-        if c.start is not None and c.length:
-            # The line's loudness as it will play; an unmeasured one is taken as on target.
-            measured = c.loud is not None and math.isfinite(c.loud.integrated)
-            level = c.loud.integrated + _db(volume) if measured and c.loud else target
-            voices.append((c.start, c.start + c.length, level))
+        if c.start is None or not c.length or volume <= 0:
+            continue  # a muted line is heard by nobody, so nothing ducks for it
+        if c.loud is None:
+            level = target  # unread, taken as on target
+        elif math.isfinite(c.loud.integrated):
+            level = c.loud.integrated + _db(volume)
+        else:
+            continue  # read, and silent
+        voices.append((c.start, c.start + c.length, level))
 
     for i, c in enumerate(clips):
         if c.voice:
@@ -543,8 +572,9 @@ async def apply_mix(page: str, files: dict[str, bytes]) -> tuple[str, MixReport]
     """`mix_page` with every `<audio>` file the project holds measured (cached by content).
     A file ffmpeg cannot read is mixed unmeasured: still bussed, ducked and limited."""
     visible = _INERT.sub(lambda m: " " * len(m.group(0)), page)
+    root = _ROOT_OPEN.search(visible)
     loudness: dict[str, Loudness | None] = {}
-    for m in _AUDIO_TAG.finditer(visible):
+    for m in _AUDIO_TAG.finditer(visible, root.end() if root else len(visible)):
         src = _attrs(page[m.start() : m.end()]).get("src", "")
         if src in loudness or src not in files:
             continue

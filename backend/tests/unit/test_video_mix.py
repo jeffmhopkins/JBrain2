@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from jbrain.media import run_media_proc
 from jbrain.video import mix
 from jbrain.video.mix import (
     CEILING_DBTP,
@@ -438,3 +439,80 @@ def test_a_render_off_target_says_where_and_why() -> None:
 def test_a_silent_render_has_no_check() -> None:
     assert audio_check(None) is None
     assert audio_check(_loud(-math.inf, [])) is None
+
+
+# ---- review fixes ---------------------------------------------------------------------------
+
+
+def test_the_meter_reads_only_media_demuxers_and_a_bounded_length() -> None:
+    # A crafted upload must not be an HLS or concat list that opens other files on the box.
+    cmd = mix._measure_cmd(Path("/tmp/x"))
+    formats = cmd[cmd.index("-format_whitelist") + 1].split(",")
+    assert "hls" not in formats and "concat" not in formats and "mp3" in formats
+    assert cmd.index("-format_whitelist") < cmd.index("-i")
+    assert float(cmd[cmd.index("-t") + 1]) == mix.MAX_MEASURE_S
+
+
+def test_an_ungated_reading_is_no_level() -> None:
+    # Under 400 ms ffmpeg's gate passes nothing and it prints -70: not a level to gain to.
+    loud = parse_ebur128(LOG.replace("I:         -14.1 LUFS", "I:         -70.0 LUFS"))
+    assert loud.integrated == -math.inf
+    out, _ = mix_page(_page(LINE.format(i=1, start=1)), {"assets/n1.wav": loud})
+    assert _attr(_tag(out, "n1"), "data-volume") == "1.000"
+
+
+def test_a_spiky_file_is_not_gained_far_into_the_limiter() -> None:
+    page = _page(LINE.format(i=1, start=1))
+    out, _ = mix_page(page, {"assets/n1.wav": _loud(-30.0, np.full(40, -30.0), peak=-2.0)})
+    gain = 20 * math.log10(float(_attr(_tag(out, "n1"), "data-volume") or 0))
+    assert gain == pytest.approx(CEILING_DBTP + mix.PEAK_HEADROOM_DB + 2.0, abs=0.05)
+
+
+def test_a_muted_line_ducks_nothing() -> None:
+    page = _page(BED + LINE.format(i=1, start=10).replace('data-volume="1"', 'data-volume="0"'))
+    out, _ = mix_page(
+        page, {"assets/m.wav": _flat(TARGET_LUFS, 40), "assets/n1.wav": _flat(TARGET_LUFS, 4)}
+    )
+    assert _attr(_tag(out, "track"), "data-automation") is None
+
+
+def test_audio_before_the_root_is_left_and_the_root_stays_whole() -> None:
+    head = '<audio id="early" src="assets/m.wav" data-start="0" data-duration="40">'
+    page = _page(BED).replace("<head></head>", f"<head>{head}</head>")
+    out, _ = mix_page(page, {"assets/m.wav": _flat(-10.0, 40)})
+    assert f"<head>{head}</head>" in out
+    assert out.count("data-composition-id") == 1 and "<<" not in out
+    assert "truepeak" in _root(out)
+
+
+def test_one_loud_frame_dips_the_bed_only_a_little() -> None:
+    short = np.full(400, TARGET_LUFS)
+    short[200] = TARGET_LUFS + 16
+    out, _ = mix_page(_page(BED), {"assets/m.wav": _loud(TARGET_LUFS, short)})
+    raw = _attr(_tag(out, "track"), "data-automation")
+    deepest = min(_gain_at(_lane(out), t / 10) for t in range(400)) if raw else 0.0
+    assert deepest > -3.0
+
+
+def test_an_unquoted_trim_on_a_self_closed_tag_is_read() -> None:
+    bed = BED.replace('data-volume="1">', "data-volume=0.5/>")
+    out, _ = mix_page(_page(bed), {"assets/m.wav": _flat(TARGET_LUFS, 40)})
+    assert float(_attr(_tag(out, "track"), "data-volume") or 0) == pytest.approx(0.5)
+
+
+def test_the_playback_start_alias_trims_the_file_like_media_start() -> None:
+    short = np.full(800, TARGET_LUFS)
+    short[100:250] = TARGET_LUFS + 10  # loud from 10 s to 25 s of the file
+    bed = BED.replace('data-volume="1"', 'data-volume="1" data-playback-start="40"')
+    out, _ = mix_page(_page(bed), {"assets/m.wav": _loud(TARGET_LUFS, short)})
+    # Playing from 40 s into the file, the loud part is never heard, so nothing rides.
+    assert _attr(_tag(out, "track"), "data-automation") is None
+
+
+@needs_ffmpeg
+async def test_a_video_without_sound_measures_as_none(tmp_path: Path) -> None:
+    clip = tmp_path / "silent.mp4"
+    make = ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=d=1:s=64x36", str(clip)]
+    code, _, _ = await run_media_proc(make, timeout_s=60)
+    assert code == 0
+    assert await mix.measure_file(clip) is None

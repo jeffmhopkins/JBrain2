@@ -153,6 +153,18 @@ On a synthetic 40 s test (a pink-noise bed with a 10 LU louder chorus, two narra
 the mix rode the chorus down 3.9 dB ahead of it, ducked under both lines, and the output's
 LRA fell from 12.5 to 9.0 LU with peaks at -4.1 dBFS. Real speech and music are M3.
 
+**Review fixes (same PR).** Two review agents found, and tests now pin: the meter reads
+only media demuxers (`media.AV_FORMATS`, so an upload can't be an HLS or concat list that opens
+other files) and at most 30 minutes of a file; a reading under ffmpeg's gate (-70 LUFS, a line
+under 400 ms) counts as unmeasured, not as quiet; a gain never lifts a file's true peak more
+than 6 dB past the ceiling; a muted line ducks nothing; `<audio>` before the root is left alone
+so the root's rewrite stays whole; one loud frame makes a shallow dip, not a full cut; and
+`data-playback-start` trims like `data-media-start`.
+
+**Known limits.** `data-start` is read as composition time, so audio inside a nested
+sub-composition, or a bed inside an `<hf-audio-group>` bus (one automation clock for the
+group), would get its duck spans misplaced; recipes and Jerv's pages use neither today.
+
 **M3, next:** real asks through the debug console (a narrated story over an ACE-Step track,
 an owner MP3 music video, a hand-written page), heard on the owner's phone, and carve if it
 earns its cost.
