@@ -6,6 +6,9 @@ not a length the box knows: it is the ceiling on when the box quits it, if it is
 on the screen (deploy/cast/gate.py MAX_YOUTUBE_S). A launch's coverage runs for hours. The still
 notice's and the clip's bounds stay where they are enforced, in `cast.service` and the sidecar.
 
+Revision 0341 under its first filename: it shipped as a second 0340 beside chat retention's,
+and CI refuses a deleted revision file, so only its ids moved.
+
 No new table, so no new RLS surface.
 """
 
