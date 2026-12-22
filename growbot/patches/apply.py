@@ -5251,6 +5251,131 @@ WAKE_GATE_PATCHES: list[tuple[str, str, str, int]] = [
 ]
 PATCHES += WAKE_GATE_PATCHES
 
+# Dave speaks while he is still writing (owner, 2026-12-21: "text rendering to audio even as it's
+# being written"). Upstream's get-up ability (GETUP_AUTO, on at this box) holds every word until the
+# whole reply has landed and its move was admitted, so that he never says he is moving when the body
+# refused. That silenced sentence streaming on every turn: the first sound waited for the last word
+# and then for one clip of the lot. Only a sentence about moving needs that wait. The rest of a
+# person's turn streams; from the first such sentence on, the words wait for the landing as before,
+# and a refusal line follows whatever was already said.
+_GB_BRAIN_STREAM_JS = r"""var _gbBrainQ=null, _gbBrainHeld=false;
+var GB_MOVE_SAID_RE=/\b(?:go|going|gonna|went|come|coming|came|here i|watch|on it|spun|sat|bent|ran|i(?:['\u2019]m| am) up|on my feet|look(?:ing|ed)? (?:to |the |your )*(?:left|right|up|down|around|over|way)|(?:sway|nodd|ris|rose|circl|revers|lower|tap|tapp|swing|slid|crawl|climb|walk|mov|bounc|roll|pivot|lift|rais|stroll|step|stepp|march|strut|shuffl|scoot|turn|spin|spinn|twirl|rotat|stand|stood|sit|sitt|lie|ly|lay|crouch|squat|stretch|lean|tilt|bow|bend|nod|shak|shimm|wiggl|wobbl|wav|danc|jump|hop|hopp|run|runn|kick|rock|push|head|approach|follow|track|chas|stop|stopp|halt|freez|balanc)(?:e|es|s|ing|y|ed)?|(?:get|getting|got|back|backing|up|down|off|on my) (?:up|down|off|away|over|closer|i|we|way))\b/i;
+function gbBrainStreams(full){ var q=_gbBrainQ; if(!q||_gbBrainHeld||_gbCut) return false;
+  if(document.hidden||q.id!==_brainGetupSeq||q.humanN!==_humanReqN||q.req!==_humanReq||q.hush!==_brainSpeechHush) return false;
+  if(typeof _namedAskNow==="function"&&_namedAskNow()){ _gbBrainHeld=true; return false; }
+  var s=extractSayPartial(full); if(!s) return false;
+  var upto=s.closed?s.value.length:lastSentenceEnd(s.value);
+  if(GB_MOVE_SAID_RE.test(s.value.slice(_streamSpoke.length,upto))){ _gbBrainHeld=true; return false; }
+  return true; }
+/* The landing's words when some were already said: only what is still owed, sentence by sentence
+   from the cleaned reply, so a cut-off one never voices its broken tail. A line the page wrote
+   itself (a refused move) follows what he said. Returns all he said, for his memory. */
+function gbBrainRest(said,original,emo,lang){
+  function flat(t){ return String(t||"").replace(/([.!?\u2026])\s*\u2014\s*/g,"$1 ").replace(/([.!?\u2026]), /g,"$1 ").replace(/\s*\u2014\s*/g,", ").replace(/\s+/g," ").trim(); }
+  var spoke=flat(_streamSpoke), rest=said, all=said, left;
+  if(said!==original) all=(spoke+" "+said).trim();
+  else { left=spoke; rest=gbSentences(flat(original)).filter(function(x){
+    if(left.indexOf(x)===0){ left=left.slice(x.length).trim(); return false; }
+    return !left||spoke.indexOf(x)<0; }).join(" "); }
+  $("say").textContent=all; lastSpokeT=Date.now();
+  if(!rest) return all;
+  if(_yieldNow()){ if(window.gbTalk) gbTalk.held(); return _gbCut?spoke:all; }
+  if(window.gbTalk) gbTalk.upto=all.length; speakStream(rest,emo,lang); if(window.gbTalk) gbTalk.upto=-1;
+  return all; }
+/* Someone talked over him, or said stop, while he was still writing: the sentences to come stay
+   silent too, not only the ones already queued. */
+function gbCutReply(){ if(!inFlight) return; _gbCut=true; if(_streamSaid) silence(); }
+"""
+BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        "function onSayStream(full,replyLang){ if(paused||"
+        '(typeof _brainSpeechTurn!=="undefined"&&_brainSpeechTurn)||',
+        _GB_BRAIN_STREAM_JS + "function onSayStream(full,replyLang){ if(paused||"
+        '(typeof _brainSpeechTurn!=="undefined"&&_brainSpeechTurn&&!gbBrainStreams(full))||',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  _brainSpeechTurn=!!_brainAtIssue;\n",
+        "  _brainSpeechTurn=!!_brainAtIssue; _gbBrainQ=_hreqAtIssue&&!dreaming?_brainAtIssue:null;"
+        " _gbBrainHeld=false;\n",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "      if(said&&_brainAtIssue.hush===_brainSpeechHush){ $('say').textContent=said;",
+        "      if(said&&_streamSaid&&_brainAtIssue.hush===_brainSpeechHush)"
+        " said=gbBrainRest(said,_brainOriginalSay,o.emotion,_replyLang);\n"
+        # Hushed or out of date by now, but his memory keeps what was heard.
+        "      else if(_streamSaid) said=_streamSpoke.trim();\n"
+        "      else if(said&&_brainAtIssue.hush===_brainSpeechHush){ $('say').textContent=said;",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "voiceUnlock(); silence(); vadCancel();   // hush its own voice",
+        "voiceUnlock(); gbCutReply(); silence(); vadCancel();   // hush its own voice",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "floor:+noiseFloor.toFixed(3)});\n    silence(); } }",
+        "floor:+noiseFloor.toFixed(3)});\n    gbCutReply(); silence(); } }",
+        1,
+    ),
+    (
+        "v3/next.html",
+        '(_fk==="halt"||_fk==="still"||_fk==="stop"))_brainSpeechHush++;',
+        '(_fk==="halt"||_fk==="still"||_fk==="stop")){ _brainSpeechHush++; gbCutReply(); }',
+        1,
+    ),
+    # The next sentence arrives while the first one plays, after _chainNext looked for one to
+    # fetch ahead, so it was only synthesized once the mouth fell silent.
+    (
+        "v3/next.html",
+        "if(window.gbTalk) gbTalk.queued(_chainQ[_chainQ.length-1]); if(!_chainBusy) _chainNext(); }",
+        "if(window.gbTalk) gbTalk.queued(_chainQ[_chainQ.length-1]); if(!_chainBusy) _chainNext();"
+        ' else if(vtEngine==="fish"&&_chainQ.length===1) fishPrefetch(t,emo); }',
+        1,
+    ),
+    # ...and when the first one ends before that fetch does, the mouth waits for it rather than
+    # asking for the same clip again from the start.
+    (
+        "v3/next.html",
+        "function fishPrefetch(t,emo){\n",
+        "var _fishPend={};\n"
+        "function gbFishGet(t,emo,k){ var p=_fishPend[k]; if(!p) return fishFetch(t,emo);\n"
+        "  return p.then(function(){ var u=fishCache[k], i=fishCacheOrder.indexOf(k);"
+        " if(!u) return fishFetch(t,emo);\n"
+        "    delete fishCache[k]; if(i!==-1) fishCacheOrder.splice(i,1); fishCacheN--;"
+        " return u; }); }\n"
+        "function fishPrefetch(t,emo){\n",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  if(fishCache[k]) return;\n  fishFetch(t,emo,1).then(function(url){",
+        "  if(fishCache[k]||_fishPend[k]) return;\n"
+        "  _fishPend[k]=fishFetch(t,emo,1).then(function(url){",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "    fishCache[k]=url; fishCacheOrder.push(k); fishCacheN++;\n  }).catch(function(){});\n",
+        "    fishCache[k]=url; fishCacheOrder.push(k); fishCacheN++;\n"
+        "  }).catch(function(){}).then(function(){ delete _fishPend[k]; });\n",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "_fishHit=0; var g=fishGen; fishFetch(t,emo).then(",
+        "_fishHit=0; var g=fishGen; gbFishGet(t,emo,k).then(",
+        1,
+    ),
+]
+PATCHES += BRAIN_STREAM_PATCHES
+
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "relay_chip.py",
