@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -1200,6 +1200,34 @@ describe("every model call", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Show each call/ }));
 
     expect(screen.getByText(/gateway HTTP 500/)).toBeInTheDocument();
+  });
+
+  it("opens a group's calls indented under it, as its own children", async () => {
+    opsVitalsCalls.mockResolvedValue(
+      calls({
+        groups: [group({ activity: "coder", kind: "Coder", subject: "JBrain2", calls: 1 })],
+        calls: [
+          call({
+            activity: "coder",
+            kind: "Coder",
+            subject: "JBrain2",
+            error: "gateway HTTP 500",
+            status: "failed",
+            ended_ms: Date.now(),
+          }),
+        ],
+      }),
+    );
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    const row = await screen.findByRole("button", { name: /1 call/ });
+    expect(screen.queryByRole("region", { name: /calls$/ })).not.toBeInTheDocument();
+    fireEvent.click(row);
+
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    const children = screen.getByRole("region", { name: /calls$/ });
+    expect(children).toHaveClass("vc-children");
+    expect(within(children).getByText(/gateway HTTP 500/)).toBeInTheDocument();
   });
 
   it("opens one call as its own level", async () => {

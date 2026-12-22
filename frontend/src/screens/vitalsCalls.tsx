@@ -354,12 +354,17 @@ function GroupRow({
           </span>
         </span>
       </button>
-      {open &&
-        (mine.length > 0 ? (
-          mine.map((c) => <CallRow key={c.id} call={c} now={now} onOpen={onOpen} />)
-        ) : (
-          <p className="vc-empty">Older than the newest {calls.length} calls kept one by one.</p>
-        ))}
+      {open && (
+        // Indented under its group so the opened calls read as its children, not as more
+        // groups in the same list.
+        <section className="vc-children" aria-label={`${callTitle(group)} calls`}>
+          {mine.length > 0 ? (
+            mine.map((c) => <CallRow key={c.id} call={c} now={now} onOpen={onOpen} />)
+          ) : (
+            <p className="vc-empty">Older than the newest {calls.length} calls kept one by one.</p>
+          )}
+        </section>
+      )}
     </>
   );
 }

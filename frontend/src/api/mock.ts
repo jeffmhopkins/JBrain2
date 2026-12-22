@@ -9378,6 +9378,7 @@ function mockVitalsCalls(now: number) {
     who: c.who,
     label: c.label,
     model: c.model,
+    via: c.via,
     local: c.local,
     calls,
     running: c.status === "running" ? 1 : 0,
