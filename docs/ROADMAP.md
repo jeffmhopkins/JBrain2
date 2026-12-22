@@ -691,6 +691,17 @@ tag with one Kept shelf atop Chats, and a deleted chat's pictures, tracks and vi
 it unless something keeps them. Open: media left by chats deleted before that last part shipped
 are not swept up; a count of them and the owner's word come first.
 
+**In progress:** future tasks (build plan: `docs/plans/FUTURE_TASKS_PLAN.md`, waves F0–F5) — a chat books
+itself work for later, run as one turn in that chat when it comes due, once or a short repeat: only the owner's own
+turn books outright and any other turn asks, 3 per chat and 50 on the box, one at a time and never ahead of the
+owner, shown under *Upcoming* on the Tasks page. F1 (the model and the `future_task` tool) and F2 (the run lane) are built; the
+chat's cards and the Tasks page are next. Mocks: `docs/mocks/future-tasks/`.
+
+**Scheduled:** task attachments and the task pad (build plan: `docs/plans/TASK_ATTACHMENTS_PLAN.md`,
+waves A1–A4) — a standing task holds up to 10 fixed files (a how-to guide, a template, last week's video),
+uploaded or picked from Artifacts, that every run gets read only and opens by key, plus one pad of its own
+that carries over between runs, off by default. Mock: `docs/mocks/task-attachments/`.
+
 **In progress:** shared pads across chats (build plan: `docs/plans/SHARED_PADS_PLAN.md`, waves S1–S4; S1, the store and owner routes, and S2, Jerv's tools, the per-turn block and source-block marks, are built) —
 named text pads outside any one chat that Jerv keeps up across the chats the owner switches them on in,
 Off by default and then Off, Read or Edit per pad; Jerv runs them with versions and Undo, and the box marks

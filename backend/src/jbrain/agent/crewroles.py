@@ -41,6 +41,7 @@ _REACHES_THE_OWNER = frozenset(
         "panel_notify",
         "camera_move",
         "reminder",
+        "future_task",
         "pronunciation",
         "browse",
         "desktop",

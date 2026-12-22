@@ -326,7 +326,8 @@ tolerating the api's brief restart window. Updates are **prompted** — never
 unattended — and must migrate before they restart. The Ops screen's **Data
 card** reuses the same one-shot pattern for whole-system **export/import**:
 export bundles a pg_dump + the blob volume + a manifest into one
-`.jbrain.tar` the browser downloads; import uploads an archive through the
+`.jbrain.tar` the browser downloads; import, which the api takes only over the home
+network (`client_ip.from_home`), uploads an archive through the
 api's backups mount, takes a safety backup, then a one-shot stops the
 writers, pg_restores, replaces the blobs, and restarts the stack. One-shots
 (update, export, import) are mutually exclusive. CI still publishes GHCR

@@ -1713,6 +1713,14 @@ export interface ImageProvisionStatus extends UpdateStatus {
   target?: string | null;
 }
 
+/** Whether this connection may restore a backup; if not, the box's address at home and the
+ * address the box sees this connection come from. */
+export interface ImportAllowed {
+  allowed: boolean;
+  home_url: string;
+  seen_as: string;
+}
+
 export interface ExportStatus extends UpdateStatus {
   /** Set only once the export one-shot has exited cleanly. */
   filename: string | null;
@@ -8840,6 +8848,11 @@ export const api = {
   async opsExportStatus(): Promise<ExportStatus> {
     const response = await request("/api/ops/export/status");
     return (await response.json()) as ExportStatus;
+  },
+
+  async opsImportAllowed(): Promise<ImportAllowed> {
+    const response = await request("/api/ops/import/allowed");
+    return (await response.json()) as ImportAllowed;
   },
 
   async opsImportUpload(file: File): Promise<{ archive: string }> {

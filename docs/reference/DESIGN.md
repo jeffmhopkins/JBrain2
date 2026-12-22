@@ -2539,6 +2539,12 @@ loses, so what was on screen stays where it was.
 keeps `{"step", "of"}`), live and stored, so the chat draws an amber hairline above it,
 *Reminder went off · 1:00 PM · Hourly update*, the twin of *Continuing plan · step n of m*.
 
+**Future task ran divider.** The turn a future task starts carries
+`{"future_task": title, "fire_at": iso}` the same way (two of a chat's merged into one turn join
+their titles with " · "), and the chat draws *Future task ran · 9:00 AM · Check the renewal* in
+the reminder divider's amber hairline and clock (`FutureTaskDivider`, `.fb-future-task-ran`).
+F3 of `../plans/FUTURE_TASKS_PLAN.md` may give it its own mark.
+
 **Timer chip** (owner's pick A, 2026-12-20, binding mock `docs/mocks/timer-indicator/mock.html`,
 column A). Outside the chat that holds them, timers show as an amber chip
 (`agent/TimerChip.tsx`, `.timer-chip`): a bell, the soonest one's countdown in mono (the

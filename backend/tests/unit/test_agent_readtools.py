@@ -945,6 +945,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "news_briefing",
         # reminder is `web`-classed (jerv-only): it starts a turn in the chat when it goes off.
         "reminder",
+        # future_task is `web`-classed (jerv-only): work booked for a later turn in the chat.
+        "future_task",
     }
     shipped = {
         "search",
@@ -2000,10 +2002,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v3: `every_minutes` and `times` set one repeating reminder (migration 0336).
         # v4: never a promise to set a repeat again from an unattended turn.
+        # v5: work more than an hour out is a future task; past a day, a one-line prompt.
         "reminder.tool": (
             "reminder",
-            4,
-            "747c5a0d85970d2a3f49ed40f0dcca4bb7276a3a3b198f953391c277a9797049",
+            5,
+            "c6093d1659208cd393fb2aed4ee299f9018ea16a8a779fb6e42725f105358fc5",
+        ),
+        # Work a chat books for later (FUTURE_TASKS_PLAN.md F1).
+        "future_task.tool": (
+            "future_task",
+            1,
+            "1ddbdbb4dbe59c00484195918811400ebc05a24925ee2d787ff792155f6718f8",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

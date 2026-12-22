@@ -51,6 +51,7 @@ from jbrain.llm import UserMessage
 from jbrain.notify import Notification, NotifyBus, notify_owner
 
 if TYPE_CHECKING:
+    from jbrain.agent.future_task_turns import FutureTaskLane
     from jbrain.agent.runlog import AgentRunLog
     from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
     from jbrain.settings_store import SqlSettingsStore
@@ -169,6 +170,8 @@ class ReminderRunner:
     notify: NotifyBus | None = None
     runs: RunBus | None = None
     settings_store: SqlSettingsStore | None = None
+    # The future-task lane (FUTURE_TASKS_PLAN §5), ticked beside the reminders.
+    lane: FutureTaskLane | None = None
     # The turns started this process, held so a fire-and-forget task isn't collected mid-run.
     _turns: set[asyncio.Task] = field(default_factory=set)
     # Reminders announced while no device listened. In memory: after a restart the turn says
@@ -198,12 +201,21 @@ class ReminderRunner:
                 # A snoozed reminder is announced again; this time a phone heard it.
                 self._unheard.discard(reminder.id)
         store = self.settings_store
-        if store is not None and await store.night_hold_names(owner_ctx):
-            return 0  # jmolt's night owns the box: the turns wait for the hour to end.
+        # jmolt's night owns the box: the turns wait for the hour to end.
+        held = store is not None and bool(await store.night_hold_names(owner_ctx))
         started = 0
-        for reminder in await self.repo.due_turns(owner_ctx, now=now):
-            if await self._start(reminder, pid, owner_ctx, now):
-                started += 1
+        if not held:
+            for reminder in await self.repo.due_turns(owner_ctx, now=now):
+                if await self._start(reminder, pid, owner_ctx, now):
+                    started += 1
+        if self.lane is not None:
+            # After the reminders, which the owner asked to hear on time; under the hold it
+            # still expires asks and marks what ran out of time missed.
+            try:
+                if await self.lane.tick(owner_ctx, pid, now=now, held=held):
+                    started += 1
+            except Exception:  # noqa: BLE001 — a lane fault must not stop the reminders
+                log.warning("future_task.tick_failed", exc_info=True)
         return started
 
     def _session_busy(self, session_id: str) -> bool:
@@ -384,6 +396,8 @@ class ReminderRunner:
             return None
 
     async def drain(self) -> None:
+        if self.lane is not None:
+            await self.lane.drain()
         for task in list(self._turns):
             task.cancel()
         with contextlib.suppress(Exception):

@@ -115,6 +115,110 @@ def _inert(text: str) -> str:
     return defang_relay_header(defang_owner_marker(text))
 
 
+# Tools whose results carry only the box's own words and numbers, never text from outside
+# (a page, a mail, a note, a file, another chat, a helper's report). Any other call marks the
+# turn as having read outside text (`ToolContext.read_outside`). An allowlist, so a tool added
+# later counts as outside until someone says otherwise.
+INSIDE_TOOLS: frozenset[str] = frozenset(
+    {"current_time", "calculate", "wait", "time_left", "reminder", "future_task", "ask_owner"}
+)
+
+
+# The tools whose results hand the model raw text someone outside the box could have written:
+# a page, a search hit, a mail, a note or document, another chat, a radio packet, the words in
+# a picture or a recording, a helper's report. What a replayed EARLIER turn ran is judged by
+# this list (`outside_seed`), unlike this turn's own calls, which count anything outside
+# `INSIDE_TOOLS`: a replayed result is old and bounded, so only a tool that carries such text
+# is worth an ask. The weather, the location, the box's metrics, a painted picture or a
+# composed track return the box's own numbers or work, never words an attacker chose, so they
+# don't count; nor does a vision read, which is the model's own description.
+OUTSIDE_TEXT_TOOLS: frozenset[str] = frozenset(
+    {
+        # The web.
+        "web_search",
+        "web_fetch",
+        "browse",
+        "news",
+        "news_briefing",
+        "science_search",
+        "image_search",
+        "grokipedia",
+        "public_records",
+        "portal_search",
+        "research_report",
+        # Mail.
+        "gmail_search",
+        "gmail_read",
+        "gmail_extract",
+        # Notes, documents, files and attachments.
+        "search",
+        "read_note",
+        "read_artifact",
+        "ocr",
+        "transcribe",
+        "analyze_video",
+        "analyze_stream",
+        "watch_video",
+        "external_video",
+        "fetch_image",
+        "save_file",
+        # The desktop browser's pages and the owner's PCs' screens.
+        "desktop",
+        "jcontrol",
+        # A plan's task notes, written from what earlier steps found.
+        "plan",
+        # Other chats.
+        "search_chats",
+        "ask_back",
+        # Transmissions from anyone in range.
+        "aprs_recent",
+        # Helpers' reports and the desk they write on.
+        "spawn_subagent",
+        "wait_subagents",
+        "check_helpers",
+        "pad_read",
+    }
+)
+
+# How many earlier turns of a chat can still seed its taint: past them, a page read long ago
+# has been answered over and no longer steers the booking at hand.
+SEED_TURNS = 3
+
+
+def _window(roles: Sequence[str]) -> int:
+    """Where the last `SEED_TURNS` earlier turns start: at the owner's message that opens the
+    oldest of them, or at the top when the chat has fewer."""
+    starts = [i for i, r in enumerate(roles) if r == "user"]
+    return starts[-SEED_TURNS] if len(starts) >= SEED_TURNS else 0
+
+
+def outside_seed(
+    replayed: Sequence[tuple[str, Sequence[LlmMessage]]] | None,
+    *,
+    text_history: Sequence[str],
+    attachments: bool,
+) -> list[str]:
+    """What a /chat turn has read from outside before its first round. The earlier turns' tool
+    results replay into its prompt, so a page one of the last `SEED_TURNS` read can steer this
+    turn as surely as a fetch in it would. `replayed` is each earlier entry's role and
+    messages; with only the client's text history (`replayed` None, `text_history` its roles)
+    the calls can't be seen, so any answer in that window counts. An owner's attachment is a
+    file, not the owner's words."""
+    seed: list[str] = []
+    if replayed is None:
+        if "assistant" in text_history[_window(text_history) :]:
+            seed.append("history")
+    elif any(
+        isinstance(m, AssistantMessage) and any(c.name in OUTSIDE_TEXT_TOOLS for c in m.tool_calls)
+        for _, messages in replayed[_window([r for r, _ in replayed]) :]
+        for m in messages
+    ):
+        seed.append("history")
+    if attachments:
+        seed.append("attachments")
+    return seed
+
+
 _SYSTEM = load_prompt(Path(__file__).parent / "prompts" / "system.prompt")
 SYSTEM_PROMPT: str = _SYSTEM.render()
 SYSTEM_VERSION: str = _SYSTEM.version
@@ -545,6 +649,15 @@ class ToolContext:
     # title. `save_report` checks a report's citations against it and the chat's earlier
     # turns, so a report can cite only what a tool really read, never a remembered address.
     read_pages: dict[str, str] = field(default_factory=dict)
+    # The tools outside `INSIDE_TOOLS` this turn has run (a helper's report counts as one):
+    # from the first, its words may be steered by text it read, so a gate that trusts only the
+    # owner (a future task booked outright) asks instead. Per turn, like the memos above, but
+    # seeded with what the turn's replayed history and attachments brought in (`outside_seed`).
+    outside_reads: list[str] = field(default_factory=list)
+
+    @property
+    def read_outside(self) -> bool:
+        return bool(self.outside_reads)
 
 
 def _initial_sites(
@@ -1693,6 +1806,7 @@ class AgentLoop:
         on_calls: Callable[[RoundRecord], None] | None = None,
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
+        outside_seed: Sequence[str] = (),
         on_crew: Callable[[HelperCrew], None] | None = None,
         owner_notes: OwnerInbox | None = None,
         relay_take: RelayTake | None = None,
@@ -1765,6 +1879,7 @@ class AgentLoop:
             on_calls=on_calls,
             seen_seed=seen_seed,
             seen_sites=seen_sites,
+            outside_seed=outside_seed,
             crew=crew,
             owner_notes=None if buffer_retry else owner_notes,
             relay_take=None if buffer_retry else relay_take,
@@ -1809,6 +1924,7 @@ class AgentLoop:
         on_calls: Callable[[RoundRecord], None] | None = None,
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
+        outside_seed: Sequence[str] = (),
         crew: HelperCrew | None = None,
         owner_notes: OwnerInbox | None = None,
         relay_take: RelayTake | None = None,
@@ -1834,6 +1950,7 @@ class AgentLoop:
                 cite_computations=cite_computations,
                 seen_seed=seen_seed,
                 seen_sites=seen_sites,
+                outside_seed=outside_seed,
             ):
                 yield ev
             return
@@ -1884,6 +2001,7 @@ class AgentLoop:
             shared_pads=self._shared_pads,
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
             riding_video_tokens=_attached_video_tokens(messages),
+            outside_reads=list(outside_seed),
         )
 
         async def hear(notes: Sequence[OwnerNote]) -> None:
@@ -2228,6 +2346,7 @@ class AgentLoop:
                     )
                 seen_texts.append(content)
                 tool_results.append(content)
+                tool_ctx.outside_reads.append("helpers")
                 if tool_ctx.seen_sites is not None:
                     tool_ctx.seen_sites.add_text(content)
                 yield ToolResultEvent(
@@ -2588,6 +2707,7 @@ class AgentLoop:
         cite_computations: bool = False,
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
+        outside_seed: Sequence[str] = (),
     ) -> AsyncIterator[ChatEvent]:
         """Mode (a): produce the turn non-streaming, run `reflect` (strict
         improvement, N=2 cap), then replay the kept attempt's buffered events as the
@@ -2627,6 +2747,7 @@ class AgentLoop:
                 cite_computations=cite_computations,
                 seen_seed=seen_seed,
                 seen_sites=seen_sites,
+                outside_seed=outside_seed,
             )
             corpus = _grounding_corpus(turn.sources, turn.entities)
             cited = len(turn.sources) + len(turn.entities)
@@ -2701,6 +2822,7 @@ class AgentLoop:
         cite_computations: bool = False,
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
+        outside_seed: Sequence[str] = (),
     ) -> _BufferedTurn:
         """One full non-streaming produce-step for mode (a): run the turn loop to a
         terminal stop, buffering the ChatEvents it would have streamed (so a
@@ -2733,6 +2855,7 @@ class AgentLoop:
             cite_computations=cite_computations,
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
             riding_video_tokens=_attached_video_tokens(messages),
+            outside_reads=list(outside_seed),
         )
         events: list[ChatEvent] = []
         answer_parts: list[str] = []
@@ -3065,6 +3188,10 @@ class AgentLoop:
             return _Dispatched(err, (), None, (), None, None)
         tool = self._registry.get(call.name)
         started = time.monotonic()
+        if call.name not in INSIDE_TOOLS:
+            # Marked before the handler runs, so a call in the same round that reads the flag
+            # can't race a fetch whose text is about to land.
+            tool_ctx.outside_reads.append(call.name)
         try:
             observation = await tool.handler(call.arguments, tool_ctx)
         except Exception as exc:  # noqa: BLE001 — a tool error is an observation, not a crash

@@ -12,14 +12,14 @@ change that leaves the text alone (a rename, a top, a delete) keeps the marks it
 owner's routes clear a mark.
 
 Revision ID: 0360
-Revises: 0357
+Revises: 0358
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
 revision = "0360"
-down_revision = "0357"
+down_revision = "0358"
 branch_labels = None
 depends_on = None
 

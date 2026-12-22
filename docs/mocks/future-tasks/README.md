@@ -1,8 +1,8 @@
 # Future tasks: the Tasks page, the chat cards, the chat setting
 
-> **Status:** Proposed, decisions locked by the owner on 2026-12-22, awaiting build · **Last verified:** 2026-12-22
+> **Status:** Living, decisions locked by the owner on 2026-12-22; the plan is in progress (F1 built, the screens drawn here come in F3 and F4) · **Last verified:** 2026-12-22
 
-The mocks for `docs/proposed/FUTURE_TASKS_PLAN.md`. `gen.py` builds `mock.html` over the real
+The mocks for `docs/plans/FUTURE_TASKS_PLAN.md`. `gen.py` builds `mock.html` over the real
 tokens (`tokens.css`, copied from `../chat-panel-tabs/`, which lifted them verbatim from
 `frontend/src/styles/tokens.css`). `render.js` screenshots each phone at 390x844, 2x, with
 Playwright (`node docs/mocks/future-tasks/render.js`). Every detail is made up.
@@ -33,7 +33,8 @@ hours; both Settings controls; stored in `chat_reminders`; Tasks layout A.
   one-off reads *Runs at*, has no Repeat row, and its first button is *Cancel task*.
 - `e-chat-scheduled.png`, `e-chat-scheduled-light.png`: **in chat, when the owner asked.** jerv
   schedules it directly and its tool result is a receipt card: date block, title, time, "runs in
-  this chat · one turn", the box-wide count (*5 of 50 set*), *Edit* and *Cancel*.
+  this chat · one turn", where it shows, *Edit* and *Cancel*. It names no box-wide count: the
+  receipt stopped saying it in F1 (the tool's result no longer carries it).
 - `f-chat-asks-first.png`, `f-chat-asks-first-light.png`: **in chat, asks first.** A turn the
   owner did not start (here the future task's own run, under its amber *Future task ran*
   divider) wants a follow-up. The card waits: *Schedule it · Pick another time · Don't*. It is
