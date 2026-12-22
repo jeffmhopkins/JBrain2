@@ -206,11 +206,16 @@ describe("the reminder strip", () => {
     expect(b - a).toBeGreaterThanOrEqual(30);
     expect(c - b).toBeGreaterThanOrEqual(30);
     expect(d - c).toBeGreaterThanOrEqual(30);
-    // Time has come 6 h of the 6 h 29 min to the first: the amber is that far to its notch.
-    expect((ring?.now ?? 0) / a).toBeCloseTo(360 / 389, 2);
+    // The first arc is drawn from 6° to 6° short of its notch. Time has come 6 h of the 6 h 29
+    // min to the first, so the amber is that far along it.
+    const share = (deg: number | undefined) => ((deg ?? 0) - 6) / (a - 12);
+    expect(share(ring?.now)).toBeCloseTo(360 / 389, 2);
     // Just set, no amber; at the first one's time, the amber meets its notch.
-    expect(ringStops(four, NOW - 6 * 3600_000)?.now).toBe(0);
-    expect(ringStops(four, NOW + 29 * 60_000 - 1)?.now).toBeCloseTo(a, 1);
+    expect(share(ringStops(four, NOW - 6 * 3600_000)?.now)).toBe(0);
+    expect(share(ringStops(four, NOW + 29 * 60_000 - 1)?.now)).toBeCloseTo(1, 3);
+    // With no set time the ring starts now: no amber yet.
+    const unset = four.map((r) => ({ ...r, created_at: null }));
+    expect(share(ringStops(unset, NOW)?.now)).toBe(0);
     // Two due together still get an arc each.
     expect(ringStops([later("a", 10), later("b", 60), later("c", 60)], NOW)?.stops).toEqual([
       expect.any(Number),
@@ -224,7 +229,7 @@ describe("the reminder strip", () => {
     // A lone reminder is one notch at 12 o'clock with the amber filling toward it (35 s of 120).
     const lone = ringStops([oven], NOW);
     expect(lone?.stops).toEqual([360]);
-    expect((lone?.now ?? 0) / 360).toBeCloseTo(35 / 120, 2);
+    expect(((lone?.now ?? 0) - 6) / 348).toBeCloseTo(35 / 120, 2);
     // Nothing still to come: no layout, the ring is full.
     expect(ringStops([{ ...oven, fire_at: at(-5) }], NOW)).toBeNull();
   });

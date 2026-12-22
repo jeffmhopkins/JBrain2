@@ -2484,7 +2484,7 @@ the amber creeps round and meets the next notch as that reminder goes off; that 
 and the amber carries on toward the next. Bunched reminders are pushed apart (up to 30°, less
 when there are many) so each arc stays visible, keeping their order but not their exact spacing;
 the amber is scaled into the first arc so it still meets that notch on time (`ringStops`). A lone
-reminder is one notch at 12 with the amber filling toward it; when one comes due the ring is full, the
+reminder is one notch at 12 with the amber filling toward it; when the last comes due the ring is full, the
 bell glows and rocks, and a label beside it names that reminder. A tap brings the strip back.
 Tucked is the default (owner 2026-12-21: "default to collapsed unless expanded by me"): a chat
 shows the bell until the owner expands its strip, and that choice is kept per chat on the

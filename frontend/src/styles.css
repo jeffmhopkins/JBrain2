@@ -10811,7 +10811,7 @@ button.small {
   cursor: pointer;
 }
 /* The strip swiped away (owner's pick, docs/mocks/timer-indicator/strip-collapse.html): one
-   bell floating at the chat's top right, its ring filling as the soonest reminder nears and a
+   bell floating at the chat's top right, its ring creeping amber to each reminder's notch and a
    badge for how many are set. It floats so the strip's row goes back to the transcript. */
 .fb-shell .rem-strip {
   transition: transform 0.18s ease, opacity 0.18s ease;

@@ -97,11 +97,12 @@ export function ringStops(
     after = n === deg.length - 1 ? 360 : Math.min(deg[n] ?? 0, after - min);
     deg[n] = after;
   }
-  // Time sits between the start and the next notch, so it is scaled into that arc as pushed
-  // apart: the amber still meets the notch exactly when the reminder goes off.
-  const next = deg[0] ?? 360;
-  const realNext = real[0] ?? 360;
-  return { stops: deg, now: realNext > 0 ? (at(now) / realNext) * next : next };
+  // Time is scaled into the first arc as drawn (pushed apart, inside its notches), so the amber
+  // starts as the reminders are set and meets the next notch exactly as it goes off.
+  const lo = RING_GAP_DEG / 2;
+  const hi = (deg[0] ?? 360) - RING_GAP_DEG / 2;
+  const frac = Math.min(1, Math.max(0, at(now) / (real[0] ?? 360)));
+  return { stops: deg, now: lo + frac * (hi - lo) };
 }
 
 /** The tucked bell's ring: a notch per reminder still to come, amber up to where time has got
