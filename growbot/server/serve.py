@@ -222,6 +222,9 @@ PREFS_PATH = "/api/box/prefs"
 # The owner's notes, for a persona the owner turned brain access on for on this phone: the api
 # is the gate (growbot_brain.py), the sidecar only names the persona and phone it signed.
 BRAIN_PATH = "/api/box/brain"
+# Notes, then what the creature looks up while it talks (the web, and where its person is): one
+# gate, the owner's brain access for this persona on this phone.
+BRAIN_ROUTES = tuple(BRAIN_PATH + "/" + op for op in ("search", "note", "web", "where"))
 MAX_BRAIN_BODY = 16 * 1024
 BRAIN_TIMEOUT_S = 20.0
 MAX_PREFS_BODY = 320 * 1024
@@ -2021,7 +2024,7 @@ class GrowBot:
             return await self.memory_route(req)
         if req.path == PREFS_PATH:
             return await self.prefs_route(req)
-        if req.path in (BRAIN_PATH + "/search", BRAIN_PATH + "/note"):
+        if req.path in BRAIN_ROUTES:
             return await self.brain_route(req)
         if req.path == DREAM_PATH:
             return await self.dream_route(req)
@@ -2425,8 +2428,8 @@ class GrowBot:
         return json_response(503, {"error": "the box is busy"}, headers)
 
     async def brain_route(self, req: Request) -> Response:
-        """`POST …/search {persona, q}` and `POST …/note {persona, text}` for the persona this
-        phone holds. 204 for a G2 session; the api's 400, 403 (`off`), 404 and 409 pass
+        """`POST …/search {persona, q}`, `…/web {persona, q}`, `…/where {persona}` and
+        `POST …/note {persona, text}` for the persona this phone holds. 204 for a G2 session; the api's 400, 403 (`off`), 404 and 409 pass
         through, anything else is a 503."""
         headers = [("Cache-Control", "no-store")]
         claims = self._claims(req)
@@ -2440,11 +2443,14 @@ class GrowBot:
         if msg.get("persona") != claims.persona:
             return json_response(409, {"error": "other"}, headers)
         who: dict[str, Any] = {"persona": claims.persona, "phone": claims.phone}
-        if req.path.endswith("/search"):
-            path, payload = "/internal/growbot/brain/search", {
+        op = req.path.rsplit("/", 1)[-1]
+        if op in ("search", "web"):
+            path, payload = f"/internal/growbot/brain/{op}", {
                 **who,
                 "q": str(msg.get("q", "")),
             }
+        elif op == "where":
+            path, payload = "/internal/growbot/brain/where", who
         else:
             path, payload = "/internal/growbot/brain/note", {
                 **who,

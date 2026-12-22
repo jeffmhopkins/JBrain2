@@ -43,6 +43,8 @@
     timer: { icon: "⏲️", label: "timer", colour: "#ffb08a" },
     brain: { icon: "🧠", label: "notes search", colour: "#c9a6ff" },
     jot: { icon: "✍️", label: "note", colour: "#f6c3ff" },
+    web: { icon: "🌐", label: "web search", colour: "#8ee3ef" },
+    gps: { icon: "📍", label: "where you are", colour: "#ff9fb2" },
   };
   var TOOL_MIN_MS = 1500;
   // A prompt the engine must read afresh takes about a second per 2,400 tokens; below this

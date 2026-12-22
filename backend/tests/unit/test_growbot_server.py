@@ -3837,6 +3837,32 @@ def test_the_brain_routes_reach_the_api_as_this_phone(run: _Running) -> None:
     }
 
 
+def test_the_lookup_routes_reach_the_api_as_this_phone(run: _Running) -> None:
+    """The web and where ride the brain gate: the api checks it, the sidecar names the phone."""
+    _Fake.soul = {
+        "/internal/growbot/brain/web": (200, {"n": 1, "text": "- (Weather) sunny"}),
+        "/internal/growbot/brain/where": (200, {"n": 1, "text": "- at Home"}),
+    }
+    web = {"persona": _PERSONA, "q": "weather today", "phone": "someone-elses"}
+    assert _soul_call(run, "POST", "/api/box/brain/web", web) == (
+        200,
+        {"n": 1, "text": "- (Weather) sunny"},
+    )
+    sent = [s for s in _Fake.seen if s["path"] == "/internal/growbot/brain/web"][-1]
+    assert sent["auth"] == f"Bearer {_TOKEN}"
+    assert json.loads(sent["body"]) == {"persona": _PERSONA, "phone": _PHONE, "q": "weather today"}
+    where = {"persona": _PERSONA, "q": "ignored", "text": "ignored"}
+    assert _soul_call(run, "POST", "/api/box/brain/where", where) == (
+        200,
+        {"n": 1, "text": "- at Home"},
+    )
+    sent = [s for s in _Fake.seen if s["path"] == "/internal/growbot/brain/where"][-1]
+    assert json.loads(sent["body"]) == {"persona": _PERSONA, "phone": _PHONE}
+    _Fake.soul = {"/internal/growbot/brain/where": (403, {"detail": "off"})}
+    assert _soul_call(run, "POST", "/api/box/brain/where", where) == (403, {"error": "off"})
+    assert _soul_call(run, "POST", "/api/box/brain/elsewhere", where)[0] != 200
+
+
 def test_the_brain_routes_refuse_what_is_not_theirs_and_pass_the_gate(run: _Running) -> None:
     body = {"persona": _PERSONA, "q": "x"}
     assert _soul_call(run, "POST", "/api/box/brain/search", body, cookie=run.cookie) == (
