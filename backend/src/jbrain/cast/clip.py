@@ -76,8 +76,11 @@ class Clip:
     seconds: float
 
 
-async def still_with_sound(frame: bytes, sound: bytes) -> Clip:
-    """`frame` held on screen for as long as `sound` runs (cut at MAX_SECONDS)."""
+async def still_with_sound(frame: bytes, sound: bytes, hold_s: float | None = None) -> Clip:
+    """`frame` held on screen for as long as `sound` runs, or `hold_s` if that is longer (cut
+    at MAX_SECONDS). The hold is silence after the sound: when the clip ends the TV drops to
+    its receiver's own blank screen, so an announcement over a board would otherwise take the
+    board down with its last word."""
     with tempfile.TemporaryDirectory(prefix="jbrain-castclip-") as tmp:
         root = Path(tmp)
         pic, audio, out = root / "frame", root / "sound", root / "out.mp4"
@@ -86,7 +89,8 @@ async def still_with_sound(frame: bytes, sound: bytes) -> Clip:
         seconds = await probe_duration_s(audio)
         if seconds is None:
             raise ClipError("the sound can't be read")
-        seconds = min(seconds, MAX_SECONDS)
+        pad = hold_s is not None and hold_s > seconds
+        seconds = min(max(seconds, hold_s or 0.0), MAX_SECONDS)
         await _ffmpeg(
             [
                 "-loop",
@@ -103,6 +107,7 @@ async def still_with_sound(frame: bytes, sound: bytes) -> Clip:
                 "0:v",
                 "-map",
                 "1:a",
+                *(["-af", "apad"] if pad else []),
                 "-vf",
                 _SCALE,
                 # A still needs no more than a couple of frames a second, and the TV's
@@ -111,9 +116,9 @@ async def still_with_sound(frame: bytes, sound: bytes) -> Clip:
                 "2",
                 "-tune",
                 "stillimage",
+                # The looped still never ends by itself, nor a padded track: `-t` ends both.
                 "-t",
                 f"{seconds:.3f}",
-                "-shortest",
                 *_OUT,
                 str(out),
             ]

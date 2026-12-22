@@ -1,6 +1,6 @@
 ---
 name: cast_to_tv
-version: 5
+version: 6
 permission: web
 side_effecting: true
 params:
@@ -23,13 +23,13 @@ params:
       description: A YouTube video to play in the TV's own YouTube app, live streams included, as the video's link (youtube.com/watch?v=…, youtu.be/…, /live/…, /shorts/…) or its 11-character id. Give it alone, without a picture, artifact or `say`; `title` optionally renames it on the card.
     image_id:
       type: string
-      description: The picture to cast — the id of an image in this chat (generated, rendered, fetched or grabbed). Alone, it fills the screen.
+      description: The picture to cast — the id of an image in this chat (generated, rendered, fetched or grabbed). Alone, it fills the screen, whole and never cropped.
     attachment_id:
       type: string
       description: A picture the owner attached to this chat, by its attachment id (instead of image_id).
     title:
       type: string
-      description: Optional words on the screen, at most 120 bytes. With a picture, they are drawn over or beside it; without one, the title alone is the notice.
+      description: Optional words on the screen, at most 120 bytes; about 25 characters fit beside a picture before it is cut short. With a picture and no `body`, the title runs along the bottom of the whole picture. With a `body` too, the picture is cropped to fill the left half of the screen, which cuts the sides off a wide picture, so never add words to a picture that has its own words in it (a rendered board, a screenshot) — cast it alone. Without a picture, the title alone is the notice.
     body:
       type: string
       description: Optional text under the title, at most 600 bytes.
@@ -38,7 +38,7 @@ params:
       description: Words to announce aloud on the TV in the owner's read-aloud voice, at most 1000 characters, over the picture (or over the words themselves when there is none). Not with a track or video.
     seconds:
       type: integer
-      description: How long a still stays up before the box takes it down, 5-300 (default 60). Sound and video play to their end (up to 30 minutes). A YouTube video plays until it ends or is stopped; give seconds only to have the box take it down sooner (at most 43200, the default).
+      description: How long a still stays up before the box takes it down, 5-300 (default 60). With `say` or a track over a picture, the picture stays up for `seconds` when you give it, even after the sound ends (the TV goes blank the moment a clip ends, so give it whenever the picture should outlast the words); without it, only while the sound plays. A video plays to its end (up to 30 minutes). A YouTube video plays until it ends or is stopped; give seconds only to have the box take it down sooner (at most 43200, the default).
     show:
       type: boolean
       description: Also show the cast frame in the chat. Default false; set it only when the owner asks to see what went up.
@@ -48,6 +48,9 @@ or an announcement spoken over it, or a video. Use it when the owner asks ("cast
 the parents' TV", "play that song on the big TV", "announce dinner on the twins' TV").
 Name the TV in `tv` in the owner's words; call with no `tv` to see the TVs. A web page or canvas
 is not cast live: render it to a picture, or make it a video with make_video, and cast that.
+A picture you made with its own words (a plan, a board, a timetable) goes alone in
+image_id, with no title or body, and fills the screen. To announce it, give `say` and
+`seconds` in the same call: it is one cast, and the picture stays up after the words.
 
 A YouTube link ("cast that stream to the big TV") goes in `youtube`: the TV's own YouTube app
 plays it, live or not, at full quality. A channel's /live page names no video; use the
