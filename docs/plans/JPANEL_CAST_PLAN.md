@@ -1,6 +1,6 @@
 # jpanel Cast — notices on the house's Chromecast TVs
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** K0✅ K1◻️ K2◻️ K3✅
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** K0✅ K1◻️ K2◻️ K3✅ KY✅
 
 The owner's ask (2026-10-14): *"I don't want an app. I want the ability to just cast. We'd check
 to make sure the TV wasn't in use … I'd be okay to also cast to a TV that is off if it turns it
@@ -150,6 +150,40 @@ could cast that to a TV"* (no interaction needed). Shipped for Jerv's `cast_to_t
 
 Not yet checked on the house's TVs: that each one plays the clip with sound (the spike only
 cast stills).
+
+## KY ✅ — YouTube in the TV's own app
+
+The owner asked (2026-12-22), with a live launch stream up in a chat: *"Are we able to ask it to
+cast that to a TV? Does our cast ability allow for sending YouTube?"* It didn't: every cast was a
+frame or an MP4 the box served to the Default Media Receiver, and a live stream can't be
+re-encoded into a clip. Picked: open the TV's own YouTube app on the video. Shipped for Jerv's
+`cast_to_tv` (v5):
+
+- **What goes to the TV is the id.** `youtube` takes a watch, youtu.be, /live/, /shorts/ or embed
+  link, or a bare id (`casttools.youtube_id`). A channel's /live page names no video, so the
+  tool asks for the stream's own link. The box never fetches the video: live and ordinary
+  videos play at the TV app's own quality.
+- **The sidecar.** `POST /tvs/<id>/youtube {"video_id", "seconds"}` launches the YouTube app
+  through PyChromecast's `YouTubeController`, which hands it the video over YouTube's lounge
+  API (so the sidecar now reaches youtube.com from the host network). The gate is the same,
+  and so is the quit: only while the TV's YouTube app still plays our video id, so a video
+  somebody else cast to the same app is never ours. A launch that fails leaves what was ours
+  before still ours.
+- **How long.** The box can't know a live stream's length, so a YouTube cast plays until it
+  ends, the remote moves on, or Jerv stops it. The sidecar looks every 30 s: a video it sees
+  idle twice in a row has ended and is quit then (the app's end screen would otherwise read
+  busy), and one that is no longer ours is left alone for good. A launch that fails on an idle
+  TV closes the app it opened. `seconds` is only the ceiling on when the box quits it, 12 hours
+  by default (`gate.MAX_YOUTUBE_S`, `cast.service.YOUTUBE_SECONDS_MAX`;
+  migration 0341 widens the record's bound).
+- **The card.** Its still is YouTube's thumbnail with the video's title and channel, from the
+  chat link cards' fetcher (`web.youtube_card`, oEmbed and the thumbnail CDN only). A video
+  oEmbed won't describe still casts, under a plain title. The card reads *Play YouTube on X*
+  and says it plays in the TV's YouTube app until it ends.
+
+Not yet checked on the house's TVs: that each one's YouTube app takes a lounge-API video (the
+Philips Google TVs and the Vizio all ship YouTube), and how long a wake from off takes with the
+app launch on top.
 
 ## Open
 

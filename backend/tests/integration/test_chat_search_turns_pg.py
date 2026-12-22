@@ -166,11 +166,11 @@ async def test_an_allowed_reply_searches_and_reads(
     here = await _chat(maker, owner, "Now", "hi", "hello")
     granted = await _allowed(maker, owner, here, "once")
     found = await _call(maker, owner, here, granted, words="porch paint")
-    assert old in found and "Porch" in found and "Sage" in found
+    assert f"[Porch](chat:{old})" in found and "Sage" in found
     assert found.count("</untrusted_external_data>") == 1
-    assert found.view is not None and found.view.view == "past_chats_results"
-    assert [c["title"] for c in found.view.data["chats"]] == ["Porch"]
-    page = await _call(maker, owner, here, granted, action="read", chat=old, around=1)
+    # The owner sees the answer, not the list.
+    assert found.view is None
+    page = await _call(maker, owner, here, granted, action="read", chat=f"chat:{old}", around=1)
     assert "which porch paint?" in page and 'from="' in page
     rest = page.split('from="')[1].split('"')[0]
     more = await _call(maker, owner, here, granted, **{"action": "read", "chat": old, "from": rest})
@@ -186,6 +186,36 @@ async def test_an_allowed_reply_searches_and_reads(
     assert granted.calls_left == 1
     await _call(maker, owner, here, granted, words="porch")
     assert await _call(maker, owner, here, granted, words="porch") == SPENT
+
+
+async def test_showing_draws_only_the_chats_picked_and_costs_no_search(
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+) -> None:
+    porch = await _chat(maker, owner, "Porch", "which porch\npaint?", "sage")
+    trim = await _chat(maker, owner, "Trim", "and the trim?", "white")
+    barred = await _chat(maker, owner, "Barred", "porch secret", "ok", force={"searchable": False})
+    here = await _chat(maker, owner, "Now", "hi", "hello")
+    show = {"action": "show"}
+    asked = await _call(maker, owner, here, ChatSearchPass("asked"), **show, chats=[porch])
+    assert asked.failed and asked.view is None
+
+    granted = await _allowed(maker, owner, here, "once")
+    granted.calls_left = 0
+    out = await _call(maker, owner, here, granted, **show, chats=[trim, barred, porch, trim])
+    assert out.view is not None and out.view.view == "past_chats_results"
+    assert out.view.data["shown"] is True and out.result_brief == "showed 2 chats"
+    assert [(c["title"], c["text"]) for c in out.view.data["chats"]] == [
+        ("Trim", "and the trim?"),
+        ("Porch", "which porch paint?"),
+    ]
+    # One string of ids does as well as a list.
+    assert (await _call(maker, owner, here, granted, **show, chats=porch)).view is not None
+    for bad in ({}, {"chats": []}, {"chats": ["nope"]}, {"chats": [barred]}):
+        out = await _call(maker, owner, here, granted, **show, **bad)
+        assert out.failed and out.view is None
+    assert await chat_shares.mint_share(maker, owner, here)
+    assert await _call(maker, owner, here, granted, **show, chats=[porch]) == LINKED
 
 
 async def test_a_link_or_a_stop_ends_the_next_search(
@@ -423,7 +453,7 @@ async def test_ask_allow_and_search_through_the_app(
         model(call, done)
         send(chat_search_ask=ask_id)
         [step] = steps()
-        assert [c["id"] for c in step["view"]["data"]["chats"]] == [old]
+        assert "view" not in step and f"[Porch](chat:{old})" in step["summary"]
         assert client.get(ask).json()["state"] == "done"
         turns = client.get(f"/api/sessions/{here}/transcript").json()
         assert [t["role"] for t in turns[-3:]] == ["user", "assistant", "assistant"]
@@ -445,7 +475,7 @@ async def test_ask_allow_and_search_through_the_app(
         assert rows[here]["past_chats_allowed"] and not rows[old]["past_chats_allowed"]
         model(call, done)
         send(message="and the trim?")
-        assert steps()[0]["view"]["data"]["chats"]
+        assert f"(chat:{old})" in steps()[0]["summary"]
         assert client.delete(f"/api/sessions/{here}/chat-search-grant").status_code == 204
         assert client.delete("/api/sessions/nope/chat-search-grant").status_code == 404
         assert client.get(ask).json()["state"] == "stopped"

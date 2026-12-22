@@ -7,6 +7,7 @@ two 0009 revisions reached main and broke `alembic upgrade head` with
 the revision graph must stay a single linear chain with one head.
 """
 
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -35,3 +36,16 @@ def test_revision_ids_are_unique() -> None:
     revisions = [s.revision for s in _scripts().walk_revisions()]
     dupes = [rev for rev, n in Counter(revisions).items() if n > 1]
     assert not dupes, f"duplicate migration revision ids: {dupes}"
+
+
+def test_no_two_files_claim_one_revision() -> None:
+    """Read from the files, not the loaded graph: Alembic keeps one script per id, so two
+    files both saying `revision = "0340"` (two PRs that each took the next number) load as
+    one, and the graph-level check above never sees the second."""
+    claimed = Counter(
+        m.group(1)
+        for f in (BACKEND_ROOT / "migrations" / "versions").glob("*.py")
+        if (m := re.search(r'^revision(?:: str)? = "([^"]+)"', f.read_text(), re.M))
+    )
+    dupes = sorted(rev for rev, n in claimed.items() if n > 1)
+    assert not dupes, f"two migration files claim revision {dupes}; renumber the newer one"

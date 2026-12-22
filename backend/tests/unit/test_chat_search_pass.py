@@ -19,7 +19,7 @@ from jbrain.agent.chat_search_pass import (
     mentions_past_chats,
     typed_part,
 )
-from jbrain.agent.chatsearchtools import ASK_VIEW
+from jbrain.agent.chatsearchtools import ASK_VIEW, _link
 from jbrain.agent.contracts import DoneEvent, ToolResultEvent, ViewPayload
 from jbrain.agent.loop import HELD_RESULT, AgentLoop, ToolContext, ToolOutput
 from jbrain.agent.owner_notes import OwnerInbox
@@ -569,3 +569,8 @@ def test_the_panel_says_the_question_is_in_the_app() -> None:
         tool_steps=lambda: [{"name": "search_chats", "args": {}, "view": view}],
     )
     assert "past chats" in waiting(acc, "jerv") and "in the app" in waiting(acc, "jerv")
+
+
+def test_a_chat_link_survives_an_awkward_title() -> None:
+    assert _link("s2", "Fix [2*3] | bug†\n`x`") == "[Fix (2 3) / bug 'x'](chat:s2)"
+    assert _link("s2", " ") == "[Untitled chat](chat:s2)"

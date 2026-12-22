@@ -14,12 +14,13 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import cast, column, delete, exists, func, select, table, update
+from sqlalchemy import cast, column, delete, exists, func, select, table, text, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
 from jbrain.agent.agents import ENGINE_ONLY_PERSONAS, agent_for
+from jbrain.agent.chat_search_asks import lock_chat
 from jbrain.agent.contracts import DEFAULT_OWNER_POLICY, PermissionClass, PolicyOutcome
 from jbrain.agent.slot_usage import SlotFill
 from jbrain.db.session import SessionContext, scoped_session
@@ -113,6 +114,13 @@ class AgentSessionInfo:
     searchable: bool = False
     # A live Allow for rest of conversation (`app.chat_search_asks`). Populated by `list` only.
     past_chats_allowed: bool = False
+    # Kept this many days after the last message, then `retention_action`; None is forever.
+    retention_days: int | None = None
+    retention_action: str = "archive"
+    # When the retention clock last restarted without a message (AgentSession.kept_from).
+    kept_from: datetime | None = None
+    # The owner said jerv may never ask to search past chats from this chat.
+    past_chats_never: bool = False
 
     @property
     def search_eligible(self) -> bool:
@@ -191,7 +199,16 @@ def _info(
         shared=shared,
         past_chats_allowed=past_chats_allowed,
         searchable=row.searchable,
+        retention_days=row.retention_days,
+        retention_action=row.retention_action,
+        kept_from=row.kept_from,
+        past_chats_never=row.past_chats_never,
     )
+
+
+#: The retention choices the chat panel's Settings offers (None: forever), as 0340 checks them.
+RETENTION_DAYS: frozenset[int | None] = frozenset({None, 7, 30, 90, 365})
+RETENTION_ACTIONS = frozenset({"archive", "delete"})
 
 
 def _unsearchable_past(domain_scopes: Iterable[str]) -> dict[str, bool]:
@@ -220,6 +237,19 @@ def outcome_for(
     (`direct`), stage a Proposal (`staged`), or refuse it (`denied`). The loop
     consults this before dispatching a tool call."""
     return policy[permission]
+
+
+# A chat whose retention ran out, as `lapsed` and `apply_lapsed` both read it: a top-level chat
+# with a limit, past it counted from the later of its last message and the clock's restart, not
+# archived yet unless the policy deletes, and with no reminder still to go off.
+_LAPSED = (
+    "retention_days IS NOT NULL AND parent_session_id IS NULL"
+    " AND GREATEST(last_active_at, kept_from) < now() - make_interval(days => retention_days)"
+    " AND (retention_action = 'delete' OR status <> 'archived')"
+    " AND NOT EXISTS (SELECT 1 FROM app.chat_reminders r"
+    "   WHERE r.session_id = app.agent_sessions.id"
+    "     AND r.fired_at IS NULL AND r.canceled_at IS NULL)"
+)
 
 
 class AgentSessionRepo:
@@ -491,12 +521,14 @@ class AgentSessionRepo:
 
     async def set_status(self, ctx: SessionContext, session_id: str, status: str) -> None:
         """Flip a session's lifecycle status (archived ⇄ active) — archiving tidies a
-        chat out of the live list without deleting it or its transcript."""
+        chat out of the live list without deleting it or its transcript. Bringing one back
+        restarts its retention clock, or the sweep would archive it again within the hour."""
+        restart = {"kept_from": func.now()} if status == "active" else {}
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 update(AgentSession)
                 .where(AgentSession.id == uuid.UUID(session_id))
-                .values(status=status)
+                .values(status=status, **restart)
             )
 
     async def set_scopes(
@@ -576,6 +608,83 @@ class AgentSessionRepo:
             if on and not _info(row).search_eligible:
                 raise NotSearchable("other chats can't search this one")
             row.searchable = on
+
+    async def set_retention(
+        self, ctx: SessionContext, session_id: str, days: int | None, action: str
+    ) -> None:
+        """How long the chat is kept after its last message (None: forever) and what then
+        happens to it. The clock restarts now, so a new policy never acts on an old chat at once.
+        Raises `ValueError` for a choice Settings doesn't offer."""
+        if days not in RETENTION_DAYS or action not in RETENTION_ACTIONS:
+            raise ValueError(
+                "keep a chat forever, or 7, 30, 90 or 365 days, then archive or delete"
+            )
+        if days is None:
+            # Forever forgets a Delete, so a later limit starts from Archive, never a hidden one.
+            action = "archive"
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                update(AgentSession)
+                .where(AgentSession.id == uuid.UUID(session_id))
+                .values(retention_days=days, retention_action=action, kept_from=func.now())
+            )
+
+    async def set_past_chats_never(self, ctx: SessionContext, session_id: str, on: bool) -> None:
+        """Bar jerv from asking to search past chats here, or lift the bar. Barring also ends
+        every ask still open (a grant, one waiting, a one-reply Allow mid-search), in the same
+        write and under the chat's lock as Stop takes it, so nothing given before the Never
+        outlives it."""
+        async with scoped_session(self._maker, ctx) as session:
+            if not await lock_chat(session, session_id):
+                return
+            await session.execute(
+                update(AgentSession)
+                .where(AgentSession.id == uuid.UUID(session_id))
+                .values(past_chats_never=on)
+            )
+            if on:
+                await session.execute(
+                    text(
+                        "UPDATE app.chat_search_asks SET ended_at = now()"
+                        " WHERE session_id = CAST(:sid AS uuid) AND ended_at IS NULL"
+                    ),
+                    {"sid": session_id},
+                )
+
+    async def lapsed(self, ctx: SessionContext) -> Sequence[tuple[str, str]]:
+        """Top-level chats whose retention ran out: `(id, action)`, archive only for one not
+        archived yet. A sub agent goes with its parent, never on its own clock, and a chat with
+        a reminder still to go off waits for it."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = await session.execute(
+                text(f"SELECT id::text, retention_action FROM app.agent_sessions WHERE {_LAPSED}")
+            )
+            return [(r[0], r[1]) for r in rows]
+
+    async def apply_lapsed(self, ctx: SessionContext, session_id: str) -> str | None:
+        """Archive or delete one chat if it is still lapsed now, in one statement, so a message,
+        a Forever, an unarchive or a reminder that landed since `lapsed` read it keeps the chat.
+        What was done ("archive" / "delete"), or None when the chat was kept."""
+        params = {"sid": session_id}
+        async with scoped_session(self._maker, ctx) as session:
+            gone = await session.execute(
+                text(
+                    "DELETE FROM app.agent_sessions WHERE id = CAST(:sid AS uuid)"
+                    f" AND retention_action = 'delete' AND {_LAPSED} RETURNING id"
+                ),
+                params,
+            )
+            if gone.first() is not None:
+                return "delete"
+            archived = await session.execute(
+                text(
+                    "UPDATE app.agent_sessions SET status = 'archived'"
+                    " WHERE id = CAST(:sid AS uuid)"
+                    f" AND retention_action = 'archive' AND {_LAPSED} RETURNING id"
+                ),
+                params,
+            )
+            return "archive" if archived.first() is not None else None
 
     async def rename(self, ctx: SessionContext, session_id: str, title: str) -> None:
         async with scoped_session(self._maker, ctx) as session:

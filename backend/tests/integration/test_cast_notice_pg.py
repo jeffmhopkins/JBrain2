@@ -619,3 +619,26 @@ def test_taking_it_down_from_one_tv_leaves_the_rest_and_the_notice_open(box: Box
     assert out == {IDLE: True} and box.sidecar.stops == [(IDLE, "cast-1")]
     view = asyncio.run(svc.get(notice["id"]))
     assert view is not None and view.stopped_at is None
+
+
+def test_a_youtube_video_is_sent_by_id_and_kept_for_hours(box: Box) -> None:
+    """A YouTube cast goes to each TV's own YouTube app as its id alone; it may stay up for a
+    launch's hours (migration 0341), and the record keeps the poster as its frame."""
+    view = asyncio.run(
+        box.client.app.state.cast_notices.youtube(  # type: ignore[attr-defined]
+            sender="jerv",
+            title="Starship Flight 16",
+            poster=base64.b64decode(_png_b64()),
+            video_id="Xq3sZr7Kp0w",
+            seconds=12 * 3600,
+            tv_ids=[OFF, NETFLIX],
+        )
+    )
+    assert view.seconds == 43200
+    assert {t.tv_id: t.outcome for t in view.tvs} == {OFF: "woke", NETFLIX: "skipped"}
+    assert {c["tv"]: (c["video_id"], c["seconds"]) for c in box.sidecar.casts} == {
+        OFF: ("Xq3sZr7Kp0w", 43200),
+        NETFLIX: ("Xq3sZr7Kp0w", 43200),
+    }
+    frame = box.as_owner().get(f"/api/cast/{view.id}/frame")
+    assert frame.status_code == 200

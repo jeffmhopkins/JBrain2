@@ -513,9 +513,12 @@ class OpenAiCompatClient:
         A stream cut short is asked again, still streamed, up to `_WHOLE_ASKS` times in all.
         Nothing here has shown a reader any of it, so nothing can repeat; and it keeps the
         promise the unstreamed transport made a whole-answer call, that a dropped connection
-        is retried rather than failed. The last cut raises, for the caller's own handling."""
+        is retried rather than failed. The last cut raises, for the caller's own handling. A
+        re-read of a chat is asked once: its cut means the engine was taken down, for a render as
+        a rule, and asking again would have the gateway load it back beside the render."""
+        asks = 1 if gufo_cache.is_rereading() else _WHOLE_ASKS
         streamed = {**payload, "stream": True, "stream_options": {"include_usage": True}}
-        for attempt in range(_WHOLE_ASKS):
+        for attempt in range(asks):
             try:
                 parts = self._stream_turn(streamed, model)
                 async with contextlib.aclosing(parts):
@@ -524,7 +527,7 @@ class OpenAiCompatClient:
                             return part
                         await live.heard(part)
             except (LlmStreamTruncatedError, LlmStreamInterruptedError) as exc:
-                if attempt == _WHOLE_ASKS - 1:
+                if attempt == asks - 1:
                     raise
                 log.warning(
                     "llm.whole_stream_retry", provider=self.provider, model=model, error=repr(exc)

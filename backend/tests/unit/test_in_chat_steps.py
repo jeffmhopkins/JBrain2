@@ -11,13 +11,14 @@ import pytest
 from jbrain.agent import history_replay
 from jbrain.agent.attachments import AttachmentInfo
 from jbrain.agent.chat_replay import CarriedMedia, carried_media, history_messages
+from jbrain.agent.chat_reread import before_last_reply
 from jbrain.agent.continuation import _STEP_SEED, InChatSteps, _in_chat_blocks
 from jbrain.agent.contracts import DoneEvent, ToolCallEvent, ToolResultEvent
 from jbrain.agent.plantools import PLAN_RECORD_MAX_CHARS
 from jbrain.agent.transcript_accumulator import RoundRecord, TranscriptAccumulator
 from jbrain.agent.transcript_store import TurnRecord, carry_image_cap
 from jbrain.db.session import SessionContext
-from jbrain.llm import ToolCall, UserMessage
+from jbrain.llm import AssistantMessage, ToolCall, UserMessage
 from jbrain.models.plan import AgentSessionPlan
 
 OWNER = SessionContext(principal_id="11111111-1111-1111-1111-111111111111", principal_kind="owner")
@@ -95,7 +96,7 @@ class _Steps(InChatSteps):
     ran_on_default: bool = True
     may_search: bool = False
 
-    async def _may_search_chats(self, owner_ctx: SessionContext, sid: str) -> bool:
+    async def may_search_chats(self, owner_ctx: SessionContext, sid: str) -> bool:
         return self.may_search
 
     async def _chat_ran_on(
@@ -314,3 +315,21 @@ def test_a_steps_own_blocks_hold_the_plan_to_the_recorded_size() -> None:
     assert len(blocks[0].text) <= PLAN_RECORD_MAX_CHARS
     assert blocks[0].text.startswith("(System note — data, not owner input. This is the plan")
     assert blocks[2].text == _STEP_SEED
+
+
+async def test_a_chats_history_is_rebuilt_as_its_last_request_and_never_compacted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The re-read after an engine restart (`agent/chat_reread.py`): Gufo checkpoints where the
+    last reply began, so the prompt must end there."""
+    steps = _steps(_Transcript(_owner_turn()))
+    built = await steps.history(OWNER, "s")
+    assert built is not None
+    messages, words = built
+    assert words == ["make a video"]
+    assert isinstance(messages[-1], AssistantMessage)
+    sent = before_last_reply(messages)
+    assert sent == messages[:-1] == [UserMessage(text="[now: 08:00]"), messages[1]]
+    assert before_last_reply(sent) == sent  # a turn stopped before any reply
+    monkeypatch.setattr(history_replay, "advance_floor", lambda *_a, **_k: 2)
+    assert await steps.history(OWNER, "s") is None

@@ -12014,6 +12014,21 @@ button.small {
 :is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-entity:hover {
   background: var(--surface-2);
 }
+/* a past chat jerv names, tapped to open it: the entity link's quiet underline, with a chat glyph */
+.fb-shell .md-chat {
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--text-3);
+  text-underline-offset: 3px;
+}
+.fb-shell .md-chat svg {
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.25em;
+  vertical-align: -0.1em;
+  color: var(--text-2);
+}
 /* a tappable [^n] source citation superscript */
 :is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-cite {
   vertical-align: super;
@@ -43270,7 +43285,7 @@ button.lyc-pill {
 }
 .pc-hits-h {
   margin: 0;
-  padding: 10px 12px 6px;
+  padding: 0 0 8px;
   font-size: var(--fs-secondary);
   color: var(--text-2);
 }
@@ -43280,13 +43295,16 @@ button.lyc-pill {
   align-items: center;
   gap: 10px;
   min-height: 52px;
-  padding: 8px 12px;
+  padding: 8px 0;
   background: none;
   border: 0;
   border-top: 1px solid var(--border);
   border-radius: 0;
   text-align: left;
   color: var(--text-3);
+}
+.pc-hit:last-child {
+  padding-bottom: 0;
 }
 .pc-hit-m {
   flex: 1;
@@ -43426,6 +43444,42 @@ button.lyc-pill {
 .fb-shell .cp-danger .plan-mini {
   flex: 1;
   min-height: 44px;
+}
+/* The Settings tab's segmented choices (retention, Never): one row of pills, one on. */
+.fb-shell .cp-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6px * var(--font-scale));
+  margin: 0;
+  padding: 0 calc(14px * var(--font-scale)) calc(12px * var(--font-scale));
+  border: 0;
+  min-inline-size: 0;
+}
+.fb-shell .cp-opt {
+  min-height: 44px;
+  padding: 0 calc(12px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: calc(999px * var(--font-scale));
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: calc(13px * var(--font-scale));
+}
+.fb-shell .cp-opt[aria-pressed="true"] {
+  background: var(--amber-tint);
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  color: var(--text);
+  font-weight: 600;
+}
+.fb-shell .cp-opt.warn[aria-pressed="true"] {
+  background: var(--danger-tint);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  color: var(--danger-text);
+}
+.fb-shell .cp-val {
+  flex: none;
+  color: var(--text-2);
+  font-size: calc(13px * var(--font-scale));
 }
 .fb-shell .cp-delete {
   color: var(--danger-text);

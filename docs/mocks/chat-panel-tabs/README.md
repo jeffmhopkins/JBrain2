@@ -16,3 +16,8 @@ every state, and asked for the ask to be an inline approval card (2026-12-21).
   Allow for the rest of this chat (with Stop) or Don't allow (with Ask again).
 
 The past-chats sheet and pill this replaces are `../chat-search/` (record only).
+
+One thing changed after the mock (Jeff, 2026-12-21, on the built search: "maybe hide the list unless
+the agent wants to see one?"): no results card follows an approval. jerv's reply answers and links the
+chats it names; a card of chats shows only when jerv picks some to show (`DESIGN.md` "Past chats in
+the chat").
