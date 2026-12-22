@@ -58,15 +58,15 @@ Shipped in the PR that adds this plan.
   (`local_engine_retire` in `deploy/local-engine.sh`). The supervisor refuses to start,
   restart, refresh or rebuild either retired service.
 - The first update after this lands runs the PREVIOUS `update-inner.sh` (sh keeps the old file
-  open across the pull) against the new library and compose file. The library keeps every call
-  that script makes: `local_engine_start` also takes its two-argument shape (engine, ready) and
-  still requires readiness, and `local_engine_unload_for_update` removes the retired engines and
-  Gufo itself, since the old script's own `rm -sf local-llm flash-next gufo` fails on the
-  missing services. The calls are vendored as a supervisor test fixture.
+  open across the pull) against the new library and compose file. The library kept every call
+  that script made: `local_engine_start` also took its two-argument shape (engine, ready) and
+  still required readiness, and `local_engine_unload_for_update` removed the retired engines and
+  Gufo itself, since the old script's own `rm -sf local-llm flash-next gufo` failed on the
+  missing services. W3 dropped both once the owner's box had taken that update (2026-12-22).
 - `scripts/local-llm-setup.sh` installs each model's `weights_from` base with it and renders
   Gufo's own config, as the model sync does; with nothing recommended it asks for an id.
-- The egress proxies keep denying `flash-next` and `gufo-probe-llama` by name while a box
-  may still run their leftover containers.
+- The egress proxies denied `flash-next` and `gufo-probe-llama` by name until W3, while a box
+  might still run their leftover containers.
 - No fallback: if Gufo fails to start, the box runs no local engine.
 - Ops → Engine is Gufo-only. Its model choices are `GufoModelOptions.tsx` (formerly
   `FlashModelSheet.tsx`).
@@ -97,9 +97,9 @@ persona priming, `gufo_cache`, the RAM cache's choices, Gufo's disk tier, `slot_
 caps (`admit`, `cap`, `pool_of`), `RETIRED_IDS` and `orphaned_bases`.
 
 ### W3 — Compatibility and dead branches ◻️
-- The two-argument `local_engine_start` and the retired-engine removal in
-  `local_engine_unload_for_update`, once every box has taken one update past W1, and the retired
-  names in the egress proxies' `compose_services`.
+- ✅ The two-argument `local_engine_start`, the retired-engine removal in
+  `local_engine_unload_for_update`, and the retired names in the egress proxies'
+  `compose_services` (dropped 2026-12-22, after the owner's box took its first update past W1).
 - Branches that only one engine leaves unreachable: `launch_flags`' llama.cpp allowlist and
   `_refuse_unbudgeted_vision`, the image-min-tokens floor, `slots_drop_disk_cache`, the router's
   `_local_windows_loader` branch, the prefill `/slots` poller and `slots_probe`, residency's

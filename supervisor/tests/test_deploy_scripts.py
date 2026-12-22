@@ -2606,15 +2606,12 @@ def test_the_update_unload_falls_back_to_the_plain_unload(
     )
     assert proc.returncode == 0, proc.stderr
     plain = "compose run --rm --no-deps -T api python -m jbrain.cli local-llm-unload"
-    assert calls.index(plain) < _idx(calls, "rm -sf gufo")
+    assert plain in calls
     assert f"exit {code}" in proc.stdout
 
 
-def test_a_failed_update_unload_is_still_reported_after_the_removal(
-    tmp_path: Path,
-) -> None:
-    """The caller logs "unload skipped" on a non-zero return, so the removal that
-    follows must not swallow the unload's status."""
+def test_a_failed_update_unload_is_reported(tmp_path: Path) -> None:
+    """The caller logs "unload skipped" on a non-zero return."""
     proc, calls = _run_engine(
         tmp_path,
         'local_engine_unload_for_update || echo "UNLOAD-FAILED"',
@@ -2622,100 +2619,7 @@ def test_a_failed_update_unload_is_still_reported_after_the_removal(
     )
     assert proc.returncode == 0, proc.stderr
     assert "UNLOAD-FAILED" in proc.stdout
-    assert any("rm -sf gufo" in c for c in calls)
-
-
-def test_the_update_unload_removes_every_engine_after_releasing_it(
-    tmp_path: Path,
-) -> None:
-    """The previous update-inner.sh's own `rm -sf local-llm flash-next gufo` fails on
-    the new compose file, so the library's unload (that script's first call into it)
-    removes the retired engines and Gufo itself, after the models are released, and
-    waits for Gufo's memory to settle: the old script's wait polls services now gone."""
-    proc, calls = _run_engine(
-        tmp_path, "local_engine_unload_for_update", running="gufo flash-next"
-    )
-    assert proc.returncode == 0, proc.stderr
-    unload = _idx(calls, "local-llm-unload --wait-for-coder")
-    retired = _idx(calls, "rm -f id-flash-next")
-    gufo = _idx(calls, "compose --profile gufo rm -sf gufo")
-    assert unload < retired < gufo
-    assert "gufo stopped" in proc.stdout or "gufo not settled" in proc.stdout
-
-
-def test_the_update_unload_removal_is_a_quiet_no_op_on_a_clean_box(
-    tmp_path: Path,
-) -> None:
-    """The current update-inner.sh removes Gufo again right after: harmless."""
-    proc, calls = _run_engine(
-        tmp_path,
-        "local_engine_unload_for_update\ndocker compose --profile gufo rm -sf gufo",
-    )
-    assert proc.returncode == 0, proc.stderr
-    assert sum("rm -sf gufo" in c for c in calls) == 2
-    assert "settled" not in proc.stdout
-    assert "removed" not in proc.stdout
-
-
-# The first update after the Gufo-only change runs the PREVIOUS update-inner.sh (sh
-# keeps the old file open across the pull) against this library. Its calls, vendored.
-PRE_GUFO_ONLY_UPDATE = (
-    Path(__file__).parent / "fixtures" / "update_inner_pre_gufo_only.sh"
-)
-
-
-def test_every_library_call_of_the_previous_update_script_still_exists() -> None:
-    called = set(
-        re.findall(r"\b(local_engine_[a-z_]+)\b", PRE_GUFO_ONLY_UPDATE.read_text())
-    )
-    defined = set(
-        re.findall(r"^(local_engine_[a-z_]+)\(\)", LOCAL_ENGINE.read_text(), re.M)
-    )
-    assert called and called <= defined, called - defined
-
-
-def _run_previous_update(
-    tmp_path: Path, **kw: str
-) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    return _run_engine(
-        tmp_path,
-        PRE_GUFO_ONLY_UPDATE.read_text(),
-        # The old script's removal names services the new compose file no longer has.
-        fail="rm -sf local-llm flash-next gufo",
-        **kw,
-    )
-
-
-def test_the_previous_update_script_starts_a_ready_gufo(tmp_path: Path) -> None:
-    proc, calls = _run_previous_update(tmp_path, running="gufo", **_GUFO_INSTALLED)
-    assert proc.returncode == 0, proc.stderr
-    assert "OLD-STANDARD-GATEWAY-WORK" not in proc.stdout
-    assert "Gufo is the selected engine" in proc.stdout
-    assert "STARTED=[gufo]" in proc.stdout and "RESTORED=[gufo]" in proc.stdout
-    # Gufo was removed by the library before the build, despite the old rm failing.
-    assert _idx(calls, "compose --profile gufo rm -sf gufo") < _idx(calls, "build gufo")
-    assert _ups(calls) and all(c.endswith(" gufo") for c in _ups(calls)), _ups(calls)
-
-
-def test_the_previous_update_script_never_starts_gufo_unready(tmp_path: Path) -> None:
-    """`gufo` as the old first argument is the engine's NAME, not readiness: with no
-    Gufo model installed nothing starts, on both the normal restart and the restore."""
-    proc, calls = _run_previous_update(tmp_path, gufo_catalog="no")
-    assert proc.returncode == 0, proc.stderr
-    assert "STARTED=[]" in proc.stdout and "RESTORED=[]" in proc.stdout
-    assert _ups(calls) == []
-    assert "no on-box engine started" in proc.stdout
-
-
-@pytest.mark.parametrize(("args", "started"), [("gufo ''", ""), ("gufo 1", "gufo")])
-def test_the_two_argument_start_reads_readiness_from_the_second(
-    tmp_path: Path, args: str, started: str
-) -> None:
-    proc, _ = _run_engine(
-        tmp_path, f'local_engine_start {args}\necho "STARTED=[$LOCAL_ENGINE_STARTED]"'
-    )
-    assert proc.returncode == 0, proc.stderr
-    assert f"STARTED=[{started}]" in proc.stdout
+    assert not any("rm -sf" in c for c in calls)
 
 
 def test_an_engine_name_alone_is_not_readiness(tmp_path: Path) -> None:

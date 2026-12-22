@@ -236,13 +236,6 @@ local_engine_retire() {
 # --wait-for-coder (argparse exits 2), and `exec` fails outright when the api is down: on any
 # failure the plain unload runs from a one-off container, as it did before the wait existed.
 #
-# It then REMOVES the engines itself — the retired ones and Gufo — rather than leaving that to
-# the caller. The first update after the retirement runs the PREVIOUS update-inner.sh (sh keeps
-# the old file open across the `git pull`) against this library and the new compose file, and
-# that script's own `rm -sf local-llm flash-next gufo` fails wholesale on the missing services:
-# Gufo would stay, be restarted by the quiesce restore and loaded by the keep-warm prime in the
-# middle of the build. This is the old script's first library call, so removing here covers it.
-# The current update-inner.sh removes Gufo right after; on a removed container that is a no-op.
 # Returns the unload's status, which the caller logs.
 local_engine_unload_for_update() {
   _le_rc=0
@@ -256,12 +249,6 @@ local_engine_unload_for_update() {
     $LOCAL_ENGINE_UNLOAD_RUNNER docker compose run --rm --no-deps -T api \
       python -m jbrain.cli local-llm-unload || _le_urc=$?
   fi
-  local_engine_retire
-  _le_was=''
-  if _le_running; then _le_was=1; fi
-  docker compose --profile "$LOCAL_ENGINE_SERVICE" rm -sf "$LOCAL_ENGINE_SERVICE" >/dev/null 2>&1 || true
-  # The old script's own wait polls the missing services, so it cannot see this one go.
-  [ -z "$_le_was" ] || _le_settle _le_running "$LOCAL_ENGINE_SERVICE"
   return "$_le_urc"
 }
 
@@ -284,14 +271,7 @@ local_engine_set_effective() {
 
 # Bring up the engine.
 #
-#   local_engine_start READY            READY is "1" when Gufo can run (local_engine_ready,
-#                                       captured once by the caller)
-#   local_engine_start ENGINE READY     the previous update-inner.sh's shape: ENGINE was the
-#                                       owner's setting (always `gufo` now), READY the ready
-#                                       list. The first update after the retirement runs that
-#                                       old script against this library, and READY is still
-#                                       this library's local_engine_ready, so it is read the
-#                                       same way. An engine name alone never means ready.
+#   $1  "1" when Gufo can run (local_engine_ready, captured once by the caller)
 #
 # Whatever the retired engines left is removed first. Gufo not ready — no Gufo model installed,
 # or no image — starts nothing and SAYS SO; the owner reads this in the PWA's update log. A
@@ -299,7 +279,7 @@ local_engine_set_effective() {
 # when it started, empty otherwise.
 local_engine_start() {
   LOCAL_ENGINE_STARTED=''
-  if [ "$#" -ge 2 ]; then _le_ready="$2"; else _le_ready="${1:-}"; fi
+  _le_ready="${1:-}"
   local_engine_retire
   case "$_le_ready" in
     1) ;;
