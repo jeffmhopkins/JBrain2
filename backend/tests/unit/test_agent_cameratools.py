@@ -66,7 +66,7 @@ class Rig:
         self.views = FakeViews()
         self.activity = FakeActivity()
         # Each chat's origin, by id; a chat not listed is the owner's own.
-        self.origins: dict[str, str] = {}
+        self.origins: dict[str, str | None] = {}
 
         async def persist(*_a: Any, data: bytes, **kw: Any) -> Row:
             self.kept.append({"data": data, **kw})
@@ -465,17 +465,28 @@ async def test_jerv_saves_where_the_camera_points_as_a_view(
     assert rig.fake.motor_calls() == [] and rig.activity.entries == []
 
 
-async def test_a_scheduled_task_cannot_move_the_watch_view(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("origin", ["task", "camera_alert", "debug", None])
+async def test_only_a_chat_the_owner_started_moves_the_watch_view(
+    monkeypatch: pytest.MonkeyPatch, origin: str | None
 ) -> None:
     rig = Rig(monkeypatch)
-    rig.origins["chat-1"] = "task"
+    rig.origins["chat-1"] = origin
     out = await rig.move({"action": "save_view", "view": "Gate", "watch": True}, _ctx())
-    assert out.startswith("A scheduled task can't move a camera's watch view")
+    assert out.startswith("Only a chat the owner started can move a camera's watch view")
     assert rig.views.rows == []
-    # A plain view is still the task's to save.
+    # A plain view is still the chat's to save.
     out = await rig.move({"action": "save_view", "view": "Gate"}, _ctx())
     assert out.startswith("Saved view 'Gate'") and not rig.views.rows[0].is_watch
+
+
+@pytest.mark.parametrize("origin", ["pwa", "panel"])
+async def test_a_chat_the_owner_started_moves_the_watch_view(
+    monkeypatch: pytest.MonkeyPatch, origin: str
+) -> None:
+    rig = Rig(monkeypatch)
+    rig.origins["chat-1"] = origin
+    out = await rig.move({"action": "save_view", "view": "Gate", "watch": True}, _ctx())
+    assert out.startswith("Saved view 'Gate'") and rig.views.rows[0].is_watch
 
 
 async def test_save_view_reports_a_camera_that_will_not_answer(

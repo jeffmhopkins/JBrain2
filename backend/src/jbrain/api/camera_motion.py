@@ -3,14 +3,23 @@ settings, its watch and ignore zones, the motion events and their daily counts, 
 owner-only; and the one route a camera calls itself, its motion webhook.
 
 The webhook is outside the owner's session by necessity (the camera has no cookie), so it
-carries its own credential: a token minted here, shown once, stored only as its sha-256. It
-is also refused from anywhere but the camera's own LAN address, and never through the
-tunnel. What Thingino actually sends is unverified until a real camera is tried (plan wave
-W2): the body is read only as an optional JPEG still and otherwise ignored.
+carries its own credential: a token minted here, shown once, stored only as its sha-256,
+and sent in a header (`Authorization: Bearer` or `X-Camera-Token`), never the URL, where
+logs and proxies keep it. It is also refused from anywhere but the camera's own LAN
+address, and never through the tunnel. The address is checked first, against a short-lived
+in-memory map of the cameras' hosts, so a stranger on the LAN costs no database read; and
+an address refused too often in a minute is refused before anything is looked at. What
+Thingino actually sends is unverified until a real camera is tried (plan wave W2): the body
+is read only as an optional JPEG still, checked for its declared size before any detector
+sees it, and otherwise ignored.
 """
 
 from __future__ import annotations
 
+import asyncio
+import time
+from collections import OrderedDict, deque
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal, cast
 
@@ -18,6 +27,7 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from jbrain.agent.chat_images import ImageTooLarge, UndecodableImage, image_dimensions
 from jbrain.api.client_ip import client_ip, via_tunnel
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
@@ -55,6 +65,14 @@ hook_router = APIRouter(prefix="/cameras")
 # A camera's still is well under this; a body past it is not a still.
 MAX_HOOK_BODY = 5 * 1024 * 1024
 MAX_COUNT_DAYS = 31
+# How long the cameras' hosts are trusted before they are read again: a camera just added,
+# or moved to a new address, is heard from within this.
+HOSTS_TTL_S = 30.0
+# Refusals one address may earn in a window before it is refused unheard.
+REFUSALS_PER_WINDOW = 10
+REFUSAL_WINDOW_S = 60.0
+# Addresses remembered for that count; the oldest go first.
+MAX_TRACKED_ADDRESSES = 1024
 
 
 def _state(request: Request, name: str) -> object:
@@ -434,14 +452,75 @@ def _presented(request: Request) -> str:
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         return auth[7:].strip()
-    # A firmware script may only be able to set a URL (unverified, W2).
-    return request.headers.get("x-camera-token", "") or request.query_params.get("token", "")
+    return request.headers.get("x-camera-token", "")
+
+
+@dataclass
+class HookGuard:
+    """What the webhook checks before it reads anything: each camera's host, read at most
+    once per `HOSTS_TTL_S`, and how often each address was refused lately."""
+
+    hosts: dict[str, str] = field(default_factory=dict)
+    read_at: float | None = None
+    refusals: OrderedDict[str, deque[float]] = field(default_factory=OrderedDict)
+    _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    async def host_of(self, pipeline: MotionPipeline, camera_id: str) -> str | None:
+        async with self._lock:
+            now = time.monotonic()
+            if self.read_at is None or now - self.read_at >= HOSTS_TTL_S:
+                cameras = await pipeline.cameras(SYSTEM_CTX)
+                self.hosts = {c.id: c.host for c in cameras}
+                self.read_at = now
+        return self.hosts.get(camera_id)
+
+    def _recent(self, ip: str, now: float) -> deque[float]:
+        seen = self.refusals.get(ip)
+        if seen is None:
+            return deque()
+        while seen and now - seen[0] >= REFUSAL_WINDOW_S:
+            seen.popleft()
+        return seen
+
+    def limited(self, ip: str) -> bool:
+        return len(self._recent(ip, time.monotonic())) >= REFUSALS_PER_WINDOW
+
+    def refused(self, ip: str) -> None:
+        now = time.monotonic()
+        seen = self._recent(ip, now)
+        seen.append(now)
+        self.refusals[ip] = seen
+        self.refusals.move_to_end(ip)
+        while len(self.refusals) > MAX_TRACKED_ADDRESSES:
+            self.refusals.popitem(last=False)
+
+
+def _guard(request: Request) -> HookGuard:
+    found = getattr(request.app.state, "camera_hook_guard", None)
+    if not isinstance(found, HookGuard):
+        found = HookGuard()
+        request.app.state.camera_hook_guard = found
+    return found
 
 
 @hook_router.post("/{camera_id}/motion-hook", status_code=202)
 async def motion_hook(camera_id: str, request: Request) -> dict[str, str]:
     """The camera's own motion alarm. One answer for every refusal, so the route says
-    nothing about which cameras exist."""
+    nothing about which cameras exist; past `REFUSALS_PER_WINDOW` of them an address is
+    told to slow down instead, before any check runs."""
+    guard = _guard(request)
+    ip = client_ip(request) or ""
+    if guard.limited(ip):
+        raise HTTPException(429, "too many refused")
+    try:
+        return await _hook(camera_id, request, guard, ip)
+    except HTTPException as exc:
+        if exc.status_code == 401:
+            guard.refused(ip)
+        raise
+
+
+async def _hook(camera_id: str, request: Request, guard: HookGuard, ip: str) -> dict[str, str]:
     refused = HTTPException(401, "not accepted")
     presented = _presented(request)
     if not presented:
@@ -452,11 +531,14 @@ async def motion_hook(camera_id: str, request: Request) -> dict[str, str]:
     )
     if pipeline is None or settings is None or len(camera_id) > 64 or via_tunnel(request):
         raise refused
-    ctx = SYSTEM_CTX
-    camera = await pipeline.camera(ctx, camera_id)
-    if camera is None or client_ip(request) != camera.host:
+    if not ip or await guard.host_of(pipeline, camera_id) != ip:
         raise refused
-    if not token_matches(presented, await settings.webhook_hash(ctx, camera.id)):
+    ctx = SYSTEM_CTX
+    if not token_matches(presented, await settings.webhook_hash(ctx, camera_id)):
+        raise refused
+    # Read fresh once the token holds: the map above may be a few seconds old.
+    camera = await pipeline.camera(ctx, camera_id)
+    if camera is None or camera.host != ip:
         raise refused
     frame = await _still_in(request)
     result = await pipeline.trigger(ctx, camera, source="webhook", frame=frame)
@@ -478,4 +560,13 @@ async def _still_in(request: Request) -> bytes | None:
         if kind == "image/jpeg":
             chunks.append(chunk)
     body = b"".join(chunks)
-    return body if kind == "image/jpeg" and body.startswith(b"\xff\xd8") else None
+    if kind != "image/jpeg" or not body.startswith(b"\xff\xd8"):
+        return None
+    try:
+        # The declared size, from the header alone: a decompression bomb is refused before
+        # the detector or the still keeper decodes it, and the box takes its own still.
+        await asyncio.to_thread(image_dimensions, body)
+    except (UndecodableImage, ImageTooLarge) as exc:
+        log.info("camera.motion_hook_still_refused", reason=str(exc))
+        return None
+    return body

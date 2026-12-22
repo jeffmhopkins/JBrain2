@@ -58,13 +58,21 @@ until then.
   (then only logged until midnight), and quiet hours that either let jerv decide, only log,
   or change nothing.
 - **When jerv is woken** it gets a turn in the **Camera alerts** chat with the still, and
-  says whether to tell you; what it says goes to your phone. Every woken turn stays in that
-  chat, so you can check what it chose.
+  says whether to tell you; what it says goes to your phone, with any link taken out. On
+  that turn jerv can only look again and read the picture: it can't move the camera, go
+  online or message anyone, so a sign held up to the camera can't talk it into anything.
+  Every woken turn stays in that chat, so you can check what it chose. If jerv can't get to
+  a wake within 10 minutes, or its turn breaks off, you get the plain line ("Person at
+  Path & gate (14:41)") instead, unless it was in quiet hours.
 - **The camera's own alarm** tells the box something moved: mint its webhook token (shown
   once), and point the camera's Thingino webhook at
-  `/api/cameras/<camera id>/motion-hook` with the token as a bearer header or `?token=`. The
-  box only accepts it from that camera's own address. Exactly what Thingino sends has not
-  been checked on a real camera yet (plan wave W2).
+  `/api/cameras/<camera id>/motion-hook` with the token in a header: `Authorization: Bearer
+  <token>` or `X-Camera-Token: <token>`. A token in the URL (`?token=`) is refused, because
+  URLs end up in logs. The box only accepts it from that camera's own address, and an
+  address refused ten times in a minute is told to slow down for the rest of it. A still the
+  camera sends along is used only if it reads as a normal-sized picture; otherwise the box
+  takes its own. Exactly what Thingino sends has not been checked on a real camera yet (plan
+  wave W2).
 - **Kept:** motion events for a week, stills of dropped motion for a day, and the camera log
   with its stills for 30 days, each changeable per camera. A still you 📌 Keep stays.
 

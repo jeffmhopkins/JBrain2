@@ -132,6 +132,18 @@ async def test_the_gate_drops_without_a_still() -> None:
     assert rig.kept == [] and not any(r.url.path.endswith("dl0.jpg") for r in rig.fake.requests)
 
 
+async def test_no_watch_zone_takes_and_keeps_no_still() -> None:
+    rig = Rig()
+    await rig.settings.put(CTX, "porch", DetectionSettings(enabled=True))
+    view = await rig.views.create(CTX, "porch", "Gate", 50, 50, watch=True)
+    await rig.zones.create(CTX, "porch", view.id, "Sky", "ignore", SKY, IgnoreRule())
+    for frame in (None, jpeg()):
+        result = await rig.pipeline.trigger(CTX, PORCH, source="webhook", frame=frame)
+        assert result is not None and result.event is not None
+        assert (result.event.reason, result.event.image_id) == ("no_zones", None)
+    assert rig.kept == [] and not any(r.url.path.endswith("dl0.jpg") for r in rig.fake.requests)
+
+
 async def test_a_camera_just_moved_is_still_swinging() -> None:
     rig = Rig()
     await rig.arm()

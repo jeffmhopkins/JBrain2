@@ -5,9 +5,9 @@ against Postgres in `tests/integration/test_camera_motion_pg.py`."""
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from jbrain.cameras.motion_rules import (
     MAX_ZONES_PER_VIEW,
@@ -19,6 +19,7 @@ from jbrain.cameras.motion_rules import (
     ZoneKind,
 )
 from jbrain.cameras.motion_store import (
+    WAKE_EXPIRES_S,
     CameraZone,
     DayCount,
     MotionEvent,
@@ -135,6 +136,8 @@ class FakeEvents:
         self.rows: list[MotionEvent] = []
         self.clock = clock
         self.finished: list[dict] = []
+        # When each wake was claimed, as the SQL repo's `alert_claimed_at`.
+        self.claimed_at: dict[str, datetime] = {}
 
     async def record(self, ctx: SessionContext, event: NewEvent) -> MotionEvent:
         box = event.box
@@ -221,10 +224,34 @@ class FakeEvents:
         return new
 
     async def claim_wake(self, ctx: SessionContext, *, now: datetime) -> MotionEvent | None:
-        pending = [e for e in self.rows if e.alert_state == "pending"]
+        cutoff = now - timedelta(seconds=WAKE_EXPIRES_S)
+        pending = [e for e in self.rows if e.alert_state == "pending" and e.created_at >= cutoff]
         if not pending:
             return None
+        self.claimed_at[pending[0].id] = now
         return self._set(pending[0].id, alert_state="running")
+
+    async def reap_wakes(
+        self,
+        ctx: SessionContext,
+        *,
+        now: datetime,
+        running_for_s: float,
+        skip: Collection[str] = (),
+    ) -> list[MotionEvent]:
+        owed: list[MotionEvent] = []
+        for e in list(self.rows):
+            if e.alert_state == "pending" and e.created_at < now - timedelta(
+                seconds=WAKE_EXPIRES_S
+            ):
+                done = self._set(e.id, alert_state="expired")
+                if not done.quiet:
+                    owed.append(done)
+            elif e.alert_state == "running" and e.id not in skip:
+                since = self.claimed_at.get(e.id, e.created_at)
+                if since < now - timedelta(seconds=running_for_s):
+                    owed.append(self._set(e.id, alert_state="failed"))
+        return owed
 
     async def finish_alert(
         self,

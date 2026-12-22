@@ -329,10 +329,12 @@ def gate(settings: DetectionSettings, situation: Situation) -> Reason | None:
 
 def motion_in_view(regions: Sequence[Box], zones: Sequence[Zone]) -> bool:
     """Whether any frame-difference region lies outside every ignore zone that takes all
-    classes: the motion mask, applied before any detector runs. Ignore zones limited to some
-    classes need a detector to tell, so they leave the region in."""
+    classes: the motion mask, applied before any detector runs. A region counts where its
+    box stands, as a detection does (`Zone.holds`), so the mask and the ignore check after
+    the detector never disagree about the same box. Ignore zones limited to some classes
+    need a detector to tell, so they leave the region in."""
     masks = [z for z in zones if z.kind == "ignore" and _ignores_everything(z)]
-    return any(not any(point_in_polygon(*r.center, z.points) for z in masks) for r in regions)
+    return any(not any(point_in_polygon(*r.foot, z.points) for z in masks) for r in regions)
 
 
 def _ignores_everything(zone: Zone) -> bool:
@@ -391,30 +393,66 @@ def evaluate(
     watch = [z for z in zones if z.kind == "watch"]
     if not watch:
         return Verdict("dropped", "no_zones", presence=situation.presence)
-    classes = tuple(sorted({d.cls for d in detections}))
     if not detections:
         return Verdict("dropped", "nothing_found", presence=situation.presence)
     local = situation.now.astimezone(situation.tz).time()
     ignore = [z for z in zones if z.kind == "ignore"]
     # What left long ago is forgotten first, so its dwell clock starts over.
     fresh = track(situation.presence, [], situation.now)
-    tries: list[_Try] = []
+    misses: list[_Try] = []
+    hits: list[_Try] = []
     seen: list[PresenceKey] = []
     for det in detections:
-        tries.append(_try_one(det, watch, ignore, settings, situation, fresh, local, seen))
+        miss, acted = _try_one(det, watch, ignore, settings, situation, fresh, local, seen)
+        misses.append(miss)
+        hits += acted
     presence = track(fresh, seen, situation.now)
-    hits = [t for t in tries if t.action is not None]
     if not hits:
-        best = _furthest(tries)
+        best = _furthest(misses)
         return Verdict(
-            "dropped", best.reason, best.zone, best.detection, classes=classes, presence=presence
+            "dropped",
+            best.reason,
+            best.zone,
+            best.detection,
+            classes=_classes(best.detection, detections),
+            presence=presence,
         )
-    order: dict[Action, int] = {"log": 0, "notify": 1, "wake_jerv": 2}
-    hit = max(hits, key=lambda t: (order[t.action or "log"], t.detection.confidence))
-    assert hit.zone is not None and hit.action is not None
-    return _limit(
-        hit.action, hit.zone, hit.detection, settings, situation, local, classes, presence
+    # Every hit goes through the limits, and the strongest that survives is the outcome: a
+    # zone held back by its repeat limit must not swallow another zone's alert.
+    limited = [
+        (
+            _limit(
+                h.action or "log",
+                h.zone,
+                h.detection,
+                settings,
+                situation,
+                local,
+                _classes(h.detection, detections),
+                presence,
+            ),
+            h,
+        )
+        for h in hits
+        if h.zone is not None
+    ]
+    verdict, _ = max(
+        limited,
+        key=lambda vh: (
+            OUTCOME_RANK[vh[0].outcome],
+            _ACTION_ORDER[vh[1].action or "log"],
+            vh[1].detection.confidence,
+        ),
     )
+    return verdict
+
+
+_ACTION_ORDER: dict[Action, int] = {"log": 0, "notify": 1, "wake_jerv": 2}
+
+
+def _classes(det: Detection, detections: Sequence[Detection]) -> tuple[str, ...]:
+    """Everything seen, the verdict's own detection's class first: what the alert names."""
+    return (det.cls, *sorted({d.cls for d in detections} - {det.cls}))
 
 
 def _try_one(
@@ -426,17 +464,18 @@ def _try_one(
     presence: Mapping[PresenceKey, Sighting],
     local: time,
     seen: list[PresenceKey],
-) -> _Try:
+) -> tuple[_Try, list[_Try]]:
+    """How far one detection got, and each watch zone it hit (one per zone, unlimited)."""
     if det.confidence < settings.min_confidence:
-        return _Try(_rank("low_confidence"), "low_confidence", None, det)
+        return _Try(_rank("low_confidence"), "low_confidence", None, det), []
     if det.box is not None and det.box.area_pct < settings.min_area_pct:
-        return _Try(_rank("too_small"), "too_small", None, det)
+        return _Try(_rank("too_small"), "too_small", None, det), []
     masked = next((z for z in ignore if _ignored_by(det, z)), None)
     if masked is not None:
-        return _Try(_rank("ignore_zone"), "ignore_zone", masked, det)
+        return _Try(_rank("ignore_zone"), "ignore_zone", masked, det), []
     inside = [z for z in watch if z.holds(det)]
     if not inside:
-        return _Try(_rank("outside_zones"), "outside_zones", None, det)
+        return _Try(_rank("outside_zones"), "outside_zones", None, det), []
     best = _Try(_rank("class_not_watched"), "class_not_watched", inside[0], det)
     actions: list[_Try] = []
     for zone in inside:
@@ -454,10 +493,7 @@ def _try_one(
             best = max(best, _Try(_rank("too_short"), "too_short", zone, det), key=_by)
             continue
         actions.append(_Try(len(REASONS), None, zone, det, rule.action))
-    if actions:
-        order: dict[Action, int] = {"log": 0, "notify": 1, "wake_jerv": 2}
-        return max(actions, key=lambda t: order[t.action or "log"])
-    return best
+    return best, actions
 
 
 def _by(t: _Try) -> int:

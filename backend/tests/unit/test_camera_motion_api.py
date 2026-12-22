@@ -1,7 +1,8 @@
 """The motion API: owner-only settings, zones on the watch view, events, daily counts and
-the webhook token; and the camera's own webhook, refused without its token, from any other
-address, or through the tunnel. Stores are in-memory fakes; their SQL is covered against
-Postgres."""
+the webhook token; and the camera's own webhook, refused without its token (in a header,
+never the URL), from any other address (before any read), through the tunnel, or past its
+refusal limit, and with a still sent along checked for its size first. Stores are
+in-memory fakes; their SQL is covered against Postgres."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from jbrain.agent import chat_images
 from jbrain.api import camera_motion
 from jbrain.auth import service as auth_service
 from jbrain.cameras.motion import MotionPipeline
@@ -298,12 +300,83 @@ def test_the_camera_webhook_runs_the_pipeline(rig: Rig) -> None:
     assert r.status_code == 202 and r.json() == {"outcome": "logged", "reason": ""}
     (event,) = rig.events.rows
     assert event.source == "webhook" and rig.kept == [jpeg()]
-    # A JPEG body is the still; a token in the URL is accepted too.
-    r = cam.post(f"/api/cameras/porch/motion-hook?token={token}", content=b"\xff\xd8\xffjpeg",
-                 headers={"Content-Type": "image/jpeg"})  # fmt: skip
-    assert r.status_code == 202 and rig.kept[-1] == b"\xff\xd8\xffjpeg"
-    r = cam.post("/api/cameras/porch/motion-hook", headers={"X-Camera-Token": token})
+    # A JPEG body is the still.
+    sent = jpeg(32, 18)
+    r = cam.post("/api/cameras/porch/motion-hook", content=sent,
+                 headers={"Content-Type": "image/jpeg", "X-Camera-Token": token})  # fmt: skip
+    assert r.status_code == 202 and rig.kept[-1] == sent
+    # A token in the URL is not one: logs and proxies keep URLs.
+    r = cam.post(f"/api/cameras/porch/motion-hook?token={token}")
+    assert r.status_code == 401
+
+
+def test_a_still_sent_along_is_checked_before_detection(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    token = _arm(rig)
+    cam = rig.camera()
+    headers = {"Content-Type": "image/jpeg", "Authorization": f"Bearer {token}"}
+    # Not a picture at all: the box takes its own.
+    r = cam.post("/api/cameras/porch/motion-hook", content=b"\xff\xd8\xffjunk", headers=headers)
+    assert r.status_code == 202 and rig.kept[-1] == jpeg()
+    # A picture declaring more pixels than the box decodes: never handed on.
+    monkeypatch.setattr(chat_images, "MAX_IMAGE_PIXELS", 100)
+    r = cam.post("/api/cameras/porch/motion-hook", content=jpeg(32, 18), headers=headers)
+    assert r.status_code == 202 and rig.kept[-1] == jpeg() and len(rig.kept) == 2
+
+
+def test_a_stranger_on_the_lan_costs_no_database_read(rig: Rig) -> None:
+    token = _arm(rig)
+    reads = {"cameras": 0, "hash": 0}
+    pipeline: MotionPipeline = rig.app.state.motion_pipeline
+    real_cameras, real_hash = pipeline.cameras, rig.motion.webhook_hash
+
+    async def cameras(ctx: SessionContext) -> list:
+        reads["cameras"] += 1
+        return await real_cameras(ctx)
+
+    async def webhook_hash(ctx: SessionContext, camera_id: str) -> str | None:
+        reads["hash"] += 1
+        return await real_hash(ctx, camera_id)
+
+    pipeline.cameras = cameras  # type: ignore[method-assign]
+    rig.motion.webhook_hash = webhook_hash  # type: ignore[method-assign]
+    auth = {"Authorization": f"Bearer {token}"}
+    for _ in range(3):
+        r = rig.camera("192.168.1.99").post("/api/cameras/porch/motion-hook", headers=auth)
+        assert r.status_code == 401
+    # The hosts were read once and kept; the token's hash never was.
+    assert reads == {"cameras": 1, "hash": 0}
+    assert rig.camera().post("/api/cameras/porch/motion-hook", headers=auth).status_code == 202
+    assert reads == {"cameras": 1, "hash": 1}
+
+
+def test_an_address_refused_too_often_is_told_to_slow_down(rig: Rig) -> None:
+    token = _arm(rig)
+    stranger = rig.camera("192.168.1.99")
+    path = "/api/cameras/porch/motion-hook"
+    for _ in range(camera_motion.REFUSALS_PER_WINDOW):
+        assert stranger.post(path, headers={"X-Camera-Token": "guess"}).status_code == 401
+    assert stranger.post(path, headers={"X-Camera-Token": "guess"}).status_code == 429
+    # Only that address: the camera itself is still heard.
+    r = rig.camera().post(path, headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 202
+    guard: camera_motion.HookGuard = rig.app.state.camera_hook_guard
+    # Its refusals age out of the window.
+    guard.refusals["192.168.1.99"] = type(guard.refusals["192.168.1.99"])(
+        t - camera_motion.REFUSAL_WINDOW_S for t in guard.refusals["192.168.1.99"]
+    )
+    assert stranger.post(path, headers={"X-Camera-Token": "guess"}).status_code == 401
+
+
+def test_the_refusal_count_remembers_a_bounded_number_of_addresses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(camera_motion, "MAX_TRACKED_ADDRESSES", 3)
+    guard = camera_motion.HookGuard()
+    for ip in ("a", "b", "c", "d"):
+        guard.refused(ip)
+    assert list(guard.refusals) == ["b", "c", "d"]
 
 
 def test_the_webhook_refuses_alike_whatever_is_wrong(rig: Rig) -> None:

@@ -12,7 +12,7 @@ import hmac
 import json
 import secrets
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
@@ -447,6 +447,15 @@ class MotionEventStore(Protocol):
 
     async def claim_wake(self, ctx: SessionContext, *, now: datetime) -> MotionEvent | None: ...
 
+    async def reap_wakes(
+        self,
+        ctx: SessionContext,
+        *,
+        now: datetime,
+        running_for_s: float,
+        skip: Collection[str] = (),
+    ) -> list[MotionEvent]: ...
+
     async def finish_alert(
         self,
         ctx: SessionContext,
@@ -625,29 +634,70 @@ class MotionEventRepo:
             return {r.zone_id: r.at for r in rows}
 
     async def claim_wake(self, ctx: SessionContext, *, now: datetime) -> MotionEvent | None:
-        """The oldest wake still waiting, marked running; wakes too old to matter are marked
-        expired first. One at a time: they all run in the one Camera alerts chat."""
+        """The oldest wake still worth a turn, marked running from `now`. One at a time: they
+        all run in the one Camera alerts chat. One too old is `reap_wakes`' to close."""
         async with scoped_session(self._maker, ctx) as session:
-            await session.execute(
-                text(
-                    "UPDATE app.camera_motion_events SET alert_state = 'expired'"
-                    " WHERE alert_state = 'pending'"
-                    " AND created_at < CAST(:now AS timestamptz) - make_interval(secs => :ttl)"
-                ),
-                {"now": now, "ttl": WAKE_EXPIRES_S},
-            )
             row = (
                 await session.execute(
                     text(
-                        "UPDATE app.camera_motion_events SET alert_state = 'running'"
+                        "UPDATE app.camera_motion_events SET alert_state = 'running',"
+                        " alert_claimed_at = CAST(:now AS timestamptz)"
                         " WHERE id = (SELECT id FROM app.camera_motion_events"
-                        "  WHERE alert_state = 'pending' ORDER BY created_at"
-                        "  LIMIT 1 FOR UPDATE SKIP LOCKED)"
+                        "  WHERE alert_state = 'pending'"
+                        "  AND created_at >= CAST(:now AS timestamptz)"
+                        "   - make_interval(secs => :ttl)"
+                        "  ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)"
                         f" RETURNING {_EVENT_COLUMNS}"
-                    )
+                    ),
+                    {"now": now, "ttl": WAKE_EXPIRES_S},
                 )
             ).one_or_none()
             return _event(row) if row is not None else None
+
+    async def reap_wakes(
+        self,
+        ctx: SessionContext,
+        *,
+        now: datetime,
+        running_for_s: float,
+        skip: Collection[str] = (),
+    ) -> list[MotionEvent]:
+        """Close the wakes no turn will answer, and return those whose plain line the owner
+        is still owed: a wake that waited past `WAKE_EXPIRES_S` is expired (owed unless it
+        fell in quiet hours), and one claimed more than `running_for_s` ago and not in
+        `skip` (the turns this process holds) was left by a box that went down mid-turn,
+        and is failed (owed)."""
+        async with scoped_session(self._maker, ctx) as session:
+            expired = (
+                await session.execute(
+                    text(
+                        "UPDATE app.camera_motion_events SET alert_state = 'expired'"
+                        " WHERE alert_state = 'pending'"
+                        " AND created_at < CAST(:now AS timestamptz) - make_interval(secs => :ttl)"
+                        f" RETURNING {_EVENT_COLUMNS}"
+                    ),
+                    {"now": now, "ttl": WAKE_EXPIRES_S},
+                )
+            ).all()
+            crashed = (
+                await session.execute(
+                    text(
+                        "UPDATE app.camera_motion_events SET alert_state = 'failed'"
+                        " WHERE alert_state = 'running'"
+                        " AND NOT (id = ANY(CAST(:skip AS uuid[])))"
+                        " AND COALESCE(alert_claimed_at, created_at)"
+                        "  < CAST(:now AS timestamptz) - make_interval(secs => :running)"
+                        f" RETURNING {_EVENT_COLUMNS}"
+                    ),
+                    {
+                        "now": now,
+                        "running": running_for_s,
+                        "skip": [u for u in (_uuid(i) for i in skip) if u is not None],
+                    },
+                )
+            ).all()
+        owed = [_event(r) for r in expired if not r.quiet] + [_event(r) for r in crashed]
+        return sorted(owed, key=lambda e: e.created_at)
 
     async def finish_alert(
         self,

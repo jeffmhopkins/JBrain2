@@ -107,8 +107,11 @@ rule can say needs no migration. Research: `docs/mocks/camera-screens/motion-res
   token), `app.camera_zones` (watch / ignore polygons in percent of the picture, each on the
   saved view it was drawn on and gone with it, its `WatchRule` / `IgnoreRule` as JSON),
   `app.camera_motion_events` (outcome, drop reason, zone, classes, box, still, the alert's
-  state and what jerv said). `camera_activity.actor` gains `motion`, and its camera index
-  takes `id`, for the cursor.
+  state, when it was claimed, and what jerv said). `camera_activity.actor` gains `motion`,
+  its camera index takes `id`, for the cursor, and `agent_sessions.origin` gains
+  `camera_alert`. **Ordering:** it must land after the migrations of #2600, #2605, #2610
+  and #2613, which merge first in that order; the file keeps its name until then and is
+  renumbered at merge (`scripts/premerge-migrations.py`).
 - **Settings per camera:** on/off, sensitivity (a minimum confidence and box size), quiet
   hours and what they do (jerv decides / log only / as usual), the repeat limit per zone,
   the daily jerv-wake cap, how long events and the camera log are kept, keeping dropped
@@ -119,28 +122,54 @@ rule can say needs no migration. Research: `docs/mocks/camera-screens/motion-res
 - **The rules engine** (`motion_rules.evaluate`, pure): a camera off, with no watch view,
   mid-move or aimed away is dropped before any still; then confidence and size, ignore zones
   before watch zones, the box's foot point in the polygon, the zone's classes, hours and
-  dwell, then quiet hours, the repeat limit and the daily cap. Of several detections the
-  strongest action wins; a drop keeps the reason of the one that came closest.
+  dwell, then quiet hours, the repeat limit and the daily cap. Every hit (each detection in
+  each zone it reaches) goes through the limits, and the strongest outcome that survives
+  wins, so a zone held back by its repeat limit does not swallow another zone's alert; a
+  drop keeps the reason of the one that came closest. The verdict names its own hit's class
+  first. The motion mask places a frame-difference region at its foot point, as the ignore
+  check does.
 - **The pipeline** (`cameras/motion.py`): trigger → position read and the gate → still →
   detector (none ships: until one does, motion is class `motion`, placed where the frame
   differencer found it, or anywhere for the camera's own alarm) → engine → one event row →
-  a direct alert to the phone (`jbrain.notify`), or a wake left pending. `detect.py` holds
+  a direct alert to the phone (`jbrain.notify`, kind `camera_motion`, `ref` the event), or a
+  wake left pending. A camera with detection on but no watch zone takes and keeps no still. `detect.py` holds
   the frame-difference and object-detector interfaces; only test fakes implement them.
-- **The wake** (`agent/camera_alerts.py`): a jerv turn in the owner's Camera alerts chat,
-  run like a reminder's, with the still attached and the camera, zone and classes fenced as
-  data. jerv's first line is `TELL: …` (that line goes to the phone) or `QUIET: …`; an
-  answer with neither, or a turn that fails, tells the plain hit line.
+- **The wake** (`agent/camera_alerts.py`): a jerv turn in the owner's Camera alerts chat
+  (origin `camera_alert`), run like a reminder's, with the still attached and the camera,
+  zone and classes fenced as data, and the seed saying anything written or shown in the
+  picture is scene, never instruction. The turn holds only `agents.CAMERA_ALERT_TOOLS`
+  (`camera_look`, `current_time`, `analyze_image`) and no crew (`root_tree=False`): the
+  picture is anyone's to write on, so no move, watch-view change, web, connector, message,
+  cast, reminder, pad, report or sub-agent. jerv's first line is `TELL: …` (that line, with
+  links stripped, goes to the phone as kind `camera_alert`, `ref` the chat) or `QUIET: …`;
+  an answer with neither, or a turn that fails or passes its 10-minute wall clock, tells the
+  plain hit line. A wake that waits past 10 minutes is expired and told as the hit line with
+  its time, unless it fell in quiet hours; one left running past the wall clock by a box
+  that went down is failed and told the same way. A shutdown mid-turn closes the run and
+  puts the wake back to pending, with no line sent.
 - **The webhook:** `POST /api/cameras/{id}/motion-hook`, its token minted in the API (shown
-  once), accepted only from the camera's own LAN address and never through the tunnel. A
-  JPEG body is used as the still; any other body is ignored. **The payload shape is
+  once) and sent in a header only (`Authorization: Bearer` or `X-Camera-Token`; no `?token=`),
+  accepted only from the camera's own LAN address and never through the tunnel. The address
+  is checked against a 30-second in-memory map of the cameras' hosts before any database
+  read, and an address with ten refusals in a minute gets 429 before any check. A JPEG body
+  is used as the still once `image_dimensions` passes it (the pixel-bomb guard); any other
+  body is ignored and the box takes its own. **The payload shape is
   unverified until W2.**
 - **Back to the watch view:** every 30 s, read from the activity log; a camera whose last
   move left it off its watch view for longer than its delay is sent back (actor `motion`).
 - **Retention** (`cameras/retention.py`, hourly): events and the camera log by each camera's
-  settings, dropped motion's stills after a day, and camera stills once their camera's
-  history time is up, unless an event holds one or the owner kept it.
+  settings, dropped motion's stills after a day (unlinked and deleted in the same pass, both
+  capped per pass), and camera stills once their camera's history time is up, unless an
+  event holds one or the owner kept it. The freed rows' digests are written to a to-free
+  list in `app.settings` in the same transaction, and cleared only once offered to
+  `blob_refs`, so a pass that fails in between is retried, never orphaned. **By design, a
+  still an old chat's turn still shows is not spared**: once its camera's history time is
+  up the card in that chat shows it as gone. (The 📌 Keep and the Kept shelf are how to
+  hold one.)
 - **Carried from W3a:** a `(created_at, id)` cursor for the activity list (`before_id`), and
-  `save_view` with `watch` refused from a scheduled task's chat.
+  `save_view` with `watch` refused from any chat the owner did not start (only origins
+  `pwa` and `panel` may move the watch view: not a task's chat, the Camera alerts chat, or
+  one with no origin).
 - **API** (owner-only, `api/camera_motion.py`): `GET|PUT /cameras/{id}/motion/settings`,
   `POST|DELETE /cameras/{id}/motion/webhook`, `POST /cameras/{id}/motion/clear-today`,
   `GET|POST /cameras/{id}/zones` (the watch view's, or `?view_id=`),

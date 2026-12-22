@@ -3,9 +3,10 @@
 The mandatory RLS isolation test (CLAUDE.md rule 3): all three tables are owner-only, and
 jmolt, which runs as the owner, is refused too. Also what only SQL can prove: a zone only on
 its own camera's view and gone with it, the (created_at, id) cursor on events and on the
-camera log, the day counts in the owner's zone, the wake queue's claim and expiry, the
-'motion' actor, and the retention sweep (events, dropped stills, the camera log, stills,
-and the kept ones spared).
+camera log, the day counts in the owner's zone, the wake queue's claim, expiry and
+crash sweep, the 'motion' actor, the Camera alerts chat's origin, and the retention sweep
+(events, dropped stills, the camera log, stills, the kept ones spared, no unlinked still
+left behind, and a failed unlink retried on the next pass).
 """
 
 from __future__ import annotations
@@ -227,19 +228,35 @@ async def test_events_page_count_and_queue(maker: async_sessionmaker) -> None:  
     assert await repo.woken_since(owner, cam, noon) == 1
     assert await repo.woken_since(owner, cam, noon + timedelta(seconds=1)) == 0
 
-    # The queue: a wake claimed once, then finished; an old one expires instead.
+    # The queue: a wake claimed once, then finished; an old one is never claimed, and the
+    # sweep expires it, owing the owner its line unless it fell in quiet hours.
     async with scoped_session(maker, owner) as session:
         await session.execute(
             text("UPDATE app.camera_motion_events SET created_at = now() WHERE id = :i"),
             {"i": b.id},
         )
     stale = await repo.record(owner, _event(cam, "wake", alert_state="pending"))
-    await _age(maker, owner, "camera_motion_events", [stale.id], days=1)
-    claimed = await repo.claim_wake(owner, now=datetime.now(UTC))
+    hushed = await repo.record(owner, _event(cam, "wake", alert_state="pending", quiet=True))
+    await _age(maker, owner, "camera_motion_events", [stale.id, hushed.id], days=1)
+    now = datetime.now(UTC)
+    claimed = await repo.claim_wake(owner, now=now)
     assert claimed is not None and claimed.id == b.id and claimed.alert_state == "running"
-    assert await repo.claim_wake(owner, now=datetime.now(UTC)) is None
-    expired = await repo.get(owner, stale.id)
-    assert expired is not None and expired.alert_state == "expired"
+    assert await repo.claim_wake(owner, now=now) is None
+    owed = await repo.reap_wakes(owner, now=now, running_for_s=900, skip=[b.id])
+    assert stale.id in {e.id for e in owed} and hushed.id not in {e.id for e in owed}
+    for gone in (stale, hushed):
+        expired = await repo.get(owner, gone.id)
+        assert expired is not None and expired.alert_state == "expired"
+    # A turn this process still holds is left alone; one a crash left running is failed,
+    # counted from its claim rather than its motion.
+    later = now + timedelta(seconds=901)
+    held = await repo.reap_wakes(owner, now=later, running_for_s=900, skip=[b.id])
+    soon = await repo.reap_wakes(owner, now=now + timedelta(seconds=5), running_for_s=900)
+    assert b.id not in {e.id for e in held + soon}
+    crashed = await repo.reap_wakes(owner, now=later, running_for_s=900)
+    assert b.id in {e.id for e in crashed}
+    failed = await repo.get(owner, b.id)
+    assert failed is not None and failed.alert_state == "failed"
     await repo.finish_alert(
         owner, b.id, state="sent", session_id=str(uuid.uuid4()), said="x" * 2000
     )
@@ -416,6 +433,7 @@ async def test_nobody_but_the_owner_reads_or_writes_them(maker: async_sessionmak
         assert await events.list(ctx, camera_id=cam) == [], ctx
         assert await events.get(ctx, event.id) is None, ctx
         assert await events.claim_wake(ctx, now=datetime.now(UTC)) is None, ctx
+        assert await events.reap_wakes(ctx, now=datetime.now(UTC), running_for_s=0) == [], ctx
         with pytest.raises(DBAPIError):
             await settings.put(ctx, _cam(), DetectionSettings())
         with pytest.raises(DBAPIError):
@@ -444,3 +462,96 @@ async def test_nobody_but_the_owner_reads_or_writes_them(maker: async_sessionmak
     assert [z.name for z in await zones.list(owner, cam)] == ["Path"]
     still = await events.get(owner, event.id)
     assert still is not None and still.alert_state == "pending"
+
+
+async def test_the_camera_alerts_chat_has_its_own_origin(maker: async_sessionmaker) -> None:  # noqa: F811
+    owner = await _owner(maker)
+    sessions = AgentSessionRepo(maker)
+    made = await sessions.create(
+        owner,
+        domain_scopes=[],
+        title="Camera alerts",
+        agent="jerv",
+        origin="camera_alert",
+        searchable=True,
+    )
+    got = await sessions.get(owner, made.id)
+    # Its own origin, and so no chat can find or message it.
+    assert got is not None and got.origin == "camera_alert" and not got.searchable
+    with pytest.raises(DBAPIError):
+        await sessions.create(owner, domain_scopes=[], title="x", origin="something_else")
+
+
+async def test_retention_leaves_no_unlinked_still_behind(
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.cameras import retention
+
+    owner = await _owner(maker)
+    blobs = FsBlobStore(tmp_path)
+    settings, events = MotionSettingsRepo(maker), MotionEventRepo(maker)
+    cam = _cam()
+    await settings.put(owner, cam, DetectionSettings(retention_days=90, history_days=90))
+    made = []
+    for i in range(2):
+        image, _ = await _still(maker, owner, blobs, cam, f"drop-{cam}-{i}".encode())
+        event = await events.record(owner, _event(cam, image_id=image))
+        await _age(maker, owner, "camera_motion_events", [event.id], days=2 + i)
+        made.append((event.id, image))
+    monkeypatch.setattr(retention, "STILLS_PER_PASS", 1)
+    for _ in range(10):
+        await sweep_cameras(maker, blobs, owner, settings)
+        async with scoped_session(maker, owner) as session:
+            for event_id, image in made:
+                row = await events.get(owner, event_id)
+                assert row is not None
+                # Unlinked means gone in the same pass, never left for its history time.
+                if row.image_id is None:
+                    assert await GeneratedImageRepo().get(session, image) is None
+        if all((await events.get(owner, e)).image_id is None for e, _ in made):  # type: ignore[union-attr]
+            break
+    assert all((await events.get(owner, e)).image_id is None for e, _ in made)  # type: ignore[union-attr]
+
+
+async def test_a_failed_unlink_is_retried_on_the_next_pass(
+    maker: async_sessionmaker,  # noqa: F811
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain import blob_refs
+
+    owner = await _owner(maker)
+    blobs = FsBlobStore(tmp_path)
+    settings = MotionSettingsRepo(maker)
+    cam = _cam()
+    await settings.put(owner, cam, DetectionSettings(history_days=1))
+    old, sha = await _still(maker, owner, blobs, cam, f"old-{cam}".encode())
+    await _age(maker, owner, "generated_images", [old], days=3)
+
+    async def broken(*_a: object, **_kw: object) -> list[str]:
+        raise OSError("disk went away")
+
+    real = blob_refs.free_unreferenced
+    monkeypatch.setattr(blob_refs, "free_unreferenced", broken)
+    with pytest.raises(OSError):
+        await sweep_cameras(maker, blobs, owner, settings)
+    async with scoped_session(maker, owner) as session:
+        assert await GeneratedImageRepo().get(session, old) is None  # the row went
+        owed = (
+            await session.execute(
+                text("SELECT value::text FROM app.settings WHERE key = 'camera_blobs_to_free'")
+            )
+        ).scalar_one()
+    assert sha in owed and await blobs.exists(sha)  # and its file is still owed
+    monkeypatch.setattr(blob_refs, "free_unreferenced", real)
+    counts = await sweep_cameras(maker, blobs, owner, settings)
+    assert counts["blobs"] >= 1 and not await blobs.exists(sha)
+    async with scoped_session(maker, owner) as session:
+        owed = (
+            await session.execute(
+                text("SELECT value::text FROM app.settings WHERE key = 'camera_blobs_to_free'")
+            )
+        ).scalar_one()
+    assert sha not in owed

@@ -52,6 +52,8 @@ from jbrain.notify import Notification, NotifyBus, notify_owner
 log = structlog.get_logger()
 
 Source = Literal["webhook", "stream"]
+# A zone set to tell the owner straight away: `ref` is the motion event's id. jerv's own
+# alerts are `agent.camera_alerts.ALERT_KIND`, whose `ref` is the Camera alerts chat.
 NOTIFY_KIND = "camera_motion"
 # A move this recent means the picture is still swinging (the camera mutes its own alarm
 # while the motors run; this covers the frames just after).
@@ -146,6 +148,9 @@ class MotionPipeline:
         self._presence: dict[str, dict] = {}
         self._busy: set[str] = set()
 
+    async def cameras(self, ctx: SessionContext) -> list[CameraConfig]:
+        return await self._cameras(ctx)
+
     async def camera(self, ctx: SessionContext, camera_id: str) -> CameraConfig | None:
         return next((c for c in await self._cameras(ctx) if c.id == camera_id), None)
 
@@ -198,6 +203,11 @@ class MotionPipeline:
         watch = _watch(views)
         moving = await self._moving(ctx, camera.id, now)
         presence = self._presence.get(camera.id, {})
+        zones = (
+            [z.as_zone() for z in await self._zones.list(ctx, camera.id, watch.id)]
+            if watch is not None
+            else []
+        )
         try:
             async with self._factory(camera) as cam:
                 pan, tilt = pct_of(await cam.position(), await cam.motor_range())
@@ -221,6 +231,12 @@ class MotionPipeline:
                     return await self._record(
                         ctx, camera, source, settings, Verdict("dropped", stopped), None
                     )
+                if not any(z.kind == "watch" for z in zones):
+                    # Nothing to alert on: no still is taken, and one sent with the alarm
+                    # is not kept.
+                    return await self._record(
+                        ctx, camera, source, settings, Verdict("dropped", "no_zones"), None
+                    )
                 if frame is None:
                     frame = await cam.snapshot()
         except CameraError as exc:
@@ -228,8 +244,6 @@ class MotionPipeline:
             return await self._record(
                 ctx, camera, source, settings, Verdict("dropped", "unreachable"), None
             )
-        assert watch is not None
-        zones = [z.as_zone() for z in await self._zones.list(ctx, camera.id, watch.id)]
         if regions is not None and regions and not motion_in_view(regions, zones):
             verdict = Verdict("dropped", "ignore_zone", presence=presence)
         else:

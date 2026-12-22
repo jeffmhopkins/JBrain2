@@ -13,6 +13,8 @@ settings row (0353): text, with no foreign key.
   (and why), logged, told the owner's phone, or woke jerv, with the zone, the classes, the
   still, and how the alert went.
 - `app.camera_activity.actor` gains 'motion', for the camera sent back to its watch view.
+- `app.agent_sessions.origin` gains 'camera_alert', the Camera alerts chat the box opens
+  itself: a chat nobody typed into first, so tools that need the owner present refuse it.
 
 Owner-only, and refused to jmolt, like 0354's tables.
 
@@ -44,6 +46,18 @@ def _owner_only(table: str) -> None:
         " WITH CHECK (app.auth_ctx() IS DISTINCT FROM 'jmolt')"
     )
     op.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON app.{table} TO jbrain_app")
+
+
+_BEFORE = "'panel', 'pwa', 'debug', 'tool_review', 'task'"
+_WITH_ALERTS = _BEFORE + ", 'camera_alert'"
+
+
+def _origins(allowed: str) -> None:
+    op.execute("ALTER TABLE app.agent_sessions DROP CONSTRAINT agent_sessions_origin_check")
+    op.execute(
+        "ALTER TABLE app.agent_sessions ADD CONSTRAINT agent_sessions_origin_check"
+        f" CHECK (origin IN ({allowed}))"
+    )
 
 
 def upgrade() -> None:
@@ -96,6 +110,7 @@ def upgrade() -> None:
                 alert_state IN ('pending', 'running', 'sent', 'quiet', 'failed', 'expired')
             ),
             alert_session_id uuid REFERENCES app.agent_sessions(id) ON DELETE SET NULL,
+            alert_claimed_at timestamptz,
             jerv_said text NOT NULL DEFAULT '' CHECK (length(jerv_said) <= 1000),
             created_at timestamptz NOT NULL DEFAULT now()
         )
@@ -119,6 +134,7 @@ def upgrade() -> None:
         "ALTER TABLE app.camera_activity ADD CONSTRAINT camera_activity_actor_check"
         " CHECK (actor IN ('jerv', 'task', 'owner', 'motion'))"
     )
+    _origins(_WITH_ALERTS)
     # The activity list pages on (created_at, id), so two rows in one instant never split.
     op.execute("DROP INDEX app.camera_activity_camera_idx")
     op.execute(
@@ -128,6 +144,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("UPDATE app.agent_sessions SET origin = NULL WHERE origin = 'camera_alert'")
+    _origins(_BEFORE)
     op.execute("DROP INDEX app.camera_activity_camera_idx")
     op.execute(
         "CREATE INDEX camera_activity_camera_idx"

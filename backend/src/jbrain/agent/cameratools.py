@@ -36,7 +36,7 @@ from jbrain.agent.chat_images import (
     persist_chat_image,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.agent.session import TASK_ORIGIN, AgentSessionRepo
+from jbrain.agent.session import INTERACTIVE_ORIGINS, AgentSessionRepo
 from jbrain.cameras.activity import ActivityEntry, ActivityLog
 from jbrain.cameras.aim import ACTIONS, Aimed, aim, describe, pct_of, view_at
 from jbrain.cameras.config import CameraConfig, CameraStore, find_camera, load_cameras
@@ -179,11 +179,13 @@ def build_camera_handlers(
             return "Saved views are not available here."
         watch = arguments.get("watch") is True
         # The motion zones hang off the watch view, so moving the mark re-aims every alert;
-        # the owner does that, or jerv in a chat he is in, never a task running unattended.
-        if watch and await _origin(ctx) == TASK_ORIGIN:
+        # the owner does that, or jerv in a chat the owner opened, never a chat the box
+        # opened itself (a scheduled task, a camera alert) or one with no origin to tell by.
+        if watch and await _origin(ctx) not in INTERACTIVE_ORIGINS:
             return (
-                "A scheduled task can't move a camera's watch view: its motion zones are drawn"
-                " on it. Save the view without watch, and ask the owner to make it the watch view."
+                "Only a chat the owner started can move a camera's watch view: its motion zones"
+                " are drawn on it. Save the view without watch, and ask the owner to make it"
+                " the watch view."
             )
         try:
             async with camera_factory(camera) as cam:

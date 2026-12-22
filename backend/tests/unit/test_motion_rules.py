@@ -276,3 +276,36 @@ def test_motion_masks_drop_regions_before_the_detector() -> None:
     # An ignore zone for some classes only can't mask raw motion.
     cars_only = Zone("z-s", "Street", "ignore", STREET.points, IgnoreRule(classes=["vehicle"]))
     assert motion_in_view([in_street], [PATH, cars_only])
+
+
+def test_the_mask_places_a_region_where_it_stands() -> None:
+    # Its middle is on the street, its feet on the path below it: the ignore check after the
+    # detector would keep it, so the mask before it must too.
+    straddles = Box(70, 30, 10, 20)
+    assert motion_in_view([straddles], ZONES)
+    assert evaluate([Detection("person", 0.9, straddles)], ZONES, ON, _at()).outcome == "wake"
+
+
+def test_a_zone_held_back_does_not_swallow_another_zones_alert() -> None:
+    tell = Zone("z-door", "Door", "watch", PATH.points, WatchRule(action="notify"))
+    recent = {"z-path": NOW - timedelta(seconds=60)}
+    out = evaluate([_person()], [PATH, tell], ON, _at(last_alert=recent))
+    assert (out.outcome, out.zone) == ("notify", tell)
+    # Across detections too: the person's zone is capped, the package's is not.
+    capped = ON.model_copy(update={"daily_wake_cap": 0})
+    parcels = Zone("z-step", "Step", "watch", LAWN.points,
+                   WatchRule(classes=["package"], action="notify"))  # fmt: skip
+    box = _person(x=10, y=20, cls="package")
+    out = evaluate([_person(), box], [PATH, parcels], capped, _at())
+    assert (out.outcome, out.zone, out.classes[0]) == ("notify", parcels, "package")
+    # Nothing survives: the strongest of the held-back hits says why.
+    both = {"z-path": NOW - timedelta(seconds=60), "z-door": NOW - timedelta(seconds=60)}
+    out = evaluate([_person()], [PATH, tell], ON, _at(last_alert=both))
+    assert (out.outcome, out.reason, out.zone) == ("logged", "repeat", PATH)
+
+
+def test_the_verdict_names_its_own_hits_class_first() -> None:
+    cat = _person(x=10, y=20, cls="animal")
+    out = evaluate([cat, _person()], ZONES, ON, _at())
+    assert out.outcome == "wake" and out.classes == ("person", "animal")
+    assert out.detection is not None and out.detection.cls == "person"
