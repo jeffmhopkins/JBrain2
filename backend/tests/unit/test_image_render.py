@@ -907,12 +907,15 @@ async def test_a_finished_render_stays_warm_then_unloads_when_idle(
     svc, _, _, gateway = _service(
         FakeImageGen(), _provision(tmp_path), idle_unload_s=120.0, sleep=clock.sleep
     )
+    assert not svc.is_warm("flux2-klein-4b")
     await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
     await _settle()
     assert gateway.frees == [] and drops, "warm: weights kept, page cache dropped"
+    assert svc.is_warm("flux2-klein-4b") and not svc.is_warm("no-such-model")
     clock.expire.set()
     await _settle()
     assert gateway.frees == [(True, True)]
+    assert not svc.is_warm("flux2-klein-4b")
 
 
 async def test_the_idle_unload_restarts_a_comfyui_that_kept_the_weights(
@@ -1495,8 +1498,8 @@ async def test_warm_refuses_when_there_is_no_room(tmp_path: Path, drops: list[st
 async def test_a_render_that_will_not_wait_is_busy_while_a_woken_waiter_has_not_run(
     tmp_path: Path, drops: list[str]
 ) -> None:
-    """Released, with a waiter woken but not yet run: the lock reads free, yet an acquire would
-    queue behind that waiter's whole render."""
+    """Released, with a waiter woken but not yet run: the gate went straight to that waiter, so
+    it still reads held, and an acquire would queue behind that waiter's whole render."""
 
     async def keep() -> float:
         return 600.0
@@ -1507,8 +1510,47 @@ async def test_a_render_that_will_not_wait_is_busy_while_a_woken_waiter_has_not_
     waiter = asyncio.create_task(lock.acquire())
     await asyncio.sleep(0)
     lock.release()
-    assert not lock.locked()
+    assert lock.locked() and not waiter.done()
     with pytest.raises(RenderBusyError):
         await svc.warm()
     await waiter
     lock.release()
+
+
+async def test_a_render_for_the_warm_weights_goes_before_one_that_would_swap_them(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """A builder's second 4B picture queued behind a 9B one: the gate lets it reuse the warm 4B
+    first, so the box swaps weights once instead of twice."""
+    started, release = asyncio.Event(), asyncio.Event()
+    order: list[str] = []
+
+    class _Slow(FakeImageGen):
+        async def generate(self, spec: GenSpec, on_progress: OnProgress | None = None) -> bytes:
+            order.append(spec.model)
+            if len(order) == 1:
+                started.set()
+                await release.wait()
+            return await super().generate(spec, on_progress)
+
+    async def keep() -> float:
+        return 600.0
+
+    _provision(tmp_path, GEN_HD_MODEL)
+    svc, _, _, _ = _service(_Slow(), _provision(tmp_path), keep_warm_loader=keep)
+
+    def render(model: str) -> asyncio.Task[object]:
+        return asyncio.create_task(
+            svc.render_generate(prompt="x", aspect="square", resolution="tiny", model=model)
+        )
+
+    first = render(GEN_MODEL)
+    await started.wait()
+    hd = render(GEN_HD_MODEL)
+    await asyncio.sleep(0)
+    again = render(GEN_MODEL)
+    await asyncio.sleep(0)
+    assert svc.busy()
+    release.set()
+    await asyncio.gather(first, hd, again)
+    assert order == [GEN_MODEL, GEN_MODEL, GEN_HD_MODEL]

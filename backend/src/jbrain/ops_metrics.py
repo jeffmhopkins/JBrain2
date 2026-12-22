@@ -422,16 +422,21 @@ async def history(
     """Downsampled host-metrics series for `[since, until)`.
 
     Reads raw 5 s rows for spans up to RAW_QUERY_MAX, the minute rollup up to
-    MINUTE_QUERY_MAX, the hourly one beyond, and `time_bucket`s any of them to
+    MINUTE_QUERY_MAX, the hourly one beyond (or a coarser tier when the finer one no longer
+    reaches back to `since`), and `time_bucket`s any of them to
     ~`max_points` so the chart payload stays small regardless of span. Every point carries
     the same keys (mem/swap/disk as *used* bytes plus their totals), so the frontend renders
     one shape."""
-    until = until or _utcnow()
+    now = _utcnow()
+    until = until or now
     span = max(until - since, timedelta(seconds=_SAMPLE_INTERVAL_SECONDS))
-    if span <= RAW_QUERY_MAX + _TIER_SLACK:
+    # A window's tier is the finest that still holds its start: an hour from five days ago
+    # is a short span, but its raw rows were pruned at two days.
+    age = now - since
+    if span <= RAW_QUERY_MAX + _TIER_SLACK and age <= RAW_RETENTION + _TIER_SLACK:
         resolution, table, time_col = "raw", "app.host_metrics", "captured_at"
         select_body, floor = _RAW_SELECT, _SAMPLE_INTERVAL_SECONDS
-    elif span <= MINUTE_QUERY_MAX + _TIER_SLACK:
+    elif span <= MINUTE_QUERY_MAX + _TIER_SLACK and age <= MINUTE_RETENTION + _TIER_SLACK:
         resolution, table, time_col = "minute", "app.host_metrics_minute", "bucket"
         select_body, floor = _ROLLUP_SELECT, 60
     else:

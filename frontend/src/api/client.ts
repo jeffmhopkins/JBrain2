@@ -474,7 +474,7 @@ export interface ModelSpeed {
   output_tokens: number;
   /** The window's newest timeable calls, oldest first, each over its own span. */
   points: SpeedPoint[];
-  /** Decode speed per column from the calls' output over time (null past six hours; a null
+  /** Decode speed per column from the calls' output over time (null past eighteen hours; a null
    *  column had no writing to time). */
   decode_cols?: (number | null)[] | null;
 }
@@ -4460,6 +4460,14 @@ export interface MusicRenderStatus {
   done: number;
   total: number;
   label: string;
+  /** The stage's own count (the planner's tokens, the decode's tiles), 0/0 when it has none. */
+  stage_done: number;
+  stage_total: number;
+  /** Seconds in the current stage, so a long load reads as alive, not stuck. */
+  stage_s: number;
+  /** Weights in memory so far while the model loads, of its size; 0/0 when not reported. */
+  loaded_gb: number;
+  load_gb: number;
   error: string;
   track: Record<string, unknown> | null;
 }
@@ -7050,6 +7058,12 @@ export interface DrillRunDetail extends DrillRun {
   beats: DrillStep[];
 }
 
+/** The column count and, for a window the vitals graph was dragged back to, its end. */
+function windowQuery(count: number | undefined, untilMs: number | null | undefined, name: string) {
+  const parts = count === undefined ? "" : `&${name}=${count}`;
+  return untilMs == null ? parts : `${parts}&until_ms=${Math.round(untilMs)}`;
+}
+
 export const api = {
   async login(ownerKey: string, deviceLabel: string): Promise<void> {
     await request(
@@ -9157,23 +9171,40 @@ export const api = {
     return (await response.json()) as ModelCalls;
   },
 
-  /** The GPU history for a range wider than the browser's own ring (6h, 24h, 7d). */
-  async opsVitalsRangeHistory(seconds: number): Promise<VitalsRangeHistory> {
-    const response = await request(`/api/ops/vitals/history?seconds=${seconds}`);
+  /** The GPU history the box keeps, for the part of the graph the browser's own ring does
+   *  not hold: `points` columns ending at `untilMs` (box clock), or now. */
+  async opsVitalsRangeHistory(
+    seconds: number,
+    points?: number,
+    untilMs?: number | null,
+  ): Promise<VitalsRangeHistory> {
+    const response = await request(
+      `/api/ops/vitals/history?seconds=${seconds}${windowQuery(points, untilMs, "points")}`,
+    );
     return (await response.json()) as VitalsRangeHistory;
   },
 
   /** Which feature held the box's models when, bucketed across the window. */
-  async opsVitalsAttribution(seconds: number, buckets: number): Promise<CallAttribution> {
+  async opsVitalsAttribution(
+    seconds: number,
+    buckets: number,
+    untilMs?: number | null,
+  ): Promise<CallAttribution> {
     const response = await request(
-      `/api/ops/vitals/attribution?seconds=${seconds}&buckets=${buckets}`,
+      `/api/ops/vitals/attribution?seconds=${seconds}${windowQuery(buckets, untilMs, "buckets")}`,
     );
     return (await response.json()) as CallAttribution;
   },
 
   /** Prefill and decode speed per model across the window. */
-  async opsVitalsSpeed(seconds: number, buckets: number): Promise<CallSpeed> {
-    const response = await request(`/api/ops/vitals/speed?seconds=${seconds}&buckets=${buckets}`);
+  async opsVitalsSpeed(
+    seconds: number,
+    buckets: number,
+    untilMs?: number | null,
+  ): Promise<CallSpeed> {
+    const response = await request(
+      `/api/ops/vitals/speed?seconds=${seconds}${windowQuery(buckets, untilMs, "buckets")}`,
+    );
     return (await response.json()) as CallSpeed;
   },
 

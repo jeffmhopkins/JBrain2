@@ -234,7 +234,7 @@ DREAM_PATH = "/api/box/dream"
 DREAM_LATER_S = 3600.0
 # The dream's whole request (its system text, the visit, the diary): far under this.
 MAX_DREAM_BODY = 256 * 1024
-# A dream picture (docs/plans/GROWBOT_UPSTREAM_CATCHUP_PLAN.md U2): upstream's stage asks
+# A dream picture (docs/archive/GROWBOT_UPSTREAM_CATCHUP_PLAN.md U2): upstream's stage asks
 # growbot.dev; on the box the api paints it with the box's own image model. The stage's request
 # is its storybook script (a few short lines), far under this.
 DREAM_ART_PATH = "/api/dream-art"
@@ -931,14 +931,15 @@ def later_ask(raw: str, pw: int, ph: int) -> tuple[dict[str, Any], dict[str, Any
 
 def _art_refusal(up: Upstream) -> tuple[int, dict[str, str]]:
     """The api's refusal, as the stage's `{error}`: 503 only for "not now" (busy, no_room,
-    off), which the stage's breaker lets pass; a slow paint is 504, anything else broken."""
+    off, cold), which the stage's breaker lets pass; a slow paint is 504, anything else
+    broken."""
     if up.why == "timeout" or up.status == 504:
         return 504, {"error": "slow"}
     try:
         detail = json.loads(up.body).get("detail")
     except (ValueError, AttributeError):
         detail = None
-    if up.status == 503 and not up.why and detail in ("busy", "no_room", "off"):
+    if up.status == 503 and not up.why and detail in ("busy", "no_room", "off", "cold"):
         return 503, {"error": detail}
     if up.status in (404, 409):
         return up.status, {"error": "gone" if up.status == 404 else "moved"}
@@ -2589,9 +2590,9 @@ class GrowBot:
         url = msg.get("dataUrl") if msg else None
         if isinstance(url, str) and DREAM_PIC_URL_RE.fullmatch(url):
             later.pic, later.shape = url, shape
-        elif up.status != 503 or up.why:
-            # The api's own "not now" is quiet; a paint that outran its call (a cold load past
-            # the deadline, which U4 measures) is said.
+        elif up.status != 503 or up.why or b'"cold"' in up.body:
+            # The api's own "not now" is quiet; a paint that outran its call, or one that started
+            # cold and outran even the 90 s a dream nobody is watching gets, is said.
             _warn_once("dream-paint", f"a dream's picture failed ({up.status} {up.why})")
 
     async def _art_on_for(self, persona: str, phone: str) -> bool:
@@ -2696,7 +2697,7 @@ class GrowBot:
         sends its storybook script and the beats (or one picture) to paint; this sends the api
         only those words, clipped, and the persona and phone it signed. `{op: "warm"}` (from
         growbot-box.js) loads the painter while a dream is being written. The stage reads
-        `{error}` on a refusal: 503 busy, no_room or off is "not now", which its breaker does
+        `{error}` on a refusal: 503 busy, no_room, off or cold is "not now", which its breaker does
         not count (apply.py DREAM_ART_PATCHES)."""
         start = time.monotonic()
         headers = [("Cache-Control", "no-store")]

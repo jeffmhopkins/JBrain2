@@ -349,3 +349,15 @@ async def test_the_rollup_keeps_the_hours_worst_moment(maker: async_sessionmaker
         ).one()
     assert row.mem_free_min == 8 << 30  # the bad sample, not the average of the two
     assert row.gtt_used_max == 67 << 30
+
+
+async def test_an_hour_from_days_ago_reads_a_tier_that_still_holds_it(
+    maker: async_sessionmaker,
+) -> None:
+    """The graph dragged back five days asks for one hour: its raw rows were pruned at two
+    days, so the read falls to the minute tier rather than coming back empty."""
+    now = datetime.now(tz=UTC)
+    found = await ops_metrics.history(
+        maker, OWNER, since=now - timedelta(days=5), until=now - timedelta(days=5, hours=-1)
+    )
+    assert found["resolution"] == "minute"

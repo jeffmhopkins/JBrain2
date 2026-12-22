@@ -34,7 +34,7 @@ from jbrain.agent.chat_images import CREW_TRACK_MISS, CrewReach, crew_reach, id_
 from jbrain.agent.clock import NEWS_CAME_IN, unless_news, until_done_seconds, until_ended
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.agent.musicrenders import ChatMusicRenders, MusicQueueFull, MusicRender
+from jbrain.agent.musicrenders import ChatMusicRenders, MusicQueueFull, MusicRender, where
 from jbrain.agent.renderqueue import admit_render, refund_render, render_turn
 from jbrain.db.session import scoped_session
 from jbrain.image_gen import catalog
@@ -487,15 +487,10 @@ def build_music_make_handlers(
             if await until_ended(ctx, found.ended, wait_s) == "news":
                 return ToolOutput(NEWS_CAME_IN, result_brief="news came in")
         if found.state == "rendering":
-            where = (
-                f" ({found.done}% done)"
-                if found.total == 100
-                else f" (step {found.done} of {found.total})"
-                if found.total
-                else " (waiting for the music model)"
-            )
+            assert renders is not None
+            now = where(found, renders.stage_seconds(found))
             return ToolOutput(
-                f"Track {found.id} is still rendering{where}. Carry on with other work, or"
+                f"Track {found.id} is still rendering ({now}). Carry on with other work, or"
                 " call music_status again with wait_s to wait until it is done.",
                 result_brief="rendering",
             )

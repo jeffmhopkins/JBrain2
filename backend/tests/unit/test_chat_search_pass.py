@@ -306,11 +306,18 @@ def test_text_the_server_wrote_never_asks(chat: _Chat, body: dict[str, Any]) -> 
     assert chat.seen == []
 
 
+def test_his_words_in_a_chat_his_task_started_get_a_pass(chat: _Chat) -> None:
+    chat.info = replace(chat.info, origin="task")
+    said = "Can you search my chats for the last previous News chat? Like yesterday's?"
+    assert "search_chats" in chat.send(said)
+    assert [p is not None for p in chat.seen] == [True]
+
+
 @pytest.mark.parametrize(
     "who",
     [
         {"origin": "debug"},
-        {"origin": "task"},
+        {"origin": "tool_review"},
         {"origin": None},
         {"depth": 1},
         {"parent_session_id": "p"},
