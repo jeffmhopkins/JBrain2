@@ -26,6 +26,7 @@ import numpy as np
 import soundfile as sf
 import structlog
 
+from jbrain.image_gen import stage
 from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted, OnProgress
 from jbrain.llm.local_gateway import parse_running_states
 
@@ -53,6 +54,13 @@ _DELETE_TIMEOUT = httpx.Timeout(30.0, connect=5.0)
 
 # The job phases Gufo reports, in order: what the progress bar and the probe's timings read.
 PHASES = ("plan", "semantic", "acoustic", "decode")
+# What the card says for each, while the bar shows the job's percent.
+_PHASE_WORDS = {
+    "plan": "Writing the score",
+    "semantic": "Composing",
+    "acoustic": "Rendering the sound",
+    "decode": "Decoding",
+}
 
 
 @dataclass(frozen=True)
@@ -247,6 +255,8 @@ class GufoMusicGen:
             body["score_format"] = "abc"
         if spec.plan_only:
             body["plan_only"] = True
+        # The POST is what starts YuE2's process when it is cold, so it can take a while.
+        stage.report("Starting YuE2", before_start=True)
         job = await self._call("POST", "", json=body, expect=202)
         job_id = str(job.get("id") or "")
         if not job_id:
@@ -288,6 +298,8 @@ class GufoMusicGen:
                 if phase:
                     phases[phase] = round(now - phase_started, 1)
                 phase, phase_started = current, now
+                if current:
+                    stage.report(_PHASE_WORDS.get(current, current.capitalize()))
             status = job.get("status")
             if status == "completed":
                 if phase and phase not in phases:

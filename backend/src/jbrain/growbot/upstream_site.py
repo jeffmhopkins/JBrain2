@@ -1,4 +1,4 @@
-"""Watch growbot.dev itself, not only GitHub (docs/plans/GROWBOT_UPSTREAM_CATCHUP_PLAN.md U5).
+"""Watch growbot.dev itself, not only GitHub (docs/archive/GROWBOT_UPSTREAM_CATCHUP_PLAN.md U5).
 
 GitHub trails what growbot.dev serves by weeks, so the box's copy is built from both: the
 pinned commit, and the newer files the site served when the pin was last taken (the `live`

@@ -15,6 +15,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 
+from jbrain.image_gen import stage
 from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
 from jbrain.image_gen.gufo_music import (
     GufoMusicGen,
@@ -99,6 +100,19 @@ def _server(polls: list[dict[str, Any]], *, wav: bytes | None = None) -> Callabl
     return handle
 
 
+class _StageSink:
+    started = False
+
+    def __init__(self) -> None:
+        self.labels: list[str] = []
+
+    def stage(self, label: str, done: int, total: int, *, before_start: bool) -> None:
+        self.labels.append(label)
+
+    def load(self, loaded_gb: float, of_gb: float) -> None:
+        pass
+
+
 async def test_a_song_runs_as_a_job_and_comes_back_as_mp3_with_its_score() -> None:
     clock = _Clock()
     driver, seen = _driver(
@@ -115,7 +129,9 @@ async def test_a_song_runs_as_a_job_and_comes_back_as_mp3_with_its_score() -> No
         clock,
     )
     ticks: list[int] = []
-    result = await driver.generate(SPEC, lambda done, total, _p: ticks.append(done))
+    sink = _StageSink()
+    with stage.reporting(sink):
+        result = await driver.generate(SPEC, lambda done, total, _p: ticks.append(done))
 
     assert result.audio[:3] == b"ID3" or result.audio[:2] == b"\xff\xfb"
     assert result.duration_s == pytest.approx(2.0, abs=0.05)
@@ -124,6 +140,14 @@ async def test_a_song_runs_as_a_job_and_comes_back_as_mp3_with_its_score() -> No
     assert result.telemetry == {"x": 1}
     assert list(result.phase_seconds) == ["plan", "semantic", "acoustic", "decode"]
     assert ticks == [5, 30, 70, 95]
+    # The card names each phase beside the percent, and the cold start before them.
+    assert sink.labels == [
+        "Starting YuE2",
+        "Writing the score",
+        "Composing",
+        "Rendering the sound",
+        "Decoding",
+    ]
     assert seen[0] == ("POST", ROUTE)
     assert seen[-1] == ("DELETE", f"{ROUTE}/audio_1")
 

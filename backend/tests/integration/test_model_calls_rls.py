@@ -446,7 +446,7 @@ async def test_speed_reads_decode_per_column_from_each_calls_output_over_time(
     assert found["grid_start_ms"] % 10_000 == 0
     assert max(cols) == pytest.approx(50, abs=0.5)
     assert min(cols) == pytest.approx(20, abs=0.5)
-    # Past six hours a call's own average says as much, and every trace is not read.
+    # Past eighteen hours a call's own average says as much, and every trace is not read.
     wide = await model_calls.speed(wired, OWNER, seconds=86_400, buckets=144, now=now)
     assert wide["models"][0]["decode_cols"] is None
 
@@ -743,3 +743,29 @@ async def test_the_cache_trace_narrows_to_one_chat_and_buckets_an_unexplained_mi
     assert not found["truncated"]
     capped = await model_calls.cache_trace(wired, OWNER, seconds=3600, limit=1)
     assert capped["calls"] == 1 and capped["truncated"]
+
+
+async def test_speed_over_a_past_window_leaves_out_calls_after_it(
+    wired: async_sessionmaker,
+) -> None:
+    """The graph dragged back reads a window ending in the past: a call made since must not
+    count toward that window's medians, points or slowest."""
+    now = datetime.now(tz=UTC)
+    async with scoped_session(wired, OWNER) as session:
+        for ago in (150, 10):
+            await session.execute(
+                text(
+                    "INSERT INTO app.model_calls (started_at, ended_at, first_token_at, caller,"
+                    " model, local, status, input_tokens, output_tokens, prompt_ms, decode_ms)"
+                    " VALUES (cast(:at AS timestamptz), cast(:at AS timestamptz)"
+                    " + interval '10 seconds', cast(:at AS timestamptz) + interval '1 second',"
+                    " 'assistant', 'pastwin', true, 'ok', 4000, 100, 1000, 1000)"
+                ),
+                {"at": now - timedelta(minutes=ago)},
+            )
+    found = await model_calls.speed(
+        wired, OWNER, seconds=3600, buckets=6, now=now - timedelta(hours=2)
+    )
+    (past,) = [m for m in found["models"] if m["model"] == "pastwin"]
+    assert past["calls"] == 1
+    assert len(past["points"]) == 1

@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ShareModeContext } from "../shareMode";
 import { claimPlayer, releasePlayer } from "./chatPlayers";
-import { narrationLines } from "./narrationCard";
+import { NarrationCard, narrationLines } from "./narrationCard";
 import { ToolView } from "./registry";
 
 const M = "0a1b2c3d-0000-4000-8000-0000000000bb";
@@ -118,5 +118,50 @@ describe("narration_lines", () => {
       narrationLines({ lines: [null, { text: "x" }, { name: "n1.wav", duration_s: -1 }] }),
     ).toEqual([{ name: "n1.wav", text: "", durationS: 0 }]);
     expect(narrationLines({ lines: "nope" })).toEqual([]);
+  });
+
+  const LONG = {
+    manifest_id: M,
+    lines: Array.from({ length: 6 }, (_, i) => ({
+      name: `n${i + 1}.wav`,
+      text: `Line ${i + 1}.`,
+      duration_s: 1,
+    })),
+  };
+
+  it("folds a long recording behind a toggle, and stops a line folded away while playing", () => {
+    show(LONG);
+    expect(screen.getByText("Narration · 6 lines")).toBeTruthy();
+    expect(screen.getByText("Line 2.")).toBeTruthy();
+    expect(screen.queryByText("Line 3.")).toBeNull();
+    const more = screen.getByRole("button", { name: "Show all 6 lines" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(more);
+    expect(screen.getByText("Line 6.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Play line: Line 5." }));
+    vi.mocked(HTMLMediaElement.prototype.pause).mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+    expect(screen.queryByText("Line 5.")).toBeNull();
+    expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
+  });
+
+  it("keeps a visible playing line going when it folds", () => {
+    show(LONG);
+    fireEvent.click(screen.getByRole("button", { name: "Show all 6 lines" }));
+    fireEvent.click(screen.getByRole("button", { name: "Play line: Line 1." }));
+    vi.mocked(HTMLMediaElement.prototype.pause).mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+    expect(HTMLMediaElement.prototype.pause).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Pause line: Line 1." })).toBeTruthy();
+  });
+
+  it("shows every line with no toggle when short or opened from Artifacts", () => {
+    show({ ...LONG, lines: LONG.lines.slice(0, 4) });
+    expect(screen.getByText("Line 4.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
+    cleanup();
+    render(<NarrationCard data={LONG} full />);
+    expect(screen.getByText("Line 6.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
   });
 });

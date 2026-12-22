@@ -558,6 +558,48 @@ describe("FullBrainSurface", () => {
     expect(screen.queryByText("Wrote a plan")).toBeNull();
   });
 
+  // The owner's mid-turn message cuts the turn where jerv read it; a piece cut while jerv was
+  // still thinking had no words of its own and read as a blank reply (owner, 2026-12-22).
+  const steeredTurn = (before: string): TranscriptTurn[] => [
+    { role: "user", content: "look into it", tools: [] },
+    {
+      role: "assistant",
+      content: `${before}Done after the steer.`,
+      tools: [
+        {
+          id: "c1",
+          name: "web_search",
+          ok: true,
+          sources: [],
+          text_offset: before.length,
+          owner_notes: [{ id: "n1", text: "focus on the brief", sent_at: 1, read_at: 2 }],
+        },
+        { id: "c2", name: "web_search", ok: true, sources: [] },
+      ],
+    },
+  ];
+
+  it("marks a piece the owner's message cut before any words as interrupted", async () => {
+    render(<Harness d={deps({ getTranscript: vi.fn(async () => steeredTurn("")) })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    expect(await screen.findByText("focus on the brief")).toBeInTheDocument();
+    const line = screen.getByText("Interrupted", { selector: ".fb-answer-pending" });
+    expect(line.closest(".bubble.ai")).not.toBeNull();
+    // Only the cut piece: the piece after the note answered.
+    expect(screen.getAllByText("Interrupted")).toHaveLength(1);
+    expect(screen.getByText("Done after the steer.")).toBeInTheDocument();
+  });
+
+  it("leaves a cut piece that said something unmarked", async () => {
+    render(
+      <Harness d={deps({ getTranscript: vi.fn(async () => steeredTurn("Checking now. ")) })} />,
+    );
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    expect(await screen.findByText("focus on the brief")).toBeInTheDocument();
+    expect(screen.getByText(/Checking now\./)).toBeInTheDocument();
+    expect(screen.queryByText("Interrupted")).toBeNull();
+  });
+
   it("drops the draft plan_card once the plan is approved: the composer pill carries it", async () => {
     const getPlan = vi.spyOn(api, "getPlan");
     render(

@@ -39,15 +39,17 @@ describe("chipTops", () => {
   });
 });
 
-describe("zooming the plot", () => {
+describe("pinching and dragging the plot", () => {
   const columns: StackedColumn[] = Array.from({ length: 90 }, () => ({
     gpu: 50,
     peak: null,
     parts: [50],
   }));
+  const bounds = { lo: -1000, hi: 90, minSpan: 8, maxSpan: 500 };
 
-  function Harness({ initial = null }: { initial?: PlotView | null }) {
-    const [view, setView] = useState<PlotView | null>(initial);
+  function Harness({ initial = { from: 0, to: 90 } }: { initial?: PlotView }) {
+    const [view, setView] = useState<PlotView>(initial);
+    const [log, setLog] = useState<string[]>([]);
     return (
       <>
         <StackedGpuPlot
@@ -57,9 +59,13 @@ describe("zooming the plot", () => {
           renderTip={(i) => <span>column {i}</span>}
           label="plot"
           view={view}
+          bounds={bounds}
           onView={setView}
+          onSettle={() => setLog((l) => [...l, "settle"])}
+          onReset={() => setLog((l) => [...l, "reset"])}
         />
-        <p data-testid="view">{view === null ? "all" : `${view.from}-${view.to}`}</p>
+        <p data-testid="view">{`${view.from}-${view.to}`}</p>
+        <p data-testid="log">{log.join(",")}</p>
       </>
     );
   }
@@ -69,70 +75,70 @@ describe("zooming the plot", () => {
     el.getBoundingClientRect = () => ({ left: 0, width: 900 }) as DOMRect;
     return el;
   };
+  const touch = (pointerId: number, clientX: number) => ({
+    pointerId,
+    clientX,
+    pointerType: "touch",
+  });
 
-  it("pinches in around the fingers", () => {
+  it("pinches in around the fingers, and says when they lift", () => {
     render(<Harness />);
     const el = plotBox();
-    fireEvent.pointerDown(el, { pointerId: 1, clientX: 400, pointerType: "touch" });
-    fireEvent.pointerDown(el, { pointerId: 2, clientX: 500, pointerType: "touch" });
-    fireEvent.pointerMove(el, { pointerId: 2, clientX: 600, pointerType: "touch" });
+    fireEvent.pointerDown(el, touch(1, 400));
+    fireEvent.pointerDown(el, touch(2, 500));
+    fireEvent.pointerMove(el, touch(2, 600));
     // Spread doubled: half the columns. The column under the fingers' midpoint (45, at
     // 450px) follows it to 500px, so the window starts at 45 - 45 * 5/9 = 20.
     expect(screen.getByTestId("view").textContent).toBe("20-65");
     expect(screen.getByRole("img").getAttribute("viewBox")).toBe("20 0 45 100");
+    expect(screen.getByTestId("log").textContent).toBe("");
+    fireEvent.pointerUp(el, touch(2, 600));
+    fireEvent.pointerUp(el, touch(1, 400));
+    expect(screen.getByTestId("log").textContent).toBe("settle");
   });
 
-  it("drags a zoomed plot, and a tap still pins a column", () => {
-    render(<Harness initial={{ from: 30, to: 60 }} />);
-    const el = plotBox();
-    fireEvent.pointerDown(el, { pointerId: 1, clientX: 600, pointerType: "touch" });
-    fireEvent.pointerMove(el, { pointerId: 1, clientX: 300, pointerType: "touch" });
-    fireEvent.pointerUp(el, { pointerId: 1, clientX: 300, pointerType: "touch" });
-    expect(screen.getByTestId("view").textContent).toBe("40-70");
-    expect(screen.queryByText(/^column/)).toBeNull();
-
-    fireEvent.pointerDown(el, { pointerId: 1, clientX: 0, pointerType: "touch" });
-    fireEvent.pointerUp(el, { pointerId: 1, clientX: 0, pointerType: "touch" });
-    expect(screen.getByText("column 40")).toBeTruthy();
-  });
-
-  it("scrubs with a drag while unzoomed, as it always has", () => {
+  it("one finger drags the window back past the columns drawn, and never opens the box", () => {
     render(<Harness />);
     const el = plotBox();
-    fireEvent.pointerDown(el, { pointerId: 1, clientX: 100, pointerType: "touch" });
-    fireEvent.pointerMove(el, { pointerId: 1, clientX: 455, pointerType: "touch" });
-    expect(screen.getByText("column 45")).toBeTruthy();
-    expect(screen.getByTestId("view").textContent).toBe("all");
+    fireEvent.pointerDown(el, touch(1, 100));
+    fireEvent.pointerMove(el, touch(1, 550));
+    expect(screen.getByTestId("view").textContent).toBe("-45-45");
+    fireEvent.pointerUp(el, touch(1, 550));
+    fireEvent.pointerDown(el, touch(1, 300));
+    fireEvent.pointerUp(el, touch(1, 300));
+    expect(screen.queryByText(/^column/)).toBeNull();
   });
 
-  it("a double tap shows the whole range again", () => {
+  it("a mouse hovering still names a column", () => {
     render(<Harness initial={{ from: 30, to: 60 }} />);
     const el = plotBox();
-    for (let i = 0; i < 2; i++) {
-      fireEvent.pointerDown(el, { pointerId: 1, clientX: 450, pointerType: "touch" });
-      fireEvent.pointerUp(el, { pointerId: 1, clientX: 450, pointerType: "touch" });
-    }
-    expect(screen.getByTestId("view").textContent).toBe("all");
+    fireEvent.pointerMove(el, { pointerId: 9, clientX: 0, pointerType: "mouse" });
+    expect(screen.getByText("column 30")).toBeTruthy();
   });
 
   it("ignores a third finger during a pinch", () => {
     render(<Harness />);
     const el = plotBox();
-    fireEvent.pointerDown(el, { pointerId: 1, clientX: 400, pointerType: "touch" });
-    fireEvent.pointerDown(el, { pointerId: 2, clientX: 500, pointerType: "touch" });
-    fireEvent.pointerDown(el, { pointerId: 3, clientX: 100, pointerType: "touch" });
-    fireEvent.pointerMove(el, { pointerId: 2, clientX: 600, pointerType: "touch" });
+    fireEvent.pointerDown(el, touch(1, 400));
+    fireEvent.pointerDown(el, touch(2, 500));
+    fireEvent.pointerDown(el, touch(3, 100));
+    fireEvent.pointerMove(el, touch(2, 600));
     expect(screen.getByTestId("view").textContent).toBe("20-65");
   });
 
-  it("two quick taps far apart are not a double tap", () => {
-    render(<Harness initial={{ from: 30, to: 60 }} />);
+  it("a double tap resets; two quick taps far apart do not", () => {
+    render(<Harness />);
     const el = plotBox();
     for (const x of [100, 700]) {
-      fireEvent.pointerDown(el, { pointerId: 1, clientX: x, pointerType: "touch" });
-      fireEvent.pointerUp(el, { pointerId: 1, clientX: x, pointerType: "touch" });
+      fireEvent.pointerDown(el, touch(1, x));
+      fireEvent.pointerUp(el, touch(1, x));
     }
-    expect(screen.getByTestId("view").textContent).toBe("30-60");
+    expect(screen.getByTestId("log").textContent).not.toContain("reset");
+    for (let i = 0; i < 2; i++) {
+      fireEvent.pointerDown(el, touch(1, 450));
+      fireEvent.pointerUp(el, touch(1, 450));
+    }
+    expect(screen.getByTestId("log").textContent).toContain("reset");
   });
 
   it("a trackpad pinch zooms; a plain wheel is left to the page", () => {
@@ -141,7 +147,7 @@ describe("zooming the plot", () => {
     const plain = new WheelEvent("wheel", { deltaY: 100, cancelable: true, clientX: 450 });
     el.dispatchEvent(plain);
     expect(plain.defaultPrevented).toBe(false);
-    expect(screen.getByTestId("view").textContent).toBe("all");
+    expect(screen.getByTestId("view").textContent).toBe("0-90");
     const pinch = new WheelEvent("wheel", {
       deltaY: -100,
       ctrlKey: true,
@@ -152,6 +158,6 @@ describe("zooming the plot", () => {
       el.dispatchEvent(pinch);
     });
     expect(pinch.defaultPrevented).toBe(true);
-    expect(screen.getByTestId("view").textContent).not.toBe("all");
+    expect(screen.getByTestId("view").textContent).not.toBe("0-90");
   });
 });
