@@ -208,6 +208,7 @@ from jbrain.api import (
     appointments as appointments_api,
 )
 from jbrain.api import brave_settings as brave_settings_api
+from jbrain.api import camera_cast as camera_cast_api
 from jbrain.api import camera_settings as camera_settings_api
 from jbrain.api import cameras as cameras_api
 from jbrain.api import chat_relays as chat_relays_api
@@ -258,6 +259,7 @@ from jbrain.appointments.repo import SqlAppointmentsRepo
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.cameras.activity import CameraActivityRepo
+from jbrain.cameras.config import load_cameras
 from jbrain.cameras.views import CameraViewRepo
 from jbrain.captions import fetch_caption_transcript
 from jbrain.cast.service import CastService, meta_line
@@ -1882,6 +1884,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             speak=app.state.panel_notices.voice_wav,
             # A YouTube link's card: its title and thumbnail, from the chat cards' fetcher.
             youtube=app.state.youtube_card_fetcher,
+            # A camera's live picture: the owner's cameras, by name (LAN_CAMERAS_PLAN.md W3d).
+            cameras=lambda ctx: load_cameras(settings_store, ctx),
         )
         app.state.agent_registry = build_registry(
             app.state.search_service,
@@ -2887,6 +2891,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(tavily_settings_api.router, prefix="/api")
     app.include_router(brave_settings_api.router, prefix="/api")
     app.include_router(camera_settings_api.router, prefix="/api")
+    # A camera's live picture on a TV (LAN_CAMERAS_PLAN.md W3d), over the cast service.
+    app.include_router(camera_cast_api.router, prefix="/api")
     app.include_router(cameras_api.router, prefix="/api")
     app.include_router(moltbook_settings_api.router, prefix="/api")
     app.include_router(tasks_api.router, prefix="/api")

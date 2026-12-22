@@ -1,6 +1,6 @@
 ---
 name: cast_to_tv
-version: 7
+version: 8
 permission: web
 side_effecting: true
 params:
@@ -21,6 +21,9 @@ params:
     youtube:
       type: string
       description: A YouTube video to play in the TV's own YouTube app, live streams included, as the video's link (youtube.com/watch?v=…, youtu.be/…, /live/…, /shorts/…) or its 11-character id. Give it alone, without a picture, artifact or `say`; `title` optionally renames it on the card.
+    camera:
+      type: string
+      description: One of the house's cameras by name ("Porch"), to show live on the TV, a few seconds behind real time. Give it alone, without a picture, artifact or `say`; `seconds` is how long it stays up (default 300, at most 7200).
     image_id:
       type: string
       description: The picture to cast — the id of an image in this chat (generated, rendered, fetched or grabbed). Alone, it fills the screen, whole and never cropped.
@@ -55,6 +58,9 @@ image_id, with no title or body, and fills the screen. To announce it, give `say
 A YouTube link ("cast that stream to the big TV") goes in `youtube`: the TV's own YouTube app
 plays it, live or not, at full quality. A channel's /live page names no video; use the
 stream's own watch link.
+
+A camera ("someone's at the door, put it on the TV") goes in `camera`: the TV shows that
+camera live until its time is up or you stop it.
 
 A cast only goes to a TV that is idle or off (a cast wakes an off TV, and it stays on
 afterwards); a TV showing something is never interrupted, and the tool says so.
