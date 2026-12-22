@@ -193,6 +193,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "desktop",
             # The owner's past chats; ON_REQUEST, and only with a pass from /chat.
             "search_chats",
+            # A message to another of his chats; ON_REQUEST, with its own pass from /chat.
+            "message_chat",
         }
     )
     assert jerv.reads_knowledge_base is False

@@ -26,7 +26,9 @@ from jbrain.agent.chatrelaytools import (
 )
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.relay_turns import RelayRunner
-from jbrain.agent.session import read_context
+from jbrain.agent.runlog import AgentRunLog
+from jbrain.agent.session import AgentSessionRepo, read_context
+from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.auth import service
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.repo import SqlAuthRepo
@@ -180,6 +182,9 @@ async def test_ask_allow_and_the_other_chat_answers(
         fake = model(LlmTurn("ok", (), "end_turn", LlmUsage(1, 1)))
         send("make me a card")
         assert "message_chat" not in _offered(fake)
+        fake = model(LlmTurn("ok", (), "end_turn", LlmUsage(1, 1)))
+        send("Let's have a chat about the launch")
+        assert "message_chat" not in _offered(fake)
 
         fake = model(ask(there))
         assert AWAITING_OWNER in send(
@@ -208,10 +213,12 @@ async def test_ask_allow_and_the_other_chat_answers(
         # Busy: the chat's own turn runs first.
         app.state.live_turns["r"] = SimpleNamespace(session_id=there, done=False)
         # The app's database pool lives on the client's loop, so the runner runs there too.
-        assert client.portal.call(runner.tick) == 0
+        portal = client.portal
+        assert portal is not None
+        assert portal.call(runner.tick) == 0
         del app.state.live_turns["r"]
-        assert client.portal.call(runner.tick) == 1
-        client.portal.call(_settled, runner)
+        assert portal.call(runner.tick) == 1
+        portal.call(_settled, runner)
         assert client.get(relay).json()["state"] == "done"
         [turn] = client.get(f"/api/sessions/{there}/transcript").json()
         assert turn["role"] == "assistant" and turn["content"] == "Here is the card."
@@ -221,7 +228,7 @@ async def test_ask_allow_and_the_other_chat_answers(
         sent = "\n".join(getattr(m, "text", "") for m in _calls(fake)[-1]["messages"])
         assert "make a 16:9 launch card" in sent and "not the owner's own words" in sent
         # Nothing is delivered twice, and a delivered message can't be taken back.
-        assert client.portal.call(runner.tick) == 0
+        assert portal.call(runner.tick) == 0
         assert client.post(f"{relay}/take-back").status_code == 409
 
         # A link to the chat that got it says why first.
@@ -231,6 +238,22 @@ async def test_ask_allow_and_the_other_chat_answers(
         stop = {"from_session_id": here, "to_session_id": there}
         assert client.post("/api/chat-relays/grants/stop", json=stop).status_code == 204
         assert client.get("/api/chat-relays/nope").status_code == 404
+        unknown = "/api/chat-relays/00000000-0000-0000-0000-000000000000"
+        assert client.get(unknown).status_code == 404
+        assert client.post(f"{unknown}/answer", json={"answer": "once"}).status_code == 404
+        assert client.post(f"{unknown}/take-back").status_code == 404
+        # The shape the app's ChatRelay type reads.
+        assert set(client.get(relay).json()) == {
+            "id",
+            "from_chat",
+            "to",
+            "words",
+            "answer",
+            "sent_by",
+            "state",
+        }
+        client.delete("/api/auth/session")
+        assert client.post(f"{relay}/take-back").status_code == 401
 
 
 async def _settled(runner: RelayRunner) -> None:
@@ -243,3 +266,60 @@ def _calls(fake: FakeLlmClient) -> list[dict[str, Any]]:
 
 def _offered(fake: FakeLlmClient) -> set[str]:
     return {t.name for call in _calls(fake) for t in call["tools"]}
+
+
+async def test_a_turn_cut_off_by_shutdown_closes_its_message(
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+) -> None:
+    """A drain cancels the turn mid-run; its message must not read Working forever. And one row
+    that breaks does not stop the next."""
+    relays = ChatRelays(maker)
+    here, there, third = [await _chat(maker, owner, n) for n in ("a", "b", "c")]
+    relay = await relays.draft(owner, here, there, "make a card")
+    await relays.answer(owner, relay.id, "once")
+    other = await relays.draft(owner, third, here, "and another")
+    await relays.answer(owner, other.id, "once")
+    hang = asyncio.Event()
+    entered: list[str] = []
+
+    async def run_turn(**kw: Any) -> None:
+        entered.append(kw["agent_session_id"])
+        await hang.wait()
+
+    runner = RelayRunner(
+        relays=relays,
+        sessions=AgentSessionRepo(maker),
+        executor=SimpleNamespace(run_turn=run_turn),  # type: ignore[arg-type]
+        runlog=AgentRunLog(maker),
+        transcript=AgentTranscript(maker),
+        live_turns={},
+        owner_principal_id=lambda: owner_principal_id(maker),
+    )
+    real_claim = relays.claim
+
+    async def claim(ctx: SessionContext, relay_id: str, run_id: str) -> bool:
+        if relay_id == relay.id:
+            raise RuntimeError("one bad row")
+        return await real_claim(ctx, relay_id, run_id)
+
+    runner.relays = SimpleNamespace(  # type: ignore[assignment]
+        due=relays.due,
+        claim=claim,
+        reap=relays.reap,
+        settle=relays.settle,
+        release=relays.release,
+    )
+    assert await runner.tick() == 1
+    runner.relays = relays
+    for _ in range(100):
+        if entered:
+            break
+        await asyncio.sleep(0.02)
+    assert entered == [here]
+    await runner.drain()
+    cut = await relays.get(owner, other.id)
+    assert cut is not None and cut.state == "failed"
+    # The bad row was left for the next tick, untouched.
+    still = await relays.get(owner, relay.id)
+    assert still is not None and still.state == "sent"

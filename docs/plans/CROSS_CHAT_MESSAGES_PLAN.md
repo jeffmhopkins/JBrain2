@@ -57,8 +57,10 @@ The same eligibility as search, both ways, so nothing crosses a firewall:
 
 - Both chats are jerv root chats (`agent = 'jerv'`, `depth = 0`, no parent), with an `origin` of `pwa` or
   `panel`, scopes within `{general}` and no subject (`session.search_eligible`).
-- The target is `searchable` (*Future chats can search this one*). A chat the owner barred from
-  search is barred from messages too.
+- Both chats are `searchable` (*Future chats can search this one*). A chat the owner barred from
+  search is barred from messages too, either way: a chat once scoped past `general` is closed to
+  search for good, so what it read must not be written into a chat search can find (review of
+  X1, 2026-12-22).
 - Neither chat has a live public link. A link shows every later turn, so the message or the reply
   would be published. Checked at the ask, the answer and the delivery, under the session row lock
   `chat_shares.mint_share` already takes; minting a link while a message is in flight is refused
@@ -284,9 +286,16 @@ Where X1 differs from the design above, the code is the record and these are the
   `failed`). The triggers run as the invoker, not `SECURITY DEFINER`: every caller is the owner on
   an RLS-scoped session, which can already read both chats. The same trigger holds the hop rule:
   a chat that was asked something, or that the target already asked, cannot ask.
+- **The database holds the card-or-grant rule too.** A row is born `waiting`, or `sent` by
+  `grant` with the pair's grant live (read `FOR SHARE`, so a Stop committing at the same moment
+  wins); only a card answer moves `waiting` to `sent`, and the hop rule runs again then. A change
+  to a chat (scope, subject, search, agent, origin) that fails the rule ends its grants in the
+  same write, so a grant can't wait out a re-scope and come back.
 - **No claim window.** Answering moves the row to `sent` in the same transaction; the delivery
-  runner claims it (`sent` → `read`, with its run id) once, so nothing lapses. A message waiting
-  on a busy chat waits as long as the chat stays busy.
+  runner claims it (`sent` → `read`, naming the run its turn opens) once, so nothing lapses. A
+  message waiting on a busy chat waits as long as the chat stays busy. A turn cut off by a
+  shutdown settles its message `failed`, and each tick fails any message whose run is no longer
+  running (a crash), so none reads Working, or bars a link, for good.
 - **Delivery is a runner, not a `ChatRequest` shape.** `RelayRunner` ticks every 5 s, like the
   reminder runner (`agent/reminder_turns.py`): one message per chat at a time, none while that
   chat has a live turn or jerv's night hold is on, under the same global cap. Its turn reads a
@@ -298,8 +307,10 @@ Where X1 differs from the design above, the code is the record and these are the
   reply turn back is X2. A grant send still needs the turn's pass, a spoken request always gets
   the card, and a turn sends at most 2.
 - **Public links.** A chat cannot get a public link while it has a message on its way
-  (`chat_shares.mint_share` refuses with the past-chats 409), minting one ends every grant from or
-  to it, and a chat that received a message names "another chat" among what a share would show.
+  (`chat_shares.mint_share` refuses with the past-chats 409), and minting one ends every grant
+  from or to it. "Another chat" is among what a share would show for a chat that holds a
+  message from another (read off its own turns, so it outlives the sending chat) and for one whose
+  `message_chat` card names another.
 
 Each wave is a PR with its tests (real Postgres, LLM faked), the security paths (both gates, the
 eligibility rule, public-link refusal, the hop rule, the voice of the delivered note) at 100%.

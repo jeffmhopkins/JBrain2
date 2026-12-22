@@ -43511,8 +43511,8 @@ span.cm-link {
   color: var(--violet);
 }
 .fb-shell .cm-incoming {
-  margin: 10px 0 12px;
-  padding: 10px 13px;
+  margin: calc(10px * var(--font-scale)) 0 calc(12px * var(--font-scale));
+  padding: calc(10px * var(--font-scale)) calc(13px * var(--font-scale));
   border: 1px solid color-mix(in srgb, var(--violet) 35%, transparent);
   border-radius: var(--r-card);
   background: var(--violet-tint);
@@ -43523,14 +43523,14 @@ span.cm-link {
 .fb-shell .cm-incoming-h {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: calc(6px * var(--font-scale));
+  margin-bottom: calc(6px * var(--font-scale));
   font-size: var(--fs-secondary);
   font-weight: 600;
   color: var(--violet);
 }
 .fb-shell .cm-incoming-f {
-  margin-top: 8px;
+  margin-top: calc(8px * var(--font-scale));
   font-size: var(--fs-secondary);
   color: var(--text-2);
   white-space: normal;

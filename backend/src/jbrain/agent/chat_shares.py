@@ -98,6 +98,8 @@ SENSITIVE_TOOLS: dict[str, str] = {
     "where_was_i": "location",
     # What it found can come from any chat, whatever that chat had read.
     "search_chats": PAST_CHATS,
+    # Its card names the other chat and holds the words sent to it.
+    "message_chat": OTHER_CHAT,
 }
 
 

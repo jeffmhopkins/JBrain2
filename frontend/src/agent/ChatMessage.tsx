@@ -86,8 +86,9 @@ function useRelay(first: ChatRelay | null): {
   const id = first?.id ?? null;
   const state = relay?.state ?? null;
   const read = useRef(0);
+  const [gone, setGone] = useState(false);
   useEffect(() => {
-    if (id === null) return;
+    if (id === null || gone) return;
     let live = true;
     const pull = () => {
       const n = ++read.current;
@@ -95,8 +96,11 @@ function useRelay(first: ChatRelay | null): {
         (r) => {
           if (live && n === read.current) setRelay(r);
         },
-        // Offline or gone: the card keeps what it last knew.
-        () => {},
+        // Offline: the card keeps what it last knew and tries again. Gone (a chat deleted takes
+        // its messages): it stops asking.
+        (e: unknown) => {
+          if (live && e instanceof ApiError && e.status === 404) setGone(true);
+        },
       );
     };
     if (state === null || state === "waiting" || MOVING.has(state)) pull();
@@ -111,7 +115,7 @@ function useRelay(first: ChatRelay | null): {
       window.clearInterval(timer);
     };
     // Read again when the state changes, so a sent message starts its polling.
-  }, [id, state]);
+  }, [id, state, gone]);
   // An answer the owner just gave outranks any read that left before it.
   const set = useCallback((r: ChatRelay) => {
     read.current += 1;
@@ -243,8 +247,8 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
         {relay.state === "done" && <p className="pc-note">Its reply is in that chat.</p>}
         {relay.state === "failed" && (
           <p className="pc-note">
-            One of the two chats changed (a public link, a wider scope, or closed to search), so it
-            wasn’t read.
+            It didn’t finish there: that chat changed so the two can’t talk, or its reply stopped or
+            said nothing. Open that chat to see.
           </p>
         )}
       </div>

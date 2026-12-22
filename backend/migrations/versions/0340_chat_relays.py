@@ -8,12 +8,16 @@ for the rest of the conversation. What decides which pairs may talk is here, not
   an approval can't be separated from the words it approved.
 - `app.chat_relay_grants` is an Allow for rest of chat, for one pair (from this chat to that).
 - `app.chat_relay_pair_ok` is the rule both tables' triggers apply: two of the owner's own jerv
-  chats from the app or the panel, reading nothing past `general`, about no subject, the target
-  open to search, and neither with a live public link. It is checked again on every move to
-  `sent` or `read`, so a chat re-scoped, closed to search or given a link while a message waits
-  stops it there.
-- One hop: a chat that is the asked side of a live message may not message anyone, and a chat
-  may not message one that has a message to it waiting or running.
+  chats from the app or the panel, reading nothing past `general`, about no subject, both open to
+  search, and neither with a live public link. Both sides must be searchable because a chat that
+  was ever scoped past `general` is closed to search for good (`session._unsearchable_past`):
+  what it read must not be written into a chat that search can surface. The rule is checked again
+  on every move to `sent` or `read`, so a chat re-scoped, closed to search or given a link while a
+  message waits stops it there, and a change to a chat that fails the rule ends its grants.
+- A send needs its card or a live grant: a row is born `waiting`, or `sent` by `grant` with the
+  pair's grant live, and only a card answer moves `waiting` to `sent`.
+- One hop: a chat that is the asked side of a live message may not message anyone, checked on
+  each draft and again when its card is answered.
 
 The triggers run as the invoker: only the owner can write these rows (jmolt is refused), and the
 owner reads every session. A policy that read sessions from here would recurse into the search
@@ -119,7 +123,8 @@ def upgrade() -> None:
                      AND s.origin IN ('pwa', 'panel')
                      AND s.domain_scopes <@ ARRAY['general']::text[]
                      AND cardinality(s.subject_ids) = 0) = 2
-              AND EXISTS (SELECT 1 FROM app.agent_sessions s WHERE s.id = to_id AND s.searchable)
+              AND (SELECT count(*) FROM app.agent_sessions s
+                   WHERE s.id IN (from_id, to_id) AND s.searchable) = 2
               AND NOT EXISTS (SELECT 1 FROM app.chat_share_links l
                               WHERE l.session_id IN (from_id, to_id) AND l.revoked_at IS NULL)
         $$
@@ -135,13 +140,37 @@ def upgrade() -> None:
                 RAISE EXCEPTION 'these chats may not message each other'
                     USING ERRCODE = 'insufficient_privilege';
             END IF;
-            IF TG_OP = 'INSERT' AND EXISTS (
-                SELECT 1 FROM app.chat_relays r
-                WHERE r.state IN ('sent', 'read')
-                  AND (r.to_session_id = NEW.from_session_id
-                       OR (r.from_session_id = NEW.to_session_id
-                           AND r.to_session_id = NEW.from_session_id))
-            ) THEN
+            IF TG_OP = 'INSERT' THEN
+                IF NEW.state = 'sent' AND NEW.sent_by = 'grant' THEN
+                    -- FOR SHARE waits out a Stop being committed, then sees it.
+                    PERFORM 1 FROM app.chat_relay_grants g
+                    WHERE g.from_session_id = NEW.from_session_id
+                      AND g.to_session_id = NEW.to_session_id AND g.ended_at IS NULL
+                    FOR SHARE;
+                    IF NOT FOUND THEN
+                        RAISE EXCEPTION 'there is no standing OK for that chat'
+                            USING ERRCODE = 'insufficient_privilege';
+                    END IF;
+                ELSIF NEW.state <> 'waiting' THEN
+                    RAISE EXCEPTION 'a message starts on its card'
+                        USING ERRCODE = 'insufficient_privilege';
+                END IF;
+            ELSIF NEW.state = 'sent' AND OLD.state <> 'sent' THEN
+                -- From its card, or handed back by a delivery that never started.
+                IF NOT ((OLD.state = 'waiting' AND NEW.sent_by = 'card') OR OLD.state = 'read')
+                THEN
+                    RAISE EXCEPTION 'a message is sent from its card'
+                        USING ERRCODE = 'insufficient_privilege';
+                END IF;
+            END IF;
+            -- The hop rule, on each draft or grant send and on each card answer. A message to
+            -- this chat that is on its way or being read covers the reverse pair as well.
+            IF (TG_OP = 'INSERT' OR (NEW.state = 'sent' AND OLD.state = 'waiting'))
+               AND EXISTS (
+                   SELECT 1 FROM app.chat_relays r
+                   WHERE r.state IN ('sent', 'read') AND r.id <> NEW.id
+                     AND r.to_session_id = NEW.from_session_id
+               ) THEN
                 RAISE EXCEPTION 'a chat that was asked something may not ask another chat'
                     USING ERRCODE = 'insufficient_privilege';
             END IF;
@@ -179,9 +208,34 @@ def upgrade() -> None:
         FOR EACH ROW EXECUTE FUNCTION app.chat_relay_grant_check()
         """
     )
+    # A chat that stops passing the rule ends its grants then and there, so a grant can't wait out
+    # a re-scope and come back when the chat is put back.
+    op.execute(
+        """
+        CREATE FUNCTION app.chat_relay_session_changed() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+            UPDATE app.chat_relay_grants g SET ended_at = now()
+            WHERE g.ended_at IS NULL
+              AND (g.from_session_id = NEW.id OR g.to_session_id = NEW.id)
+              AND NOT app.chat_relay_pair_ok(g.from_session_id, g.to_session_id);
+            RETURN NULL;
+        END
+        $$
+        """
+    )
+    op.execute(
+        """
+        CREATE TRIGGER chat_relay_session_changed
+        AFTER UPDATE OF domain_scopes, subject_ids, searchable, agent, origin ON app.agent_sessions
+        FOR EACH ROW EXECUTE FUNCTION app.chat_relay_session_changed()
+        """
+    )
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER chat_relay_session_changed ON app.agent_sessions")
+    op.execute("DROP FUNCTION app.chat_relay_session_changed()")
     op.execute("DROP TABLE app.chat_relay_grants")
     op.execute("DROP TABLE app.chat_relays")
     op.execute("DROP FUNCTION app.chat_relay_grant_check()")

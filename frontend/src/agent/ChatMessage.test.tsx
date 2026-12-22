@@ -105,6 +105,19 @@ describe("jerv's message to another chat", () => {
     expect(screen.getByText(/without a card/)).toBeTruthy();
   });
 
+  it("stops asking once the message is gone", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const read = vi.spyOn(api, "chatRelay").mockRejectedValue(new ApiError(404, "gone"));
+      render(<ToolView payload={payload({ state: "sent", sent_by: "card" })} />);
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(read).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("is withheld from a shared chat", () => {
     expect(SHARE_WITHHELD_VIEWS.has("chat_message")).toBe(true);
   });

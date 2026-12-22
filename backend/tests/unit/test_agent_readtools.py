@@ -2066,6 +2066,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "061c97bb188c5a307aa52517bd35f6d63c2db8920cf257f42289a799ce97fade",
         ),
+        # A message to another of the owner's chats, on a card or under his standing OK for
+        # that pair (agent/chatrelaytools.py, docs/plans/CROSS_CHAT_MESSAGES_PLAN.md X1).
+        "message_chat.tool": (
+            "message_chat",
+            1,
+            "a72974cd5127dc57863c2b832b4cd6a41995744e8cd778741429e0d10de40ba7",
+        ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
         # v7: `candidates` is a list, one entry per option — a comma string split
         # "Both good, go ahead as-is" into two answers.

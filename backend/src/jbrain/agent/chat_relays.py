@@ -13,6 +13,7 @@ a trigger on every insert and every move to `sent` or `read`. Its refusal comes 
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -30,8 +31,8 @@ Answer = Literal["once", "chat", "no"]
 State = Literal["waiting", "replaced", "declined", "sent", "taken_back", "read", "done", "failed"]
 MAX_WORDS = 4000
 NOT_A_PAIR = (
-    "these chats can't message each other: both must be your own general chats, the other open to"
-    " past-chat search, and neither with a public link"
+    "these chats can't message each other: both must be your own general chats open to past-chat"
+    " search, and neither with a public link"
 )
 
 
@@ -96,6 +97,10 @@ def _refused(exc: DBAPIError) -> Refused | None:
     said = str(exc.orig)
     if "was asked something" in said:
         return Refused("a chat that is answering another chat can't send a message itself")
+    if "standing OK" in said:
+        return Refused("there is no standing OK for that chat; it needs a card")
+    if "its card" in said:
+        return Refused("a message is sent from its card")
     return Refused(NOT_A_PAIR)
 
 
@@ -120,6 +125,8 @@ class ChatRelays:
     async def granted(self, ctx: SessionContext, from_id: str, to_id: str) -> bool:
         """Whether Allow for rest of chat is on for this pair. A grant whose pair no longer
         passes the rule is ended here, so it never comes back if the rule passes again."""
+        if _uuid(from_id) is None or _uuid(to_id) is None:
+            return False
         async with scoped_session(self._maker, ctx) as s:
             row = (
                 await s.execute(
@@ -146,7 +153,8 @@ class ChatRelays:
     async def send_granted(
         self, ctx: SessionContext, from_id: str, to_id: str, words: str
     ) -> Relay:
-        """A message sent under the pair's Allow for rest of chat, with no card."""
+        """A message sent under the pair's Allow for rest of chat, with no card. The insert's
+        trigger checks the grant again under a lock, so a Stop landing in between still holds."""
         if not await self.granted(ctx, from_id, to_id):
             raise Refused("there is no standing OK for that chat; it needs a card")
         return await self._insert(ctx, from_id, to_id, words, sent=True)
@@ -275,6 +283,8 @@ class ChatRelays:
                 return None
             if relay.state == "taken_back":
                 return relay
+            if relay.state == "waiting":
+                raise Refused("it hasn't been sent; cancel it on its card")
             if relay.state != "sent":
                 raise Refused("the other chat has already read it")
             await s.execute(
@@ -333,15 +343,39 @@ class ChatRelays:
         return False
 
     async def release(self, ctx: SessionContext, relay_id: str) -> None:
-        """Hand a claimed message back when its turn never started."""
+        """Hand a claimed message back when its turn never started. When the two chats no
+        longer pass the rule it can't go back to waiting, so it fails instead."""
+        try:
+            async with scoped_session(self._maker, ctx) as s:
+                await s.execute(
+                    text(
+                        "UPDATE app.chat_relays SET state = 'sent', read_run_id = NULL"
+                        " WHERE id = CAST(:id AS uuid) AND state = 'read'"
+                    ),
+                    {"id": relay_id},
+                )
+            return
+        except DBAPIError as exc:
+            if _refused(exc) is None:
+                raise
+        await self.settle(ctx, relay_id, ok=False)
+
+    async def reap(self, ctx: SessionContext, *, keep: Iterable[str] = ()) -> int:
+        """Fail every message being read by a run that is no longer running: one cut off by a
+        restart or a crash, which would otherwise read as Working, and bar a link, forever."""
         async with scoped_session(self._maker, ctx) as s:
-            await s.execute(
+            rows = await s.execute(
                 text(
-                    "UPDATE app.chat_relays SET state = 'sent', read_run_id = NULL"
-                    " WHERE id = CAST(:id AS uuid) AND state = 'read'"
+                    "UPDATE app.chat_relays r SET state = 'failed'"
+                    " WHERE r.state = 'read' AND NOT EXISTS ("
+                    "   SELECT 1 FROM app.runs a"
+                    "   WHERE a.id = r.read_run_id AND a.status = 'running')"
+                    "  AND NOT (r.id::text = ANY(:keep))"
+                    " RETURNING r.id"
                 ),
-                {"id": relay_id},
+                {"keep": list(keep)},
             )
+            return len(rows.all())
 
     async def settle(
         self, ctx: SessionContext, relay_id: str, *, ok: bool, from_state: str = "read"
@@ -382,13 +416,15 @@ async def relaying(s: AsyncSession, session_id: str) -> bool:
 
 
 async def received(s: AsyncSession, session_id: str) -> bool:
-    """Whether this chat ever read a message from another chat, which a link would publish."""
+    """Whether this chat holds a message from another chat, which a link would publish. Read off
+    its own turns, not the relay rows: the row goes when the sending chat is deleted, and a turn
+    that failed part-way still stored the message."""
     return bool(
         (
             await s.execute(
                 text(
-                    "SELECT EXISTS (SELECT 1 FROM app.chat_relays"
-                    " WHERE to_session_id = CAST(:sid AS uuid) AND state IN ('read', 'done'))"
+                    "SELECT EXISTS (SELECT 1 FROM app.agent_turns"
+                    " WHERE session_id = CAST(:sid AS uuid) AND continuation ? 'relay')"
                 ),
                 {"sid": session_id},
             )

@@ -30,21 +30,30 @@ class ChatMessagePass:
         return self.sends >= MAX_SENDS_PER_TURN
 
 
-_VERB = r"(?:ask|tell|message|msg|text|ping|send|have|get|let|request|forward)"
-_CHAT = r"(?:chat|conversation|thread)"
-# "ask that chat to", "tell the launch card chat", "send the other conversation a note", "have
-# the SpaceX chat build", "message chat 7f0c…". Up to six words name the chat.
-# Not "send me a chat summary": the one sent to is the owner.
-_NOT_TO_US = r"(?!(?:me|us|you|him|her|them|it)\b)"
+_VERB = r"(?:ask|tell|message|msg|text|ping|send|forward)"
+# Not "chat gpt", "chatbot": another product, not one of the owner's chats.
+_CHAT = r"(?:chat|conversation|thread)\b(?!\s*-?\s*gpt)"
+_WORDS = r"(?:[\w'\"’.:-]+\s+)"
+# Not "send me a chat summary": the one sent to is the owner. And not "a chat", "a
+# conversation": "send a chat summary", "have a chat about it" name no chat of his.
+_NOT_TO_US = r"(?!(?:me|us|you|him|her|them|it|an?|one|some)\b)"
+_DET = r"(?:the|that|this|my|our)"
+# "ask that chat to", "tell the launch card chat", "send the other conversation a note",
+# "message chat 7f0c…". Up to six words name the chat.
 _ADDRESSED = re.compile(
-    rf"\b{_VERB}\s+{_NOT_TO_US}(?:(?:the|that|this|my|our|an?|one)\s+)?"
-    rf"(?:[\w'\"’.:-]+\s+){{0,6}}?{_CHAT}\b",
+    rf"\b{_VERB}\s+{_NOT_TO_US}(?:{_DET}\s+)?{_WORDS}{{0,6}}?{_CHAT}",
+    re.IGNORECASE,
+)
+# "have that chat build", "have the SpaceX chat make": a named chat, never "have the
+# conversation", which is the owner talking.
+_HAVE = re.compile(
+    rf"\bhave\s+(?:that\s+{_WORDS}{{0,6}}?|(?:the|my)\s+{_WORDS}{{1,6}}?){_CHAT}",
     re.IGNORECASE,
 )
 # "ask in that chat", "send it to the other chat", "pass this along to that conversation".
 _TO = re.compile(
     rf"\b(?:{_VERB}|pass|hand|give)\b[^.?!\n]{{0,60}}?\b(?:to|in|into)\s+"
-    rf"(?:(?:the|that|this|my|our|an?)\s+)?(?:[\w'\"’.:-]+\s+){{0,6}}?{_CHAT}\b",
+    rf"(?:{_DET}\s+)?{_NOT_TO_US}{_WORDS}{{0,6}}?{_CHAT}",
     re.IGNORECASE,
 )
 # The chat this message is in is not another chat: "send me a chat summary", "tell this chat".
@@ -56,7 +65,7 @@ def _asks(text: str) -> bool:
     if len(text) > 2 * _READ:
         text = f"{text[:_READ]}\n{text[-_READ:]}"
     said = re.sub(r"[ \t]+", " ", text.replace("\u2019", "'"))
-    for pattern in (_ADDRESSED, _TO):
+    for pattern in (_ADDRESSED, _HAVE, _TO):
         for m in pattern.finditer(said):
             if _HERE.search(m.group(0)):
                 continue

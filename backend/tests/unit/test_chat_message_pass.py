@@ -14,6 +14,8 @@ ASKS = [
     "pass this along to that chat",
     "message that chat and ask for the photo",
     "Ok. Ask the other chat whether it kept the logo",
+    "have that chat make it again",
+    "message chat 7f0c2a about the photo",
 ]
 
 DOES_NOT = [
@@ -25,6 +27,16 @@ DOES_NOT = [
     "what did we say in that chat",
     "search my past chats for the launch",
     "make me a launch card",
+    "Let's have a chat about the budget",
+    "I want to have a conversation about taxes",
+    "Let the conversation continue with the article",
+    "send a chat summary to my email",
+    "request a conversation transcript",
+    "ask chat gpt what it thinks",
+    "ask ChatGPT what it thinks",
+    "get a chat going with the team",
+    "have the conversation with your sister",
+    "send it to a chat app",
     "",
 ]
 
