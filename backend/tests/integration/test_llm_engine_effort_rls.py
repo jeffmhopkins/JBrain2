@@ -218,3 +218,35 @@ async def test_the_kv_type_setting_round_trips_and_drops_what_the_entry_does_not
         assert await store.llm_local_kv_types(SYSTEM_CTX) == {}
     finally:
         local_catalog.set_kv_type_selection({})
+
+
+async def test_the_checkpoint_memory_setting_round_trips_and_drops_what_the_entry_does_not_offer(
+    maker: async_sessionmaker,
+) -> None:
+    from jbrain.llm import local_catalog
+
+    owner = await _owner(maker)
+    store = SqlSettingsStore(maker)
+    gufo = local_catalog.GUFO_QWEN4_ID
+    try:
+        assert await store.llm_local_cache_ram(SYSTEM_CTX) == {}
+        # 0 is a choice (off), not an unset row.
+        assert await store.set_llm_local_cache_ram(owner, model_id=gufo, gb=0) == {gufo: 0}
+        assert await store.llm_local_cache_ram(SYSTEM_CTX) == {gufo: 0}
+        local_catalog.set_cache_ram_selection({})
+        await store.llm_local_engine_effective(SYSTEM_CTX)
+        assert local_catalog.served_cache_ram_gb(local_catalog.get(gufo)) == 0  # type: ignore[arg-type]
+        with pytest.raises(ValueError):
+            await store.set_llm_local_cache_ram(owner, model_id=gufo, gb=7)
+        with pytest.raises(ValueError):
+            await store.set_llm_local_cache_ram(owner, model_id="qwen4-35b-a3b-q8e", gb=5)
+        await store.upsert(owner, "llm_local_cache_ram", {gufo: 7, "gone": 5})
+        assert await store.llm_local_cache_ram(SYSTEM_CTX) == {}
+        await store.set_llm_local_cache_ram(owner, model_id=gufo, gb=None)
+        assert await store.llm_local_cache_ram(SYSTEM_CTX) == {}
+        # A non-owner reads no setting.
+        await store.set_llm_local_cache_ram(owner, model_id=gufo, gb=5)
+        assert await store.llm_local_cache_ram(NON_OWNER) == {}
+        await store.set_llm_local_cache_ram(owner, model_id=gufo, gb=None)
+    finally:
+        local_catalog.set_cache_ram_selection({})

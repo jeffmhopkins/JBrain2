@@ -287,13 +287,14 @@ export function LocalEngineSection() {
   const gufoNow = s === null ? null : gufoModel(s);
   const gufoPool = gufoNow?.pool_cells ?? null;
   const gufoKv = gufoNow?.kv_type ?? null;
+  const gufoRam = gufoNow?.cache_ram_gb ?? null;
   const servedPool = s?.flash_models?.find((m) => m.id === s.flash_model)?.pool_cells ?? null;
   const savingOwn = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: drop only when those settings move
   useEffect(() => {
     if (savingOwn.current) return;
     setChoiceArm((c) => (c !== null && c.engine === effective ? null : c));
-  }, [gufoPool, gufoKv, servedPool]);
+  }, [gufoPool, gufoKv, gufoRam, servedPool]);
 
   // Each arming starts unacknowledged.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on every new arm
@@ -382,6 +383,17 @@ export function LocalEngineSection() {
     }
   }
 
+  /** Save a model's memory for chat checkpoints; the api unloads it if it is resident. */
+  async function saveRam(id: string, gb: number): Promise<string | null> {
+    try {
+      await api.setLocalCacheRam(id, gb);
+      kickEnginePoll();
+      return null;
+    } catch (err) {
+      return errText(err);
+    }
+  }
+
   /** Save what the choice sets on an engine that is not serving: nothing resident reads it, so
    *  no confirm guards it. Returns the note to show, "" when nothing was saved, or null when a
    *  save failed (its error already shown). */
@@ -411,12 +423,26 @@ export function LocalEngineSection() {
         }
         parts.push(`K/V is set to ${c.kv ?? "its default"}`);
       }
+      if (c.ram !== null && c.ram !== (g.cache_ram_gb ?? null)) {
+        const err = await saveRam(c.id, c.ram);
+        if (err !== null) {
+          setPostError(
+            parts.length > 0
+              ? `${name}'s ${parts[0]}; the chat checkpoint change failed: ${err}`
+              : err,
+          );
+          return null;
+        }
+        parts.push(`chat checkpoints are set to ${ramText(c.ram)}`);
+      }
       if (c.pool !== g.pool_cells) {
         const err = await savePool(c.id, c.pool);
         if (err !== null) {
           // The K/V did land: say so, or the owner retries a change that already took.
           setPostError(
-            parts.length > 0 ? `${name}'s ${parts[0]}; the pool change failed: ${err}` : err,
+            parts.length > 0
+              ? `${name}'s ${parts.join(" and its ")}; the pool change failed: ${err}`
+              : err,
           );
           return null;
         }
@@ -525,24 +551,39 @@ export function LocalEngineSection() {
         setPosting(true);
         savingOwn.current = true;
         try {
-          let kvSet = false;
+          // What already landed and unloaded Gufo: said when a later save fails, or a retry
+          // repeats a change that took.
+          const landed: string[] = [];
           if (choice.kv !== (g.kv_type ?? null)) {
             const err = await saveKv(choice.id, choice.kv);
             if (err !== null) {
               setPostError(err);
               return;
             }
-            kvSet = true;
+            landed.push(`K/V set to ${choice.kv ?? "its default"}`);
+            if (choiceArmRef.current !== choice) return;
+          }
+          if (choice.ram !== null && choice.ram !== (g.cache_ram_gb ?? null)) {
+            const err = await saveRam(choice.id, choice.ram);
+            if (err !== null) {
+              setChoiceArm(null);
+              setPostError(
+                landed.length > 0
+                  ? `${landed.join(", ")} (Gufo unloaded); the chat checkpoint change failed: ${err}`
+                  : err,
+              );
+              return;
+            }
+            landed.push(`chat checkpoints set to ${ramText(choice.ram)}`);
             if (choiceArmRef.current !== choice) return;
           }
           if (choice.pool !== g.pool_cells) {
             const err = await savePool(choice.id, choice.pool);
             if (err !== null) {
-              // The K/V did land and unloaded Gufo: say so, or a retry repeats a change that took.
               setChoiceArm(null);
               setPostError(
-                kvSet
-                  ? `K/V set to ${choice.kv ?? "its default"} (Gufo unloaded); the pool change failed: ${err}`
+                landed.length > 0
+                  ? `${landed.join(", ")} (Gufo unloaded); the pool change failed: ${err}`
                   : err,
               );
               return;
@@ -1035,6 +1076,11 @@ function servingShape(s: EngineState): { what: string; count: string } | null {
   return null;
 }
 
+/** The memory kept for chat checkpoints, as the notes and confirms name it. */
+function ramText(gb: number): string {
+  return gb === 0 ? "off" : `${gb} GB`;
+}
+
 /** The confirm a Sheet choice arms: a switch to another engine, a model change on the Pooled
  *  engine, or a resize / K/V change of what serves now (which unloads it). */
 function ChoiceConfirm({
@@ -1152,6 +1198,7 @@ function ChoiceConfirm({
     const g = gufoModel(s);
     const kvChanged = choice.kv !== (g?.kv_type ?? null);
     const poolChanged = choice.pool !== g?.pool_cells;
+    const ramChanged = choice.ram !== (g?.cache_ram_gb ?? null);
     const parts: ReactNode[] = [];
     if (kvChanged)
       parts.push(
@@ -1159,23 +1206,32 @@ function ChoiceConfirm({
           K/V to <b>{choice.kv}</b>
         </span>,
       );
+    if (ramChanged)
+      parts.push(
+        <span key="ram">
+          {kvChanged ? (poolChanged ? ", " : " and ") : ""}chat checkpoints to{" "}
+          <b>{ramText(choice.ram ?? 0)}</b>
+        </span>,
+      );
     if (poolChanged)
       parts.push(
         <span key="pool">
-          {kvChanged ? " and " : ""}pool to <b>{poolLabel(choice.pool)}</b>
+          {kvChanged || ramChanged ? " and " : ""}pool to <b>{poolLabel(choice.pool)}</b>
         </span>,
       );
     const was = g ? loadGb(g, g.pool_cells, g.kv_type ?? null) : null;
     const now = g ? loadGb(g, choice.pool, choice.kv) : null;
     title = kvChanged
       ? `Change Gufo's K/V to ${choice.kv}?`
-      : `Resize Gufo's pool to ${poolLabel(choice.pool)}?`;
-    verb = kvChanged ? "Change it" : "Resize it";
+      : poolChanged
+        ? `Resize Gufo's pool to ${poolLabel(choice.pool)}?`
+        : `Set chat checkpoints to ${ramText(choice.ram ?? 0)}?`;
+    verb = !kvChanged && poolChanged ? "Resize it" : "Change it";
     body = (
       <p>
         Sets {parts}. Gufo <b>unloads now</b> — calls in flight are cut off — and reloads on its
         next call, which waits for the load. Open sessions start over with an empty cache.
-        {was !== null && now !== null ? (
+        {was !== null && now !== null && was !== now ? (
           <>
             {" "}
             Memory goes from {gbText(was)} to <b>{gbText(now)}</b>.

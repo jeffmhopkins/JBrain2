@@ -814,7 +814,9 @@ function EngineCacheLine({ cache }: { cache: EngineCache }) {
       <p className="ctxs-sub">
         {[
           cache.ram_bytes
-            ? `${fmtGb(cache.ram_bytes)} kept in RAM`
+            ? cache.disk_tier
+              ? `${fmtGb(cache.ram_bytes)} in RAM for the latest chats' restore points, persona prefixes saved to the SSD`
+              : `${fmtGb(cache.ram_bytes)} kept in RAM`
             : cache.disk_tier
               ? "Chats kept live in the pool, persona prefixes saved to the SSD"
               : "Kept in RAM",

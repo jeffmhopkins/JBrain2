@@ -754,6 +754,13 @@ def _gufo_kv_type(m: Mapping[str, object], kv_types: Mapping[str, str] | None) -
     return str(m.get("default_kv_type") or local_catalog.GUFO_KV_F16)
 
 
+def _gufo_cache_ram_gb(m: Mapping[str, object]) -> float:
+    model = local_catalog.get(str(m["id"]))
+    if model is not None:
+        return local_catalog.served_cache_ram_gb(model)
+    return float(cast(float, m.get("cache_ram_gb") or 0.0))
+
+
 _GUFO_MAX_REQUEST_BYTES = 128 * 1024 * 1024
 
 
@@ -829,7 +836,7 @@ def _render_gufo(
             cmd += ["--mtp-model", files["mtp"]]
         if "mmproj" in files:
             cmd += ["--mmproj", files["mmproj"]]
-        cache_ram = float(cast(float, m.get("cache_ram_gb") or 0.0))
+        cache_ram = _gufo_cache_ram_gb(m)
         # Gufo reads 0 as "automatic" (up to 32 GiB, never booked here), so none is `off`.
         cmd += ["--cache-ram-bytes", str(int(cache_ram * _GIB)) if cache_ram else "off"]
         cache_disk = float(cast(float, m.get("cache_disk_gb") or 0.0))
@@ -1059,6 +1066,21 @@ def served_kv_types_from_config(root: str, engine: engines.Engine) -> dict[str, 
     return out
 
 
+def served_cache_ram_from_config(root: str, engine: engines.Engine) -> dict[str, int]:
+    """The RAM prompt cache (whole GiB, 0 for `off`) each model in `engine`'s rendered config is
+    served with, keyed by served name: `served_kv_types_from_config`'s reason, for the booking."""
+    out: dict[str, int] = {}
+    for name, flags in _served_commands(root, engine).items():
+        if "--cache-ram-bytes" not in flags[:-1]:
+            continue
+        value = flags[flags.index("--cache-ram-bytes") + 1]
+        if value == "off":
+            out[name] = 0
+        elif value.isdigit():
+            out[name] = int(value) // _GIB
+    return out
+
+
 def _served_commands(root: str, engine: engines.Engine) -> dict[str, list[str]]:
     """Each served model's command tokens from `engine`'s rendered config; empty on any read
     or parse failure."""
@@ -1145,10 +1167,12 @@ def _saved_overrides() -> tuple[
                 # Sets this process's Flash-model selection too, so the render below names
                 # the model the engine serves (`render`'s default) — the deploy re-stamp would
                 # otherwise put Flash-Next back under a box serving Qwen4. And the K/V types,
-                # which Gufo's command carries (`--kv-type`).
+                # and RAM cache sizes, which Gufo's command carries (`--kv-type`,
+                # `--cache-ram-bytes`).
                 local_catalog.set_flash_selection(await store.llm_local_flash_model(SYSTEM_CTX))
                 local_catalog.set_gufo_selection(await store.llm_local_gufo_model(SYSTEM_CTX))
                 local_catalog.set_kv_type_selection(await store.llm_local_kv_types(SYSTEM_CTX))
+                local_catalog.set_cache_ram_selection(await store.llm_local_cache_ram(SYSTEM_CTX))
                 return (
                     await store.llm_local_context_windows(SYSTEM_CTX),
                     await store.llm_local_parallel_slots(SYSTEM_CTX),

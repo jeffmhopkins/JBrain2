@@ -30,7 +30,7 @@ stream deltas split moves.
  7 files changed, 348 insertions(+), 18 deletions(-)
 
 diff --git a/src/serving/text/generation_parse/src/args/json_out.rs b/src/serving/text/generation_parse/src/args/json_out.rs
-index 92f6e59..5d92e5e 100644
+index 92f6e594..5d92e5e6 100644
 --- a/src/serving/text/generation_parse/src/args/json_out.rs
 +++ b/src/serving/text/generation_parse/src/args/json_out.rs
 @@ -60,3 +60,137 @@ pub fn partial_string(call: &mut Call, name: &str, value: &str) -> Result<(), Er
@@ -172,7 +172,7 @@ index 92f6e59..5d92e5e 100644
 +    char::from_u32(0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00)).map(|c| (c, 10))
 +}
 diff --git a/src/serving/text/generation_parse/src/args/schema.rs b/src/serving/text/generation_parse/src/args/schema.rs
-index 947e326..e28e357 100644
+index f29ae4c3..0496499d 100644
 --- a/src/serving/text/generation_parse/src/args/schema.rs
 +++ b/src/serving/text/generation_parse/src/args/schema.rs
 @@ -200,6 +200,18 @@ fn accepts_at(
@@ -195,7 +195,7 @@ index 947e326..e28e357 100644
  pub fn string_only(root: &Value, schema: &Value) -> Result<bool, Error> {
      string_only_at(root, schema, 0, &mut Memo::new())
 diff --git a/src/serving/text/generation_parse/src/markup/qwen.rs b/src/serving/text/generation_parse/src/markup/qwen.rs
-index 1310ce4..6b2f19b 100644
+index 1310ce49..6b2f19bc 100644
 --- a/src/serving/text/generation_parse/src/markup/qwen.rs
 +++ b/src/serving/text/generation_parse/src/markup/qwen.rs
 @@ -1,8 +1,8 @@
@@ -240,7 +240,7 @@ index 1310ce4..6b2f19b 100644
              }
          } else if syntax.complete
 diff --git a/src/serving/text/generation_parse/src/tests.rs b/src/serving/text/generation_parse/src/tests.rs
-index 6dfd1f9..ca0c2f6 100644
+index 16a21602..f96c09e4 100644
 --- a/src/serving/text/generation_parse/src/tests.rs
 +++ b/src/serving/text/generation_parse/src/tests.rs
 @@ -2,8 +2,8 @@
@@ -254,11 +254,10 @@ index 6dfd1f9..ca0c2f6 100644
  };
  use crate::events::Event;
  use crate::stream::Stream;
-@@ -948,3 +948,181 @@ fn dialect_strings_outside_their_schema_take_its_json_type() {
-         assert_eq!(streamed, whole);
+@@ -1007,6 +1007,167 @@ fn the_schema_reads_dialect_values_that_carry_no_type_marker() {
      }
  }
-+
+ 
 +/// The native Qwen form, "<tool_call>\n<function=NAME>\n<parameter=K>\nV\n
 +/// </parameter>\n...</function>\n</tool_call>", scanned as the C++ host does
 +/// for canonical calls: an unclosed value is reported unfinished, without a
@@ -420,6 +419,14 @@ index 6dfd1f9..ca0c2f6 100644
 +    }
 +}
 +
+ #[test]
+ fn a_typed_dialect_keeps_its_string_flags() {
+     // DeepSeek's `string="true"` is authoritative: without untyped values the
+@@ -1030,3 +1191,20 @@ fn a_typed_dialect_keeps_its_string_flags() {
+         assert_eq!(whole[2], format!(r#"tools [("t", "{arguments}", {complete})]"#), "{text}");
+     }
+ }
++
 +#[test]
 +fn a_list_schema_that_also_admits_text_streams_nothing_early() {
 +    // `const` and `enum` decide before `type`, so this value is read as text; streaming it as
@@ -437,7 +444,7 @@ index 6dfd1f9..ca0c2f6 100644
 +    }
 +}
 diff --git a/tests/fixtures/generation_parse/expected/mutations.json b/tests/fixtures/generation_parse/expected/mutations.json
-index 0d501f4..025f679 100644
+index 06e41993..01c0b46e 100644
 --- a/tests/fixtures/generation_parse/expected/mutations.json
 +++ b/tests/fixtures/generation_parse/expected/mutations.json
 @@ -15,7 +15,7 @@
@@ -465,7 +472,7 @@ index 0d501f4..025f679 100644
    "parse": [["final_reasoning",""],["final_content",""],["final_end","hide"]],
    "split_dependence": {}},
 diff --git a/tests/fixtures/generation_parse/expected/trace-flash-next-q4.json b/tests/fixtures/generation_parse/expected/trace-flash-next-q4.json
-index f58f541..f4fd0c7 100644
+index f58f5411..f4fd0c77 100644
 --- a/tests/fixtures/generation_parse/expected/trace-flash-next-q4.json
 +++ b/tests/fixtures/generation_parse/expected/trace-flash-next-q4.json
 @@ -95,7 +95,7 @@
@@ -478,7 +485,7 @@ index f58f541..f4fd0c7 100644
    "parse": [["final_reasoning","The user wants me to call the `record` function exactly once with the exact values from the schema constants. Let me carefully copy them:\n\n1. `text` - must be exactly the const value:\n```\nFirst line: preserve \"quotes\", backslashes \\\\, and café.\nLiteral <tool_call>, </parameter> is data, \n\n\n"],["final_content",""],["final_call",0,"record","{\"text\":\"First line: preserve \\\"quotes\\\", backslashes \\\\, and café.\\nLiteral <tool_call>, </parameter> is data, <|im_end|>, and </think>.\\nalpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; alpha beta gamma delta; STOP_HERE\\nThe final line.\",\"count\":42,\"values\":[true,null,{\"key\":\"value\"}]}"],["final_end","hide"]],
    "split_dependence": {}},
 diff --git a/tests/fixtures/generation_parse/expected/trace-qwen27-q4.json b/tests/fixtures/generation_parse/expected/trace-qwen27-q4.json
-index 930c648..a778a00 100644
+index 930c6483..a778a00a 100644
 --- a/tests/fixtures/generation_parse/expected/trace-qwen27-q4.json
 +++ b/tests/fixtures/generation_parse/expected/trace-qwen27-q4.json
 @@ -20,7 +20,7 @@

@@ -109,6 +109,7 @@ def test_a_relayed_gufo_request_loses_speculation_and_the_duplicate_effort() -> 
         "chat_template_kwargs": {"reasoning_effort": "xhigh"},
         "temperature": 0.6,
         "cache_persist": False,  # a relay's conversation stays off Gufo's disk tier
+        "cache_ram": False,  # and out of its RAM cache, which is the owner's chats'
     }
     # and its idle tool rounds hold the keeper's persona primes back, as a chat's do
     assert gufo_cache.owner_quiet_s(_served(GUFO)) < 5.0
@@ -272,6 +273,29 @@ async def test_the_gateway_picks_no_slot_for_a_gufo_warm_or_probe() -> None:
     gw = LocalGatewayClient("http://gw:8080/v1", transport=httpx.MockTransport(handle))
     gw.set_slot_picker(lambda model, role: 0)
     assert await gw.slot_for(_served(GUFO), WARM_ROLE) is None
+
+
+async def test_a_gufo_warm_or_probe_stays_out_of_the_ram_cache() -> None:
+    bodies: list[dict[str, Any]] = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/running":
+            running = [{"model": _served(m), "state": "ready"} for m in (GUFO, Q8E)]
+            return httpx.Response(200, json={"running": running})
+        if req.method == "POST":
+            bodies.append(json.loads(req.content))
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "OK"}}], "usage": {"prompt_tokens": 3}},
+        )
+
+    gw = LocalGatewayClient("http://gw/v1", transport=httpx.MockTransport(handle))
+    await gw._warm(_served(GUFO), system="you are jerv", tools=[])
+    await gw.tool_probe(_served(GUFO))
+    await gw.text_probe(_served(GUFO))
+    assert len(bodies) == 3 and all(b["cache_ram"] is False for b in bodies)
+    await gw.text_probe(_served(Q8E))
+    assert "cache_ram" not in bodies[-1]
 
 
 def test_growbot_keeps_no_creature_slot_on_gufo() -> None:

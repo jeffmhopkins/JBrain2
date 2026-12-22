@@ -60,6 +60,14 @@ class LoadChoiceOut(BaseModel):
     load_gb: float
 
 
+class CacheRamChoiceOut(BaseModel):
+    """One size the owner may give a model's chat checkpoints, and the longest chat it fits at
+    each K/V type (rounded down, so the page never promises a chat that would not fit)."""
+
+    gb: int
+    tokens: dict[str, int]
+
+
 class FlashModelOut(BaseModel):
     """One model the Pooled or Gufo engine can serve, for the Engine page's selector."""
 
@@ -85,6 +93,10 @@ class FlashModelOut(BaseModel):
     # `load_gb` for every pool size and K/V type it may be set to, priced the same way, so the
     # page's memory bar can show a choice before it is saved rather than guess at it.
     load_choices: list[LoadChoiceOut] = []
+    # Memory kept for chat checkpoints (Gufo's RAM prompt cache, on top of `load_gb`) and the
+    # sizes the owner may pick, 0 for off; null and empty where the size is fixed.
+    cache_ram_gb: int | None = None
+    cache_ram_choices: list[CacheRamChoiceOut] = []
 
 
 class EngineServiceOut(BaseModel):
@@ -519,6 +531,19 @@ async def _engine_models(
                     )
                     for size in sizes
                     for kv in types
+                ],
+                cache_ram_gb=(
+                    int(local_catalog.served_cache_ram_gb(m)) if m.cache_ram_choices else None
+                ),
+                cache_ram_choices=[
+                    CacheRamChoiceOut(
+                        gb=gb,
+                        tokens={
+                            kv: local_catalog.checkpoint_tokens(m, gb, kv) // 50_000 * 50_000
+                            for kv in m.kv_types
+                        },
+                    )
+                    for gb in m.cache_ram_choices
                 ],
             )
         )
