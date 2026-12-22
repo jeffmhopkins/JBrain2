@@ -33,7 +33,7 @@ through them and turn them, built before they arrive. Runbook:
 - **Shared aim.** `jbrain/cameras/aim.py` holds the percent-to-steps mapping, the clamp, and
   each move (`nudge`, `goto`, `view`, `home`, `where`), so a move from jerv and one from the
   PWA land on the same motor step.
-- **Saved views and the activity log** (migration 0356, both owner-only and refused to jmolt).
+- **Saved views and the activity log** (migration 0355, both owner-only and refused to jmolt).
   `app.camera_views` is a name and pan/tilt per camera, at most one of them the camera's
   *watch view* (a partial unique index). `app.camera_activity` is every look and move: the
   camera, who (jerv in a chat, a scheduled task, or the owner in the PWA), the chat and task
@@ -102,7 +102,7 @@ Built ahead of the cameras and of the owner's review of the motion mocks, so the
 data: pydantic models stored as JSON (`jbrain/cameras/motion_rules.py`), and changing what a
 rule can say needs no migration. Research: `docs/mocks/camera-screens/motion-research.md`.
 
-- **Migration 0356**, all owner-only and refused to jmolt: `app.camera_motion_settings` (one
+- **Migration 0357**, all owner-only and refused to jmolt: `app.camera_motion_settings` (one
   camera's `DetectionSettings` as JSON, and the sha-256 of its webhook token, never the
   token), `app.camera_zones` (watch / ignore polygons in percent of the picture, each on the
   saved view it was drawn on and gone with it, its `WatchRule` / `IgnoreRule` as JSON),
