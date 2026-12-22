@@ -19,6 +19,7 @@ import type {
   ChatRequest,
   Decision,
   EnactResult,
+  LinkedItem,
   LiveRun,
   PastChatAnswer,
   PastChatAsk,
@@ -9758,11 +9759,28 @@ export const api = {
     return (await request(`/api/chat-relays/${encodeURIComponent(id)}`)).json();
   },
 
-  /** The owner's answer on a message's card, with his edit of its words if he made one. */
-  async answerChatRelay(id: string, answer: ChatRelayAnswer, words?: string): Promise<ChatRelay> {
+  /** The owner's answer on a message's card, with his edit of its words if he made one, and
+   * the things he took off it. */
+  async answerChatRelay(
+    id: string,
+    answer: ChatRelayAnswer,
+    words?: string,
+    drop: string[] = [],
+  ): Promise<ChatRelay> {
     const path = `/api/chat-relays/${encodeURIComponent(id)}/answer`;
-    const body = words === undefined ? { answer } : { answer, words };
+    const body: Record<string, unknown> = { answer };
+    if (words !== undefined) body.words = words;
+    if (drop.length > 0) body.drop = drop;
     return (await request(path, jsonInit("POST", body))).json();
+  },
+
+  /** What other chats lent this one, for its shelf. */
+  async linkedItems(chat: string): Promise<LinkedItem[]> {
+    return (await request(`/api/chat-relays/linked?chat=${encodeURIComponent(chat)}`)).json();
+  },
+
+  async unlinkItem(id: string): Promise<void> {
+    await request(`/api/chat-relays/items/${encodeURIComponent(id)}/unlink`, { method: "POST" });
   },
 
   async takeBackChatRelay(id: string): Promise<ChatRelay> {

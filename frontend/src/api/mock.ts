@@ -181,6 +181,23 @@ const mockArtifactLabels: Record<string, Record<string, ArtifactLabel>> = {};
 // Per-chat pending reminders, seeded relative to the first read so the strip has a countdown.
 const mockReminders: Record<string, ChatReminder[]> = {};
 const mockUpdate = { state: "none" as "none" | "running" | "exited", ticks: 0 };
+// Enough reads to watch the log stream in, each landing a burst of build output as a real
+// update's three-second read does.
+const MOCK_UPDATE_TICKS = 12;
+const MOCK_CRATES = ["tokio", "rustls", "hyper", "serde_json", "axum", "tower", "gufo-eval"];
+
+/** The last 200 lines of a mock update's log after `ticks` reads, as the supervisor answers. */
+function mockUpdateLog(ticks: number): string {
+  const lines = ["[update] starting", "[update] building images"];
+  for (let t = 1; t <= ticks; t++) {
+    for (let i = 0; i < 9; i++) {
+      const crate = MOCK_CRATES[(t * 9 + i) % MOCK_CRATES.length];
+      lines.push(`#14 ${(t * 3).toFixed(2)} gufo-build>    Compiling ${crate} v0.${t}.${i}`);
+    }
+  }
+  if (ticks >= MOCK_UPDATE_TICKS) lines.push("[update] complete");
+  return lines.slice(-200).join("\n");
+}
 const mockRebuild = { state: "none" as "none" | "running" | "exited", ticks: 0 };
 const mockExport = { state: "none" as "none" | "running" | "exited", ticks: 0 };
 const mockImport = { state: "none" as "none" | "running" | "exited", ticks: 0 };
@@ -8218,18 +8235,13 @@ export const mockFetch: typeof fetch = async (input, init) => {
     return json({ updater: "jbrain-updater-mock" }, 202);
   }
   if (path === "/api/ops/update/status") {
-    if (mockUpdate.state === "running" && ++mockUpdate.ticks >= 3) {
+    if (mockUpdate.state === "running" && ++mockUpdate.ticks >= MOCK_UPDATE_TICKS) {
       mockUpdate.state = "exited";
     }
     return json({
       state: mockUpdate.state,
       exit_code: mockUpdate.state === "exited" ? 0 : null,
-      log_tail:
-        mockUpdate.state === "none"
-          ? ""
-          : `[update] starting\n[update] building images\n${
-              mockUpdate.state === "exited" ? "[update] complete" : ""
-            }`,
+      log_tail: mockUpdate.state === "none" ? "" : mockUpdateLog(mockUpdate.ticks),
     });
   }
   // JShare: list / upload / rename / unpublish. `?jshare=empty` starts with nothing shared;
