@@ -18,6 +18,7 @@ import {
   type ScheduleKind,
   type Task,
   type TaskAgent,
+  type TaskAttachment,
   type TaskGroup,
   type TaskInput,
   type TaskRun,
@@ -33,6 +34,7 @@ import {
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  ClipIcon,
   ClockIcon,
   GripIcon,
   MoreIcon,
@@ -49,6 +51,7 @@ import {
 } from "../components/icons";
 import { UNGROUPED_KEY, loadCollapsed, writeCollapsed } from "../tasks/collapsed";
 import { isUnviewed, loadViewed, writeViewed } from "../tasks/viewed";
+import { TaskAttachmentsFlow, attachmentsSummary } from "./TaskAttachments";
 
 // What the server records as a stopped run's error (tasks/runner.py STOPPED_ERROR).
 const STOPPED_ERROR = "Stopped before it finished";
@@ -595,7 +598,7 @@ function draftToInput(d: Draft): TaskInput {
   return base;
 }
 
-type EditorSheet = "agent" | "schedule" | "allowed" | "tools" | "after";
+type EditorSheet = "agent" | "schedule" | "allowed" | "tools" | "attachments" | "after";
 
 type ToolGroup =
   | "web"
@@ -917,6 +920,24 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
       live = false;
     };
   }, []);
+  // The task's attachments live on the box, not in the draft: each change saves at once, so a
+  // new task has none until it is saved and has an id to hang them on.
+  const [attachments, setAttachments] = useState<TaskAttachment[] | null>(null);
+  useEffect(() => {
+    if (!draft.id) return;
+    let live = true;
+    api
+      .taskAttachments(draft.id)
+      .then((list) => {
+        if (live) setAttachments(list);
+      })
+      .catch(() => {
+        if (live) setAttachments([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [draft.id]);
   // A command with no word is armed against nothing while looking, in the list, exactly
   // like one that works — so it cannot be saved.
   const canSave =
@@ -996,6 +1017,14 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
               onOpen={() => setSheet("tools")}
             />
           )}
+          <SummaryRow
+            icon={<ClipIcon size={16} />}
+            title="Attachments"
+            value={draft.id ? attachmentsSummary(attachments) : "Save the task first"}
+            onOpen={() => {
+              if (draft.id) setSheet("attachments");
+            }}
+          />
           <SummaryRow
             icon={<BellIcon size={16} />}
             title="When it finishes"
@@ -1273,6 +1302,14 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
           <ToolsFields draft={draft} set={set} />
           <SheetDone onDone={closeSheet} />
         </Sheet>
+      )}
+      {sheet === "attachments" && draft.id && (
+        <TaskAttachmentsFlow
+          taskId={draft.id}
+          items={attachments ?? []}
+          onItems={setAttachments}
+          onClose={closeSheet}
+        />
       )}
       {sheet === "after" && (
         <Sheet title="When it finishes" onClose={closeSheet}>

@@ -85,6 +85,7 @@ import type {
   SharedLink,
   SweepTrigger,
   Task,
+  TaskAttachment,
   VideoDetail,
   WikiArticleOut,
   WikiLandingOut,
@@ -4317,6 +4318,59 @@ function mockNoticeNow(n: PanelNoticeOut & { withdrawn?: string }): PanelNoticeO
     ? { ...shown, state: "answered", answer: n.choices[0] ?? null, finished_at: iso(ends) }
     : { ...shown, state: "expired", finished_at: iso(ends) };
 }
+
+// The mock task's attachments (TASK_ATTACHMENTS_PLAN.md mock B): a guide read at the start, a
+// template and a track, so the Edit task row and its sheets show real values.
+function mockTaskAttachment(
+  id: string,
+  name: string,
+  filename: string,
+  media_type: string,
+  size_bytes: number,
+  note: string,
+  read_at_start = false,
+): TaskAttachment {
+  return {
+    id,
+    name,
+    note,
+    read_at_start,
+    filename,
+    media_type,
+    size_bytes,
+    is_text: media_type.startsWith("text/"),
+    source: { from: "upload" },
+    created_at: "2026-12-14T15:00:00Z",
+    updated_at: "2026-12-14T15:00:00Z",
+  };
+}
+const MOCK_TASK_ATTACHMENTS: TaskAttachment[] = [
+  mockTaskAttachment(
+    "mock-att-1",
+    "How to make the weekly video",
+    "weekly-video.md",
+    "text/markdown",
+    9200,
+    "Follow these steps in order. Skip a step you can't do and say which.",
+    true,
+  ),
+  mockTaskAttachment(
+    "mock-att-2",
+    "Title card template",
+    "title-card.html",
+    "text/html",
+    14300,
+    "Use for the opening card. Change only the date and the week's headline.",
+  ),
+  mockTaskAttachment(
+    "mock-att-3",
+    "Intro sting",
+    "sting.mp3",
+    "audio/mpeg",
+    245000,
+    "Always the first sound.",
+  ),
+];
 
 const MOCK_TASK: Task = {
   id: "mock-task-1",
@@ -8825,6 +8879,50 @@ export const mockFetch: typeof fetch = async (input, init) => {
   if (path === "/api/tasks" && method === "GET") return json([MOCK_TASK]);
   if (path === "/api/task-groups" && method === "GET") return json([]);
   if (/^\/api\/tasks\/[^/]+\/runs$/.test(path) && method === "GET") return json([]);
+  if (/^\/api\/tasks\/[^/]+\/attachments$/.test(path) && method === "GET")
+    return json(MOCK_TASK_ATTACHMENTS);
+  if (/^\/api\/tasks\/[^/]+\/attachments$/.test(path) && method === "POST") {
+    const file = init?.body instanceof FormData ? init.body.get("file") : null;
+    const name = file instanceof File ? file.name : "file";
+    const made = mockTaskAttachment(
+      `mock-att-${MOCK_TASK_ATTACHMENTS.length + 1}`,
+      name.replace(/\.[^.]+$/, ""),
+      name,
+      file instanceof File && file.type ? file.type : "application/octet-stream",
+      file instanceof File ? file.size : 0,
+      "",
+    );
+    MOCK_TASK_ATTACHMENTS.push(made);
+    return json(made, 201);
+  }
+  {
+    const m = path.match(/^\/api\/tasks\/[^/]+\/attachments\/([^/]+)$/);
+    const at = m ? MOCK_TASK_ATTACHMENTS.findIndex((a) => a.id === m[1]) : -1;
+    if (m && at >= 0 && method === "PATCH") {
+      const patch = JSON.parse(String(init?.body ?? "{}")) as Partial<TaskAttachment>;
+      const row = { ...(MOCK_TASK_ATTACHMENTS[at] as TaskAttachment), ...patch };
+      MOCK_TASK_ATTACHMENTS[at] = row;
+      return json(row);
+    }
+    if (m && at >= 0 && method === "DELETE") {
+      MOCK_TASK_ATTACHMENTS.splice(at, 1);
+      return new Response(null, { status: 204 });
+    }
+  }
+  if (/^\/api\/tasks\/[^/]+\/attachable$/.test(path) && method === "GET")
+    return json([
+      {
+        chat_id: "mock-run-1",
+        title: "Morning TV",
+        at: "2026-12-20T17:00:00Z",
+        items: [
+          { key: "genvideo:v1", kind: "video", title: "Dec 20 video", allowed: true },
+          { key: "doc:Shot list", kind: "document", title: "Shot list", allowed: true },
+        ],
+      },
+    ]);
+  if (/^\/api\/tasks\/[^/]+\/attachments\/from-artifacts$/.test(path) && method === "POST")
+    return json({ added: [], refused: [] }, 201);
   if (/^\/api\/tasks\/[^/]+$/.test(path) && method === "PUT") {
     const body = JSON.parse(String(init?.body ?? "{}")) as Partial<Task>;
     Object.assign(MOCK_TASK, body);

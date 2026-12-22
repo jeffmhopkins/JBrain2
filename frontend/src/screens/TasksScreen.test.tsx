@@ -94,6 +94,7 @@ function mount(tasks: Task[] = [GROUPED, UNGROUPED_TASK], groups: TaskGroup[] = 
   vi.spyOn(api, "tasks").mockResolvedValue(tasks);
   vi.spyOn(api, "taskGroups").mockResolvedValue(groups);
   vi.spyOn(api, "taskRuns").mockResolvedValue([RUN]);
+  vi.spyOn(api, "taskAttachments").mockResolvedValue([]);
   const onClose = vi.fn();
   const onOpenSession = vi.fn();
   const { unmount } = render(<TasksScreen onClose={onClose} onOpenSession={onOpenSession} />);
@@ -413,6 +414,37 @@ describe("TasksScreen", () => {
       search_chats: false,
       tools_off: ["radio"],
     });
+  });
+
+  it("counts a task's attachments on its Edit row and opens them in a sheet", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue(TVS);
+    mount();
+    vi.spyOn(api, "taskAttachments").mockResolvedValue([
+      {
+        id: "a1",
+        name: "How to make the video",
+        note: "Follow these steps.",
+        read_at_start: true,
+        filename: "howto.md",
+        media_type: "text/markdown",
+        size_bytes: 2048,
+        is_text: true,
+        source: { from: "upload" },
+        created_at: FUTURE,
+        updated_at: FUTURE,
+      },
+    ]);
+    fireEvent.click(await screen.findByText("Morning brief"));
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Attachments/ })).toHaveTextContent(
+        "1 · 1 read at start",
+      ),
+    );
+    openRow("Attachments");
+    const sheet = await screen.findByRole("dialog", { name: "Attachments" });
+    expect(within(sheet).getByText("How to make the video")).toBeInTheDocument();
+    expect(within(sheet).getByText("Read at start")).toBeInTheDocument();
   });
 
   it("says a task with casting switched off can't cast, and hides the TV picker", async () => {

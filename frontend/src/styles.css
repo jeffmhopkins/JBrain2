@@ -29170,7 +29170,7 @@ button.task-band:active {
   width: min(220px, 60%);
   aspect-ratio: 1;
   object-fit: cover;
-  border-radius: var(--r-card, 14px);
+  border-radius: var(--r-card);
   margin: 0 auto 14px;
 }
 .rail-star {
@@ -33584,6 +33584,285 @@ button.task-band:active {
 }
 .ted-sheetdone {
   margin-top: 16px;
+}
+/* A task's Attachments (TASK_ATTACHMENTS_PLAN.md, binding mock docs/mocks/task-attachments/):
+   the list, one attachment, and the picker, each its own sheet over Edit task. */
+.tat .ted-lab {
+  display: block;
+  margin: 14px 0 6px;
+}
+.tat-list {
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  overflow: hidden;
+}
+.tat-row {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 11px 10px 11px 12px;
+  min-height: 56px;
+  appearance: none;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tat-row:last-child {
+  border-bottom: none;
+}
+.tat-row:active {
+  background: var(--surface-2);
+}
+.tat-row > svg {
+  color: var(--text-3);
+  flex: none;
+  margin-top: 4px;
+}
+.tat-glyph {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tat-glyph.doc {
+  background: var(--rose-tint);
+  color: var(--danger-text);
+}
+.tat-glyph.page {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.tat-glyph.audio {
+  background: var(--violet-tint);
+  color: var(--violet-text);
+}
+.tat-glyph.video {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.tat-glyph.img {
+  background: var(--green-tint);
+  color: var(--ok-text);
+}
+.tat-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tat-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tat-kind {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.tat-note {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tat-when {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+.tat-when.start {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.tat-add {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.tat-addbtn {
+  flex: 1;
+  min-height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 14px;
+  border: 1px dashed color-mix(in srgb, var(--steel) 45%, var(--border));
+  background: none;
+  color: var(--steel-text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.tat-addbtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.tat-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.tat-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--steel-text);
+  font-weight: 600;
+  font-size: var(--fs-secondary);
+  text-decoration: none;
+}
+.tat-notearea {
+  min-height: 72px;
+}
+.tat-source {
+  margin: 12px 0 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+.tat-foot,
+.tat-selbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.tat-selbar > span {
+  flex: 1;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.tat-btn {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.tat-selbar .tat-btn {
+  flex: none;
+}
+.tat-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.tat-btn.save {
+  background: var(--steel);
+  border-color: var(--steel);
+  color: var(--bg);
+  font-weight: 600;
+}
+.tat-btn.del {
+  background: none;
+  color: var(--danger-text);
+  border-color: color-mix(in srgb, var(--rose) 35%, transparent);
+}
+.tat-btn.del.armed {
+  background: var(--rose-tint);
+}
+.tat-search {
+  margin-top: 10px;
+}
+.tat-grouphead {
+  margin: 12px 2px 7px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.tat-grouphead b {
+  color: var(--text-2);
+}
+.tat-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.tat-tile {
+  position: relative;
+  height: 104px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: flex-start;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+}
+.tat-tile .tat-glyph {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+.tat-tile.sel {
+  border-color: var(--steel);
+  box-shadow: 0 0 0 1px var(--steel) inset;
+}
+.tat-tile.off {
+  opacity: 0.45;
+  cursor: default;
+}
+.tat-ck {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1.5px solid var(--text-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.tat-tile.sel .tat-ck {
+  background: var(--steel);
+  border-color: var(--steel);
+  color: var(--bg);
+}
+.tat-tn {
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.tat-tk {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
 }
 .ted-castrow {
   border-bottom: none;
@@ -43970,6 +44249,41 @@ span.cm-link {
 .fb-shell .fb-shelved-line b {
   color: var(--text-2);
   font-weight: 600;
+}
+/* A task run's files, brought from the task (TASK_ATTACHMENTS_PLAN.md mock F): one card of
+   chips under the run's opening, read only, so the run's chat says what it was handed. */
+.fb-shell .fb-brought {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--font-scale));
+  padding: calc(9px * var(--font-scale)) calc(12px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+.fb-shell .fb-brought-head {
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.fb-shell .fb-brought-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6px * var(--font-scale));
+}
+.fb-shell .fb-brought-chip {
+  max-width: 100%;
+  padding: calc(3px * var(--font-scale)) calc(10px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 /* The composer's send-or-shelve choice for a video, a track or a big file (owner 2026-12-22,
    the artifact-upload mock's frame 4): the shelf is the default, in steel. */

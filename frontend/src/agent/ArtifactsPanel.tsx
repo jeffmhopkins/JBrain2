@@ -286,6 +286,7 @@ function useSeen(el: Element | null): boolean {
 }
 
 function origin(a: Artifact): string {
+  if ("fromTask" in a && a.fromTask) return "from the task, read only";
   if (isMine(a)) return "you attached";
   const crew = a.by ? `made by ${a.by}, of this chat's crew` : "";
   if (a.origin === "web") return crew ? `saved from the web, ${crew}` : "saved from the web";

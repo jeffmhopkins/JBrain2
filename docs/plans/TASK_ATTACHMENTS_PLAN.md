@@ -1,6 +1,6 @@
 # Task attachments and the task pad
 
-> **Status:** In progress · **Last verified:** 2026-12-22 — the owner approved every recommendation ("Go", 2026-12-22); A1 landed · **Waves:** A0✅ A1✅ A2◻️ A3◻️ A4◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 — the owner approved every recommendation ("Go", 2026-12-22); A1 and A2 landed (A2's *Add to the task* long-press moved to A3) · **Waves:** A0✅ A1✅ A2✅ A3◻️ A4◻️
 
 The owner asked on 2026-12-22: "scheduled tasks that we do from the pwa … we should be able to
 attach an artifact. That way we can have like a how-to guide for making the video, or templates
@@ -148,9 +148,12 @@ both rows.
   `BLOB_REFERENCES` entry, the routes, the snapshot from Artifacts, shelving into the run, the
   attachments message. Merges through
   `scripts/premerge-migrations.py --merge`.
-- **A2 · PWA.** Both rows, the attachments sheets, the picker, the run chat's strip, the
-  shelf's *From the task* section, *Add to the task*. DESIGN.md.
-- **A3 · Task pad toggle.** After shared pads S4 lands: the row, the sheet, *View pad*.
+- **A2 · PWA.** ✅ The *Attachments* row and its sheets, the picker, the run chat's
+  *Brought from the task* card, the shelf's *from the task, read only* tag. DESIGN.md. The
+  shelf tags task copies in place rather than grouping them under a *From the task* heading,
+  and *Add to the task* moved to A3.
+- **A3 · Task pad toggle.** After shared pads S4 lands: the row, the sheet, *View pad*; and
+  the run shelf's *Add to the task* long-press.
 - **A4 · On-box sign-off.** The owner attaches a guide and a template to a real task, turns
   its pad on, runs it twice, and checks the second run read the guide and the first run's pad
   lines.

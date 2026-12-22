@@ -1425,11 +1425,26 @@ function Bubble({
     // A file shelved from the Artifacts tab rides this turn's row only so the shelf and jerv's
     // fold know when it arrived: it was never sent, so it is a quiet line above the bubble,
     // not a chip in it.
-    const shelvedFiles = (message.attachments ?? []).filter((a) => a.shelved);
+    // A task run's files came with the run, read only, so they read as brought from the task
+    // in one strip (TASK_ATTACHMENTS_PLAN.md mock F), not as something the owner added.
+    const shelvedFiles = (message.attachments ?? []).filter((a) => a.shelved && !a.from_task);
+    const taskFiles = (message.attachments ?? []).filter((a) => a.shelved && a.from_task);
     const attachments = (message.attachments ?? []).filter((a) => !a.shelved);
     const shelvedLines =
-      shelvedFiles.length > 0 ? (
+      shelvedFiles.length > 0 || taskFiles.length > 0 ? (
         <div className="fb-shelved">
+          {taskFiles.length > 0 && (
+            <div className="fb-brought" aria-label="Brought from the task">
+              <span className="fb-brought-head">Brought from the task</span>
+              <span className="fb-brought-chips">
+                {taskFiles.map((att) => (
+                  <span key={att.id} className="fb-brought-chip">
+                    {att.filename || "a file"}
+                  </span>
+                ))}
+              </span>
+            </div>
+          )}
           {shelvedFiles.map((att) => (
             <p key={att.id} className="fb-shelved-line">
               You added <b>{att.filename || "a file"}</b> to Artifacts

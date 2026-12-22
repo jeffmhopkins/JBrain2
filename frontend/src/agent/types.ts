@@ -812,6 +812,8 @@ export interface ChatAttachment {
   size_bytes: number;
   /** Added on the Artifacts shelf without being sent: jerv was told its name only. */
   shelved?: boolean;
+  /** A run's read-only copy of one of its task's attachments, brought from the task. */
+  from_task?: boolean;
 }
 
 /** A calendar → Full Brain handoff's appointment: the title the owner sees on

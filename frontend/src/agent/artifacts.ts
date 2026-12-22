@@ -32,6 +32,8 @@ export type Artifact =
       plan?: string;
       /** The crew member that made it, for a thing folded in from a helper or builder. */
       by?: string;
+      /** A run's read-only copy of one of its task's attachments. */
+      fromTask?: boolean;
     }
   // A view the dock re-renders through the tool-view registry when tapped: a music track
   // (its own player), a rendered video, a research report, a video analysis, a set of crops.
@@ -60,6 +62,8 @@ export type Artifact =
       /** The file's size, when the upload said it: an audio tile skips a waveform too
        * big to decode before fetching it. */
       sizeBytes?: number;
+      /** A run's read-only copy of one of its task's attachments. */
+      fromTask?: boolean;
     };
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -261,12 +265,14 @@ function fromUpload(
     filename: string;
     media_type: string;
     size_bytes?: number;
+    from_task?: boolean;
   },
   origin: "upload" | "web" = "upload",
 ): Artifact {
   const title = a.filename || "Attachment";
+  const task = a.from_task ? { fromTask: true } : {};
   if (a.media_type.startsWith("image/"))
-    return { key: `att:${a.id}`, kind: "image", origin, title, attachmentId: a.id };
+    return { key: `att:${a.id}`, kind: "image", origin, title, attachmentId: a.id, ...task };
   const kind = a.media_type.startsWith("audio/")
     ? "audio"
     : a.media_type.startsWith("video/")
@@ -280,6 +286,7 @@ function fromUpload(
     attachmentId: a.id,
     mediaType: a.media_type,
     ...(num(a.size_bytes) ? { sizeBytes: num(a.size_bytes) } : {}),
+    ...task,
   };
 }
 
