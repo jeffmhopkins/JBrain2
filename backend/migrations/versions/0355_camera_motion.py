@@ -18,15 +18,15 @@ settings row (0353): text, with no foreign key.
 
 Owner-only, and refused to jmolt, like 0354's tables.
 
-Revision ID: 0360
-Revises: 0359
+Revision ID: 0361
+Revises: 0360
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0360"
-down_revision = "0359"
+revision = "0361"
+down_revision = "0360"
 branch_labels = None
 depends_on = None
 

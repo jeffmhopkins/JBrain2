@@ -1,4 +1,4 @@
-"""Migration 0360 against real Postgres: motion settings, zones and motion events.
+"""Migration 0361 against real Postgres: motion settings, zones and motion events.
 
 The mandatory RLS isolation test (CLAUDE.md rule 3): all three tables are owner-only, and
 jmolt, which runs as the owner, is refused too. Also what only SQL can prove: a zone only on
