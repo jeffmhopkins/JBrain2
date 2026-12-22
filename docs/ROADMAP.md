@@ -1,6 +1,6 @@
 # JBrain2 — Roadmap
 
-> **Status:** Living · **Last verified:** 2026-12-19
+> **Status:** Living · **Last verified:** 2026-12-21
 
 Each phase ends with something used daily. Phases 1–4 make it a daily phone
 companion; 5–6 add the self-organizing wiki; 7 extends to family and devices.
@@ -281,6 +281,7 @@ The location + family + intake slices shipped; build records are under
 - **Gufo engine for Qwen4** — In progress, G0 passed and G1 measured on the box (`plans/GUFO_ENGINE_PLAN.md`) — Qwen4-35B-A3B on Gufo, an MIT Strix Halo engine with about 3.5-4x llama.cpp's prefill and 2x its decode with speculation (published numbers), as a third engine in Ops → Engine with the llama.cpp pooled engine as the fallback, patched for a fixed-size shared 2M pool and the Q8 engram table, and a q8_0 K/V cache from G1 so klein fits beside the full 2M pool. G0 measured stock Gufo on the box: about 3.5x our prefill, 2x our speculative decode, and the needle found at 1M. G1's on-box run passed everything but q8_0's greedy agreement with F16 (0.31 against llama.cpp's 0.40 over 43 prompts, borderline; F16 fallback deferred to the owner) and a forced pool reclaim: patched equals stock token for token, q8_0 is within 2% of F16's speed, 14 x 1M fits over the 2M pool (q8_0 24.8 GiB, F16 45.4 GiB), and needles are found to 1M.
 
 - **GrowBot on the box** — In progress, G1, G2 and G4 shipped (G2 built; first real flash pending) (`plans/GROWBOT_PLAN.md`) — the GrowBot desk robot's brain run entirely on the box under `growbot/`: the upstream creature app vendored with a patch set, a `/api` shim onto the local LLM, whisper and Kokoro, a keyed LAN relay in place of Cloudflare's, its own `jbrain.local:8444` origin with a no-egress CSP, and the Pico flashed from PWA → Endpoints; settings, the creature and switchable profiles live on the box, owned by the PWA.
+- **GrowBot upstream catch-up and dream pictures** — Scheduled (`plans/GROWBOT_UPSTREAM_CATCHUP_PLAN.md`) — the creature app re-pinned to what growbot.dev serves (2026-12-21), each upstream change since our 11-12 pin taken, switched, neutralized or kept ours; dream pictures painted on the box by FLUX.2 [klein] 4B through the render core, never a cloud service; growbot.dev watched for the next move.
 
 - **GrowBot policy drive** — In progress (`plans/GROWBOT_POLICY_DRIVE_PLAN.md`) — GrowBot_Training's
   trained skills on the real robot: one front-camera command and skill sets the creature switches
