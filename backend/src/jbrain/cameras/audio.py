@@ -194,7 +194,8 @@ class FfmpegPcm:
             await proc.wait()
             raise CameraAudioError("the camera's microphone did not answer in time") from None
         if proc.returncode != 0 or not out:
-            tail = _USERINFO.sub(b"://***@", err[-400:])
+            # Redact before cutting: a cut inside the credentials would leave no "://" to match.
+            tail = _USERINFO.sub(b"://***@", err)[-400:]
             log.warning("camera_audio.ffmpeg_failed", code=proc.returncode, err=tail)
             raise CameraAudioError("couldn't read the camera's microphone")
         return out

@@ -221,7 +221,9 @@ async def test_a_failed_ffmpeg_never_logs_the_url_credentials(
         returncode = 1
 
         async def communicate(self) -> tuple[bytes, bytes]:
-            return b"", b"rtsp://jbrain:SECRET@camaudio:8554/cam_x?audio: 401 Unauthorized"
+            line = b"rtsp://jbrain:SECRETSECRET@camaudio:8554/cam_x?audio: 401 Unauthorized\n"
+            # Long enough that the last 400 bytes start inside a URL's credentials.
+            return b"", line * 3 + b"x" * (400 - len(line) + 20)
 
     async def spawn(*_a: object, **_k: object) -> Proc:
         return Proc()
@@ -230,7 +232,8 @@ async def test_a_failed_ffmpeg_never_logs_the_url_credentials(
     monkeypatch.setattr(A.log, "warning", lambda _e, **kw: logged.append(kw))
     with pytest.raises(A.CameraAudioError):
         await A.FfmpegPcm().read("rtsp://jbrain:SECRET@camaudio:8554/cam_x?audio", 1)
-    assert b"SECRET" not in logged[0]["err"]  # type: ignore[operator]
+    err = logged[0]["err"]
+    assert isinstance(err, bytes) and b"SECRET" not in err and b"CRET" not in err
 
 
 def _api(handler: object, token: str = TOKEN) -> A.Go2rtcApi:

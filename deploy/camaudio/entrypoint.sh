@@ -19,7 +19,7 @@ cat > "$CONFIG" <<YAML
 # add a source, and exec/echo/expr sources run anything, so those modules are left out and
 # exec (which ffmpeg sources run through) may start ffmpeg alone.
 app:
-  modules: [api, ws, http, rtsp, mp4, mjpeg, exec, ffmpeg]
+  modules: [api, ws, http, rtsp, mp4, mjpeg, hls, exec, ffmpeg]
 exec:
   allow_paths: [ffmpeg]
 api:
@@ -39,6 +39,12 @@ api:
     - /api/frame.mp4
     - /api/stream.mp4
     - /api/stream.mjpeg
+    # HLS, the one format a Chromecast's Default Media Receiver plays (cast's live view).
+    - /api/stream.m3u8
+    - /api/hls/playlist.m3u8
+    - /api/hls/segment.ts
+    - /api/hls/init.mp4
+    - /api/hls/segment.m4s
 rtsp:
   # Unpublished, but the host reaches a container's bridge address, and every camera
   # (indoor ones too) is restreamed here: the same password as the API.

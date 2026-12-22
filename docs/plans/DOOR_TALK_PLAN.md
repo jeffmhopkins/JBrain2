@@ -182,8 +182,9 @@ This doc.
 `jbrain/audio/`, the go2rtc sidecar and its seam, `camera_say` and `camera_listen`, the timed
 camera card (migration: the `camera-talk` proposal kind) and its foot in the chat, the owner
 and debug routes, all against a fake go2rtc. go2rtc's API is also published on the host's
-loopback, behind `camaudio.token`, for the cast thread's live view of a camera on a TV; every
-camera's stream is put again each minute so that view can count on `cam_<id>`. Sayings and
+loopback, behind `camaudio.token`, for the cast thread's live view of a camera on a TV (over
+go2rtc's HLS); go2rtc's stream list is checked each minute and a missing `cam_<id>` is put
+back, so that view can count on it. Sayings and
 listens are not in the camera activity log yet (its `kind` CHECK is look and move); A3's
 migration adds them with the door conversations.
 
