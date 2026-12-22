@@ -237,3 +237,32 @@ def test_a_relayed_client_cannot_ask_for_the_ram_cache() -> None:
     payload: dict[str, Any] = {"model": GUFO, "cache_ram": True}
     strip_client_overrides(payload)
     assert payload["cache_ram"] is False
+
+
+async def test_a_reread_keeps_the_chats_checkpoint_without_counting_as_the_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("_replied", "_replied_at", "_owner_at"):
+        monkeypatch.setattr(gufo_cache, name, {})
+    gufo_cache.remember_chats([("1", 100)])
+    sent: list[dict[str, Any]] = []
+    with (
+        gufo_cache.rereading(),
+        model_calls.about(activity=model_calls.CHAT, kind="Chat", ref="chat:1"),
+    ):
+        await _turn(_router(sent, GUFO))
+    (body,) = sent
+    assert body["cache_ram"] is True
+    assert body["cache_persist"] is False
+    assert "cache_sacrificial" not in body
+    assert gufo_cache.owner_quiet_s(GUFO) == float("inf")
+
+
+def test_stored_chats_go_behind_the_ones_replied_in_since(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("_replied", "_replied_at"):
+        monkeypatch.setattr(gufo_cache, name, {})
+    gufo_cache.owner_replied("now")
+    gufo_cache.remember_chats([("newer", 5), ("now", 7), ("older", 9)])
+    assert list(gufo_cache._replied) == ["chat:older", "chat:newer", "chat:now"]  # noqa: SLF001
+    assert gufo_cache.replied_since("now", 0.0)
+    assert not gufo_cache.replied_since("newer", 0.0)

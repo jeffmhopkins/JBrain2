@@ -212,7 +212,7 @@ class InChatSteps:
             if not await self._chat_ran_on(owner_ctx, sid, provider, model, effort):
                 return False
             # Before the prompt is built, which may compact the chat: a step that then kept
-            # its brief would have compacted it for nothing (`_names_on_request_tool`).
+            # its brief would have compacted it for nothing (`names_on_request_tool`).
             turns = await self.transcript.load(owner_ctx, sid)
             if await self._offers_on_request(
                 owner_ctx, sid, [t.content for t in turns if t.role == "user"]
@@ -226,11 +226,11 @@ class InChatSteps:
     async def _offers_on_request(
         self, owner_ctx: SessionContext, sid: str, owner_texts: list[str]
     ) -> bool:
-        """`_names_on_request_tool`, or a chat allowed to search past chats, which /chat offers
+        """`names_on_request_tool`, or a chat allowed to search past chats, which /chat offers
         the search whatever its messages say."""
-        return _names_on_request_tool(owner_texts) or await self._may_search_chats(owner_ctx, sid)
+        return names_on_request_tool(owner_texts) or await self.may_search_chats(owner_ctx, sid)
 
-    async def _may_search_chats(self, owner_ctx: SessionContext, sid: str) -> bool:
+    async def may_search_chats(self, owner_ctx: SessionContext, sid: str) -> bool:
         return await ChatSearchAsks(self.maker).grant(owner_ctx, sid) is not None
 
     async def _chat_ran_on(
@@ -271,29 +271,12 @@ class InChatSteps:
         has, so the step's tool array would differ from the chat's, and an unattended step must
         not be offered them: JStream's confirm waits for a later turn, which a step would be."""
         try:
-            window = await self.router.context_window("agent.turn", slot_role=SlotRole.SCHEDULED)
-            can_see_images = await self.router.supports_vision("agent.turn")
-            can_see_video = can_see_images and await self.router.supports_video("agent.turn")
-            override = None
-            if self.settings_store is not None:
-                with contextlib.suppress(Exception):
-                    override = await self.settings_store.llm_compact_override(owner_ctx)
-            replay = await chat_replay.replayed_history(
-                self.transcript,
-                self.sessions,
-                self.blobs,
-                owner_ctx,
-                sid,
-                exact=True,
-                context_window=window,
-                pending_chars=sum(len(m.text) for m in own),
-                override=override,
-                can_see_images=can_see_images,
-                can_see_video=can_see_video,
+            replay = await self._replay(
+                owner_ctx, sid, SlotRole.SCHEDULED, sum(len(m.text) for m in own)
             )
             if replay is None:
                 return None
-            entries, compacted = replay
+            entries, compacted, window, can_see_images = replay
             # `applies` checked the stored words; the replay's spelling of them is what /chat
             # reads.
             if await self._offers_on_request(
@@ -307,6 +290,58 @@ class InChatSteps:
         if anchored is None:
             return None
         return [*chat_replay.history_messages(entries, anchored), *own], window, compacted
+
+    async def history(
+        self, owner_ctx: SessionContext, sid: str
+    ) -> tuple[list[LlmMessage], list[str]] | None:
+        """The chat's history as its own next turn will send it, and the owner's words in it. None
+        for a chat that turn would compact, or one that can't be rebuilt exactly."""
+        replay = await self._replay(owner_ctx, sid, SlotRole.INTERACTIVE, 0, may_compact=False)
+        if replay is None:
+            return None
+        entries, _compacted, window, can_see_images = replay
+        anchored = await self._carried(owner_ctx, sid, entries, window, can_see_images)
+        if anchored is None:
+            return None
+        words = [e.text for e in entries if e.role == "user"]
+        return chat_replay.history_messages(entries, anchored), words
+
+    async def _replay(
+        self,
+        owner_ctx: SessionContext,
+        sid: str,
+        slot_role: SlotRole,
+        pending_chars: int,
+        *,
+        may_compact: bool = True,
+    ) -> tuple[list[history_replay.Entry], bool, int, bool] | None:
+        """The chat's exact replay on the default route: its entries, whether this render compacted
+        it, the window it was fitted to, and whether the model sees pictures."""
+        window = await self.router.context_window("agent.turn", slot_role=slot_role)
+        can_see_images = await self.router.supports_vision("agent.turn")
+        can_see_video = can_see_images and await self.router.supports_video("agent.turn")
+        override = None
+        if self.settings_store is not None:
+            with contextlib.suppress(Exception):
+                override = await self.settings_store.llm_compact_override(owner_ctx)
+        replay = await chat_replay.replayed_history(
+            self.transcript,
+            self.sessions,
+            self.blobs,
+            owner_ctx,
+            sid,
+            exact=True,
+            context_window=window,
+            pending_chars=pending_chars,
+            override=override,
+            can_see_images=can_see_images,
+            can_see_video=can_see_video,
+            may_compact=may_compact,
+        )
+        if replay is None:
+            return None
+        entries, compacted = replay
+        return entries, compacted, window, can_see_images
 
     async def _carried(
         self,
@@ -852,7 +887,7 @@ def _clip(text: str, limit: int) -> str:
     return flat if len(flat) <= limit else flat[: limit - 1] + "\u2026"
 
 
-def _names_on_request_tool(owner_texts: list[str]) -> bool:
+def names_on_request_tool(owner_texts: list[str]) -> bool:
     """Whether the owner named JStream, JControl, Jerv's desktop or his past chats in this chat,
     which /chat then offers. A step keeps its brief there: its tools would not be the chat's, and an
     unattended step must never be offered them (JStream's confirm waits for a later turn,

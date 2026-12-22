@@ -41,7 +41,9 @@ which is why F3a dropped role priming.
 
 On an engine that keeps its own prompt cache (Gufo, `pins_slots=False`) there are no slots to
 tend and nothing here can see whether that cache still holds jerv's prefix, so a settled tick
-sends the prime again every `SELF_CACHED_REPRIME_S` while the engine is idle.
+sends the prime again every `SELF_CACHED_REPRIME_S` while the engine is idle. It also reads the
+chats the owner replied in last again after the engine has restarted (`_reread_chats`), since that
+drops every chat it held.
 
 Best-effort throughout: a down gateway, a full box, the code-mode hold, or a failed prime is
 logged and retried on the next tick, never raised into boot or a turn.
@@ -56,6 +58,8 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Collection
 
 import structlog
 
+from jbrain import model_calls
+from jbrain.agent.chat_reread import ChatPrompt, ChatRereads, RecentChat
 from jbrain.agent.priming import (
     DISK_PRIMED_PERSONAS,
     RUNTIME_PROMPT_PERSONAS,
@@ -105,6 +109,12 @@ PERSONA_PRIME_TRIES = 3
 # prompt in the foreground (owner, 2026-12-20). A resend that still hits costs a restore and a
 # token; one that misses puts the prefix back while the box is idle instead of under a turn.
 SELF_CACHED_REPRIME_S = 600.0
+# How long the owner must have asked the model nothing before a chat of theirs is read again after
+# an engine restart. Short, since it is their next message that is saved the wait, and one sent
+# while it runs stops it at once (`gufo_cache.owner_waiting`).
+REREAD_QUIET_S = 60.0
+# A chat whose re-read fails is tried this many times per engine start.
+REREAD_TRIES = 3
 
 
 class WarmKeeper:
@@ -119,6 +129,7 @@ class WarmKeeper:
         kv_prefix: KvPrefixStore | None = None,
         gate_probe: AutoGateProbe | None = None,
         persona_prompt: PersonaPrompt | None = None,
+        chats: ChatRereads | None = None,
         interval_ready: float = 60.0,
         interval_wait: float = 5.0,
     ):
@@ -147,6 +158,15 @@ class WarmKeeper:
         # A persona whose chat prompt carries runtime text (the Traveller rulebook) is primed
         # with that text, or its saved prefix would never match a chat. None = profile prompts.
         self._persona_prompt = persona_prompt
+        # The chats to read again after an engine restart, and what is left of them: None until
+        # they are loaded, and again whenever the engine is found to have lost its cache.
+        self._chats = chats
+        self._chats_left: list[RecentChat] | None = None
+        self._chat_failures: dict[str, int] = {}
+        # The model they are read on.
+        self._chats_of: str | None = None
+        # When the engine last lost its cache, as far as this process saw (monotonic).
+        self._cache_lost_at = float("-inf")
         # What we last successfully primed: (served_model, hidden-tool-set, reasoning effort).
         # None until primed (or after the model is found evicted). Re-prime when this no longer
         # matches the desired.
@@ -215,10 +235,17 @@ class WarmKeeper:
         edge-triggered half of that invalidation."""
         if self._primed is not None and self._primed[0] == served_model:
             self._primed = None
+        if self._chats_of in (None, served_model):
+            self._note_chats_lost()
         # Invalidate any prime currently in flight: it was priming a slot that no longer
         # exists, and letting it record success would re-assert the memo this just cleared.
         self._generation += 1
         self._wake.set()
+
+    def _note_chats_lost(self) -> None:
+        self._chats_left = None
+        self._chat_failures.clear()
+        self._cache_lost_at = time.monotonic()
 
     async def reconcile_once(self) -> bool:
         """Bring the target model to resident+primed if it isn't already. Returns True when
@@ -241,6 +268,7 @@ class WarmKeeper:
         cold = served not in running
         if cold:
             self._primed = None  # evicted (or never loaded) → the cache no longer holds our prime
+            self._note_chats_lost()
             # Auto-restore governs the standard gateway, where reloading one model can evict
             # another. Flash-Next is the only model on its engine — nothing to evict, and every
             # local task runs on it — so it is kept loaded whatever that switch says (owner,
@@ -290,6 +318,7 @@ class WarmKeeper:
                     await self._tend_pooled_roles(served, system, tools, effort)
             if not local_catalog.pins_slots(served):
                 await self._refresh_self_cached(served, system, tools)
+                await self._reread_chats(served)
                 await self._prime_self_cached_prefixes(served, effort)
             return True  # already primed with the current tool set — leave any live conversation be
         # Bring the WEIGHTS up before priming, when the model is cold.
@@ -458,6 +487,97 @@ class WarmKeeper:
             # A miss is the cache having dropped jerv's prefix: this resend just put it back.
             missed=usage.cached_tokens < usage.input_tokens // 2,
         )
+
+    async def _reread_chats(self, served: str) -> None:
+        """Read the chats the owner replied in last again after the engine lost them, the latest
+        reply first and only those whose checkpoint fits, once the owner is quiet and the engine
+        idle. A chat the owner has replied in since was read by its own turn."""
+        if self._chats is None:
+            return
+        try:
+            if self._chats_left is None:
+                recent = await self._chats.recent()
+                gufo_cache.remember_chats([(chat.id, chat.tokens) for chat in recent])
+                self._chats_left = recent
+                self._chats_of = served
+        except Exception:  # noqa: BLE001 — a chat then waits on its own next turn, as before
+            log.warning("warm_keeper.chats_unread", model=served, exc_info=True)
+            return
+        while left := self._chats_left:
+            chat = left[0]
+            if gufo_cache.replied_since(chat.id, self._cache_lost_at) or not gufo_cache.chat_fits(
+                chat.id, served
+            ):
+                left.pop(0)
+                continue
+            if gufo_cache.owner_quiet_s(served) < REREAD_QUIET_S or await self._engine_busy(served):
+                return
+            try:
+                prompt = await self._chats.prompt(chat.id, served)
+            except Exception:  # noqa: BLE001 — one unreadable chat must not stop the others
+                log.warning("warm_keeper.chat_unbuilt", chat=chat.id, exc_info=True)
+                prompt = None
+            if prompt is None:
+                log.info("warm_keeper.chat_reread_skipped", model=served, chat=chat.id)
+                left.pop(0)
+                continue
+            if not await self._reread(served, chat, prompt):
+                return
+            # A loss reported meanwhile started a new list.
+            if self._chats_left is left:
+                left.pop(0)
+
+    async def _reread(self, served: str, chat: RecentChat, prompt: ChatPrompt) -> bool:
+        """Send one chat's last request again for a single token. False when it was stopped for
+        the owner, or failed and is to be tried again."""
+        with (
+            gufo_cache.rereading(),
+            model_calls.about(
+                activity=model_calls.CHAT,
+                kind="Chat",
+                subject=chat.title,
+                ref=f"chat:{chat.id}",
+                purpose="Reading this chat again after a restart, so your next message is quick",
+            ),
+        ):
+            # The task copies the scope at creation.
+            task = asyncio.create_task(
+                self._router.converse(
+                    AGENT_TURN_TASK,
+                    system=prompt.system,
+                    messages=prompt.messages,
+                    tools=prompt.tools,
+                    max_tokens=1,
+                    effort_override=prompt.effort,
+                    slot_role=SlotRole.INTERACTIVE,
+                )
+            )
+        gufo_cache.reread_running(task)
+        try:
+            # Not awaited itself: its cancellation, the owner's doing, must not end the keeper.
+            await asyncio.wait({task})
+        finally:
+            gufo_cache.reread_running(None)
+            if not task.done():
+                task.cancel()
+        if task.cancelled():
+            log.info("warm_keeper.chat_reread_yielded", model=served, chat=chat.id)
+            return False
+        error = task.exception()
+        if error is not None:
+            tries = self._chat_failures.get(chat.id, 0) + 1
+            self._chat_failures[chat.id] = tries
+            log.info("warm_keeper.chat_reread_failed", model=served, chat=chat.id, error=str(error))
+            return tries >= REREAD_TRIES
+        usage = task.result().usage
+        log.info(
+            "warm_keeper.chat_reread",
+            model=served,
+            chat=chat.id,
+            input_tokens=usage.input_tokens,
+            cached_tokens=usage.cached_tokens,
+        )
+        return True
 
     async def _prime_self_cached_prefixes(self, served: str, effort: str | None) -> None:
         """On an engine with its own disk tier (Gufo), send each prefix the pooled engine would

@@ -14,6 +14,7 @@ from typing import Any, cast
 import pytest
 
 from jbrain.agent.agents import AGENTS
+from jbrain.agent.chat_reread import ChatPrompt, RecentChat
 from jbrain.agent.priming import DISK_PRIMED_PERSONAS, RUNTIME_PROMPT_PERSONAS
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.llm import gufo_cache, kv_prefix, local_catalog, warm_keeper
@@ -21,7 +22,7 @@ from jbrain.llm.kv_prefix import ChatSlotTakenError, PrefixCandidate
 from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.llm.router import LlmRouter
 from jbrain.llm.slot_roles import SlotRole
-from jbrain.llm.types import LlmTool, LlmTurn, LlmUsage
+from jbrain.llm.types import LlmTool, LlmTurn, LlmUsage, UserMessage
 from jbrain.llm.warm_keeper import WarmKeeper
 
 _DEFAULT = object()  # "argument not given", distinct from an explicit None
@@ -85,6 +86,9 @@ class _FakeRouter:
         # (slot_role, exact_slot) of every prime: on a pool a prime is pinned to the slot the
         # store claimed for it.
         self.pinned: list[tuple[object, int | None]] = []
+        # Set to keep a chat's re-read running until the test lets it go.
+        self.hold: asyncio.Event | None = None
+        self.held = asyncio.Event()
 
     async def primary_local_served_model(self) -> str | None:
         return self._served
@@ -117,6 +121,9 @@ class _FakeRouter:
         exact_slot=None,
         effort_override=None,
     ):
+        if self.hold is not None and "warmup" not in repr(messages):
+            self.held.set()
+            await self.hold.wait()
         self.max_tokens.append(max_tokens)
         self.pinned.append((slot_role, exact_slot))
         self.efforts.append(effort_override)
@@ -124,7 +131,9 @@ class _FakeRouter:
             self._gateway.events.append("prime")
         if self.fail:
             raise RuntimeError("gateway cold")
-        self.converses.append({"task": task, "system": system, "tools": list(tools)})
+        self.converses.append(
+            {"task": task, "system": system, "tools": list(tools), "messages": list(messages)}
+        )
         # The keeper wants the prefill in cache, but it READS the turn's usage now: the
         # prime's input_tokens is what identifies the primed slot for the disk save.
         # DISTINCTIVE on purpose (not the real prefix's 28757): a keeper that hardcoded
@@ -1294,6 +1303,129 @@ async def test_gufo_holds_its_persona_primes_while_the_owner_is_chatting() -> No
     for _ in range(3):
         assert await keeper.reconcile_once() is True
     assert len(router.converses) == first
+
+
+class _Chats:
+    """`ChatRereads` with its rows and prompts given."""
+
+    def __init__(self, *chats: RecentChat, unbuilt: Collection[str] = ()):
+        self.chats = list(chats)
+        self.unbuilt = unbuilt
+        self.loads = 0
+
+    async def recent(self) -> list[RecentChat]:
+        self.loads += 1
+        return list(self.chats)
+
+    async def prompt(self, chat_id: str, served: str) -> ChatPrompt | None:
+        if chat_id in self.unbuilt:
+            return None
+        return ChatPrompt(
+            system="jerv", tools=[], messages=[UserMessage(text=chat_id)], effort="high"
+        )
+
+
+@pytest.fixture
+def fresh_gufo_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("_replied", "_replied_at", "_owner_at"):
+        monkeypatch.setattr(gufo_cache, name, {})
+
+
+def _reread(router: _FakeRouter) -> list[str]:
+    """The chats read again, in order: every other send is a `warmup` prime."""
+    sent = [cast(list[UserMessage], c["messages"])[0].text for c in router.converses]
+    return [text for text in sent if text != "warmup"]
+
+
+def _rereading_keeper(*chats: RecentChat, **kw: Any) -> tuple[WarmKeeper, _FakeRouter, _Chats]:
+    keeper, _gateway, router = _gufo_keeper()
+    source = _Chats(*chats, **kw)
+    keeper._chats = source  # type: ignore[assignment]
+    return keeper, router, source
+
+
+async def test_gufo_rereads_the_owners_chats_after_a_restart_the_latest_first(
+    fresh_gufo_cache: None,
+) -> None:
+    """Owner, 2026-12-22: an update dropped a 535k-token chat, whose next message then waited
+    4 min 17 s. Only chats whose checkpoints fit together are read, each once."""
+    keeper, router, source = _rereading_keeper(
+        RecentChat("last", "Starship", 500_000),
+        RecentChat("too-big", "", 600_000),
+        RecentChat("unbuilt", "", 1_000),
+        RecentChat("small", "", 20_000),
+        unbuilt={"unbuilt"},
+    )
+    for _ in range(3):
+        assert await keeper.reconcile_once() is True
+    assert _reread(router) == ["last", "small"]
+    assert source.loads == 1
+    # The engine lost its cache again: so is everything it had read.
+    keeper.note_prefix_lost(local_catalog.GUFO_QWEN4_ID)
+    for _ in range(2):
+        assert await keeper.reconcile_once() is True
+    assert _reread(router) == ["last", "small"] * 2
+
+
+async def test_a_chat_the_owner_replied_in_since_is_not_read_again(fresh_gufo_cache: None) -> None:
+    keeper, router, _source = _rereading_keeper(RecentChat("a", "", 10), RecentChat("b", "", 10))
+    gufo_cache.owner_replied("a")
+    for _ in range(2):
+        assert await keeper.reconcile_once() is True
+    assert _reread(router) == ["b"]
+
+
+async def test_no_chat_is_read_again_while_the_owner_is_chatting(fresh_gufo_cache: None) -> None:
+    keeper, router, _source = _rereading_keeper(RecentChat("a", "", 10))
+    served = local_catalog.GUFO_QWEN4_ID
+    gufo_cache.owner_request(served)
+    for _ in range(2):
+        assert await keeper.reconcile_once() is True
+    assert _reread(router) == []
+    gufo_cache._owner_at[served] -= warm_keeper.REREAD_QUIET_S  # noqa: SLF001
+    assert await keeper.reconcile_once() is True
+    assert _reread(router) == ["a"]
+
+
+async def test_a_reread_stops_for_the_owner_and_is_taken_up_again(fresh_gufo_cache: None) -> None:
+    keeper, router, _source = _rereading_keeper(RecentChat("a", "", 10))
+    assert await keeper.reconcile_once() is True  # jerv's own prime first
+    router.hold = asyncio.Event()
+    tick = asyncio.create_task(keeper.reconcile_once())
+    await asyncio.wait_for(router.held.wait(), 1)
+    gufo_cache.owner_waiting()
+    assert await asyncio.wait_for(tick, 1) is True  # the keeper itself carries on
+    assert gufo_cache._reread_task is None  # noqa: SLF001
+    assert _reread(router) == []
+    router.hold = None
+    assert await keeper.reconcile_once() is True
+    assert _reread(router) == ["a"]
+
+
+async def test_stopping_the_keeper_stops_its_reread(fresh_gufo_cache: None) -> None:
+    keeper, router, _source = _rereading_keeper(RecentChat("a", "", 10))
+    assert await keeper.reconcile_once() is True
+    router.hold = asyncio.Event()
+    tick = asyncio.create_task(keeper.reconcile_once())
+    await asyncio.wait_for(router.held.wait(), 1)
+    reread = gufo_cache._reread_task  # noqa: SLF001
+    assert reread is not None
+    tick.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await tick
+    await asyncio.wait({reread}, timeout=1)
+    assert reread.cancelled()
+
+
+async def test_a_failing_reread_is_given_up_after_a_few_tries(fresh_gufo_cache: None) -> None:
+    keeper, router, _source = _rereading_keeper(RecentChat("a", "", 10))
+    assert await keeper.reconcile_once() is True
+    router.fail = True
+    for _ in range(warm_keeper.REREAD_TRIES):
+        assert await keeper.reconcile_once() is True
+    router.fail = False
+    assert await keeper.reconcile_once() is True
+    assert _reread(router) == []
 
 
 async def test_a_slot_pinning_engine_never_takes_the_gufo_resend() -> None:
