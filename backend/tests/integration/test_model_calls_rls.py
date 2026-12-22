@@ -195,6 +195,34 @@ async def test_prune_drops_live_text_a_settle_never_cleared(wired: async_session
         assert kept.scalars().all() == ["running"]
 
 
+async def test_a_group_shows_its_newest_preview_and_prune_drops_old_ones(
+    wired: async_sessionmaker,
+) -> None:
+    """Migration 0354: a call keeps the opening of what it was asked, its group shows the
+    newest one that has any, and the prune drops a preview no range on the page reaches."""
+    for asked in ("First question", "Second question", ""):
+        with model_calls.about(preview=asked):
+            async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+                await asyncio.sleep(0.01)
+        await _settled()
+    found = await model_calls.window(wired, OWNER, seconds=60)
+    (group,) = found["groups"]
+    assert group["preview"] == "Second question"
+    assert [c["preview"] for c in found["calls"]] == ["", "Second question", "First question"]
+    old = datetime.now(tz=UTC) - model_calls.PREVIEW_RETENTION - timedelta(minutes=1)
+    async with scoped_session(wired, OWNER) as session:
+        await session.execute(
+            text("UPDATE app.model_calls SET started_at = :old WHERE preview = 'First question'"),
+            {"old": old},
+        )
+    await model_calls.prune(wired, OWNER)
+    async with scoped_session(wired, OWNER) as session:
+        kept = await session.execute(
+            text("SELECT preview FROM app.model_calls WHERE preview <> '' ORDER BY preview")
+        )
+        assert kept.scalars().all() == ["Second question"]
+
+
 async def test_non_owner_sees_nothing_and_cannot_write(wired: async_sessionmaker) -> None:
     async with model_calls.track(model_calls.ASSISTANT, "x", model="m"):
         pass
