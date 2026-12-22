@@ -1168,8 +1168,10 @@ class ImageRenderService:
                 yield
             return
         if wait_s <= 0:
-            # A free lock is taken without suspending, so nothing can slip in between.
-            if self._lock.locked():
+            # Between a release and the woken waiter running, the lock reads free but an
+            # acquire would queue behind that waiter's whole render: a waiter is busy too.
+            waiters = getattr(self._lock, "_waiters", None) or ()
+            if self._lock.locked() or any(not w.cancelled() for w in waiters):
                 raise RenderBusyError("The box is rendering something else.")
             await self._lock.acquire()
         else:

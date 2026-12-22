@@ -384,7 +384,16 @@ columns' delete, reset and duplicate behaviour.
 
 **As built, the box's half (U2a, 2026-12-22).**
 - The render core gained `warm(model)` and `render_generate(steps=…, lock_wait_s=…)`. Past the
-  wait it raises `RenderBusyError`; at 0 it never waits.
+  wait it raises `RenderBusyError`. At 0 it never waits, and it counts a queued waiter as busy
+  too.
+- A paint's lock wait ends `PAINT_MIN_S` before its budget does, so a core that never frees
+  answers `busy` (not counted) rather than `slow` (counted). After waiting on its warm, a paint
+  checks again whether something else took the core.
+- The api limits each creature, whatever its page does: a paint every `PAINT_EVERY_S`, at most
+  `PAINTS_PER_DAY`, and a warm every `WARM_EVERY_S`. Past a limit it answers 503 `busy`.
+- A kept picture must be a whole PNG data URL (the route and the column's CHECK both match it
+  end to end), because the page builds its `<img>` as HTML. Its dream time may be at most a day
+  ahead.
 - The painter is `growbot/dream_art.py` (`DreamArt`, `build_prompt`, `core_aspect`). The routes are
   `api/growbot_dream_art.py`: `dream-art/state`, `dream-art` (paint or `op: warm`), `dreampic`
   and `dreampic/get`.

@@ -1490,3 +1490,25 @@ async def test_warm_refuses_when_there_is_no_room(tmp_path: Path, drops: list[st
     with pytest.raises(NoRoomError):
         await svc.warm()
     assert fake.last_gen is None
+
+
+async def test_a_render_that_will_not_wait_is_busy_while_a_woken_waiter_has_not_run(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """Released, with a waiter woken but not yet run: the lock reads free, yet an acquire would
+    queue behind that waiter's whole render."""
+
+    async def keep() -> float:
+        return 600.0
+
+    svc, _, _, _ = _service(FakeImageGen(), _provision(tmp_path), keep_warm_loader=keep)
+    lock = svc._lock  # noqa: SLF001
+    await lock.acquire()
+    waiter = asyncio.create_task(lock.acquire())
+    await asyncio.sleep(0)
+    lock.release()
+    assert not lock.locked()
+    with pytest.raises(RenderBusyError):
+        await svc.warm()
+    await waiter
+    lock.release()

@@ -19,6 +19,8 @@ import base64
 import contextlib
 import math
 import re
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -49,6 +51,14 @@ SCENE_MAX = 120
 # Under the stage's 30 s fetch, and the most a paint waits for a warm or another render.
 BUDGET_MAX_S = 28.0
 LOCK_WAIT_MAX_S = 20.0
+# The least a paint keeps for the render itself: its lock wait ends this much before its budget
+# does, so a core that never frees answers "busy" (not counted) rather than "slow" (counted).
+PAINT_MIN_S = 4.0
+# One creature's paints and warms, however its page behaves: the page's own breaker is the
+# page's, and a page can be anything.
+PAINT_EVERY_S = 20.0
+PAINTS_PER_DAY = 60
+WARM_EVERY_S = 60.0
 # A cell of a 9:16 grid at small is about 210×360: below that the model stops keeping to it
 # (U4 measures tiny against it).
 RESOLUTION = "small"
@@ -124,7 +134,7 @@ class Ask:
         return len(self.beats) >= 3
 
     def empty(self) -> bool:
-        return not (self.grid or self.picture or self.narration or self.scene or self.beats)
+        return not (self.beats or self.picture or self.narration or self.scene)
 
 
 def _with_look(text: str, look: str) -> str:
@@ -171,7 +181,32 @@ class DreamArt:
     """The box's dream painter, one per api process (app.state.growbot_dream_art)."""
 
     render: ImageRenderService | None
+    clock: Callable[[], float] = time.monotonic
     _warming: asyncio.Task[None] | None = field(default=None, repr=False)
+    # persona -> when it last painted or warmed, and its paints in the current day.
+    _painted: dict[str, float] = field(default_factory=dict, repr=False)
+    _warmed: dict[str, float] = field(default_factory=dict, repr=False)
+    _today: dict[str, tuple[int, int]] = field(default_factory=dict, repr=False)
+
+    def allow(self, persona: str, op: Literal["paint", "warm"]) -> bool:
+        """Whether this creature may paint (or warm) now, and if so it counts. A refusal is an
+        honest "not now" (503 `busy`): a dream told as a storybook, never a counted failure."""
+        now = self.clock()
+        if op == "warm":
+            if now - self._warmed.get(persona, -math.inf) < WARM_EVERY_S:
+                return False
+            self._warmed[persona] = now
+            return True
+        if now - self._painted.get(persona, -math.inf) < PAINT_EVERY_S:
+            return False
+        day = int(time.time() // 86400)
+        on, n = self._today.get(persona, (day, 0))
+        n = n if on == day else 0
+        if n >= PAINTS_PER_DAY:
+            return False
+        self._painted[persona] = now
+        self._today[persona] = (day, n + 1)
+        return True
 
     def on(self) -> bool:
         """Whether this box can paint at all: the render core is wired and the klein's weights
@@ -221,13 +256,16 @@ class DreamArt:
                     # Shielded: the warm is the next dream's too, whatever happens to this one.
                     with contextlib.suppress(TimeoutError):
                         await asyncio.wait_for(asyncio.shield(warming), LOCK_WAIT_MAX_S)
+                    if render.busy() and (self._warming is None or self._warming.done()):
+                        # Our warm is over and something else holds the core now.
+                        raise Refused("busy")
                 left = budget - (loop.time() - start)
                 png, _spec, _stats = await render.render_generate(
                     prompt=prompt,
                     aspect=aspect,
                     resolution=RESOLUTION,
                     model=GEN_MODEL,
-                    lock_wait_s=max(0.0, min(LOCK_WAIT_MAX_S, left)),
+                    lock_wait_s=max(0.0, min(LOCK_WAIT_MAX_S, left - PAINT_MIN_S)),
                 )
         except TimeoutError:
             raise Refused("slow") from None

@@ -28,7 +28,8 @@ def upgrade() -> None:
     op.execute(
         "ALTER TABLE app.growbot_personas ADD CONSTRAINT growbot_personas_dream_pic_check"
         " CHECK (dream_pic IS NULL OR (length(dream_pic) <= 65536"
-        " AND dream_pic LIKE 'data:image/png;base64,%' AND dream_pic_ld IS NOT NULL))"
+        " AND dream_pic ~ '^data:image/png;base64,[A-Za-z0-9+/]+={0,2}$'"
+        " AND dream_pic_ld IS NOT NULL))"
     )
 
 

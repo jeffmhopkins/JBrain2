@@ -5,6 +5,7 @@ docs/plans/GROWBOT_UPSTREAM_CATCHUP_PLAN.md."""
 from __future__ import annotations
 
 import asyncio
+import time
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -155,6 +156,31 @@ async def test_a_paint_renders_the_4b_at_small_with_a_bounded_lock_wait() -> Non
     assert call["aspect"] == "tall"
     assert 0 < call["lock_wait_s"] <= dream_art.LOCK_WAIT_MAX_S
     assert dream_art.data_url(PNG).startswith("data:image/png;base64,")
+
+
+async def test_a_paints_lock_wait_ends_before_its_budget_does() -> None:
+    painter, r = _painter()
+    await painter.paint(Ask.of(picture="a"), face="ember", kid=True, budget_s=10)
+    assert r.calls[0]["lock_wait_s"] <= 10 - dream_art.PAINT_MIN_S
+    painter, r = _painter()
+    await painter.paint(Ask.of(picture="a"), face="ember", kid=True, budget_s=2)
+    assert r.calls[0]["lock_wait_s"] == 0
+
+
+async def test_a_paint_after_a_warm_is_busy_when_something_else_took_the_core() -> None:
+    painter, r = _painter()
+    r.warm_gate = asyncio.Event()
+    assert painter.warm() == "started"
+    await asyncio.sleep(0)
+    paint = asyncio.create_task(
+        painter.paint(Ask.of(picture="a"), face="ember", kid=True, budget_s=10)
+    )
+    await asyncio.sleep(0.01)
+    r.held = True  # a song took the core the moment the warm let go
+    r.warm_gate.set()
+    with pytest.raises(Refused) as got:
+        await paint
+    assert got.value.why == "busy" and not r.calls
 
 
 async def test_a_paint_with_no_painter_is_off() -> None:
@@ -420,8 +446,42 @@ def test_a_warm_answers_at_once() -> None:
     assert (got.status_code, got.json()) == (202, {"warm": "started"})
     r.held = True
     painter._warming = None  # noqa: SLF001
+    painter._warmed.clear()  # noqa: SLF001
     got = c.post("/internal/growbot/dream-art", json={**WHO, "op": "warm"})
     assert (got.status_code, got.json()["detail"]) == (503, "busy")
+
+
+def test_a_creatures_paints_and_warms_are_limited_on_the_box() -> None:
+    now = [1000.0]
+    r = _Render()
+    painter = DreamArt(cast(ImageRenderService, r), clock=lambda: now[0])
+    c = _client(_Repo(), painter)
+
+    def paint() -> int:
+        return c.post("/internal/growbot/dream-art", json={**WHO, "picture": "a"}).status_code
+
+    assert paint() == 200
+    assert paint() == 503  # too soon: a storybook, not a counted failure
+    now[0] += dream_art.PAINT_EVERY_S
+    assert paint() == 200
+    assert len(r.calls) == 2
+    warm = {**WHO, "op": "warm"}
+    assert c.post("/internal/growbot/dream-art", json=warm).status_code == 202
+    painter._warming = None  # noqa: SLF001
+    assert c.post("/internal/growbot/dream-art", json=warm).status_code == 503
+    now[0] += dream_art.WARM_EVERY_S
+    assert c.post("/internal/growbot/dream-art", json=warm).status_code == 202
+    # Another creature has its own allowance.
+    assert painter.allow("someone-else", "paint")
+
+
+def test_a_creature_paints_at_most_so_many_a_day() -> None:
+    now = [0.0]
+    painter = DreamArt(None, clock=lambda: now[0])
+    for _ in range(dream_art.PAINTS_PER_DAY):
+        assert painter.allow("p", "paint")
+        now[0] += dream_art.PAINT_EVERY_S
+    assert not painter.allow("p", "paint")
 
 
 def test_the_kept_picture_is_a_png_data_url_within_its_cap() -> None:
@@ -435,6 +495,17 @@ def test_the_kept_picture_is_a_png_data_url_within_its_cap() -> None:
     big = {**ok, "png": "data:image/png;base64," + "A" * growbot_dream_art.PIC_MAX}
     assert c.post("/internal/growbot/dreampic", json=big).status_code == 422
     assert c.post("/internal/growbot/dreampic", json={**ok, "ld": -1}).status_code == 422
+    assert c.post("/internal/growbot/dreampic", json={**ok, "ld": 2**60}).status_code == 422
+    # Only the whole value is a data URL: nothing after it can leave the <img> the page builds.
+    for bad in (
+        'data:image/png;base64,AA"><img src=x onerror=alert(1)>',
+        "data:image/png;base64,",
+        "data:image/png;base64,AA==\n",
+    ):
+        assert c.post("/internal/growbot/dreampic", json={**ok, "png": bad}).status_code == 400
+    future = {**ok, "ld": int(time.time() * 1000) + 2 * 86_400_000}
+    assert c.post("/internal/growbot/dreampic", json=future).status_code == 400
+    assert len(repo.kept) == 1
 
 
 def test_the_kept_picture_is_read_back() -> None:

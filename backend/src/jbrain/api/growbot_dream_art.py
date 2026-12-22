@@ -3,14 +3,17 @@
 (growbot/dream_art.py), and the newest picture kept with the persona (migration 0342).
 
 Each route is the sidecar's (`require_growbot`) and names the phone and persona from the
-phone's session; each one answers only the phone holding that persona, as the soul routes do.
+phone's session; each one but the painter's on/off answers only the phone holding that persona,
+as the soul routes do.
 A paint's refusals are codes the page's breaker reads: 503 `busy`, `no_room` or `off` is an
 honest "not now" it does not count; 504 `slow` and 500 `broken` are failures it does.
 """
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, cast
+import re
+import time
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -29,7 +32,11 @@ _SYSTEM_OWNER = SessionContext(principal_kind="owner")
 # The page's kept picture is already quantized and under 60,000 characters; the column's CHECK
 # is the same 64 KB.
 PIC_MAX = 65536
-_PNG_PREFIX = "data:image/png;base64,"
+# The whole value, not a prefix: the page writes it into an <img> it builds as HTML.
+_PNG_URL = re.compile(r"data:image/png;base64,[A-Za-z0-9+/]+={0,2}")
+# A dream's own time (`scratch.lastDream.t`, ms) is at most a day ahead of the box's: a value
+# far past it would pin the kept picture against every later dream's.
+_AHEAD_MS = 86_400_000
 _STATUS: dict[str, int] = {"busy": 503, "no_room": 503, "off": 503, "slow": 504, "broken": 500}
 
 Line = Annotated[str, Field(max_length=dream_art.LINE_MAX * 2)]
@@ -61,7 +68,9 @@ class PaintIn(PhoneIn):
     scene: Line = ""
     aspect: Annotated[str, Field(max_length=16)] = "1:1"
     # What is left of the stage's 30 s when the sidecar sent this (it counts its own queue).
-    budget_s: float = Field(default=dream_art.BUDGET_MAX_S, ge=0, le=60)
+    budget_s: float = Field(
+        default=dream_art.BUDGET_MAX_S, ge=0, le=dream_art.BUDGET_MAX_S, allow_inf_nan=False
+    )
 
 
 class PaintOut(BaseModel):
@@ -81,6 +90,8 @@ async def dream_art_paint(request: Request, body: PaintIn) -> PaintOut | JSONRes
     if isinstance(held, str):
         raise _away(held)
     painter = _painter(request)
+    if not painter.allow(body.persona.lower(), body.op):
+        raise HTTPException(status_code=503, detail="busy")
     if body.op == "warm":
         got = painter.warm()
         if got != "started":
@@ -109,7 +120,7 @@ async def dream_art_paint(request: Request, body: PaintIn) -> PaintOut | JSONRes
 
 
 class PicIn(PhoneIn):
-    ld: int = Field(ge=0)
+    ld: int = Field(ge=0, le=2**53)
     png: Annotated[str, Field(max_length=PIC_MAX)]
 
 
@@ -124,8 +135,10 @@ async def keep_dream_pic(request: Request, body: PicIn) -> dict[str, bool]:
     phone holding the persona. An older dream's never replaces a newer one's."""
     if not _phone_ok(body):
         raise HTTPException(status_code=401, detail="unauthorized")
-    if not body.png.startswith(_PNG_PREFIX):
+    if not _PNG_URL.fullmatch(body.png):
         raise HTTPException(status_code=400, detail="a PNG data URL")
+    if body.ld > time.time() * 1000 + _AHEAD_MS:
+        raise HTTPException(status_code=400, detail="a dream from the future")
     got = await _repo(request).keep_dream_pic(
         _SYSTEM_OWNER, body.persona, body.phone, body.ld, body.png
     )
@@ -141,5 +154,5 @@ async def get_dream_pic(request: Request, body: PhoneIn) -> PicOut:
         raise HTTPException(status_code=401, detail="unauthorized")
     got = await _repo(request).dream_pic(_SYSTEM_OWNER, body.persona, body.phone)
     if isinstance(got, str):
-        raise _away(cast(str, got))
+        raise _away(got)
     return PicOut() if got is None else PicOut(ld=got[0], png=got[1])
