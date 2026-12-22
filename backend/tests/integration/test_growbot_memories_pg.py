@@ -547,3 +547,121 @@ async def test_an_owners_delete_racing_the_phones_writes_never_deadlocks(
             repo.phone_forget(SYSTEM_OWNER, sprout, PHONE_A, ["r1"]),
         )
         await repo.phone_keep(SYSTEM_OWNER, sprout, PHONE_A, _saved("r1", FACE))
+
+
+async def test_a_phones_brain_reset_checkpoints_first_and_its_undo_is_its_own(
+    maker: async_sessionmaker, blobs: FsBlobStore
+) -> None:
+    """Upstream's "reset his brain" on the box: the phone holding the persona resets it from the
+    version it holds, his pictures go with the old brain, and only that phone's own reset, from
+    the last ten minutes, can be undone, once."""
+    c = _client(maker, blobs)
+    pid = c.post("/api/growbot/personas", json={"name": "Sprout"}).json()["id"]
+    other = c.post("/api/growbot/personas", json={"name": "Bolt"}).json()["id"]
+    repo = SqlPersonaRepo(maker, blobs)
+    assert await repo.open_on_phone(SYSTEM_OWNER, pid, PHONE_A, "", "")
+    assert await repo.open_on_phone(SYSTEM_OWNER, other, PHONE_B, "", "")
+    who = {"persona": pid, "phone": PHONE_A}
+    learned = {
+        "soul_format": 3,
+        "identity": "I am Sprout, and I have learned a great many things.",
+        "goals": {"replyLanguage": "fr"},
+        "persona": {"constitution": "Be kind."},
+    }
+    pushed = c.post("/internal/growbot/soul/push", json={**who, "base": 1, "soul": learned})
+    assert pushed.json() == {"version": 2}
+    c.post("/internal/growbot/memories/keep", json={**who, "memory": _record()})
+    reset = "/internal/growbot/soul/reset"
+
+    assert c.post(reset, json={**who, "op": "wipe", "base": 2}).status_code == 400
+    elsewhere = {"persona": pid, "phone": PHONE_B, "op": "reset", "base": 2}
+    assert c.post(reset, json=elsewhere).status_code == 409
+    # An owner's edit the page has not pulled wins, as it does over a push.
+    assert c.post(reset, json={**who, "op": "reset", "base": 1}).json()["detail"] == "newer"
+    short = {"persona": pid, "phone": "short", "op": "reset", "base": 2}
+    assert c.post(reset, json=short).status_code == 401
+
+    done = c.post(reset, json={**who, "op": "reset", "base": 2})
+    assert done.status_code == 200, done.text
+    got = done.json()
+    assert got["version"] == 3 and 0 < got["undo_s"] <= growbot_personas.PHONE_UNDO_S
+    soul = c.post("/internal/growbot/soul/pull", json=who).json()["soul"]
+    # The page gets the newborn too, for its other tabs to see.
+    assert got["soul"]["brainAt"] == soul["brainAt"]
+    assert "identity" not in soul and soul["goals"] == {"replyLanguage": "fr"}
+    assert soul["persona"] == {"constitution": "Be kind."} and soul["brainAt"] > 0
+    assert c.post("/internal/growbot/memories/list", json=who).json()["memories"] == []
+    cp = await repo.get_checkpoint(SYSTEM_OWNER, got["checkpoint"])
+    assert cp is not None and cp.auto and cp.memories == 1
+    assert cp.soul is not None and cp.soul["identity"] == learned["identity"]
+
+    # An undo names its own checkpoint, of this persona, made by a phone's reset.
+    undo = {**who, "op": "undo", "base": 3}
+    owners = await repo.save_checkpoint(SYSTEM_OWNER, pid, "Mine")
+    assert owners is not None
+    theirs = await repo.save_checkpoint(
+        SYSTEM_OWNER, other, "Before", auto=True, why=personas.PHONE_RESET[1]
+    )
+    assert theirs is not None
+    for cid in (owners.id, theirs.id, "nope", "00000000-0000-4000-8000-000000000000"):
+        assert c.post(reset, json={**undo, "checkpoint": cid}).status_code == 404
+    elsewhere = {"persona": pid, "phone": PHONE_B, "op": "undo", "base": 3, "checkpoint": cp.id}
+    assert c.post(reset, json=elsewhere).status_code == 409
+
+    back = c.post(reset, json={**undo, "checkpoint": cp.id})
+    assert back.status_code == 200, back.text
+    assert {k: v for k, v in back.json().items() if k != "soul"} == {
+        "version": 4,
+        "checkpoint": "",
+        "undo_s": 0,
+    }
+    assert back.json()["soul"]["identity"] == learned["identity"]
+    restored = c.post("/internal/growbot/soul/pull", json=who).json()["soul"]
+    assert restored["identity"] == learned["identity"]
+    listed = c.post("/internal/growbot/memories/list", json=who).json()["memories"]
+    assert [m["id"] for m in listed] == ["r1a"]
+
+
+async def test_a_phones_undo_is_refused_once_its_time_is_up(
+    maker: async_sessionmaker, blobs: FsBlobStore
+) -> None:
+    c = _client(maker, blobs)
+    pid = c.post("/api/growbot/personas", json={"name": "Sprout"}).json()["id"]
+    repo = SqlPersonaRepo(maker, blobs)
+    assert await repo.open_on_phone(SYSTEM_OWNER, pid, PHONE_A, "", "")
+    who = {"persona": pid, "phone": PHONE_A}
+    reset = "/internal/growbot/soul/reset"
+    cid = c.post(reset, json={**who, "op": "reset", "base": 1}).json()["checkpoint"]
+    async with scoped_session(maker, SYSTEM_OWNER) as session:
+        await session.execute(
+            text(
+                "UPDATE app.growbot_checkpoints SET created_at = now() - interval '11 minutes'"
+                " WHERE id = CAST(:c AS uuid)"
+            ),
+            {"c": cid},
+        )
+    undo = {**who, "op": "undo", "base": 2, "checkpoint": cid}
+    assert c.post(reset, json=undo).status_code == 404
+
+
+async def test_a_phone_resetting_over_and_over_never_prunes_the_owners_checkpoints(
+    maker: async_sessionmaker, blobs: FsBlobStore
+) -> None:
+    c = _client(maker, blobs)
+    pid = c.post("/api/growbot/personas", json={"name": "Sprout"}).json()["id"]
+    repo = SqlPersonaRepo(maker, blobs)
+    edit = f"/api/growbot/personas/{pid}/regions/persona"
+    edited = c.put(edit, json={"value": "You are brave."})
+    assert edited.status_code == 200, edited.text
+    owners = [cp.id for cp in await repo.list_checkpoints(SYSTEM_OWNER, pid)]
+    assert owners
+    assert await repo.open_on_phone(SYSTEM_OWNER, pid, PHONE_A, "", "")
+    who = {"persona": pid, "phone": PHONE_A}
+    version = c.post("/internal/growbot/soul/pull", json=who).json()["version"]
+    for _ in range(personas.AUTO_KEEP + 3):
+        got = c.post("/internal/growbot/soul/reset", json={**who, "op": "reset", "base": version})
+        assert got.status_code == 200, got.text
+        version = got.json()["version"]
+    left = await repo.list_checkpoints(SYSTEM_OWNER, pid)
+    assert {cp.id for cp in left} >= set(owners)
+    assert sum(cp.why == personas.PHONE_RESET[1] for cp in left) == personas.PHONE_KEEP

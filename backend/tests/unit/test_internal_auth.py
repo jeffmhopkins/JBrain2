@@ -107,6 +107,13 @@ GROWBOT_ROUTES: list[tuple[str, str, dict[str, object] | None, int]] = [
         {"persona": _PID, "phone": _PHONE, "base": 1, "soul": {"soul_format": 3}},
         200,
     ),
+    # A reset that names no op is refused by the route itself, before any write.
+    (
+        "POST",
+        "/internal/growbot/soul/reset",
+        {"persona": _PID, "phone": _PHONE, "op": "x", "base": 1},
+        400,
+    ),
     ("GET", "/internal/growbot/body/gb-x", None, 200),
     ("GET", "/internal/growbot/robots/gb-x/cal", None, 200),
     ("GET", f"/internal/growbot/policies/{_POLICY}", None, 200),

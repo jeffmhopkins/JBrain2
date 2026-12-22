@@ -748,6 +748,28 @@ def test_the_off_box_check_catches_a_literal_wherever_it_hides() -> None:
     assert not any("/ok" in lit or '""' in lit for lit in got)
 
 
+def test_the_brain_reset_and_its_undo_go_through_the_box() -> None:
+    """Upstream keeps the undo copy on the phone and moves a picture namespace the box never
+    does. On the box each of the three is growbot-box.js's, checked before upstream's own path,
+    and the boot sweep of phone-kept copies never runs."""
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    for fn, call in (
+        ("brainReset", 'window.gbBoxBrain("reset")===true'),
+        ("brainUndo", 'window.gbBoxBrain("undo")===true'),
+        ("brainUndoable", "window.gbBoxUndoable()===true"),
+    ):
+        start = page.index(f"function {fn}(){{")
+        body = page[start : page.index("\n}", start)]
+        assert body.index("if(window.__gbBox)") < body.index(call) < body.index("var ")
+    assert "function brainBakSweep(){ if(window.__gbBox) return;" in page
+    assert 'you can undo this for "+(window.__gbBox?"10 minutes":"7 days")+"."' in page
+    shim = (_SITE / "growbot-box.js").read_text(encoding="utf-8")
+    assert "JSON.stringify({ op: op, persona: loaded, base: meta().version })" in shim
+    assert "held = true;\n    clearTimeout(timer);" in shim
+    assert "if (inflight) return false;" in shim
+    assert "put(KEY, JSON.stringify(r.json.soul));" in shim
+
+
 def test_the_store_help_and_attribution_rows_are_gone() -> None:
     """Upstream's ways off the box that carry no URL of their own once patched: the pack
     checkout, the kit sheet, the help sheet's move, Discord and email rows, the ad tag."""
@@ -757,8 +779,7 @@ def test_the_store_help_and_attribution_rows_are_gone() -> None:
     for gone in ('id="gbHelpMove"', 'id="gbHelpMore"', 'id="gbHelpMail"', "growbot.dev tabs"):
         assert gone not in page, gone
     assert '<script src="/gb-attr.js">' not in page and not (_SITE / "gb-attr.js").exists()
-    # Upstream's brain reset needs a namespace move the box never makes; it waits for the box's.
-    assert '(window.__gbBox?"":brainResetHTML())+' in page
+    assert "    brainResetHTML()+   // 1117" in page
     assert '<a class="gb-entry-brand" aria-label="Growbot">' in page
     assert 'class="gb-entry-about"' not in page
     tester = (_SITE / "tester" / "index.html").read_text(encoding="utf-8")
