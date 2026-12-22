@@ -421,8 +421,7 @@ def _whole_prompt(
     # The router books each picture and frame pair at its ceiling, not at what it reads as, and
     # refuses a prompt past the window before sending it. A refused turn stores nothing that
     # would compact the chat, so the chat compacts here first.
-    unbooked = IMAGE_TOKENS_CHARGE - PICTURE_LEAST_TOKENS
-    booked = sum(_pictures(t) for t in kept) * unbooked
+    booked = sum(_unbooked(t) for t in kept)
     room = window - OUTPUT_ROOM_TOKENS
     crowded = booked > 0 and size + booked > room
     if size < levels.force and not crowded and not compact_now and not _ended_full(turns):
@@ -435,7 +434,7 @@ def _whole_prompt(
         if turn.seq >= protected and size + booked <= room:
             break
         size -= _turn_chars(turn, exact=True) / ratio
-        booked -= _pictures(turn) * unbooked
+        booked -= _unbooked(turn)
         floor = turn.seq + 1
         # Half the window, not just under it: a crowded chat would compact again next turn.
         if size <= levels.keep and size + booked <= window * KEEP_FRACTION:
@@ -568,6 +567,20 @@ def _pictures(turn: TurnRecord, calls: Set[str] | None = None) -> int:
     for call_id, clips in _video_refs(wire).items():
         count += sum(_frame_pairs(s) for *_, s in clips) if calls is None or call_id in calls else 0
     return count
+
+
+def _unbooked(turn: TurnRecord) -> int:
+    """What the router may book for the turn's pictures and clips past what the engine counted
+    for them. A clip's frames are cut near 1080p, so a pair reads as `PICTURE_TOKENS`; a picture
+    can be small."""
+    wire = _wire(turn)
+    if wire is None:
+        return 0
+    stills = sum(len(refs) for refs in _image_refs(wire).values())
+    pairs = _pictures(turn) - stills
+    return stills * (IMAGE_TOKENS_CHARGE - PICTURE_LEAST_TOKENS) + pairs * (
+        IMAGE_TOKENS_CHARGE - PICTURE_TOKENS
+    )
 
 
 def _shown(

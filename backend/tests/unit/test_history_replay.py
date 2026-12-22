@@ -779,3 +779,10 @@ def test_a_chat_crowded_by_small_pictures_settles_after_one_compaction() -> None
         live = sum(t.role == "assistant" and t.seq >= floor for t in turns)
         assert 60_000 + 1_000 * i + live * 2 * 4_096 < window
     assert moves and all(b - a >= 5 for a, b in zip(moves, moves[1:], strict=False))
+
+
+def test_a_full_watch_on_a_short_chat_is_kept_for_the_follow_up() -> None:
+    # 48k of prompt and 33k of prose, then 32 frame pairs: the router books ~214k of 262k.
+    used = 81_000 + 32 * hr.PICTURE_TOKENS
+    turns = _watched(1, used=used, seconds=62.0)
+    assert hr.advance_floor(turns, 0, exact=True, context_window=262_144) == 0
