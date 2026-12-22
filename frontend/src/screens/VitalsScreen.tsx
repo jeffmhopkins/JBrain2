@@ -680,15 +680,6 @@ function VitalsPlot({
         })}
       </div>
       {following && medians !== null && <SpeedRow model={medians} />}
-      <p className="vitals-note">
-        Pinch to zoom and drag to move back through the last 30 days; the buttons set the window's
-        width and bring it back to now, as does a double tap. A finer window reads finer columns:
-        one-second samples over the last hour, the box's history before it, where the dotted line is
-        each column's peak. Colors split the reading by how long each feature held a model or a
-        render; gray is GPU work none accounts for, like a model loading.
-        {lead !== null &&
-          " The lines are the speed of prefill (reading the prompt, drawn while a call reads) and decode (writing the answer, drawn while it writes), each on its own scale and each the model's whole speed, calls running at once added together; over the last hour both are the box's own meters. A chip is the newest, dashed while a call writes. The row holds the range's medians."}
-      </p>
     </section>
   );
 }
