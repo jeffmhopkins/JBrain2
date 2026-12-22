@@ -147,6 +147,7 @@ def test_removing_a_camera_drops_it(client: Rig) -> None:
         "192.168.1.40:8080",
         "http://192.168.1.40",
         "224.0.0.1",
+        "169.254.169.254",
     ],
 )
 def test_an_address_off_the_home_network_is_refused(client: Rig, host: str) -> None:

@@ -23,6 +23,8 @@ def lan_address(host: str) -> bool:
         return False
     if any(address in net for net in _DOCKER_POOLS):
         return False
+    if address in _METADATA_ADDRESSES:
+        return False
     return address.is_private or address.is_link_local
 
 
@@ -30,3 +32,8 @@ _THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")
 # Docker's default bridge pools on the box (172.17-31.x.x): the api's own neighbors (db,
 # the model servers) live there, and a house network almost never does.
 _DOCKER_POOLS = tuple(ipaddress.ip_network(f"172.{second}.0.0/16") for second in range(17, 32))
+# Cloud-metadata endpoints share the link-local block but hand out credentials, so they
+# are refused even though the box runs on-prem and a house device never carries them.
+_METADATA_ADDRESSES = frozenset(
+    ipaddress.ip_address(h) for h in ("169.254.169.254", "fd00:ec2::254")
+)

@@ -4,7 +4,7 @@ One secret row holds the whole list, so adding a camera needs no migration and t
 SQL console never reads a password (`SECRET_SETTING_KEYS`). Each camera carries a stable
 `id` so the Settings page can rename one, or re-save it without retyping its password.
 
-A host is a private-LAN IP literal and nothing else (`jstream.link.lan_address`): a
+A host is a private-LAN IP literal and nothing else (`jbrain.lan.lan_address`): a
 hostname would be resolved at call time, so a DNS answer could point the api's camera
 calls at a service inside the box or out on the internet. The parse re-checks it, so a row
 written by anything other than the API still cannot aim a camera call elsewhere.
