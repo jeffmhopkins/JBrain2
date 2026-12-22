@@ -56,7 +56,7 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
         }
     ),
     "cast": frozenset({"cast_to_tv", "panel_notify"}),
-    "chats": frozenset({"search_chats", "message_chat"}),
+    "chats": frozenset({"search_chats", "message_chat", "ask_back"}),
     "making": frozenset(
         {
             "generate_image",
