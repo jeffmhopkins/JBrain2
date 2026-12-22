@@ -56,6 +56,7 @@ import type { LinkedItem } from "./types";
 import { fromTurn } from "./useFullBrain";
 import { Lightbox } from "./views/Lightbox";
 import { DocumentCard } from "./views/documentCard";
+import { NarrationCard } from "./views/narrationCard";
 import { ToolView } from "./views/registry";
 import { MAX_WAVE_BYTES, loadPeaks } from "./waveform";
 
@@ -734,6 +735,11 @@ export function ArtifactsPanel({
           )}
           {"view" in open && open.view.view === "markdown_document" ? (
             <DocumentCard data={open.view.data} full />
+          ) : "view" in open && open.view.view === "narration_lines" ? (
+            // ToolView's frame, but every line: the panel is where a long recording opens whole.
+            <div className={`tool-view surface-${open.view.surface}`}>
+              <NarrationCard data={open.view.data} full />
+            </div>
           ) : "view" in open && open.kind === "plan" ? (
             // The live plan: the card reads the plan itself and keeps reading it while it
             // runs, so tasks, progress lines and notes move here as the plan works.

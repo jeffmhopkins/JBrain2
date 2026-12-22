@@ -907,12 +907,15 @@ async def test_a_finished_render_stays_warm_then_unloads_when_idle(
     svc, _, _, gateway = _service(
         FakeImageGen(), _provision(tmp_path), idle_unload_s=120.0, sleep=clock.sleep
     )
+    assert not svc.is_warm("flux2-klein-4b")
     await svc.generate(_OWNER, prompt="x", aspect="square", resolution="medium")
     await _settle()
     assert gateway.frees == [] and drops, "warm: weights kept, page cache dropped"
+    assert svc.is_warm("flux2-klein-4b") and not svc.is_warm("no-such-model")
     clock.expire.set()
     await _settle()
     assert gateway.frees == [(True, True)]
+    assert not svc.is_warm("flux2-klein-4b")
 
 
 async def test_the_idle_unload_restarts_a_comfyui_that_kept_the_weights(

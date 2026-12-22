@@ -545,9 +545,13 @@ describe("ArtifactsPanel", () => {
                 surface: "inline" as const,
                 data: {
                   manifest_id: "m1",
+                  // Past the chat card's fold, so the panel's own every-line view shows.
                   lines: [
                     { name: "n1.wav", text: "Once upon a time.", duration_s: 2 },
-                    { name: "n2.wav", text: "The end.", duration_s: 1 },
+                    { name: "n2.wav", text: "A fox.", duration_s: 1 },
+                    { name: "n3.wav", text: "A hen.", duration_s: 1 },
+                    { name: "n4.wav", text: "A chase.", duration_s: 1 },
+                    { name: "n5.wav", text: "The end.", duration_s: 1 },
                   ],
                 },
                 refs: [],
@@ -558,12 +562,13 @@ describe("ArtifactsPanel", () => {
         onClose={vi.fn()}
       />,
     );
-    const name = "2 narration lines · Once upon a time. · audio · made in this chat";
+    const name = "5 narration lines · Once upon a time. · audio · made in this chat";
     const tile = screen.getByRole("button", { name });
     expect(tile.querySelector(".art-card-wave")).toBeNull();
     fireEvent.click(tile);
-    expect(screen.getByText("Narration · 2 lines")).toBeInTheDocument();
+    expect(screen.getByText("Narration · 5 lines")).toBeInTheDocument();
     expect(screen.getByText("The end.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Show all/ })).toBeNull();
   });
 
   it("draws an audio tile's waveform from its own sound", async () => {

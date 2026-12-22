@@ -296,6 +296,8 @@ class RelayRunner:
     max_concurrent: int = 4
     runs: RunBus | None = None
     settings_store: SqlSettingsStore | None = None
+    # A scheduled task's run writes its chat without a live turn (`TaskRunner.holds_chat`).
+    task_holds_chat: Callable[[str], bool] = lambda _sid: False
     _turns: set[asyncio.Task] = field(default_factory=set)
     # Messages and replies this process has claimed and is running, which `finish` must leave
     # alone.
@@ -339,6 +341,8 @@ class RelayRunner:
         return started
 
     def _session_busy(self, session_id: str) -> bool:
+        if self.task_holds_chat(session_id):
+            return True
         for lt in self.live_turns.values():
             if getattr(lt, "session_id", None) == session_id and not getattr(lt, "done", True):
                 return True

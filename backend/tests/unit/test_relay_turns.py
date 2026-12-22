@@ -205,6 +205,16 @@ async def test_a_busy_chat_waits_and_one_chat_takes_one_at_a_time() -> None:
     assert [c["agent_session_id"] for c in executor.calls] == ["chat-c", "chat-b", "chat-b"]
 
 
+async def test_a_message_waits_out_the_scheduled_run_writing_that_chat() -> None:
+    writing = {"chat-b"}
+    runner, executor, _ = _runner(Relays([_relay()]), task_holds_chat=writing.__contains__)
+    assert await runner.tick() == 0
+    writing.clear()
+    assert await runner.tick() == 1
+    await _settle(runner)
+    assert len(executor.calls) == 1
+
+
 async def test_a_lost_claim_starts_nothing() -> None:
     runner, executor, _ = _runner(Relays([_relay()], lose_claim=True))
     assert await runner.tick() == 0

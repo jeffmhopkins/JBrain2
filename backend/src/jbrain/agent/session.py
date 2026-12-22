@@ -32,6 +32,12 @@ from jbrain.models.proposals import Proposal
 _PREVIEW_LEN = 140  # the resume hint on a chat card; longer is clamped in the UI too
 
 
+# The makers whose chats are the owner's to talk in, as the database lists them (migration 0347):
+# the app, the desk panel, and a scheduled task, whose chat he replies in like any other.
+TASK_ORIGIN = "task"
+OWNER_ORIGINS = ("pwa", "panel", TASK_ORIGIN)
+
+
 def search_eligible(
     *,
     agent: str,
@@ -41,15 +47,15 @@ def search_eligible(
     domain_scopes: Iterable[str],
     subject_ids: Sequence[object],
 ) -> bool:
-    """Whether a chat may be found by a later one at all, switch aside: a jerv chat the owner
-    started, reading nothing past `general`. The database decides (the `agent_sessions_chat_search`
-    policy, migration 0338); this is the same rule for what the app shows and accepts, and a test
-    holds the two together."""
+    """Whether a chat may be found by a later one at all, switch aside: a jerv chat the owner or
+    his scheduled task started, reading nothing past `general`. The database decides (the
+    `agent_sessions_chat_search` policy, migration 0347); this is the same rule for
+    what the app shows and accepts, and a test holds the two together."""
     return (
         agent == "jerv"
         and depth == 0
         and parent_session_id is None
-        and origin in ("pwa", "panel")
+        and origin in OWNER_ORIGINS
         and set(domain_scopes) <= {"general"}
         and not subject_ids
     )
@@ -105,7 +111,7 @@ class AgentSessionInfo:
     # This chat's plan status (not_approved | approved | in_work), for the Chats-card
     # planning badge (JERV_PLANNING_TOOL_PLAN.md). None when the chat has no plan.
     plan_status: str | None = None
-    # Where the chat was started: "panel", "pwa" or None (AgentSession.origin).
+    # Where the chat was started: "panel", "pwa", "task" or None (AgentSession.origin).
     origin: str | None = None
     # A live public share link points at this chat (the Chats row's link glyph). Populated
     # by `list` only.

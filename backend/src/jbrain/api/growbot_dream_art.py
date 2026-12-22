@@ -1,5 +1,5 @@
 """The creature's dream pictures, for the GrowBot sidecar
-(docs/plans/GROWBOT_UPSTREAM_CATCHUP_PLAN.md U2): whether the box paints, the paint itself
+(docs/archive/GROWBOT_UPSTREAM_CATCHUP_PLAN.md U2): whether the box paints, the paint itself
 (growbot/dream_art.py), and the newest picture kept with the persona (the `growbot_dream_pic`
 migration).
 
@@ -9,8 +9,8 @@ outside any creature's limits and answers its timings, to measure the painter on
 Each internal route is the sidecar's (`require_growbot`) and names the phone and persona from the
 phone's session; each one but the painter's on/off answers only the phone holding that persona,
 as the soul routes do.
-A paint's refusals are codes the page's breaker reads: 503 `busy`, `no_room` or `off` is an
-honest "not now" it does not count; 504 `slow` and 500 `broken` are failures it does.
+A paint's refusals are codes the page's breaker reads: 503 `busy`, `no_room`, `off` or `cold`
+is an honest "not now" it does not count; 504 `slow` and 500 `broken` are failures it does.
 """
 
 from __future__ import annotations
@@ -43,7 +43,14 @@ _PNG_URL = re.compile(r"data:image/png;base64,[A-Za-z0-9+/]+={0,2}")
 # A dream's own time (`scratch.lastDream.t`, ms) is at most a day ahead of the box's: a value
 # far past it would pin the kept picture against every later dream's.
 _AHEAD_MS = 86_400_000
-_STATUS: dict[str, int] = {"busy": 503, "no_room": 503, "off": 503, "slow": 504, "broken": 500}
+_STATUS: dict[str, int] = {
+    "busy": 503,
+    "no_room": 503,
+    "off": 503,
+    "cold": 503,
+    "slow": 504,
+    "broken": 500,
+}
 
 Line = Annotated[str, Field(max_length=dream_art.LINE_MAX * 2)]
 
@@ -201,7 +208,8 @@ class ProbeOut(BaseModel):
 async def debug_dream_art(request: Request, body: ProbeIn, _p: DebugDep) -> ProbeOut:
     """Paint a fixed dream (or the beats given) and answer each paint's seconds: the first is
     cold when the painter wasn't loaded, the second warm. Outside any creature's limits, with
-    the box's own paint's deadline; refused like a paint (503 busy, no_room or off, 504 slow)."""
+    the box's own paint's deadline; refused like a paint (503 busy, no_room, off or cold, 504
+    slow)."""
     painter = _painter(request)
     ask = Ask.of(beats=list(body.beats), picture="", narration=[], scene="", aspect="9:16")
     if ask.empty():
