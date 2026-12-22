@@ -140,6 +140,13 @@
   --map-ink: #f2f2f2;
   --map-ink-on: #0e0f11;
 
+  /* Media-only tokens (camera stills; DESIGN.md "Media-only tokens"). A still is a photo,
+     so the box behind it and the chips laid over it stay dark in both themes. */
+  --media-bg: #000;
+  --media-chip: rgba(14, 15, 17, 0.72);
+  --media-chip-text: #e6e7e9;
+  --media-faint: #8a8e96;
+
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   /* Predicate paths in the analysis surfaces render monospace. */
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;

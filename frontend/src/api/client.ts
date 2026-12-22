@@ -1859,6 +1859,92 @@ export interface CameraTestResult {
   tilt_pct: number | null;
 }
 
+/** One camera on the wall (GET /api/cameras): whether it answered a short probe, and where it
+ * points in percent of its travel. `view` is the saved view it sits at; `watch_view` is the one
+ * marked as its watch view. */
+export interface CameraStatus {
+  id: string;
+  name: string;
+  online: boolean;
+  /** The camera's error when it did not answer. */
+  detail: string;
+  pan_pct: number | null;
+  tilt_pct: number | null;
+  view: string | null;
+  watch_view: string | null;
+}
+
+export type CameraMoveAction = "nudge" | "goto" | "home" | "where" | "view";
+export type CameraDirection = "left" | "right" | "up" | "down";
+
+/** POST /api/cameras/{id}/move. */
+export interface CameraMoveIn {
+  action: CameraMoveAction;
+  direction?: CameraDirection;
+  amount_pct?: number;
+  pan_pct?: number;
+  tilt_pct?: number;
+  view?: string;
+}
+
+/** Where a move left the camera. `ok` false with a reason (at an end, no such view) is an
+ * answer, not an error: the camera did not move. */
+export interface CameraPosition {
+  ok: boolean;
+  detail: string;
+  pan_pct: number | null;
+  tilt_pct: number | null;
+  view: string | null;
+}
+
+export interface CameraView {
+  id: string;
+  camera_id: string;
+  name: string;
+  pan_pct: number;
+  tilt_pct: number;
+  is_watch: boolean;
+}
+
+/** A view to save: with neither pan nor tilt, where the camera points now. */
+export interface CameraViewIn {
+  name: string;
+  pan_pct?: number;
+  tilt_pct?: number;
+  watch?: boolean;
+}
+
+export interface CameraViewPatch {
+  name?: string;
+  pan_pct?: number;
+  tilt_pct?: number;
+  watch?: boolean;
+}
+
+/** One look or move from the camera activity log (GET /api/cameras/activity), newest first.
+ * `actor` is jerv in a chat, a scheduled task's run, or the owner in the PWA. */
+export interface CameraActivity {
+  id: string;
+  camera_id: string;
+  camera_name: string;
+  kind: "look" | "move" | string;
+  action: string;
+  actor: "jerv" | "task" | "owner" | string;
+  session_id: string | null;
+  session_title: string | null;
+  task_id: string | null;
+  task_name: string | null;
+  from_pan: number | null;
+  from_tilt: number | null;
+  to_pan: number | null;
+  to_tilt: number | null;
+  view_name: string | null;
+  image_id: string | null;
+  ok: boolean;
+  detail: string;
+  created_at: string;
+}
+
 /** The Brave Search tier (GET /api/settings/brave) — web_search's metered middle tier. The API
  * key is stored server-side and NEVER returned; `key_source` says whether the stored key or the
  * env fallback is in use. `effective` = a search would reach Brave now (wired, enabled, keyed and
@@ -7386,6 +7472,69 @@ export const api = {
   async testCamera(camera: CameraInput): Promise<CameraTestResult> {
     const response = await request("/api/settings/cameras/test", jsonInit("POST", camera));
     return (await response.json()) as CameraTestResult;
+  },
+
+  // The camera wall (docs/plans/LAN_CAMERAS_PLAN.md W3a/W3c). Status probes every camera at
+  // once and is reused for a few seconds box-side; `fresh` asks it to probe again.
+  async camerasStatus(fresh = false): Promise<CameraStatus[]> {
+    const response = await request(`/api/cameras${fresh ? "?fresh=true" : ""}`);
+    return ((await response.json()) as { cameras: CameraStatus[] }).cameras;
+  },
+
+  /** A live JPEG off the camera, as bytes: the wall shows it and Cast sends the same picture. */
+  async cameraStill(id: string, signal?: AbortSignal): Promise<Blob> {
+    const response = await request(`/api/cameras/${encodeURIComponent(id)}/still`, {
+      cache: "no-store",
+      signal: signal ?? null,
+    });
+    return await response.blob();
+  },
+
+  async moveCamera(id: string, body: CameraMoveIn): Promise<CameraPosition> {
+    const response = await request(
+      `/api/cameras/${encodeURIComponent(id)}/move`,
+      jsonInit("POST", body),
+    );
+    return (await response.json()) as CameraPosition;
+  },
+
+  async cameraViews(id: string): Promise<CameraView[]> {
+    const response = await request(`/api/cameras/${encodeURIComponent(id)}/views`);
+    return ((await response.json()) as { views: CameraView[] }).views;
+  },
+
+  async createCameraView(id: string, body: CameraViewIn): Promise<CameraView> {
+    const response = await request(
+      `/api/cameras/${encodeURIComponent(id)}/views`,
+      jsonInit("POST", body),
+    );
+    return (await response.json()) as CameraView;
+  },
+
+  async updateCameraView(id: string, viewId: string, body: CameraViewPatch): Promise<CameraView> {
+    const response = await request(
+      `/api/cameras/${encodeURIComponent(id)}/views/${encodeURIComponent(viewId)}`,
+      jsonInit("PATCH", body),
+    );
+    return (await response.json()) as CameraView;
+  },
+
+  async deleteCameraView(id: string, viewId: string): Promise<void> {
+    await request(`/api/cameras/${encodeURIComponent(id)}/views/${encodeURIComponent(viewId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  async cameraActivity(
+    opts: { cameraId?: string; before?: string; limit?: number } = {},
+  ): Promise<CameraActivity[]> {
+    const q = new URLSearchParams();
+    if (opts.cameraId) q.set("camera_id", opts.cameraId);
+    if (opts.before) q.set("before", opts.before);
+    if (opts.limit) q.set("limit", String(opts.limit));
+    const qs = q.toString();
+    const response = await request(`/api/cameras/activity${qs ? `?${qs}` : ""}`);
+    return ((await response.json()) as { items: CameraActivity[] }).items;
   },
 
   // The Brave Search tier. Status hides the key; saving a patch leaves omitted fields intact; the
