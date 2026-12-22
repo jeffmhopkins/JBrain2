@@ -369,6 +369,8 @@ export interface ModelCallGroup {
   model: string;
   /** Who set the work going when it was not the owner's own app ("debug token"), else "". */
   via: string;
+  /** The first lines of what the group's newest described call was asked, else "". */
+  preview: string;
   /** On the box's GPU, or a cloud model the trace never sees. */
   local: boolean;
   calls: number;
@@ -410,6 +412,8 @@ export interface ModelCall {
   purpose: string;
   /** Who set it going when it was not the owner's own app ("debug token"), else "". */
   via: string;
+  /** The first lines of what the turn was asked (up to two), else "". */
+  preview: string;
   input_tokens: number | null;
   cached_tokens: number | null;
   output_tokens: number | null;

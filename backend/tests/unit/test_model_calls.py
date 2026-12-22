@@ -785,6 +785,35 @@ async def test_a_call_says_who_set_it_going(writes: Writes) -> None:
     assert own["via"] == ""
 
 
+async def test_a_call_carries_the_opening_lines_of_what_it_was_asked(writes: Writes) -> None:
+    """Owner, 2026-12-22: a bare "assistant turn" card says nothing of what it is about. Two
+    lines are kept, blank ones skipped; an inner scope with no preview keeps the outer one,
+    and a route's mark names every call the rest of its task makes."""
+    asked = "What's the weather?\n\n  In Port St. John  \nand tomorrow\n"
+    with model_calls.about(kind="Chat", preview=asked), model_calls.about(purpose="Answering"):
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+            pass
+
+    async def probe() -> None:
+        model_calls.mark_preview("Which tool reads my mail?")
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+            pass
+
+    await asyncio.create_task(probe())
+    async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+        pass
+    await _drain()
+    chat, marked, bare = (p for sql, p in writes if "INSERT" in sql)
+    assert chat["preview"] == "What's the weather?\nIn Port St. John"
+    assert marked["preview"] == "Which tool reads my mail?"
+    assert bare["preview"] == ""
+
+
+def test_a_preview_is_clipped_like_every_other_field() -> None:
+    assert len(model_calls.preview_of("x" * 5000)) == model_calls._TEXT_MAX  # noqa: SLF001
+    assert model_calls.preview_of(" \n\n ") == ""
+
+
 class _Upstream:
     """A gateway response's body, served in the chunks given."""
 
