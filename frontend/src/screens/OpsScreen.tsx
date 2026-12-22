@@ -1623,6 +1623,11 @@ interface OpsTile {
 // that "who's on" isn't stale when the owner looks.
 const MC_POLL_MS = 15_000;
 
+/** The vitals (and the Memory page, which reads the same snapshot) re-read the box on their
+ *  own at the history sampler's beat: any faster and the CPU figure, a delta since the last
+ *  read of a counter the sampler shares, just measures a shorter window. */
+export const VITALS_POLL_MS = 5_000;
+
 interface McSnapshot {
   status: MinecraftStatus | null;
   version: MinecraftVersion | null;
@@ -1692,13 +1697,20 @@ export function OpsScreen({
     return () => clearInterval(id);
   }, [foreground, loadMc, refreshKey]);
 
+  // Every metrics read takes a number and only the newest may land, so a slow background read
+  // can't paint over the fresher one Refresh (or a later tick) already showed.
+  const metricsSeq = useRef(0);
+  const metricsArmed = useRef(false);
+
   const refresh = useCallback(async () => {
     setBusy(true);
     setError(null);
     setRefreshKey((k) => k + 1);
     try {
       setContainers((await api.opsStatus()).containers);
-      setMetrics(await api.opsMetrics());
+      const n = ++metricsSeq.current;
+      const m = await api.opsMetrics();
+      if (n === metricsSeq.current) setMetrics(m);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -1709,6 +1721,35 @@ export function OpsScreen({
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // A quiet re-read of the metrics alone: no busy button, no refresh of everything else, and an
+  // error stays silent because the next tick (or Refresh) tries again. Only while the numbers
+  // are on screen — the grid or the Memory page, with the app in the foreground. The next read
+  // is scheduled when one lands, so a slow box never has reads stacked up behind each other;
+  // coming back to the numbers reads at once (the mount's read is Refresh's).
+  const metricsVisible = !showRuns && (page === null || page === "memory");
+  useEffect(() => {
+    if (!foreground || !metricsVisible) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async () => {
+      const n = ++metricsSeq.current;
+      try {
+        const m = await api.opsMetrics();
+        if (!stopped && n === metricsSeq.current) setMetrics(m);
+      } catch {
+        // Quiet by design; see above.
+      }
+      if (!stopped) timer = setTimeout(() => void read(), VITALS_POLL_MS);
+    };
+    if (metricsArmed.current) void read();
+    else timer = setTimeout(() => void read(), VITALS_POLL_MS);
+    metricsArmed.current = true;
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [foreground, metricsVisible]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey is the "refresh everything" signal.
   useEffect(() => {
