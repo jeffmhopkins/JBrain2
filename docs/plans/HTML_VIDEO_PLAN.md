@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-21 (the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 (the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -322,8 +322,11 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    the api takes beside the render once it starts, since HyperFrames pipes its frames
    straight into FFmpeg and none sits on disk to show; a deterministic page's still at a time
    is the frame the render makes there. The card asks the strip route until the stills come,
-   then stops; a project over 64 MB, or a snapshot that fails or finds no
-   spare check slot on the sidecar, renders with a plain bar.
+   then stops. A snapshot that finds no spare check slot on the sidecar (a `check_video`
+   running as the render starts) is asked again every 10 s while the render runs, and an
+   unreachable sidecar or a 5xx is tried three times; a project over 512 MB (64 MB left an
+   11-minute briefing bare), a timeout, a refusal, or three failures render with a plain bar,
+   each logged as `video.strip_skipped`.
 3. **`check_video`**: stores a free-form page as a draft and answers with its `draft_id`, the
    lint findings, and 3–8 snapshot stills at chosen times. The sidecar's `/lint` runs
    `hyperframes lint`, then `hyperframes check` (contrast and craft off, one sample) for one

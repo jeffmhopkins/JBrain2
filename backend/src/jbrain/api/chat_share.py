@@ -19,6 +19,8 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent import chat_shares
+from jbrain.agent.chat_message_pass import ASK_BACK
+from jbrain.agent.relay_questions import QUESTION_VIEW
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.api.agent import serve_favicon
 from jbrain.api.client_ip import client_ip
@@ -90,8 +92,28 @@ async def view_chat_share(
         agent=chat.agent,
         last_active_at=chat.last_active_at,
         # A Coder turn's plan stays out, as jerv's plan card does ("Plan not included").
-        turns=[turn_out(t).model_copy(update={"plan": None}) for t in chat.turns],
+        turns=[_withheld(turn_out(t).model_copy(update={"plan": None})) for t in chat.turns],
     )
+
+
+def _withheld(turn: TurnOut) -> TurnOut:
+    """A question between two chats and the owner's answer to it stay out, as the card says
+    (CROSS_CHAT_MESSAGES_PLAN.md X4): the screen withholding them isn't enough when the JSON
+    still carries them."""
+    cont = turn.continuation
+    if cont is not None and "relay_question" in cont:
+        cont = None
+    elif cont is not None and isinstance(cont.get("relay"), dict) and "answered" in cont["relay"]:
+        cont = {**cont, "relay": {k: v for k, v in cont["relay"].items() if k != "answered"}}
+    tools = [
+        # The step's args carry the question too, and the step row would show it inline.
+        {**step, "args": {}, "view": {"view": QUESTION_VIEW, "data": {}}}
+        if step.get("name") == ASK_BACK
+        or (isinstance(step.get("view"), dict) and step["view"].get("view") == QUESTION_VIEW)
+        else step
+        for step in turn.tools
+    ]
+    return turn.model_copy(update={"continuation": cont, "tools": tools})
 
 
 @router.get("/chat-share/{token}/favicon")

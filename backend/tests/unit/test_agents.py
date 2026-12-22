@@ -195,6 +195,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "search_chats",
             # A message to another of his chats; ON_REQUEST, with its own pass from /chat.
             "message_chat",
+            # A question to him about such a message; ON_REQUEST, on the runner's reading turn.
+            "ask_back",
         }
     )
     assert jerv.reads_knowledge_base is False

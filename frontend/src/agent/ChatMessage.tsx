@@ -6,14 +6,17 @@
 import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api/client";
 import { OpenChatContext } from "./openChat";
+import { ShareModeContext } from "./shareMode";
 import { stepLabel } from "./toolSummary";
 import type {
   ChatRelay,
   ChatRelayAnswer,
   ChatRelayItem,
+  ChatRelayQuestion,
   ChatRelayState,
   RelayCameIn,
   RelayNote,
+  RelayQuestionCameIn,
   RelayReplyCameIn,
 } from "./types";
 import type { ViewProps } from "./views/registry";
@@ -188,6 +191,9 @@ function useRelay(first: ChatRelay | null): {
 }
 
 function chip(relay: ChatRelay): { text: string; flag: string } {
+  if (relay.state === "read" && relay.questions?.some((q) => q.state === "waiting")) {
+    return { text: "Asks you something", flag: " warn" };
+  }
   switch (relay.state) {
     case "waiting":
       return { text: "Needs your OK", flag: " warn" };
@@ -332,6 +338,20 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
             ))}
           </ol>
         )}
+        {relay.questions
+          ?.filter((q) => q.state === "waiting")
+          .map((q) => (
+            <QuestionCard
+              key={q.id}
+              relayId={relay.id}
+              questionId={q.id}
+              question={q.question}
+              options={q.options}
+              asker={relay.to}
+              inline
+              known={relay}
+            />
+          ))}
         {relay.state === "done" && relay.reply && (
           <div className="cm-reply">
             <div className="cm-reply-h">Its reply</div>
@@ -448,6 +468,7 @@ export function ReplyBubble({ marker }: { marker: RelayReplyCameIn }): ReactNode
 /** The message that started this turn, from another of the owner's chats: its own violet bubble,
  * never drawn as his message, naming the chat that sent it and how he let it go. */
 export function RelayBubble({ marker }: { marker: RelayCameIn }): ReactNode {
+  const shared = useContext(ShareModeContext);
   const { from, words, sent_by } = marker.relay;
   return (
     <div className="cm-incoming">
@@ -456,10 +477,226 @@ export function RelayBubble({ marker }: { marker: RelayCameIn }): ReactNode {
         From another chat
       </div>
       <div className="cm-incoming-body">{words}</div>
+      {marker.relay.answered && !shared && (
+        <div className="cm-incoming-f">
+          It asked: {marker.relay.answered.question} ·{" "}
+          {marker.relay.answered.passed
+            ? "You let it go on without an answer"
+            : `You said: ${marker.relay.answered.answer}`}
+        </div>
+      )}
       <div className="cm-incoming-f">
         Sent by jerv in <ChatLink id={from.id} title={from.title} /> ·{" "}
         {sent_by === "grant" ? "sent under your standing OK, not reviewed" : "you OK’d it"}
       </div>
     </div>
+  );
+}
+
+function said(q: ChatRelayQuestion): string {
+  return q.passed ? "You let it go on without an answer." : `You answered: ${q.answer ?? ""}`;
+}
+
+/** A question the chat reading a message asked the owner (X4): answered here with a tap on one
+ * of its choices or his own words, or passed, which starts that chat's next turn on it. */
+export function QuestionCard({
+  relayId,
+  questionId,
+  question,
+  options,
+  asker,
+  where,
+  inline = false,
+  known,
+}: {
+  relayId: string;
+  questionId: string;
+  question: string;
+  options: string[];
+  /** The chat that asks. */
+  asker: { id: string; title: string };
+  /** Shown in the chat that asks: the chat whose message it is about, where it's answered. */
+  where?: { id: string; title: string } | undefined;
+  inline?: boolean;
+  /** The message as its own card already polls it: no second read. */
+  known?: ChatRelay | undefined;
+}): ReactNode {
+  const shared = useContext(ShareModeContext);
+  const [read, setRead] = useState<ChatRelay | null>(null);
+  const [unread, setUnread] = useState(false);
+  const relay = known ?? read;
+  const [mine, setMine] = useState<ChatRelayQuestion | null>(null);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const waiting =
+    relay === null || relay.questions?.find((x) => x.id === questionId)?.state === "waiting";
+  // Read while it waits, so an answer given on another of its cards shows here too.
+  useEffect(() => {
+    if (shared || known !== undefined || mine !== null || !waiting) return;
+    let live = true;
+    const pull = () =>
+      api.chatRelay(relayId).then(
+        (r) => {
+          if (!live) return;
+          setRead(r);
+          setUnread(false);
+        },
+        () => live && setUnread(true),
+      );
+    pull();
+    const timer = window.setInterval(pull, POLL_MS * 2);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [relayId, shared, known, mine, waiting]);
+  if (shared) {
+    return <p className="pc-note">A question from another chat, not included in shared chats</p>;
+  }
+  const q = mine ?? relay?.questions?.find((x) => x.id === questionId) ?? null;
+  const open = q?.state === "waiting" && relay?.state === "read";
+  const send = (answer: string | null) => {
+    setBusy(true);
+    setError("");
+    api.answerChatRelayQuestion(relayId, questionId, answer).then(
+      (got) => {
+        setMine(got);
+        setBusy(false);
+      },
+      (e: unknown) => {
+        setError(
+          e instanceof ApiError && e.status === 409
+            ? e.message
+            : "That didn’t go through. Try again.",
+        );
+        setBusy(false);
+        // Answered elsewhere, perhaps: read where it stands.
+        api.chatRelay(relayId).then(setRead, () => {});
+      },
+    );
+  };
+  return (
+    <section
+      className={
+        inline ? "cm-question cm-question-inline" : "plan-card pc-card cm-card cm-question"
+      }
+      aria-label="A question from another chat"
+    >
+      <div className="cm-incoming-h">
+        <CameInIcon />
+        {where ? (
+          <>
+            Asked you, in <ChatLink id={where.id} title={where.title} />
+          </>
+        ) : (
+          <>
+            <ChatLink id={asker.id} title={asker.title} /> asks you
+          </>
+        )}
+      </div>
+      <p className="cm-question-q">{question}</p>
+      {q === null ? (
+        unread ? (
+          <p className="pc-note">Couldn’t load where this stands. It tries again.</p>
+        ) : null
+      ) : open ? (
+        <>
+          {options.length > 0 && (
+            // biome-ignore lint/a11y/useSemanticElements: a group of answers, not a form field set
+            <div className="pc-acts cm-row" role="group" aria-label="Its choices">
+              {options.map((o) => (
+                <button
+                  key={o}
+                  type="button"
+                  className="plan-mini"
+                  aria-label={`Answer: ${o}`}
+                  disabled={busy}
+                  onClick={() => send(o)}
+                >
+                  {o}
+                </button>
+              ))}
+            </div>
+          )}
+          <textarea
+            className="cm-edit"
+            aria-label="Your answer"
+            placeholder="Or say it your way"
+            value={draft}
+            maxLength={2000}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <div className="pc-acts cm-row">
+            <button
+              type="button"
+              className="plan-mini pc-yes"
+              disabled={busy || !draft.trim()}
+              onClick={() => send(draft.trim())}
+            >
+              Answer
+            </button>
+            <button
+              type="button"
+              className="plan-mini pc-no"
+              disabled={busy}
+              onClick={() => send(null)}
+            >
+              Go on without
+            </button>
+          </div>
+          <p className="pc-note">It reads only your answer, and finishes the message with it.</p>
+        </>
+      ) : q.state === "waiting" || q.state === "failed" ? (
+        <p className="pc-note">This can no longer be answered.</p>
+      ) : (
+        <p className="pc-note">{said(q)}</p>
+      )}
+      {error && (
+        <p className="pc-note cm-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** The card a question shows as in the chat that sent its message. */
+export function QuestionBubble({ marker }: { marker: RelayQuestionCameIn }): ReactNode {
+  const m = marker.relay_question;
+  return (
+    <QuestionCard
+      relayId={m.id}
+      questionId={m.question_id}
+      question={m.question}
+      options={m.options}
+      asker={m.from}
+    />
+  );
+}
+
+/** The ask_back step, in the chat that asked: the same card, naming where it's answered. */
+export function ChatQuestionCard({ data }: ViewProps): ReactNode {
+  const shared = useContext(ShareModeContext);
+  if (shared) {
+    return <p className="pc-note">A question from another chat, not included in shared chats</p>;
+  }
+  const d = data as {
+    relay_id?: string;
+    question_id?: string;
+    question?: string;
+    options?: string[];
+    chat?: { id: string; title: string };
+  };
+  if (!d.relay_id || !d.question_id || !d.chat) return null;
+  return (
+    <QuestionCard
+      relayId={d.relay_id}
+      questionId={d.question_id}
+      question={d.question ?? ""}
+      options={d.options ?? []}
+      asker={d.chat}
+      where={d.chat}
+    />
   );
 }

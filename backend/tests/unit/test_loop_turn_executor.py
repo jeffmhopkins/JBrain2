@@ -51,6 +51,9 @@ class _FakeLoop:
     def see_tool_images(self, on: bool) -> None:
         _FakeLoop.sees_images = on
 
+    def allow_ask_back(self, granted: object) -> None:
+        _FakeLoop.ask_back = granted
+
     async def run_stream(self, **kwargs: object):  # type: ignore[no-untyped-def]
         _FakeLoop.seen_kwargs = kwargs
         yield _Ev("text_delta")

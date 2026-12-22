@@ -5,7 +5,7 @@ import { RelayBubble } from "./ChatMessage";
 import { TurnDivider } from "./FullBrainSurface";
 import { MidTurnNotes } from "./MidTurnNotes";
 import { OpenChatContext } from "./openChat";
-import { SHARE_WITHHELD_VIEWS } from "./shareMode";
+import { SHARE_WITHHELD_VIEWS, ShareModeContext } from "./shareMode";
 import type { ChatRelay, ViewPayload } from "./types";
 import { ToolView } from "./views/registry";
 
@@ -267,5 +267,151 @@ describe("things linked with a message", () => {
     const back = await screen.findByRole("list", { name: "What it linked back" });
     expect(back.textContent).toContain("Flight 16 card");
     expect(screen.queryByRole("button", { name: /Don't send/ })).toBeNull();
+  });
+});
+
+describe("a question back from the other chat", () => {
+  const asked = {
+    id: "q1",
+    question: "16:9 or square?",
+    options: ["16:9", "Square"],
+    state: "waiting" as const,
+    answer: null,
+    passed: false,
+  };
+  const reading: ChatRelay = { ...RELAY, state: "read", questions: [asked] };
+  const marker = {
+    relay_question: {
+      id: "r1",
+      question_id: "q1",
+      from: { id: "s2", title: "Launch card" },
+      question: asked.question,
+      options: asked.options,
+    },
+  };
+
+  it("shows where the message was sent, and a tap answers it", async () => {
+    vi.spyOn(api, "chatRelay").mockResolvedValue(reading);
+    const answer = vi
+      .spyOn(api, "answerChatRelayQuestion")
+      .mockResolvedValue({ ...asked, state: "answered", answer: "16:9" });
+    render(<TurnDivider marker={marker} />);
+    expect(screen.getByText(/asks you/)).toBeTruthy();
+    expect(screen.getByText("16:9 or square?")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Answer: 16:9" }));
+    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", "q1", "16:9"));
+    expect(await screen.findByText("You answered: 16:9")).toBeTruthy();
+  });
+
+  it("takes his own words, or a pass", async () => {
+    vi.spyOn(api, "chatRelay").mockResolvedValue(reading);
+    const answer = vi
+      .spyOn(api, "answerChatRelayQuestion")
+      .mockResolvedValue({ ...asked, state: "answered", passed: true });
+    render(<TurnDivider marker={marker} />);
+    const box = await screen.findByLabelText("Your answer");
+    const send = screen.getByRole("button", { name: "Answer" }) as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    fireEvent.change(box, { target: { value: "  wide  " } });
+    expect(send.disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Go on without" }));
+    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", "q1", null));
+    expect(await screen.findByText("You let it go on without an answer.")).toBeTruthy();
+  });
+
+  it("says why it can't be answered, and shows a refusal", async () => {
+    vi.spyOn(api, "chatRelay").mockResolvedValue({ ...reading, state: "failed" });
+    const { unmount } = render(<TurnDivider marker={marker} />);
+    expect(await screen.findByText("This can no longer be answered.")).toBeTruthy();
+    unmount();
+    vi.spyOn(api, "chatRelay").mockResolvedValue(reading);
+    vi.spyOn(api, "answerChatRelayQuestion").mockRejectedValue(
+      new ApiError(409, "this question was already answered"),
+    );
+    render(<TurnDivider marker={marker} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Answer: Square" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("already answered");
+  });
+
+  it("shows on the message's own card while it waits, and in the chat that asked", async () => {
+    vi.spyOn(api, "chatRelay").mockResolvedValue(reading);
+    render(<ToolView payload={payload({ state: "read" })} />);
+    expect(await screen.findByText("Asks you something")).toBeTruthy();
+    expect(await screen.findByText("16:9 or square?")).toBeTruthy();
+    const step = {
+      view: "chat_question",
+      surface: "inline",
+      refs: [],
+      data: {
+        relay_id: "r1",
+        question_id: "q1",
+        question: asked.question,
+        options: asked.options,
+        chat: { id: "s1", title: "Pre-trade search" },
+      },
+    } as unknown as ViewPayload;
+    render(<ToolView payload={step} />);
+    expect(await screen.findByText(/Asked you, in/)).toBeTruthy();
+  });
+
+  it("names the answer that started the turn", () => {
+    render(
+      <RelayBubble
+        marker={{
+          relay: {
+            id: "r1",
+            from: { id: "s1", title: "Pre-trade search" },
+            words: "Make a card.",
+            sent_by: "card",
+            answered: { question: "16:9 or square?", answer: "16:9" },
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText(/You said: 16:9/)).toBeTruthy();
+  });
+
+  it("says a pass as one, and a shared chat shows neither", () => {
+    const relay = {
+      id: "r1",
+      from: { id: "s1", title: "Pre-trade search" },
+      words: "Make a card.",
+      sent_by: "card" as const,
+      answered: { question: "16:9 or square?", answer: "", passed: true },
+    };
+    const { unmount } = render(<RelayBubble marker={{ relay }} />);
+    expect(screen.getByText(/You let it go on without an answer/)).toBeTruthy();
+    unmount();
+    render(
+      <ShareModeContext.Provider value={true}>
+        <RelayBubble marker={{ relay }} />
+        <TurnDivider marker={marker} />
+      </ShareModeContext.Provider>,
+    );
+    expect(screen.queryByText(/16:9 or square/)).toBeNull();
+    expect(screen.getByText(/not included in shared chats/)).toBeTruthy();
+  });
+
+  it("an option named like a button still answers with its words", async () => {
+    vi.spyOn(api, "chatRelay").mockResolvedValue({
+      ...reading,
+      questions: [{ ...asked, options: ["Go on without"] }],
+    });
+    const answer = vi
+      .spyOn(api, "answerChatRelayQuestion")
+      .mockResolvedValue({ ...asked, state: "answered", answer: "Go on without" });
+    render(
+      <TurnDivider
+        marker={{ relay_question: { ...marker.relay_question, options: ["Go on without"] } }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Answer: Go on without" }));
+    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", "q1", "Go on without"));
+  });
+
+  it("says when it can't load", async () => {
+    vi.spyOn(api, "chatRelay").mockRejectedValue(new Error("offline"));
+    render(<TurnDivider marker={marker} />);
+    expect(await screen.findByText(/Couldn’t load/)).toBeTruthy();
   });
 });

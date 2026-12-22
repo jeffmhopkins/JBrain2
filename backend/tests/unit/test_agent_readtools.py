@@ -2077,6 +2077,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "99afa2474b8dbd801f9d029e2cda7b11a50fa2963c21d01913827998b1a87726",
         ),
+        # A question to the owner about such a message, from the turn reading it (X4).
+        "ask_back.tool": (
+            "ask_back",
+            1,
+            "cc1ac3e4af374e1f4f7945e66900ddef62740657bc2f215e43791d6649a4c010",
+        ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
         # v7: `candidates` is a list, one entry per option — a comma string split
         # "Both good, go ahead as-is" into two answers.
