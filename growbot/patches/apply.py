@@ -5391,6 +5391,170 @@ WOKE_PATCHES: list[tuple[str, str, str, int]] = [
 ]
 PATCHES += WOKE_PATCHES
 
+# He starts thinking at the first pause (owner, 2026-12-22: "particularly now that we have gufo,
+# parakeet"). The end of speech was a silence of 1.5 to 4 s (2.5 s at least once an utterance had
+# streamed), the longest part of a reply's wait. Now ~450 ms into a pause the audio so far is
+# transcribed while the ear stays open, and words that read as a finished sentence are sent at
+# once. When the person goes on before he has said anything, that thought is dropped and its words
+# lead the next request, so nothing is answered twice or lost; a noise that turns out to hold no
+# words asks them again, and so does a quiet spell in which nothing more came. Clicks, clatter and his own steps drop nothing. One or two words, an
+# open ending ("and", "because", no full stop), a hum, his own movement and a clip the speech judge
+# refuses all wait out the old silence.
+_GB_EARLY_JS = r'''var _gbEarly=null, _gbHeld=null, GB_EARLY_BACK_MS=250, GB_HELD_QUIET_MS=2500, GB_HELD_MAX_MS=8000,
+  GB_EARLY_DROPS=2, _gbEarlyDrops=0, _gbVoice={start:0,last:0,ms:0,long:false};
+var GB_OPEN_END_RE=/\b(?:and|but|or|so|because|cause|if|when|while|then|than|which|who|with|without|to|of|for|from|at|as|like|the|a|an|my|your|his|her|its|our|their|is|are|was|were|am|i|um|uh|er|hmm|maybe)[\s.,!]*$/i;
+function gbSaysDone(t){ t=String(t||"").trim();
+  if(t.split(/\s+/).length<3||!/[.!?]["'\u201d\u2019)]*$/.test(t)||/\.\.\.["'\u201d\u2019)]*$/.test(t)) return false;
+  var last=t.replace(/([.!?]["\u201d]?)\s+/g,"$1\u0001").split("\u0001").pop();
+  return !GB_OPEN_END_RE.test(last)&&!/^(?:and |but |so )?(?:if|when|because|while|since)\b[^,?]*$/i.test(last); }
+/* The gates a closed clip meets before the transcriber, on the audio so far: a hum or his own
+   movement is left to the close. The speech judge runs beside the transcription, as an observer. */
+function gbPeek(u){ if(u.peekT===vadVoiceT||vadVoiceT-vadStartT<300||inFlight) return; u.peekT=vadVoiceT;
+  var from=Math.max(0,u.pre-Math.round(0.13*_pcmRate)), p={peek:u,voice:vadVoiceT},
+    to=Math.min(u.n,u.pre+Math.round((vadVoiceT-u.t0+300)/1000*_pcmRate)), hz=0;
+  try{ hz=_looksHummed(u.buf,from,to,_pcmRate); }catch(e){}
+  if(hz>0||(hz<0&&u.t0<Math.max(selfMoveUntil,selfHoldUntil))) return;
+  if(JUDGE_ON&&_vadSess&&!_vadKill){ p.wait=true;
+    _earJudge(u.buf.subarray(from,to),_pcmRate,0,function(r){ var go=p.then; p.wait=false; p.no=!r.ok; if(go) go(); },1); }
+  _gbSend(p,u.buf.slice(0,u.n),u.n); }
+/* The peek's words, before any filter has acted on them: the normal path runs once, on whichever
+   clip is used, so one "stop" is never counted as two. */
+function gbPeekHeard(txt,meta,lang){ var p=meta.gbPiece;
+  if(p.wait){ p.then=function(){ gbPeekHeard(txt,meta,lang); }; return; }
+  if(p.no||inFlight||!vadOn||!_pcmLive||_pcmUtt!==p.peek||p.peek.gbId||vadVoiceT!==p.voice) return;
+  if(!String(txt||"").trim()){ if(_gbHeld){ vadCancel(); gbHeldAsk(); } return; }   // what stopped him was only a noise
+  if(!gbSaysDone(txt)) return;
+  gbEarlyAsk(function(){ vadOn=false; vadHoldUntil=Date.now()+5000;
+    if(typeof vmResultHumanActivity==="function") vmResultHumanActivity("new_hold");
+    pcmUttStop(false,0); delete meta.gbPiece; heardText(txt,meta,lang); }); }
+// A streamed utterance has its words already: with every piece in and no voice since, it can end.
+function gbEarlyLong(p,g){ var u=_pcmUtt;
+  if(inFlight||!vadOn||!_pcmLive||!u||u.gbId!==p.id||p.seq!==g.n-1||vadVoiceT>=u.t0||(vadVoiceT-vadStartT)<300) return false;
+  for(var i=0;i<g.n;i++) if(!g.done[i]) return false;
+  if(!gbSaysDone(g.text.filter(function(t){ return t; }).join(" "))) return false;
+  gbEarlyAsk(vadStop); return true; }
+/* What a look-up left for the next reply goes into the first request made, so a dropped one hands it
+   back (`gbEarlyDrop`). Words asked again because nothing came of a drop (`again`) may be dropped
+   once more and no further, so a noisy room cannot keep him from ever answering. */
+function gbEarlyAsk(end,again){ var n=_humanReqN, carry=_gbRecallCarry, brain=_gbBrainCarried; end();
+  if(!again&&_humanReqN!==n) _gbEarlyDrops=0;   // a clip that came to nothing resets nothing
+  if(_humanReqN!==n&&inFlight&&_humanReq&&_gbEarlyDrops<GB_EARLY_DROPS){ _gbEarly={gen:_flightGen,words:_humanReq.text,t:Date.now(),carry:carry,brain:brain};
+    try{ logEv("early_ask",{}); }catch(e){} } }
+// Words on the screen count as said: with his voice off they are all he says.
+function gbEarlyOn(e){ return !!e&&inFlight&&_flightGen===e.gen&&!_streamSaid&&!_streamSpoke; }
+/* Voice counted tick by tick since the last pause. The page's own times span first sound to last, so
+   two clicks half a second apart would read as speech. */
+function gbVoiceTick(now){ var v=_gbVoice;
+  if(!vadOn){ v.start=0; v.ms=0; return; }
+  if(v.start!==vadStartT){ v.start=v.last=vadStartT; v.ms=0; v.long=false; }
+  if(vadVoiceT>=v.last) v.ms+=Math.min(now-v.last,150); else if(now-vadVoiceT>=GB_ROLL_GAP_MS) v.ms=0;
+  if(v.ms>=1000) v.long=true; v.last=now; }
+// The person is speaking again, for at least this long; his own footsteps are not a person.
+function gbVoiceBack(e,ms){ return vadOn&&vadStartT>=e.t&&_gbVoice.start===vadStartT
+  &&_gbVoice.ms>=ms&&Date.now()>=selfMoveUntil; }
+function gbEarlyTick(now){ gbVoiceTick(now); var e=_gbEarly; if(!e) return;
+  if(!gbEarlyOn(e)) _gbEarly=null;
+  else if(gbVoiceBack(e,GB_EARLY_BACK_MS)) gbEarlyDrop(e,now); }
+/* Asked where he is about to say his first word: a voice that has only just started again is
+   enough there, since a moment later he would be talking over it. */
+function gbEarlyBack(){ var e=_gbEarly;
+  if(!gbEarlyOn(e)||!gbVoiceBack(e,150)) return false;
+  gbEarlyDrop(e,Date.now()); return true; }
+/* Given up as the stuck-thought watch gives one up: its handlers bail on the old generation, so it
+   says, moves and remembers nothing. A streamed request is closed too, so the box can stop it. */
+function gbEarlyDrop(e,now){ _gbEarly=null; _gbEarlyDrops++; _gbHeld={words:e.words,t:now};
+  inFlight=false; _flightT=0; _flightGen++;
+  if(e.carry&&_gbRecallCarry.indexOf(e.carry)<0) _gbRecallCarry=e.carry+(_gbRecallCarry?"\n"+_gbRecallCarry:"");
+  if(e.brain) _gbBrainCarried=true;
+  try{ if(typeof _gbAbortThink==="function") _gbAbortThink(); }catch(x){}
+  try{ if(typeof vmInvalidate==="function") vmInvalidate("user_input"); }catch(x){}
+  try{ $("say").classList.remove("thinking"); }catch(x){}
+  try{ logEv("early_drop",{ms:now-e.t}); }catch(x){}
+  gbHeldWatch(_gbHeld,now); }
+/* Held words are asked again once nothing has been heard, or is being transcribed, for a while. The
+   quiet has to last: a closed clip is with the speech judge for a moment before it shows as busy.
+   Clatter that never stops cannot hold them for ever: only a voice going on, or words, can. */
+function gbHeldWatch(h,busyT){ setTimeout(function(){ if(_gbHeld!==h) return;
+  var now=Date.now(), g=_pcmLive&&_pcmUtt&&_gbUtts[_pcmUtt.gbId], stt=_sttOvl>0||window._sttBusy;
+  if(vadOn||_pcmLive||stt||recording) busyT=now;
+  if(g&&g.text.join("")) h.t=now;   // real words: the wait starts over
+  var early=now-h.t<4*GB_HELD_MAX_MS; if(recording||(early&&vadOn&&_gbVoice.long)) h.voiceT=now;
+  var going=now-h.voiceT<750||(early&&stt);   // 750 ms: the clip is being handed over
+  if(now-busyT>=GB_HELD_QUIET_MS||(!going&&now-h.t>=GB_HELD_MAX_MS)) gbHeldAsk(); else gbHeldWatch(h,busyT); },250); }
+function gbHeldAsk(){ var h=_gbHeld; _gbHeld=null; if(!h) return;
+  pendingUser=pendingUser?h.words+Q_SEP+pendingUser:h.words; gbEarlyAsk(drainUser,true); }
+function gbHeldJoin(t){ var h=_gbHeld; _gbHeld=null; return h&&t?h.words+" "+t:t; }
+'''
+EARLY_PATCHES: list[tuple[str, str, str, int]] = [
+    ("v3/next.html", "var _gbPieceNext=null, _gbUtts={}, ", _GB_EARLY_JS + "var _gbPieceNext=null, _gbUtts={}, ", 1),
+    (
+        "v3/next.html",
+        "  if(!full&&!(u.n>=GB_ROLL_MIN_S*_pcmRate&&gap>=GB_ROLL_GAP_MS&&gap<_vadHold)) return;\n",
+        "  if(!full&&!u.gbId&&u.n<GB_ROLL_MIN_S*_pcmRate&&gap>=GB_ROLL_GAP_MS&&gap<_vadHold){ gbPeek(u); return; }\n"
+        "  if(!full&&!(u.n>=(u.gbId&&vadVoiceT>u.t0?1:GB_ROLL_MIN_S)*_pcmRate&&gap>=GB_ROLL_GAP_MS&&gap<_vadHold)) return;\n",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'if(said&&!g.fin){ try{ showYouSaid(said+" …"); }catch(e){} }\n',
+        'if(said&&!g.fin){ if(gbEarlyLong(p,g)) return; try{ showYouSaid(said+" …"); }catch(e){} }\n',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "function heardText(txt,meta,detectedLang){ try{ if(window.gbEStop)",
+        "function heardText(txt,meta,detectedLang){ if(meta&&meta.gbPiece&&meta.gbPiece.peek){"
+        " gbPeekHeard(txt,meta,detectedLang); return; } try{ if(window.gbEStop)",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "function _gbPiece(p,txt,meta,lang){ var g=_gbUtts[p.id];\n",
+        'function _gbPiece(p,txt,meta,lang){ if(p.peek){ if(p.got) gbPeekHeard("",{gbPiece:p}); return; }'
+        " var g=_gbUtts[p.id];\n",
+        1,
+    ),
+    # A task switch after every frame doubled the observer's time, and a peek's words wait for it.
+    ("v3/next.html", "if(obs) setTimeout(stepFrame,0);", "if(obs&&idx%4===0) setTimeout(stepFrame,0);", 1),
+    # The transcriber answered, whatever a gate then made of the clip. A peek whose transcription
+    # failed says nothing about what was said, so it must not count as a noise.
+    (
+        "v3/next.html",
+        "var _g=_sttGate(d); var _gbNz=",
+        "if(meta&&meta.gbPiece) meta.gbPiece.got=1; var _g=_sttGate(d); var _gbNz=",
+        2,
+    ),
+    ("v3/next.html", "function vadTick(){ var now=Date.now();\n", "function vadTick(){ var now=Date.now(); gbEarlyTick(now);\n", 1),
+    (
+        "v3/next.html",
+        'function _humanAsk(t,auto){\n  t=String(t||"").trim(); if(!t) return;\n',
+        'function _humanAsk(t,auto){\n  t=String(t||"").trim(); if(!t) return;\n'
+        '  if(typeof gbHeldJoin==="function") t=gbHeldJoin(t);\n',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  var ctl=window.AbortController?new AbortController():null;\n  var _tmo=tmo||30000; if(L&&!L.probe",
+        "  var ctl=window.AbortController?new AbortController():null;\n"
+        "  if(!L) _gbAbortThink=function(){ if(ctl) ctl.abort(); };\n  var _tmo=tmo||30000; if(L&&!L.probe",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  _streamSpoke=v.slice(0,upto);\n",
+        "  if(chunk&&gbEarlyBack()) return;\n  _streamSpoke=v.slice(0,upto);\n",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  _p.then(function(raw){\n    if(_gen!==_flightGen) return; ",
+        "  _p.then(function(raw){\n    if(_gen===_flightGen) gbEarlyBack(); if(_gen!==_flightGen) return; ",
+        1,
+    ),
+    ("v3/next.html", "function callModelStream(sys,", "var _gbAbortThink=null;\nfunction callModelStream(sys,", 1),
+]
+PATCHES += EARLY_PATCHES
+
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "relay_chip.py",

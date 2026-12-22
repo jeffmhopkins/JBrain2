@@ -1032,7 +1032,7 @@ def test_a_turn_sends_at_most_one_frame() -> None:
 
 
 def _stream_js(page: str) -> str:
-    start = page.index("var _gbPieceNext=null")
+    start = page.index("var _gbEarly=null")
     return page[start : page.index("function _gbPcmUttStop0(")]
 
 
@@ -1044,7 +1044,12 @@ function run(){ timers.sort(function(a,b){ return a.at-b.at; });
   while(timers.length&&timers[0].at<=now){ timers.shift().f(); } }
 var sent=[], shown=[], stt=[], old=[];
 function encodeWav(f,r,d,c){ return {len:f.length}; }
-var _vadEndT=0, _imitationCtl=null; var document={getElementById:function(){ return null; }};
+var _vadEndT=0, _imitationCtl=null, vadOn=false, vadStartT=0;
+var inFlight=false, _streamSaid=false, _streamSpoke="", selfMoveUntil=0, selfHoldUntil=0;
+var _humanReqN=0, _humanReq=null, _gbRecallCarry="", _gbBrainCarried=false;
+var JUDGE_ON=true, _vadSess=null, _vadKill=false, recording=false;
+function _looksHummed(){ return 0; }
+var document={getElementById:function(){ return null; }};
 function Blob(parts){ this.len=parts[0].len; }
 function transcribe(b,t,ms){ stt.push({p:_gbPieceNext,len:b.len}); _gbPieceNext=null; }
 function showYouSaid(t){ shown.push(t); } function sendTxtFrom(t,m){ sent.push(t); }
@@ -1071,6 +1076,352 @@ def _run_stream(page: str, scenario: str) -> dict[str, Any]:
     )
     out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
     return json.loads(out.stdout)
+
+
+_EARLY_HARNESS = r"""
+var told=[], hz=0, judges=[];
+function _looksHummed(){ return hz; }
+function _earJudge(f,rate,ms,cb,obs){ judges.push({cb:cb,obs:obs,len:f.length}); }
+var _flightGen=0, _flightT=0, _sttOvl=0;
+var pendingUser=null, Q_SEP="|", window={}, vadHoldUntil=0, aborts=0, heard=[], asked=[];
+var _gbAbortThink=function(){ aborts++; };
+function $(){ return {classList:{remove:function(){}}}; }
+function ask(t){ t=gbHeldJoin(t); _humanReqN++; _humanReq={id:_humanReqN,text:t};
+  asked.push(t); inFlight=true; told.push(_gbRecallCarry);
+  _gbRecallCarry=""; _gbBrainCarried=false; }
+sendTxtFrom=function(t){ sent.push(t); if(inFlight) pendingUser=t; else ask(t); };
+function drainUser(){ if(!pendingUser||inFlight) return;
+  var t=pendingUser; pendingUser=null; ask(t); }
+function heardText(t,m,l){ heard.push(t); sendTxtFrom(t,m); }
+function vadCancel(){ vadOn=false; pcmUttStop(false,0); }
+function vadStop(){ vadOn=false; pcmUttStop(true,now-vadVoiceT-300); }
+_gbPcmUttStop0=function(s){ old.push(s); _pcmLive=false; _pcmUtt=null; };
+// The page's own tick, the part that matters here: voice opens an utterance, the drop is looked at.
+function speak(ms){ if(!vadOn){ utt(); vadOn=true; vadStartT=now; vadVoiceT=now; }
+  for(var i=0;i<ms;i+=100){ feed(100,true); gbEarlyTick(now); } }
+function quiet(ms){ for(var i=0;i<ms;i+=100){ if(_pcmLive) feed(100,false);
+  else { now+=100; run(); } gbEarlyTick(now); } }
+// A peek's answer arrives by heardText's first line; a clip a gate rejected, or a transcription
+// that failed, by _gbPiece.
+function peeked(i,txt){ var p=stt[i].p;
+  if(p.peek) gbPeekHeard(txt,{gbPiece:p},"en"); else _gbPiece(p,txt,{},"en"); }
+function out(o){ console.log(JSON.stringify(o)); process.exit(0); }
+"""
+
+
+def _early(scenario: str) -> dict[str, Any]:
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    return _run_stream(page, _EARLY_HARNESS + scenario)
+
+
+def test_a_finished_sentence_is_asked_at_the_first_pause() -> None:
+    """Owner, 2026-12-22: the silence that ends an utterance was the longest wait of a reply."""
+    got = _early(
+        "speak(1500); quiet(500); var before=asked.slice(); peeked(0,'How are you today?');"
+        "out({before:before,asked:asked,heard:heard,old:old,peeks:stt.length,on:vadOn});"
+    )
+    # The peeked clip is the one used: the utterance is dropped, not sent a second time.
+    assert got == {
+        "before": [],
+        "asked": ["How are you today?"],
+        "heard": ["How are you today?"],
+        "old": [False],
+        "peeks": 1,
+        "on": False,
+    }
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "I went to the store and",
+        "I went there because.",
+        "If you go to the store.",
+        "Wait. When we get home.",
+        "I was thinking...",
+        "I went home",
+        "Yes.",
+        "Hey Dave.",
+        "",
+    ],
+)
+def test_words_that_may_go_on_wait_out_the_silence(said: str) -> None:
+    got = _early(
+        f"speak(1500); quiet(500); peeked(0,{json.dumps(said)}); quiet(500);"
+        "out({asked:asked,on:vadOn,peeks:stt.length,heard:heard,held:_gbHeld});"
+    )
+    assert got == {"asked": [], "on": True, "peeks": 1, "heard": [], "held": None}
+
+
+@pytest.mark.parametrize(
+    "said", ["That went well.", "What is it for?", "If you want, come in.", 'She said "go on."']
+)
+def test_words_that_read_as_finished_do_not_wait(said: str) -> None:
+    got = _early(f"speak(1500); quiet(500); peeked(0,{json.dumps(said)}); out({{asked:asked}});")
+    assert got == {"asked": [said]}
+
+
+def test_a_streamed_utterance_is_transcribed_at_each_later_pause_too() -> None:
+    """Otherwise a short last sentence after a long one waited out the long hold."""
+    got = _early(
+        "speak(4500); quiet(500); peeked(0,'It was a long day and'); speak(1200); quiet(500);"
+        "peeked(1,'we went home.'); out({asked:asked,n:stt.length});"
+    )
+    assert got == {"asked": ["It was a long day and we went home."], "n": 2}
+
+
+def test_a_peek_answered_after_the_person_went_on_is_ignored() -> None:
+    got = _early(
+        "speak(1500); quiet(500); speak(300); peeked(0,'How are you today?');"
+        "out({asked:asked,on:vadOn});"
+    )
+    assert got == {"asked": [], "on": True}
+
+
+def test_going_on_drops_the_thought_and_joins_the_words() -> None:
+    got = _early(
+        "speak(1500); quiet(500); peeked(0,'I went to the store.'); quiet(300);"
+        "var g=_flightGen; speak(1200);"
+        "var r={flying:inFlight,gen:_flightGen-g,aborts:aborts,held:_gbHeld.words};"
+        "quiet(500); peeked(1,'And I bought some apples.'); r.asked=asked; r.sent=sent; out(r);"
+    )
+    assert got == {
+        "flying": False,
+        "gen": 1,
+        "aborts": 1,
+        "held": "I went to the store.",
+        "asked": ["I went to the store.", "I went to the store. And I bought some apples."],
+        "sent": ["I went to the store.", "And I bought some apples."],
+    }
+
+
+_NOISE = (
+    "speak(1500); quiet(500); peeked(0,'How are you today?'); quiet(300); speak(400); quiet(500);"
+)
+
+
+def test_a_noise_that_dropped_the_thought_asks_the_words_again() -> None:
+    for heard in ("peeked(1,'')", "stt[1].p.got=1; _gbPiece(stt[1].p,'')"):
+        got = _early(
+            f"{_NOISE} {heard}; var r={{asked:asked.slice(),on:vadOn,held:_gbHeld}};"
+            "speak(1200); r.aborts=aborts; r.again=_gbHeld.words; out(r);"
+        )
+        # Asked again, those words can still be dropped when the person does go on.
+        assert got == {
+            "asked": ["How are you today?"] * 2,
+            "on": False,
+            "held": None,
+            "aborts": 2,
+            "again": "How are you today?",
+        }
+
+
+_ASKED = "speak(1500); quiet(500); peeked(0,'How are you today?'); quiet(300);"
+
+
+def test_a_click_is_not_a_person_going_on() -> None:
+    got = _early(
+        f"{_ASKED} speak(100); quiet(1000); var r={{late:gbEarlyBack()}}; speak(100);"
+        "r.now=gbEarlyBack(); quiet(300); speak(100); quiet(300);"
+        "r.aborts=aborts; r.fly=inFlight; out(r);"
+    )
+    assert got == {"late": False, "now": False, "aborts": 0, "fly": True}
+    # Voice that stopped a while ago is no reason to hold back a first word either.
+    got = _early(f"{_ASKED} speak(200); quiet(600); out({{back:gbEarlyBack(),fly:inFlight}});")
+    assert got == {"back": False, "fly": True}
+
+
+def test_his_own_movement_never_drops_a_thought() -> None:
+    got = _early(f"{_ASKED} selfMoveUntil=now+9000; speak(3000); out({{n:aborts,fly:inFlight}});")
+    assert got == {"n": 0, "fly": True}
+
+
+def test_a_noisy_room_cannot_keep_him_from_answering() -> None:
+    # Noise after noise with no words in it: two drops, then the thought runs to its end.
+    got = _early(
+        f"{_ASKED} for(var i=0;i<20;i++){{ speak(400); quiet(500); var p=stt[stt.length-1].p;"
+        "gbPeekHeard('',{gbPiece:p}); if(vadOn) vadCancel(); quiet(300); }"
+        "out({aborts:aborts,asked:asked.length,fly:inFlight});"
+    )
+    assert got == {"aborts": 2, "asked": 3, "fly": True}
+    # Clicks that never let the ear close hold the words for a while, not for ever.
+    got = _early(
+        f"{_ASKED} speak(400); for(var i=0;i<12;i++){{ speak(100); quiet(900); }}"
+        "out({asked:asked.length,held:_gbHeld,fly:inFlight});"
+    )
+    assert got == {"asked": 2, "held": None, "fly": True}
+
+
+def test_noise_the_page_refuses_does_not_buy_more_drops() -> None:
+    """ "Thank you for watching." reads as finished, and heardText then throws it away."""
+    got = _early(
+        "var say=heardText; heardText=function(t,m,l){ if(!/watching/.test(t)) say(t,m,l); };"
+        f"{_ASKED} for(var i=0;i<20;i++){{ speak(400); quiet(500); var p=stt[stt.length-1].p;"
+        "gbPeekHeard('Thank you for watching.',{gbPiece:p}); if(vadOn) vadCancel(); quiet(300);"
+        "if(i%4===3&&!inFlight) quiet(3000); } out({aborts:aborts,fly:inFlight});"
+    )
+    assert got == {"aborts": 2, "fly": True}
+
+
+def test_a_long_clip_being_handed_over_still_leads_with_the_held_words() -> None:
+    got = _early(
+        f"{_ASKED} speak(400); vadCancel(); recording=true; quiet(9000); recording=false;"
+        "quiet(500); sendTxtFrom('And the dog?'); quiet(4000); out({asked:asked});"
+    )
+    assert got == {"asked": ["How are you today?", "How are you today? And the dog?"]}
+
+
+def test_going_on_at_length_still_leads_with_the_held_words() -> None:
+    got = _early(
+        f"{_ASKED} for(var i=0;i<4;i++){{ speak(9000); quiet(500);"
+        "peeked(stt.length-1,'part '+i+' and'); }"
+        "speak(2000); vadStop(); _sttOvl=1; quiet(3000); _sttOvl=0;"
+        "peeked(stt.length-1,'the end.'); out({asked:asked});"
+    )
+    assert got["asked"][1:] == [
+        "How are you today? part 0 and part 1 and part 2 and part 3 and the end."
+    ]
+
+
+def test_a_stalled_tick_does_not_make_a_click_a_voice() -> None:
+    got = _early(
+        f"{_ASKED} utt(); vadOn=true; vadStartT=vadVoiceT=now; now+=400; gbEarlyTick(now);"
+        "out({n:aborts});"
+    )
+    assert got == {"n": 0}
+
+
+def test_a_steady_sound_without_words_holds_them_only_so_long() -> None:
+    got = _early(f"{_ASKED} speak(36000); out({{n:asked.length}});")
+    assert got == {"n": 2}
+
+
+def test_held_words_wait_for_a_recording() -> None:
+    got = _early(
+        f"{_ASKED} speak(400); vadCancel(); recording=true; quiet(20000);"
+        "var r={during:asked.length}; recording=false; quiet(3000); r.after=asked.length; out(r);"
+    )
+    assert got == {"during": 1, "after": 2}
+
+
+def test_a_failed_transcription_is_not_taken_for_a_noise() -> None:
+    """The person's next words are still in the open clip; its close transcribes them again."""
+    got = _early(
+        f"{_NOISE} _gbPiece(stt[1].p,''); out({{on:vadOn,asked:asked,held:_gbHeld.words}});"
+    )
+    assert got == {"on": True, "asked": ["How are you today?"], "held": "How are you today?"}
+
+
+def test_held_words_wait_for_a_closed_clip_still_being_judged() -> None:
+    """The judge sets no busy flag, so a moment's quiet is not the end of it."""
+    got = _early(
+        f"{_NOISE} vadOn=false; _pcmLive=false; _pcmUtt=null; quiet(1500);"
+        "var r={gap:asked.length}; _sttOvl=1; quiet(4000); r.busy=asked.length; _sttOvl=0;"
+        "sendTxtFrom('And the dog?'); quiet(5000); r.asked=asked; out(r);"
+    )
+    assert got == {
+        "gap": 1,
+        "busy": 1,
+        "asked": ["How are you today?", "How are you today? And the dog?"],
+    }
+
+
+def test_held_words_are_asked_when_nothing_more_comes() -> None:
+    got = _early(
+        f"{_NOISE} speak(25000); var r={{talking:asked.length}};"
+        "vadOn=false; _pcmLive=false; _pcmUtt=null; quiet(3500); r.asked=asked; out(r);"
+    )
+    assert got == {"talking": 1, "asked": ["How are you today?"] * 2}
+
+
+def test_a_dropped_thought_hands_back_what_a_look_up_left() -> None:
+    got = _early(
+        "_gbRecallCarry='the parcel comes on Friday'; _gbBrainCarried=true;"
+        "speak(1500); quiet(500); peeked(0,'How are you today?'); quiet(300); speak(400);"
+        "var r={carry:_gbRecallCarry,brain:_gbBrainCarried}; quiet(500);"
+        "peeked(1,'And what came today?'); r.told=told; out(r);"
+    )
+    assert got == {
+        "carry": "the parcel comes on Friday",
+        "brain": True,
+        "told": ["the parcel comes on Friday"] * 2,
+    }
+
+
+def test_a_peek_meets_the_gates_a_closed_clip_does() -> None:
+    # A hum, and his own unpitched movement, are left to the close.
+    assert _early("hz=220; speak(1500); quiet(500); out({n:stt.length});") == {"n": 0}
+    own = "hz=-1; selfMoveUntil=9000; speak(1500); quiet(500); out({n:stt.length});"
+    assert _early(own) == {"n": 0}
+    # The speech judge runs beside the transcription, and both have to agree.
+    judged = (
+        "_vadSess={}; speak(1500); quiet(500); peeked(0,'How are you today?');"
+        "var r={wait:asked.length,obs:judges[0].obs,len:judges[0].len}; judges[0].cb({ok:%s});"
+        "r.asked=asked.length; r.on=vadOn; out(r);"
+    )
+    got = _early(judged % "true")
+    assert got == {"wait": 0, "obs": 1, "len": 1700, "asked": 1, "on": False}
+    got = _early(judged % "false")
+    assert got == {"wait": 0, "obs": 1, "len": 1700, "asked": 0, "on": True}
+
+
+def test_nothing_is_asked_early_while_he_is_already_thinking() -> None:
+    """Those words would only be queued, and a queued turn could not be dropped again."""
+    got = _early(
+        "inFlight=true; speak(1500); quiet(500); var r={peeks:stt.length}; speak(3000); quiet(500);"
+        "peeked(0,'It was a long day.'); r.on=vadOn; r.sent=sent; out(r);"
+    )
+    assert got == {"peeks": 0, "on": True, "sent": []}
+
+
+def test_a_reply_he_has_begun_is_never_dropped_but_a_first_word_gives_way() -> None:
+    got = _early(
+        "speak(1500); quiet(500); peeked(0,'How are you today?'); quiet(300); var r={};"
+        "r.quiet=gbEarlyBack(); speak(200); r.back=gbEarlyBack(); r.aborts=aborts;"
+        "_gbHeld=null; vadCancel(); inFlight=false; speak(1500); quiet(500);"
+        "peeked(1,'How are you today?'); _streamSaid=true; speak(600);"
+        "r.said=gbEarlyBack(); r.after=aborts; r.fly=inFlight;"
+        # With his voice off, words on the screen are the reply.
+        "vadCancel(); inFlight=false; _streamSaid=false; speak(1500); quiet(500);"
+        "peeked(2,'How are you today?'); _streamSpoke='Fine.'; speak(600);"
+        "r.shown=[gbEarlyBack(),aborts]; out(r);"
+    )
+    assert got == {
+        "quiet": False,
+        "back": True,
+        "aborts": 1,
+        "said": False,
+        "after": 1,
+        "fly": True,
+        "shown": [False, 1],
+    }
+
+
+def test_a_long_streamed_utterance_ends_once_its_words_are_finished() -> None:
+    got = _early(
+        "speak(4500); quiet(500); var r={roll:!stt[0].p.peek}; peeked(0,'It was a long day and');"
+        "r.open=asked.slice(); speak(4500); quiet(500); peeked(1,'then it ended well.');"
+        "r.asked=asked; r.on=vadOn; out(r);"
+    )
+    assert got == {
+        "roll": True,
+        "open": [],
+        "asked": ["It was a long day and then it ended well."],
+        "on": False,
+    }
+
+
+def test_the_early_start_is_wired_into_the_ear_and_the_reply() -> None:
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    for hook in (
+        "function vadTick(){ var now=Date.now(); gbEarlyTick(now);",
+        "if(meta&&meta.gbPiece&&meta.gbPiece.peek){ gbPeekHeard(txt,meta,detectedLang); return; }",
+        'if(typeof gbHeldJoin==="function") t=gbHeldJoin(t);',
+        "if(!L) _gbAbortThink=function(){ if(ctl) ctl.abort(); };",
+        "if(chunk&&gbEarlyBack()) return;\n  _streamSpoke=v.slice(0,upto);",
+        "_p.then(function(raw){\n    if(_gen===_flightGen) gbEarlyBack(); if(_gen!==_flightGen)",
+    ):
+        assert page.count(hook) == 1, hook
 
 
 def test_speech_is_transcribed_in_pieces_and_reaches_the_creature_as_one_turn() -> None:
@@ -4949,10 +5300,12 @@ def test_the_emergency_stop_needs_the_word_twice() -> None:
     # Nothing moving: nothing to stop.
     assert "if (!M) return false" in estop
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
-    # Every transcript reaches it first, before the turn.
+    # Every transcript reaches it first, before the turn. A peek at an open clip comes back through
+    # here when its words are used, so one "stop" is not counted as two.
     assert (
-        "function heardText(txt,meta,detectedLang){ try{ if(window.gbEStop) window.gbEStop(txt);"
-        in page
+        "function heardText(txt,meta,detectedLang){ if(meta&&meta.gbPiece&&meta.gbPiece.peek){"
+        " gbPeekHeard(txt,meta,detectedLang); return; }"
+        " try{ if(window.gbEStop) window.gbEStop(txt);" in page
     )
 
 
@@ -6676,7 +7029,7 @@ function $(){return caption;} function gbRecallStreaming(){return false;}
 function gbNoRepeat(t){return t;} function _speechBusy(){return false;} function silence(){}
 var inFlight=true,_gbCut=false; function _yieldNow(){return yields||_gbCut;}
 function _namedAskNow(){return askedUp;}
-function speakStream(t){spoken.push(t);}
+function speakStream(t){spoken.push(t);} function gbEarlyBack(){return false;}
 """
 
 
