@@ -54,9 +54,11 @@ makes every phone re-enroll and makes a build that carries the old CA useless, s
      monitor. A TV frame crosses the LAN over plain HTTP, its address can be read from the TV's media status by other
      LAN devices, and the cast sidecar holds the code, which `wall-enroll` was kept apart to avoid. Treat the code
      as readable by anything on the LAN. The owner chose this on 2026-12-22.
-   - **Confirm from home only.** Today any owner session may confirm from any site, so a stolen session plus one
-     device on the LAN could pair itself. Confirm must therefore require the `lan` ingress marker, as the enroll
-     subnet setting does, or an already confirmed phone. This lands before the TV tool.
+   - **Confirm needs more than a session.** Today any owner session may confirm, from any site. A stolen session plus
+     one device on the LAN could arm, read the code off the frame, enroll and confirm itself, and that phone would
+     outlive the stolen session. A LAN-only rule does not help, since that device is on the LAN. So confirm must come
+     from an already confirmed phone, or carry the owner key typed again (the first phone always needs this; rate
+     limited, never stored). This lands before the TV tool.
    - **The phone checks the box.** A LAN attacker can cast a fake QR. The app refuses a QR whose owner-CA hash is not
      the one baked into the build, before it makes a key or sends anything.
    - **Take-down withdraws the code.** Stopping the frame also closes the enrollment window (unless a phone was just
@@ -117,12 +119,15 @@ assets, `android/README.md`.
 - Frontend: `dash.html`, `dash.tsx`, `MemberDashboard`, `liveSocket.ts` (only the dashboard uses it), the
   `/api/member/*` client and mock code, the Caddy `/dash` rewrite.
 - API: `api/member.py`, `api/family.py`, `api/session_bridge.py` with `mint_dashboard_session` and `MemberDep`,
-  all of `api/live.py` with its broadcaster (its last client goes with the dashboard), `PUT /locations/places/{id}/share`
+  all of `api/live.py` and `locations/live.py` (their last client goes with the dashboard), `PUT /locations/places/{id}/share`
   and `set_place_shared`, `DASHBOARD_FEEDS` in `api/same_site.py`.
 - Packages: `jbrain/family`, `locations/viewscope.py`, and `member_roster`, `member_places`, `member_timeline`.
 - `jbrain/push`: `locations/geofence.py` calls it, and `main.py`, `locations/ingest.py`, `mqtt/consumer.py` and
   `api/owntracks.py` pass its notifier. Take those out first; the crossing detector itself stays.
-- Tables: `view_scope`, `place_share`, `fcm_token`, `view_audit`, and `app.visible_subjects()`. The owner's own
+- Live feed: the kept `api/owntracks.py` imports `locations/live.py` and publishes each fix to it, and `main.py` starts
+  the broadcaster and `live_feeder`. Take those out before deleting the module.
+- Tables: `view_scope`, `family_group`, `place_share`, `fcm_token`, `view_audit`, and the functions
+  `app.visible_subjects()` and `app.viewer_may_see()`. The owner's own
   `GET /locations/fixes` writes `view_audit` through `record_view`: remove the call in the same PR.
 
 `LocationScreen` stays whole: it has no family controls, only phone pair, rename, revoke and delete, which the owner's
