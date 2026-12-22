@@ -1574,22 +1574,47 @@ def test_stt_follows_the_owners_engine_choice(run: _Running) -> None:
     assert got["text"] == "from parakeet" and asked == ["parakeet"]
     assert _logged("stt")[-1]["model"] == "parakeet"
     # The choice is kept rather than read for every clip.
-    assert _heard(run, {})[1] == ["parakeet"]
+    assert _heard(run, {"language": "en"})[1] == ["parakeet"]
     assert len([s for s in _Fake.seen if s["path"] == "/internal/growbot/stt-engine"]) == 1
-    # Parakeet is English only.
-    got, asked = _heard(run, {"language": "es"})
-    assert got["text"] == "from whisper" and asked == ["whisper"]
+    # Parakeet is English only, and the page names no language on a phone set to another one.
+    for fields in ({"language": "es"}, {}):
+        got, asked = _heard(run, fields)
+        assert got["text"] == "from whisper" and asked == ["whisper"]
 
 
 def test_a_clip_parakeet_fails_goes_to_whisper(run: _Running) -> None:
     _Fake.stt_engine = (200, b'{"engine":"parakeet"}')
     _Fake.parakeet_reply = (503, b"stt unavailable")
     _Fake.stt_reply = b'{"text":"from whisper"}'
-    got, asked = _heard(run, {})
+    got, asked = _heard(run, {"language": "en"})
     assert got["text"] == "from whisper" and asked == ["parakeet", "whisper"]
     row = _logged("stt")[-1]
     assert row["ok"] and row["model"] == "whisper"
     assert row["detail"]["parakeet_failed"] == "the box's speech model failed (HTTP 503)"
+
+
+def test_a_stalled_parakeet_comes_out_of_whispers_time(
+    run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The page hangs up at 65 s, so the two engines together must answer inside 60."""
+    _Fake.stt_engine = (200, b'{"engine":"parakeet"}')
+    real, limits = gb.http_call, []
+
+    def call(url: str, data: Any = None, headers: Any = None, method: Any = None, timeout=10.0):
+        if not url.endswith("/audio/transcriptions"):
+            return real(url, data, headers, method, timeout)
+        limits.append(timeout)
+        if len(limits) == 1:
+            time.sleep(0.3)
+            return gb.Upstream(503, b"", "", "timeout")
+        return gb.Upstream(200, b'{"text":"from whisper"}', "application/json")
+
+    monkeypatch.setattr(gb, "http_call", call)
+    body, ctype = _multipart({"language": "en"}, _wav(1.0))
+    resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
+    assert json.loads(resp.read())["text"] == "from whisper"
+    assert limits[0] == gb.PARAKEET_TIMEOUT_S and limits[1] <= gb.STT_TIMEOUT_S - 0.3
+    assert _logged("stt")[-1]["detail"]["parakeet_failed"].endswith("took over 8 s")
 
 
 def test_an_unreadable_engine_choice_keeps_the_last_one(

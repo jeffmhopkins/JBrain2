@@ -2590,9 +2590,10 @@ class GrowBot:
         )
         up: Upstream | None = None
         used, fell_back = "whisper", ""
-        # Parakeet is English only, and the page names a language when it knows one.
+        # Parakeet is English only. The page says so on every English phone; it leaves the
+        # language out only on a phone set to another one, to have whisper detect it.
         if (
-            fields.get("language", "en") == "en"
+            fields.get("language") == "en"
             and await self._call(self.stt_engine) == "parakeet"
         ):
             heard_by, heard_type = build_multipart(
@@ -2620,7 +2621,8 @@ class GrowBot:
                 body,
                 {"Content-Type": ctype},
                 "POST",
-                STT_TIMEOUT_S,
+                # The page hangs up at 65 s, so a stalled Parakeet comes out of whisper's time.
+                max(1.0, STT_TIMEOUT_S - (time.monotonic() - started)),
                 pool=self._streams,
             )
         if tagging is not None and up.status != 200:

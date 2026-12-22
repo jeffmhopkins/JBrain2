@@ -86,9 +86,11 @@ Known gaps, left for P2 or later:
 
 **The GrowBot (2026-12-21).** Its sidecar called whisper itself, so the creature never got
 Parakeet whatever Settings said. `growbot/server/serve.py` now reads the same choice
-(`/internal/growbot/stt-engine`) and falls back to whisper per clip. Parakeet takes no `prompt`,
-so the page's hint of names no longer steers the transcript; the call log's `stt` rows carry the
-engine that answered.
+(`/internal/growbot/stt-engine`) and falls back to whisper per clip; the call log's `stt` rows
+carry the engine that answered. A clip that names no language stays on whisper, because his page
+leaves it out only on a phone set to another language. To check on the box: the page's noise
+guards were tuned on whisper's `avg_logprob` (-0.8 and -1.5), and Parakeet gives no
+`no_speech_prob`, so a cough that decodes to "Yeah." could count as a turn.
 
 ### P2 — measured on the box ◻️
 
