@@ -85,7 +85,7 @@ Code that W1 left in place because nothing reaches it once Gufo is the only engi
   `engine.ENGINES` is `("gufo",)`, and any other stored name reads as Gufo;
 - the `legacy_engines` / `legacy_models` test fixtures, the standard engine's golden config and
   the Flash-Next and Qwen4 trial tests;
-- earlyoom's `--prefer ^llama-server$` (now `^gufo$`), `RECORD_MODEL` in
+- earlyoom's `--prefer ^llama-server$` (now `^[.]?gufo`, which also matches the `.gufo-wrapped` process the Nix wrapper starts), `RECORD_MODEL` in
   `deploy/coder/record_tools.py`, and the retired served names in `CANVAS_MODELS` and grounding;
 - the settings keys `local_llm_auto_update`, `local_llm_patch_restore_checkpoint`,
   `llm_kv_prefix_budget_gb`, `llm_kv_conversation_cache`, `llm_slot_idle_timeout_min` and
