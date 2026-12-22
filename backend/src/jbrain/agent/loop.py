@@ -1169,6 +1169,11 @@ class AgentLoop:
         """Offer these on-request tools (`toolregistry.ON_REQUEST`) on this loop's turns."""
         self._revealed |= frozenset(names) & ON_REQUEST
 
+    @property
+    def revealed(self) -> frozenset[str]:
+        """The on-request tools this loop's turns are offered."""
+        return frozenset(self._revealed)
+
     async def _hidden(self) -> Collection[str]:
         """Tool names hidden this turn: every on-request tool the turn did not reveal, plus
         the runtime provider's (none when no provider is wired). Never raises — a provider

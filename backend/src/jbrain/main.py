@@ -24,6 +24,7 @@ from jbrain.agent.brainevents import (
 from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
 from jbrain.agent.casttools import build_cast_handlers, cast_artifacts
+from jbrain.agent.chat_reread import ChatRereads
 from jbrain.agent.chat_retention import chat_retention_loop
 from jbrain.agent.chatsearchtools import build_chat_search_handlers
 from jbrain.agent.continuation import (
@@ -1917,6 +1918,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # read-aloud voice (JPANEL_CAST_PLAN.md K3).
             fetch=cast_artifacts(app.state),
             speak=app.state.panel_notices.voice_wav,
+            # A YouTube link's card: its title and thumbnail, from the chat cards' fetcher.
+            youtube=app.state.youtube_card_fetcher,
         )
         app.state.agent_registry = build_registry(
             app.state.search_service,
@@ -2308,6 +2311,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # fires due plan continuations as headless answer-only jerv turns. Reuses the same
         # engine /chat and tasks use, and the live-turns registry (so it never stacks on a
         # live turn). Its own LoopTurnExecutor over the shared router + agent registry.
+        in_chat_steps = InChatSteps(
+            maker=maker,
+            router=app.state.llm_router,
+            sessions=app.state.agent_sessions,
+            transcript=app.state.agent_transcript,
+            blobs=app.state.blob_store,
+            settings_store=app.state.settings_store,
+            inline_videos=getattr(app.state, "inline_videos", None),
+        )
         app.state.plan_continuation_runner = PlanContinuationRunner(
             maker=maker,
             executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
@@ -2324,15 +2336,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # Yield the box to jmolt's night: no background plan step while the night hold is set.
             settings_store=app.state.settings_store,
             # On Gufo a step runs inside its chat, so the owner's next message stays cached.
-            in_chat=InChatSteps(
-                maker=maker,
-                router=app.state.llm_router,
-                sessions=app.state.agent_sessions,
-                transcript=app.state.agent_transcript,
-                blobs=app.state.blob_store,
-                settings_store=app.state.settings_store,
-                inline_videos=getattr(app.state, "inline_videos", None),
-            ),
+            in_chat=in_chat_steps,
         )
         plan_continuation_task = asyncio.create_task(
             run_plan_continuation_loop(app.state.plan_continuation_runner)
@@ -2471,6 +2475,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             persona_prompt=persona_prompts(
                 router=app.state.llm_router,
                 rules=getattr(app.state, "rpg_rules_prompt", None),
+                owner_id=lambda: owner_principal_id(maker),
+            ),
+            # After an update the chats the owner replied in last are read again while it is idle.
+            chats=ChatRereads(
+                maker=maker,
+                registry=app.state.agent_registry,
+                steps=in_chat_steps,
                 owner_id=lambda: owner_principal_id(maker),
             ),
         )
