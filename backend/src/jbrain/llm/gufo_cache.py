@@ -150,7 +150,7 @@ def _creature(persona_id: str | None) -> str:
 
 def _fits(chat: str, served_model: str) -> bool:
     model = local_catalog.get_by_served(served_model)
-    if model is None or model.pins_slots:
+    if model is None or not model.serves:
         return False
     gb = local_catalog.served_cache_ram_gb(model)
     if not gb:
@@ -261,7 +261,7 @@ def owner_idle_s(served_model: str) -> float:
 def apply(payload: dict[str, Any], *, keep_ram: bool = False) -> None:
     """Put this call's cache policy on a request bound for a self-caching (Gufo) model.
     `keep_ram` is `keeps_checkpoint`'s answer for an agent turn."""
-    if local_catalog.pins_slots(str(payload.get("model", ""))):
+    if not local_catalog.self_caches(str(payload.get("model", ""))):
         return
     payload["cache_persist"] = _priming.get()
     payload["cache_ram"] = keep_ram

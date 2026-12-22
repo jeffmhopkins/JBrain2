@@ -354,7 +354,6 @@ class LlmClient(Protocol):
         max_tokens: int = DEFAULT_MAX_TOKENS,
         reasoning_effort: str | None = None,
         sampling: Sampling | None = None,
-        id_slot: int | None = None,
     ) -> LlmResult: ...
 
     async def converse(
@@ -367,7 +366,6 @@ class LlmClient(Protocol):
         max_tokens: int = DEFAULT_MAX_TOKENS,
         reasoning_effort: str | None = None,
         sampling: Sampling | None = None,
-        id_slot: int | None = None,
         replay_reasoning: bool = False,
     ) -> LlmTurn: ...
 
@@ -381,7 +379,6 @@ class LlmClient(Protocol):
         max_tokens: int = DEFAULT_MAX_TOKENS,
         reasoning_effort: str | None = None,
         sampling: Sampling | None = None,
-        id_slot: int | None = None,
         replay_reasoning: bool = False,
     ) -> AsyncIterator[StreamPart]:
         """Stream one tool-aware turn: incremental TextChunks then one final

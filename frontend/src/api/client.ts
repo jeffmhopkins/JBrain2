@@ -208,7 +208,7 @@ export interface ModelLoad {
    *  later round's prompt is cached except for the result that just came back. Absent on an
    *  older box, which reads as the prompt. */
   reading?: string | null;
-  /** The prefill's speed in tokens/sec, off llama-server's exact counter — the top bar's
+  /** The prefill's speed in tokens/sec, off the engine's exact counter — the top bar's
    *  prefill trace. Null until the counter has moved twice, and through a weights read. Absent
    *  on an older box. */
   tps?: number | null;
@@ -1593,8 +1593,8 @@ export interface OpsMetrics {
   mem_breakdown: Record<string, number> | null;
   containers: { service: string; mem_bytes: number }[];
   /** Per-process RSS (via the supervisor's `docker top`), biggest first — the raw
-   * breakdown behind each container, e.g. the local-llm container's separate
-   * llama-server per loaded model. Empty when the supervisor predates /processes. */
+   * breakdown behind each container, e.g. the engine's own server process
+   * beside its proxy. Empty when the supervisor predates /processes. */
   processes: { service: string; pid: number; rss_bytes: number; command: string }[];
   db: {
     db_size_bytes: number;
@@ -1742,34 +1742,13 @@ export interface AppSettings {
   brain_answer_pitch: number;
   brain_answer_chorus: boolean;
   brain_answer_robot: boolean;
-  /** Whether an update rebuilds the model gateway onto the newest llama.cpp and then
-   *  smoke-tests it by loading a model. ON by default. Surfaced because it lived only in
-   *  the box's `.env`, which the owner has no terminal to reach. */
-  local_llm_auto_update: boolean;
-  /** Whether an update rebuilds the local inference engine with the Fast-Qwen-loads patch
-   *  (patched llama-server → fast qwen MTP-hybrid disk restores). OFF by default. Surfaced
-   *  because it lived only in the box's `.env`, which the owner has no terminal to reach. */
-  local_llm_patch_restore_checkpoint: boolean;
   /** Whether an update, about once a week, rebuilds the box's images on freshly pulled base
    *  images so OS security fixes reach it. ON by default. */
   base_image_refresh: boolean;
-  /** The prompt cache's disk allowance in GiB (2..500, default 40): saved role prefixes and
-   *  Flash-Next conversation files share it, conversation files evicted first. Live. */
-  llm_kv_prefix_budget_gb: number;
-  /** Whether Flash-Next saves each chat conversation to disk as its slot moves on and restores
-   *  it when that conversation speaks again. ON by default. Live. */
-  llm_kv_conversation_cache: boolean;
-  /** How long a pooled engine's conversation slot may idle before it is saved and freed, in
-   *  minutes (360..1440, default 720). Live. Absent from an older server. */
-  llm_slot_idle_timeout_min?: number;
   /** The owner's chat compaction levels in tokens (suggest Compact now, compact by itself);
    *  null is the window's default, and 0 sent puts it back. Absent from an older server. */
   llm_compact_suggest_tokens?: number | null;
   llm_compact_force_tokens?: number | null;
-  /** Read-only: whether Flash-Next may restore from disk yet — `awaiting_probe` until the
-   *  debug slot probe passes against the running engine, `failed` when it did not. Null when
-   *  there is nothing to gate. */
-  llm_kv_restore_gate?: "awaiting_probe" | "passed" | "failed" | null;
   // The owner's read-aloud respelling map {word: "say it like"} — the api applies it as
   // a whole-word substitution before a clip renders. Empty by default.
   pronunciation_lexicon: Record<string, string>;
@@ -2223,8 +2202,6 @@ export interface EngineState {
   installed: Record<EngineId, boolean>;
   /** The supervisor one-shot in flight (update, refresh, …) — a switch waits for it. */
   oneshot: string | null;
-  /** Always false since the perplexity job retired with the Pooled engine; still sent. */
-  perplexity_running?: boolean | undefined;
   /** A switch is running in the api right now. */
   switching: boolean;
   /** Local admission: closed while a switch (or a debug job) holds the engine. `until` is
@@ -2354,25 +2331,8 @@ export interface LocalModelInfo {
   /** GB of weights a load pins — disk_gb less what the engine maps from disk. Absent on
    * older servers. */
   resident_weights_gb?: number;
-  /** Estimated KV-cache GB at the effective window AND slot count — a second slot doubles it. */
+  /** Estimated KV-cache GB at the effective window. */
   kv_gb: number;
-  /** llama-server `-np` slot count: 1 (single slot, default) or 2 (a second slot the primed
-   * chat prefix can survive in). NOT isolation: llama-server picks the slot with the longest
-   * matching prefix and otherwise the least-recently-used one — which is the idle prefix slot.
-   * So it buys one dissimilar request of headroom, not immunity. Editable only while the model
-   * isn't resident. */
-  parallel_slots: number;
-  /** True when raising `parallel_slots` above 1 would COST this model its disk prompt cache:
-   * a recurrent MTP hybrid loses `--spec-type` above one slot, and `--slot-save-path` is
-   * withheld with it (a plain-recurrent restore can only restore garbage). Sound, but it used
-   * to be silent — protecting the prefix quietly deleted the durable copy of it. */
-  slots_drop_disk_cache: boolean;
-  /** The largest `parallel_slots` the server accepts: 2 for a standard model, the catalog default
-   * where that is higher (Flash-Next's 4). Absent from an older server — read as 2. */
-  parallel_slots_max?: number;
-  /** The catalog's own slot count, what `parallel_slots` reads with no override saved (1 for every
-   * model but Flash-Next's 4). Absent from an older server — read as 1. */
-  default_slots?: number;
   /** Keep this model resident: the evictor picks pinned models LAST. Which model matters is
    * what you use it FOR, and no ranking by size can know that — the evictor used to rank
    * biggest-first and threw a 59 GB assistant out to seat a 4.3 GB pet model. A last resort,
@@ -2393,53 +2353,28 @@ export interface LocalModelInfo {
    * failing. Absent from an older server — read as loadable. */
   loadable_now?: boolean | undefined;
   blocked_reason?: string | null | undefined;
-  /** The engine's one shared KV pool and its role-pinned slots, for a model served that way
-   * (Flash-Next); null for a standard model. A pool model's window and slot count are the
-   * engine's, so the server refuses changes to them (409) and the row shows the pool
-   * read-only instead. Absent from an older server — read as null. */
+  /** Gufo's shared KV pool and the roles sharing its sessions. Its size is set from Ops →
+   * Engine, so the row shows it read-only. Absent from an older server — read as null. */
   kv_pool?: KvPool | null | undefined;
 }
 
-/** One slot of the chat's KV pool as the Context sheet shows it: its live fill (null when the
- * engine's slot read is down), whether it is working now, whether it holds this chat, and its
- * last trip to ("saved") or from ("restored") the SSD. */
+/** One of the pool's slots as the Context sheet reads it: only its live fill, since Gufo's
+ * sessions float and none is a chat's. The server's other per-slot fields are not read. */
 export interface ContextSlot {
-  slot: number;
-  role: string;
-  label: string;
-  cap: number;
-  used: number | null;
-  busy: boolean;
-  holds: string | null;
-  mine: boolean;
-  disk: { kind: "saved" | "restored"; at: number | null; tokens: number | null } | null;
-  /** The slot map's state since the warm slot pool: a role's bare prefix kept "warm", a
-   * "conversation" held for its key, or "free". Absent from an older server. */
-  state?: "free" | "warm" | "conversation";
-  /** Server wall-clock seconds of its last use; null when unused since the api started. */
-  last_used?: number | null;
-  /** Whose conversation it holds: "this chat", "another chat", or null. */
-  owner?: string | null;
-  /** The title of the chat whose conversation it holds, when that is one of the owner's. */
-  title?: string | null;
+  used?: number | null;
 }
 
-/** The engine's shared KV pool as the Context sheet reads it. */
+/** Gufo's shared KV pool as the Context sheet reads it. */
 export interface ContextPool {
   n_ctx: number;
-  slots: ContextSlot[];
-  /** The idle timeout as applied now: an idle conversation slot is released this long after
-   * its last use. Null without a disk store; absent from an older server. */
-  idle_timeout_s?: number | null;
-  /** The server's clock when read, which `last_used` is on. */
+  /** Absent from a server that no longer reports per-slot rows. */
+  slots?: ContextSlot[];
+  /** The server's clock when read, which a stream's `last_used` is on. */
   now?: number;
-  /** False on an engine whose sessions float (Gufo): no slot is this chat's, kept warm or
-   * released on idle. Absent from an older server, which always pinned. */
-  pins_slots?: boolean;
-  /** On a floating engine only: every stream that ran on it in the last hour, from the box's
-   * record of its model calls. Absent from an older server. */
+  /** Every stream that ran on the engine in the last hour, from the box's record of its model
+   * calls. Absent from an older server. */
   streams?: ContextStream[];
-  /** On a floating engine only: its own K/V pool and prompt cache, from its `/metrics`. */
+  /** The engine's own K/V pool and prompt cache, from its `/metrics`. */
   engine_cache?: EngineCache | null;
 }
 
@@ -2470,44 +2405,6 @@ export interface EngineCache {
   disk_tier: boolean;
 }
 
-/** One prompt cache file on the SSD: a saved conversation (named by its chat) or a prefix. */
-export interface DiskConversation {
-  title: string;
-  agent: string | null;
-  turns: number | null;
-  tokens: number | null;
-  bytes: number;
-  saved_at: number | null;
-  mine: boolean;
-  engine: string | null;
-}
-
-export interface DiskPrefix {
-  label: string;
-  role: string | null;
-  tokens: number | null;
-  bytes: number;
-  last_used: number;
-  model: string;
-  engine: string;
-  retired: boolean;
-  checkpoints: boolean;
-  /** What the prefix holds; null for a file saved before the box described them. */
-  slot: number | null;
-  reasoning_effort: string | null;
-  tools: number | null;
-  system_chars: number | null;
-  system_head: string | null;
-}
-
-/** One engine's share of the SSD prompt cache: the budget holds per engine. */
-export interface DiskEngine {
-  engine: string;
-  bytes: number;
-  budget_bytes: number;
-  current: boolean;
-}
-
 /** Where the chat stands against its compaction levels; local routes only. */
 export interface CompactionView {
   window: number;
@@ -2528,17 +2425,6 @@ export interface CompactionView {
 export interface SessionContextView {
   model: { label: string; engine: string | null; reasoning_effort: string | null } | null;
   pool: ContextPool | null;
-  disk: {
-    /** False when this chat's engine saves nothing to the SSD (Gufo today): every file is
-     * another engine's. Absent from an older server. */
-    engine_disk_tier?: boolean;
-    total_bytes: number;
-    budget_bytes: number;
-    engines: DiskEngine[];
-    conversations_enabled: boolean;
-    conversations: DiskConversation[];
-    prefixes: DiskPrefix[];
-  } | null;
   compaction?: CompactionView | null;
 }
 
@@ -2548,26 +2434,11 @@ export interface KvPoolSlot {
   role: string;
   label: string;
   cap: number;
-  /** The role whose slot takes this one's calls when it is busy (the pet spills to small),
-   * or null. The server sends it on every slot of every pool it reports. */
-  overflow: string | null;
-  /** One of jerv's two chat slots, which swap jobs every new chat. Absent on older servers. */
-  chat_pair?: boolean;
-  /** For a chat pair slot, what it holds now: "recent_conversation", "warm_prefix",
-   * "older_conversation" or "unknown"; null/absent when not known or not a pair slot. */
-  holds?: string | null;
-  /** The role keeps a warm bare copy of its one prefix in some slot. */
-  stable_prefix?: boolean;
-  /** The slot holding the role's warm prefix now, or null. */
-  warm_slot?: number | null;
-  /** How many slots the role occupies now (its warm slot and its conversations). */
-  slots_held?: number;
 }
 
-/** A shared KV pool: `n_ctx` tokens shared by `n_slots` slots that float between the roles in
- * `slots` (one row per role since the warm slot pool; an older server sent one row per pinned
- * slot and no `n_slots`). The caps may add up to more than the pool — the router frees idle
- * slots when the pool would overrun. */
+/** Gufo's shared KV pool: `n_ctx` tokens shared by `n_slots` sessions that float between the
+ * roles in `slots`, one row per role with the most one call of it may hold. The caps may add
+ * up to more than the pool. An older server omits `n_slots`. */
 export interface KvPool {
   n_ctx: number;
   slots: KvPoolSlot[];
@@ -7994,18 +7865,6 @@ export const api = {
     return (await response.json()) as LlmSettings;
   },
 
-  /** Set the model's llama-server `-np` slot count: 2 opts into a dedicated interactive
-   * keep-warm slot (so a primed chat prefix survives background/title traffic); 1 (or null)
-   * reverts to a single slot. A second slot roughly doubles the model's KV. Returns the
-   * full snapshot; the model unloads so its next request reloads with the new `-np`. */
-  async setLocalParallelSlots(id: string, slots: number | null): Promise<LlmSettings> {
-    const response = await request(
-      `/api/settings/llm/local-models/${encodeURIComponent(id)}/parallel-slots`,
-      jsonInit("PUT", { slots }),
-    );
-    return (await response.json()) as LlmSettings;
-  },
-
   /** Pin (or unpin) a model as keep-resident, so the evictor takes it LAST. Loads and
    * unloads nothing — this is about the ORDER victims are chosen in, not residency now.
    * Returns the full snapshot. */
@@ -9690,16 +9549,11 @@ export const api = {
     };
   },
 
-  /** The composer's Context sheet: the chat's model, every slot of its shared KV pool with
-   * live fill (and which hold this chat), and every prompt cache saved on the SSD. Each part
-   * is null when its source is down or the route has no pool. */
-  async sessionContext(
-    sessionId: string,
-    opts: { disk: boolean } = { disk: true },
-  ): Promise<SessionContextView> {
-    const response = await request(
-      `/api/sessions/${encodeURIComponent(sessionId)}/context?disk=${opts.disk}`,
-    );
+  /** The composer's Context sheet: the chat's model, every session of its shared KV pool with
+   * live fill, and the streams that ran on it. Each part is null when its source is down or
+   * the route has no pool. */
+  async sessionContext(sessionId: string): Promise<SessionContextView> {
+    const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/context`);
     return (await response.json()) as SessionContextView;
   },
 

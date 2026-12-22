@@ -38,10 +38,6 @@ slot role, the executor's engine effort — and differs where a hostile caller m
   vision, becomes a line of text; a busy or missing decoder is `busy`. The prompt's size
   counts each image at `VISION_MAX_IMAGE_TOKENS`, its ceiling, since the template counts
   it as a marker.
-- **Each call's slot is keyed by whose conversation it is** (`slot_key`): the session's agent
-  on `coder:<sid>`, `coder-small` and each subagent child (named by OpenCode's own session
-  headers) on keys of their own, at most four a session, so a `task` call's child or a title
-  never overwrites the agent's cached context.
 - **What goes back has `timings` and the cached-token fields stripped**: live sessions share
   one slot's prompt cache, and those numbers would let one probe another's prompts.
 """
@@ -88,11 +84,9 @@ from jbrain.coder.request_check import (
     read_capped,
     recorded_tools,
 )
-from jbrain.llm import engine as engines
-from jbrain.llm import gpu_guard, local_catalog, pin_audit
+from jbrain.llm import gpu_guard, local_catalog
 from jbrain.llm.code_proxy import apply_level, apply_replay, engine_efforts, engine_level
 from jbrain.llm.drain import LocalAdmissionClosedError
-from jbrain.llm.kv_pool_guard import KvPoolBusyError
 from jbrain.llm.openai_slot_fit import context_length_exceeded, strip_client_overrides
 from jbrain.llm.residency import ResidencyError
 from jbrain.llm.router import JCODE_EXECUTOR_TASK
@@ -139,43 +133,16 @@ IMAGE_TEXT: Final = "[image]"
 SESSION_HEADER: Final = "x-opencode-session-id"
 PARENT_HEADER: Final = "x-opencode-parent-session-id"
 _OPENCODE_SID: Final = re.compile(r"ses_[A-Za-z0-9]{1,64}")
-# Slot keys a session's subagents share: each child its own while there are few, so one
-# child's calls never land on another's context, and a bounded number of them, so a
-# sandbox naming endless children can never claim more than this many slots.
-SUBAGENT_SLOTS: Final = 2
 
 
 def subagent_child(request: Request) -> str | None:
     """The calling subagent's OpenCode session id, or None for the session's own agent. Set
-    by the sandbox, so it only ever chooses among this session's own slot keys."""
+    by the sandbox, so it only ever names one of this session's own calls."""
     child = request.headers.get(SESSION_HEADER, "")
     parent = request.headers.get(PARENT_HEADER, "")
     if not parent or not _OPENCODE_SID.fullmatch(child) or child == parent:
         return None
     return child
-
-
-def slot_key(session: CoderSession, *, small: bool, child: str | None) -> str:
-    """The conversation a completion's slot is placed by. The session's agent keeps
-    `coder:<sid>`; a subagent's calls, and `coder-small`'s titles and summaries, each carry
-    another prompt entirely, and on that key would overwrite the agent's cached context, so
-    the agent's next call re-read its whole conversation."""
-    base = f"coder:{session.sid}"
-    if small:
-        return f"{base}:small"
-    if child is None:
-        return base
-    keys = session.sub_keys
-    index = keys.get(child)
-    if index is not None:
-        keys.move_to_end(child)
-    else:
-        if len(keys) >= SUBAGENT_SLOTS:
-            _, index = keys.popitem(last=False)
-        else:
-            index = len(keys)
-        keys[child] = index
-    return f"{base}:sub{index}"
 
 
 class Busy(Exception):
@@ -428,34 +395,20 @@ async def exact_prompt_tokens(gateway_url: str, model: str, payload: dict[str, A
     passthrough, which would load a cold model — so it is called only once `ensure_room` has
     the model resident, under the lock.
 
-    llama-server: the chat template applied, then tokenized as a completion is. Gufo refuses
-    that `/tokenize` (it takes `add_special` only at false, 400 otherwise), so every Coder
-    call there sat held as `busy` forever; it counts a chat request itself instead, the count
-    its own `usage.prompt_tokens` will report."""
+    Gufo counts a chat request itself, the count its own `usage.prompt_tokens` will report.
+    Its `/tokenize` takes `add_special` only at false, so a template-then-tokenize count would
+    not match the turn."""
     root = gateway_url.rstrip("/").removesuffix("/v1")
     body = {k: v for k, v in payload.items() if k not in ("stream", "stream_options")}
     async with httpx.AsyncClient(timeout=TOKENIZE_TIMEOUT_S) as client:
-        if local_catalog.engine_of(model) == engines.GUFO:
-            resp = await client.post(
-                f"{root}/upstream/{model}/v1/chat/completions/input_tokens", json=body
-            )
-            resp.raise_for_status()
-            count = resp.json()["input_tokens"]
-            if not isinstance(count, int) or isinstance(count, bool):
-                raise ValueError("input_tokens returned no count")
-            return count
-        resp = await client.post(f"{root}/upstream/{model}/apply-template", json=body)
-        resp.raise_for_status()
-        prompt = resp.json()["prompt"]
         resp = await client.post(
-            f"{root}/upstream/{model}/tokenize",
-            json={"content": prompt, "add_special": True, "parse_special": True},
+            f"{root}/upstream/{model}/v1/chat/completions/input_tokens", json=body
         )
         resp.raise_for_status()
-        tokens = resp.json()["tokens"]
-    if not isinstance(tokens, list):
-        raise ValueError("tokenize returned no token list")
-    return len(tokens)
+        count = resp.json()["input_tokens"]
+    if not isinstance(count, int) or isinstance(count, bool):
+        raise ValueError("input_tokens returned no count")
+    return count
 
 
 @dataclass(frozen=True)
@@ -653,11 +606,8 @@ class CoderCompletion(Response):
         if pool is None:
             raise Refused(409, f"Coder needs a pooled engine; {model} is not one", code="engine")
         residency = getattr(self._state, "residency", None)
-        guard = getattr(self._state, "kv_pool_guard", None)
-        # An engine whose sessions float (Gufo) takes the call unpinned: no slot to place, no
-        # guard to tend it, only the jcode role's cap.
-        pins = local_catalog.pins_slots(model)
-        if residency is None or (pins and guard is None):
+        # Gufo's sessions float: the call goes unpinned, held only to the jcode role's cap.
+        if residency is None:
             raise Busy("model admission is not wired")
         try:
             admitted = await residency.ensure_room(model)
@@ -698,58 +648,20 @@ class CoderCompletion(Response):
         except Exception as exc:  # noqa: BLE001 — never sized by the guess
             raise Busy(f"could not count the prompt: {type(exc).__name__}") from None
         prompt_tokens += images * local_catalog.VISION_MAX_IMAGE_TOKENS
-        if not pins:
-            try:
-                admission = admit(
-                    pool,
-                    JCODE_ROLE,
-                    prompt_tokens=prompt_tokens,
-                    max_tokens=int(payload["max_tokens"]),
-                )
-            except SlotCapError as exc:
-                raise Refused(
-                    400,
-                    str(context_length_exceeded(exc)["error"]["message"]),
-                    code="context_length",
-                ) from None
-            payload["max_tokens"] = admission.max_tokens
-            return await self._open(stack, payload, gateway_url, model)
-        assert guard is not None  # checked above for a pinning engine
-        # The slot map is the only placer (WARM_SLOT_POOL_PLAN): keyed by session, so a
-        # session's next turn finds its own conversation slot warm.
-        placer = getattr(self._state, "kv_prefix", None)
-        if placer is None:
-            raise Busy("the slot map is not wired")
-        key = slot_key(self._session, small=self._checked.small, child=self._child)
         try:
-            slot = await placer.place(model, JCODE_ROLE, key, wait_s=0)
-        except KvPoolBusyError as exc:
-            raise Busy(str(exc)) from None
-        if slot is None:
-            raise Busy("the jcode slot cannot be pinned right now")
-        stack.push_async_callback(placer.release, model, slot)
-        try:
-            placement = await stack.enter_async_context(
-                guard.placed(
-                    model,
-                    pool,
-                    JCODE_ROLE,
-                    slot=slot,
-                    prompt_tokens=prompt_tokens,
-                    max_tokens=int(payload["max_tokens"]),
-                    wait_s=0,
-                )
+            admission = admit(
+                pool,
+                JCODE_ROLE,
+                prompt_tokens=prompt_tokens,
+                max_tokens=int(payload["max_tokens"]),
             )
         except SlotCapError as exc:
             raise Refused(
-                400, str(context_length_exceeded(exc)["error"]["message"]), code="context_length"
+                400,
+                str(context_length_exceeded(exc)["error"]["message"]),
+                code="context_length",
             ) from None
-        except KvPoolBusyError as exc:
-            raise Busy(str(exc)) from None
-        if placement.slot is None or placement.role != JCODE_ROLE:
-            raise Busy("the jcode slot cannot be pinned right now")
-        payload["id_slot"] = placement.slot
-        payload["max_tokens"] = placement.max_tokens
+        payload["max_tokens"] = admission.max_tokens
         return await self._open(stack, payload, gateway_url, model)
 
     async def _open(
@@ -777,7 +689,6 @@ class CoderCompletion(Response):
                 purpose="Working on your request",
             )
         )
-        await pin_audit.check(model, payload=payload)
         return await stack.enter_async_context(
             client.stream("POST", "/chat/completions", json=payload)
         )

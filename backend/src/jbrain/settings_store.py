@@ -23,7 +23,7 @@ from jbrain.agent.compact_override import CompactOverride
 from jbrain.coder import netmode
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import local_catalog
-from jbrain.llm.engine import FLASH_NEXT, GUFO, Engine
+from jbrain.llm.engine import Engine
 from jbrain.llm.engine import invalidate_cached as invalidate_engine_cache
 from jbrain.llm.engine import selectable as selectable_engine
 from jbrain.llm.engine_effort import ALL_LEVELS as ENGINE_EFFORT_LEVELS
@@ -169,15 +169,11 @@ LLM_LOCAL_ENGINE_KEY = "llm_local_engine"
 # anything but "gufo" reads and writes as "gufo".
 LLM_LOCAL_ENGINE_EFFECTIVE_KEY = "llm_local_engine_effective"
 
-# Which model the Pooled engine serves (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2): a catalog id among its
-# entries, written by the switch's model change just before it loads the model (the gateway
-# re-stamps its config from this right before every load) and put back by its rollback when the
-# smoke test fails. Absent reads as Flash-Next.
-LLM_LOCAL_FLASH_MODEL_KEY = "llm_local_flash_model"
-
 # Which model the Gufo engine serves (GUFO_ENGINE_PLAN G7): a catalog id among its entries,
-# written and put back by the switch exactly as the Pooled engine's. Absent reads as its first
-# entry (Qwen4 with the Q8 engram).
+# written by the switch's model change just before it loads the model (the gateway re-stamps its
+# config from this right before every load) and put back by its rollback when the smoke test
+# fails. Absent reads as its first entry (Qwen4 with the Q8 engram). A retired Pooled-engine pick
+# (`llm_local_flash_model`) is no longer read.
 LLM_LOCAL_GUFO_MODEL_KEY = "llm_local_gufo_model"
 
 # When the effective engine last changed and, if it is not the desired one, why — written
@@ -485,29 +481,6 @@ BRAIN_ANSWER_CHORUS_DEFAULT = False
 BRAIN_ANSWER_ROBOT_KEY = "brain_answer_robot"
 BRAIN_ANSWER_ROBOT_DEFAULT = False
 
-# Whether an update rebuilds the model gateway onto the newest llama.cpp and then SMOKE-TESTS
-# it by loading a model. On by default: tracking master is what makes a freshly-released
-# model's architecture work with no manual step. But the test is not free — it loads a model
-# into the iGPU, tens of GB of disk read and minutes of the box's attention, on every update.
-# It lived only in `.env` (LOCAL_LLM_AUTO_UPDATE), which the owner cannot reach: they run this
-# box remotely with no terminal (CLAUDE.md #10), so the one switch governing whether an update
-# touches the GPU at all was unreachable from the surface they actually operate. Stored here
-# so the PWA can own it; `.env` still wins when set, so an existing opt-out keeps working.
-LOCAL_LLM_AUTO_UPDATE_KEY = "local_llm_auto_update"
-LOCAL_LLM_AUTO_UPDATE_DEFAULT = True
-
-# Whether an update rebuilds the model gateway with the PATCHED llama-server (a
-# checkpoint-restore fix that turns the qwen3.8 MTP-hybrid disk restore from a ~176 s
-# re-prefill into a ~12 s load). OFF by default: the patch compiles llama.cpp from source
-# (Dockerfile.local-llm's PATCH_RESTORE_CHECKPOINT build arg → a ~20-30 min rebuild), and a
-# bad build is caught by the same smoke-test + rollback that guards auto-update. It lived
-# only in `.env` (LOCAL_LLM_PATCH_RESTORE_CHECKPOINT), which the owner cannot reach — they
-# run this box remotely with no terminal (CLAUDE.md #10) — so activating a documented, ready
-# feature meant a host edit they have no path to. Stored here so the PWA owns it: the update
-# script reads it to set the build arg, and KvPrefixStore reads it to gate qwen eligibility.
-LOCAL_LLM_PATCH_RESTORE_CHECKPOINT_KEY = "local_llm_patch_restore_checkpoint"
-LOCAL_LLM_PATCH_RESTORE_CHECKPOINT_DEFAULT = False
-
 # Whether an update, about once a week, rebuilds our images on freshly pulled base images
 # (`build --pull`), so OS security fixes in python:3.12-slim and the other bases reach the
 # box at all — a plain build reuses the first-pulled base forever. ON by default; the owner
@@ -515,24 +488,6 @@ LOCAL_LLM_PATCH_RESTORE_CHECKPOINT_DEFAULT = False
 BASE_IMAGE_REFRESH_KEY = "base_image_refresh"
 BASE_IMAGE_REFRESH_DEFAULT = True
 
-
-# The prompt cache's disk allowance, in GiB (jbrain.llm.kv_prefix) — role prefixes and,
-# on Flash-Next, conversation files share it. It was a module constant whose own comment
-# conceded the gap — "changing it is a release, there is no knob" — on a box whose owner has no
-# terminal (CLAUDE.md #10). Read at startup and applied live by the settings and debug routes.
-# 40 since 2026-10-04 (owner): room for conversation files beside every engine's prefixes. 100
-# since 2026-12-12 (owner): every chat persona and every prefix turns keep re-reading is saved.
-LLM_KV_PREFIX_BUDGET_GB_KEY = "llm_kv_prefix_budget_gb"
-LLM_KV_PREFIX_BUDGET_GB_DEFAULT = 100
-LLM_KV_PREFIX_BUDGET_GB_MIN = 2
-LLM_KV_PREFIX_BUDGET_GB_MAX = 500
-
-# Whether the pooled interactive slot saves each chat conversation to disk as the slot moves on
-# and restores it when that conversation speaks again (FLASH_NEXT_ENGINE_PLAN F4c). ON by
-# default (owner, 2026-10-04); applied live. Off stops new saves and restores and deletes every
-# conversation file already on disk.
-LLM_KV_CONVERSATION_CACHE_KEY = "llm_kv_conversation_cache"
-LLM_KV_CONVERSATION_CACHE_DEFAULT = True
 
 # How long the image model stays loaded after a render before it frees itself, in seconds
 # (owner, 2026-12-13): 0 frees it at once, IMAGE_KEEP_WARM_FOREVER keeps it until something
@@ -547,14 +502,6 @@ IMAGE_KEEP_WARM_MAX = 24 * 3600
 # installed: the weights stay, no render uses the model, and jerv's `generation_models` says so.
 # Every model is on until switched off. Applied live.
 GEN_MODELS_OFF_KEY = "gen_models_off"
-
-# How long a pooled engine's conversation slot may sit idle, in minutes, before the keeper saves
-# it (when dirty) and frees it for other work (docs/plans/WARM_SLOT_POOL_PLAN.md §2; owner,
-# 2026-12-06). Warm role prefixes never time out. Applied live.
-LLM_SLOT_IDLE_TIMEOUT_MIN_KEY = "llm_slot_idle_timeout_min"
-LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT = 12 * 60
-LLM_SLOT_IDLE_TIMEOUT_MIN_MIN = 6 * 60
-LLM_SLOT_IDLE_TIMEOUT_MIN_MAX = 24 * 60
 
 # The owner's own compaction levels for a chat, in tokens, set from the Context sheet (owner,
 # 2026-12-09): where Compact now is suggested and where a turn compacts by itself. Unset (or 0)
@@ -609,15 +556,6 @@ CODER_CODE_HOSTS_KEY = "coder_code_hosts"
 def coder_value_ok(key: str, value: object) -> bool:
     _, low, high = CODER_LIMITS[key]
     return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
-
-
-# Chat sessions that may never have a conversation file, whatever their scope says NOW: any
-# session that was ever scoped to a firewalled domain (or had a subject) before a re-scope,
-# whose history can carry what that scope let it read. Recorded at the re-scope (the only way
-# a scope changes); a session CREATED with a firewalled scope is already refused by its current
-# scope. Owner-only like every row here (RLS on app.settings), bounded, append-only.
-LLM_KV_CONVERSATION_EXCLUDED_KEY = "llm_kv_conversation_excluded_sessions"
-LLM_KV_CONVERSATION_EXCLUDED_MAX = 20_000
 
 
 # The owner's read-aloud pronunciation lexicon: a plain-English RESPELLING map {word: "say it like"}
@@ -1502,59 +1440,11 @@ class SqlSettingsStore:
         explicit `true` enables it (any non-true value reads as off)."""
         return await self.get(ctx, BRAIN_ANSWER_ROBOT_KEY, BRAIN_ANSWER_ROBOT_DEFAULT) is True
 
-    async def local_llm_auto_update(self, ctx: SessionContext) -> bool:
-        """Whether an update tracks the newest llama.cpp and smoke-tests it. Defaults ON;
-        only an explicit `false` disables it (any non-false value reads as on)."""
-        stored = await self.get(ctx, LOCAL_LLM_AUTO_UPDATE_KEY, LOCAL_LLM_AUTO_UPDATE_DEFAULT)
-        return stored is not False
-
     async def base_image_refresh(self, ctx: SessionContext) -> bool:
         """Whether an update periodically rebuilds on fresh base images. Defaults ON; only
         an explicit `false` disables it (any non-false value reads as on)."""
         stored = await self.get(ctx, BASE_IMAGE_REFRESH_KEY, BASE_IMAGE_REFRESH_DEFAULT)
         return stored is not False
-
-    async def local_llm_patch_restore_checkpoint(self, ctx: SessionContext) -> bool:
-        """Whether an update rebuilds the gateway with the patched llama-server (fast qwen
-        MTP-hybrid loads). Defaults OFF; only an explicit `true` enables it (any non-true
-        value reads as off)."""
-        stored = await self.get(
-            ctx,
-            LOCAL_LLM_PATCH_RESTORE_CHECKPOINT_KEY,
-            LOCAL_LLM_PATCH_RESTORE_CHECKPOINT_DEFAULT,
-        )
-        return stored is True
-
-    async def llm_kv_prefix_budget_gb(self, ctx: SessionContext) -> int:
-        """The prompt cache's disk allowance in GiB. Defaults to 100; a stored value outside
-        1..500 is ignored rather than trusted, because this number bounds a delete loop."""
-        stored = await self.get(ctx, LLM_KV_PREFIX_BUDGET_GB_KEY, LLM_KV_PREFIX_BUDGET_GB_DEFAULT)
-        if isinstance(stored, int) and not isinstance(stored, bool) and 1 <= stored <= 500:
-            return stored
-        return LLM_KV_PREFIX_BUDGET_GB_DEFAULT
-
-    async def llm_kv_conversation_cache(self, ctx: SessionContext) -> bool:
-        """Whether conversation files are saved and restored. Defaults ON when unset; a stored
-        value that is not a boolean reads as OFF — this gates writing chat state to disk, so
-        junk must never turn it on."""
-        stored = await self.get(
-            ctx, LLM_KV_CONVERSATION_CACHE_KEY, LLM_KV_CONVERSATION_CACHE_DEFAULT
-        )
-        return stored is True
-
-    async def llm_slot_idle_timeout_min(self, ctx: SessionContext) -> int:
-        """The conversation-slot idle timeout in minutes. A stored value outside its bounds
-        reads as the default: it drives an erase loop, so junk must not make it fire early."""
-        stored = await self.get(
-            ctx, LLM_SLOT_IDLE_TIMEOUT_MIN_KEY, LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT
-        )
-        if (
-            isinstance(stored, int)
-            and not isinstance(stored, bool)
-            and LLM_SLOT_IDLE_TIMEOUT_MIN_MIN <= stored <= LLM_SLOT_IDLE_TIMEOUT_MIN_MAX
-        ):
-            return stored
-        return LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT
 
     async def image_keep_warm_s(self, ctx: SessionContext) -> int:
         """Seconds the image model stays loaded after a render (-1 = until freed). A stored
@@ -1615,11 +1505,6 @@ class SqlSettingsStore:
         stored = json.loads(raw)
         return frozenset(v for v in stored if isinstance(v, str))
 
-    async def set_llm_slot_idle_timeout_min(self, ctx: SessionContext, minutes: int) -> int:
-        """Store the timeout. Bounds are the API's job, as everywhere else here."""
-        await self.upsert(ctx, LLM_SLOT_IDLE_TIMEOUT_MIN_KEY, minutes)
-        return minutes
-
     async def llm_compact_override(self, ctx: SessionContext) -> CompactOverride:
         """The owner's compaction levels; one unset or out of bounds keeps its default."""
 
@@ -1641,47 +1526,6 @@ class SqlSettingsStore:
     async def set_llm_compact_level(self, ctx: SessionContext, key: str, tokens: int) -> None:
         """Store one level; 0 puts the default back. Bounds are the API's job."""
         await self.upsert(ctx, key, tokens)
-
-    async def llm_kv_conversation_excluded(self, ctx: SessionContext) -> frozenset[str]:
-        """Sessions that may never reach disk (`LLM_KV_CONVERSATION_EXCLUDED_KEY`). A stored value
-        that is not a list of strings, or a full list, reads as EVERY session excluded — the
-        caller reads "*" in the result as that."""
-        stored = await self.get(ctx, LLM_KV_CONVERSATION_EXCLUDED_KEY, [])
-        if not isinstance(stored, list) or not all(isinstance(s, str) for s in stored):
-            return frozenset({"*"})
-        if len(stored) >= LLM_KV_CONVERSATION_EXCLUDED_MAX:
-            return frozenset({"*"})
-        return frozenset(stored)
-
-    async def exclude_llm_kv_conversation(self, ctx: SessionContext, session_id: str) -> None:
-        """Mark a session as never-on-disk, in ONE statement: concurrent re-scopes must never
-        drop each other's entry (a lost exclusion is a domain-firewall escape). Idempotent. A
-        stored value that is not an array is left alone — it already reads as everything
-        excluded — and at the bound the list stops growing, reading the same way
-        (`llm_kv_conversation_excluded`)."""
-        async with scoped_session(self._maker, ctx) as session:
-            await session.execute(
-                text(
-                    "INSERT INTO app.settings (key, value)"
-                    " VALUES (:key, jsonb_build_array(cast(:sid AS text)))"
-                    " ON CONFLICT (key) DO UPDATE SET value = CASE"
-                    "  WHEN jsonb_typeof(app.settings.value) <> 'array' THEN app.settings.value"
-                    "  WHEN app.settings.value @> jsonb_build_array(cast(:sid AS text))"
-                    "   THEN app.settings.value"
-                    "  WHEN jsonb_array_length(app.settings.value) >= :cap THEN app.settings.value"
-                    "  ELSE app.settings.value || jsonb_build_array(cast(:sid AS text))"
-                    " END, updated_at = now()"
-                ),
-                {
-                    "key": LLM_KV_CONVERSATION_EXCLUDED_KEY,
-                    "sid": session_id,
-                    "cap": LLM_KV_CONVERSATION_EXCLUDED_MAX,
-                },
-            )
-
-    async def set_llm_kv_conversation_cache(self, ctx: SessionContext, on: bool) -> bool:
-        await self.upsert(ctx, LLM_KV_CONVERSATION_CACHE_KEY, on)
-        return on
 
     async def coder_settings(self, ctx: SessionContext) -> CoderSettings:
         async with scoped_session(self._maker, ctx) as session:
@@ -1732,11 +1576,6 @@ class SqlSettingsStore:
                     ),
                     {"key": key, "value": json.dumps(value)},
                 )
-
-    async def set_llm_kv_prefix_budget_gb(self, ctx: SessionContext, gb: int) -> int:
-        """Store the allowance. Bounds are the API's job, as everywhere else here."""
-        await self.upsert(ctx, LLM_KV_PREFIX_BUDGET_GB_KEY, gb)
-        return gb
 
     async def pronunciation_lexicon(self, ctx: SessionContext) -> dict[str, str]:
         """The owner's read-aloud respelling map {word: "say it like"}, sanitized (see
@@ -2151,11 +1990,10 @@ class SqlSettingsStore:
         """The engine actually up, which every load, list and re-stamp keys off; absent or
         malformed reads as the default.
 
-        Refreshes this process's Flash-model selection and K/V types on the way (`local_catalog
-        .set_flash_selection`): every reader of the effective engine — the `ActiveEngine`
+        Refreshes this process's model selection and K/V types on the way (`local_catalog
+        .set_gufo_selection`): every reader of the effective engine — the `ActiveEngine`
         caches, the settings routes, the switch — then also routes by the model that engine
         serves, and the two facts can never be read apart."""
-        local_catalog.set_flash_selection(await self.llm_local_flash_model(ctx))
         local_catalog.set_gufo_selection(await self.llm_local_gufo_model(ctx))
         # The K/V types price the pool, so every reader that routes by the engine prices by
         # the same types (`local_catalog.set_kv_type_selection`).
@@ -2183,23 +2021,6 @@ class SqlSettingsStore:
         invalidate_engine_cache()
         return clean
 
-    async def llm_local_flash_model(self, ctx: SessionContext) -> str:
-        """The catalog id the Pooled engine serves; an absent or unknown value reads as the
-        first flash-engine entry (Flash-Next)."""
-        raw = await self.get(ctx, LLM_LOCAL_FLASH_MODEL_KEY, None)
-        model = local_catalog.flash_model(raw if isinstance(raw, str) else "")
-        return model.id if model is not None else ""
-
-    async def set_llm_local_flash_model(self, ctx: SessionContext, model_id: str) -> str:
-        model = local_catalog.flash_model(model_id)
-        if model is None or model.id != model_id:
-            raise ValueError(f"{model_id!r} is not a Pooled-engine model")
-        await self.upsert(ctx, LLM_LOCAL_FLASH_MODEL_KEY, model.id)
-        # This process routes by it at once; others catch up with their engine cache's TTL.
-        local_catalog.set_flash_selection(model.id)
-        invalidate_engine_cache()
-        return model.id
-
     async def llm_local_gufo_model(self, ctx: SessionContext) -> str:
         """The catalog id the Gufo engine serves; an absent or unknown value reads as its first
         entry."""
@@ -2216,23 +2037,14 @@ class SqlSettingsStore:
         invalidate_engine_cache()
         return model.id
 
-    async def llm_local_engine_model(self, ctx: SessionContext, engine: Engine) -> str | None:
-        """The selected model of a sole-model engine (`llm_local_flash_model`,
-        `llm_local_gufo_model`); None for the standard gateway, which serves a roster."""
-        if engine == GUFO:
-            return await self.llm_local_gufo_model(ctx)
-        if engine == FLASH_NEXT:
-            return await self.llm_local_flash_model(ctx)
-        return None
+    async def llm_local_engine_model(self, ctx: SessionContext, engine: Engine) -> str:
+        """The selected model of the engine (`llm_local_gufo_model`)."""
+        return await self.llm_local_gufo_model(ctx)
 
     async def set_llm_local_engine_model(
         self, ctx: SessionContext, engine: Engine, model_id: str
     ) -> str:
-        if engine == GUFO:
-            return await self.set_llm_local_gufo_model(ctx, model_id)
-        if engine == FLASH_NEXT:
-            return await self.set_llm_local_flash_model(ctx, model_id)
-        raise ValueError(f"the {engine} engine serves a roster, not one model")
+        return await self.set_llm_local_gufo_model(ctx, model_id)
 
     async def llm_local_engine_effective_meta(self, ctx: SessionContext) -> dict[str, Any]:
         """`{"since": iso | None, "reason": str | None}` for the effective engine."""

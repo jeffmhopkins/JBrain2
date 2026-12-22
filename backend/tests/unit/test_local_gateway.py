@@ -19,8 +19,6 @@ from jbrain.llm.local_gateway import (
     _parse_running,
 )
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
-
 
 async def _resolved(value: set[str]) -> set[str]:
     """`running()` as a coroutine, for the tests that stub residency."""
@@ -242,12 +240,14 @@ async def test_the_sweeper_fires_on_cache_GROWTH_before_the_interval_elapses(
     able to fire the sweep on its own, well before the clock would."""
     dropped: list[str] = []
     monkeypatch.setattr(
-        local_weights, "drop_weights_page_cache", lambda _d, mid: dropped.append(mid) or 1.0
+        local_weights,
+        "drop_weights_page_cache_except_mapped",
+        lambda _d, mid: dropped.append(mid) or 1.0,
     )
     # Cache jumps a full GiB immediately; the 2 s interval is nowhere near elapsed.
     readings = iter([0.0, 0.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0])
     monkeypatch.setattr(host_metrics, "read_page_cache_gb", lambda: next(readings, 9.0))
-    model = local_catalog.get("gpt-oss-120b")
+    model = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
     assert model is not None
     gw = LocalGatewayClient(
         "http://gw:8080/v1",
@@ -274,12 +274,14 @@ async def test_the_size_trigger_measures_growth_since_the_last_DROP_not_the_last
     transient it exists to bound grows by ~3x. Nothing else here would notice."""
     dropped: list[str] = []
     monkeypatch.setattr(
-        local_weights, "drop_weights_page_cache", lambda _d, mid: dropped.append(mid) or 1.0
+        local_weights,
+        "drop_weights_page_cache_except_mapped",
+        lambda _d, mid: dropped.append(mid) or 1.0,
     )
     # 0.4 GiB per poll: never a GiB in one step, past a GiB by the third.
     readings = iter([0.0, 0.4, 0.8, 1.2, 1.6, 2.0, 2.4, 2.8])
     monkeypatch.setattr(host_metrics, "read_page_cache_gb", lambda: next(readings, 3.0))
-    model = local_catalog.get("gpt-oss-120b")
+    model = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
     assert model is not None
     gw = LocalGatewayClient(
         "http://gw:8080/v1",
@@ -309,7 +311,7 @@ async def test_the_load_fraction_counts_what_went_PAST_the_cache_not_what_sits_i
     async def on_progress(value: float) -> None:
         published.append(value)
 
-    model = local_catalog.get("gpt-oss-120b")
+    model = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
     assert model is not None
     gw = LocalGatewayClient(
         "http://gw:8080/v1",
@@ -342,7 +344,7 @@ async def test_the_load_fraction_is_absent_when_the_catalog_cannot_size_the_mode
     async def on_progress(value: float) -> None:
         published.append(value)
 
-    model = local_catalog.get("gpt-oss-120b")
+    model = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
     assert model is not None
     gw = LocalGatewayClient(
         "http://gw:8080/v1",
@@ -457,7 +459,7 @@ async def test_the_sweeper_is_a_no_op_without_a_weights_mount() -> None:
     gw = LocalGatewayClient(
         "http://gw:8080/v1", transport=httpx.MockTransport(lambda r: httpx.Response(200, json={}))
     )
-    model = local_catalog.get("gpt-oss-120b")
+    model = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
     assert model is not None
     await asyncio.wait_for(gw._sweep_page_cache_during_load(model), timeout=1.0)
 
@@ -467,15 +469,17 @@ async def test_a_model_that_appears_without_us_gets_its_cache_dropped(
 ) -> None:
     """llama-swap loads on REQUEST, so most loads never call `load()`.
 
-    MEASURED: during one sweep the app's own turns swapped gpt-oss-120b in repeatedly and
+    MEASURED: during one sweep the app's own turns swapped a model in repeatedly and
     `Cached` went 2.36 -> 47.83 GiB with `MemFree` at 8.07 on a 121 GiB box — the exact
     double-residency that livelocked this host — with no `weights_cache_*` line, because no
     load we knew about had happened. `running()` is the one poll that sees those arrivals."""
     dropped: list[str] = []
     monkeypatch.setattr(
-        local_weights, "drop_weights_page_cache", lambda _d, mid: dropped.append(mid) or 1.0
+        local_weights,
+        "drop_weights_page_cache_except_mapped",
+        lambda _d, mid: dropped.append(mid) or 1.0,
     )
-    model = local_catalog.get("gpt-oss-120b")
+    model = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
     assert model is not None
     gw = LocalGatewayClient(
         "http://gw:8080/v1",
@@ -485,9 +489,12 @@ async def test_a_model_that_appears_without_us_gets_its_cache_dropped(
         models_dir=str(tmp_path),
     )
     assert await gw.running() == {model.served_model}
+    # A file-backed model's range-aware drop runs off the event loop.
+    await asyncio.gather(*gw._background_drops)
     assert dropped == [model.id], "a request-driven load left its weights in the page cache"
     # Only on the TRANSITION: a steady poll must not re-sweep every tick.
     await gw.running()
+    await asyncio.gather(*gw._background_drops)
     assert dropped == [model.id]
 
 
@@ -497,9 +504,11 @@ async def test_a_model_we_loaded_ourselves_is_not_dropped_twice(
     """`load()` already dropped it; a poll that dropped it again would be pure waste."""
     dropped: list[str] = []
     monkeypatch.setattr(
-        local_weights, "drop_weights_page_cache", lambda _d, mid: dropped.append(mid) or 1.0
+        local_weights,
+        "drop_weights_page_cache_except_mapped",
+        lambda _d, mid: dropped.append(mid) or 1.0,
     )
-    model = local_catalog.get("gpt-oss-120b")
+    model = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
     assert model is not None
     gw = LocalGatewayClient(
         "http://gw:8080/v1",
@@ -587,7 +596,7 @@ async def test_a_config_reload_that_kills_a_bystander_is_recorded(
         recorded.append((kind, subject, detail))
 
     monkeypatch.setattr(local_gateway.box_events, "record", _record)
-    resident = {"gpt-oss-120b"}  # a bystander, resident before the edited model is loaded
+    resident = {"qwen4-35b-a3b-q8e-gufo"}  # a bystander, resident before the edited model is loaded
 
     def handle(req: httpx.Request) -> httpx.Response:
         if req.url.path == "/running":
@@ -602,14 +611,16 @@ async def test_a_config_reload_that_kills_a_bystander_is_recorded(
         transport=httpx.MockTransport(handle),
         config_regen=regen,
     )
-    await client.load("qwen3-vl-30b-a3b")
+    await client.load("qwen3.8-flash-next-gufo")
     evictions = [(subject, detail) for kind, subject, detail in recorded if kind == "model_unload"]
-    assert [s for s, _ in evictions] == ["gpt-oss-120b"], (
+    assert [s for s, _ in evictions] == ["qwen4-35b-a3b-q8e-gufo"], (
         f"the bystander's death went unrecorded: {recorded}"
     )
     # The reason has to NAME the load that caused it, by CATALOG id (what the operator sees in
     # the PWA), or the vitals row is as mysterious as the silence it replaced.
-    assert evictions[0][1] == "the gateway reloaded to apply changed settings for qwen3-vl-30b"
+    assert evictions[0][1] == (
+        f"the gateway reloaded to apply changed settings for {local_catalog.GUFO_FLASH_NEXT_ID}"
+    )
 
 
 async def test_a_casualty_still_being_killed_is_recorded_as_one(
@@ -786,12 +797,12 @@ async def test_a_genuinely_unannounced_load_is_still_reported(
     )
     gw = _client(lambda r: httpx.Response(200, json={}))
     gw._models_dir = str(tmp_path)  # type: ignore[attr-defined]
-    gw._seen_resident = {"qwen3.5-4b"}  # type: ignore[attr-defined]
+    gw._seen_resident = {"qwen3.8-flash-next-gufo"}  # type: ignore[attr-defined]
     gw._polled = True  # not this client's first poll  # type: ignore[attr-defined]
 
-    gw._drop_cache_for_unannounced({"qwen3.5-4b", "gpt-oss-120b"})
+    gw._drop_cache_for_unannounced({"qwen3.8-flash-next-gufo", "qwen4-35b-a3b-q8e-gufo"})
     hits = [e for e in seen if e["event"] == "local_gateway.unannounced_load"]
-    assert len(hits) == 1 and hits[0]["model"] == "gpt-oss-120b"
+    assert len(hits) == 1 and hits[0]["model"] == "qwen4-35b-a3b-q8e-gufo"
     assert hits[0]["first_poll"] is False
     assert hits[0]["client"], "no client identity — a cross-process sighting reads as a bypass"
 
@@ -800,7 +811,7 @@ async def test_a_fresh_clients_first_poll_is_marked_as_such(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A new client reports every already-resident model, because `_seen_resident` starts
-    empty. MEASURED: the worker logged gpt-oss-120b and qwen3.8-27b-q4 at the same millisecond
+    empty. MEASURED: the worker logged two models at the same millisecond
     (21:41:23.348/.349) — both loaded by the api minutes earlier. Unavoidable and harmless,
     but it must be DISTINGUISHABLE from a load that appeared while the client was watching."""
     seen: list[dict[str, object]] = []
@@ -812,7 +823,7 @@ async def test_a_fresh_clients_first_poll_is_marked_as_such(
     gw = _client(lambda r: httpx.Response(200, json={}))
     gw._models_dir = str(tmp_path)  # type: ignore[attr-defined]
 
-    gw._drop_cache_for_unannounced({"gpt-oss-120b"})  # the very first poll
+    gw._drop_cache_for_unannounced({"qwen4-35b-a3b-q8e-gufo"})  # the very first poll
     hits = [e for e in seen if e["event"] == "local_gateway.unannounced_load"]
     assert hits and hits[0]["first_poll"] is True
 
@@ -962,9 +973,11 @@ async def test_an_idle_box_does_not_disguise_a_bypass_as_a_first_poll(
     gw._drop_cache_for_unannounced(set())  # first poll of an EMPTY box — nothing to report
     assert not [e for e in seen if e["event"] == "local_gateway.unannounced_load"]
 
-    gw._drop_cache_for_unannounced({"gpt-oss-120b"})  # now something loads behind our back
+    gw._drop_cache_for_unannounced(
+        {"qwen4-35b-a3b-q8e-gufo"}
+    )  # now something loads behind our back
     hits = [e for e in seen if e["event"] == "local_gateway.unannounced_load"]
-    assert len(hits) == 1 and hits[0]["model"] == "gpt-oss-120b"
+    assert len(hits) == 1 and hits[0]["model"] == "qwen4-35b-a3b-q8e-gufo"
     assert hits[0]["first_poll"] is False, "a real bypass was labeled a first-poll artifact"
 
 
@@ -1024,7 +1037,7 @@ class _RefusingLedger:
 
 
 def _catalog_model() -> local_catalog.LocalModel:
-    model = local_catalog.get("gpt-oss-120b")
+    model = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
     assert model is not None
     return model
 
@@ -1070,10 +1083,9 @@ async def test_an_admitted_charge_runs_the_body_and_does_not_raise() -> None:
 
     gw = _client(lambda r: httpx.Response(200, json={"running": []}))
     gw._reservations = _AdmittingLedger()  # type: ignore[assignment]
-    # NOT gpt-oss: its host and device declarations are numerically EQUAL (no checkpoint, no
-    # CACHE_RAM), so swapping the two columns is undetectable against it. This model carries a
-    # host-only checkpoint term, which makes the two numbers actually discriminate.
-    model = local_catalog.get("qwen3.8-27b-q4")
+    # Qwen4 books a host-only RAM prompt cache, so its host and device declarations differ and
+    # a swap of the two columns is detectable.
+    model = local_catalog.get(local_catalog.GUFO_QWEN4_ID)
     assert model is not None
     expected = local_catalog.declared_gb(model, 32768, slots=1)
 
@@ -1109,33 +1121,6 @@ async def test_a_model_absent_from_the_catalog_is_not_charged_at_all() -> None:
     assert touched is False
 
 
-async def test_slot_save_and_restore_speak_llama_servers_exact_dialect() -> None:
-    """The kv-prefix store's verification hangs off these two calls, so the wire shape is
-    the contract: POST through llama-swap's upstream passthrough, the action as a query
-    param, the filename in the JSON body — and a non-resident model refused before any of
-    it, because reaching the passthrough makes llama-swap LOAD outside residency."""
-    seen: list[tuple[str, str, bytes]] = []
-
-    def handle(req: httpx.Request) -> httpx.Response:
-        if req.url.path == "/running":
-            return httpx.Response(200, json={"running": [{"model": "gpt-oss-120b"}]})
-        seen.append((req.method, str(req.url), req.content))
-        if "action=save" in str(req.url):
-            return httpx.Response(200, json={"id_slot": 1, "n_saved": 28757})
-        return httpx.Response(200, json={"id_slot": 0, "n_restored": 28757})
-
-    gw = _client(handle)
-    saved = await gw.save_slot("gpt-oss-120b", 1, "abc.kvslot")
-    restored = await gw.restore_slot("gpt-oss-120b", 0, "abc.kvslot")
-    assert saved["n_saved"] == 28757 and restored["n_restored"] == 28757
-    assert seen[0][0] == "POST" and "/upstream/gpt-oss-120b/slots/1?action=save" in seen[0][1]
-    assert b'"filename"' in seen[0][2] and b"abc.kvslot" in seen[0][2]
-    assert "/upstream/gpt-oss-120b/slots/0?action=restore" in seen[1][1]
-
-    with pytest.raises(LocalGatewayError):
-        await gw.save_slot("not-resident-model", 0, "abc.kvslot")
-
-
 async def test_load_warms_with_the_turns_reasoning_encoding() -> None:
     # The effort lands in the prompt's LEADING tokens (gpt-oss's harmony template writes a
     # literal "Reasoning: <level>" header), so a warm that omits it primes a prefix no real
@@ -1164,129 +1149,12 @@ async def test_load_translates_a_hybrids_reasoning_like_a_real_turn() -> None:
             body.update(json.loads(req.content))
         return httpx.Response(200, json={"choices": [{"message": {"content": ""}}]})
 
-    await _client(handle).load("qwen3.8-27b-q4", warm_system="PERSONA", warm_reasoning_effort="low")
+    await _client(handle).load(
+        "qwen3.8-flash-next-gufo", warm_system="PERSONA", warm_reasoning_effort="low"
+    )
     kwargs = body.get("chat_template_kwargs")
     assert isinstance(kwargs, dict) and kwargs["enable_thinking"] is True
     assert "reasoning_effort" not in body, "a hybrid must not carry the top-level field"
-
-
-async def test_before_warm_runs_before_the_warm_request() -> None:
-    # The hook is the KV restore: it must land BEFORE the warm's completion request, or on
-    # a single-slot server the warm's prefill clobbers the freshly restored cache instead
-    # of cache-hitting it.
-    order: list[str] = []
-
-    def handle(req: httpx.Request) -> httpx.Response:
-        if req.method == "POST":
-            order.append("warm_request")
-        return httpx.Response(200, json={"choices": [{"message": {"content": ""}}]})
-
-    async def restore() -> bool:
-        order.append("restore")
-        return True
-
-    await _client(handle).load("gpt-oss-120b", warm_system="P", before_warm=restore)
-    assert order == ["restore", "warm_request"]
-
-
-async def test_a_failing_before_warm_never_fails_the_load() -> None:
-    async def broken() -> bool:
-        raise RuntimeError("disk layer down")
-
-    def handle(req: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"choices": [{"message": {"content": ""}}]})
-
-    await _client(handle).load("gpt-oss-120b", warm_system="P", before_warm=broken)
-
-
-async def test_after_warm_receives_the_warms_prompt_size() -> None:
-    """The save hook fires exactly once, after a warm that returned, with the usage the
-    server reported — the caller keys its slot-save verification on that number."""
-    received: list[int] = []
-
-    def handle(req: httpx.Request) -> httpx.Response:
-        if req.method == "POST":
-            return httpx.Response(
-                200,
-                json={
-                    "choices": [{"message": {"content": ""}}],
-                    "usage": {"prompt_tokens": 37142, "completion_tokens": 1},
-                },
-            )
-        return httpx.Response(200, json={})
-
-    async def _save(tokens: int) -> None:
-        received.append(tokens)
-
-    await _client(handle).load("qwen3-vl-30b-a3b", after_warm=_save)
-    assert received == [37142]
-
-
-async def test_after_warm_is_skipped_when_the_warm_fails() -> None:
-    """A warm that never returned proves nothing about the slot — saving it would be the
-    v1 mistake (persisting whatever happened to be there)."""
-    received: list[int] = []
-
-    def handle(req: httpx.Request) -> httpx.Response:
-        if req.method == "POST":
-            return httpx.Response(500)
-        return httpx.Response(200, json={})
-
-    async def _save(tokens: int) -> None:
-        received.append(tokens)
-
-    await _client(handle).load("qwen3-vl-30b-a3b", after_warm=_save)
-    assert received == []
-
-
-async def test_a_failing_after_warm_never_fails_the_load() -> None:
-    def handle(req: httpx.Request) -> httpx.Response:
-        if req.method == "POST":
-            return httpx.Response(
-                200,
-                json={
-                    "choices": [{"message": {"content": ""}}],
-                    "usage": {"prompt_tokens": 20000},
-                },
-            )
-        return httpx.Response(200, json={})
-
-    async def _save(tokens: int) -> None:
-        raise RuntimeError("disk full")
-
-    await _client(handle).load("qwen3-vl-30b-a3b", after_warm=_save)  # must not raise
-
-
-async def test_probe_completion_posts_the_raw_body_to_a_resident_model() -> None:
-    seen: list[tuple[str, bytes]] = []
-
-    def handle(req: httpx.Request) -> httpx.Response:
-        if req.url.path == "/running":
-            return httpx.Response(200, json={"running": [{"model": "m", "state": "ready"}]})
-        seen.append((req.url.path, req.content))
-        return httpx.Response(200, json={"timings": {"prompt_n": 3}})
-
-    got = await _client(handle).probe_completion("m", {"id_slot": 7, "n_probs": 10}, 900.0)
-    assert got == {"timings": {"prompt_n": 3}}
-    assert seen[0][0] == "/upstream/m/completion"
-    assert b'"id_slot":7' in seen[0][1].replace(b" ", b"")
-
-
-async def test_probe_completion_refuses_a_cold_model() -> None:
-    def handle(req: httpx.Request) -> httpx.Response:
-        assert req.url.path == "/running"
-        return httpx.Response(200, json={"running": []})
-
-    with pytest.raises(LocalGatewayError):
-        await _client(handle).probe_completion("m", {"id_slot": 7}, 900.0)
-
-
-async def test_probe_completion_refuses_an_unpinned_body() -> None:
-    def handle(req: httpx.Request) -> httpx.Response:
-        raise AssertionError("nothing may be sent")
-
-    with pytest.raises(LocalGatewayError, match="id_slot"):
-        await _client(handle).probe_completion("m", {"prompt": "x"}, 900.0)
 
 
 async def test_slots_if_ready_reads_a_ready_model_off_the_callers_snapshot() -> None:

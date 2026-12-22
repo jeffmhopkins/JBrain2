@@ -1,12 +1,6 @@
-"""The KV-slot disk layer's deploy guarantees, asserted on the compose file.
-
-`jbrain.llm.kv_prefix` has llama-server save the primed jerv prefix under
-`/models/.kvslots/<model>/` and the api prune stale files through its own mount of the
-same volume. Both sides were unit-tested to death and the first LIVE save still failed —
-`Read-only file system` — because the local-llm service mounts the weights read-only (as
-it should: the inference process must never be able to touch a weight file) and nothing
-asserted the one writable carve-out the feature depends on. That layer was the retired
-engines'; what stays is the read-only weights and the api's own read-write mount."""
+"""The models volume's deploy guarantees, asserted on the compose file: the engine reads the
+weights read-only, and the api, which installs them and writes the engine's config, mounts the
+same volume read-write."""
 
 from pathlib import Path
 
@@ -34,11 +28,11 @@ def test_the_engine_cannot_write_the_weights() -> None:
     )
 
 
-def test_the_api_can_prune_what_the_server_saves() -> None:
-    # The store's pruning and poison-file deletion run in the api against its own mount of
-    # the same volume; an :ro there would turn every delete into a silent suppressed no-op.
+def test_the_api_can_write_the_models_volume() -> None:
+    # Installs, removals and the config re-stamp run in the api against its own mount of the
+    # same volume; an :ro there would turn every write into a failure.
     volumes = _volumes("api")
     assert "./local-models:/data/local-models" in volumes, (
-        "the api must mount local-models READ-WRITE — it installs weights, writes "
-        "llama-swap.yaml, and prunes .kvslots files"
+        "the api must mount local-models READ-WRITE — it installs and removes weights and "
+        "writes the engine's llama-swap config"
     )

@@ -53,13 +53,9 @@ async def test_one_failing_chat_does_not_stop_the_rest_and_a_kept_one_is_not_cou
         [("a", "archive"), ("b", "delete"), ("c", "delete"), ("d", "delete")], broken="b"
     )
     repo.kept.add("d")
-    forgot: list[str] = []
 
-    async def forget(sid: str) -> None:
-        forgot.append(sid)
-
-    assert await sweep_chat_retention(repo, CTX, forget) == (1, 1)  # type: ignore[arg-type]
-    assert (repo.archived, repo.deleted, forgot) == (["a"], ["c"], ["c"])
+    assert await sweep_chat_retention(repo, CTX) == (1, 1)  # type: ignore[arg-type]
+    assert (repo.archived, repo.deleted) == (["a"], ["c"])
 
 
 async def test_the_loop_outlives_a_failed_pass(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -97,7 +93,7 @@ async def test_kept_copies_leave_with_a_chat_that_stays_and_stay_with_one_that_w
     repo.gone.add("gone")
     repo.broken = "broke"
     shelf = FakeKept()
-    await sweep_chat_retention(repo, CTX, None, shelf)  # type: ignore[arg-type]
+    await sweep_chat_retention(repo, CTX, kept=shelf)  # type: ignore[arg-type]
     # The chat kept meanwhile and the failed delete both stayed: no strays. The one deleted by
     # hand meanwhile is gone, and its copy is all that's left of it.
     assert set(shelf.shelf.values()) == {"gone", "ok"}
@@ -124,6 +120,6 @@ async def test_the_sweep_takes_a_deleted_chats_media_and_spares_one_that_stayed(
     repo = FakeRepo([("a", "archive"), ("kept", "delete"), ("gone", "delete")])
     repo.kept.add("kept")
     media = FakeMedia(repo)
-    await sweep_chat_retention(repo, CTX, None, None, media)  # type: ignore[arg-type]
+    await sweep_chat_retention(repo, CTX, media=media)  # type: ignore[arg-type]
     assert media.planned == ["kept", "gone"]
     assert media.applied == ["img-gone"]

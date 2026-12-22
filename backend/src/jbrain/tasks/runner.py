@@ -156,11 +156,6 @@ class LoopTurnExecutor:
         # continuation sends a tool array three entries longer than the primed prefix — and
         # because the array is alphabetical, `canvas` sorts fourth, so the divergence lands
         # ~40 tokens into a ~21k-token tool block and re-prefills essentially all of it.
-        # Worse than the one turn's cost: the diverged ~30k prompt then satisfies
-        # `KvPrefixStore`'s prefix-sized guard, so the store declines to restore the real
-        # prefix, while the keeper's memo still reads primed and declines to re-prime it. The
-        # correct prefix is then absent from RAM and unrestorable from disk until an eviction
-        # or a restart, and the owner's next chat turn pays the full prefill.
         canvas_hidden = await canvas_hidden_tools(self.router, None, profile.tools or frozenset())
         loop = AgentLoop(
             self.router,

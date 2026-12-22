@@ -762,10 +762,11 @@ sub-agent; the fast-loop plan makes it a generic tool a local model finishes in 
 2026-12-21 call to keep Gufo as the only on-box LLM engine, serving Qwen4-35B-A3B (Q4 + Q8 engram, Q8)
 and Qwen3.8-Flash-Next (Q4, Q4 + Q8 engram). W1 shipped: the Standard (`local-llm`) and Pooled
 (`flash-next`) engines are removed with their llama.cpp builds, the perplexity job and the small
-Qwen3.5 models; Ops → Update removes their leftovers; there is no fallback engine. W2 deletes the
-llama.cpp-only code left behind. It supersedes the Pooled engine's plans, now archived
+Qwen3.5 models; Ops → Update removes their leftovers; there is no fallback engine. W2 deleted
+the llama.cpp-only code left behind (slot pinning, the slot-file prompt cache, llama-server
+rendering); W3 removes the update compatibility shims and the dead branches. It supersedes the Pooled engine's plans, now archived
 (`docs/archive/FLASH_NEXT_ENGINE_PLAN.md`, `docs/archive/FLASH_ENGINE_QWEN4_MTP_PLAN.md`); their
-open waves were dropped with the engine.
+open waves were dropped with the engine, as were `docs/plans/WARM_SLOT_POOL_PLAN.md`'s.
 
 **In progress:** Tool catalog (build plan: `docs/plans/TOOL_CATALOG_PLAN.md`) — a scalable tool
 surface for jerv's growing tool count: DISCOVERY (compact menu) split from INVOCATION-SCHEMA

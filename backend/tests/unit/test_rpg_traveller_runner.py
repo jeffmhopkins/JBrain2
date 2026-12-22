@@ -24,8 +24,6 @@ from tests.unit.test_rpg_runner import AT, CTX, FakeStore, call, settle, turn
 from tests.unit.test_rpg_traveller_pack import text as pack_text
 from tests.unit.test_rpg_traveller_play import traveller
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
 MINUTE = timedelta(minutes=1)
 
 SETTING = {
@@ -858,9 +856,13 @@ async def test_a_crewmate_spoken_to_answers_and_the_move_still_waits_on_the_refe
     assert reply["seat"] == "s2" and reply["reply_to"] == "s1"
     assert reply["text"] == "Watching. Make it quick."
     answered = next(c for c in llm.calls if "just spoke to you" in c["messages"][0].text)
-    asked = next(c for c in llm.calls if c.get("chat_key") == f"rpg-seat-{number}-s1")
-    assert answered["chat_key"] == f"rpg-seat-{number}-s2"
-    # The same system and tools as a seat turn, so the seat's warm slot reuses its prompt.
+    asked = next(
+        c
+        for c in llm.calls
+        if "referee of a Traveller game" not in c["system"]
+        and "just spoke to you" not in c["messages"][0].text
+    )
+    # The same system and tools as a seat turn, so the engine reuses the seat's prompt.
     assert [t.name for t in answered["tools"]] == ["declare"]
     assert answered["system"] == asked["system"]
     assert answered["effort_override"] == "low" and "Ines (s1) just spoke to you" in str(
@@ -926,7 +928,9 @@ class Thinker(Talky):
         got = await super().converse(task, **kw)
         who = "referee" if "referee of a Traveller game" in kw["system"] else "seat"
         usage = replace(got.usage, input_tokens=1200, cached_tokens=1000)
-        return replace(got, reasoning=f"{who} weighs it", usage=usage, model="qwen4-35b-a3b")
+        return replace(
+            got, reasoning=f"{who} weighs it", usage=usage, model="qwen4-35b-a3b-q8e-gufo"
+        )
 
 
 @pytest.mark.parametrize("show", [True, False])

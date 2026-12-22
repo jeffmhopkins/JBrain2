@@ -1,7 +1,7 @@
 """`/api/coder/llm/v1`: the Coder model route (CODER_SESSIONS_PLAN §3 steps 5 and 8, C1).
 
 A security path. Pinned here: the peer fence and token auth come first; refusals are counted
-for the smoke; admission (residency, exact sizing, pinned placement) runs before any header,
+for the smoke; admission (residency, exact sizing, the jcode cap) runs before any header,
 every transient refusal is `503 X-Coder-Hold: busy`; the swap lock is released when the
 UPSTREAM ends, whether the reader is slow or gone; and `timings` and the cached-token
 fields never reach the sandbox. Upstream, tokenizer and pool reads are faked; no network.
@@ -25,26 +25,21 @@ from fastapi.testclient import TestClient
 from jbrain.coder import llm_route, request_check
 from jbrain.coder.registry import CoderRegistry, CoderSession, SmokeHooks
 from jbrain.coder.request_check import canonical
-from jbrain.llm import engine as engines
 from jbrain.llm import gpu_guard, local_catalog
 from jbrain.llm.code_proxy import apply_replay
 from jbrain.llm.drain import LocalAdmissionClosedError
 from jbrain.llm.engine_effort import EngineEfforts
-from jbrain.llm.kv_pool_guard import KvPoolBusyError, KvPoolGuard
 from jbrain.llm.residency import ResidencyError
 from jbrain.llm.slot_roles import JCODE_ROLE
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
-MODEL = "qwen3.8-flash-next"
+MODEL = "qwen3.8-flash-next-gufo"
 TOKEN = "A" * 43
 GW = ("10.230.0.40", 51000)
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 URL = "/api/coder/llm/v1/chat/completions"
 MODELS = "/api/coder/llm/v1/models"
 SCHEMA = {"type": "object", "properties": {"command": {"type": "string"}}}
-# Read off the retired entry directly: the catalog gets it back only inside `legacy_models`.
-_POOL = local_catalog._FLASH_NEXT_TEMPLATE.kv_pool  # noqa: SLF001
+_POOL = local_catalog.pool_of(MODEL)
 assert _POOL is not None
 POOL = _POOL
 
@@ -59,25 +54,6 @@ class Residency:
         if isinstance(self.result, Exception):
             raise self.result
         return self.result
-
-
-def _slots(busy: bool = False) -> Any:
-    async def read(model: str) -> list[dict[str, object]]:
-        return [
-            {
-                "id": i,
-                "is_processing": busy and i != 0,
-                "n_prompt_tokens": 0 if not busy or i == 0 else 400_000,
-                "next_token": [{"n_remain": -1, "n_decoded": 1}],
-            }
-            for i in range(POOL.n_slots)
-        ]
-
-    return read
-
-
-async def _no_erase(model: str, slot: int) -> bool:
-    raise AssertionError("nothing to erase")
 
 
 class Upstream:
@@ -124,31 +100,11 @@ class Upstream:
         return None
 
 
-class Placer:
-    """The slot map's surface the route uses: a fixed slot, or an error, and the releases."""
-
-    def __init__(self, slot: int | None | Exception = 0) -> None:
-        self.slot = slot
-        self.placed: list[tuple[str, str, str | None, float]] = []
-        self.released: list[tuple[str, int]] = []
-
-    async def place(self, model: str, role: Any, key: str | None, *, wait_s: float) -> int | None:
-        self.placed.append((model, str(role), key, wait_s))
-        if isinstance(self.slot, Exception):
-            raise self.slot
-        return self.slot
-
-    async def release(self, model: str, slot: int) -> None:
-        self.released.append((model, slot))
-
-
 def _app(
     *,
-    placer: Placer | None | bool = True,
     residency: Residency | None = None,
     upstream: Upstream | None = None,
     tokens: int | Exception = 1000,
-    guard: KvPoolGuard | None | bool = True,
     hooks: SmokeHooks | None = None,
     lock: bool = True,
     url: str = "http://local-llm:8080/v1",
@@ -162,12 +118,6 @@ def _app(
     app.state.coder_registry = reg
     app.state.coder_tools = {"bash": canonical(SCHEMA)}
     app.state.residency = residency if residency is not None else Residency()
-    if guard is True:
-        guard = KvPoolGuard(_slots(), _no_erase)
-    app.state.kv_pool_guard = guard or None
-    if placer is True:
-        placer = Placer()
-    app.state.kv_prefix = placer or None
     if lock:
         app.state.jcode_llm_swap_lock = asyncio.Lock()
     up = upstream or Upstream([b'{"choices": []}'])
@@ -271,10 +221,7 @@ def test_a_streamed_completion_is_pinned_sized_and_scrubbed() -> None:
     assert "timings" not in r.text and "cached_tokens" not in r.text and "cache_n" not in r.text
     assert '"completion_tokens":5' in r.text and "data: [DONE]" in r.text
     sent = up.sent[0]
-    assert sent["id_slot"] == 0
-    placer = app.state.kv_prefix
-    assert placer.placed == [(MODEL, str(JCODE_ROLE), "coder:abcdefghijk", 0)]
-    assert placer.released == [(MODEL, 0)]
+    assert "id_slot" not in sent
     assert sent["max_tokens"] <= 32_768
     assert sent["stream_options"] == {"include_usage": True}
     assert "grammar" not in sent
@@ -290,7 +237,7 @@ def test_a_streamed_completion_is_pinned_sized_and_scrubbed() -> None:
     assert not app.state.jcode_llm_swap_lock.locked()
 
 
-def test_a_subagent_call_is_placed_on_its_own_key_and_its_usage_named() -> None:
+def test_a_subagent_calls_usage_is_named() -> None:
     usage = {"prompt_tokens": 70, "completion_tokens": 3}
     chunks = [b'data: {"choices":[],"usage":' + json.dumps(usage).encode() + b"}\n\n"]
     app, session, _ = _app(upstream=Upstream(chunks))
@@ -301,7 +248,6 @@ def test_a_subagent_call_is_placed_on_its_own_key_and_its_usage_named() -> None:
     }
     r = _client(app).post(URL, json=_body(stream=True), headers=headers)
     assert r.status_code == 200
-    assert app.state.kv_prefix.placed == [(MODEL, str(JCODE_ROLE), "coder:abcdefghijk:sub0", 0)]
     assert session.stats.usage[0]["child"] == "ses_child"
 
 
@@ -385,23 +331,9 @@ def test_a_failed_exact_count_is_busy_never_a_guess() -> None:
     assert up.sent == []
 
 
-def test_a_busy_pool_is_busy_at_once() -> None:
-    app, _, up = _app(guard=KvPoolGuard(_slots(busy=True), _no_erase))
-    _busy(app)
-    assert up.sent == []
-
-
-def test_an_unpinnable_call_is_busy_never_sent_unpinned() -> None:
-    async def wrong_layout(model: str) -> list[dict[str, object]]:
-        return [{"id": 0}]
-
-    app, _, up = _app(guard=KvPoolGuard(wrong_layout, _no_erase))
-    _busy(app)
-    assert up.sent == []
-
-
 def test_unwired_admission_is_busy() -> None:
-    app, _, _ = _app(guard=False)
+    app, _, _ = _app()
+    del app.state.residency
     _busy(app)
     app2, _, _ = _app(lock=False)
     r = _client(app2).post(URL, json=_body(), headers=AUTH)
@@ -539,7 +471,6 @@ async def test_a_client_leaving_before_the_first_chunk_frees_the_lock() -> None:
     disconnect.set()
     await task
     assert not lock.locked() and up.closed == 1
-    assert app.state.kv_pool_guard._pending == {}
 
 
 async def test_a_client_leaving_during_a_hold_never_takes_the_lock() -> None:
@@ -553,49 +484,6 @@ async def test_a_client_leaving_during_a_hold_never_takes_the_lock() -> None:
 
 
 # --- exact sizing against llama-server ----------------------------------------------------
-
-
-async def test_exact_prompt_tokens_applies_the_template_then_tokenizes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seen: list[tuple[str, dict[str, Any]]] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        seen.append((request.url.path, body))
-        if request.url.path.endswith("/apply-template"):
-            return httpx.Response(200, json={"prompt": "<s>hi"})
-        return httpx.Response(200, json={"tokens": [1, 2, 3]})
-
-    real = httpx.AsyncClient
-    monkeypatch.setattr(
-        llm_route.httpx,
-        "AsyncClient",
-        lambda **k: real(transport=httpx.MockTransport(handler), **k),
-    )
-    payload = {"model": MODEL, "messages": [], "stream": True, "stream_options": {}}
-    assert await llm_route.exact_prompt_tokens("http://llm:8080/v1", MODEL, payload) == 3
-    assert seen[0] == (f"/upstream/{MODEL}/apply-template", {"model": MODEL, "messages": []})
-    assert seen[1][0] == f"/upstream/{MODEL}/tokenize"
-    assert seen[1][1]["content"] == "<s>hi"
-
-
-async def test_exact_prompt_tokens_refuses_a_malformed_answer(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/apply-template"):
-            return httpx.Response(200, json={"prompt": "x"})
-        return httpx.Response(200, json={"tokens": 5})
-
-    real = httpx.AsyncClient
-    monkeypatch.setattr(
-        llm_route.httpx,
-        "AsyncClient",
-        lambda **k: real(transport=httpx.MockTransport(handler), **k),
-    )
-    with pytest.raises(ValueError):
-        await llm_route.exact_prompt_tokens("http://llm:8080", MODEL, {})
 
 
 async def test_exact_prompt_tokens_on_gufo_asks_its_own_chat_count(
@@ -615,7 +503,6 @@ async def test_exact_prompt_tokens_on_gufo_asks_its_own_chat_count(
         "AsyncClient",
         lambda **k: real(transport=httpx.MockTransport(handler), **k),
     )
-    monkeypatch.setattr(llm_route.local_catalog, "engine_of", lambda m: engines.GUFO)
     payload = {"model": MODEL, "messages": [], "stream": True, "stream_options": {}}
     assert await llm_route.exact_prompt_tokens("http://llm:8080/v1", MODEL, payload) == 7
     assert seen == [
@@ -636,7 +523,6 @@ async def test_exact_prompt_tokens_on_gufo_refuses_a_malformed_count(
         "AsyncClient",
         lambda **k: real(transport=httpx.MockTransport(handler), **k),
     )
-    monkeypatch.setattr(llm_route.local_catalog, "engine_of", lambda m: engines.GUFO)
     with pytest.raises(ValueError):
         await llm_route.exact_prompt_tokens("http://llm:8080", MODEL, {})
 
@@ -677,29 +563,16 @@ def test_the_default_tokenizer_is_used_when_none_is_injected(
     assert up.sent
 
 
-# --- slot placement and failures before the head -------------------------------------------
+# --- failures before the head ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "placer",
-    [None, Placer(None), Placer(KvPoolBusyError("every slot is busy"))],
-    ids=["unwired", "unpinned", "busy"],
-)
-def test_no_slot_is_busy_and_nothing_is_sent(placer: Placer | None) -> None:
-    app, session, up = _app(placer=placer or False)
-    r = _client(app).post(URL, json=_body(), headers=AUTH)
-    assert r.status_code == 503 and r.headers["x-coder-hold"] == "busy"
-    assert up.sent == [] and session.stats.busy == 1
-    assert placer is None or placer.released == []
-
-
-def test_an_unreachable_upstream_is_busy_and_frees_the_slot() -> None:
+def test_an_unreachable_upstream_is_busy_and_frees_the_lock() -> None:
     up = Upstream([])
     up.enter_error = httpx.ConnectError("llama-swap is restarting")
     app, session, _ = _app(upstream=up)
     r = _client(app).post(URL, json=_body(), headers=AUTH)
     assert r.status_code == 503 and r.headers["x-coder-hold"] == "busy"
-    assert session.stats.busy == 1 and app.state.kv_prefix.released == [(MODEL, 0)]
+    assert session.stats.busy == 1
     assert not app.state.jcode_llm_swap_lock.locked()
 
 
@@ -709,7 +582,7 @@ def test_an_unexpected_failure_before_the_head_answers_502() -> None:
     app, _, _ = _app(upstream=up)
     r = _client(app).post(URL, json=_body(), headers=AUTH)
     assert r.status_code == 502 and r.json()["error"]["code"] == "upstream"
-    assert app.state.kv_prefix.released == [(MODEL, 0)]
+    assert not app.state.jcode_llm_swap_lock.locked()
 
 
 # --- C2: a session's token, from `coder_sandboxes` -------------------------------------------
@@ -1359,15 +1232,8 @@ async def test_an_unreachable_supervisor_is_504() -> None:
 # --- an engine that floats sessions (Gufo, GUFO_ENGINE_PLAN G2) ------------------------------
 
 
-def _floating(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(llm_route.local_catalog, "pins_slots", lambda m: False)
-
-
-def test_a_floating_engine_is_sent_unpinned_with_no_guard_or_placer(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _floating(monkeypatch)
-    app, _, up = _app(guard=False, placer=False)
+def test_a_floating_engine_is_sent_unpinned(monkeypatch: pytest.MonkeyPatch) -> None:
+    app, _, up = _app()
     r = _client(app).post(URL, json=_body(max_tokens=10**9, id_slot=3), headers=AUTH)
     assert r.status_code == 200
     sent = up.sent[0]
@@ -1377,8 +1243,7 @@ def test_a_floating_engine_is_sent_unpinned_with_no_guard_or_placer(
 
 
 def test_a_floating_engine_still_holds_the_jcode_cap(monkeypatch: pytest.MonkeyPatch) -> None:
-    _floating(monkeypatch)
-    app, _, up = _app(guard=False, placer=False, tokens=POOL.cap(JCODE_ROLE))
+    app, _, up = _app(tokens=POOL.cap(JCODE_ROLE))
     r = _client(app).post(URL, json=_body(), headers=AUTH)
     assert r.status_code == 400 and r.json()["error"]["code"] == "context_length"
     assert up.sent == []

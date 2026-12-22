@@ -284,9 +284,9 @@ def main(argv: list[str] | None = None) -> int:
         "set-local-engine-effective",
         help="record the on-box engine actually started (the api routes by it)",
     )
-    # A retired engine's name is still accepted, so an older update script cannot fail here;
-    # it is recorded as gufo (settings_store normalises every engine write).
-    p_eff.add_argument("engine", choices=list(llm_engine.ENGINES))
+    # Any name is accepted, a retired engine's too, so an older update script cannot fail
+    # here; it is recorded as gufo.
+    p_eff.add_argument("engine")
     p_eff.add_argument(
         "--reason", default=None, help="why this is not the desired engine (a fallback)"
     )

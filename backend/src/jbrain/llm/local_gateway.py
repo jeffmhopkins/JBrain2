@@ -54,12 +54,10 @@ from jbrain.llm import (
     local_catalog,
     local_weights,
     openai_compat,
-    pin_audit,
     prefill,
 )
 from jbrain.llm.admission import Outcome, Phase
 from jbrain.llm.ledger import ReservationLedger
-from jbrain.llm.slot_roles import PROBE_ROLE, WARM_ROLE, SlotRole, layout_matches
 
 log = structlog.get_logger()
 
@@ -202,10 +200,6 @@ class LocalGatewayClient:
         # load lifecycle and records what it WOULD have decided, and decides nothing. See
         # `_reservation`.
         self._reservations = reservations
-        # Where a direct request (a probe, a manual prime) is pinned on a pooled model: the
-        # api's slot map (`KvPrefixStore.peek_slot`), wired by `set_slot_picker`. None (the
-        # worker, tests): such requests go unpinned.
-        self._slot_picker: Callable[[str, SlotRole], int | None] | None = None
         # What /running last reported, name -> state, and the non-ready subset we have
         # already narrated. Cached so a caller can ask `state_of` without a second round
         # trip; see `_note_not_ready`.
@@ -586,10 +580,9 @@ class LocalGatewayClient:
     def _drop_mapped_residue(self, served_model: str) -> None:
         """After a memory-mapped model unloads, its page cache — the whole mapped GGUF, ~88 GiB
         for Flash-Next — is residue that `host_metrics.read_memory_gb` counts as used, and it
-        would block the next load's admission (e.g. the standard engine coming back after a
-        switch). A `--no-mmap` model's cache was already dropped at load, so only mapped
-        models need this. The 200 above means the process is gone, so nothing is serving
-        from these pages any more."""
+        would block the next load's admission (e.g. Gufo coming back on another model). Only a
+        file-backed model needs this. The 200 above means the process is gone, so nothing is
+        serving from these pages any more."""
         model = local_catalog.get_by_served(served_model)
         if model is None or not self._models_dir or not local_weights.serves_file_backed(model.id):
             return
@@ -657,7 +650,7 @@ class LocalGatewayClient:
                     await self._reservations.discharge_model(served)
 
     async def props(self, served_model: str) -> dict[str, object]:
-        """llama-server's own `/props` for one RESIDENT model — `build_info` (the ONLY build
+        """The engine's own `/props` for one RESIDENT model — `build_info` (the ONLY build
         identity available over HTTP), `total_slots`, and the resolved generation settings
         including the real `n_ctx`.
 
@@ -671,53 +664,15 @@ class LocalGatewayClient:
         body = await self._upstream_get(served_model, "props", "/props")
         return body if isinstance(body, dict) else {}
 
-    def set_slot_picker(self, picker: Callable[[str, SlotRole], int | None]) -> None:
-        self._slot_picker = picker
-
-    async def slot_for(self, served_model: str, role: SlotRole) -> int | None:
-        """The slot id a direct request for `role` should pin on `served_model` — the slot map's
-        pick for a keyless call of that role — or None to send it unpinned: the model has no
-        pool, no slot map is wired, or its LIVE layout is not the catalog's. A config
-        stamped before the pool (fewer slots) is live until the next re-stamp, and llama-server
-        WRAPS an `id_slot` past its slot count onto some other slot, silently evicting that
-        role's prefix — so a mismatch, or a layout that cannot be read, is never pinned.
-
-        The same layout rule as the router's pool guard (`slot_roles.layout_matches`), read
-        fresh each time and without the guard's last-good fallback: the probes and warms that
-        ask are rare, and one sent unpinned costs a prefix, not a turn."""
-        pool = local_catalog.slot_pool_of(served_model)
-        if pool is None or self._slot_picker is None:
-            return None
-        try:
-            live = await self.slots(served_model)
-        except LocalGatewayError as exc:
-            log.warning("llm.slot_read_failed", model=served_model, error=str(exc))
-            return None
-        if not layout_matches(pool, live):
-            log.warning(
-                "llm.slot_layout_mismatch",
-                model=served_model,
-                live_slots=len(live),
-                pool_slots=pool.n_slots,
-            )
-            return None
-        return self._slot_picker(served_model, role)
-
-    async def _pin_slot(self, body: dict[str, object], served_model: str, role: SlotRole) -> None:
-        """Pin a direct request to its role's slot. Unpinned, llama-server hands it the least
-        recently used idle slot, so a one-token probe would evict some role's prefix. A model
-        without a pool gets the body untouched."""
-        slot = await self.slot_for(served_model, role)
-        if slot is not None:
-            body["id_slot"] = slot
-        # A warm or a probe is no chat: it takes no room among the chats' checkpoints.
+    @staticmethod
+    def _off_the_chats_cache(body: dict[str, object], served_model: str) -> None:
+        """A warm or a probe is no chat: it takes no room among the chats' checkpoints."""
         model = local_catalog.get_by_served(served_model)
         if model is not None and model.engine == engines.GUFO:
             body["cache_ram"] = False
-        await pin_audit.check(served_model, payload=body)
 
     async def slots(self, served_model: str) -> list[dict[str, object]]:
-        """llama-server's `/slots` for one RESIDENT model — per-slot state, and on a
+        """The engine's `/slots` for one RESIDENT model — per-slot state, and on a
         speculative build the `speculative` object that says whether drafting is actually
         running. `/props`'s `speculative.types` CANNOT answer that (the server builds it from
         a `task_params` it never populates, so it reads "none" on every build); this can.
@@ -754,7 +709,7 @@ class LocalGatewayClient:
         return body if isinstance(body, list) else []
 
     async def metrics(self, served_model: str) -> str:
-        """llama-server's Prometheus `/metrics` for one RESIDENT model, as raw text.
+        """The engine's Prometheus `/metrics` for one RESIDENT model, as raw text.
 
         Carries the speculative-decoding counters — drafted vs accepted tokens — which are the
         only direct measure of whether MTP is earning its keep and whether `--spec-draft-n-max`
@@ -773,91 +728,6 @@ class LocalGatewayClient:
                 "it would make the gateway load the model outside the residency budget. Load "
                 "it first (which evicts to make room), then read."
             )
-
-    async def save_slot(self, served_model: str, slot_id: int, filename: str) -> dict:
-        """Ask llama-server to write one slot's KV state to `filename` under its
-        --slot-save-path. The response's `n_saved` is the caller's verification hook —
-        `jbrain.llm.kv_prefix` refuses to keep a file whose count does not exactly match
-        the prime it believes it captured (the v1 failure was trusting this blindly)."""
-        _require_slot_engine(served_model, "save")
-        body = await self._upstream_post(
-            served_model, "slots-save", f"/slots/{slot_id}?action=save", {"filename": filename}
-        )
-        return body if isinstance(body, dict) else {}
-
-    async def restore_slot(self, served_model: str, slot_id: int, filename: str) -> dict:
-        """Restore a saved KV state into one slot; `n_restored` verifies it. ~2 s for the
-        ~2 GiB jerv prefix off NVMe, against the ~60 s prefill it replaces."""
-        _require_slot_engine(served_model, "restore")
-        body = await self._upstream_post(
-            served_model,
-            "slots-restore",
-            f"/slots/{slot_id}?action=restore",
-            {"filename": filename},
-        )
-        return body if isinstance(body, dict) else {}
-
-    async def erase_slot(self, served_model: str, slot_id: int) -> bool:
-        """Clear one slot's KV (and recurrent state) so the pool guard can free cells in its
-        own order (jbrain.llm.kv_pool_guard). False when the server cannot erase at all —
-        llama-server answers 501 unless it was started with `--slot-save-path`, even though
-        an erase writes nothing there."""
-        _require_slot_engine(served_model, "erase")
-        await self._require_resident(served_model, "slots-erase")
-        await pin_audit.check(served_model, path=f"/slots/{slot_id}?action=erase")
-        try:
-            async with httpx.AsyncClient(
-                timeout=max(self._timeout, 180.0), transport=self._transport
-            ) as client:
-                resp = await client.post(
-                    f"{self._root}/upstream/{served_model}/slots/{slot_id}?action=erase",
-                    json={},
-                )
-            if resp.status_code == httpx.codes.NOT_IMPLEMENTED:
-                return False
-            resp.raise_for_status()
-        except httpx.HTTPError as exc:
-            raise LocalGatewayError(str(exc)) from exc
-        return True
-
-    async def probe_completion(
-        self, served_model: str, body: dict[str, object], read_timeout_s: float
-    ) -> dict[str, object]:
-        """A raw `/completion` on a RESIDENT model — the slot probe's one-token reads, which
-        need `n_probs` and an exact `id_slot` that no chat route sends. `timeout` covers the
-        probe's long prefill. The caller pins the slot itself — the probe's whole point is which
-        slot it reads — and an unpinned body is refused: llama-server's LRU pick would land it
-        on some role's prefix."""
-        if not isinstance(body.get("id_slot"), int):
-            raise LocalGatewayError("a probe completion must name its id_slot")
-        _require_slot_engine(served_model, "probe")
-        got = await self._upstream_post(
-            served_model, "completion", "/completion", body, read_timeout_s=read_timeout_s
-        )
-        return got if isinstance(got, dict) else {}
-
-    async def _upstream_post(
-        self,
-        served_model: str,
-        what: str,
-        path: str,
-        payload: dict,
-        *,
-        read_timeout_s: float | None = None,
-    ) -> object:
-        await self._require_resident(served_model, what)
-        await pin_audit.check(served_model, payload=payload, path=path)
-        try:
-            async with httpx.AsyncClient(
-                timeout=read_timeout_s or max(self._timeout, 180.0), transport=self._transport
-            ) as client:
-                resp = await client.post(
-                    f"{self._root}/upstream/{served_model}{path}", json=payload
-                )
-                resp.raise_for_status()
-                return resp.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            raise LocalGatewayError(str(exc)) from exc
 
     async def _upstream_get(self, served_model: str, what: str, path: str) -> object:
         await self._require_resident(served_model, what)
@@ -1043,11 +913,7 @@ class LocalGatewayClient:
                     if model_id in in_use
                     else local_weights.drop_weights_page_cache
                 )
-                for got in (
-                    weights(models_dir, model_id),
-                    local_weights.drop_kvslot_page_cache(models_dir, model_id),
-                ):
-                    total += got or 0.0
+                total += weights(models_dir, model_id) or 0.0
             return total
 
         cache_before = host_metrics.read_page_cache_gb()
@@ -1143,8 +1009,6 @@ class LocalGatewayClient:
         warm_system: str | None = None,
         warm_tools: list[dict[str, object]] | None = None,
         warm_reasoning_effort: str | None = None,
-        before_warm: Callable[[], Awaitable[object]] | None = None,
-        after_warm: Callable[[int], Awaitable[object]] | None = None,
     ) -> None:
         """Load `served_model` into memory AND warm it for inference. The health probe
         makes llama-swap load the model (request-driven; with --no-mmap the weights are
@@ -1237,8 +1101,6 @@ class LocalGatewayClient:
                             warm_system=warm_system,
                             warm_tools=warm_tools,
                             warm_reasoning_effort=warm_reasoning_effort,
-                            before_warm=before_warm,
-                            after_warm=after_warm,
                         )
                 finally:
                     self._loading_now = None
@@ -1295,8 +1157,6 @@ class LocalGatewayClient:
         warm_system: str | None = None,
         warm_tools: list[dict[str, object]] | None = None,
         warm_reasoning_effort: str | None = None,
-        before_warm: Callable[[], Awaitable[object]] | None = None,
-        after_warm: Callable[[int], Awaitable[object]] | None = None,
     ) -> None:
         """`load` minus its narration: the health probe that makes llama-swap read the
         weights, the device-memory guard around it, and the inference warm-up."""
@@ -1402,8 +1262,6 @@ class LocalGatewayClient:
                     system=warm_system,
                     tools=warm_tools,
                     reasoning_effort=warm_reasoning_effort,
-                    before_warm=before_warm,
-                    after_warm=after_warm,
                 )
             return
 
@@ -1432,8 +1290,6 @@ class LocalGatewayClient:
                 system=warm_system,
                 tools=warm_tools,
                 reasoning_effort=warm_reasoning_effort,
-                before_warm=before_warm,
-                after_warm=after_warm,
             )
             return
 
@@ -1477,8 +1333,6 @@ class LocalGatewayClient:
                 system=warm_system,
                 tools=warm_tools,
                 reasoning_effort=warm_reasoning_effort,
-                before_warm=before_warm,
-                after_warm=after_warm,
             )
 
         try:
@@ -1538,8 +1392,6 @@ class LocalGatewayClient:
         system: str | None = None,
         tools: list[dict[str, object]] | None = None,
         reasoning_effort: str | None = None,
-        before_warm: Callable[[], Awaitable[object]] | None = None,
-        after_warm: Callable[[int], Awaitable[object]] | None = None,
     ) -> None:
         """Exercise the inference path with one discarded token. Best-effort: the model is
         already loaded, so a warm-up failure is logged, not raised — it only means the
@@ -1563,18 +1415,8 @@ class LocalGatewayClient:
         estimate. The prefill fraction is measured against a guess at the token count, and
         that guess over-predicts here by about a third — the primed prefix is mostly tool
         schemas, and JSON tokenizes far denser than prose — so the bar used to stop at 0.84
-        and sit there. Worse, a restored slot skips the prefill entirely and published
-        nothing at all. Arriving here means the warm is DONE, however it got done, so the
+        and sit there. Arriving here means the warm is DONE, however it got done, so the
         honest reading is full."""
-        # A restore hook runs FIRST: with a saved KV slot on disk, putting it back before
-        # this request turns the prefill below into a cache hit — and the order matters on a
-        # single-slot server, where a full warm prefill would CLOBBER a restored cache
-        # instead of reusing it. Best-effort like everything else here.
-        if before_warm is not None:
-            try:
-                await before_warm()
-            except Exception:  # noqa: BLE001 — a failed restore just means a real prefill
-                log.warning("local_gateway.before_warm_failed", model=served_model, exc_info=True)
         messages: list[dict[str, str]] = []
         if system:
             messages.append({"role": "system", "content": system})
@@ -1587,9 +1429,7 @@ class LocalGatewayClient:
         }
         if tools:
             body["tools"] = tools
-        # A bare warm (no persona: a restore, a smoke load, an engine switch) is a probe, and in
-        # jerv's slot it would overwrite the persona prefix a later prime or restore put there.
-        await self._pin_slot(body, served_model, WARM_ROLE if system else PROBE_ROLE)
+        self._off_the_chats_cache(body, served_model)
         # The SAME reasoning encoding a real routed turn carries (openai_compat): the chat
         # template renders it into the prompt's leading tokens, so omitting it here primed a
         # DIFFERENT prefix from the one every turn actually sends — a warm that warmed
@@ -1604,7 +1444,6 @@ class LocalGatewayClient:
             # The rendered tool schemas are part of what gets prefilled, and on this box they
             # are the bulk of it — the primed prefix measured 27,787 tokens.
             prompt_chars += len(json.dumps(tools))
-        warm_prompt_tokens = 0
         try:
             async with (
                 prefill.watch(
@@ -1622,25 +1461,10 @@ class LocalGatewayClient:
                         f"{self._root}/upstream/{served_model}/v1/chat/completions", json=body
                     )
                     resp.raise_for_status()
-                    with contextlib.suppress(Exception):
-                        usage = resp.json().get("usage") or {}
-                        tokens = usage.get("prompt_tokens") or usage.get("input_tokens")
-                        if isinstance(tokens, int):
-                            warm_prompt_tokens = tokens
                 finally:
                     answered()
         except httpx.HTTPError as exc:
             log.info("local_gateway.warm_skipped", model=served_model, error=str(exc))
-        # A save hook runs LAST, only after a warm that actually returned: this is the one
-        # moment the slot provably holds exactly the primed prefix, so the caller can
-        # persist it to disk for the next load (a restored-then-hit warm reports the full
-        # prompt size too, and the save path dedupes by fingerprint — an LRU touch, not a
-        # rewrite). Best-effort like the restore hook.
-        if after_warm is not None and warm_prompt_tokens > 0:
-            try:
-                await after_warm(warm_prompt_tokens)
-            except Exception:  # noqa: BLE001 — a failed save just means the next load prefills
-                log.warning("local_gateway.after_warm_failed", model=served_model, exc_info=True)
         # Outside the `except`: a warm that FAILED still ends the load's wait, and leaving the
         # bar short on the way to a model that is nonetheless resident and serving would be a
         # worse lie than the failure it is reporting.
@@ -1648,14 +1472,12 @@ class LocalGatewayClient:
 
     async def tool_probe(self, served_model: str) -> None:
         """Send one tool-CARRYING completion (1 token, discarded) to verify the build's
-        tool-call path doesn't crash the upstream — the post-upgrade smoke guard
-        (jbrain.llm.smoketest) for the opt-in `LOCAL_LLM_AUTO_UPDATE` path. A rolling
-        llama.cpp build once regressed gpt-oss's harmony tool grammar so tool turns
-        returned HTTP 500; this catches that class of breakage before the box keeps the
-        new build. Raises LocalGatewayError on any non-2xx or unreachable, which the
-        update path reads as 'roll back to the pinned base'. A readiness probe like
-        `_warm` (not a functional LLM call), so it lives here rather than on the adapter.
-        The tool is enum-free on purpose (STRIX_HALO_SETUP.md's gpt-oss enum caveat)."""
+        tool-call path doesn't crash the upstream — the post-update smoke guard
+        (jbrain.llm.smoketest). A rolling engine build once regressed a tool grammar so tool
+        turns returned HTTP 500; this catches that class of breakage before the box keeps the
+        new build. Raises LocalGatewayError on any non-2xx or unreachable. A readiness probe
+        like `_warm` (not a functional LLM call), so it lives here rather than on the adapter.
+        The tool is enum-free on purpose."""
         body = {
             "model": served_model,
             "messages": [{"role": "user", "content": "ping"}],
@@ -1677,7 +1499,7 @@ class LocalGatewayClient:
             "max_tokens": 1,
             "stream": False,
         }
-        await self._pin_slot(body, served_model, PROBE_ROLE)
+        self._off_the_chats_cache(body, served_model)
         try:
             async with httpx.AsyncClient(
                 timeout=max(self._timeout, 120.0), transport=self._transport
@@ -1723,7 +1545,7 @@ class LocalGatewayClient:
             "stream": False,
         }
         openai_compat.apply_local_reasoning(body, "none")
-        await self._pin_slot(body, served_model, PROBE_ROLE)
+        self._off_the_chats_cache(body, served_model)
         try:
             async with httpx.AsyncClient(
                 timeout=max(self._timeout, 180.0), transport=self._transport
@@ -1825,12 +1647,11 @@ class LocalGatewayClient:
         weights files, so Postgres's working set and the rest of the box's cache survive.
 
         Safe on a RESIDENT model: `POSIX_FADV_DONTNEED` drops clean page cache, never the
-        GTT copy llama-server is serving from, and weights are read-only so nothing can be
+        GTT copy the engine is serving from, and weights are read-only so nothing can be
         lost. A resident FILE-BACKED model gets the range-aware drop: the engram pages it
-        serves from stay, the residue of its load goes. A model NOT serving also loses its
-        saved KV-slot files' cache (`local_weights.drop_kvslot_page_cache`), which the weights
-        walk never reached. "Serving" is the last `running()` poll, so a caller that wants a
-        departed model's whole cache gone polls first (the debug route does). Synchronous — a
+        serves from stay, the residue of its load goes. "Serving" is the last `running()`
+        poll, so a caller that wants a departed model's whole cache gone polls first (the debug
+        route does). Synchronous — a
         handful of `posix_fadvise` calls with no I/O of their own."""
         if not self._models_dir:
             return {}
@@ -1854,11 +1675,6 @@ class LocalGatewayClient:
                 log.info("local_gateway.page_cache_dropped_keeping_mapped", model=model_id)
             else:
                 got = local_weights.drop_weights_page_cache(self._models_dir, model_id)
-            if model_id not in serving:
-                # A model not serving owns no working set in its slot files' cache either.
-                slots = local_weights.drop_kvslot_page_cache(self._models_dir, model_id)
-                if slots is not None:
-                    got = (got or 0.0) + slots
             # Absent directories return None from the walk too, and reporting those as
             # "unmeasurable" would bury the real ones. Only provisioned models get a row.
             if got is not None or local_catalog.get(model_id) is not None:
@@ -1900,7 +1716,7 @@ class LocalGatewayClient:
             raise LocalGatewayError(str(exc)) from exc
 
     async def tail_upstream_logs(self, stream: str = "upstream", idle_s: float = 1.0) -> str:
-        """llama-server's OWN stdout — slot lifecycle, per-request throughput, context-checkpoint
+        """The engine's OWN stdout — slot lifecycle, per-request throughput, context-checkpoint
         evictions, a failed load's reason — which `tail_logs` cannot reach.
 
         llama-swap buffers upstream output separately from the proxy log and exposes it only
@@ -2054,10 +1870,3 @@ def parse_running_states(payload: object) -> dict[str, str]:
                     )
                     out[name] = state
     return out
-
-
-def _require_slot_engine(served_model: str, action: str) -> None:
-    # The backstop under every caller's own pins_slots gate: Gufo has no slot API, and a slot
-    # action that reached it would 404 at best and land on another session's state at worst.
-    if not local_catalog.pins_slots(served_model):
-        raise LocalGatewayError(f"{served_model} has no slots to {action}")

@@ -137,89 +137,16 @@ def _fresh_regen_lock() -> None:
 
 
 @pytest.fixture(autouse=True)
-def _reset_flash_selection() -> "Iterator[None]":
-    """The Pooled engine's model selection is process-global (a settings read stamps it), so one
-    test's switch to Qwen4 must not reroute the next test's flash calls."""
+def _reset_gufo_selection() -> "Iterator[None]":
+    """The engine's model selection is process-global (a settings read stamps it), so one test's
+    switch to Flash-Next must not reroute the next test's calls."""
     from jbrain.llm import local_catalog
 
-    local_catalog.set_flash_selection(None)
-    local_catalog.set_flash_installed(())
+    local_catalog.set_gufo_selection(None)
+    local_catalog.set_installed(())
     yield
-    local_catalog.set_flash_selection(None)
-    local_catalog.set_flash_installed(())
-
-
-# Where each retired entry sat in the catalog before the cut, so order-sensitive assertions
-# (the settings screen and install prompt list in catalog order) read as they did.
-_ORDER = (
-    "qwen3-vl-30b",
-    "qwen3-vl-30b-q4",
-    "llama-4-scout-int4",
-    "gpt-oss-120b",
-    "nemotron-3.5-lightning-30b",
-    "qwen3.8-27b",
-    "qwen3.8-27b-q4",
-    "qwen3.8-27b-abliterated",
-    "qwen3-coder-next",
-    "qwen3-coder-next-q8",
-    "glm-4.5-air",
-    "qwen3-30b-a3b",
-    "qwen3.5-0.8b",
-    "qwen3.5-4b",
-    "llama-3.3-70b",
-    "qwen3.8-flash-next",
-    "qwen4-35b-a3b",
-)
-
-
-@pytest.fixture
-def legacy_models(monkeypatch: pytest.MonkeyPatch) -> "Iterator[None]":
-    """The catalog as it stood before the 2026-12-05 cut (`legacy_models.py`): the retired
-    standard-engine entries back in, and off the retired list, for tests of the machinery
-    that still serves the standard engine. Every derived lookup is rebuilt with it.
-    Imported lazily so the suites that never ask for it don't pay for the api import."""
-    from jbrain.api import llm_settings
-    from jbrain.llm import local_catalog
-    from tests.unit.legacy_models import LEGACY
-
-    live = {m.id: m for m in local_catalog.CATALOG}
-    legacy = {m.id: m for m in LEGACY}
-    both = {**legacy, **live}
-    head = tuple(both[i] for i in _ORDER)
-    catalog = head + tuple(m for m in local_catalog.CATALOG if m.id not in _ORDER)
-    monkeypatch.setattr(local_catalog, "CATALOG", catalog)
-    monkeypatch.setattr(local_catalog, "_BY_ID", {m.id: m for m in catalog})
-    monkeypatch.setattr(
-        local_catalog,
-        "_BY_SERVED",
-        {**{m.served_model: m for m in catalog}, **{m.served_model: m for m in _fake_models()}},
-    )
-    monkeypatch.setattr(
-        local_catalog,
-        "REASONING_SERVED_MODELS",
-        frozenset(m.served_model for m in catalog if m.supports_reasoning) | FAKE_SERVED_MODELS,
-    )
-    monkeypatch.setattr(
-        local_catalog,
-        "RETIRED_IDS",
-        tuple(r for r in local_catalog.RETIRED_IDS if r not in legacy),
-    )
-    monkeypatch.setattr(llm_settings, "_SERVED_TO_ID", {m.served_model: m.id for m in catalog})
-    yield
-
-
-@pytest.fixture
-def legacy_engines(monkeypatch: pytest.MonkeyPatch) -> "Iterator[None]":
-    """The engines as they stood before the Gufo-only cut (2026-12-21): all three selectable and
-    the standard gateway the default, for tests of the llama.cpp machinery (slot pinning, the
-    Pooled engine's remap and roles, the standard gateway's roster) that a later wave deletes.
-    Production never sees this: `engine.SELECTABLE` is Gufo alone. Pair with `legacy_models`
-    for the retired catalog entries those tests name."""
-    from jbrain.llm import engine as engines
-
-    monkeypatch.setattr(engines, "SELECTABLE", frozenset(engines.ENGINES))
-    monkeypatch.setattr(engines, "DEFAULT_ENGINE", engines.STANDARD)
-    yield
+    local_catalog.set_gufo_selection(None)
+    local_catalog.set_installed(())
 
 
 # The served names the suite's fake routes use (`local:test-model`): a multimodal reasoning model

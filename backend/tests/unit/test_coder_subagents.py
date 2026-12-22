@@ -21,8 +21,7 @@ from jbrain.agent.contracts import (
 )
 from jbrain.coder import acp_translate as tr
 from jbrain.coder.acp_translate import Translator, TurnCapExceeded
-from jbrain.coder.llm_route import SUBAGENT_SLOTS, slot_key, subagent_child
-from jbrain.coder.registry import CoderSession
+from jbrain.coder.llm_route import subagent_child
 
 CALL = "call_task"
 CHILD = "ses_child1"
@@ -197,19 +196,6 @@ def test_the_subagent_child_is_read_from_opencode_headers(
     headers: dict[str, str], child: str | None
 ) -> None:
     assert subagent_child(_Req(headers)) == child  # type: ignore[arg-type]
-
-
-def test_slot_keys_keep_the_agent_its_own_slot_and_bound_the_children() -> None:
-    session = CoderSession(sid="s1", model="m")
-    assert slot_key(session, small=False, child=None) == "coder:s1"
-    assert slot_key(session, small=True, child="ses_a") == "coder:s1:small"
-    assert slot_key(session, small=False, child="ses_a") == "coder:s1:sub0"
-    assert slot_key(session, small=False, child="ses_b") == "coder:s1:sub1"
-    assert slot_key(session, small=False, child="ses_a") == "coder:s1:sub0"
-    # A third child takes the least recently used child's key: never a new one.
-    assert slot_key(session, small=False, child="ses_c") == "coder:s1:sub1"
-    assert slot_key(session, small=False, child="ses_b") == "coder:s1:sub0"
-    assert len(session.sub_keys) == SUBAGENT_SLOTS
 
 
 async def test_a_call_settles_only_its_own_children() -> None:

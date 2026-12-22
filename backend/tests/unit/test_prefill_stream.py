@@ -65,12 +65,6 @@ async def test_gufo_is_asked_for_progress_and_its_reading_comes_first() -> None:
     assert isinstance(parts[1], TextChunk) and isinstance(parts[-1], LlmTurn)
 
 
-async def test_a_pinned_engine_is_not_asked() -> None:
-    sent: list[dict[str, Any]] = []
-    await _parts(_client(_ANSWER, sent), "gpt-oss-120b")
-    assert "return_progress" not in sent[0]
-
-
 @pytest.mark.parametrize(
     "reading",
     [

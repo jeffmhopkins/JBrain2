@@ -326,7 +326,7 @@ def _logical_lines(text: str) -> list[str]:
 
 def test_config_write_runs_as_root() -> None:
     # The weights dir is bind-mounted root-owned (the sudo setup + the root download
-    # container), but the api image runs as non-root appuser. The llama-swap.yaml
+    # container), but the api image runs as non-root appuser. The engine-config
     # write must run as root (--user 0) or it fails with PermissionError, which the
     # best-effort sync swallows — so the model downloads but never gets a gateway
     # config and never enables. Guard both the sync and the first-enable script.
@@ -351,10 +351,10 @@ def test_config_write_runs_as_root() -> None:
             for ln in _logical_lines(script.read_text())
             if needle in ln and "--check" not in ln
         ]
-        assert writes, f"{script.name}: no llama-swap.yaml write invocation found"
+        assert writes, f"{script.name}: no engine-config write invocation found"
         for cmd in writes:
             assert "--user 0" in cmd, (
-                f"{script.name}: the llama-swap.yaml write must run as root"
+                f"{script.name}: the engine-config write must run as root"
             )
 
 
@@ -3280,12 +3280,9 @@ def test_the_first_enable_installs_the_base_and_renders_gufo_s_config(
     assert proc.returncode == 0, proc.stderr + proc.stdout
     manifest = _idx(calls, f"-m jbrain.llm.local_catalog qwen4-35b-a3b-q8e {GUFO_ID}")
     assert _idx(calls, f"--with-bases {GUFO_ID}") < manifest
-    plain = calls.index(
-        'compose run --rm --no-deps -T --user 0 -e MANIFEST=[{"id": "x"}] api '
-        "python -m jbrain.llm.llama_swap_config /data/local-models"
-    )
+    assert not any(c.endswith("llama_swap_config /data/local-models") for c in calls)
     gufo = _idx(calls, "llama_swap_config --engine gufo /data/local-models")
-    assert plain < gufo < _idx(calls, "compose --profile gufo build gufo")
+    assert manifest < gufo < _idx(calls, "compose --profile gufo build gufo")
     env = (tmp_path / "opt" / ".env").read_text()
     assert f'LOCAL_MODELS=["qwen4-35b-a3b-q8e", "{GUFO_ID}"]' in env
 
@@ -3297,7 +3294,7 @@ def test_the_first_enable_renders_no_gufo_config_without_a_gufo_model(
     proc, calls = _run_first_enable(tmp_path, "some-model", gufo="no")
     assert proc.returncode == 0, proc.stderr + proc.stdout
     assert 'LOCAL_MODELS=["some-model"]' in (tmp_path / "opt" / ".env").read_text()
-    assert not any("--engine gufo" in c or "build gufo" in c for c in calls)
+    assert not any("llama_swap_config" in c or "build gufo" in c for c in calls)
 
 
 @_NEEDS_SETUP_TOOLS
@@ -3673,46 +3670,64 @@ def test_cloudflared_is_pinned_at_or_above_the_emsign_fix() -> None:
     assert tuple(int(p) for p in tag.split(".")) >= (2026, 10, 2)
 
 
-def _own_kvslots_fn() -> str:
+def _retire_kvslots_fn() -> str:
     text = (DEPLOY / "local-models-sync.sh").read_text()
-    start = text.index("own_kvslots() {")
+    start = text.index("retire_kvslots() {")
     return text[start : text.index("\n}\n", start) + 3]
 
 
-def test_sync_hands_kvslot_folders_back_to_the_api_on_every_path() -> None:
-    # The root render creates `.kvslots/<model>`; a root-owned one keeps the non-root
-    # api from recording the slot probe's verdict, so that model never restores a
-    # cached prompt. The no-change fast path exits early, so it must repair too, or an
-    # Update never fixes a box.
+def test_sync_retires_the_kvslot_folder_on_every_path() -> None:
+    # Gufo reads no slot file, so the folder is disk nothing reads. The no-change fast
+    # path exits early, so it must clear it too, or an Update never frees the box.
     lines = (DEPLOY / "local-models-sync.sh").read_text().splitlines()
-    calls = [i for i, ln in enumerate(lines) if ln.strip() == "own_kvslots"]
+    calls = [i for i, ln in enumerate(lines) if ln.strip() == "retire_kvslots"]
     fast_exit = next(i for i, ln in enumerate(lines) if "skipping re-download" in ln)
     render = max(
         i
         for i, ln in enumerate(lines)
         if "llama_swap_config" in ln and "--check" not in ln
     )
-    assert any(fast_exit < c < fast_exit + 3 for c in calls), "fast path must repair"
-    assert any(c > render for c in calls), "the full sync must repair after its render"
-    fn = _own_kvslots_fn()
-    # Folders only, one level: llama-server's slot files are never re-owned.
-    assert "-maxdepth 1 -type d" in fn
+    assert any(fast_exit < c < fast_exit + 3 for c in calls), "fast path must clear it"
+    assert any(c > render for c in calls), (
+        "the full sync must clear it after its render"
+    )
     # Root never follows an api-controlled link (the api owns these paths).
-    assert "chown -h" in fn and '[ ! -L "$kv" ]' in fn and 'cd "$kv"' in fn
+    fn = _retire_kvslots_fn()
+    assert '[ ! -L "$kv" ]' in fn and '[ ! -L "$models" ]' in fn
 
 
-def test_own_kvslots_is_a_quiet_no_op_without_a_cache_or_when_already_owned(
+def _say() -> str:
+    return "say() { printf '%s\\n' \"$*\"; }\n"
+
+
+def test_retire_kvslots_removes_the_folder_and_is_quiet_without_one(
     tmp_path: Path,
 ) -> None:
-    script = _own_kvslots_fn() + "own_kvslots\necho done\n"
+    script = _say() + _retire_kvslots_fn() + "retire_kvslots\necho done\n"
     (tmp_path / "local-models").mkdir()
+    kv = tmp_path / "local-models" / ".kvslots" / "qwen4-35b-a3b"
+    kv.mkdir(parents=True)
+    (kv / "abc.kvslot").write_bytes(b"x")
     for _ in range(2):
         got = subprocess.run(
             ["sh", "-eu", "-c", script], cwd=tmp_path, capture_output=True, text=True
         )
-        assert got.returncode == 0 and got.stdout.strip() == "done", got.stderr
-        kv = tmp_path / "local-models" / ".kvslots" / "qwen4-35b-a3b"
-        kv.mkdir(parents=True, exist_ok=True)
+        assert got.returncode == 0 and got.stdout.strip().endswith("done"), got.stderr
+        assert not (tmp_path / "local-models" / ".kvslots").exists()
+
+
+def test_retire_kvslots_never_follows_a_link(tmp_path: Path) -> None:
+    script = _say() + _retire_kvslots_fn() + "retire_kvslots\n"
+    (tmp_path / "local-models").mkdir()
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    (target / "keep").write_bytes(b"x")
+    (tmp_path / "local-models" / ".kvslots").symlink_to(target)
+    got = subprocess.run(
+        ["sh", "-eu", "-c", script], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert got.returncode == 0, got.stderr
+    assert (target / "keep").exists()
 
 
 # --- an uninstalled recommended model stays uninstalled -----------------------

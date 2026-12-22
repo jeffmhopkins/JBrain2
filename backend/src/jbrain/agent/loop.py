@@ -95,10 +95,8 @@ from jbrain.llm import (
 from jbrain.llm.errors import LlmStreamTruncatedError, LlmToolArgumentsError
 from jbrain.llm.promptfile import load_prompt
 from jbrain.llm.slot_roles import (
-    ConversationPin,
     SlotPin,
     SlotRole,
-    conversation_pin,
     estimate_prompt_tokens,
     image_count,
     message_video_tokens,
@@ -1097,8 +1095,6 @@ class AgentLoop:
         effort_override: str | None = None,
         hidden_tools_provider: Callable[[], Awaitable[Collection[str]]] | None = None,
         slot_role: SlotRole | None = None,
-        conversation_key: str | None = None,
-        chat_key: str | None = None,
         owner_watching: bool = False,
     ):
         self._router = router
@@ -1131,12 +1127,6 @@ class AgentLoop:
         self._slot_pin: SlotPin = slot_pin(slot_role)
         # The role named on every UsageEvent, so the meter knows which slot this fill is.
         self._slot_name: str = role_for(task, slot_role).value
-        # The chat conversation this loop's turns belong to, named so the disk store can save
-        # it when the interactive slot moves on and restore it when it speaks again. Only the
-        # owner's chat passes one; every other caller's turns stay exactly as they were.
-        # `chat_key` names every owner chat, firewalled or not, for routing alone: on a chat
-        # pair it keeps a chat's calls in the slot holding its live cache (never written out).
-        self._conversation: ConversationPin = conversation_pin(conversation_key, chat_key)
         self._tool_images = False
         self._tool_videos = False
         self._watch_stills = False
@@ -1337,7 +1327,6 @@ class AgentLoop:
                 effort_override=effort,
                 spec_override=self._model_override,
                 **self._slot_pin,
-                **self._conversation,
             )
             return plain, plain.reasoning
         turn: LlmTurn | None = None
@@ -1356,7 +1345,6 @@ class AgentLoop:
             effort_override=effort,
             spec_override=self._model_override,
             **self._slot_pin,
-            **self._conversation,
         ):
             if isinstance(part, TextChunk):
                 if part.text:
@@ -1988,7 +1976,6 @@ class AgentLoop:
                     spec_override=self._model_override,
                     stop_args=TaskListWatch().feed,
                     **self._slot_pin,
-                    **self._conversation,
                 )
             )
             # While helpers run, their events reach the owner as jerv writes, not only when jerv
@@ -2759,7 +2746,6 @@ class AgentLoop:
                 effort_override=self._effort_override,
                 spec_override=self._model_override,
                 **self._slot_pin,
-                **self._conversation,
             )
             spent = _billable_tokens(turn)
             budget[0] -= spent

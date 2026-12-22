@@ -21,8 +21,6 @@ from jbrain.main import create_app
 from jbrain.storage import FsBlobStore
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
 
 @dataclass
 class FakeAgentSessions:
@@ -254,31 +252,28 @@ def test_capabilities_default_model_supports_vision(
     client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
 ) -> None:
     c, _, _, _ = client
-    # The box default serves test-model, a vision-capable model; no ComfyUI configured.
+    # The box default is the served Gufo model, which sees images; no ComfyUI configured.
     resp = c.get("/api/chat/capabilities")
     assert resp.status_code == 200
-    # test-model's window (its catalog entry) rides along so the meter can seed a fresh chat.
+    # Its interactive-session cap rides along so the meter can seed a fresh chat.
     assert resp.json() == {
         "supports_vision": True,
         "can_analyze_images": True,  # analyze_image is wired unconditionally at startup
-        "context_window": 256_000,
+        "context_window": 1_048_576,
     }
 
 
-def test_capabilities_reflects_text_only_override(
+def test_capabilities_describe_the_model_a_stale_pick_runs_on(
     client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
 ) -> None:
     c, _, _, store = client
-    # A stored override to a text-only local model flips the flag off.
+    # A stored pick Gufo does not serve runs on the served model, so the paperclip and the
+    # meter describe that model, not the pick.
     store.values["llm_task_overrides"] = {"agent.turn": {"spec": "local:text-only-model"}}
-    # An off-catalog local model falls back to the conservative local default window.
-    # THE regression pin: a text-only agent model still reports analyze — the
-    # composer's paperclip justification that can_edit_images' hardcoded False
-    # silently killed (2026-08-24).
     assert c.get("/api/chat/capabilities").json() == {
-        "supports_vision": False,
+        "supports_vision": True,
         "can_analyze_images": True,
-        "context_window": 32_768,
+        "context_window": 1_048_576,
     }
 
 
@@ -286,17 +281,16 @@ def test_capabilities_report_analyze_from_the_wired_registry(
     client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
 ) -> None:
     """can_analyze_images mirrors whether the analyze_image handler was actually wired
-    at startup (app.state, set in main.py) — the paperclip's justification on a
-    text-only agent model. Its predecessor (can_edit_images) went hardcoded-False when
-    the agent-side edit tools were removed and silently took the research paperclip
-    with it; reporting the surviving capability is the regression's pin."""
-    c, _, _, store = client
+    at startup (app.state, set in main.py), not the model's vision. Its predecessor
+    (can_edit_images) went hardcoded-False when the agent-side edit tools were removed and
+    silently took the research paperclip with it; reporting the surviving capability is the
+    regression's pin."""
+    c, _, _, _ = client
     c.app.state.chat_can_analyze_images = False  # type: ignore[attr-defined]
-    store.values["llm_task_overrides"] = {"agent.turn": {"spec": "local:text-only-model"}}
     assert c.get("/api/chat/capabilities").json() == {
-        "supports_vision": False,
+        "supports_vision": True,
         "can_analyze_images": False,
-        "context_window": 32_768,
+        "context_window": 1_048_576,
     }
 
 

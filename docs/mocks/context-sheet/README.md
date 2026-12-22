@@ -5,6 +5,11 @@ meter, and `GET /api/sessions/{id}/context` (`agent/context_view.py`). The owner
 (2026-12-05) after four rounds. `v4-live.png` and `v4-disk.png` are the binding screenshots, and
 `mock-v4.tsx.txt` is the throwaway page that drew them (renamed so no toolchain picks it up).
 
+**Gufo-only (2026-12-22):** the sheet has no tabs now. The *Disk cache* tab and the pooled
+engine's release queue went with the llama.cpp engines (`../../plans/GUFO_ONLY_ENGINE_PLAN.md`
+W2); the sheet is the Live view as `../../reference/DESIGN.md` "Conversation-surface foot"
+describes it for Gufo. What follows, and `v4-disk.png`, are the approved record.
+
 **Live slots.** On the pooled engine this tab's slot list was redesigned as the release queue
 by the warm slot pool's S2 (2026-12-07; `../warm-slot-pool/`, the owner's pick C). What follows
 is the v4 design, which the tiles, model line and non-pooled path still follow.

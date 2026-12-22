@@ -22,9 +22,9 @@ class _Router:
     ("provider", "active", "beside"),
     [
         ("local", engine.GUFO, True),
-        ("local", engine.STANDARD, False),
-        ("local", engine.FLASH_NEXT, False),
-        ("anthropic", engine.STANDARD, True),
+        # A retired engine's name never decodes together, should one reach the router.
+        ("local", "standard", False),
+        ("anthropic", "standard", True),
     ],
 )
 async def test_helpers_run_beside_jerv_only_where_streams_decode_together(

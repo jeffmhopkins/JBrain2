@@ -136,25 +136,15 @@ say "Downloading weights into $MODELS_DIR (this can take a while)"
 MANIFEST="$MANIFEST" DOWNLOAD_CONTAINER="$DOWNLOAD_CONTAINER" \
   bash "$INSTALL_DIR/src/deploy/download-local-weights.sh" "$MODELS_DIR"
 
-# Generate the llama-swap config with the SHARED generator
+# Gufo's config (llama-swap.gufo.yaml) comes from the SHARED generator
 # (jbrain.llm.llama_swap_config) so the install-time config and the API's runtime
-# re-stamp (after a context-window edit) can never drift. It runs in the api
-# container, which mounts ./local-models writable at /data/local-models and can see
-# the downloaded weights to resolve each glob to a real filename. Each model's
-# catalog `context_window` becomes its llama-server `-c` (the value the router also
-# reports to the PWA's context meter). The gateway paths inside the cmd are the
-# gateway-container view (/models/...), which is the same host dir.
-say "Writing $MODELS_DIR/llama-swap.yaml"
+# re-stamp (after a context-window edit) can never drift. It runs in the api container,
+# which mounts ./local-models writable at /data/local-models and can see the downloaded
+# weights to resolve each glob to a real filename. It is written only with a Gufo model
+# among the chosen ones (the model sync's step 5); without it the engine has no config.
 # --user 0: the downloaded WEIGHTS are root-owned (this script + the root download
-# container), so the install write runs as root to read them when resolving globs.
-# The top dir itself is chowned to appuser (above), so the runtime re-stamp from the
-# non-root api still works — root writing the initial config into that dir is fine.
-docker compose run --rm --no-deps -T --user 0 \
-  -e MANIFEST="$MANIFEST" \
-  api python -m jbrain.llm.llama_swap_config /data/local-models
-# Gufo renders its OWN config (llama-swap.gufo.yaml), from the same manifest filtered to its
-# engine, only with a Gufo model among them — the model sync's step 5b. Without it the engine
-# starts with no config to serve.
+# container), so the install write runs as root to read them when resolving globs. The
+# top dir itself is chowned to appuser (above), so the non-root runtime re-stamp works.
 # shellcheck source=deploy/local-engine.sh
 . "$INSTALL_DIR/src/deploy/local-engine.sh"
 GUFO_CHOSEN=''

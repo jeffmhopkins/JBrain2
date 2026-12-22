@@ -93,11 +93,9 @@ from jbrain.ingest.video import SUMMARY_TASK as VIDEO_SUMMARY_TASK
 from jbrain.ingest.video import run_video_analysis, transcribe_audio_chunked
 from jbrain.llm import (
     LlmImage,
-    local_catalog,
     slot_roles,
 )
 from jbrain.llm import engine as llm_engine
-from jbrain.llm import slot_probe as probe_lib
 from jbrain.llm.errors import LlmError
 from jbrain.llm.local_gateway import LocalGatewayClient, LocalGatewayError
 from jbrain.llm.router import LlmRouter
@@ -2337,9 +2335,8 @@ async def jcode_logs(
     return PlainTextResponse("\n\n".join(sections))
 
 
-# Which engine answered a gateway/upstream log read. Both engines carry the `local-llm`
-# network alias and only one is ever up, so the gateway client reaches whichever is running
-# with no per-engine URL — this header is how a reader knows which one that was.
+# Which engine answered a gateway/upstream log read. Gufo carries the `local-llm` network
+# alias the gateway client reaches; this header names the engine a reader got.
 _ENGINE_HEADER = "X-JBrain-Engine"
 
 
@@ -2372,9 +2369,8 @@ async def gateway_logs(
     cap could drop the window an operator was looking for. Sits beside /logs/{service}
     (the container's stdout via the supervisor). 502 if the gateway can't be reached.
 
-    Engine-aware (FLASH_NEXT_ENGINE_PLAN §4d): both engines answer at the `local-llm` alias
-    and only one is ever up, so this reads whichever is running. The `X-JBrain-Engine`
-    header names the selected engine, and a 502 names that engine's container log."""
+    The `X-JBrain-Engine` header names the engine (Gufo, at the `local-llm` alias), and a
+    502 names its container log."""
     engine = await _active_engine(request)
     request.state.debug_detail = f"gateway {engine} (tail {tail})"
     try:
@@ -2393,7 +2389,7 @@ async def upstream_logs(
     stream: Annotated[str, Query(pattern=r"^[A-Za-z0-9._-]+$")] = "upstream",
     tail: Annotated[int, Query(ge=1, le=20000)] = 400,
 ) -> PlainTextResponse:
-    """llama-server's own stdout, which /llm/gateway-logs cannot show: the slot lifecycle,
+    """The engine's own stdout, which /llm/gateway-logs cannot show: the slot lifecycle,
     per-request prompt-eval throughput, context-checkpoint evictions, and the engine's
     account of why a load failed.
 
@@ -2403,15 +2399,15 @@ async def upstream_logs(
     MEASURED, and the reason this docstring no longer promises a memory breakdown: on the
     box's build the model LOADER prints nothing. A load shows as a ~1.4 s gap between
     `load_model: loading model` and `init: llama threadpool init` with no `llama_model_loader`,
-    no `load_tensors`, and no `model buffer size` — not here, and not in the `local-llm`
+    no `load_tensors`, and no `model buffer size` — not here, and not in the engine's
     container log either. That output is simply not emitted at the default verbosity 3 (we
     pass no `-lv`), so the per-buffer split has no known reachable source on this build and
     should not be claimed to have one. The load's memory is measured by the device delta
     instead (`local_gateway._record_measured_footprint`), which needs no log at all.
 
     `stream` defaults to `upstream` (every model's output interleaved) and also accepts a
-    served model id to isolate one model's load. Engine-aware like `gateway-logs`: it reads
-    whichever engine is up, and the `X-JBrain-Engine` header names it. An empty body means the
+    served model id to isolate one model's load. Like `gateway-logs`, the `X-JBrain-Engine`
+    header names the engine. An empty body means the
     engine has printed nothing since llama-swap started — usually a box with no load since
     boot, not a fault.
     502 if the gateway can't be reached."""
@@ -2459,10 +2455,7 @@ async def gufo_cache_log(
     are logged at Gufo's default level; its debug level (the `--log-level` launch flag) adds
     shared-prefix waits and disk-step refusals, and per-request lines that push cache lines out
     of the buffer sooner. `events=false`
-    returns the counts alone. 409 when Gufo is not the engine running."""
-    engine = await _active_engine(request)
-    if engine != llm_engine.GUFO:
-        raise HTTPException(status_code=409, detail=f"the {engine} engine is running, not Gufo")
+    returns the counts alone."""
     try:
         full = await _gateway(request).tail_upstream_logs("upstream")
     except LocalGatewayError as exc:
@@ -4988,7 +4981,6 @@ async def load_model(
         residency=getattr(request.app.state, "residency", None),
         registry=getattr(request.app.state, "agent_registry", None),
         settings_store=_store(request),
-        kv_prefix=getattr(request.app.state, "kv_prefix", None),
         ctx=_OWNER_CTX,
     )
 
@@ -5141,7 +5133,7 @@ async def set_parallel_slots(
 async def model_props(
     model_id: str, request: Request, settings: SettingsDep, _p: DebugDep
 ) -> dict[str, object]:
-    """llama-server's `/props` for one model: `build_info` (the only build identity available
+    """The engine's `/props` for one model: `build_info` (the only build identity available
     over HTTP — and this box rebuilds llama.cpp on master by default, so it changes), the real
     `n_ctx`, and `total_slots`. REFUSES a model that is not already resident — reaching it
     would make the gateway load it outside the residency budget, the path that froze this
@@ -5155,7 +5147,7 @@ async def model_props(
 async def model_slots(
     model_id: str, request: Request, settings: SettingsDep, _p: DebugDep
 ) -> dict[str, object]:
-    """llama-server's `/slots` for one RESIDENT model — per-slot state, and on a speculative
+    """The engine's `/slots` for one RESIDENT model — per-slot state, and on a speculative
     build the `speculative` object that says whether drafting is actually running.
 
     This exists because `/props`'s `speculative.types` CANNOT answer that: the server builds
@@ -5171,7 +5163,7 @@ async def model_slots(
 async def model_metrics(
     model_id: str, request: Request, settings: SettingsDep, _p: DebugDep
 ) -> dict[str, object]:
-    """llama-server's Prometheus `/metrics` for one RESIDENT model, with the speculative
+    """The engine's Prometheus `/metrics` for one RESIDENT model, with the speculative
     counters parsed out (`spec`: drafted, accepted, and the derived accept rate).
 
     The accept rate is the direct measure of whether MTP is earning its keep and whether
@@ -5179,55 +5171,6 @@ async def model_metrics(
     from wall-clock timings, which is how the MTP work here spent a long time guessing."""
     request.state.debug_detail = model_id
     return await llm_settings.gateway_metrics(model_id, settings, _gateway(request))
-
-
-@router.get("/llm/kv-prefix")
-async def kv_prefix_state(
-    request: Request, settings: SettingsDep, _p: DebugDep
-) -> dict[str, object]:
-    """The jerv prompt cache's whole state — counters, per-model file/identity, disk usage,
-    recent outcomes, and llama-server's own prompt-reuse counters.
-
-    This is the route that answers "is the KV cache working?". Until it existed the box could
-    not say: only the two SUCCESS paths wrote a box event, so a store humming along and a
-    store that had not restored anything since boot both produced no rows at all, and the
-    feature shipped silently inert twice on exactly that blindness. `counters` is the whole
-    record (every outcome since process start); `models[].state` resolves the fingerprint a
-    turn would ask for against what is on disk, naming the drifted component when they
-    disagree; `reuse` is the server's cumulative cache-hit ratio, the one number that cannot
-    be argued with.
-
-    Read-only and load-free: it never admits, loads or evicts, so it is safe to poll."""
-    return await llm_settings.kv_prefix_state(
-        settings,
-        _gateway(request),
-        kv_prefix=getattr(request.app.state, "kv_prefix", None),
-        registry=getattr(request.app.state, "agent_registry", None),
-        settings_store=_store(request),
-    )
-
-
-@router.delete("/llm/kv-prefix")
-async def kv_prefix_clear(
-    request: Request,
-    settings: SettingsDep,
-    _p: DebugDep,
-    model: Annotated[str | None, Query()] = None,
-) -> dict[str, object]:
-    """Delete the prompt cache's slot files — all of them, or one catalog model's (`model`).
-
-    The no-terminal twin of `rm -rf .kvslots` (CLAUDE.md #10), for the same reason
-    `drop-page-cache` exists: reclaiming this space needed host shell, which the owner running
-    this box remotely does not have. Measured at 94% of the budget with nothing able to act.
-
-    Safe while models are resident: this removes files on disk, never a live slot, so a
-    conversation in flight keeps its KV. The cost of a wrong call is bounded at one re-prefill
-    per deleted identity — the behavior without this store at all — and the next prime writes
-    the file back. Reach for `GET /llm/kv-prefix` first: `store.by_file` says what is there."""
-    request.state.debug_detail = f"clear kv prefix ({model or 'all'})"
-    return await llm_settings.kv_prefix_clear(
-        settings, kv_prefix=getattr(request.app.state, "kv_prefix", None), model_id=model
-    )
 
 
 @router.put("/llm/auto-restore")
@@ -5254,65 +5197,6 @@ async def set_auto_restore(
     return await llm_settings.set_auto_restore_value(_store(request), _OWNER_CTX, enabled=enabled)
 
 
-@router.put("/llm/kv-prefix/budget")
-async def kv_prefix_budget(
-    request: Request,
-    _p: DebugDep,
-    gb: Annotated[int, Query()],
-) -> dict[str, object]:
-    """Set the prompt cache's disk allowance in GiB (2..500, default 40) — role prefixes and
-    conversation files share it, conversation files evicted first.
-
-    It was a module constant whose own comment conceded the gap — "changing it is a release,
-    there is no knob" — which on a box with no terminal meant no path at all. Stored and
-    applied live; the owner's twin is the Settings field (`PUT /api/settings`)."""
-    request.state.debug_detail = f"kv prefix budget {gb} GiB"
-    return await llm_settings.set_kv_prefix_budget(
-        _store(request),
-        _OWNER_CTX,
-        gb=gb,
-        kv_prefix=getattr(request.app.state, "kv_prefix", None),
-    )
-
-
-@router.put("/llm/kv-prefix/conversations")
-async def kv_prefix_conversations(
-    request: Request,
-    _p: DebugDep,
-    enabled: Annotated[bool, Query()],
-) -> dict[str, object]:
-    """Turn the conversation cache on or off (FLASH_NEXT_ENGINE_PLAN F4c): the Flash-Next
-    interactive slot saving each chat conversation as it moves on and restoring it when that
-    conversation speaks again. The owner's twin is the Ops switch (`PUT /api/settings`).
-    Applied live; off also deletes every saved conversation file."""
-    request.state.debug_detail = f"kv conversation cache {'on' if enabled else 'off'}"
-    return await llm_settings.set_kv_conversation_cache(
-        _store(request),
-        _OWNER_CTX,
-        enabled=enabled,
-        kv_prefix=getattr(request.app.state, "kv_prefix", None),
-    )
-
-
-@router.put("/llm/kv-prefix/slot-idle-timeout")
-async def kv_slot_idle_timeout(
-    request: Request,
-    _p: DebugDep,
-    minutes: Annotated[int, Query()],
-) -> dict[str, object]:
-    """Set how long a pooled engine's conversation slot may sit idle before the keeper saves it
-    (when dirty) and frees it (docs/plans/WARM_SLOT_POOL_PLAN.md §2), in minutes. Warm role
-    prefixes never time out. The owner's twin is the settings field (`PUT /api/settings`,
-    `llm_slot_idle_timeout_min`). Stored and applied live."""
-    request.state.debug_detail = f"slot idle timeout {minutes} min"
-    return await llm_settings.set_slot_idle_timeout(
-        _store(request),
-        _OWNER_CTX,
-        minutes=minutes,
-        kv_prefix=getattr(request.app.state, "kv_prefix", None),
-    )
-
-
 @router.post("/llm/local-models/{model_id}/prime")
 async def prime_model(
     model_id: str, request: Request, settings: SettingsDep, _p: DebugDep
@@ -5331,7 +5215,6 @@ async def prime_model(
         residency=getattr(request.app.state, "residency", None),
         registry=getattr(request.app.state, "agent_registry", None),
         settings_store=_store(request),
-        kv_prefix=getattr(request.app.state, "kv_prefix", None),
         ctx=_OWNER_CTX,
     )
 
@@ -5383,28 +5266,6 @@ async def _unload_resident(request: Request, why: str) -> list[str]:
     return released
 
 
-class SlotPinLeaksOut(BaseModel):
-    count: int
-    # The newest first, at most twenty: model, what leaked, which process sent it, when.
-    recent: list[dict[str, object]]
-
-
-@router.get("/llm/slot-pin-leaks")
-async def slot_pin_leaks(request: Request, _p: DebugDep) -> SlotPinLeaksOut:
-    """How many requests in the last day pinned a slot (`id_slot`, a `/slots/{i}?action=`
-    call) on an engine that hands out its own sessions (Gufo), from the api and the worker
-    alike (`jbrain.llm.pin_audit`). Expected zero while Gufo serves (GUFO_ENGINE_PLAN G2)."""
-    request.state.debug_detail = "slot pin leaks"
-    rows = await box_events.recent(
-        _maker(request), _OWNER_CTX, seconds=box_events.RETENTION.total_seconds()
-    )
-    hits = [r for r in rows if r["kind"] == box_events.SLOT_PIN_ON_UNPINNED_ENGINE]
-    recent = [{k: r[k] for k in ("at_ms", "subject", "detail", "source")} for r in reversed(hits)][
-        :20
-    ]
-    return SlotPinLeaksOut(count=len(hits), recent=recent)
-
-
 @router.get("/llm/engine")
 async def read_engine(request: Request, _p: DebugDep) -> engine_api.EngineStateOut:
     """`GET /api/settings/llm/engine` for the token: desired + effective engine, both
@@ -5441,295 +5302,6 @@ async def cancel_engine_switch(request: Request, _p: DebugDep) -> engine_api.Swi
     draining (nothing stopped yet); 409 at any other stage."""
     request.state.debug_detail = "engine switch cancel"
     return engine_api.cancel_switch(request)
-
-
-# --- Slot save/restore probe (F4's first check) ------------------------------------------
-# The flash-next config renders --slot-save-path (the pool needs it for slot erase too), and
-# from F4 the image builds the checkpoint-sidecar patch in, so a restore carries the slot's
-# context checkpoints. `sidecar` says whether the save actually wrote one — the on-disk proof
-# that the running build is the patched one — and `passed` is the F4 gate.
-# Whether a saved-then-restored slot computes the SAME next token distribution as the slot
-# it was saved from. Greedy token equality is too coarse (it can differ legitimately and
-# agree by luck), so this returns the top-n log-probabilities side by side and the largest
-# difference between them. Talks to llama-server directly through llama-swap's
-# `/upstream/<model>/…` passthrough — only after checking the model is resident, because
-# reaching that passthrough on a cold model makes llama-swap load it outside the budget.
-
-# Long prompts prefill for minutes on this box; the read waits that long.
-_SLOT_PROBE_TIMEOUT_S = 900.0
-# Tests swap in an httpx.MockTransport here; production uses the default network stack.
-_UPSTREAM_TRANSPORT: httpx.AsyncBaseTransport | None = None
-
-
-class SlotProbeIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    # Exactly one of these: the prompt itself, or roughly how many tokens to synthesize.
-    prompt: str | None = Field(default=None, min_length=1, max_length=2_000_000)
-    synth_tokens: int | None = Field(default=None, ge=16, le=262_144)
-    # Served model name; omitted = the one model resident on the active engine.
-    model: str | None = None
-    # Slot ids; omitted = the last two slots, and then only on a model serving at least
-    # three, so slot 0 is never picked by default. The probe OVERWRITES both slots' caches.
-    slot_a: int | None = Field(default=None, ge=0, le=63)
-    slot_b: int | None = Field(default=None, ge=0, le=63)
-    n_probs: int = Field(default=10, ge=1, le=100)
-    # The largest |probability difference| over shared top-n candidates that still counts as
-    # the same distribution. In probability, not logprob: measured on Flash-Next (2026-10-04),
-    # re-reading the SAME slot with no disk involved moves deep-tail candidates (p < 0.1%) by
-    # up to ~1.3 nats while no probability moves by more than 0.0003, so a nats bound fails
-    # every restore on noise. A restore that lost state moves the likely tokens, by far more.
-    tolerance: float = Field(default=0.01, gt=0, le=1.0)
-
-
-class SlotProbeOut(BaseModel):
-    engine: llm_engine.Engine
-    model: str
-    slot_a: int
-    slot_b: int
-    prompt_chars: int
-    cold: probe_lib.SlotProbeRead
-    warm: probe_lib.SlotProbeRead
-    restored: probe_lib.SlotProbeRead
-    restored_vs_cold: probe_lib.SlotProbeDiff
-    restored_vs_warm: probe_lib.SlotProbeDiff
-    # False when the restored read re-evaluated the whole prompt (prompt_n ≥ the cold
-    # read's) — the restore loaded state the server then threw away, which is what a
-    # hybrid without its context checkpoints does. None when timings are missing.
-    restore_effective: bool | None
-    # The verdict F4 gates on: the restore was effective, both comparisons share most of
-    # their top-n, the top token agrees, and every shared probability is within `tolerance`.
-    tolerance: float
-    within_tolerance: bool | None
-    passed: bool
-    # Whether the save wrote its checkpoint sidecar (`<file>.ckpt`) — the patched engine's
-    # signature. None when this process cannot see the save directory.
-    sidecar: bool | None
-    # The disk prefix cache's restore gate this run recorded for a patch-gated model
-    # (Flash-Next): `passed` only when `passed` AND `sidecar` held, keyed by the running
-    # launch line and llama.cpp build; `failed` otherwise. None when nothing was recorded (a
-    # model without the gate, or a save directory this process cannot see).
-    restore_gate: str | None = None
-    n_saved: int | None
-    n_restored: int | None
-    file_bytes: int | None
-    save_ms: float | None
-    restore_ms: float | None
-
-
-async def _record_restore_gate(
-    request: Request,
-    models_dir: str,
-    gateway: LocalGatewayClient,
-    engine: llm_engine.Engine,
-    served: str,
-    *,
-    passed: bool,
-    detail: dict[str, Any],
-) -> str | None:
-    """Write this run's verdict as the disk prefix cache's restore gate (kv_prefix: restores
-    on a patch-gated model wait for a passing probe against the server running now)."""
-    verdict = await probe_lib.record_gate(
-        models_dir, gateway, engine, served, passed=passed, detail=detail
-    )
-    store = getattr(request.app.state, "kv_prefix", None)
-    if verdict is not None and store is not None:
-        store.forget_gate(served)
-    return verdict
-
-
-def _needs_save_path(resp: httpx.Response) -> bool:
-    # llama-server answers every slot action with 501 (ERROR_TYPE_NOT_SUPPORTED) when it was
-    # started without --slot-save-path; the message names the flag on every build seen.
-    return resp.status_code == 501 or "slot-save-path" in resp.text
-
-
-@router.post("/llm/slot-probe")
-async def slot_probe(
-    body: SlotProbeIn, request: Request, settings: SettingsDep, _p: DebugDep
-) -> SlotProbeOut:
-    """**Slot save/restore probe** (FLASH_NEXT_ENGINE_PLAN F4's first check, moved out of F2):
-    does a restored slot compute what the saved one did?
-
-    On the active engine's resident model: erase slots A and B, prime A with the prompt
-    (`n_predict: 1` — its next-token candidates are the COLD read), save A to a fixed file,
-    restore that file into B, then ask A (WARM, a cache hit) and B (RESTORED) for the same
-    next token with identical settings (`temperature 0`, `n_probs`). Returns the three top-n
-    log-probability lists side by side, the largest difference over shared candidates,
-    `n_saved` / `n_restored`, the file size (`n_written`), and each step's timings —
-    `restored.timings.prompt_n` is how many tokens B re-evaluated, which is how a restore that
-    lost its context checkpoints shows up (a hybrid re-prefills from zero).
-
-    Not a byte-equal ubatch comparison: the cold read prefills in whatever ubatch split the
-    server chooses for the whole prompt, so expect small differences, not zero. `tolerance`
-    (default 0.01, in probability) bounds them: `within_tolerance` holds when, against both
-    the cold and the warm read, the top token agrees, at least half the top-n is shared and no
-    shared candidate's probability differs by more; `passed` adds `restore_effective` — F4's
-    gate. `sidecar` says whether the save wrote the checkpoint sidecar, i.e. whether the
-    patched engine is running.
-    Any slot pair may be named, slot 0 included. On a pooled model the default is the two
-    slots the api's slot map can spare (free ones, else the oldest idle conversations, never a
-    warm prefix), else the last two; both are tended for the run, so no call is placed in
-    them and the keeper leaves them alone.
-
-    **Overwrites both slots' caches** — pick slots no live workload is pinned to (on
-    Flash-Next, not slot 0's persona). 409 when no model is resident (this never loads one),
-    when its engine pins no slots (Gufo), when the model serves fewer than two slots, or when
-    the server runs without `--slot-save-path` (llama-server refuses every slot action then).
-    400 for a bad slot pair or neither/both of `prompt` and `synth_tokens`."""
-    if (body.prompt is None) == (body.synth_tokens is None):
-        raise HTTPException(status_code=400, detail="give exactly one of prompt, synth_tokens")
-    gateway = _gateway(request)
-    if gateway is None:
-        raise HTTPException(status_code=409, detail="local hosting is off on this box")
-    engine = await _active_engine(request)
-    resident = sorted(await gateway.running())
-    if body.model is not None:
-        if body.model not in resident:
-            raise HTTPException(
-                status_code=409,
-                detail=f"{body.model} is not resident; load it first (this probe never loads)",
-            )
-        served = body.model
-    elif len(resident) == 1:
-        served = resident[0]
-    elif not resident:
-        raise HTTPException(
-            status_code=409, detail="no model is resident; load one first (this never loads)"
-        )
-    else:
-        raise HTTPException(
-            status_code=400, detail=f"several models resident ({', '.join(resident)}); name one"
-        )
-    request.state.debug_detail = f"slot probe {served} ({engine})"
-    if not local_catalog.pins_slots(served):
-        raise HTTPException(
-            status_code=409,
-            detail=f"{served} has no slots to save or restore (its engine "
-            "floats sessions and keeps its own prefix cache)",
-        )
-    try:
-        n_slots = len(await gateway.slots(served))
-    except LocalGatewayError as exc:
-        raise HTTPException(status_code=502, detail=f"could not read /slots: {exc}") from exc
-    named = body.slot_a is not None and body.slot_b is not None
-    if n_slots < 2 or (n_slots < 3 and not named):
-        raise HTTPException(
-            status_code=409,
-            detail=f"{served} serves {n_slots} slot(s); the probe needs two, and picks them "
-            "itself only when there are three or more (it never defaults to slot 0, the "
-            "persona slot) — name slot_a and slot_b to use slot 0 deliberately",
-        )
-    default_a, default_b = probe_lib.default_slots(served, n_slots)
-    slot_a = body.slot_a if body.slot_a is not None else default_a
-    slot_b = body.slot_b if body.slot_b is not None else default_b
-    if slot_a == slot_b or max(slot_a, slot_b) >= n_slots:
-        raise HTTPException(
-            status_code=400,
-            detail=f"slots must be two different ids below {n_slots} (got {slot_a}, {slot_b})",
-        )
-    prompt = (
-        body.prompt if body.prompt is not None else probe_lib.synth_prompt(body.synth_tokens or 0)
-    )
-    base = f"{settings.local_llm_url.rstrip('/').removesuffix('/v1')}/upstream/{served}"
-    store = getattr(request.app.state, "kv_prefix", None)
-
-    async with httpx.AsyncClient(
-        timeout=_SLOT_PROBE_TIMEOUT_S, transport=_UPSTREAM_TRANSPORT
-    ) as client:
-
-        async def action(slot: int, verb: str, payload: dict[str, Any]) -> dict[str, Any]:
-            resp = await client.post(f"{base}/slots/{slot}?action={verb}", json=payload)
-            if resp.status_code >= 400:
-                if _needs_save_path(resp):
-                    raise HTTPException(
-                        status_code=409,
-                        detail=f"{served} runs without --slot-save-path, so llama-server "
-                        "refuses slot save/restore; nothing was primed",
-                    )
-                raise HTTPException(
-                    status_code=502,
-                    detail=f"slot {verb} on {slot}: HTTP {resp.status_code} {resp.text[:300]}",
-                )
-            return cast(dict[str, Any], resp.json())
-
-        async def read(slot: int) -> probe_lib.SlotProbeRead:
-            resp = await client.post(
-                f"{base}/completion", json=probe_lib.completion_body(prompt, slot, body.n_probs)
-            )
-            if resp.status_code >= 400:
-                raise HTTPException(
-                    status_code=502,
-                    detail=f"completion on slot {slot}: HTTP {resp.status_code} {resp.text[:300]}",
-                )
-            return probe_lib.read_of(slot, cast(dict[str, Any], resp.json()))
-
-        sidecar = probe_lib.sidecar_path(settings.local_models_dir, served)
-        if probe_lib.PROBE_LOCK.locked():
-            raise HTTPException(status_code=409, detail="a slot probe is already running")
-        if store is not None:
-            store.tend(served, slot_a)
-            store.tend(served, slot_b)
-        try:
-            async with probe_lib.PROBE_LOCK:
-                run = await probe_lib.run(
-                    action,
-                    read,
-                    slot_a=slot_a,
-                    slot_b=slot_b,
-                    sidecar=sidecar,
-                    n_probs=body.n_probs,
-                    tolerance=body.tolerance,
-                )
-        except httpx.HTTPError as exc:
-            raise HTTPException(status_code=502, detail=f"upstream: {exc}") from exc
-        finally:
-            await asyncio.to_thread(probe_lib.remove_probe_file, sidecar)
-            if store is not None:
-                # Whatever the probe left in those slots is no role's prefix any more.
-                store.note_slot_erased(served, slot_a)
-                store.note_slot_erased(served, slot_b)
-                store.release_prime(served, slot_a)
-                store.release_prime(served, slot_b)
-
-    def num(meta: dict[str, Any], *path: str) -> Any:
-        cur: Any = meta
-        for part in path:
-            cur = cur.get(part) if isinstance(cur, dict) else None
-        return cur
-
-    gate = await _record_restore_gate(
-        request,
-        settings.local_models_dir,
-        gateway,
-        engine,
-        served,
-        passed=run.passed and run.sidecar is True,
-        detail=run.gate_detail(body.tolerance, (slot_a, slot_b)),
-    )
-    return SlotProbeOut(
-        engine=engine,
-        model=served,
-        slot_a=slot_a,
-        slot_b=slot_b,
-        prompt_chars=len(prompt),
-        cold=run.cold,
-        warm=run.warm,
-        restored=run.restored,
-        restored_vs_cold=run.restored_vs_cold,
-        restored_vs_warm=run.restored_vs_warm,
-        restore_effective=run.restore_effective,
-        tolerance=body.tolerance,
-        within_tolerance=run.within_tolerance,
-        passed=run.passed,
-        sidecar=run.sidecar,
-        restore_gate=gate,
-        n_saved=num(run.saved, "n_saved"),
-        n_restored=num(run.restored_meta, "n_restored"),
-        file_bytes=num(run.saved, "n_written"),
-        save_ms=num(run.saved, "timings", "save_ms"),
-        restore_ms=num(run.restored_meta, "timings", "restore_ms"),
-    )
 
 
 # --- Gufo on the box (GUFO_ENGINE_PLAN G0) -----------------------------------------------
