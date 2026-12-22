@@ -1252,6 +1252,38 @@ def test_a_noisy_room_cannot_keep_him_from_answering() -> None:
     assert got == {"asked": 2, "held": None, "fly": True}
 
 
+def test_noise_the_page_refuses_does_not_buy_more_drops() -> None:
+    """ "Thank you for watching." reads as finished, and heardText then throws it away."""
+    got = _early(
+        "var say=heardText; heardText=function(t,m,l){ if(!/watching/.test(t)) say(t,m,l); };"
+        f"{_ASKED} for(var i=0;i<20;i++){{ speak(400); quiet(500); var p=stt[stt.length-1].p;"
+        "gbPeekHeard('Thank you for watching.',{gbPiece:p}); if(vadOn) vadCancel(); quiet(300);"
+        "if(i%4===3&&!inFlight) quiet(3000); } out({aborts:aborts,fly:inFlight});"
+    )
+    assert got == {"aborts": 2, "fly": True}
+
+
+def test_a_long_clip_being_handed_over_still_leads_with_the_held_words() -> None:
+    got = _early(
+        f"{_ASKED} speak(400); vadCancel(); recording=true; quiet(9000); recording=false;"
+        "quiet(500); sendTxtFrom('And the dog?'); quiet(4000); out({asked:asked});"
+    )
+    assert got == {"asked": ["How are you today?", "How are you today? And the dog?"]}
+
+
+def test_a_stalled_tick_does_not_make_a_click_a_voice() -> None:
+    got = _early(
+        f"{_ASKED} utt(); vadOn=true; vadStartT=vadVoiceT=now; now+=400; gbEarlyTick(now);"
+        "out({n:aborts});"
+    )
+    assert got == {"n": 0}
+
+
+def test_a_steady_sound_without_words_holds_them_only_so_long() -> None:
+    got = _early(f"{_ASKED} speak(36000); out({{n:asked.length}});")
+    assert got == {"n": 2}
+
+
 def test_held_words_wait_for_a_recording() -> None:
     got = _early(
         f"{_ASKED} speak(400); vadCancel(); recording=true; quiet(20000);"

@@ -7575,7 +7575,8 @@ function gbEarlyLong(p,g){ var u=_pcmUtt;
 /* What a look-up left for the next reply goes into the first request made, so a dropped one hands it
    back (`gbEarlyDrop`). Words asked again because nothing came of a drop (`again`) may be dropped
    once more and no further, so a noisy room cannot keep him from ever answering. */
-function gbEarlyAsk(end,again){ if(!again) _gbEarlyDrops=0; var n=_humanReqN, carry=_gbRecallCarry, brain=_gbBrainCarried; end();
+function gbEarlyAsk(end,again){ var n=_humanReqN, carry=_gbRecallCarry, brain=_gbBrainCarried; end();
+  if(!again&&_humanReqN!==n) _gbEarlyDrops=0;   // a clip that came to nothing resets nothing
   if(_humanReqN!==n&&inFlight&&_humanReq&&_gbEarlyDrops<GB_EARLY_DROPS){ _gbEarly={gen:_flightGen,words:_humanReq.text,t:Date.now(),carry:carry,brain:brain};
     try{ logEv("early_ask",{}); }catch(e){} } }
 // Words on the screen count as said: with his voice off they are all he says.
@@ -7585,11 +7586,11 @@ function gbEarlyOn(e){ return !!e&&inFlight&&_flightGen===e.gen&&!_streamSaid&&!
 function gbVoiceTick(now){ var v=_gbVoice;
   if(!vadOn){ v.start=0; v.ms=0; return; }
   if(v.start!==vadStartT){ v.start=v.last=vadStartT; v.ms=0; v.long=false; }
-  if(vadVoiceT>=v.last) v.ms+=now-v.last; else if(now-vadVoiceT>=GB_ROLL_GAP_MS) v.ms=0;
+  if(vadVoiceT>=v.last) v.ms+=Math.min(now-v.last,150); else if(now-vadVoiceT>=GB_ROLL_GAP_MS) v.ms=0;
   if(v.ms>=1000) v.long=true; v.last=now; }
 // The person is speaking again, for at least this long; his own footsteps are not a person.
-function gbVoiceBack(e,ms){ var now=Date.now(); return vadOn&&vadStartT>=e.t&&_gbVoice.start===vadStartT
-  &&_gbVoice.ms>=ms&&now-vadVoiceT<GB_ROLL_GAP_MS&&now>=Math.max(selfMoveUntil,selfHoldUntil); }
+function gbVoiceBack(e,ms){ return vadOn&&vadStartT>=e.t&&_gbVoice.start===vadStartT
+  &&_gbVoice.ms>=ms&&Date.now()>=selfMoveUntil; }
 function gbEarlyTick(now){ gbVoiceTick(now); var e=_gbEarly; if(!e) return;
   if(!gbEarlyOn(e)) _gbEarly=null;
   else if(gbVoiceBack(e,GB_EARLY_BACK_MS)) gbEarlyDrop(e,now); }
@@ -7615,7 +7616,8 @@ function gbEarlyDrop(e,now){ _gbEarly=null; _gbEarlyDrops++; _gbHeld={words:e.wo
 function gbHeldWatch(h,busyT){ setTimeout(function(){ if(_gbHeld!==h) return;
   var now=Date.now(), g=_pcmLive&&_pcmUtt&&_gbUtts[_pcmUtt.gbId], stt=_sttOvl>0||window._sttBusy;
   if(vadOn||_pcmLive||stt||recording) busyT=now;
-  var going=recording||(g&&g.text.join(""))||((stt||(vadOn&&_gbVoice.long))&&now-h.t<4*GB_HELD_MAX_MS);
+  var early=now-h.t<4*GB_HELD_MAX_MS; if(recording||(early&&vadOn&&_gbVoice.long)) h.voiceT=now;
+  var going=now-h.voiceT<750||(g&&g.text.join(""))||(early&&stt);   // 750 ms: the clip is being handed over
   if(now-busyT>=GB_HELD_QUIET_MS||(!going&&now-h.t>=GB_HELD_MAX_MS)) gbHeldAsk(); else gbHeldWatch(h,busyT); },250); }
 function gbHeldAsk(){ var h=_gbHeld; _gbHeld=null; if(!h) return;
   pendingUser=pendingUser?h.words+Q_SEP+pendingUser:h.words; gbEarlyAsk(drainUser,true); }

@@ -486,16 +486,17 @@ and a follow-up that asks it gets the time in its next thought. Every tool call 
 **He starts thinking at the first pause (owner, 2026-12-22, `EARLY_PATCHES`).** The silence that
 ended an utterance (1.5 to 4 s, at least 2.5 s for a long one) was the longest part of a reply's
 wait. About 450 ms into a pause the audio so far is now transcribed while the ear stays open, and
-three or more words that read as a finished sentence are asked at once. If the person goes on
-before he has said anything, that thought is dropped and its request closed: it says, moves and
-remembers nothing, its words lead the next request, and what a look-up had left for it goes back in.
-A noise with no words in it asks them again, as do about 2.5 s in which nothing more came. An open
-ending ("and", "because", no full stop), one or two words, a hum, his own movement, a clip the speech
-judge refuses, and anything said while he is already thinking wait out the old silence. Only 250 ms of voice counts as going on, not a
-click or his own steps, and the same words are dropped twice at most, so a noisy room cannot keep him
-from answering. On the real page with a fake box, thinking began 0.8 s after the
-voice stopped; not yet measured on the phone. A dropped thought shows in the call log as a hung-up
-turn, and in the page's journal as `early_drop`.
+three or more words that read as a finished sentence are asked at once. If the person goes on before
+he has said anything, that thought is dropped and its request closed: it says, moves and remembers
+nothing, its words lead the next request, and what a look-up had left for it goes back in. A noise
+with no words in it asks them again, as do about 2.5 s in which nothing more came (or 8 s of
+clatter, or 32 s of a steady wordless sound). An open ending ("and", "because", no full stop), one
+or two words, a hum, his own movement, a clip the speech judge refuses, and anything said while he
+is already thinking wait out the old silence. Only 250 ms of voice counts as going on, not a click
+or his own steps, and the same words are dropped twice at most until new ones join them, so a noisy
+room cannot keep him from answering. On the real page with a fake box, thinking began 0.8 s after
+the voice stopped; not yet measured on the phone. A dropped thought shows in the call log as a
+hung-up turn, and in the page's journal as `early_drop`.
 
 **What a long wait is (owner, 2026-12-22).** After a quiet spell or a restart the engine reads his
 memory and the whole conversation afresh, about 12 s for 28,000 tokens. Every streamed turn now asks
