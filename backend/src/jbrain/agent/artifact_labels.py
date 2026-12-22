@@ -160,6 +160,7 @@ _IMAGE_ORIGIN = {
     "jstream": "From JStream",
     "jcontrol": "From JControl",
     "desktop": "From Jerv's desktop",
+    "camera": "From a camera",
     "cast": "Cast to a TV",
 }
 

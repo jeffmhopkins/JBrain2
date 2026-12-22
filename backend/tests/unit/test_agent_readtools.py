@@ -1753,6 +1753,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "ac55cbd7d99e633eeb30c462f999e5263d87de3c7f12af2a4a4b3fa4f73d5f28",
         ),
+        # The owner's LAN pan/tilt cameras (LAN_CAMERAS_PLAN.md W1): a still, and a move.
+        "camera_look.tool": (
+            "camera_look",
+            1,
+            "8b029116af2b8655c5804c61cc5c9f6090725cf149c07536389c7fe42e851c47",
+        ),
+        "camera_move.tool": (
+            "camera_move",
+            1,
+            "44768d40190d11fb1912ff93151d4ca45392d2f331d43c648e5eb8b8937a3daf",
+        ),
         # v3 points at save_file for a picture or file kept for the work; v4 at image_search,
         # and off a host that answers 429.
         "fetch_image.tool": (

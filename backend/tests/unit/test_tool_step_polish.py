@@ -244,6 +244,8 @@ _AUTHORS_BRIEF = {
     "gmail_search",
     "gmail_sender_breakdown",
     "grab_frame",
+    "camera_look",
+    "camera_move",
     "home_status",
     "jmolt_observe",
     "journal",

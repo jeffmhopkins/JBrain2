@@ -23,6 +23,7 @@ from jbrain.agent.brainevents import (
 )
 from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
+from jbrain.agent.cameratools import build_camera_handlers
 from jbrain.agent.casttools import build_cast_handlers, cast_artifacts
 from jbrain.agent.chat_media import ChatMediaReaper
 from jbrain.agent.chat_relays import ChatRelays
@@ -205,6 +206,7 @@ from jbrain.api import (
     appointments as appointments_api,
 )
 from jbrain.api import brave_settings as brave_settings_api
+from jbrain.api import camera_settings as camera_settings_api
 from jbrain.api import chat_relays as chat_relays_api
 from jbrain.api import chat_search as chat_search_api
 from jbrain.api import client_frames as client_frames_api
@@ -1660,6 +1662,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 maker,
                 app.state.llm_router,
             )
+        # jerv's LAN cameras (LAN_CAMERAS_PLAN.md): a still from, or a move of, a pan/tilt
+        # camera on the house network. Always wired: the cameras are read from settings at
+        # call time, so one added in Settings works with no restart.
+        camera_handlers = build_camera_handlers(
+            lambda: app.state.settings_store,
+            app.state.blob_store,
+            app.state.agent_image_repo,
+            maker,
+        )
         # jerv's web-image fetch (VIDEO_IMAGE_TOOLS_PLAN.md): fetch a web image's bytes
         # through the same SSRF-guarded fetcher web_fetch uses and persist it as a chat
         # image (analyze_image/compare_images read it by id) — jerv's only way to see a
@@ -1884,6 +1895,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             video_handlers=video_handlers,
             stream_handlers=stream_handlers,
             grab_handlers=grab_handlers,
+            camera_handlers=camera_handlers,
             fetch_image_handlers=fetch_image_handlers,
             compare_handlers=compare_handlers,
             ocr_handlers=ocr_handlers,
@@ -2825,6 +2837,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(gmail_settings_api.router, prefix="/api")
     app.include_router(tavily_settings_api.router, prefix="/api")
     app.include_router(brave_settings_api.router, prefix="/api")
+    app.include_router(camera_settings_api.router, prefix="/api")
     app.include_router(moltbook_settings_api.router, prefix="/api")
     app.include_router(tasks_api.router, prefix="/api")
     app.include_router(tiles.router, prefix="/api")

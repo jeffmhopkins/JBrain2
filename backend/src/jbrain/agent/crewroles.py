@@ -39,6 +39,7 @@ _REACHES_THE_OWNER = frozenset(
     {
         "cast_to_tv",
         "panel_notify",
+        "camera_move",
         "reminder",
         "pronunciation",
         "browse",
@@ -64,6 +65,7 @@ _OWNER_READS = frozenset(
         "analyze_stream",
         "read_video",
         "grab_frame",
+        "camera_look",
         "external_video",
         "research_report",
         "news_briefing",

@@ -1825,6 +1825,36 @@ export interface TavilyTestResult {
   detail: string;
 }
 
+/** A LAN camera as Settings → Cameras shows it (GET /api/settings/cameras). Its password is
+ * stored server-side and NEVER returned — only whether one is set. */
+export interface CameraSetting {
+  id: string;
+  name: string;
+  host: string;
+  user: string;
+  has_password: boolean;
+}
+
+/** One camera in a save (PUT /api/settings/cameras). `id` names a saved camera; leaving
+ * `password` out or blank keeps that camera's saved password. */
+export interface CameraInput {
+  id?: string;
+  name: string;
+  host: string;
+  user: string;
+  password?: string;
+}
+
+/** POST /api/settings/cameras/test: did a still and the motor position come back. `image` is a
+ * data: URL thumbnail when a still did. */
+export interface CameraTestResult {
+  ok: boolean;
+  detail: string;
+  image: string | null;
+  pan_pct: number | null;
+  tilt_pct: number | null;
+}
+
 /** The Brave Search tier (GET /api/settings/brave) — web_search's metered middle tier. The API
  * key is stored server-side and NEVER returned; `key_source` says whether the stored key or the
  * env fallback is in use. `effective` = a search would reach Brave now (wired, enabled, keyed and
@@ -3594,7 +3624,17 @@ export interface TaskAllowances {
   cast_tvs: string[];
   /** Search past chats without the card, for the same window. */
   search_chats?: boolean;
-  tools_off: ("web" | "cast" | "chats" | "making" | "reminders" | "radio" | "pc" | "helpers")[];
+  tools_off: (
+    | "web"
+    | "cast"
+    | "chats"
+    | "making"
+    | "reminders"
+    | "radio"
+    | "pc"
+    | "cameras"
+    | "helpers"
+  )[];
 }
 
 /** The create/replace payload — the spec the editor authors (server computes the rest). */
@@ -7311,6 +7351,23 @@ export const api = {
       jsonInit("POST", url ? { url } : {}),
     );
     return (await response.json()) as TavilyTestResult;
+  },
+
+  // The owner's LAN cameras (docs/plans/LAN_CAMERAS_PLAN.md). The list never carries a
+  // password; a save replaces the whole list, keeping a saved password a camera leaves out.
+  async getCameras(): Promise<CameraSetting[]> {
+    const response = await request("/api/settings/cameras");
+    return ((await response.json()) as { cameras: CameraSetting[] }).cameras;
+  },
+
+  async saveCameras(cameras: CameraInput[]): Promise<CameraSetting[]> {
+    const response = await request("/api/settings/cameras", jsonInit("PUT", { cameras }));
+    return ((await response.json()) as { cameras: CameraSetting[] }).cameras;
+  },
+
+  async testCamera(camera: CameraInput): Promise<CameraTestResult> {
+    const response = await request("/api/settings/cameras/test", jsonInit("POST", camera));
+    return (await response.json()) as CameraTestResult;
   },
 
   // The Brave Search tier. Status hides the key; saving a patch leaves omitted fields intact; the

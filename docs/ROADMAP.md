@@ -277,6 +277,12 @@ The location + family + intake slices shipped; build records are under
   desktop sub-agent (J3) is next; J0, the headless release in JControl, is the box's last
   missing piece.
 
+- **LAN cameras** — In progress, W1 built against a fake camera (`plans/LAN_CAMERAS_PLAN.md`) —
+  jerv looks through and turns the house's Wyze Cam Pan v3 cameras flashed with Thingino, which
+  talk only to the house network: `camera_look` and `camera_move`, set up in Settings → Devices →
+  Cameras with a Test. W2 checks the driver on the real cameras; W3 a live view, motion events
+  and casting.
+
 - **Parakeet speech-to-text** — In progress, whisper retired, leftovers pending (`plans/PARAKEET_STT_PLAN.md`) — NVIDIA Parakeet TDT 0.6B v2 on the CPU in `tts-stt` is the box's only, English-only speech-to-text. Its encoder costs in proportion to the clip, where whisper's fixed 30 s window cost the room panel about 10 s per utterance. Whisper, its Settings switch, its fallback and its 1.6 GB model are gone.
 - **Gufo engine for Qwen4** — In progress, G0 passed and G1 measured on the box (`plans/GUFO_ENGINE_PLAN.md`) — Qwen4-35B-A3B on Gufo, an MIT Strix Halo engine with about 3.5-4x llama.cpp's prefill and 2x its decode with speculation (published numbers), first as a third engine in Ops → Engine and since 2026-12-22 the only on-box engine (`plans/GUFO_ONLY_ENGINE_PLAN.md`), patched for a fixed-size shared 2M pool and the Q8 engram table, and a q8_0 K/V cache from G1 so klein fits beside the full 2M pool. G0 measured stock Gufo on the box: about 3.5x our prefill, 2x our speculative decode, and the needle found at 1M. G1's on-box run passed everything but q8_0's greedy agreement with F16 (0.31 against llama.cpp's 0.40 over 43 prompts, borderline; F16 fallback deferred to the owner) and a forced pool reclaim: patched equals stock token for token, q8_0 is within 2% of F16's speed, 14 x 1M fits over the 2M pool (q8_0 24.8 GiB, F16 45.4 GiB), and needles are found to 1M.
 
