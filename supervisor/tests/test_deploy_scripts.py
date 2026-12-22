@@ -2585,9 +2585,10 @@ def test_the_update_unload_waits_for_coder_inside_the_running_api(
     api itself (`exec`), and nothing else runs when it succeeds."""
     proc, calls = _run_engine(tmp_path, "local_engine_unload_for_update")
     assert proc.returncode == 0, proc.stderr
-    assert calls == [
+    assert calls[0] == (
         "compose exec -T api python -m jbrain.cli local-llm-unload --wait-for-coder"
-    ]
+    )
+    assert not any("compose run" in c for c in calls)
 
 
 @pytest.mark.parametrize(
@@ -2605,8 +2606,124 @@ def test_the_update_unload_falls_back_to_the_plain_unload(
     )
     assert proc.returncode == 0, proc.stderr
     plain = "compose run --rm --no-deps -T api python -m jbrain.cli local-llm-unload"
-    assert calls[-1] == plain
+    assert calls.index(plain) < _idx(calls, "rm -sf gufo")
     assert f"exit {code}" in proc.stdout
+
+
+def test_a_failed_update_unload_is_still_reported_after_the_removal(
+    tmp_path: Path,
+) -> None:
+    """The caller logs "unload skipped" on a non-zero return, so the removal that
+    follows must not swallow the unload's status."""
+    proc, calls = _run_engine(
+        tmp_path,
+        'local_engine_unload_for_update || echo "UNLOAD-FAILED"',
+        fail="local-llm-unload",
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "UNLOAD-FAILED" in proc.stdout
+    assert any("rm -sf gufo" in c for c in calls)
+
+
+def test_the_update_unload_removes_every_engine_after_releasing_it(
+    tmp_path: Path,
+) -> None:
+    """The previous update-inner.sh's own `rm -sf local-llm flash-next gufo` fails on
+    the new compose file, so the library's unload (that script's first call into it)
+    removes the retired engines and Gufo itself, after the models are released, and
+    waits for Gufo's memory to settle: the old script's wait polls services now gone."""
+    proc, calls = _run_engine(
+        tmp_path, "local_engine_unload_for_update", running="gufo flash-next"
+    )
+    assert proc.returncode == 0, proc.stderr
+    unload = _idx(calls, "local-llm-unload --wait-for-coder")
+    retired = _idx(calls, "rm -f id-flash-next")
+    gufo = _idx(calls, "compose --profile gufo rm -sf gufo")
+    assert unload < retired < gufo
+    assert "gufo stopped" in proc.stdout or "gufo not settled" in proc.stdout
+
+
+def test_the_update_unload_removal_is_a_quiet_no_op_on_a_clean_box(
+    tmp_path: Path,
+) -> None:
+    """The current update-inner.sh removes Gufo again right after: harmless."""
+    proc, calls = _run_engine(
+        tmp_path,
+        "local_engine_unload_for_update\ndocker compose --profile gufo rm -sf gufo",
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert sum("rm -sf gufo" in c for c in calls) == 2
+    assert "settled" not in proc.stdout
+    assert "removed" not in proc.stdout
+
+
+# The first update after the Gufo-only change runs the PREVIOUS update-inner.sh (sh
+# keeps the old file open across the pull) against this library. Its calls, vendored.
+PRE_GUFO_ONLY_UPDATE = (
+    Path(__file__).parent / "fixtures" / "update_inner_pre_gufo_only.sh"
+)
+
+
+def test_every_library_call_of_the_previous_update_script_still_exists() -> None:
+    called = set(
+        re.findall(r"\b(local_engine_[a-z_]+)\b", PRE_GUFO_ONLY_UPDATE.read_text())
+    )
+    defined = set(
+        re.findall(r"^(local_engine_[a-z_]+)\(\)", LOCAL_ENGINE.read_text(), re.M)
+    )
+    assert called and called <= defined, called - defined
+
+
+def _run_previous_update(
+    tmp_path: Path, **kw: str
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    return _run_engine(
+        tmp_path,
+        PRE_GUFO_ONLY_UPDATE.read_text(),
+        # The old script's removal names services the new compose file no longer has.
+        fail="rm -sf local-llm flash-next gufo",
+        **kw,
+    )
+
+
+def test_the_previous_update_script_starts_a_ready_gufo(tmp_path: Path) -> None:
+    proc, calls = _run_previous_update(tmp_path, running="gufo", **_GUFO_INSTALLED)
+    assert proc.returncode == 0, proc.stderr
+    assert "OLD-STANDARD-GATEWAY-WORK" not in proc.stdout
+    assert "Gufo is the selected engine" in proc.stdout
+    assert "STARTED=[gufo]" in proc.stdout and "RESTORED=[gufo]" in proc.stdout
+    # Gufo was removed by the library before the build, despite the old rm failing.
+    assert _idx(calls, "compose --profile gufo rm -sf gufo") < _idx(calls, "build gufo")
+    assert _ups(calls) and all(c.endswith(" gufo") for c in _ups(calls)), _ups(calls)
+
+
+def test_the_previous_update_script_never_starts_gufo_unready(tmp_path: Path) -> None:
+    """`gufo` as the old first argument is the engine's NAME, not readiness: with no
+    Gufo model installed nothing starts, on both the normal restart and the restore."""
+    proc, calls = _run_previous_update(tmp_path, gufo_catalog="no")
+    assert proc.returncode == 0, proc.stderr
+    assert "STARTED=[]" in proc.stdout and "RESTORED=[]" in proc.stdout
+    assert _ups(calls) == []
+    assert "no on-box engine started" in proc.stdout
+
+
+@pytest.mark.parametrize(("args", "started"), [("gufo ''", ""), ("gufo 1", "gufo")])
+def test_the_two_argument_start_reads_readiness_from_the_second(
+    tmp_path: Path, args: str, started: str
+) -> None:
+    proc, _ = _run_engine(
+        tmp_path, f'local_engine_start {args}\necho "STARTED=[$LOCAL_ENGINE_STARTED]"'
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert f"STARTED=[{started}]" in proc.stdout
+
+
+def test_an_engine_name_alone_is_not_readiness(tmp_path: Path) -> None:
+    proc, calls = _run_engine(
+        tmp_path, 'local_engine_start gufo\necho "STARTED=[$LOCAL_ENGINE_STARTED]"'
+    )
+    assert "STARTED=[]" in proc.stdout
+    assert _ups(calls) == []
 
 
 @pytest.mark.parametrize(
@@ -2919,6 +3036,115 @@ def test_the_sync_finds_a_retired_model_s_weights_in_a_quant_folder(
     assert proc.stdout.strip() == "P= qwen4-35b-a3b"
 
 
+def _run_orphan_subtraction(
+    tmp_path: Path,
+    *,
+    current: str,
+    requested: str = "",
+    removing: str = "",
+    orphans: str = "qwen4-35b-a3b-q8e",
+    on_disk: tuple[str, ...] = (),
+) -> tuple[list[str], str, str]:
+    """The sync from the hidden-base check through the set difference, with a fake
+    catalog that prints `orphans` for any reader set. Returns the final ids, the remove
+    set and the argv the catalog was asked with."""
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    start = text.index('requested="$(drop_ids "$requested" "$retired")"')
+    end = text.index("\nfi\n", text.index('if [ -s "$remove_file" ]', start)) + 4
+    for d in on_disk:
+        folder = tmp_path / "local-models" / d / "UD-Q4_K_XL"
+        folder.mkdir(parents=True)
+        (folder / "w.gguf").write_bytes(b"x")
+    script = (
+        _sync_fns("drop_ids")
+        + 'say() { echo "SAY $*"; }\n'
+        + 'catalog() { echo "$*" > catalog.args; printf \'%s\\n\' "$ORPHANS"; }\n'
+        + f"requested='{requested}'\nremoving='{removing}'\ncurrent='{current}'\n"
+        + "reco=''\nretired='qwen4-35b-a3b'\nretire_present=''\ndeclined_file=none\n"
+        + _sync_fns("read_declined")
+        + text[start:end]
+        + '\necho "IDS=$ids"\necho "REMOVE=$(tr \'\\n\' \' \' < "$remove_file")"\n'
+    )
+    out = subprocess.run(
+        ["sh", "-eu", "-c", script],
+        cwd=tmp_path,
+        env={**os.environ, "ORPHANS": orphans},
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    lines = out.splitlines()
+    ids = next(ln for ln in lines if ln.startswith("IDS=")).removeprefix("IDS=").split()
+    remove = next(ln for ln in lines if ln.startswith("REMOVE=")).removeprefix(
+        "REMOVE="
+    )
+    return ids, remove.strip(), (tmp_path / "catalog.args").read_text()
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
+def test_an_orphaned_hidden_base_is_subtracted_and_pruned(tmp_path: Path) -> None:
+    """A box that ran q8e as the Pooled model and never installed the Gufo Qwen4: ~44
+    GiB nothing serves, hidden from the PWA: the sync retires it like a retired
+    id."""
+    ids, remove, args = _run_orphan_subtraction(
+        tmp_path, current="qwen4-35b-a3b-q8e\nqwen3.8-flash-next-gufo"
+    )
+    assert ids == ["qwen3.8-flash-next-gufo"]
+    assert remove == "qwen4-35b-a3b-q8e"
+    assert args.split()[:3] == ["-m", "jbrain.llm.local_catalog", "--orphaned-bases"]
+    assert sorted(args.split()[3:]) == ["qwen3.8-flash-next-gufo", "qwen4-35b-a3b-q8e"]
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
+def test_an_orphaned_base_only_on_disk_is_still_pruned(tmp_path: Path) -> None:
+    _, remove, _ = _run_orphan_subtraction(
+        tmp_path, current="", on_disk=("qwen4-35b-a3b-q8e",)
+    )
+    assert remove == "qwen4-35b-a3b-q8e"
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
+@pytest.mark.parametrize(
+    ("current", "requested"),
+    [("qwen4-35b-a3b-q8e\nqwen4-35b-a3b-q8e-gufo", ""), ("qwen4-35b-a3b-q8e", GUFO_ID)],
+    ids=["reader-installed", "reader-queued"],
+)
+def test_a_base_with_a_reader_installed_or_queued_stays(
+    tmp_path: Path, current: str, requested: str
+) -> None:
+    """The catalog answers by the readers it is handed: with the Gufo Qwen4 installed or
+    queued it names no orphan, and the sync must ask with that reader."""
+    ids, remove, args = _run_orphan_subtraction(
+        tmp_path, current=current, requested=requested, orphans=""
+    )
+    assert "qwen4-35b-a3b-q8e" in ids and remove == ""
+    assert GUFO_ID in args.split()
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
+def test_a_reader_queued_for_removal_does_not_keep_its_base(tmp_path: Path) -> None:
+    _, _, args = _run_orphan_subtraction(
+        tmp_path, current=f"qwen4-35b-a3b-q8e\n{GUFO_ID}", removing=GUFO_ID
+    )
+    assert GUFO_ID not in args.split()
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
+@pytest.mark.parametrize("answer", ["", "Traceback (most recent call last):"])
+def test_a_failed_orphan_read_retires_nothing(tmp_path: Path, answer: str) -> None:
+    ids, remove, _ = _run_orphan_subtraction(
+        tmp_path, current="qwen4-35b-a3b-q8e", orphans=answer
+    )
+    assert ids == ["qwen4-35b-a3b-q8e"] and remove == ""
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
+def test_an_orphan_the_box_never_had_is_not_retired(tmp_path: Path) -> None:
+    """Keeps the routine fast path: an empty remove set on a box without the base."""
+    _, remove, _ = _run_orphan_subtraction(tmp_path, current=GUFO_ID)
+    assert remove == ""
+
+
 def test_the_first_enable_script_builds_and_starts_only_gufo() -> None:
     text = (DEPLOY.parent / "scripts" / "local-llm-setup.sh").read_text()
     commands = [ln for ln in text.splitlines() if not ln.lstrip().startswith("#")]
@@ -2926,6 +3152,135 @@ def test_the_first_enable_script_builds_and_starts_only_gufo() -> None:
     assert 'local_engine_start "$(local_engine_ready)"' in text
     gate = text.index('if local_engine_any "${IDS[*]}"; then')
     assert gate < text.index("docker compose --profile gufo build gufo")
+
+
+def _run_first_enable(
+    tmp_path: Path, *args: str, gufo: str = "yes"
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    """scripts/local-llm-setup.sh against a fake docker whose catalog adds the Gufo
+    Qwen4's base on --with-bases, recommends nothing, and answers the Gufo check with
+    `gufo`."""
+    install = tmp_path / "opt"
+    (install / "src" / "deploy").mkdir(parents=True)
+    (install / ".env").write_text("JBRAIN_FOO=1\n")
+    (install / "src" / "deploy" / "local-engine.sh").symlink_to(LOCAL_ENGINE)
+    for stub in ("oom-hardening.sh", "download-local-weights.sh"):
+        (install / "src" / "deploy" / stub).write_text("exit 0\n")
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    log = tmp_path / "docker.log"
+    (bindir / "docker").write_text(
+        "#!/bin/sh\n"
+        'echo "$*" >> "$DOCKER_LOG"\n'
+        'case "$*" in\n'
+        '  *"ENGINE=gufo"*"python -c"*) echo "$GUFO" ;;\n'
+        '  *"recommended_ids"*) echo "" ;;\n'
+        f'  *"--with-bases {GUFO_ID}"*) echo "qwen4-35b-a3b-q8e {GUFO_ID}" ;;\n'
+        '  *"--with-bases "*) shift 10; echo "$*" ;;\n'
+        '  *"-m jbrain.llm.local_catalog "*) echo \'[{"id": "x"}]\' ;;\n'
+        "esac\n"
+        "exit 0\n"
+    )
+    (bindir / "chown").write_text("#!/bin/sh\nexit 0\n")
+    for tool in ("docker", "chown"):
+        (bindir / tool).chmod(0o755)
+    log.write_text("")
+    proc = subprocess.run(
+        ["bash", str(DEPLOY.parent / "scripts" / "local-llm-setup.sh"), *args],
+        env={
+            **os.environ,
+            "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
+            "JBRAIN_INSTALL_DIR": str(install),
+            "DOCKER_LOG": str(log),
+            "GUFO": gufo,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc, [ln for ln in log.read_text().splitlines() if ln]
+
+
+_NEEDS_SETUP_TOOLS = pytest.mark.skipif(
+    shutil.which("bash") is None or shutil.which("flock") is None,
+    reason="needs bash and flock",
+)
+
+
+@_NEEDS_SETUP_TOOLS
+def test_the_first_enable_installs_the_base_and_renders_gufo_s_config(
+    tmp_path: Path,
+) -> None:
+    proc, calls = _run_first_enable(tmp_path, GUFO_ID)
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    manifest = _idx(calls, f"-m jbrain.llm.local_catalog qwen4-35b-a3b-q8e {GUFO_ID}")
+    assert _idx(calls, f"--with-bases {GUFO_ID}") < manifest
+    plain = calls.index(
+        'compose run --rm --no-deps -T --user 0 -e MANIFEST=[{"id": "x"}] api '
+        "python -m jbrain.llm.llama_swap_config /data/local-models"
+    )
+    gufo = _idx(calls, "llama_swap_config --engine gufo /data/local-models")
+    assert plain < gufo < _idx(calls, "compose --profile gufo build gufo")
+    env = (tmp_path / "opt" / ".env").read_text()
+    assert f'LOCAL_MODELS=["qwen4-35b-a3b-q8e", "{GUFO_ID}"]' in env
+
+
+@_NEEDS_SETUP_TOOLS
+def test_the_first_enable_renders_no_gufo_config_without_a_gufo_model(
+    tmp_path: Path,
+) -> None:
+    proc, calls = _run_first_enable(tmp_path, "some-model", gufo="no")
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+    assert 'LOCAL_MODELS=["some-model"]' in (tmp_path / "opt" / ".env").read_text()
+    assert not any("--engine gufo" in c or "build gufo" in c for c in calls)
+
+
+@_NEEDS_SETUP_TOOLS
+def test_the_first_enable_with_nothing_recommended_asks_for_an_id(
+    tmp_path: Path,
+) -> None:
+    proc, calls = _run_first_enable(tmp_path)
+    assert proc.returncode == 1
+    assert "recommends no model" in proc.stderr and GUFO_ID in proc.stderr
+    assert not any("local_catalog --with-bases" in c for c in calls)
+
+
+def test_the_setup_scripts_name_no_retired_model() -> None:
+    for name in ("local-llm-setup.sh", "jcode-setup.sh"):
+        text = (DEPLOY.parent / "scripts" / name).read_text()
+        for retired in (
+            "qwen3.5-0.8b",
+            "qwen3.5-4b",
+            "qwen3-vl-30b",
+            "qwen3.8-flash-next ",
+        ):
+            assert retired not in text, (name, retired)
+
+
+def test_every_coder_model_default_is_the_backend_s() -> None:
+    """A box whose .env lacks JCODE_MODEL falls back to these. A retired id there is a
+    model no install path brings back, so code mode would ask for nothing it serves."""
+    root = DEPLOY.parent
+    want = re.search(
+        r'^JCODE_DEFAULT_MODEL = "([^"]+)"',
+        (root / "backend" / "src" / "jbrain" / "config.py").read_text(),
+        re.M,
+    )
+    assert want is not None
+    defaults = re.findall(r"\$\{JCODE_MODEL:-([^}]+)\}", COMPOSE.read_text())
+    defaults += re.findall(
+        r"\$\{GROK_MODEL:-([^}]+)\}", (root / "jcode" / "grok-config.sh").read_text()
+    )
+    defaults += re.findall(
+        r'^    model: str = "([^"]+)"',
+        (root / "jcode" / "src" / "jcode_ctl" / "config.py").read_text(),
+        re.M,
+    )
+    defaults += re.findall(
+        r'JCODE_MODEL="\$\{JCODE_MODEL:-([^}]+)\}"',
+        (root / "scripts" / "jcode-setup.sh").read_text(),
+    )
+    assert len(defaults) == 6 and set(defaults) == {want[1]}, defaults
 
 
 def test_the_host_cli_never_names_a_retired_engine_profile() -> None:

@@ -1943,6 +1943,18 @@ def listed(model: LocalModel) -> bool:
     return engines.parse(model.engine) in engines.SELECTABLE
 
 
+def orphaned_bases(readers: Iterable[str]) -> tuple[str, ...]:
+    """The hidden weights bases (not `listed`) that no entry in `readers` reads, in catalog order.
+
+    A hidden base is installed and kept only with an entry that reads it (`with_bases`), and the
+    owner cannot see it to remove it. One left with no reader — `qwen4-35b-a3b-q8e` on a box that
+    ran it as the retired Pooled engine's Qwen4 and never installed Gufo's — is ~44 GiB nothing
+    serves, so the model sync retires it like a `RETIRED_IDS` entry. `readers` is every id the
+    sync could keep: installed or queued for install, less the uninstall queue."""
+    read = linked_bases(readers)
+    return tuple(m.id for m in CATALOG if not listed(m) and m.id not in read)
+
+
 def selected(ids: Sequence[str]) -> tuple[LocalModel, ...]:
     """Catalog entries for the given ids, in catalog order; unknown ids dropped."""
     wanted = set(ids)
@@ -2016,5 +2028,7 @@ def _manifest(ids: Sequence[str]) -> str:
 if __name__ == "__main__":  # scripts/local-llm-setup.sh and the model sync read this
     if sys.argv[1:2] == ["--with-bases"]:
         print(" ".join(with_bases(sys.argv[2:])))
+    elif sys.argv[1:2] == ["--orphaned-bases"]:
+        print(" ".join(orphaned_bases(sys.argv[2:])))
     else:
         print(_manifest(sys.argv[1:]))

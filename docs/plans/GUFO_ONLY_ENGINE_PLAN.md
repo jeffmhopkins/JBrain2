@@ -25,7 +25,10 @@ One on-box LLM engine, Gufo, with these models:
 | Qwen3.8-Flash-Next, Q4 + Q8 engram | `qwen3.8-flash-next-q8e-gufo` |
 
 `qwen4-35b-a3b-q8e` stays in the catalog only as the hidden weights base that Gufo's Qwen4
-reads through `weights_from`. It cannot be selected or served.
+reads through `weights_from`. It cannot be selected or served. It is installed and kept only
+with an entry that reads it: a box that holds it (as the old Pooled engine's Qwen4) with no
+such reader installed or queued has it uninstalled and pruned on the next update
+(`local_catalog.orphaned_bases`, read by `deploy/local-models-sync.sh`).
 
 ## 2. What was given up
 
@@ -54,6 +57,16 @@ Shipped in the PR that adds this plan.
 - Ops → Update removes leftover `local-llm` / `flash-next` containers and images
   (`local_engine_retire` in `deploy/local-engine.sh`). The supervisor refuses to start,
   restart, refresh or rebuild either retired service.
+- The first update after this lands runs the PREVIOUS `update-inner.sh` (sh keeps the old file
+  open across the pull) against the new library and compose file. The library keeps every call
+  that script makes: `local_engine_start` also takes its two-argument shape (engine, ready) and
+  still requires readiness, and `local_engine_unload_for_update` removes the retired engines and
+  Gufo itself, since the old script's own `rm -sf local-llm flash-next gufo` fails on the
+  missing services. The calls are vendored as a supervisor test fixture.
+- `scripts/local-llm-setup.sh` installs each model's `weights_from` base with it and renders
+  Gufo's own config, as the model sync does; with nothing recommended it asks for an id.
+- The egress proxies keep denying `flash-next` and `gufo-probe-llama` by name while a box
+  may still run their leftover containers.
 - No fallback: if Gufo fails to start, the box runs no local engine.
 - Ops → Engine is Gufo-only. Its model choices are `GufoModelOptions.tsx` (formerly
   `FlashModelSheet.tsx`).
@@ -67,7 +80,10 @@ Code that W1 left in place because nothing reaches it once Gufo is the only engi
 - earlyoom's `--prefer ^llama-server$`;
 - the `LOCAL_LLM_AUTO_UPDATE` / patch-restore settings keys and their PWA settings;
 - `RECORD_MODEL` in `deploy/coder/record_tools.py`;
-- the retired served names in `CANVAS_MODELS` and grounding.
+- the retired served names in `CANVAS_MODELS` and grounding;
+- the two-argument `local_engine_start` and the removal in `local_engine_unload_for_update`
+  (once every box has taken one update past W1), and the retired names in the egress
+  proxies' `compose_services`.
 
 **Exit:** no code path names `local-llm`, `flash-next`, llama-server or a retired model
 except the retirement itself (`RETIRED_IDS`, `local_engine_retire`, the supervisor's refusal),

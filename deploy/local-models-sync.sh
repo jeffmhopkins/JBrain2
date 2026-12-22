@@ -9,7 +9,8 @@
 #   2. the current LOCAL_MODELS (.env),
 #   3. the recommended set      (the catalog),
 # MINUS the uninstall set: the PWA uninstall queue PLUS any DECOMMISSIONED catalog id
-# (local_catalog.RETIRED_IDS) still present on the box — so retiring a model from the
+# (local_catalog.RETIRED_IDS) still present on the box, and any hidden weights base no
+# installed or queued model reads (local_catalog.orphaned_bases) — so retiring a model from the
 # catalog uninstalls + prunes it on the next update, no shell needed (CLAUDE.md #10).
 # Then: downloads any missing weights, re-stamps llama-swap.yaml, rewrites only
 # LOCAL_MODELS in .env (every other line — the GPU GIDs, the gateway URL — is
@@ -134,6 +135,24 @@ reco="$(drop_ids "$reco" "$declined")"
 # A retired id still in the PWA install queue (queued before the update that retired it) is
 # not "present", so the subtraction below misses it; drop it here so it never reaches .env.
 requested="$(drop_ids "$requested" "$retired")"
+# 2c. A HIDDEN weights base (local_catalog.listed is false: `qwen4-35b-a3b-q8e`, once the Pooled
+#    engine's Qwen4, now only the Gufo Qwen4's weights) is installed and kept with the entries
+#    that read it (step 3b) and nothing else. One with no reader installed or queued — a box
+#    that ran it as the Pooled model and never installed the Gufo Qwen4 — holds ~44 GiB that
+#    nothing serves and the PWA does not list, so the owner cannot remove it either: it is
+#    retired like a decommissioned id. The readers are every id this sync could keep (queued,
+#    installed, recommended) less the uninstall queue. A failed catalog read retires nothing.
+readers="$(drop_ids "$(printf '%s\n%s\n%s\n' "$requested" "$current" "$reco")" "$removing")"
+# shellcheck disable=SC2086  # $readers is a deliberately word-split id list.
+orphans="$(catalog -m jbrain.llm.local_catalog --orphaned-bases $readers 2>/dev/null | tail -n1 || true)"
+printf '%s' "$orphans" | grep -Eq '^[A-Za-z0-9._ -]+$' || orphans=''
+for oid in $orphans; do
+  if printf '%s\n' "$current" | grep -qxF "$oid" \
+      || find "$PWD/local-models/$oid" -maxdepth 3 -name '*.gguf' 2>/dev/null | grep -q .; then
+    say "removing $oid: no installed model reads its weights"
+    retire_present="${retire_present} ${oid}"
+  fi
+done
 union="$(printf '%s\n%s\n%s\n' "$requested" "$current" "$reco" | grep -v '^[[:space:]]*$' | sort -u)"
 remove_file="$(mktemp)"
 trap 'rm -f "$remove_file"' EXIT
@@ -395,7 +414,7 @@ fi
 #    by this point (step 6/7), so the safety requirement is met even if this fails;
 #    deletion only reclaims disk. Pass the FINAL keep set ($ids) and the remove set so
 #    the prune can never touch a model we still serve. Best-effort, like the rest.
-# shellcheck disable=SC2086  # the removing ids are a deliberately word-split list.
+# shellcheck disable=SC2046  # the removing ids are a deliberately word-split list.
 KEEP="$ids" sh src/deploy/prune-local-weights.sh "$PWD/local-models" $(cat "$remove_file") || true
 
 # 7c. Sweep stale huggingface .cache partials from every remaining model dir. An

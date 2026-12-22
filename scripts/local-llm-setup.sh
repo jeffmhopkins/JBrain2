@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # OPT-IN: provision self-hosted local models and enable the feature.
 #
-#   sudo bash scripts/local-llm-setup.sh                 # recommended set
-#   sudo bash scripts/local-llm-setup.sh qwen3-vl-30b    # explicit ids
+#   sudo bash scripts/local-llm-setup.sh                             # recommended set
+#   sudo bash scripts/local-llm-setup.sh qwen4-35b-a3b-q8e-gufo      # explicit ids
 #
 # Tuned for an AMD Strix Halo box (Ryzen AI Max+ 395). This is NEVER run by the
 # default install or by dev-setup.sh — it downloads tens of GB of weights and
 # starts a GPU service, so it is a deliberate, separate step. It:
-#   1. resolves the chosen catalog models (jbrain.llm.local_catalog),
+#   1. resolves the chosen catalog models (jbrain.llm.local_catalog), each with the weights
+#      base it reads (`weights_from`),
 #   2. downloads their GGUF weights into ./local-models,
-#   3. writes a llama-swap config fronting them on one OpenAI endpoint,
+#   3. writes the llama-swap configs fronting them on one OpenAI endpoint (Gufo's own,
+#      llama-swap.gufo.yaml, when a Gufo model is among them),
 #   4. flips JBRAIN_LOCAL_LLM_ENABLED + LOCAL_MODELS on in .env, builds the Gufo engine
 #      image when a Gufo model is among them, and starts the engine.
 #
@@ -69,7 +71,7 @@ bash "$INSTALL_DIR/src/deploy/oom-hardening.sh" || say "WARNING: OOM hardening s
 # Weights are tens of GB; warn (don't block) if the install disk looks tight.
 AVAIL_GB="$(df -BG --output=avail "$INSTALL_DIR" | tail -1 | tr -dc '0-9')"
 if [ -n "$AVAIL_GB" ] && [ "$AVAIL_GB" -lt 120 ]; then
-  say "WARNING: only ${AVAIL_GB} GB free on $INSTALL_DIR — the recommended set needs ~95 GB."
+  say "WARNING: only ${AVAIL_GB} GB free on $INSTALL_DIR — a Gufo model needs ~50-160 GB."
 fi
 
 # Helper: read from the catalog via the api image. --no-deps so a pure-Python
@@ -89,8 +91,21 @@ if [ ${#IDS[@]} -eq 0 ]; then
   RECO="$(catalog -c "from jbrain.llm import local_catalog; print('\n'.join(local_catalog.recommended_ids()))")"
   mapfile -t IDS <<<"$RECO"
 fi
-# Drop blank entries, then assert we actually have ids — never proceed empty.
+# Drop blank entries, then assert we actually have ids — never proceed empty. The catalog
+# recommends no model by default (every one is a large Gufo download the owner picks), so a
+# bare run names one rather than guessing.
 mapfile -t IDS < <(printf '%s\n' "${IDS[@]}" | grep -v '^[[:space:]]*$')
+if [ ${#IDS[@]} -eq 0 ]; then
+  echo "[local-llm] the catalog recommends no model to install by default — name the one you want," >&2
+  echo "[local-llm]   e.g. sudo bash scripts/local-llm-setup.sh qwen4-35b-a3b-q8e-gufo" >&2
+  echo "[local-llm] (or install it from the PWA: Settings -> On-box models, then Ops -> Update)." >&2
+  exit 1
+fi
+# An entry that serves another's files (`weights_from`, the Gufo Qwen4's hidden base) brings its
+# base, exactly as the model sync does (deploy/local-models-sync.sh step 3b): without it the
+# download fails and LOCAL_MODELS lacks the base, so the next sync would treat it as orphaned.
+mapfile -t IDS < <(catalog -m jbrain.llm.local_catalog --with-bases "${IDS[@]}" | tail -n1 | tr ' ' '\n' \
+  | grep -v '^[[:space:]]*$')
 [ ${#IDS[@]} -gt 0 ] || { echo "[local-llm] no models to provision — aborting." >&2; exit 1; }
 say "Selected models: ${IDS[*]}"
 
@@ -137,6 +152,19 @@ say "Writing $MODELS_DIR/llama-swap.yaml"
 docker compose run --rm --no-deps -T --user 0 \
   -e MANIFEST="$MANIFEST" \
   api python -m jbrain.llm.llama_swap_config /data/local-models
+# Gufo renders its OWN config (llama-swap.gufo.yaml), from the same manifest filtered to its
+# engine, only with a Gufo model among them — the model sync's step 5b. Without it the engine
+# starts with no config to serve.
+# shellcheck source=deploy/local-engine.sh
+. "$INSTALL_DIR/src/deploy/local-engine.sh"
+GUFO_CHOSEN=''
+if local_engine_any "${IDS[*]}"; then
+  GUFO_CHOSEN=1
+  say "Writing $MODELS_DIR/llama-swap.gufo.yaml"
+  docker compose run --rm --no-deps -T --user 0 \
+    -e MANIFEST="$MANIFEST" \
+    api python -m jbrain.llm.llama_swap_config --engine gufo /data/local-models
+fi
 
 # The gateway container must join the HOST's video/render group GIDs to open
 # /dev/dri/renderD128. Prefer the device's actual owning GID (authoritative);
@@ -163,11 +191,9 @@ sed -i '/^LOCAL_LLM_ENABLED=/d; /^LOCAL_LLM_URL=/d; /^LOCAL_MODELS=/d; /^COMPOSE
   [ -n "$RENDER_GID" ] && echo "RENDER_GID=$RENDER_GID"
 } >> .env
 
-# shellcheck source=deploy/local-engine.sh
-. "$INSTALL_DIR/src/deploy/local-engine.sh"
 # Gufo is the only on-box engine, so its image is built only when a Gufo model was chosen; with
 # none, the stack starts with no local engine and local_engine_start says so.
-if local_engine_any "${IDS[*]}"; then
+if [ -n "$GUFO_CHOSEN" ]; then
   say "Building the Gufo engine image"
   docker compose --profile gufo build gufo
 fi

@@ -3,6 +3,8 @@
 settings, the catalog cut, the switch's refusal and the engine card's report."""
 
 import dataclasses
+import runpy
+import sys
 from typing import Any
 
 import pytest
@@ -78,6 +80,42 @@ def test_q8e_is_a_hidden_base_kept_with_the_gufo_qwen4() -> None:
     assert local_catalog.with_bases([GUFO_Q4]) == [BASE, GUFO_Q4]
     assert local_catalog.linked_bases([GUFO_Q4]) == {BASE}
     assert BASE not in local_catalog.retired_ids()
+
+
+@pytest.mark.parametrize(
+    ("readers", "orphaned"),
+    [
+        ([], (BASE,)),
+        ([BASE], (BASE,)),
+        ([local_catalog.GUFO_QWEN4_Q8_ID, local_catalog.GUFO_FLASH_NEXT_ID], (BASE,)),
+        ([GUFO_Q4], ()),
+        ([BASE, GUFO_Q4], ()),
+    ],
+    ids=["nothing", "base-alone", "other-gufo-models", "reader", "reader-and-base"],
+)
+def test_a_hidden_base_with_no_reader_is_orphaned(
+    readers: list[str], orphaned: tuple[str, ...]
+) -> None:
+    # A box that ran q8e as the Pooled model and never installed the Gufo Qwen4 holds ~44 GiB
+    # that nothing serves and the PWA does not list; the sync retires it.
+    assert local_catalog.orphaned_bases(readers) == orphaned
+
+
+def test_a_listed_base_is_never_orphaned() -> None:
+    # The Gufo Flash-Next Q4 is read by its q8e overlay but is a model of its own.
+    assert local_catalog.GUFO_FLASH_NEXT_ID not in local_catalog.orphaned_bases([])
+
+
+# runpy re-runs a module already imported, which it warns about.
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_the_orphaned_bases_cli_prints_one_line(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # deploy/local-models-sync.sh reads the last line, space-separated.
+    for args, want in (([], BASE), ([GUFO_Q4], "")):
+        monkeypatch.setattr(sys, "argv", ["local_catalog", "--orphaned-bases", *args])
+        runpy.run_module("jbrain.llm.local_catalog", run_name="__main__")
+        assert capsys.readouterr().out == f"{want}\n"
 
 
 def test_every_other_entry_is_a_listed_gufo_model() -> None:

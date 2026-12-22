@@ -184,6 +184,18 @@ def test_every_compose_service_is_refused_by_name_in_both_proxies() -> None:
     assert _lines("acl compose_services", _SQUID) == _lines("acl compose_services", _EGRESS_SQUID)
 
 
+def test_the_retired_engines_leftover_containers_are_still_refused_by_name() -> None:
+    # Gone from the compose file, but a box can run their containers until an update's
+    # local_engine_retire removes them (GUFO_ONLY_ENGINE_PLAN W2 drops these names).
+    for text in (_SQUID, _EGRESS_SQUID):
+        named = {
+            name
+            for line in re.findall(r"^acl compose_services dstdomain (.+)$", text, re.MULTILINE)
+            for name in line.split()
+        }
+        assert {"local-llm", "flash-next", "gufo-probe-llama"} <= named
+
+
 def _http_access() -> list[tuple[str, str]]:
     return re.findall(r"^http_access (\S+) (.+)$", _SQUID, re.MULTILINE)
 
