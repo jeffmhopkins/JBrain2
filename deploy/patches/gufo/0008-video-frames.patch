@@ -32,7 +32,7 @@ holds at most 256 frames. A TP peer is not sent a frame pair.
  14 files changed, 281 insertions(+), 22 deletions(-)
 
 diff --git a/src/ext/text.hpp b/src/ext/text.hpp
-index 393c50bf..2be476fb 100644
+index a87ffef5..0d1c5cd1 100644
 --- a/src/ext/text.hpp
 +++ b/src/ext/text.hpp
 @@ -527,6 +527,9 @@ struct ChatMessage {
