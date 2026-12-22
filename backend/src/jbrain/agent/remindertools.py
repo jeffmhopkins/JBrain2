@@ -177,7 +177,7 @@ def _open() -> tuple:
     return (ChatReminder.fired_at.is_(None), ChatReminder.canceled_at.is_(None))
 
 
-# A future task shares the table (`kind = 'task'`, migration 0354), and every path here was
+# A future task shares the table (`kind = 'task'`, migration 0355), and every path here was
 # built for pings: one that saw a task would ping it at its due time, or claim an unapproved
 # proposal as a turn. So each reminder read and write names its kind.
 REMINDER: Final = "reminder"

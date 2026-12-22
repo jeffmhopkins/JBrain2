@@ -13,15 +13,15 @@ pair: whether jerv may schedule here (`future_tasks_policy`) and whether its row
 Tasks page (`future_tasks_listed`), both riding that table's existing policy. The partial index
 serves the box-wide and per-chat budget reads.
 
-Revision ID: 0354
-Revises: 0353
+Revision ID: 0355
+Revises: 0354
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0354"
-down_revision = "0353"
+revision = "0355"
+down_revision = "0354"
 branch_labels = None
 depends_on = None
 

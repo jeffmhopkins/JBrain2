@@ -5,7 +5,7 @@ health chat's reminder text is invisible to a general read, a scoped principal c
 out-of-scope domain, and jerv's empty-scoped chat round-trips its own 'general' reminders. The
 notify and turn claims each take a reminder once.
 
-A future task (migration 0354) is a row of the same table with `kind = 'task'`: it rides the
+A future task (migration 0355) is a row of the same table with `kind = 'task'`: it rides the
 same firewall, and every reminder path skips it, so no ping or reminder turn ever takes one.
 """
 
