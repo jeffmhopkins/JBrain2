@@ -8909,6 +8909,24 @@ export const mockFetch: typeof fetch = async (input, init) => {
       return new Response(null, { status: 204 });
     }
   }
+  {
+    const m = path.match(/^\/api\/tasks\/[^/]+\/attachments\/([^/]+)\/file$/);
+    const at = m ? MOCK_TASK_ATTACHMENTS.findIndex((a) => a.id === m[1]) : -1;
+    if (m && at >= 0 && method === "PUT") {
+      const file = init?.body instanceof FormData ? init.body.get("file") : null;
+      const old = MOCK_TASK_ATTACHMENTS[at] as TaskAttachment;
+      const row: TaskAttachment = {
+        ...old,
+        filename: file instanceof File ? file.name : old.filename,
+        media_type: file instanceof File && file.type ? file.type : old.media_type,
+        size_bytes: file instanceof File ? file.size : old.size_bytes,
+        source: { from: "upload" },
+        updated_at: new Date().toISOString(),
+      };
+      MOCK_TASK_ATTACHMENTS[at] = row;
+      return json(row);
+    }
+  }
   if (/^\/api\/tasks\/[^/]+\/attachable$/.test(path) && method === "GET")
     return json([
       {
@@ -8921,8 +8939,26 @@ export const mockFetch: typeof fetch = async (input, init) => {
         ],
       },
     ]);
-  if (/^\/api\/tasks\/[^/]+\/attachments\/from-artifacts$/.test(path) && method === "POST")
-    return json({ added: [], refused: [] }, 201);
+  if (/^\/api\/tasks\/[^/]+\/attachments\/from-artifacts$/.test(path) && method === "POST") {
+    // Each pick lands as a copy named for its key, as the box names a copy for its artifact.
+    const body = JSON.parse(String(init?.body ?? "{}")) as {
+      items?: { key?: string; kept_id?: string }[];
+    };
+    const added = (body.items ?? []).map((it) => {
+      const title = (it.key ?? it.kept_id ?? "file").split(":").slice(1).join(":") || "file";
+      const made = mockTaskAttachment(
+        `mock-att-${MOCK_TASK_ATTACHMENTS.length + 1}`,
+        title,
+        `${title}.md`,
+        "text/markdown",
+        1200,
+        "",
+      );
+      MOCK_TASK_ATTACHMENTS.push(made);
+      return made;
+    });
+    return json({ added, refused: [] }, 201);
+  }
   if (/^\/api\/tasks\/[^/]+$/.test(path) && method === "PUT") {
     const body = JSON.parse(String(init?.body ?? "{}")) as Partial<Task>;
     Object.assign(MOCK_TASK, body);

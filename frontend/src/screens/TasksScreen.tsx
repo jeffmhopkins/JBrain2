@@ -712,10 +712,15 @@ function SummaryRow({
   title: string;
   value: string;
   tone?: "ok";
-  onOpen: () => void;
+  onOpen?: (() => void) | undefined;
 }) {
   return (
-    <button type="button" className="ted-delivrow ted-row" onClick={onOpen}>
+    <button
+      type="button"
+      className="ted-delivrow ted-row"
+      disabled={onOpen === undefined}
+      onClick={onOpen}
+    >
       <span className="ted-rowic" aria-hidden="true">
         {icon}
       </span>
@@ -922,22 +927,28 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
   }, []);
   // The task's attachments live on the box, not in the draft: each change saves at once, so a
   // new task has none until it is saved and has an id to hang them on.
+  // A failed read is said as such, never as *None*, and opening the row asks again.
   const [attachments, setAttachments] = useState<TaskAttachment[] | null>(null);
+  const [attachmentsFailed, setAttachmentsFailed] = useState(false);
+  const [attachmentsAsk, setAttachmentsAsk] = useState(0);
   useEffect(() => {
     if (!draft.id) return;
     let live = true;
+    setAttachmentsFailed(false);
+    // A re-ask counts as a dependency so a failed read is asked again.
+    void attachmentsAsk;
     api
       .taskAttachments(draft.id)
       .then((list) => {
         if (live) setAttachments(list);
       })
       .catch(() => {
-        if (live) setAttachments([]);
+        if (live) setAttachmentsFailed(true);
       });
     return () => {
       live = false;
     };
-  }, [draft.id]);
+  }, [draft.id, attachmentsAsk]);
   // A command with no word is armed against nothing while looking, in the list, exactly
   // like one that works — so it cannot be saved.
   const canSave =
@@ -1020,10 +1031,20 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
           <SummaryRow
             icon={<ClipIcon size={16} />}
             title="Attachments"
-            value={draft.id ? attachmentsSummary(attachments) : "Save the task first"}
-            onOpen={() => {
-              if (draft.id) setSheet("attachments");
-            }}
+            value={
+              !draft.id
+                ? "Save the task first"
+                : attachmentsFailed
+                  ? "Couldn't load · tap to retry"
+                  : attachmentsSummary(attachments)
+            }
+            onOpen={
+              !draft.id
+                ? undefined
+                : attachmentsFailed
+                  ? () => setAttachmentsAsk((n) => n + 1)
+                  : () => setSheet("attachments")
+            }
           />
           <SummaryRow
             icon={<BellIcon size={16} />}
@@ -1303,11 +1324,11 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
           <SheetDone onDone={closeSheet} />
         </Sheet>
       )}
-      {sheet === "attachments" && draft.id && (
+      {sheet === "attachments" && draft.id && attachments !== null && (
         <TaskAttachmentsFlow
           taskId={draft.id}
-          items={attachments ?? []}
-          onItems={setAttachments}
+          items={attachments}
+          onItems={(change) => setAttachments((prev) => change(prev ?? []))}
           onClose={closeSheet}
         />
       )}

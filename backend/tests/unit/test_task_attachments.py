@@ -382,6 +382,8 @@ class FakeAttachments:
         return row
 
     async def replace_file(self, ctx, task_id, aid, copy, source):  # type: ignore[no-untyped-def]
+        if copy.filename == "gone.md":
+            raise AttachError("that file is missing from the box")
         row = dataclasses.replace(self.rows[aid], sha256=copy.sha256, filename=copy.filename)
         self.rows[aid] = row
         return row
@@ -539,6 +541,17 @@ def test_replace_open_and_remove(world) -> None:  # type: ignore[no-untyped-def]
     assert got.headers["x-content-type-options"] == "nosniff"
     assert client.delete(f"/api/tasks/{TID}/attachments/a1").status_code == 204
     assert client.delete(f"/api/tasks/{TID}/attachments/a1").status_code == 404
+
+
+def test_a_replace_the_box_refuses_reads_as_a_conflict(world) -> None:  # type: ignore[no-untyped-def]
+    client, _ = world
+    _upload(client)
+    resp = client.put(
+        f"/api/tasks/{TID}/attachments/a1/file",
+        files={"file": ("gone.md", b"# gone", "text/markdown")},
+    )
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "that file is missing from the box"
 
 
 def test_the_picker_offers_runs_and_kept_with_what_the_task_can_read(world) -> None:  # type: ignore[no-untyped-def]

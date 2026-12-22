@@ -141,6 +141,22 @@ describe("collectArtifacts", () => {
     ]);
   });
 
+  it("never marks a task's read-only copy as something the owner sent", () => {
+    const got = withShelved(
+      [],
+      [
+        {
+          id: "t",
+          filename: "guide.md",
+          media_type: "text/markdown",
+          size_bytes: 1,
+          from_task: true,
+        },
+      ],
+    );
+    expect(got.map((a) => [a.key, isMine(a)])).toEqual([["att:t", false]]);
+  });
+
   it("takes reports and crop sets, and ignores views that are not things", () => {
     const got = collectArtifacts([
       assistant(

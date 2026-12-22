@@ -4562,7 +4562,7 @@ showing its current value and opening the shared `Sheet` with that setting's con
 - **When it finishes** — push, home card, and the locked *Saved to history*.
 
 A run's chat shows the task's files at the top of its first message as a *Brought from the
-task* card of file chips, and the Artifacts shelf tags each *from the task, read only*.
+task* card of file chips, and the Artifacts shelf tags each *read only* in place of the person mark, since the owner didn't send it.
 
 The open task card adds one `--ok-text` micro line under the prompt when it may cast or
 search past chats without asking. Switching a task away from jerv drops the two jerv rows and saves no allowances.

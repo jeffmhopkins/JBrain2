@@ -358,6 +358,8 @@ export function planWork(artifacts: readonly Artifact[], planKey: string): Artif
 
 /** The owner sent this: an upload, or the analysis that stands in for one. */
 export function isMine(a: Artifact): boolean {
+  // A task's copy came in through the shelf as an upload does, but the owner didn't send it.
+  if ("fromTask" in a && a.fromTask) return false;
   return a.origin === "upload" || ("mine" in a && a.mine === true);
 }
 

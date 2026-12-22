@@ -26,7 +26,12 @@ function Harness({ start }: { start: TaskAttachment[] }) {
   return (
     <>
       <span data-testid="summary">{attachmentsSummary(items)}</span>
-      <TaskAttachmentsFlow taskId="t1" items={items} onItems={setItems} onClose={vi.fn()} />
+      <TaskAttachmentsFlow
+        taskId="t1"
+        items={items}
+        onItems={(change) => setItems(change)}
+        onClose={vi.fn()}
+      />
     </>
   );
 }

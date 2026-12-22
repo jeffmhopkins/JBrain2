@@ -4262,7 +4262,7 @@ function uploadWithProgress<T>(
 ): Promise<T> {
   const form = new FormData();
   form.append("file", file, file.name);
-  if (MOCK_MODE) return mockUpload<T>(path, file, onProgress, undefined, form);
+  if (MOCK_MODE) return mockUpload<T>(path, file, onProgress, undefined, form, method);
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     let settled = false;
@@ -4318,13 +4318,14 @@ async function mockUpload<T>(
   onProgress: (sent: number, total: number) => void,
   signal?: AbortSignal,
   body: BodyInit = file,
+  method = "POST",
 ): Promise<T> {
   for (let i = 1; i <= 10; i++) {
     await new Promise((r) => setTimeout(r, 250));
     if (signal?.aborted) throw new DOMException("The upload was canceled.", "AbortError");
     onProgress(Math.round((file.size * i) / 10), file.size);
   }
-  const response = await request(path, { method: "POST", body });
+  const response = await request(path, { method, body });
   return (await response.json()) as T;
 }
 

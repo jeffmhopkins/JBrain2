@@ -447,6 +447,22 @@ describe("TasksScreen", () => {
     expect(within(sheet).getByText("Read at start")).toBeInTheDocument();
   });
 
+  it("says when a task's attachments couldn't load, and asks again on a tap", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue(TVS);
+    mount();
+    const read = vi
+      .spyOn(api, "taskAttachments")
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue([]);
+    fireEvent.click(await screen.findByText("Morning brief"));
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    const row = () => screen.getByRole("button", { name: /^Attachments/ });
+    await waitFor(() => expect(row()).toHaveTextContent("Couldn't load"));
+    fireEvent.click(row());
+    await waitFor(() => expect(row()).toHaveTextContent("None"));
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it("says a task with casting switched off can't cast, and hides the TV picker", async () => {
     vi.spyOn(api, "castTvs").mockResolvedValue(TVS);
     const allowed = { ...GROUPED, allowances: { cast_tvs: ["kitchen"], tools_off: [] } };

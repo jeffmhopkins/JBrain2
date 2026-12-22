@@ -21,6 +21,7 @@ import {
 import { Sheet } from "../components/Sheet";
 import {
   CheckIcon,
+  ChevronLeftIcon,
   ChevronRightIcon,
   ExternalLinkIcon,
   FileIcon,
@@ -113,10 +114,14 @@ function sourceLine(a: TaskAttachment): string {
 
 type View = { at: "list" } | { at: "one"; id: string } | { at: "pick" };
 
+/** A change to the list, applied to whatever it holds when the answer lands: an upload can
+ *  finish after the picker or a save has changed it. */
+type ItemsChange = (change: (prev: TaskAttachment[]) => TaskAttachment[]) => void;
+
 interface FlowProps {
   taskId: string;
   items: TaskAttachment[];
-  onItems: (items: TaskAttachment[]) => void;
+  onItems: ItemsChange;
   onClose: () => void;
 }
 
@@ -132,7 +137,7 @@ export function TaskAttachmentsFlow({ taskId, items, onItems, onClose }: FlowPro
         room={MAX_ATTACHMENTS - items.length}
         onClose={back}
         onAdded={(added) => {
-          onItems([...items, ...added]);
+          onItems((prev) => [...prev, ...added]);
         }}
       />
     );
@@ -145,9 +150,9 @@ export function TaskAttachmentsFlow({ taskId, items, onItems, onClose }: FlowPro
           att={one}
           othersMarked={items.filter((a) => a.read_at_start && a.id !== one.id).length}
           onClose={back}
-          onSaved={(saved) => onItems(items.map((a) => (a.id === saved.id ? saved : a)))}
+          onSaved={(saved) => onItems((prev) => prev.map((a) => (a.id === saved.id ? saved : a)))}
           onRemoved={() => {
-            onItems(items.filter((a) => a.id !== one.id));
+            onItems((prev) => prev.filter((a) => a.id !== one.id));
             back();
           }}
         />
@@ -175,7 +180,7 @@ function AttachmentsSheet({
 }: {
   taskId: string;
   items: TaskAttachment[];
-  onItems: (items: TaskAttachment[]) => void;
+  onItems: ItemsChange;
   onOpen: (id: string) => void;
   onPick: () => void;
   onClose: () => void;
@@ -192,7 +197,7 @@ function AttachmentsSheet({
       const made = await api.uploadTaskAttachment(taskId, file, (sent, total) => {
         setSending(`Sending ${file.name} · ${Math.round((100 * sent) / Math.max(total, 1))}%`);
       });
-      onItems([...items, made]);
+      onItems((prev) => [...prev, made]);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -371,7 +376,8 @@ function AttachmentSheet({
           onChange={(e) => setNote(e.target.value)}
         />
         <span className="ted-lab">When Jerv reads it</span>
-        <div className="ted-seg" aria-label="When Jerv reads it">
+        {/* biome-ignore lint/a11y/useSemanticElements: a pair of toggles, not a form field set */}
+        <div className="ted-seg" role="group" aria-label="When Jerv reads it">
           <button
             type="button"
             aria-pressed={start}
@@ -531,7 +537,8 @@ function AttachPicker({
   return (
     <Sheet title="Add from Artifacts" onClose={onClose}>
       <div className="ted-sheet tat">
-        <div className="ted-seg" role="tablist">
+        {/* biome-ignore lint/a11y/useSemanticElements: a row of toggles, not a form field set */}
+        <div className="ted-seg" role="group" aria-label="Where to look">
           {(
             [
               ["runs", "This task's runs"],
@@ -542,12 +549,12 @@ function AttachPicker({
             <button
               type="button"
               key={s}
-              role="tab"
-              aria-selected={source === s}
+              aria-pressed={source === s}
               className={`ted-segbtn${source === s ? " on" : ""}`}
               onClick={() => {
                 setSource(s);
                 setChat(null);
+                setQuery("");
               }}
             >
               {label}
@@ -567,7 +574,15 @@ function AttachPicker({
             {(chats ?? [])
               .filter((c) => match(c.title || "Untitled chat"))
               .map((c) => (
-                <button type="button" key={c.id} className="tat-row" onClick={() => setChat(c.id)}>
+                <button
+                  type="button"
+                  key={c.id}
+                  className="tat-row"
+                  onClick={() => {
+                    setChat(c.id);
+                    setQuery("");
+                  }}
+                >
                   <span className="tat-main">
                     <span className="tat-name">{c.title || "Untitled chat"}</span>
                     <span className="tat-kind">
@@ -582,6 +597,18 @@ function AttachPicker({
               ))}
           </div>
         )}
+        {source === "chat" && chat && (
+          <button
+            type="button"
+            className="tat-back"
+            onClick={() => {
+              setChat(null);
+              setQuery("");
+            }}
+          >
+            <ChevronLeftIcon size={15} /> All chats
+          </button>
+        )}
         {groups === null && !(source === "chat" && !chat) && !error && (
           <p className="ted-hint">Looking…</p>
         )}
@@ -592,6 +619,12 @@ function AttachPicker({
               : "Nothing here can be attached."}
           </p>
         )}
+        {groups !== null &&
+          words.length > 0 &&
+          groups.some((g) => g.items.length > 0) &&
+          groups.every((g) => !g.items.some((i) => match(i.title))) && (
+            <p className="ted-hint">Nothing here matches “{query.trim()}”.</p>
+          )}
         {(groups ?? []).map((g) => {
           const shown = g.items.filter((i) => match(i.title));
           if (shown.length === 0) return null;
@@ -619,7 +652,7 @@ function AttachPicker({
                       className={`tat-tile${on ? " sel" : ""}${item.allowed ? "" : " off"}`}
                       disabled={!item.allowed}
                       aria-pressed={on}
-                      title={item.allowed ? undefined : "This task's runs can't read it"}
+                      aria-label={`${item.title} · ${item.kind}${item.allowed ? "" : " · this task's runs can't read it"}`}
                       onClick={() => toggle(item, g.chat_id)}
                     >
                       <Glyph kind={item.kind} />

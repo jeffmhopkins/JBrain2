@@ -345,7 +345,10 @@ async def replace_attachment_file(
         domain_code=domain_for_session(run_scopes(task.agent, task.domain_scopes)),
         title=current.name,
     )
-    updated = await repo.replace_file(owner, task_id, aid, copy, {"from": "upload"})
+    try:
+        updated = await repo.replace_file(owner, task_id, aid, copy, {"from": "upload"})
+    except AttachError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if updated is None:
         raise HTTPException(status_code=404, detail="no such attachment")
     return TaskAttachmentOut.of(updated)
