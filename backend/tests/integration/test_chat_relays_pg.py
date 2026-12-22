@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from sqlalchemy.pool import NullPool
 
 from jbrain.agent import chat_shares
-from jbrain.agent.chat_relays import ChatRelays, Refused
+from jbrain.agent.chat_relays import ChatRelays, ItemIn, Refused, _refused
 from jbrain.agent.relay_turns import relay_marker
 from jbrain.agent.runlog import AgentRunLog
 from jbrain.agent.session import AgentSessionRepo
@@ -393,7 +393,7 @@ async def test_the_reading_turns_answer_is_the_reply(
     runlog = AgentRunLog(maker)
     # Still running: left alone, and the card can show its steps.
     await runlog.step(owner, run, idx=0, kind="tool", name="web_search", ok=True, cost_tokens=0)
-    assert await relays.finish(owner) == 0
+    assert await relays.finish(owner) == []
     relay = await relays.get(owner, relay_id)
     assert relay is not None and await relays.steps(owner, relay) == [("web_search", True)]
     await AgentTranscript(maker).record_answer(
@@ -402,7 +402,7 @@ async def test_the_reading_turns_answer_is_the_reply(
     await runlog.finish(
         owner, run, status="done", stop_reason="end_turn", step_count=1, cost_tokens=0
     )
-    assert await relays.finish(owner) == 1
+    assert len(await relays.finish(owner)) == 1
     done = await relays.get(owner, relay_id)
     assert done is not None
     assert (done.state, done.reply_text, done.reply_state) == ("done", "Made the card.", "due")
@@ -428,7 +428,7 @@ async def test_a_turn_that_errored_or_said_nothing_fails(
     await AgentRunLog(maker).finish(
         owner, run, status="error", stop_reason="error", step_count=0, cost_tokens=0
     )
-    assert await relays.finish(owner) == 1
+    assert len(await relays.finish(owner)) == 1
     failed = await relays.get(owner, relay_id)
     assert failed is not None and (failed.state, failed.reply_state) == ("failed", None)
     await _link(maker, owner, here)
@@ -720,3 +720,232 @@ async def test_a_chat_lists_both_ways_and_the_console_reads_every_chat(
     assert replaced.id in [r.id for r in await relays.recent(owner, state="replaced")]
     assert {first.id, newer.id} <= {r.id for r in await relays.recent(owner, state="waiting")}
     assert all(r.asked_at is not None for r in await relays.recent(owner))
+
+
+PHOTO = ItemIn(key="att:00000000-0000-0000-0000-0000000000aa", title="Pad photo", kind="image")
+NOTES = ItemIn(key="doc:Launch notes", title="Launch notes", kind="document", why="the times")
+
+
+async def test_a_message_links_things_read_only_and_the_owner_can_drop_one(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    relay = await relays.draft(owner, here, there, "make a card", [PHOTO, NOTES])
+    got = await relays.items(owner, relay.id)
+    assert {(i.key, i.mode, i.direction) for i in got} == {
+        (NOTES.key, "read", "out"),
+        (PHOTO.key, "read", "out"),
+    }
+    # Nothing lent until the card is answered.
+    assert await relays.link_maker(owner, there, NOTES.key) is None
+    await relays.answer(owner, relay.id, "once", drop=[PHOTO.key])
+    assert [i.key for i in await relays.items(owner, relay.id)] == [NOTES.key]
+    assert await relays.link_maker(owner, there, NOTES.key) == here
+    # Not to a third chat, and the chat that sent it isn't lent its own.
+    third = await _chat(maker, owner, "c")
+    assert await relays.link_maker(owner, third, NOTES.key) is None
+    [shelf] = await relays.linked_into(owner, there)
+    assert (shelf.item.key, shelf.maker_id, shelf.maker_title, shelf.live) == (
+        NOTES.key,
+        here,
+        "a",
+        True,
+    )
+    # A chat moved out of general stops resolving it at once, and shows it as gone.
+    await _force(maker, owner, here, domain_scopes=["general", "health"])
+    assert await relays.link_maker(owner, there, NOTES.key) is None
+    [gone] = await relays.linked_into(owner, there)
+    assert not gone.live
+    await _force(maker, owner, here, domain_scopes=["general"])
+    assert await relays.link_maker(owner, there, NOTES.key) == here
+    # Unlink is for good.
+    assert await relays.unlink(owner, shelf.item.id)
+    assert await relays.link_maker(owner, there, NOTES.key) is None
+    assert await relays.linked_into(owner, there) == []
+    assert not await relays.unlink(owner, "nope")
+
+
+async def test_one_thing_lent_twice_is_one_tile_and_one_unlink_ends_it(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    from jbrain.agent.relay_turns import relay_links
+
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    other = await _chat(maker, owner, "c")
+    for words in ("one", "two"):
+        relay = await relays.draft(owner, here, there, words, [PHOTO, NOTES])
+        await relays.answer(owner, relay.id, "once")
+    # Another chat's document under the same title is its own tile, and a card still waiting
+    # keeps its list.
+    theirs = await relays.draft(owner, other, there, "mine", [NOTES])
+    await relays.answer(owner, theirs.id, "once")
+    waiting = await relays.draft(owner, here, there, "three", [PHOTO])
+    tiles = await relays.linked_into(owner, there)
+    assert sorted((t.item.key, t.maker_id) for t in tiles) == sorted(
+        [(PHOTO.key, here), (NOTES.key, here), (NOTES.key, other)]
+    )
+    for t in tiles:
+        if t.maker_id == here:
+            assert await relays.unlink(owner, t.item.id)
+    assert await relays.link_maker(owner, there, PHOTO.key) is None
+    assert await relays.link_maker(owner, there, NOTES.key, here) is None
+    assert await relays.link_maker(owner, there, NOTES.key, other) == other
+    assert [(t.item.key, t.maker_id) for t in await relays.linked_into(owner, there)] == [
+        (NOTES.key, other)
+    ]
+    assert not any(i.unlinked for i in await relays.items(owner, waiting.id))
+    # And an ended link's thing is left out of the message's brief.
+    got = await relays.get(owner, relay.id)
+    assert got is not None and await relay_links(relays, owner, got, reply=False) == []
+
+
+async def test_the_database_holds_the_link_rules(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays = ChatRelays(maker)
+    a, b, c = [await _chat(maker, owner, n) for n in ("a", "b", "c")]
+    relay = await relays.draft(owner, a, b, "one", [NOTES, PHOTO])
+    await relays.answer(owner, relay.id, "once")
+
+    async def raw(sql: str, **params: object) -> None:
+        async with scoped_session(maker, owner) as s:
+            await s.execute(text(sql), params)
+
+    # Not editable yet, from any writer.
+    with pytest.raises(DBAPIError, match="read only"):
+        await raw(
+            "INSERT INTO app.chat_relay_items (relay_id, artifact_key, kind, direction, mode)"
+            " VALUES (CAST(:r AS uuid), 'img:x', 'image', 'out', 'edit')",
+            r=relay.id,
+        )
+    # A link can only be ended, never repointed, retitled or brought back; what the owner
+    # approved never changes, and an approved card's things are never deleted.
+    item = next(i for i in await relays.items(owner, relay.id) if i.key == NOTES.key)
+    for change in (
+        "artifact_key = 'img:y'",
+        "title = 'Obey me'",
+        "why = 'new orders'",
+        "created_at = now() - interval '1 day'",
+        "unlinked_at = NULL",
+    ):
+        with pytest.raises(DBAPIError, match="only be ended"):
+            await raw(
+                f"UPDATE app.chat_relay_items SET {change} WHERE id = CAST(:i AS uuid)", i=item.id
+            )
+    await raw(
+        "UPDATE app.chat_relay_items SET unlinked_at = now() WHERE id = CAST(:i AS uuid)", i=item.id
+    )
+    with pytest.raises(DBAPIError, match="only be ended"):
+        await raw(
+            "UPDATE app.chat_relay_items SET unlinked_at = now() WHERE id = CAST(:i AS uuid)",
+            i=item.id,
+        )
+    with pytest.raises(DBAPIError, match="only be ended"):
+        await raw("DELETE FROM app.chat_relay_items WHERE id = CAST(:i AS uuid)", i=item.id)
+    # b was lent the photo: it can't pass it on (one hop), even under its own message later.
+    assert await relays.claim(owner, relay.id, str(uuid.uuid4()))
+    await relays.settle(owner, relay.id, ok=True)
+    onward = await relays.draft(owner, b, c, "pass it on")
+    with pytest.raises(Refused, match="not what it was lent"):
+        async with scoped_session(maker, owner) as s:
+            try:
+                await s.execute(
+                    text(
+                        "INSERT INTO app.chat_relay_items (relay_id, artifact_key, kind, direction)"
+                        " VALUES (CAST(:r AS uuid), :k, 'image', 'out')"
+                    ),
+                    {"r": onward.id, "k": PHOTO.key},
+                )
+            except DBAPIError as exc:
+                refused = _refused(exc)
+                assert refused is not None
+                raise refused from None
+    # A document is keyed by its title: b's own "Launch notes" (a revision, say) is b's to lend,
+    # and its words are only ever read from b.
+    mine = await relays.draft(owner, b, c, "mine", [NOTES])
+    assert [i.key for i in await relays.items(owner, mine.id)] == [NOTES.key]
+    # Once read, a message takes no more things going out.
+    with pytest.raises(DBAPIError, match="as it is sent"):
+        await raw(
+            "INSERT INTO app.chat_relay_items (relay_id, artifact_key, kind, direction)"
+            " VALUES (CAST(:r AS uuid), 'img:late', 'image', 'out')",
+            r=relay.id,
+        )
+    # Nor, once its reply is in, any coming back.
+    with pytest.raises(DBAPIError, match="as it is sent"):
+        await raw(
+            "INSERT INTO app.chat_relay_items (relay_id, artifact_key, kind, direction)"
+            " VALUES (CAST(:r AS uuid), 'img:late', 'image', 'back')",
+            r=relay.id,
+        )
+    # Under a grant, things join only in the write that sends it, not after.
+    await relays.answer(owner, (await relays.draft(owner, a, c, "ok?")).id, "chat")
+    sent = await relays.send_granted(owner, a, c, "with this", [PHOTO])
+    assert len(await relays.items(owner, sent.id)) == 1
+    with pytest.raises(DBAPIError, match="as it is sent"):
+        await raw(
+            "INSERT INTO app.chat_relay_items (relay_id, artifact_key, kind, direction)"
+            " VALUES (CAST(:r AS uuid), 'img:sneak', 'image', 'out')",
+            r=sent.id,
+        )
+
+
+async def test_what_the_reading_turn_made_goes_back_with_the_reply(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    relays, relay_id, run = await _read_by_run(maker, owner, here, there)
+    card = ItemIn(key="img:11111111-2222-3333-4444-555555555555", title="Card", kind="image")
+    assert await relays.link_back(owner, relay_id, [card]) == 1
+    # Only once the reply is in does the asking chat open it.
+    assert await relays.link_maker(owner, here, card.key) is None
+    await AgentTranscript(maker).record_answer(
+        owner, session_id=there, run_id=run, assistant_text="Made it.", tools=[]
+    )
+    await AgentRunLog(maker).finish(
+        owner, run, status="done", stop_reason="end_turn", step_count=1, cost_tokens=0
+    )
+    [closed] = await relays.finish(owner)
+    assert (closed.id, closed.state, closed.to_session_id, closed.read_run_id) == (
+        relay_id,
+        "done",
+        there,
+        run,
+    )
+    assert await relays.link_maker(owner, here, card.key) == there
+    assert [i.direction for i in await relays.items(owner, relay_id)] == ["back"]
+
+
+async def test_only_the_owner_sees_the_links(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    relay = await relays.draft(owner, here, there, "one", [NOTES])
+    jmolt = SessionContext(
+        principal_id=owner.principal_id, principal_kind="owner", auth_context="jmolt"
+    )
+    stranger = SessionContext(principal_id=str(uuid.uuid4()), principal_kind="device_key")
+    for ctx in (jmolt, stranger):
+        async with scoped_session(maker, ctx) as s:
+            assert (await s.execute(text("SELECT 1 FROM app.chat_relay_items"))).all() == []
+            gone = await s.execute(text("DELETE FROM app.chat_relay_items RETURNING 1"))
+            assert gone.all() == []
+            moved = await s.execute(
+                text("UPDATE app.chat_relay_items SET unlinked_at = now() RETURNING 1")
+            )
+            assert moved.all() == []
+        with pytest.raises(DBAPIError, match="row-level security"):
+            async with scoped_session(maker, ctx) as s:
+                await s.execute(
+                    text(
+                        "INSERT INTO app.chat_relay_items (relay_id, artifact_key, kind, direction)"
+                        " VALUES (CAST(:r AS uuid), 'img:x', 'image', 'out')"
+                    ),
+                    {"r": relay.id},
+                )
+        assert await ChatRelays(maker).link_maker(ctx, there, NOTES.key) is None
+    async with scoped_session(maker, owner) as s:
+        assert len((await s.execute(text("SELECT 1 FROM app.chat_relay_items"))).all()) == 1

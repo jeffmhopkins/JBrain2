@@ -119,3 +119,49 @@ describe("the pad in the Artifacts panel", () => {
     await waitFor(() => expect(deleted).toHaveBeenCalled());
   });
 });
+
+describe("what other chats lent this one", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("shows each with where it lives, and Unlink ends it", async () => {
+    vi.spyOn(api, "listPad").mockResolvedValue([]);
+    vi.spyOn(api, "linkedItems").mockResolvedValue([
+      {
+        item: {
+          id: "i1",
+          key: "doc:Notes",
+          title: "Notes",
+          kind: "document",
+          mode: "read",
+          why: "",
+        },
+        maker: { id: "s9", title: "Pre-trade search" },
+        live: true,
+      },
+      {
+        item: {
+          id: "i2",
+          key: "img:old",
+          title: "Old photo",
+          kind: "image",
+          mode: "read",
+          why: "",
+        },
+        maker: { id: "s9", title: "Pre-trade search" },
+        live: false,
+      },
+    ]);
+    const unlink = vi.spyOn(api, "unlinkItem").mockResolvedValue();
+    const open = vi.fn();
+    render(<ArtifactsPanel messages={[]} sessionId="s1" onClose={vi.fn()} onOpenChat={open} />);
+    expect(await screen.findByText("Linked from other chats")).toBeInTheDocument();
+    expect(screen.getByText("↙ Pre-trade search · Read only")).toBeInTheDocument();
+    expect(screen.getByText(/No longer available/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Notes, from Pre-trade search" }));
+    expect(open).toHaveBeenCalledWith("s9");
+    expect(screen.getByRole("button", { name: "Old photo, from Pre-trade search" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Unlink Notes" }));
+    expect(unlink).toHaveBeenCalledWith("i1");
+    expect(screen.queryByText("Notes")).not.toBeInTheDocument();
+  });
+});
