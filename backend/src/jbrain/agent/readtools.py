@@ -194,7 +194,7 @@ OPTIONAL_DESKTOP_TOOL = frozenset({"desktop"})
 # it needs, so a registry built for anything else drops it.
 OPTIONAL_CHAT_SEARCH_TOOL = frozenset({"search_chats"})
 # jerv's message to another chat, wired in main.py: like search, only /chat gives the pass.
-OPTIONAL_CHAT_MESSAGE_TOOL = frozenset({"message_chat"})
+OPTIONAL_CHAT_MESSAGE_TOOL = frozenset({"message_chat", "ask_back"})
 # The one figure tool (FIGURE_TOOL_PLAN.md), which absorbed `render_html` and
 # `show_canvas`: optional because its handler is only wired when the image/attachment
 # stores exist. It is offered alike to every model; what a model may do with it is gated

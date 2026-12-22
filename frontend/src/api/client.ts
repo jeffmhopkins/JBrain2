@@ -16,6 +16,7 @@ import type {
   ChatEvent,
   ChatRelay,
   ChatRelayAnswer,
+  ChatRelayQuestion,
   ChatRequest,
   Decision,
   EnactResult,
@@ -9749,6 +9750,17 @@ export const api = {
     if (words !== undefined) body.words = words;
     if (drop.length > 0) body.drop = drop;
     return (await request(path, jsonInit("POST", body))).json();
+  },
+
+  /** The owner's answer to the question the chat reading a message asked, or his pass (null):
+   * the go-ahead for that chat's next turn on it. */
+  async answerChatRelayQuestion(
+    relayId: string,
+    questionId: string,
+    answer: string | null,
+  ): Promise<ChatRelayQuestion> {
+    const path = `/api/chat-relays/${encodeURIComponent(relayId)}/questions/${encodeURIComponent(questionId)}/answer`;
+    return (await request(path, jsonInit("POST", answer === null ? {} : { answer }))).json();
   },
 
   /** What other chats lent this one, for its shelf. */

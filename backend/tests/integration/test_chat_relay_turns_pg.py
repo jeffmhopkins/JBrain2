@@ -35,7 +35,7 @@ from jbrain.auth import service
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.config import Settings
-from jbrain.db.session import SessionContext
+from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import FakeLlmClient, LlmRouter
 from jbrain.llm.types import LlmTurn, LlmUsage, ToolCall
 from jbrain.main import create_app
@@ -283,6 +283,7 @@ async def test_ask_allow_and_the_other_chat_answers(
             "steps",
             "asked_at",
             "items",
+            "questions",
         }
         # Both chats list it in Other chats, newest first; a junk id lists nothing.
         for chat in (here, there):
@@ -676,3 +677,161 @@ async def test_a_lent_photo_opens_by_id_only_where_it_was_lent(
     # Moved out of general, the maker chat lends nothing.
     await _force(maker, owner, here, domain_scopes=["general", "health"])
     assert isinstance(await look(there), str)
+
+
+async def test_the_other_chat_asks_a_question_back_and_the_owner_answers_it(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """X4 the whole way: the reading turn asks, the question shows in the chat that sent the
+    message, the owner answers there, and the next turn finishes with his answer as the reply."""
+
+    async def no_loop(_runner: object) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(main, "run_relay_loop", no_loop)
+    key = await service.rotate_owner_key(SqlAuthRepo(maker))
+    app = create_app(Settings(secure_cookies=False, database_url=database_url))
+
+    def model(*turns: LlmTurn) -> FakeLlmClient:
+        fake = FakeLlmClient(turns=list(turns), stream_chunks=[])
+        app.state.llm_router = LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")})
+        return fake
+
+    with TestClient(app) as client:
+        assert client.post("/api/auth/session", json={"owner_key": key}).status_code == 204
+        made = [client.post("/api/sessions", json={"agent": "jerv", "title": t}) for t in "AB"]
+        here, there = (m.json()["id"] for m in made)
+        relays = ChatRelays(maker)
+        relay = await_in(client, relays.draft(owner, here, there, "make a launch card"))
+        await_in(client, relays.answer(owner, relay.id, "once"))
+        runner = RelayRunner(
+            relays=ChatRelays(maker),
+            sessions=app.state.agent_sessions,
+            executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
+            runlog=app.state.agent_runlog,
+            transcript=app.state.agent_transcript,
+            live_turns=app.state.live_turns,
+            owner_principal_id=lambda: owner_principal_id(maker),
+        )
+        portal = client.portal
+        assert portal is not None
+        ask = ToolCall(
+            "q", "ask_back", {"question": "16:9 or square?", "options": ["16:9", "Square"]}
+        )
+        fake = model(
+            LlmTurn("", (ask,), "tool_use", LlmUsage(1, 1)),
+            LlmTurn("never", (), "end_turn", LlmUsage(1, 1)),
+        )
+        runner.executor = LoopTurnExecutor(app.state.llm_router, app.state.agent_registry)
+        assert portal.call(runner.tick) == 1
+        portal.call(_settled, runner)
+        assert "ask_back" in _offered(fake)
+        url = f"/api/chat-relays/{relay.id}"
+        got = client.get(url).json()
+        # Still being read: no reply yet, and the question waits on the owner.
+        assert (got["state"], got["reply"]) == ("read", None)
+        [q] = got["questions"]
+        assert (q["question"], q["options"], q["state"]) == (
+            "16:9 or square?",
+            ["16:9", "Square"],
+            "waiting",
+        )
+        [asked_turn] = client.get(f"/api/sessions/{there}/transcript").json()
+        assert asked_turn["tools"][0]["view"]["view"] == "chat_question"
+        # The next tick shows it in the chat that sent the message, as a card of its own.
+        assert portal.call(runner.tick) == 0
+        shown = client.get(f"/api/sessions/{here}/transcript").json()[-1]
+        card = shown["continuation"]["relay_question"]
+        assert (card["question_id"], card["from"]["id"]) == (q["id"], there)
+        assert "16:9 or square?" not in shown["content"]
+        assert portal.call(runner.tick) == 0  # shown once
+        assert len(client.get(f"/api/sessions/{here}/transcript").json()) == 1
+        # Another chat's question is among what a link to this one would show.
+        from jbrain.agent.chat_relays import received
+
+        async def holds() -> bool:
+            async with scoped_session(maker, owner) as s:
+                return await received(s, here)
+
+        assert await_in(client, holds())
+        answer = f"{url}/questions/{q['id']}/answer"
+        assert client.post(answer, json={"answer": ""}).status_code == 422
+        assert client.post(f"{url}/questions/nope/answer", json={}).status_code == 404
+        out = client.post(answer, json={"answer": "16:9"}).json()
+        assert (out["state"], out["answer"]) == ("answered", "16:9")
+        assert client.post(answer, json={"answer": "Square"}).status_code == 409
+        # His answer starts the asked chat's next turn on the same message.
+        fake = model(LlmTurn("Made it 16:9.", (), "end_turn", LlmUsage(1, 1)))
+        runner.executor = LoopTurnExecutor(app.state.llm_router, app.state.agent_registry)
+        assert portal.call(runner.tick) == 1
+        portal.call(_settled, runner)
+        brief = "\n".join(getattr(m, "text", "") for m in _calls(fake)[-1]["messages"])
+        assert "You asked: 16:9 or square?" in brief and "He said: 16:9" in brief
+        last = client.get(f"/api/sessions/{there}/transcript").json()[-1]
+        assert last["continuation"]["relay"]["answered"] == {
+            "question": "16:9 or square?",
+            "answer": "16:9",
+        }
+        done = client.get(url).json()
+        assert (done["state"], done["reply"]) == ("done", "Made it 16:9.")
+        assert done["questions"][0]["state"] == "delivered"
+
+
+def await_in(client: TestClient, coro: Any) -> Any:
+    """Run a store call on the client's loop, where the app's pool lives."""
+
+    async def go() -> Any:
+        return await coro
+
+    assert client.portal is not None
+    return client.portal.call(go)
+
+
+async def test_ask_back_needs_the_reading_turns_pass(
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+) -> None:
+    from jbrain.agent.chat_message_pass import AskBackPass
+    from jbrain.agent.chatrelaytools import ASKED_BACK, ASKED_ONE, NO_ASK
+    from jbrain.agent.runlog import AgentRunLog as RunLog
+
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    relay = await relays.draft(owner, here, there, "one")
+    await relays.answer(owner, relay.id, "once")
+    run = str(uuid.uuid4())
+    assert await relays.claim(owner, relay.id, run)
+    await RunLog(maker).start(owner, session_id=there, prompt_version="t", run_id=run)
+    handler = build_chat_message_handlers(maker)["ask_back"]
+
+    async def ask(arguments: dict[str, object], tool_ctx: ToolContext) -> ToolOutput:
+        out = await handler(arguments, tool_ctx)
+        assert isinstance(out, ToolOutput)
+        return out
+
+    def ctx(granted: AskBackPass | None, depth: int = 0) -> ToolContext:
+        return ToolContext(
+            session=read_context(owner.principal_id, ()),
+            scopes=(),
+            timezone="UTC",
+            agent_session_id=there,
+            ask_back=granted,
+            depth=depth,
+        )
+
+    assert await ask({"question": "x"}, ctx(None)) == NO_ASK
+    granted = AskBackPass(relay.id, run)
+    assert await ask({"question": "x"}, ctx(granted, depth=1)) == NO_ASK
+    assert (await ask({"question": " "}, ctx(granted))).failed
+    assert (await ask({"question": "x" * 501}, ctx(granted))).failed
+    # A pass for a message it isn't reading: the database refuses, and the turn goes on.
+    wrong = await ask({"question": "x"}, ctx(AskBackPass(relay.id, str(uuid.uuid4()))))
+    assert wrong.halt is None and "Not asked" in wrong
+    out = await ask({"question": "Which size?", "options": ["16:9", 7]}, ctx(granted))
+    assert out == ASKED_BACK and out.halt == AWAITING_OWNER and out.view is not None
+    assert out.view.data["options"] == ["16:9", "7"]
+    assert out.view.data["chat"] == {"id": here, "title": "a"}
+    assert await ask({"question": "again"}, ctx(granted)) == ASKED_ONE

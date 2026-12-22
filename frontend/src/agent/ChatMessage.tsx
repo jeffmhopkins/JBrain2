@@ -6,14 +6,17 @@
 import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api/client";
 import { OpenChatContext } from "./openChat";
+import { ShareModeContext } from "./shareMode";
 import { stepLabel } from "./toolSummary";
 import type {
   ChatRelay,
   ChatRelayAnswer,
   ChatRelayItem,
+  ChatRelayQuestion,
   ChatRelayState,
   RelayCameIn,
   RelayNote,
+  RelayQuestionCameIn,
   RelayReplyCameIn,
 } from "./types";
 import type { ViewProps } from "./views/registry";
@@ -188,6 +191,9 @@ function useRelay(first: ChatRelay | null): {
 }
 
 function chip(relay: ChatRelay): { text: string; flag: string } {
+  if (relay.state === "read" && relay.questions?.some((q) => q.state === "waiting")) {
+    return { text: "Asks you something", flag: " warn" };
+  }
   switch (relay.state) {
     case "waiting":
       return { text: "Needs your OK", flag: " warn" };
@@ -332,6 +338,19 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
             ))}
           </ol>
         )}
+        {relay.questions
+          ?.filter((q) => q.state === "waiting")
+          .map((q) => (
+            <QuestionCard
+              key={q.id}
+              relayId={relay.id}
+              questionId={q.id}
+              question={q.question}
+              options={q.options}
+              asker={relay.to}
+              inline
+            />
+          ))}
         {relay.state === "done" && relay.reply && (
           <div className="cm-reply">
             <div className="cm-reply-h">Its reply</div>
@@ -456,10 +475,195 @@ export function RelayBubble({ marker }: { marker: RelayCameIn }): ReactNode {
         From another chat
       </div>
       <div className="cm-incoming-body">{words}</div>
+      {marker.relay.answered && (
+        <div className="cm-incoming-f">
+          It asked: {marker.relay.answered.question} · You said: {marker.relay.answered.answer}
+        </div>
+      )}
       <div className="cm-incoming-f">
         Sent by jerv in <ChatLink id={from.id} title={from.title} /> ·{" "}
         {sent_by === "grant" ? "sent under your standing OK, not reviewed" : "you OK’d it"}
       </div>
     </div>
+  );
+}
+
+function said(q: ChatRelayQuestion): string {
+  return q.passed ? "You let it go on without an answer." : `You answered: ${q.answer ?? ""}`;
+}
+
+/** A question the chat reading a message asked the owner (X4): answered here with a tap on one
+ * of its choices or his own words, or passed, which starts that chat's next turn on it. */
+export function QuestionCard({
+  relayId,
+  questionId,
+  question,
+  options,
+  asker,
+  where,
+  inline = false,
+}: {
+  relayId: string;
+  questionId: string;
+  question: string;
+  options: string[];
+  /** The chat that asks. */
+  asker: { id: string; title: string };
+  /** Shown in the chat that asks: the chat whose message it is about, where it's answered. */
+  where?: { id: string; title: string } | undefined;
+  inline?: boolean;
+}): ReactNode {
+  const shared = useContext(ShareModeContext);
+  const [relay, setRelay] = useState<ChatRelay | null>(null);
+  const [mine, setMine] = useState<ChatRelayQuestion | null>(null);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (shared) return;
+    let live = true;
+    api.chatRelay(relayId).then(
+      (r) => live && setRelay(r),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [relayId, shared]);
+  if (shared) {
+    return <p className="pc-note">A question from another chat, not included in shared chats</p>;
+  }
+  const q = mine ?? relay?.questions?.find((x) => x.id === questionId) ?? null;
+  const open = q?.state === "waiting" && relay?.state === "read";
+  const send = (answer: string | null) => {
+    setBusy(true);
+    setError("");
+    api.answerChatRelayQuestion(relayId, questionId, answer).then(
+      (got) => {
+        setMine(got);
+        setBusy(false);
+      },
+      (e: unknown) => {
+        setError(
+          e instanceof ApiError && e.status === 409
+            ? e.message
+            : "That didn’t go through. Try again.",
+        );
+        setBusy(false);
+      },
+    );
+  };
+  return (
+    <section
+      className={
+        inline ? "cm-question cm-question-inline" : "plan-card pc-card cm-card cm-question"
+      }
+      aria-label="A question from another chat"
+    >
+      <div className="cm-incoming-h">
+        <CameInIcon />
+        {where ? (
+          <>
+            Asked you, in <ChatLink id={where.id} title={where.title} />
+          </>
+        ) : (
+          <>
+            <ChatLink id={asker.id} title={asker.title} /> asks you
+          </>
+        )}
+      </div>
+      <p className="cm-question-q">{question}</p>
+      {q === null ? null : open ? (
+        <>
+          {options.length > 0 && (
+            <div className="pc-acts cm-row">
+              {options.map((o) => (
+                <button
+                  key={o}
+                  type="button"
+                  className="plan-mini"
+                  disabled={busy}
+                  onClick={() => send(o)}
+                >
+                  {o}
+                </button>
+              ))}
+            </div>
+          )}
+          <textarea
+            className="cm-edit"
+            aria-label="Your answer"
+            placeholder="Or say it your way"
+            value={draft}
+            maxLength={2000}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <div className="pc-acts cm-row">
+            <button
+              type="button"
+              className="plan-mini pc-yes"
+              disabled={busy || !draft.trim()}
+              onClick={() => send(draft.trim())}
+            >
+              Answer
+            </button>
+            <button
+              type="button"
+              className="plan-mini pc-no"
+              disabled={busy}
+              onClick={() => send(null)}
+            >
+              Go on without
+            </button>
+          </div>
+          <p className="pc-note">It reads only your answer, and finishes the message with it.</p>
+        </>
+      ) : q.state === "waiting" || q.state === "failed" ? (
+        <p className="pc-note">This can no longer be answered.</p>
+      ) : (
+        <p className="pc-note">{said(q)}</p>
+      )}
+      {error && (
+        <p className="pc-note cm-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** The card a question shows as in the chat that sent its message. */
+export function QuestionBubble({ marker }: { marker: RelayQuestionCameIn }): ReactNode {
+  const m = marker.relay_question;
+  return (
+    <QuestionCard
+      relayId={m.id}
+      questionId={m.question_id}
+      question={m.question}
+      options={m.options}
+      asker={m.from}
+    />
+  );
+}
+
+/** The ask_back step, in the chat that asked: the same card, naming where it's answered. */
+export function ChatQuestionCard({ data }: ViewProps): ReactNode {
+  const d = data as {
+    relay_id?: string;
+    question_id?: string;
+    question?: string;
+    options?: string[];
+    chat?: { id: string; title: string };
+  };
+  if (!d.relay_id || !d.question_id || !d.chat) return null;
+  return (
+    <QuestionCard
+      relayId={d.relay_id}
+      questionId={d.question_id}
+      question={d.question ?? ""}
+      options={d.options ?? []}
+      asker={d.chat}
+      where={d.chat}
+    />
   );
 }

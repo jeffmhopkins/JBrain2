@@ -15,14 +15,16 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent import relay_items
-from jbrain.agent.chat_message_pass import MAX_SENDS_PER_TURN, MESSAGE_CHAT
+from jbrain.agent.chat_message_pass import ASK_BACK, MAX_SENDS_PER_TURN, MESSAGE_CHAT
 from jbrain.agent.chat_relays import MAX_WORDS, ChatRelays, ItemIn, Refused, Relay
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.agent.relay_questions import MAX_QUESTION, Question, RelayQuestions, clean_options
 from jbrain.db.session import SessionContext
 from jbrain.models.note_conversation import AWAITING_OWNER
 
 VIEW = "chat_message"
+QUESTION_VIEW = "chat_question"
 
 NO_PASS = (
     "Not sent: only the owner can start this, by asking in the message you are answering. If"
@@ -45,6 +47,32 @@ SENT = (
     "Sent, under the owner's standing OK for that chat. It starts on it as soon as it is free;"
     " its reply shows in that chat. Tell the owner, in a line, that you asked it."
 )
+
+
+NO_ASK = (
+    "Not asked: you can ask the owner only on a turn reading a message from another chat."
+    " Ask him in your answer instead."
+)
+ASKED_ONE = "Not asked: one question per turn. Wait for his answer to the first."
+ASKED_BACK = (
+    "The owner is being shown your question in the chat that sent the message. Your turn ends"
+    " here; when he answers, you pick the message up again with his answer."
+)
+
+
+def question_view(question: Question, chat: str, title: str) -> ViewPayload:
+    """The question's card, in the chat that asked it and the chat where it's answered."""
+    return ViewPayload(
+        view=QUESTION_VIEW,
+        data={
+            "relay_id": question.relay_id,
+            "question_id": question.id,
+            "question": question.question,
+            "options": list(question.options),
+            # The chat that sent the message, where the owner answers.
+            "chat": {"id": chat, "title": title},
+        },
+    )
 
 
 def view(relay: Relay, items: list[ItemIn] | None = None) -> ViewPayload:
@@ -71,6 +99,7 @@ def _said(out: str, notes: list[str]) -> str:
 
 def build_chat_message_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, ToolHandler]:
     relays = ChatRelays(maker)
+    questions = RelayQuestions(maker)
 
     async def message_chat(arguments: Mapping[str, Any], ctx: ToolContext) -> str:
         granted, here = ctx.chat_message, ctx.agent_session_id
@@ -131,7 +160,37 @@ def build_chat_message_handlers(maker: async_sessionmaker[AsyncSession]) -> dict
             result_brief="asked you",
         )
 
-    return {MESSAGE_CHAT: message_chat}
+    async def ask_back(arguments: Mapping[str, Any], ctx: ToolContext) -> str:
+        granted = ctx.ask_back
+        if granted is None or ctx.depth != 0:
+            return ToolOutput(NO_ASK, failed=True)
+        if granted.asked:
+            return ToolOutput(ASKED_ONE, failed=True)
+        question = " ".join(str(arguments.get("question") or "").split())
+        if not question or len(question) > MAX_QUESTION:
+            return ToolOutput(f"`question` is 1 to {MAX_QUESTION} characters.", failed=True)
+        if ctx.crew is not None and ctx.crew.uncollected():
+            return ToolOutput(HELPERS_FIRST.replace("message_chat", ASK_BACK), failed=True)
+        owner = _owner(ctx)
+        relay = await relays.get(owner, granted.relay_id)
+        if relay is None:
+            return ToolOutput(NO_ASK, failed=True)
+        try:
+            asked = await questions.ask(
+                owner, relay.id, granted.run_id, question, clean_options(arguments.get("options"))
+            )
+        except Refused as exc:
+            return ToolOutput(f"Not asked: {exc}. Do your best and say what you assumed.")
+        granted.asked = True
+        return ToolOutput(
+            ASKED_BACK,
+            halt=AWAITING_OWNER,
+            hold_round=True,
+            view=question_view(asked, relay.from_session_id, relay.from_title),
+            result_brief="asked the owner",
+        )
+
+    return {MESSAGE_CHAT: message_chat, ASK_BACK: ask_back}
 
 
 def _owner(ctx: ToolContext) -> SessionContext:
