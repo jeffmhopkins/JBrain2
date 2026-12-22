@@ -3,7 +3,10 @@
 (growbot/dream_art.py), and the newest picture kept with the persona (the `growbot_dream_pic`
 migration).
 
-Each route is the sidecar's (`require_growbot`) and names the phone and persona from the
+`POST /api/debug/growbot/dream-art` (a debug token, plan U4) paints a fixed four-beat dream
+outside any creature's limits and answers its timings, to measure the painter on the box.
+
+Each internal route is the sidecar's (`require_growbot`) and names the phone and persona from the
 phone's session; each one but the painter's on/off answers only the phone holding that persona,
 as the soul routes do.
 A paint's refusals are codes the page's breaker reads: 503 `busy`, `no_room` or `off` is an
@@ -20,6 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
+from jbrain.api.deps import DebugDep
 from jbrain.api.growbot_personas import PhoneIn, _away, _phone_ok, _repo
 from jbrain.api.internal_auth import require_growbot
 from jbrain.db.session import SessionContext
@@ -28,6 +32,7 @@ from jbrain.growbot.dream_art import Ask, DreamArt, Refused
 from jbrain.image_gen.render import GEN_MODEL
 
 internal_router = APIRouter(prefix="/growbot", dependencies=[Depends(require_growbot)])
+debug_router = APIRouter(prefix="/debug/growbot")
 
 _SYSTEM_OWNER = SessionContext(principal_kind="owner")
 # The page's kept picture is already quantized and under 60,000 characters; the column's CHECK
@@ -168,3 +173,56 @@ async def get_dream_pic(request: Request, body: PhoneIn) -> PicOut:
     if isinstance(got, str):
         raise _away(got)
     return PicOut() if got is None else PicOut(ld=got[0], png=got[1])
+
+
+# A dream like the ones the stage asks for: four beats, the creature in one of them, so the
+# grid's keeping (cells apart, one subject each) can be judged by eye on the returned picture.
+_PROBE_BEATS = ["a big oak tree at dusk", "me on a hill", "a small orange cat", "a red kite"]
+
+
+class ProbeIn(BaseModel):
+    resolution: Literal["tiny", "small"] = dream_art.RESOLUTION
+    beats: Annotated[list[Line], Field(min_length=1, max_length=dream_art.BEATS_MAX)] = _PROBE_BEATS
+    face: Annotated[str, Field(max_length=32)] = "ember"
+    kid: bool = True
+    # Paints the same dream again straight after, so one call times a cold and a warm paint.
+    twice: bool = True
+
+
+class ProbeOut(BaseModel):
+    resolution: str
+    grid: bool
+    seconds: list[float]
+    dataUrl: str  # noqa: N815 — the stage's own name
+    kb: int
+
+
+@debug_router.post("/dream-art")
+async def debug_dream_art(request: Request, body: ProbeIn, _p: DebugDep) -> ProbeOut:
+    """Paint a fixed dream (or the beats given) and answer each paint's seconds: the first is
+    cold when the painter wasn't loaded, the second warm. Outside any creature's limits, with
+    the box's own paint's deadline; refused like a paint (503 busy, no_room or off, 504 slow)."""
+    painter = _painter(request)
+    ask = Ask.of(beats=list(body.beats), picture="", narration=[], scene="", aspect="9:16")
+    if ask.empty():
+        raise HTTPException(status_code=422, detail="nothing to paint")
+    seconds: list[float] = []
+    png = b""
+    for _ in range(2 if body.twice else 1):
+        start = time.monotonic()
+        try:
+            png = await painter.paint(
+                ask,
+                face=body.face,
+                kid=body.kid,
+                budget_s=dream_art.BUDGET_LATER_MAX_S,
+                later=True,
+                resolution=body.resolution,
+            )
+        except Refused as exc:
+            raise HTTPException(status_code=_STATUS[exc.why], detail=exc.why) from None
+        seconds.append(round(time.monotonic() - start, 2))
+    url = dream_art.data_url(png)
+    return ProbeOut(
+        resolution=body.resolution, grid=ask.grid, seconds=seconds, dataUrl=url, kb=len(png) // 1024
+    )

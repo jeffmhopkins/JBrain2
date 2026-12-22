@@ -289,6 +289,10 @@ from jbrain.growbot.repo import SqlGrowbotRepo
 from jbrain.growbot.upstream import MAX_COMPARE_BYTES as GROWBOT_COMPARE_MAX_BYTES
 from jbrain.growbot.upstream import NOTIFY_KIND as GROWBOT_UPSTREAM_NOTIFY_KIND
 from jbrain.growbot.upstream import UpstreamWatch, read_pin, run_upstream_loop
+from jbrain.growbot.upstream_site import FILE_DEADLINE_S as GROWBOT_SITE_FILE_DEADLINE_S
+from jbrain.growbot.upstream_site import MAX_FILE_BYTES as GROWBOT_SITE_MAX_BYTES
+from jbrain.growbot.upstream_site import SITE_BASE as GROWBOT_SITE_BASE
+from jbrain.growbot.upstream_site import SiteUnreadable, read_site_pin
 from jbrain.host_settings import kernel_has_eviction_fixes
 from jbrain.htmlrender import HtmlRenderClient
 from jbrain.image_gen import catalog as image_catalog
@@ -423,6 +427,7 @@ from jbrain.web import (
     WeatherClient,
     WeatherHistoryClient,
     WebFetcher,
+    WebFetchError,
     WikidataClient,
 )
 from jbrain.web.github import GitHubReader
@@ -619,6 +624,30 @@ def _growbot_compare_fetch(fetcher: WebFetcher) -> Callable[[str], Awaitable[byt
     async def fetch(url: str) -> bytes:
         _, body = await fetcher.fetch_bytes(url, max_bytes=GROWBOT_COMPARE_MAX_BYTES)
         return body
+
+    return fetch
+
+
+def _growbot_site_fetch(fetcher: WebFetcher) -> Callable[[str], Awaitable[bytes | None]]:
+    """growbot.dev's raw bytes for the U5 read, None for a file it doesn't serve (404). Never
+    `fetch`, whose reader fallback is a cloud service. A redirect off growbot.dev, or a body
+    cut by the cap, is unreadable rather than hashed as the site's file."""
+
+    async def fetch(url: str) -> bytes | None:
+        try:
+            async with asyncio.timeout(GROWBOT_SITE_FILE_DEADLINE_S):
+                got = await fetcher.fetch_file(
+                    url, max_bytes=GROWBOT_SITE_MAX_BYTES, page_bytes=GROWBOT_SITE_MAX_BYTES
+                )
+        except WebFetchError as exc:
+            if exc.status == 404:
+                return None
+            raise
+        if not got.final_url.startswith(f"{GROWBOT_SITE_BASE}/"):
+            raise SiteUnreadable("growbot.dev sent the box somewhere else")
+        if got.truncated:
+            raise SiteUnreadable("a growbot.dev file is far bigger than the app's")
+        return got.body
 
     return fetch
 
@@ -2449,6 +2478,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             pin=lambda: read_pin(settings.growbot_patches_dir),
             fetch_feed=web_fetcher.fetch_feed,
             fetch_json=_growbot_compare_fetch(web_fetcher),
+            site_pin=lambda: read_site_pin(settings.growbot_patches_dir),
+            fetch_site=_growbot_site_fetch(web_fetcher),
             load=lambda: settings_store.get(SYSTEM_CTX, GROWBOT_UPSTREAM_KEY, None),
             save=lambda record: settings_store.upsert(SYSTEM_CTX, GROWBOT_UPSTREAM_KEY, record),
             notify=lambda title, body: _notify_heard(
@@ -2745,6 +2776,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(growbot_calls.debug_router, prefix="/api")
         app.include_router(growbot_brainlog.debug_router, prefix="/api")
         app.include_router(growbot_bodytests.debug_router, prefix="/api")
+        app.include_router(growbot_dream_art.debug_router, prefix="/api")
         app.include_router(drills_api.debug_router, prefix="/api")
         app.include_router(rpg_games_api.debug_router, prefix="/api")
         app.include_router(rpg_pictures_api.debug_router, prefix="/api")
