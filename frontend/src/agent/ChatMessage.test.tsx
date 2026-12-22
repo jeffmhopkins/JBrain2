@@ -5,7 +5,7 @@ import { RelayBubble } from "./ChatMessage";
 import { TurnDivider } from "./FullBrainSurface";
 import { MidTurnNotes } from "./MidTurnNotes";
 import { OpenChatContext } from "./openChat";
-import { SHARE_WITHHELD_VIEWS } from "./shareMode";
+import { SHARE_WITHHELD_VIEWS, ShareModeContext } from "./shareMode";
 import type { ChatRelay, ViewPayload } from "./types";
 import { ToolView } from "./views/registry";
 
@@ -298,7 +298,7 @@ describe("a question back from the other chat", () => {
     render(<TurnDivider marker={marker} />);
     expect(screen.getByText(/asks you/)).toBeTruthy();
     expect(screen.getByText("16:9 or square?")).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: "16:9" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Answer: 16:9" }));
     await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", "q1", "16:9"));
     expect(await screen.findByText("You answered: 16:9")).toBeTruthy();
   });
@@ -329,7 +329,7 @@ describe("a question back from the other chat", () => {
       new ApiError(409, "this question was already answered"),
     );
     render(<TurnDivider marker={marker} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Square" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Answer: Square" }));
     expect((await screen.findByRole("alert")).textContent).toContain("already answered");
   });
 
@@ -369,5 +369,49 @@ describe("a question back from the other chat", () => {
       />,
     );
     expect(screen.getByText(/You said: 16:9/)).toBeTruthy();
+  });
+
+  it("says a pass as one, and a shared chat shows neither", () => {
+    const relay = {
+      id: "r1",
+      from: { id: "s1", title: "Pre-trade search" },
+      words: "Make a card.",
+      sent_by: "card" as const,
+      answered: { question: "16:9 or square?", answer: "", passed: true },
+    };
+    const { unmount } = render(<RelayBubble marker={{ relay }} />);
+    expect(screen.getByText(/You let it go on without an answer/)).toBeTruthy();
+    unmount();
+    render(
+      <ShareModeContext.Provider value={true}>
+        <RelayBubble marker={{ relay }} />
+        <TurnDivider marker={marker} />
+      </ShareModeContext.Provider>,
+    );
+    expect(screen.queryByText(/16:9 or square/)).toBeNull();
+    expect(screen.getByText(/not included in shared chats/)).toBeTruthy();
+  });
+
+  it("an option named like a button still answers with its words", async () => {
+    vi.spyOn(api, "chatRelay").mockResolvedValue({
+      ...reading,
+      questions: [{ ...asked, options: ["Go on without"] }],
+    });
+    const answer = vi
+      .spyOn(api, "answerChatRelayQuestion")
+      .mockResolvedValue({ ...asked, state: "answered", answer: "Go on without" });
+    render(
+      <TurnDivider
+        marker={{ relay_question: { ...marker.relay_question, options: ["Go on without"] } }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Answer: Go on without" }));
+    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", "q1", "Go on without"));
+  });
+
+  it("says when it can't load", async () => {
+    vi.spyOn(api, "chatRelay").mockRejectedValue(new Error("offline"));
+    render(<TurnDivider marker={marker} />);
+    expect(await screen.findByText(/Couldn’t load/)).toBeTruthy();
   });
 });

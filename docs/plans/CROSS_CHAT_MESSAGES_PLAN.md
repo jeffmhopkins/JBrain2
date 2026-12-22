@@ -387,27 +387,35 @@ Where X4 differs from §6, the code is the record and these are the reasons:
   reading its message (`asked_run_id` equals the message's `read_run_id`, while it is `read`),
   one open at a time and 3 per message; it moves `waiting` → `answered` (his words, or `passed`)
   → `delivered`, or `failed`; nothing about it changes after it is asked but its answer, once.
-  Asking, answering and delivery each need both chats to pass the rule then.
+  Asking, showing, answering and delivery each need both chats to pass the rule then. No
+  question is deleted (the app's role has no DELETE on the table): one goes only with its
+  message, so none can be removed to let a message close or to ask a fourth.
 - **Only the runner's own reading turn may ask.** It gets an `AskBackPass` (the message and its
   run); no other loop makes one, so a message the owner's live turn picks up at a step can't halt
   his work there, and a reply turn can't ask. The tool ends the turn (`AWAITING_OWNER`).
 - **The message stays read.** `finish` leaves a message with an open question alone while the two
   chats pass, so no reply goes back from the turn that asked. When they stop passing it closes,
-  failed, and the question can no longer be answered.
+  failed, and each tick fails what is left of its questions. A question he leaves for 2 days
+  (`WAIT_DAYS`) goes on without him, as his pass would, so the asked chat isn't held from
+  messaging, and neither chat from a public link, for good.
 - **Where he answers.** The next tick puts the question in the chat that sent the message, once
   that chat is free, as a turn of its own (`continuation.relay_question`) whose stored text is a
-  fixed line, never the asked chat's words, so they reach its model only as the card's data. The
+  fixed line in jerv's voice, never the asked chat's words, so they reach its model only as the
+  card's data. Like a reply turn (X2), it becomes the chat's last turn, so a card of jerv's still
+  waiting there (an `ask_owner` question, a plan to approve) can no longer be answered there. The
   message's own card there shows it too, with *Asks you something*; the asked chat's `ask_back`
   step shows the same card. He taps a choice, writes his own, or **Go on without**
   (`POST /api/chat-relays/{id}/questions/{qid}/answer`). Either chat can take the answer; both
   are his.
 - **His answer starts the asked chat's next turn on the same message**: the claim names the new
-  run on the message and delivers the question in one write. Its brief carries every question
-  and answer so far, as data, and its bubble says what he answered. A turn that ends without
-  asking writes the reply as before; a run that never opened hands the message back to be read
-  again, answers included.
+  run on the message and delivers the question in one write, under the message's row lock, so
+  two claims can't both deliver it. Its brief carries every question and answer so far, as data,
+  and its bubble says what he answered. A turn that ends without asking writes the reply as
+  before; a run that never opened hands the message back to be read again, answers included,
+  and only by the runner: a live turn of that chat leaves a message he answered questions on.
 - **Shares.** A question shown in a chat counts as another chat's words for a public link, as the
-  message and its reply do.
+  message and its reply do, and a shared chat's JSON carries neither the question nor his answer
+  (`api/chat_share.py`), as its screen says.
 
 ### X5a as built (2026-12-22)
 

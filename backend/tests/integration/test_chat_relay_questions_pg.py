@@ -112,6 +112,59 @@ async def test_the_reading_run_asks_and_the_message_waits_for_the_answer(
         await questions.ask(owner, relay_id, again, "after")
 
 
+async def test_none_is_deleted_but_each_goes_with_its_chat(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    _relays, relay_id, run = await _read_by_run(maker, owner, here, there)
+    questions = RelayQuestions(maker)
+    await questions.ask(owner, relay_id, run, "which?")
+    # Deleting one would let its message close, or let the chat ask a fourth.
+    with pytest.raises(DBAPIError, match="permission denied"):
+        await _raw(maker, owner, "DELETE FROM app.chat_relay_questions")
+    from jbrain.agent.session import AgentSessionRepo
+
+    await AgentSessionRepo(maker).delete(owner, here)
+    assert await questions.for_relay(owner, relay_id) == []
+
+
+async def test_a_question_left_unanswered_goes_on_without_and_a_dead_one_fails(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    relays, relay_id, run = await _read_by_run(maker, owner, here, there)
+    questions = RelayQuestions(maker)
+    asked = await questions.ask(owner, relay_id, run, "which?")
+    await questions.sweep(owner)
+    assert (await questions.for_relay(owner, relay_id))[0].state == "waiting"
+    await questions.sweep(owner, wait_days=0)
+    [passed] = await questions.for_relay(owner, relay_id)
+    assert (passed.state, passed.passed) == ("answered", True)
+    assert [q.id for q in await questions.due(owner)] == [asked.id]
+    # Its message closed some other way: what's left of it fails, and no answer crosses.
+    a2, b2 = await _chat(maker, owner, "c"), await _chat(maker, owner, "d")
+    _r, other_id, other_run = await _read_by_run(maker, owner, a2, b2)
+    left = await questions.ask(owner, other_id, other_run, "which?")
+    await relays.settle(owner, other_id, ok=False)
+    with pytest.raises(Refused, match="no longer being read"):
+        await questions.answer(owner, other_id, left.id, "that")
+    await questions.sweep(owner)
+    assert (await questions.for_relay(owner, other_id))[0].state == "failed"
+
+
+async def test_a_question_shows_only_while_the_two_chats_pass(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    _relays, relay_id, run = await _read_by_run(maker, owner, here, there)
+    questions = RelayQuestions(maker)
+    await questions.ask(owner, relay_id, run, "which?")
+    await _force(maker, owner, here, searchable=False)
+    assert await questions.to_show(owner) == []
+    await _force(maker, owner, here, searchable=True)
+    assert len(await questions.to_show(owner)) == 1
+
+
 async def test_a_pass_goes_on_without_and_at_most_three_are_asked(
     maker: async_sessionmaker, owner: SessionContext
 ) -> None:
@@ -239,8 +292,6 @@ async def test_only_the_owner_sees_or_asks_questions(
                 )
             )
             assert moved.all() == []
-            gone = await s.execute(text("DELETE FROM app.chat_relay_questions RETURNING 1"))
-            assert gone.all() == []
         # Refused either way: the trigger can't see the message, or the policy refuses the row.
         with pytest.raises(DBAPIError, match="row-level security|only the turn reading"):
             await _raw(
@@ -260,3 +311,20 @@ def test_options_are_a_few_short_distinct_lines() -> None:
     assert clean_options("16:9") == ()
     assert clean_options([" 16:9 ", "16:9", "", "a\nb", *"cdefg"]) == ("16:9", "a b", "c", "d")
     assert len(clean_options(["x" * 300])[0]) == 100
+
+
+async def test_a_message_handed_back_after_an_answer_is_the_runners_to_read(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    relays, relay_id, run = await _read_by_run(maker, owner, here, there)
+    questions = RelayQuestions(maker)
+    asked = await questions.ask(owner, relay_id, run, "which?")
+    await questions.answer(owner, relay_id, asked.id, "that")
+    await _end(maker, owner, there, run)
+    # Claimed for a run that never opened (a restart between): it goes back to be read.
+    assert await questions.claim(owner, relay_id, asked.id, str(uuid.uuid4()))
+    await relays.finish(owner)
+    assert [r.id for r in await relays.due(owner)] == [relay_id]
+    # The chat's own live turn leaves it: only the runner's brief carries his answers.
+    assert await relays.take_for(owner, there, str(uuid.uuid4())) == []

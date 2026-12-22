@@ -31,6 +31,12 @@ MAX_ANSWER = 2000
 MAX_OPTIONS = 4
 MAX_OPTION = 100
 
+# The card a question shows as, on the asked chat's `ask_back` step.
+QUESTION_VIEW = "chat_question"
+# How long a question waits on the owner before it goes on without him: until then the asked
+# chat can't message another, and neither chat can get a public link.
+WAIT_DAYS = 2
+
 # The words a pass reads as in the asked chat's brief.
 PASSED = "The owner passed on this question: go on without it, as best you can."
 
@@ -94,6 +100,8 @@ def _refused(exc: DBAPIError) -> Refused | None:
         return Refused("this question was already answered")
     if "reading a message" in said:
         return Refused("only the turn reading a message can ask about it")
+    if "no longer being read" in said:
+        return Refused("that message is no longer being read")
     return Refused("these chats can't message each other now")
 
 
@@ -109,6 +117,10 @@ def clean_options(raw: object) -> tuple[str, ...]:
         if len(out) == MAX_OPTIONS:
             break
     return tuple(out)
+
+
+class _Taken(Exception):
+    pass
 
 
 class RelayQuestions:
@@ -244,14 +256,21 @@ class RelayQuestions:
                 ).first()
                 if moved is None:
                     return False
-                await s.execute(
-                    text(
-                        "UPDATE app.chat_relay_questions SET state = 'delivered'"
-                        " WHERE id = CAST(:q AS uuid)"
-                    ),
-                    {"q": question_id},
-                )
+                # The message's row lock holds here, so of two claims only one finds it answered.
+                delivered = (
+                    await s.execute(
+                        text(
+                            "UPDATE app.chat_relay_questions SET state = 'delivered'"
+                            " WHERE id = CAST(:q AS uuid) AND state = 'answered' RETURNING id"
+                        ),
+                        {"q": question_id},
+                    )
+                ).first()
+                if delivered is None:
+                    raise _Taken
                 return True
+        except _Taken:
+            return False  # Another claim delivered it; this write, the message's too, is undone.
         except DBAPIError as exc:
             if _refused(exc) is None:
                 raise
@@ -280,6 +299,9 @@ class RelayQuestions:
                     " JOIN app.chat_relays r ON r.id = q.relay_id"
                     " JOIN app.agent_sessions t ON t.id = r.to_session_id"
                     " WHERE q.state = 'waiting' AND q.shown_at IS NULL AND r.state = 'read'"
+                    # Shown is the step that puts the asked chat's words into the other: only
+                    # while the two still pass, as at asking and answering.
+                    "  AND app.chat_relay_pair_ok(r.from_session_id, r.to_session_id)"
                     " ORDER BY q.created_at LIMIT :n"
                 ),
                 {"n": limit},
@@ -302,3 +324,28 @@ class RelayQuestions:
                 )
             ).first()
             return row is not None
+
+    async def sweep(self, ctx: SessionContext, *, wait_days: int = WAIT_DAYS) -> None:
+        """Questions that can't go on fail, so nothing reads them as open: their message closed,
+        or the two chats stopped passing. One the owner left past `wait_days` goes on without
+        him, as his pass would, so neither chat stays held."""
+        async with scoped_session(self._maker, ctx) as s:
+            await s.execute(
+                text(
+                    "UPDATE app.chat_relay_questions q SET state = 'failed'"
+                    " FROM app.chat_relays r WHERE r.id = q.relay_id"
+                    "  AND q.state IN ('waiting', 'answered')"
+                    "  AND (r.state <> 'read'"
+                    "   OR NOT app.chat_relay_pair_ok(r.from_session_id, r.to_session_id))"
+                )
+            )
+            await s.execute(
+                text(
+                    "UPDATE app.chat_relay_questions q SET state = 'answered', passed = true,"
+                    "  answered_at = now()"
+                    " FROM app.chat_relays r WHERE r.id = q.relay_id AND q.state = 'waiting'"
+                    "  AND r.state = 'read' AND q.created_at < now() - make_interval(days => :d)"
+                    "  AND app.chat_relay_pair_ok(r.from_session_id, r.to_session_id)"
+                ),
+                {"d": wait_days},
+            )

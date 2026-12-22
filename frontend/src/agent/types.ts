@@ -562,7 +562,7 @@ export interface RelayCameIn {
     words: string;
     sent_by: "card" | "grant" | null;
     /** When the owner's answer to its question started this turn (X4). */
-    answered?: { question: string; answer: string };
+    answered?: { question: string; answer: string; passed?: boolean };
   };
 }
 

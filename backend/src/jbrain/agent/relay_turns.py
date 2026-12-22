@@ -74,16 +74,17 @@ def relay_marker(relay: Relay, answered: Question | None = None) -> dict[str, ob
         "sent_by": relay.sent_by,
     }
     if answered is not None:
-        body["answered"] = {"question": answered.question, "answer": answered.said}
+        body["answered"] = {
+            "question": answered.question,
+            "answer": answered.answer or "",
+            "passed": answered.passed,
+        }
     return {"relay": body}
 
 
 # What the asking chat's history holds for a question shown there: never the asked chat's
 # words, which reach its model only as data.
-QUESTION_SHOWN = (
-    "(Another chat asked the owner a question about the message this chat sent it; he answers"
-    " it on the card here.)"
-)
+QUESTION_SHOWN = "The chat I messaged has a question for you about it, on the card here."
 
 
 def question_marker(shown: Shown) -> dict[str, object]:
@@ -369,6 +370,8 @@ class RelayRunner:
             # whose run holds work of its own, or by a run a restart cut off.
             log.info("chat_relay.finished", count=len(closed))
         await self.relays.finish_replies(owner_ctx, keep=self._holding)
+        with contextlib.suppress(Exception):
+            await self._questions.sweep(owner_ctx)
         await self._show_questions(pid, owner_ctx)
         started = 0
         taken: set[str] = set()

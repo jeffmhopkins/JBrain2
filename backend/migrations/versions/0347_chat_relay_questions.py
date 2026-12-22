@@ -34,7 +34,9 @@ LANGUAGE plpgsql AS $$
 DECLARE
     parent app.chat_relays%ROWTYPE;
 BEGIN
-    SELECT * INTO parent FROM app.chat_relays WHERE id = NEW.relay_id;
+    -- Locked first, so every check below reads the message as it stands, and two asks at once
+    -- take turns.
+    SELECT * INTO parent FROM app.chat_relays WHERE id = NEW.relay_id FOR UPDATE;
     IF TG_OP = 'INSERT' THEN
         IF NEW.state <> 'waiting' OR NEW.answer IS NOT NULL OR NEW.passed
            OR NEW.shown_at IS NOT NULL OR NEW.answered_at IS NOT NULL THEN
@@ -48,7 +50,6 @@ BEGIN
                 USING ERRCODE = 'insufficient_privilege';
         END IF;
         -- One open at a time, and a few in all: past that, the chat does its best and says so.
-        PERFORM 1 FROM app.chat_relays WHERE id = NEW.relay_id FOR UPDATE;
         IF EXISTS (SELECT 1 FROM app.chat_relay_questions q
                    WHERE q.relay_id = NEW.relay_id AND q.state IN ('waiting', 'answered'))
            OR (SELECT count(*) FROM app.chat_relay_questions q
@@ -80,11 +81,15 @@ BEGIN
     END IF;
     -- Asked, answered and delivered only while the message is live and both chats pass.
     IF NEW.state IN ('waiting', 'answered', 'delivered')
-       AND (TG_OP = 'INSERT' OR NEW.state <> OLD.state)
-       AND (parent.state IS DISTINCT FROM 'read'
-            OR NOT app.chat_relay_pair_ok(parent.from_session_id, parent.to_session_id)) THEN
-        RAISE EXCEPTION 'these chats may not message each other'
-            USING ERRCODE = 'insufficient_privilege';
+       AND (TG_OP = 'INSERT' OR NEW.state <> OLD.state) THEN
+        IF parent.state IS DISTINCT FROM 'read' THEN
+            RAISE EXCEPTION 'that message is no longer being read'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        IF NOT app.chat_relay_pair_ok(parent.from_session_id, parent.to_session_id) THEN
+            RAISE EXCEPTION 'these chats may not message each other'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
     END IF;
     RETURN NEW;
 END
@@ -132,7 +137,9 @@ def upgrade() -> None:
         " AS RESTRICTIVE USING (app.auth_ctx() IS DISTINCT FROM 'jmolt')"
         " WITH CHECK (app.auth_ctx() IS DISTINCT FROM 'jmolt')"
     )
-    op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON app.chat_relay_questions TO jbrain_app")
+    # No DELETE: a question goes only with its message (the foreign key's cascade), so none can
+    # be deleted to let a message close or to ask a fourth.
+    op.execute("GRANT SELECT, INSERT, UPDATE ON app.chat_relay_questions TO jbrain_app")
     op.execute(_CHECK)
     op.execute(
         "CREATE TRIGGER chat_relay_question_check"

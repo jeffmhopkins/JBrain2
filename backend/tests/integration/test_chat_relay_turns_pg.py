@@ -774,6 +774,7 @@ async def test_the_other_chat_asks_a_question_back_and_the_owner_answers_it(
         assert last["continuation"]["relay"]["answered"] == {
             "question": "16:9 or square?",
             "answer": "16:9",
+            "passed": False,
         }
         done = client.get(url).json()
         assert (done["state"], done["reply"]) == ("done", "Made it 16:9.")

@@ -834,7 +834,11 @@ class ChatRelays:
             rows = await s.execute(
                 text(
                     f"SELECT {_COLUMNS}{_FROM}"
-                    " WHERE (r.state = 'sent' AND r.to_session_id = CAST(:sid AS uuid))"
+                    " WHERE (r.state = 'sent' AND r.to_session_id = CAST(:sid AS uuid)"
+                    # One the owner already answered questions on is the runner's to read
+                    # again: its brief carries his answers.
+                    "     AND NOT EXISTS (SELECT 1 FROM app.chat_relay_questions q"
+                    "      WHERE q.relay_id = r.id))"
                     "    OR (r.reply_state = 'due' AND r.from_session_id = CAST(:sid AS uuid))"
                     " ORDER BY r.asked_at LIMIT 3"
                 ),

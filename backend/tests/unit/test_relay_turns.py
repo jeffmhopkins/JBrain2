@@ -430,3 +430,26 @@ def test_what_the_owner_answered_reads_as_data() -> None:
     marker = relay_marker(_relay(), said)["relay"]
     assert marker["answered"]["answer"] == said.answer  # type: ignore[index]
     assert "answered" not in relay_marker(_relay())["relay"]  # type: ignore[operator]
+
+
+def test_a_shared_chat_carries_no_question_or_answer() -> None:
+    from jbrain.api.chat_share import _withheld
+    from jbrain.api.sessions import TurnOut
+
+    asked = TurnOut(
+        role="assistant",
+        content="x",
+        continuation={"relay_question": {"question": "secret?"}},
+        tools=[{"name": "ask_back", "view": {"view": "chat_question", "data": {"q": "secret?"}}}],
+    )
+    out = _withheld(asked)
+    assert out.continuation is None and "secret" not in out.model_dump_json()
+    answered = TurnOut(
+        role="assistant",
+        content="x",
+        continuation={"relay": {"words": "hi", "answered": {"answer": "secret"}}},
+    )
+    kept = _withheld(answered)
+    assert kept.continuation == {"relay": {"words": "hi"}}
+    plain = TurnOut(role="assistant", content="x", tools=[{"name": "web_search"}])
+    assert _withheld(plain) == plain

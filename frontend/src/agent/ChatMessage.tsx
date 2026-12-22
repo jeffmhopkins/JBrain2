@@ -349,6 +349,7 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
               options={q.options}
               asker={relay.to}
               inline
+              known={relay}
             />
           ))}
         {relay.state === "done" && relay.reply && (
@@ -467,6 +468,7 @@ export function ReplyBubble({ marker }: { marker: RelayReplyCameIn }): ReactNode
 /** The message that started this turn, from another of the owner's chats: its own violet bubble,
  * never drawn as his message, naming the chat that sent it and how he let it go. */
 export function RelayBubble({ marker }: { marker: RelayCameIn }): ReactNode {
+  const shared = useContext(ShareModeContext);
   const { from, words, sent_by } = marker.relay;
   return (
     <div className="cm-incoming">
@@ -475,9 +477,12 @@ export function RelayBubble({ marker }: { marker: RelayCameIn }): ReactNode {
         From another chat
       </div>
       <div className="cm-incoming-body">{words}</div>
-      {marker.relay.answered && (
+      {marker.relay.answered && !shared && (
         <div className="cm-incoming-f">
-          It asked: {marker.relay.answered.question} · You said: {marker.relay.answered.answer}
+          It asked: {marker.relay.answered.question} ·{" "}
+          {marker.relay.answered.passed
+            ? "You let it go on without an answer"
+            : `You said: ${marker.relay.answered.answer}`}
         </div>
       )}
       <div className="cm-incoming-f">
@@ -502,6 +507,7 @@ export function QuestionCard({
   asker,
   where,
   inline = false,
+  known,
 }: {
   relayId: string;
   questionId: string;
@@ -512,24 +518,39 @@ export function QuestionCard({
   /** Shown in the chat that asks: the chat whose message it is about, where it's answered. */
   where?: { id: string; title: string } | undefined;
   inline?: boolean;
+  /** The message as its own card already polls it: no second read. */
+  known?: ChatRelay | undefined;
 }): ReactNode {
   const shared = useContext(ShareModeContext);
-  const [relay, setRelay] = useState<ChatRelay | null>(null);
+  const [read, setRead] = useState<ChatRelay | null>(null);
+  const [unread, setUnread] = useState(false);
+  const relay = known ?? read;
   const [mine, setMine] = useState<ChatRelayQuestion | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const waiting =
+    relay === null || relay.questions?.find((x) => x.id === questionId)?.state === "waiting";
+  // Read while it waits, so an answer given on another of its cards shows here too.
   useEffect(() => {
-    if (shared) return;
+    if (shared || known !== undefined || mine !== null || !waiting) return;
     let live = true;
-    api.chatRelay(relayId).then(
-      (r) => live && setRelay(r),
-      () => {},
-    );
+    const pull = () =>
+      api.chatRelay(relayId).then(
+        (r) => {
+          if (!live) return;
+          setRead(r);
+          setUnread(false);
+        },
+        () => live && setUnread(true),
+      );
+    pull();
+    const timer = window.setInterval(pull, POLL_MS * 2);
     return () => {
       live = false;
+      window.clearInterval(timer);
     };
-  }, [relayId, shared]);
+  }, [relayId, shared, known, mine, waiting]);
   if (shared) {
     return <p className="pc-note">A question from another chat, not included in shared chats</p>;
   }
@@ -550,6 +571,8 @@ export function QuestionCard({
             : "That didn’t go through. Try again.",
         );
         setBusy(false);
+        // Answered elsewhere, perhaps: read where it stands.
+        api.chatRelay(relayId).then(setRead, () => {});
       },
     );
   };
@@ -573,15 +596,21 @@ export function QuestionCard({
         )}
       </div>
       <p className="cm-question-q">{question}</p>
-      {q === null ? null : open ? (
+      {q === null ? (
+        unread ? (
+          <p className="pc-note">Couldn’t load where this stands. It tries again.</p>
+        ) : null
+      ) : open ? (
         <>
           {options.length > 0 && (
-            <div className="pc-acts cm-row">
+            // biome-ignore lint/a11y/useSemanticElements: a group of answers, not a form field set
+            <div className="pc-acts cm-row" role="group" aria-label="Its choices">
               {options.map((o) => (
                 <button
                   key={o}
                   type="button"
                   className="plan-mini"
+                  aria-label={`Answer: ${o}`}
                   disabled={busy}
                   onClick={() => send(o)}
                 >

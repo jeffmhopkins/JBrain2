@@ -19,12 +19,17 @@ from jbrain.agent.chat_message_pass import ASK_BACK, MAX_SENDS_PER_TURN, MESSAGE
 from jbrain.agent.chat_relays import MAX_WORDS, ChatRelays, ItemIn, Refused, Relay
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
-from jbrain.agent.relay_questions import MAX_QUESTION, Question, RelayQuestions, clean_options
+from jbrain.agent.relay_questions import (
+    MAX_QUESTION,
+    QUESTION_VIEW,
+    Question,
+    RelayQuestions,
+    clean_options,
+)
 from jbrain.db.session import SessionContext
 from jbrain.models.note_conversation import AWAITING_OWNER
 
 VIEW = "chat_message"
-QUESTION_VIEW = "chat_question"
 
 NO_PASS = (
     "Not sent: only the owner can start this, by asking in the message you are answering. If"
@@ -175,13 +180,15 @@ def build_chat_message_handlers(maker: async_sessionmaker[AsyncSession]) -> dict
         relay = await relays.get(owner, granted.relay_id)
         if relay is None:
             return ToolOutput(NO_ASK, failed=True)
+        # Taken before the write, so a second call in the same round can't pass this check too.
+        granted.asked = True
         try:
             asked = await questions.ask(
                 owner, relay.id, granted.run_id, question, clean_options(arguments.get("options"))
             )
         except Refused as exc:
+            granted.asked = False
             return ToolOutput(f"Not asked: {exc}. Do your best and say what you assumed.")
-        granted.asked = True
         return ToolOutput(
             ASKED_BACK,
             halt=AWAITING_OWNER,
