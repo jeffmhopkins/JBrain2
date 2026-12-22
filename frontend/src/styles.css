@@ -36200,6 +36200,11 @@ button.wf-sigpill {
   transition: width 0.18s ease-out;
 }
 
+/* The checkpoints' share, showing past the load's. */
+.eng-mbar i.ram {
+  background: var(--amber);
+}
+
 /* The Pooled engine's model sheet (docs/mocks/flash-model/a-model-row-sheet.html). */
 .fmodel-list {
   display: flex;

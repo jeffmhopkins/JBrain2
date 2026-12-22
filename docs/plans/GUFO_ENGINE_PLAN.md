@@ -643,7 +643,13 @@ before any holding a chat (`docs/reference/PROMPT_CACHE.md`, `llm/gufo_cache.py`
 2026-12-22:** the RAM cache is back at a size the owner picks (off, 5, 10 or 16 GiB, 10 by
 default), because with none a Stop mid-answer re-read the whole chat. It holds checkpoints only
 for the chats the owner replied in, latest first: patch 0011's `cache_ram: false` keeps every
-other call out. The keeper
+other call out. That night a Stop in a 567k-token chat still read 503k again: patch 0004's q8
+rows left 29% of the cache's 64 KiB pages empty, so 10 GiB refused the chat past 422k and
+evicted what it had of it. Patch 0012 sizes the pages to the rows, which makes the lengths the
+Engine page offers true, and keeps a chat's deepest checkpoint when a deeper one is well past
+fitting. The
+page counts the size in the box's memory: it is host RAM (11 GB resident with GTT unchanged),
+not GTT. The keeper
 primes every persona's prefix to the disk tier once per api start, once the owner has been
 quiet ten minutes. Still owed here: the disk size as an owner setting and the exit
 measurements below, which `GET /api/debug/llm/cache-trace` now reads per turn.

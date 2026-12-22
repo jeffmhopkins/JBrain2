@@ -870,7 +870,10 @@ the engine-switch mock's.
   radio: not installed reads *not installed* with *Install in On-box models*; a missing
   container shows why. Picking **Pooled** shows its model list (below); picking **Gufo** shows
   its **Pool** buttons and its **K/V cache** *q8_0 · default* | *f16* buttons with a memory bar
-  (*Loads N GB of T GB GTT · L GB left*) and what the other type would cost. Between them a
+  (*Loads N GB of T GB GTT · L GB left*, then *With C GB of checkpoints, N GB of the box's T GB ·
+  L GB left*, since checkpoints are system memory; the bar is drawn against the whole box, the
+  load in steel and the checkpoints past it in amber, and the Gufo row and the confirms give the
+  same total) and what the other type would cost. Between them a
   **Chat checkpoints** dropdown (owner, 2026-12-22: "drop down menu style") sizes the memory that
   lets a chat stopped mid-answer resume: *Off* | *5 GB · chats to 350K* | *10 GB · chats to 700K*
   | *16 GB · chats to 1.15M*, in the server's figures for the picked K/V type, shown only for a model that offers a

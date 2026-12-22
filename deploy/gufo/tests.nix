@@ -27,6 +27,8 @@ let
     # The session cache, whose cold pick patch 0010 orders by `cache_sacrificial`
     # and whose RAM checkpoints patch 0011's `cache_ram: false` leaves alone.
     "component_text_cache_test"
+    # Which checkpoint goes when the cache is full, which patch 0012 changes.
+    "cache_retention_test"
   ];
 in
 checked.overrideAttrs (old: {
@@ -49,7 +51,7 @@ checked.overrideAttrs (old: {
       -L '^(mem|qwen4exp)$' 2>&1 | tee $out/ctest-mem-qwen4exp.log
     test "''${PIPESTATUS[0]}" -eq 0
     ctest --output-on-failure \
-      -R '^(text_model_runner_test|chat_request_test|component_text_cache_test|generation_parse_.*_test)$' 2>&1 \
+      -R '^(text_model_runner_test|chat_request_test|component_text_cache_test|cache_retention_test|generation_parse_.*_test)$' 2>&1 \
       | tee $out/ctest-text-model-runner.log
     test "''${PIPESTATUS[0]}" -eq 0
     runHook postInstall
