@@ -193,6 +193,60 @@ class TestLimitersKeyOnTheClient:
             assert get("203.0.113.2") == 404
 
 
+class TestFromHome:
+    HOME = "192.168.1.20"
+
+    @staticmethod
+    def _asks(
+        site: str,
+        real_ip: str = "",
+        *,
+        networks: tuple[str, ...] = ("172.18.0.0/16", "192.168.16.0/20"),
+        subnet: str = "",
+        **headers: str,
+    ) -> bool:
+        conn = _conn(PROXY, x_jbrain_ingress=site, x_real_ip=real_ip, **headers)
+        with cip.pinned(proxy=(PROXY,), networks=networks):
+            return cip.from_home(conn, subnet)
+
+    def test_the_two_home_sites(self) -> None:
+        for site in ("lan", "owner-tunnel"):
+            assert self._asks(site, self.HOME)
+        for site in ("public", "preview", "admin"):
+            assert not self._asks(site, self.HOME)
+        with cip.pinned(proxy=()):
+            conn = _conn(PROXY, x_jbrain_ingress="lan", x_real_ip=self.HOME)
+            assert not cip.from_home(conn)
+
+    def test_the_boxs_own_networks_are_not_home(self) -> None:
+        """cloudflared, docker's gateway (which hides where a connection began) and a sandbox."""
+        for site in ("lan", "owner-tunnel"):
+            for address in (TUNNEL, "172.18.0.1", "192.168.16.1", "::ffff:172.18.0.1"):
+                assert not self._asks(site, address)
+                assert not self._asks(site, address, subnet="0.0.0.0/0")
+
+    def test_every_doubt_is_a_no(self) -> None:
+        assert not self._asks("lan")
+        assert not self._asks("lan", "8.8.8.8")
+        assert not self._asks("lan", self.HOME, cf_connecting_ip=self.HOME)
+        assert not self._asks("lan", self.HOME, networks=())
+        assert not self._asks("lan", self.HOME, subnet="nonsense")
+        assert not self._asks("lan", self.HOME, subnet="10.0.0.0/8")
+        assert self._asks("lan", self.HOME, subnet="192.168.1.0/24")
+
+    def test_the_networks_are_read_from_the_kernel(self, tmp_path: Path) -> None:
+        routes = tmp_path / "route"
+        routes.write_text(
+            "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n"
+            "eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"
+            "eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"
+        )
+        assert [str(n) for n in cip._own_networks(str(routes))] == ["172.18.0.0/16"]
+        routes.write_text("Iface\nnonsense\n")
+        assert cip._own_networks(str(routes)) == []
+        assert cip._own_networks(str(tmp_path / "gone")) == []
+
+
 def test_no_api_module_keys_on_the_raw_socket_address() -> None:
     # Behind Caddy `request.client.host` is the proxy for every request, so a limiter keyed
     # on it is one global bucket. Only the helper itself (and the panel tunnel's transport,

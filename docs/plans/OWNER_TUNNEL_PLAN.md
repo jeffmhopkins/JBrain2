@@ -256,7 +256,11 @@ not refused yet: if Caddy sees LAN clients as the gateway (docker's userland pro
 it would refuse the owner's own phone. What the live box's Caddy sees is owed to the first
 real enrollment (wave D), which the debug API can read back; until then the gateway passes. If
 it is the gateway, the network rule stays as it is (fixing it needs host networking, a shell
-step) and enrollment rests on the QR alone, which is still the real proof.
+step) and enrollment rests on the QR alone, which is still the real proof. Importing a backup
+and changing the home subnet have no such proof behind them, so those two do refuse the gateway
+and every address on the box's container networks (`client_ip.from_home`), and Data → Restore shows the address the box
+saw. The tunnel must keep that true: a phone away from home never reaches Caddy with a
+private address of its own choosing.
 
 ### 3.6 The Android app
 
@@ -301,7 +305,7 @@ are not wiped by the signing switch below. Built on `OwnerActivity`, `OwnerWebVi
   jcode shares, map shares, the pairing payload (`u: window.location.origin`) and external-LLM
   URLs are built from `window.location.origin` today; they switch to a **public base URL**
   setting.
-- **Signing and updates.** Today every CI run generates a new debug key, so no update is
+- **Signing and updates.** *Superseded: the box signs the app (`ANDROID_APP_PLAN.md` change 8).* Today every CI run generates a new debug key, so no update is
   checked against a stable signer. The owner flavor gets a **stable release key** held as a
   GitHub Actions secret, backed up offline by the owner, APK Signature Scheme v3 so the key can
   later rotate, `versionCode` from `github.run_number`, and its own release asset. The app

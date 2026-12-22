@@ -560,6 +560,18 @@ def test_the_pairing_keys_are_backed_up_root_only_and_restored(tmp_path: Path) -
             assert got.stat().st_mode & 0o777 == (
                 0o600 if name.endswith(".key") else 0o644
             )
+    # The app's signing key goes along where there is one, and one that is not in the
+    # archive leaves the box its own.
+    signer = vol / "keys" / "app-signer.key"
+    signer.write_text("other signer")
+    subprocess.run([*restore, str(archive)], env=ENV, check=True)
+    assert signer.read_text() == "other signer"
+    (box / "owner" / "keys" / "app-signer.key").write_text("box signer")
+    run = _backup(box, FAKE_VOLUME=str(box / "volume"), FAKE_KEYS=str(box / "owner"))
+    assert run.returncode == 0, run.stderr
+    newest = max((box / "backups").glob("owner-keys-*.tar"), key=lambda p: p.name)
+    subprocess.run([*restore, str(newest)], env=ENV, check=True)
+    assert signer.read_text() == "box signer"
     # A short archive replaces nothing.
     short = tmp_path / "short.tar"
     subprocess.run(

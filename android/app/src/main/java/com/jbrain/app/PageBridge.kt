@@ -15,7 +15,7 @@ class PageBridge(private val web: WebView, private val host: Host) {
         fun started(answer: StartPage.Answer)
         fun share(title: String?, text: String)
         fun save(name: String, type: String): Saver
-        fun saved(ok: Boolean)
+        fun saved(ok: Boolean, name: String)
     }
 
     /** Where a file being saved goes. */
@@ -26,6 +26,7 @@ class PageBridge(private val web: WebView, private val host: Host) {
     }
 
     private var saving: Saver? = null
+    private var name = ""
 
     fun install() {
         val origins = setOf(OWNER_ORIGIN)
@@ -58,17 +59,18 @@ class PageBridge(private val web: WebView, private val host: Host) {
             }
             "save" -> {
                 reset()
-                saving = runCatching { host.save(o.optString("name"), o.optString("type")) }.getOrNull()
+                name = o.optString("name")
+                saving = runCatching { host.save(name, o.optString("type")) }.getOrNull()
                 next(reply)
             }
             "saved" -> {
                 val ok = saving?.let { runCatching(it::finish).isSuccess } ?: false
                 saving = null
-                host.saved(ok)
+                host.saved(ok, name)
             }
             "unsaved" -> {
                 reset()
-                host.saved(false)
+                host.saved(false, name)
             }
         }
     }

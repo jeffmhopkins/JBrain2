@@ -54,6 +54,7 @@ from jbrain.agent.loop import (
     _ProseBreaks,
     guardrails_for_effort,
     is_computation,
+    outside_seed,
 )
 from jbrain.agent.toolfile import ToolFile
 from jbrain.agent.toolregistry import RegisteredTool, ToolHandler, ToolRegistry
@@ -3422,3 +3423,139 @@ async def test_a_buffered_round_cut_on_a_loop_is_thinking_not_the_answer() -> No
     events = await collect_buffered(AgentLoop(router, registry_with()))
     assert not any(isinstance(e, TextDelta) for e in events)
     assert any(isinstance(e, ReasoningDelta) and e.text == "wait wait wait" for e in events)
+
+
+async def test_a_turn_is_marked_once_it_reads_outside_text() -> None:
+    """`read_outside` is what keeps a page read in an owner turn from booking a future task
+    outright: an inside tool leaves it unset, any other tool sets it for the rest of the turn."""
+    seen: list[tuple[str, bool]] = []
+
+    def probe(name: str) -> ToolHandler:
+        async def handler(arguments: dict, ctx: ToolContext) -> str:
+            seen.append((name, ctx.read_outside))
+            return "ok"
+
+        return handler
+
+    turns = [
+        LlmTurn("", (ToolCall("c1", "current_time", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("", (ToolCall("c2", "future_task", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("", (ToolCall("c3", "web_fetch", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("", (ToolCall("c4", "future_task", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = router_with(turns)
+    tools = [make_tool(n, probe(n)) for n in ("current_time", "future_task", "web_fetch")]
+    await run(AgentLoop(router, registry_with(*tools)))
+    assert seen == [
+        ("current_time", False),
+        ("future_task", False),
+        ("web_fetch", True),
+        ("future_task", True),
+    ]
+
+
+@pytest.mark.parametrize("buffer_retry", [False, True])
+async def test_a_turn_starts_marked_when_its_seed_says_it_read_outside(buffer_retry: bool) -> None:
+    """A page an earlier turn read replays into this one, so /chat seeds the mark: even an
+    inside tool, the turn's first, sees it set, on the streamed and the buffered path."""
+    seen: list[bool] = []
+
+    async def handler(arguments: dict, ctx: ToolContext) -> str:
+        seen.append(ctx.read_outside)
+        return "ok"
+
+    turns = [
+        LlmTurn("", (ToolCall("c1", "future_task", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = stream_router_with(turns)
+    loop = AgentLoop(router, registry_with(make_tool("future_task", handler)))
+    async for _ in loop.run_stream(
+        session=OWNER,
+        scopes=("general",),
+        conversation=[UserMessage(text="book it")],
+        buffer_retry=buffer_retry,
+        outside_seed=["history"],
+    ):
+        pass
+    assert seen == [True]
+
+
+def _replayed(*names: str) -> list[tuple[str, list[LlmMessage]]]:
+    """One earlier turn, its answer having called `names`."""
+    calls = tuple(ToolCall(f"c{i}", n, {}) for i, n in enumerate(names))
+    return [
+        ("user", [UserMessage(text="earlier")]),
+        (
+            "assistant",
+            [
+                AssistantMessage(tool_calls=calls),
+                ToolResultMessage(results=tuple(ToolResult(c.id, "r") for c in calls)),
+                AssistantMessage(text="answer"),
+            ],
+        ),
+    ]
+
+
+def _turns_back(tool: str, back: int) -> list[tuple[str, list[LlmMessage]]]:
+    """A chat whose turn `back` from the latest called `tool`, the rest only plain answers."""
+    turns = [_replayed() for _ in range(5)]
+    turns[-back] = _replayed(tool)
+    return [e for t in turns for e in t]
+
+
+def test_outside_seed_marks_a_replayed_outside_result() -> None:
+    assert outside_seed(
+        _replayed("current_time", "web_fetch"), text_history=["user"], attachments=False
+    ) == ["history"]
+
+
+@pytest.mark.parametrize(
+    ("tool", "back", "seed"),
+    [
+        ("web_search", 4, []),
+        ("web_fetch", 2, ["history"]),
+        ("web_fetch", 3, ["history"]),
+        ("weather", 1, []),
+        ("generate_image", 1, []),
+        ("gmail_read", 1, ["history"]),
+        ("external_video", 1, ["history"]),
+        ("desktop", 1, ["history"]),
+        ("save_file", 1, ["history"]),
+        ("plan", 1, ["history"]),
+        ("jcontrol", 1, ["history"]),
+        ("fetch_image", 1, ["history"]),
+    ],
+)
+def test_outside_seed_looks_back_three_turns_at_outside_text(
+    tool: str, back: int, seed: list[str]
+) -> None:
+    """Only a tool that hands back text an outsider wrote counts, and only in the last three
+    turns: an old page has been answered over, and the weather was never anyone's words."""
+    assert outside_seed(_turns_back(tool, back), text_history=[], attachments=False) == seed
+
+
+def test_outside_seed_leaves_a_clean_history_unseeded() -> None:
+    # Only inside tools, and no earlier calls at all: nothing outside reached the turn.
+    assert (
+        outside_seed(_replayed("current_time", "reminder"), text_history=[], attachments=False)
+        == []
+    )
+    assert outside_seed([], text_history=[], attachments=False) == []
+    assert outside_seed(None, text_history=[], attachments=False) == []
+
+
+def test_outside_seed_marks_a_text_history_whose_calls_cant_be_seen() -> None:
+    assert outside_seed(None, text_history=["user", "assistant"], attachments=False) == ["history"]
+    # Its window is three turns too: an answer older than that, then only the owner's words.
+    old = ["user", "assistant", "user", "user", "user"]
+    assert outside_seed(None, text_history=old, attachments=False) == []
+
+
+def test_outside_seed_marks_an_owners_attachment() -> None:
+    assert outside_seed([], text_history=[], attachments=True) == ["attachments"]
+    assert outside_seed(_replayed("web_fetch"), text_history=[], attachments=True) == [
+        "history",
+        "attachments",
+    ]

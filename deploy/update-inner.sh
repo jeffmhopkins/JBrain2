@@ -946,6 +946,7 @@ docker compose run --rm migrate
 # Caddy reads its certificate files only when it starts, and the proxy is neither quiesced
 # nor recreated by `up -d` unless its image changed, so anything made here (a renewed leaf,
 # above all) is picked up by the proxy restart after `up -d`.
+# The same command signs GitHub's latest Android build for the phones, and never fails on it.
 OWNER_KEYS_MADE=""
 if OWNER_KEYS_OUT=$(docker compose run --rm --no-deps -T api python -m jbrain.cli owner-keys ensure); then
   echo "$OWNER_KEYS_OUT"

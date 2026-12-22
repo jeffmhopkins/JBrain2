@@ -81,7 +81,7 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
             "read_video",
         }
     ),
-    "reminders": frozenset({"reminder"}),
+    "reminders": frozenset({"reminder", "future_task"}),
     "radio": frozenset({"radio", "aprs_recent"}),
     "pc": frozenset({"jcontrol", "desktop", "desk_handoff", "desk_share"}),
     # The owner's LAN cameras look into the house, so a task gets them only while switched on.

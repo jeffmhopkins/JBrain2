@@ -1007,6 +1007,17 @@ def test_the_subnet_is_set_from_the_lan_only(box: _Box) -> None:
     tunnel = {**owner, "x-jbrain-ingress": "lan", "x-real-ip": TUNNEL}
     resp = box.client.put("/api/owner-devices/enroll/subnet", json={"subnet": ""}, headers=tunnel)
     assert resp.status_code == 403
+    gateway = {**tunnel, "x-real-ip": "172.18.0.1"}
+    resp = box.client.put("/api/owner-devices/enroll/subnet", json={"subnet": ""}, headers=gateway)
+    assert resp.status_code == 403 and "172.18.0.1" in resp.json()["detail"]
+    # A wrong one, which leaves this phone out, can still be put right from home.
+    for subnet in ("10.9.0.0/24", "192.168.1.0/24"):
+        put = box.client.put(
+            "/api/owner-devices/enroll/subnet",
+            json={"subnet": subnet},
+            headers={**owner, **_LAN},
+        )
+        assert put.json() == {"subnet": subnet}
     bad = box.client.put(
         "/api/owner-devices/enroll/subnet", json={"subnet": "nope"}, headers={**owner, **_LAN}
     )
@@ -1029,7 +1040,7 @@ def test_a_revoke_kicks_by_the_rows_own_spelling_of_the_id() -> None:
 # --- the public base URL (A5c) -------------------------------------------------------------
 
 
-def test_the_public_url_is_set_from_the_lan_only(box: _Box) -> None:
+def test_the_public_url_is_set_from_home_only(box: _Box) -> None:
     owner = box.owner()
     assert box.client.get("/api/owner-devices/public-url", headers=owner).json() == {
         "url": "",
@@ -1043,6 +1054,9 @@ def test_the_public_url_is_set_from_the_lan_only(box: _Box) -> None:
     assert put.json() == {"url": "https://brain.example.net", "env_url": "https://jbrain.example"}
     public = {**owner, "x-jbrain-ingress": "public"}
     resp = box.client.put("/api/owner-devices/public-url", json={"url": ""}, headers=public)
+    assert resp.status_code == 403
+    gateway = {**owner, "x-jbrain-ingress": "lan", "x-real-ip": "172.18.0.1"}
+    resp = box.client.put("/api/owner-devices/public-url", json={"url": ""}, headers=gateway)
     assert resp.status_code == 403
     tunnel = {**owner, "x-jbrain-ingress": "lan", "x-real-ip": TUNNEL}
     resp = box.client.put("/api/owner-devices/public-url", json={"url": ""}, headers=tunnel)

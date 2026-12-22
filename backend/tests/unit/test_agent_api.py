@@ -5220,6 +5220,67 @@ def test_jerv_replay_seeds_the_url_provenance_gate(
     assert seeds == [["1 result", "https://earlier-hit.org/a"]]
 
 
+def _spy_outside_seed(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    from jbrain.agent.loop import AgentLoop
+
+    seeds: list[object] = []
+    real = AgentLoop.run_stream
+
+    def spy(self: AgentLoop, **kwargs: Any) -> Any:
+        seeds.append(kwargs.get("outside_seed"))
+        return real(self, **kwargs)
+
+    monkeypatch.setattr(AgentLoop, "run_stream", spy)
+    return seeds
+
+
+@pytest.mark.parametrize(("tool", "seed"), [("web_search", ["history"]), ("current_time", [])])
+def test_a_replayed_outside_result_marks_the_turn(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    seed: list[str],
+) -> None:
+    """A page an earlier turn read replays into this one, so the owner's turn starts marked and
+    a future task it sets only asks; a history of inside tools leaves it unmarked."""
+    login(client, repo)
+    _jerv_session(sessions_store)
+    step = {"id": "c1", "name": tool, "args": {}, "ok": True, "summary": "r", "text_offset": 0}
+    transcript.turns["sess-j"] = [
+        TurnRecord(role="user", content="look", seq=1),
+        TurnRecord(role="assistant", content="done", tools=[step], seq=2),
+    ]
+    seeds = _spy_outside_seed(monkeypatch)
+    resp = client.post(
+        "/api/chat", json={"session_id": "sess-j", "message": "book it", "history": []}
+    )
+    assert resp.status_code == 200
+    assert seeds == [seed]
+
+
+def test_an_owners_attachment_marks_the_turn(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    chat_attachments: FakeChatAttachments,
+    chat_blobs: FakeChatBlobs,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    chat_blobs.data["sha-txt"] = b"book ten more"
+    chat_attachments.add(AttachmentInfo("a1", "n.txt", "text/plain", 13, "sha-txt", "general"))
+    seeds = _spy_outside_seed(monkeypatch)
+    resp = client.post(
+        "/api/chat", json={"session_id": "sess-1", "message": "read it", "attachment_ids": ["a1"]}
+    )
+    assert resp.status_code == 200
+    assert seeds == [["attachments"]]
+
+
 def test_jerv_replay_moves_and_stores_the_floor_once_over_budget(
     client: TestClient,
     repo: FakeAuthRepo,
@@ -6079,3 +6140,37 @@ def test_session_live_run_carries_a_plan_steps_place(
         "step": 5,
         "of": 9,
     }
+
+
+@pytest.mark.parametrize(("origin", "owners"), [("pwa", True), ("debug", False)])
+def test_only_the_owners_own_words_mark_the_turn_as_his(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    origin: str,
+    owners: bool,
+) -> None:
+    """`owner_turn` (what lets a turn start a repeating reminder or book a future task outright)
+    follows `owner_spoke`: a debug chat's turns are the token holder's, never the owner's."""
+    from jbrain.agent.remindertools import owner_turn
+
+    login(client, repo)
+    sessions_store.add(
+        AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW, origin=origin)
+    )
+    seen: list[bool] = []
+
+    async def probe(arguments, ctx):  # type: ignore[no-untyped-def]
+        seen.append(owner_turn.get())
+        return "ok"
+
+    client.app.state.agent_registry = registry_with_tool("probe", probe)  # type: ignore[attr-defined]
+    client.app.state.llm_router = stream_router(  # type: ignore[attr-defined]
+        [
+            LlmTurn("", (ToolCall("c1", "probe", {}),), "tool_use", LlmUsage(1, 1)),
+            LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+        ],
+        stream_chunks=[[""], ["done"]],
+    )
+    client.post("/api/chat", json={"session_id": "sess-1", "message": "remind me hourly"})
+    assert seen == [owners]
