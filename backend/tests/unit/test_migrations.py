@@ -45,7 +45,7 @@ def test_no_two_files_claim_one_revision() -> None:
     claimed = Counter(
         m.group(1)
         for f in (BACKEND_ROOT / "migrations" / "versions").glob("*.py")
-        if (m := re.search(r'^revision = "([^"]+)"', f.read_text(), re.M))
+        if (m := re.search(r'^revision(?:: str)? = "([^"]+)"', f.read_text(), re.M))
     )
     dupes = sorted(rev for rev, n in claimed.items() if n > 1)
     assert not dupes, f"two migration files claim revision {dupes}; renumber the newer one"
