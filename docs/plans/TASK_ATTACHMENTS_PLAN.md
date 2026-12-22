@@ -110,6 +110,13 @@ runs can't read it. The code is `tasks/attachments.py` and `api/task_attachments
   start*. File text passes through `briefs.neutralize_boundary` and sits inside
   `<untrusted_external_data>`, because a file picked from a web save may carry outside words.
   The owner's prompt and each note are the owner's words and sit outside it.
+- That message is the run's own. A reply the owner sends in the run's chat later carries the
+  attachments' keys in its history (`[Added to Artifacts, not sent — att:…]`), not their notes
+  or text, so Jerv opens a file again by its key when a follow-up needs it.
+- Copying from Artifacts refuses a note's conversation (its scopes move with its note, so a
+  card's domain can't be read off the chat), a Coder chat and a builder, and holds the blob's
+  lock (`blob_refs.lock_blobs`) through the row's commit, so a chat delete can't free it in
+  between.
 - The run's chat shows *Brought from the task* under its task-run marker (mock F), and its
   Artifacts tab a *From the task* section, read only (mock G). A run's own file can be
   long-pressed to *Add to the task*.

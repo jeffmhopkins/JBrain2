@@ -303,6 +303,34 @@ async def test_a_narration_or_plan_has_nothing_to_copy(tmp_path: Path) -> None:
         await _copier(FsBlobStore(tmp_path)).from_kept(OWNER, _kept(key="plan:1"))
 
 
+class _NoteChat:
+    async def get(self, ctx, sid):  # type: ignore[no-untyped-def]
+        return SimpleNamespace(id=sid, agent="note_ingest", domain_scopes=("general",))
+
+
+class _AnyCtx:
+    async def session_read_context(self, owner, sid):  # type: ignore[no-untyped-def]
+        return OWNER
+
+
+@pytest.mark.asyncio
+async def test_a_note_conversation_is_never_copied_from(tmp_path: Path) -> None:
+    # Its scopes move with its note, so a card's domain can't be read off the chat.
+    copier = _copier(FsBlobStore(tmp_path))
+    copier._sessions = _NoteChat()  # type: ignore[assignment]
+    copier._attachments = _AnyCtx()  # type: ignore[assignment]
+    with pytest.raises(AttachError):
+        await copier.from_chat(OWNER, "chat-1", "doc:Notes")
+
+
+def test_a_card_naming_no_real_file_is_refused() -> None:
+    from jbrain.tasks.attachments import _view_upload_id
+
+    with pytest.raises(AttachError):
+        _view_upload_id({"view": "saved_file", "data": {"attachment_id": "oops"}})
+    assert _view_upload_id({"view": "generated_image", "data": {}}) == ""
+
+
 # ---- the routes ----
 
 PRINCIPAL = SimpleNamespace(id=OWNER.principal_id, kind="owner")
@@ -386,6 +414,8 @@ class FakeKeptRepo:
 
 class FakeSessions:
     async def get(self, ctx, sid):  # type: ignore[no-untyped-def]
+        if sid == "not-a-uuid":
+            raise ValueError("badly formed hexadecimal UUID string")
         if sid not in ("sess-1", "clinic"):
             return None
         scopes = ("health",) if sid == "clinic" else ()
@@ -522,3 +552,4 @@ def test_the_picker_offers_runs_and_kept_with_what_the_task_can_read(world) -> N
     kept = client.get(f"/api/tasks/{TID}/attachable?from=kept").json()[0]["items"]
     assert [(i["kept_id"], i["allowed"]) for i in kept] == [("k1", True), ("k3", False)]
     assert client.get(f"/api/tasks/{TID}/attachable?from=chat").status_code == 422
+    assert client.get(f"/api/tasks/{TID}/attachable?from=chat&chat=not-a-uuid").status_code == 404

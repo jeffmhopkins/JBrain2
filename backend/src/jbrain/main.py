@@ -2049,7 +2049,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.task_groups = TaskGroupRepo(maker)
         app.state.task_runs = TaskRunRepo(maker)
         # The files a task hands every run (docs/plans/TASK_ATTACHMENTS_PLAN.md).
-        app.state.task_attachments = TaskAttachmentRepo(maker)
+        app.state.task_attachments = TaskAttachmentRepo(maker, app.state.blob_store)
         app.state.artifact_copier = ArtifactCopier(
             maker=maker,
             blobs=app.state.blob_store,

@@ -441,8 +441,11 @@ async def attachable(
         chats = [(r.session_id, r.started_at) for r in runs if r.session_id]
     groups: list[AttachableGroup] = []
     for chat_id, at in chats:
-        info = await sessions.get(owner, chat_id)
-        ctx = await turn_files.session_read_context(owner, chat_id)
+        try:
+            info = await sessions.get(owner, chat_id)
+            ctx = await turn_files.session_read_context(owner, chat_id)
+        except ValueError:
+            raise HTTPException(status_code=404, detail="no such chat") from None
         if info is None or ctx is None:
             continue
         domain = domain_for_session(info.domain_scopes)
