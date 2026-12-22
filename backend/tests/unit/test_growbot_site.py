@@ -1047,7 +1047,7 @@ function encodeWav(f,r,d,c){ return {len:f.length}; }
 var _vadEndT=0, _imitationCtl=null, vadOn=false, vadStartT=0;
 var inFlight=false, _streamSaid=false, _streamSpoke="", selfMoveUntil=0, selfHoldUntil=0;
 var _humanReqN=0, _humanReq=null, _gbRecallCarry="", _gbBrainCarried=false;
-var JUDGE_ON=true, _vadSess=null, _vadKill=false;
+var JUDGE_ON=true, _vadSess=null, _vadKill=false, recording=false;
 function _looksHummed(){ return 0; }
 var document={getElementById:function(){ return null; }};
 function Blob(parts){ this.len=parts[0].len; }
@@ -1216,6 +1216,50 @@ def test_a_noise_that_dropped_the_thought_asks_the_words_again() -> None:
         }
 
 
+_ASKED = "speak(1500); quiet(500); peeked(0,'How are you today?'); quiet(300);"
+
+
+def test_a_click_is_not_a_person_going_on() -> None:
+    got = _early(
+        f"{_ASKED} speak(100); quiet(1000); var r={{late:gbEarlyBack()}}; speak(100);"
+        "r.now=gbEarlyBack(); quiet(300); speak(100); quiet(300);"
+        "r.aborts=aborts; r.fly=inFlight; out(r);"
+    )
+    assert got == {"late": False, "now": False, "aborts": 0, "fly": True}
+    # Voice that stopped a while ago is no reason to hold back a first word either.
+    got = _early(f"{_ASKED} speak(200); quiet(600); out({{back:gbEarlyBack(),fly:inFlight}});")
+    assert got == {"back": False, "fly": True}
+
+
+def test_his_own_movement_never_drops_a_thought() -> None:
+    got = _early(f"{_ASKED} selfMoveUntil=now+9000; speak(3000); out({{n:aborts,fly:inFlight}});")
+    assert got == {"n": 0, "fly": True}
+
+
+def test_a_noisy_room_cannot_keep_him_from_answering() -> None:
+    # Noise after noise with no words in it: two drops, then the thought runs to its end.
+    got = _early(
+        f"{_ASKED} for(var i=0;i<20;i++){{ speak(400); quiet(500); var p=stt[stt.length-1].p;"
+        "gbPeekHeard('',{gbPiece:p}); if(vadOn) vadCancel(); quiet(300); }"
+        "out({aborts:aborts,asked:asked.length,fly:inFlight});"
+    )
+    assert got == {"aborts": 2, "asked": 3, "fly": True}
+    # Clicks that never let the ear close hold the words for a while, not for ever.
+    got = _early(
+        f"{_ASKED} speak(400); for(var i=0;i<12;i++){{ speak(100); quiet(900); }}"
+        "out({asked:asked.length,held:_gbHeld,fly:inFlight});"
+    )
+    assert got == {"asked": 2, "held": None, "fly": True}
+
+
+def test_held_words_wait_for_a_recording() -> None:
+    got = _early(
+        f"{_ASKED} speak(400); vadCancel(); recording=true; quiet(20000);"
+        "var r={during:asked.length}; recording=false; quiet(3000); r.after=asked.length; out(r);"
+    )
+    assert got == {"during": 1, "after": 2}
+
+
 def test_a_failed_transcription_is_not_taken_for_a_noise() -> None:
     """The person's next words are still in the open clip; its close transcribes them again."""
     got = _early(
@@ -1240,7 +1284,7 @@ def test_held_words_wait_for_a_closed_clip_still_being_judged() -> None:
 
 def test_held_words_are_asked_when_nothing_more_comes() -> None:
     got = _early(
-        f"{_NOISE} speak(40000); var r={{talking:asked.length}};"
+        f"{_NOISE} speak(25000); var r={{talking:asked.length}};"
         "vadOn=false; _pcmLive=false; _pcmUtt=null; quiet(3500); r.asked=asked; out(r);"
     )
     assert got == {"talking": 1, "asked": ["How are you today?"] * 2}
@@ -1289,7 +1333,7 @@ def test_nothing_is_asked_early_while_he_is_already_thinking() -> None:
 def test_a_reply_he_has_begun_is_never_dropped_but_a_first_word_gives_way() -> None:
     got = _early(
         "speak(1500); quiet(500); peeked(0,'How are you today?'); quiet(300); var r={};"
-        "r.quiet=gbEarlyBack(); speak(100); r.back=gbEarlyBack(); r.aborts=aborts;"
+        "r.quiet=gbEarlyBack(); speak(200); r.back=gbEarlyBack(); r.aborts=aborts;"
         "_gbHeld=null; vadCancel(); inFlight=false; speak(1500); quiet(500);"
         "peeked(1,'How are you today?'); _streamSaid=true; speak(600);"
         "r.said=gbEarlyBack(); r.after=aborts; r.fly=inFlight;"
@@ -1331,7 +1375,7 @@ def test_the_early_start_is_wired_into_the_ear_and_the_reply() -> None:
         'if(typeof gbHeldJoin==="function") t=gbHeldJoin(t);',
         "if(!L) _gbAbortThink=function(){ if(ctl) ctl.abort(); };",
         "if(chunk&&gbEarlyBack()) return;\n  _streamSpoke=v.slice(0,upto);",
-        "_p.then(function(raw){\n    gbEarlyBack(); if(_gen!==_flightGen) return;",
+        "_p.then(function(raw){\n    if(_gen===_flightGen) gbEarlyBack(); if(_gen!==_flightGen) return;",
     ):
         assert page.count(hook) == 1, hook
 

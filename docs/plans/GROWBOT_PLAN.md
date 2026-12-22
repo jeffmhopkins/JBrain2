@@ -491,7 +491,9 @@ before he has said anything, that thought is dropped and its request closed: it 
 remembers nothing, its words lead the next request, and what a look-up had left for it goes back in.
 A noise with no words in it asks them again, as do about 2.5 s in which nothing more came. An open
 ending ("and", "because", no full stop), one or two words, a hum, his own movement, a clip the speech
-judge refuses, and anything said while he is already thinking wait out the old silence. On the real page with a fake box, thinking began 0.8 s after the
+judge refuses, and anything said while he is already thinking wait out the old silence. Only 250 ms of voice counts as going on, not a
+click or his own steps, and the same words are dropped twice at most, so a noisy room cannot keep him
+from answering. On the real page with a fake box, thinking began 0.8 s after the
 voice stopped; not yet measured on the phone. A dropped thought shows in the call log as a hung-up
 turn, and in the page's journal as `early_drop`.
 
