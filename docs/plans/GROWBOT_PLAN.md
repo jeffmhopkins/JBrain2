@@ -483,6 +483,16 @@ reply share one follow-up. Unlike a search it has no 15 s gap (a re-ask must be 
 and a follow-up that asks it gets the time in its next thought. Every tool call shows a chip in the status strip while it runs
 (`CLOCK_PATCHES`).
 
+**What a long wait is (owner, 2026-12-22).** After a quiet spell or a restart the engine reads his
+memory and the whole conversation afresh, about 12 s for 28,000 tokens. Every streamed turn now asks
+Gufo to report how far it has got (`return_progress`), and once 4,000 or more tokens are left to
+read the strip shows a **catching up** chip with a percentage and a filling bar until his first word
+(`growbot-status.js`). A read-ahead is not streamed, so it shows only as thinking.
+
+The talk log takes the page's own "Thinking…" for what it is. Counted as his line, it became the
+reply's, and once replies were voiced as they were written each sentence stacked up as another copy
+above the caption. Copies already saved on the phone are dropped when the log loads.
+
 **Math and timers (owner, 2026-11-13).** A `calc` reply field hands arithmetic and unit
 conversions to a small parser on the page (numbers, + - * / ^, parentheses, a few functions,
 never eval), answered like the clock; a sum it cannot do is said plainly. A `timer` field

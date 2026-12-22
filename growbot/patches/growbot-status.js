@@ -28,6 +28,7 @@
     snap: { icon: "📷", label: "photo", colour: "#ffffff" },
     see: { icon: "👁️", label: "looking", colour: "#ffb347" },
     think: { icon: "💭", label: "thinking", colour: "#b48cff" },
+    read: { icon: "📖", label: "catching up", colour: "#9ad0ff" },
     hear: { icon: "👂", label: "hearing", colour: "#74ffb4" },
     stt: { icon: "📝", label: "transcribing", colour: "#5fd0ff" },
     voice: { icon: "🎙️", label: "voicing", colour: "#ff8ad8" },
@@ -44,6 +45,9 @@
     jot: { icon: "✍️", label: "note", colour: "#f6c3ff" },
   };
   var TOOL_MIN_MS = 1500;
+  // A prompt the engine must read afresh takes about a second per 2,400 tokens; below this
+  // it is over before a chip could be read.
+  var READ_MIN_TOKENS = 4000;
 
   var off = false;
   try {
@@ -72,7 +76,7 @@
       if (e.open === 0) e.end = 0;
       e.open++;
     } else {
-      e = { kind: kind, start: t, end: 0, open: 1, failed: false, el: null, shownUntil: 0 };
+      e = { kind: kind, start: t, end: 0, open: 1, failed: false, el: null, shownUntil: 0, done: -1 };
       entries.unshift(e);
     }
     schedule();
@@ -153,6 +157,46 @@
     return !!err && err.name === "AbortError";
   }
 
+  // How much of his memory and the conversation the engine still has to read before he can
+  // think: after a quiet spell or a restart it is all of it, ~12 s in which the strip said only
+  // "thinking" (owner, 2026-12-22). A streamed call says so itself (Gufo's `prompt_progress`,
+  // asked for in api/growbot_llm.py), until the first word.
+  function wrote(j) {
+    var c = j && j.choices && j.choices[0];
+    return !!(c && c.delta && (c.delta.content || c.delta.reasoning_content));
+  }
+  function readMeter() {
+    var dec = typeof TextDecoder === "function" ? new TextDecoder() : null;
+    var tail = "";
+    var e = null;
+    var over = !dec;
+    function stop() {
+      over = true;
+      if (e) end(e);
+      e = null;
+    }
+    return {
+      feed: function (bytes) {
+        if (over) return;
+        var lines = (tail + dec.decode(bytes, { stream: true })).split("\n");
+        tail = lines.pop();
+        for (var i = 0; i < lines.length && !over; i++) {
+          if (lines[i].indexOf("data:") !== 0) continue;
+          var j = null;
+          try {
+            j = JSON.parse(lines[i].slice(5));
+          } catch (err) {}
+          var p = j && j.prompt_progress;
+          if (p && p.total - p.cache >= READ_MIN_TOKENS && p.processed < p.total) {
+            if (!e) e = begin("read");
+            if (e) e.done = Math.max(0, Math.min(1, (p.processed - p.cache) / (p.total - p.cache)));
+          } else if (p ? p.processed >= p.total : wrote(j)) stop();
+        }
+      },
+      stop: stop,
+    };
+  }
+
   // The call lasts until its body has been read, not until its headers: a streamed reply is
   // still thinking while its tokens arrive.
   function whenRead(response, e) {
@@ -163,13 +207,22 @@
         return;
       }
       var reader = copy.body.getReader();
+      var meter = readMeter();
       var pump = function () {
         reader.read().then(
           function (r) {
-            if (r.done) end(e, !response.ok);
-            else pump();
+            if (r.done) {
+              meter.stop();
+              end(e, !response.ok);
+              return;
+            }
+            try {
+              meter.feed(r.value);
+            } catch (err) {}
+            pump();
           },
           function (err) {
+            meter.stop();
             end(e, !aborted(err));
           }
         );
@@ -286,6 +339,12 @@
     "#gbStatus .c.done .l{display:none}" +
     "#gbStatus .c.done .i{font-size:17px}" +
     "#gbStatus .c.gone{opacity:0}" +
+    // How far through the reading he is, filling the chip's foot from the left.
+    "#gbStatus .c.read{position:relative;overflow:hidden;min-width:150px;padding-bottom:10px}" +
+    "#gbStatus .c.read.done{min-width:0;padding-bottom:3px}" +
+    "#gbStatus .c.read:after{content:'';position:absolute;left:0;bottom:0;height:5px;width:var(--p,0%);" +
+    "background:var(--k);transition:width .4s linear}" +
+    "#gbStatus .c.read.done:after{display:none}" +
     "#gbStatus .c.bad{border-color:#ff5a5a}" +
     "#gbStatus .i{font-size:22px;line-height:1}" +
     "#gbStatus .l{display:block;text-transform:uppercase;letter-spacing:.06em;font-size:10px;color:var(--k)}" +
@@ -349,7 +408,7 @@
   function chip(kind) {
     var k = KINDS[kind];
     var el = document.createElement("div");
-    el.className = "c";
+    el.className = kind === "read" ? "c read" : "c";
     el.style.setProperty("--k", k.colour);
     el.innerHTML = '<span class="i"></span><span><span class="l"></span><span class="t"></span></span>';
     el.firstChild.textContent = k.icon;
@@ -470,7 +529,13 @@
       e.el.classList.toggle("done", !open);
       e.el.classList.toggle("gone", !open && age > LINGER_MS);
       e.el.classList.toggle("bad", e.failed);
-      e.el.querySelector(".t").textContent = clock((open ? t : e.end) - e.start);
+      var time = clock((open ? t : e.end) - e.start);
+      if (e.kind === "read" && open) {
+        var pct = Math.floor(Math.max(0, e.done) * 100) + "%";
+        e.el.style.setProperty("--p", pct);
+        time = pct + " · " + time;
+      }
+      e.el.querySelector(".t").textContent = time;
     }
     entries = kept;
 
