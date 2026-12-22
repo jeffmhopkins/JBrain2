@@ -61,11 +61,12 @@ class AgentSession(Base):
     depth: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     no_memory: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Where an owner chat was started (migration 0239): "panel" (the desk panel's thread), "pwa"
-    # (the PWA's New chat), NULL for every other maker (a task, the game door, a sub-agent, a
-    # note conversation). The panel's Recent list is the panel's and the PWA's chats only.
+    # (the PWA's New chat), "task" (a scheduled task's run, 0347), NULL for the game door, a
+    # sub-agent or a note conversation. The panel's Recent list is the panel's and the PWA's
+    # chats only.
     origin: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Whether later chats may find this one (migration 0338): the owner's switch. False for every
-    # maker but the two that start a jerv chat for him, so a new kind of session stays out.
+    # maker but the app, the panel and his tasks, so a new kind of session stays out.
     searchable: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # The chat's own retention (migration 0340): kept `retention_days` after its last message,
     # then archived or deleted; NULL days is forever. And the owner's Never: jerv may not ask to
