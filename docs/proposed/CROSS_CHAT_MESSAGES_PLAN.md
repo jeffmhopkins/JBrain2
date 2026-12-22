@@ -188,19 +188,31 @@ shape of the builder plan's `handover` (`plans/BUILDER_AGENTS_PLAN.md` §4.3), c
 by-id resolver and never parsed out of the message's text.
 
 - **Going out:** `message_chat(to, text, items=[{key, mode}])`. The card shows each item, so
-  the owner approves the files with the words, and only items on the approved row cross. An
-  upload of the owner's crosses only this way. Under a grant (no card), items may go only as
-  **Read only**, and the receipt lists them.
+  the owner approves the files with the words, and only items on the approved row cross. Only
+  the sending chat's own items can go (made there or uploaded there), never one it was itself
+  lent, so an item takes one hop like a message does. Under a grant (no card), items may go only
+  as **Read only**, and the receipt lists them; an **upload** of the owner's always needs a card,
+  grant or not.
 - **Coming back:** what the reading turn made is linked back to the asking chat as **Can edit**
-  (it was made for that chat). The other chat may also hand back an earlier artifact of its own
-  with `reply_items=[{key, mode}]`.
+  (it was made for that chat). The other chat may also hand back an earlier artifact it made
+  itself with `reply_items=[key]`, Read only, listed on the reply card; never an upload and never
+  an item it was lent.
 - **Read only:** the chat can view it, quote it and build from it. Anything it makes from it is
   a new artifact of its own, as a builder's version of a library song is; the original never
   changes.
-- **Can edit:** the chat may also write a new version of the original, where that kind of
-  artifact supports revising (a canvas page, a document), and the maker's shelf shows the
-  version as *edited by <chat>*. A kind with no revise path behaves as Read only, and the card
-  says so.
+- **Can edit:** the chat may also write a new version of the original, and the maker's shelf
+  shows it as *edited by <chat>*. An edit never destroys: today a canvas scene is overwritten in
+  place (`tool_artifacts.remember`, and its ops include `delete` and `clear`) and a newer
+  `write_document` replaces the older, so X5 first keeps the prior version for each kind it
+  offers. Until a kind keeps versions, it can only go Read only, and the card says so.
+- **What a link governs.** Library items (images, music, videos) already resolve by id for any
+  of the owner's root jerv chats (`get_by_prefix`, owner-only RLS); the builder plan narrows
+  that for children only (§4.3), and this plan does not change it for root chats. A link is what
+  makes a **chat-scoped** item (a canvas page, a document, a saved file, an upload) readable from
+  another chat, and it is the only way any item becomes editable from another chat.
+- **Unlink.** Stop ends a grant's future sends; it does not take back what was lent. Each linked
+  tile, and the relay's row in Other chats, has **Unlink**, which ends that link at once. A link
+  also ends by itself when either chat fails §3.
 - **On the shelf:** a linked item shows on the receiving chat's shelf with a ↙ *from <chat>*
   tag and its mode, and a tap opens the original. Deleting the maker chat, or the original,
   leaves a "no longer available" tile, never a dangling read.
