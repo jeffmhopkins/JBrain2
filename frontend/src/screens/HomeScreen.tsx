@@ -733,9 +733,9 @@ export function HomeScreen({
         // lease, not the tuner. Reading `listening` instead hid a radio that was
         // decoding APRS or sweeping, which is exactly what the sheet behind the icon
         // now exists to show and control.
-        // Long-press a conversation tab → pick the model this chat runs on (that
-        // conversation only). Only offered on a conversation surface; the chip in the
-        // foot shows the active pick.
+        // Long-press a conversation tab → the open chat's panel on Settings, where its
+        // model and reasoning are picked. Only offered on a conversation surface; the chip
+        // in the foot shows the active pick.
         onLongPressTab={conversational ? fb.openChatSettings : undefined}
         // The chip names the pick and, when chosen, how hard it thinks — either can
         // stand alone (a reasoning level on the default route shows with no model).

@@ -133,7 +133,7 @@ export function ConversationModel({
   return (
     <>
       <p className="cp-sec">Model</p>
-      <div className="cp-group cp-model" aria-label="Agent model">
+      <div className="cp-group" aria-label="Agent model">
         <button
           type="button"
           aria-pressed={model === null}
@@ -172,12 +172,10 @@ export function ConversationModel({
             </button>
           );
         })}
-        {rows !== null && withSelected.length === 0 && (
-          <p className="cp-note">
-            No models loaded. Load one from Settings to run this chat on it.
-          </p>
-        )}
       </div>
+      {rows !== null && withSelected.length === 0 && (
+        <p className="cp-note">No models loaded. Load one from Settings to run this chat on it.</p>
+      )}
       {showEfforts && (
         <>
           <p className="cp-sec">Reasoning</p>
