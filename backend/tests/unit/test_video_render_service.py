@@ -48,7 +48,7 @@ from jbrain.video.render import (
     VideoProjectError,
     VideoRenderService,
 )
-from jbrain.videorender import VideoRenderClient
+from jbrain.videorender import VideoRenderClient, VideoRenderError
 from tests.unit.test_video_project import PAGE, MemBlobs
 
 OWNER = SessionContext(principal_id="owner-1", principal_kind="owner")
@@ -360,6 +360,7 @@ async def _rig(
         queue_wait_s=queue_wait_s,
         follow_limit_s=follow_limit_s,
         jb_audio=b"// jb",
+        strip_retry_s=0.01,
     )
     page = await blobs.put(PAGE.encode())
     # Undone after the test by `_unpatch`: a rig is built inside a test, not by a fixture.
@@ -1229,6 +1230,98 @@ async def test_a_render_goes_on_without_a_strip_when_snapshots_fail() -> None:
     assert row.status == "rendering"
     await rig.service.cancel(row.id)
     assert rig.service.strip(uuid.uuid4()) is None
+    await rig.service.close()
+
+
+def _png() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (64, 36), (200, 10, 10)).save(out, format="PNG")
+    return out.getvalue()
+
+
+async def _strip_done(rig: Rig, video_id: uuid.UUID) -> asyncio.Task[None]:
+    task = None
+    for _ in range(500):
+        task = rig.service._live[video_id].strip_task
+        if task is not None and task.done():
+            break
+        await asyncio.sleep(0.01)
+    assert task is not None and task.done()
+    return task
+
+
+async def test_a_strip_refused_for_a_busy_check_slot_is_asked_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A check_video running as the render starts holds the slot the strip may not take: the
+    # card used to stay "Pictures of the video are on their way" for the whole render.
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(10, 900)])
+    asks: list[bool] = []
+
+    async def busy_then_free(
+        _project: bytes, at: list[float], *, spare: bool = False
+    ) -> list[tuple[float, bytes]]:
+        asks.append(spare)
+        if len(asks) < 4:
+            raise VideoRenderError("too many checks running", status=409)
+        return [(t, _png()) for t in at]
+
+    monkeypatch.setattr(rig.service._client, "snapshots", busy_then_free)
+    row = await _start(rig)
+    await _strip_done(rig, row.id)
+    assert asks == [True] * 4
+    strip = rig.service.strip(row.id)
+    assert strip is not None and len(strip.stills) == render.STRIP_STILLS
+    await rig.service.cancel(row.id)
+    await rig.service.close()
+
+
+async def test_a_strip_that_keeps_failing_on_the_sidecar_gives_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(10, 900)])
+    asks = 0
+
+    async def timing_out(*_a: Any, **_k: Any) -> list[tuple[float, bytes]]:
+        nonlocal asks
+        asks += 1
+        raise VideoRenderError("took over 240 s", status=504)
+
+    monkeypatch.setattr(rig.service._client, "snapshots", timing_out)
+    row = await _start(rig)
+    await _strip_done(rig, row.id)
+    assert asks == render.STRIP_TRIES
+    assert rig.service.strip(row.id) == render.RenderStrip(fps=30)
+    assert row.status == "rendering"
+    await rig.service.cancel(row.id)
+    await rig.service.close()
+
+
+async def test_a_long_videos_project_still_gets_its_strip(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = await _rig()
+    rig.sidecar.scripts.append([_running(10, 900)])
+    sizes: list[int] = []
+
+    async def stills(project: bytes, at: list[float], **_k: Any) -> list[tuple[float, bytes]]:
+        sizes.append(len(project))
+        return [(t, _png()) for t in at]
+
+    async def big_pack(_live: Any) -> tuple[bytes, float, float]:
+        # Eleven minutes of music, narration and pictures: past the old 64 MB cap.
+        return b"\0" * (100 * 1024 * 1024), 60.0, 660.0
+
+    monkeypatch.setattr(rig.service._client, "snapshots", stills)
+    monkeypatch.setattr(rig.service, "_pack", big_pack)
+    row = await _start(rig)
+    await _strip_done(rig, row.id)
+    assert sizes == [100 * 1024 * 1024]
+    strip = rig.service.strip(row.id)
+    assert strip is not None and len(strip.stills) == render.STRIP_STILLS
+    await rig.service.cancel(row.id)
     await rig.service.close()
 
 

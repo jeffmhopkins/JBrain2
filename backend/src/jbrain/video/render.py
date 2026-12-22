@@ -124,8 +124,14 @@ STRIP_WIDTH = 384
 STRIP_QUALITY = 70
 # The snapshot call holds the packed project in the api until it answers (seconds, at most the
 # sidecar's 240 s) and unpacks a second copy on the sidecar's scratch disk; past this a strip
-# is not worth that, and the render goes on without one.
-STRIP_MAX_PROJECT_BYTES = 64 * 1024 * 1024
+# is not worth that, and the render goes on without one. 64 MB left a long video bare: eleven
+# minutes of music and narration with a picture per card and its depth map pass it easily.
+STRIP_MAX_PROJECT_BYTES = 256 * 1024 * 1024
+# A strip refused for a busy check slot (409) is asked again this often for as long as the
+# render runs: a check_video that overlapped the render's start cost its card every picture.
+# Any other failure is tried STRIP_TRIES times in all, each a fresh snapshot call.
+STRIP_RETRY_S = 10.0
+STRIP_TRIES = 3
 
 _SCRIPTS = f'<script src="{AUDIO_DATA_PATH}"></script><script src="{JB_AUDIO_PATH}"></script>'
 
@@ -545,6 +551,7 @@ class VideoRenderService:
         follow_limit_s: float | None = None,
         jb_audio: bytes | None = None,
         depth: DepthFn | None = None,
+        strip_retry_s: float = STRIP_RETRY_S,
     ) -> None:
         self._maker = maker
         self._blobs = blobs
@@ -554,6 +561,7 @@ class VideoRenderService:
         self._assets = assets or VideoAssetsRepo()
         self._drafts = drafts or VideoDraftRepo()
         self._poll_s = poll_s
+        self._strip_retry_s = strip_retry_s
         self._queue_wait_s = queue_wait_s
         # Overrides the per-page limit, for tests.
         self._follow_limit_s = follow_limit_s
@@ -868,14 +876,32 @@ class VideoRenderService:
 
     async def _take_strip(self, live: _Live, project: bytes, seconds: float) -> None:
         """Fill the live card's filmstrip. A nicety beside the render: any failure here only
-        leaves the card without pictures."""
+        leaves the card without pictures, and the render's end cancels it."""
         times = strip_times(seconds)
-        if not times or len(project) > STRIP_MAX_PROJECT_BYTES:
+        if not times:
             return
+        if len(project) > STRIP_MAX_PROJECT_BYTES:
+            log.info("video.strip_skipped", error="project too large", size=len(project))
+            return
+        failures = 0
+        while True:
+            try:
+                # `spare`: the sidecar refuses it unless a check slot stays free, so
+                # check_video's lint and stills never wait on a picture for the progress card.
+                stills = await self._client.snapshots(project, times, spare=True)
+                break
+            except VideoRenderError as exc:
+                if exc.status != 409:
+                    failures += 1
+                    final = exc.status is not None and exc.status < 500
+                    if final or failures >= STRIP_TRIES:
+                        log.info("video.strip_skipped", error=str(exc), tries=failures)
+                        return
+            except Exception as exc:  # noqa: BLE001 - a nicety: no failure here reaches the render
+                log.info("video.strip_skipped", error=str(exc))
+                return
+            await asyncio.sleep(self._strip_retry_s)
         try:
-            # `spare`: the sidecar refuses it unless a check slot stays free, so check_video's
-            # lint and stills never wait on a picture for the progress card.
-            stills = await self._client.snapshots(project, times, spare=True)
             thumbs = await asyncio.to_thread(lambda: [(t, strip_thumb(png)) for t, png in stills])
         except Exception as exc:  # noqa: BLE001 - a nicety: no failure here reaches the render
             log.info("video.strip_skipped", error=str(exc))
