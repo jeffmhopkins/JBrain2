@@ -208,6 +208,8 @@ def refresh(upstream: Path, taken: str | None = None) -> list[str]:
         "base": BASE,
         "taken": taken or datetime.datetime.now(datetime.UTC).date().isoformat(),
         "files": [{"path": rel, "sha256": _sha(served[rel])} for rel in newer],
+        # What the box never takes, so the api's read of the site (U5) skips it too.
+        "not_taken": sorted(skip),
     }
     pin["github_files"] = github_files(upstream)
     _save(pin)

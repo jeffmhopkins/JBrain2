@@ -4915,6 +4915,18 @@ export interface GrowbotUpstream {
   compare_url: string;
   checked_at: string | null;
   error: string;
+  /** growbot.dev itself (U5): off until the owner turns it on. Absent on an older box. */
+  site_on?: boolean;
+  site_checked_at?: string | null;
+  /** null: never read (or off); [] it serves what the robot was built from. */
+  site_files?: GrowbotSiteFile[] | null;
+  site_error?: string;
+}
+
+export interface GrowbotSiteFile {
+  path: string;
+  change: "changed" | "new" | "gone";
+  sha256: string;
 }
 
 /** What the Body tab can ask the creature wearing a robot to do: walks and spins (escape
@@ -12116,6 +12128,11 @@ export const api = {
 
   async growbotCheckUpstream(): Promise<GrowbotUpstream> {
     const response = await request("/api/growbot/upstream/check", { method: "POST" });
+    return (await response.json()) as GrowbotUpstream;
+  },
+
+  async growbotUpstreamSite(on: boolean): Promise<GrowbotUpstream> {
+    const response = await request("/api/growbot/upstream/site", jsonInit("POST", { on }));
     return (await response.json()) as GrowbotUpstream;
   },
 

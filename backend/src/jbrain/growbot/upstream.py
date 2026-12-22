@@ -26,6 +26,14 @@ from typing import Any, Literal, cast
 import structlog
 from pydantic import BaseModel, ValidationError
 
+from jbrain.growbot.upstream_site import (
+    FetchFile,
+    SiteFile,
+    SitePin,
+    SiteUnreadable,
+    digest,
+    site_changes,
+)
 from jbrain.web.feeds import parse_feed
 
 log = structlog.get_logger()
@@ -149,6 +157,17 @@ class UpstreamStatus(BaseModel):
     # The compare for this (pin, head) failed in a way asking again cannot change (too many
     # files, or no comparison at all), so it is not asked again until one of them moves.
     compare_final: bool = False
+    # growbot.dev itself (plan U5, `upstream_site.py`): off until the owner turns it on, and
+    # then read with each check. `site_files` is None until a read succeeds.
+    site_on: bool = False
+    site_checked_at: datetime | None = None
+    site_files: list[SiteFile] | None = None
+    site_error: str = ""
+    # The set of moved files (`upstream_site.digest`) the owner was last told about.
+    site_notified: str | None = None
+
+
+_SITE_FIELDS = ("site_on", "site_checked_at", "site_files", "site_error", "site_notified")
 
 
 class UpstreamUnavailable(Exception):
@@ -230,6 +249,8 @@ class UpstreamWatch:
         save: Callable[[dict[str, object]], Awaitable[None]],
         notify: Callable[[str, str], bool],
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        site_pin: Callable[[], SitePin | None] = lambda: None,
+        fetch_site: FetchFile | None = None,
     ) -> None:
         self._pin = pin
         self._fetch_feed = fetch_feed
@@ -238,6 +259,8 @@ class UpstreamWatch:
         self._save = save
         self._notify = notify
         self._now = now
+        self._site_pin = site_pin
+        self._fetch_site = fetch_site
         # One check at a time: two taps, or a tap racing the schedule, would otherwise each
         # spend a compare call and each notify.
         self._lock = asyncio.Lock()
@@ -276,15 +299,64 @@ class UpstreamWatch:
             )
         else:
             status = await self._check(pin, prev, now)
-        # Saved before the notification goes out, so a failed save cannot notify twice.
+        status = status.model_copy(update={k: getattr(prev, k) for k in _SITE_FIELDS})
+        if status.site_on:
+            status = await self._site(status, now)
+        return await self._keep_and_tell(status)
+
+    async def set_site(self, on: bool) -> UpstreamStatus:
+        """Turn the growbot.dev read on (and read it at once) or off (and forget what it found,
+        so the card never shows a stale list)."""
+        async with self._lock:
+            prev = await self.last()
+            if not on:
+                status = prev.model_copy(
+                    update={"site_on": False, "site_files": None, "site_error": ""}
+                )
+                await self._save(status.model_dump(mode="json"))
+                return status
+            status = await self._site(prev.model_copy(update={"site_on": True}), self._now())
+            return await self._keep_and_tell(status)
+
+    async def _keep_and_tell(self, status: UpstreamStatus) -> UpstreamStatus:
+        # Saved before a notification goes out, so a failed save cannot notify twice.
         await self._save(status.model_dump(mode="json"))
+        told: dict[str, object] = {}
         if self._should_notify(status) and self._send(status):
-            status = status.model_copy(update={"notified_head": status.head})
+            told["notified_head"] = status.head
+        moved = status.site_files or []
+        fresh = status.site_on and moved and digest(moved) != status.site_notified
+        if fresh and self._send_site(moved):
+            told["site_notified"] = digest(moved)
+        if told:
+            status = status.model_copy(update=told)
             try:
                 await self._save(status.model_dump(mode="json"))
             except Exception as exc:  # noqa: BLE001 — the owner was told; a retry tells again
                 log.warning("growbot.upstream.save_notified_failed", error=repr(exc))
         return status
+
+    async def _site(self, status: UpstreamStatus, now: datetime) -> UpstreamStatus:
+        pin = self._site_pin()
+        if pin is None or self._fetch_site is None:
+            return status.model_copy(
+                update={
+                    "site_checked_at": now,
+                    "site_error": "The box can't read which growbot.dev files it was built from.",
+                }
+            )
+        try:
+            files = await site_changes(pin, self._fetch_site)
+        except Exception as exc:  # noqa: BLE001 — any failure is "couldn't check", kept apart
+            log.warning("growbot.upstream.site_failed", error=repr(exc))
+            why = str(exc) if isinstance(exc, SiteUnreadable) else "growbot.dev didn't answer."
+            # What the last good read found stays, so the card does not go blank.
+            return status.model_copy(
+                update={"site_checked_at": now, "site_error": f"{why} The box tries again later."}
+            )
+        return status.model_copy(
+            update={"site_checked_at": now, "site_files": files, "site_error": ""}
+        )
 
     async def _check(self, pin: Pin, prev: UpstreamStatus, now: datetime) -> UpstreamStatus:
         base = UpstreamStatus(
@@ -378,6 +450,17 @@ class UpstreamWatch:
             f"Upstream has {n} body "
             f"{'policy that differs' if n == 1 else 'policies that differ'} from your "
             f"robot's: {names}{more}. Ask Claude to sync GrowBot, then Ops → Update.",
+        )
+
+    def _send_site(self, files: list[SiteFile]) -> bool:
+        n = len(files)
+        names = ", ".join(_notice_name(f.path) for f in files[:3])
+        more = f" and {n - 3} more" if n > 3 else ""
+        return self._notify(
+            "growbot.dev has changed",
+            f"growbot.dev serves {n} {'file' if n == 1 else 'files'} that "
+            f"{'differs' if n == 1 else 'differ'} from your robot's copy: {names}{more}. "
+            "Ask Claude to catch GrowBot up with growbot.dev, then Ops → Update.",
         )
 
 

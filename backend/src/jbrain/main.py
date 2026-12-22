@@ -288,6 +288,8 @@ from jbrain.growbot.repo import SqlGrowbotRepo
 from jbrain.growbot.upstream import MAX_COMPARE_BYTES as GROWBOT_COMPARE_MAX_BYTES
 from jbrain.growbot.upstream import NOTIFY_KIND as GROWBOT_UPSTREAM_NOTIFY_KIND
 from jbrain.growbot.upstream import UpstreamWatch, read_pin, run_upstream_loop
+from jbrain.growbot.upstream_site import MAX_FILE_BYTES as GROWBOT_SITE_MAX_BYTES
+from jbrain.growbot.upstream_site import read_site_pin
 from jbrain.host_settings import kernel_has_eviction_fixes
 from jbrain.htmlrender import HtmlRenderClient
 from jbrain.image_gen import catalog as image_catalog
@@ -422,6 +424,7 @@ from jbrain.web import (
     WeatherClient,
     WeatherHistoryClient,
     WebFetcher,
+    WebFetchError,
     WikidataClient,
 )
 from jbrain.web.github import GitHubReader
@@ -617,6 +620,22 @@ GROWBOT_UPSTREAM_KEY = "growbot_upstream"
 def _growbot_compare_fetch(fetcher: WebFetcher) -> Callable[[str], Awaitable[bytes]]:
     async def fetch(url: str) -> bytes:
         _, body = await fetcher.fetch_bytes(url, max_bytes=GROWBOT_COMPARE_MAX_BYTES)
+        return body
+
+    return fetch
+
+
+def _growbot_site_fetch(fetcher: WebFetcher) -> Callable[[str], Awaitable[bytes | None]]:
+    """growbot.dev's raw bytes for the U5 read, None for a file it doesn't serve (404). Never
+    `fetch`, whose reader fallback is a cloud service."""
+
+    async def fetch(url: str) -> bytes | None:
+        try:
+            _, body = await fetcher.fetch_bytes(url, max_bytes=GROWBOT_SITE_MAX_BYTES)
+        except WebFetchError as exc:
+            if exc.status == 404:
+                return None
+            raise
         return body
 
     return fetch
@@ -2448,6 +2467,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             pin=lambda: read_pin(settings.growbot_patches_dir),
             fetch_feed=web_fetcher.fetch_feed,
             fetch_json=_growbot_compare_fetch(web_fetcher),
+            site_pin=lambda: read_site_pin(settings.growbot_patches_dir),
+            fetch_site=_growbot_site_fetch(web_fetcher),
             load=lambda: settings_store.get(SYSTEM_CTX, GROWBOT_UPSTREAM_KEY, None),
             save=lambda record: settings_store.upsert(SYSTEM_CTX, GROWBOT_UPSTREAM_KEY, record),
             notify=lambda title, body: _notify_heard(

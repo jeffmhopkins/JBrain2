@@ -57,6 +57,10 @@ function serve(first: GrowbotUpstream | null, checked?: GrowbotUpstream | Error)
       const path = String(input);
       calls.push(`${(init?.method ?? "GET").toUpperCase()} ${path}`);
       if (path === "/api/growbot/upstream") return first ? json(first) : json({}, 404);
+      if (path === "/api/growbot/upstream/site") {
+        const on = (JSON.parse(String(init?.body ?? "{}")) as { on: boolean }).on;
+        return json({ ...(first ?? upstream()), site_on: on, site_files: on ? [] : null });
+      }
       if (path === "/api/growbot/upstream/check") {
         if (checked instanceof Error) return json({ detail: checked.message }, 503);
         return json(checked ?? first);
@@ -179,6 +183,48 @@ describe("GrowbotUpstreamCard", () => {
     const { container } = render(<GrowbotUpstreamCard />);
     expect(await screen.findByText("Not checked yet")).not.toHaveClass("gb-bad-t");
     expect(container.querySelector(".gb-dot")?.className).toBe("gb-dot ");
+  });
+
+  it("offers to watch growbot.dev, off until the owner turns it on", async () => {
+    const calls = serve(upstream({ site_on: false, site_files: null, site_error: "" }));
+    render(<GrowbotUpstreamCard />);
+    const card = await screen.findByRole("region", { name: "Walks and spins" });
+    expect(card).toHaveTextContent("It's off, because that is a request off the box.");
+    fireEvent.click(within(card).getByRole("button", { name: "Watch growbot.dev" }));
+    expect(
+      await within(card).findByText("growbot.dev serves what your robot was built from."),
+    ).toBeInTheDocument();
+    expect(calls).toContain("POST /api/growbot/upstream/site");
+    fireEvent.click(within(card).getByRole("button", { name: "Stop watching growbot.dev" }));
+    expect(await within(card).findByRole("button", { name: "Watch growbot.dev" })).toBeEnabled();
+  });
+
+  it("lists the growbot.dev files that moved and how they come in", async () => {
+    serve(
+      upstream({
+        site_on: true,
+        site_checked_at: new Date(Date.now() - 3600_000).toISOString(),
+        site_files: [
+          { path: "v3/next.html", change: "changed", sha256: "1" },
+          { path: "v3/stage.js", change: "gone", sha256: "" },
+        ],
+        site_error: "growbot.dev didn't answer. The box tries again later.",
+      }),
+    );
+    render(<GrowbotUpstreamCard />);
+    const card = await screen.findByRole("region", { name: "Walks and spins" });
+    expect(within(card).getByText("v3/next.html")).toBeInTheDocument();
+    expect(within(card).getByText("gone")).toHaveClass("gb-tag", "bad");
+    expect(card).toHaveTextContent('ask Claude to "catch GrowBot up with growbot.dev"');
+    expect(within(card).getByText(/didn't answer/)).toHaveClass("gb-bad-t");
+    expect(within(card).getByText("Read 1 h ago.")).toBeInTheDocument();
+  });
+
+  it("leaves growbot.dev out on a box that predates it", async () => {
+    serve(upstream());
+    render(<GrowbotUpstreamCard />);
+    const card = await screen.findByRole("region", { name: "Walks and spins" });
+    expect(within(card).queryByText("growbot.dev")).toBeNull();
   });
 
   it("stays away on a box without the check", async () => {

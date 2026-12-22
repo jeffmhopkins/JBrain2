@@ -69,6 +69,18 @@ def layer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     return {"up": up, "pin": pin, "live": layer_dir}
 
 
+def test_the_committed_pin_names_what_the_box_never_takes() -> None:
+    pin = json.loads((live.PIN).read_text())
+    assert pin["live"]["not_taken"] == sorted(live._excluded())
+
+
+def test_the_apis_site_read_follows_the_same_references_as_a_refresh() -> None:
+    from jbrain.growbot import upstream_site
+
+    assert [p.pattern for p in upstream_site._REFS] == [p.pattern for p in live._REFS]
+    assert upstream_site.ENTRY == live.ENTRY
+
+
 def test_a_lay_puts_the_pinned_bytes_over_the_checkout(layer: dict[str, Path]) -> None:
     live.lay(layer["up"])
     assert (layer["up"] / "app" / "v3" / "next.html").read_bytes() == b"new page"
@@ -121,6 +133,8 @@ def test_a_refresh_pins_what_differs_and_fails_on_a_pinned_file_gone(
     assert not any("cdn.example" in a for a in asked)
     pin = json.loads(layer["pin"].read_text())
     assert pin["live"]["taken"] == "2026-12-22"
+    # What the box never takes rides with the pin, for the api's read of the site (U5).
+    assert pin["live"]["not_taken"] == sorted(live._excluded())
     assert {e["path"] for e in pin["live"]["files"]} == set(newer)
     assert (layer["live"] / "late.js").read_bytes() == b"late"
     assert live._served("gone.js", site["gone.js"]) is None
