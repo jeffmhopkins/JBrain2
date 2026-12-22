@@ -1,5 +1,7 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from jbrain.transcribe import stt_url
+
 # Code mode's shipped executor/planner, and the fallback when a stored pick or the box's
 # JCODE_MODEL names a model a catalog cut retired (local_catalog.live_pick). Gufo's Qwen4 (Q8
 # engram), `local_catalog.GUFO_QWEN4_ID`: Gufo is the only engine left (owner, 2026-12-21).
@@ -533,31 +535,26 @@ class Settings(BaseSettings):
     # exists to prevent. Lower it (e.g. 0.125) for more co-residence room at a thinner margin;
     # raise it for more safety at the cost of more eviction.
     local_llm_free_ram_fraction: float = 0.15
-    # OPT-IN on-box speech-to-text: whisper.cpp served by the same llama-swap
-    # gateway the local-llm profile runs (docs/archive/WHISPER_TRANSCRIPTION_PLAN.md), so
-    # it loads on first request and the gateway frees it when idle — and the
-    # transcribe job/tool additionally unload it the moment they finish. Audio (and,
-    # fast-follow, video) attachments transcribe through it, and jerv gets a
-    # transcribe tool. EMPTY URL DISABLES the feature: no client is wired, audio
-    # attachments extract to nothing, and the tool reports "not configured" — the
-    # same graceful degrade as comfyui_url. `whisper_enabled` mirrors the
-    # install-time choice for parity with local_llm_enabled / comfyui_enabled.
-    whisper_url: str = ""
-    whisper_enabled: bool = False
-    # The served-model name the gateway resolves to a loaded whisper.cpp model
-    # (and the name LocalGateway.unload() evicts). A plain default so the request
-    # is always concrete; the setup script writes the provisioned name.
-    whisper_model: str = "whisper"
-    # Generous ceiling for one transcription: a long clip on a cold model load
-    # (reading weights, then decoding at on-box speeds) can run for minutes, and a
-    # too-tight timeout would retry-loop mid-decode. Queue backoff still covers a
-    # genuinely wedged server.
-    whisper_timeout: float = 300.0
+    # On-box speech-to-text: Parakeet, in the same `tts-stt` service as Kokoro and on the same
+    # port (docs/plans/PARAKEET_STT_PLAN.md), so its URL is `brain_tts_url`'s; see `stt_url`.
+    # It loads on the first clip and unloads itself when idle. Audio and video attachments
+    # transcribe through it, and jerv gets a transcribe tool; with no TTS server configured
+    # no client is wired, audio attachments extract to nothing, and the tool reports "not
+    # configured".
+    #
+    # Generous ceiling for one transcription: Parakeet queues a clip that finds it busy
+    # rather than refusing it, and a three-hour recording runs for minutes on the CPU. Queue
+    # backoff still covers a genuinely wedged server.
+    stt_timeout: float = 1800.0
     # Per-attachment size budget (the docs/reference/ANALYSIS.md "Dispatcher-level policy"
     # cap, OCR's MAX_OCR_BYTES sibling): ingest skips enqueueing transcription for
     # larger files, with a logged warning and no cache row, so a smaller re-upload
     # transcribes normally. 100 MB ~ a long lossy recording.
-    whisper_max_bytes: int = 100 * 1024 * 1024
+    stt_max_bytes: int = 100 * 1024 * 1024
+
+    @property
+    def stt_url(self) -> str:
+        return stt_url(self.brain_tts_url)
 
     # OPT-IN Gmail access for the `archivist` persona (docs/archive/EMAIL_ARCHIVIST_PLAN.md):
     # OAuth2 client credentials + a long-lived refresh token, minted once by
@@ -565,7 +562,7 @@ class Settings(BaseSettings):
     # single-owner box, so a config secret mirrors `mqtt_ingest_secret`. EMPTY
     # `gmail_refresh_token` DISABLES the feature (fail-closed): the client is not
     # wired and the gmail_* tools drop from the registry, the same graceful degrade
-    # as comfyui_url/whisper_url. The scope minted is `gmail.modify` (read + label +
+    # as comfyui_url. The scope minted is `gmail.modify` (read + label +
     # archive, never delete); `gmail_api_url`/`gmail_token_url` are pinned, never
     # model-supplied.
     gmail_client_id: str = ""
@@ -579,7 +576,7 @@ class Settings(BaseSettings):
     # by the PWA. NOT a knowledge agent — it reads no notes and is not in the agent
     # loop; the api only PROXIES its control surface to the owner (Wave J2). EMPTY
     # `jcode_url` DISABLES the feature (fail-closed): no jcode routes, no launcher tile
-    # — the same graceful degrade as comfyui_url/whisper_url. `jcode_token` is the
+    # — the same graceful degrade as comfyui_url. `jcode_token` is the
     # shared bearer the api presents to the internal control server; `jcode_enabled`
     # mirrors the install-time choice for parity with the other opt-in services.
     jcode_url: str = ""

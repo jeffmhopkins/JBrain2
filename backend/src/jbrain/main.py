@@ -389,12 +389,7 @@ from jbrain.toolreview.announce import run_announce_loop
 from jbrain.toolreview.nightly import REPORT_SPEC as TOOL_REVIEW_REPORT_SPEC
 from jbrain.toolreview.nightly import REVIEW_SPEC as TOOL_REVIEW_SPEC
 from jbrain.toolreview.repo import ToolReviewRepo
-from jbrain.transcribe import (
-    SttRoute,
-    WhisperCppClient,
-    install_stt_route,
-    tts_stt_parakeet_url,
-)
+from jbrain.transcribe import STT_MODEL, SttClient
 from jbrain.usage import SqlUsageRecorder
 from jbrain.video.render import VideoRenderService
 from jbrain.videorender import VideoRenderClient
@@ -842,14 +837,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.embed_client = TeiEmbedClient(settings.embed_url)
         settings_store = SqlSettingsStore(maker)
         app.state.settings_store = settings_store
-        # Which engine transcribes (Settings → Speech-to-text): every WhisperCppClient this
-        # process builds consults it per call, so the flip needs no rewiring.
-        install_stt_route(
-            SttRoute(
-                lambda: settings_store.stt_engine(SYSTEM_CTX),
-                tts_stt_parakeet_url(settings.brain_tts_url),
-            )
-        )
         # Clear any stranded code-mode box reservation at startup. The flag is persisted, but a
         # crash/reboot mid-code-session (e.g. earlyoom killing a process — the very incident this
         # guards) would otherwise leave it set with no code session running, wedging the box:
@@ -1474,21 +1461,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.turn_attachments,
                 maker,
             )
-            # A sung track's lyric check (music/lyric_checker.py): whisper hears it and the
-            # router settles the doubtful lines. Only where the box has whisper to hear with.
+            # A sung track's lyric check (music/lyric_checker.py): Parakeet hears it and the
+            # router settles the doubtful lines. Only where the box has speech-to-text.
             app.state.lyric_checker = (
                 LyricChecker(
-                    WhisperCppClient(
-                        settings.whisper_url,
-                        settings.whisper_model,
-                        timeout=settings.whisper_timeout,
-                    ),
+                    SttClient(settings.stt_url, timeout=settings.stt_timeout),
                     app.state.blob_store,
                     app.state.generated_music_repo,
                     maker,
                     app.state.llm_router,
                 )
-                if settings.whisper_url
+                if settings.stt_url
                 else None
             )
 
@@ -1540,18 +1523,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         sdr_handlers: dict[str, ToolHandler] = build_sdr_handlers(settings.sdr_url, _pick_radio)
         transcribe_handlers: dict[str, ToolHandler] = {}
-        if settings.whisper_url:
+        if settings.stt_url:
             transcribe_handlers = build_transcribe_handlers(
-                WhisperCppClient(
-                    settings.whisper_url,
-                    settings.whisper_model,
-                    timeout=settings.whisper_timeout,
-                ),
+                SttClient(settings.stt_url, timeout=settings.stt_timeout),
                 app.state.blob_store,
                 app.state.turn_attachments,
-                settings.whisper_model,
-                gateway=LocalGatewayClient(settings.whisper_url),
-                max_bytes=settings.whisper_max_bytes,
+                STT_MODEL,
+                max_bytes=settings.stt_max_bytes,
             )
         # Code mode (docs/archive/JCODE_PLAN.md, Wave J2): the api proxies an owner's
         # sandboxed coding session to the internal jcode control server. Wired only when
@@ -1581,16 +1559,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.turn_attachments,
                 app.state.llm_router,
                 transcribe=(
-                    WhisperCppClient(
-                        settings.whisper_url,
-                        settings.whisper_model,
-                        timeout=settings.whisper_timeout,
-                    )
-                    if settings.whisper_url
+                    SttClient(settings.stt_url, timeout=settings.stt_timeout)
+                    if settings.stt_url
                     else None
                 ),
-                transcribe_model=settings.whisper_model,
-                gateway=LocalGatewayClient(settings.whisper_url) if settings.whisper_url else None,
+                transcribe_model=STT_MODEL,
             )
         # jerv's HTML videos (HTML_VIDEO_PLAN.md §5): gather the chat's assets, then render,
         # check or read a page on the videorender sidecar. Only with the sidecar configured;
@@ -1628,15 +1601,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 videos=app.state.generated_video_repo if app.state.video_render.enabled else None,
                 hear=(
                     whisper_hear(
-                        WhisperCppClient(
-                            settings.whisper_url,
-                            settings.whisper_model,
-                            timeout=settings.whisper_timeout,
-                        ),
-                        LocalGatewayClient(settings.whisper_url),
-                        settings.whisper_model,
+                        SttClient(settings.stt_url, timeout=settings.stt_timeout),
+                        None,
+                        STT_MODEL,
                     )
-                    if settings.whisper_url
+                    if settings.stt_url
                     else None
                 ),
             )
@@ -1647,16 +1616,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.turn_attachments,
                 app.state.blob_store,
                 transcribe=(
-                    WhisperCppClient(
-                        settings.whisper_url,
-                        settings.whisper_model,
-                        timeout=settings.whisper_timeout,
-                    )
-                    if settings.whisper_url
+                    SttClient(settings.stt_url, timeout=settings.stt_timeout)
+                    if settings.stt_url
                     else None
                 ),
-                transcribe_model=settings.whisper_model,
-                gateway=LocalGatewayClient(settings.whisper_url) if settings.whisper_url else None,
+                transcribe_model=STT_MODEL,
             )
             if ffmpeg_available()
             else None
@@ -1672,16 +1636,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 app.state.blob_store,
                 app.state.llm_router,
                 transcribe=(
-                    WhisperCppClient(
-                        settings.whisper_url,
-                        settings.whisper_model,
-                        timeout=settings.whisper_timeout,
-                    )
-                    if settings.whisper_url
+                    SttClient(settings.stt_url, timeout=settings.stt_timeout)
+                    if settings.stt_url
                     else None
                 ),
-                transcribe_model=settings.whisper_model,
-                gateway=LocalGatewayClient(settings.whisper_url) if settings.whisper_url else None,
+                transcribe_model=STT_MODEL,
                 # The deferred path (DEFERRED_TOOL_CALLS_PLAN.md P2): a full/long analysis
                 # kicks the analyze_stream_url job and stores its result for the status card.
                 queue=app.state.job_queue,
@@ -2495,8 +2454,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         coder_web = getattr(app.state, "coder_web", None)
         if coder_web is not None:
             await coder_web.fetcher.aclose()
-        # Nor does transcription keep reading this app's settings store.
-        install_stt_route(None)
         # Finalize a recording that is still running, before anything else is torn down.
         # An Ops → Update while the tape deck is going would otherwise take the clip's
         # spool file with the container — and an interrupted recording is still a

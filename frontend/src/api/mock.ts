@@ -1653,7 +1653,6 @@ const SETTINGS: AppSettings = {
   brain_answer_voice: "kokoro-af_heart",
   // The opaque "on-box" engine marker (Kokoro on the box, native fallback).
   brain_read_aloud_engine: "piper",
-  stt_engine: "parakeet",
   brain_answer_speed: 1.0,
   brain_answer_pitch: 0,
   brain_answer_chorus: false,
@@ -7144,9 +7143,6 @@ export const mockFetch: typeof fetch = async (input, init) => {
       } else if (key === "brain_read_aloud_engine") {
         if (value !== "piper" && value !== "native") return json({ detail: "bad engine" }, 422);
         SETTINGS.brain_read_aloud_engine = value;
-      } else if (key === "stt_engine") {
-        if (value !== "parakeet" && value !== "whisper") return json({ detail: "bad engine" }, 422);
-        SETTINGS.stt_engine = value;
       } else if (key === "pronunciation_lexicon") {
         if (typeof value !== "object" || value === null || Array.isArray(value)) {
           return json({ detail: "bad pronunciation_lexicon" }, 422);

@@ -24,7 +24,6 @@ function stubSettingsFetch(
 ) {
   const state = {
     mode: initial,
-    sttEngine: "parakeet" as "parakeet" | "whisper",
     brainStream: false,
     browseLoop: "fast" as "fast" | "b1",
     brainReadAloud: false,
@@ -216,7 +215,6 @@ function stubSettingsFetch(
         brain_read_aloud?: boolean;
         brain_answer_voice?: string;
         brain_read_aloud_engine?: "piper" | "native";
-        stt_engine?: "parakeet" | "whisper";
         brain_answer_speed?: number;
         brain_answer_pitch?: number;
         brain_answer_chorus?: boolean;
@@ -231,7 +229,6 @@ function stubSettingsFetch(
       if (typeof body.brain_answer_voice === "string")
         state.brainAnswerVoice = body.brain_answer_voice;
       if (body.brain_read_aloud_engine) state.engine = body.brain_read_aloud_engine;
-      if (body.stt_engine) state.sttEngine = body.stt_engine;
       if (typeof body.brain_answer_speed === "number") state.speed = body.brain_answer_speed;
       if (typeof body.brain_answer_pitch === "number") state.pitch = body.brain_answer_pitch;
       if (typeof body.brain_answer_chorus === "boolean") state.chorus = body.brain_answer_chorus;
@@ -248,7 +245,6 @@ function stubSettingsFetch(
         brain_read_aloud: state.brainReadAloud,
         brain_answer_voice: state.brainAnswerVoice,
         brain_read_aloud_engine: state.engine,
-        stt_engine: state.sttEngine,
         brain_answer_speed: state.speed,
         brain_answer_pitch: state.pitch,
         brain_answer_chorus: state.chorus,
@@ -372,21 +368,13 @@ describe("SettingsScreen stream-LLM-to-wall-display toggle", () => {
   });
 });
 
-describe("SettingsScreen speech-to-text engine switch", () => {
-  it("shows the saved engine and saves a flip to Whisper", async () => {
-    const { puts, state } = stubSettingsFetch("full");
+describe("SettingsScreen speech-to-text", () => {
+  it("offers no engine choice: Parakeet is the box's only one", async () => {
+    stubSettingsFetch("full");
     setup("Voice");
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Parakeet" })).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      ),
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Whisper" }));
-    expect(screen.getByRole("button", { name: "Whisper" })).toHaveAttribute("aria-pressed", "true");
-    await waitFor(() => expect(puts).toEqual([{ stt_engine: "whisper" }]));
-    expect(state.sttEngine).toBe("whisper");
+    await screen.findByText("Read-aloud voice");
+    expect(screen.queryByText("Speech-to-text")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Whisper" })).toBeNull();
   });
 });
 

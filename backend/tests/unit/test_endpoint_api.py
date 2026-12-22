@@ -23,7 +23,7 @@ from typing import Any, cast
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from jbrain.api import endpoint as endpoint_api
@@ -1476,7 +1476,7 @@ class TestConverse:
         tts_pad_ms: int = 0,
     ) -> _FakeLlm:
         app = cast(FastAPI, c.app)
-        app.state.settings.whisper_url = "http://tts-stt:8080/v1"
+        app.state.settings.brain_tts_url = "http://tts-stt:8801"
         app.state.settings.brain_tts_url = "http://tts-stt:8801"
         model = llm or _FakeLlm()
         app.state.llm_router = model
@@ -1484,7 +1484,7 @@ class TestConverse:
         async def fake_transcribe(self: Any, audio: bytes, **kw: Any) -> Any:
             return type("T", (), {"text": heard})()
 
-        monkeypatch.setattr(endpoint_api.WhisperCppClient, "transcribe", fake_transcribe)
+        monkeypatch.setattr(endpoint_api.SttClient, "transcribe", fake_transcribe)
 
         class FakeHttp:
             async def __aenter__(self) -> "FakeHttp":
@@ -1702,7 +1702,12 @@ class TestJervOnTheDeskPanel:
         c, _fw, _sent = client
         key = _provision_panel(c)
         TestConverse()._wire(c, monkeypatch, llm=_FakeLlm("Here you go."))
-        cast(FastAPI, c.app).state.settings.brain_tts_url = ""
+
+        async def mute(*_: Any, **__: Any) -> bytes:
+            raise HTTPException(status_code=503, detail="speech synthesis not configured")
+
+        # Not by emptying brain_tts_url: the box hears on that same server.
+        monkeypatch.setattr(endpoint_api, "_panel_speech", mute)
         r = self._post(c, key)
         assert r.status_code == 200, r.text
         flags, _heard, reply, pcm = _jerv_frame(r.content)
@@ -1752,9 +1757,9 @@ class TestJervOnTheDeskPanel:
         TestConverse()._wire(c, monkeypatch)
         seen: list[int] = []
 
-        async def measure(settings: Any, audio: bytes) -> tuple[str, int]:
+        async def measure(settings: Any, audio: bytes) -> str:
             seen.append(len(audio))
-            return "ok", 160
+            return "ok"
 
         monkeypatch.setattr(endpoint_api, "_panel_transcribe", measure)
         monkeypatch.setattr(endpoint_api, "_trim_to_speech", lambda pcm, **kw: pcm)

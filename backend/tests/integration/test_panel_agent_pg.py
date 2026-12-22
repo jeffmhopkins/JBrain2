@@ -119,8 +119,7 @@ def box(
         database_url=database_url,
         debug_access_enabled=True,
         blob_dir=str(tmp_path),
-        whisper_url="http://tts-stt:8080/v1",
-        brain_tts_url="",
+        brain_tts_url="http://tts-stt:8801",
     )
     app = create_app(settings)
     turns: list[dict[str, Any]] = []
@@ -143,7 +142,7 @@ def box(
         turns.append({"device": principal.id, "agent": agent, "fresh": fresh, "jt": jt})
         return endpoint_api.Response(status_code=200, content=b"agent")
 
-    monkeypatch.setattr(endpoint_api.WhisperCppClient, "transcribe", heard)
+    monkeypatch.setattr(endpoint_api.SttClient, "transcribe", heard)
     monkeypatch.setattr(endpoint_api, "_agent_turn", agent_turn)
     with TestClient(app) as client:
         cast_app: FastAPI = app

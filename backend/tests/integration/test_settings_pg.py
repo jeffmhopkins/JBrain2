@@ -302,22 +302,6 @@ async def test_brain_read_aloud_engine_defaults_piper_and_round_trips(
     assert await store.brain_read_aloud_engine(OWNER) == "piper"
 
 
-async def test_stt_engine_defaults_parakeet_and_round_trips(
-    maker: async_sessionmaker[AsyncSession],
-) -> None:
-    from jbrain.settings_store import STT_ENGINE_KEY
-
-    store = SqlSettingsStore(maker)
-    assert await store.stt_engine(OWNER) == "parakeet"
-
-    await store.upsert(OWNER, STT_ENGINE_KEY, "whisper")
-    assert await store.stt_engine(OWNER) == "whisper"
-
-    # An unrecognized value reads back as the default.
-    await store.upsert(OWNER, STT_ENGINE_KEY, "vosk")
-    assert await store.stt_engine(OWNER) == "parakeet"
-
-
 async def test_brain_voice_effects_default_to_no_ops_and_clamp_on_read(
     maker: async_sessionmaker[AsyncSession],
 ) -> None:

@@ -1674,16 +1674,19 @@ model markup, like every other view.
 
 **A link in a reply takes two taps.** A web link the PWA renders as markdown (a bare URL, a
 fullwidth-bracketed one, or a `[label](url)`) shows short at first: its label, or for a bare
-address its host with `/…` when it goes deeper (`shortLink`, so a three-line address reads as
-`space.com/…`, port kept). That first tap opens nothing; it expands the link in place to the whole
-address (beside the label when there is one), and tapping that follows it (`ExtLink` in
+address its host with `/…` when it goes deeper (`shortLink`, port kept, so a three-line
+address reads as `space.com/…`), bold and underlined in the prose's own color with a link
+icon after it. The first tap opens nothing: it opens a popover under the link (over it when
+the room below is short) naming the site, the label if any, and the whole address, which
+scrolls only past a third of the screen, with **Open** (the only real link) and **Copy**. It
+follows its link as the chat scrolls; a tap elsewhere, Escape, the link leaving view or a
+second tap on the link closes it (`ExtLink` in
 `agent/markdown.tsx`; owner 2026-12-22: "links need to be a shortened version first … Once
-clicked, they expand to their full version"). A web citation chip (`[^n]` with a web source)
-still opens on one tap, since its favicon and number already are the short form, and so does a past
-chat jerv names ("Past chats"). The short
-form is bold and underlined with a link icon after it, not link-blue (owner 2026-12-22), and a `span
-role="button"` so a long label wraps with its sentence; its tap never toggles a row it sits
-in (a plan task's head). An untrusted surface still names the host beside it.
+clicked, they expand to their full version", then design D of the four mocked, "make sure the
+whole URL stays visible unless actually super long"). The popover is portaled to the body,
+so no bubble clips it, and its taps never reach a row it sits in (a plan task's head). A web
+citation chip (`[^n]` with a web source) still opens on one tap, since its favicon and number
+already are the short form. An untrusted surface still names the host beside the link.
 
 **The chat's YouTube link cards — a second bounded exception to #9.** A reply that links a
 YouTube video (`watch?v=`, `youtu.be/`, `/shorts/`, `/live/`, `/embed/`; bare or as a

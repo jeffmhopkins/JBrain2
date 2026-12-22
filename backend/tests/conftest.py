@@ -196,18 +196,6 @@ def _fake_served_models(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-@pytest.fixture(autouse=True)
-def _no_stt_route() -> "Iterator[None]":
-    """An app built by one test installs a process-wide speech-to-text route (Parakeet first);
-    a test whose app was never shut down would otherwise send the next test's whisper requests
-    to Parakeet. Every test starts and ends with none."""
-    from jbrain.transcribe import install_stt_route
-
-    install_stt_route(None)
-    yield
-    install_stt_route(None)
-
-
 @pytest.fixture
 def yue2_probe_only(monkeypatch: pytest.MonkeyPatch) -> None:
     """YuE2 as it stood before YUE2_MUSIC_PLAN Y1 measured it: probe-only. The gate stays for

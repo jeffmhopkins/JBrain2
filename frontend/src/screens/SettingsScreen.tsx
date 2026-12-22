@@ -144,7 +144,6 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
   // box, native fallback) or "native" (the device's own voice). null until the server answers.
   const [brainEngine, setBrainEngine] = useState<"piper" | "native" | null>(null);
   // Which engine transcribes speech (null until the settings GET lands).
-  const [sttEngine, setSttEngine] = useState<"parakeet" | "whisper" | null>(null);
   // Read-aloud voice effects: speed (0.5–2.0×), pitch (semitones, ±12), and the chorus/robot
   // toggles. null until the server answers.
   const [brainSpeed, setBrainSpeed] = useState<number | null>(null);
@@ -215,8 +214,6 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
       .then((s) => {
         if (stale) return;
         setImageMode(s.image_analysis_mode);
-        // An older server omits it; its only engine was whisper.
-        setSttEngine(s.stt_engine ?? "whisper");
         setBrainStream(s.brain_llm_stream);
         // On unless the server says off, so an older server that omits it shows the default.
         setGrowbotPriority(s.growbot_priority !== false);
@@ -610,11 +607,6 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
   function pick(pref: ThemePref) {
     setThemePref(pref);
     setTheme(pref);
-  }
-
-  function pickSttEngine(engine: "parakeet" | "whisper") {
-    setSttEngine(engine); // optimistic — the sync dot reports trouble
-    void api.updateSettings({ stt_engine: engine }).catch(() => {});
   }
 
   function pickImageMode(mode: ImageAnalysisMode) {
@@ -1268,30 +1260,6 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
                     </p>
                   </div>
                 )}
-              </section>
-
-              <section className="settings-card">
-                <h2 className="settings-label">Speech-to-text</h2>
-                <p className="settings-meta">
-                  which engine on the box turns speech into words — voice notes, recordings, the
-                  room panel and the radio. <b>Parakeet</b> is fast and hears everything as English;{" "}
-                  <b>Whisper</b> is slower and hears other languages too. if Parakeet can't answer,
-                  the box uses Whisper for that clip.
-                </p>
-                <div className="theme-picker" aria-label="Speech-to-text engine">
-                  {(["parakeet", "whisper"] as const).map((engine) => (
-                    <button
-                      key={engine}
-                      type="button"
-                      aria-pressed={sttEngine === engine}
-                      className={`seg${sttEngine === engine ? " seg-on" : ""}`}
-                      disabled={sttEngine === null}
-                      onClick={() => pickSttEngine(engine)}
-                    >
-                      {engine === "parakeet" ? "Parakeet" : "Whisper"}
-                    </button>
-                  ))}
-                </div>
               </section>
             </>
           )}

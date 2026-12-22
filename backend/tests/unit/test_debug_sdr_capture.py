@@ -23,9 +23,8 @@ from jbrain.sdr import bands
 class _Settings:
     def __init__(self, url: str = "http://sdr:8000", whisper: str = "http://whisper:8080") -> None:
         self.sdr_url = url
-        self.whisper_url = whisper
-        self.whisper_model = "whisper"
-        self.whisper_timeout = 300.0
+        self.stt_url = whisper
+        self.stt_timeout = 300.0
         self.supervisor_token = "t"
 
 
@@ -237,7 +236,7 @@ async def test_a_box_without_whisper_still_returns_the_audio_and_says_why(
 
     assert out.heard_something is True
     assert out.transcript is None
-    assert "whisper_url unset" in (out.transcript_error or "")
+    assert "brain_tts_url unset" in (out.transcript_error or "")
 
 
 def test_the_spectrum_probe_sends_the_capture_the_real_route_would() -> None:
