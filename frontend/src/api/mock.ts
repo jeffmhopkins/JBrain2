@@ -84,6 +84,7 @@ import type {
   ShareItem,
   SharedLink,
   SweepTrigger,
+  Task,
   VideoDetail,
   WikiArticleOut,
   WikiLandingOut,
@@ -4316,6 +4317,45 @@ function mockNoticeNow(n: PanelNoticeOut & { withdrawn?: string }): PanelNoticeO
     ? { ...shown, state: "answered", answer: n.choices[0] ?? null, finished_at: iso(ends) }
     : { ...shown, state: "expired", finished_at: iso(ends) };
 }
+
+const MOCK_TASK: Task = {
+  id: "mock-task-1",
+  group_id: null,
+  position: 0,
+  name: "Morning TV",
+  prompt:
+    "Put the weather and today's news brief on the Big TV, then play the local news on YouTube.",
+  agent: "jerv",
+  domain_scopes: [],
+  schedule_kind: "repeat",
+  schedule_freq: "weekdays",
+  schedule_days: [],
+  schedule_time: "06:45",
+  run_at: null,
+  timezone: "America/New_York",
+  enabled: true,
+  notify_push: true,
+  home_card: true,
+  command_word: null,
+  command_callsign: null,
+  command_days: [],
+  command_from: null,
+  command_until: null,
+  command_once: false,
+  command_counter: 0,
+  command_failures: 0,
+  command_locked: false,
+  command_last_at: null,
+  next_run_at: null,
+  last_run_at: null,
+  latest_run: null,
+  running: false,
+  allowances: {
+    cast_tvs: ["c0000000-0000-4000-8000-000000000001"],
+
+    tools_off: ["radio"],
+  },
+};
 
 const MOCK_CAST_TVS: CastTv[] = [
   ["c0000000-0000-4000-8000-000000000001", "Big TV", "idle", "Ambient", null],
@@ -8779,6 +8819,16 @@ export const mockFetch: typeof fetch = async (input, init) => {
       ...device,
       top_blocked: [...counts.values()].sort((a, b) => b.count - a.count),
     });
+  }
+  // --- Tasks: one jerv routine that may cast to a TV without asking, so the editor's
+  // summary rows and their sheets show real values.
+  if (path === "/api/tasks" && method === "GET") return json([MOCK_TASK]);
+  if (path === "/api/task-groups" && method === "GET") return json([]);
+  if (/^\/api\/tasks\/[^/]+\/runs$/.test(path) && method === "GET") return json([]);
+  if (/^\/api\/tasks\/[^/]+$/.test(path) && method === "PUT") {
+    const body = JSON.parse(String(init?.body ?? "{}")) as Partial<Task>;
+    Object.assign(MOCK_TASK, body);
+    return json(MOCK_TASK);
   }
   // --- Cast: four TVs in the states the gate knows, so every row and outcome is on screen.
   // A send re-reads them like the box does: the busy and unanswering ones are skipped.

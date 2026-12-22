@@ -2039,6 +2039,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
             push=app.state.push_notifier,
             notify=app.state.notify_bus,
+            grants=app.state.settings_store,
         )
         # Crisis drills (docs/plans/CRISIS_DRILL_PLAN.md): jerv through a scripted scenario on
         # decoy tools, one at a time, kept apart from chat sessions. A run a restart cut short

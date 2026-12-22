@@ -1,0 +1,116 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Task extended settings mock</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+/* .ted* / .task-sw rules copied from frontend/src/styles.css; .x-* is new for this mock */
+*{box-sizing:border-box}
+body{margin:0;background:#050506;color:var(--text);padding:24px;display:flex;gap:24px;align-items:flex-start}
+.phone{width:390px;height:844px;background:var(--bg);border:1px solid var(--border);border-radius:28px;overflow:hidden;display:flex;flex-direction:column;position:relative}
+.cap{position:absolute;top:-22px;left:4px;font-size:12px;color:#888}
+.wrap{position:relative;padding-top:22px}
+.bar{display:flex;align-items:center;gap:8px;padding:14px 12px 6px}
+.bar h2{margin:0;font-size:var(--fs-title);font-weight:600}
+.back{width:32px;height:32px;display:grid;place-items:center;color:var(--text-2);font-size:20px}
+.ted-body{flex:1;overflow:hidden;padding:6px 16px 20px}
+.ted-field{display:block;margin-top:18px}
+.ted-lab{display:block;font-size:var(--fs-micro);letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);margin-bottom:8px}
+.ted-hint{font-size:var(--fs-secondary);color:var(--text-2);margin-top:10px;line-height:1.45}
+.ted-deliv{display:flex;flex-direction:column;gap:1px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-input);overflow:hidden}
+.ted-delivrow{display:flex;gap:11px;align-items:center;padding:12px 13px;border-bottom:1px solid var(--border)}
+.ted-delivrow:last-child{border-bottom:none}
+.ted-dm{flex:1;min-width:0}
+.ted-dt{display:block;font-size:var(--fs-secondary);font-weight:500}
+.ted-dd{display:block;font-size:var(--fs-micro);color:var(--text-3);margin-top:2px;line-height:1.4}
+.ted-lock{font-size:var(--fs-micro);color:var(--text-3);background:var(--surface-2);padding:3px 8px;border-radius:var(--r-pill);flex:none}
+.ted-seg{display:flex;border:1px solid var(--border);border-radius:var(--r-seg);overflow:hidden}
+.ted-segbtn{flex:1;border:none;border-left:1px solid var(--border);background:transparent;color:var(--text-2);font:inherit;font-size:var(--fs-secondary);font-weight:500;padding:11px 6px}
+.ted-segbtn:first-child{border-left:none}
+.ted-segbtn.on{background:var(--steel-tint);color:var(--steel);font-weight:600}
+.ted-grid{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+.ted-dom{border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);font:inherit;font-size:var(--fs-secondary);padding:8px 13px;border-radius:var(--r-input)}
+.ted-dom.on{border-color:var(--steel);background:var(--steel-tint);color:var(--steel);font-weight:600}
+.task-sw{flex:none;width:42px;height:25px;border-radius:var(--r-pill);background:var(--surface-2);border:1px solid var(--border);position:relative;padding:0;margin-top:2px}
+.task-sw.on{background:var(--green-tint);border-color:color-mix(in srgb,var(--green) 45%,transparent)}
+.task-knob{position:absolute;top:2px;left:2px;width:19px;height:19px;border-radius:var(--r-pill);background:var(--text-3)}
+.task-sw.on .task-knob{left:19px;background:var(--green)}
+.ted-foot{padding:12px 16px 18px;border-top:1px solid var(--border)}
+.ted-save{width:100%;border:none;border-radius:var(--r-seg);background:var(--steel);color:var(--bg);font:inherit;font-size:var(--fs-note);font-weight:600;padding:13px}
+/* new */
+.x-more{display:flex;align-items:center;gap:10px;padding:13px;margin-top:22px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-input)}
+.x-more .ted-dm .ted-dt{font-size:var(--fs-note)}
+.x-chev{color:var(--text-3);font-size:14px}
+.x-count{font-size:var(--fs-micro);color:var(--green);background:var(--green-tint);padding:3px 8px;border-radius:var(--r-pill)}
+.x-sub{padding:0 13px 12px;border-bottom:1px solid var(--border)}
+.x-sub .ted-grid{margin-top:0}
+.x-note{font-size:var(--fs-micro);color:var(--text-3);margin-top:8px;line-height:1.4}
+.x-ask{color:var(--amber);background:var(--amber-tint)}
+.x-warn{margin-top:10px;font-size:var(--fs-micro);line-height:1.45;color:var(--warn-text);background:var(--amber-tint);border-radius:var(--r-input);padding:10px 12px}
+.faded{opacity:.45}
+</style></head><body>
+
+<div class="wrap"><div class="cap">A · collapsed, at the bottom of Edit task</div>
+<div class="phone">
+ <div class="bar"><span class="back">‹</span><h2>Edit task</h2></div>
+ <div class="ted-body">
+  <div class="ted-field faded"><span class="ted-lab">Schedule</span>
+   <div class="ted-seg"><button class="ted-segbtn">On demand</button><button class="ted-segbtn">Once</button><button class="ted-segbtn on">Repeats</button><button class="ted-segbtn">On command</button></div>
+   <p class="ted-hint">Weekdays at 6:45 AM</p></div>
+  <div class="ted-field"><span class="ted-lab">When it finishes</span>
+   <div class="ted-deliv">
+    <div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Push notification</span><span class="ted-dd">Ping me when a scheduled run finishes or errors.</span></span><span class="task-sw on"><span class="task-knob"></span></span></div>
+    <div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Home feed card</span><span class="ted-dd">Drop the latest run's summary on my home screen.</span></span><span class="task-sw"><span class="task-knob"></span></span></div>
+    <div class="ted-delivrow" style="opacity:.85"><span class="ted-dm"><span class="ted-dt">Saved to history</span><span class="ted-dd">Every run becomes a session you can open later.</span></span><span class="ted-lock">always on</span></div>
+   </div></div>
+  <div class="x-more"><span class="ted-dm"><span class="ted-dt">More settings</span><span class="ted-dd">What it may do without asking, and which tools it gets.</span></span><span class="x-count">2 allowed</span><span class="x-chev">›</span></div>
+  <p class="ted-hint" style="font-size:var(--fs-micro);color:var(--text-3)">Jerv tasks only. Other agents have no tools that ask.</p>
+ </div>
+ <div class="ted-foot"><button class="ted-save">Save changes</button></div>
+</div></div>
+
+<div class="wrap"><div class="cap">B · More settings: without asking</div>
+<div class="phone">
+ <div class="bar"><span class="back">‹</span><h2>More settings</h2></div>
+ <div class="ted-body">
+  <div class="ted-field" style="margin-top:6px"><span class="ted-lab">Without asking</span>
+   <div class="ted-deliv">
+    <div class="ted-delivrow" style="border-bottom:none"><span class="ted-dm"><span class="ted-dt">Cast to TVs</span><span class="ted-dd">Pictures, words and YouTube, only to the TVs picked here.</span></span><span class="task-sw on"><span class="task-knob"></span></span></div>
+    <div class="x-sub"><div class="ted-grid"><span class="ted-dom on">Living room</span><span class="ted-dom on">Kitchen</span><span class="ted-dom">Bedroom</span><span class="ted-dom">Parents'</span></div>
+     <div class="x-note">It still leaves a TV alone if something is already playing on it.</div></div>
+    <div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Search my past chats</span><span class="ted-dd">Read earlier chats, like yesterday's news brief.</span></span><span class="task-sw on"><span class="task-knob"></span></span></div>
+    <div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Type on my PC</span><span class="ted-dd">Typing text and pressing shortcuts on the shared desktop.</span></span><span class="task-sw"><span class="task-knob"></span></span></div>
+    <div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Add or move appointments</span><span class="ted-dd">Never cancels one; a cancel still asks.</span></span><span class="task-sw"><span class="task-knob"></span></span></div>
+    <div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Change my preferences</span><span class="ted-dd">Jerv's saved notes about how you like things.</span></span><span class="task-sw"><span class="task-knob"></span></span></div>
+   </div>
+   <div class="x-warn">Only within 30 minutes of the run's start, and only in this task's own runs. Open the chat later and everything asks again.</div>
+  </div>
+  <div class="ted-field"><span class="ted-lab">Always asks</span>
+   <div class="ted-deliv">
+    <div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Deleting things</span><span class="ted-dd">Videos, reports, anything that can't come back.</span></span><span class="ted-lock">asks</span></div>
+    <div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Sending your data off the box</span><span class="ted-dd">Connector lookups that carry your details out.</span></span><span class="ted-lock">asks</span></div>
+   </div></div>
+ </div>
+</div></div>
+
+<div class="wrap"><div class="cap">C · More settings: when it's stuck, and tools</div>
+<div class="phone">
+ <div class="bar"><span class="back">‹</span><h2>More settings</h2></div>
+ <div class="ted-body">
+  <div class="ted-field" style="margin-top:6px"><span class="ted-lab">If something still needs me</span>
+   <div class="ted-seg"><button class="ted-segbtn">Wait for me</button><button class="ted-segbtn on">Push me</button><button class="ted-segbtn">Skip it</button></div>
+   <p class="ted-hint">Sends a push with Allow on it. If you don't answer in 15 minutes it skips that step and finishes the rest.</p></div>
+  <div class="ted-field"><span class="ted-lab">Tools this task may use</span>
+   <div class="ted-deliv">
+    <div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Web, news and weather</span><span class="ted-dd">Search, read pages, news feeds, forecast.</span></span><span class="task-sw on"><span class="task-knob"></span></span></div>
+    <div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">TV casting</span></span><span class="task-sw on"><span class="task-knob"></span></span></div>
+    <div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Past chats</span></span><span class="task-sw on"><span class="task-knob"></span></span></div>
+    <div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Making pictures, music and video</span><span class="ted-dd">Uses the box's GPU; a run can take minutes.</span></span><span class="task-sw"><span class="task-knob"></span></span></div>
+    <div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Reminders on my phone</span></span><span class="task-sw on"><span class="task-knob"></span></span></div>
+    <div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Radio</span></span><span class="task-sw"><span class="task-knob"></span></span></div>
+    <div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">My PC</span></span><span class="task-sw"><span class="task-knob"></span></span></div>
+    <div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Helpers and research</span><span class="ted-dd">Sub-agents and long research plans.</span></span><span class="task-sw on"><span class="task-knob"></span></span></div>
+   </div>
+   <p class="ted-hint">A tool that's off isn't offered to jerv on this task's runs at all.</p></div>
+ </div>
+ <div class="ted-foot"><button class="ted-save">Done</button></div>
+</div></div>
+</body></html>

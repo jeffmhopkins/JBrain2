@@ -25341,6 +25341,11 @@ span.atx-w {
   border-radius: var(--r-input);
   padding: 9px 11px;
 }
+.task-allow {
+  margin: 8px 0 0;
+  font-size: var(--fs-micro);
+  color: var(--ok-text);
+}
 .task-norun {
   margin: 2px 0 4px;
 }
@@ -33471,6 +33476,108 @@ button.task-band:active {
   color: var(--text);
   font-size: var(--fs-secondary);
   line-height: 1.45;
+}
+/* Edit task as summary rows (layout B, owner 2026-12-22): name and prompt up top, then one
+   row per setting showing its value; each row opens a sheet holding that setting's controls. */
+.ted-name {
+  margin-top: 14px;
+  font-weight: 600;
+}
+.ted-body > .ted-area {
+  margin-top: 10px;
+}
+.ted-rows {
+  margin-top: 18px;
+}
+.ted-row {
+  width: 100%;
+  appearance: none;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ted-row:active {
+  background: var(--surface-2);
+}
+.ted-row > svg {
+  color: var(--text-3);
+  flex: none;
+}
+.ted-rowic {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--steel-tint);
+  color: var(--steel);
+}
+.ted-rowav {
+  font-weight: 700;
+  font-size: var(--fs-secondary);
+}
+.ted-rowic:has(.ted-rowav.jerv) {
+  background: var(--violet-tint);
+  color: var(--violet);
+}
+.ted-rowic:has(.ted-rowav.teacher) {
+  background: var(--amber-tint);
+  color: var(--amber);
+}
+.ted-rowic:has(.ted-rowav.archivist) {
+  background: var(--green-tint);
+  color: var(--green);
+}
+.ted-rowic:has(.ted-rowav.jmolt_observer) {
+  background: var(--rose-tint);
+  color: var(--rose);
+}
+.ted-rowt {
+  flex: 1;
+  min-width: 0;
+}
+.ted-rowv {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  text-align: right;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ted-rowv.ok {
+  color: var(--ok-text);
+}
+.ted-sheet .ted-agents {
+  margin-bottom: 4px;
+}
+.ted-sheet .ted-seg + .ted-seg,
+.ted-sheet .ted-scope {
+  margin-top: 10px;
+}
+.ted-sheetdone {
+  margin-top: 16px;
+}
+.ted-castrow {
+  border-bottom: none;
+}
+.ted-castpick {
+  padding: 0 13px 12px;
+}
+.ted-castpick .ted-grid {
+  margin-top: 0;
+}
+.ted-window {
+  font-size: var(--fs-micro);
+}
+.ted-sublab {
+  margin-top: 16px;
 }
 .ted-input.mono {
   font-family: var(--font-mono);

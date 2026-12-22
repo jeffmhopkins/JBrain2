@@ -436,6 +436,9 @@ class FakeStore:
     async def grant_cast(self, ctx: Any, chat_id: str, tv_id: str) -> None:
         await SqlSettingsStore.grant_cast(self, ctx, chat_id, tv_id)  # type: ignore[arg-type]
 
+    async def grant_casts(self, ctx: Any, chat_id: str, tv_ids: Any, seconds: Any = None) -> None:
+        await SqlSettingsStore.grant_casts(self, ctx, chat_id, tv_ids, seconds)  # type: ignore[arg-type]
+
 
 CARD_P = str(uuid.UUID(int=11))
 CARD_B = str(uuid.UUID(int=12))
@@ -1119,3 +1122,13 @@ async def test_a_youtube_card_with_a_bad_id_or_a_busy_tv_is_held(no_db: None) ->
     busy = FakeCasts(outcome="skipped", why="Netflix · playing")
     with pytest.raises(LeafRefused, match="Netflix"):
         await _executor(busy)(OWNER_CTX, *_card(youtube=STREAM))
+
+
+async def test_a_task_windows_grant_runs_out_and_covers_each_tv_named() -> None:
+    store = FakeStore()
+    await SqlSettingsStore.grant_casts(store, OWNER_CTX, "chat-a", ["kitchen", "den"], 600)  # type: ignore[arg-type]
+    assert await store.cast_granted(OWNER_CTX, "chat-a", "kitchen")
+    assert await store.cast_granted(OWNER_CTX, "chat-a", "den")
+    assert not await store.cast_granted(OWNER_CTX, "chat-b", "kitchen")
+    await SqlSettingsStore.grant_casts(store, OWNER_CTX, "chat-a", ["kitchen"], -1)  # type: ignore[arg-type]
+    assert not await store.cast_granted(OWNER_CTX, "chat-a", "kitchen")

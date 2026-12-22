@@ -9,9 +9,10 @@ agent's *reads* during a run still go through the session's narrowed firewall.
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, Text, func
-from sqlalchemy.dialects.postgresql import ARRAY, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from jbrain.models.core import Base
@@ -78,6 +79,8 @@ class Task(Base):
     # Delivery (the run's result is always saved to history; these are the extras).
     notify_push: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     home_card: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # What its runs may do without a card, and which tool groups they get (tasks/allowances.py).
+    allowances: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     # The radio command that fires this task, when `schedule_kind == "on_command"`
     # (docs/plans/APRS_CONTROL_PLAN.md P4). The credential is PER COMMAND: burning one
     # command's codes cannot touch another's, and revoking one is deleting one row.
