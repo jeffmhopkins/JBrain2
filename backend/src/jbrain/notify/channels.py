@@ -50,8 +50,15 @@ _SCREEN_BY_KIND: Final[dict[str, str]] = {
     "growbot_policies": "screen:growbot",
 }
 
-#: `<screen>` or `<screen>:<id>`: what the phone hands the PWA's open hook, never a URL.
-_OPEN = re.compile(r"^[a-z_]{1,24}(:[A-Za-z0-9_.:-]{1,128})?$")
+_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+#: The PWA screens a tap may open by name.
+SCREENS: Final = frozenset({"cameras", "jmolt", "ops", "growbot", "alarms"})
+#: Every tap target the phone may hand the PWA's open hook. A closed list, never a URL, so no
+#: stored row can carry the phone to a page.
+_OPEN = re.compile(
+    rf"chat:{_UUID}|task:[A-Za-z0-9-]{{1,64}}|camera:[0-9a-f]{{12}}(:{_UUID})?"
+    rf"|screen:(?:{'|'.join(sorted(SCREENS))})"
+)
 
 
 def _is_uuid(value: str) -> bool:
@@ -66,12 +73,17 @@ def open_for(note: Notification) -> str:
     """The tap target. A bare session id in `ref` (what the chat-bound kinds carry) opens that
     chat; `task:<id>` opens the task; otherwise the kind's screen, else the front page ("")."""
     if note.open:
-        return note.open if _OPEN.match(note.open) else ""
+        return note.open if _OPEN.fullmatch(note.open) else ""
     if _is_uuid(note.ref):
-        return f"chat:{note.ref}"
-    if note.ref.startswith("task:") and _OPEN.match(note.ref):
+        return f"chat:{uuid.UUID(note.ref)}"
+    if note.ref.startswith("task:") and _OPEN.fullmatch(note.ref):
         return note.ref
     return _SCREEN_BY_KIND.get(note.kind, "")
+
+
+def chat_of(target: str) -> str | None:
+    """The chat a tap target opens, if it opens one."""
+    return target.removeprefix("chat:") if target.startswith("chat:") else None
 
 
 def routed(note: Notification) -> Notification:

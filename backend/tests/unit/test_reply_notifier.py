@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from jbrain.agent.item_edits import EDIT_PLACED
 from jbrain.agent.run_bus import RunEvent
 from jbrain.db.session import SessionContext
 from jbrain.notify import Notification, NotifyBus, replies
@@ -43,12 +44,27 @@ def test_a_finished_turn_in_a_chat_you_wrote_in_pings_with_the_answer() -> None:
     [
         {"owner_wrote": False},
         {"origin": "panel"},
+        {"origin": "task"},
+        {"origin": "tool_review"},
+        {"origin": "debug"},
+        {"answer": EDIT_PLACED},
         {"continuation": {"reminder": "call the vet", "fire_at": "x"}},
         {"answered_at": NOW - timedelta(minutes=5)},
         {"answered_at": None},
         {"answer": "", "stop_reason": "done"},
     ],
-    ids=["never-wrote", "desk-panel", "reminder-turn", "stale", "no-answer", "empty"],
+    ids=[
+        "never-wrote",
+        "desk-panel",
+        "task-chat",
+        "tool-review",
+        "debug",
+        "edit-placed",
+        "reminder-turn",
+        "stale",
+        "no-answer",
+        "empty",
+    ],
 )
 def test_quiet_turns(change: dict) -> None:
     assert reply_notification(SID, replace(END, **change), now=NOW) is None
@@ -64,8 +80,21 @@ def test_a_firewalled_chat_is_private_on_the_lock_screen() -> None:
 
 
 def test_a_failed_turn_with_no_answer_says_why() -> None:
-    note = reply_notification(SID, replace(END, answer="", stop_reason="budget"), now=NOW)
-    assert note is not None and note.body == "jerv stopped: budget"
+    note = reply_notification(SID, replace(END, answer="", stop_reason="turn_timeout"), now=NOW)
+    assert note is not None and note.body == "jerv stopped: turn_timeout"
+
+
+@pytest.mark.parametrize("reason", ["stopped", "deferred", "done", None])
+def test_an_empty_turn_that_did_not_fail_stays_quiet(reason: str | None) -> None:
+    assert reply_notification(SID, replace(END, answer="", stop_reason=reason), now=NOW) is None
+
+
+def test_the_left_out_origins_are_the_real_ones() -> None:
+    from jbrain.agent.session import TASK_ORIGIN
+    from jbrain.api.debug import DEBUG_ORIGIN
+    from jbrain.toolreview.repo import REPORT_ORIGIN
+
+    assert {TASK_ORIGIN, REPORT_ORIGIN, DEBUG_ORIGIN, "panel"} <= replies._NOT_OWNER_ORIGINS  # noqa: SLF001
 
 
 def test_a_long_answer_is_cut_at_a_word() -> None:

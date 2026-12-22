@@ -35,6 +35,8 @@ router = APIRouter()
 # drop the long-lived connection. Under Cloudflare's ~100 s idle cut with room to spare, and
 # long enough that a phone in Doze isn't woken for nothing.
 _KEEPALIVE_S = 60.0
+# The outbox's `seq` is a Postgres bigint.
+_SEQ_MAX = 2**63 - 1
 
 
 def _bus(request: Request) -> NotifyBus:
@@ -106,16 +108,17 @@ async def stream_notifications(
 
 
 def _int_or_none(raw: str | None) -> int | None:
-    if raw is None or not raw.strip().isdigit():
+    raw = (raw or "").strip()
+    if not (raw.isascii() and raw.isdigit() and len(raw) <= 18):
         return None
-    return int(raw.strip())
+    return int(raw)
 
 
 @router.get("/notifications/stream")
 async def notifications_stream(
     request: Request,
     principal: OwnerDep,
-    after: int | None = Query(default=None, ge=0),
+    after: int | None = Query(default=None, ge=0, le=_SEQ_MAX),
 ) -> StreamingResponse:
     """Stream owner notifications as SSE until the client disconnects (owner-only)."""
     outbox = _outbox(request)
@@ -149,7 +152,7 @@ async def notifications_stream(
 
 
 class AckIn(BaseModel):
-    seq: int = Field(ge=0)
+    seq: int = Field(ge=0, le=_SEQ_MAX)
 
 
 class AckOut(BaseModel):

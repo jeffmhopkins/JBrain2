@@ -20,7 +20,8 @@ because a reminder's ping must not be late behind a slow commit.
 
 import asyncio
 import contextlib
-from dataclasses import dataclass
+import uuid
+from dataclasses import dataclass, replace
 from typing import Protocol
 
 import structlog
@@ -30,6 +31,9 @@ log = structlog.get_logger()
 # Past this many events waiting for the store, new ones skip it and fan out live only: a
 # database outage must not grow memory without bound.
 _PENDING_MAX = 1000
+# A write that takes longer than this is given up on and the event goes out unstored: a hung
+# connection must not hold back a reminder.
+_STORE_TIMEOUT_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -67,6 +71,7 @@ class NotifyBus:
         self._maxsize = maxsize
         self._store = store
         self._pending: asyncio.Queue[Notification] = asyncio.Queue(maxsize=_PENDING_MAX)
+        self._running = False
 
     def subscribe(self) -> "asyncio.Queue[Notification]":
         q: asyncio.Queue[Notification] = asyncio.Queue(maxsize=self._maxsize)
@@ -80,23 +85,36 @@ class NotifyBus:
         if self._store is None:
             self._fan_out(note)
             return
+        # No writer running (before start-up finishes, or after shutdown stopped it): straight
+        # out, unstored, rather than into a queue nobody drains.
+        if not self._running:
+            self._fan_out(_unstored(note))
+            return
         try:
             self._pending.put_nowait(note)
         except asyncio.QueueFull:
-            self._fan_out(note)
+            self._fan_out(_unstored(note))
 
     async def run(self) -> None:
-        """Store then fan out each published event, for the app's lifetime. A failed write
-        still fans out (unstored, `seq` 0), so a live phone hears it either way."""
-        while True:
-            note = await self._pending.get()
-            stored = note
-            if self._store is not None:
-                try:
-                    stored = await self._store.append(note)
-                except Exception:
-                    log.warning("notify.store_failed", kind=note.kind, exc_info=True)
-            self._fan_out(stored)
+        """Store then fan out each published event, for the app's lifetime. A failed or slow
+        write still fans out (unstored, `seq` 0), so a live phone hears it either way."""
+        self._running = True
+        try:
+            while True:
+                note = await self._pending.get()
+                stored = _unstored(note)
+                if self._store is not None:
+                    try:
+                        stored = await asyncio.wait_for(
+                            self._store.append(note), timeout=_STORE_TIMEOUT_S
+                        )
+                    except Exception:
+                        log.warning("notify.store_failed", kind=note.kind, exc_info=True)
+                self._fan_out(stored)
+        finally:
+            self._running = False
+            while not self._pending.empty():
+                self._fan_out(_unstored(self._pending.get_nowait()))
 
     def _fan_out(self, note: Notification) -> None:
         for q in self._subscribers:
@@ -109,6 +127,22 @@ class NotifyBus:
     @property
     def subscriber_count(self) -> int:
         return len(self._subscribers)
+
+
+def _unstored(note: Notification) -> Notification:
+    """What goes out when the store didn't take an event: a chat's words only when the
+    publisher already marked it safe, since nothing checked the chat's firewall."""
+    if note.private or note.open.startswith("chat:") or _bare_chat_ref(note.ref):
+        return replace(note, body="", private=True) if note.body else note
+    return note
+
+
+def _bare_chat_ref(ref: str) -> bool:
+    try:
+        uuid.UUID(ref)
+    except ValueError:
+        return False
+    return True
 
 
 def notify_owner(bus: NotifyBus | None, note: Notification) -> None:

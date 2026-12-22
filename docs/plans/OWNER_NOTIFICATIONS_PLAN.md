@@ -28,7 +28,12 @@ notifications proposal".
   tap hands the PWA), `collapse` and `private` (`notify/channels.py` fills them from the kind when a
   publisher doesn't). `notify/replies.py` listens for turn ends on the run bus and pings for a
   chat with an owner message in it, skipping desk panel chats and reminder turns; a chat that
-  reads a firewalled domain is `private`, so the lock screen shows only its title.
+  reads a firewalled domain is `private`. The outbox decides that for every event whose tap opens
+  a chat (the chat or a parent reads a firewalled domain, names a subject, or has turns that read
+  one, mail included; an unreadable chat counts), and a private event's body is never stored or
+  sent: the phone shows the title and the tap opens the chat. A new phone starts at the newest
+  event, not a week back. Tap targets are a closed list: `chat:<uuid>`, `task:<id>`,
+  `camera:<12 hex>[:<event uuid>]`, `screen:<cameras|jmolt|ops|growbot|alarms>`.
 - **N3 (alarms on the box) ◻️** An owner-only alarms table (alarm, timer; repeat days, label,
   sound, snooze, on/off, the chat that set it, a version per change), jerv tools to set, list,
   move, switch off and delete them, and a sync route the phone pulls on each connect. A reminder
@@ -58,5 +63,9 @@ notifications proposal".
 The app's own foreground-service notification is a further, minimised channel on the phone only.
 
 ## Open
+
+- Publishers that hold pings in memory while no phone is connected (the reminder runner's
+  `delivered=False`, future tasks' resend) predate the outbox; the phone now gets those on
+  reconnect, so they can just publish.
 
 - Battery and delay measured for a week once N4 runs (from `ANDROID_APP_PLAN.md`).

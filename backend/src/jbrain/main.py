@@ -2543,12 +2543,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         jpanel_retention_task.cancel()
         chat_retention_task.cancel()
         tool_review_task.cancel()
-        for task in notify_tasks:
-            task.cancel()
         reminder_task.cancel()
         await app.state.reminder_runner.drain()
         relay_task.cancel()
         await app.state.relay_runner.drain()
+        # After the drains, which can still publish: a stopped writer sends straight out.
+        for task in notify_tasks:
+            task.cancel()
         stranded_reaper_task.cancel()
         if vitals_sampler_task is not None:
             vitals_sampler_task.cancel()

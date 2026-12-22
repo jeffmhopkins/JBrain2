@@ -26,8 +26,10 @@ import structlog
 from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.agent.item_edits import EDIT_PLACED
 from jbrain.agent.reflexion import SENSITIVE_SCOPES
 from jbrain.agent.run_bus import RunBus, RunEvent
+from jbrain.agent.session import TASK_ORIGIN
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.agent import AgentSession, AgentTurn, Run
 from jbrain.notify.bus import Notification, NotifyBus, notify_owner
@@ -41,6 +43,16 @@ _BODY_CHARS: Final = 280
 # recorded nothing), so it is not re-sent.
 _FRESH: Final = timedelta(minutes=2)
 _UNNAMED = "jerv"
+# Chats whose "user" turns the box wrote, never the owner: a task's prompt, the nightly
+# tool-use review, a debug run. The panel answers aloud on the panel.
+_NOT_OWNER_ORIGINS: Final = frozenset({TASK_ORIGIN, "tool_review", "debug", "panel"})
+# How a turn ends when it failed, as `app.runs.stop_reason` records it. `stopped` is the owner's
+# own Stop and `deferred` a normal hand-off, so neither is news.
+_FAILED: Final = frozenset(
+    {"error", "timeout", "turn_timeout", "interrupted", "repetition", "max_tokens"}
+)
+# Placeholder answers that only say a card was placed; the card is not news by itself.
+_PLACEHOLDERS: Final = frozenset({EDIT_PLACED})
 
 
 @dataclass(frozen=True)
@@ -117,7 +129,9 @@ def reply_notification(
     session_id: str, end: TurnEnd, *, now: datetime, last_seq: int = -1
 ) -> Notification | None:
     """The notification for this turn's end, or None when it should stay quiet."""
-    if not end.owner_wrote or end.origin == "panel":
+    if not end.owner_wrote or end.origin in _NOT_OWNER_ORIGINS:
+        return None
+    if end.answer.strip() in _PLACEHOLDERS:
         return None
     if end.continuation and "reminder" in end.continuation:
         return None
@@ -126,7 +140,7 @@ def reply_notification(
     if now - end.answered_at > _FRESH:
         return None
     title = end.title or _UNNAMED
-    failed = end.stop_reason not in (None, "", "done", "end_turn", "stop")
+    failed = end.stop_reason in _FAILED
     body = _opening(end.answer)
     if failed and not body:
         body = f"jerv stopped: {end.stop_reason}"
@@ -165,10 +179,10 @@ class ReplyNotifier:
         self._sent: dict[str, int] = {}
 
     async def run(self) -> None:
-        pid = await self._owner_id()
+        pid = await self._find_owner()
         while pid is None:
             await asyncio.sleep(self._retry_s)
-            pid = await self._owner_id()
+            pid = await self._find_owner()
         ctx = SessionContext(principal_id=str(pid), principal_kind="owner")
         q = self._runs.subscribe(str(pid))
         try:
@@ -178,6 +192,13 @@ class ReplyNotifier:
                     await self.consider(ctx, event)
         finally:
             self._runs.unsubscribe(q)
+
+    async def _find_owner(self) -> str | None:
+        try:
+            return await self._owner_id()
+        except Exception:
+            log.warning("notify.reply_owner_lookup_failed", exc_info=True)
+            return None
 
     async def consider(self, ctx: SessionContext, event: RunEvent) -> None:
         """Notify for one ended turn. Never raises: a failed read loses one ping, not the loop."""

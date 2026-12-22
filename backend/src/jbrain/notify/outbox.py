@@ -18,15 +18,20 @@ import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.agent.chat_shares import share_sensitivity
+from jbrain.agent.reflexion import SENSITIVE_SCOPES
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.notify.bus import Notification
-from jbrain.notify.channels import routed
+from jbrain.notify.channels import chat_of, routed
 
 log = structlog.get_logger()
 
 RETAIN: Final = timedelta(days=7)
 #: The most a reconnect replays; a phone further behind gets the newest this many.
 REPLAY_MAX: Final = 200
+#: The most rows kept inside `RETAIN`: camera motion and radio refusals can be set off from
+#: outside, so the week alone doesn't bound the table.
+KEEP_MAX: Final = 5000
 
 _TITLE_MAX = 512
 _BODY_MAX = 4000
@@ -61,9 +66,54 @@ class SqlOwnerOutbox:
             self._ctx = SessionContext(principal_id=str(pid), principal_kind="owner")
         return self._ctx
 
+    async def private(self, session_id: str) -> bool:
+        """Whether a chat's text must stay off the lock screen and out of this table: the chat,
+        or a chat above it (a helper's brief came from its parent), reads a firewalled domain,
+        names a subject, or has turns that read one (`share_sensitivity`, which also counts
+        mail). Fails closed: a chat that can't be read is private."""
+        ctx = await self._owner()
+        try:
+            async with scoped_session(self._maker, ctx) as s:
+                chain = (
+                    await s.execute(
+                        text(
+                            "WITH RECURSIVE chain AS ("
+                            " SELECT id, parent_session_id, domain_scopes, subject_ids"
+                            " FROM app.agent_sessions WHERE id = CAST(:sid AS uuid)"
+                            " UNION SELECT p.id, p.parent_session_id, p.domain_scopes,"
+                            " p.subject_ids FROM app.agent_sessions p"
+                            " JOIN chain c ON p.id = c.parent_session_id)"
+                            " SELECT domain_scopes, subject_ids FROM chain"
+                        ),
+                        {"sid": session_id},
+                    )
+                ).all()
+            if not chain:
+                return True
+            for row in chain:
+                if not SENSITIVE_SCOPES.isdisjoint(row.domain_scopes or ()) or row.subject_ids:
+                    return True
+            reasons = await share_sensitivity(self._maker, ctx, session_id)
+        except Exception:
+            log.warning("notify.private_check_failed", exc_info=True)
+            return True
+        return reasons is None or bool(reasons)
+
     async def append(self, note: Notification) -> Notification:
         note = routed(note)
-        note = replace(note, title=_clip(note.title, _TITLE_MAX), body=_clip(note.body, _BODY_MAX))
+        chat = chat_of(note.open)
+        if chat is not None and not note.private and await self.private(chat):
+            note = replace(note, private=True)
+        # A private chat's words stay in the chat, behind its own firewall: the stored row and
+        # the phone get only the title, and the tap opens the chat to read it.
+        body = "" if note.private else _clip(note.body, _BODY_MAX)
+        note = replace(
+            note,
+            title=_clip(note.title, _TITLE_MAX),
+            body=body,
+            ref=_clip(note.ref, 256),
+            collapse=_clip(note.collapse, 160),
+        )
         async with scoped_session(self._maker, await self._owner()) as s:
             row = (
                 await s.execute(
@@ -78,9 +128,9 @@ class SqlOwnerOutbox:
                         "channel": note.channel,
                         "title": note.title,
                         "body": note.body,
-                        "ref": note.ref[:256],
+                        "ref": note.ref,
                         "open": note.open,
-                        "collapse": note.collapse[:160],
+                        "collapse": note.collapse,
                         "private": note.private,
                     },
                 )
@@ -97,7 +147,7 @@ class SqlOwnerOutbox:
                     text(
                         "SELECT * FROM (SELECT seq, id, kind, channel, title, body, ref, open,"
                         " collapse, private FROM app.owner_notifications"
-                        " WHERE seq > :after AND created_at > now() - :retain"
+                        " WHERE seq > :after AND created_at > now() - CAST(:retain AS interval)"
                         " ORDER BY seq DESC LIMIT :limit) newest ORDER BY seq"
                     ),
                     {"after": after, "retain": RETAIN, "limit": REPLAY_MAX},
@@ -120,8 +170,17 @@ class SqlOwnerOutbox:
         ]
 
     async def cursor(self, device_id: str) -> int:
-        """The phone's last acknowledged `seq`; 0 for a phone that never acknowledged one."""
+        """The phone's last acknowledged `seq`. A phone seen for the first time starts at the
+        newest row, so a newly paired phone doesn't ring with the past week."""
         async with scoped_session(self._maker, await self._owner()) as s:
+            await s.execute(
+                text(
+                    "INSERT INTO app.owner_notify_cursors (device_id, acked_seq)"
+                    " SELECT CAST(:d AS uuid), coalesce(max(seq), 0)"
+                    " FROM app.owner_notifications ON CONFLICT (device_id) DO NOTHING"
+                ),
+                {"d": device_id},
+            )
             got = (
                 await s.execute(
                     text(
@@ -130,8 +189,9 @@ class SqlOwnerOutbox:
                     ),
                     {"d": device_id},
                 )
-            ).scalar_one_or_none()
-        return int(got or 0)
+            ).scalar_one()
+            await s.commit()
+        return int(got)
 
     async def ack(self, device_id: str, seq: int) -> int:
         """Move the phone's cursor up to `seq` (never back, and never past the newest row) and
@@ -155,11 +215,16 @@ class SqlOwnerOutbox:
         return int(got)
 
     async def prune(self) -> int:
-        """Drop events past `RETAIN`; how many went."""
+        """Drop events past `RETAIN`, and all but the newest `KEEP_MAX`; how many went."""
         async with scoped_session(self._maker, await self._owner()) as s:
             result = await s.execute(
-                text("DELETE FROM app.owner_notifications WHERE created_at <= now() - :retain"),
-                {"retain": RETAIN},
+                text(
+                    "DELETE FROM app.owner_notifications"
+                    " WHERE created_at <= now() - CAST(:retain AS interval)"
+                    " OR seq <= (SELECT seq FROM app.owner_notifications"
+                    "   ORDER BY seq DESC OFFSET :keep LIMIT 1)"
+                ),
+                {"retain": RETAIN, "keep": KEEP_MAX},
             )
             await s.commit()
         return int(getattr(result, "rowcount", 0) or 0)
