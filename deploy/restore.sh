@@ -29,6 +29,11 @@ if [ ! -f "$DUMP" ]; then
   exit 1
 fi
 
+# The same lock as backup.sh: a nightly pruning the store mid-restore, or syncing a volume
+# that is half rebuilt, would leave either one broken.
+exec 9>backups/.backup.lock
+flock -n 9 || { echo "waiting for the backup that is running…"; flock 9; }
+
 # --- pick the blob archive (tested by supervisor/tests/test_backup_retention.py) ---
 # backup.sh skips the blob tarball when the volume is unchanged, so a dump's blobs are
 # not always its own stamp's. It records the pairing in jbrain-<stamp>.blobs, and that
@@ -36,10 +41,17 @@ fi
 # same-stamp tarball, so only that exact file counts: ordering stamps written in
 # different zones could pick an OLDER tarball and drop every attachment added since.
 BLOBS=""
+MANIFEST=""
 SIDECAR="backups/jbrain-$STAMP.blobs"
 if [ -f "$SIDECAR" ]; then
   paired="$(cat "$SIDECAR")"
-  if [[ "$paired" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then
+  if [[ "$paired" =~ ^store:([0-9]{8}-[0-9]{6})$ ]]; then
+    if [ -f "backups/blobs-${BASH_REMATCH[1]}.list" ]; then
+      MANIFEST="backups/blobs-${BASH_REMATCH[1]}.list"
+    else
+      echo "warning: this dump pairs with blobs-${BASH_REMATCH[1]}.list, which is gone" >&2
+    fi
+  elif [[ "$paired" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then
     if [ -f "backups/blobs-$paired.tar.gz" ]; then
       BLOBS="backups/blobs-$paired.tar.gz"
     else
@@ -51,10 +63,41 @@ elif [ -f "backups/blobs-$STAMP.tar.gz" ]; then
 fi
 # --- end pick ---
 
+# --- store restore ---
+# Rebuild the volume at $1 from the store at $2, as manifest $3 lists it. cp -p keeps each
+# file's owner, but the shard directories are made here as root; the api runs as appuser and
+# writes each upload's temp file inside its shard, so they, and the root, take the owner of
+# the restored files (a fresh volume's root is root's own, not the api's; with no file, appuser's 1000).
+STORE_RESTORE='
+set -eu
+find "$1" -mindepth 1 -delete
+while read -r _size _mtime path; do
+  mkdir -p "$(dirname "$1/$path")"
+  cp -p "$2/$path" "$1/$path"
+done < "$3"
+owner="$(find "$1" -type f | head -n 1 | xargs -r stat -c %u:%g)"
+find "$1" -type d -exec chown "${owner:-1000:1000}" {} +
+'
+# --- end store restore ---
+
 # Read the whole archive BEFORE anything changes. A tarball cut short by a full disk
 # (the old backup.sh wrote it straight to its final name) would otherwise wipe the
 # volume and then extract half of it. A damaged archive stops the restore here, with
 # the database and the attachments both untouched.
+# The store's equivalent: every file the manifest names must be in the store, at its size.
+if [ -n "$MANIFEST" ]; then
+  missing=0
+  while read -r size _mtime path; do
+    f="backups/blobstore/$path"
+    if [ ! -f "$f" ] || [ "$(stat -c %s "$f")" != "$size" ]; then
+      missing=$((missing + 1))
+    fi
+  done < "$MANIFEST"
+  if [ "$missing" -ne 0 ]; then
+    echo "error: $missing files ${MANIFEST#backups/} names are missing from the blobstore — restore aborted, nothing changed" >&2
+    exit 1
+  fi
+fi
 if [ -n "$BLOBS" ]; then
   if ! docker run --rm -v /opt/jbrain2/backups:/in:ro alpine \
     tar tzf "/in/${BLOBS#backups/}" >/dev/null; then
@@ -80,6 +123,12 @@ if [ -n "$BLOBS" ]; then
   echo "blobs from ${BLOBS#backups/}"
   docker run --rm -v jbrain_blobs:/blobs -v /opt/jbrain2/backups:/in:ro alpine \
     sh -c "tar tzf '/in/${BLOBS#backups/}' >/dev/null && find /blobs -mindepth 1 -delete && tar xzf '/in/${BLOBS#backups/}' -C /blobs"
+elif [ -n "$MANIFEST" ]; then
+  echo "blobs from ${MANIFEST#backups/}"
+  docker run --rm -v jbrain_blobs:/blobs -v /opt/jbrain2/backups:/in:ro alpine \
+    sh -c "$STORE_RESTORE" -- /blobs /in/blobstore "/in/${MANIFEST#backups/}"
+elif [ "${paired:-}" = db-only ]; then
+  echo "blobs left as they are (a database-only backup)"
 else
   echo "warning: no blob archive for $STAMP — attachment bytes left as-is" >&2
 fi

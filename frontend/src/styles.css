@@ -6032,8 +6032,10 @@ button.small {
   gap: 14px 16px;
 }
 
-/* An odd tile out (CPU joins the four) spans the row rather than leave a hole. */
-.ops-vital:last-child:nth-child(odd) {
+/* Memory always takes the full last row: the owner reads it first. With CPU unreported the
+   tiles above it are odd, so the one before Memory spans too rather than leave a hole. */
+.ops-vital-wide,
+.ops-vital:nth-last-child(2):nth-child(odd) {
   grid-column: 1 / -1;
 }
 
