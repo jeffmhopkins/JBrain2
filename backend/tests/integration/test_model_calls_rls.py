@@ -226,7 +226,7 @@ async def test_a_group_shows_its_newest_preview_and_prune_drops_old_ones(
 
 
 async def test_a_turn_is_one_card_and_a_lone_call_its_own(wired: async_sessionmaker) -> None:
-    """Migration 0356: a turn's calls share one card whatever their labels, two lone assistant
+    """Migration 0357: a turn's calls share one card whatever their labels, two lone assistant
     calls that look alike stay two, and a creature's thinks still group as one."""
     with model_calls.about(kind="Chat", turn="run-1", preview="How long?"):
         async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
