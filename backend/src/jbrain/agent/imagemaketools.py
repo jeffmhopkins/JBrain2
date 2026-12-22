@@ -320,11 +320,13 @@ class _LiveLine:
             self._emit(step, total, uri, None)
 
     def stage(self, label: str, done: int, total: int, *, before_start: bool) -> None:
-        if self._emit is not None:
+        # After the first step the card runs on the sampler's count into its finish; a later
+        # stage (the decode) carries none and would knock it back to the start.
+        if self._emit is not None and not self.started:
             self._emit(done, total, None, label)
 
     def load(self, loaded_gb: float, of_gb: float) -> None:
-        if self._emit is not None:
+        if self._emit is not None and not self.started:
             self._emit(0, 0, None, f"Loading the model: {loaded_gb:.1f} of {of_gb:.0f} GB")
 
 

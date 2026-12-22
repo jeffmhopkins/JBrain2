@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import dataclasses
 import math
 import secrets
@@ -361,8 +362,8 @@ def _name(model: ImageModel) -> str:
 
 def _queued(ahead: int, holder: str) -> None:
     log.info("image_gen.render_queued", ahead=ahead, holder=holder)
-    # A holder with no label is a free (Settings, the idle unload, a lend back).
-    behind = holder or "a memory free"
+    # A holder with no label is a free or its check (Settings, the idle unload, a lend back).
+    behind = holder or "memory being freed"
     stage.report(f"Queued behind {behind}, {ahead} ahead", before_start=True)
 
 
@@ -1395,7 +1396,11 @@ class ImageRenderService:
         # "Never" arms nothing: the model stays until a failed render, Settings "free memory",
         # or a shorter keep-warm releases it.
         if keep > 0:
-            self._idle_task = asyncio.create_task(self._unload_when_idle(keep))
+            # A fresh context: the render that armed it has ended, and its card must not hear
+            # what the unload does minutes later.
+            self._idle_task = asyncio.create_task(
+                self._unload_when_idle(keep), context=contextvars.Context()
+            )
 
     def _cancel_idle(self) -> None:
         if self._idle_task is not None and not self._idle_task.done():
@@ -1535,8 +1540,9 @@ class ImageRenderService:
             stats.samples.append(free)
             stats.min_free_gb = min(stats.min_free_gb, free)
             if cold:
-                loaded = min(max(stats.free_before_gb - free, 0.0), model.vram_gb)
-                stage.report_load(round(loaded, 1), model.vram_gb)
+                # Never backwards: a page-cache drop gives memory back mid-load.
+                loaded = min(stats.free_before_gb - stats.min_free_gb, model.vram_gb)
+                stage.report_load(round(max(loaded, 0.0), 1), model.vram_gb)
             if free < self._floor_gb and not breached.is_set():
                 breached.set()
                 log.warning("image_gen.render_floor_breached", free_gb=free, floor=self._floor_gb)
@@ -1579,7 +1585,10 @@ class ImageRenderService:
         request for a restart."""
         if self._comfyui_process is None:
             return
-        task = asyncio.ensure_future(self._restart_held_locked())
+        # A fresh context, as for the idle unload: not the card of the render that freed.
+        task = asyncio.get_running_loop().create_task(
+            self._restart_held_locked(), context=contextvars.Context()
+        )
         self._background.add(task)
         task.add_done_callback(self._restart_check_done)
 

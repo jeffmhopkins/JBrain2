@@ -1616,3 +1616,32 @@ async def test_a_waiting_render_tells_its_card_what_it_waits_on_frees_and_loads(
     ]
     assert card.loads and all(of == catalog.get(GEN_HD_MODEL).vram_gb for _, of in card.loads)  # type: ignore[union-attr]
     assert holder_card.stages == [f"Loading {klein}"]
+
+
+async def test_a_render_s_card_hears_nothing_from_the_restart_it_leaves_behind(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """A render that keeps nothing warm leaves a restart check in the background, minutes of
+    work after the card is done: it runs in a fresh context, so it says nothing to that card
+    (or to whatever tool the turn runs next)."""
+    process = _FakeComfyUiProcess(8.8)
+    card = _Card()
+    svc, _, _, _ = _service(FakeImageGen(), _provision(tmp_path), comfyui_process=process)
+    with stage.reporting(card):
+        await svc.render_generate(prompt="x", aspect="square", resolution="tiny")
+    await asyncio.gather(*svc._background)  # noqa: SLF001
+    assert process.restarts == 1
+    assert "Restarting ComfyUI to free memory" not in card.stages
+
+
+async def test_the_idle_unload_runs_without_the_render_s_card(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    async def keep() -> float:
+        return 600.0
+
+    svc, _, _, _ = _service(FakeImageGen(), _provision(tmp_path), keep_warm_loader=keep)
+    with stage.reporting(_Card()):
+        await svc.render_generate(prompt="x", aspect="square", resolution="tiny")
+    idle = svc._idle_task  # noqa: SLF001
+    assert idle is not None and stage._sink not in idle.get_context()  # noqa: SLF001

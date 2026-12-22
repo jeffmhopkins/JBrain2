@@ -512,6 +512,7 @@ class _StagedRender(_Render):
         stage.report_load(6.2, 16.0)
         row = await super()._run(kind, kw)
         stage.report("Loading late", before_start=True)
+        stage.report("Decoding")
         stage.report_load(9.0, 16.0)
         return row
 
