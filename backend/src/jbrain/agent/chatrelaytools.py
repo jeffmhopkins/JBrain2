@@ -298,16 +298,22 @@ def build_chat_message_handlers(maker: async_sessionmaker[AsyncSession]) -> dict
             else:
                 kept.append(dataclasses.replace(it, mode="read"))
         known = {i.key for i in granted.back}
+        sent: list[ItemIn] = []
         for it in kept:
-            if it.key not in known and len(granted.back) < MAX_ITEMS:
+            if it.key in known:
+                sent.append(it)
+            elif len(granted.back) < MAX_ITEMS:
                 granted.back.append(it)
                 known.add(it.key)
-        if not kept:
+                sent.append(it)
+            else:
+                notes.append(f"{it.title or it.key} stays: a reply carries at most {MAX_ITEMS}.")
+        if not sent:
             return ToolOutput(_said("Nothing to hand back.", notes), failed=True)
-        names = ", ".join(i.title or i.key for i in kept)
+        names = ", ".join(i.title or i.key for i in sent)
         return ToolOutput(
             _said(LINKED_BACK.format(names=names), notes),
-            result_brief=f"sent back {len(kept)}",
+            result_brief=f"sent back {len(sent)}",
         )
 
     return {

@@ -4,6 +4,7 @@ X1): the tool under each pass, the card and its answer, and the turn in the othe
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import uuid
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
@@ -16,7 +17,7 @@ from sqlalchemy.pool import NullPool
 
 from jbrain import main
 from jbrain.agent.chat_message_pass import MAX_SENDS_PER_TURN, ChatMessagePass
-from jbrain.agent.chat_relays import ChatRelays
+from jbrain.agent.chat_relays import MAX_ITEMS, ChatRelays
 from jbrain.agent.chatrelaytools import (
     ASKED,
     HELPERS_FIRST,
@@ -962,4 +963,12 @@ async def test_link_back_holds_to_the_reading_turn_and_this_chats_own(
     assert not out.failed and [(i.key, i.mode) for i in granted.back] == [(key, "read")]
     await call(granted, items=[key])
     assert len(granted.back) == 1
+    # Over the cap, the reply says what stays rather than claiming it went.
+    full = AskBackPass(
+        "r",
+        "run",
+        back=[dataclasses.replace(granted.back[0], key=f"x{n}") for n in range(MAX_ITEMS)],
+    )
+    out = await call(full, items=[key])
+    assert out.failed and "stays" in str(out)
     assert here != there

@@ -35,7 +35,7 @@ from jbrain.agent import relay_items
 from jbrain.agent.agents import agent_for
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.chat_message_pass import EDIT_LINKED, AskBackPass
-from jbrain.agent.chat_relays import ChatRelays, Item, ItemIn, Relay
+from jbrain.agent.chat_relays import MAX_ITEMS, ChatRelays, Item, ItemIn, Relay
 from jbrain.agent.clock import now_block
 from jbrain.agent.continuation import TURN_STARTING_TTL_S, recent_work
 from jbrain.agent.history_replay import transcript_sites
@@ -714,10 +714,12 @@ class RelayRunner:
                 run_id,
                 edit=relay.sent_by == "card",
             )
-            keys = {i.key for i in made}
-            made += [i for i in handed if i.key not in keys]
-            if made:
-                await self.relays.link_back(owner_ctx, relay.id, made)
+            # What the turn handed back first: the tool told the model those go, and the cap
+            # keeps only the first MAX_ITEMS.
+            keys = {i.key for i in handed}
+            back = [*handed, *(i for i in made if i.key not in keys)][:MAX_ITEMS]
+            if back:
+                await self.relays.link_back(owner_ctx, relay.id, back)
         except Exception:  # noqa: BLE001 — the reply still goes back, without its links
             log.warning("chat_relay.link_back_failed", relay_id=relay.id, exc_info=True)
 
