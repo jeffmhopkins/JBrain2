@@ -20,7 +20,7 @@ notifications proposal".
 ## Waves
 
 - **N1 (outbox) ✅** `app.owner_notifications` and `app.owner_notify_cursors` (migration
-  `0360_owner_notifications`, owner-only RLS). The bus stores each event, then fans it out with
+  `0361_owner_notifications`, owner-only RLS). The bus stores each event, then fans it out with
   its `seq`; a write failure still reaches a live phone. The stream sends `seq` as the SSE id and
   resumes from `?after=`, `Last-Event-ID`, or the enrolled phone's cursor (`POST
   /api/notifications/ack`), replaying at most 200 events from the last 7 days. Keepalive 60 s.
