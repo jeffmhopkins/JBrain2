@@ -1301,7 +1301,7 @@ class WebFetcher:
     ) -> tuple[str, bytes]:
         """Fetch a URL's RAW bytes (a binary resource — an image) following redirects
         through the SAME per-hop SSRF guard as `fetch` (`_send_following_safe_redirects`:
-        httpx auto-redirect is off, every hop's host is re-checked), capped at `max_bytes`,
+        httpx auto-redirect is off, every hop's host is re-checked), capped at `max_bytes`.
         With `as_image`, asks as a browser asks for an <img> and reads a web page answer only
         to `_IMAGE_PAGE_BYTES`; `referer` is the page the resource was found on, if any. Other
         callers (the GitHub reader's repo page, a JSON fetch) keep the page headers and cap.
