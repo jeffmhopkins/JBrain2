@@ -505,7 +505,8 @@ def test_a_range_past_the_ring_reads_the_host_history(
     client: TestClient, repo: FakeAuthRepo, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """6h, 24h and 7d come from the 30-second history Ops keeps, peaks included, and a request
-    past seven days is clamped to it rather than rejected."""
+    past the graph's widest read (a week and its edge columns) is clamped rather than
+    rejected."""
     asked: list[float] = []
 
     async def fake_history(
@@ -533,7 +534,7 @@ def test_a_range_past_the_ring_reads_the_host_history(
         }
     ]
     assert round(asked[0]) == 86400
-    assert round(asked[1]) == 7 * 86400
+    assert round(asked[1]) == 8 * 86400
 
 
 def test_a_window_dragged_into_the_past_reads_the_history_up_to_its_end(
@@ -557,12 +558,14 @@ def test_a_window_dragged_into_the_past_reads_the_history_up_to_its_end(
     client.get(
         f"/api/ops/vitals/history?seconds=900&points=90&until_ms={end.timestamp() * 1000:.0f}"
     )
-    client.get("/api/ops/vitals/history?seconds=900&until_ms=99999999999999")
+    wild = client.get("/api/ops/vitals/history?seconds=900&until_ms=10" + "0" * 30)
 
     until = cast(datetime, asked[0]["until"])
     assert abs((until - end).total_seconds()) < 1
     assert cast(datetime, asked[0]["since"]) == until - timedelta(seconds=900)
     assert asked[0]["points"] == 90
+    # An end far past now is read as now, not a crash converting it.
+    assert wild.status_code == 200
     assert cast(datetime, asked[1]["until"]) <= datetime.now(tz=UTC)
 
 

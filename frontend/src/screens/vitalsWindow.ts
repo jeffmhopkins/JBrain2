@@ -16,6 +16,10 @@ export const MIN_SPAN_MS = 2 * 60_000;
 /** The widest window, and the most one read covers (the box's model-call reads cap here). */
 export const MAX_SPAN_MS = 7 * 86_400_000;
 
+/** The most columns, and the widest span, one read of the box's covers (api/ops.py). */
+const MAX_COLUMNS = 400;
+const MAX_READ_MS = 8 * 86_400_000;
+
 /** About this many columns across the window: a column a few pixels wide on a phone. */
 const COLUMNS = 120;
 
@@ -45,7 +49,9 @@ export interface Grid {
 function finestStep(atMs: number, boxNow: number): number {
   const age = boxNow - atMs;
   if (age <= RING_MS) return 1000;
-  if (age <= RAW_MS) return 5000;
+  // The box samples every five seconds plus the sample's own time, so five-second columns
+  // would drop one now and then and draw it as a gap.
+  if (age <= RAW_MS) return 10_000;
   if (age <= HISTORY_MS) return 60_000;
   return 3_600_000;
 }
@@ -93,7 +99,11 @@ export function gridCovers(grid: Grid, win: GraphWindow, boxNow: number): boolea
   const atLimit = grid.startMs <= boxNow - HISTORY_MS + grid.stepMs;
   if (visEnd - win.spanMs < grid.startMs && !atLimit) return false;
   if (visEnd > gridEnd(grid, boxNow)) return false;
-  if (gridColumns(grid, boxNow) * grid.stepMs > 4 * win.spanMs + 2 * grid.stepMs) return false;
+  const cols = gridColumns(grid, boxNow);
+  // The box cuts a read into at most MAX_COLUMNS buckets and MAX_READ_MS: past either, its
+  // columns would no longer be the grid's.
+  if (cols > MAX_COLUMNS || cols * grid.stepMs > MAX_READ_MS) return false;
+  if (cols * grid.stepMs > 4 * win.spanMs + 2 * grid.stepMs) return false;
   return !(grid.ring && grid.startMs < boxNow - RING_MS);
 }
 

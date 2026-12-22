@@ -55,6 +55,28 @@ describe("the window's columns", () => {
   });
 });
 
+describe("what one read of the box can hold", () => {
+  it("never asks for more than the box serves, for any preset or a wide past window", () => {
+    for (const win of [
+      { spanMs: 7 * DAY, endMs: null },
+      { spanMs: 3 * DAY, endMs: now - 10 * DAY },
+      { spanMs: 2.5 * DAY, endMs: now - 10 * DAY },
+      { spanMs: HOUR, endMs: null },
+    ]) {
+      const g = planGrid(win, now);
+      expect(gridColumns(g, now)).toBeLessThanOrEqual(400);
+      expect(gridColumns(g, now) * g.stepMs).toBeLessThanOrEqual(8 * DAY);
+    }
+  });
+
+  it("re-cuts a 1h grid following now before it grows past 400 columns", () => {
+    const win = { spanMs: HOUR, endMs: null };
+    const g = planGrid(win, now);
+    expect(gridCovers(g, win, now + 70 * MIN)).toBe(true);
+    expect(gridCovers(g, win, now + 85 * MIN)).toBe(false);
+  });
+});
+
 describe("re-reading after a move", () => {
   const win = { spanMs: HOUR, endMs: now - DAY };
   const g = planGrid(win, now);

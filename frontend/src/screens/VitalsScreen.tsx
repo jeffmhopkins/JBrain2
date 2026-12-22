@@ -8,8 +8,9 @@
 // read (prefill) and wrote (decode). Tapping a call pushes level 2, that call alone; the run log's agent runs and the box's own events
 // (loads, renders) stay below as the detail behind a turn and the work no call explains.
 //
-// 15m and 1h plot the 1 Hz stream the top bar already holds (hostVitals.ts, seeded from the
-// box's hour-long ring); 6h, 24h and 7d read the box's host history.
+// The graph is one timeline (vitalsWindow.ts): its last hour plots the 1 Hz stream the top
+// bar already holds (hostVitals.ts, seeded from the box's hour-long ring), and the rest reads
+// the box's host history.
 
 import { useEffect, useRef, useState } from "react";
 
@@ -453,7 +454,12 @@ function VitalsPlot({
     }, REGRID_MS);
     return () => clearTimeout(t);
   }, [win, want, moving, tick]);
-  const data = useGridData(want);
+  const read = useGridData(want);
+  // Under a finger the plot keeps the grid it started on: a new one landing mid-gesture would
+  // re-read the gesture's start in other columns and throw the window elsewhere.
+  const shown = useRef<GridData | null>(null);
+  if (!moving || read?.key === shown.current?.key || shown.current === null) shown.current = read;
+  const data = shown.current;
   const grid = data?.grid ?? want;
   const n = gridColumns(grid, boxNow);
   const { startMs, stepMs } = grid;
@@ -520,7 +526,7 @@ function VitalsPlot({
     prefill: prefillColumns(samples, startMs, stepMs, n, offset, meterNow),
   });
   // The tip names the calls the line drew, a running call included, by their own averages:
-  // up to six hours the decode line itself reads the box's per-column output instead.
+  // up to eighteen hours of loaded columns the decode line itself reads the box's per-column output instead.
   const tipPoints = [
     ...points,
     ...running.map((c) => ({
@@ -607,7 +613,8 @@ function VitalsPlot({
         <span className="rt">
           {avg === null ? "" : `${span} avg ${Math.round(avg)}% · peak ${Math.round(top)}%`}
           <br />
-          {busyMs > 0 && `models held ${formatHeld(busyMs)}`}
+          {/* Held time is the preset's: it says nothing of a window dragged into the past. */}
+          {following && busyMs > 0 && `models held ${formatHeld(busyMs)}`}
         </span>
       </div>
       <StackedGpuPlot
@@ -672,7 +679,7 @@ function VitalsPlot({
           );
         })}
       </div>
-      {medians !== null && <SpeedRow model={medians} />}
+      {following && medians !== null && <SpeedRow model={medians} />}
       <p className="vitals-note">
         Pinch to zoom and drag to move back through the last 30 days; the buttons set the window's
         width and bring it back to now, as does a double tap. A finer window reads finer columns:

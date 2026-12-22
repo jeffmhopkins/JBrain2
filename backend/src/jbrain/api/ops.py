@@ -1052,8 +1052,9 @@ _MAX_BUCKETS = 400
 
 # The agent roster's and box events' widest window: they answer for the moment, not the week.
 _MAX_HISTORY_SECONDS = 900
-# The widest window the graph offers. A request past this is clamped rather than rejected.
-_MAX_GRAPH_SECONDS = 7 * 86400
+# The widest window the graph reads: its widest view (seven days) and the whole columns either
+# end, rounded out to whole steps of the clock. A request past this is clamped, not rejected.
+_MAX_GRAPH_SECONDS = 8 * 86400
 
 
 # How far back the graph can be dragged: the host history's minute tier and the model-call
@@ -1066,9 +1067,10 @@ def _graph_until(until_ms: int | None) -> datetime | None:
     now; None (the default) is a window ending now."""
     if until_ms is None:
         return None
-    now = datetime.now(tz=UTC)
-    until = datetime.fromtimestamp(until_ms / 1000, tz=UTC)
-    return max(now - timedelta(seconds=_MAX_GRAPH_AGE_SECONDS), min(until, now))
+    now_ms = int(datetime.now(tz=UTC).timestamp() * 1000)
+    # Clamped as a number first: a wild value would overflow the conversion, not clamp.
+    held = max(now_ms - _MAX_GRAPH_AGE_SECONDS * 1000, min(until_ms, now_ms))
+    return datetime.fromtimestamp(held / 1000, tz=UTC)
 
 
 @router.get("/vitals/history")
@@ -1319,7 +1321,7 @@ async def vitals_attribution(
     found = await model_calls.attribution(
         maker,
         ctx,
-        seconds=_calls_window(seconds),
+        seconds=max(1, min(seconds, _MAX_GRAPH_SECONDS)),
         buckets=max(1, min(buckets, _MAX_BUCKETS)),
         now=_graph_until(until_ms),
     )
@@ -1351,7 +1353,7 @@ class ModelSpeedOut(BaseModel):
     # The window's newest timeable calls, oldest first.
     points: list[SpeedPointOut]
     # Decode speed per column of the graph's grid from the calls' output over time; null
-    # past six hours, and a null column had no writing to time.
+    # past eighteen hours, and a null column had no writing to time.
     decode_cols: list[float | None] | None = None
 
 
@@ -1380,7 +1382,7 @@ async def vitals_speed(
     found = await model_calls.speed(
         maker,
         ctx,
-        seconds=_calls_window(seconds),
+        seconds=max(1, min(seconds, _MAX_GRAPH_SECONDS)),
         buckets=max(1, min(buckets, _MAX_BUCKETS)),
         now=_graph_until(until_ms),
     )

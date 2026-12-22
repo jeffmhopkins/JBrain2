@@ -446,7 +446,7 @@ async def test_speed_reads_decode_per_column_from_each_calls_output_over_time(
     assert found["grid_start_ms"] % 10_000 == 0
     assert max(cols) == pytest.approx(50, abs=0.5)
     assert min(cols) == pytest.approx(20, abs=0.5)
-    # Past six hours a call's own average says as much, and every trace is not read.
+    # Past eighteen hours a call's own average says as much, and every trace is not read.
     wide = await model_calls.speed(wired, OWNER, seconds=86_400, buckets=144, now=now)
     assert wide["models"][0]["decode_cols"] is None
 

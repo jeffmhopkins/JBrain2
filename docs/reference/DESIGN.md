@@ -447,13 +447,14 @@ fast it read and wrote.
   axis ends, which read the window's clock times while it is away from now. The graph
   loads a window's width either side of the one on screen, cut into about 120 columns per
   window on whole steps of the clock, as fine as the record still holds there (the
-  browser's one-second ring for the last hour, the box's 5-second samples for two days,
-  minute buckets after), and re-reads once the fingers lift if the window left those
+  browser's one-second ring for the last hour, 10-second columns of the box's 5-second
+  samples for two days, minute buckets after), and re-reads once the fingers lift if the window left those
   columns or a pinch wants a finer step, so zooming in sharpens the bars. The history,
   attribution and speed reads take `until_ms` for a window in the past. A finger never
   opens the column box (owner: "I don't like the little info box"); a mouse hovering still
   does. The headline averages the window on screen, the chips show only while it reaches
-  now, and the calls list, medians row, run log and box events stay on the preset.
+  now, and the calls list, medians row, run log and box events stay on the preset (the
+  medians row and *models held* hide while the window is away from now).
   Vertical drags stay the page's (`touch-action: pan-y`); on a desktop a trackpad pinch
   (ctrl + wheel) zooms and a sideways scroll drags.
 - **The run log and the box's events answer for the moment** [decided]. *Agent runs* and

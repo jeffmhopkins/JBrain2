@@ -473,7 +473,7 @@ export interface ModelSpeed {
   output_tokens: number;
   /** The window's newest timeable calls, oldest first, each over its own span. */
   points: SpeedPoint[];
-  /** Decode speed per column from the calls' output over time (null past six hours; a null
+  /** Decode speed per column from the calls' output over time (null past eighteen hours; a null
    *  column had no writing to time). */
   decode_cols?: (number | null)[] | null;
 }
