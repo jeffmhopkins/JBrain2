@@ -460,7 +460,9 @@ def _audio(
     assets: _Assets, length: float, *, narration: bool, asked: bool = False
 ) -> tuple[str, list[tuple[float, float]]]:
     """The `<audio>` elements: the track from 0, faded when the video stops before it does,
-    and ducked under each narration line, which plays whole at its start (`_spoken`)."""
+    and each narration line, which plays whole at its start (`_spoken`). The levels, the
+    ducking under each line and the limiter are the mix's, written at build time
+    (`video.mix`), so the track plays at unity here."""
     parts: list[str] = []
     spoken: list[tuple[float, float]] = []
     if narration:
@@ -482,24 +484,11 @@ def _audio(
             if track_s > length + 0.05
             else ""
         )
-        duck = ""
-        if spoken:
-            # A volume lane holds its first point back to the clip's start, so it opens at 1.
-            points: list[dict[str, float]] = [{"t": 0, "v": 1}]
-            for start, dur in _merge(spoken):
-                points += [
-                    {"t": _r(max(0.0, start - 0.35)), "v": 1},
-                    {"t": _r(start), "v": 0.35},
-                    {"t": _r(start + dur), "v": 0.35},
-                    {"t": _r(start + dur + 0.5), "v": 1},
-                ]
-            lane = {"version": 1, "lanes": [{"target": "volume", "points": points[:512]}]}
-            duck = f' data-automation="{_esc(_js(lane))}"'
         parts.insert(
             0,
             f'<audio id="track" src="assets/{_esc(track["name"])}" data-scene="track"'
             f' data-asset="{_esc(track["name"])}" data-start="0" data-duration="{_num(plays)}"'
-            f' data-volume="0.9"{fade}{duck}></audio>',
+            f' data-volume="1"{fade}></audio>',
         )
     return "".join(parts), spoken
 
@@ -540,22 +529,9 @@ def with_track(page: str, manifest: dict[str, Any] | None) -> tuple[str, bool]:
     audio = (
         f'<audio id="track" src="assets/{_esc(name)}" data-scene="track"'
         f' data-asset="{_esc(name)}" data-start="0" data-duration="{_num(plays)}"'
-        f' data-volume="0.9"{fade}></audio>'
+        f' data-volume="1"{fade}></audio>'
     )
     return page[: root.end()] + audio + page[root.end() :], True
-
-
-def _merge(spans: list[tuple[float, float]]) -> list[tuple[float, float]]:
-    """Speech windows joined where the track would not have time to come back up between
-    them, so the volume lane's points stay in time order."""
-    out: list[tuple[float, float]] = []
-    for start, dur in sorted(spans):
-        if out and start - 0.85 <= out[-1][0] + out[-1][1]:
-            prev = out[-1]
-            out[-1] = (prev[0], max(prev[1], start + dur - prev[0]))
-        else:
-            out.append((start, dur))
-    return out
 
 
 def _narration_flag(p: _Params, assets: _Assets) -> bool:

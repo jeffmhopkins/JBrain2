@@ -4561,6 +4561,17 @@ export interface GeneratedVideoStatus {
   quality: "draft" | "standard";
   recipe: string | null;
   error: string | null;
+  /** The finished render's sound against the mix's loudness target; null while it renders,
+   *  for a silent video, or when the reading failed. */
+  audio: GeneratedVideoAudio | null;
+}
+
+export interface GeneratedVideoAudio {
+  lufs: number;
+  true_peak_dbtp: number | null;
+  ok: boolean;
+  /** One short note per problem: off target, a loud stretch and where, peaks over the ceiling. */
+  notes: string[];
 }
 
 /** A render's live filmstrip (`GET /api/videos/{id}/strip`): empty until its stills are taken,

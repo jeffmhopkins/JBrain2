@@ -20,10 +20,12 @@ from collections.abc import Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import httpx
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -32,6 +34,7 @@ from jbrain.db.session import SessionContext
 from jbrain.models.video import GeneratedVideo, VideoAssets, VideoDraft
 from jbrain.notify import NotifyBus
 from jbrain.video import render
+from jbrain.video.mix import Loudness, LoudnessError
 from jbrain.video.render import (
     BUSY,
     CANCELLED,
@@ -138,6 +141,7 @@ class FakeVideos:
             "poster_sha256": None,
             "source_sha256": None,
             "source_size_bytes": None,
+            "audio_check": None,
             "width": 1280,
             "height": 720,
             "fps": 30,
@@ -1297,3 +1301,36 @@ async def test_shutdown_cancels_a_strip_still_being_taken(
     with contextlib.suppress(asyncio.CancelledError):
         await asyncio.wait_for(task, 1)
     assert task.cancelled()
+
+
+async def test_the_finished_videos_sound_is_measured_onto_the_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The card and video_status say how loud the render came out, read from the stored file."""
+    read: list[Path] = []
+
+    async def measure(path: Path) -> Loudness:
+        read.append(path)
+        return Loudness(integrated=-16.2, lra=4.0, true_peak=-1.3, short=np.full(30, -15.0))
+
+    monkeypatch.setattr(render, "measure_file", measure)
+    rig = await _rig()
+    row = await _start(rig)
+    assert await rig.service.wait(row.id, 5) is True
+    assert row.status == "ready" and row.blob_sha256 is not None
+    assert read == [rig.blobs.path_for(row.blob_sha256)]
+    assert row.audio_check is not None
+    assert (row.audio_check["lufs"], row.audio_check["ok"]) == (-16.2, True)
+
+
+async def test_a_sound_reading_that_fails_still_delivers_the_video(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def broken(_: Path) -> None:
+        raise LoudnessError("ffmpeg could not read the audio")
+
+    monkeypatch.setattr(render, "measure_file", broken)
+    rig = await _rig()
+    row = await _start(rig)
+    assert await rig.service.wait(row.id, 5) is True
+    assert row.status == "ready" and row.audio_check is None
