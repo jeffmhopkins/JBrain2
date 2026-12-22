@@ -154,6 +154,8 @@ _ORDER = (
     "qwen3.5-0.8b",
     "qwen3.5-4b",
     "llama-3.3-70b",
+    "qwen3.8-flash-next",
+    "qwen4-35b-a3b",
 )
 
 
@@ -190,6 +192,20 @@ def legacy_models(monkeypatch: pytest.MonkeyPatch) -> "Iterator[None]":
         tuple(r for r in local_catalog.RETIRED_IDS if r not in legacy),
     )
     monkeypatch.setattr(llm_settings, "_SERVED_TO_ID", {m.served_model: m.id for m in catalog})
+    yield
+
+
+@pytest.fixture
+def legacy_engines(monkeypatch: pytest.MonkeyPatch) -> "Iterator[None]":
+    """The engines as they stood before the Gufo-only cut (2026-12-21): all three selectable and
+    the standard gateway the default, for tests of the llama.cpp machinery (slot pinning, the
+    Pooled engine's remap and roles, the standard gateway's roster) that a later wave deletes.
+    Production never sees this: `engine.SELECTABLE` is Gufo alone. Pair with `legacy_models`
+    for the retired catalog entries those tests name."""
+    from jbrain.llm import engine as engines
+
+    monkeypatch.setattr(engines, "SELECTABLE", frozenset(engines.ENGINES))
+    monkeypatch.setattr(engines, "DEFAULT_ENGINE", engines.STANDARD)
     yield
 
 

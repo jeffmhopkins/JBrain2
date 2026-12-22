@@ -22,6 +22,8 @@ from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotRole
 from jbrain.main import create_app
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore, FakeSlotPlacer
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
 _COOKIE = "jbrain_session"
 

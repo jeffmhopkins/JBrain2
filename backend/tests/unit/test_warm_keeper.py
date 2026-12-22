@@ -24,6 +24,8 @@ from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import LlmTool, LlmTurn, LlmUsage
 from jbrain.llm.warm_keeper import WarmKeeper
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 _DEFAULT = object()  # "argument not given", distinct from an explicit None
 
 

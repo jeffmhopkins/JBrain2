@@ -25,7 +25,6 @@ from jbrain.llm import (
     local_weights,
     providers,
     slot_roles,
-    smoketest,
 )
 from jbrain.llm.kv_prefix import KvPrefixStore
 from jbrain.llm.residency import ResidencyCoordinator, ResidencyError, ResidencyWiring
@@ -33,7 +32,7 @@ from tests.unit.fakes import FakeLocalGateway
 from tests.unit.test_llm_settings_api import _authed_client
 from tests.unit.test_llm_settings_api import _settings as _api_settings
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 FLASH_ID = "qwen3.8-flash-next"
 # A catalog model the prompt cache saves for, so its fingerprint is not gated off.
@@ -213,7 +212,7 @@ def _settings(**kw: Any) -> Any:
 
 
 def test_the_picker_offers_only_the_active_engines_models() -> None:
-    standard = {c.id for c in providers.provider_choices(_settings())}
+    standard = {c.id for c in providers.provider_choices(_settings(), engine.STANDARD)}
     assert standard == {"gpt-oss-120b", "qwen3.5-4b"}
     flash = {c.id for c in providers.provider_choices(_settings(), engine.FLASH_NEXT)}
     assert flash == {FLASH_ID}
@@ -221,7 +220,9 @@ def test_the_picker_offers_only_the_active_engines_models() -> None:
 
 def test_jcode_offers_only_the_active_engines_models() -> None:
     installed = ["gpt-oss-120b", FLASH_ID]
-    assert [m.id for m in local_catalog.jcode_models(True, installed)] == ["gpt-oss-120b"]
+    assert [m.id for m in local_catalog.jcode_models(True, installed, engine.STANDARD)] == [
+        "gpt-oss-120b"
+    ]
     assert [m.id for m in local_catalog.jcode_models(True, installed, engine.FLASH_NEXT)] == [
         FLASH_ID
     ]
@@ -280,35 +281,6 @@ async def test_gateway_served_shape_defaults_to_the_catalog_slots() -> None:
 
     wired = local_gateway.LocalGatewayClient("http://x/v1", slots_loader=_none)
     assert await wired._served_shape(_flash()) == (524288, 11)
-
-
-class _SmokeGateway:
-    def __init__(self) -> None:
-        self.loaded: list[str] = []
-
-    async def running(self) -> set[str]:
-        return set(self.loaded)
-
-    async def load(self, served_model: str) -> None:
-        self.loaded.append(served_model)
-
-    async def tool_probe(self, served_model: str) -> None:
-        return None
-
-
-@pytest.mark.asyncio
-async def test_smoketest_tries_only_the_engine_under_test(tmp_path: Path) -> None:
-    meminfo = tmp_path / "meminfo"
-    meminfo.write_text("MemFree: 536870912 kB\n")
-    installed = ["qwen3.5-0.8b", FLASH_ID]
-    gw = _SmokeGateway()
-    ok, _ = await smoketest.run_smoketest(installed, gw, meminfo_path=meminfo)
-    assert ok and gw.loaded == ["qwen3.5-0.8b"]
-    gw = _SmokeGateway()
-    ok, _ = await smoketest.run_smoketest(
-        installed, gw, meminfo_path=meminfo, engine=engine.FLASH_NEXT
-    )
-    assert ok and gw.loaded == [FLASH_ID]
 
 
 def test_kv_prefix_fingerprints_the_active_engines_launch_line(tmp_path: Path) -> None:

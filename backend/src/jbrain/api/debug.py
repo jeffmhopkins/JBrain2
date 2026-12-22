@@ -93,7 +93,6 @@ from jbrain.ingest.video import SUMMARY_TASK as VIDEO_SUMMARY_TASK
 from jbrain.ingest.video import run_video_analysis, transcribe_audio_chunked
 from jbrain.llm import (
     LlmImage,
-    llama_swap_config,
     local_catalog,
     slot_roles,
 )
@@ -2297,10 +2296,9 @@ async def logs(
 
 
 async def _active_engine(request: Request) -> llm_engine.Engine:
-    """The engine actually up — the EFFECTIVE one, which differs from the owner's selection
-    after a Flash-Next fallback (FLASH_NEXT_ENGINE_PLAN §4d). A settings read that fails
-    reads as the default rather than failing a log pull: the logs are most wanted exactly
-    when something else on the box is broken."""
+    """The engine actually up — the EFFECTIVE one (Gufo, the only engine left). A settings
+    read that fails reads as the default rather than failing a log pull: the logs are most
+    wanted exactly when something else on the box is broken."""
     try:
         return await _store(request).llm_local_engine_effective(_OWNER_CTX)
     except Exception:  # noqa: BLE001
@@ -2310,8 +2308,7 @@ async def _active_engine(request: Request) -> llm_engine.Engine:
 
 def _jcode_log_services(engine: llm_engine.Engine) -> tuple[str, ...]:
     """The code-mode services, in the order most useful for debugging a turn: the control
-    server, then the model gateway — the ACTIVE engine's container, since only one of
-    `local-llm` / `flash-next` is ever up and the other's log is a stale run."""
+    server, then the model gateway — the ACTIVE engine's container (Gufo's)."""
     return ("jcode", llm_engine.SERVICE[engine])
 
 
@@ -3881,7 +3878,7 @@ def _smoke_deps(request: Request, settings: SettingsDep) -> coder_smoke.SmokeDep
     active = getattr(state, "active_engine", None)
 
     async def engine() -> llm_engine.Engine:
-        return await active.get() if active is not None else llm_engine.STANDARD
+        return await active.get() if active is not None else llm_engine.DEFAULT_ENGINE
 
     return coder_smoke.SmokeDeps(
         registry=state.coder_registry,
@@ -5731,100 +5728,11 @@ async def slot_probe(
 
 
 # --- Perplexity one-shot (F2 check 6) ------------------------------------------------------
+# Only its status survives: the run itself served from the retired Pooled engine's container
+# (owner, 2026-12-21, Gufo-only), so the route that started one is gone. A box whose supervisor
+# still holds a run's log can read it here.
 
 _PPL_RE = re.compile(r"Final estimate: PPL = ([0-9.]+) \+/- ([0-9.]+)")
-
-
-class PerplexityIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    # 512-token chunks of WikiText-2; omitted = the supervisor's bounded default (100),
-    # never the whole split. The supervisor enforces the same 1..200 bound.
-    chunks: int | None = Field(default=None, ge=1, le=200)
-
-
-def _flash_next_model_path(models_dir: str) -> str:
-    """`/models/<id>/<first shard>` for the catalog's Flash-Next entry, resolved the way the
-    gateway config resolves `-m` — so the run reads exactly the file serving would, and no
-    shard name is hardcoded anywhere."""
-    # The model the Pooled engine serves (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2), so the run measures
-    # the weights that serve rather than whichever flash entry sorts first.
-    model = local_catalog.sole_model(llm_engine.FLASH_NEXT)
-    if model is None:
-        raise HTTPException(status_code=409, detail="this build's catalog has no Flash-Next model")
-    if model.ple_include:
-        # The supervisor's fixed job takes one model path; a swapped-in engram needs `--ple`.
-        raise HTTPException(
-            status_code=409,
-            detail=f"{model.id} serves a separate engram file, which the perplexity job "
-            "cannot pass yet; serve a single-file quant to run it",
-        )
-    try:
-        rel = llama_swap_config.resolve_weight(models_dir, model.id, model.gguf_include)
-    except FileNotFoundError as exc:
-        raise HTTPException(
-            status_code=409,
-            detail=f"{model.id} weights are not on the box ({exc}); install them in the PWA",
-        ) from exc
-    return f"/models/{model.id}/{rel}"
-
-
-@router.post("/llm/perplexity", status_code=202)
-async def start_perplexity(
-    body: PerplexityIn, request: Request, settings: SettingsDep, _p: DebugDep
-) -> dict[str, object]:
-    """**WikiText-2 perplexity on Flash-Next** (FLASH_NEXT_ENGINE_PLAN F2, check 6) — the
-    check that catches a bad conversion (the hyper-connection norm bug) against the #27742
-    reference, without a shell.
-
-    A FIXED supervisor job: `docker compose run --rm --no-deps flash-next llama-perplexity
-    -m <catalog weights> -f /opt/jbrain/eval/wiki.test.raw -ngl 999 -ot
-    per_layer_token_embd=CPU -c 512 --chunks N`. The only thing a caller chooses is the
-    chunk count (1..200, default 100); the model path is resolved HERE from the catalog and
-    validated again by the supervisor. There is no args field, because an argv is an exec.
-
-    It STOPS the running engine for the duration and restarts that same one afterwards
-    (the job's own trap, so it happens even when the run fails): this run loads the model
-    a second time, and only a stopped gateway cannot have something loaded into it mid-run.
-    Resident models are unloaded through the gateway first so the ledger is discharged.
-    Known gap, accepted for a debug route: between that unload and the job's container
-    stop, the warm keeper or a request can load a model again; the stop then frees it
-    without the client's unload, so the ledger keeps a stale charge until its TTL sweep
-    (no memory is at risk — the container is down). Local calls fail while it runs. The
-    model container's output is in `/llm/perplexity/status`; `/logs/flash-next` shows the
-    idle service container, not the run. Poll the status route.
-
-    409 when the weights are absent, the flash-next container was never provisioned, or
-    another one-shot (update, refresh, a previous run) is running."""
-    engine_api.refuse_while_switching(request, "run perplexity")
-    local_catalog.set_flash_selection(await _store(request).llm_local_flash_model(_OWNER_CTX))
-    model_path = _flash_next_model_path(settings.local_models_dir)
-    request.state.debug_detail = f"perplexity {model_path} (chunks {body.chunks or 'default'})"
-    # Checked BEFORE unloading: refusing after would have evicted the owner's models for a
-    # run that never starts.
-    busy = await _oneshot_in_flight(request, settings)
-    if busy is not None:
-        raise HTTPException(status_code=409, detail=f"a supervisor one-shot ({busy}) is running")
-    released = await _unload_resident(request, "a perplexity run needs the box")
-    resp = await _supervisor(request).post(
-        "/perplexity",
-        json={"model_path": model_path, "chunks": body.chunks},
-        headers=_sup_headers(settings),
-    )
-    if resp.status_code == 404:
-        raise HTTPException(
-            status_code=409,
-            detail="the flash-next service is not provisioned; Ops → Update creates it",
-        )
-    if resp.status_code == 409:
-        raise HTTPException(status_code=409, detail="another one-shot is running")
-    if resp.status_code == 400:
-        raise HTTPException(
-            status_code=409,
-            detail=f"the supervisor refused the resolved path {model_path!r}",
-        )
-    resp.raise_for_status()
-    return {**cast(dict[str, object], resp.json()), "model_path": model_path, "unloaded": released}
 
 
 @router.get("/llm/perplexity/status")

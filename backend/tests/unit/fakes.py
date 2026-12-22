@@ -1197,36 +1197,36 @@ class FakeSettingsStore:
         return clean
 
     async def llm_local_engine(self, ctx: object) -> str:
-        from jbrain.llm.engine import parse
+        from jbrain.llm.engine import selectable
 
-        return parse(self.values.get("llm_local_engine"))
+        return selectable(self.values.get("llm_local_engine"))
 
     async def set_llm_local_engine(self, ctx: object, engine: str) -> str:
-        from jbrain.llm.engine import parse
+        from jbrain.llm.engine import selectable
 
-        clean = parse(engine)
+        clean = selectable(engine)
         self.values["llm_local_engine"] = clean
         return clean
 
     async def llm_local_engine_effective(self, ctx: object) -> str:
         from jbrain.llm import local_catalog
-        from jbrain.llm.engine import parse
+        from jbrain.llm.engine import selectable
 
         # Mirrors the real store: every effective-engine read stamps the flash selection, which
         # is how a process that never wrote it (the worker) learns it.
         local_catalog.set_flash_selection(await self.llm_local_flash_model(ctx))
         local_catalog.set_gufo_selection(await self.llm_local_gufo_model(ctx))
         local_catalog.set_kv_type_selection(await self.llm_local_kv_types(ctx))
-        return parse(self.values.get("llm_local_engine_effective"))
+        return selectable(self.values.get("llm_local_engine_effective"))
 
     async def set_llm_local_engine_effective(
         self, ctx: object, engine: str, *, reason: str | None = None
     ) -> str:
         from datetime import UTC, datetime
 
-        from jbrain.llm.engine import invalidate_cached, parse
+        from jbrain.llm.engine import invalidate_cached, selectable
 
-        clean = parse(engine)
+        clean = selectable(engine)
         meta = await self.llm_local_engine_effective_meta(ctx)
         since = meta.get("since")
         if self.values.get("llm_local_engine_effective") != clean or not isinstance(since, str):

@@ -21,6 +21,8 @@ from jbrain.main import create_app
 from jbrain.storage import FsBlobStore
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 
 @dataclass
 class FakeAgentSessions:

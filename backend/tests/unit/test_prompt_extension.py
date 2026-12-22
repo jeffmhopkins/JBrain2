@@ -11,6 +11,8 @@ render happens server-side, so the messages array and `chat_template_kwargs` are
 
 from typing import Any
 
+import pytest
+
 from jbrain.agent import history_replay as hr
 from jbrain.agent.contracts import ToolSpec
 from jbrain.agent.loop import AgentLoop, ToolContext
@@ -29,6 +31,8 @@ from jbrain.llm import (
     UserMessage,
 )
 from jbrain.llm.openai_compat import OpenAiCompatClient
+
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 FLASH = "qwen3.8-flash-next"
 OWNER = SessionContext(principal_kind="owner")

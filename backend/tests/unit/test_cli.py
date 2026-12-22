@@ -41,61 +41,20 @@ def patched_store(monkeypatch: pytest.MonkeyPatch) -> FakeSettingsStore:
     return store
 
 
-def test_smoketest_skips_when_hosting_off(monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:
-    # Hosting off or nothing installed → nothing to test, exit 0 (the update path keeps the
-    # floated build). No gateway client is even constructed.
-    class _Settings:
-        local_llm_enabled = False
-        local_models: list[str] = []
-        local_llm_url = "http://local-llm:8080/v1"
-
-    monkeypatch.setattr(cli, "get_settings", lambda: _Settings())
-    assert cli.main(["local-llm-smoketest"]) == 0
-    assert "skipping" in capsys.readouterr().out
-
-
-def test_smoketest_exit_code_follows_the_result(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The CLI maps run_smoketest's ok flag to the process exit code the update path reads:
-    # 0 keeps the newest build, 1 triggers the rollback.
-    import jbrain.llm.local_gateway as gateway_mod
-    import jbrain.llm.smoketest as smoketest_mod
-
-    class _Settings:
-        local_llm_enabled = True
-        local_models = ["gpt-oss-120b", "qwen3.5-0.8b"]
-        local_llm_url = "http://local-llm:8080/v1"
-        # The smoketest LOADS every installed model in turn, so it is the biggest single
-        # producer of the `--no-mmap` page-cache copies; the gateway takes the weights dir
-        # so each load can drop its own (jbrain.llm.local_weights).
-        local_models_dir = "/data/local-models"
-
-    monkeypatch.setattr(cli, "get_settings", lambda: _Settings())
-    monkeypatch.setattr(gateway_mod, "LocalGatewayClient", lambda url, **_kw: object())
-
-    async def _pass(models: object, gw: object, **_kw: object) -> tuple[bool, list[str]]:
-        return True, ["load OK"]
-
-    async def _fail(models: object, gw: object, **_kw: object) -> tuple[bool, list[str]]:
-        return False, ["load FAILED"]
-
-    monkeypatch.setattr(smoketest_mod, "run_smoketest", _pass)
-    assert cli.main(["local-llm-smoketest"]) == 0
-    monkeypatch.setattr(smoketest_mod, "run_smoketest", _fail)
-    assert cli.main(["local-llm-smoketest"]) == 1
-
-
-def test_patch_restore_checkpoint_exit_code_follows_the_setting(
-    patched_store: FakeSettingsStore,
-) -> None:
-    # The CLI maps the stored Fast-Qwen-loads patch flag to the exit code the update script
-    # reads: 0 when ON (build the patched engine), 1 when OFF (keep the stock binary).
-    patched_store.values["local_llm_patch_restore_checkpoint"] = True
-    assert cli.main(["local-llm-patch-restore-checkpoint"]) == 0
-    patched_store.values["local_llm_patch_restore_checkpoint"] = False
-    assert cli.main(["local-llm-patch-restore-checkpoint"]) == 1
-    # Absent (never set) reads as OFF -> exit 1, the conservative default.
-    del patched_store.values["local_llm_patch_restore_checkpoint"]
-    assert cli.main(["local-llm-patch-restore-checkpoint"]) == 1
+# The standard gateway's update gates, gone with that engine (owner, 2026-12-21, Gufo-only).
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["local-llm-smoketest"],
+        ["local-llm-auto-update"],
+        ["local-llm-patch-restore-checkpoint"],
+        ["set-local-llm-patch-restore-checkpoint", "off"],
+    ],
+)
+def test_the_retired_standard_gateway_subcommands_are_gone(argv: list[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        cli.main(argv)
+    assert exc.value.code == 2
 
 
 def test_base_image_refresh_exit_code_follows_the_setting(
@@ -123,17 +82,6 @@ def test_base_image_refresh_reads_on_when_the_db_is_unreachable(
     monkeypatch.setattr(cli, "async_sessionmaker", lambda engine, **kw: object())
     monkeypatch.setattr(cli, "SqlSettingsStore", _boom)
     assert cli.main(["base-image-refresh"]) == 0
-
-
-def test_set_patch_restore_checkpoint_persists_on_and_off(
-    patched_store: FakeSettingsStore,
-) -> None:
-    # The rollback path calls this with `off` so a failed patched build turns its own toggle
-    # back off; `on` is here for symmetry with the setter contract.
-    assert cli.main(["set-local-llm-patch-restore-checkpoint", "on"]) == 0
-    assert patched_store.values["local_llm_patch_restore_checkpoint"] is True
-    assert cli.main(["set-local-llm-patch-restore-checkpoint", "off"]) == 0
-    assert patched_store.values["local_llm_patch_restore_checkpoint"] is False
 
 
 def test_local_remove_ids_prints_queue(patched_store: FakeSettingsStore, capsys: Any) -> None:
@@ -272,35 +220,49 @@ def test_unload_keeps_going_when_one_model_refuses(
     assert released == ["b-model"]
 
 
-def test_local_engine_prints_the_active_engine(
+def test_local_engine_prints_gufo_whatever_is_stored(
     patched_store: FakeSettingsStore, capsys: Any
 ) -> None:
-    patched_store.values["llm_local_engine"] = "flash-next"
+    # The update script starts whatever this prints, and Gufo is the only engine left: unset,
+    # a retired engine's name and anything malformed all print gufo.
     assert cli.main(["local-engine"]) == 0
-    assert capsys.readouterr().out.strip() == "flash-next"
+    assert capsys.readouterr().out.strip() == "gufo"
+    for stored in ("standard", "flash-next", "gpt-9", "gufo"):
+        patched_store.values["llm_local_engine"] = stored
+        assert cli.main(["local-engine"]) == 0
+        assert capsys.readouterr().out.strip() == "gufo"
 
 
-def test_local_engine_defaults_to_standard_when_unset_or_malformed(
-    patched_store: FakeSettingsStore, capsys: Any
+def test_local_engine_prints_gufo_when_the_db_is_unreachable(
+    monkeypatch: pytest.MonkeyPatch, capsys: Any
 ) -> None:
-    # The update script starts whatever this prints, so anything unknown must name the engine
-    # every box has rather than nothing.
+    class _Settings:
+        database_url = "postgresql+asyncpg://x/y"
+
+    def _boom(maker: object) -> object:
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(cli, "get_settings", lambda: _Settings())
+    monkeypatch.setattr(cli, "create_async_engine", lambda url: _FakeEngine())
+    monkeypatch.setattr(cli, "async_sessionmaker", lambda engine, **kw: object())
+    monkeypatch.setattr(cli, "SqlSettingsStore", _boom)
     assert cli.main(["local-engine"]) == 0
-    assert capsys.readouterr().out.strip() == "standard"
-    patched_store.values["llm_local_engine"] = "gpt-9"
-    assert cli.main(["local-engine"]) == 0
-    assert capsys.readouterr().out.strip() == "standard"
+    assert capsys.readouterr().out.strip() == "gufo"
 
 
-def test_set_local_engine_effective_records_the_fallback_reason(
+def test_set_local_engine_effective_records_gufo_and_the_reason(
     patched_store: FakeSettingsStore,
 ) -> None:
+    # An older update script may still name a retired engine: it is accepted, never fatal to
+    # the update, and recorded as gufo.
     why = "the Pooled engine did not start"
     assert cli.main(["set-local-engine-effective", "standard", "--reason", why]) == 0
-    assert patched_store.values["llm_local_engine_effective"] == "standard"
+    assert patched_store.values["llm_local_engine_effective"] == "gufo"
     meta = patched_store.values["llm_local_engine_effective_meta"]
     assert isinstance(meta, dict) and meta["reason"] == why and meta["since"]
     assert cli.main(["set-local-engine-effective", "flash-next"]) == 0
+    assert patched_store.values["llm_local_engine_effective"] == "gufo"
+    assert cli.main(["set-local-engine-effective", "gufo"]) == 0
     meta = patched_store.values["llm_local_engine_effective_meta"]
     assert isinstance(meta, dict) and meta["reason"] is None
 

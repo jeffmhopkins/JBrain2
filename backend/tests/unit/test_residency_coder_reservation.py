@@ -29,6 +29,8 @@ from jbrain.llm.ledger import Charge
 from jbrain.llm.residency import ResidencyCoordinator, ResidencyError, ResidencyWiring
 from tests.unit.fakes import FakeLocalGateway
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 FLASH = "qwen3.8-flash-next"
 SMALL = "qwen3.5-4b"
 NAME = "coder:abcdefghijk"

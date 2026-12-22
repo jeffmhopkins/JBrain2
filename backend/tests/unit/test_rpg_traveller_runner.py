@@ -24,6 +24,8 @@ from tests.unit.test_rpg_runner import AT, CTX, FakeStore, call, settle, turn
 from tests.unit.test_rpg_traveller_pack import text as pack_text
 from tests.unit.test_rpg_traveller_play import traveller
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 MINUTE = timedelta(minutes=1)
 
 SETTING = {

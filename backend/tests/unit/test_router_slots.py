@@ -28,6 +28,8 @@ from jbrain.llm.types import (
 )
 from tests.unit.streamed import whole_answer
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 FLASH = "qwen3.8-flash-next"
 POOL = FLASH_NEXT_POOL
 SCHEMA = {"type": "object", "properties": {"ok": {"type": "boolean"}}}

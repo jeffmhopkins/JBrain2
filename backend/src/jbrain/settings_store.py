@@ -25,7 +25,7 @@ from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import local_catalog
 from jbrain.llm.engine import FLASH_NEXT, GUFO, Engine
 from jbrain.llm.engine import invalidate_cached as invalidate_engine_cache
-from jbrain.llm.engine import parse as parse_engine
+from jbrain.llm.engine import selectable as selectable_engine
 from jbrain.llm.engine_effort import ALL_LEVELS as ENGINE_EFFORT_LEVELS
 from jbrain.llm.engine_effort import SCOPES as ENGINE_EFFORT_SCOPES
 from jbrain.llm.engine_effort import EngineEfforts, RowKey
@@ -152,19 +152,18 @@ LLM_LOCAL_PROVISION_REQUESTED_KEY = "llm_local_provision_requested"
 # duplicate entries are dropped on read (first-seen order preserved).
 LLM_LOCAL_REMOVE_REQUESTED_KEY = "llm_local_remove_requested"
 
-# Which on-box engine the owner WANTS: "standard" (the `local-llm` gateway) or "flash-next"
-# (docs/plans/FLASH_NEXT_ENGINE_PLAN.md). Read by the update one-shot through
-# `jbrain.cli local-engine` to decide which container to bring up — never both. Absent or
-# unknown reads as "standard" (jbrain.llm.engine.parse). Only the debug engine route (and
-# F3's switch) writes it; a deploy script never rewrites the owner's choice.
+# Which on-box engine the owner WANTS. Read by the update one-shot through `jbrain.cli
+# local-engine` to decide which container to bring up. Gufo is the only engine left (owner,
+# 2026-12-21): absent, unknown or a retired engine's "standard" / "flash-next" reads and writes
+# as "gufo" (jbrain.llm.engine.selectable), so a box that stored one needs no migration. Only
+# the debug engine route (and F3's switch) writes it; a deploy script never rewrites it.
 LLM_LOCAL_ENGINE_KEY = "llm_local_engine"
 
 # Which engine is ACTUALLY up — what the api routes, lists and re-stamps by. Written by
 # whatever starts an engine (deploy/local-engine.sh via `jbrain.cli
-# set-local-engine-effective`, the debug engine route). Separate from the desired key
-# because a Flash-Next that cannot start falls back to standard: keyed off the desire, the
-# api would refuse every standard load while believing Flash-Next serves. Absent reads as
-# "standard", the engine every box has.
+# set-local-engine-effective`, the debug engine route). Separate from the desired key so the
+# api keys off what is up rather than what was asked for. Normalised like the desired key:
+# anything but "gufo" reads and writes as "gufo".
 LLM_LOCAL_ENGINE_EFFECTIVE_KEY = "llm_local_engine_effective"
 
 # Which model the Pooled engine serves (FLASH_ENGINE_QWEN4_MTP_PLAN §3.2): a catalog id among its
@@ -2086,10 +2085,10 @@ class SqlSettingsStore:
     async def llm_local_engine(self, ctx: SessionContext) -> Engine:
         """The DESIRED on-box engine (the owner's choice); absent or malformed reads as the
         default. What serves is `llm_local_engine_effective`."""
-        return parse_engine(await self.get(ctx, LLM_LOCAL_ENGINE_KEY, None))
+        return selectable_engine(await self.get(ctx, LLM_LOCAL_ENGINE_KEY, None))
 
     async def set_llm_local_engine(self, ctx: SessionContext, engine: Engine) -> Engine:
-        clean = parse_engine(engine)
+        clean = selectable_engine(engine)
         await self.upsert(ctx, LLM_LOCAL_ENGINE_KEY, clean)
         return clean
 
@@ -2106,7 +2105,7 @@ class SqlSettingsStore:
         # The K/V types price the pool, so every reader that routes by the engine prices by
         # the same types (`local_catalog.set_kv_type_selection`).
         local_catalog.set_kv_type_selection(await self.llm_local_kv_types(ctx))
-        return parse_engine(await self.get(ctx, LLM_LOCAL_ENGINE_EFFECTIVE_KEY, None))
+        return selectable_engine(await self.get(ctx, LLM_LOCAL_ENGINE_EFFECTIVE_KEY, None))
 
     async def set_llm_local_engine_effective(
         self, ctx: SessionContext, engine: Engine, *, reason: str | None = None
@@ -2114,7 +2113,7 @@ class SqlSettingsStore:
         """Record the engine actually up. `reason` says why it is not the desired one (a deploy
         fallback, a failed switch) and replaces any earlier reason; `since` moves only when the
         engine actually changes, so a re-persist does not reset "effective since"."""
-        clean = parse_engine(engine)
+        clean = selectable_engine(engine)
         before = await self.get(ctx, LLM_LOCAL_ENGINE_EFFECTIVE_KEY, None)
         meta = await self.llm_local_engine_effective_meta(ctx)
         since = meta.get("since")

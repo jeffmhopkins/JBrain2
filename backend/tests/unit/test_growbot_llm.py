@@ -27,7 +27,7 @@ from jbrain.storage import FsInternalSecrets
 from tests.unit.fakes import FakeSlotPlacer
 from tests.unit.legacy_models import LEGACY
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 _MODELS = "/internal/growbot/llm/v1/models"
 _COMPLETIONS = "/internal/growbot/llm/v1/chat/completions"

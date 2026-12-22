@@ -395,13 +395,14 @@ def _reasoning_capable(provider: str, model: str) -> bool:
 RETIRED_TASKS: frozenset[str] = frozenset({"note.extract", "integrate.note"})
 
 
-def _strongest_standard(settings: Settings, *, vision: bool) -> str | None:
-    """The most capable provisioned standard-engine model (tool-calling first, then the
-    largest), limited to models that see when `vision`; None when there is none."""
+def _strongest_served(settings: Settings, *, vision: bool) -> str | None:
+    """The most capable provisioned model the default engine (Gufo) serves (tool-calling
+    first, then the largest), limited to models that see when `vision`; None when there is
+    none. A weights base on a retired engine is never one."""
     candidates = [
         m
         for m in local_catalog.selected(settings.local_models)
-        if engines.parse(m.engine) == engines.STANDARD and (m.supports_vision or not vision)
+        if engines.parse(m.engine) == engines.DEFAULT_ENGINE and (m.supports_vision or not vision)
     ]
     if not candidates:
         return None
@@ -409,20 +410,19 @@ def _strongest_standard(settings: Settings, *, vision: bool) -> str | None:
 
 
 def box_default_model(settings: Settings) -> str:
-    """The served name an unrouted task runs as: the most capable standard-engine model the
-    operator provisioned, else `local_llm_model` (the gateway's one generic model when none
-    is). There is no off-box fallback, so the default must be a name the box's gateway answers
-    to — a fresh box with nothing picked still chats, and on the strongest model it holds
-    rather than a side-project tiny one. Flash-Next and Gufo remap it to their sole model at
-    call time (`local_catalog.remap_for_engine`)."""
-    return _strongest_standard(settings, vision=False) or settings.local_llm_model
+    """The served name an unrouted task runs as: the most capable Gufo model the operator
+    provisioned, else `local_llm_model` (the gateway's one generic model when none is). There
+    is no off-box fallback, so the default must be a name the box's gateway answers to — a
+    fresh box with nothing picked still chats. Gufo remaps it to its sole model at call time
+    (`local_catalog.remap_for_engine`)."""
+    return _strongest_served(settings, vision=False) or settings.local_llm_model
 
 
 def box_vision_model(settings: Settings) -> str | None:
     """Where a picture-sending task goes when the chat model it would follow cannot see: the
-    most capable provisioned standard-engine model that does, or None when the box holds
-    none (the task then keeps the chat model — there is nothing better to send it to)."""
-    return _strongest_standard(settings, vision=True)
+    most capable provisioned Gufo model that does, or None when the box holds none (the task
+    then keeps the chat model — there is nothing better to send it to)."""
+    return _strongest_served(settings, vision=True)
 
 
 def follow_spec(task: str, agent_spec: str, settings: Settings) -> str:

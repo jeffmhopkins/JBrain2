@@ -24,6 +24,8 @@ from jbrain.llm.local_gateway import LocalGatewayError
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotRole
 from jbrain.llm.types import LlmTool
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 FLASH = "qwen3.8-flash-next"
 BUILD = "b9999-869034b"
 PRIME = 29_000

@@ -81,14 +81,14 @@ def _local_choices(settings: Settings, engine: engines.Engine) -> tuple[Provider
 
 
 def provider_choices(
-    settings: Settings, engine: engines.Engine = engines.STANDARD
+    settings: Settings, engine: engines.Engine = engines.DEFAULT_ENGINE
 ) -> tuple[ProviderChoice, ...]:
     """The selectable models in UI order: the local models the operator has enabled. A
     stored override to a model no longer offered (or to a removed cloud provider) reverse-
     maps to None via id_for_spec, so the screen surfaces its raw spec rather than crashing.
 
     `engine` is the active on-box engine (`settings_store.llm_local_engine_effective`), which
-    the async caller reads; the default is the standard gateway every box runs unless switched."""
+    the async caller reads; the default is Gufo, the only engine left."""
     return _local_choices(settings, engine)
 
 

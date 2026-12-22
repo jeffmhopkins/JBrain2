@@ -28,6 +28,7 @@ def test_catalog_entries_are_well_formed() -> None:
             assert m.supports_vision and m.mmproj_include is not None
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_reasoning_served_models_are_exactly_the_reasoning_capable_ones() -> None:
     # The router's gating set is derived from the catalog flag. Every model the box keeps
     # reasons; a non-reasoning one would be absent.
@@ -75,6 +76,10 @@ def test_retired_ids_are_gone_from_the_catalog_but_flagged_for_uninstall() -> No
         "nemotron-3-super-120b",
         "qwen3.5-122b-a10b-mtp",
         "qwen3-next-80b-a3b",
+        "qwen3.5-0.8b",
+        "qwen3.5-4b",
+        "qwen3.8-flash-next",
+        "qwen4-35b-a3b",
     )
     catalog_ids = {m.id for m in local_catalog.CATALOG}
     for rid in local_catalog.retired_ids():
@@ -137,19 +142,12 @@ def test_manifest_is_json_with_provisioning_fields() -> None:
 
 
 def test_reasoning_format_is_wired_only_for_the_think_emitters() -> None:
-    # --reasoning-format deepseek is pinned ONLY for entries that emit <think> inline: the three
-    # Qwen3.8 hybrids, the two small Qwen3.5 hybrids, and the Nemotron hybrids. The harmony/GLM
-    # reasoners keep llama.cpp's auto (empty reasoning_format), so the field is NOT just a
-    # synonym for supports_reasoning — renaming or mis-wiring it would fail here.
-    assert {x.id for x in local_catalog.CATALOG if x.reasoning_format} == {
-        "qwen3.5-0.8b",
-        "qwen3.5-4b",
-        "qwen3.8-flash-next",
-        "qwen4-35b-a3b",
-        "qwen4-35b-a3b-q8e",
-    }
+    # --reasoning-format is a llama-server flag: only the llama.cpp-shaped q8e base carries one
+    # (copied from Flash-Next); no Gufo entry does. Gufo-only since 2026-12-21.
+    assert {x.id for x in local_catalog.CATALOG if x.reasoning_format} == {"qwen4-35b-a3b-q8e"}
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_qwen35_0_8b_is_a_tiny_hybrid_reasoner_low_tier() -> None:
     # The smallest catalog entry: a fast, cheap Q8 worker for undemanding side
     # projects. A Qwen HYBRID reasoner — thinking is a chat-template toggle, so its
@@ -177,6 +175,7 @@ def test_qwen35_0_8b_is_a_tiny_hybrid_reasoner_low_tier() -> None:
     assert m.id not in local_catalog.recommended_ids()
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_qwen35_4b_is_a_small_hybrid_reasoner_low_tier() -> None:
     # The step up from the 0.8b tiny model: a small dense Q8 low-tier daily driver.
     # Also a Qwen hybrid reasoner (thinking is a chat-template toggle).
@@ -353,7 +352,8 @@ def test_there_are_no_choices_when_local_hosting_off() -> None:
 @pytest.mark.usefixtures("legacy_models")
 def test_choices_add_selected_local_models_when_enabled() -> None:
     choices = provider_choices(
-        _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b", "gpt-oss-120b"])
+        _settings(local_llm_enabled=True, local_models=["qwen3-vl-30b", "gpt-oss-120b"]),
+        engines.STANDARD,
     )
     by_id = {c.id: c for c in choices}
     assert set(by_id) == {"qwen3-vl-30b", "gpt-oss-120b"}
@@ -376,9 +376,7 @@ def test_qwen38_hybrids_publish_an_effort_level_map_and_older_hybrids_do_not() -
     # field, must NOT (sending one there would be noise on the wire).
     mapped = {m.id for m in local_catalog.CATALOG if m.thinking_effort_map}
     assert mapped == {
-        "qwen3.8-flash-next",
         # Qwen4 reads the same field (its own levels; QWEN4_EFFORT_LEVELS).
-        "qwen4-35b-a3b",
         "qwen4-35b-a3b-q8e",
         "qwen4-35b-a3b-q8e-gufo",
         "qwen4-35b-a3b-q8-gufo",
@@ -621,6 +619,7 @@ def test_a_vision_model_declares_the_RESIDENT_buffer_not_the_warmup_one() -> Non
     )
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_the_flash_engine_books_the_full_vision_buffer_at_load() -> None:
     """The Flash engine's llama.cpp pin (#33377) warms the projector at the ceiling the renderer
     passes, so its pre-flight carries the full buffer rather than the 2116-token warmup."""
@@ -726,6 +725,7 @@ def test_every_prediction_errs_on_the_side_of_reserving_too_much() -> None:
         )
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_the_tiny_qwen35_declarations_carry_their_measured_overhead() -> None:
     """The 2026-08-23 on-box sweep: the 0.8b held 3.83 GiB resident after a real prefill
     against 1.57 declared — the flat RUNTIME_OVERHEAD_GB collapses on models whose buffers
@@ -737,6 +737,7 @@ def test_the_tiny_qwen35_declarations_carry_their_measured_overhead() -> None:
     assert host > 3.83, "must clear the measured resident footprint"
 
 
+@pytest.mark.usefixtures("legacy_models")
 def test_qwen35_4b_declares_a_completed_load_not_an_aborted_one() -> None:
     """The 4b's term came from the same sweep and was the one reading in it that was NOT a
     measurement of the model: the load was ABORTED by the runaway watchdog at 12.8 GiB, still

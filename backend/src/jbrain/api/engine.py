@@ -385,9 +385,14 @@ async def _memory(request: Request) -> EngineMemoryOut:
     return out
 
 
+# The engines this api reports, in a fixed order: Gufo alone (owner, 2026-12-21). A retired
+# engine's container is neither read nor shown, so nothing here offers or counts it.
+_REPORTED: tuple[engines.Engine, ...] = tuple(e for e in engines.ENGINES if e in engines.SELECTABLE)
+
+
 def _installed(local_models: list[str]) -> dict[str, bool]:
     out: dict[str, bool] = {}
-    for engine in engines.ENGINES:
+    for engine in _REPORTED:
         out[engine] = any(
             engines.parse(m.engine) == engine for m in local_catalog.selected(local_models)
         )
@@ -395,7 +400,7 @@ def _installed(local_models: list[str]) -> dict[str, bool]:
 
 
 async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
-    """Desired + effective engine, both services, memory, admission, the guard and the last
+    """Desired + effective engine (Gufo), its service, memory, admission, the guard and the last
     switch. 502 when the supervisor cannot be read: every field here is about what runs."""
     deps = switch_deps(request, ctx)
     supervisor = cast(HttpSupervisor, deps.supervisor)
@@ -411,10 +416,10 @@ async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
         e: EngineServiceOut(
             service=engines.SERVICE[e], state=states.get(engines.SERVICE[e], MISSING)
         )
-        for e in engines.ENGINES
+        for e in _REPORTED
     }
     running: list[engines.Engine] = [
-        e for e in engines.ENGINES if engines.holds_memory(services[e].state)
+        e for e in _REPORTED if engines.holds_memory(services[e].state)
     ]
     closure = drain.closure_from(
         await request.app.state.settings_store.llm_local_admission(ctx), time.time()
@@ -456,17 +461,15 @@ async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
         memory=await _memory(request),
         guard=guard,
         switch=SwitchStatusOut.model_validate(last) if last is not None else None,
-        flash_model=_served_id(
-            engines.FLASH_NEXT,
-            await store.llm_local_engine_model(ctx, engines.FLASH_NEXT),
-            list(deps.local_models),
-        ),
+        # The Pooled engine's fields stay in the shape for the PWA, empty: that engine is
+        # retired.
+        flash_model=None,
         gufo_model=_served_id(
             engines.GUFO,
             await store.llm_local_engine_model(ctx, engines.GUFO),
             list(deps.local_models),
         ),
-        flash_models=await _engine_models(request, ctx, installed, engines.FLASH_NEXT),
+        flash_models=[],
         gufo_models=await _engine_models(request, ctx, installed, engines.GUFO),
     )
 

@@ -12,8 +12,10 @@ from jbrain.llm import engine as engines
 from jbrain.llm import kv_conversation, local_catalog
 from jbrain.llm.slot_roles import QWEN4_POOL
 
+pytestmark = pytest.mark.usefixtures("legacy_engines")
+
 NOW = datetime(2026, 12, 5, tzinfo=UTC)
-SERVED = "qwen4-35b-a3b"
+SERVED = "qwen4-35b-a3b-q8e"
 
 
 class FakeStore:
@@ -233,7 +235,7 @@ def test_disk_view_names_files_by_their_chat_and_role() -> None:
             },
             {
                 "kind": "prefix",
-                "model": "qwen4-35b-a3b",
+                "model": "qwen4-35b-a3b-q8e",
                 "engine": "flash-next",
                 "role": "scheduled",
                 "bytes": 1_000,
@@ -285,7 +287,7 @@ def test_disk_view_names_files_by_their_chat_and_role() -> None:
     assert retired.retired and retired.model == "gpt-oss-120b" and retired.engine == "Standard"
     assert scheduled.slot == 2 and scheduled.tools == 12 and scheduled.checkpoints
     assert scheduled.system_head == "You run the owner's plans."
-    assert scheduled.model == local_catalog.get("qwen4-35b-a3b").label  # type: ignore[union-attr]
+    assert scheduled.model == local_catalog.get("qwen4-35b-a3b-q8e").label  # type: ignore[union-attr]
 
 
 def test_a_tally_with_a_session_notes_it_as_each_slots_holder() -> None:

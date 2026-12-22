@@ -1,12 +1,13 @@
 """Curated catalog of self-hostable local models.
 
 The single source of truth for the OPT-IN local-hosting feature: it names the
-models we support running on-box (through the `local-llm` compose profile's
-llama-swap + llama.cpp Vulkan gateway), maps each to a `local:<model>` router
-spec, and records the provisioning facts the setup script needs to download the
-right GGUF weights. Tuned for an AMD Strix Halo class box (large unified memory,
-~256 GB/s bandwidth) where MoE / small-dense models with a small active-param
-set are the only ones that run at interactive speed.
+models we support running on-box (on the Gufo engine, the only one left — owner,
+2026-12-21), maps each to a `local:<model>` router spec, and records the
+provisioning facts the setup script needs to download the right GGUF weights.
+One entry, `qwen4-35b-a3b-q8e`, is a weights base that is never served. Tuned
+for an AMD Strix Halo class box (large unified memory, ~256 GB/s bandwidth)
+where MoE / small-dense models with a small active-param set are the only ones
+that run at interactive speed.
 
 Two consumers read this:
   - the app (jbrain.llm.providers) surfaces enabled models as settings choices;
@@ -707,201 +708,110 @@ class LocalModel:
         return self.native_context_window or self.context_window
 
 
-# Order is the order the settings screen and install prompt present them.
-CATALOG: tuple[LocalModel, ...] = (
-    LocalModel(
-        id="qwen3.5-0.8b",
-        label="Qwen3.5 0.8B · tiny",
-        served_model="qwen3.5-0.8b",
-        # Hybrid, and the card warns this tiny one is especially loop-prone — hence the high
-        # presence_penalty (2.0 non-thinking, 1.5 thinking) as the mitigation.
-        sampling=Sampling(temperature=1.0, top_p=1.0, top_k=20, min_p=0.0, presence_penalty=2.0),
-        sampling_thinking=Sampling(
-            temperature=1.0, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=1.5
-        ),
-        tiers=("low",),
-        supports_vision=False,
-        supports_tools=True,
-        recommended=False,
-        hf_repo="unsloth/Qwen3.5-0.8B-GGUF",
-        gguf_include="*Q8_0*.gguf",
-        mmproj_include=None,
-        quant="Q8_0",
-        # 8-bit of a 0.8B dense model — near-lossless at trivial cost. On this
-        # memory-bandwidth-bound box the Q4 savings (~0.3 GB) buy nothing, so the
-        # tiny model keeps its quality rather than shaving already-thin headroom.
-        size_gb=0.9,
-        # Measured 2026-08-23 on the box: 3.83 GiB resident after a real prefill at 32768,
-        # against 1.57 declared — the flat overhead constant was 2.3 GiB light on a model
-        # this small. 3.3 anchors the declaration at 4.33, +0.5 over the measurement.
-        runtime_overhead_gb=3.3,
-        note="Tiniest catalog model — a fast, cheap worker for side projects that "
-        "don't need to be smart (classification, extraction, short one-shots). "
-        "Newer generation than qwen3-30b: a hybrid reasoner whose thinking is a "
-        "chat-template toggle. Its level is set per task in LLM Settings (pick "
-        "'none' to run it as a snappy Instruct model, or a thinking level for the "
-        "extra depth). Loads instantly and co-resides beside anything.",
-        # A hybrid Qwen: emits <think> when thinking is on, so parse it onto the
-        # reasoning channel (deepseek) and drive the on/off via the hybrid toggle.
-        supports_reasoning=True,
-        reasoning_format="deepseek",
-        hybrid_thinking=True,
-        # Native 256k; serves the conservative gateway default like the other low-tier
-        # entries. Its KV cache is negligible at this size, so a big -c is cheap here.
-        native_context_window=262144,
-        kv_gb_per_128k=0.5,
-    ),
-    LocalModel(
-        id="qwen3.5-4b",
-        label="Qwen3.5 4B · small",
-        served_model="qwen3.5-4b",
-        # Hybrid: non-thinking temp 0.7 / top_p 0.8, thinking temp 1.0 / top_p 0.95; both keep
-        # presence_penalty 1.5 (Qwen3.5's anti-loop default), top_k 20.
-        sampling=Sampling(temperature=0.7, top_p=0.8, top_k=20, min_p=0.0, presence_penalty=1.5),
-        sampling_thinking=Sampling(
-            temperature=1.0, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=1.5
-        ),
-        tiers=("low",),
-        supports_vision=False,
-        supports_tools=True,
-        recommended=False,
-        hf_repo="unsloth/Qwen3.5-4B-GGUF",
-        gguf_include="*Q8_0*.gguf",
-        mmproj_include=None,
-        quant="Q8_0",
-        # 8-bit of a 4B dense model (~4.3 GB) — the step up from 0.8b when the tiny
-        # model is too weak but you still want an instant, low-footprint local worker.
-        size_gb=4.3,
-        # MEASURED 2026-09-22, which is what the 9.5 that used to sit here asked for. That
-        # number was floor-anchored to a load the runaway watchdog ABORTED on 2026-08-23 at
-        # 12.8 GiB GTT and still climbing — an aborted load measures the abort, not the
-        # model. A completed one now has: serving at 65536, with this as the only resident
-        # model, the WHOLE BOX reported 7.85 GiB of GTT (`debug-connect.sh metrics`,
-        # `gpu_mem.gtt_used_bytes`), against a 15.0 GiB declaration. The declaration was
-        # roughly double the truth and it cost a real eviction — the operator loaded this
-        # 4.3 GB model beside gpt-oss-120b and the coordinator threw the 120b out to make
-        # room that already existed. 3.5 puts the declaration at 8.4 GiB at this window:
-        # still ABOVE everything measured, because part of that 7.85 is the box's own
-        # baseline GTT and not this model at all. Left deliberately generous rather than
-        # tightened to the reading, since the reading has no no-model baseline subtracted
-        # from it; revisit with one.
-        runtime_overhead_gb=3.5,
-        note="Small dense model — noticeably smarter than qwen3.5-0.8b while still "
-        "loading instantly and co-residing beside anything. A solid low-tier daily "
-        "driver for local one-shots. A hybrid reasoner: set its thinking level per "
-        "task in LLM Settings ('none' runs it as a snappy Instruct model); tools on.",
-        # A hybrid Qwen: emits <think> when thinking is on, so parse it onto the
-        # reasoning channel (deepseek) and drive the on/off via the hybrid toggle.
-        supports_reasoning=True,
-        reasoning_format="deepseek",
-        hybrid_thinking=True,
-        # Native 256k; serves the conservative gateway default like the other low-tier
-        # entries. A dense 4B KV stays cheap here, so a big -c is affordable.
-        native_context_window=262144,
-        kv_gb_per_128k=1.2,
-    ),
-    LocalModel(
-        id="qwen3.8-flash-next",
-        label="Qwen3.8 Flash-Next · vision + reasoning (Pooled engine)",
-        served_model="qwen3.8-flash-next",
-        # Same Qwen3.8 hybrid sampling split as the 27B entries: non-thinking temp 0.7 / top_p
-        # 0.8 / presence_penalty 1.5; thinking temp 1.0 / top_p 0.95.
-        sampling=Sampling(temperature=0.7, top_p=0.8, top_k=20, min_p=0.0, presence_penalty=1.5),
-        sampling_thinking=Sampling(temperature=1.0, top_p=0.95, top_k=20, min_p=0.0),
-        tiers=("vision", "high"),
-        supports_vision=True,
-        supports_tools=True,
-        # Never pulled by a plain enable: ~88 GiB, and it only runs on its own engine.
-        recommended=False,
-        hf_repo="unsloth/Qwen3.8-Flash-Next-GGUF",
-        gguf_include="*UD-IQ4_XS*.gguf",
-        # Exact name, as on the 27B entries, so the BF16 projector beside it is not pulled.
-        mmproj_include="mmproj-F16.gguf",
-        image_min_tokens=2048,
-        supports_video=True,
-        quant="UD-IQ4_XS",
-        # GiB on disk (the catalog's unit): HF's 93.7 decimal GB of UD-IQ4_XS shards is 87.3
-        # GiB — the 60.4 GiB of weights plus the 26.8 GiB engram table in the plan's §3 — plus
-        # the 904 MB (0.84 GiB) F16 projector. Kept at the GiB sum so the install bar does not
-        # cap at 94% and read as a stall (the Nemotron note).
-        size_gb=88.1,
-        note="125B MoE (~6B active) + a 51B n-gram engram table, text + vision — a hybrid "
-        "reasoner meant to replace the gpt-oss-120b + Qwen3.8-27B pair on its own engine "
-        "(FLASH_NEXT_ENGINE_PLAN). Served from the separate Flash-Next container as one shared "
-        "512k-token pool across eleven floating slots (warm role prefixes and live "
-        "conversations); never co-resident with the standard gateway. ~88 GiB on disk; booked at "
-        "the measured ~74 GiB on the GPU plus up to ~10 GiB of host-side prompt checkpoints "
-        "(~84 GiB in all), and a load needs ~80 GiB free.",
-        supports_reasoning=True,
-        reasoning_format="deepseek",
-        hybrid_thinking=True,
-        thinking_effort_map=dict(QWEN38_EFFORT_LEVELS),
-        template_default_effort=QWEN38_TEMPLATE_DEFAULT_EFFORT,
-        # Verified live 2026-10-04 on the served template (`preserve_thinking` /
-        # `last_query_index`); the 27B entries are not set until theirs is shown to match.
-        preserves_reasoning=True,
-        # The longest single sequence: any slot may grow to `n_ctx_train` inside the pool. The
-        # served shape is `kv_pool`, which the window and slot overrides cannot change; each
-        # role's own limit is its pool cap (slot_roles).
-        context_window=262144,
-        native_context_window=262144,
-        kv_gb_per_128k=_FLASH_NEXT_KV_GB_PER_128K,
-        runtime_overhead_gb=_FLASH_NEXT_RUNTIME_OVERHEAD_GB,
-        recurrent=True,
-        # DERIVED (~0.11 GiB, the recurrent state a checkpoint copies), not measured — F2 check
-        # 4 replaces it. Booked rather than left at zero because the plan's resident budget
-        # (§3) counts it, and the count is pinned below so the measured-cost rule cannot hand
-        # this guess 16 per slot.
-        checkpoint_gb=0.11,
-        served_ctx_checkpoints=8,
-        # The image builds the sidecar patch in (F4); the store still proves it per save.
-        kv_restore_needs_patch=True,
-        engine=engines.FLASH_NEXT,
-        # Slots are floating prefix caches over one shared pool (§4a, WARM_SLOT_POOL_PLAN);
-        # `effective_slots` serves the pool's count whatever this says, so the two are kept
-        # equal.
-        default_slots=slot_roles.FLASH_NEXT_POOL.n_slots,
-        kv_pool=slot_roles.FLASH_NEXT_POOL,
-        file_backed_gb=_FLASH_NEXT_FILE_BACKED_GB,
-        extra_server_args=(
-            # Read the GPU weights with a buffered read rather than through the mapping. With
-            # `--lazy-mode on` the engram table below is STILL mapped (lazy tensors are mmapped
-            # whatever the load mode, prefetch 0), so it stays file-backed; only the ~60 GiB
-            # bound for Vulkan changes path. `mmap` MAP_POPULATEs those shards into page cache
-            # before uploading, which is what drove a 1M-pool load under the guard's 6 GB host
-            # floor twice. MEASURED 2026-10-03 at 512k: `none` loaded in 27 s (mmap 41), the
-            # read's cache peaked at 52 GiB and fell back to ~18, steady host free 25.8 GB
-            # against mmap's 16.5. What the read leaves in cache is unmapped and dropped by
-            # range during the load (local_weights.drop_weights_page_cache_except_mapped).
-            # The old note here — "`--no-mmap` exhausted RAM in the published runs" — predates
-            # lazy mode, which is what keeps the engram out of that read. Catalog flags
-            # supersede the shared command's `--no-mmap` (llama_swap_config), so this is the
-            # ONLY load-mode flag on the line. `dio` would fall back to buffered on Vulkan's
-            # pinned staging, so it buys nothing over `none`.
-            "--load-mode",
-            "none",
-            # The 26.8 GiB engram tensor exceeds Vulkan's 4 GiB binding limit; GPU placement
-            # aborted in the published runs. Pin it to CPU, paged in from the mapping. The
-            # page-cache drop reads this rule to know which byte ranges to leave
-            # (`cpu_mapped_tensor_patterns`).
-            "-ot",
-            "per_layer_token_embd=CPU",
-            "--lazy-mode",
-            "on",
-            # q8_0 KV — `_FLASH_NEXT_KV_GB_PER_128K` MOVES WITH THIS. `-fa` is served
-            # unconditionally, which a quantized cache requires.
-            "-ctk",
-            "q8_0",
-            "-ctv",
-            "q8_0",
-            # Server-wide video sampling rate. Two frames merge into one image's tokens, so
-            # the engine's default 4 fps costs >= 4k tokens per second of clip and a minute
-            # fits no slot; at 1 fps a 60 s clip is ~30 pairs. Rendered from the same
-            # constant the slot charge uses so the two cannot drift; NATIVE_VIDEO_PLAN V0's
-            # on-box measurement confirms or moves it.
-            "--video-fps",
-            f"{slot_roles.VIDEO_FPS:g}",
-        ),
+# The Pooled engine's Flash-Next entry (llama.cpp UD-IQ4_XS), retired from CATALOG with that
+# engine (owner, 2026-12-21, Gufo-only) and kept here, unlisted, because the entries below are
+# derived from it: `_qwen4` copies its serving fields and the Gufo Flash-Next build its sampling.
+_FLASH_NEXT_TEMPLATE = LocalModel(
+    id="qwen3.8-flash-next",
+    label="Qwen3.8 Flash-Next · vision + reasoning (Pooled engine)",
+    served_model="qwen3.8-flash-next",
+    # Same Qwen3.8 hybrid sampling split as the 27B entries: non-thinking temp 0.7 / top_p
+    # 0.8 / presence_penalty 1.5; thinking temp 1.0 / top_p 0.95.
+    sampling=Sampling(temperature=0.7, top_p=0.8, top_k=20, min_p=0.0, presence_penalty=1.5),
+    sampling_thinking=Sampling(temperature=1.0, top_p=0.95, top_k=20, min_p=0.0),
+    tiers=("vision", "high"),
+    supports_vision=True,
+    supports_tools=True,
+    # Never pulled by a plain enable: ~88 GiB, and it only runs on its own engine.
+    recommended=False,
+    hf_repo="unsloth/Qwen3.8-Flash-Next-GGUF",
+    gguf_include="*UD-IQ4_XS*.gguf",
+    # Exact name, as on the 27B entries, so the BF16 projector beside it is not pulled.
+    mmproj_include="mmproj-F16.gguf",
+    image_min_tokens=2048,
+    supports_video=True,
+    quant="UD-IQ4_XS",
+    # GiB on disk (the catalog's unit): HF's 93.7 decimal GB of UD-IQ4_XS shards is 87.3
+    # GiB — the 60.4 GiB of weights plus the 26.8 GiB engram table in the plan's §3 — plus
+    # the 904 MB (0.84 GiB) F16 projector. Kept at the GiB sum so the install bar does not
+    # cap at 94% and read as a stall (the Nemotron note).
+    size_gb=88.1,
+    note="125B MoE (~6B active) + a 51B n-gram engram table, text + vision — a hybrid "
+    "reasoner meant to replace the gpt-oss-120b + Qwen3.8-27B pair on its own engine "
+    "(FLASH_NEXT_ENGINE_PLAN). Served from the separate Flash-Next container as one shared "
+    "512k-token pool across eleven floating slots (warm role prefixes and live "
+    "conversations); never co-resident with the standard gateway. ~88 GiB on disk; booked at "
+    "the measured ~74 GiB on the GPU plus up to ~10 GiB of host-side prompt checkpoints "
+    "(~84 GiB in all), and a load needs ~80 GiB free.",
+    supports_reasoning=True,
+    reasoning_format="deepseek",
+    hybrid_thinking=True,
+    thinking_effort_map=dict(QWEN38_EFFORT_LEVELS),
+    template_default_effort=QWEN38_TEMPLATE_DEFAULT_EFFORT,
+    # Verified live 2026-10-04 on the served template (`preserve_thinking` /
+    # `last_query_index`); the 27B entries are not set until theirs is shown to match.
+    preserves_reasoning=True,
+    # The longest single sequence: any slot may grow to `n_ctx_train` inside the pool. The
+    # served shape is `kv_pool`, which the window and slot overrides cannot change; each
+    # role's own limit is its pool cap (slot_roles).
+    context_window=262144,
+    native_context_window=262144,
+    kv_gb_per_128k=_FLASH_NEXT_KV_GB_PER_128K,
+    runtime_overhead_gb=_FLASH_NEXT_RUNTIME_OVERHEAD_GB,
+    recurrent=True,
+    # DERIVED (~0.11 GiB, the recurrent state a checkpoint copies), not measured — F2 check
+    # 4 replaces it. Booked rather than left at zero because the plan's resident budget
+    # (§3) counts it, and the count is pinned below so the measured-cost rule cannot hand
+    # this guess 16 per slot.
+    checkpoint_gb=0.11,
+    served_ctx_checkpoints=8,
+    # The image builds the sidecar patch in (F4); the store still proves it per save.
+    kv_restore_needs_patch=True,
+    engine=engines.FLASH_NEXT,
+    # Slots are floating prefix caches over one shared pool (§4a, WARM_SLOT_POOL_PLAN);
+    # `effective_slots` serves the pool's count whatever this says, so the two are kept
+    # equal.
+    default_slots=slot_roles.FLASH_NEXT_POOL.n_slots,
+    kv_pool=slot_roles.FLASH_NEXT_POOL,
+    file_backed_gb=_FLASH_NEXT_FILE_BACKED_GB,
+    extra_server_args=(
+        # Read the GPU weights with a buffered read rather than through the mapping. With
+        # `--lazy-mode on` the engram table below is STILL mapped (lazy tensors are mmapped
+        # whatever the load mode, prefetch 0), so it stays file-backed; only the ~60 GiB
+        # bound for Vulkan changes path. `mmap` MAP_POPULATEs those shards into page cache
+        # before uploading, which is what drove a 1M-pool load under the guard's 6 GB host
+        # floor twice. MEASURED 2026-10-03 at 512k: `none` loaded in 27 s (mmap 41), the
+        # read's cache peaked at 52 GiB and fell back to ~18, steady host free 25.8 GB
+        # against mmap's 16.5. What the read leaves in cache is unmapped and dropped by
+        # range during the load (local_weights.drop_weights_page_cache_except_mapped).
+        # The old note here — "`--no-mmap` exhausted RAM in the published runs" — predates
+        # lazy mode, which is what keeps the engram out of that read. Catalog flags
+        # supersede the shared command's `--no-mmap` (llama_swap_config), so this is the
+        # ONLY load-mode flag on the line. `dio` would fall back to buffered on Vulkan's
+        # pinned staging, so it buys nothing over `none`.
+        "--load-mode",
+        "none",
+        # The 26.8 GiB engram tensor exceeds Vulkan's 4 GiB binding limit; GPU placement
+        # aborted in the published runs. Pin it to CPU, paged in from the mapping. The
+        # page-cache drop reads this rule to know which byte ranges to leave
+        # (`cpu_mapped_tensor_patterns`).
+        "-ot",
+        "per_layer_token_embd=CPU",
+        "--lazy-mode",
+        "on",
+        # q8_0 KV — `_FLASH_NEXT_KV_GB_PER_128K` MOVES WITH THIS. `-fa` is served
+        # unconditionally, which a quantized cache requires.
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
+        # Server-wide video sampling rate. Two frames merge into one image's tokens, so
+        # the engine's default 4 fps costs >= 4k tokens per second of clip and a minute
+        # fits no slot; at 1 fps a 60 s clip is ~30 pairs. Rendered from the same
+        # constant the slot charge uses so the two cannot drift; NATIVE_VIDEO_PLAN V0's
+        # on-box measurement confirms or moves it.
+        "--video-fps",
+        f"{slot_roles.VIDEO_FPS:g}",
     ),
 )
 
@@ -944,9 +854,8 @@ def _qwen4(
     ple_include: str | None = None,
     variant: str = "",
 ) -> LocalModel:
-    flash_next = _BY_ID_PRE[FLASH_NEXT_ID]
     return dataclasses.replace(
-        flash_next,
+        _FLASH_NEXT_TEMPLATE,
         id=model_id,
         label=label,
         served_model=model_id,
@@ -984,40 +893,27 @@ def _qwen4(
     )
 
 
-FLASH_NEXT_ID = "qwen3.8-flash-next"
-_BY_ID_PRE = {m.id: m for m in CATALOG}
-CATALOG = CATALOG + (
-    # GiB, the catalog's unit: shard 1 24.72 GB + the IQ4_NL engram 11.52 GB + the 0.90 GB
-    # projector = 37.14 GB = 34.6 GiB. The engram is 10.73 GiB of it.
-    _qwen4(
-        model_id="qwen4-35b-a3b",
-        label="Qwen4 35B-A3B · vision + reasoning (Pooled engine)",
-        quant="UD-Q4_K_XL",
-        size_gb=34.6,
-        engram_gb=10.73,
-        note="35B MoE (~3B active) + a 20B n-gram engram table, text + vision — Flash-Next's "
-        "smaller sibling (Dec 2026), served on the Pooled engine in place of Flash-Next, on the "
-        "same roles over fourteen slots and a 2M-token pool. ~35 GiB on disk; about "
-        "two-thirds Flash-Next's memory, estimated until it has served on the box.",
-    ),
-    # The same Q4 weights with the Q8_0 engram table in place of the shipped IQ4_NL one
-    # (owner, 2026-12-05): Unsloth measures mean KLD 0.0375 -> 0.0352 on UD-Q4_K_XL, ~6%, and
-    # BF16 no better than Q8_0. The table is served memory-mapped from the SSD, so it costs
-    # page cache for the rows text actually touches, not GPU memory. Its own entry (and folder)
-    # because the two differ in files; shard 2 (the IQ4_NL table) is never downloaded.
+# Order is the order the settings screen and install prompt present them.
+CATALOG: tuple[LocalModel, ...] = (
+    # The Q4 weights with the Q8_0 engram table in place of the shipped IQ4_NL one (owner,
+    # 2026-12-05): Unsloth measures mean KLD 0.0375 -> 0.0352 on UD-Q4_K_XL, ~6%, and BF16 no
+    # better than Q8_0. A WEIGHTS BASE now, never served: its Pooled engine is retired (owner,
+    # 2026-12-21, Gufo-only), and Gufo's Qwen4 Q4 entry reads shard 1 and this Q8_0 engram from
+    # its folder (`weights_from`). It keeps `engine=FLASH_NEXT`, an engine that never runs, so
+    # every engine-filtered reader skips it; the on-box models list leaves it out, and
+    # `with_bases` / `linked_bases` install and keep it with the Gufo entry.
     # GiB: shard 1 24.72 GB + the Q8_0 engram 21.76 GB + the 0.90 GB projector = 47.38 GB.
     _qwen4(
         model_id="qwen4-35b-a3b-q8e",
-        label="Qwen4 35B-A3B · Q8 engram · vision + reasoning (Pooled engine)",
+        label="Qwen4 35B-A3B · Q8 engram weights (read by Gufo's Qwen4)",
         quant="UD-Q4_K_XL",
         variant="Q8 engram",
         size_gb=44.1,
         engram_gb=20.27,
         gguf_include="*UD-Q4_K_XL*-00001-of-00002.gguf",
         ple_include="*engram-Q8_0.gguf_file",
-        note="Qwen4 35B-A3B Q4 with the Q8_0 engram table swapped in (llama.cpp --ple), "
-        "~6% lower KL divergence than the shipped table. Same GPU memory; the larger table "
-        "is read from the SSD as needed. ~44 GiB on disk.",
+        note="The Qwen4 35B-A3B Q4 shard and Q8_0 engram table that Gufo's Qwen4 (Q8 engram) "
+        "reads. Not served on its own; installed and removed with that model. ~44 GiB on disk.",
     ),
 )
 
@@ -1185,7 +1081,6 @@ _GUFO_FLASH_NEXT_SIZE_GB = 107.13
 # shard 4), read from the file: ~80.3 GiB stays resident.
 _GUFO_FLASH_NEXT_FILE_BACKED_GB = 26.82
 GUFO_FLASH_NEXT_ID = "qwen3.8-flash-next-gufo"
-_FLASH_NEXT = next(m for m in CATALOG if m.id == "qwen3.8-flash-next")
 _GUFO_FLASH_NEXT = dataclasses.replace(
     _GUFO_QWEN4,
     id=GUFO_FLASH_NEXT_ID,
@@ -1193,8 +1088,8 @@ _GUFO_FLASH_NEXT = dataclasses.replace(
     # Its disk tier waits on the owner: the Qwen4 entry's prefix store is what he asked for.
     cache_disk_gb=0.0,
     served_model=GUFO_FLASH_NEXT_ID,
-    sampling=_FLASH_NEXT.sampling,
-    sampling_thinking=_FLASH_NEXT.sampling_thinking,
+    sampling=_FLASH_NEXT_TEMPLATE.sampling,
+    sampling_thinking=_FLASH_NEXT_TEMPLATE.sampling_thinking,
     hf_repo="unsloth/Qwen3.8-Flash-Next-GGUF",
     hf_revision=_FLASH_NEXT_GUFO_REVISION,
     gguf_include="*UD-Q4_K_XL*.gguf",
@@ -1270,6 +1165,9 @@ _BY_ID = {m.id: m for m in CATALOG}
 # #10). Listing it is what actually reclaims the disk on the next update.
 # The Dec 2026 cut (owner, 2026-12-05): the box runs the Pooled engine for everything, so
 # every standard-engine model but the two small Qwen3.5s went.
+# Gufo-only (owner, 2026-12-21): the standard gateway and the Pooled engine are retired, so their
+# last models go — the two small Qwen3.5s (standard), Flash-Next's llama.cpp IQ4_XS build and
+# the plain Qwen4 Q4 (Pooled). `qwen4-35b-a3b-q8e` stays: it is the Gufo Qwen4's weights base.
 RETIRED_IDS: tuple[str, ...] = (
     "qwen3.6-27b",
     "qwen3.6-27b-q4",
@@ -1290,6 +1188,10 @@ RETIRED_IDS: tuple[str, ...] = (
     "nemotron-3-super-120b",
     "qwen3.5-122b-a10b-mtp",
     "qwen3-next-80b-a3b",
+    "qwen3.5-0.8b",
+    "qwen3.5-4b",
+    "qwen3.8-flash-next",
+    "qwen4-35b-a3b",
 )
 
 # Served-model names that emit reasoning + honor `reasoning_effort`. The router
@@ -1989,6 +1891,13 @@ def own_size_gb(model: LocalModel) -> float:
     return model.own_size_gb or model.size_gb
 
 
+def listed(model: LocalModel) -> bool:
+    """Whether the owner sees `model` as a model of its own: only entries a selectable engine
+    serves. A weights base whose engine is retired (`qwen4-35b-a3b-q8e`) is installed and removed
+    with the entries that read it (`with_bases`), never on its own."""
+    return engines.parse(model.engine) in engines.SELECTABLE
+
+
 def selected(ids: Sequence[str]) -> tuple[LocalModel, ...]:
     """Catalog entries for the given ids, in catalog order; unknown ids dropped."""
     wanted = set(ids)
@@ -1998,7 +1907,7 @@ def selected(ids: Sequence[str]) -> tuple[LocalModel, ...]:
 def jcode_models(
     local_llm_enabled: bool,
     local_models: Sequence[str],
-    engine: engines.Engine = engines.STANDARD,
+    engine: engines.Engine = engines.DEFAULT_ENGINE,
 ) -> tuple[LocalModel, ...]:
     """Installed, tool-capable local models — the set code mode (jcode) can run, in catalog
     order. The single source of truth for three consumers that must agree: the jcode model
@@ -2037,7 +1946,7 @@ def _engine_roster(
 def growbot_models(
     local_llm_enabled: bool,
     local_models: Sequence[str],
-    engine: engines.Engine = engines.STANDARD,
+    engine: engines.Engine = engines.DEFAULT_ENGINE,
 ) -> tuple[LocalModel, ...]:
     """Installed local models of `engine` — the set the GrowBot creature may think on, and the
     allow-list of its proxy (api.growbot_llm). A chat with no tools, so unlike `jcode_models`

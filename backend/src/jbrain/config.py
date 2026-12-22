@@ -1,8 +1,9 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Code mode's shipped executor/planner, and the fallback when a stored pick or the box's
-# JCODE_MODEL names a model a catalog cut retired (local_catalog.live_pick).
-JCODE_DEFAULT_MODEL = "qwen3.5-4b"
+# JCODE_MODEL names a model a catalog cut retired (local_catalog.live_pick). Gufo's Qwen4 (Q8
+# engram), `local_catalog.GUFO_QWEN4_ID`: Gufo is the only engine left (owner, 2026-12-21).
+JCODE_DEFAULT_MODEL = "qwen4-35b-a3b-q8e-gufo"
 
 
 class Settings(BaseSettings):
@@ -591,8 +592,7 @@ class Settings(BaseSettings):
     # card. The api resolves the stored override (Settings → LLM), the "same" sentinel
     # (single-model: planner == executor, no separate pin), or this default, and passes
     # the served name per session as JCODE_GROK_PLAN_MODEL — grok-config.sh omits the pin
-    # when it's empty. The standard engine keeps only the small Qwen3.5s now, so both
-    # default to the 4B; the Pooled engine routes code mode to its own model either way.
+    # when it's empty. Both default to Gufo's Qwen4, the engine's own model.
     jcode_planner_model: str = JCODE_DEFAULT_MODEL
     # Host-mode web preview (docs/archive/JCODE_PREVIEW_HOST_PLAN.md): the zone previews hang
     # under, so a session is reachable at https://<slug>-preview.<jcode_preview_base_host>.

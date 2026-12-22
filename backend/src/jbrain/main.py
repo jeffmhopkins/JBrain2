@@ -525,7 +525,7 @@ def _start_coder_tasks(
         return await store.coder_settings(SYSTEM_CTX)
 
     async def engine() -> engine_mod.Engine:
-        return await active.get() if active is not None else engine_mod.STANDARD
+        return await active.get() if active is not None else engine_mod.DEFAULT_ENGINE
 
     async def code_hosts() -> tuple[str, ...]:
         return await store.coder_code_hosts(SYSTEM_CTX)
