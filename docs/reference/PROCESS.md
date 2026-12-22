@@ -1,6 +1,6 @@
 # JBrain2 — Multi-wave execution process
 
-> **Status:** Living · **Last verified:** 2026-10-17
+> **Status:** Living · **Last verified:** 2026-12-22
 
 The **binding process** for building a phased plan (e.g. `docs/archive/WORKFLOW_ENGINE_PLAN.md`)
 once its waves are defined. It governs *how* the work is sequenced, reviewed, and
@@ -80,7 +80,15 @@ merging no longer waits 10 minutes for its comment. Instead:
   branch right before merging, then let CI run on that head. Two PRs can each pass alone
   and still break main together: on 2026-10-12 two migrations both numbered `0236` merged
   minutes apart, main had two alembic heads, and every deploy failed until a renumber
-  landed.
+  landed. It happened again on 2026-12-22, twice in one day (two 0340s, then two 0344s),
+  because CI takes about 15 minutes and both PRs ran against the main they saw. So a PR
+  that adds or changes a migration merges through
+  `python3 scripts/premerge-migrations.py --merge <PR>`: it fetches main as it is that
+  second, lays the branch's migration files over it, refuses a revision two files claim or
+  a second head, and only then squash-merges, pinned to the head it checked. When it
+  refuses, renumber the branch's migration onto main's head by changing its `revision`
+  and `down_revision` and keeping its filename (CI refuses a deleted revision file), push,
+  and let CI run again.
 - **Read the PR's comments and reviews anyway.** If anyone (a person, a bot, the old
   reviewer if it still runs) leaves a finding on your PR, it is yours to fix there.
 

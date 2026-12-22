@@ -33,7 +33,10 @@ they disagree the code and docs here are fixed to match it.
 4. Comments explain why, not what. Lean density. No commented-out code.
 5. Tests land in the same PR as the code: 80% backend coverage gate,
    security paths at 100%, real Postgres via testcontainers, LLM calls faked.
-6. Conventional Commits; branch + PR always; CI green before merge.
+6. Conventional Commits; branch + PR always; CI green before merge. A PR that adds or
+   changes a migration merges through `python3 scripts/premerge-migrations.py --merge <PR>`,
+   which checks it against main as it is that second (two PRs, each green alone, keep
+   landing the same revision number; `docs/reference/PROCESS.md` "Review").
 7. The wiki is machine-written only; humans correct it via correction notes,
    never direct edits.
 8. `scripts/dev-setup.sh` bootstraps the dev environment (it auto-runs at

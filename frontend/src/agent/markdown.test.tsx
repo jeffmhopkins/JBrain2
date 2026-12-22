@@ -18,6 +18,8 @@ describe("Markdown", () => {
     const { container } = render(<Markdown text="see [docs](https://example.com)" />);
     const short = container.querySelector(".md-link-short") as HTMLElement;
     expect(short.textContent).toBe("docs");
+    // Not link-blue: the collapsed form takes the prose's color, so it carries no `.md-link`.
+    expect(short.classList.contains("md-link")).toBe(false);
     expect(container.querySelector("a")).toBeNull();
     fireEvent.click(short);
     const a = container.querySelector("a.md-link") as HTMLAnchorElement;
