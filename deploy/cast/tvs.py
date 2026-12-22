@@ -22,6 +22,7 @@ import socket
 import threading
 import time
 import uuid as uuidlib
+from collections import deque
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -50,11 +51,15 @@ YOUTUBE_POLL_S = 30
 YOUTUBE_GRACE_S = 90
 #: How long the YouTube app may take to open, from off included.
 YOUTUBE_LAUNCH_S = 45
-#: When a frame or clip that never loaded is sent again. Measured 2026-12-22: a cast that
-#: woke a Philips set from off lost its connection as the receiver opened, and the media
-#: never arrived; the receiver then sat open with nothing in it, reading busy, and refused
-#: every cast until somebody used the remote.
-RESEND_AFTER_S = 8
+#: When a frame or clip that never loaded is sent again. Measured 2026-12-22: a cast
+#: that woke a Philips set from off lost its connection as the receiver opened, and the
+#: media never arrived; the receiver then sat open with nothing in it, reading busy,
+#: and refused every cast until somebody used the remote. A load that worked read
+#: BUFFERING within 3 s of the cast, from off included.
+RESEND_AFTER_S = 12
+#: Our own frames and clips recently cast to a TV: media in the receiver that is none
+#: of these is somebody else's.
+OURS_KEPT = 8
 
 
 @dataclass
@@ -71,6 +76,11 @@ class Tv:
     #: Held from the gate's check to the cast being up, and over a quit: a YouTube
     #: launch takes seconds, and a second cast must not slip in while it does.
     lock: threading.RLock = field(default_factory=threading.RLock)
+    #: What this box recently cast here, and whether anybody else's media has shown up
+    #: in the receiver since our last cast: a receiver with foreign media is never ours
+    #: to resend over or close, even in the moment its status reads empty between loads.
+    ours: deque[str] = field(default_factory=lambda: deque(maxlen=OURS_KEPT))
+    foreign: bool = False
 
 
 def local_address_for(host: str) -> str:
@@ -89,6 +99,8 @@ class _Listen(CastStatusListener, MediaStatusListener, ConnectionStatusListener)
         self._on_change()
 
     def new_media_status(self, status: MediaStatus) -> None:
+        if status.content_id and status.content_id not in self._tv.ours:
+            self._tv.foreign = True
         self._on_change()
 
     def load_media_failed(self, queue_item_id: int, error_code: int) -> None:
@@ -343,6 +355,8 @@ class Fleet:
             cast_id=cast_id,
         )
         tv.casting = (cast_id, content, app_id)
+        tv.ours.append(content)
+        tv.foreign = False
         try:
             start()
         except Exception as exc:
@@ -426,9 +440,12 @@ class Fleet:
             )
 
     def _empty_receiver(self, tv: Tv, cast_id: str) -> bool:
-        """The receiver this cast opened is still up with nothing of anybody's in it: no
-        media loaded, or none playing or paused. Someone's own photo or video would be."""
+        """The receiver this cast opened is still up with nothing of anybody's in it:
+        our media not loaded, nothing playing or paused, and nobody else's seen
+        since."""
         casting = tv.casting
+        if tv.foreign:
+            return False
         if casting is None or casting[0] != cast_id or casting[2] != APP_MEDIA_RECEIVER:
             return False
         if reading(tv).app_id != APP_MEDIA_RECEIVER:

@@ -16,7 +16,7 @@ id alone): the TV's own YouTube app plays it, live streams included, launched th
 PyChromecast's `YouTubeController` and YouTube's lounge API, so this sidecar reaches youtube.com.
 Each is quit when its time is up, or on `POST /tvs/<id>/stop`, but only while it is still ours
 on the screen. A frame or clip that never loaded (measured 2026-12-22: a cast that woke a
-set from off lost its connection as the receiver opened) is sent again once, 8 s in, and a
+set from off lost its connection as the receiver opened) is sent again once, 12 s in, and a
 receiver our cast left open with nothing in it is closed at the end rather than left reading
 busy. An update (`"replace": true` on `/cast`, `replace=1` on `/play`) is
 let past the busy gate only while the screen still shows our own cast, and takes its place.

@@ -963,3 +963,35 @@ def test_somebody_elses_photo_on_the_receiver_is_never_resent_over_or_closed(
     fleet, cc = _ended(monkeypatch, theirs, theirs)
     assert len(cc.played) == 1 and cc.quits == 0
     assert "notice_left" in _events(fleet)
+
+
+def test_a_receiver_somebody_else_loaded_is_never_ours_to_empty(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Their media showed up after our cast, then the status read empty for a moment
+    (a reconnect, or their next load): still theirs."""
+
+    def theirs_then_blank(cc: Any) -> None:
+        tv = cc.tv
+        cc.media_controller.status.content_id = "http://phone/cat.jpg"
+        tvs._Listen(lambda: None, tv).new_media_status(cc.media_controller.status)
+        _lost(cc)
+
+    timers: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        tvs.threading, "Thread", lambda **kw: timers.append(kw) or SimpleThread()
+    )
+    fleet, cc = _fleet_with_tv()
+    cc.tv = fleet._get(TV)
+    fleet.cast(TV, "http://x/1.png", 30, "One")
+    # Our own media's status is not somebody else's.
+    tvs._Listen(lambda: None, cc.tv).new_media_status(cc.media_controller.status)
+    assert cc.tv.foreign is False
+    looks = iter([theirs_then_blank, _lost])
+    monkeypatch.setattr(tvs.time, "sleep", lambda _s: next(looks)(cc))
+    timers[0]["target"](*timers[0]["args"])
+    assert len(cc.played) == 1 and cc.quits == 0
+    # Our next cast starts the watch afresh.
+    fleet._get(TV).cc.status.app_id = None
+    fleet.cast(TV, "http://x/2.png", 30, "Two")
+    assert cc.tv.foreign is False
