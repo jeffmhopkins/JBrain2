@@ -31,6 +31,13 @@ pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 _DEFAULT = object()  # "argument not given", distinct from an explicit None
 
 
+@pytest.fixture(autouse=True)
+def _owner_not_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`gufo_cache` keeps "the owner just sent a message" as a module global, which a chat test
+    run earlier on the same worker leaves set; every test here starts with no one waiting."""
+    monkeypatch.setattr(gufo_cache, "_waiting_at", float("-inf"))
+
+
 class _FakeGateway:
     def __init__(
         self,

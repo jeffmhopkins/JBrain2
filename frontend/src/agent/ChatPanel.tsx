@@ -4,8 +4,9 @@
 // Sub agents lists the helpers and builders this chat started. Every control here saves at once
 // through the same calls the Chats rail makes, so the two never disagree.
 
-import { type ReactNode, useContext, useState } from "react";
-import { ArtifactsPanel } from "./ArtifactsPanel";
+import { type ReactNode, useContext, useRef, useState } from "react";
+import { api } from "../api/client";
+import { ArtifactsPanel, canKeep } from "./ArtifactsPanel";
 import { ChatShareSheet } from "./ChatShareSheet";
 import { type PastChats, PastChatsContext, SearchableSwitch } from "./PastChats";
 import { ScopeSheet, agentById, scopeKind } from "./SessionsPanel";
@@ -208,6 +209,9 @@ function ChatSettings({
   const [scoping, setScoping] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // How many of its artifacts are tagged Keep, read as Delete arms: they go to the Kept shelf.
+  const [keeping, setKeeping] = useState<number | null>(null);
+  const keepAsk = useRef(0);
   const agent = agentById(chat.agent);
   const scope = scopeKind(chat.domain_scopes);
   const turns = chat.turn_count ?? fb.sessions.find((s) => s.id === chat.id)?.turn_count;
@@ -407,6 +411,16 @@ function ChatSettings({
           onClick={() => {
             if (!confirmDelete) {
               setConfirmDelete(true);
+              setKeeping(null);
+              const ask = ++keepAsk.current;
+              api
+                .listArtifactLabels(chat.id)
+                .then((ls) => ls.filter((l) => l.kept && canKeep(l.key)).length)
+                // Unread, the note says how Keep works rather than guess a count.
+                .catch(() => 0)
+                .then((n) => {
+                  if (ask === keepAsk.current) setKeeping(n);
+                });
               return;
             }
             onClose();
@@ -416,6 +430,13 @@ function ChatSettings({
           {confirmDelete ? "Tap again to delete" : "Delete chat"}
         </button>
       </div>
+      {confirmDelete && keeping !== null && (
+        <p className="cp-delete-note">
+          {keeping > 0
+            ? `${keeping} kept ${keeping === 1 ? "artifact moves" : "artifacts move"} to Kept.`
+            : "Tag an artifact 📌 Keep first to save it past this chat."}
+        </p>
+      )}
 
       {scoping && (
         <ScopeSheet

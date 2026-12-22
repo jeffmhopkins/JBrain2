@@ -57,6 +57,7 @@ from jbrain.agent.jmolt_night import (
 )
 from jbrain.agent.jmolt_sweep import JmoltSweep, run_jmolt_sweep_loop
 from jbrain.agent.jstreamtools import build_jstream_handlers
+from jbrain.agent.kept_artifacts import KeptArtifactRepo
 from jbrain.agent.loop import ToolHandler
 from jbrain.agent.media_results import MediaResults
 from jbrain.agent.memory import MemoryRepo, MemoryService
@@ -217,6 +218,7 @@ from jbrain.api import gmail_settings as gmail_settings_api
 from jbrain.api import image_settings as image_settings_api
 from jbrain.api import jcontrol as jcontrol_api
 from jbrain.api import jpanel as jpanel_api
+from jbrain.api import kept as kept_api
 from jbrain.api import lists as lists_api
 from jbrain.api import llm_settings as llm_settings_api
 from jbrain.api import minecraft as minecraft_api
@@ -2084,6 +2086,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             frozenset(spec.name for spec in ACTION_SPECS),
         )
         app.state.agent_transcript = AgentTranscript(maker, app.state.turn_attachments)
+        # The Kept shelf: a kept artifact is copied out before its chat is deleted.
+        app.state.kept_artifacts = KeptArtifactRepo(
+            maker,
+            app.state.agent_sessions,
+            app.state.artifact_labels,
+            app.state.agent_transcript,
+            app.state.turn_attachments,
+        )
         # Tasks: saved prompts that spawn an agent session on a schedule or on demand.
         # The runner reuses the same session/run/transcript stack /chat does, headless;
         # the scheduler loop (below) is the web-process driver (that's where the agent
@@ -2405,7 +2415,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     await store.forget_conversation(session_id)
 
         chat_retention_task = asyncio.create_task(
-            chat_retention_loop(app.state.agent_sessions, SYSTEM_CTX, _forget_chat_cache)
+            chat_retention_loop(
+                app.state.agent_sessions,
+                SYSTEM_CTX,
+                _forget_chat_cache,
+                getattr(app.state, "kept_artifacts", None),
+            )
         )
         # The tool-use review (docs/reference/TOOL_USE_REVIEW.md) runs as workflow actions in
         # the worker; the web process keeps its repo for the debug reads and announces each
@@ -2895,6 +2910,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sessions.router, prefix="/api")
     app.include_router(chat_search_api.sessions_router, prefix="/api")
     app.include_router(chat_search_api.router, prefix="/api")
+    app.include_router(kept_api.router, prefix="/api")
     app.include_router(chat_relays_api.router, prefix="/api")
     app.include_router(settings_api.router, prefix="/api")
     app.include_router(gmail_settings_api.router, prefix="/api")

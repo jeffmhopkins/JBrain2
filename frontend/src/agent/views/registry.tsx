@@ -28,6 +28,7 @@ import {
   chatAttachmentUrl,
   generatedImageSourceUrl,
   generatedImageUrl,
+  keptFileUrl,
 } from "../../api/client";
 import { TakeControlButton } from "../../coder/JervDesktopSheet";
 import { AudioTranscript, transcriptWords } from "../../components/AudioTranscript";
@@ -1142,7 +1143,11 @@ function videoFrames(value: unknown, thumbUrl: ((thumbId: string) => string) | n
  * the timeline (the #9 exception). No URL rides the payload. */
 function VideoAnalysisView({ data }: ViewProps): ReactNode {
   const attachmentId = String(data.attachment_id ?? "");
-  const source = data.source === "note" ? "note" : data.source === "stream" ? "stream" : "chat";
+  const source =
+    data.source === "note" || data.source === "stream" || data.source === "kept"
+      ? data.source
+      : "chat";
+  // A kept video (its chat deleted) plays from the Kept shelf's own copy, with no thumbs.
   // A stream (analyze_stream) has no playable local attachment and no served thumbnail
   // route — the card drops the <video> (embedding the YouTube player instead when the
   // source is YouTube) and renders frames from their inline thumb. A note/chat
@@ -1151,9 +1156,11 @@ function VideoAnalysisView({ data }: ViewProps): ReactNode {
   const videoUrl =
     source === "stream"
       ? undefined
-      : source === "note"
-        ? attachmentUrl(attachmentId)
-        : chatAttachmentUrl(attachmentId);
+      : source === "kept"
+        ? keptFileUrl(String(data.kept_id ?? ""))
+        : source === "note"
+          ? attachmentUrl(attachmentId)
+          : chatAttachmentUrl(attachmentId);
   const youtubeId =
     source === "stream" && typeof data.youtube_id === "string" && data.youtube_id
       ? data.youtube_id

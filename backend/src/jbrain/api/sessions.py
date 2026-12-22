@@ -31,6 +31,7 @@ from jbrain.agent.artifact_labels import (
     LabelConflict,
     load_crew,
 )
+from jbrain.agent.kept_artifacts import can_keep
 from jbrain.agent.remindertools import Reminder, ReminderRepo
 from jbrain.agent.session import (
     AgentSessionInfo,
@@ -309,7 +310,17 @@ async def delete_session(request: Request, principal: PrincipalDep, session_id: 
     state the disk prompt cache saved for it (FLASH_NEXT F4c)."""
     ctx = ctx_for(principal)
     before = await get_agent_sessions(request).get(ctx, session_id)
-    await get_agent_sessions(request).delete(ctx, session_id)
+    # What he tagged Keep goes to the Kept shelf first; a copy that fails raises, so nothing
+    # kept is deleted unsaved.
+    kept = getattr(request.app.state, "kept_artifacts", None)
+    saved = await kept.save_from_chat(ctx, session_id) if kept and before else []
+    try:
+        await get_agent_sessions(request).delete(ctx, session_id)
+    except Exception:
+        # The chat stays, so its copies would be strays on the shelf.
+        if saved and kept is not None:
+            await kept.remove(ctx, saved)
+        raise
     await _forget_disk_conversation(request, _canonical_id(before, session_id))
     return Response(status_code=204)
 
@@ -391,10 +402,19 @@ class ArtifactLabelOut(BaseModel):
     # '' (a draft), final or source; a source's `source_for` is its final's key.
     role: str
     source_for: str
+    # The owner's Keep tag: saved to the Kept shelf when the chat is deleted.
+    kept: bool = False
 
     @classmethod
     def of(cls, lb: Label) -> "ArtifactLabelOut":
-        return cls(key=lb.key, name=lb.name, note=lb.note, role=lb.role, source_for=lb.source_for)
+        return cls(
+            key=lb.key,
+            name=lb.name,
+            note=lb.note,
+            role=lb.role,
+            source_for=lb.source_for,
+            kept=lb.kept,
+        )
 
 
 class ArtifactLabelSet(BaseModel):
@@ -407,6 +427,8 @@ class ArtifactLabelSet(BaseModel):
     source_for: str | None = Field(default=None, max_length=MAX_KEY)
     # A PWA cached from before Final and Source still sends its star as `keeper`.
     keeper: bool | None = None
+    # The Keep tag. This owner-only route is its only writer: jerv's tool has no such field.
+    kept: bool | None = None
 
     @model_validator(mode="after")
     def _one_meaning(self) -> "ArtifactLabelSet":
@@ -415,6 +437,8 @@ class ArtifactLabelSet(BaseModel):
             raise ValueError("source_for links a source; it can't go with that role")
         if self.source_for and self.source_for == self.key:
             raise ValueError("an artifact can't be a source for itself")
+        if self.kept and not can_keep(self.key):
+            raise ValueError("this artifact can't be kept past its chat yet")
         if self.role is None and self.keeper is not None:
             self.role = "final" if self.keeper else ""
         return self
@@ -489,6 +513,7 @@ async def set_artifact_label(
             note=body.note,
             role=body.role,
             source_for=body.source_for,
+            kept=body.kept,
         )
     except LabelConflict as exc:
         raise HTTPException(

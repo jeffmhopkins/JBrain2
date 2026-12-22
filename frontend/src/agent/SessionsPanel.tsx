@@ -12,6 +12,7 @@ import { LinkIcon, PencilIcon, SearchIcon, TrashIcon } from "../components/icons
 import { getFontScale } from "../fontScale";
 import { type Drag, beginDrag, endDrag, moveDrag } from "../notes/swipe";
 import { ChatShareSheet } from "./ChatShareSheet";
+import { KeptShelf, useKept } from "./KeptShelf";
 import { SearchOffIcon, SearchableSwitch } from "./PastChats";
 import { TimerChip } from "./TimerChip";
 import type { AgentSession, SessionCreate } from "./types";
@@ -264,6 +265,13 @@ export function SessionsPanel({
   const [sharing, setSharing] = useState<AgentSession | null>(null);
   // One swipe rail open at a time (like the home stream).
   const [railId, setRailId] = useState<string | null>(null);
+  // The Kept shelf, opened from the top of the list; read again each time it opens, so a chat
+  // just deleted with kept artifacts shows them.
+  const [keptOpen, setKeptOpen] = useState(false);
+  const [keptSeen, setKeptSeen] = useState(0);
+  // A delete (here or from the chat's Settings) can put things on the shelf: the list
+  // shrinking once the chat is gone is the cue to read it again.
+  const [kept, removeKept] = useKept(true, `${keptSeen}:${sessions.length}`);
 
   const q = query.trim().toLowerCase();
   const matches = (s: AgentSession): boolean =>
@@ -358,6 +366,19 @@ export function SessionsPanel({
     );
   };
 
+  if (keptOpen) {
+    return (
+      <KeptShelf
+        items={kept}
+        onRemove={removeKept}
+        onClose={() => {
+          setKeptOpen(false);
+          setKeptSeen((n) => n + 1);
+        }}
+      />
+    );
+  }
+
   return (
     <section className="panel-content" aria-label="Chats">
       <div className="panel-bar">
@@ -371,6 +392,19 @@ export function SessionsPanel({
         <button type="button" className="row new-session" onClick={() => setPicking(true)}>
           ＋ New chat
         </button>
+        {kept && kept.length > 0 && (
+          <button
+            type="button"
+            className="row kept-row"
+            onClick={() => {
+              setKeptSeen((n) => n + 1);
+              setKeptOpen(true);
+            }}
+          >
+            <span aria-hidden="true">📌</span> Kept
+            <span className="seg-n">{kept.length}</span>
+          </button>
+        )}
 
         <div className="seg-row chat-seg" aria-label="Chat groups">
           {TAB_DEFS.map((t) => (
