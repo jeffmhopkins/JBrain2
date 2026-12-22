@@ -204,6 +204,7 @@ _AUTHORS_BRIEF = {
     "jcontrol",
     "desktop",
     "search_chats",
+    "message_chat",
     "calculate",
     "canvas",
     "check_list_item",

@@ -350,6 +350,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # The owner's past chats (agent/chatsearchtools.py), on request only, and then only
         # after he allows it on a card.
         "search_chats",
+        # A message to another of the owner's chats (agent/chatrelaytools.py), on request only,
+        # and sent only once he allows it on a card or has allowed that chat for this one.
+        "message_chat",
     }
 )
 

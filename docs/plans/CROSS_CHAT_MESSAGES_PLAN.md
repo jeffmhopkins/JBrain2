@@ -1,6 +1,6 @@
 # Jerv asks another chat — one chat sends a past chat a message, and the reply comes back
 
-> **Status:** Proposed · **Last verified:** 2026-12-22 · **Waves:** X1◻️ X2◻️ X3◻️ X4◻️ X5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** X1✅ X2◻️ X3◻️ X4◻️ X5◻️
 
 The owner asked on 2026-12-21, right after past-chat search found the chat that made the Dec 20
 Starship launch card: "can you ask that chat to build me a new card for the launch? And then it
@@ -57,8 +57,10 @@ The same eligibility as search, both ways, so nothing crosses a firewall:
 
 - Both chats are jerv root chats (`agent = 'jerv'`, `depth = 0`, no parent), with an `origin` of `pwa` or
   `panel`, scopes within `{general}` and no subject (`session.search_eligible`).
-- The target is `searchable` (*Future chats can search this one*). A chat the owner barred from
-  search is barred from messages too.
+- Both chats are `searchable` (*Future chats can search this one*). A chat the owner barred from
+  search is barred from messages too, either way: a chat once scoped past `general` is closed to
+  search for good, so what it read must not be written into a chat search can find (review of
+  X1, 2026-12-22).
 - Neither chat has a live public link. A link shows every later turn, so the message or the reply
   would be published. Checked at the ask, the answer and the delivery, under the session row lock
   `chat_shares.mint_share` already takes; minting a link while a message is in flight is refused
@@ -264,11 +266,51 @@ by-id resolver and never parsed out of the message's text.
 
 | Wave | What lands |
 |---|---|
-| **X1** | Tables, RLS and isolation tests; the eligibility rule; Gate 1's pattern; `message_chat`; the approval card and answer route; delivery to an **idle** chat as a `relay` turn, with the violet bubble. A busy target is refused for now ("that chat is busy, try again when it's done"). |
+| **X1** | Tables, RLS and isolation tests; the eligibility rule; Gate 1's pattern; `message_chat`; the approval card and answer route; delivery to an **idle** chat as a `relay` turn, with the violet bubble. A busy target waits: the message stays `sent` and starts its turn once that chat's reply ends. Take back while it waits. Built: see "X1 as built" below. |
 | **X2** | Delivery at the next tool step for a busy chat; the settle fallback; the reply back as a `relay_reply` turn; the live card's steps; Take back. |
 | **X3** | The **Other chats** group on both sides, **Ask this chat** on the inline link, the debug route. |
 | **X4** | `ask_back` questions and the one-hop trigger's full test matrix. |
 | **X5** | Linked artifacts (§5a): `chat_relay_items`, the resolver checks for every by-id reader, Read only and Can edit with the revise path per kind, thumbnails and the mode toggle on the card, ↙ tags on the shelf. Until X5, a reply names what was made as links to the other chat. |
+
+### X1 as built (2026-12-22)
+
+Where X1 differs from the design above, the code is the record and these are the reasons:
+
+- **Files.** Migration `0342_chat_relays`; `agent/chat_relays.py` (the store), `agent/chat_message_pass.py`
+  (Gate 1), `agent/chatrelaytools.py` and `tools/message_chat.tool`, `agent/relay_turns.py` (the
+  runner), `api/chat_relays.py`, and `frontend/src/agent/ChatMessage.tsx` (card and bubble).
+- **The rule lives in a trigger, re-run at every step.** `app.chat_relay_pair_ok` is the
+  eligibility rule of §3. A `BEFORE INSERT OR UPDATE` trigger runs it whenever a row is
+  `waiting`, `sent` or `read`, so a chat that gained a public link, a scope or a subject, or was
+  closed to search after the draft, fails at the answer and again at delivery (the row goes
+  `failed`). The triggers run as the invoker, not `SECURITY DEFINER`: every caller is the owner on
+  an RLS-scoped session, which can already read both chats. The same trigger holds the hop rule:
+  a chat that was asked something, or that the target already asked, cannot ask.
+- **The database holds the card-or-grant rule too.** A row is born `waiting`, or `sent` by
+  `grant` with the pair's grant live (read `FOR SHARE`, so a Stop committing at the same moment
+  wins); only a card answer moves `waiting` to `sent`, and the hop rule runs again then. A change
+  to a chat (scope, subject, search, agent, origin) that fails the rule ends its grants in the
+  same write, so a grant can't wait out a re-scope and come back.
+- **No claim window.** Answering moves the row to `sent` in the same transaction; the delivery
+  runner claims it (`sent` → `read`, naming the run its turn opens) once, so nothing lapses. A
+  message waiting on a busy chat waits as long as the chat stays busy. A turn cut off by a
+  shutdown settles its message `failed`, and each tick fails any message whose run is no longer
+  running (a crash), so none reads Working, or bars a link, for good.
+- **Delivery is a runner, not a `ChatRequest` shape.** `RelayRunner` ticks every 5 s, like the
+  reminder runner (`agent/reminder_turns.py`): one message per chat at a time, none while that
+  chat has a live turn or jerv's night hold is on, under the same global cap. Its turn reads a
+  brief of the chat's recent turns plus the message, framed as a system event from another chat
+  (`FEED_TAG source="another-chat"`, `defang_owner_marker` over it), and never holds a pass, so it
+  cannot send on. It is stored with a `relay` marker the app draws as the violet bubble.
+- **No reply back yet.** The asking chat's card follows the row
+  (`Waiting for it`, `Working`, `Replied`, `Didn't get through`) and links to the other chat; the
+  reply turn back is X2. A grant send still needs the turn's pass, a spoken request always gets
+  the card, and a turn sends at most 2.
+- **Public links.** A chat cannot get a public link while it has a message on its way
+  (`chat_shares.mint_share` refuses with the past-chats 409), and minting one ends every grant
+  from or to it. "Another chat" is among what a share would show for a chat that holds a
+  message from another (read off its own turns, so it outlives the sending chat) and for one whose
+  `message_chat` card names another.
 
 Each wave is a PR with its tests (real Postgres, LLM faked), the security paths (both gates, the
 eligibility rule, public-link refusal, the hop rule, the voice of the delivered note) at 100%.

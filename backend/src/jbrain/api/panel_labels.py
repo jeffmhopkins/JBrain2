@@ -51,6 +51,7 @@ STEP_LABELS: dict[str, str] = {
     "jcontrol": "Used a PC",
     "desktop": "Used its browser",
     "search_chats": "Looked in past chats",
+    "message_chat": "Messaged another chat",
     "news": "Checked the news",
     "news_search": "Searched the news",
     "news_feed": "Read a news feed",

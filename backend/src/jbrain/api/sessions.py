@@ -878,7 +878,8 @@ async def mint_chat_share(
     except chat_shares.StillSearching:
         raise HTTPException(
             status_code=409,
-            detail="jerv is looking in your past chats; wait for it to finish",
+            detail="jerv is looking in your past chats or messaging another chat; wait for it"
+            " to finish",
         ) from None
     except chat_shares.SensitiveShare as exc:
         raise HTTPException(

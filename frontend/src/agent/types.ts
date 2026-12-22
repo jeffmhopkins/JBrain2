@@ -541,9 +541,43 @@ export interface ReminderWentOff {
   fire_at: string;
 }
 
-/** What started a turn the owner did not: a plan step or a reminder. Drawn as the divider
- *  above it. */
-export type TurnMarker = PlanContinuation | ReminderWentOff;
+/** The message from another of the owner's chats that started this turn
+ * (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md). `sent_by` says how he let it go: read on its card,
+ * or under his standing OK for that chat, unread. */
+export interface RelayCameIn {
+  relay: {
+    id: string;
+    from: { id: string; title: string };
+    words: string;
+    sent_by: "card" | "grant" | null;
+  };
+}
+
+/** What started a turn the owner did not: a plan step, a reminder, or a message from another
+ *  chat. Drawn above it. */
+export type TurnMarker = PlanContinuation | ReminderWentOff | RelayCameIn;
+
+export type ChatRelayAnswer = "once" | "chat" | "no";
+export type ChatRelayState =
+  | "waiting"
+  | "replaced"
+  | "declined"
+  | "sent"
+  | "taken_back"
+  | "read"
+  | "done"
+  | "failed";
+
+/** A message one chat sent another, as the server holds it (GET /api/chat-relays/{id}). */
+export interface ChatRelay {
+  id: string;
+  from_chat: { id: string; title: string };
+  to: { id: string; title: string };
+  words: string;
+  answer: ChatRelayAnswer | null;
+  sent_by: "card" | "grant" | null;
+  state: ChatRelayState;
+}
 
 /** A session's still-running detached turn, looked up after a full PWA reload
  * (GET /api/chat/sessions/{id}/live-run) so the controller can reattach to it. */

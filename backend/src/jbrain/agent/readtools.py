@@ -193,6 +193,8 @@ OPTIONAL_DESKTOP_TOOL = frozenset({"desktop"})
 # jerv's search of the owner's past chats, wired in main.py: only /chat can give a turn the pass
 # it needs, so a registry built for anything else drops it.
 OPTIONAL_CHAT_SEARCH_TOOL = frozenset({"search_chats"})
+# jerv's message to another chat, wired in main.py: like search, only /chat gives the pass.
+OPTIONAL_CHAT_MESSAGE_TOOL = frozenset({"message_chat"})
 # The one figure tool (FIGURE_TOOL_PLAN.md), which absorbed `render_html` and
 # `show_canvas`: optional because its handler is only wired when the image/attachment
 # stores exist. It is offered alike to every model; what a model may do with it is gated
@@ -1258,6 +1260,7 @@ def build_registry(
     jcontrol_handlers: dict[str, ToolHandler] | None = None,
     desktop_handlers: dict[str, ToolHandler] | None = None,
     chat_search_handlers: dict[str, ToolHandler] | None = None,
+    chat_message_handlers: dict[str, ToolHandler] | None = None,
     canvas_handlers: dict[str, ToolHandler] | None = None,
     crop_handlers: dict[str, ToolHandler] | None = None,
     panel_handlers: dict[str, ToolHandler] | None = None,
@@ -1371,6 +1374,8 @@ def build_registry(
             **(desktop_handlers or {}),
             # jerv's `search_chats` (`web`-gated, on request only): the owner's past chats.
             **(chat_search_handlers or {}),
+            # jerv's `message_chat` (`web`-gated, on request only): a message to another chat.
+            **(chat_message_handlers or {}),
             **(canvas_handlers or {}),
             **(crop_handlers or {}),
             # jerv's `panel_notify` (JPANEL_C6_PLAN.md §2): a notice on the owner's desk
@@ -1513,6 +1518,7 @@ def build_registry(
             | OPTIONAL_JCONTROL_TOOL
             | OPTIONAL_DESKTOP_TOOL
             | OPTIONAL_CHAT_SEARCH_TOOL
+            | OPTIONAL_CHAT_MESSAGE_TOOL
             | OPTIONAL_CANVAS_TOOLS
             | OPTIONAL_CROP_TOOLS
             | OPTIONAL_PANEL_TOOL
