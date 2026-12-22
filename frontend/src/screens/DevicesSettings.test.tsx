@@ -59,7 +59,7 @@ interface Opts {
   armStatus?: number;
   stopStatus?: number;
   /** The TV a code is already up on when the page opens. */
-  upOn?: string;
+  upOn?: string | undefined;
   tvs?: CastTv[];
   urlStatus?: number;
   subnetStatus?: number;
@@ -281,6 +281,17 @@ describe("DevicesSettings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop showing it" }));
     expect(await screen.findByRole("button", { name: SHOW })).toBeInTheDocument();
     expect(calls.some((c) => c.path === "/api/owner-devices/enroll/stop")).toBe(true);
+  });
+
+  it("drops a code it found up once the box says it has ended", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const opts: Opts = { upOn: "t2", tvs: [tv("t2", "Living Room TV", false)] };
+    fakeBox(opts);
+    render(<DevicesSettings />);
+    expect(await screen.findByText("The code is on Living Room TV")).toBeInTheDocument();
+    opts.upOn = undefined;
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
+    expect(screen.getByRole("button", { name: SHOW })).toBeInTheDocument();
   });
 
   it("says why when the box won't show the code", async () => {

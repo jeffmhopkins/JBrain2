@@ -375,6 +375,10 @@ async def enroll(
     # The code is spent now, whether or not the rest works.
     _pairing_tv(request).take_down_soon()
     try:
+        # The QR as this box draws it, to sign: the app checks it against the one it scanned.
+        qr, problem = await _qr(request, settings, claim.code)
+        if qr is None:
+            raise HTTPException(status_code=503, detail=f"cannot enroll: {problem}")
         issued = keys.issue_device(_key_files(settings), csr)
         device = await devices.create(label, issued.key_hash, issued.public_key_der)
     except keys.KeysNotReady as exc:
@@ -398,7 +402,8 @@ async def enroll(
     )
     mac = enrollment.box_mac(claim.code, tag, *covered)
     # Anyone who drew the QR can make that MAC; only this box can sign.
-    sig = keys.sign_as_owner_ca(_key_files(settings), enrollment.box_statement(tag, *covered))
+    statement = enrollment.box_statement(qr, tag, *covered)
+    sig = keys.sign_as_owner_ca(_key_files(settings), statement)
     return EnrollOut(
         device_id=device.id,
         cert=issued.cert_pem.decode(),

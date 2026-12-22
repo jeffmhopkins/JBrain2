@@ -470,8 +470,14 @@ def _armed(box: _Box) -> bytes:
     return code
 
 
-def test_a_phone_enrolls_with_the_qr_code_and_can_check_the_reply(box: _Box) -> None:
-    code = _armed(box)
+def test_a_phone_enrolls_with_the_qr_code_and_can_check_the_reply(
+    box: _Box, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drawn: list[str] = []
+    monkeypatch.setattr(pairing_tv.frame, "pairing", lambda qr: drawn.append(qr) or b"png")
+    box.show(TV)
+    qr = drawn[0]
+    code = enrollment.b64url_decode(json.loads(qr)["code"])
     pem, key = _csr()
     resp = box.enroll(pem, code)
     assert resp.status_code == 200, resp.text
@@ -483,16 +489,25 @@ def test_a_phone_enrolls_with_the_qr_code_and_can_check_the_reply(box: _Box) -> 
     assert hmac.compare_digest(enrollment.b64url_decode(body["mac"]), expected)
     # What a fake box, which knows the code of the QR it drew, cannot make: the owner CA's
     # signature. A device id of its own choosing, or a reply to another phone, fails it.
-    owner_ca = x509.load_pem_x509_certificate(covered[2]).public_key()
+    # Checked with the CA the app has baked in, never the one the reply brings along.
+    baked = keys.owner_ca_cert(FsOwnerKeyFiles(tmp_path / "keys", tmp_path / "site"))
+    assert x509.load_pem_x509_certificate(covered[2]) == baked
+    owner_ca = baked.public_key()
     assert isinstance(owner_ca, ec.EllipticCurvePublicKey)
     sig, how = enrollment.b64url_decode(body["sig"]), ec.ECDSA(hashes.SHA384())
-    owner_ca.verify(sig, enrollment.box_statement(app_tag, *covered), how)
-    for forged in (
-        enrollment.box_statement(app_tag, b"another-id", *covered[1:]),
-        enrollment.box_statement(b"\0" * 32, *covered),
+    said = enrollment.box_statement(qr, app_tag, *covered)
+    owner_ca.verify(sig, said, how)
+    planted = qr.replace("https://jbrain.example", "https://evil.example")
+    assert planted != qr
+    fake_box = ec.generate_private_key(ec.SECP384R1()).sign(said, how)
+    for their_sig, statement in (
+        (sig, enrollment.box_statement(qr, app_tag, b"another-id", *covered[1:])),
+        (sig, enrollment.box_statement(qr, b"\0" * 32, *covered)),
+        (sig, enrollment.box_statement(planted, app_tag, *covered)),
+        (fake_box, said),
     ):
         with pytest.raises(InvalidSignature):
-            owner_ca.verify(sig, forged, how)
+            owner_ca.verify(their_sig, statement, how)
     key_hash = keys.public_key_sha256(key.public_key())
     (device,) = box.phones.devices
     assert (device.id, device.label, device.key_hash) == (body["device_id"], "Pixel", key_hash)

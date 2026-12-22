@@ -445,12 +445,20 @@ class Fleet:
         if self._quit_if_empty(tv, cast_id, kind, state_before=state_before):
             return
         if not self._quit_if_ours(tv, cast_id, kind, state_before=state_before):
-            r = reading(tv)
             # Somebody took the TV over, or a newer cast replaced this one: leave
             # whatever is on now alone, for good. A late stop naming this cast must not
-            # find it still ours and close a receiver somebody has just opened.
+            # find it still ours and close a receiver somebody has just opened. With the
+            # connection down nothing says so, and our picture may still be up: a stop
+            # may take it down once the TV is back.
             with tv.lock:
-                if tv.casting is not None and tv.casting[0] == cast_id:
+                r = reading(tv)
+                if (
+                    r.connected
+                    and r.has_status
+                    and not self._ours_on_screen(tv)
+                    and tv.casting is not None
+                    and tv.casting[0] == cast_id
+                ):
                     tv.casting = None
             tv.history.note(
                 f"{kind}_left", app_id=r.app_id, display_name=r.display_name

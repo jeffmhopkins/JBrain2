@@ -1022,6 +1022,21 @@ def test_a_receiver_left_open_and_empty_is_closed_at_the_end(
     assert quit_note[0]["empty"] is True
 
 
+def test_a_cast_that_ends_while_the_tv_is_unreachable_can_still_be_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    up: list[Any] = []
+
+    def dropped(cc: Any) -> None:
+        up.append(cc.status)
+        cc.status = None
+
+    fleet, cc = _ended(monkeypatch, _shown, dropped)
+    assert cc.quits == 0
+    cc.status = up[0]
+    assert fleet.stop(TV, fleet._get(TV).casting[0]) is True and cc.quits == 1
+
+
 def test_somebody_elses_photo_on_the_receiver_is_never_resent_over_or_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -202,12 +202,16 @@ place a QR was shown. Since 2026-12-22 it is also shown on a TV or in the PWA (b
    hash. The request carries `HMAC(code, "app→box" ‖ CSR)`. The box consumes the code (a
    synchronous check-and-mark in the api's one process, so two requests cannot both spend
    it), signs the CSR, and answers with the cert and `HMAC(code, "box→app" ‖ app's MAC ‖
-   device id ‖ issued cert ‖ CA certs)`; the app pins nothing until that verifies. Direction
-   labels stop a reflected MAC. A failure after the code is spent closes the window, so the
+   device id ‖ issued cert ‖ CA certs)`, and with `sig`, the owner CA key's signature over
+   `enrollment.box_statement`: the QR's text, the app's MAC, and everything the box's MAC covers.
+   **The MAC proves nothing about the box**, since anyone who read or drew the QR can make it. The
+   app rebuilds the statement from the QR it scanned and the MAC it sent, checks `sig` with the
+   owner CA baked into the build (never the one in the reply), and shows, pins or keeps nothing
+   until that verifies. Direction labels stop a reflected MAC. A failure after the code is spent closes the window, so the
    screen asks for a new one. The route is rate limited per client address.
 4. The monitor and the app both show the new device's fingerprint as a short word string; the
    owner checks they match. A mismatch revokes the device on the spot. The app derives its
-   words from its own key and its device id, which the MAC covers, never from words in the reply. The words stay up for a full window after the
+   words from its own key and its device id, which `sig` covers, never from words in the reply. The words stay up for a full window after the
    phone enrolls, and an owner session cannot re-arm over them, so a stolen one cannot wipe
    them before they are compared, and the box refuses to close them either (only R, which
    rejects the phone, or the window lapsing clears them).

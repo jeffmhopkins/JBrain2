@@ -73,8 +73,9 @@ makes every phone re-enroll and makes a build that carries the old CA useless, s
      the one baked into the build, before it makes a key or sends anything. That hash is public, so a fake QR can copy it
      and point the phone at a fake box, which would then search for a device id that makes the phone show the words of a
      phone the attacker enrolled. So the enroll reply carries `sig`, the owner CA key's signature over
-     `enrollment.box_statement` (the phone's own MAC, the id, the certificates). **The app must verify it with the
-     baked-in CA before it shows words or keeps anything**, and stop if it fails.
+     `enrollment.box_statement` (the QR's text, the phone's own MAC, the id, the certificates). **The app must verify it
+     with the baked-in CA before it shows words or keeps anything**, putting in the text it scanned and the MAC it made
+     itself, and stop if it fails. That also vouches for the QR's addresses. It makes a new key for every scan.
    - **Take-down withdraws the code.** Stopping the frame also closes the enrollment window (unless a phone was just
      added, as today), and the cast sidecar drops the frame, whose URL used to outlive a stop.
    - **Clock.** The window goes from 2 minutes to 5, from the tap; a TV can take several seconds to wake.

@@ -79,19 +79,20 @@ def app_mac(code: bytes, csr_pem: bytes) -> bytes:
 def box_mac(code: bytes, app_tag: bytes, *issued: bytes) -> bytes:
     """Over the phone's own MAC and every certificate handed back, in order, so the reply
     is bound to that one request and nothing in it can be swapped."""
-    return hmac.new(code, _reply(_BOX_TO_APP, app_tag, issued), hashlib.sha256).digest()
+    return hmac.new(code, _labelled(_BOX_TO_APP, app_tag, issued), hashlib.sha256).digest()
 
 
-def box_statement(app_tag: bytes, *issued: bytes) -> bytes:
-    """The bytes the owner CA's key signs: what `box_mac` covers, under a label of its own. The
-    phone's MAC is in it, so a signature made for one phone and code fits no other."""
-    return _reply(_BOX_SIGNED, app_tag, issued)
+def box_statement(qr: str, app_tag: bytes, *issued: bytes) -> bytes:
+    """The bytes the owner CA's key signs: the QR's whole text and what `box_mac` covers, under
+    a label of its own. The app puts in the text it scanned, so a QR this box did not draw fails,
+    its addresses included; and its own MAC, so a signature for one phone fits no other."""
+    return _labelled(_BOX_SIGNED, app_tag, (qr.encode(), *issued))
 
 
-def _reply(label: bytes, app_tag: bytes, issued: tuple[bytes, ...]) -> bytes:
+def _labelled(label: bytes, app_tag: bytes, parts: tuple[bytes, ...]) -> bytes:
     # The tag is always 32 bytes; the rest carry their lengths.
     payload = label + app_tag
-    for part in issued:
+    for part in parts:
         payload += len(part).to_bytes(4, "big") + part
     return payload
 

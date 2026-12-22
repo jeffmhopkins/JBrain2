@@ -133,36 +133,41 @@ export function DevicesSettings() {
   const [subnetMsg, setSubnetMsg] = useState<{ text: string; error: boolean } | null>(null);
   // Pending phones already there when the window opened, so only a new one ends the countdown.
   const pendingAtArm = useRef<Set<string>>(new Set());
+  // The code on the card was up before this page opened, so only the box knows when it ends.
+  const [found, setFound] = useState(false);
+  const ownShow = useRef(false);
   const mounted = useRef(true);
 
   const load = useCallback(() => {
-    return api
+    void api
       .ownerDevices()
       .then((list) => {
         if (mounted.current) setDevices(list);
-        return list;
       })
-      .catch((): OwnerDevice[] => {
+      .catch(() => {
         if (mounted.current) setDevices((d) => d ?? []);
-        return [];
       });
+  }, []);
+
+  // A code may still be up from before this page was left, and Stop must stay within reach.
+  const askShowing = useCallback(() => {
+    void api
+      .pairingCodeShowing()
+      .then((r) => {
+        // This page's own Show, tapped meanwhile, knows better.
+        if (!mounted.current || ownShow.current) return;
+        setFound(r.expires_at !== null);
+        setShownOn(r.tv_id);
+        setNow(Date.now());
+        setArmedUntil(r.expires_at === null ? null : new Date(r.expires_at).getTime());
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
     mounted.current = true;
-    // A code may still be up from before this page was left, and Stop must stay within reach.
-    // Asked after the list: an unused code means every phone already listed came before it.
-    void load()
-      .then(async (listed) => {
-        const r = await api.pairingCodeShowing();
-        if (!mounted.current || r.expires_at === null) return;
-        const until = new Date(r.expires_at).getTime();
-        for (const d of listed) pendingAtArm.current.add(d.id);
-        setShownOn((current) => current ?? r.tv_id);
-        setNow(Date.now());
-        setArmedUntil((current) => current ?? until);
-      })
-      .catch(() => {});
+    load();
+    askShowing();
     void api
       .castTvs()
       .then((r) => {
@@ -186,7 +191,7 @@ export function DevicesSettings() {
     return () => {
       mounted.current = false;
     };
-  }, [load]);
+  }, [load, askShowing]);
 
   const list = devices ?? [];
   const pending = list.filter((d) => !d.confirmed && !d.revoked && !d.lapsed);
@@ -203,6 +208,14 @@ export function DevicesSettings() {
     return () => window.clearInterval(timer);
   }, [polling, load]);
 
+  // A found code can end without this page hearing: refused by a TV, scanned, or stopped at
+  // the box. So the box is asked until it says there is none.
+  useEffect(() => {
+    if (!found) return;
+    const timer = window.setInterval(askShowing, POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [found, askShowing]);
+
   useEffect(() => {
     if (armedUntil === null) return;
     const timer = window.setInterval(() => {
@@ -215,7 +228,7 @@ export function DevicesSettings() {
 
   // A phone that scanned has used the window, so the card goes back to idle and the banner
   // above takes over.
-  const scanned = armed && pending.some((d) => !pendingAtArm.current.has(d.id));
+  const scanned = armed && !found && pending.some((d) => !pendingAtArm.current.has(d.id));
   useEffect(() => {
     if (scanned) setArmedUntil(null);
   }, [scanned]);
@@ -223,6 +236,8 @@ export function DevicesSettings() {
   function show() {
     setArmError(null);
     setShowing(true);
+    ownShow.current = true;
+    setFound(false);
     void api
       .showPairingCode(place)
       .then((r) => {
@@ -247,7 +262,11 @@ export function DevicesSettings() {
     // The card stays until the box has ended the code, or a failed Stop could not be retried.
     void api
       .stopPairingCode()
-      .then(() => setArmedUntil(null))
+      .then(() => {
+        ownShow.current = true;
+        setFound(false);
+        setArmedUntil(null);
+      })
       .catch(() => setArmError("Could not reach the box to take it down."));
   }
 
