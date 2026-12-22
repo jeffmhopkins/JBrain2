@@ -503,7 +503,8 @@ def test_where_at_a_saved_place_standing_still() -> None:
 def test_a_stale_fix_is_where_they_were_with_no_speed() -> None:
     town = CityHit(name="Cary", region="North Carolina", country="United States", distance_m=300.0)
     place = LatestPlace(place_entity_id="p0", place_name="Home", since=None)
-    got = lookups.where_lines(_fix(3 * 3600, 30.0, 90.0), place, town, [], now=NOW)
+    near = [NearbyPlace(place_entity_id="p2", name="Gym", distance_m=100.0)]
+    got = lookups.where_lines(_fix(3 * 3600, 30.0, 90.0), place, town, near, now=NOW)
     assert got.text.split("\n") == [
         "- was last in or near Cary, North Carolina, United States",
         "- their phone last reported this 3 hours ago",
@@ -520,6 +521,28 @@ def test_compass_points(deg: float, way: str) -> None:
 def test_moving_with_no_course_says_only_the_speed() -> None:
     got = lookups.where_lines(_fix(10, 10.0), None, None, [], now=NOW)
     assert "- moving at about 22 mph" in got.text.split("\n")
+    # -1 is a phone's "no course" / "no speed", never north or standing still.
+    got = lookups.where_lines(_fix(10, 10.0, -1.0), None, None, [], now=NOW)
+    assert "- moving at about 22 mph" in got.text.split("\n")
+    got = lookups.where_lines(_fix(10, -1.0, -1.0), None, None, [], now=NOW)
+    assert got.text.split("\n") == ["- their phone last reported this just now"]
+
+
+def test_the_device_heard_from_last_is_the_one_asked_about() -> None:
+    older, newer = _fix(600, 0.0), _fix(60, 0.0)
+
+    class Two:
+        async def owner_device_subjects(self, ctx: SessionContext) -> list[str]:
+            return ["a", "b", "c"]
+
+    class Fixes:
+        async def nearest_fix(self, ctx: SessionContext, *, subject_id: str, **kw: Any) -> Any:
+            got = {"a": older, "b": newer}.get(subject_id)
+            return None if got is None else NearestFix(fix=got, gap_seconds=0.0)
+
+    ctx = SessionContext(principal_id=OWNER_ID, principal_kind="owner")
+    got = asyncio.run(lookups.latest_fix(Fixes(), Two(), ctx, now=NOW))  # type: ignore[arg-type]
+    assert got == ("b", newer)
 
 
 def test_near_me_leaves_other_searches_alone() -> None:

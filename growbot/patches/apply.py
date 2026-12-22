@@ -2128,7 +2128,7 @@ CLOCK_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "    try{ if(typeof o.fact===\"string\"&&gbFactAdd(_live,o.fact))",
-        "    var _gbF0=_gbFollowN; if(_gbQuiet){ o.fact=o.log=o.glow=o.brain=o.jot=o.web=o.gps=undefined; }\n"
+        "    var _gbF0=_gbFollowN; if(_gbQuiet){ if(o.brain||o.web||o.gps||o.jot) logEv(\"tool_skip\",{why:\"quiet\"}); o.fact=o.log=o.glow=o.brain=o.jot=o.web=o.gps=undefined; }\n"
         "    try{ if(typeof o.fact===\"string\"&&gbFactAdd(_live,o.fact))",
         1,
     ),
@@ -5872,7 +5872,18 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
 ]
 PATCHES += DREAM_ART_PATCHES
 # A phone that cached the schema before the web and where lookups loads the one that offers them.
+# And a quiet turn (one reading what a lookup found) writes nothing that lasts into the soul
+# (security review, 2026-12-22): a web page's words could otherwise plant a standing rule, a
+# reflex or a goal that steers every later turn, including what he next searches the web for.
 PATCHES += [
+    (
+        "v3/next.html",
+        "    if(o.scratchpad) soulReact(_live,{state:o.scratchpad.state,mood:o.scratchpad.mood});",
+        "    if(_gbQuiet&&(o.scratchpad||o.reflex||o.goal||o.identity_proposal||o.name_proposal)){"
+        " logEv(\"quiet_drop\",{}); o.scratchpad=o.reflex=o.goal=o.identity_proposal=o.name_proposal=undefined; }\n"
+        "    if(o.scratchpad) soulReact(_live,{state:o.scratchpad.state,mood:o.scratchpad.mood});",
+        1,
+    ),
     (
         "v3/next.html",
         "clock-tools2-quiet-since-travel-follow5-explore\"",

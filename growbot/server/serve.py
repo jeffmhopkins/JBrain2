@@ -2429,8 +2429,8 @@ class GrowBot:
 
     async def brain_route(self, req: Request) -> Response:
         """`POST …/search {persona, q}`, `…/web {persona, q}`, `…/where {persona}` and
-        `POST …/note {persona, text}` for the persona this phone holds. 204 for a G2 session; the api's 400, 403 (`off`), 404 and 409 pass
-        through, anything else is a 503."""
+        `POST …/note {persona, text}` for the persona this phone holds. 204 for a G2 session;
+        the api's 400, 403 (`off`), 404, 409 and 429 pass through, anything else is a 503."""
         headers = [("Cache-Control", "no-store")]
         claims = self._claims(req)
         if claims is None or not claims.persona:

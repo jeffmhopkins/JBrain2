@@ -3036,7 +3036,15 @@ def test_the_turn_that_answers_a_notes_search_keeps_nothing_and_quiet_ends_with_
     """Security review, 2026-11-13: words in a note must not become a fact, a diary line or another
     notes call; and a follow-up that fails must not leave the next ordinary turn quiet."""
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
-    assert "if(_gbQuiet){ o.fact=o.log=o.glow=o.brain=o.jot=o.web=o.gps=undefined; }" in page
+    assert (
+        'if(_gbQuiet){ if(o.brain||o.web||o.gps||o.jot) logEv("tool_skip",{why:"quiet"});'
+        " o.fact=o.log=o.glow=o.brain=o.jot=o.web=o.gps=undefined; }"
+    ) in page
+    # Security review, 2026-12-22: nor a standing rule, a reflex or a goal from a web page.
+    drop = page.index("if(_gbQuiet&&(o.scratchpad||o.reflex||o.goal||")
+    assert "o.scratchpad=o.reflex=o.goal=o.identity_proposal=o.name_proposal=undefined;" in page
+    assert drop < page.index("var _nmR=applyScratchWrites(o.scratchpad,o.reflex);")
+    assert drop < page.index("if(o.scratchpad) soulReact(_live,")
     taken = page.index("var _gbQuiet=_gbBrainQuiet; _gbBrainQuiet=false;")
     assert page.index("_gbBrainQuiet=true; _gbBrainCarried=false;") < taken
     assert taken < page.index("var _gen=_flightGen;") < page.index("if(_gbQuiet){")

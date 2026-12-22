@@ -20,7 +20,7 @@ from typing import Final, Protocol
 
 from jbrain.citygeocode import CityHit
 from jbrain.db.session import SessionContext
-from jbrain.locations import DeviceActivity, FixPoint, LatestPlace, NearbyPlace, NearestFix
+from jbrain.locations import FixPoint, LatestPlace, NearbyPlace, NearestFix
 from jbrain.web.search import SearchResult
 
 WEB_HITS: Final = 3
@@ -57,8 +57,6 @@ class Searcher(Protocol):
 
 
 class Locations(Protocol):
-    async def device_activity(self, ctx: SessionContext) -> dict[str, DeviceActivity]: ...
-
     async def nearest_fix(
         self, ctx: SessionContext, *, subject_id: str, at: datetime, max_gap_seconds: float
     ) -> NearestFix | None: ...
@@ -132,7 +130,7 @@ def web_lines(found: SearchResult) -> Found:
     top hits, each its site and a sentence."""
     lines: list[str] = [f"- {_clip(a)}" for a in found.answers[:1]]
     if found.infobox is not None and found.infobox.content:
-        lines.append(f"- ({found.infobox.title}) {_clip(found.infobox.content)}")
+        lines.append(f"- ({_clip(found.infobox.title, 80)}) {_clip(found.infobox.content)}")
     for hit in found.hits[:WEB_HITS]:
         said = _clip(hit.snippet) or _clip(hit.title)
         if said:
@@ -158,6 +156,9 @@ def where_lines(
         return Found(0, "")
     age = (now - fix.captured_at).total_seconds()
     stale = age > STALE_S
+    # A phone that has no fix on its speed or course reports -1 for it (iOS Core Location).
+    mps = fix.velocity_mps if fix.velocity_mps is not None and fix.velocity_mps >= 0 else None
+    course = fix.course_deg if fix.course_deg is not None and fix.course_deg >= 0 else None
     lines: list[str] = []
     if place is not None and not stale:
         lines.append(f"- at {place.place_name}")
@@ -165,16 +166,17 @@ def where_lines(
         far = "" if town.distance_m < 1000 else f" ({miles(town.distance_m)} from its center)"
         lines.append(f"- {'was last ' if stale else ''}in or near {town.label}{far}")
     if not stale:
-        moving = fix.velocity_mps is not None and fix.velocity_mps >= MOVING_MPS
-        if moving and fix.velocity_mps is not None:
-            mph = round(fix.velocity_mps * 3600 / _M_PER_MILE)
-            way = f" heading {compass(fix.course_deg)}" if fix.course_deg is not None else ""
+        moving = mps is not None and mps >= MOVING_MPS
+        if moving and mps is not None:
+            mph = round(mps * 3600 / _M_PER_MILE)
+            way = f" heading {compass(course)}" if course is not None else ""
             lines.append(f"- moving at about {mph} mph{way}")
-        elif fix.velocity_mps is not None:
+        elif mps is not None:
             lines.append("- not moving")
         if fix.altitude_m is not None and moving:
             lines.append(f"- about {round(fix.altitude_m * 3.28084):,} feet up")
-    for p in nearby:
+    # Close to where they were is not close to where they are: an old fix names no neighbours.
+    for p in [] if stale else nearby:
         if place is None or p.name != place.place_name:
             far = miles(p.distance_m)
             lines.append(
@@ -184,25 +186,20 @@ def where_lines(
     return Found(n=len(lines), text="\n".join(lines))
 
 
-async def _active(locations: Locations, devices: Devices, ctx: SessionContext) -> str | None:
-    subs = await devices.owner_device_subjects(ctx)
-    if len(subs) <= 1:
-        return subs[0] if subs else None
-    activity = await locations.device_activity(ctx)
-    floor = datetime.min.replace(tzinfo=UTC)
-    return max(subs, key=lambda s: (a.last_seen if (a := activity.get(s)) else None) or floor)
-
-
 async def latest_fix(
     locations: Locations, devices: Devices, ctx: SessionContext, *, now: datetime
 ) -> tuple[str | None, FixPoint | None]:
-    """The owner's active device and its newest fix of the last day (nothing is newer than
-    now, so the fix nearest to now is the newest)."""
-    sid = await _active(locations, devices, ctx)
-    if sid is None:
-        return None, None
-    near = await locations.nearest_fix(ctx, subject_id=sid, at=now, max_gap_seconds=FIX_DAY_S)
-    return sid, near.fix if near is not None else None
+    """The owner's active device (the one heard from last) and its newest fix of the last day.
+    Nothing is newer than now, so the fix nearest to now is each device's newest: one indexed
+    read per owned device, on the follow-up's path."""
+    best: tuple[str | None, FixPoint | None] = (None, None)
+    for sid in await devices.owner_device_subjects(ctx):
+        near = await locations.nearest_fix(ctx, subject_id=sid, at=now, max_gap_seconds=FIX_DAY_S)
+        if best[0] is None:
+            best = (sid, None)
+        if near is not None and (best[1] is None or near.fix.captured_at > best[1].captured_at):
+            best = (sid, near.fix)
+    return best
 
 
 async def town_of(geocoder: Geocoder, fix: FixPoint | None) -> CityHit | None:

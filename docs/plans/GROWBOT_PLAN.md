@@ -553,11 +553,13 @@ the top three hits, a sentence each; a search for something "near me" is asked a
 town instead, so only the town leaves the box. `gps` reads the owner's own phone's newest fix
 (OwnTracks), and answers the saved place they are at, the town, speed in mph and an eight-point
 heading when moving faster than a walk, altitude while moving, up to three saved places within
-2 km, and how old the fix is; a fix over 30 minutes old is where they *were*, with no speed. It
+2 km, and how old the fix is; a fix over 30 minutes old is where they *were*, with no speed
+and no neighbours. A phone's -1 for an unknown speed or course is said as nothing. It
 answers in names and miles, never a coordinate, because a robot in a room is heard by whoever is
 there, and the follow-up is told to say only the part that was asked. Both follow-ups are quiet
 like a notes search's (a web page's words are anyone's; where the owner is stays out of the
-soul). A persona may search the web 20 times in ten minutes and 300 a day. Both are in the call
+soul), and since a web page can now reach it, a quiet turn also keeps no standing rule, reflex,
+mood, goal or identity proposal (security review, 2026-12-22). A persona may search the web 20 times in ten minutes and 300 a day. Both are in the call
 log as kind `brain`, model `web` or `where`. Not yet: drive times (the box has no router) and the
 robot phone's own GPS.
 
