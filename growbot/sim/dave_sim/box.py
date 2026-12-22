@@ -8,6 +8,7 @@ one's soul, memories or settings.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import mimetypes
 import struct
@@ -50,6 +51,12 @@ TYPES = {
 SIM_PATCHES: dict[str, tuple[bytes, bytes]] = {
     "/v3/agent-face-track.mjs": (b"delegate:'GPU'", b"delegate:'CPU'"),
 }
+
+# A 1x1 PNG: the box's dream picture, as far as a headless run needs to see one.
+DREAM_PNG = (
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPj/"
+    "HwAEAQIAzQXJbQAAAABJRU5ErkJggg=="
+)
 
 # A chat request in, the model's reply text out.
 Model = Callable[[dict[str, Any]], Awaitable[str]]
@@ -129,6 +136,15 @@ class FakeBox:
     t0: float = field(default_factory=time.monotonic)
     # The run's clock for call times, so they line up with its timeline.
     clock: Callable[[], float] | None = None
+    # Whether the box paints dream pictures (serve.py `da`). Off unless a run asks: a staged
+    # dream changes how the landing plays, and the stock runs are timed on the plain one.
+    paints: bool = False
+    # Every picture the page asked the box to paint, and the one it kept.
+    paints_asked: list[dict[str, Any]] = field(default_factory=list)
+    # On cue, the painter's answer instead of a picture (say 503 busy), and how long it takes.
+    paint_refusal: tuple[int, str] | None = None
+    paint_delay_s: float = 0.0
+    dream_pic: dict[str, Any] = field(default_factory=lambda: {"ld": None, "png": None})
 
     def _t(self) -> float:
         return self.clock() if self.clock else round(time.monotonic() - self.t0, 2)
@@ -186,6 +202,10 @@ class FakeBox:
             return Reply.json({"records": [], "version": 0})
         if name.startswith("box/brain/"):
             return Reply.json({"hits": [], "ok": True})
+        if name == "dream-art":
+            return await self.dream_art(body)
+        if name == "box/dreampic":
+            return self.dream_pic_route(method, body)
         if name in ("box/dream", "box/bodytest"):
             return Reply.json({"ok": True})
         if name == "config":
@@ -197,6 +217,9 @@ class FakeBox:
                     "fallback": "sim",
                     "wall": "",
                     "raw": 0,
+                    "da": self._da(),
+                    "gu": 0,
+                    "updatedAt": int(time.time() * 1000),
                 }
             )
         if name == "models":
@@ -236,6 +259,37 @@ class FakeBox:
             return await self.llm(body, stream=name == "llm-stream")
         return Reply.json({"error": "not found"}, 404)
 
+    # ------------------------------------------------------------------ dream pictures
+
+    def _da(self) -> int:
+        return 1 if self.paints and self.soul is not None else 0
+
+    async def dream_art(self, body: bytes) -> Reply:
+        if not self._da():
+            return Reply.json({"error": "off"}, 503)
+        msg = json.loads(body or b"{}")
+        if msg.get("op") == "warm":
+            return Reply.json({"warm": True}, 202)
+        self.paints_asked.append({"t": self._t(), **msg})
+        if self.paint_delay_s:
+            await asyncio.sleep(self.paint_delay_s)
+        if self.paint_refusal is not None:
+            return Reply.json({"error": self.paint_refusal[1]}, self.paint_refusal[0])
+        return Reply.json({"dataUrl": DREAM_PNG, "model": "sim", "usage": {"cost": 0}})
+
+    def dream_pic_route(self, method: str, body: bytes) -> Reply:
+        if self.soul is None:
+            return Reply(204)
+        if method == "GET":
+            return Reply.json(self.dream_pic)
+        msg = json.loads(body or b"{}")
+        if msg.get("persona") != PERSONA:
+            return Reply.json({"error": "other"}, 409)
+        ld = msg.get("ld")
+        if isinstance(ld, int) and (self.dream_pic["ld"] or 0) <= ld:
+            self.dream_pic = {"ld": ld, "png": msg.get("png")}
+        return Reply.json({"kept": True})
+
     # ------------------------------------------------------------------ the persona
 
     def persona(self, method: str, state: bool, body: bytes) -> Reply:
@@ -251,8 +305,11 @@ class FakeBox:
                 # exploring. False here gave e1 the old sit-still words and four-minute gaps.
                 "explore": True,
             }
-            if not state:
+            if state:
+                out["da"] = self._da()
+            else:
                 out["soul"] = self.soul
+                out["picture"] = self.dream_pic if self.dream_pic["png"] else None
             return Reply.json(out)
         msg = json.loads(body or b"{}")
         if msg.get("persona") != PERSONA:

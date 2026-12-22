@@ -141,6 +141,37 @@ def test_persona_is_fresh_without_a_soul_and_kept_locally_with_one() -> None:
     assert fb.soul == {"name": "Dave2"}
 
 
+def test_the_fake_box_paints_only_when_a_run_asks() -> None:
+    fb = simbox.FakeBox(model=_never, soul={"name": "Dave"})
+    ask = json.dumps({"beats": ["a kite"]}).encode()
+    assert _run(fb.handle("POST", "/api/dream-art", ask)).status == 503
+    assert json.loads(_run(fb.handle("GET", "/api/config", None)).body)["da"] == 0
+    fb.paints = True
+    assert json.loads(_run(fb.handle("GET", "/api/config", None)).body)["da"] == 1
+    assert json.loads(_run(fb.handle("GET", "/api/box/persona/state", None)).body)["da"] == 1
+    warm = json.dumps({"op": "warm"}).encode()
+    assert _run(fb.handle("POST", "/api/dream-art", warm)).status == 202
+    got = json.loads(_run(fb.handle("POST", "/api/dream-art", ask)).body)
+    assert got["dataUrl"] == simbox.DREAM_PNG and fb.paints_asked[0]["beats"] == ["a kite"]
+    assert json.loads(_run(fb.handle("GET", "/api/box/persona", None)).body)["picture"] is None
+    kept = {"persona": simbox.PERSONA, "ld": 9, "png": simbox.DREAM_PNG}
+    assert _run(fb.handle("POST", "/api/box/dreampic", json.dumps(kept).encode())).status == 200
+    older = {**kept, "ld": 3, "png": "old"}
+    assert _run(fb.handle("POST", "/api/box/dreampic", json.dumps(older).encode())).status == 200
+    other = json.dumps({**kept, "persona": "x"}).encode()
+    assert _run(fb.handle("POST", "/api/box/dreampic", other)).status == 409
+    assert json.loads(_run(fb.handle("GET", "/api/box/dreampic", None)).body) == {
+        "ld": 9,
+        "png": simbox.DREAM_PNG,
+    }
+    pulled = json.loads(_run(fb.handle("GET", "/api/box/persona", None)).body)
+    assert pulled["picture"] == {"ld": 9, "png": simbox.DREAM_PNG}
+    assert _run(simbox.FakeBox(model=_never).handle("GET", "/api/box/dreampic", None)).status == 204
+    fb.paint_refusal = (503, "busy")
+    got = _run(fb.handle("POST", "/api/dream-art", ask))
+    assert got.status == 503 and json.loads(got.body) == {"error": "busy"}
+
+
 def test_prefs_set_and_drop() -> None:
     fb = simbox.FakeBox(model=_never, soul={}, prefs={"a": "1", "b": "2"})
     body = json.dumps({"set": {"c": "3"}, "drop": ["a"]}).encode()

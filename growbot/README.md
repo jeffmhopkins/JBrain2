@@ -644,6 +644,27 @@ the visit owed, so a quick return still has them.
 
 Both are 204 for a G2 session, whose creature keeps its soul on the phone and dreams there. Each first asks the api whether this phone still holds the persona (`/internal/growbot/soul/state`), and passes on its 409 `moved` or 404 `gone`, since a session outlives a hand-over; a dream planted by another phone is dropped, never handed over.
 
+### Dream pictures
+
+Upstream's dream stage paints each told dream (a 2×2 grid of its beats, or one picture) by
+asking growbot.dev, which paints with FLUX.2 [klein] 4B on the user's credits. On the box the
+api paints it with the same model through the render core, never a cloud service
+(`docs/plans/GROWBOT_UPSTREAM_CATCHUP_PLAN.md` U2). The stage loads when the box says it paints
+(`da`, on `/api/config` and the persona state; 0 for a G2 session), and a creature's "Dream
+pictures" row turns it off. The painter starts loading as the dream call goes out, and a "not
+now" from the box (503 `busy`, `no_room`, `off`) leaves the dream a storybook without counting
+against upstream's breaker (`DREAM_ART_PATCHES`). The newest picture is kept with the persona,
+for My thoughts on any phone.
+
+| Route | Answer |
+| --- | --- |
+| `POST /api/dream-art` | The stage's request, reduced to its words (beats, picture, narration, scene, aspect), clipped, to `/internal/growbot/dream-art` with the persona and phone: `{dataUrl, model, usage: {cost: 0}}`. 16 KB cap; one paint at a time, within 28 s of arrival. Refusals are `{error}`: 503 `busy`, `no_room` or `off` (also a G2 session), 504 `slow`, 409 `moved`, 404 `gone`, 500 `broken`. |
+| `POST /api/dream-art` `{op: "warm"}` | 202 `{warm: true}` once the box starts loading the painter, else 503 `{warm: false}`. |
+| `GET /api/box/dreampic` | `{ld, png}` (nulls for none): the newest dream's picture, also on the soul pull as `picture`. |
+| `POST /api/box/dreampic` `{persona, ld, png}` | `{kept}`, false for an older dream than the kept one. 72 KB cap, 400 for a picture over 64K characters, 409 `other` as the soul's. |
+
+Both picture routes are 204 for a G2 session.
+
 ### Fast turns
 
 The box's model is a hybrid: llama.cpp reuses a cached prompt only from a context checkpoint,
