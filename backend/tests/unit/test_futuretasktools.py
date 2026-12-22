@@ -186,11 +186,29 @@ async def test_an_owner_turn_that_read_outside_text_only_proposes() -> None:
     tainted = _ctx()
     tainted.outside_reads.append("web_fetch")
     made = await _tool(repo)(_set(), tainted)
-    assert "Proposed" in made and "read outside text" in made
+    assert "Proposed" in made and "this turn's web_fetch call" in made
     assert repo.rows[0].awaiting_approval and repo.rows[0].set_by == "owner_turn"
     # The same turn before it read anything books at once.
     clean = await _tool(FakeRepo())(_set(), _ctx())
     assert "booked" in clean
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen", "owners_turn")
+@pytest.mark.parametrize(
+    ("reads", "words"),
+    [
+        (["history"], "outside text read earlier in this chat"),
+        (["attachments"], "an attached file"),
+        (["history", "attachments"], "earlier in this chat and an attached file"),
+    ],
+)
+async def test_the_ask_names_where_the_outside_text_came_from(reads: list[str], words: str) -> None:
+    """A seed from history or a file isn't this turn's read, and the ask says which it was."""
+    tainted = _ctx()
+    tainted.outside_reads.extend(reads)
+    made = await _tool(FakeRepo())(_set(), tainted)
+    assert words in made and "this turn" not in made
 
 
 def test_who_may_schedule() -> None:

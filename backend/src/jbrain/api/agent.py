@@ -2129,8 +2129,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             # An earlier turn's page or an owner's file can steer this one, so it starts as
             # having read outside text and a future task it sets only asks.
             outside_seed=outside_seed(
-                None if replayed is None else [m for e in replayed for m in (*e.messages, *e.tail)],
-                text_history=any(m.role == "assistant" for m in history_text),
+                None if replayed is None else [(e.role, (*e.messages, *e.tail)) for e in replayed],
+                text_history=[m.role for m in history_text],
                 attachments=bool(body.attachment_ids) or carries_media,
             ),
         )

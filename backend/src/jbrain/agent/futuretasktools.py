@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import contextvars
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Final
@@ -697,6 +698,25 @@ def _late_from(arguments: dict) -> int | str:
     return hours
 
 
+def outside_source(reads: Sequence[str]) -> str:
+    """Where a turn's outside text came from, in words for the model to pass on: the owner
+    told "an attached file" can judge the ask, where a bare "outside text" leaves them
+    guessing which page."""
+    seen: list[str] = []
+    for read in reads:
+        if read == "history":
+            words = "outside text read earlier in this chat"
+        elif read == "attachments":
+            words = "an attached file"
+        elif read == "helpers":
+            words = "a helper's report"
+        else:
+            words = f"this turn's {read} call"
+        if words not in seen:
+            seen.append(words)
+    return f"it follows {' and '.join(seen) or 'outside text'}"
+
+
 def may_schedule(policy: str, *, read_outside: bool = False) -> bool:
     """Whether this turn books at once rather than asking: only the owner's own /chat turn,
     in a chat whose policy is Yes, before it has read any outside text. A reminder's, a future
@@ -844,7 +864,7 @@ def build_future_task_handlers(repo: FutureTaskRepo) -> dict[str, ToolHandler]:
             if policy == "ask":
                 why = "this chat asks first"
             elif owner_turn.get() and ctx.read_outside:
-                why = "this turn read outside text, so the owner confirms it"
+                why = f"{outside_source(ctx.outside_reads)}, so the owner confirms it"
             else:
                 why = "only the owner's own turn can book one outright"
             return ToolOutput(

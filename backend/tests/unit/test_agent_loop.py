@@ -3482,39 +3482,74 @@ async def test_a_turn_starts_marked_when_its_seed_says_it_read_outside(buffer_re
     assert seen == [True]
 
 
-def _replayed(*names: str) -> list[LlmMessage]:
+def _replayed(*names: str) -> list[tuple[str, list[LlmMessage]]]:
+    """One earlier turn, its answer having called `names`."""
     calls = tuple(ToolCall(f"c{i}", n, {}) for i, n in enumerate(names))
     return [
-        UserMessage(text="earlier"),
-        AssistantMessage(tool_calls=calls),
-        ToolResultMessage(results=tuple(ToolResult(c.id, "r") for c in calls)),
-        AssistantMessage(text="answer"),
+        ("user", [UserMessage(text="earlier")]),
+        (
+            "assistant",
+            [
+                AssistantMessage(tool_calls=calls),
+                ToolResultMessage(results=tuple(ToolResult(c.id, "r") for c in calls)),
+                AssistantMessage(text="answer"),
+            ],
+        ),
     ]
+
+
+def _turns_back(tool: str, back: int) -> list[tuple[str, list[LlmMessage]]]:
+    """A chat whose turn `back` from the latest called `tool`, the rest only plain answers."""
+    turns = [_replayed() for _ in range(5)]
+    turns[-back] = _replayed(tool)
+    return [e for t in turns for e in t]
 
 
 def test_outside_seed_marks_a_replayed_outside_result() -> None:
     assert outside_seed(
-        _replayed("current_time", "web_fetch"), text_history=True, attachments=False
+        _replayed("current_time", "web_fetch"), text_history=["user"], attachments=False
     ) == ["history"]
+
+
+@pytest.mark.parametrize(
+    ("tool", "back", "seed"),
+    [
+        ("web_search", 4, []),
+        ("web_fetch", 2, ["history"]),
+        ("web_fetch", 3, ["history"]),
+        ("weather", 1, []),
+        ("generate_image", 1, []),
+        ("gmail_read", 1, ["history"]),
+    ],
+)
+def test_outside_seed_looks_back_three_turns_at_outside_text(
+    tool: str, back: int, seed: list[str]
+) -> None:
+    """Only a tool that hands back text an outsider wrote counts, and only in the last three
+    turns: an old page has been answered over, and the weather was never anyone's words."""
+    assert outside_seed(_turns_back(tool, back), text_history=[], attachments=False) == seed
 
 
 def test_outside_seed_leaves_a_clean_history_unseeded() -> None:
     # Only inside tools, and no earlier calls at all: nothing outside reached the turn.
     assert (
-        outside_seed(_replayed("current_time", "reminder"), text_history=True, attachments=False)
+        outside_seed(_replayed("current_time", "reminder"), text_history=[], attachments=False)
         == []
     )
-    assert outside_seed([], text_history=False, attachments=False) == []
-    assert outside_seed(None, text_history=False, attachments=False) == []
+    assert outside_seed([], text_history=[], attachments=False) == []
+    assert outside_seed(None, text_history=[], attachments=False) == []
 
 
 def test_outside_seed_marks_a_text_history_whose_calls_cant_be_seen() -> None:
-    assert outside_seed(None, text_history=True, attachments=False) == ["history"]
+    assert outside_seed(None, text_history=["user", "assistant"], attachments=False) == ["history"]
+    # Its window is three turns too: an answer older than that, then only the owner's words.
+    old = ["user", "assistant", "user", "user", "user"]
+    assert outside_seed(None, text_history=old, attachments=False) == []
 
 
 def test_outside_seed_marks_an_owners_attachment() -> None:
-    assert outside_seed([], text_history=False, attachments=True) == ["attachments"]
-    assert outside_seed(_replayed("web_fetch"), text_history=True, attachments=True) == [
+    assert outside_seed([], text_history=[], attachments=True) == ["attachments"]
+    assert outside_seed(_replayed("web_fetch"), text_history=[], attachments=True) == [
         "history",
         "attachments",
     ]

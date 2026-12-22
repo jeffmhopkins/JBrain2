@@ -165,9 +165,14 @@ principal sees nothing. The new `agent_sessions` columns ride that table's exist
   fetch, a search, mail, a note, a file, another chat, a helper's report: anything not in the
   loop's `INSIDE_TOOLS`, `ToolContext.read_outside`), a booking in it only proposes, so a page
   read in the owner's own turn cannot book an unwatched turn either. The same holds for outside
-  text it brings in: a turn whose replayed history holds an earlier turn's outside result, or
-  whose message carries attachments, starts marked (`loop.outside_seed`), and proposes instead
-  of scheduling.
+  text it brings in: a turn whose message carries attachments, or whose last three earlier
+  turns (`loop.SEED_TURNS`) called a tool that hands back raw text an outsider could write
+  (`loop.OUTSIDE_TEXT_TOOLS`: the web, mail, notes and files, chat search, research and
+  helpers' reports), starts marked (`loop.outside_seed`), and proposes instead of scheduling.
+  An older read has been answered over, and the weather, the location or a painted picture
+  was never anyone's words, so neither marks it. With only the client's text history the calls
+  can't be seen, so any answer in those three turns counts. The ask names where the outside
+  text came from (this turn's call, earlier in the chat, an attached file).
 - **Any other turn** (a reminder's or future task's own turn, a plan step, a Task run, a relay
   from another chat): jerv can only propose. The row is written with `proposed_at`, and the
   card asks (mock F). A turn that read a hostile page cannot quietly book more unwatched turns.

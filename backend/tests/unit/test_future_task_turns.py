@@ -561,6 +561,61 @@ async def test_a_settle_that_fails_still_frees_the_chat() -> None:
     assert lane.live_turns == {} and not lane.running
 
 
+@dataclass
+class GuardedRepo(Repo):
+    """The real claim's guard: nothing is claimed while a claimed row is unfinished, and the
+    sweep closes such a row."""
+
+    open_rows: list[str] = field(default_factory=list)
+    finish_fails: int = 0
+
+    async def claim(self, ctx, task_ids, *, now):
+        if self.open_rows:
+            self.claimed.append([])
+            return []
+        got = await super().claim(ctx, task_ids, now=now)
+        self.open_rows = [t.id for t in got]
+        return got
+
+    async def finish(self, ctx, task_ids, *, now, outcome, run_id=None, error=None):
+        if self.finish_fails:
+            self.finish_fails -= 1
+            raise RuntimeError("db down")
+        await super().finish(ctx, task_ids, now=now, outcome=outcome, run_id=run_id, error=error)
+        self.open_rows = [i for i in self.open_rows if i not in task_ids]
+
+    async def orphans(self, ctx, *, now):
+        self.orphaned = [replace(_task(i), attempts=1) for i in self.open_rows]
+        self.open_rows = []
+        return await super().orphans(ctx, now=now)
+
+
+@pytest.mark.parametrize("early", [False, True])
+async def test_a_settle_that_fails_does_not_wedge_the_lane(early: bool) -> None:
+    """A finish (or an early settle's) that raised leaves the row started: the next tick's
+    sweep closes it, so the next task still starts."""
+    repo = GuardedRepo([_task("a"), _task("b", "chat-2", at=NOW + timedelta(minutes=40))])
+    lane, *_ = _lane(repo)
+    if early:
+
+        async def broken_start(ctx, *, session_id, prompt_version):
+            raise RuntimeError("run log down")
+
+        async def broken_retry(ctx, task_id, *, now, error):
+            raise RuntimeError("db down")
+
+        lane.runlog.start = broken_start  # type: ignore[method-assign]
+        repo.retry = broken_retry  # type: ignore[method-assign]
+    else:
+        repo.finish_fails = 1
+    assert await lane.tick(OWNER, "owner-pid", now=NOW)
+    await _settle(lane)
+    assert repo.open_rows == ["a"] and not lane._swept
+    assert await lane.tick(OWNER, "owner-pid", now=NOW + timedelta(minutes=41))
+    await _settle(lane)
+    assert repo.swept == 2 and repo.claimed[-1] == ["b"]
+
+
 async def test_drain_cancels_the_turn_and_leaves_it_for_the_sweep() -> None:
     repo = Repo([_task("a")])
     lane, _, executor, _ = _lane(repo)

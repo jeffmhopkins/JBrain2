@@ -122,21 +122,86 @@ INSIDE_TOOLS: frozenset[str] = frozenset(
 )
 
 
+# The tools whose results hand the model raw text someone outside the box could have written:
+# a page, a search hit, a mail, a note or document, another chat, a radio packet, the words in
+# a picture or a recording, a helper's report. What a replayed EARLIER turn ran is judged by
+# this list (`outside_seed`), unlike this turn's own calls, which count anything outside
+# `INSIDE_TOOLS`: a replayed result is old and bounded, so only a tool that carries such text
+# is worth an ask. The weather, the location, the box's metrics, a painted picture or a
+# composed track return the box's own numbers or work, never words an attacker chose, so they
+# don't count; nor does a vision read, which is the model's own description.
+OUTSIDE_TEXT_TOOLS: frozenset[str] = frozenset(
+    {
+        # The web.
+        "web_search",
+        "web_fetch",
+        "browse",
+        "news",
+        "news_briefing",
+        "science_search",
+        "image_search",
+        "grokipedia",
+        "public_records",
+        "portal_search",
+        "research_report",
+        # Mail.
+        "gmail_search",
+        "gmail_read",
+        "gmail_extract",
+        # Notes, documents, files and attachments.
+        "search",
+        "read_note",
+        "read_artifact",
+        "ocr",
+        "transcribe",
+        "analyze_video",
+        "analyze_stream",
+        "watch_video",
+        # Other chats.
+        "search_chats",
+        "ask_back",
+        # Transmissions from anyone in range.
+        "aprs_recent",
+        # Helpers' reports and the desk they write on.
+        "spawn_subagent",
+        "wait_subagents",
+        "check_helpers",
+        "pad_read",
+    }
+)
+
+# How many earlier turns of a chat can still seed its taint: past them, a page read long ago
+# has been answered over and no longer steers the booking at hand.
+SEED_TURNS = 3
+
+
+def _window(roles: Sequence[str]) -> int:
+    """Where the last `SEED_TURNS` earlier turns start: at the owner's message that opens the
+    oldest of them, or at the top when the chat has fewer."""
+    starts = [i for i, r in enumerate(roles) if r == "user"]
+    return starts[-SEED_TURNS] if len(starts) >= SEED_TURNS else 0
+
+
 def outside_seed(
-    replayed: Sequence[LlmMessage] | None, *, text_history: bool, attachments: bool
+    replayed: Sequence[tuple[str, Sequence[LlmMessage]]] | None,
+    *,
+    text_history: Sequence[str],
+    attachments: bool,
 ) -> list[str]:
     """What a /chat turn has read from outside before its first round. The earlier turns' tool
-    results replay into its prompt, so outside text one of them read can steer this turn as
-    surely as a fetch in it would; with only the client's text history (`replayed` None) the
-    calls can't be seen, so any earlier answer counts. An owner's attachment is a file, not
-    the owner's words."""
+    results replay into its prompt, so a page one of the last `SEED_TURNS` read can steer this
+    turn as surely as a fetch in it would. `replayed` is each earlier entry's role and
+    messages; with only the client's text history (`replayed` None, `text_history` its roles)
+    the calls can't be seen, so any answer in that window counts. An owner's attachment is a
+    file, not the owner's words."""
     seed: list[str] = []
     if replayed is None:
-        if text_history:
+        if "assistant" in text_history[_window(text_history) :]:
             seed.append("history")
     elif any(
-        isinstance(m, AssistantMessage) and any(c.name not in INSIDE_TOOLS for c in m.tool_calls)
-        for m in replayed
+        isinstance(m, AssistantMessage) and any(c.name in OUTSIDE_TEXT_TOOLS for c in m.tool_calls)
+        for _, messages in replayed[_window([r for r, _ in replayed]) :]
+        for m in messages
     ):
         seed.append("history")
     if attachments:

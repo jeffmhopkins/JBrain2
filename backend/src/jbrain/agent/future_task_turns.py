@@ -262,9 +262,9 @@ class FutureTaskLane:
         due task that can start, with any of its chat's due within 30 minutes of it. Whether
         a turn started. The night hold stops only the start."""
         self._resend()
-        if not self._swept:
+        if not self._swept and not self.running:
             # Marked only once it worked: a claim before the sweep would wait on a turn no
-            # process runs.
+            # process runs. Never while a turn runs, or it would close that turn's own rows.
             for task in await self.repo.orphans(owner_ctx, now=now):
                 self._ping(f"failed:{task.id}", failed_notification(task))
             self._swept = True
@@ -347,6 +347,10 @@ class FutureTaskLane:
                     self._ping(f"done:{told[0].id}", done_notification(told))
         except Exception:  # noqa: BLE001 — nothing here may take the loop down
             log.warning("future_task.settle_failed", session_id=sid, exc_info=True)
+            # The row is left started and unfinished, and every later claim waits on it: the
+            # next tick's sweep closes it. Safe, since this lane runs one turn at a time in one
+            # process and the sweep waits for this turn to end.
+            self._swept = False
         finally:
             live.done = True
             live.finish()
