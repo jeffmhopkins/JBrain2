@@ -1848,7 +1848,7 @@ async def _run_tool_eval(
 
     # Without its own name each probe reads on Box vitals as a chat turn, and seventy of them
     # back to back read as one turn stuck in a loop.
-    with model_calls.about(kind="Tool eval"):
+    with model_calls.about(activity=model_calls.JOBS, kind="Tool eval"):
         results = await tool_selection.run_cases(
             converse, system=system, tools=tools, cases=cases, repeats=body.repeats
         )

@@ -247,7 +247,12 @@ async def test_the_eval_route_scores_the_fixture_with_jervs_own_prompt_and_tools
     # A console run must not overwrite the warm jerv prefix in the interactive slot.
     assert first["slot_role"] == SlotRole.WORKSHOP
     # Box vitals lists each probe as the eval and its case, never as one long chat turn.
-    assert (first["about"].kind, first["about"].purpose) == ("Tool eval", "Case forecast")
+    about = first["about"]
+    assert (about.activity, about.kind, about.purpose) == (
+        model_calls.JOBS,
+        "Tool eval",
+        "Case forecast",
+    )
     assert router.calls[-1]["about"].purpose == "Case thanks"
 
 
