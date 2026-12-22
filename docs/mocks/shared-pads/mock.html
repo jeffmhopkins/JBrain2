@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0e0f11;
+  --surface: #17181b;
+  --surface-2: #1e2024;
+  --border: #26282c;
+  --text: #e6e7e9;
+  --text-2: #9a9da3;
+  --text-3: #5c5f66;
+  --surface-composer: #141518;
+  --scrim: rgba(14, 15, 17, 0.6);
+  --steel: #7fa7c9;
+  --steel-tint: rgba(127, 167, 201, 0.13);
+  --green: #8fbc9a;
+  --green-tint: rgba(143, 188, 154, 0.13);
+  --amber: #c9a36a;
+  --amber-tint: rgba(201, 163, 106, 0.13);
+  --rose: #cf8a8f;
+  --rose-tint: rgba(207, 138, 143, 0.13);
+  --violet: #a493c9;
+  --violet-tint: rgba(164, 147, 201, 0.13);
+  --accent: var(--steel);
+  --accent-tint: var(--steel-tint);
+  --ok: var(--green);
+  --warn: var(--amber);
+  --danger: var(--rose);
+  --danger-tint: var(--rose-tint);
+  --info: var(--steel);
+  --ok-text: var(--green);
+  --warn-text: var(--amber);
+  --danger-text: var(--rose);
+  --steel-text: var(--steel);
+  --violet-text: var(--violet);
+  --font-scale: 0.75;
+  --fs-micro: calc(12px * var(--font-scale));
+  --fs-head: calc(13px * var(--font-scale));
+  --fs-secondary: calc(14px * var(--font-scale));
+  --fs-note: calc(15px * var(--font-scale));
+  --fs-body: calc(16px * var(--font-scale));
+  --fs-title: calc(18px * var(--font-scale));
+  --fs-screen: calc(22px * var(--font-scale));
+  --fs-hero: calc(28px * var(--font-scale));
+  --r-input: 12px;
+  --r-seg: 14px;
+  --r-card: 16px;
+  --r-box: 16px;
+  --r-pill: 999px;
+  --shadow-card: none;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --surface-2: #f0f0ee;
+  --border: #e2e2df;
+  --text: #1a1b1e;
+  --text-2: #5c5f66;
+  --text-3: #9a9da3;
+  --surface-composer: #ffffff;
+  --scrim: rgba(247, 247, 245, 0.6);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.06);
+  --ok-text: color-mix(in srgb, var(--green) 46%, var(--text));
+  --warn-text: color-mix(in srgb, var(--amber) 50%, var(--text));
+  --danger-text: color-mix(in srgb, var(--rose) 54%, var(--text));
+  --steel-text: color-mix(in srgb, var(--steel) 52%, var(--text));
+  --violet-text: color-mix(in srgb, var(--violet) 52%, var(--text));
+}
+
+</style>
+<title>Shared pads: mocks and decisions</title>
+<meta name="claude:search" content="Phone mock-ups and a decision list for shared memory pads in a personal assistant app: named text pads that chosen chats can read or edit, switched on per chat in its settings. Swipe through ten app screens, then read each open choice with a recommended option.">
+<style>
+/* page chrome, over the app's own tokens */
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+main{max-width:1000px;margin:0 auto;padding:28px 16px 60px}
+h1{font-size:clamp(30px,6vw,44px);line-height:1.05;margin:0 0 12px;letter-spacing:-.01em}
+h2{font-size:24px;line-height:1.15;margin:44px 0 10px}
+.lede{font-size:17px;color:var(--text-2);max-width:68ch;margin:0 0 8px}
+.lede b{color:var(--text)}
+.sample{font-size:13px;color:var(--text-3);margin:4px 0 0}
+.deck{display:flex;gap:18px;overflow-x:auto;scroll-snap-type:x mandatory;padding:18px 2px 10px;scrollbar-width:thin}
+.slide{flex:none;width:min(360px,86vw);scroll-snap-align:center}
+.cap{font-size:14px;color:var(--text-2);min-height:88px;margin:0 2px 10px;line-height:1.4}
+.cap b{color:var(--text);display:block;font-size:15px}
+.nav{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:6px}
+.nav button{height:44px;min-width:96px;border-radius:12px;border:1px solid var(--border);background:var(--surface);color:var(--text);font:inherit;font-size:15px;cursor:pointer}
+.nav button:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+#count{font-size:14px;color:var(--text-3);min-width:64px;text-align:center}
+/* the phone */
+.phone{height:690px;background:var(--bg);border:1px solid var(--border);border-radius:28px;overflow:hidden;display:flex;flex-direction:column;font-size:14px;line-height:1.4}
+.bar{display:flex;align-items:center;gap:8px;padding:14px 14px 10px;flex:none}
+.back{font-size:24px;color:var(--text-2);line-height:1;width:18px}
+.ttl{font-size:17px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub{color:var(--text-3);font-size:13px;white-space:nowrap}
+.tabs{display:flex;margin:0 12px 10px;border:1px solid var(--border);border-radius:14px;overflow:hidden;flex:none}
+.tab{flex:1;height:38px;display:flex;align-items:center;justify-content:center;gap:5px;font-size:13px;color:var(--text-2)}
+.tab+.tab{border-left:1px solid var(--border)}
+.tab.on{color:var(--text);font-weight:600;background:var(--steel-tint)}
+.tab i{font-style:normal;font-size:11px;color:var(--text-3)}
+.bd{padding:0 12px 12px;flex:1;overflow:hidden}
+.sec{font-size:12px;color:var(--text-3);margin:14px 4px 6px;font-weight:600}
+.sec:first-child{margin-top:2px}
+.grp{background:var(--surface);border:1px solid var(--border);border-radius:16px;overflow:hidden}
+.it{display:flex;align-items:center;gap:10px;padding:10px 13px;min-height:48px}
+.it+.it{border-top:1px solid var(--border)}
+.m{flex:1;min-width:0}
+.m b{font-weight:600}
+.m small{display:block;color:var(--text-3);font-size:12px;margin-top:2px;line-height:1.35}
+.sw{width:40px;height:24px;border-radius:999px;background:var(--surface-2);border:1px solid var(--border);position:relative;flex:none}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:999px;background:var(--text-3)}
+.sw.on{background:var(--green);border-color:var(--green)}
+.sw.on::after{left:auto;right:3px;background:#0e0f11}
+.seg3{display:flex;border:1px solid var(--border);border-radius:10px;overflow:hidden;flex:none}
+.seg3 span{font-size:12px;padding:5px 9px;color:var(--text-2)}
+.seg3 span+span{border-left:1px solid var(--border)}
+.seg3 .on{background:var(--steel-tint);color:var(--steel-text);font-weight:600}
+.seg3 .on.ed{background:var(--green-tint);color:var(--ok-text)}
+.note{font-size:12px;color:var(--text-3);margin:8px 6px 0;line-height:1.4}
+.new{font-size:10px;font-weight:700;color:var(--violet-text);background:var(--violet-tint);border-radius:999px;padding:1px 6px;margin-left:5px;vertical-align:1px}
+.flag{font-size:11px;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.ok{background:var(--green-tint);color:var(--ok-text)}
+.amb{background:var(--amber-tint);color:var(--warn-text)}
+.mute{background:var(--surface-2);color:var(--text-2)}
+.vio{background:var(--violet-tint);color:var(--violet-text)}
+.mini{height:28px;padding:0 11px;border-radius:9px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font-size:12px;display:inline-flex;align-items:center;flex:none}
+.pg{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:none;background:var(--green-tint);color:var(--green);font-weight:700;font-size:13px}
+.pg.r{background:var(--steel-tint);color:var(--steel)}
+.pg.x{background:var(--surface-2);color:var(--text-3)}
+/* chat */
+.chat{flex:1;overflow:hidden;padding:6px 12px;display:flex;flex-direction:column;gap:9px}
+.you{align-self:flex-end;max-width:82%;background:var(--surface-2);border-radius:16px 16px 4px 16px;padding:8px 12px}
+.jv{max-width:94%}
+.step{font-size:12px;color:var(--text-3);display:flex;gap:6px;align-items:center}
+.step::before{content:"";width:6px;height:6px;border-radius:9px;background:var(--text-3)}
+.step.g::before{background:var(--green)}
+.step.a::before{background:var(--amber)}
+.rc{display:flex;gap:8px;align-items:center;border:1px solid var(--border);background:var(--surface);border-radius:12px;padding:8px 10px;font-size:13px}
+.rc .m small{margin-top:0}
+.ask{border:1px solid color-mix(in srgb,var(--amber) 40%,transparent);background:var(--surface);border-radius:16px;padding:12px}
+.askh{display:flex;gap:8px;align-items:center;font-weight:600}
+.askh span:first-child{flex:1}
+.diff{font-family:var(--font-mono);font-size:11.5px;background:var(--surface-2);border-radius:10px;padding:8px;margin:9px 0;line-height:1.5;white-space:pre-wrap}
+.add{color:var(--ok-text)}
+.del{color:var(--danger-text);text-decoration:line-through}
+.src{color:var(--warn-text);font-weight:600}
+.blk{display:block;border-left:2px solid var(--amber);background:var(--amber-tint);padding:4px 8px;margin:6px 0 0 -10px;border-radius:0 8px 8px 0}
+.blk u{color:var(--steel-text);text-decoration:none;font-weight:600}
+.why{font-size:12px;color:var(--text-3);margin:0 0 10px}
+.acts{display:flex;flex-wrap:wrap;gap:6px}
+.act{height:34px;padding:0 12px;border-radius:10px;border:1px solid var(--border);display:inline-flex;align-items:center;font-size:13px;color:var(--text)}
+.act.y{background:var(--steel);border-color:var(--steel);color:#0e0f11;font-weight:600}
+.act.n{color:var(--text-2)}
+.omni{margin:8px 10px 10px;border:1px solid var(--border);background:var(--surface-composer);border-radius:18px;padding:10px 12px;color:var(--text-3);font-size:14px;flex:none;display:flex;justify-content:space-between}
+/* pad text */
+.pad{font-family:var(--font-mono);font-size:11.5px;line-height:1.55;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:10px 12px;white-space:pre-wrap;color:var(--text)}
+.pad .h{color:var(--steel-text);font-weight:700}
+.pad .top{display:block;border-left:2px solid var(--green);padding-left:8px;margin-left:-10px}
+.ver{display:flex;gap:10px;align-items:center;padding:9px 13px}
+.ver+.ver{border-top:1px solid var(--border)}
+.ver.sel{background:var(--steel-tint)}
+.vn{font-family:var(--font-mono);font-size:12px;color:var(--text-3);width:30px}
+.meter{display:flex;height:10px;border-radius:6px;overflow:hidden;background:var(--surface-2);margin:8px 0 4px}
+.meter i{display:block;height:100%}
+.tiles{display:flex;gap:6px;flex-wrap:wrap}
+.tile{flex:1 1 96px;height:96px;border-radius:10px;border:1px solid var(--border);background:var(--surface-2)}
+/* decisions */
+.dec{border-top:1px solid var(--border);padding:22px 0}
+.dec h3{font-size:19px;line-height:1.25;margin:0 0 6px}
+.dec p{margin:0 0 10px;color:var(--text-2);max-width:72ch}
+.opts{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))}
+.o{border:1px solid var(--border);border-radius:14px;padding:12px 14px;background:var(--surface);font-size:15px;color:var(--text-2)}
+.o b{display:block;color:var(--text);margin-bottom:3px}
+.o.rec{border-color:color-mix(in srgb,var(--green) 60%,transparent);background:var(--green-tint)}
+.o.rec b::after{content:"Recommended";font-size:11px;font-weight:700;color:#0e0f11;background:var(--green);border-radius:999px;padding:2px 8px;margin-left:8px;vertical-align:2px}
+.settled{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));margin-top:12px}
+.settled div{border-left:3px solid var(--steel);padding:4px 12px;color:var(--text-2);font-size:15px}
+.settled b{color:var(--text)}
+ul.fit{padding-left:20px;color:var(--text-2);max-width:74ch}
+ul.fit li{margin-bottom:8px}
+ul.fit b{color:var(--text)}
+@media (prefers-reduced-motion:reduce){.deck{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<main>
+<h1>Shared pads: notes every chat you allow can use</h1>
+<p class="lede"><b>What you decided:</b> several named text pads that live outside any one chat. A chat sees none of them until you switch pads on in its Settings tab, and then only the pads you pick, each set to Read or Edit. Jerv runs the pads: it edits, makes, renames, tidies and deletes them on its own, each change versioned with Undo. Anything written by a reply that read outside text lands in a block the box marks with its source.</p>
+<p class="lede">Swipe through the ten screens. The decisions are listed below them.</p>
+<p class="sample">All pads, chats, prices and names in the screens are made up.</p>
+
+<div class="deck" id="deck">
+
+<section class="slide"><p class="cap"><b>1 · A chat starts with no pads</b>A new Shared pads section in the chat's Settings tab. Off by default, as you asked.</p>
+<div class="phone"><div class="bar"><span class="back">‹</span><span class="ttl">Roof repair quotes</span><span class="sub">· Jerv</span></div>
+<div class="tabs"><span class="tab">Artifacts<i>5</i></span><span class="tab on">Settings</span><span class="tab">Sub agents</span></div>
+<div class="bd">
+<div class="sec">Search</div>
+<div class="grp"><div class="it"><div class="m"><b>Future chats can search this one</b><small>Only when you ask, and only after you allow it.</small></div><span class="sw on"></span></div>
+<div class="it"><div class="m"><b>Jerv searching your past chats</b><small>Ask each time</small></div><span class="flag mute">Ask</span></div></div>
+<div class="sec">Shared pads <span class="new">new</span></div>
+<div class="grp"><div class="it"><div class="m"><b>Use shared pads in this chat</b><small>Off. This chat can't see or change any of your 4 pads.</small></div><span class="sw"></span></div></div>
+<p class="note">Pads are notes that outlast a chat: running lists, decisions, project state. Turn this on and pick which pads this chat gets.</p>
+<div class="sec">Keep this chat</div>
+<div class="grp"><div class="it"><div class="m"><b>Delete after</b><small>90 days from the last message</small></div><span class="sub">›</span></div></div>
+</div></div></section>
+
+<section class="slide"><p class="cap"><b>2 · Switched on: pick each pad</b>Every pad is Off, Read or Edit for this chat. A pad made later starts Off here.</p>
+<div class="phone"><div class="bar"><span class="back">‹</span><span class="ttl">Roof repair quotes</span><span class="sub">· Jerv</span></div>
+<div class="tabs"><span class="tab">Artifacts<i>5</i></span><span class="tab on">Settings</span><span class="tab">Sub agents</span></div>
+<div class="bd">
+<div class="sec">Shared pads <span class="new">new</span></div>
+<div class="grp"><div class="it"><div class="m"><b>Use shared pads in this chat</b><small>On since today, 9:12 AM</small></div><span class="sw on"></span></div>
+<div class="it"><span class="pg">H</span><div class="m"><b>House projects</b><small>3.1 KB · loads its top</small></div><div class="seg3"><span>Off</span><span>Read</span><span class="on ed">Edit</span></div></div>
+<div class="it"><span class="pg r">G</span><div class="m"><b>Gift ideas</b><small>1.4 KB</small></div><div class="seg3"><span>Off</span><span class="on">Read</span><span>Edit</span></div></div>
+<div class="it"><span class="pg x">M</span><div class="m"><b>Meal plan</b><small>2.2 KB</small></div><div class="seg3"><span class="on">Off</span><span>Read</span><span>Edit</span></div></div>
+<div class="it"><span class="pg x">T</span><div class="m"><b>Trip to Asheville</b><small>0.8 KB</small></div><div class="seg3"><span class="on">Off</span><span>Read</span><span>Edit</span></div></div>
+<div class="it"><div class="m"><b>All pads</b><small>Open, edit, see history</small></div><span class="mini">Open</span></div></div>
+<p class="note">Jerv gets a short list of the pads it may use each turn, not their text. It reads a pad when it needs to. A chat with a public link can't use pads.</p>
+</div></div></section>
+
+<section class="slide"><p class="cap"><b>3 · Jerv uses a pad</b>It reads the lines it needs, then edits in place. The receipt names the pad and has Undo.</p>
+<div class="phone"><div class="bar"><span class="back">‹</span><span class="ttl">Roof repair quotes</span><span class="sub">· Jerv</span></div>
+<div class="chat">
+<div class="you">The second roofer came back at $14,200. Put it with the other quotes.</div>
+<div class="step g">Read House projects · lines 12 to 30</div>
+<div class="step g">Edited House projects</div>
+<div class="rc"><span class="pg">H</span><div class="m"><b>Updated House projects</b><small>1 line added under Roof · v15</small></div><span class="mini">View</span><span class="mini">Undo</span></div>
+<div class="jv">Added. You now have three roof quotes: $12,900 from Ridgeline, $14,200 from Carver &amp; Sons, and $16,050 from Summit. Ridgeline is lowest but has the shortest warranty, 10 years against Carver's 25.</div>
+</div><div class="omni"><span>Ask the web, or work a problem…</span><span>➤</span></div></div></section>
+
+<section class="slide"><p class="cap"><b>4 · A reply that read the web</b>Jerv writes its own summary straight away. The box wraps it in a block marked with where it came from, and Jerv can't take the mark off.</p>
+<div class="phone"><div class="bar"><span class="back">‹</span><span class="ttl">Roof repair quotes</span><span class="sub">· Jerv</span></div>
+<div class="chat">
+<div class="you">Look up whether gutter guards are worth it and note what you find.</div>
+<div class="step">Searched the web · 3 pages read</div>
+<div class="step g">Edited House projects</div>
+<div class="rc"><span class="pg">H</span><div class="m"><b>Updated House projects</b><small>2 lines, marked as from the web · v16</small></div><span class="mini">View</span><span class="mini">Undo</span></div>
+<div class="diff"><span class="h">## Gutters</span>
+<span class="add"><span class="src">:::from web · 3 pages · Dec 22</span>
++ Guards: $7 to $12 a foot installed. Mesh beats
++ foam under oaks. Still clean yearly.
+<span class="src">:::</span></span></div>
+<div class="jv">Noted under Gutters. Short version: mesh guards are worth it with oaks overhead, foam isn't. They cut cleaning to once a year, not zero.</div>
+</div><div class="omni"><span>Ask the web, or work a problem…</span><span>➤</span></div></div></section>
+
+<section class="slide"><p class="cap"><b>5 · Jerv makes a new pad</b>Jerv runs the pads, so it makes one when it sees the need and tells you. It starts on Edit here and Off in every other chat.</p>
+<div class="phone"><div class="bar"><span class="back">‹</span><span class="ttl">Spring planting</span><span class="sub">· Jerv</span></div>
+<div class="chat">
+<div class="you">Let's plan the vegetable beds for next year. I'll keep adding to this over the winter.</div>
+<div class="step g">Made pad Garden 2027</div>
+<div class="rc"><span class="pg">G</span><div class="m"><b>New pad: Garden 2027</b><small>Edit in this chat, Off in every other</small></div><span class="mini">Rename</span><span class="mini">Undo</span></div>
+<div class="diff"><span class="h"># Garden 2027</span>
+Beds, seed orders and dates for next year.
+<span class="h">## Beds</span>
+North: tomatoes, basil
+South: squash, beans</div>
+<div class="jv">I started a Garden 2027 pad so this keeps across chats. Any chat you turn it on in can pick up where we leave off.</div>
+</div><div class="omni"><span>Ask the web, or work a problem…</span><span>➤</span></div></div></section>
+
+<section class="slide"><p class="cap"><b>6 · All pads</b>One page for every pad: how big it is, which chats use it, and the last change. Reached from Settings and from any chat's pad list.</p>
+<div class="phone"><div class="bar"><span class="back">‹</span><span class="ttl">Shared pads</span><span class="sub">· 4 of 12</span></div>
+<div class="bd">
+<div class="grp">
+<div class="it"><span class="pg">H</span><div class="m"><b>House projects</b><small>3.1 KB · 3 chats · loads its top<br>Edited 2 min ago in Roof repair quotes</small></div><span class="sub">›</span></div>
+<div class="it"><span class="pg">G</span><div class="m"><b>Gift ideas</b><small>1.4 KB · 2 chats<br>Edited Dec 19 by you</small></div><span class="sub">›</span></div>
+<div class="it"><span class="pg">M</span><div class="m"><b>Meal plan</b><small>2.2 KB · 1 chat<br>Edited Dec 21 in Sunday cooking</small></div><span class="sub">›</span></div>
+<div class="it"><span class="pg">T</span><div class="m"><b>Trip to Asheville</b><small>0.8 KB · no chats<br>Edited Nov 30 in Fall weekend</small></div><span class="sub">›</span></div>
+</div>
+<div class="dz" style="display:flex;gap:8px;margin-top:12px"><span class="act" style="flex:1;justify-content:center">＋ New pad</span></div>
+<p class="note">Up to 12 pads of 64 KB each. Deleting a pad keeps it in Recently deleted for 30 days.</p>
+</div></div></section>
+
+<section class="slide"><p class="cap"><b>7 · One pad</b>The text, which you can edit yourself. The green line marks the top that loads into chats. The amber block came from the web; tap Clear mark once you have read it.</p>
+<div class="phone"><div class="bar"><span class="back">‹</span><span class="ttl">House projects</span><span class="sub">· v16</span></div>
+<div class="tabs"><span class="tab on">Text</span><span class="tab">History<i>15</i></span><span class="tab">Chats<i>3</i></span></div>
+<div class="bd">
+<div class="pad"><span class="top"><span class="h"># House projects</span>
+Roof first, before March rains.
+Budget for the year: $22,000.
+</span>
+<span class="h">## Roof</span>
+- Ridgeline  $12,900  10-yr warranty
+- Carver &amp; Sons  $14,200  25-yr
+- Summit  $16,050  25-yr, gutters incl.
+Decide by Jan 15.
+
+<span class="h">## Kitchen</span>
+- Faucet drips, cartridge ordered
+- Cabinet doors: paint, not replace
+
+<span class="h">## Gutters</span>
+- Clean in Nov and Apr
+<span class="blk"><span class="src">From web · 3 pages · Dec 22 · <u>Clear mark</u></span>
+Guards: $7 to $12 a foot installed. Mesh beats foam under oaks. Still clean yearly.</span></div>
+<div class="grp" style="margin-top:10px"><div class="it"><div class="m"><b>Load the top into chats</b><small>The first 3 lines, about 40 tokens</small></div><span class="sw on"></span></div></div>
+</div></div></section>
+
+<section class="slide"><p class="cap"><b>8 · History and restore</b>Every change is a version, stamped with the chat or with you. Restoring makes a new version, so nothing is lost.</p>
+<div class="phone"><div class="bar"><span class="back">‹</span><span class="ttl">House projects</span><span class="sub">· v15</span></div>
+<div class="tabs"><span class="tab">Text</span><span class="tab on">History<i>15</i></span><span class="tab">Chats<i>3</i></span></div>
+<div class="bd">
+<div class="grp">
+<div class="ver"><span class="vn">v15</span><div class="m"><b>Roof repair quotes</b><small>Today 10:41 · +1 line</small></div></div>
+<div class="ver sel"><span class="vn">v14</span><div class="m"><b>Kitchen remodel</b><small>Today 10:39 · 2 lines changed</small></div><span class="mini">Restore</span></div>
+<div class="ver"><span class="vn">v13</span><div class="m"><b>You</b><small>Dec 21 · edited on this page</small></div></div>
+<div class="ver"><span class="vn">v12</span><div class="m"><b>Roof repair quotes</b><small>Dec 20 · Jerv tidied the Roof section</small></div></div>
+</div>
+<div class="diff" style="margin-top:10px">## Kitchen
+<span class="del">- Faucet drips</span>
+<span class="add">+ Faucet drips, cartridge ordered</span>
+<span class="del">- Cabinets: replace?</span>
+<span class="add">+ Cabinet doors: paint, not replace</span></div>
+<p class="note">Kept: the last 50 versions of each pad, for 90 days. Undo on a chat's receipt restores the version before that edit.</p>
+</div></div></section>
+
+<section class="slide"><p class="cap"><b>9 · Two chats edit at once</b>Edits change single lines, not the whole pad. If another chat changed those lines first, the edit is refused and Jerv reads again.</p>
+<div class="phone"><div class="bar"><span class="back">‹</span><span class="ttl">Kitchen remodel</span><span class="sub">· Jerv</span></div>
+<div class="chat">
+<div class="you">Cross off the faucet, the plumber fixed it this morning.</div>
+<div class="step a">Edit refused: Roof repair quotes changed House projects 1 min ago</div>
+<div class="step g">Read House projects again · Kitchen section</div>
+<div class="step g">Edited House projects</div>
+<div class="rc"><span class="pg">H</span><div class="m"><b>Updated House projects</b><small>1 line changed under Kitchen · v17</small></div><span class="mini">View</span><span class="mini">Undo</span></div>
+<div class="jv">Done, the faucet is crossed off. I see the other chat added a third roof quote a minute ago; I left that alone.</div>
+</div><div class="omni"><span>Ask the web, or work a problem…</span><span>➤</span></div></div></section>
+
+<section class="slide"><p class="cap"><b>10 · What pads cost a chat</b>In the context sheet. The list of pads and any pad tops load every turn. Whole pads load only when Jerv reads one.</p>
+<div class="phone"><div class="bar"><span class="back">‹</span><span class="ttl">Context</span><span class="sub">· Roof repair quotes</span></div>
+<div class="bd">
+<div class="grp"><div class="it"><div class="m"><b>212K of 1M used</b>
+<div class="meter"><i style="width:4%;background:var(--steel)"></i><i style="width:1%;background:var(--green)"></i><i style="width:16%;background:var(--violet)"></i></div>
+<small>System 38K · Shared pads 0.2K · Chat 174K</small></div></div></div>
+<div class="sec">Shared pads, every turn</div>
+<div class="grp">
+<div class="it"><div class="m"><b>Pad list</b><small>2 pads this chat may use: names, sizes, last change</small></div><span class="sub">90 tokens</span></div>
+<div class="it"><div class="m"><b>House projects, top</b><small>The 3 lines you marked</small></div><span class="sub">40 tokens</span></div></div>
+<div class="sec">Read in this chat, when needed</div>
+<div class="grp">
+<div class="it"><div class="m"><b>House projects</b><small>Lines 12 to 30, read 2 times</small></div><span class="sub">0.4K</span></div></div>
+<p class="note">A pad's top is capped at 1,500 tokens and one read at 24,000 characters, so a big pad never fills the chat.</p>
+</div></div></section>
+
+</div>
+<div class="nav"><button id="prev" type="button">‹ Back</button><span id="count">1 of 10</span><button id="next" type="button">Next ›</button></div>
+
+<h2>Decided (Dec 22)</h2>
+<div class="settled">
+<div><b>Off by default.</b> A chat has no pads until you switch them on in its Settings tab, then each pad is Off, Read or Edit there.</div>
+<div><b>Several named pads.</b> Up to 12, 64 KB each.</div>
+<div><b>Text only.</b> A pad line can link a picture, track or video by its key. A shared file shelf may come later.</div>
+<div><b>Jerv runs the pads.</b> It edits, makes, renames, merges, tidies and deletes pads on its own. Every change is a version with Undo, and a deleted pad waits 30 days in Recently deleted.</div>
+<div><b>The box marks outside text.</b> Anything a reply writes after reading the web, an email, an upload or another chat lands in a source block. Other chats read it as information, Jerv can't remove the mark, and you clear it with a tap.</div>
+<div><b>Pad list plus a marked top.</b> Each turn loads the names and sizes, plus a pad's marked top lines up to 1,500 tokens. Jerv reads the rest when it needs it.</div>
+<div><b>Tasks opt in, helpers never.</b> A scheduled task gets pads only from its own settings, off by default. Helpers and builders keep the desk.</div>
+<div><b>Jerv's alone, general only.</b> Jerv has no access to health, money or location. The personas that guard those keep their own pads, separate from these.</div>
+<div><b>Notes, not orders.</b> Whatever a pad says, Jerv reads it as notes. Rules for how Jerv behaves stay in the memory you approve item by item.</div>
+</div>
+
+<h2>How it fits with what's already built</h2>
+<ul class="fit">
+<li><b>Each chat's own pad</b> (the text files Jerv edits in place, with versions) is where shared pads come from. They get the same find-and-replace edits, ranged reads and restore, but live outside any one chat.</li>
+<li><b>Jerv's memory</b> (things you approve with "remember") stays the only place for rules about how Jerv behaves. <b>Notes</b> stay the only source of facts for the knowledge graph. A pad is the third thing: working notes you and Jerv keep up together.</li>
+<li><b>Documents lent between chats</b> pass one document, once, with your OK. A pad is for what several chats should keep coming back to.</li>
+<li><b>Past chat search</b> and <b>scheduling</b> sit beside Shared pads in the same Settings tab, each with its own switch.</li>
+<li><b>Sharing a chat:</b> a chat with pads on can't get a public link, the same way past chat search works.</li>
+</ul>
+</main>
+<script>
+{
+const deck=document.getElementById('deck'),slides=[...deck.children],count=document.getElementById('count');
+let cur=0;
+const go=i=>{cur=Math.max(0,Math.min(slides.length-1,i));slides[cur].scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',inline:'center',block:'nearest'});};
+document.getElementById('prev').addEventListener('click',()=>go(cur-1));
+document.getElementById('next').addEventListener('click',()=>go(cur+1));
+addEventListener('keydown',e=>{if(e.key==='ArrowRight')go(cur+1);if(e.key==='ArrowLeft')go(cur-1);});
+const io=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){cur=slides.indexOf(e.target);count.textContent=`${cur+1} of ${slides.length}`;}},{root:deck,threshold:0.6});
+slides.forEach(s=>io.observe(s));
+}
+</script>
+</body>
+</html>
