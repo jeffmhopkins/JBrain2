@@ -102,17 +102,16 @@ async def test_a_cursor_only_moves_forward_and_never_past_the_newest(
 
 
 async def test_prune_drops_only_the_old(maker: async_sessionmaker, outbox: SqlOwnerOutbox) -> None:
-    old = await outbox.append(Notification(kind="task_run", title="old", body=""))
-    await outbox.append(Notification(kind="task_run", title="new", body=""))
+    # The app has no UPDATE on the table, so the old row is written old.
     async with scoped_session(maker, OWNER) as s:
         await s.execute(
             text(
-                "UPDATE app.owner_notifications SET created_at = now() - interval '8 days'"
-                " WHERE seq = :seq"
-            ),
-            {"seq": old.seq},
+                "INSERT INTO app.owner_notifications (kind, channel, title, body, created_at)"
+                " VALUES ('task_run', 'results', 'old', '', now() - interval '8 days')"
+            )
         )
         await s.commit()
+    await outbox.append(Notification(kind="task_run", title="new", body=""))
     assert await outbox.prune() == 1
     assert [n.title for n in await outbox.since(0)] == ["new"]
 
