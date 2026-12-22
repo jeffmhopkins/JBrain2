@@ -1623,6 +1623,11 @@ interface OpsTile {
 // that "who's on" isn't stale when the owner looks.
 const MC_POLL_MS = 15_000;
 
+/** The vitals (and the Memory page, which reads the same snapshot) re-read the box on their
+ *  own at the history sampler's beat: any faster and the CPU figure, a delta since the last
+ *  read of a counter the sampler shares, just measures a shorter window. */
+export const VITALS_POLL_MS = 5_000;
+
 interface McSnapshot {
   status: MinecraftStatus | null;
   version: MinecraftVersion | null;
@@ -1709,6 +1714,27 @@ export function OpsScreen({
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // A quiet re-read of the metrics alone: no busy button, no refresh of everything else, and an
+  // error stays silent because the next tick (or Refresh) tries again. Only while the numbers
+  // are on screen — the grid or the Memory page, with the app in the foreground.
+  const metricsVisible = !showRuns && (page === null || page === "memory");
+  useEffect(() => {
+    if (!foreground || !metricsVisible) return;
+    let cancelled = false;
+    const id = setInterval(() => {
+      api
+        .opsMetrics()
+        .then((m) => {
+          if (!cancelled) setMetrics(m);
+        })
+        .catch(() => {});
+    }, VITALS_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [foreground, metricsVisible]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: refreshKey is the "refresh everything" signal.
   useEffect(() => {

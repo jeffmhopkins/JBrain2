@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MetricsHistory, OpsMetrics, OpsStatus } from "../api/client";
 import { engineState } from "../components/engineFixtures";
 import { openEngineCard, resetEngineStore, setEngineState } from "../engineState";
-import { OpsScreen } from "./OpsScreen";
+import { OpsScreen, VITALS_POLL_MS } from "./OpsScreen";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -504,6 +504,49 @@ describe("OpsScreen", () => {
     expect(vitals).toHaveTextContent(
       "load 0.55 · 0.64 · 0.62 running or waiting, of 32 threads · up 5h 40m",
     );
+  });
+
+  it("re-reads the vitals on its own while they are on screen, and stops when they aren't", async () => {
+    let gpu = 41;
+    let reads = 0;
+    serve((path) => {
+      if (path !== "/api/ops/metrics") return null;
+      reads += 1;
+      return json({ ...METRICS, gpu_busy_percent: gpu });
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const setVisibility = (state: "visible" | "hidden") =>
+      act(() => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    try {
+      render(<OpsScreen />);
+      const vitals = await screen.findByRole("region", { name: "Vitals" });
+      await waitFor(() => expect(vitals).toHaveTextContent("41%"));
+
+      gpu = 77;
+      await act(() => vi.advanceTimersByTimeAsync(VITALS_POLL_MS));
+      await waitFor(() => expect(vitals).toHaveTextContent("77%"));
+      // Quiet: the Refresh button never flips to busy for a background read.
+      expect(screen.getAllByRole("button", { name: "Refresh" }).length).toBeGreaterThan(0);
+
+      // A backgrounded app reads nothing.
+      setVisibility("hidden");
+      const hidden = reads;
+      await act(() => vi.advanceTimersByTimeAsync(VITALS_POLL_MS * 3));
+      expect(reads).toBe(hidden);
+      setVisibility("visible");
+
+      // Nor does a page that doesn't show the numbers.
+      await openTile("Storage");
+      const onPage = reads;
+      await act(() => vi.advanceTimersByTimeAsync(VITALS_POLL_MS * 3));
+      expect(reads).toBe(onPage);
+    } finally {
+      setVisibility("visible");
+      vi.useRealTimers();
+    }
   });
 
   it("names a down service in a banner that opens Services", async () => {
