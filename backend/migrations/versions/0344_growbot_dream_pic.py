@@ -9,6 +9,9 @@ brain reset clears it and a duplicate never copies it. `dream_pic_ld` is the dre
 
 The columns ride `growbot_personas`' owner-only RLS; no new table, so no new isolation test.
 
+Revision 0345 in a file named 0344: #2558 landed its own 0344 alongside this one, and a landed
+migration file is never renamed or deleted (ci.yml "No migration revision is deleted").
+
 Revision ID: 0345
 Revises: 0344
 Create Date: 2026-12-22
