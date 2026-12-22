@@ -123,7 +123,12 @@
   // not been shown. A frame is known by its length and a slice from its middle; a jpeg's
   // bytes differ there from any other capture.
   var seen = [];
+  // A look kept from earlier in the day (growbot-looks.js) rides every thought until he
+  // dreams, eyes open or shut: it is memory, not a look. Only the picture after its tag goes.
+  var REPLAYED =
+    /"text":"\[camera, a look you took (?:[^"\\]|\\.)*"\},\{"type":"image_url","image_url":\{"url":"[^"]*"/g;
   function newPicture(body) {
+    body = body.replace(REPLAYED, "");
     var re = /"url":"data:image\/[a-z]+;base64,([^"]+)"/g;
     var m;
     var fresh = false;

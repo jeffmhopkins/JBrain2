@@ -2967,6 +2967,32 @@ def test_the_flash_marks_only_a_picture_the_model_has_not_seen() -> None:
     assert json.loads(out.stdout) == [True, False, True, False, True]
 
 
+def test_a_look_kept_from_earlier_is_not_a_new_look() -> None:
+    """The looks pile rides every thought until he dreams, eyes shut too (owner, 2026-12-21: the
+    strip said "looking" with the cameras off): only a picture taken for this thought counts."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    strip = (_SITE / "growbot-status.js").read_text(encoding="utf-8")
+    looks = (_SITE / "growbot-looks.js").read_text(encoding="utf-8")
+    start = strip.index("  var seen = [];")
+    code = strip[start : strip.index("  // The page aborts a reply")]
+    script = (
+        "var module={exports:{}};"
+        + looks
+        + "var L=module.exports;"
+        + code
+        + "function body(c){ return JSON.stringify({messages:[{role:'user',content:c}]}); }"
+        "var old=L.parts([{t:Date.now(),eye:'f',j:'K'.repeat(301),"
+        "p:{x:1,y:2,h:30,room:'the \\\"den\\\"'}}]);"
+        "var now=[{type:'text',text:'[camera (your forward eye) — now]'},"
+        "{type:'image_url',image_url:{url:'data:image/jpeg;base64,'+'N'.repeat(301)}}];"
+        "console.log(JSON.stringify([newPicture(body(old)),newPicture(body(old.concat(now)))]));"
+    )
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == [False, True]
+
+
 def test_a_warm_up_whose_state_moved_is_not_sent() -> None:
     """The state block sits in the warm-up's prefix, so a turn whose scratchpad, goal (a
     spoken "stop"), language or picture-memory line changed builds its own. Self-stats are
