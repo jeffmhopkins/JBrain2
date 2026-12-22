@@ -305,3 +305,51 @@ def page_media(html: str, *, base: str, limit: int) -> list[tuple[str, str, str]
         if len(out) >= limit:
             break
     return out
+
+
+# The tags a page names its share picture with, best first: a share card reads `og:image`
+# before the rest, and `secure_url` is the same picture over https.
+_PREVIEW_KEYS = (
+    "og:image:secure_url",
+    "og:image",
+    "og:image:url",
+    "twitter:image",
+    "twitter:image:src",
+    "image_src",
+)
+
+
+class _PreviewCollector(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.found: dict[str, str] = {}
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        a = {n: (v or "").strip() for n, v in attrs}
+        if tag == "meta":
+            key = (a.get("property") or a.get("name") or "").lower()
+            value = a.get("content", "")
+        elif tag == "link" and "image_src" in a.get("rel", "").lower().split():
+            key, value = "image_src", a.get("href", "")
+        else:
+            return
+        if key in _PREVIEW_KEYS and value:
+            self.found.setdefault(key, value)
+
+
+def preview_picture(html: str, *, base: str) -> str | None:
+    """The absolute http(s) address of the picture a page offers for link previews (its
+    `og:image`, `twitter:image` or `image_src`), else None. The address a chat app shows
+    when the page is shared, so it is the page's own public picture of itself."""
+    parser = _PreviewCollector()
+    parser.feed(html)
+    for key in _PREVIEW_KEYS:
+        raw = parser.found.get(key)
+        if not raw:
+            continue
+        url = urldefrag(urljoin(base, raw))[0]
+        if len(url) > _MAX_MEDIA_URL or any(c.isspace() or ord(c) < 32 for c in url):
+            continue
+        if urlparse(url).scheme in ("http", "https"):
+            return url
+    return None

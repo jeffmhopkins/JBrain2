@@ -1294,6 +1294,37 @@ async def test_fetch_bytes_caps_the_download_size() -> None:
     assert len(body) == 1000  # truncated to the cap, never buffered whole
 
 
+async def test_fetch_bytes_asks_as_an_image_request_with_the_page_as_referer() -> None:
+    # A host that refuses an image request asking for HTML first gets a browser's <img> ask,
+    # minus the AVIF/SVG fetch_image can't keep; the referer is the page the picture is on.
+    seen: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, content=_PNG, headers={"content-type": "image/png"})
+
+    fetcher = WebFetcher(transport=httpx.MockTransport(handle))
+    await fetcher.fetch_bytes("https://cdn.example/a.png", referer="https://news.example/post")
+    await fetcher.fetch_bytes("https://cdn.example/b.png")
+    accept = seen[0].headers["accept"]
+    assert accept.startswith("image/") and "avif" not in accept and "text/html" not in accept
+    assert seen[0].headers["sec-fetch-dest"] == "image"
+    assert seen[0].headers["referer"] == "https://news.example/post"
+    assert "referer" not in seen[1].headers
+
+
+async def test_fetch_bytes_reads_only_the_head_of_a_page() -> None:
+    page = b"<!doctype html><head></head>" + b"x" * 2_000_000
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=page, headers={"content-type": "text/html"})
+
+    ct, body = await WebFetcher(transport=httpx.MockTransport(handle)).fetch_bytes(
+        "https://cdn.example/not-a.png"
+    )
+    assert ct == "text/html" and len(body) == 1_000_000
+
+
 # --- POST (a JSON/search API endpoint the GET path can't reach) ---------------
 
 _SEARCH_API_JSON = {"count": 1, "results": [{"caseName": "SMITH v. STATE", "court": "Fla."}]}

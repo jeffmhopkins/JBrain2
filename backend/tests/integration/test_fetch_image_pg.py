@@ -43,18 +43,33 @@ def _png(w: int = 96, h: int = 72) -> bytes:
 
 
 class FakeFetcher:
-    """Stands in for WebFetcher: fetch_bytes returns canned (content_type, body) or raises."""
+    """Stands in for WebFetcher: fetch_bytes returns canned (content_type, body) or raises;
+    `pages` answers particular URLs differently, for a fetch that follows a page."""
 
-    def __init__(self, *, body: bytes = b"", content_type: str = "", error: str = "") -> None:
+    def __init__(
+        self,
+        *,
+        body: bytes = b"",
+        content_type: str = "",
+        error: str = "",
+        status: int | None = None,
+        pages: dict[str, tuple[str, bytes]] | None = None,
+    ) -> None:
         self._body = body
         self._ct = content_type
         self._error = error
-        self.calls: list[str] = []
+        self._status = status
+        self._pages = pages or {}
+        self.calls: list[tuple[str, str]] = []
 
-    async def fetch_bytes(self, url: str, *, max_bytes: int = 10_000_000) -> tuple[str, bytes]:
-        self.calls.append(url)
+    async def fetch_bytes(
+        self, url: str, *, max_bytes: int = 10_000_000, referer: str = ""
+    ) -> tuple[str, bytes]:
+        self.calls.append((url, referer))
+        if url in self._pages:
+            return self._pages[url]
         if self._error:
-            raise WebFetchError(self._error)
+            raise WebFetchError(self._error, status=self._status)
         return self._ct, self._body
 
 
@@ -152,3 +167,66 @@ async def test_show_false_and_fetch_error_are_clean(maker: async_sessionmaker) -
 
     empty = await _handlers(maker, ok)["fetch_image"]({"url": ""}, _ctx(owner))
     assert "needs a url" in empty
+
+
+_PAGE = "https://news.example/starship"
+_OG = "https://cdn.news.example/catch.png"
+
+
+async def test_a_page_in_place_of_a_picture_yields_its_preview_picture(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner(maker)
+    page = f'<!doctype html><head><meta property="og:image" content="{_OG}"></head>'.encode()
+    fetcher = FakeFetcher(
+        pages={_PAGE: ("text/html", page), _OG: ("image/png", _png(80, 60))},
+    )
+    out = await _handlers(maker, fetcher)["fetch_image"]({"url": _PAGE}, _ctx(owner))
+
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert out.view.data["width"] == 80 and _OG in out
+    # The preview is asked for as from the page it was found on, as a browser would.
+    assert fetcher.calls == [(_PAGE, ""), (_OG, _PAGE)]
+    assert [s.url for s in out.web_sources] == [_PAGE]
+
+
+async def test_an_instagram_crawler_link_is_fetched_as_the_posts_picture(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner(maker)
+    fetcher = FakeFetcher(body=_png(), content_type="image/jpeg")
+    crawler = (
+        "https://lookaside.instagram.com/seo/google_widget/crawler/?media_id=4057804816243811056"
+    )
+    out = await _handlers(maker, fetcher)["fetch_image"]({"url": crawler}, _ctx(owner))
+
+    assert isinstance(out, ToolOutput) and out.view is not None
+    assert fetcher.calls == [("https://www.instagram.com/p/DhQN_swFOLw/media/?size=l", "")]
+
+
+async def test_a_site_that_gives_no_picture_sends_jerv_elsewhere(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner(maker)
+    ctx = _ctx(owner)
+    login = FakeFetcher(body=b"<!doctype html><title>Log in</title>", content_type="text/html")
+    out = await _handlers(maker, login)["fetch_image"](
+        {"url": "https://lookaside.fbsbx.com/lookaside/crawler/media/?media_id=1"}, ctx
+    )
+    assert isinstance(out, ToolOutput) and out.failed
+    assert "fbsbx.com gave no picture" in out and 'exclude_sites ["fbsbx.com"]' in out
+    assert "tell the owner" in out
+
+    forbidden = FakeFetcher(error="that URL could not be fetched right now (HTTP 403)", status=403)
+    out = await _handlers(maker, forbidden)["fetch_image"](
+        {"url": "https://newspaceeconomy.ca/wp-content/uploads/2026/12/a.png"}, ctx
+    )
+    assert isinstance(out, ToolOutput) and out.failed
+    assert "newspaceeconomy.ca gave no picture (HTTP 403)" in out
+
+    # A rate limit keeps its own answer, and marks the host for the rest of the turn.
+    limited = FakeFetcher(error="rate limited", status=429)
+    out = await _handlers(maker, limited)["fetch_image"](
+        {"url": "https://commons.example/a.jpg"}, ctx
+    )
+    assert "rate-limiting" in out and "commons.example" in ctx.throttled_hosts
