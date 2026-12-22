@@ -2071,10 +2071,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # A message to another of the owner's chats, on a card or under his standing OK for
         # that pair (agent/chatrelaytools.py, docs/plans/CROSS_CHAT_MESSAGES_PLAN.md X1).
+        # v2: `items`, read-only links to this chat's things (X5a).
         "message_chat.tool": (
             "message_chat",
-            1,
-            "a72974cd5127dc57863c2b832b4cd6a41995744e8cd778741429e0d10de40ba7",
+            2,
+            "99afa2474b8dbd801f9d029e2cda7b11a50fa2963c21d01913827998b1a87726",
         ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
         # v7: `candidates` is a list, one entry per option — a comma string split

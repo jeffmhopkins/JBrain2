@@ -1,6 +1,6 @@
 # Jerv asks another chat — one chat sends a past chat a message, and the reply comes back
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** X1✅ X2✅ X3✅ X4◻️ X5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** X1✅ X2✅ X3✅ X4◻️ X5a✅ X5b◻️
 
 The owner asked on 2026-12-21, right after past-chat search found the chat that made the Dec 20
 Starship launch card: "can you ask that chat to build me a new card for the launch? And then it
@@ -270,7 +270,8 @@ by-id resolver and never parsed out of the message's text.
 | **X2** | Delivery at the next tool step for a busy chat; the settle fallback; the reply back as a `relay_reply` turn; the live card's steps; Take back. Built: see "X2 as built" below. |
 | **X3** | The **Other chats** group on both sides, **Ask this chat** on the inline link, the debug route. Built: see "X3 as built" below. |
 | **X4** | `ask_back` questions and the one-hop trigger's full test matrix. |
-| **X5** | Linked artifacts (§5a): `chat_relay_items`, the resolver checks for every by-id reader, Read only and Can edit with the revise path per kind, thumbnails and the mode toggle on the card, ↙ tags on the shelf. Until X5, a reply names what was made as links to the other chat. |
+| **X5a** | Linked artifacts (§5a), **Read only**: `chat_relay_items`, `message_chat`'s `items`, the card's list (drop one before Allow), the other chat's brief and its by-id file reads, what the reading turn made linked back with the reply, and the ↙ **Linked from other chats** shelf with Unlink. Built: see "X5a as built" below. |
+| **X5b** | **Can edit**: each kind first keeps its prior version (a canvas scene, a `write_document` doc), then the mode toggle on the card, the revise path per kind, *edited by <chat>* on the maker's shelf, and Can edit for what comes back. Until then every link is Read only, and the database refuses `edit`. |
 
 ### X1 as built (2026-12-22)
 
@@ -370,6 +371,49 @@ Where X1 differs from the design above, the code is the record and these are the
 - **The debug route** is `GET /api/debug/chat-relays[?state=&limit=]` (`api/debug_chat_relays.py`,
   `runbooks/DEBUG_ACCESS.md`): every chat's messages with their states and runs, words and
   reply clipped.
+
+### X5a as built (2026-12-22)
+
+- **Files.** Migration `0346_chat_relay_items` (the table, its RLS and jmolt deny, a trigger and
+  `app.chat_relay_link_ok`), `agent/relay_items.py` (the shelf check, a lent document's words,
+  what a run made), the item methods on `ChatRelays`, `message_chat` v2.
+- **Only the sender's own shelf lends.** `items` are matched against the sending chat's shelf
+  (its things and its crew's, as the panel shows them): images, tracks, recordings, made videos,
+  documents, reports and files. A plan, a crop set or a video's analysis stays. At most 6. A key
+  not on the shelf is left out and the call says so. So is a helper's document or file (it lives
+  in the helper's session, which the other chat's readers don't reach; a helper's image goes). The
+  trigger refuses an item the chat was itself lent (one hop for things too), and the call leaves
+  such an item out with a note rather than sink the message. A document or report is keyed by its
+  title, not an id, and its words are only ever read from the chat that holds it, so a chat's own
+  document under a title it was also lent (its revision, say) is its own to lend or send back.
+- **What the owner approved never changes.** The trigger lets an item join only a card still
+  waiting, or the very write that sends a message under a grant; one coming back joins only while
+  the message is read, before its reply is in. After that the only change is Unlink, once, and
+  nothing on an answered card is deleted.
+- **Read only, everywhere.** `mode: edit` is accepted in the call but goes read only, and the
+  call tells jerv; the database refuses `edit` from any writer until X5b. The owner's upload
+  always shows the card, even under Allow for rest of chat. The card lists each item, Read only,
+  with ✕ to take one off before Allow (`answer`'s `drop`, in the same write as the OK).
+- **A link is consulted, never parsed from words.** `app.chat_relay_link_ok(chat, key)` admits a
+  key only through a live row: going out once the message is sent, coming back once the reply is
+  in, not unlinked, and both chats passing the rule now. Every by-id read of another chat's
+  upload or saved file asks it (`chat_images.resolve_source`, which every picture tool uses, and
+  `run_python`'s `artifacts`), at each read; a crew member's read never takes a lent file. Library
+  images, tracks and videos already resolve for any root chat and are unchanged.
+- **The other chat reads them** as a list in its brief or mid-turn note, data like the message:
+  each item's title and kind, an id-keyed item's key (a document's key is its title, so it never
+  shows raw), and a lent document's or report's words as the maker chat holds them now (8000
+  characters each, 16000 for the whole brief). Those words are a copy in the reading turn, as
+  the message's words are: ending the link later stops the file, not what was already read.
+- **Coming back**, what the runner's own reading run made (never an upload) is linked to the
+  asking chat before the message closes, so no turn reads the reply without its links, and its
+  reply brief lists it the same way. A message the owner's own live turn picked up mid-turn
+  sends nothing back: that run holds the owner's work too. The card shows both lists.
+- **On the shelf**, the receiving chat's Artifacts tab has **Linked from other chats**
+  (`GET /api/chat-relays/linked?chat=`): each with ↙ and its maker chat, Read only, a tap opening
+  that chat, **Unlink** (`POST /api/chat-relays/items/{id}/unlink`, for good, ending every live
+  link of that thing from that chat into this one), one tile however many messages lent it, and *no longer
+  available* while the two chats fail the rule.
 
 Each wave is a PR with its tests (real Postgres, LLM faked), the security paths (both gates, the
 eligibility rule, public-link refusal, the hop rule, the voice of the delivered note) at 100%.

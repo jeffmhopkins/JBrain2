@@ -14,9 +14,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from jbrain.agent.chat_relays import (
+    MAX_ITEMS,
     MAX_WORDS,
     Answer,
     ChatRelays,
+    Item,
+    ItemKind,
     Refused,
     Relay,
     ReplyState,
@@ -38,6 +41,26 @@ class StepOut(BaseModel):
     ok: bool
 
 
+class ItemOut(BaseModel):
+    id: str
+    key: str
+    title: str
+    kind: ItemKind
+    direction: Literal["out", "back"]
+    mode: Literal["read", "edit"]
+    why: str
+    unlinked: bool
+
+
+class LinkedOut(BaseModel):
+    """A thing another chat lent this one, for its shelf's ↙ tiles."""
+
+    item: ItemOut
+    maker: ChatRef
+    # False once the two chats stop passing the rule: shown as "no longer available".
+    live: bool
+
+
 class RelayOut(BaseModel):
     id: str
     from_chat: ChatRef
@@ -52,12 +75,16 @@ class RelayOut(BaseModel):
     # The other chat's tool steps on it so far, for the card that follows it there.
     steps: list[StepOut] = []
     asked_at: datetime | None = None
+    # The things it links, going out with it and coming back with its reply.
+    items: list[ItemOut] = []
 
 
 class AnswerIn(BaseModel):
     answer: Literal["once", "chat", "no"]
     # The owner's edit of the words on the card, if he made one.
     words: str | None = Field(default=None, max_length=MAX_WORDS)
+    # The things he took off the card: they don't go.
+    drop: list[str] = Field(default_factory=list, max_length=MAX_ITEMS)
 
 
 class StopIn(BaseModel):
@@ -69,8 +96,24 @@ def _relays(request: Request) -> ChatRelays:
     return ChatRelays(request.app.state.session_maker)
 
 
-def _out(relay: Relay, steps: list[tuple[str, bool]] | None = None) -> RelayOut:
+def _item_out(i: Item) -> ItemOut:
+    return ItemOut(
+        id=i.id,
+        key=i.key,
+        title=i.title,
+        kind=i.kind,
+        direction=i.direction,
+        mode=i.mode,
+        why=i.why,
+        unlinked=i.unlinked,
+    )
+
+
+def _out(
+    relay: Relay, steps: list[tuple[str, bool]] | None = None, items: list[Item] | None = None
+) -> RelayOut:
     return RelayOut(
+        items=[_item_out(i) for i in items or []],
         # A reply the rule refused on its way back stays off the card too.
         reply=relay.reply_text if relay.reply_state != "failed" else None,
         reply_state=relay.reply_state,
@@ -92,6 +135,27 @@ async def list_for_chat(request: Request, principal: PrincipalDep, chat: str) ->
     return [_out(r) for r in await _relays(request).for_chat(ctx_for(principal), chat)]
 
 
+@router.get("/linked")
+async def linked_into(request: Request, principal: PrincipalDep, chat: str) -> list[LinkedOut]:
+    """What other chats lent this one, newest first, for its shelf."""
+    rows = await _relays(request).linked_into(ctx_for(principal), chat)
+    return [
+        LinkedOut(
+            item=_item_out(r.item),
+            maker=ChatRef(id=r.maker_id, title=r.maker_title),
+            live=r.live,
+        )
+        for r in rows
+    ]
+
+
+@router.post("/items/{item_id}/unlink", status_code=204)
+async def unlink_item(request: Request, principal: PrincipalDep, item_id: str) -> None:
+    """End a link for good: the other chat can't open that thing again. 404 when unknown."""
+    if not await _relays(request).unlink(ctx_for(principal), item_id):
+        raise HTTPException(status_code=404, detail="no such link")
+
+
 @router.get("/{relay_id}")
 async def get_relay(request: Request, principal: PrincipalDep, relay_id: str) -> RelayOut:
     """Where a message stands, for a card drawn after a reload or on another device."""
@@ -100,7 +164,7 @@ async def get_relay(request: Request, principal: PrincipalDep, relay_id: str) ->
     relay = await relays.get(ctx, relay_id)
     if relay is None:
         raise HTTPException(status_code=404, detail="no such message")
-    return _out(relay, await relays.steps(ctx, relay))
+    return _out(relay, await relays.steps(ctx, relay), await relays.items(ctx, relay_id))
 
 
 @router.post("/{relay_id}/answer")
@@ -110,12 +174,14 @@ async def answer_relay(
     """The owner's tap on the card. 409 when it was replaced or answered differently, or the two
     chats may no longer message each other."""
     try:
-        relay = await _relays(request).answer(ctx_for(principal), relay_id, body.answer, body.words)
+        relays = _relays(request)
+        ctx = ctx_for(principal)
+        relay = await relays.answer(ctx, relay_id, body.answer, body.words, body.drop)
     except Refused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     if relay is None:
         raise HTTPException(status_code=404, detail="no such message")
-    return _out(relay)
+    return _out(relay, items=await relays.items(ctx, relay_id))
 
 
 @router.post("/{relay_id}/take-back")
