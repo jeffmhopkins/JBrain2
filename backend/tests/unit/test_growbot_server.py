@@ -4230,7 +4230,10 @@ def _art_sent(path: str = "/internal/growbot/dream-art") -> list[dict[str, Any]]
 
 
 def test_a_dream_picture_is_painted_by_the_box_from_only_its_words(run: _Running) -> None:
-    got = _soul_call(run, "POST", "/api/dream-art", {**_SCRIPT, "model": "x", "key": "k"})
+    # Nothing of the phone's own reaches the api: not its model or key, nor the box's own
+    # paint's longer deadline (U3).
+    asked = {**_SCRIPT, "model": "x", "key": "k", "later": True, "budget_s": 90}
+    got = _soul_call(run, "POST", "/api/dream-art", asked)
     assert got == (200, {"dataUrl": _PNG_URL, "model": "flux", "usage": {"cost": 0}})
     sent = _art_sent()[-1]
     budget = sent.pop("budget_s")
@@ -4528,6 +4531,21 @@ def test_an_open_during_the_paint_takes_the_words_in_time(
     _later_painted(run)
     _until(lambda: len(_art_sent()) == 1)
     assert _open(run)[1]["pic"] == _PNG_URL
+
+
+def test_a_paint_that_throws_still_lands_the_dream(
+    run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*args: Any) -> Any:
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(gb, "DREAM_LATER_S", 0.0)
+    monkeypatch.setattr(gb, "later_ask", boom)
+    _Fake.llm_text = json.dumps(_PAINTED_DREAM)
+    _later_painted(run)
+    _until(lambda: _PERSONA in run.app._dreams and run.app._dreams[_PERSONA].state == "ready")
+    _until(lambda: run.app._dreams[_PERSONA].paint.done())
+    assert _open(run) == (200, {"ok": True, "raw": _Fake.llm_text, "print": "h1234"})
 
 
 def test_a_new_hand_over_calls_off_the_last_ones_paint(

@@ -2585,6 +2585,12 @@ class GrowBot:
         """The picture for a dream the box dreamt, painted as soon as its words are in and kept
         beside them for the open that lands it. The api checks the planting phone still holds
         the persona; any refusal leaves the dream unpainted."""
+        try:
+            await self._dream_paint_once(persona, later)
+        except Exception as exc:  # noqa: BLE001 - a failed paint lands the dream unpainted
+            _warn_once("dream-paint", f"a dream's picture failed: {exc!r}"[:200])
+
+    async def _dream_paint_once(self, persona: str, later: _Later) -> None:
         got = later_ask(later.raw, later.pw, later.ph)
         if got is None or not await self._art_on_for(persona, later.phone):
             return
@@ -2608,7 +2614,9 @@ class GrowBot:
         url = msg.get("dataUrl") if msg else None
         if isinstance(url, str) and DREAM_PIC_URL_RE.fullmatch(url):
             later.pic, later.shape = url, shape
-        elif up.status != 503:
+        elif up.status != 503 or up.why:
+            # The api's own "not now" is quiet; a paint that outran its call (a cold load past
+            # the deadline, which U4 measures) is said.
             _warn_once("dream-paint", f"a dream's picture failed ({up.status} {up.why})")
 
     async def _art_on_for(self, persona: str, phone: str) -> bool:
