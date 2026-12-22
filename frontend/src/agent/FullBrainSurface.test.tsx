@@ -1855,13 +1855,18 @@ describe("FullBrainSurface", () => {
 
   it("holds a finished job's follow-up until the chat is free, rather than dropping it", async () => {
     const waits: number[] = [];
-    const results = [false, false, true];
-    const send = vi.fn(async () => results.shift() ?? true);
-    const ok = await sendWhenFree(send, async (ms) => {
-      waits.push(ms);
-    });
+    const busy = [true, true, false];
+    const send = vi.fn(async () => true);
+    const ok = await sendWhenFree(
+      send,
+      () => busy.shift() ?? false,
+      async (ms) => {
+        waits.push(ms);
+      },
+    );
     expect(ok).toBe(true);
-    expect(send).toHaveBeenCalledTimes(3);
+    // Sent once, after the owner's turn ended: never probed while busy.
+    expect(send).toHaveBeenCalledTimes(1);
     expect(waits).toHaveLength(2);
   });
 
