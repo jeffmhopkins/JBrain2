@@ -46,6 +46,8 @@ class _Render:
         self.sleep = 0.0
         self.warm_gate: asyncio.Event | None = None
         self.loaded = True
+        # False: the owner keeps nothing warm, so a warm loads nothing.
+        self.keeps = True
 
     def installed(self, model_id: str) -> bool:
         return self.has and model_id == GEN_MODEL
@@ -60,8 +62,8 @@ class _Render:
         self.warms += 1
         if self.warm_gate is not None:
             await self.warm_gate.wait()
-        self.loaded = True
-        return True
+        self.loaded = self.keeps
+        return self.keeps
 
     async def render_generate(self, **kw: Any) -> tuple[bytes, object, object]:
         self.calls.append(kw)
@@ -261,6 +263,31 @@ async def test_a_cold_paint_out_of_time_is_cold_and_the_load_goes_on() -> None:
     assert r.loaded
     assert await painter.paint(Ask.of(picture="b"), face="ember", kid=True, budget_s=10) == PNG
     assert r.warms == 1
+
+
+async def test_a_cold_paint_waits_for_a_long_load_inside_its_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(dream_art, "LOCK_WAIT_MAX_S", 0.01)
+    painter, r = _painter()
+    r.loaded = False
+    r.warm_gate = asyncio.Event()
+    paint = asyncio.create_task(
+        painter.paint(Ask.of(picture="a"), face="ember", kid=True, budget_s=60, later=True)
+    )
+    await asyncio.sleep(0.05)  # past any lock wait: the load is still this paint's
+    r.warm_gate.set()
+    assert await paint == PNG
+
+
+async def test_a_paint_whose_warm_loaded_nothing_is_slow_not_cold() -> None:
+    painter, r = _painter()
+    r.loaded, r.keeps = False, False
+    r.sleep = 5
+    with pytest.raises(Refused) as got:
+        await painter.paint(Ask.of(picture="a"), face="ember", kid=True, budget_s=0.05)
+    # Its own load was cancelled with it, so nothing loads on for the next dream.
+    assert got.value.why == "slow" and r.warms == 1
 
 
 async def test_a_warm_starts_once_and_a_paint_waits_for_it() -> None:

@@ -5737,7 +5737,7 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
         "a.indexOf(w)===i;}).slice(0,4); }catch(_sce){}",
         1,
     ),
-    # A 503 (busy, no_room, off) is the box saying "not now", never a failing painter: the
+    # A 503 (busy, no_room, off, cold) is the box saying "not now", never a failing painter: the
     # breaker, which upstream keeps to protect a paid account, counts only real failures.
     (
         "v3/dream-stage.js",

@@ -208,7 +208,8 @@ class ProbeOut(BaseModel):
 async def debug_dream_art(request: Request, body: ProbeIn, _p: DebugDep) -> ProbeOut:
     """Paint a fixed dream (or the beats given) and answer each paint's seconds: the first is
     cold when the painter wasn't loaded, the second warm. Outside any creature's limits, with
-    the box's own paint's deadline; refused like a paint (503 busy, no_room or off, 504 slow)."""
+    the box's own paint's deadline; refused like a paint (503 busy, no_room, off or cold, 504
+    slow)."""
     painter = _painter(request)
     ask = Ask.of(beats=list(body.beats), picture="", narration=[], scene="", aspect="9:16")
     if ask.empty():

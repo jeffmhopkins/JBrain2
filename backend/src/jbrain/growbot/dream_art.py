@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import contextlib
 import math
 import re
 import time
@@ -52,7 +51,7 @@ BEAT_MAX = 120
 LINE_MAX = 400
 LINES_MAX = 4
 SCENE_MAX = 120
-# Under the stage's 30 s fetch, and the most a paint waits for a warm or another render.
+# Under the stage's 30 s fetch, and the most a paint waits for another render.
 BUDGET_MAX_S = 28.0
 LOCK_WAIT_MAX_S = 20.0
 # A dream the box dreamt after a visit (plan U3) is painted with nobody watching a stage, and
@@ -277,8 +276,12 @@ class DreamArt:
             async with asyncio.timeout(budget):
                 if warming is not None:
                     # Shielded: the warm is the next dream's too, whatever happens to this one.
-                    with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(asyncio.shield(warming), LOCK_WAIT_MAX_S)
+                    # Bounded only by the budget, so a long load is still this paint's ("cold").
+                    await asyncio.shield(warming)
+                    if not render.is_warm(GEN_MODEL):
+                        # The warm loaded nothing (keep-warm 0, no room, a failure): the load is
+                        # this paint's own now, and running out of time cancels it, so it is slow.
+                        cold = False
                     if render.busy() and (self._warming is None or self._warming.done()):
                         # Our warm is over and something else holds the core now.
                         raise Refused("busy")

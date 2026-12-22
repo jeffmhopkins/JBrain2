@@ -2615,9 +2615,9 @@ class GrowBot:
         url = msg.get("dataUrl") if msg else None
         if isinstance(url, str) and DREAM_PIC_URL_RE.fullmatch(url):
             later.pic, later.shape = url, shape
-        elif up.status != 503 or up.why:
-            # The api's own "not now" is quiet; a paint that outran its call (a cold load past
-            # the deadline, which U4 measures) is said.
+        elif up.status != 503 or up.why or (msg is None and b'"cold"' in up.body):
+            # The api's own "not now" is quiet; a paint that outran its call, or a load that
+            # outran even the 90 s a dream nobody is watching gets ("cold"), is said.
             _warn_once("dream-paint", f"a dream's picture failed ({up.status} {up.why})")
 
     async def _art_on_for(self, persona: str, phone: str) -> bool:
@@ -2722,7 +2722,7 @@ class GrowBot:
         sends its storybook script and the beats (or one picture) to paint; this sends the api
         only those words, clipped, and the persona and phone it signed. `{op: "warm"}` (from
         growbot-box.js) loads the painter while a dream is being written. The stage reads
-        `{error}` on a refusal: 503 busy, no_room or off is "not now", which its breaker does
+        `{error}` on a refusal: 503 busy, no_room, off or cold is "not now", which its breaker does
         not count (apply.py DREAM_ART_PATCHES)."""
         start = time.monotonic()
         headers = [("Cache-Control", "no-store")]
