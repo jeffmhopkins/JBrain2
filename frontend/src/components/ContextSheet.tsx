@@ -130,6 +130,22 @@ export function fmtCells(n: number): string {
   return `${Math.max(1, Math.round(n / 1024))}k`;
 }
 
+// A terse decimal count: "850", "12.3k", "256k", "1M".
+function fmtTokens(n: number): string {
+  if (n < 1000) return String(n);
+  if (n >= 999_500) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  const k = n / 1000;
+  return `${k < 10 ? k.toFixed(1) : Math.round(k)}k`;
+}
+
+/** A context count as the composer's meter reads it, so every place that shows one agrees. A
+ * local window is a power of two, and this sheet (its levels too) reads it in binary k: in
+ * decimal the meter said 112k where the sheet said 109k for the same prompt. A cloud window
+ * (128,000, a multiple of 1024 too) keeps decimal. */
+export function fmtContext(n: number, window: number): string {
+  return window >= 1024 && (window & (window - 1)) === 0 ? fmtCells(n) : fmtTokens(n);
+}
+
 export function fmtGb(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 }
