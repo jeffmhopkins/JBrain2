@@ -61,12 +61,11 @@ any owner session can fetch it.
      TV's media status by other LAN devices, and the cast sidecar holds the code, which `wall-enroll` was kept apart to avoid. Treat the code
      as no secret: enrolling still takes the home network, and getting in takes the confirm below. The owner chose this
      on 2026-12-22.
-   - **Confirm needs more than a session** (the confirm route is built; other owner actions that change the
-     box as a whole deserve the same check)**.** Any owner session could confirm, from any site. A stolen session plus
-     one device on the LAN could arm, read the code off the frame, enroll and confirm itself, and that phone would
-     outlive the stolen session. A LAN-only rule does not help, since that device is on the LAN. So confirm must come
-     from an already confirmed phone, or carry the owner key typed again (the first phone always needs this; never
-     stored). Built before the code leaves the monitor.
+   - **Confirm takes the owner's session, and no owner key** (owner, 2026-12-22). It used to ask for the key typed
+     again, unless it came from a paired phone. The key is shown once and not kept, so the first phone could never be
+     confirmed. What is left against a stolen session: the phone has to enroll from the home network, and the owner sees
+     every phone in the list and can revoke it. Accepted: a stolen session plus a device on the home network can add a
+     phone, which outlives the session until it is revoked.
    - **More words, and waiting phones lapse.** Five words were 40 bits, sized for a two-minute race at the monitor. With
      the code easier to read, an attacker could swap in a phone whose key was ground to show the same words. So: six
      words, made from the key and the box's random id for that enrollment (`enrollment.fingerprint`), so no key can be

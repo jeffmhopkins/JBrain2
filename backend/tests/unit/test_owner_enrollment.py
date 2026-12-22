@@ -553,8 +553,18 @@ def test_no_window_no_enrollment(box: _Box) -> None:
         {"x-real-ip": PHONE_IP},
         # The LAN site reached through cloudflared: a repointed tunnel.
         {"x-jbrain-ingress": "lan", "x-real-ip": TUNNEL, "cf-connecting-ip": PHONE_IP},
+        {"x-jbrain-ingress": "lan", "x-real-ip": PHONE_IP, "cf-connecting-ip": PHONE_IP},
+        {"x-jbrain-ingress": "lan", "x-real-ip": "8.8.8.8"},
     ],
-    ids=["public", "owner-site", "no-ingress", "tunnel"],
+    ids=[
+        "public",
+        "owner-site",
+        "no-ingress",
+        "tunnel",
+        "cf-header",
+        "public-address",
+        "no-address",
+    ],
 )
 def test_enrollment_is_lan_only(box: _Box, headers: dict[str, str]) -> None:
     code = _armed(box)
@@ -563,6 +573,11 @@ def test_enrollment_is_lan_only(box: _Box, headers: dict[str, str]) -> None:
     assert resp.status_code == 403
     # Refused before the code is touched.
     assert box.window.snapshot().code == code
+
+
+def test_dockers_gateway_still_enrolls_until_the_box_shows_what_it_sees(box: _Box) -> None:
+    headers = {"x-jbrain-ingress": "lan", "x-real-ip": "172.18.0.1"}
+    assert box.enroll(_csr()[0], _armed(box), headers=headers).status_code == 200
 
 
 def test_the_home_subnet_rule(box: _Box) -> None:
@@ -868,16 +883,7 @@ def test_settling_a_phone_frees_the_window_for_the_next(box: _Box, done: str) ->
     box.window.settle("dev-other")
     assert box.show().status_code == 409
 
-    async def key() -> tuple[str, str]:
-        raw = await auth_service.rotate_owner_key(box.repo)
-        return raw, await auth_service.login(box.repo, raw, "t")
-
-    raw, token = asyncio.run(key())
-    resp = box.client.post(
-        f"/api/owner-devices/{device}/{done}",
-        json={"owner_key": raw},
-        headers={"cookie": f"{_COOKIE}={token}"},
-    )
+    resp = box.client.post(f"/api/owner-devices/{device}/{done}", headers=box.owner())
     assert resp.status_code == 204
     assert box.show().status_code == 200
 

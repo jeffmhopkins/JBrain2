@@ -2270,8 +2270,6 @@ export interface OwnerDevice {
   /** Waited too long to be confirmed: it can only be scanned again. */
   lapsed: boolean;
   words: string[];
-  /** Confirming it from here takes the owner key; from a confirmed phone it does not. */
-  needs_key: boolean;
 }
 
 /** The address share links start with; `env_url` is the box's setup default under it. */
@@ -8385,11 +8383,8 @@ export const api = {
     return (await response.json()) as OwnerApp | null;
   },
 
-  async confirmOwnerDevice(id: string, ownerKey: string): Promise<void> {
-    await request(
-      `/api/owner-devices/${encodeURIComponent(id)}/confirm`,
-      jsonInit("POST", { owner_key: ownerKey }),
-    );
+  async confirmOwnerDevice(id: string): Promise<void> {
+    await request(`/api/owner-devices/${encodeURIComponent(id)}/confirm`, { method: "POST" });
   },
 
   async revokeOwnerDevice(id: string): Promise<void> {
