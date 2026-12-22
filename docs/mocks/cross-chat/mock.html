@@ -1,0 +1,179 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Cross-chat messaging</title><link rel="stylesheet" href="tokens.css"><style>
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: #05070a; color: var(--text); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 24px; width: 1780px; }
+.dir { color: #c9ccd1; font-size: 20px; font-weight: 600; margin: 0 0 4px 4px; }
+.dirsub { color: #8a8e96; font-size: 14px; margin: 0 0 18px 4px; max-width: 1700px; }
+.row { display: flex; gap: 26px; align-items: flex-start; margin-bottom: 30px; }
+.cap { color: #8a8e96; font-size: 13px; margin: 0 0 8px 4px; width: 400px; min-height: 36px; }
+.phone { position: relative; width: 400px; height: 820px; background: var(--bg); border: 1px solid #23262b; border-radius: 28px; overflow: hidden; display: flex; flex-direction: column; }
+.bar { display: flex; align-items: center; gap: 10px; padding: 16px 14px 10px; }
+.back { font-size: 26px; color: var(--text-2); line-height: 1; width: 22px; }
+.ttl { font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { color: var(--text-3); font-size: 13px; white-space: nowrap; }
+.tabs { display: flex; margin: 0 12px 12px; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; flex: none; }
+.tab { flex: 1; height: 42px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; color: var(--text-2); font-weight: 500; }
+.tab + .tab { border-left: 1px solid var(--border); }
+.tab.on { color: var(--text); font-weight: 600; background: var(--steel-tint); }
+.tab .n { font-size: 11px; color: var(--text-3); font-weight: 500; }
+.tab.on .n { color: var(--steel); }
+.body { padding: 0 12px 12px; flex: 1; overflow: hidden; }
+.search { display: flex; gap: 6px; align-items: center; margin: 0 0 10px; }
+.field { flex: 1; height: 34px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); color: var(--text-3); display: flex; align-items: center; padding: 0 10px; font-size: 13px; }
+.chip { height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.grid { display: flex; flex-wrap: wrap; gap: 6px; --h: 118px; }
+.grid .end { flex-grow: 10; }
+.tile { position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface-2); }
+.pic { width: 100%; display: block; }
+.card { aspect-ratio: 1/1; display: flex; flex-direction: column; gap: 6px; padding: 10px; }
+.gl { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; font-size: 15px; }
+.gl.audio { background: var(--violet-tint); color: var(--violet); }
+.gl.doc { background: var(--green-tint); color: var(--green); }
+.ct { flex: 1; font-size: 12px; line-height: 1.35; overflow: hidden; }
+.ck { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+.star { position: absolute; right: 5px; top: 5px; width: 22px; height: 22px; border-radius: 999px; display: grid; place-items: center; font-size: 13px; background: var(--amber); color: #0e0f11; }
+.name { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 8px 6px; background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 86%, transparent)); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.sec { font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); margin: 16px 4px 6px; }
+.sec:first-child { margin-top: 2px; }
+.grp { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+.it { display: flex; align-items: center; gap: 10px; padding: 11px 14px; min-height: 50px; }
+.it + .it { border-top: 1px solid var(--border); }
+.meta { flex: 1; min-width: 0; font-size: 14px; }
+.meta b { font-weight: 600; }
+.meta small { display: block; color: var(--text-3); font-size: 12px; margin-top: 2px; line-height: 1.35; }
+.val { color: var(--text-2); font-size: 13px; white-space: nowrap; }
+.chev { color: var(--text-3); font-size: 16px; }
+.sw { width: 40px; height: 24px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); position: relative; flex: none; }
+.sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 999px; background: var(--text-3); }
+.sw.on { background: var(--green); border-color: var(--green); }
+.sw.on::after { left: auto; right: 3px; background: #0e0f11; }
+.opts { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 12px; }
+.opt { height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); font-size: 12.5px; display: inline-flex; align-items: center; }
+.opt.on { background: var(--steel-tint); color: var(--steel); border-color: color-mix(in srgb, var(--steel) 45%, transparent); font-weight: 600; }
+.opt.warn.on { background: var(--rose-tint); color: var(--rose); border-color: color-mix(in srgb, var(--rose) 45%, transparent); }
+.flag { font-size: 11px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.flag.ok { background: var(--green-tint); color: var(--green); }
+.flag.amb { background: var(--amber-tint); color: var(--amber); }
+.flag.mute { background: var(--surface-2); color: var(--text-2); }
+.mini { height: 30px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 12.5px; display: inline-flex; align-items: center; }
+.scope { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--steel-tint); color: var(--steel); }
+.hero { display: flex; gap: 12px; align-items: center; padding: 14px; }
+.av { width: 40px; height: 40px; border-radius: 12px; background: var(--steel-tint); color: var(--steel); display: grid; place-items: center; font-weight: 700; flex: none; }
+.ht { font-size: 16px; font-weight: 600; }
+.hs { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+.note { font-size: 12px; color: var(--text-3); margin: 8px 6px 0; line-height: 1.4; }
+.dz { display: flex; gap: 8px; margin-top: 14px; }
+.dbtn { flex: 1; height: 42px; border-radius: 12px; display: grid; place-items: center; font-size: 14px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); }
+.dbtn.del { color: var(--rose); border-color: color-mix(in srgb, var(--rose) 35%, transparent); }
+.when { color: var(--amber); }
+.dot { width: 8px; height: 8px; border-radius: 99px; flex: none; }
+.crewav { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-size: 14px; flex: none; }
+.bar2 { height: 4px; border-radius: 4px; background: var(--surface-2); margin-top: 6px; overflow: hidden; }
+.bar2 i { display: block; height: 100%; background: var(--steel); }
+/* composer strip */
+.wide { width: 560px; height: 470px; }
+.chat { flex: 1; min-height: 0; overflow: hidden; padding: 18px 16px; display: flex; flex-direction: column; gap: 12px; justify-content: flex-end; }
+.msg { align-self: flex-end; max-width: 80%; background: var(--surface-2); border-radius: 16px 16px 4px 16px; padding: 9px 13px; font-size: 14px; }
+.reply { font-size: 14px; color: var(--text); line-height: 1.5; }
+.omni { margin: 0 12px 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-composer); overflow: hidden; }
+.omni .segs { display: flex; border-bottom: 1px solid var(--border); }
+.omni .seg { flex: 1; height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--text-2); font-size: 14px; }
+.omni .seg + .seg { border-left: 1px solid var(--border); }
+.omni .seg.on { background: var(--amber-tint); color: var(--text); font-weight: 600; }
+.omni .ph { color: var(--text-3); font-size: 15px; padding: 14px 16px 22px; }
+.foot { display: flex; align-items: center; gap: 10px; padding: 0 14px 14px; }
+.meter { flex: 1; height: 4px; border-radius: 4px; background: var(--surface-2); }
+.mtxt { font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.pp { height: 30px; padding: 0 11px; border-radius: 999px; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; background: var(--surface-2); color: var(--text-2); }
+.pp.amb { background: var(--amber-tint); color: var(--amber); }
+.pp.gone { outline: 2px dashed var(--rose); outline-offset: 2px; }
+.ic { font-size: 18px; color: var(--text-2); }
+.tagx { position: absolute; top: 14px; right: 14px; font-size: 11px; padding: 3px 9px; border-radius: 999px; background: var(--rose-tint); color: var(--rose); }
+.tagok { background: var(--green-tint); color: var(--green); }
+.new { font-size: 10px; letter-spacing: .05em; text-transform: uppercase; color: var(--violet); margin-left: 6px; font-weight: 600; }
+.ask { border: 1px solid color-mix(in srgb, var(--amber) 40%, var(--border)); background: var(--surface); border-radius: 16px; overflow: hidden; }
+.askh { display: flex; align-items: center; gap: 8px; padding: 12px 14px 4px; }
+.askk { width: 26px; height: 26px; border-radius: 8px; background: var(--amber-tint); color: var(--amber); display: grid; place-items: center; font-size: 13px; }
+.askt { flex: 1; font-weight: 600; font-size: 14.5px; }
+.askb { padding: 4px 14px 0; font-size: 14px; }
+.askb q { color: var(--text); font-weight: 600; quotes: "“" "”"; }
+.askn { font-size: 12px; color: var(--text-3); padding: 4px 14px 12px; line-height: 1.4; }
+.acts { display: flex; flex-direction: column; gap: 6px; padding: 0 12px 12px; }
+.act { min-height: 44px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 14px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; }
+.act small { color: var(--text-3); font-size: 12px; }
+.act.yes { background: var(--green); border-color: var(--green); color: #0e0f11; font-weight: 600; }
+.act.yes small { color: rgba(14,15,17,.7); }
+.act.no { color: var(--rose); background: transparent; }
+.rcpt { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); font-size: 13px; color: var(--text-2); }
+.rcpt b { color: var(--text); font-weight: 600; }
+.rcpt .grow { flex: 1; }
+.found { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.foundh { font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); padding: 10px 12px 4px; }
+.fr { padding: 8px 12px; border-top: 1px solid var(--border); font-size: 13px; }
+.fr b { font-weight: 600; }
+.fr small { display: block; color: var(--text-3); font-size: 12px; }
+.tall { height: 820px; }
+.chat.top { justify-content: flex-start; }
+
+.chat { gap: 10px; }
+.top2 { justify-content: flex-start; }
+.ttlbar { display:flex; align-items:center; gap:10px; padding:16px 16px 6px; }
+.ttlbar .ttl { font-size:17px; flex:1; }
+.pct { font-size:12px; color:var(--text-3); }
+.lnk { display:inline-flex; align-items:center; gap:5px; padding:1px 8px 1px 6px; border-radius:8px; background:var(--steel-tint); color:var(--steel-text); font-weight:600; font-size:13px; white-space:nowrap; }
+.lnk i { font-style:normal; font-size:11px; opacity:.8; }
+.xc { border:1px solid color-mix(in srgb, var(--violet) 38%, var(--border)); background:var(--surface); border-radius:16px; overflow:hidden; }
+.xch { display:flex; align-items:center; gap:8px; padding:11px 13px 4px; }
+.xk { width:26px; height:26px; border-radius:8px; background:var(--violet-tint); color:var(--violet); display:grid; place-items:center; font-size:13px; flex:none; }
+.xt { flex:1; font-weight:600; font-size:14px; line-height:1.25; }
+.xt small { display:block; font-weight:400; color:var(--text-3); font-size:12px; }
+.quote { margin:6px 13px 4px; padding:9px 11px; border-radius:10px; background:var(--surface-2); font-size:13.5px; line-height:1.45; border-left:3px solid var(--violet); }
+.quote .ed { float:right; font-size:11px; color:var(--text-3); }
+.xn { font-size:12px; color:var(--text-3); padding:4px 13px 10px; line-height:1.4; }
+.xacts { display:flex; gap:6px; padding:0 12px 12px; }
+.xacts .act { flex:1; justify-content:center; min-height:40px; }
+.act.vio { background:var(--violet); border-color:var(--violet); color:#0e0f11; font-weight:600; }
+.flag.vio { background:var(--violet-tint); color:var(--violet); }
+.steps { padding:2px 13px 11px; font-size:12.5px; color:var(--text-2); }
+.steps div { display:flex; gap:7px; align-items:center; padding:2px 0; }
+.steps .d { color:var(--green); width:12px; }
+.steps .w { color:var(--amber); width:12px; }
+.steps .p { color:var(--text-3); width:12px; }
+.res { display:flex; gap:10px; padding:4px 13px 12px; align-items:center; }
+.thumb { width:120px; aspect-ratio:16/9; border-radius:8px; background:linear-gradient(160deg,#0c1424,#27466f 45%,#d98b3a 80%,#f2d39a); position:relative; overflow:hidden; flex:none; }
+.thumb b { position:absolute; left:6px; bottom:5px; font-size:8.5px; color:#fff; letter-spacing:.04em; text-transform:uppercase; }
+.thumb::after { content:''; position:absolute; left:58px; top:6px; width:5px; height:44px; border-radius:3px; background:#e6e7e9; box-shadow:0 0 10px #f2d39a; }
+.rest { font-size:12.5px; color:var(--text-2); line-height:1.4; }
+.rest b { color:var(--text); display:block; font-size:13.5px; }
+.inc { align-self:stretch; border:1px solid color-mix(in srgb, var(--violet) 38%, var(--border)); background:color-mix(in srgb, var(--violet) 7%, var(--surface)); border-radius:16px 16px 16px 4px; padding:10px 13px; font-size:14px; line-height:1.45; }
+.inch { display:flex; align-items:center; gap:7px; font-size:12px; color:var(--violet-text); margin-bottom:5px; font-weight:600; }
+.inch .sp { flex:1; }
+.inch .m { color:var(--text-3); font-weight:400; }
+.small { font-size:12px; color:var(--text-3); }
+.banner { margin:0 12px 8px; padding:9px 12px; border-radius:12px; background:var(--violet-tint); color:var(--text); font-size:13px; display:flex; align-items:center; gap:8px; }
+.banner .grow { flex:1; }
+.banner small { display:block; color:var(--text-2); font-size:12px; }
+.thr { display:flex; flex-direction:column; gap:6px; padding:4px 12px 12px; }
+.tb { font-size:13px; line-height:1.4; padding:7px 10px; border-radius:10px; background:var(--surface-2); }
+.tb .who { display:block; font-size:11px; color:var(--text-3); margin-bottom:2px; }
+.tb.me { background:color-mix(in srgb, var(--violet) 12%, var(--surface-2)); }
+.seg2 { display:flex; gap:6px; margin:0 0 10px; }
+.seg2 .opt { flex:1; justify-content:center; }
+.dirB { margin-top: 10px; }
+.cmpx { display:flex; gap:6px; padding:0 12px 10px; }
+.qs{width:860px;background:#11141a;border:1px solid #23262b;border-radius:18px;padding:16px 20px;color:#c9ccd1;font-size:14px;line-height:1.5}.qs ol{margin:8px 0 0;padding-left:20px}.qs li{margin:4px 0}</style></head><body>
+<p class="dir">Jerv asks another chat: the asking side</p><p class="dirsub">“Can you ask that chat to build me a new card for the launch?” Jerv drafts a message to the past chat it just found, sends it, and the reply comes back here. Violet marks anything crossing between chats.</p>
+<div class="row"><div><p class="cap">1 · You ask, jerv drafts. The draft shows exactly what the other chat will get. First send to a chat needs your OK: once, or for the rest of this chat.</p><div class="phone "><div class="ttlbar"><span class="ttl">SpaceX Pre-Trade Chat Search</span><span class="pct">7%</span></div><div class="chat"><div class="reply">Two neighbors from the last couple days: <span class="lnk"><i>◷</i>SpaceX Starship Launch Card</span> (Dec 20), where you asked for a 16:9 launch card, and <span class="lnk"><i>◷</i>SpaceX News Last Month</span> (Dec 18).</div><div class="msg">Can you ask that chat to build me a new card for the launch?</div><div class="reply">Here’s what I’d send. It goes to that chat as a message from this one, not from you.</div><div class="xc"><div class="xch"><span class="xk">↗</span><span class="xt">Message another chat?<small>to <span class="lnk"><i>◷</i>SpaceX Starship Launch Card</span></small></span><span class="flag amb">Needs your OK</span></div><div class="quote"><span class="ed">✎ edit</span>Jeff wants a fresh 16:9 card for today’s Starship launch, in the same style as the one you made Dec 20. Flight 16 is now NET 4:10 p.m. EST today, fueling is GO. Swap in the new time and status.</div><div class="xn">It can read this message, not the rest of this chat. Its reply comes back here.</div><div class="xacts"><span class="act vio">Allow once</span><span class="act">Allow for rest of chat</span><span class="act no">Cancel</span></div></div></div><div class="omni"><div class="segs"><span class="seg">＋ Entry</span><span class="seg on">⌕ Research</span><span class="seg">▣ Brain</span></div><div class="ph">Ask the web, or work a problem…</div><div class="foot"><span class="meter"></span><span class="mtxt">74k/1M · 7%</span><span class="ic">📎</span><span class="ic">➤</span></div></div></div></div><div><p class="cap">2 · Sent. A live card tracks the other chat’s steps. This chat stays free to talk.</p><div class="phone "><div class="ttlbar"><span class="ttl">SpaceX Pre-Trade Chat Search</span><span class="pct">7%</span></div><div class="chat"><div class="msg">Can you ask that chat to build me a new card for the launch?</div><div class="xc"><div class="xch"><span class="xk">↗</span><span class="xt">Asked <span class="lnk"><i>◷</i>SpaceX Starship Launch Card</span><small>3:58 PM · it’s working</small></span><span class="flag amb">Working</span></div><div class="steps"><div><span class="d">✓</span>Read the Dec 20 card</div><div><span class="d">✓</span>Checked the new launch time</div><div><span class="w">●</span>Rendering the card</div></div><div class="xacts"><span class="act">Open that chat</span><span class="act">Show message</span></div></div><div class="reply">Sent. I’ll tell you here when it’s done. You can keep talking to me meanwhile.</div></div><div class="omni"><div class="segs"><span class="seg">＋ Entry</span><span class="seg on">⌕ Research</span><span class="seg">▣ Brain</span></div><div class="ph">Ask the web, or work a problem…</div><div class="foot"><span class="meter"></span><span class="mtxt">74k/1M · 7%</span><span class="ic">📎</span><span class="ic">➤</span></div></div></div></div><div><p class="cap">3 · The answer comes back. The send folds to a receipt, the reply card carries the result, and jerv sums it up.</p><div class="phone "><div class="ttlbar"><span class="ttl">SpaceX Pre-Trade Chat Search</span><span class="pct">7%</span></div><div class="chat"><div class="msg">Can you ask that chat to build me a new card for the launch?</div><div class="rcpt"><span class="xk" style="width:22px;height:22px;font-size:11px">↗</span><span class="grow">Asked <b>Starship Launch Card</b></span><span class="flag ok">Replied</span></div><div class="xc"><div class="xch"><span class="xk">↙</span><span class="xt">Reply from <span class="lnk"><i>◷</i>SpaceX Starship Launch Card</span><small>4:01 PM · made 1 card</small></span></div><div class="res"><div class="thumb"><b>Flight 16 · 4:10 PM EST</b></div><div class="rest"><b>Starship Flight 16 card</b>New time, GO for fueling, same layout as Dec 20.</div></div><div class="xacts"><span class="act">Open card</span><span class="act">Open that chat</span></div></div><div class="reply">Done. It kept your Dec 20 layout and swapped in 4:10 p.m. EST and the GO status. The card is on both chats’ shelves.</div></div><div class="omni"><div class="segs"><span class="seg">＋ Entry</span><span class="seg on">⌕ Research</span><span class="seg">▣ Brain</span></div><div class="ph">Ask the web, or work a problem…</div><div class="foot"><span class="meter"></span><span class="mtxt">74k/1M · 7%</span><span class="ic">📎</span><span class="ic">➤</span></div></div></div></div><div><p class="cap">4 · Edge cases. Busy: it rides in at the other chat’s next tool step. The other chat can ask back, and you answer here.</p><div class="phone "><div class="ttlbar"><span class="ttl">SpaceX Pre-Trade Chat Search</span><span class="pct">7%</span></div><div class="chat"><div class="msg">Can you ask that chat to build me a new card for the launch?</div><div class="xc"><div class="xch"><span class="xk">↗</span><span class="xt">Asked <span class="lnk"><i>◷</i>SpaceX Starship Launch Card</span><small>3:58 PM</small></span><span class="flag amb">Next step</span></div><div class="xn" style="padding-top:2px">That chat is mid-reply. Your message reaches it at its next tool step, like yours do when you send mid-reply.</div><div class="xacts"><span class="act no">Take back</span></div></div><div class="xc"><div class="xch"><span class="xk" style="background:var(--amber-tint);color:var(--amber)">?</span><span class="xt"><span class="lnk"><i>◷</i>SpaceX Starship Launch Card</span> asks<small>4:00 PM</small></span></div><div class="quote" style="border-left-color:var(--amber)">Keep the dark background, or match the new SpaceX site look?</div><div class="xacts"><span class="act">Keep dark</span><span class="act">Match site</span><span class="act">Answer…</span></div></div></div><div class="omni"><div class="segs"><span class="seg">＋ Entry</span><span class="seg on">⌕ Research</span><span class="seg">▣ Brain</span></div><div class="ph">Ask the web, or work a problem…</div><div class="foot"><span class="meter"></span><span class="mtxt">74k/1M · 7%</span><span class="ic">📎</span><span class="ic">➤</span></div></div></div></div></div>
+<p class="dir">The receiving side</p><p class="dirsub">The other chat wakes up, does the work in its own context (it remembers the Dec 20 card), and sends the result back.</p>
+<div class="row"><div><p class="cap">5 · The other chat. The request lands as its own bubble, violet, never dressed as your message. It names who sent it and that you OK’d it.</p><div class="phone "><div class="ttlbar"><span class="ttl">SpaceX Starship Launch Card</span><span class="pct">31%</span></div><div class="chat"><div class="reply">…the card is up on the shelf. Flight 16 got scrubbed for a ground-side propellant leak, so I marked it “re-targeted Monday.”</div><div class="small" style="text-align:center">Today</div><div class="inc"><div class="inch">↙ From another chat<span class="sp"></span><span class="m">3:58 PM</span></div>Jeff wants a fresh 16:9 card for today’s Starship launch, in the same style as the one you made Dec 20. Flight 16 is now NET 4:10 p.m. EST today, fueling is GO. Swap in the new time and status.<div class="small" style="margin-top:6px">Sent by jerv in <span class="lnk"><i>◷</i>SpaceX Pre-Trade Chat Search</span> · you OK’d it</div></div><div class="reply">On it. Same layout as before, with the new time and GO status.</div><div class="rcpt"><span class="grow">◉ Made <b>Starship Flight 16 card</b></span><span class="mini">Open</span></div><div class="rcpt"><span class="xk" style="width:22px;height:22px;font-size:11px">↗</span><span class="grow">Sent back to <b>Pre-Trade Chat Search</b></span><span class="flag ok">Delivered</span></div></div><div class="omni"><div class="segs"><span class="seg">＋ Entry</span><span class="seg on">⌕ Research</span><span class="seg">▣ Brain</span></div><div class="ph">Ask the web, or work a problem…</div><div class="foot"><span class="meter"></span><span class="mtxt">74k/1M · 7%</span><span class="ic">📎</span><span class="ic">➤</span></div></div></div></div><div><p class="cap">6 · Busy on the receiving side: the message rides in at its next tool step, like yours do mid-reply, marked as from another chat.</p><div class="phone "><div class="ttlbar"><span class="ttl">SpaceX Starship Launch Card</span><span class="pct">31%</span></div><div class="chat"><div class="msg">What else did the Dec 20 coverage say?</div><div class="rcpt"><span class="grow">⌕ Searched the web · Starship Flight 16 coverage</span></div><div class="inc" style="padding:8px 12px"><div class="inch" style="margin:0">↙ Read at this step · from <span class="lnk"><i>◷</i>SpaceX Pre-Trade Chat Search</span></div><div class="small" style="margin-top:4px">“Jeff wants a fresh 16:9 card for today’s Starship launch…”</div></div><div class="reply">The webcast was on SpaceX’s site and X, not YouTube. Weather was 80% go. And another chat asked for a new launch card, so I’m making that next.</div></div><div class="omni"><div class="segs"><span class="seg">＋ Entry</span><span class="seg on">⌕ Research</span><span class="seg">▣ Brain</span></div><div class="ph">Reply…</div><div class="foot"><span class="meter"></span><span class="mtxt">74k/1M · 7%</span><span class="ic">📎</span><span class="ic">➤</span></div></div></div></div><div><p class="cap">7 · Its panel shows the request in reverse: who asked, what, and where it stands.</p><div class="phone "><div class="bar"><span class="back">‹</span><span class="ttl">SpaceX Starship Launch Card</span><span class="sub">· jerv</span></div><div class="tabs"><span class="tab">Artifacts<span class="n">4</span></span><span class="tab">Chat</span><span class="tab on">Sub agents<span class="n">1</span></span></div><div class="body"><div class="sec">Asked by other chats</div><div class="grp"><div class="it"><span class="crewav" style="background:var(--violet-tint);color:var(--violet)">↙</span><div class="meta"><b>SpaceX Pre-Trade Chat Search</b><small>“a fresh 16:9 card for today’s launch” · answered 4:01 PM</small></div><span class="flag ok">Answered</span><span class="chev">›</span></div></div><p class="note">The receiving side lists who asked it, so you can trace why this chat made something you didn’t ask it for here.</p></div></div></div></div>
+<p class="dir">Where it shows up in the panel: A chosen</p><p class="dirsub">Builds on the approved Sub agents tab.</p>
+<div class="row"><div><p class="cap">A · Recommended. “Other chats” is a second group in the Sub agents tab, arrows for direction.</p><div class="phone "><div class="bar"><span class="back">‹</span><span class="ttl">SpaceX Pre-Trade Chat…</span><span class="sub">· jerv</span></div><div class="tabs"><span class="tab">Artifacts<span class="n">3</span></span><span class="tab">Chat</span><span class="tab on">Sub agents<span class="n">3</span></span></div><div class="body"><div class="sec">Sub agents</div><div class="grp"><div class="it"><span class="crewav" style="background:var(--violet-tint);color:var(--violet)">⌕</span><div class="meta"><b>Researcher · launch weather</b><small>Finished 3:40 PM · made 1 report</small></div><span class="flag ok">Done</span><span class="chev">›</span></div></div><div class="sec">Other chats</div><div class="grp"><div class="it"><span class="crewav" style="background:var(--violet-tint);color:var(--violet)">↗</span><div class="meta"><b>SpaceX Starship Launch Card</b><small>“build a new card for the launch” · step 3 of 4</small><div class="bar2"><i style="width:70%;background:var(--violet)"></i></div></div><span class="flag amb">Working</span><span class="chev">›</span></div><div class="it"><span class="crewav" style="background:var(--violet-tint);color:var(--violet)">↙</span><div class="meta"><b>Hurricane prep plan</b><small>Asked this chat for launch dates · answered Dec 20</small></div><span class="flag ok">Answered</span><span class="chev">›</span></div></div><p class="note">↗ chats this one asked. ↙ chats that asked this one. A tap opens that chat at the message.</p></div></div></div><div><p class="cap">B · Tab becomes “Agents”, with a filter row for Sub agents and Other chats.</p><div class="phone "><div class="bar"><span class="back">‹</span><span class="ttl">SpaceX Pre-Trade Chat…</span><span class="sub">· jerv</span></div><div class="tabs"><span class="tab">Artifacts<span class="n">3</span></span><span class="tab">Chat</span><span class="tab on">Agents<span class="n">3</span></span></div><div class="body"><div class="seg2"><span class="opt">All 3</span><span class="opt">Sub agents 1</span><span class="opt on">Other chats 2</span></div><div class="grp"><div class="it"><span class="crewav" style="background:var(--violet-tint);color:var(--violet)">↗</span><div class="meta"><b>SpaceX Starship Launch Card</b><small>“build a new card for the launch” · step 3 of 4</small><div class="bar2"><i style="width:70%;background:var(--violet)"></i></div></div><span class="flag amb">Working</span><span class="chev">›</span></div><div class="it"><span class="crewav" style="background:var(--violet-tint);color:var(--violet)">↙</span><div class="meta"><b>Hurricane prep plan</b><small>Asked this chat for launch dates · answered Dec 20</small></div><span class="flag ok">Answered</span><span class="chev">›</span></div></div><p class="note">Tab renamed Agents, with a filter row. Fits better if cross-chat traffic grows past a couple of items.</p></div></div></div><div><p class="cap">C · Like A, but a row opens into the full conversation between the two chats.</p><div class="phone "><div class="bar"><span class="back">‹</span><span class="ttl">SpaceX Pre-Trade Chat…</span><span class="sub">· jerv</span></div><div class="tabs"><span class="tab">Artifacts<span class="n">3</span></span><span class="tab">Chat</span><span class="tab on">Sub agents<span class="n">3</span></span></div><div class="body"><div class="sec">Other chats</div><div class="grp"><div class="it"><span class="crewav" style="background:var(--violet-tint);color:var(--violet)">↗</span><div class="meta"><b>SpaceX Starship Launch Card</b><small>2 messages · working</small></div><span class="flag amb">Working</span></div><div class="thr"><div class="tb me"><span class="who">This chat → 3:58 PM</span>Jeff wants a fresh 16:9 card for today’s Starship launch…</div><div class="tb"><span class="who">← Launch Card · 4:00 PM</span>Keep the dark background, or match the new SpaceX site look?</div><div class="tb me"><span class="who">This chat → 4:00 PM · you answered</span>Keep dark.</div></div></div><div class="sec">Sub agents</div><div class="grp"><div class="it"><span class="crewav" style="background:var(--violet-tint);color:var(--violet)">⌕</span><div class="meta"><b>Researcher · launch weather</b><small>Finished 3:40 PM · made 1 report</small></div><span class="flag ok">Done</span><span class="chev">›</span></div></div><p class="note">Each cross-chat row expands into the whole back-and-forth, so the log lives here instead of in the chat.</p></div></div></div></div>
+<p class="dir">Linking to a past chat inline</p>
+<div class="row"><div><p class="cap">8 · The past-chat link. An inline chip in prose, and a block card for the best match with an Ask button. (The past-chats thread owns the chip; this shows how Ask hooks in.)</p><div class="phone "><div class="ttlbar"><span class="ttl">SpaceX Pre-Trade Chat Search</span><span class="pct">7%</span></div><div class="chat"><div class="msg">Can you find a chat where I was tracking the SpaceX launch?</div><div class="reply">Yes, the most recent one is <span class="lnk"><i>◷</i>Starship Launch Today Update</span> from today. Two neighbors: <span class="lnk"><i>◷</i>SpaceX Starship Launch Card</span> (Dec 20) and <span class="lnk"><i>◷</i>SpaceX News Last Month</span> (Dec 18).</div><div class="reply" style="font-size:12.5px;color:var(--text-3)">Inline chip: tap opens the chat, long-press offers Open · Ask this chat · Copy link.</div><div class="xc"><div class="xch"><span class="xk">◷</span><span class="xt">SpaceX Starship Launch Card<small>Dec 20 · 18 messages · made 1 card</small></span><span class="chev">›</span></div><div class="xn" style="padding-top:2px">“find the launch details and a real Starship photo, then…”</div><div class="xacts"><span class="act">Open</span><span class="act vio">↗ Ask this chat</span></div></div><div class="small">Block form, for the one jerv thinks you meant: a direct “Ask this chat” button skips the typed request.</div></div><div class="omni"><div class="segs"><span class="seg">＋ Entry</span><span class="seg on">⌕ Research</span><span class="seg">▣ Brain</span></div><div class="ph">Ask the web, or work a problem…</div><div class="foot"><span class="meter"></span><span class="mtxt">74k/1M · 7%</span><span class="ic">📎</span><span class="ic">➤</span></div></div></div></div><div style="padding-top:44px"><div class="qs"><b>Open questions for you</b><ol>
+<li><b>Decided:</b> the first send to a chat needs your OK (Allow once · Allow for rest of chat). Panel option A. Chains stop at one hop.</li>
+<li><b>What can the other chat see?</b> Shown: only the drafted message. Alternative: a summary of this chat goes with it.</li>
+<li><b>Decided:</b> a busy chat reads the message at its next tool step, as with mid-reply messages; if none comes, it starts the next turn.</li>
+
+<li><b>Where does the result live?</b> Shown: on both chats’ shelves. Alternative: only where it was made, linked from here.</li>
+</ol></div></div></div>
+</body></html>
