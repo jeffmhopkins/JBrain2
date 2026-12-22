@@ -473,7 +473,8 @@ def forgotten(soul: dict[str, Any], name: str) -> dict[str, Any]:
 
 def reborn(soul: dict[str, Any], name: str, now_ms: int) -> dict[str, Any]:
     """Upstream's "reset his brain" (next.html `brainFresh`), as the box keeps it: a newborn
-    with what the old soul came with (its config regions, less the moves its dreams kept) and
+    with what the old soul came with (its config regions, cleaned as an import cleans them, less
+    the moves its dreams kept) and
     its person's language choices, and nothing it learned. No creature tag, so the phone mints
     a new one, and a new `brainAt`, which tells the creature's other tabs. The box's checkpoint,
     taken first, is the undo."""

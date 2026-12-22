@@ -246,6 +246,7 @@ DREAMS_MAX = 64
 # A phone's own brain reset, kept here so its undo names only the checkpoint that reset made:
 # per phone, {persona, checkpoint, until}; the box's own clock bounds it too (PHONE_UNDO_S).
 RESETS_MAX = 64
+RESET_SLACK_S = 5
 MAX_MEMORY_BODY = 2_500_000
 MEMORY_ID_RE = re.compile(r"r[0-9a-f]{1,32}")
 # The creature's diary (upstream's brain log): a snapshot is at most 70 KB on the page
@@ -2147,9 +2148,12 @@ class GrowBot:
         op = msg.get("op")
         if op not in ("reset", "undo"):
             return json_response(400, {"error": "reset or undo"}, headers)
+        base = msg.get("base")
+        if isinstance(base, bool) or not isinstance(base, int):
+            return json_response(400, {"error": "the version it came from"}, headers)
         if msg.get("persona") != persona:
             return json_response(409, {"error": "other"}, headers)
-        payload: dict[str, Any] = {"persona": persona, "phone": phone, "op": op}
+        payload: dict[str, Any] = {"persona": persona, "phone": phone, "op": op, "base": base}
         if op == "undo":
             if not self._undo_left(phone, persona):
                 return json_response(404, {"error": "gone"}, headers)
@@ -2164,7 +2168,9 @@ class GrowBot:
             if op == "reset" and isinstance(cid, str) and cid and isinstance(undo_s, int):
                 if phone not in self._resets and len(self._resets) >= RESETS_MAX:
                     self._resets.pop(next(iter(self._resets)))
-                self._resets[phone] = (persona, cid, time.monotonic() + undo_s)
+                # Ended a little before the api's, which counts from its checkpoint: the page
+                # never offers an undo the api would refuse after the slot is spent.
+                self._resets[phone] = (persona, cid, time.monotonic() + undo_s - RESET_SLACK_S)
             return json_response(
                 200,
                 {"version": got.get("version"), "undo_s": self._undo_left(phone, persona)},

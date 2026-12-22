@@ -764,7 +764,7 @@ def test_the_brain_reset_and_its_undo_go_through_the_box() -> None:
     assert "function brainBakSweep(){ if(window.__gbBox) return;" in page
     assert 'you can undo this for "+(window.__gbBox?"10 minutes":"7 days")+"."' in page
     shim = (_SITE / "growbot-box.js").read_text(encoding="utf-8")
-    assert 'sync("POST", PATH, JSON.stringify({ op: op, persona: loaded }))' in shim
+    assert "JSON.stringify({ op: op, persona: loaded, base: meta().version })" in shim
     assert "held = true;\n    clearTimeout(timer);" in shim
 
 

@@ -3455,40 +3455,51 @@ def _resets_seen() -> list[dict[str, Any]]:
     ]
 
 
-def test_a_brain_reset_goes_to_the_box_and_its_undo_is_this_phones_once(run: _Running) -> None:
-    got = _soul_call(run, "POST", "/api/box/persona", {"op": "reset", "persona": _PERSONA})
-    assert got == (200, {"version": 5, "undo_s": 600})
-    assert _resets_seen() == [{"persona": _PERSONA, "phone": _PHONE, "op": "reset"}]
+def test_a_brain_reset_goes_to_the_box_and_its_undo_is_this_phones_once(
+    run: _Running, gb: types.ModuleType
+) -> None:
+    got = _soul_call(
+        run, "POST", "/api/box/persona", {"op": "reset", "persona": _PERSONA, "base": 3}
+    )
+    assert got == (200, {"version": 5, "undo_s": 600 - gb.RESET_SLACK_S})
+    assert _resets_seen() == [{"persona": _PERSONA, "phone": _PHONE, "op": "reset", "base": 3}]
     # The pull says how long the undo is offered, so a reload keeps the panel's button.
-    assert 0 < _soul_call(run, "GET", "/api/box/persona")[1]["undo_s"] <= 600
+    assert 0 < _soul_call(run, "GET", "/api/box/persona")[1]["undo_s"] <= 600 - gb.RESET_SLACK_S
     _Fake.soul = {"/internal/growbot/soul/reset": (200, {"version": 6})}
-    body = {"op": "undo", "persona": _PERSONA, "checkpoint": "someone-elses"}
+    body = {"op": "undo", "persona": _PERSONA, "base": 5, "checkpoint": "someone-elses"}
     assert _soul_call(run, "POST", "/api/box/persona", body) == (200, {"version": 6, "undo_s": 0})
     # The checkpoint is the one the box gave this phone, never one the page names.
     assert _resets_seen()[-1] == {
         "persona": _PERSONA,
         "phone": _PHONE,
         "op": "undo",
+        "base": 5,
         "checkpoint": "cp-1",
     }
-    again = _soul_call(run, "POST", "/api/box/persona", {"op": "undo", "persona": _PERSONA})
+    again = _soul_call(
+        run, "POST", "/api/box/persona", {"op": "undo", "persona": _PERSONA, "base": 5}
+    )
     assert again == (404, {"error": "gone"})
     assert len(_resets_seen()) == 2
 
 
 def test_an_undo_with_no_reset_behind_it_never_reaches_the_api(run: _Running) -> None:
-    got = _soul_call(run, "POST", "/api/box/persona", {"op": "undo", "persona": _PERSONA})
+    got = _soul_call(
+        run, "POST", "/api/box/persona", {"op": "undo", "persona": _PERSONA, "base": 5}
+    )
     assert got == (404, {"error": "gone"})
     assert not _resets_seen()
 
 
 def test_an_undo_is_kept_for_its_time_only(run: _Running) -> None:
     _Fake.soul = {
-        "/internal/growbot/soul/reset": (200, {"version": 5, "checkpoint": "cp-1", "undo_s": 0})
+        "/internal/growbot/soul/reset": (200, {"version": 5, "checkpoint": "cp-1", "undo_s": 5})
     }
-    _soul_call(run, "POST", "/api/box/persona", {"op": "reset", "persona": _PERSONA})
+    _soul_call(run, "POST", "/api/box/persona", {"op": "reset", "persona": _PERSONA, "base": 3})
     assert _soul_call(run, "GET", "/api/box/persona")[1]["undo_s"] == 0
-    got = _soul_call(run, "POST", "/api/box/persona", {"op": "undo", "persona": _PERSONA})
+    got = _soul_call(
+        run, "POST", "/api/box/persona", {"op": "undo", "persona": _PERSONA, "base": 5}
+    )
     assert got == (404, {"error": "gone"})
 
 
@@ -3496,8 +3507,13 @@ def test_an_undo_is_kept_for_its_time_only(run: _Running) -> None:
     ("body", "want"),
     [
         ({"op": "wipe", "persona": _PERSONA}, (400, {"error": "reset or undo"})),
-        ({"op": "reset", "persona": "1" + _PERSONA[1:]}, (409, {"error": "other"})),
-        ({"op": "reset"}, (409, {"error": "other"})),
+        ({"op": "reset", "persona": "1" + _PERSONA[1:], "base": 3}, (409, {"error": "other"})),
+        ({"op": "reset", "base": 3}, (409, {"error": "other"})),
+        ({"op": "reset", "persona": _PERSONA}, (400, {"error": "the version it came from"})),
+        (
+            {"op": "reset", "persona": _PERSONA, "base": True},
+            (400, {"error": "the version it came from"}),
+        ),
     ],
 )
 def test_a_reset_names_its_op_and_this_phones_persona(
@@ -3508,7 +3524,7 @@ def test_a_reset_names_its_op_and_this_phones_persona(
 
 
 def test_a_g2_session_cannot_reset_a_brain_on_the_box(run: _Running) -> None:
-    body = {"op": "reset", "persona": ""}
+    body = {"op": "reset", "persona": "", "base": 1}
     assert _soul_call(run, "POST", "/api/box/persona", body, cookie=run.cookie) == (204, None)
     assert not _resets_seen()
 
@@ -3527,7 +3543,9 @@ def test_a_reset_the_api_refuses_keeps_no_undo(
     run: _Running, status: int, body: object, want: tuple[int, dict[str, Any]]
 ) -> None:
     _Fake.soul = {"/internal/growbot/soul/reset": (status, body)}  # type: ignore[dict-item]
-    got = _soul_call(run, "POST", "/api/box/persona", {"op": "reset", "persona": _PERSONA})
+    got = _soul_call(
+        run, "POST", "/api/box/persona", {"op": "reset", "persona": _PERSONA, "base": 3}
+    )
     assert got == want
     assert _soul_call(run, "GET", "/api/box/persona")[1]["undo_s"] == 0
 
@@ -3535,7 +3553,7 @@ def test_a_reset_the_api_refuses_keeps_no_undo(
 def test_the_box_keeps_a_bounded_number_of_undos(run: _Running, gb: types.ModuleType) -> None:
     resets = run.app._resets
     resets.update({f"p{i}": (_PERSONA, "cp", 1e18) for i in range(gb.RESETS_MAX)})
-    _soul_call(run, "POST", "/api/box/persona", {"op": "reset", "persona": _PERSONA})
+    _soul_call(run, "POST", "/api/box/persona", {"op": "reset", "persona": _PERSONA, "base": 3})
     assert len(resets) == gb.RESETS_MAX
     assert _PHONE in resets and "p0" not in resets
 

@@ -446,14 +446,21 @@
     // No push of the old brain may land after the new one.
     held = true;
     clearTimeout(timer);
-    var r = sync("POST", PATH, JSON.stringify({ op: op, persona: loaded }));
+    var r = sync("POST", PATH, JSON.stringify({ op: op, persona: loaded, base: meta().version }));
     if (r.status !== 200 || !r.json || typeof r.json.version !== "number") {
+      // The sidecar spends an undo before it asks, so a failed one is not offered again.
+      if (op === "undo") undoUntil = 0;
       held = false;
       if (meta().dirty) timer = setTimeout(push, PUSH_AFTER_MS);
       return false;
     }
     undoUntil = r.json.undo_s > 0 ? Date.now() + r.json.undo_s * 1000 : 0;
-    setMeta({ persona: loaded, version: r.json.version, dirty: false });
+    // The shared version stays where it was: another tab of this phone still holds the old
+    // brain in pb2_soul, and its next push must be refused as `newer` (which reloads it) rather
+    // than land on the new one. This tab pulls the new brain at the reload upstream makes next.
+    var m = meta();
+    m.dirty = false;
+    setMeta(m);
     return true;
   };
 

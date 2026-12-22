@@ -573,11 +573,15 @@ async def test_a_phones_brain_reset_checkpoints_first_and_its_undo_is_its_own(
     c.post("/internal/growbot/memories/keep", json={**who, "memory": _record()})
     reset = "/internal/growbot/soul/reset"
 
-    assert c.post(reset, json={**who, "op": "wipe"}).status_code == 400
-    assert c.post(reset, json={"persona": pid, "phone": PHONE_B, "op": "reset"}).status_code == 409
-    assert c.post(reset, json={"persona": pid, "phone": "short", "op": "reset"}).status_code == 401
+    assert c.post(reset, json={**who, "op": "wipe", "base": 2}).status_code == 400
+    elsewhere = {"persona": pid, "phone": PHONE_B, "op": "reset", "base": 2}
+    assert c.post(reset, json=elsewhere).status_code == 409
+    # An owner's edit the page has not pulled wins, as it does over a push.
+    assert c.post(reset, json={**who, "op": "reset", "base": 1}).json()["detail"] == "newer"
+    short = {"persona": pid, "phone": "short", "op": "reset", "base": 2}
+    assert c.post(reset, json=short).status_code == 401
 
-    done = c.post(reset, json={**who, "op": "reset"})
+    done = c.post(reset, json={**who, "op": "reset", "base": 2})
     assert done.status_code == 200, done.text
     got = done.json()
     assert got["version"] == 3 and got["undo_s"] == growbot_personas.PHONE_UNDO_S
@@ -590,16 +594,16 @@ async def test_a_phones_brain_reset_checkpoints_first_and_its_undo_is_its_own(
     assert cp.soul is not None and cp.soul["identity"] == learned["identity"]
 
     # An undo names its own checkpoint, of this persona, made by a phone's reset.
-    undo = {**who, "op": "undo"}
+    undo = {**who, "op": "undo", "base": 3}
     owners = await repo.save_checkpoint(SYSTEM_OWNER, pid, "Mine")
     assert owners is not None
     theirs = await repo.save_checkpoint(
-        SYSTEM_OWNER, other, "Before", auto=True, why=growbot_personas._PHONE_RESET[1]
+        SYSTEM_OWNER, other, "Before", auto=True, why=personas.PHONE_RESET[1]
     )
     assert theirs is not None
     for cid in (owners.id, theirs.id, "nope", "00000000-0000-4000-8000-000000000000"):
         assert c.post(reset, json={**undo, "checkpoint": cid}).status_code == 404
-    elsewhere = {"persona": pid, "phone": PHONE_B, "op": "undo", "checkpoint": cp.id}
+    elsewhere = {"persona": pid, "phone": PHONE_B, "op": "undo", "base": 3, "checkpoint": cp.id}
     assert c.post(reset, json=elsewhere).status_code == 409
 
     back = c.post(reset, json={**undo, "checkpoint": cp.id})
@@ -611,7 +615,7 @@ async def test_a_phones_brain_reset_checkpoints_first_and_its_undo_is_its_own(
     assert [m["id"] for m in listed] == ["r1a"]
 
 
-async def test_a_phones_undo_is_refused_once_its_time_is_up_or_the_soul_moved_on(
+async def test_a_phones_undo_is_refused_once_its_time_is_up(
     maker: async_sessionmaker, blobs: FsBlobStore
 ) -> None:
     c = _client(maker, blobs)
@@ -620,7 +624,7 @@ async def test_a_phones_undo_is_refused_once_its_time_is_up_or_the_soul_moved_on
     assert await repo.open_on_phone(SYSTEM_OWNER, pid, PHONE_A, "", "")
     who = {"persona": pid, "phone": PHONE_A}
     reset = "/internal/growbot/soul/reset"
-    cid = c.post(reset, json={**who, "op": "reset"}).json()["checkpoint"]
+    cid = c.post(reset, json={**who, "op": "reset", "base": 1}).json()["checkpoint"]
     async with scoped_session(maker, SYSTEM_OWNER) as session:
         await session.execute(
             text(
@@ -629,4 +633,28 @@ async def test_a_phones_undo_is_refused_once_its_time_is_up_or_the_soul_moved_on
             ),
             {"c": cid},
         )
-    assert c.post(reset, json={**who, "op": "undo", "checkpoint": cid}).status_code == 404
+    undo = {**who, "op": "undo", "base": 2, "checkpoint": cid}
+    assert c.post(reset, json=undo).status_code == 404
+
+
+async def test_a_phone_resetting_over_and_over_never_prunes_the_owners_checkpoints(
+    maker: async_sessionmaker, blobs: FsBlobStore
+) -> None:
+    c = _client(maker, blobs)
+    pid = c.post("/api/growbot/personas", json={"name": "Sprout"}).json()["id"]
+    repo = SqlPersonaRepo(maker, blobs)
+    edit = f"/api/growbot/personas/{pid}/regions/persona"
+    edited = c.put(edit, json={"value": "You are brave."})
+    assert edited.status_code == 200, edited.text
+    owners = [cp.id for cp in await repo.list_checkpoints(SYSTEM_OWNER, pid)]
+    assert owners
+    assert await repo.open_on_phone(SYSTEM_OWNER, pid, PHONE_A, "", "")
+    who = {"persona": pid, "phone": PHONE_A}
+    version = c.post("/internal/growbot/soul/pull", json=who).json()["version"]
+    for _ in range(personas.AUTO_KEEP + 3):
+        got = c.post("/internal/growbot/soul/reset", json={**who, "op": "reset", "base": version})
+        assert got.status_code == 200, got.text
+        version = got.json()["version"]
+    left = await repo.list_checkpoints(SYSTEM_OWNER, pid)
+    assert {cp.id for cp in left} >= set(owners)
+    assert sum(cp.why == personas.PHONE_RESET[1] for cp in left) == personas.PHONE_KEEP
