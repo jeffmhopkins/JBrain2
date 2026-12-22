@@ -66,7 +66,7 @@ any owner session can fetch it.
      confirmed. What is left against a stolen session: the phone has to enroll from the home network, and the owner sees
      every phone in the list and can revoke it. A code shown in the PWA rather than on a TV is
      good only from an address that is certainly home (`_from_home_network`), so a stolen session away from home cannot
-     use one. Accepted: a stolen session plus a device on the home network can add a
+     use one by itself. Accepted: a stolen session plus a device on the home network (a PC paired with JControl counts) can add a
      phone, which outlives the session until it is revoked.
    - **More words, and waiting phones lapse.** Five words were 40 bits, sized for a two-minute race at the monitor. With
      the code easier to read, an attacker could swap in a phone whose key was ground to show the same words. So: six

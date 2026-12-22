@@ -250,7 +250,8 @@ where that setting is set (changed only from home). Since a session alone confir
 keeps a phone away from home out. The one address that proves nothing is docker's gateway, which
 Caddy sees when docker relayed the connection (over IPv6, or from the box itself). It enrolls only
 with a code read off a TV or the box's screen, never one handed to a browser, whose holder may be
-anywhere (`_from_home_network`). What the live box sees for a phone at home is logged at each
+anywhere (`_from_home_network`). Left open until then: a stolen session, a way in through the
+gateway and a house camera that can see the TV would together do. What the live box sees for a phone at home is logged at each
 enrollment (`owner_enroll.from`): once that is its own address, refuse the gateway outright. In
 direct mode (no tunnel), set the home subnet: a router may put its own address on what it forwards.
 

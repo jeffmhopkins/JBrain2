@@ -157,9 +157,9 @@ class EnrollmentWindow:
     def close(self) -> None:
         self._window = None
 
-    def hand_out(self) -> None:
-        """The code left the house: it went to a browser, which may be anywhere."""
-        if self._window is not None:
+    def hand_out(self, code: bytes) -> None:
+        """`code` left the house: it went to a browser, which may be anywhere."""
+        if self._window is not None and self._window.code == code:
             self._window.handed_out = True
 
     @property

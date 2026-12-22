@@ -274,7 +274,7 @@ async def show_code(
         raise HTTPException(status_code=503, detail=f"No code to show: {problem}.")
     if body.tv_id is None:
         tv.take_down_soon()
-        window.hand_out()
+        window.hand_out(code)
         response.headers["Cache-Control"] = "no-store"
         return ShowOut(expires_at=expires_at, qr_svg=_qr_svg(payload))
     try:
@@ -326,8 +326,9 @@ async def _from_home_network(request: Request, code_handed_out: bool) -> bool:
     """`client_ip.from_home`, but for docker's gateway, which hides where a connection began. It
     is refused only when the code went to a browser: then a stolen session alone, away from home,
     would hold the code and the word that lets the phone in, with this the one thing left. A code
-    on a TV has to be read in the house. Refusing the gateway outright could leave the owner
-    unable to pair at all, until the log shows what this box sees for a phone at home."""
+    on a TV has to be read off it, in the house or by a camera there. Refusing the gateway
+    outright could leave the owner unable to pair at all, so that waits only for the log to show
+    what this box sees for a phone at home."""
     subnet = await _home_subnet(request)
     home = client_ip.from_home(request, subnet)
     address = client_ip.client_ip(request)
@@ -377,7 +378,9 @@ async def enroll(
     if not limiter.allow(client_ip.client_ip(request) or "unknown"):
         raise HTTPException(status_code=429, detail="rate limited")
     if not await _from_home_network(request, window.handed_out):
-        raise HTTPException(status_code=403, detail="enrollment is open only on the home network")
+        raise HTTPException(
+            403, "only from the home network; if you are on it, show the code on a TV instead"
+        )
     label = _label(body.label)
     csr_pem = body.csr.encode()
     try:

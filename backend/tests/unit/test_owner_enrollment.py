@@ -584,7 +584,10 @@ def test_dockers_gateway_enrolls_only_with_a_code_read_in_the_house(box: _Box) -
     assert box.enroll(pem, code, headers=gateway).status_code == 403
     assert box.enroll(pem, code).status_code == 200
     box.window.close()
-    # On a TV or the box's screen.
+    # On a TV or the box's screen. A code handed out before it was armed says nothing of it.
+    box.window.arm()
+    box.window.hand_out(code)
+    assert not box.window.handed_out
     assert box.enroll(_csr()[0], _armed(box), headers=gateway).status_code == 200
 
 
