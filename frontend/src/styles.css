@@ -11287,6 +11287,7 @@ button.small {
    button so it wraps with the prose. Unscoped, since replies also render outside the chat
    (a note, intake). */
 .md-link-short {
+  color: inherit;
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 2px;
