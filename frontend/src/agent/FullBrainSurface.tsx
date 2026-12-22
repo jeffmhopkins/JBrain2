@@ -675,13 +675,39 @@ function useRowActions(now: {
       openProposal: (id) => box.now.fb.setOpenProposal(id),
       proposalEnacted: hasEnacted ? () => box.now.onProposalEnacted?.() : undefined,
       proposalOutcome: (outcome) => box.now.fb.send(outcome, { proposalOutcome: true }),
-      deferredComplete: (text) => void box.now.fb.send(text, { deferredOutcome: true }),
+      deferredComplete: (text) =>
+        void sendWhenFree(
+          () => box.now.fb.send(text, { deferredOutcome: true }),
+          () => box.now.fb.busy,
+        ),
       planChanged: () => box.now.fb.reloadSessions(),
       stop: () => box.now.fb.stop(),
       openSession: (id) => box.now.fb.openChild(id),
     }),
     [box, hasNote, hasEntity, hasEnacted],
   );
+}
+
+// The background job is a claimed, one-shot resume: the card has already won it on the server
+// by the time it calls back, so a send refused because the owner is mid-turn in this chat (the
+// one-turn-per-chat guard) must wait its turn, not drop. Dropped, the analysis card filled in
+// but jerv never spoke of it, which made keeping chatting during a job a trap.
+const RESUME_RETRY_MS = 2000;
+const RESUME_GIVE_UP_MS = 10 * 60_000;
+
+// Waits on `busy` rather than probing with `send`: a refused send clears the composer's
+// refusal banner, so a probe every 2 s would wipe one the owner's own turn just raised.
+// A send that still fails once the chat is free is not a wait, so it is not retried.
+export async function sendWhenFree(
+  send: () => Promise<boolean>,
+  busy: () => boolean,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<boolean> {
+  for (let waited = 0; busy(); waited += RESUME_RETRY_MS) {
+    if (waited >= RESUME_GIVE_UP_MS) return false;
+    await wait(RESUME_RETRY_MS);
+  }
+  return send();
 }
 
 /** Whether every turn of the open chat has been laid out. A chat opened while it streams has to
@@ -1905,7 +1931,7 @@ function Bubble({
     const lastAnalysis = analysisViews.length - 1;
     const hasOtherReply =
       otherViews.length > 0 ||
-      staged !== undefined ||
+      stagedAffordance !== null ||
       interruptedSpawn ||
       generalKnowledge ||
       loopNote !== null;

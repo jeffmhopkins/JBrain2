@@ -24670,6 +24670,11 @@ span.atx-w {
     transform: rotate(360deg);
   }
 }
+.tv-task-bg {
+  margin: 0;
+  font-size: var(--fs-head);
+  color: var(--text-3);
+}
 .tv-task-stop {
   align-self: flex-start;
   font-size: var(--fs-head);
@@ -43421,6 +43426,42 @@ button.lyc-pill {
 .fb-shell .cp-danger .plan-mini {
   flex: 1;
   min-height: 44px;
+}
+/* The Settings tab's segmented choices (retention, Never): one row of pills, one on. */
+.fb-shell .cp-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(6px * var(--font-scale));
+  margin: 0;
+  padding: 0 calc(14px * var(--font-scale)) calc(12px * var(--font-scale));
+  border: 0;
+  min-inline-size: 0;
+}
+.fb-shell .cp-opt {
+  min-height: 44px;
+  padding: 0 calc(12px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: calc(999px * var(--font-scale));
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: calc(13px * var(--font-scale));
+}
+.fb-shell .cp-opt[aria-pressed="true"] {
+  background: var(--amber-tint);
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  color: var(--text);
+  font-weight: 600;
+}
+.fb-shell .cp-opt.warn[aria-pressed="true"] {
+  background: var(--danger-tint);
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  color: var(--danger-text);
+}
+.fb-shell .cp-val {
+  flex: none;
+  color: var(--text-2);
+  font-size: calc(13px * var(--font-scale));
 }
 .fb-shell .cp-delete {
   color: var(--danger-text);

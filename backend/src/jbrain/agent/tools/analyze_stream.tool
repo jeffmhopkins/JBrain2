@@ -1,6 +1,6 @@
 ---
 name: analyze_stream
-version: 9
+version: 10
 permission: web
 cost_class: expensive
 # NOTE: `mode` and `captions` intentionally carry NO JSON-Schema `enum`. gpt-oss's
@@ -19,7 +19,7 @@ params:
       description: The video URL to look at — a live stream or an on-demand video (e.g. a YouTube watch or live link, or most stream sites).
     mode:
       type: string
-      description: "One of: single | window | full. How much of the video to analyze. `full`: the WHOLE on-demand video — pick this whenever the owner asks to analyze the whole / full / entire video (frames spread across the entire duration, plus the transcript up to ~30 min); NOT valid for a live stream. `window`: a short slice of a few seconds — for a live stream (what's happening now) or one specific moment of a video (pass `seek`). `single`: one frame. Defaults to window; use `full` for any whole-video request."
+      description: "One of: single | window | full. How much of the video to analyze. `full`: the WHOLE on-demand video — pick this whenever the owner asks to analyze the whole / full / entire video (frames spread across the entire duration, plus the transcript up to ~30 min); NOT valid for a live stream. `window`: a slice of up to 120 s — for a live stream (what's happening now, or listening in for a while: pass the length they asked for as `window_s`) or one specific moment of a video (pass `seek`). `single`: one frame. Defaults to window; use `full` for any whole-video request."
     frames:
       type: integer
       description: How many frames to sample in window or full mode (1–24). Full mode spreads them across the whole video; defaults to a sensible number. Ignored in full mode when `interval_s` is set (which controls density instead).
@@ -58,9 +58,12 @@ Pick the mode from what the owner asked for:
   particular density — "a frame every 30 seconds", "2 frames a minute", "sample it
   densely" — pass `interval_s` (seconds between frames) so a long video gets
   proportionally more coverage.
-- `window` — a short slice (a few seconds). Best for a live stream ("what's happening
-  now?") or one specific moment of a video (pass `seek` to start partway in). It
-  transcribes just that slice's audio, so don't use it for a whole-video request.
+- `window` — a slice of up to 120 s (default ~10). Best for a live stream ("what's
+  happening now?", "listen for a minute and tell me what they're saying": pass that
+  length as `window_s`) or one specific moment of a video (pass `seek` to start partway
+  in). It transcribes just that slice's audio, so don't use it for a whole-video request.
+  A window longer than the default runs in the background, like `full`: the owner keeps
+  chatting, and its result comes back into the chat when it is done.
 - `single` — one frame: the fast "what's on screen right now?".
 
 So "analyze / transcribe the whole (or full, or entire) video" → `full`; "what's on

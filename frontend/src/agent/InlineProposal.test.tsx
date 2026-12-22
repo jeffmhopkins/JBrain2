@@ -623,5 +623,8 @@ describe("castPlays", () => {
     );
     expect(castPlays({ say: "Dinner is ready", runs_s: 3 })).toBe("Says it aloud · 3 s");
     expect(castPlays({ say: "", sound: "", video: "" })).toBe("");
+    expect(castPlays({ youtube: "dQw4w9WgXcQ", runs_s: null })).toBe(
+      "Plays it in the TV's YouTube app, until it ends",
+    );
   });
 });

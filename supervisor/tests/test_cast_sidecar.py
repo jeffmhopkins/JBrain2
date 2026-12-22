@@ -16,6 +16,7 @@ import struct
 import sys
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -129,6 +130,7 @@ class FakeFleet:
         self.casts: list[tuple[str, str, int, str]] = []
         self.mimes: list[str] = []
         self.replaces: list[bool] = []
+        self.videos: list[tuple[str, int, bool]] = []
 
     def snapshot(self) -> list[dict[str, Any]]:
         return [{"id": TV, "state": "idle"}]
@@ -169,6 +171,18 @@ class FakeFleet:
             raise gate.Refused("busy", "Netflix · playing")
         self.casts.append((key, url, seconds, title))
         self.mimes.append(mime)
+        return {"id": key, "seconds": seconds, "cast_id": "c1"}
+
+    def youtube(
+        self, key: str, video_id: str, seconds: int, replace: bool = False
+    ) -> dict[str, Any]:
+        if key != TV:
+            raise KeyError(key)
+        if self.refuse:
+            raise gate.Refused("busy", "Netflix · playing")
+        if video_id == "explodes_xx":
+            raise RuntimeError("screen id never came")
+        self.videos.append((video_id, seconds, replace))
         return {"id": key, "seconds": seconds, "cast_id": "c1"}
 
     def stop(self, key: str, cast_id: str) -> bool:
@@ -692,3 +706,195 @@ def test_replace_rides_both_routes() -> None:
     _play(f"/tvs/{TV}/play?seconds=40&title=S&replace=1", fleet=fleet)
     _play(f"/tvs/{TV}/play?seconds=40&title=S", fleet=fleet)
     assert fleet.replaces == [True, False, True, False]
+
+
+STARSHIP = "dQw4w9WgXcQ"
+
+
+def test_a_youtube_video_is_sent_by_its_id_alone() -> None:
+    fleet = FakeFleet()
+    body = json.dumps({"video_id": STARSHIP, "seconds": 3600, "replace": True})
+    code, _, raw = _route("POST", f"/tvs/{TV}/youtube", body=body.encode(), fleet=fleet)
+    assert code == 202 and json.loads(raw)["cast_id"] == "c1"
+    # No seconds: the ceiling, which the fleet clamps.
+    body = json.dumps({"video_id": STARSHIP})
+    _route("POST", f"/tvs/{TV}/youtube", body=body.encode(), fleet=fleet)
+    assert fleet.videos == [
+        (STARSHIP, 3600, True),
+        (STARSHIP, gate.MAX_YOUTUBE_S, False),
+    ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"{}",
+        b"not json",
+        b'{"video_id": "https://evil.example/x"}',
+        b'{"video_id": "dQw4w9WgXcQ\\n"}',
+        b'{"video_id": "short"}',
+        b'{"video_id": "dQw4w9WgXcQ", "seconds": "soon"}',
+        b'{"video_id": "dQw4w9WgXcQ", "seconds": Infinity}',
+    ],
+)
+def test_anything_but_a_video_id_is_refused(body: bytes) -> None:
+    fleet = FakeFleet()
+    code, _, _ = _route("POST", f"/tvs/{TV}/youtube", body=body, fleet=fleet)
+    assert code == 400 and fleet.videos == []
+
+
+def test_a_youtube_cast_keeps_the_gate_and_says_why_it_failed() -> None:
+    body = json.dumps({"video_id": STARSHIP}).encode()
+    code, _, raw = _route(
+        "POST", f"/tvs/{TV}/youtube", body=body, fleet=FakeFleet(refuse=True)
+    )
+    assert code == 409 and json.loads(raw)["state"] == "busy"
+    body = json.dumps({"video_id": "explodes_xx"}).encode()
+    code, _, raw = _route("POST", f"/tvs/{TV}/youtube", body=body)
+    # The failure's kind, never its text: the lounge API's errors carry session ids.
+    error = json.loads(raw)["error"]
+    assert code == 502 and "RuntimeError" in error and "screen id" not in error
+    other = "/tvs/00000000-0000-0000-0000-000000000000/youtube"
+    assert _route("POST", other, body=body)[0] == 404
+    assert _route("POST", f"/tvs/{TV}/youtube", auth="Bearer no", body=body)[0] == 401
+
+
+class FakeYouTube:
+    """pychromecast's YouTubeController, as far as the fleet uses it: launching the app
+    and starting the video is what the TV then reports."""
+
+    cc: Any = None
+    fail = False
+
+    def play_video(self, video_id: str) -> None:
+        if FakeYouTube.fail:
+            raise RuntimeError("lounge API unreachable")
+        FakeYouTube.cc.media_controller.status.content_id = video_id
+        FakeYouTube.cc.media_controller.status.player_state = "PLAYING"
+
+
+def _youtube_fleet(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any]:
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    monkeypatch.setattr(tvs, "YouTubeController", FakeYouTube)
+    fleet, cc = _fleet_with_tv()
+    cc.handlers = []
+    cc.register_handler = cc.handlers.append
+    cc.socket_client = SimpleNamespace(unregister_handler=cc.handlers.remove)
+
+    def start_app(app_id: str, timeout: float) -> None:
+        # As pychromecast does without force_launch: an app already up is left be.
+        if cc.status.app_id != app_id:
+            cc.status.app_id = app_id
+            cc.media_controller.status.player_state = None
+
+    cc.start_app = start_app
+    FakeYouTube.cc, FakeYouTube.fail = cc, False
+    return fleet, cc
+
+
+def test_a_youtube_cast_is_quit_only_while_our_video_plays(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _youtube_fleet(monkeypatch)
+    out = fleet.youtube(TV, STARSHIP, 10**9)
+    assert out["seconds"] == gate.MAX_YOUTUBE_S
+    # Somebody's phone cast another video to the same YouTube app: not ours to quit.
+    cc.media_controller.status.content_id = "otherVideo1"
+    assert fleet.stop(TV, out["cast_id"]) is False and cc.quits == 0
+    cc.media_controller.status.content_id = STARSHIP
+    assert fleet.stop(TV, out["cast_id"]) is True and cc.quits == 1
+
+
+def test_a_youtube_cast_goes_through_the_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    fleet, cc = _youtube_fleet(monkeypatch)
+    cc.status.app_id = "Netflix"
+    with pytest.raises(gate.Refused):
+        fleet.youtube(TV, STARSHIP, 3600)
+    cc.status.app_id = None
+    first = fleet.cast(TV, "http://x/1.png", 30, "One")["cast_id"]
+    # An update may put the video in place of the box's own notice, and the notice's
+    # timer then leaves the video alone.
+    out = fleet.youtube(TV, STARSHIP, 3600, replace=True)
+    assert out["replaced"] == first and fleet.stop(TV, first) is False
+    assert fleet.stop(TV, out["cast_id"]) is True
+
+
+def test_a_youtube_launch_that_fails_leaves_the_old_cast_ours(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _youtube_fleet(monkeypatch)
+    first = fleet.cast(TV, "http://x/1.png", 30, "One")["cast_id"]
+    FakeYouTube.fail = True
+    with pytest.raises(RuntimeError):
+        fleet.youtube(TV, STARSHIP, 3600, replace=True)
+    # The launch's controller is never left registered, and the app it opened over our
+    # notice is closed: nothing of ours is left on the screen to quit later.
+    assert cc.handlers == [] and cc.quits == 1
+    assert fleet.stop(TV, first) is False
+
+
+def test_a_failed_update_of_our_own_video_leaves_that_video_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _youtube_fleet(monkeypatch)
+    first = fleet.youtube(TV, STARSHIP, 3600)["cast_id"]
+    FakeYouTube.fail = True
+    with pytest.raises(RuntimeError):
+        fleet.youtube(TV, "nextVideo01", 3600, replace=True)
+    assert cc.quits == 0 and fleet.stop(TV, first) is True
+
+
+def test_a_failed_launch_closes_the_app_it_opened_on_an_idle_tv(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _youtube_fleet(monkeypatch)
+    FakeYouTube.fail = True
+    with pytest.raises(RuntimeError):
+        fleet.youtube(TV, STARSHIP, 3600)
+    assert cc.quits == 1 and cc.handlers == []
+    notes = [e["event"] for e in fleet.history(TV) if "event" in e]
+    assert "youtube_failed" in notes and "youtube_closed" in notes
+
+
+def _watched(monkeypatch: pytest.MonkeyPatch, states: list[Any]) -> tuple[Any, Any]:
+    """Run a YouTube cast's watch to its end, the player reading `states` one look at
+    a time (a string is the player state; a tuple is the app id and content id)."""
+    fleet, cc = _youtube_fleet(monkeypatch)
+    out = fleet.youtube(TV, STARSHIP, 3600)
+    looks = iter(states)
+
+    def sleep(_s: float) -> None:
+        look = next(looks, "PLAYING")
+        if isinstance(look, tuple):
+            cc.status.app_id, cc.media_controller.status.content_id = look
+        else:
+            cc.media_controller.status.player_state = look
+
+    clock = iter(range(1, 10**6, 30))
+    monkeypatch.setattr(tvs.time, "sleep", sleep)
+    monkeypatch.setattr(tvs.time, "time", lambda: float(next(clock)))
+    fleet._watch_youtube(fleet._get(TV), 3600, out["cast_id"], "idle")
+    return fleet, cc
+
+
+def test_a_video_that_ended_is_quit_then_not_at_its_ceiling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A moment idle between an ad and the video is not the end; idle twice is.
+    _, cc = _watched(monkeypatch, ["PLAYING", "IDLE", "PLAYING", "IDLE", "IDLE"])
+    assert cc.quits == 1
+
+
+def test_a_video_still_loading_is_left_to_run_and_quit_at_its_ceiling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, cc = _watched(monkeypatch, [None, "BUFFERING", "PAUSED"])
+    assert cc.quits == 1
+
+
+def test_a_youtube_app_somebody_took_over_is_left_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _watched(monkeypatch, ["PLAYING", (tvs.APP_YOUTUBE, "theirVideo1")])
+    assert cc.quits == 0
+    assert any(e.get("event") == "youtube_left" for e in fleet.history(TV))

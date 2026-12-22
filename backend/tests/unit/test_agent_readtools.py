@@ -1740,10 +1740,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             4,
             "4d56a4f479615b3a50f77b80cc5c8cf2508e440d71f051295597612ae93842e2",
         ),
+        # v10: a window runs up to 120 s, "listen for a minute" passes that length, and a
+        # window past the default runs in the background.
         "analyze_stream.tool": (
             "analyze_stream",
-            9,
-            "4f904b0825a1fbcd1be7784ff49863374007f5c40a9a3234e20b35a51939fbfe",
+            10,
+            "c9fdb1aeca5a1d49ed924bca072f1605bedbdf4c294679a36ce04fd0b19a582a",
         ),
         "grab_frame.tool": (
             "grab_frame",
@@ -2303,11 +2305,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # A picture on one of the house's TVs, on the owner's card (agent/casttools.py).
         # v2: a track, an announcement or a video too (K3). v3: status and stop. v4: update,
-        # and `show` (the frame stays out of the chat unless asked).
+        # and `show` (the frame stays out of the chat unless asked). v5: `youtube`, a video
+        # played in the TV's own YouTube app.
         "cast_to_tv.tool": (
             "cast_to_tv",
-            4,
-            "210078d77c2e3e11cd971392ca6c3ab9907fb5fc139875ea07e3a111027dfc42",
+            5,
+            "8c7a5a9f78e52bbd72335f963572c0ed628531a6c6e813ab356e0c58b7c36a41",
         ),
         "mc_server_status.tool": (
             "mc_server_status",

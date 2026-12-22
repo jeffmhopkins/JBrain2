@@ -653,6 +653,17 @@ export interface AgentSession {
    * conversation is on. */
   can_search_chats?: boolean;
   past_chats_allowed?: boolean;
+  /** A chat jerv could ask in at all, and whether the owner said Never here: the Settings tab
+   * shows the Never choice wherever jerv could ask, so a Never can be lifted. */
+  could_search_chats?: boolean;
+  past_chats_never?: boolean;
+  /** Kept this many days after the last message, then archived or deleted; null is forever
+   * (docs/plans/CHAT_PANEL_TABS_PLAN.md W2). */
+  retention_days?: number | null;
+  retention_action?: RetentionAction;
+  /** When the sweep next acts on it (the later of the last message and when the limit was set
+   * or the chat unarchived, plus the days); null while kept forever. */
+  retention_due_at?: string | null;
   /** Reminders still to run in this chat and the soonest one's time (list view only): the
    *  Chats row's and the top bar's timer chip. */
   reminder_count?: number;
@@ -828,4 +839,16 @@ export interface EnactResult {
    * corrected / declined-with-reason / held). The PWA sends it back to the assistant
    * as a data-framed turn so it follows up. "" when nothing ran. */
   outcome: string;
+}
+
+export type RetentionAction = "archive" | "delete";
+
+/** The retention choices the Settings tab offers; the server and database hold the same set. */
+export const RETENTION_DAYS = [null, 365, 90, 30, 7] as const;
+
+/** A chat's own settings the Settings tab changes; a field left out is left alone. */
+export interface SessionPolicy {
+  retention_days?: number | null;
+  retention_action?: RetentionAction;
+  past_chats_never?: boolean;
 }
