@@ -767,6 +767,8 @@ export interface ChatAttachment {
   filename: string;
   media_type: string;
   size_bytes: number;
+  /** Added on the Artifacts shelf without being sent: jerv was told its name only. */
+  shelved?: boolean;
 }
 
 /** A calendar → Full Brain handoff's appointment: the title the owner sees on

@@ -753,6 +753,11 @@ def build_artifact_label_handlers(
         turns = await transcript.load(label_ctx, chat)
         rows = await labels.list(label_ctx, chat)
         shelf = chat_artifacts(turns)
+        if attachments is not None and reach is None:
+            # What the owner shelved since the last turn is on the panel already, though no
+            # stored message holds it until this turn is recorded: newest first, as the fold.
+            waiting = await attachments.pending_shelf(label_ctx, chat)
+            shelf = [_from_upload(a) for a in reversed(waiting)] + shelf
         if reach is not None:
             shelf = [a for a in shelf if _crew_reaches(a, reach)]
         if sessions is not None:
@@ -783,6 +788,8 @@ def build_artifact_label_handlers(
         # says nothing about, where "upload" or "web" would each be wrong about the other.
         if info is None or info.turn_id is not None:
             return None
+        if info.shelved:
+            return _from_upload(info)  # the owner's, put on the shelf, whatever turn this is
         return replace(_from_upload(info), origin="made")
 
     async def _made(ctx: ToolContext, ref: str, reach: CrewReach | None) -> ChatArtifact | None:

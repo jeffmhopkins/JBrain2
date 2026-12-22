@@ -4156,6 +4156,34 @@ describe("FullBrainSurface", () => {
     expect(document.querySelector(".bubble.me .att-pdf")).not.toBeNull();
   });
 
+  it("shows a shelved file as an added line, never a chip in the bubble", async () => {
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [
+        {
+          role: "user",
+          content: "cast the beach video",
+          tools: [],
+          attachments: [
+            {
+              id: "v1",
+              filename: "beach.mp4",
+              media_type: "video/mp4",
+              size_bytes: 9,
+              shelved: true,
+            },
+          ],
+        },
+        { role: "assistant", content: "It's up.", tools: [] },
+      ],
+    );
+    render(<Harness d={deps({ getTranscript })} />);
+    await screen.findByText("It's up.");
+    const line = document.querySelector(".fb-shelved-line");
+    expect(line?.textContent).toBe("You added beach.mp4 to Artifacts");
+    expect(document.querySelector(".bubble.me .att-chips")).toBeNull();
+    expect(screen.getByText("cast the beach video")).toBeInTheDocument();
+  });
+
   it("shelves the open chat's own artifacts, and the next chat's when the owner switches", async () => {
     const listSessions = vi.fn(async () => [
       session({ id: "s1", title: "First" }),

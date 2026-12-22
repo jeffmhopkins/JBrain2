@@ -1420,7 +1420,21 @@ function Bubble({
   // and something once it settles calls the same hooks on both renders.
   const shared = useContext(ShareModeContext);
   if (message.role === "user") {
-    const attachments = message.attachments ?? [];
+    // A file shelved from the Artifacts tab rides this turn's row only so the shelf and jerv's
+    // fold know when it arrived: it was never sent, so it is a quiet line above the bubble,
+    // not a chip in it.
+    const shelvedFiles = (message.attachments ?? []).filter((a) => a.shelved);
+    const attachments = (message.attachments ?? []).filter((a) => !a.shelved);
+    const shelvedLines =
+      shelvedFiles.length > 0 ? (
+        <div className="fb-shelved">
+          {shelvedFiles.map((att) => (
+            <p key={att.id} className="fb-shelved-line">
+              You added <b>{att.filename || "a file"}</b> to Artifacts
+            </p>
+          ))}
+        </div>
+      ) : null;
     // Turn 0 of a note thread is the note itself, fenced as untrusted data for the model
     // (§3b I3). Rendered as the owner's own bubble it showed them ten lines of injection
     // guard attributed to them, above their own sentence. Strip the frame HERE and show
@@ -1448,7 +1462,7 @@ function Bubble({
     // entirely — but only when it also carries no attachment. Returning early here would
     // skip the bubble below, and with it the `att-chips` a photo sent alongside his
     // answers rides in; losing his file to a rendering rule is not a tidier screen.
-    if (typed === "" && attachments.length === 0) return null;
+    if (typed === "" && attachments.length === 0) return shelvedLines;
     // Matched WHOLE, never by prefix: this branch sees every user message in every
     // session, so `startsWith` turned any message of his that happened to open with the
     // marker into a channel event with the marker stripped — his words, wearing the
@@ -1475,7 +1489,7 @@ function Bubble({
         </div>
       );
     }
-    return (
+    const bubble = (
       <div className="bubble me">
         {attachments.length > 0 && (
           <div className="att-chips">
@@ -1489,6 +1503,14 @@ function Bubble({
         {typed === null ? message.text : typed}
         {message.lateNote && <LateNoteLine />}
       </div>
+    );
+    return shelvedLines ? (
+      <>
+        {shelvedLines}
+        {bubble}
+      </>
+    ) : (
+      bubble
     );
   }
   // In-flight image generations with a live preview — they keep the bubble visible

@@ -8,6 +8,7 @@ a DISTINCT `/chat-attachments` prefix so they never collide with note attachment
 `/attachments/{id}` nor with the `/sessions/{session_id}` param routes.
 """
 
+from collections.abc import AsyncIterator
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
@@ -21,6 +22,7 @@ from jbrain.agent.attachments import (
     domain_for_session,
     is_allowed_media_type,
 )
+from jbrain.agent.casttools import MEDIA_MAX_BYTES
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import MAX_ATTACHMENT_BYTES, ctx_for
@@ -61,6 +63,25 @@ class AttachmentOut(BaseModel):
     size_bytes: int
     has_extracts: bool = False
     has_description: bool = False
+    shelved: bool = False
+
+
+def _out(att: AttachmentInfo) -> AttachmentOut:
+    return AttachmentOut(
+        id=att.id,
+        filename=att.filename,
+        media_type=att.media_type,
+        size_bytes=att.size_bytes,
+        has_extracts=att.has_extracts,
+        has_description=att.has_description,
+        shelved=att.shelved,
+    )
+
+
+# A shelved file is never decoded for the model, only handed to a tool by key, so it may be as
+# big as the biggest thing a tool takes: a video cast to a TV (casttools.MEDIA_MAX_BYTES).
+SHELF_MAX_BYTES = MEDIA_MAX_BYTES
+_CHUNK = 1024 * 1024
 
 
 # Owner-only, like the sessions router. Two routers in one module: chat uploads hang
@@ -132,14 +153,66 @@ async def upload_chat_attachment(
     att = await store_attachment(
         repo, blobs, owner_ctx, info, data, file.filename or "attachment", media_type
     )
-    return AttachmentOut(
-        id=att.id,
-        filename=att.filename,
-        media_type=att.media_type,
-        size_bytes=att.size_bytes,
-        has_extracts=att.has_extracts,
-        has_description=att.has_description,
+    return _out(att)
+
+
+@sessions_router.post("/{session_id}/shelf", status_code=201)
+async def shelve_chat_file(
+    session_id: str,
+    file: UploadFile,
+    principal: PrincipalDep,
+    repo: TurnAttachmentsDep,
+    sessions: AgentSessionsDep,
+    blobs: BlobStoreDep,
+) -> AttachmentOut:
+    """Put a file on the chat's Artifacts shelf without sending it. Jerv's next turn is told
+    its key, name, kind and size (`attachment_content.shelf_note`) and nothing more, so a long
+    video costs the conversation one line. Streamed to the blob store, never held whole."""
+    media_type = file.content_type or "application/octet-stream"
+    owner_ctx = ctx_for(principal)
+    info = await sessions.get(owner_ctx, session_id)
+    if info is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    if not runs_in_agent_loop(info.agent):
+        raise HTTPException(status_code=409, detail="this chat has no Artifacts shelf")
+    if not is_allowed_media_type(media_type):
+        raise HTTPException(status_code=415, detail=f"unsupported media type: {media_type}")
+    ctx = await repo.session_read_context(owner_ctx, info.id)
+    if ctx is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    size = 0
+
+    async def chunks() -> AsyncIterator[bytes]:
+        nonlocal size
+        while chunk := await file.read(_CHUNK):
+            size += len(chunk)
+            if size > SHELF_MAX_BYTES:
+                raise HTTPException(status_code=413, detail="file too large")
+            yield chunk
+
+    digest = await blobs.put_stream(chunks())
+    att = await repo.add(
+        ctx,
+        info.id,
+        sha256=digest,
+        filename=file.filename or "file",
+        media_type=media_type,
+        size_bytes=size,
+        domain_code=domain_for_session(info.domain_scopes),
+        shelved=True,
     )
+    return _out(att)
+
+
+@sessions_router.get("/{session_id}/shelf")
+async def pending_shelf(
+    session_id: str, principal: PrincipalDep, repo: TurnAttachmentsDep
+) -> list[AttachmentOut]:
+    """The files shelved since the chat's last turn, which no message holds yet."""
+    ctx = await repo.session_read_context(ctx_for(principal), session_id)
+    if ctx is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    return [_out(a) for a in await repo.pending_shelf(ctx, session_id)]
 
 
 @router.get("/{attachment_id}")

@@ -57,6 +57,7 @@ from jbrain.agent.attachment_content import (
     build_attachment_content,
     carry_forward_content,
     decorated_history_text,
+    shelf_note,
 )
 from jbrain.agent.attachments import (
     TurnAttachmentRepo,
@@ -671,6 +672,7 @@ async def _record_transcript(
     reasoning: str = "",
     omit_user_turn: bool = False,
     wire: dict[str, Any] | None = None,
+    shelved_ids: Sequence[str] = (),
 ) -> None:
     """Persist the completed exchange so the session replays on reopen, then bind the
     turn's attachments to its USER turn row. The transcript is owner metadata (owner
@@ -704,10 +706,10 @@ async def _record_transcript(
             reasoning=reasoning,
             wire=wire,
         )
-        if attachment_ids:
-            await get_turn_attachments(request).bind_to_turn(
-                attachment_ctx, attachment_ids[:MAX_ATTACHMENTS_PER_TURN], user_turn_id
-            )
+        # The shelved files ride outside the per-turn cap: they cost the turn one line each.
+        bound = list(dict.fromkeys([*attachment_ids[:MAX_ATTACHMENTS_PER_TURN], *shelved_ids]))
+        if bound:
+            await get_turn_attachments(request).bind_to_turn(attachment_ctx, bound, user_turn_id)
 
 
 async def _pending_resume_blocks(
@@ -1636,7 +1638,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     if inline_videos is not None and can_see_video:
         for attachment_id in body.attachment_ids[:MAX_ATTACHMENTS_PER_TURN]:
             info = await get_turn_attachments(request).get(attachment_ctx, attachment_id)
-            if info is None or not is_video_media_type(info.media_type):
+            if info is None or info.shelved or not is_video_media_type(info.media_type):
                 continue
             clip = await inline_videos.clip(attachment_ctx, info, budget=video_budget)
             if clip is not None:
@@ -1722,6 +1724,17 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         inline_video_ids=frozenset(c.info.id for c in live_clips),
     )
     attach_text = content.extra_text
+    # What the owner put on the shelf since the last turn: named here, never loaded, and bound
+    # to this turn's user row as it is recorded. A turn that records no owner message (an
+    # analysis resume, a chat-search answer) leaves them for the next one that does.
+    shelved = (
+        []
+        if body.deferred_outcome or body.chat_search_ask is not None
+        else await get_turn_attachments(request).pending_shelf(attachment_ctx, session.id)
+    )
+    shelf_text = shelf_note(shelved)
+    if shelf_text:
+        attach_text = f"{attach_text}\n\n{shelf_text}" if attach_text else shelf_text
     # What the owner left open on a PARTIAL send — and what he ANSWERED when the block
     # could not be appended — rides the same channel the attachment blocks do: DATA-framed
     # text on this turn's message (O11 (ii)). It is the only thing that carries an
@@ -2177,6 +2190,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                     body.attachment_ids,
                     acc.reasoning_text,
                     omit_user_turn=answer_only,
+                    shelved_ids=[a.id for a in shelved],
                     wire=await _wire_record(
                         request,
                         acc,
@@ -2287,6 +2301,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                             body.attachment_ids,
                             acc.reasoning_text,
                             omit_user_turn=answer_only,
+                            shelved_ids=[a.id for a in shelved],
                             wire=await _wire_record(
                                 request,
                                 acc,

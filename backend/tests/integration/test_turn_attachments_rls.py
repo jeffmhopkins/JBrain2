@@ -531,3 +531,55 @@ def test_domain_for_session_rule() -> None:
     assert domain_for_session(("health",)) == "health"
     assert domain_for_session(()) == "general"
     assert domain_for_session(("health", "finance")) == "general"
+
+
+async def test_the_shelf_lists_what_no_turn_holds_and_never_carries_it(
+    repo: TurnAttachmentRepo, sessions: AgentSessionRepo, maker: async_sessionmaker
+) -> None:
+    # A shelved file waits for the next turn, which binds it; it is never carried as media,
+    # and another domain's shelf is invisible to a scoped read.
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    general = read_context(pid, attachment_scopes(()))
+    session_id = await _session(sessions, owner, ())
+    shelved = await repo.add(
+        general,
+        session_id,
+        sha256="f" * 64,
+        filename="beach.mp4",
+        media_type="video/mp4",
+        size_bytes=4,
+        domain_code="general",
+        shelved=True,
+    )
+    sent = await repo.add(
+        general,
+        session_id,
+        sha256="a" * 64,
+        filename="sent.mp4",
+        media_type="video/mp4",
+        size_bytes=4,
+        domain_code="general",
+    )
+    assert shelved.shelved and not sent.shelved
+    assert [a.id for a in await repo.pending_shelf(general, session_id)] == [shelved.id]
+    assert await repo.pending_shelf(read_context(pid, ("health",)), session_id) == []
+
+    transcript = AgentTranscript(maker, repo)
+    turn_id = await transcript.record_exchange(
+        owner,
+        session_id=session_id,
+        run_id=None,
+        user_text="cast it",
+        assistant_text="ok",
+        tools=[],
+    )
+    await repo.bind_to_turn(general, [sent.id, shelved.id], turn_id)
+    assert await repo.pending_shelf(general, session_id) == []
+    (user, _) = await transcript.load(owner, session_id)
+    assert {a.filename: a.shelved for a in user.attachments} == {
+        "beach.mp4": True,
+        "sent.mp4": False,
+    }
+    recent = await transcript.recent_video_turns(general, session_id)
+    assert [[a.filename for a in infos] for _, infos in recent] == [["sent.mp4"]]

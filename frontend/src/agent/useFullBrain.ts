@@ -314,6 +314,8 @@ export interface FullBrainDeps {
   /** Optional: a view without it shows no retention or Never choice. */
   setSessionPolicy?: (id: string, policy: SessionPolicy) => Promise<void>;
   uploadChatAttachment: (sessionId: string, file: File) => Promise<ChatAttachment>;
+  /** Optional: what the owner shelved since the chat's last turn, which this send takes. */
+  pendingShelf?: (sessionId: string) => Promise<ChatAttachment[]>;
   getChatCapabilities: () => Promise<{
     supports_vision: boolean;
     can_analyze_images: boolean;
@@ -340,6 +342,7 @@ const LIVE: FullBrainDeps = {
   setSessionSearchable: api.setSessionSearchable,
   setSessionPolicy: api.setSessionPolicy,
   uploadChatAttachment: api.uploadChatAttachment,
+  pendingShelf: api.pendingShelf,
   getChatCapabilities: api.getChatCapabilities,
 };
 
@@ -470,8 +473,9 @@ export function historyContent(m: TranscriptMessage): string {
     // Change the format there in the same PR, or every follow-up turn silently re-pays
     // the full vision encode (~35 s on the box). Videos are decorated too, under the same
     // marker: a short clip jerv watched inline is anchored at its turn exactly like an image.
+    // A shelved file was never in the conversation; the server leaves it out too.
     const imgs = (m.attachments ?? []).filter(
-      (a) => a.media_type.startsWith("image/") || a.media_type.startsWith("video/"),
+      (a) => !a.shelved && (a.media_type.startsWith("image/") || a.media_type.startsWith("video/")),
     );
     if (imgs.length === 0) return m.text;
     const refs = imgs.map((a) => `source_attachment_id=${a.id} (${a.filename})`).join("; ");
@@ -1238,6 +1242,12 @@ export function useFullBrain(
       }
     }
     const attachmentIds = attachments.map((a) => a.id);
+    // The server binds what was shelved since the last turn to this one; the bubble shows it
+    // as an "added" line at once, as a reload would. Best-effort: a miss shows it on reload.
+    const shelved =
+      opts?.deferredOutcome || chatSearchAsk || !deps.pendingShelf
+        ? []
+        : await deps.pendingShelf(active.id).catch((): ChatAttachment[] => []);
     const history = messages.map((m) => ({ role: m.role, content: historyContent(m) }));
     // Snapshot before the optimistic append so a dropped-stream recovery knows how
     // many turns predate this exchange (the recovery loop waits for the transcript to grow).
@@ -1276,7 +1286,10 @@ export function useFullBrain(
         : [
             ...ms,
             {
-              ...userMessage(shownText, attachments),
+              ...userMessage(shownText, [
+                ...attachments,
+                ...shelved.map((a) => ({ ...a, shelved: true })),
+              ]),
               ...(opts?.lateNote ? { lateNote: true } : {}),
             },
             streamingAssistant(sentAt),

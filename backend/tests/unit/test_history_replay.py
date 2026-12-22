@@ -152,6 +152,14 @@ def test_a_user_turn_with_media_is_spelled_as_the_client_decorates_it() -> None:
     )
 
 
+def test_a_shelved_file_is_never_spelled_as_media_the_owner_attached() -> None:
+    # It was never in the conversation: decorating it would tell the model to look at it.
+    shelved = AttachmentInfo("v1", "beach.mp4", "video/mp4", 1, "s", "general", shelved=True)
+    turn = TurnRecord(role="user", content="cast it", attachments=[shelved], seq=1)
+    (entry,) = hr.build([turn], floor=0)
+    assert entry.text == "cast it"
+
+
 def test_the_render_is_identical_turn_over_turn() -> None:
     turns = _turns([_step("a"), _step("b", offset=3)], [_step("c")], content="abc def")
     assert hr.build(turns, 0) == hr.build(list(turns), 0)

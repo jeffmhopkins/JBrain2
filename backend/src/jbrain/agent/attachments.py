@@ -122,6 +122,8 @@ class AttachmentInfo:
     # that must keep a file to its own chat checks these.
     session_id: str | None = None
     turn_id: str | None = None
+    # Added from the Artifacts tab, not sent: never loaded into the conversation.
+    shelved: bool = False
 
 
 def _info(a: TurnAttachment) -> AttachmentInfo:
@@ -136,6 +138,7 @@ def _info(a: TurnAttachment) -> AttachmentInfo:
         has_description=a.has_description,
         session_id=str(a.session_id),
         turn_id=str(a.turn_id) if a.turn_id is not None else None,
+        shelved=a.shelved,
     )
 
 
@@ -183,6 +186,7 @@ class TurnAttachmentRepo:
         media_type: str,
         size_bytes: int,
         domain_code: str,
+        shelved: bool = False,
     ) -> AttachmentInfo:
         async with scoped_session(self._maker, ctx) as session:
             row = TurnAttachment(
@@ -192,6 +196,7 @@ class TurnAttachmentRepo:
                 filename=filename,
                 media_type=media_type,
                 size_bytes=size_bytes,
+                shelved=shelved,
             )
             session.add(row)
             await session.flush()
@@ -303,6 +308,27 @@ class TurnAttachmentRepo:
                     await session.execute(
                         select(TurnAttachment)
                         .where(TurnAttachment.session_id == session_id)
+                        .order_by(TurnAttachment.created_at, TurnAttachment.id)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            return [_info(r) for r in rows]
+
+    async def pending_shelf(self, ctx: SessionContext, session_id: str) -> list[AttachmentInfo]:
+        """What the owner shelved in this chat since its last recorded turn: the files the next
+        turn tells jerv about, and the shelf shows before any turn holds them."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                (
+                    await session.execute(
+                        select(TurnAttachment)
+                        .where(
+                            TurnAttachment.session_id == uuid.UUID(session_id),
+                            TurnAttachment.shelved.is_(True),
+                            TurnAttachment.turn_id.is_(None),
+                        )
                         .order_by(TurnAttachment.created_at, TurnAttachment.id)
                     )
                 )

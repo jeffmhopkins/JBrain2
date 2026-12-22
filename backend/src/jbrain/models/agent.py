@@ -263,6 +263,9 @@ class TurnAttachment(Base):
     # transcoded, or {seconds, tokens, clip_id: null} for a clip too long to inline. NULL until
     # a video-capable turn first looks at it.
     native_clip: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    # Put on the chat's shelf from the Artifacts tab rather than sent with a message
+    # (migration 0347): jerv learns its name only, and loads it by key when asked.
+    shelved: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class TurnToolArtifact(Base):

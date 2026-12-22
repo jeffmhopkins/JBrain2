@@ -276,6 +276,13 @@ class FakeChatAttachments:
     async def bind_to_turn(self, ctx, attachment_ids, turn_id):  # type: ignore[no-untyped-def]
         self.bound.append((tuple(ctx.domain_scopes), list(attachment_ids), turn_id))
 
+    async def pending_shelf(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        return [
+            a
+            for a in self.rows.values()
+            if a.shelved and a.turn_id is None and a.session_id == session_id
+        ]
+
     async def session_read_context(self, owner_ctx, session_id):  # type: ignore[no-untyped-def]
         return None if session_id == "gone" else owner_ctx
 
@@ -1924,6 +1931,37 @@ def test_chat_binds_attachments_to_the_user_turn(
     )
     # The ids were bound to the recorded USER turn, under the SESSION's narrowed scope.
     assert chat_attachments.bound == [(("health",), ["a1"], "turn-1")]
+
+
+def test_a_shelved_file_is_named_to_the_next_turn_and_bound_to_it_never_loaded(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    chat_attachments: FakeChatAttachments,
+    chat_blobs: FakeChatBlobs,
+) -> None:
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", (), (), NOW, NOW, agent="jerv"))
+    chat_blobs.data["sha-pic"] = b"never read"
+    for aid, name, kind in (("v1", "beach.mp4", "video/mp4"), ("p1", "pic.png", "image/png")):
+        chat_attachments.add(
+            AttachmentInfo(
+                aid, name, kind, 3, "sha-pic", "general", session_id="sess-1", shelved=True
+            )
+        )
+    router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
+    fake = cast(FakeLlmClient, router._clients["local"])
+
+    # The client naming a shelved id changes nothing: it is still never loaded.
+    body = {"session_id": "sess-1", "message": "cast the beach video", "attachment_ids": ["p1"]}
+    assert client.post("/api/chat", json=body).status_code == 200
+    messages = fake.stream_calls[0]["messages"]
+    assert all(not getattr(m, "images", ()) for m in messages)
+    final = messages[-1].text
+    assert '- att:v1 "beach.mp4" · video' in final
+    assert '- att:p1 "pic.png" · picture' in final
+    assert "source_attachment_id" not in final
+    assert chat_attachments.bound == [(("general",), ["p1", "v1"], "turn-1")]
 
 
 def test_chat_without_attachments_sends_no_images_and_binds_nothing(

@@ -2,6 +2,7 @@
 // Mirrors the real API contract closely enough for UI work: idempotent
 // note creation, cursor pagination, multipart attachments, always-on auth.
 
+import type { ChatAttachment } from "../agent/types";
 import type { SdrRecordingState } from "../sdrSession";
 import type {
   AppSettings,
@@ -4469,6 +4470,8 @@ function mockHnSummary(): HomeNetSummary {
   };
 }
 
+const mockShelf: Record<string, ChatAttachment[]> = {};
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -6771,6 +6774,27 @@ export const mockFetch: typeof fetch = async (input, init) => {
     if (i < 0) return json({ detail: "not on the Kept shelf" }, 404);
     mockKept.splice(i, 1);
     return new Response(null, { status: 204 });
+  }
+  // The Artifacts shelf's own uploads: what a chat holds until its next turn takes them.
+  const shelfPath = path.match(/^\/api\/sessions\/([^/]+)\/shelf$/);
+  if (shelfPath) {
+    const sid = decodeURIComponent(shelfPath[1] ?? "");
+    const shelf = mockShelf[sid] ?? [];
+    mockShelf[sid] = shelf;
+    if (method === "GET") return json(shelf);
+    if (method === "POST") {
+      const file = (init?.body as FormData | undefined)?.get?.("file");
+      const f = file instanceof File ? file : null;
+      const att = {
+        id: crypto.randomUUID(),
+        filename: f?.name || "file",
+        media_type: f?.type || "application/octet-stream",
+        size_bytes: f?.size ?? 0,
+        shelved: true,
+      };
+      shelf.push(att);
+      return json(att, 201);
+    }
   }
   const labelsPath = path.match(/^\/api\/sessions\/([^/]+)\/artifact-labels$/);
   if (labelsPath) {

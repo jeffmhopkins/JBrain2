@@ -685,7 +685,8 @@ def _user_text(turn: TurnRecord) -> str:
     media = [
         a
         for a in turn.attachments
-        if a.media_type.startswith("image/") or a.media_type.startswith("video/")
+        if not a.shelved
+        and (a.media_type.startswith("image/") or a.media_type.startswith("video/"))
     ]
     return decorated_history_text(turn.content, media) if media else turn.content
 
