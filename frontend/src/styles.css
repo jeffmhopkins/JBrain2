@@ -11091,6 +11091,10 @@ button.small {
   stroke: var(--warn);
   transition: stroke-dasharray 1s linear;
 }
+/* The ring's arcs past the next reminder: still amber, but quieter than the one counting down. */
+.fb-shell .rem-ring-later {
+  stroke: color-mix(in srgb, var(--warn) 30%, var(--border));
+}
 .fb-shell .rem-tuck .rem-bell {
   color: var(--warn-text);
 }
