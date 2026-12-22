@@ -26,6 +26,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from http.client import HTTPException
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -67,6 +68,7 @@ TYPES = {
     "hls/init.mp4": "video/mp4",
     "hls/segment.m4s": "video/iso.segment",
 }
+_DOWN = b'{"error": "the camera stream is down"}'
 #: What the TV is told the stream is.
 CONTENT_TYPE = "application/x-mpegURL"
 
@@ -105,7 +107,7 @@ class _Offer:
     until: float
     #: go2rtc's HLS session ids this nonce's own master playlists named; a playlist or
     #: segment for any other session (another camera's, say) is refused.
-    ids: set[str] = field(default_factory=set)
+    ids: dict[str, None] = field(default_factory=dict)
     open: int = 0
 
 
@@ -146,23 +148,31 @@ class Streams:
             self._live.pop(self._casts.pop(cast_id, ""), None)
 
     def learn(self, nonce: str, playlist: bytes) -> None:
-        found = set(_SESSION.findall(playlist.decode("ascii", "replace")))
+        found = _SESSION.findall(playlist.decode("ascii", "replace"))
         with self._lock:
             held = self._live.get(nonce)
             if held is not None:
-                # A TV that reloads opens a new session; a few is plenty.
-                held.ids = set(list(held.ids | found)[-MAX_SESSIONS:])
+                # A TV that reloads opens a new session. The newest few are kept, in
+                # the order handed out, so the one playing now is never the one cut.
+                for sid in found:
+                    held.ids.pop(sid, None)
+                    held.ids[sid] = None
+                for old in list(held.ids)[:-MAX_SESSIONS]:
+                    del held.ids[old]
 
-    def enter(self, nonce: str) -> bool:
-        """Count a relay in, or refuse it: the nonce is readable off the TV by anyone on
-        the LAN, and each relay holds a thread and can open a camera session."""
+    def enter(self, nonce: str) -> str | None:
+        """Count a relay in (None), or say why not: "gone", or "busy" over the caps. The
+        nonce is readable off the TV by anyone on the LAN, and each relay holds a thread
+        and can open a camera session."""
         with self._lock:
             held = self._live.get(nonce)
-            if held is None or held.open >= PER_NONCE or self._open >= TOTAL:
-                return False
+            if held is None:
+                return "gone"
+            if held.open >= PER_NONCE or self._open >= TOTAL:
+                return "busy"
             held.open += 1
             self._open += 1
-            return True
+            return None
 
     def leave(self, nonce: str) -> None:
         with self._lock:
@@ -255,8 +265,7 @@ def relay(
     try:
         code, body = opener(ask.url)
     except OSError:
-        down = b'{"error": "the camera stream is down"}'
-        out(502, "application/json", None).write(down)
+        out(502, "application/json", None).write(_DOWN)
         return 502
     try:
         if code != 200:
@@ -265,7 +274,11 @@ def relay(
             )
             return 502
         if ask.master:
-            whole = _read_all(body, MASTER_MAX)
+            try:
+                whole = _read_all(body, MASTER_MAX)
+            except (OSError, HTTPException):
+                out(502, "application/json", None).write(_DOWN)
+                return 502
             if learn is not None:
                 learn(ask.nonce, whole)
             out(200, ask.content_type, len(whole)).write(whole)
@@ -280,8 +293,8 @@ def relay(
                     break
                 sink.write(chunk)
                 left -= len(chunk)
-        except OSError:
-            # The upstream stalled or the TV hung up mid-copy: the reply is over.
+        except (OSError, HTTPException):
+            # The upstream stalled or cut off, or the TV hung up mid-copy: it is over.
             pass
         return 200
     finally:

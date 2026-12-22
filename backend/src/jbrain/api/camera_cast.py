@@ -135,8 +135,8 @@ async def extend_live(
     notice_id: str, body: ExtendIn, request: Request, _p: PrincipalDep
 ) -> dict[str, Any]:
     """`seconds` more on the TVs it is up on, recast in its own place (the TV reloads the
-    stream, a second or two), never past the two-hour bound. A TV someone took over since is
-    skipped, and keeps nothing of the old cast's record."""
+    stream, a second or two), never past the two-hour bound. A TV that doesn't take the
+    recast (someone took it over, or it dropped off the network) stays on the old record."""
     svc = _casts(request)
     up = next((v for v in svc.live_now() if v.notice_id == notice_id), None)
     if up is None:

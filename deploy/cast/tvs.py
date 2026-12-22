@@ -145,6 +145,9 @@ class Fleet:
         self._lock = threading.Lock()
         self._zconf: zeroconf.Zeroconf | None = None
         self._browser: CastBrowser | None = None
+        #: Told each live cast's id once its run is over, however it ended, so the
+        #: server can end its unauthenticated stream with it (server.serve sets it).
+        self.on_live_end: Callable[[str], None] | None = None
 
     def start(self) -> None:
         self._zconf = zeroconf.Zeroconf()
@@ -456,6 +459,21 @@ class Fleet:
         if kind == "youtube":
             self._watch_youtube(tv, seconds, cast_id, state_before)
             return
+        try:
+            self._run(tv, seconds, cast_id, kind, state_before, start)
+        finally:
+            if kind == "live" and self.on_live_end is not None:
+                self.on_live_end(cast_id)
+
+    def _run(
+        self,
+        tv: Tv,
+        seconds: int,
+        cast_id: str,
+        kind: str,
+        state_before: str,
+        start: Callable[[], None] | None,
+    ) -> None:
         first = min(seconds, RESEND_AFTER_S)
         time.sleep(first)
         if start is not None:

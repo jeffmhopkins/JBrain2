@@ -1197,11 +1197,33 @@ def test_relays_are_counted_per_nonce_and_in_all(
     monkeypatch.setattr(live, "TOTAL", 3)
     streams = live.Streams(upstream="http://u")
     a, b = streams.offer("porch", ttl_s=60), streams.offer("garage", ttl_s=60)
-    assert streams.enter(a) and streams.enter(a) and not streams.enter(a)
-    assert streams.enter(b) and not streams.enter(b)
+    assert [streams.enter(a), streams.enter(a), streams.enter(a)] == [
+        None,
+        None,
+        "busy",
+    ]
+    assert [streams.enter(b), streams.enter(b)] == [None, "busy"]
     streams.leave(a)
-    assert streams.enter(b)
-    assert not streams.enter("0" * 32)
+    assert streams.enter(b) is None
+    assert streams.enter("0" * 32) == "gone"
+
+
+def test_the_newest_sessions_are_kept_in_the_order_handed_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(live, "MAX_SESSIONS", 2)
+    streams = live.Streams(upstream="http://u")
+    n = streams.offer("porch", ttl_s=60)
+    for sid in ("S1", "S2", "S3"):
+        streams.learn(n, f"hls/playlist.m3u8?id={sid}".encode())
+    seg = f"/live/{n}/hls/playlist.m3u8"
+    assert [
+        streams.resolve(seg, f"id={i}") is not None for i in ("S1", "S2", "S3")
+    ] == [
+        False,
+        True,
+        True,
+    ]
 
 
 def test_a_live_nonce_lapses_with_its_cast() -> None:
@@ -1419,3 +1441,37 @@ def test_a_live_cast_that_plays_runs_its_time(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(fleet, "_quit_if_ours", lambda *_a, **_k: True)
     fleet._end(tv, 600, "c1", "live", "idle", start=lambda: None)
     assert sum(slept) == 600
+
+
+def test_a_cast_that_takes_a_live_ones_place_ends_its_stream() -> None:
+    """A still put up over the box's own live camera must not leave that camera's
+    unauthenticated stream open until its time runs out."""
+
+    class Replaces(FakeFleet):
+        def cast(self, *a: Any, **k: Any) -> dict[str, Any]:
+            return {**super().cast(*a, **k), "replaced": "live-1"}
+
+    streams = live.Streams(upstream="http://u")
+    nonce = streams.offer("porch", ttl_s=600)
+    streams.bind("live-1", nonce)
+    body = json.dumps(
+        {"image_b64": base64.b64encode(PNG).decode(), "seconds": 30, "title": "t"}
+    ).encode()
+    code = _route(
+        "POST", f"/tvs/{TV}/cast", body=body, fleet=Replaces(), streams=streams
+    )[0]
+    assert code == 202
+    assert streams.resolve(f"/live/{nonce}/stream.m3u8", "") is None
+
+
+def test_a_live_casts_end_is_told_whatever_ended_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tvs.time, "sleep", lambda _s: None)
+    fleet, _cc = _fleet_with_tv()
+    ended: list[str] = []
+    fleet.on_live_end = ended.append
+    monkeypatch.setattr(fleet, "_empty_receiver", lambda _tv, _id: True)
+    fleet._end(fleet._tvs[TV], 7200, "c7", "live", "idle", start=lambda: None)
+    fleet._end(fleet._tvs[TV], 60, "c8", "notice", "idle", start=lambda: None)
+    assert ended == ["c7"]

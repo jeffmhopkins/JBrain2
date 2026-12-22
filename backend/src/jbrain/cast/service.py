@@ -305,10 +305,11 @@ class CastService:
             ),
         )
         up = {t.tv_id: t.cast_id for t in view.tvs if t.cast_id and t.outcome in _UP}
-        if old is not None and old.notice_id not in self._live:
-            # Taken over in place on every TV it was up on; its record closes.
-            await self._mark_stopped(old.notice_id)
         if up:
+            # Again now that it is recorded: a live cast to the same TV that finished in the
+            # meantime would otherwise list that TV twice.
+            for gone in self._forget_live(set(up), view.id):
+                await self._mark_stopped(gone)
             self._live[view.id] = LiveUp(
                 notice_id=view.id,
                 camera_id=camera_id,
@@ -320,9 +321,11 @@ class CastService:
             )
         return view
 
-    def _forget_live(self, tvs: set[str], keep: str) -> None:
+    def _forget_live(self, tvs: set[str], keep: str) -> list[str]:
         """A cast that went up on a TV replaced whatever live picture the box had there
-        (only our own could be, the gate refusing anything else), so that TV leaves it."""
+        (only our own could be, the gate refusing anything else), so that TV leaves it.
+        Returns the live casts that no TV holds any more."""
+        emptied: list[str] = []
         for nid, up in list(self._live.items()):
             if nid == keep or not (tvs & set(up.casts)):
                 continue
@@ -331,6 +334,8 @@ class CastService:
                 self._live[nid] = dc_replace(up, casts=left)
             else:
                 del self._live[nid]
+                emptied.append(nid)
+        return emptied
 
     def live_now(self, now: datetime | None = None) -> list[LiveUp]:
         """The live pictures still within their time, newest first. One the owner took down,
@@ -421,7 +426,10 @@ class CastService:
                     },
                 )
             await s.commit()
-        self._forget_live({o.tv_id for o in outcomes if o.outcome in _UP}, str(notice_id))
+        for gone in self._forget_live(
+            {o.tv_id for o in outcomes if o.outcome in _UP}, str(notice_id)
+        ):
+            await self._mark_stopped(gone)
         log.info(
             "cast.sent",
             notice=str(notice_id),

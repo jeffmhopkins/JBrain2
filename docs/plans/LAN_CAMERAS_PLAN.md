@@ -185,6 +185,12 @@ approved the same day):
   fails or is replaced. A live cast still empty 30 s after its resend is quit, so a dead
   stream doesn't hold the TV for hours.
 
+Needs go2rtc's `hls` module and those five HLS paths allowed in `camaudio` (asked of the
+door-talk work, PR 2627, whose go2rtc otherwise serves only `/api`, `/api/streams`, `/api/ws`
+and the frame/mp4/mjpeg paths). A live cast that ends any way (its time, Stop, another cast
+in its place, or a dead stream given up on) ends its relay too (`Fleet.on_live_end`); the
+Cameras screen's list is the api's own and may show one the TV gave up on until its time.
+
 Not yet: a live cast in the camera Activity log (its `kind` CHECK needs a migration; it lands
 with W3e, after W3b's migration), and the measured delay on a real TV (go2rtc's HLS is a few
 seconds behind by design).
