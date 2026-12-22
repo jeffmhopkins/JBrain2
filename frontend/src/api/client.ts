@@ -4463,6 +4463,14 @@ export interface MusicRenderStatus {
   done: number;
   total: number;
   label: string;
+  /** The stage's own count (the planner's tokens, the decode's tiles), 0/0 when it has none. */
+  stage_done: number;
+  stage_total: number;
+  /** Seconds in the current stage, so a long load reads as alive, not stuck. */
+  stage_s: number;
+  /** Weights in memory so far while the model loads, of its size; 0/0 when not reported. */
+  loaded_gb: number;
+  load_gb: number;
   error: string;
   track: Record<string, unknown> | null;
 }

@@ -36,6 +36,8 @@ function actions(): void {
 
 const urlApi = URL as unknown as Record<string, unknown>;
 
+const NO_STAGE = { stage_done: 0, stage_total: 0, stage_s: 0, loaded_gb: 0, load_gb: 0 };
+
 describe("generated_music card", () => {
   let play: ReturnType<typeof vi.spyOn>;
   let pause: ReturnType<typeof vi.spyOn>;
@@ -79,6 +81,7 @@ describe("generated_music card", () => {
         done: 12,
         total: 100,
         label: "",
+        ...NO_STAGE,
         error: "",
         track: null,
       })
@@ -87,6 +90,7 @@ describe("generated_music card", () => {
         done: 0,
         total: 0,
         label: "",
+        ...NO_STAGE,
         error: "",
         track: card(),
       });
@@ -109,6 +113,7 @@ describe("generated_music card", () => {
       done: 3,
       total: 8,
       label: "",
+      ...NO_STAGE,
       error: "",
       track: null,
     };
@@ -122,6 +127,41 @@ describe("generated_music card", () => {
     expect(await screen.findByText("Stopped before it finished")).toBeInTheDocument();
     expect(stop).toHaveBeenCalledWith(card().music_id);
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("says what a render does before its first step, and for how long", async () => {
+    vi.spyOn(api, "getMusicRender")
+      .mockResolvedValueOnce({
+        state: "rendering",
+        done: 0,
+        total: 0,
+        label: "Loading the model",
+        ...NO_STAGE,
+        stage_s: 83,
+        error: "",
+        track: null,
+      })
+      .mockResolvedValue({
+        state: "rendering",
+        done: 0,
+        total: 0,
+        label: "Planning the track",
+        ...NO_STAGE,
+        stage_done: 824,
+        stage_total: 2400,
+        error: "",
+        track: null,
+      });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      show({ music_id: card().music_id, status: "rendering" });
+      expect(await screen.findByText("Loading the model · 1m 23s")).toBeInTheDocument();
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(await screen.findByText("Planning the track · 34%")).toBeInTheDocument();
+      expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "34");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says a render the box forgot didn't finish", async () => {

@@ -9,6 +9,7 @@ import httpx
 import pytest
 from websockets.asyncio.server import serve
 
+from jbrain.image_gen import stage
 from jbrain.image_gen.comfyui import (
     ComfyUiImageGen,
     EditSpec,
@@ -390,6 +391,65 @@ async def test_drive_ws_drops_the_decoders_tile_ticks() -> None:
         _FakeWs(frames), PID, lambda s, t, p: ticks.append((s, t)), samplers=frozenset({"17"})
     )
     assert ticks == [(2, 4), (4, 4)]
+
+
+async def test_drive_ws_tells_the_stage_what_runs_before_and_after_the_steps() -> None:
+    # ACE-Step's planner writes 2,400 tokens under the text encode before the sampler's first
+    # step: that count reaches the render's stage, never the steps' bar.
+    class Sink:
+        started = False
+
+        def __init__(self) -> None:
+            self.seen: list[tuple[str, int, int, bool]] = []
+
+        def stage(self, label: str, done: int, total: int, *, before_start: bool) -> None:
+            self.seen.append((label, done, total, before_start))
+
+        def load(self, loaded_gb: float, of_gb: float) -> None:
+            raise AssertionError("ComfyUI reports no load size")
+
+    def executing(node: str) -> str:
+        return json.dumps({"type": "executing", "data": {"node": node, "prompt_id": PID}})
+
+    classes = {
+        "1": "UNETLoader",
+        "5": "TextEncodeAceStepAudio1.5",
+        "8": "KSampler",
+        "9": "VAEDecodeAudio",
+        "10": "SaveAudioMP3",
+        "4": "ModelSamplingAuraFlow",
+    }
+    ticks: list[tuple[int, int]] = []
+    frames: list[str | bytes] = [
+        executing("1"),
+        executing("5"),
+        _prog(824, 2400, node="5"),
+        executing("4"),
+        executing("8"),
+        _prog(1, 8, node="8"),
+        executing("9"),
+        _prog(10, 40, node="9"),
+        executing("10"),
+        _executing_null(),
+    ]
+    sink = Sink()
+    with stage.reporting(sink):
+        await _bare()._drive_ws(
+            _FakeWs(frames),
+            PID,
+            lambda s, t, p: ticks.append((s, t)),
+            samplers=frozenset({"8"}),
+            classes=classes,
+        )
+    assert ticks == [(1, 8)]
+    assert sink.seen == [
+        ("Loading the model", 0, 0, True),
+        ("Planning the track", 0, 0, True),
+        ("Planning the track", 824, 2400, True),
+        ("Decoding", 0, 0, False),
+        ("Decoding", 10, 40, False),
+        ("Saving", 0, 0, False),
+    ]
 
 
 async def test_drive_ws_raises_interrupted_on_stop() -> None:

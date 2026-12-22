@@ -21,9 +21,10 @@ from jbrain.agent import musicmaketools
 from jbrain.agent.crew import HelperCrew
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.musicmaketools import build_music_make_handlers, render_failure
-from jbrain.agent.musicrenders import STOPPED, ChatMusicRenders, MusicQueueFull
+from jbrain.agent.musicrenders import STOPPED, ChatMusicRenders, MusicQueueFull, where
 from jbrain.api import music_render
 from jbrain.db.session import SessionContext
+from jbrain.image_gen import stage
 from jbrain.image_gen.comfyui import OnProgress
 from jbrain.image_gen.render import NoRoomError
 from jbrain.models.music import GeneratedMusic
@@ -69,6 +70,70 @@ async def test_a_render_records_its_steps_and_its_track_and_notifies() -> None:
         "Track ready: Quiet Orbit",
         str(CHAT),
     )
+
+
+async def test_a_render_says_what_it_does_before_its_first_step_and_for_how_long() -> None:
+    # The owner's five-minute "Waiting for the music model" (2026-12-22): the load and the
+    # planner now reach the card, with their own count or the time spent at them.
+    now = [100.0]
+    renders = _renders(clock=lambda: now[0])
+    seen: list[str] = []
+    gate = asyncio.Event()
+
+    async def run(on_progress: OnProgress) -> GeneratedMusic:
+        stage.report("Loading the model", before_start=True)
+        stage.report_load(6.24, 16.0)
+        render = renders.get(key)
+        assert render is not None
+        now[0] += 83
+        seen.append(where(render, renders.stage_seconds(render)))
+        stage.report("Planning the track", done=824, total=2400, before_start=True)
+        seen.append(where(render, renders.stage_seconds(render)))
+        on_progress(1, 8, None)
+        seen.append(where(render, renders.stage_seconds(render)))
+        # A late load reading can't put the card back to loading once the steps run.
+        stage.report("Loading the model", before_start=True)
+        stage.report_load(16.0, 16.0)
+        seen.append(where(render, renders.stage_seconds(render)))
+        stage.report("Decoding", done=10, total=40)
+        seen.append(where(render, renders.stage_seconds(render)))
+        await gate.wait()
+        return _row()
+
+    key = uuid.uuid4()
+    started = renders.start(OWNER, run, chat=CHAT, row_id=key)
+    assert where(started, renders.stage_seconds(started)) == "Starting"
+    await asyncio.sleep(0)
+    assert seen == [
+        "Loading the model, 6.2 of 16 GB loaded, 1m 23s so far",
+        "Planning the track, 34%",
+        "Composing, step 1 of 8",
+        "Composing, step 1 of 8",
+        "Decoding, 25%",
+    ]
+    gate.set()
+    assert await renders.wait(key, 5)
+    # Outside a render's task a report goes nowhere, and never raises.
+    stage.report("Loading the model")
+    stage.report_load(1.0, 2.0)
+
+
+async def test_a_yue2_phase_shows_beside_its_percent() -> None:
+    renders = _renders()
+    key = uuid.uuid4()
+    gate = asyncio.Event()
+
+    async def run(on_progress: OnProgress) -> GeneratedMusic:
+        stage.report("Writing the score")
+        on_progress(12, 100, None)
+        await gate.wait()
+        return _row()
+
+    render = renders.start(OWNER, run, chat=CHAT, row_id=key)
+    await asyncio.sleep(0)
+    assert where(render, 0) == "Writing the score, 12% done"
+    gate.set()
+    await renders.wait(key, 5)
 
 
 async def test_a_builders_track_notifies_no_one_and_a_failure_is_the_tools_words() -> None:
@@ -327,7 +392,7 @@ async def test_generate_music_returns_as_the_render_starts_with_its_card(scoped:
     # The row is made under the id the card already names.
     assert render.calls[0]["row_id"] == key and render.calls[0]["in_library"] is False
     status = await tools["music_status"]({"music_id": str(key)[:8]}, _ctx())
-    assert "still rendering (40% done)" in status
+    assert "still rendering (Composing, 40% done)" in status
     # A track still rendering can't be used yet, and the tool says to wait, not that it's missing.
     early = await tools["track_levels"]({"music_id": str(key)}, _ctx())
     assert "still rendering" in early
@@ -391,7 +456,7 @@ async def test_music_status_with_a_short_wait_says_it_is_still_rendering(scoped:
     key = out.view.data["music_id"]
     await asyncio.sleep(0)
     status = await tools["music_status"]({"music_id": key, "wait_s": "0.5"}, _ctx())
-    assert "still rendering" in status and "wait_s" in status
+    assert "still rendering (Composing, 40% done)" in status and "wait_s" in status
     render.gate.set()
     await renders.close()
 
@@ -556,6 +621,7 @@ async def test_the_card_route_reports_a_render_then_its_track(route_scoped: None
         8,
         None,
     )
+    assert (running["label"], running["stage_total"], running["stage_s"]) == ("", 0, 0)
     gate.set()
     await renders.wait(key, 5)
     stored = _row(id=key)
