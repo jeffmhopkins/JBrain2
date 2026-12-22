@@ -1341,8 +1341,9 @@ async def test_a_project_past_the_strip_cap_asks_for_no_stills(
         return []
 
     async def huge_pack(_live: Any) -> tuple[bytes, float, float]:
-        return b"\0" * (render.STRIP_MAX_PROJECT_BYTES + 1), 60.0, 660.0
+        return b"\0" * 1025, 60.0, 660.0
 
+    monkeypatch.setattr(render, "STRIP_MAX_PROJECT_BYTES", 1024)
     monkeypatch.setattr(rig.service._client, "snapshots", stills)
     monkeypatch.setattr(rig.service, "_pack", huge_pack)
     row = await _start(rig)
@@ -1365,14 +1366,16 @@ async def test_a_long_videos_project_still_gets_its_strip(
         return [(t, _png()) for t in at]
 
     async def big_pack(_live: Any) -> tuple[bytes, float, float]:
-        # Eleven minutes of music, narration and pictures: well past the old 64 MB cap.
-        return b"\0" * (300 * 1024 * 1024), 60.0, 660.0
+        # Eleven minutes of music, narration and pictures: well past the old 64 MB cap, scaled
+        # down a million-fold with the cap so the test holds kilobytes, not 300 MB.
+        return b"\0" * 300, 60.0, 660.0
 
+    monkeypatch.setattr(render, "STRIP_MAX_PROJECT_BYTES", render.STRIP_MAX_PROJECT_BYTES >> 20)
     monkeypatch.setattr(rig.service._client, "snapshots", stills)
     monkeypatch.setattr(rig.service, "_pack", big_pack)
     row = await _start(rig)
     await _strip_done(rig, row.id)
-    assert sizes == [300 * 1024 * 1024]
+    assert sizes == [300]
     strip = rig.service.strip(row.id)
     assert strip is not None and len(strip.stills) == render.STRIP_STILLS
     await rig.service.cancel(row.id)
