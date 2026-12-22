@@ -18,6 +18,7 @@ from jbrain.models.shared_pads import (
     PadVersion,
     SharedPad,
     SharedPadError,
+    SharedPadNotFound,
     check_body,
     check_name,
     line_count,
@@ -102,6 +103,8 @@ class FakeRepo:
         expect: int | None = None,
         note: str = "",
     ) -> int:
+        if pid not in self.pads:
+            raise SharedPadNotFound("No such pad.")
         versions = self.pads[pid]["versions"]
         if expect is not None and expect != len(versions):
             raise SharedPadError(f"The pad changed since version {expect}.")
@@ -110,7 +113,7 @@ class FakeRepo:
 
     async def change(self, db: Any, pid: uuid.UUID, *, writer: str, **what: Any) -> int:
         if pid not in self.pads:
-            raise SharedPadError("No such pad.")
+            raise SharedPadNotFound("No such pad.")
         p = self.pads[pid]
         if what.get("name") is not None:
             p["name"] = check_name(what["name"])
@@ -124,7 +127,7 @@ class FakeRepo:
     async def restore(self, db: Any, pid: uuid.UUID, version: int, *, writer: str) -> int:
         old = await self.body(db, pid, version)
         if old is None:
-            raise SharedPadError("No such version.")
+            raise SharedPadNotFound("No such version.")
         return await self.write(db, pid, old, writer=writer, kind="restore")
 
     async def history(self, db: Any, pid: uuid.UUID) -> list[PadVersion]:
@@ -222,7 +225,10 @@ def test_owner_makes_edits_restores_renames_and_deletes_a_pad(
     assert (renamed.json()["name"], renamed.json()["top_lines"]) == ("Home", 3)
     assert client.patch(f"/api/shared-pads/{pid}", json={"top_lines": 41}).status_code == 422
     assert client.patch(f"/api/shared-pads/{pid}", json={"name": "-x"}).status_code == 409
-    assert client.patch(f"/api/shared-pads/{uuid.uuid4()}", json={}).status_code == 404
+    assert client.patch(f"/api/shared-pads/{uuid.uuid4()}", json={"name": "X"}).status_code == 404
+    unknown = client.put(f"/api/shared-pads/{uuid.uuid4()}", json={"body": "x", "base_version": 1})
+    assert unknown.status_code == 404
+    assert client.get(f"/api/shared-pads/{uuid.uuid4()}/chats").status_code == 404
     gone = client.delete(f"/api/shared-pads/{pid}")
     assert gone.json()["deleted_at"] is not None
     assert client.get("/api/shared-pads").json() == []

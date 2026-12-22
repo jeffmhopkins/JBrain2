@@ -27,6 +27,7 @@ from jbrain.models.shared_pads import (
     PadVersion,
     SharedPad,
     SharedPadError,
+    SharedPadNotFound,
     SharedPadRepo,
     owner_pad_context,
 )
@@ -144,7 +145,8 @@ def _key(value: str, what: str) -> uuid.UUID:
 
 
 def _refused(exc: SharedPadError) -> HTTPException:
-    return HTTPException(status_code=409, detail=str(exc))
+    status = 404 if isinstance(exc, SharedPadNotFound) else 409
+    return HTTPException(status_code=status, detail=str(exc))
 
 
 def _db(request: Request, principal: PrincipalDep):  # type: ignore[no-untyped-def]
@@ -248,10 +250,7 @@ async def change_pad(
     repo = SharedPadRepo()
     async with _db(request, principal) as db:
         try:
-            if body.name is not None:
-                await repo.change(db, key, writer=OWNER, name=body.name)
-            if body.top_lines is not None:
-                await repo.change(db, key, writer=OWNER, top_lines=body.top_lines)
+            await repo.change(db, key, writer=OWNER, name=body.name, top_lines=body.top_lines)
         except SharedPadError as exc:
             raise _refused(exc) from exc
         pad = await repo.get(db, key)
@@ -281,8 +280,6 @@ async def _set_deleted(
         try:
             await repo.change(db, key, writer=OWNER, deleted=gone)
         except SharedPadError as exc:
-            if str(exc) == "No such pad.":
-                raise HTTPException(status_code=404, detail="no such pad") from exc
             raise _refused(exc) from exc
         pad = await repo.get(db, key)
     assert pad is not None
@@ -311,7 +308,7 @@ async def restore_pad(
         try:
             await repo.restore(db, key, body.version, writer=OWNER)
         except SharedPadError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
+            raise _refused(exc) from exc
         pad = await repo.get(db, key)
     assert pad is not None
     return PadOut.of(pad)
@@ -321,8 +318,11 @@ async def restore_pad(
 async def pad_chats(request: Request, principal: PrincipalDep, pad_id: str) -> list[PadChatOut]:
     """The chats given this pad, and whether each has pads switched on."""
     key = _key(pad_id, "pad")
+    repo = SharedPadRepo()
     async with _db(request, principal) as db:
-        chats = await SharedPadRepo().chats(db, key)
+        if await repo.get(db, key) is None:
+            raise HTTPException(status_code=404, detail="no such pad")
+        chats = await repo.chats(db, key)
     return [PadChatOut(id=str(c.id), title=c.title, mode=c.mode, on=c.on) for c in chats]
 
 

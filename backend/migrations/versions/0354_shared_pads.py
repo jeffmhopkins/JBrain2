@@ -178,6 +178,19 @@ def upgrade() -> None:
             " USING (app.auth_ctx() IS DISTINCT FROM 'jmolt')"
             " WITH CHECK (app.auth_ctx() IS DISTINCT FROM 'jmolt')"
         )
+    # Only the owner's routes remove a row: Jerv deletes a pad by setting `deleted_at`, which
+    # keeps it 30 days, and old versions are trimmed by the versions trigger below, not by a
+    # caller, so no chat can wipe a pad or the history its Undo needs.
+    for table in ("shared_pads", "shared_pad_versions"):
+        op.execute(
+            f"CREATE POLICY {table}_delete ON app.{table} AS RESTRICTIVE FOR DELETE"
+            " USING (current_setting('app.agent_role', true) = 'owner')"
+        )
+    # A version's marks are the box's record of where text came from; only the owner clears one.
+    op.execute(
+        "CREATE POLICY shared_pad_versions_update ON app.shared_pad_versions AS RESTRICTIVE"
+        " FOR UPDATE USING (current_setting('app.agent_role', true) = 'owner')"
+    )
     op.execute("GRANT SELECT, INSERT, DELETE ON app.shared_pads TO jbrain_app")
     op.execute(
         "GRANT UPDATE (name, body, version, top_lines, updated_at, deleted_at)"
@@ -216,6 +229,81 @@ def upgrade() -> None:
         " WITH CHECK (app.auth_ctx() IS DISTINCT FROM 'jmolt')"
     )
     op.execute("GRANT SELECT, INSERT, UPDATE (mode), DELETE ON app.shared_pad_grants TO jbrain_app")
+
+    # Every change to a pad is one version: the counter only steps by one, and the version row
+    # that records it carries that number and, from a Jerv chat, that chat as its writer. So no
+    # chat can pass its change off as the owner's or another chat's, or rewind the counter.
+    op.execute(
+        """
+        CREATE FUNCTION app.shared_pad_step_check() RETURNS trigger
+        LANGUAGE plpgsql AS $$
+        BEGIN
+            IF NEW.version IS DISTINCT FROM OLD.version + 1 THEN
+                RAISE EXCEPTION 'a shared pad changes one version at a time'
+                    USING ERRCODE = 'check_violation';
+            END IF;
+            RETURN NEW;
+        END
+        $$
+        """
+    )
+    op.execute(
+        "CREATE TRIGGER shared_pad_step_check BEFORE UPDATE ON app.shared_pads"
+        " FOR EACH ROW EXECUTE FUNCTION app.shared_pad_step_check()"
+    )
+    op.execute(
+        """
+        CREATE FUNCTION app.shared_pad_version_check() RETURNS trigger
+        LANGUAGE plpgsql SECURITY DEFINER
+        SET search_path = pg_catalog
+        AS $$
+        BEGIN
+            IF NEW.version IS DISTINCT FROM
+               (SELECT p.version FROM app.shared_pads p WHERE p.id = NEW.pad_id) THEN
+                RAISE EXCEPTION 'a version must record the pad''s own change'
+                    USING ERRCODE = 'check_violation';
+            END IF;
+            IF current_setting('app.agent_role', true) IS DISTINCT FROM 'owner'
+               AND NEW.writer IS DISTINCT FROM current_setting('app.agent_session_id', true) THEN
+                RAISE EXCEPTION 'a version names the chat that wrote it'
+                    USING ERRCODE = 'insufficient_privilege';
+            END IF;
+            -- S2 sets marks through a function of its own; no caller writes one directly.
+            IF current_setting('app.agent_role', true) IS DISTINCT FROM 'owner'
+               AND NEW.marks IS DISTINCT FROM '[]'::jsonb THEN
+                RAISE EXCEPTION 'marks are set by the box'
+                    USING ERRCODE = 'insufficient_privilege';
+            END IF;
+            RETURN NEW;
+        END
+        $$
+        """
+    )
+    op.execute(
+        "CREATE TRIGGER shared_pad_version_check BEFORE INSERT ON app.shared_pad_versions"
+        " FOR EACH ROW EXECUTE FUNCTION app.shared_pad_version_check()"
+    )
+    # Old versions go here, past what a caller may delete: the newest 50 of a pad, none older
+    # than 90 days but the newest.
+    op.execute(
+        """
+        CREATE FUNCTION app.shared_pad_versions_trim() RETURNS trigger
+        LANGUAGE plpgsql SECURITY DEFINER
+        SET search_path = pg_catalog
+        AS $$
+        BEGIN
+            DELETE FROM app.shared_pad_versions v
+             WHERE v.pad_id = NEW.pad_id AND v.version < NEW.version
+               AND (v.version <= NEW.version - 50 OR v.created_at < now() - interval '90 days');
+            RETURN NULL;
+        END
+        $$
+        """
+    )
+    op.execute(
+        "CREATE TRIGGER shared_pad_versions_trim AFTER INSERT ON app.shared_pad_versions"
+        " FOR EACH ROW EXECUTE FUNCTION app.shared_pad_versions_trim()"
+    )
 
     # At most 12 live pads, counted over every pad whoever asks, under one lock.
     op.execute(
@@ -281,8 +369,9 @@ def upgrade() -> None:
         SET search_path = pg_catalog
         AS $$
         BEGIN
+            -- The row lock waits out a switch being turned on in the same moment.
             IF EXISTS (SELECT 1 FROM app.agent_sessions s
-                       WHERE s.id = NEW.session_id AND s.shared_pads_on) THEN
+                       WHERE s.id = NEW.session_id AND s.shared_pads_on FOR SHARE) THEN
                 RAISE EXCEPTION 'turn shared pads off in this chat before sharing it'
                     USING ERRCODE = 'insufficient_privilege';
             END IF;
@@ -292,7 +381,7 @@ def upgrade() -> None:
         """
     )
     op.execute(
-        "CREATE TRIGGER shared_pads_link_check BEFORE INSERT OR UPDATE OF revoked_at"
+        "CREATE TRIGGER shared_pads_link_check BEFORE INSERT OR UPDATE OF revoked_at, session_id"
         " ON app.chat_share_links FOR EACH ROW WHEN (NEW.revoked_at IS NULL)"
         " EXECUTE FUNCTION app.shared_pads_link_check()"
     )
@@ -345,7 +434,10 @@ def downgrade() -> None:
     op.execute("DROP TABLE app.shared_pad_grants")
     op.execute("DROP FUNCTION app.shared_pad_grant_check()")
     op.execute("DROP TABLE app.shared_pad_versions")
+    op.execute("DROP FUNCTION app.shared_pad_versions_trim()")
+    op.execute("DROP FUNCTION app.shared_pad_version_check()")
     op.execute("DROP TABLE app.shared_pads")
+    op.execute("DROP FUNCTION app.shared_pad_step_check()")
     op.execute("DROP FUNCTION app.shared_pads_cap()")
     op.execute("DROP FUNCTION app.shared_pad_gate(uuid, boolean)")
     op.execute("DROP FUNCTION app.shared_pad_ok(uuid, boolean)")

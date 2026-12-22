@@ -6,10 +6,10 @@ not, sees none and writes none."""
 import dataclasses
 import uuid
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, cast
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import CursorResult, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -312,3 +312,76 @@ async def test_jerv_makes_a_pad_only_for_a_chat_with_pads_on_and_gets_edit_on_it
                 await s.execute(text("SELECT app.shared_pad_create('Sneaky', '')"))
     async with scoped_session(maker, owner_pad_context(owner)) as s:
         assert [c.id for c in await repo.chats(s, pad)] == [chat]
+
+
+async def test_no_chat_deletes_a_row_forges_a_writer_or_mark_or_rewinds_a_pad(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    house = await _pad(maker, owner, "House projects", "roof\n")
+    gifts = await _pad(maker, owner, "Gift ideas", "socks\n")
+    chat = await _chat(maker, owner)
+    await _allow(maker, owner, chat, house, "edit")
+    await _allow(maker, owner, chat, gifts, "read")
+    jerv = jerv_pad_context(owner, chat)
+    for pad in (house, gifts):
+        async with scoped_session(maker, jerv) as s:
+            for sql in (
+                "DELETE FROM app.shared_pad_versions WHERE pad_id = :p",
+                "DELETE FROM app.shared_pads WHERE id = :p",
+            ):
+                gone = await s.execute(text(sql), {"p": pad})
+                assert cast(CursorResult[Any], gone).rowcount == 0
+    assert await _visible(maker, owner_pad_context(owner)) == 2
+    for writer in (OWNER, str(uuid.uuid4())):
+        with pytest.raises(DBAPIError, match="names the chat"):
+            async with scoped_session(maker, jerv) as s:
+                await repo.write(s, house, "forged", writer=writer)
+    with pytest.raises(DBAPIError, match="one version at a time"):
+        async with scoped_session(maker, jerv) as s:
+            await s.execute(
+                text("UPDATE app.shared_pads SET version = 1 WHERE id = :p"), {"p": house}
+            )
+    with pytest.raises(DBAPIError, match="set by the box"):
+        async with scoped_session(maker, jerv) as s:
+            await s.execute(
+                text(
+                    "INSERT INTO app.shared_pad_versions (pad_id, version, body, writer, kind,"
+                    " marks) VALUES (:p, 1, 'x', :w, 'edit', '[{}]')"
+                ),
+                {"p": house, "w": str(chat)},
+            )
+    async with scoped_session(maker, jerv) as s:
+        await repo.write(s, house, "roof\ngutters\n", writer=str(chat))
+        cleared = await s.execute(
+            text("UPDATE app.shared_pad_versions SET marks = '[]' WHERE pad_id = :p"),
+            {"p": house},
+        )
+        assert cast(CursorResult[Any], cleared).rowcount == 0
+    async with scoped_session(maker, owner_pad_context(owner)) as s:
+        # A rename keeps the text as it stands, written in the same lock.
+        await repo.change(s, house, writer=OWNER, name="Home")
+        assert await repo.body(s, house) == "roof\ngutters\n"
+        assert await repo.change(s, house, writer=OWNER, name="Home") is None
+        assert await repo.change(s, house, writer=OWNER, deleted=False) is None
+
+
+async def test_a_live_link_cant_be_moved_onto_a_chat_with_pads_on(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    shared, on = await _chat(maker, owner), await _chat(maker, owner)
+    async with scoped_session(maker, owner) as s:
+        await s.execute(
+            text(
+                "INSERT INTO app.chat_share_links (token_hash, session_id, principal_id)"
+                " VALUES (:h, :c, CAST(:p AS uuid))"
+            ),
+            {"h": uuid.uuid4().hex, "c": shared, "p": owner.principal_id},
+        )
+    async with scoped_session(maker, owner_pad_context(owner)) as s:
+        await repo.set_switch(s, on, True)
+    with pytest.raises(DBAPIError, match="before sharing it"):
+        async with scoped_session(maker, owner) as s:
+            await s.execute(
+                text("UPDATE app.chat_share_links SET session_id = :on WHERE session_id = :c"),
+                {"on": on, "c": shared},
+            )

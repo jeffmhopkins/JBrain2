@@ -27,7 +27,8 @@ from jbrain.db.session import SessionContext
 
 MAX_PADS = 12
 MAX_PAD_BYTES = 64_000
-# Each pad keeps its newest 50 versions, none older than 90 days but the newest.
+# Each pad keeps its newest 50 versions, none older than 90 days but the newest: the trim is
+# the versions table's own trigger (migration 0354), past what a caller may delete.
 MAX_VERSIONS = 50
 KEEP_DAYS = 90
 # A deleted pad waits this long for the owner to bring it back.
@@ -43,6 +44,10 @@ Kind = Literal["create", "edit", "rename", "merge", "tidy", "delete", "undelete"
 
 class SharedPadError(ValueError):
     """A refused change; the message is the sentence the owner or the model gets."""
+
+
+class SharedPadNotFound(SharedPadError):
+    """No such pad or version, as this reader may see them."""
 
 
 def owner_pad_context(ctx: SessionContext) -> SessionContext:
@@ -251,7 +256,7 @@ class SharedPadRepo:
         self,
         db: AsyncSession,
         pad_id: uuid.UUID,
-        body: str,
+        body: str | None,
         *,
         writer: str,
         kind: Kind = "edit",
@@ -262,19 +267,22 @@ class SharedPadRepo:
         deleted: bool | None = None,
     ) -> int:
         """One change as one new version, under the pad's row lock. `expect` is the version the
-        writer last read: a pad another writer changed since is refused, not overwritten."""
-        check_body(body)
+        writer last read: a pad another writer changed since is refused, not overwritten. A
+        `body` of None keeps the text as it stands under that lock, so a rename can't write back
+        an edit's older text."""
         now = (
             await db.execute(
                 text(
-                    "SELECT version, name, top_lines, deleted_at FROM app.shared_pads"
+                    "SELECT version, name, body, top_lines, deleted_at FROM app.shared_pads"
                     " WHERE id = :id FOR UPDATE"
                 ),
                 {"id": pad_id},
             )
         ).first()
         if now is None:
-            raise SharedPadError("No such pad.")
+            raise SharedPadNotFound("No such pad.")
+        text_now: str = now.body if body is None else body
+        check_body(text_now)
         if expect is not None and now.version != expect:
             raise SharedPadError(
                 f"The pad changed since version {expect}; it is at version {now.version}."
@@ -282,7 +290,7 @@ class SharedPadRepo:
             )
         version = now.version + 1
         sets = {
-            "body": body,
+            "body": text_now,
             "version": version,
             "name": check_name(name) if name is not None else now.name,
             "top": now.top_lines if top_lines is None else top_lines,
@@ -301,13 +309,12 @@ class SharedPadRepo:
                     ),
                     {**sets, "gone": gone, "id": pad_id},
                 )
-                await self._version(db, pad_id, version, body, writer, kind, note)
+                await self._version(db, pad_id, version, text_now, writer, kind, note)
         except DBAPIError as exc:
             refused = _refusal(exc)
             if refused is None:
                 raise
             raise refused from exc
-        await self._trim(db, pad_id, version)
         return version
 
     async def _version(
@@ -335,16 +342,6 @@ class SharedPadRepo:
             },
         )
 
-    async def _trim(self, db: AsyncSession, pad_id: uuid.UUID, newest: int) -> None:
-        await db.execute(
-            text(
-                "DELETE FROM app.shared_pad_versions WHERE pad_id = :id AND version < :newest"
-                " AND (version <= :newest - :keep"
-                f"      OR created_at < now() - interval '{KEEP_DAYS} days')"
-            ),
-            {"id": pad_id, "newest": newest, "keep": MAX_VERSIONS},
-        )
-
     async def change(
         self,
         db: AsyncSession,
@@ -354,11 +351,20 @@ class SharedPadRepo:
         name: str | None = None,
         top_lines: int | None = None,
         deleted: bool | None = None,
-    ) -> int:
-        """A rename, a new top, a delete or an undelete: the text stays, the change is a version."""
-        body = await self.body(db, pad_id)
-        if body is None:
-            raise SharedPadError("No such pad.")
+    ) -> int | None:
+        """A rename, a new top, a delete or an undelete, as one version with the text unchanged.
+        A change that changes nothing (a second delete, say) writes none and returns None."""
+        pad = await self.get(db, pad_id)
+        if pad is None:
+            raise SharedPadNotFound("No such pad.")
+        if name is not None and check_name(name) == pad.name:
+            name = None
+        if top_lines == pad.top_lines:
+            top_lines = None
+        if deleted is not None and deleted == (pad.deleted_at is not None):
+            deleted = None
+        if name is None and top_lines is None and deleted is None:
+            return None
         kind: Kind = (
             "rename"
             if name is not None
@@ -371,7 +377,7 @@ class SharedPadRepo:
         return await self.write(
             db,
             pad_id,
-            body,
+            None,
             writer=writer,
             kind=kind,
             name=name,
@@ -385,7 +391,7 @@ class SharedPadRepo:
         """An earlier version's text as the newest version: the one it replaces is kept too."""
         old = await self.body(db, pad_id, version)
         if old is None:
-            raise SharedPadError("No such version.")
+            raise SharedPadNotFound("No such version.")
         return await self.write(
             db, pad_id, old, writer=writer, kind="restore", note=f"restored v{version}"
         )
