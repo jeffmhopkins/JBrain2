@@ -697,7 +697,7 @@ turn books outright and any other turn asks, 3 per chat and 50 on the box, one a
 owner, shown under *Upcoming* on the Tasks page. F1 (the model and the `future_task` tool) and F2 (the run lane) are built; the
 chat's cards and the Tasks page are next. Mocks: `docs/mocks/future-tasks/`.
 
-**Scheduled:** task attachments and the task pad (build plan: `docs/plans/TASK_ATTACHMENTS_PLAN.md`,
+**In progress:** task attachments and the task pad (build plan: `docs/plans/TASK_ATTACHMENTS_PLAN.md`,
 waves A1–A4) — a standing task holds up to 10 fixed files (a how-to guide, a template, last week's video),
 uploaded or picked from Artifacts, that every run gets read only and opens by key, plus one pad of its own
 that carries over between runs, off by default. Mock: `docs/mocks/task-attachments/`.
