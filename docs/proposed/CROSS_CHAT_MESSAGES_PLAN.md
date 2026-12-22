@@ -39,7 +39,8 @@ the asking chat pays to re-learn all of it.
 3. The reply comes back as its own card (what the other chat said and made, with **Open card**
    and **Open that chat**), and jerv sums it up in a short server-started turn.
 4. In the other chat, the request is a violet **From another chat** bubble naming the sending
-   chat and that the owner OK'd it. It is never shown as the owner's message.
+   chat and how it was sent: *you OK'd it* after a card, or *sent under your standing OK, not
+   reviewed* under a grant (§4). It is never shown as the owner's message.
 5. If the other chat asks a question back, it shows in the *asking* chat as a question card, and
    the owner answers there.
 6. Both chats list the exchange in the Sub agents tab's **Other chats** group: ↗ chats this one
@@ -74,9 +75,11 @@ The same eligibility as search, both ways, so nothing crosses a firewall:
 - Delivery and the reply are written under a pinned `chat_relay` context (non-owner, empty
   scopes, `principal_id` the relay's id). Its SELECT policies, and WITH CHECK policies on the
   turn inserts, admit only the two chats of its relay, only while they pass the rule, and only
-  while the relay is live and approved (`answer IN ('once', 'chat')`, not `taken_back`, `failed`
-  or `replied`), so pinning a declined or finished relay admits nothing and a bug in the route
-  can't read or write a third chat.
+  while the relay is live: approved (`answer IN ('once', 'chat')`) or an `ask_back` whose parent
+  is live (§6), and in `sent`, `read` or `replying`. Pinning a declined, lapsed, taken-back,
+  failed or `replied` relay admits nothing, and a bug in the route can't read or write a third
+  chat. The row turns `replied` in the same transaction as, and after, the `relay_reply` insert
+  into the asking chat, so that last write is still admitted.
 - Both tables get a restrictive jmolt deny, as `chat_search_asks` does, since jmolt runs as the
   owner and must never answer a draft or hold a grant.
 
@@ -107,8 +110,8 @@ idea: one prompt line has it offer ("I could ask that chat") and wait for the ow
 A grant is per pair (this chat → that chat), so allowing the launch-card chat does not let jerv
 message any other chat unasked. Stop is on the receipt and in the Chat tab beside the search
 grant. Every grant from or to a chat ends when that chat gets a public link (`mint_share`
-already ends search grants there, `chat_shares.end_grants`) is made unsearchable, is re-scoped past `general` or is given a subject. An ended grant never
-comes back; the owner allows again.
+already ends search grants there, `chat_shares.end_grants`), is made unsearchable, is re-scoped
+past `general` or is given a subject. An ended grant never comes back; the owner allows again.
 
 A message sent under a grant had no card, so the owner never read it. Its bubble in the other
 chat says **sent under your standing OK, not reviewed** instead of *you OK'd it*, and the asking
@@ -127,9 +130,11 @@ debug-console turns, any card's outcome turn, and every turn the relay itself st
 **Tables** (owner-only RLS, `session_id`s cascade; each gets its isolation test):
 
 - `app.chat_relays`: `id`, `from_session_id`, `to_session_id`, `words` (as approved), `asked_at`,
-  `answer` (null | `once` | `chat` | `no`), `answered_at`, `state` (`waiting` → `sent` → `read`
-  → `replied` | `failed` | `taken_back`), `read_run_id`, `reply_run_id`, `reply_text`, and
-  `parent_relay_id` for a question back (§6).
+  `answer` (null | `once` | `chat` | `no`), `answered_at`, `sent_by` (`card` | `grant` |
+  `ask_back`, which picks the bubble's label), `claimed_run_id` (the one run that delivers an
+  Allow once; a claim older than 10 minutes is refused and the row goes `lapsed`), `state`
+  (`waiting` → `sent` → `read` → `replying` → `replied`, or `lapsed` | `failed` | `taken_back`),
+  `read_run_id`, `reply_run_id`, `reply_text`, and `parent_relay_id` for a question back (§6).
 - `app.chat_relay_grants`: `from_session_id`, `to_session_id`, `granted_at`, `ended_at`; one live
   row per pair (partial unique index).
 
@@ -163,7 +168,8 @@ are stored on the row (`replied`), and the asking chat gets a server-started `re
 delivered the same two ways (idle: a new turn; busy: at its next tool step). Jerv sums it up
 there. The reply is the other chat's words, never the owner's, on both paths: it carries the same
 non-owner header, `defang_owner_marker` runs over it (it may quote a web page), and replay renders
-stored `relay` and `relay_reply` turns as information, never as `user` rows in the owner's voice. The artifacts stay where they were made; the asking chat's shelf shows them as references
+stored `relay` and `relay_reply` turns as information, never as `user` rows in the owner's
+voice. The artifacts stay where they were made; the asking chat's shelf shows them as references
 (the builder desk's handoff shape, `plans/BUILDER_AGENTS_PLAN.md` §4.3), not copies. A reading
 turn that fails or says nothing marks the row `failed`, and the card says so with **Open that
 chat**.
@@ -182,7 +188,10 @@ chat**.
 - The asked chat may ask a question back with `ask_back(question, options)`: a row with
   `parent_relay_id`, shown in the **asking** chat as a question card, answered by the owner there,
   and delivered back the same way as §5. At most 3 per relay. Answering it is the owner's word,
-  so it needs no second approval.
+  so it needs no second approval. `ask_back` halts B's reading turn (`AWAITING_OWNER`) and the
+  parent stays `read`, so it is still live while the question waits; the owner's answer starts
+  B's next turn on the same relay, and only the turn that ends without asking writes the reply
+  and moves the parent to `replying`.
 
 ## 7. The panel and the inline link
 
