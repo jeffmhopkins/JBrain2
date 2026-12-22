@@ -56,7 +56,10 @@ The same eligibility as search, both ways, so nothing crosses a firewall:
 - Neither chat has a live public link. A link shows every later turn, so the message or the reply
   would be published. Checked at the ask, the answer and the delivery, under the session row lock
   `chat_shares.mint_share` already takes; minting a link while a message is in flight is refused
-  the way it is while a search runs.
+  the way it is while a search runs. **After** a relay, both chats carry the other's words, so
+  `relay` and `relay_reply` turns count in `chat_shares.sensitivity_reasons` (as `search_chats`
+  does through `SENSITIVE_TOOLS`) and a later link warns or refuses the same way; a share
+  visitor's context never opens an artifact the shelf only references from another chat.
 - Not itself, and not a chat that is in a relay as the asked side (one hop, §6).
 
 **The database enforces it, not Python alone** (non-negotiable 3), the way search does
@@ -69,8 +72,13 @@ The same eligibility as search, both ways, so nothing crosses a firewall:
   message is in flight fails the relay (`failed`, the card says why) instead of carrying
   anything across.
 - Delivery and the reply are written under a pinned `chat_relay` context (non-owner, empty
-  scopes, `principal_id` the relay's id) whose SELECT policies admit only the two chats of its
-  relay while they pass the rule, so a bug in the route can't read or write a third chat.
+  scopes, `principal_id` the relay's id). Its SELECT policies, and WITH CHECK policies on the
+  turn inserts, admit only the two chats of its relay, only while they pass the rule, and only
+  while the relay is live and approved (`answer IN ('once', 'chat')`, not `taken_back`, `failed`
+  or `replied`), so pinning a declined or finished relay admits nothing and a bug in the route
+  can't read or write a third chat.
+- Both tables get a restrictive jmolt deny, as `chat_search_asks` does, since jmolt runs as the
+  owner and must never answer a draft or hold a grant.
 
 A wider rule (a health chat asking a health chat) is a later decision; widening it is a change
 to the rule, its trigger and their tests, not to the routes.
@@ -92,14 +100,20 @@ idea: one prompt line has it offer ("I could ask that chat") and wait for the ow
 
 | Answer | What it permits |
 |---|---|
-| **Allow once** | This one message, as shown or as the owner edited it. The next message asks again. |
+| **Allow once** | This one message, as shown or as the owner edited it, delivered by one claimed run within 10 minutes (search's `CLAIM_WITHIN`); unclaimed, it lapses. The next message asks again. |
 | **Allow for rest of chat** | This message, and later ones from this chat **to that same chat**, sent without a card, until Stop. |
 | **Cancel** | Nothing. Jerv carries on without it. |
 
 A grant is per pair (this chat → that chat), so allowing the launch-card chat does not let jerv
 message any other chat unasked. Stop is on the receipt and in the Chat tab beside the search
 grant. Every grant from or to a chat ends when that chat gets a public link (`mint_share`
-already ends search grants there, `chat_shares.end_grants`) or is made unsearchable.
+already ends search grants there, `chat_shares.end_grants`) is made unsearchable, is re-scoped past `general` or is given a subject. An ended grant never
+comes back; the owner allows again.
+
+A message sent under a grant had no card, so the owner never read it. Its bubble in the other
+chat says **sent under your standing OK, not reviewed** instead of *you OK'd it*, and the asking
+chat shows its text on the receipt. That matters because jerv may write it after reading a web
+page or mail; the other chat still runs with its own approvals, and both sides are general-scope.
 
 **A relayed word never earns a send.** The moment a turn reads a relay note or a reply at a tool
 step (§5), its `chat_message` pass is gone for the rest of the run, even under a grant, so text
@@ -161,7 +175,10 @@ chat**.
 - A turn started by, or holding, a relay is offered neither `message_chat` nor any pass, and
   `chat_relays` refuses a row whose `from_session_id` is the asked side of a live relay (a
   trigger, since a policy that reads relays from relays would recurse). The same trigger refuses
-  a new relay from B to A while A → B is live, so two chats can't ping-pong.
+  a new relay from B to A while A → B is live, so two chats can't ping-pong. Its one exception,
+  enforced in the same trigger, is an `ask_back` row: `parent_relay_id` set, the parent live,
+  `to_session_id` equal to the parent's `from_session_id`, and fewer than 3 for that parent, so
+  `parent_relay_id` can never reach a third chat.
 - The asked chat may ask a question back with `ask_back(question, options)`: a row with
   `parent_relay_id`, shown in the **asking** chat as a question card, answered by the owner there,
   and delivered back the same way as §5. At most 3 per relay. Answering it is the owner's word,
