@@ -84,6 +84,9 @@ DEBUG_TOKEN = "debug token"
 # How long rows are kept: the page's widest range is seven days, and its Speed tab compares a
 # week against the one before it, so a month leaves room for both.
 RETENTION = timedelta(days=30)
+# How long a call keeps the opening lines of what it was asked: the page's widest range. Past
+# it no card shows them, and the owner's words have no reason to sit in host telemetry.
+PREVIEW_RETENTION = timedelta(days=7)
 
 # A row still open after this belongs to a process that died under it, and is no longer listed.
 # Far past any real call (a long generation runs minutes), so a call that is still running is
@@ -181,8 +184,9 @@ class About:
     """What a call is for, as the page names it: the feature (`activity`), what kind of work
     (`kind`, "Campaign GM"), the thing it belongs to (`subject`, a chat's title, a campaign,
     a Coder session), a link the page can open (`ref`, "chat:<uuid>"), why it ran
-    (`purpose`, "Narrating round 14"), and who set it going when that was not the owner's
-    own app (`via`, DEBUG_TOKEN)."""
+    (`purpose`, "Narrating round 14"), who set it going when that was not the owner's
+    own app (`via`, DEBUG_TOKEN), and the opening lines of what it was asked (`preview`),
+    so a card says at a glance what a turn is about (owner, 2026-12-22)."""
 
     activity: str = ""
     kind: str = ""
@@ -190,6 +194,7 @@ class About:
     ref: str = ""
     purpose: str = ""
     via: str = ""
+    preview: str = ""
 
 
 _NOWHERE = About()
@@ -206,6 +211,7 @@ def about(
     ref: str = "",
     purpose: str = "",
     via: str = "",
+    preview: str = "",
 ) -> Iterator[None]:
     """Name every model call made inside the block.
 
@@ -218,7 +224,10 @@ def about(
     given = {"activity": activity, "kind": kind, "subject": subject, "ref": ref}
     given["purpose"] = purpose
     given["via"] = via
-    token = _about.set(replace(outer, **{k: _clip(v) for k, v in given.items() if v}))
+    fields = {k: _clip(v) for k, v in given.items() if v}
+    if opening := preview_of(preview):
+        fields["preview"] = opening
+    token = _about.set(replace(outer, **fields))
     try:
         yield
     finally:
@@ -239,6 +248,12 @@ def mark_via(via: str) -> None:
     _about.set(replace(current(), via=_clip(via)))
 
 
+def mark_preview(text: str) -> None:
+    """Name what the rest of the current task was asked, as `mark_via` names who asked: for a
+    route that hands its prompt straight to the router with no block around the work."""
+    _about.set(replace(current(), preview=preview_of(text)))
+
+
 def current() -> About:
     """The scope a call made here would be listed under."""
     return _about.get() or _NOWHERE
@@ -248,15 +263,25 @@ def _clip(value: str) -> str:
     return value if len(value) <= _TEXT_MAX else value[: _TEXT_MAX - 1] + "…"
 
 
+# A card shows two lines of a preview; a third is never read, so it is never kept.
+_PREVIEW_LINES = 2
+
+
+def preview_of(text: str) -> str:
+    """The first lines of what a turn was asked, blank lines skipped, as a card shows them."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return _clip("\n".join(lines[:_PREVIEW_LINES]))
+
+
 # Both timestamps are taken in Python when the call starts and ends, never `now()` at write
 # time: the writes run on a background task that may wait for a pooled connection, and a row
 # stamped by its write would start late and end with a near-zero duration.
 _INSERT = """
     INSERT INTO app.model_calls
         (id, started_at, caller, label, task, model, local, persona_id, robot, source,
-         activity, kind, subject, ref, purpose, via)
+         activity, kind, subject, ref, purpose, via, preview)
     VALUES (:id, :started_at, :caller, :label, :task, :model, :local, :persona_id, :robot,
-            :source, :activity, :kind, :subject, :ref, :purpose, :via)
+            :source, :activity, :kind, :subject, :ref, :purpose, :via, :preview)
 """
 
 _LIVE = """
@@ -435,6 +460,7 @@ def _described(caller: str, **given: str) -> dict[str, str]:
         "ref": _clip(given["ref"] or scope.ref),
         "purpose": _clip(given["purpose"] or scope.purpose),
         "via": scope.via,
+        "preview": scope.preview,
     }
 
 
@@ -781,9 +807,10 @@ async def prune(
     *,
     now: datetime | None = None,
 ) -> int:
-    """Delete rows past RETENTION, and drop the live text any row still holds once it is no
-    longer running: a settle whose write failed, or a process that died and never came back,
-    would otherwise keep a call's words for the whole month. Returns the number removed."""
+    """Delete rows past RETENTION, drop the live text any row still holds once it is no
+    longer running (a settle whose write failed, or a process that died and never came back,
+    would otherwise keep a call's words for the whole month), and drop each preview once it is
+    older than any range the page shows. Returns the number removed."""
     moment = now or datetime.now(tz=UTC)
     async with scoped_session(maker, ctx) as session:
         result = await session.execute(
@@ -796,6 +823,13 @@ async def prune(
                 " AND (ended_at IS NOT NULL OR started_at < :stale)"
             ),
             {"stale": moment - STALE_AFTER},
+        )
+        await session.execute(
+            text(
+                "UPDATE app.model_calls SET preview = '' WHERE preview <> ''"
+                " AND started_at < :shown"
+            ),
+            {"shown": moment - PREVIEW_RETENTION},
         )
     return cast("Any", result).rowcount or 0
 
@@ -815,7 +849,7 @@ _WHO = "COALESCE(p.name, NULLIF(m.robot, ''), '')"
 _ROW = f"""
     SELECT m.id, m.started_at, m.ended_at, m.caller, {_WHO} AS who, m.label, m.task, m.model,
            m.local, m.status, m.error, m.source, m.activity, m.kind, m.subject, m.ref,
-           m.purpose, m.via, m.first_token_at, m.input_tokens, m.cached_tokens,
+           m.purpose, m.via, m.preview, m.first_token_at, m.input_tokens, m.cached_tokens,
            m.output_tokens, m.live_tokens, m.live_text, m.prompt_ms, m.decode_ms
 """
 
@@ -894,6 +928,7 @@ def _call(r: Any, now: datetime | None = None) -> dict[str, Any]:
         "ref": r.ref,
         "purpose": r.purpose,
         "via": r.via,
+        "preview": r.preview,
         "input_tokens": r.input_tokens,
         "cached_tokens": r.cached_tokens,
         "output_tokens": r.output_tokens,
@@ -950,7 +985,9 @@ async def window(
                            sum({_DECODE_TOKENS}) FILTER (WHERE {_DECODE_S} IS NOT NULL)
                                AS decode_tokens,
                            sum({_DECODE_S}) AS decode_s,
-                           max(m.started_at) AS last_at
+                           max(m.started_at) AS last_at,
+                           (array_agg(m.preview ORDER BY m.started_at DESC)
+                               FILTER (WHERE m.preview <> ''))[1] AS preview
                     {_WINDOW}
                     GROUP BY 1, m.kind, m.subject, m.caller, who, m.label, m.model, m.via
                     ORDER BY last_at DESC
@@ -998,6 +1035,7 @@ async def window(
             "label": g.label,
             "model": g.model,
             "via": g.via,
+            "preview": g.preview or "",
             "local": bool(g.local),
             "calls": int(g.calls),
             "running": int(g.running),

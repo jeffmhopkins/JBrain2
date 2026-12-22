@@ -648,6 +648,7 @@ async def complete(body: CompleteRequest, request: Request, _p: DebugDep) -> Com
     (a long, high-effort local extraction) can outlast a proxy's request timeout —
     use /complete-async + /jobs/{id} for those."""
     request.state.debug_detail = body.user_text
+    model_calls.mark_preview(body.user_text)
     return await _run_completion(_llm_router(request), body)
 
 
@@ -701,6 +702,7 @@ class ToolProbeOut(BaseModel):
 async def tool_probe(body: ToolProbeRequest, request: Request, _p: DebugDep) -> ToolProbeOut:
     """Probe tool-calling with a specified schema set (no handler runs). See the module note."""
     request.state.debug_detail = f"{len(body.tools)} tools: {','.join(body.tools[:24])}"
+    model_calls.mark_preview(body.user_text)
     registry = cast(ToolRegistry, request.app.state.agent_registry)
     unknown = [t for t in body.tools if t not in registry.names()]
     if unknown:
@@ -956,6 +958,7 @@ async def replay(body: ReplayRequest, request: Request, _p: DebugDep) -> ReplayO
     """Replay a sitting multi-turn against recorded tool results. See the module note."""
     attached = len(body.tools) + len(body.raw_tools)
     request.state.debug_detail = f"{attached} tools, {body.max_steps} steps"
+    model_calls.mark_preview(body.user_text)
     registry = cast(ToolRegistry, request.app.state.agent_registry)
     unknown = [t for t in body.tools if t not in registry.names()]
     if unknown:
@@ -1741,6 +1744,7 @@ async def complete_async(body: CompleteRequest, request: Request, _p: DebugDep) 
     result. Lets the console/harness drive minutes-long calls through a proxy whose
     request timeout is far shorter than the model takes."""
     request.state.debug_detail = body.user_text
+    model_calls.mark_preview(body.user_text)
     router_ = _llm_router(request)
     return _submit_job(request, lambda: _run_completion(router_, body))
 
@@ -1846,9 +1850,12 @@ async def _run_tool_eval(
             raise tool_selection.CutOff
         return [(c.name, c.arguments) for c in turn.tool_calls], turn.usage.input_tokens
 
-    results = await tool_selection.run_cases(
-        converse, system=system, tools=tools, cases=cases, repeats=body.repeats
-    )
+    # Without its own name each probe reads on Box vitals as a chat turn, and seventy of them
+    # back to back read as one turn stuck in a loop.
+    with model_calls.about(activity=model_calls.JOBS, kind="Tool eval"):
+        results = await tool_selection.run_cases(
+            converse, system=system, tools=tools, cases=cases, repeats=body.repeats
+        )
     tokens = [t for r in results for t in r.input_tokens]
     return ToolEvalOut(
         mode=body.mode,

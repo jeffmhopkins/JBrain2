@@ -2922,6 +2922,14 @@ fieldset.settings-field > legend {
   flex: 1;
   min-height: 44px;
 }
+.devices-key {
+  display: block;
+  margin: 0 0 12px;
+}
+.devices-key input {
+  width: 100%;
+  margin-top: 6px;
+}
 .devices-go {
   background: var(--green-tint);
   border-color: transparent;
@@ -31796,6 +31804,19 @@ button.task-band:active {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* What the turn was asked: up to two lines, the newline between them kept. */
+.vc-preview {
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .vc-where.bad {

@@ -26,6 +26,7 @@ function phone(over: Partial<OwnerDevice>): OwnerDevice {
     revoked: false,
     confirmed: true,
     words: ["amber", "harbor", "willow"],
+    needs_key: false,
     ...over,
   };
 }
@@ -35,6 +36,7 @@ const PENDING = phone({
   label: "Pixel 9 Pro",
   confirmed: false,
   words: ["ember", "falcon", "river", "lantern", "quartz"],
+  needs_key: true,
 });
 
 interface Opts {
@@ -42,6 +44,7 @@ interface Opts {
   armStatus?: number;
   urlStatus?: number;
   subnetStatus?: number;
+  confirmStatus?: number;
   publicUrl?: { url: string; env_url: string };
 }
 
@@ -80,6 +83,9 @@ function fakeBox(opts: Opts = {}) {
     }
     const m = path.match(/^\/api\/owner-devices\/([^/]+)(\/confirm|\/revoke)?$/);
     if (m) {
+      if (m[2] === "/confirm" && opts.confirmStatus) {
+        return json({ detail: "that isn't your owner key" }, opts.confirmStatus);
+      }
       const target = state.devices.find((d) => d.id === m[1]);
       if (target && m[2] === "/confirm") target.confirmed = true;
       if (target && m[2] === "/revoke") target.revoked = true;
@@ -113,16 +119,65 @@ describe("DevicesSettings", () => {
     const banner = await screen.findByRole("region", { name: "Pixel 9 Pro wants in" });
     expect(within(banner).getByText("quartz")).toBeInTheDocument();
     expect(within(banner).getByText(/can't reach your box until you confirm/)).toBeInTheDocument();
-    fireEvent.click(within(banner).getByRole("button", { name: "Confirm" }));
+    const confirm = within(banner).getByRole("button", { name: "Confirm" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(within(banner).getByLabelText(/Type your owner key/), {
+      target: { value: " my-key " },
+    });
+    fireEvent.click(confirm);
     await waitFor(() =>
-      expect(calls).toContainEqual(
-        expect.objectContaining({ method: "POST", path: "/api/owner-devices/p2/confirm" }),
-      ),
+      expect(calls).toContainEqual({
+        method: "POST",
+        path: "/api/owner-devices/p2/confirm",
+        body: { owner_key: "my-key" },
+      }),
     );
     await waitFor(() =>
       expect(screen.queryByRole("region", { name: "Pixel 9 Pro wants in" })).toBeNull(),
     );
     expect(screen.getByText("Your phones · 2")).toBeInTheDocument();
+  });
+
+  it("asks for no key on a phone that is already paired", async () => {
+    const { calls } = fakeBox({ devices: [{ ...PENDING, needs_key: false }] });
+    render(<DevicesSettings />);
+    const banner = await screen.findByRole("region", { name: "Pixel 9 Pro wants in" });
+    expect(within(banner).queryByLabelText(/Type your owner key/)).toBeNull();
+    fireEvent.click(within(banner).getByRole("button", { name: "Confirm" }));
+    await waitFor(() =>
+      expect(calls).toContainEqual(
+        expect.objectContaining({ path: "/api/owner-devices/p2/confirm" }),
+      ),
+    );
+  });
+
+  it("says when the owner key is wrong, and keeps the phone waiting", async () => {
+    fakeBox({ devices: [{ ...PENDING }], confirmStatus: 403 });
+    render(<DevicesSettings />);
+    const banner = await screen.findByRole("region", { name: "Pixel 9 Pro wants in" });
+    fireEvent.change(within(banner).getByLabelText(/Type your owner key/), {
+      target: { value: "nope" },
+    });
+    fireEvent.click(within(banner).getByRole("button", { name: "Confirm" }));
+    expect(await within(banner).findByText("that isn't your owner key")).toBeInTheDocument();
+  });
+
+  it("keeps the key typed for one waiting phone out of the other's banner", async () => {
+    const stranger = { ...PENDING, id: "p3", label: "Stranger" };
+    fakeBox({ devices: [{ ...PENDING }, stranger], confirmStatus: 403 });
+    render(<DevicesSettings />);
+    const mine = await screen.findByRole("region", { name: "Pixel 9 Pro wants in" });
+    const other = screen.getByRole("region", { name: "Stranger wants in" });
+    fireEvent.change(within(mine).getByLabelText(/Type your owner key/), {
+      target: { value: "my-key" },
+    });
+    expect(within(other).getByLabelText(/Type your owner key/)).toHaveValue("");
+    expect(within(other).getByRole("button", { name: "Confirm" })).toBeDisabled();
+    fireEvent.click(within(mine).getByRole("button", { name: "Confirm" }));
+    // Held while it is on its way, so a double tap can't send it twice.
+    expect(within(mine).getByRole("button", { name: "Confirm" })).toBeDisabled();
+    expect(await within(mine).findByText("that isn't your owner key")).toBeInTheDocument();
+    expect(within(other).queryByText("that isn't your owner key")).toBeNull();
   });
 
   it("revokes a waiting phone on Not mine", async () => {
@@ -284,6 +339,7 @@ describe("DevicesSettings", () => {
     await act(async () => vi.advanceTimersByTimeAsync(POLL_MS));
     expect(state.lists).toBe(2);
 
+    fireEvent.change(screen.getByLabelText(/Type your owner key/), { target: { value: "k" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     await flush();
     const settled = state.lists;
