@@ -4,17 +4,28 @@
 # changes to it still trigger a run).
 name: android
 
+# The build gets nothing more than this; only `publish` may write.
+permissions:
+  contents: read
+
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     tags: ["v*"]
     paths:
       - "android/**"
       - ".github/workflows/android.yml"
+      # The box's signing code, which only this job can check against Google's apksigner.
+      - "backend/src/jbrain/owner_tunnel/apk.py"
+      - "scripts/check-apk-signer.py"
   pull_request:
     paths:
       - "android/**"
       - ".github/workflows/android.yml"
+      # The box's signing code, which only this job can check against Google's apksigner.
+      - "backend/src/jbrain/owner_tunnel/apk.py"
+      - "scripts/check-apk-signer.py"
 
 # A superseded run is wasted minutes by definition: pushing twice to a PR used to leave
 # the first run grinding to completion against a commit nobody will merge. Canceled per
@@ -42,7 +53,91 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools platforms;android-37.0 build-tools;37.0.0
-      # assembleDebug proves the APK builds; testDebugUnitTest runs the JVM suite, screens
-      # included (Robolectric); lintDebug fails on errors only. Nothing is published yet: a
-      # build needs the box's own owner CA and a stable signing key first. On-device (emulator) tests need KVM and are out of CI scope.
-      - run: ./gradlew assembleDebug testDebugUnitTest lintDebug --no-daemon
+      # testDebugUnitTest runs the JVM suite, screens included (Robolectric); lintDebug fails
+      # on errors only. On-device (emulator) tests need KVM and are out of CI scope.
+      # The version is this workflow's run number, which only grows: a phone refuses an older one.
+      - run: ./gradlew assembleRelease testDebugUnitTest lintDebug --no-daemon
+        env:
+          JBRAIN_VERSION_CODE: ${{ github.run_number }}
+      # `source` is what the app is made of. Publishing only when it changes is what keeps a
+      # change to its tests, docs or CI from asking the owner to install the same app again.
+      - name: Set the build aside with its description
+        working-directory: .
+        run: |
+          mkdir out
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk out/jbrain-unsigned.apk
+          source=$(git ls-tree -r HEAD android/app/src/main android/app/build.gradle.kts \
+            android/build.gradle.kts android/gradle android/gradle.properties | sha256sum | cut -d' ' -f1)
+          printf '{"version": %s, "sha256": "%s", "source": "%s"}\n' "$GITHUB_RUN_NUMBER" \
+            "$(sha256sum out/jbrain-unsigned.apk | cut -d' ' -f1)" "$source" > out/jbrain-unsigned.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: out
+          retention-days: 7
+
+  # The box signs what was built (backend owner_tunnel/apk.py); Google's own tool judges it. Apart
+  # from the build, so what this installs from PyPI never touches the file that is published.
+  signature:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: build-tools;37.0.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+      - run: |
+          pip install --quiet cryptography
+          python scripts/check-apk-signer.py jbrain-unsigned.apk signed.apk
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --min-sdk-version 33 signed.apk
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 4 signed.apk
+
+  # The box's Ops → Update fetches these two and signs the app (owner_tunnel/app_release.py).
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [android, signature]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # One at a time, and never cut short: the box refuses a pair that doesn't match.
+    concurrency: android-publish
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+      - run: |
+          gh release view android-latest >/dev/null 2>&1 \
+            || gh release create android-latest --prerelease --title "JBrain Android app" --notes ""
+          gh release edit android-latest --prerelease --title "JBrain Android app (unsigned)" \
+            --notes "Built from main for the box, which signs it. It can't be installed as it is."
+          mkdir have
+          gh release download android-latest --dir have --pattern 'jbrain-unsigned.*' || true
+          if [ -f have/jbrain-unsigned.json ] && [ -f have/jbrain-unsigned.apk ] \
+            && [ "$(jq -r .source have/jbrain-unsigned.json)" = "$(jq -r .source jbrain-unsigned.json)" ] \
+            && [ "$(jq -r .sha256 have/jbrain-unsigned.json)" = "$(sha256sum have/jbrain-unsigned.apk | cut -d' ' -f1)" ]
+          then
+            echo "The app itself did not change."
+          else
+            # The description last, so the box never reads a new one beside an old build. A
+            # replaced file is gone until the new one is up, hence the second try.
+            for f in jbrain-unsigned.apk jbrain-unsigned.json; do
+              gh release upload android-latest "$f" --clobber \
+                || { sleep 20; gh release upload android-latest "$f" --clobber; }
+            done
+          fi
+          # The retired family app and the tunnel spike.
+          for old in jbrain360-debug.apk jbrain-tunnel-spike.apk; do
+            gh release delete-asset android-latest "$old" --yes 2>/dev/null || true
+          done

@@ -261,12 +261,21 @@ async def _local_activate(model_id: str) -> None:
 
 
 def _owner_keys_ensure() -> int:
-    from jbrain.owner_tunnel import keys
+    from jbrain.owner_tunnel import app_release, keys
     from jbrain.storage import FsOwnerKeyFiles
 
     settings = get_settings()
-    made = keys.ensure(FsOwnerKeyFiles(settings.owner_keys_dir, settings.owner_site_dir))
+    files = FsOwnerKeyFiles(settings.owner_keys_dir, settings.owner_site_dir)
+    made = keys.ensure(files)
     print(f"[owner-keys] made: {', '.join(made)}" if made else "[owner-keys] all current")
+    # Here rather than a step of its own in the update script: the update runs the copy of that
+    # script it started with, so a new step there would wait for the update after. Never fatal:
+    # the phones keep the version they have.
+    try:
+        with httpx.Client(timeout=30) as client:
+            print(f"[android-app] {app_release.sync(files, client)}")
+    except (app_release.ReleaseRefused, httpx.HTTPError, OSError) as exc:
+        print(f"[android-app] kept what there was: {exc}")
     return 0
 
 

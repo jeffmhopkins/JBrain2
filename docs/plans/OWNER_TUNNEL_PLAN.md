@@ -301,7 +301,7 @@ are not wiped by the signing switch below. Built on `OwnerActivity`, `OwnerWebVi
   jcode shares, map shares, the pairing payload (`u: window.location.origin`) and external-LLM
   URLs are built from `window.location.origin` today; they switch to a **public base URL**
   setting.
-- **Signing and updates.** Today every CI run generates a new debug key, so no update is
+- **Signing and updates.** *Superseded: the box signs the app (`ANDROID_APP_PLAN.md` change 8).* Today every CI run generates a new debug key, so no update is
   checked against a stable signer. The owner flavor gets a **stable release key** held as a
   GitHub Actions secret, backed up offline by the owner, APK Signature Scheme v3 so the key can
   later rotate, `versionCode` from `github.run_number`, and its own release asset. The app

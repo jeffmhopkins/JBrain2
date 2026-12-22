@@ -97,6 +97,8 @@ put() {
 for f in owner-ca.key enroll-ca.key owner-ca.crt enroll-ca.crt; do [ -s "$work/$f" ]; done
 for f in owner-ca.key enroll-ca.key; do put "$f" "$1"; done
 for f in owner-ca.crt enroll-ca.crt; do put "$f" "$2"; done
+# A backup from before the box signed the app has none; the box keeps its own.
+if [ -s "$work/app-signer.key" ]; then put app-signer.key "$1"; fi
 chown "$(stat -c %u:%g "$1/owner-ca.key")" "$1" "$2"
 '
 # --- end keys restore ---
@@ -141,7 +143,7 @@ fi
 if [ -n "$KEYS" ]; then
   names="$(docker run --rm -v /opt/jbrain2/backups:/in:ro alpine \
     sh -c "$KEYS_CHECK" -- "/in/$KEYS" | sort | tr '\n' ' ')" || names=""
-  if [ "$names" != "enroll-ca.crt enroll-ca.key owner-ca.crt owner-ca.key " ]; then
+  if [ "${names#app-signer.key }" != "enroll-ca.crt enroll-ca.key owner-ca.crt owner-ca.key " ]; then
     echo "error: $KEYS is damaged — restore aborted, nothing changed" >&2
     exit 1
   fi

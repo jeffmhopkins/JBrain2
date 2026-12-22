@@ -5,9 +5,57 @@
 // from here (binding mock docs/mocks/android-pairing/, owner 2026-12-22).
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, type CastTv, type OwnerDevice, type PublicUrlSetting, api } from "../api/client";
+import {
+  ApiError,
+  type CastTv,
+  type OwnerApp,
+  type OwnerDevice,
+  type PublicUrlSetting,
+  api,
+} from "../api/client";
 import { CERT_URL } from "../growbot";
 import { setPublicOrigin } from "../publicOrigin";
+
+export const APP_URL = "/api/owner-devices/app/jbrain.apk";
+
+/** The version of the Android app this page is open in, or null in a browser. */
+function appVersion(): number | null {
+  const found = / JBrainOwner\/(\d+)/.exec(navigator.userAgent);
+  return found ? Number(found[1]) : null;
+}
+
+/** Where to get the app; inside it, whether there is a newer one. The app hands a tap on this
+ *  file to Android's installer (android Updater.kt). */
+function AppLink() {
+  const [app, setApp] = useState<OwnerApp | null | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    api
+      .ownerApp()
+      .then((a) => live && setApp(a))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (app === undefined) return null;
+  const mine = appVersion();
+  if (app === null) {
+    return <p className="settings-meta">The box has no app yet. Ops → Update makes one.</p>;
+  }
+  if (mine !== null && mine >= app.version) {
+    return <p className="settings-meta">This app is up to date · version {mine}</p>;
+  }
+  return (
+    <p className="settings-meta">
+      <a className="devices-app" href={APP_URL} download="jbrain.apk">
+        {mine === null ? "Get the Android app" : "Update this app"}
+      </a>{" "}
+      · version {app.version} · {Math.max(1, Math.round(app.size / 1_000_000))} MB
+      {mine !== null && ". It closes when it's done; open it again."}
+    </p>
+  );
+}
 
 /** Often enough that a phone that just scanned shows up while the owner is still at the box. */
 export const POLL_MS = 2_000;
@@ -384,6 +432,7 @@ export function DevicesSettings() {
             <button type="button" className="devices-primary" disabled={showing} onClick={show}>
               {showing ? "Showing it…" : "Show the code for 5 minutes"}
             </button>
+            <AppLink />
           </>
         )}
         {armError && <p className="settings-meta settings-error devices-msg">{armError}</p>}

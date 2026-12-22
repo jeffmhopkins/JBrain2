@@ -2246,6 +2246,11 @@ export interface DebugTokenMint {
 
 /** One owner phone. A new one is pending (`confirmed: false`) until the owner checks `words`
  *  against the phone and confirms it; until then it cannot reach the box. */
+export interface OwnerApp {
+  version: number;
+  size: number;
+}
+
 export interface OwnerDevice {
   id: string;
   label: string;
@@ -8364,6 +8369,12 @@ export const api = {
   async ownerDevices(): Promise<OwnerDevice[]> {
     const response = await request("/api/owner-devices");
     return (await response.json()) as OwnerDevice[];
+  },
+
+  /** The Android app the box has signed, or null before an update has made one. */
+  async ownerApp(): Promise<OwnerApp | null> {
+    const response = await request("/api/owner-devices/app");
+    return (await response.json()) as OwnerApp | null;
   },
 
   async confirmOwnerDevice(id: string, ownerKey: string): Promise<void> {

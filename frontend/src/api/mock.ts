@@ -9557,6 +9557,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
 
   // --- Owner phones (Settings → Devices) ---
   if (path === "/api/owner-devices" && method === "GET") return json(MOCK_OWNER_DEVICES);
+  if (path === "/api/owner-devices/app") return json({ version: 212, size: 14_998_000 });
   if (path === "/api/owner-devices/enroll/show" && method === "POST") {
     const waiting = MOCK_OWNER_DEVICES.some((d) => !d.confirmed && !d.revoked);
     if (waiting) {

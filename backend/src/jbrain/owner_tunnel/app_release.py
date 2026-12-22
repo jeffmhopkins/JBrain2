@@ -1,0 +1,95 @@
+"""The Android app this box hands to the owner's phones: GitHub's latest unsigned build, signed
+here (docs/plans/ANDROID_APP_PLAN.md, design change 8). `owner-keys ensure` runs `sync` on every
+update, once it has made the signing key."""
+
+import hashlib
+import json
+import time
+from dataclasses import asdict, dataclass
+
+import httpx
+
+from jbrain.owner_tunnel import apk, keys
+from jbrain.storage import OwnerKeyFiles
+
+#: Where `.github/workflows/android.yml` leaves the build and what it says of it.
+RELEASE = "https://github.com/jeffmhopkins/JBrain2/releases/download/android-latest"
+MAX_APK = 100 * 1024 * 1024
+#: For each of the two files: an update waits on this.
+FETCH_S = 120
+
+
+@dataclass(frozen=True)
+class AppRelease:
+    version: int
+    sha256: str
+    size: int
+    #: SHA-256 of the signing certificate: a build signed by a lost key is made again.
+    signer: str
+    #: SHA-256 of GitHub's unsigned file, which is how the next update knows it has this one.
+    unsigned: str
+
+
+class ReleaseRefused(Exception):
+    """What GitHub served is not a build this box can sign."""
+
+
+def current(files: OwnerKeyFiles) -> AppRelease | None:
+    data = files.read("app.json")
+    if data is None:
+        return None
+    try:
+        return AppRelease(**json.loads(data))
+    except (ValueError, TypeError):
+        return None
+
+
+def signed_apk(files: OwnerKeyFiles) -> tuple[AppRelease, bytes] | None:
+    """The app and what it is, or None when there is none or the two do not match (an update cut
+    short between them; the next one writes both again)."""
+    release, data = current(files), files.read("app.apk")
+    if release is None or data is None or hashlib.sha256(data).hexdigest() != release.sha256:
+        return None
+    return release, data
+
+
+def _fetch(client: httpx.Client, name: str, limit: int) -> bytes:
+    out = bytearray()
+    deadline = time.monotonic() + FETCH_S
+    with client.stream("GET", f"{RELEASE}/{name}", follow_redirects=True) as response:
+        response.raise_for_status()
+        for chunk in response.iter_bytes():
+            out += chunk
+            if len(out) > limit:
+                raise ReleaseRefused(f"{name} is too large")
+            if time.monotonic() > deadline:
+                raise ReleaseRefused(f"{name} took too long")
+    return bytes(out)
+
+
+def sync(files: OwnerKeyFiles, client: httpx.Client) -> str:
+    """Sign the build GitHub has unless it is the one we have, and say what was done. Its version is
+    not compared: a phone refuses an older one itself, and a wrong high number, taken once, would
+    otherwise keep every later build out."""
+    key, cert = keys.app_signer(files)
+    signer = keys.cert_sha256(cert)
+    try:
+        meta = json.loads(_fetch(client, "jbrain-unsigned.json", 4096))
+        version, sha256 = int(meta["version"]), str(meta["sha256"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ReleaseRefused("the build's description does not read") from exc
+    have = signed_apk(files)
+    if have is not None and (have[0].signer, have[0].unsigned) == (signer, sha256):
+        return f"version {have[0].version} is current"
+    data = _fetch(client, "jbrain-unsigned.apk", MAX_APK)
+    # Its description is uploaded last, so a release caught halfway does not match it.
+    if hashlib.sha256(data).hexdigest() != sha256:
+        raise ReleaseRefused("the build does not match its description")
+    try:
+        signed = apk.sign(data, key, cert)
+    except apk.NotAnApk as exc:
+        raise ReleaseRefused(str(exc)) from exc
+    release = AppRelease(version, hashlib.sha256(signed).hexdigest(), len(signed), signer, sha256)
+    files.write("app.apk", signed)
+    files.write("app.json", json.dumps(asdict(release)).encode())
+    return f"signed version {version}"
