@@ -1,0 +1,145 @@
+"""The creature's dream pictures, for the GrowBot sidecar
+(docs/plans/GROWBOT_UPSTREAM_CATCHUP_PLAN.md U2): whether the box paints, the paint itself
+(growbot/dream_art.py), and the newest picture kept with the persona (migration 0342).
+
+Each route is the sidecar's (`require_growbot`) and names the phone and persona from the
+phone's session; each one answers only the phone holding that persona, as the soul routes do.
+A paint's refusals are codes the page's breaker reads: 503 `busy`, `no_room` or `off` is an
+honest "not now" it does not count; 504 `slow` and 500 `broken` are failures it does.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Literal, cast
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from jbrain.api.growbot_personas import PhoneIn, _away, _phone_ok, _repo
+from jbrain.api.internal_auth import require_growbot
+from jbrain.db.session import SessionContext
+from jbrain.growbot import dream_art
+from jbrain.growbot.dream_art import Ask, DreamArt, Refused
+from jbrain.image_gen.render import GEN_MODEL
+
+internal_router = APIRouter(prefix="/growbot", dependencies=[Depends(require_growbot)])
+
+_SYSTEM_OWNER = SessionContext(principal_kind="owner")
+# The page's kept picture is already quantized and under 60,000 characters; the column's CHECK
+# is the same 64 KB.
+PIC_MAX = 65536
+_PNG_PREFIX = "data:image/png;base64,"
+_STATUS: dict[str, int] = {"busy": 503, "no_room": 503, "off": 503, "slow": 504, "broken": 500}
+
+Line = Annotated[str, Field(max_length=dream_art.LINE_MAX * 2)]
+
+
+def _painter(request: Request) -> DreamArt:
+    painter = getattr(request.app.state, "growbot_dream_art", None)
+    return painter if isinstance(painter, DreamArt) else DreamArt(None)
+
+
+class StateOut(BaseModel):
+    on: bool
+
+
+@internal_router.post("/dream-art/state")
+async def dream_art_state(request: Request, body: PhoneIn) -> StateOut:
+    """Whether this box paints dreams: the sidecar asks once a minute, and the page loads its
+    stage (and offers the Settings row) only when it does."""
+    if not _phone_ok(body):
+        raise HTTPException(status_code=401, detail="unauthorized")
+    return StateOut(on=_painter(request).on())
+
+
+class PaintIn(PhoneIn):
+    op: Literal["paint", "warm"] = "paint"
+    beats: Annotated[list[Line], Field(max_length=dream_art.BEATS_MAX * 2)] = []
+    picture: Line = ""
+    narration: Annotated[list[Line], Field(max_length=dream_art.LINES_MAX * 2)] = []
+    scene: Line = ""
+    aspect: Annotated[str, Field(max_length=16)] = "1:1"
+    # What is left of the stage's 30 s when the sidecar sent this (it counts its own queue).
+    budget_s: float = Field(default=dream_art.BUDGET_MAX_S, ge=0, le=60)
+
+
+class PaintOut(BaseModel):
+    dataUrl: str  # noqa: N815 — the stage's own name
+    model: str
+    usage: dict[str, float]
+
+
+@internal_router.post("/dream-art", response_model=None)
+async def dream_art_paint(request: Request, body: PaintIn) -> PaintOut | JSONResponse:
+    """One paint for the dream the phone is telling, or (`op: warm`) start loading the painter
+    as the dream call goes out, answered 202 at once. Only the phone holding the persona."""
+    if not _phone_ok(body):
+        raise HTTPException(status_code=401, detail="unauthorized")
+    repo = _repo(request)
+    held = await repo.pull(_SYSTEM_OWNER, body.persona, body.phone, with_soul=False)
+    if isinstance(held, str):
+        raise _away(held)
+    painter = _painter(request)
+    if body.op == "warm":
+        got = painter.warm()
+        if got != "started":
+            raise HTTPException(status_code=503, detail=got)
+        return JSONResponse(status_code=202, content={"warm": got})
+    ask = Ask.of(
+        beats=list(body.beats),
+        picture=body.picture,
+        narration=list(body.narration),
+        scene=body.scene,
+        aspect=body.aspect,
+    )
+    if ask.empty():
+        raise HTTPException(status_code=400, detail="nothing to paint")
+    prefs = await repo.phone_prefs(_SYSTEM_OWNER, body.persona, body.phone)
+    if isinstance(prefs, str):
+        raise _away(prefs)
+    shown = prefs[1] or {}
+    # Upstream's own switch (prompts.js gbTalkGrown): anything but "grownup" is kid talk.
+    kid = shown.get("gb_talk") != "grownup"
+    try:
+        png = await painter.paint(ask, face=held.face, kid=kid, budget_s=body.budget_s)
+    except Refused as exc:
+        raise HTTPException(status_code=_STATUS[exc.why], detail=exc.why) from None
+    return PaintOut(dataUrl=dream_art.data_url(png), model=GEN_MODEL, usage={"cost": 0})
+
+
+class PicIn(PhoneIn):
+    ld: int = Field(ge=0)
+    png: Annotated[str, Field(max_length=PIC_MAX)]
+
+
+class PicOut(BaseModel):
+    ld: int | None = None
+    png: str | None = None
+
+
+@internal_router.post("/dreampic")
+async def keep_dream_pic(request: Request, body: PicIn) -> dict[str, bool]:
+    """The picture the page kept for its newest dream (`ld`, the dream's own time), from the
+    phone holding the persona. An older dream's never replaces a newer one's."""
+    if not _phone_ok(body):
+        raise HTTPException(status_code=401, detail="unauthorized")
+    if not body.png.startswith(_PNG_PREFIX):
+        raise HTTPException(status_code=400, detail="a PNG data URL")
+    got = await _repo(request).keep_dream_pic(
+        _SYSTEM_OWNER, body.persona, body.phone, body.ld, body.png
+    )
+    if isinstance(got, str):
+        raise _away(got)
+    return {"kept": got}
+
+
+@internal_router.post("/dreampic/get")
+async def get_dream_pic(request: Request, body: PhoneIn) -> PicOut:
+    """The kept picture for a boot that skipped the soul pull (a write was pending)."""
+    if not _phone_ok(body):
+        raise HTTPException(status_code=401, detail="unauthorized")
+    got = await _repo(request).dream_pic(_SYSTEM_OWNER, body.persona, body.phone)
+    if isinstance(got, str):
+        raise _away(cast(str, got))
+    return PicOut() if got is None else PicOut(ld=got[0], png=got[1])

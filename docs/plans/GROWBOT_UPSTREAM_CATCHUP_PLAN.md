@@ -1,6 +1,6 @@
 # GrowBot upstream catch-up and dream pictures
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1✅ U2◻️ U3◻️ U4◻️ U5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1✅ U2🟡 U3◻️ U4◻️ U5◻️
 
 The owner asked on 2026-12-21: *"maybe it's time to look at the grow page again. Like the actual
 official web page web app. Because I think they added a thing to allow dreams to have images"*,
@@ -381,6 +381,24 @@ Unit tests cover the route's auth (100 %), the caps and truncation, the header d
 check, the three request shapes, the aspect map, the prompt builder (kid and grown-up), `warm`
 and waiting on it, the busy and no-room answers against `FakeImageGen`, and the `dream_pic`
 columns' delete, reset and duplicate behaviour.
+
+**As built, the box's half (U2a, 2026-12-22).**
+- The render core gained `warm(model)` and `render_generate(steps=…, lock_wait_s=…)`. Past the
+  wait it raises `RenderBusyError`; at 0 it never waits.
+- The painter is `growbot/dream_art.py` (`DreamArt`, `build_prompt`, `core_aspect`). The routes are
+  `api/growbot_dream_art.py`: `dream-art/state`, `dream-art` (paint or `op: warm`), `dreampic`
+  and `dreampic/get`.
+- Migration 0342 adds `dream_pic` / `dream_pic_ld`, with a CHECK that holds the column to a PNG
+  data URL of at most 64 KB that names its dream.
+- The soul pull carries the picture as `picture: {ld, png}`.
+- Like the soul routes, the api checks again on every paint and picture that the phone holds the
+  persona, and doesn't rely on the sidecar's check alone.
+- Every reset that clears memories (the owner's, the phone's) clears the picture. An undo or
+  restore brings back no old one.
+- A picture for an older dream than the kept one is answered `kept: false` and changes nothing.
+- Kid talk is every creature whose `gb_talk` isn't `grownup`, as upstream's own `gbTalkGrown`
+  reads it.
+- The page, the sidecar and the Dave sim are U2b.
 
 ### U3 — Pictures for the dreams the box dreams
 

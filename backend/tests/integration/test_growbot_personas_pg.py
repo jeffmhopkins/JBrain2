@@ -1044,3 +1044,68 @@ async def test_brain_access_binds_to_the_holding_phone_and_only_it(
     # Only the owner reads or writes the column: a non-owner sees no persona at all.
     for ctx in NON_OWNERS:
         assert not await repo.brain_ok(ctx, pid, PHONE_A)
+
+
+async def test_a_dream_picture_is_kept_with_the_persona_and_goes_with_its_brain(
+    maker: async_sessionmaker,
+) -> None:
+    """Migration 0342: the newest dream picture, from the phone holding the persona only, never
+    an older dream's over a newer one's; the soul pull carries it; a reset clears it; a
+    duplicate does not copy it; and the column holds only a bounded PNG data URL."""
+    c = _client(maker)
+    pid = _make(c)["id"]
+    repo = SqlPersonaRepo(maker)
+    assert await repo.open_on_phone(SYSTEM_OWNER, pid, PHONE_A, "", "")
+    who = {"persona": pid, "phone": PHONE_A}
+    png = "data:image/png;base64,AAAA"
+    assert c.post("/internal/growbot/soul/pull", json=who).json()["picture"] is None
+    assert await repo.dream_pic(SYSTEM_OWNER, pid, PHONE_A) is None
+
+    assert await repo.keep_dream_pic(SYSTEM_OWNER, pid, PHONE_A, 20, png) is True
+    assert await repo.keep_dream_pic(SYSTEM_OWNER, pid, PHONE_B, 30, png) == "moved"
+    assert await repo.keep_dream_pic(SYSTEM_OWNER, pid, PHONE_A, 10, png + "BB") is False
+    assert await repo.dream_pic(SYSTEM_OWNER, pid, PHONE_A) == (20, png)
+    assert await repo.dream_pic(SYSTEM_OWNER, pid, PHONE_B) == "moved"
+    gone = "00000000-0000-4000-8000-000000000000"
+    assert await repo.dream_pic(SYSTEM_OWNER, gone, PHONE_A) == "gone"
+    assert await repo.keep_dream_pic(SYSTEM_OWNER, gone, PHONE_A, 1, png) == "gone"
+    assert await repo.dream_pic(SYSTEM_OWNER, "nope", PHONE_A) == "gone"
+    assert await repo.keep_dream_pic(SYSTEM_OWNER, "nope", PHONE_A, 1, png) == "gone"
+    pulled = c.post("/internal/growbot/soul/pull", json=who).json()
+    assert pulled["picture"] == {"ld": 20, "png": png}
+    # The phone's cheap poll carries no picture.
+    state = await repo.pull(SYSTEM_OWNER, pid, PHONE_A, with_soul=False)
+    assert not isinstance(state, str) and state.dream_pic is None
+
+    copy = c.post(f"/api/growbot/personas/{pid}/duplicate").json()
+    async with scoped_session(maker, OWNER) as session:
+        row = (
+            await session.execute(
+                text("SELECT dream_pic FROM app.growbot_personas WHERE id = CAST(:p AS uuid)"),
+                {"p": copy["id"]},
+            )
+        ).one()
+    assert row.dream_pic is None
+
+    assert c.post(f"/api/growbot/personas/{pid}/reset").is_success
+    assert c.post("/internal/growbot/soul/pull", json=who).json()["picture"] is None
+
+    for bad, ld in (
+        ("data:image/jpeg;base64,AAAA", 1),
+        ("data:image/png;base64," + "A" * 70000, 1),
+    ):
+        with pytest.raises(DBAPIError):
+            async with scoped_session(maker, OWNER) as session:
+                await session.execute(
+                    text(
+                        "UPDATE app.growbot_personas SET dream_pic = :d, dream_pic_ld = :ld"
+                        " WHERE id = CAST(:p AS uuid)"
+                    ),
+                    {"d": bad, "ld": ld, "p": pid},
+                )
+    with pytest.raises(DBAPIError):
+        async with scoped_session(maker, OWNER) as session:
+            await session.execute(
+                text("UPDATE app.growbot_personas SET dream_pic = :d WHERE id = CAST(:p AS uuid)"),
+                {"d": png, "p": pid},
+            )
