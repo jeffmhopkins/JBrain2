@@ -489,14 +489,10 @@ where it collides.
 
 ## 6. Risks
 
-- **The site's newer bytes have no licence file of their own.** GitHub's copy is PolyForm
-  Noncommercial 1.0.0 and says it's there to read and borrow from. We take the site's newer
-  bytes on the same terms, for this household's non-commercial use, pinned by hash, and kept in this
-  private repo (`growbot/patches/live/` and the built `growbot/site/`), not redistributed. If the
-  repo ever became public, that would be redistribution and would need a fresh look. If the owner would rather stay strictly on GitHub, U1 pins `642b89c` alone. That
-  build has only the 11-30 picture, painted from the 14 scene words: no `pictures` field, no
-  grid and no My thoughts picture. It also lacks every December fix. U2 would then shrink to the
-  panorama path.
+- **Licence (settled).** The site's newer bytes carry no licence file of their own. The owner
+  confirmed with upstream's author (2026-12-21) that the website is under the same licence as
+  the GitHub repo, PolyForm Noncommercial 1.0.0. They're used on those terms, pinned by hash
+  and kept in this private repo (`growbot/patches/live/` and the built `growbot/site/`).
 - **Patch churn.** The site moves every few days. U1 pins one snapshot, and U5 only notifies.
   Each later catch-up is its own reviewed sync PR, so the box never runs unreviewed upstream
   code.
