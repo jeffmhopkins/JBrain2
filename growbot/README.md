@@ -223,7 +223,7 @@ page, so getting it back is one scan.
   browser, never the chip) is 403. The counts are only per client while Docker hands Caddy the
   real source address; behind a userland proxy every client shares one count. Socket slots are taken at the
   admission check, so a burst cannot overshoot them. Outbound calls run on pools apart from
-  static serving: 8 threads for brain, Kokoro and whisper calls, 2 for the model list, and 2
+  static serving: 8 threads for brain, Kokoro and speech-to-text calls, 2 for the model list, and 2
   for ticket redeem and robot verify, so slow brain calls never queue the doors. A pairing code's channel exists only while an admitted socket
   is on it. Static paths are percent-decoded once; dot segments, dotfiles, backslashes, NULs
   and anything resolving outside the root are 404, and there is no directory listing.

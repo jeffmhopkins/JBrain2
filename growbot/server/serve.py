@@ -2594,7 +2594,7 @@ class GrowBot:
         # language out only on a phone set to another one, to have whisper detect it.
         if (
             fields.get("language") == "en"
-            and await self._call(self.stt_engine) == "parakeet"
+            and await self._call(self.stt_engine, pool=self._streams) == "parakeet"
         ):
             heard_by, heard_type = build_multipart(
                 {"model": "parakeet", "response_format": "verbose_json"}, audio
