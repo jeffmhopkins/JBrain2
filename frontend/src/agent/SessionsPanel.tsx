@@ -269,12 +269,9 @@ export function SessionsPanel({
   // just deleted with kept artifacts shows them.
   const [keptOpen, setKeptOpen] = useState(false);
   const [keptSeen, setKeptSeen] = useState(0);
-  const [kept, removeKept] = useKept(true, keptSeen);
-  // A delete can put things on the shelf: read it again once the chat is gone.
-  const deleteAndReread = (id: string) => {
-    onDelete(id);
-    setTimeout(() => setKeptSeen((n) => n + 1), 1500);
-  };
+  // A delete (here or from the chat's Settings) can put things on the shelf: the list
+  // shrinking once the chat is gone is the cue to read it again.
+  const [kept, removeKept] = useKept(true, `${keptSeen}:${sessions.length}`);
 
   const q = query.trim().toLowerCase();
   const matches = (s: AgentSession): boolean =>
@@ -339,7 +336,7 @@ export function SessionsPanel({
         {...(turn ? { turn: turn.kind } : {})}
         onOpen={onOpen}
         onRename={onRename}
-        onDelete={deleteAndReread}
+        onDelete={onDelete}
         onArchive={onArchive}
         onUnarchive={onUnarchive}
         onEditScope={setRescoping}

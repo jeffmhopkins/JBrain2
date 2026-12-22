@@ -51,8 +51,14 @@ async def sweep_chat_retention(
             try:
                 done = await repo.apply_lapsed(ctx, session_id)
             finally:
-                # Not deleted, or the delete failed: the copies would be strays on the shelf.
-                if saved and done != "delete" and kept is not None:
+                # The chat stayed (kept since, or the delete failed): its copies would be
+                # strays. A chat already gone (deleted by hand meanwhile) keeps them.
+                if (
+                    saved
+                    and done != "delete"
+                    and kept is not None
+                    and await repo.get(ctx, session_id) is not None
+                ):
                     await kept.remove(ctx, saved)
             if done == "delete":
                 deleted += 1

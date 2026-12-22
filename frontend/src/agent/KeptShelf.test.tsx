@@ -66,6 +66,38 @@ describe("KeptShelf", () => {
     expect(screen.getByText("water")).toBeInTheDocument();
   });
 
+  it("shows a kept video's analysis, playing the shelf's own copy", async () => {
+    vi.spyOn(api, "keptArtifacts").mockResolvedValue([
+      kept({
+        id: "k3",
+        key: "video:v1",
+        kind: "video",
+        title: "Drill",
+        view: {
+          view: "video_analysis",
+          surface: "inline",
+          refs: [],
+          data: {
+            attachment_id: "a1",
+            source: "chat",
+            media: "video",
+            filename: "drill.mp4",
+            summary: "Everyone was out in four minutes.",
+            frames: [],
+            transcript: null,
+          },
+        },
+        has_file: true,
+        filename: "drill.mp4",
+        media_type: "video/mp4",
+      }),
+    ]);
+    const { container } = render(<Harness />);
+    fireEvent.click(await screen.findByRole("button", { name: "Drill · from Storm prep" }));
+    expect(screen.getByText("Everyone was out in four minutes.")).toBeInTheDocument();
+    expect(container.querySelector("video")).toHaveAttribute("src", "/api/kept/k3/file");
+  });
+
   it("removes from the shelf only on a second tap", async () => {
     vi.spyOn(api, "keptArtifacts").mockResolvedValue([kept({})]);
     const removeKept = vi.spyOn(api, "removeKept").mockResolvedValue();

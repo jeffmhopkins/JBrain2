@@ -4,7 +4,7 @@
 // Sub agents lists the helpers and builders this chat started. Every control here saves at once
 // through the same calls the Chats rail makes, so the two never disagree.
 
-import { type ReactNode, useContext, useState } from "react";
+import { type ReactNode, useContext, useRef, useState } from "react";
 import { api } from "../api/client";
 import { ArtifactsPanel, canKeep } from "./ArtifactsPanel";
 import { ChatShareSheet } from "./ChatShareSheet";
@@ -211,6 +211,7 @@ function ChatSettings({
   const [confirmDelete, setConfirmDelete] = useState(false);
   // How many of its artifacts are tagged Keep, read as Delete arms: they go to the Kept shelf.
   const [keeping, setKeeping] = useState<number | null>(null);
+  const keepAsk = useRef(0);
   const agent = agentById(chat.agent);
   const scope = scopeKind(chat.domain_scopes);
   const turns = chat.turn_count ?? fb.sessions.find((s) => s.id === chat.id)?.turn_count;
@@ -411,10 +412,15 @@ function ChatSettings({
             if (!confirmDelete) {
               setConfirmDelete(true);
               setKeeping(null);
+              const ask = ++keepAsk.current;
               api
                 .listArtifactLabels(chat.id)
-                .then((ls) => setKeeping(ls.filter((l) => l.kept && canKeep(l.key)).length))
-                .catch(() => {});
+                .then((ls) => ls.filter((l) => l.kept && canKeep(l.key)).length)
+                // Unread, the note says how Keep works rather than guess a count.
+                .catch(() => 0)
+                .then((n) => {
+                  if (ask === keepAsk.current) setKeeping(n);
+                });
               return;
             }
             onClose();

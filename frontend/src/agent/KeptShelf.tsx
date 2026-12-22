@@ -47,7 +47,7 @@ const nameOf = (k: KeptArtifact) => k.name || k.title || k.filename || "Kept art
 /** The shelf's items, read when `on` and again whenever `stamp` changes; null until read. */
 export function useKept(
   on: boolean,
-  stamp = 0,
+  stamp: number | string = 0,
 ): [KeptArtifact[] | null, (id: string) => Promise<void>] {
   const [items, setItems] = useState<KeptArtifact[] | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `stamp` asks for a fresh read.
@@ -168,7 +168,12 @@ function KeptViewer({
         </p>
         {k.note && <p className="art-label-text">{k.note}</p>}
         {/* A kept file plays from the shelf's own copy; its card would read the chat's. */}
-        {!file && k.view?.view === "markdown_document" ? (
+        {file && k.view?.view === "video_analysis" ? (
+          // The analysis is what was kept; its video plays from the shelf's copy.
+          <ToolView
+            payload={{ ...k.view, data: { ...k.view.data, source: "kept", kept_id: k.id } }}
+          />
+        ) : !file && k.view?.view === "markdown_document" ? (
           <DocumentCard data={k.view.data} full />
         ) : !file && k.view ? (
           <ToolView payload={k.view} />

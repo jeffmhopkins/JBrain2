@@ -167,7 +167,9 @@ class KeptArtifactRepo:
             rows.append(
                 {
                     "id": uuid.uuid4(),
-                    # The thing's own domain, never the chat's as re-scoped since.
+                    # The thing's own domain, never the chat's as re-scoped since. A card's
+                    # turn carries no domain (turns are owner-only), so it takes its label's,
+                    # stamped like every artifact of the chat (`artifact_domain`).
                     "domain_code": upload.domain_code if upload else lb.domain_code,
                     "artifact_key": key,
                     "kind": f.artifact.kind,
@@ -177,9 +179,10 @@ class KeptArtifactRepo:
                     "role": lb.role,
                     "chat_id": sid,
                     "chat_title": info.title if info else "",
-                    # A file is shown from the shelf's own copy: its card would read the
-                    # chat's attachment, which goes with the chat.
-                    "view": None if upload else f.view,
+                    # A saved file is shown from the shelf's own copy: its card would read
+                    # the chat's attachment, which goes with the chat. A video's analysis
+                    # is what was kept, so it stays and plays the shelf's copy.
+                    "view": None if upload and not key.startswith("video:") else f.view,
                     "sha256": upload.sha256 if upload else None,
                     "filename": upload.filename if upload else "",
                     "media_type": upload.media_type if upload else "",
