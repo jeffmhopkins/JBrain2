@@ -279,11 +279,11 @@ accumulation in between.
 
 **Per-conversation model pick.** The turn's model is the `agent.turn` route by
 default, but the owner can steer a single conversation onto a different **on-box
-model** from the omnibox (long-press a conversation tab → pick a loaded model; see
-DESIGN.md). The pick rides `/chat` as a `model` field (a **local catalog id**,
+model** from the chat panel's Settings tab (long-pressing a conversation tab opens it
+there; see DESIGN.md). The pick rides `/chat` as a `model` field (a **local catalog id**,
 validated server-side — an unknown id is ignored, never routed), and the endpoint
 threads it as a per-turn `spec_override` through the router so the effort, context
-window, and vision gate all reflect the chosen model. The sheet also offers a
+window, and vision gate all reflect the chosen model. Settings also offers a
 **reasoning level**, a SEPARATE per-conversation override (rides `/chat` as
 `reasoning_effort`, same tolerance: an unknown value is dropped) — **independent of
 the model pick**, so the owner can dial reasoning on the default route (Automatic)

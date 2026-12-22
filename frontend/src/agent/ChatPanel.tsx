@@ -1,20 +1,20 @@
 // The left-swipe panel of a chat, tabbed (owner 2026-12-21; mock docs/mocks/chat-panel-tabs/):
 // Artifacts is the shelf as it was, Settings gathers what is otherwise scattered over the Chats
-// rail and the composer (name, read scope, public link, past-chat search, archive, delete), and
-// Sub agents lists the helpers and builders this chat started, and under Other chats the messages
-// it sent other chats (↗) or was sent (↙) (option A, docs/mocks/cross-chat/). Every control here saves at once
-// through the same calls the Chats rail makes, so the two never disagree.
+// rail and the composer (name, read scope, public link, model and reasoning, past-chat search,
+// archive, delete), and Sub agents lists the helpers and builders this chat started, and under
+// Other chats the messages it sent other chats (↗) or was sent (↙) (option A,
+// docs/mocks/cross-chat/). Every control here saves at once through the same calls the Chats rail
+// makes, so the two never disagree.
 
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { type DeletePreview, api } from "../api/client";
 import { ArtifactsPanel } from "./ArtifactsPanel";
 import { ChatShareSheet } from "./ChatShareSheet";
+import { ConversationModel } from "./ConversationModel";
 import { type PastChats, PastChatsContext, SearchableSwitch } from "./PastChats";
 import { ScopeSheet, agentById, scopeKind } from "./SessionsPanel";
 import { type AgentSession, type ChatRelay, RETENTION_DAYS, type RetentionAction } from "./types";
-import type { FullBrain } from "./useFullBrain";
-
-export type ChatPanelTab = "artifacts" | "settings" | "subagents";
+import type { ChatPanelTab, FullBrain } from "./useFullBrain";
 
 const TABS: { id: ChatPanelTab; label: string }[] = [
   { id: "artifacts", label: "Artifacts" },
@@ -31,7 +31,9 @@ interface Props {
 export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
   // The open chat's past-chat search, where jerv can search: its grant shows in Settings.
   const pastChats = useContext(PastChatsContext);
-  const [tab, setTab] = useState<ChatPanelTab>("artifacts");
+  // Held by useFullBrain, so the omnibox's long-press can open this panel on Settings.
+  const tab = fb.chatTab;
+  const setTab = fb.setChatTab;
   const chat = fb.active;
   const children = chat ? fb.sessions.filter((s) => s.parent_session_id === chat.id) : [];
   const relays = useChatRelays(chat?.id ?? null, shown, fb.busy);
@@ -303,6 +305,13 @@ function ChatSettings({
           </button>
         </Row>
       </div>
+
+      <ConversationModel
+        model={fb.modelOverride}
+        effort={fb.effortOverride}
+        onChooseModel={fb.setModelOverride}
+        onChooseEffort={fb.setEffortOverride}
+      />
 
       {(chat.search_eligible || pastChats || chat.could_search_chats) && (
         <>

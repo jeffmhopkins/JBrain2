@@ -6635,46 +6635,17 @@ button.small {
   font-weight: 500;
 }
 
-/* Agent-model sheet (omnibox long-press): the conversation-scoped model picker. */
-.model-sheet-note {
-  margin: 0 0 12px;
-  color: var(--text-2);
-  font-size: 0.85rem;
-}
-
-.model-row-name {
-  flex: 1;
-  padding-left: 12px;
-}
-
-.model-row-meta {
-  color: var(--text-2);
-  font-size: 0.78rem;
-}
-
+/* The chat panel's Model and Reasoning (agent/ConversationModel.tsx): the picked model's
+   check, and the reasoning level as a radio-style .seg-row pill like the chat picker's
+   Today/Older/Archived segments, the route's default level marked "(default)" under its label. */
 .model-row-check {
-  padding: 0 12px;
+  padding: 0 4px;
   color: var(--accent);
 }
 
-.model-sheet-empty {
-  margin: 12px 0 0;
-  color: var(--text-2);
-  font-size: 0.85rem;
-}
-
-/* The pick's reasoning-level control (shown only when a reasoning model is offerable):
-   a radio-style .seg-row pill like the chat picker's Today/Older/Archived segments,
-   with the route's default level marked "(default)" under its label. */
-.model-sheet-subhead {
-  margin: 16px 0 8px;
-  font-size: 0.85rem;
-  font-weight: 500;
-}
-
 .model-effort-row {
-  /* The selected segment's tint — .seg-on paints var(--mode-tint), which has no
-     value inside a sheet, so bind it to the accent the sheet already speaks. */
+  /* The selected segment's tint — .seg-on paints var(--mode-tint), which the panel does not
+     set, so bind it to the accent. */
   --mode: var(--accent);
   --mode-tint: var(--accent-tint);
 }
@@ -6691,11 +6662,6 @@ button.small {
   font-size: 11px;
   font-weight: 400;
   color: var(--text-3);
-}
-
-.model-effort-note {
-  margin-top: 8px;
-  margin-bottom: 0;
 }
 
 /* ===== Note view layer ===== */
