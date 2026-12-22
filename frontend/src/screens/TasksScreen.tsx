@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
+  type CastTv,
   type CommandKey,
   type ScheduleFreq,
   type ScheduleKind,
@@ -26,17 +27,22 @@ import { useBackLayer } from "../backLayers";
 import { CommandKeySheet } from "../components/CommandKeySheet";
 import { EngineBanner } from "../components/EngineBanner";
 import { MoveTaskSheet } from "../components/MoveTaskSheet";
+import { Sheet } from "../components/Sheet";
 import {
+  BellIcon,
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  ClockIcon,
   GripIcon,
   MoreIcon,
   PencilIcon,
   PlayIcon,
   PlusIcon,
+  PuzzleIcon,
   RefreshIcon,
   ReorderIcon,
+  ShieldCheckIcon,
   StopIcon,
   TrashIcon,
   XIcon,
@@ -318,6 +324,17 @@ function TaskCard({
         <div className="task-body">
           <div className="task-blab">Prompt</div>
           <div className="task-prompt">{task.prompt}</div>
+          {task.agent === "jerv" &&
+            (task.allowances?.cast_tvs.length ?? 0) > 0 &&
+            !task.allowances?.tools_off.includes("cast") && (
+              <p className="task-allow">
+                Casts to{" "}
+                {task.allowances?.cast_tvs.length === 1
+                  ? "1 TV"
+                  : `${task.allowances?.cast_tvs.length} TVs`}{" "}
+                without asking, for 30 minutes from each run's start.
+              </p>
+            )}
           <div className="task-blab">Recent runs → sessions</div>
           {runs === null ? (
             <p className="muted task-norun">Loading runs…</p>
@@ -459,6 +476,9 @@ interface Draft {
   commandDays: number[];
   from: string;
   until: string;
+  /** What a jerv run may do without a card (tasks/allowances.py on the box). */
+  castTvs: string[];
+  toolsOff: ToolGroup[];
 }
 
 function tomorrowISODate(): string {
@@ -488,6 +508,8 @@ function draftFrom(task: Task | null): Draft {
       commandDays: [1, 2, 3, 4, 5],
       from: "06:00",
       until: "09:00",
+      castTvs: [],
+      toolsOff: [],
     };
   }
   return {
@@ -514,6 +536,8 @@ function draftFrom(task: Task | null): Draft {
     commandDays: task.command_days.length ? task.command_days : [1, 2, 3, 4, 5],
     from: task.command_from ?? "06:00",
     until: task.command_until ?? "09:00",
+    castTvs: task.allowances?.cast_tvs ?? [],
+    toolsOff: task.allowances?.tools_off ?? [],
   };
 }
 
@@ -548,6 +572,12 @@ function draftToInput(d: Draft): TaskInput {
     command_from: null,
     command_until: null,
     command_once: false,
+    // Another agent holds none of these tools, so its task stores none: a jerv task switched
+    // to the curator and back starts from nothing allowed rather than from a forgotten grant.
+    allowances:
+      d.agent === "jerv"
+        ? { cast_tvs: d.castTvs, tools_off: d.toolsOff }
+        : { cast_tvs: [], tools_off: [] },
   };
   if (d.kind === "repeat") {
     base.schedule_freq = d.freq;
@@ -572,6 +602,246 @@ function draftToInput(d: Draft): TaskInput {
   return base;
 }
 
+type EditorSheet = "agent" | "schedule" | "allowed" | "tools" | "after";
+
+type ToolGroup = "web" | "cast" | "chats" | "making" | "reminders" | "radio" | "pc" | "helpers";
+
+/** jerv's tool groups a task can switch off; the box owns which tools each one holds. */
+const TOOL_GROUPS: { id: ToolGroup; title: string; desc?: string }[] = [
+  { id: "web", title: "Web, news and weather", desc: "Search, read pages, news feeds, forecast." },
+  { id: "cast", title: "TV casting", desc: "Casting to a TV, and notices on the panel." },
+  { id: "chats", title: "Past chats", desc: "Searching your chats, and asking one a question." },
+  {
+    id: "making",
+    title: "Making pictures, music and video",
+    desc: "Uses the box's GPU; a run can take minutes.",
+  },
+  { id: "reminders", title: "Reminders on my phone" },
+  { id: "radio", title: "Radio" },
+  { id: "pc", title: "My PC" },
+  { id: "helpers", title: "Helpers", desc: "Sub-agents jerv starts for a big job." },
+];
+
+function agentSummary(d: Draft): string {
+  if (d.agent !== "curator") return AGENT_LABEL[d.agent];
+  const preset = SCOPE_PRESETS.find((p) => p.id === presetForScopes(d.scopes));
+  const reads = preset && preset.id !== "custom" ? preset.label : d.scopes.join(", ");
+  return `Curator · ${reads.toLowerCase()}`;
+}
+
+function scheduleSummary(d: Draft): string {
+  if (d.kind === "on_demand") return "On demand";
+  if (d.kind === "on_command") return `On command · ${d.word.trim() || "no word yet"}`;
+  // A cleared time or date input would otherwise read "Invalid Date" in the row.
+  const time = d.time
+    ? new Date(`2000-01-01T${d.time}`).toLocaleTimeString([], {
+        hour: "numeric",
+        minute: "2-digit",
+      })
+    : "no time set";
+  if (d.kind === "once") {
+    if (!d.date) return "Once · no date set";
+    const day = new Date(`${d.date}T${d.time || "00:00"}`).toLocaleDateString([], {
+      month: "short",
+      day: "numeric",
+    });
+    return `Once · ${day}, ${time}`;
+  }
+  if (d.freq === "daily") return `Daily · ${time}`;
+  if (d.freq === "weekdays") return `Weekdays · ${time}`;
+  if (d.days.length === 0) return `Weekly, no days picked · ${time}`;
+  return `${commandDaysLabel(d.days)} · ${time}`;
+}
+
+function tvName(id: string, tvs: CastTv[] | null): string {
+  return tvs?.find((t) => t.id === id)?.name ?? id;
+}
+
+function allowedSummary(d: Draft, tvs: CastTv[] | null): string {
+  if (d.toolsOff.includes("cast")) return "Nothing, casting is off";
+  const parts: string[] = [];
+  const [only] = d.castTvs;
+  if (d.castTvs.length === 1 && only) parts.push(`Casts to ${tvName(only, tvs)}`);
+  else if (d.castTvs.length > 1) parts.push(`Casts to ${d.castTvs.length} TVs`);
+  return parts.length ? parts.join(", ") : "Nothing, asks first";
+}
+
+function toolsSummary(d: Draft): string {
+  const on = TOOL_GROUPS.length - d.toolsOff.length;
+  return on === TOOL_GROUPS.length ? "All tools" : `${on} of ${TOOL_GROUPS.length} groups`;
+}
+
+function deliverySummary(d: Draft): string {
+  const parts = [d.notifyPush && "Push", d.homeCard && "home card"].filter(Boolean);
+  return parts.length ? parts.join(", ") : "History only";
+}
+
+function SummaryRow({
+  icon,
+  title,
+  value,
+  tone,
+  onOpen,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  value: string;
+  tone?: "ok";
+  onOpen: () => void;
+}) {
+  return (
+    <button type="button" className="ted-delivrow ted-row" onClick={onOpen}>
+      <span className="ted-rowic" aria-hidden="true">
+        {icon}
+      </span>
+      <span className="ted-dt ted-rowt">{title}</span>
+      <span className={`ted-rowv${tone === "ok" && !value.startsWith("Nothing") ? " ok" : ""}`}>
+        {value}
+      </span>
+      <ChevronRightIcon size={15} />
+    </button>
+  );
+}
+
+function SheetDone({ onDone }: { onDone: () => void }) {
+  return (
+    <button type="button" className="ted-save ted-sheetdone" onClick={onDone}>
+      Done
+    </button>
+  );
+}
+
+function AllowedFields({
+  draft,
+  tvs,
+  set,
+}: {
+  draft: Draft;
+  tvs: CastTv[] | null;
+  set: (patch: Partial<Draft>) => void;
+}) {
+  // A stored TV the sidecar no longer lists stays visible, so it can be switched off.
+  const known = tvs ?? [];
+  const ids = [
+    ...known.map((t) => t.id),
+    ...draft.castTvs.filter((id) => !known.some((t) => t.id === id)),
+  ];
+  const castOn = draft.castTvs.length > 0;
+  if (draft.toolsOff.includes("cast")) {
+    return (
+      <div className="ted-sheet">
+        <p className="ted-hint">
+          TV casting is switched off in Tools, so this task can't cast at all. Turn it back on there
+          to pick TVs it may cast to without asking.
+        </p>
+      </div>
+    );
+  }
+  function toggleTv(id: string): void {
+    set({
+      castTvs: draft.castTvs.includes(id)
+        ? draft.castTvs.filter((t) => t !== id)
+        : [...draft.castTvs, id],
+    });
+  }
+  return (
+    <div className="ted-sheet">
+      <div className="ted-deliv">
+        <div className="ted-delivrow ted-castrow">
+          <span className="ted-dm">
+            <span className="ted-dt">Cast to these TVs</span>
+            <span className="ted-dd">
+              Pictures, words and YouTube. It still leaves a TV alone if something is already
+              playing on it.
+            </span>
+          </span>
+        </div>
+        <div className="ted-castpick">
+          {tvs === null ? (
+            <p className="ted-hint">Looking for TVs…</p>
+          ) : ids.length === 0 ? (
+            <p className="ted-hint">No TVs found on the network.</p>
+          ) : (
+            <div className="ted-grid">
+              {ids.map((id) => (
+                <button
+                  type="button"
+                  key={id}
+                  className={`ted-dom${draft.castTvs.includes(id) ? " on" : ""}`}
+                  aria-pressed={draft.castTvs.includes(id)}
+                  onClick={() => toggleTv(id)}
+                >
+                  {tvName(id, tvs)}
+                </button>
+              ))}
+            </div>
+          )}
+          {castOn && (
+            <p className="ted-hint">
+              {draft.castTvs.length === 1 ? "1 TV" : `${draft.castTvs.length} TVs`} picked.
+            </p>
+          )}
+        </div>
+      </div>
+      <p className="ted-warn ted-window">
+        Only in this task's own runs, and only for 30 minutes from when a run starts. After that the
+        run's chat asks again, and a scheduled run that starts more than 30 minutes late asks from
+        the start. A radio command that starts this task gets the same.
+      </p>
+      <span className="ted-lab ted-sublab">Always asks</span>
+      <div className="ted-deliv">
+        <div className="ted-delivrow fixed">
+          <span className="ted-dm">
+            <span className="ted-dt">Deleting things</span>
+            <span className="ted-dd">Videos, reports, anything that can't come back.</span>
+          </span>
+          <span className="ted-lock">asks</span>
+        </div>
+        <div className="ted-delivrow fixed">
+          <span className="ted-dm">
+            <span className="ted-dt">Sending your details off the box</span>
+            <span className="ted-dd">Lookups that carry something of yours out.</span>
+          </span>
+          <span className="ted-lock">asks</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ToolsFields({
+  draft,
+  set,
+}: {
+  draft: Draft;
+  set: (patch: Partial<Draft>) => void;
+}) {
+  return (
+    <div className="ted-sheet">
+      <div className="ted-deliv">
+        {TOOL_GROUPS.map((g) => (
+          <DeliveryRow
+            key={g.id}
+            title={g.title}
+            desc={g.desc}
+            on={!draft.toolsOff.includes(g.id)}
+            onToggle={() =>
+              set({
+                toolsOff: draft.toolsOff.includes(g.id)
+                  ? draft.toolsOff.filter((x) => x !== g.id)
+                  : [...draft.toolsOff, g.id],
+              })
+            }
+          />
+        ))}
+      </div>
+      <p className="ted-hint">
+        A group that's off isn't offered to jerv on this task's runs at all.
+      </p>
+    </div>
+  );
+}
+
 interface EditorProps {
   draft: Draft;
   onChange: (d: Draft) => void;
@@ -587,6 +857,25 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
   useBackLayer(onClose);
   const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
   const preset = presetForScopes(draft.scopes);
+  const [sheet, setSheet] = useState<EditorSheet | null>(null);
+  const closeSheet = useCallback(() => setSheet(null), []);
+  // The house's TVs, for naming the ones a task may cast to. Null while loading or on a box
+  // without the cast sidecar; a stored TV id the list no longer names still shows, by id.
+  const [tvs, setTvs] = useState<CastTv[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .castTvs()
+      .then((r) => {
+        if (live) setTvs(r.tvs);
+      })
+      .catch(() => {
+        if (live) setTvs([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
   // A command with no word is armed against nothing while looking, in the list, exactly
   // like one that works — so it cannot be saved.
   const canSave =
@@ -621,295 +910,57 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
         <h2 className="runs-bar-title">{draft.id ? "Edit task" : "New task"}</h2>
       </header>
       <div className="ted-body">
-        <label className="ted-field">
-          <span className="ted-lab">Name</span>
-          <input
-            className="ted-input"
-            value={draft.name}
-            placeholder="e.g. Morning news brief"
-            onChange={(e) => set({ name: e.target.value })}
+        <input
+          className="ted-input ted-name"
+          aria-label="Name"
+          value={draft.name}
+          placeholder="Name, e.g. Morning TV"
+          onChange={(e) => set({ name: e.target.value })}
+        />
+        <textarea
+          className="ted-input ted-area"
+          aria-label="Prompt"
+          value={draft.prompt}
+          placeholder="Tell the agent what to do on each run…"
+          onChange={(e) => set({ prompt: e.target.value })}
+        />
+
+        <div className="ted-deliv ted-rows">
+          <SummaryRow
+            icon={<span className={`ted-rowav ${draft.agent}`}>{AGENT_LABEL[draft.agent][0]}</span>}
+            title="Agent"
+            value={agentSummary(draft)}
+            onOpen={() => setSheet("agent")}
           />
-        </label>
-
-        <label className="ted-field">
-          <span className="ted-lab">Prompt</span>
-          <textarea
-            className="ted-input ted-area"
-            value={draft.prompt}
-            placeholder="Tell the agent what to do on each run…"
-            onChange={(e) => set({ prompt: e.target.value })}
+          <SummaryRow
+            icon={<ClockIcon size={16} />}
+            title="Schedule"
+            value={scheduleSummary(draft)}
+            onOpen={() => setSheet("schedule")}
           />
-        </label>
-
-        <div className="ted-field">
-          <span className="ted-lab">Agent</span>
-          <div className="ted-agents">
-            {(["jerv", "curator", "teacher", "archivist", "jmolt_observer"] as TaskAgent[]).map(
-              (a) => (
-                <button
-                  type="button"
-                  key={a}
-                  className={`ted-agent ${a}${draft.agent === a ? " on" : ""}`}
-                  aria-pressed={draft.agent === a}
-                  onClick={() => set({ agent: a })}
-                >
-                  <span className="ted-av">{AGENT_LABEL[a][0]}</span>
-                  <span className="ted-am">
-                    <span className="ted-at">{AGENT_LABEL[a]}</span>
-                    <span className="ted-ad">{AGENT_DESC[a]}</span>
-                  </span>
-                  <span className="ted-ck" aria-hidden="true">
-                    <CheckIcon size={12} />
-                  </span>
-                </button>
-              ),
-            )}
-          </div>
-          {draft.agent === "curator" && (
-            <div className="ted-scope">
-              <span className="ted-lab">Reads</span>
-              <div className="ted-presets">
-                {SCOPE_PRESETS.map((p) => (
-                  <button
-                    type="button"
-                    key={p.id}
-                    className={`ted-preset${preset === p.id ? " on" : ""}`}
-                    aria-pressed={preset === p.id}
-                    onClick={() => pickScope(p.id)}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-              {preset === "custom" && (
-                <div className="ted-grid">
-                  {DOMAINS.map((d) => (
-                    <button
-                      type="button"
-                      key={d.code}
-                      className={`ted-dom${draft.scopes.includes(d.code) ? " on" : ""}`}
-                      aria-pressed={draft.scopes.includes(d.code)}
-                      onClick={() => toggleDomain(d.code)}
-                    >
-                      {d.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {draft.kind === "on_command" && draft.scopes.some((c) => c !== "general") && (
-                <div className="ted-warn">
-                  This task reads a firewalled domain and something sent over the air can start it.
-                  Only a verified command can — the code is checked before anything runs — and the
-                  box never transmits, so the answer never goes back out. These scopes are the cap.
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="ted-field">
-          <span className="ted-lab">Schedule</span>
-          <div className="ted-seg" role="tablist">
-            {(["on_demand", "once", "repeat", "on_command"] as ScheduleKind[]).map((k) => (
-              <button
-                type="button"
-                key={k}
-                role="tab"
-                aria-selected={draft.kind === k}
-                className={`ted-segbtn${draft.kind === k ? " on" : ""}`}
-                onClick={() => set({ kind: k })}
-              >
-                {k === "on_demand"
-                  ? "On demand"
-                  : k === "once"
-                    ? "Once"
-                    : k === "repeat"
-                      ? "Repeats"
-                      : "On command"}
-              </button>
-            ))}
-          </div>
-          {draft.kind === "on_demand" && (
-            <p className="ted-hint">No schedule — run it yourself from the task list.</p>
-          )}
-          {draft.kind === "once" && (
-            <div className="ted-row2">
-              <input
-                className="ted-input"
-                type="date"
-                value={draft.date}
-                onChange={(e) => set({ date: e.target.value })}
-              />
-              <input
-                className="ted-input"
-                type="time"
-                value={draft.time}
-                onChange={(e) => set({ time: e.target.value })}
-              />
-            </div>
-          )}
-          {draft.kind === "repeat" && (
-            <>
-              <div className="ted-seg" style={{ marginTop: 10 }}>
-                {(["daily", "weekdays", "weekly"] as ScheduleFreq[]).map((f) => (
-                  <button
-                    type="button"
-                    key={f}
-                    className={`ted-segbtn${draft.freq === f ? " on" : ""}`}
-                    aria-pressed={draft.freq === f}
-                    onClick={() => set({ freq: f })}
-                  >
-                    {f === "daily" ? "Daily" : f === "weekdays" ? "Weekdays" : "Weekly"}
-                  </button>
-                ))}
-              </div>
-              {draft.freq === "weekly" && (
-                <div className="ted-days">
-                  {DAY_KEYS.map((dayKey, i) => (
-                    <button
-                      type="button"
-                      key={dayKey}
-                      className={`ted-day${draft.days.includes(i) ? " on" : ""}`}
-                      aria-pressed={draft.days.includes(i)}
-                      aria-label={dayKey}
-                      onClick={() => toggleDay(i)}
-                    >
-                      {DAY_LABELS[i]}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <input
-                className="ted-input"
-                style={{ marginTop: 10 }}
-                type="time"
-                value={draft.time}
-                onChange={(e) => set({ time: e.target.value })}
-              />
-            </>
-          )}
-          {draft.kind === "on_command" && (
-            <>
-              <div className="ted-row2" style={{ marginTop: 10 }}>
-                <input
-                  className="ted-input mono"
-                  placeholder="WORD"
-                  aria-label="Command word"
-                  value={draft.word}
-                  onChange={(e) => set({ word: e.target.value.toUpperCase() })}
-                />
-                <input
-                  className="ted-input mono"
-                  placeholder="Any callsign"
-                  aria-label="Callsign"
-                  value={draft.callsign}
-                  onChange={(e) => set({ callsign: e.target.value.toUpperCase() })}
-                />
-              </div>
-              <p className="ted-hint">
-                Sent as <b>{draft.word.trim() || "WORD"} 7K2M9</b> — the word, then the one-time
-                code. The callsign narrows who is worth listening to; it is not what proves the
-                sender, so leaving it blank costs nothing.
-              </p>
-              <div className="ted-tier">
-                <b>Verified only.</b> The code is an HMAC over a counter that only moves forward, so
-                a replay is a spent code and a forged callsign fails. Nothing heard over the air is
-                ever put into the prompt.
-              </div>
-              <div className="ted-seg" style={{ marginTop: 10 }}>
-                {(["always", "once", "window"] as const).map((a) => (
-                  <button
-                    type="button"
-                    key={a}
-                    className={`ted-segbtn${draft.armed === a ? " on" : ""}`}
-                    aria-pressed={draft.armed === a}
-                    onClick={() => set({ armed: a })}
-                  >
-                    {a === "always"
-                      ? "Armed always"
-                      : a === "once"
-                        ? "Armed once"
-                        : "Armed in a window"}
-                  </button>
-                ))}
-              </div>
-              {draft.armed === "once" && (
-                <p className="ted-hint">
-                  Fires once and then disarms itself — hand out one code for one job. Arm it again
-                  from here when you need it.
-                </p>
-              )}
-              {draft.armed === "window" && (
-                <>
-                  <div className="ted-days">
-                    {DAY_KEYS.map((dayKey, i) => (
-                      <button
-                        type="button"
-                        key={dayKey}
-                        className={`ted-day${draft.commandDays.includes(i) ? " on" : ""}`}
-                        aria-pressed={draft.commandDays.includes(i)}
-                        aria-label={dayKey}
-                        onClick={() =>
-                          set({
-                            commandDays: draft.commandDays.includes(i)
-                              ? draft.commandDays.filter((d) => d !== i)
-                              : [...draft.commandDays, i].sort(),
-                          })
-                        }
-                      >
-                        {DAY_LABELS[i]}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="ted-row2" style={{ marginTop: 10 }}>
-                    <input
-                      className="ted-input"
-                      type="time"
-                      aria-label="Armed from"
-                      value={draft.from}
-                      onChange={(e) => set({ from: e.target.value })}
-                    />
-                    <input
-                      className="ted-input"
-                      type="time"
-                      aria-label="Armed until"
-                      value={draft.until}
-                      onChange={(e) => set({ until: e.target.value })}
-                    />
-                  </div>
-                  <p className="ted-hint">
-                    Outside these hours the command does not exist — it is refused, not held. A
-                    security control, not a convenience.
-                  </p>
-                </>
-              )}
-            </>
-          )}
-        </div>
-
-        <div className="ted-field">
-          <span className="ted-lab">When it finishes</span>
-          <div className="ted-deliv">
-            <DeliveryRow
-              title="Push notification"
-              desc="Ping me when a scheduled run finishes or errors."
-              on={draft.notifyPush}
-              onToggle={() => set({ notifyPush: !draft.notifyPush })}
+          {draft.agent === "jerv" && (
+            <SummaryRow
+              icon={<ShieldCheckIcon size={16} />}
+              tone="ok"
+              title="Without asking"
+              value={allowedSummary(draft, tvs)}
+              onOpen={() => setSheet("allowed")}
             />
-            <DeliveryRow
-              title="Home feed card"
-              desc="Drop the latest run's summary on my home screen."
-              on={draft.homeCard}
-              onToggle={() => set({ homeCard: !draft.homeCard })}
+          )}
+          {draft.agent === "jerv" && (
+            <SummaryRow
+              icon={<PuzzleIcon size={16} />}
+              title="Tools"
+              value={toolsSummary(draft)}
+              onOpen={() => setSheet("tools")}
             />
-            <div className="ted-delivrow fixed">
-              <span className="ted-dm">
-                <span className="ted-dt">Saved to history</span>
-                <span className="ted-dd">Every run becomes a session you can open later.</span>
-              </span>
-              <span className="ted-lock">always on</span>
-            </div>
-          </div>
+          )}
+          <SummaryRow
+            icon={<BellIcon size={16} />}
+            title="When it finishes"
+            value={deliverySummary(draft)}
+            onOpen={() => setSheet("after")}
+          />
         </div>
       </div>
       <div className="ted-foot">
@@ -917,6 +968,299 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
           {saving ? "Saving…" : draft.id ? "Save changes" : "Save task"}
         </button>
       </div>
+      {sheet === "agent" && (
+        <Sheet title="Agent" onClose={closeSheet}>
+          <div className="ted-sheet">
+            <div className="ted-agents">
+              {(["jerv", "curator", "teacher", "archivist", "jmolt_observer"] as TaskAgent[]).map(
+                (a) => (
+                  <button
+                    type="button"
+                    key={a}
+                    className={`ted-agent ${a}${draft.agent === a ? " on" : ""}`}
+                    aria-pressed={draft.agent === a}
+                    onClick={() => set({ agent: a })}
+                  >
+                    <span className="ted-av">{AGENT_LABEL[a][0]}</span>
+                    <span className="ted-am">
+                      <span className="ted-at">{AGENT_LABEL[a]}</span>
+                      <span className="ted-ad">{AGENT_DESC[a]}</span>
+                    </span>
+                    <span className="ted-ck" aria-hidden="true">
+                      <CheckIcon size={12} />
+                    </span>
+                  </button>
+                ),
+              )}
+            </div>
+            {draft.agent === "curator" && (
+              <div className="ted-scope">
+                <span className="ted-lab">Reads</span>
+                <div className="ted-presets">
+                  {SCOPE_PRESETS.map((p) => (
+                    <button
+                      type="button"
+                      key={p.id}
+                      className={`ted-preset${preset === p.id ? " on" : ""}`}
+                      aria-pressed={preset === p.id}
+                      onClick={() => pickScope(p.id)}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+                {preset === "custom" && (
+                  <div className="ted-grid">
+                    {DOMAINS.map((d) => (
+                      <button
+                        type="button"
+                        key={d.code}
+                        className={`ted-dom${draft.scopes.includes(d.code) ? " on" : ""}`}
+                        aria-pressed={draft.scopes.includes(d.code)}
+                        onClick={() => toggleDomain(d.code)}
+                      >
+                        {d.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {draft.kind === "on_command" && draft.scopes.some((c) => c !== "general") && (
+                  <div className="ted-warn">
+                    This task reads a firewalled domain and something sent over the air can start
+                    it. Only a verified command can — the code is checked before anything runs — and
+                    the box never transmits, so the answer never goes back out. These scopes are the
+                    cap.
+                  </div>
+                )}
+              </div>
+            )}
+            <SheetDone onDone={closeSheet} />
+          </div>
+        </Sheet>
+      )}
+      {sheet === "schedule" && (
+        <Sheet title="Schedule" onClose={closeSheet}>
+          <div className="ted-sheet">
+            <div className="ted-seg" role="tablist">
+              {(["on_demand", "once", "repeat", "on_command"] as ScheduleKind[]).map((k) => (
+                <button
+                  type="button"
+                  key={k}
+                  role="tab"
+                  aria-selected={draft.kind === k}
+                  className={`ted-segbtn${draft.kind === k ? " on" : ""}`}
+                  onClick={() => set({ kind: k })}
+                >
+                  {k === "on_demand"
+                    ? "On demand"
+                    : k === "once"
+                      ? "Once"
+                      : k === "repeat"
+                        ? "Repeats"
+                        : "On command"}
+                </button>
+              ))}
+            </div>
+            {draft.kind === "on_demand" && (
+              <p className="ted-hint">No schedule — run it yourself from the task list.</p>
+            )}
+            {draft.kind === "once" && (
+              <div className="ted-row2">
+                <input
+                  className="ted-input"
+                  type="date"
+                  value={draft.date}
+                  onChange={(e) => set({ date: e.target.value })}
+                />
+                <input
+                  className="ted-input"
+                  type="time"
+                  value={draft.time}
+                  onChange={(e) => set({ time: e.target.value })}
+                />
+              </div>
+            )}
+            {draft.kind === "repeat" && (
+              <>
+                <div className="ted-seg" style={{ marginTop: 10 }}>
+                  {(["daily", "weekdays", "weekly"] as ScheduleFreq[]).map((f) => (
+                    <button
+                      type="button"
+                      key={f}
+                      className={`ted-segbtn${draft.freq === f ? " on" : ""}`}
+                      aria-pressed={draft.freq === f}
+                      onClick={() => set({ freq: f })}
+                    >
+                      {f === "daily" ? "Daily" : f === "weekdays" ? "Weekdays" : "Weekly"}
+                    </button>
+                  ))}
+                </div>
+                {draft.freq === "weekly" && (
+                  <div className="ted-days">
+                    {DAY_KEYS.map((dayKey, i) => (
+                      <button
+                        type="button"
+                        key={dayKey}
+                        className={`ted-day${draft.days.includes(i) ? " on" : ""}`}
+                        aria-pressed={draft.days.includes(i)}
+                        aria-label={dayKey}
+                        onClick={() => toggleDay(i)}
+                      >
+                        {DAY_LABELS[i]}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <input
+                  className="ted-input"
+                  style={{ marginTop: 10 }}
+                  type="time"
+                  value={draft.time}
+                  onChange={(e) => set({ time: e.target.value })}
+                />
+              </>
+            )}
+            {draft.kind === "on_command" && (
+              <>
+                <div className="ted-row2" style={{ marginTop: 10 }}>
+                  <input
+                    className="ted-input mono"
+                    placeholder="WORD"
+                    aria-label="Command word"
+                    value={draft.word}
+                    onChange={(e) => set({ word: e.target.value.toUpperCase() })}
+                  />
+                  <input
+                    className="ted-input mono"
+                    placeholder="Any callsign"
+                    aria-label="Callsign"
+                    value={draft.callsign}
+                    onChange={(e) => set({ callsign: e.target.value.toUpperCase() })}
+                  />
+                </div>
+                <p className="ted-hint">
+                  Sent as <b>{draft.word.trim() || "WORD"} 7K2M9</b> — the word, then the one-time
+                  code. The callsign narrows who is worth listening to; it is not what proves the
+                  sender, so leaving it blank costs nothing.
+                </p>
+                <div className="ted-tier">
+                  <b>Verified only.</b> The code is an HMAC over a counter that only moves forward,
+                  so a replay is a spent code and a forged callsign fails. Nothing heard over the
+                  air is ever put into the prompt.
+                </div>
+                <div className="ted-seg" style={{ marginTop: 10 }}>
+                  {(["always", "once", "window"] as const).map((a) => (
+                    <button
+                      type="button"
+                      key={a}
+                      className={`ted-segbtn${draft.armed === a ? " on" : ""}`}
+                      aria-pressed={draft.armed === a}
+                      onClick={() => set({ armed: a })}
+                    >
+                      {a === "always"
+                        ? "Armed always"
+                        : a === "once"
+                          ? "Armed once"
+                          : "Armed in a window"}
+                    </button>
+                  ))}
+                </div>
+                {draft.armed === "once" && (
+                  <p className="ted-hint">
+                    Fires once and then disarms itself — hand out one code for one job. Arm it again
+                    from here when you need it.
+                  </p>
+                )}
+                {draft.armed === "window" && (
+                  <>
+                    <div className="ted-days">
+                      {DAY_KEYS.map((dayKey, i) => (
+                        <button
+                          type="button"
+                          key={dayKey}
+                          className={`ted-day${draft.commandDays.includes(i) ? " on" : ""}`}
+                          aria-pressed={draft.commandDays.includes(i)}
+                          aria-label={dayKey}
+                          onClick={() =>
+                            set({
+                              commandDays: draft.commandDays.includes(i)
+                                ? draft.commandDays.filter((d) => d !== i)
+                                : [...draft.commandDays, i].sort(),
+                            })
+                          }
+                        >
+                          {DAY_LABELS[i]}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="ted-row2" style={{ marginTop: 10 }}>
+                      <input
+                        className="ted-input"
+                        type="time"
+                        aria-label="Armed from"
+                        value={draft.from}
+                        onChange={(e) => set({ from: e.target.value })}
+                      />
+                      <input
+                        className="ted-input"
+                        type="time"
+                        aria-label="Armed until"
+                        value={draft.until}
+                        onChange={(e) => set({ until: e.target.value })}
+                      />
+                    </div>
+                    <p className="ted-hint">
+                      Outside these hours the command does not exist — it is refused, not held. A
+                      security control, not a convenience.
+                    </p>
+                  </>
+                )}
+              </>
+            )}
+            <SheetDone onDone={closeSheet} />
+          </div>
+        </Sheet>
+      )}
+      {sheet === "allowed" && (
+        <Sheet title="Without asking" onClose={closeSheet}>
+          <AllowedFields draft={draft} tvs={tvs} set={set} />
+          <SheetDone onDone={closeSheet} />
+        </Sheet>
+      )}
+      {sheet === "tools" && (
+        <Sheet title="Tools" onClose={closeSheet}>
+          <ToolsFields draft={draft} set={set} />
+          <SheetDone onDone={closeSheet} />
+        </Sheet>
+      )}
+      {sheet === "after" && (
+        <Sheet title="When it finishes" onClose={closeSheet}>
+          <div className="ted-sheet">
+            <div className="ted-deliv">
+              <DeliveryRow
+                title="Push notification"
+                desc="Ping me when a scheduled run finishes or errors."
+                on={draft.notifyPush}
+                onToggle={() => set({ notifyPush: !draft.notifyPush })}
+              />
+              <DeliveryRow
+                title="Home feed card"
+                desc="Drop the latest run's summary on my home screen."
+                on={draft.homeCard}
+                onToggle={() => set({ homeCard: !draft.homeCard })}
+              />
+              <div className="ted-delivrow fixed">
+                <span className="ted-dm">
+                  <span className="ted-dt">Saved to history</span>
+                  <span className="ted-dd">Every run becomes a session you can open later.</span>
+                </span>
+                <span className="ted-lock">always on</span>
+              </div>
+            </div>
+            <SheetDone onDone={closeSheet} />
+          </div>
+        </Sheet>
+      )}
     </section>
   );
 }
@@ -928,7 +1272,7 @@ function DeliveryRow({
   onToggle,
 }: {
   title: string;
-  desc: string;
+  desc?: string | undefined;
   on: boolean;
   onToggle: () => void;
 }) {
@@ -936,7 +1280,7 @@ function DeliveryRow({
     <div className="ted-delivrow">
       <span className="ted-dm">
         <span className="ted-dt">{title}</span>
-        <span className="ted-dd">{desc}</span>
+        {desc && <span className="ted-dd">{desc}</span>}
       </span>
       <button
         type="button"

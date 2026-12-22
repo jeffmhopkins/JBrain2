@@ -436,6 +436,9 @@ class FakeStore:
     async def grant_cast(self, ctx: Any, chat_id: str, tv_id: str) -> None:
         await SqlSettingsStore.grant_cast(self, ctx, chat_id, tv_id)  # type: ignore[arg-type]
 
+    async def grant_casts(self, ctx: Any, chat_id: str, tv_ids: Any, seconds: Any = None) -> None:
+        await SqlSettingsStore.grant_casts(self, ctx, chat_id, tv_ids, seconds)  # type: ignore[arg-type]
+
 
 CARD_P = str(uuid.UUID(int=11))
 CARD_B = str(uuid.UUID(int=12))
@@ -560,8 +563,10 @@ def clips(monkeypatch: pytest.MonkeyPatch, kept: list[bytes]) -> list[tuple[str,
         made.append(("poster", data))
         return _png(1920, 1080)
 
-    async def still(frame: bytes, sound: bytes) -> Any:
+    async def still(frame: bytes, sound: bytes, hold_s: float | None = None) -> Any:
         made.append(("still", sound))
+        if hold_s is not None:
+            made.append(("hold", hold_s))
         return C.K.Clip(b"MP4 still", 42.4)
 
     async def video(data: bytes) -> Any:
@@ -638,6 +643,30 @@ async def test_an_announcement_is_spoken_over_its_own_words(clips: list[Any]) ->
     (sent,) = casts.sent
     assert sent["play"] and sent["title"] == "From Jerv"
     assert clips == [("still", b"WAV:Dinner is ready")]
+
+
+async def test_an_announcement_holds_its_picture_for_the_seconds_given(
+    clips: list[Any],
+) -> None:
+    casts = FakeCasts()
+    tool = _tool(casts, Grants((CHAT, BIG)), fetch=fake_fetch, speak=say_aloud)
+    await tool({"tv": "Big TV", "image_id": "img-1", "say": "Leave at nine", "seconds": 90}, _ctx())
+    assert clips == [("still", b"WAV:Leave at nine"), ("hold", 90)]
+
+
+async def test_an_announcement_without_seconds_ends_with_its_words(clips: list[Any]) -> None:
+    tool = _tool(FakeCasts(), Grants((CHAT, BIG)), fetch=fake_fetch, speak=say_aloud)
+    await tool({"tv": "Big TV", "image_id": "img-1", "say": "Hi"}, _ctx())
+    assert clips == [("still", b"WAV:Hi")]
+
+
+async def test_an_announcement_card_keeps_its_hold_for_the_approval(clips: list[Any]) -> None:
+    cards = FakeProposals()
+    tool = _tool(proposals=cards, fetch=fake_fetch, speak=say_aloud)
+    await tool({"tv": "Parents", "image_id": "img-1", "say": "Bedtime", "seconds": 120}, _ctx())
+    node = cards.staged[0][1].nodes[0]
+    # The card says how long the TV is taken: the hold, not the 42 s of speech.
+    assert node.preview["hold_s"] == 120 and node.preview["runs_s"] == 120
 
 
 async def test_an_announcement_card_shows_the_words(clips: list[Any]) -> None:
@@ -718,6 +747,21 @@ async def test_an_approved_video_and_announcement_play(no_db: None, clips: list[
     await _media_executor(casts)(OWNER_CTX, *_card(video="genvideo:feed1234"))
     await _media_executor(casts)(OWNER_CTX, *_card(say="Lights out"))
     assert clips == [("video", b"the film"), ("still", b"WAV:Lights out")]
+
+
+async def test_an_approved_announcement_keeps_its_hold(no_db: None, clips: list[Any]) -> None:
+    casts = FakeCasts()
+    await _media_executor(casts)(OWNER_CTX, *_card(say="Leave now", hold_s=90))
+    # A card is stored data: a hold past the still's ceiling is clamped, and junk is dropped.
+    await _media_executor(casts)(OWNER_CTX, *_card(say="Gas", hold_s=10_000))
+    await _media_executor(casts)(OWNER_CTX, *_card(say="Hi", hold_s="soon"))
+    assert clips == [
+        ("still", b"WAV:Leave now"),
+        ("hold", 90),
+        ("still", b"WAV:Gas"),
+        ("hold", C.SECONDS_MAX),
+        ("still", b"WAV:Hi"),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -1078,3 +1122,13 @@ async def test_a_youtube_card_with_a_bad_id_or_a_busy_tv_is_held(no_db: None) ->
     busy = FakeCasts(outcome="skipped", why="Netflix · playing")
     with pytest.raises(LeafRefused, match="Netflix"):
         await _executor(busy)(OWNER_CTX, *_card(youtube=STREAM))
+
+
+async def test_a_task_windows_grant_runs_out_and_covers_each_tv_named() -> None:
+    store = FakeStore()
+    await SqlSettingsStore.grant_casts(store, OWNER_CTX, "chat-a", ["kitchen", "den"], 600)  # type: ignore[arg-type]
+    assert await store.cast_granted(OWNER_CTX, "chat-a", "kitchen")
+    assert await store.cast_granted(OWNER_CTX, "chat-a", "den")
+    assert not await store.cast_granted(OWNER_CTX, "chat-b", "kitchen")
+    await SqlSettingsStore.grant_casts(store, OWNER_CTX, "chat-a", ["kitchen"], -1)  # type: ignore[arg-type]
+    assert not await store.cast_granted(OWNER_CTX, "chat-a", "kitchen")

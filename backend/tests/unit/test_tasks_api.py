@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from jbrain.api import tasks as tasks_api
 from jbrain.api.tasks import GroupBody, ReorderBody, TaskBody
+from jbrain.tasks.allowances import TaskAllowances
 from jbrain.tasks.repo import TaskGroupInfo, TaskInfo, TaskRunInfo
 
 NOW = datetime(2026, 6, 24, 12, tzinfo=UTC)
@@ -500,3 +501,61 @@ async def test_unlocking_clears_the_failures_and_nothing_else() -> None:
     await tasks_api.unlock_command(_request(repo), PRINCIPAL, "task-1")  # type: ignore[arg-type]
 
     assert repo.wrote == {"command_failures": 0}
+
+
+# ---- allowances ----
+
+
+def test_allowances_are_validated_not_trimmed() -> None:
+    with pytest.raises(ValidationError):
+        TaskBody(prompt="x", allowances={"tools_off": ["everything"]})
+    with pytest.raises(ValidationError):
+        TaskBody(prompt="x", allowances={"auto_approve_all": True})
+    ok = TaskBody(prompt="x", allowances={"cast_tvs": ["kitchen"]})
+    assert ok.allowances == {"cast_tvs": ["kitchen"], "tools_off": []}
+    assert TaskBody(prompt="x").allowances is None
+
+
+class RecordingRepo(FakeRepo):
+    def __init__(self) -> None:
+        super().__init__()
+        self.fields: dict = {}
+
+    async def create(self, ctx, **fields):  # type: ignore[no-untyped-def]
+        self.fields = fields
+        return _task(id="task-2", allowances=fields["allowances"])
+
+    async def update(self, ctx, task_id, **fields):  # type: ignore[no-untyped-def]
+        self.fields = fields
+        return _task(id=task_id)
+
+
+@pytest.mark.asyncio
+async def test_create_stores_allowances_and_the_card_reads_them_back() -> None:
+    repo = RecordingRepo()
+    body = TaskBody(prompt="x", allowances={"cast_tvs": ["kitchen"], "tools_off": ["radio"]})
+    out = await tasks_api.create_task(_request(repo), PRINCIPAL, body)  # type: ignore[arg-type]
+    assert repo.fields["allowances"] == TaskAllowances(cast_tvs=("kitchen",), tools_off=("radio",))
+    assert out.allowances["cast_tvs"] == ["kitchen"]
+
+
+@pytest.mark.asyncio
+async def test_an_edit_without_allowances_keeps_the_tasks_own() -> None:
+    repo = RecordingRepo()
+    await tasks_api.replace_task(_request(repo), PRINCIPAL, "task-1", TaskBody(prompt="x"))  # type: ignore[arg-type]
+    assert "allowances" not in repo.fields
+    body = TaskBody(prompt="x", allowances={})
+    await tasks_api.replace_task(_request(repo), PRINCIPAL, "task-1", body)  # type: ignore[arg-type]
+    assert repo.fields["allowances"] == TaskAllowances()
+
+
+@pytest.mark.asyncio
+async def test_another_agents_task_stores_no_allowances() -> None:
+    repo = RecordingRepo()
+    body = TaskBody(prompt="x", agent="teacher", allowances={"cast_tvs": ["kitchen"]})
+    await tasks_api.create_task(_request(repo), PRINCIPAL, body)  # type: ignore[arg-type]
+    assert repo.fields["allowances"] == TaskAllowances()
+    # Switching away clears them even when the edit doesn't send any.
+    body = TaskBody(prompt="x", agent="teacher")
+    await tasks_api.replace_task(_request(repo), PRINCIPAL, "task-1", body)  # type: ignore[arg-type]
+    assert repo.fields["allowances"] == TaskAllowances()

@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
-import { AgentModelSheet } from "./AgentModelSheet";
+import { ConversationModel } from "./ConversationModel";
 
-// The sheet reads the on-box models (and agent.turn's effective effort — the
+// The picker reads the on-box models (and agent.turn's effective effort — the
 // "(default)" marker) from the live client; stub it to the two-model box the tests
 // exercise (one loaded reasoning model, one not loaded). agent.turn reasons at medium,
 // so the effort control is offered even on the default route.
@@ -22,17 +22,15 @@ vi.mock("../api/client", () => ({
 
 const noop = () => {};
 
-describe("AgentModelSheet", () => {
+describe("ConversationModel", () => {
   it("lists the loaded models and picks one for the conversation", async () => {
     const onChooseModel = vi.fn();
-    const onClose = vi.fn();
     render(
-      <AgentModelSheet
+      <ConversationModel
         model={null}
         effort={null}
         onChooseModel={onChooseModel}
         onChooseEffort={noop}
-        onClose={onClose}
       />,
     );
 
@@ -44,19 +42,16 @@ describe("AgentModelSheet", () => {
     // The model pick no longer bundles a reasoning level — that's a separate override.
     fireEvent.click(screen.getByText("GPT-OSS 120B"));
     expect(onChooseModel).toHaveBeenCalledWith({ id: "gpt-oss-120b", label: "GPT-OSS 120B" });
-    expect(onClose).toHaveBeenCalled();
   });
 
   it("clears back to the default via the Automatic row", async () => {
     const onChooseModel = vi.fn();
-    const onClose = vi.fn();
     render(
-      <AgentModelSheet
+      <ConversationModel
         model={{ id: "gpt-oss-120b", label: "GPT-OSS 120B" }}
         effort={null}
         onChooseModel={onChooseModel}
         onChooseEffort={noop}
-        onClose={onClose}
       />,
     );
     await waitFor(() => expect(screen.getByText("Automatic")).toBeInTheDocument());
@@ -66,17 +61,15 @@ describe("AgentModelSheet", () => {
     );
     fireEvent.click(screen.getByText("Automatic"));
     expect(onChooseModel).toHaveBeenCalledWith(null);
-    expect(onClose).toHaveBeenCalled();
   });
 
   it("keeps the current pick visible even after it's unloaded", async () => {
     render(
-      <AgentModelSheet
+      <ConversationModel
         model={{ id: "some-other", label: "Some Other" }}
         effort={null}
         onChooseModel={noop}
         onChooseEffort={noop}
-        onClose={noop}
       />,
     );
     await waitFor(() => expect(screen.getByText("Some Other")).toBeInTheDocument());
@@ -85,13 +78,7 @@ describe("AgentModelSheet", () => {
 
   it("marks the route's default level and selects it absent an override", async () => {
     render(
-      <AgentModelSheet
-        model={null}
-        effort={null}
-        onChooseModel={noop}
-        onChooseEffort={noop}
-        onClose={noop}
-      />,
+      <ConversationModel model={null} effort={null} onChooseModel={noop} onChooseEffort={noop} />,
     );
     await waitFor(() => expect(screen.getByText("GPT-OSS 120B")).toBeInTheDocument());
 
@@ -103,19 +90,17 @@ describe("AgentModelSheet", () => {
     expect(def).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("sets a reasoning level on the DEFAULT route without a model and without closing", async () => {
+  it("sets a reasoning level on the DEFAULT route without a model", async () => {
     // The bug this fixes: on Automatic (model === null) a reasoning tap used to be
     // dropped. Now it persists via onChooseEffort, independent of any model pick.
     const onChooseModel = vi.fn();
     const onChooseEffort = vi.fn();
-    const onClose = vi.fn();
     render(
-      <AgentModelSheet
+      <ConversationModel
         model={null}
         effort={null}
         onChooseModel={onChooseModel}
         onChooseEffort={onChooseEffort}
-        onClose={onClose}
       />,
     );
     await waitFor(() => expect(screen.getByText("GPT-OSS 120B")).toBeInTheDocument());
@@ -123,18 +108,16 @@ describe("AgentModelSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "High" }));
     expect(onChooseEffort).toHaveBeenCalledWith("high");
     expect(onChooseModel).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("reflects the active effort and clears it via the (default) pill", async () => {
     const onChooseEffort = vi.fn();
     render(
-      <AgentModelSheet
+      <ConversationModel
         model={null}
         effort="high"
         onChooseModel={noop}
         onChooseEffort={onChooseEffort}
-        onClose={noop}
       />,
     );
     await waitFor(() => expect(screen.getByText("GPT-OSS 120B")).toBeInTheDocument());
@@ -183,13 +166,7 @@ describe("AgentModelSheet", () => {
     async function markedPill(settings: unknown) {
       vi.mocked(api.getLlmSettings).mockResolvedValueOnce(settings as never);
       render(
-        <AgentModelSheet
-          model={null}
-          effort={null}
-          onChooseModel={noop}
-          onChooseEffort={noop}
-          onClose={noop}
-        />,
+        <ConversationModel model={null} effort={null} onChooseModel={noop} onChooseEffort={noop} />,
       );
       await waitFor(() => expect(screen.getByText("GPT-OSS 120B")).toBeInTheDocument());
       return screen.getByRole("button", { name: /\(default\)/ });
@@ -226,13 +203,7 @@ describe("AgentModelSheet", () => {
       settings.engine_efforts.gufo.levels = ["none", "low", "medium"];
       vi.mocked(api.getLlmSettings).mockResolvedValueOnce(settings as never);
       render(
-        <AgentModelSheet
-          model={null}
-          effort="high"
-          onChooseModel={noop}
-          onChooseEffort={noop}
-          onClose={noop}
-        />,
+        <ConversationModel model={null} effort="high" onChooseModel={noop} onChooseEffort={noop} />,
       );
       await waitFor(() => expect(screen.getByText("GPT-OSS 120B")).toBeInTheDocument());
       expect(screen.getByRole("button", { name: "High" })).toHaveAttribute("aria-pressed", "true");

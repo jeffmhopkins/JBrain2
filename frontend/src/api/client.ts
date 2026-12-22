@@ -2297,7 +2297,7 @@ export interface LocalModelInfo {
   loaded: boolean;
   supports_vision: boolean;
   supports_tools: boolean;
-  /** Honors a reasoning level — the agent-model sheet shows its per-conversation
+  /** Honors a reasoning level — the chat panel's Settings shows its per-conversation
    * effort control only for these (mirrors the provider-level flag). */
   supports_reasoning: boolean;
   tiers: string[];
@@ -3584,6 +3584,15 @@ export interface Task {
   /** A run of this task is in flight on the box right now (scheduled or Run now) — what
    * shows the card's Stop. `latest_run` never says so: it only holds finished runs. */
   running: boolean;
+  /** What its runs may do without a card, and which tool groups are off (jerv only). */
+  allowances?: TaskAllowances;
+}
+
+/** A task's "without asking" and tool switches. Each allowance lasts 30 minutes from a run's
+ * start, in that run's own chat only; the box refuses unknown keys and groups. */
+export interface TaskAllowances {
+  cast_tvs: string[];
+  tools_off: ("web" | "cast" | "chats" | "making" | "reminders" | "radio" | "pc" | "helpers")[];
 }
 
 /** The create/replace payload — the spec the editor authors (server computes the rest). */
@@ -3609,6 +3618,7 @@ export interface TaskInput {
   command_from: string | null;
   command_until: string | null;
   command_once: boolean;
+  allowances?: TaskAllowances;
 }
 
 /** A freshly generated command key, returned exactly once by a rotate. The box keeps
