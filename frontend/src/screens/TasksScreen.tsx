@@ -597,7 +597,16 @@ function draftToInput(d: Draft): TaskInput {
 
 type EditorSheet = "agent" | "schedule" | "allowed" | "tools" | "after";
 
-type ToolGroup = "web" | "cast" | "chats" | "making" | "reminders" | "radio" | "pc" | "helpers";
+type ToolGroup =
+  | "web"
+  | "cast"
+  | "chats"
+  | "making"
+  | "reminders"
+  | "radio"
+  | "pc"
+  | "cameras"
+  | "helpers";
 
 /** jerv's tool groups a task can switch off; the box owns which tools each one holds. */
 const TOOL_GROUPS: { id: ToolGroup; title: string; desc?: string }[] = [
@@ -612,6 +621,7 @@ const TOOL_GROUPS: { id: ToolGroup; title: string; desc?: string }[] = [
   { id: "reminders", title: "Reminders on my phone" },
   { id: "radio", title: "Radio" },
   { id: "pc", title: "My PC" },
+  { id: "cameras", title: "Cameras", desc: "Looking through and turning the home cameras." },
   { id: "helpers", title: "Helpers", desc: "Sub-agents jerv starts for a big job." },
 ];
 

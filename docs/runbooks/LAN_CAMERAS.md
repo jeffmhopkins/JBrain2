@@ -1,0 +1,40 @@
+# LAN cameras — letting jerv look through the house's pan/tilt cameras
+
+> **Status:** Living · **Last verified:** 2026-12-22
+
+jerv can take a still from, and turn, a pan/tilt camera on the house network: a Wyze Cam Pan
+v3 flashed with Thingino, which talks to nothing outside the house. Plan:
+`../plans/LAN_CAMERAS_PLAN.md`.
+
+## Adding a camera (in the PWA)
+
+1. Flash the camera with Thingino and join it to the house Wi-Fi (the camera's own setup).
+   Give it a fixed address in the router, so it keeps the same IP.
+2. In the PWA, open **Settings → Devices → Cameras** and tap **Add a camera**.
+3. Fill in a **name** jerv will call it by ("Porch"), its **address** (the IP, like
+   `192.168.1.40`; a hostname is refused), and the **user** and **password** of its web page.
+4. Tap **Test**. A still and *Got a still and the position* means it works; otherwise the
+   card says what the camera answered (a wrong password, no answer, no motors).
+5. Tap **Save**. jerv can use it in the next message; no restart.
+
+To change a camera, tap **Edit**; leave the password blank to keep the saved one. **Remove**
+asks once more before it deletes the camera.
+
+## Using it
+
+Ask jerv: "what does the porch camera see?", "pan the garage camera left a bit", "point it
+at the gate and show me". jerv moves a camera without asking first: a move only changes
+where it looks. A scheduled task gets the cameras only while its **Cameras** tool group is on.
+
+## When it doesn't work
+
+- **"No cameras are set up yet"**: add one as above.
+- **"refused the user name or password"** or **"keeps asking to log in"**: re-enter the
+  password under **Edit** and Test.
+- **"did not answer"**: the camera is off, off the Wi-Fi, or at another address now. Check
+  its address in the router.
+- **Moves go the wrong way, or the position reads oddly**: the driver was written before a
+  real Pan v3 was tried (plan wave W2). Tell jerv's builder what happened; the fix is one
+  file, `backend/src/jbrain/cameras/thingino.py`.
+
+The password is kept on the box and never shown again, not even to the debug console.

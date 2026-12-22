@@ -302,6 +302,11 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # A picture on one of the house's TVs (agent/casttools.py). `web`-gated for the gate:
         # each cast waits on the owner's card unless he allowed that TV for the chat.
         "cast_to_tv",
+        # The owner's pan/tilt cameras on the house network (agent/cameratools.py): a still,
+        # and a move. `web`-gated; a move runs uncarded because it only changes where the lens
+        # points and the next move undoes it (LAN_CAMERAS_PLAN.md).
+        "camera_look",
+        "camera_move",
         # Per-conversation plans as tasks (JERV_PLANS_AND_TASKS_PLAN.md P1): `plan` writes the
         # whole task list (sub-tasks, statuses, one-line results), `update_task` moves one task
         # (status, a progress line, new sub-tasks) and with a `note` appends its findings, and
@@ -357,6 +362,8 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "ask_back",
         # A new version of a document another chat lent this one to edit, offered only then.
         "edit_linked",
+        # What this chat already has, handed back with the reply, on the turn reading a message.
+        "link_back",
     }
 )
 

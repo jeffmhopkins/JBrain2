@@ -169,6 +169,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "panel_notify",
             # A picture on one of the house's TVs, on the owner's card (agent/casttools.py).
             "cast_to_tv",
+            "camera_look",
+            "camera_move",
             "plan",
             "update_task",
             "save_report",
@@ -198,6 +200,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             # A question to him about such a message; ON_REQUEST, on the runner's reading turn.
             "ask_back",
             "edit_linked",
+            "link_back",
         }
     )
     assert jerv.reads_knowledge_base is False

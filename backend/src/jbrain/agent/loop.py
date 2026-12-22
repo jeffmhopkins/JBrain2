@@ -20,7 +20,7 @@ from typing import Any, Protocol
 
 import structlog
 
-from jbrain.agent.chat_message_pass import ASK_BACK, AskBackPass, ChatMessagePass
+from jbrain.agent.chat_message_pass import ASK_BACK, LINK_BACK, AskBackPass, ChatMessagePass
 from jbrain.agent.chat_search_pass import ChatSearchPass, mentions_past_chats
 from jbrain.agent.contracts import (
     ChatEvent,
@@ -1153,10 +1153,10 @@ class AgentLoop:
         self._chat_message = granted
 
     def allow_ask_back(self, granted: AskBackPass | None) -> None:
-        """This turn's pass for `ask_back`, which a pass also offers."""
+        """This turn's pass for `ask_back` and `link_back`, which a pass also offers."""
         self._ask_back = granted
         if granted is not None:
-            self._revealed |= {ASK_BACK}
+            self._revealed |= {ASK_BACK, LINK_BACK}
 
     def _asked_by_note(self, notes: Sequence[OwnerNote], tool_ctx: ToolContext) -> bool:
         """Whether these mid-turn messages let this turn ask to search past chats, which it

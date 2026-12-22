@@ -24,7 +24,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
-import ipaddress
 import ssl
 import time
 from collections.abc import Awaitable, Callable
@@ -36,6 +35,7 @@ import structlog
 from fastapi import HTTPException
 
 from jbrain.db.session import SessionContext
+from jbrain.lan import lan_address
 from jbrain.settings_store import JSTREAM_PAIRING_KEY, SqlSettingsStore
 from jbrain.web.mcp_client import McpHttpClient
 
@@ -377,29 +377,3 @@ def clean_name(raw: str) -> str:
     network, so whoever answered the query chose it."""
     printable = "".join(c for c in raw if c.isprintable())
     return " ".join(printable.split())[:MAX_NAME_CHARS]
-
-
-def lan_address(host: str) -> bool:
-    """Whether `host` is an address a JStream on the house network could have: a private
-    or link-local IP literal, never loopback or unspecified. A forged answer could
-    otherwise point the api's TLS connection at a service inside the box."""
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        # `::ffff:172.18.0.2` reaches what `172.18.0.2` does, so it is judged as that.
-        address = address.ipv4_mapped
-    if address in _THIS_NETWORK:
-        return False
-    if address.is_loopback or address.is_unspecified or address.is_multicast:
-        return False
-    if any(address in net for net in _DOCKER_POOLS):
-        return False
-    return address.is_private or address.is_link_local
-
-
-_THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")
-# Docker's default bridge pools on the box (172.17-31.x.x): the api's own neighbors (db,
-# the model servers) live there, and a house network almost never does.
-_DOCKER_POOLS = tuple(ipaddress.ip_network(f"172.{second}.0.0/16") for second in range(17, 32))

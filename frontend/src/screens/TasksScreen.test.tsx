@@ -404,7 +404,7 @@ describe("TasksScreen", () => {
     openRow("Tools");
     fireEvent.click(screen.getByRole("switch", { name: "Radio" }));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(screen.getByRole("button", { name: /^Tools/ })).toHaveTextContent("7 of 8 groups");
+    expect(screen.getByRole("button", { name: /^Tools/ })).toHaveTextContent("8 of 9 groups");
 
     fireEvent.click(screen.getByText("Save changes"));
     await waitFor(() => expect(replace).toHaveBeenCalled());

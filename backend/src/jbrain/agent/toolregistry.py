@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from jbrain.agent.chat_message_pass import ASK_BACK, EDIT_LINKED
+from jbrain.agent.chat_message_pass import ASK_BACK, EDIT_LINKED, LINK_BACK
 from jbrain.agent.contracts import PermissionClass, ToolSpec
 from jbrain.agent.toolfile import ToolFile, load_tool
 from jbrain.llm import LlmTool
@@ -104,9 +104,11 @@ NEVER_DEFAULT: frozenset[str] = frozenset(
 # phrasings. Too many ways of asking missed it, and a chat that began without them went on denying
 # them once offered (owner, 2026-12-22). They are in every jerv turn now; the turn's pass
 # (`ToolContext.chat_search`, `.chat_message`), not the offer, decides what they may do. `ask_back`
-# only on a turn reading another chat's message.
+# and `link_back` only on a turn reading another chat's message.
 # `edit_linked` only in a chat another chat lent a document to edit.
-ON_REQUEST: frozenset[str] = frozenset({"jstream", "jcontrol", "desktop", ASK_BACK, EDIT_LINKED})
+ON_REQUEST: frozenset[str] = frozenset(
+    {"jstream", "jcontrol", "desktop", ASK_BACK, EDIT_LINKED, LINK_BACK}
+)
 # Tools whose result is a clip for the model to watch: offered only on a loop told its route
 # takes video, or watches a span as pictures (`AgentLoop.see_tool_videos`), since anywhere else
 # they could only refuse.

@@ -1,23 +1,29 @@
 """What one turn may do about messaging another chat, and the words that let it
 (docs/archive/CROSS_CHAT_MESSAGES_PLAN.md, "Gate 1").
 
-Only `/chat` makes a pass, from the message the owner sent; every other loop, a turn a message
-from another chat started included, leaves `ToolContext.chat_message` at None and `message_chat`
-does nothing. Imports nothing from the loop, which uses it.
+Only `/chat` makes a pass, on a message the owner sent or his Allow for a past-chat search; every
+other loop, a turn a message from another chat started included, leaves `ToolContext.chat_message`
+at None and `message_chat` does nothing. Imports nothing from the loop, which uses it.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from jbrain.agent.chat_search_pass import wanted_at
+
+if TYPE_CHECKING:
+    from jbrain.agent.chat_relays import ItemIn
 
 MESSAGE_CHAT = "message_chat"
 ASK_BACK = "ask_back"
 # A new version of a document another chat lent this one to edit (X5b).
 EDIT_LINKED = "edit_linked"
+# Something this chat already has, handed back with the reply to the chat that asked.
+LINK_BACK = "link_back"
 # What one turn may send in all, card or grant, so a page jerv read can't fan a turn out.
 MAX_SENDS_PER_TURN = 2
 
@@ -44,6 +50,8 @@ class AskBackPass:
     relay_id: str
     run_id: str  # the run reading it, which the database holds the question to
     asked: bool = False
+    # What `link_back` named, linked to the chat that asked with the reply.
+    back: list[ItemIn] = field(default_factory=list)
 
 
 # Read only to let a standing OK skip the card, so it stays strict: a miss costs a tap, while

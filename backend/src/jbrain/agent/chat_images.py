@@ -105,6 +105,8 @@ PROVENANCE_JSTREAM = "jstream"
 PROVENANCE_JCONTROL = "jcontrol"
 # A screenshot of Jerv's own desktop browser (agent/desktoptools.py).
 PROVENANCE_DESKTOP = "desktop"
+# A still from one of the owner's LAN cameras (agent/cameratools.py).
+PROVENANCE_CAMERA = "camera"
 
 # Room for a thinking vision model's locate pass. At the adapter default (4096) Qwen4 asked
 # for boxes around ~20 ornaments on a tree spent the whole budget thinking (11k chars of

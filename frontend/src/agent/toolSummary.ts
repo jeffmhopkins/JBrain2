@@ -110,6 +110,7 @@ const STEP_LABELS: Record<string, string> = {
   message_chat: "Messaged another chat",
   ask_back: "Asked about another chat's message",
   edit_linked: "Edited another chat's document",
+  link_back: "Shared something back with another chat",
   news: "Checked the news",
   news_search: "Searched the news",
   news_feed: "Read a news feed",
@@ -202,6 +203,8 @@ const STEP_LABELS: Record<string, string> = {
   query_server_metrics: "Checked server metrics",
   panel_notify: "Posted to your panel",
   cast_to_tv: "Cast to a TV",
+  camera_look: "Looked through a camera",
+  camera_move: "Moved a camera",
   // Weather
   weather: "Checked the weather",
   weather_history: "Checked past weather",
@@ -609,6 +612,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   message_chat: ["message"],
   ask_back: ["question"],
   edit_linked: ["title"],
+  link_back: ["items"],
   news: ["query", "category"],
   news_search: ["query"],
   // A helper's crew talk: who it went to, then what was said.
@@ -720,6 +724,8 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   query_server_metrics: ["range"],
   panel_notify: ["title"],
   cast_to_tv: ["tv"],
+  camera_look: ["camera"],
+  camera_move: ["camera", "action", "direction"],
   weather: ["location", "when"],
   weather_history: ["location", "start_date"],
   hurricane: ["location"],

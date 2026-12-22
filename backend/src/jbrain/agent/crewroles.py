@@ -39,6 +39,7 @@ _REACHES_THE_OWNER = frozenset(
     {
         "cast_to_tv",
         "panel_notify",
+        "camera_move",
         "reminder",
         "pronunciation",
         "browse",
@@ -49,6 +50,7 @@ _REACHES_THE_OWNER = frozenset(
         "message_chat",
         "ask_back",
         "edit_linked",
+        "link_back",
     }
 )
 # Reads of the owner's data, the box, or media a child has no business opening.
@@ -64,6 +66,7 @@ _OWNER_READS = frozenset(
         "analyze_stream",
         "read_video",
         "grab_frame",
+        "camera_look",
         "external_video",
         "research_report",
         "news_briefing",

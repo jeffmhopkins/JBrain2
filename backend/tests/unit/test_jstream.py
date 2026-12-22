@@ -923,7 +923,9 @@ async def test_a_dropped_answer_is_not_retried_and_says_it_may_have_run() -> Non
     assert "may have run" in out and moved == []
 
 
-@pytest.mark.parametrize("host", ["::ffff:172.18.0.2", "::ffff:127.0.0.1", "0.1.2.3"])
+@pytest.mark.parametrize(
+    "host", ["::ffff:172.18.0.2", "::ffff:127.0.0.1", "0.1.2.3", "169.254.169.254"]
+)
 def test_lan_address_sees_through_mapped_and_this_network_addresses(host: str) -> None:
     from jbrain.jstream.link import lan_address
 

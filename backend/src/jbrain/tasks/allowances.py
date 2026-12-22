@@ -58,7 +58,7 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
         }
     ),
     "cast": frozenset({"cast_to_tv", "panel_notify"}),
-    "chats": frozenset({"search_chats", "message_chat", "ask_back", "edit_linked"}),
+    "chats": frozenset({"search_chats", "message_chat", "ask_back", "edit_linked", "link_back"}),
     "making": frozenset(
         {
             "generate_image",
@@ -84,6 +84,8 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
     "reminders": frozenset({"reminder"}),
     "radio": frozenset({"radio", "aprs_recent"}),
     "pc": frozenset({"jcontrol", "desktop", "desk_handoff", "desk_share"}),
+    # The owner's LAN cameras look into the house, so a task gets them only while switched on.
+    "cameras": frozenset({"camera_look", "camera_move"}),
     "helpers": frozenset(
         {"spawn_subagent", "wait_subagents", "check_helpers", "message_helper", "stop_helper"}
     ),
