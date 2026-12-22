@@ -49,8 +49,8 @@ the asking chat pays to re-learn all of it.
 
 The same eligibility as search, both ways, so nothing crosses a firewall:
 
-- Both chats are jerv root chats (`agent = 'jerv'`, `depth = 0`, no parent), with an app or panel
-  `origin`, scopes within `{general}` and no subject (`session.search_eligible`).
+- Both chats are jerv root chats (`agent = 'jerv'`, `depth = 0`, no parent), with an `origin` of `pwa` or
+  `panel`, scopes within `{general}` and no subject (`session.search_eligible`).
 - The target is `searchable` (*Future chats can search this one*). A chat the owner barred from
   search is barred from messages too.
 - Neither chat has a live public link. A link shows every later turn, so the message or the reply
@@ -59,8 +59,21 @@ The same eligibility as search, both ways, so nothing crosses a firewall:
   the way it is while a search runs.
 - Not itself, and not a chat that is in a relay as the asked side (one hop, §6).
 
-A wider rule (a health chat asking a health chat) is a later decision; the policy is written so
-widening it is a change to the eligibility function and its test, not to the routes.
+**The database enforces it, not Python alone** (non-negotiable 3), the way search does
+(`chat_search_ask_check` and the `chat_search` context, migration `0337_chat_search`):
+
+- A `chat_relay_check` trigger (`SECURITY DEFINER`, since it reads `agent_sessions`) refuses a
+  `chat_relays` row whose two chats fail the rule. A policy would recurse; a trigger does not.
+- The rule is checked again **at delivery and when the reply is stored**, under the same session
+  row locks, so a chat re-scoped past `general`, made unsearchable or given a link while a
+  message is in flight fails the relay (`failed`, the card says why) instead of carrying
+  anything across.
+- Delivery and the reply are written under a pinned `chat_relay` context (non-owner, empty
+  scopes, `principal_id` the relay's id) whose SELECT policies admit only the two chats of its
+  relay while they pass the rule, so a bug in the route can't read or write a third chat.
+
+A wider rule (a health chat asking a health chat) is a later decision; widening it is a change
+to the rule, its trigger and their tests, not to the routes.
 
 ## 4. The gates
 
@@ -85,7 +98,12 @@ idea: one prompt line has it offer ("I could ask that chat") and wait for the ow
 
 A grant is per pair (this chat → that chat), so allowing the launch-card chat does not let jerv
 message any other chat unasked. Stop is on the receipt and in the Chat tab beside the search
-grant.
+grant. Every grant from or to a chat ends when that chat gets a public link (`mint_share`
+already ends search grants there, `chat_shares.end_grants`) or is made unsearchable.
+
+**A relayed word never earns a send.** The moment a turn reads a relay note or a reply at a tool
+step (§5), its `chat_message` pass is gone for the rest of the run, even under a grant, so text
+from another chat can't make jerv send anything. And a turn sends at most 2 messages in all.
 
 **Where no pass is ever given:** plan steps, reminders, scheduled tasks, helpers and builders,
 debug-console turns, any card's outcome turn, and every turn the relay itself starts (§5, §6).
@@ -108,7 +126,9 @@ cards their state after a reload or on another device.
 **Into the other chat.** On an answer that sends:
 
 - **It is idle:** the server starts a turn there, a fourth server-composed shape beside
-  `proposal_outcome`, `deferred_outcome` and `chat_search_ask` (`ChatRequest.chat_relay`):
+  `proposal_outcome`, `deferred_outcome` and `chat_search_ask` (`ChatRequest.chat_relay`, added everywhere the other three are read: `owner_authored`
+(`api/agent.py`) and the outcome branches that skip the plan reset and compose the model's
+text):
   `owner_authored` false, the text written by the server from the stored row, and stored as a
   `relay` turn the app renders as the violet bubble. It runs headless through the live-turn
   broker (`agent/live_turn.py`), as a plan continuation does, so opening the chat attaches to it.
@@ -127,7 +147,9 @@ card says "waiting on you in that chat", with a link.
 **Back to the asking chat.** When the reading turn ends, its final text and the artifacts it made
 are stored on the row (`replied`), and the asking chat gets a server-started `relay_reply` turn,
 delivered the same two ways (idle: a new turn; busy: at its next tool step). Jerv sums it up
-there. The artifacts stay where they were made; the asking chat's shelf shows them as references
+there. The reply is the other chat's words, never the owner's, on both paths: it carries the same
+non-owner header, `defang_owner_marker` runs over it (it may quote a web page), and replay renders
+stored `relay` and `relay_reply` turns as information, never as `user` rows in the owner's voice. The artifacts stay where they were made; the asking chat's shelf shows them as references
 (the builder desk's handoff shape, `plans/BUILDER_AGENTS_PLAN.md` §4.3), not copies. A reading
 turn that fails or says nothing marks the row `failed`, and the card says so with **Open that
 chat**.
@@ -138,7 +160,8 @@ chat**.
 
 - A turn started by, or holding, a relay is offered neither `message_chat` nor any pass, and
   `chat_relays` refuses a row whose `from_session_id` is the asked side of a live relay (a
-  trigger, since a policy that reads relays from relays would recurse).
+  trigger, since a policy that reads relays from relays would recurse). The same trigger refuses
+  a new relay from B to A while A → B is live, so two chats can't ping-pong.
 - The asked chat may ask a question back with `ask_back(question, options)`: a row with
   `parent_relay_id`, shown in the **asking** chat as a question card, answered by the owner there,
   and delivered back the same way as §5. At most 3 per relay. Answering it is the owner's word,
