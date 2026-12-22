@@ -1,6 +1,6 @@
 # Jerv helpers — up to four streams in a chat turn
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** H1✅ H2✅ C1✅ P1✅ H3◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** H1✅ H2✅ C1✅ P1✅ H3◻️
 
 The owner asked on 2026-12-19 to allow sub-agents again, cleanly: "I want to be able to run 4
 concurrent streams if it would be useful from within a chat from jerv coordinator", then "4
@@ -11,7 +11,8 @@ and `wait_subagents` reads what they found. At most three helpers run at a time,
 never more than four streams.
 
 Builders, a second kind of child that makes files and artifacts beside these helpers, and the
-desk the crew passes files on, are planned in `plans/BUILDER_AGENTS_PLAN.md`.
+desk the crew passes files on, shipped in `archive/BUILDER_AGENTS_PLAN.md`; its B5 numbers on the
+box are the first H3 reads.
 
 Paths below are relative to `docs/`.
 
