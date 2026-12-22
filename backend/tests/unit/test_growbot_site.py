@@ -169,7 +169,8 @@ def test_the_pixel_eyes_give_way_only_while_the_new_face_is_on() -> None:
     assert "var _gbF=window.gbFace&&window.gbFace.on()?window.gbFace:null;" in creature
     assert "if(!_gbF) for(side=-1;side<=1;side+=2)" in creature
     assert "if(dreaming&&!_gbF){" in creature
-    assert "if(_gbF) _gbF.draw(cx,W,H,{" in creature
+    # Not on a frame the dream stage painted (apply.py DREAM_ART_PATCHES).
+    assert "if(_gbF&&!_gbDsP) _gbF.draw(cx,W,H,{" in creature
     face = (_SITE / "growbot-face.js").read_text(encoding="utf-8")
     assert re.search(r'var DEFAULT = "(ostrich|robot|lantern|ember)";', face)
     assert 'face !== "pixel" && !broken' in face
@@ -770,6 +771,33 @@ def test_the_brain_reset_and_its_undo_go_through_the_box() -> None:
     assert "put(KEY, JSON.stringify(r.json.soul));" in shim
 
 
+def test_dream_pictures_are_painted_on_the_box() -> None:
+    """Upstream's stage asks growbot.dev on the user's credits; on the box it asks the box
+    whenever the box paints and the creature's row is On, keeps the picture with the persona,
+    and a "not now" from the box never trips upstream's breaker."""
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    for fn in ("_dsDev", "_dsPixShow", "_dsPic"):
+        start = page.index(f"function {fn}(){{ try{{ ")
+        assert page[start : start + 60].count("if(window.__gbBox) return ") == 1, fn
+    assert 'localStorage.getItem("gb_dreampix")!=="0")?"box":""' in page
+    assert "var _gbBoxLand=_gbCannedGo;" in page
+    assert page.index("var _gbBoxLand=_gbCannedGo;") < page.index(
+        "gbDreamCall(", page.index("var _gbBoxLand=_gbCannedGo;")
+    )
+    assert "&&!_gbBoxLand&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang)" in page
+    assert "window.gbBoxKeepDreamPic(ld.t,src)" in page
+    assert "p=window.__gbBox?(window.__gbDreamPic||null)" in page
+    assert "if(_gbF&&!_gbDsP) _gbF.draw(" in page
+    stage = (_SITE / "v3" / "dream-stage.js").read_text(encoding="utf-8")
+    assert "else if (rec.hs !== 503) n = Math.min(999, n + 1);" in stage
+    prompts = (_SITE / "v3" / "prompts.js").read_text(encoding="utf-8")
+    assert 'DREAM_SCENE_FIELD + "," + DREAM_PICTURE_FIELD' in prompts
+    shim = (_SITE / "growbot-box.js").read_text(encoding="utf-8")
+    for fn in ("gbBoxKeepDreamPic", "gbBoxDreamWarm"):
+        assert f"window.{fn} = function" in shim, fn
+    assert 'put("gb_dafleet", "1")' in shim and "dreamPic(pulled.json.picture);" in shim
+
+
 def test_the_store_help_and_attribution_rows_are_gone() -> None:
     """Upstream's ways off the box that carry no URL of their own once patched: the pack
     checkout, the kit sheet, the help sheet's move, Discord and email rows, the ad tag."""
@@ -883,7 +911,9 @@ def test_the_creature_page_starts_on_the_boxs_soul() -> None:
     # names it for the box to check too.
     assert "m.persona === persona" in sync
     soul_only = sync[: sync.index("/* A persona's settings live on the box too")]
-    assert soul_only.count("JSON.stringify({ persona: ") == 2
+    # The two soul pushes, and the dream picture kept with the persona.
+    assert soul_only.count("JSON.stringify({ persona: ") == 3
+    assert "JSON.stringify({ persona: loaded, ld: ld, png: src })" in soul_only
     # The phone's own (G2) creature is set aside while a persona has the key.
     assert 'OWN = "gb_phone_soul"' in sync and "put(OWN, mine)" in sync
 

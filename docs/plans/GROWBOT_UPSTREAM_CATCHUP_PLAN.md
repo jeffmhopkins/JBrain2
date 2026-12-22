@@ -1,6 +1,6 @@
 # GrowBot upstream catch-up and dream pictures
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1✅ U2🟡 U3◻️ U4◻️ U5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1✅ U2✅ U3◻️ U4◻️ U5◻️
 
 The owner asked on 2026-12-21: *"maybe it's time to look at the grow page again. Like the actual
 official web page web app. Because I think they added a thing to allow dreams to have images"*,
@@ -407,7 +407,25 @@ columns' delete, reset and duplicate behaviour.
 - A picture for an older dream than the kept one is answered `kept: false` and changes nothing.
 - Kid talk is every creature whose `gb_talk` isn't `grownup`, as upstream's own `gbTalkGrown`
   reads it.
-- The page, the sidecar and the Dave sim are U2b.
+
+**As built, the page's half (U2b, 2026-12-22).**
+- The page patches are `apply.py` `DREAM_ART_PATCHES`; `growbot-box.js` writes `gb_dafleet`
+  from the persona state's `da`, fills `window.__gbDreamPic`, and adds `gbBoxKeepDreamPic` and
+  `gbBoxDreamWarm` (which reads `gb_dpmiss` for today's limits itself).
+- The sidecar forwards only the stage's words (beats, picture, narration, scene, aspect), so no
+  header or other field of the stage's request reaches the api. It doesn't ask `soul/state` first:
+  the api checks the holder on every paint (U2a), and the sidecar passes its 409 `moved` and 404
+  `gone` on.
+- One paint executor so far, of one worker. U3 adds the box's own beside it. The budget is taken
+  when that worker picks the call up, and a paint queued past its whole budget is `slow` without
+  reaching the api.
+- The Dave sim's box paints only when a run sets `paints`, since a staged dream changes how the
+  landing plays and the stock runs are timed on the plain one. `paint_refusal` and
+  `paint_delay_s` give a refusal or a slow painter on cue.
+- Checked in headless Chromium against the sim's box (no body): the page loaded the stage from the
+  box's `da`, warmed the painter as the dream call went out, asked for the told dream's pictures
+  and kept the picture on the box. The exit's sim scenarios, which need the sim body, are run with
+  U4 on the box.
 
 ### U3 — Pictures for the dreams the box dreams
 

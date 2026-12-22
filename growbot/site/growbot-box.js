@@ -212,6 +212,12 @@
     return { status: r.status, json: json };
   }
 
+  function dreamPic(p) {
+    if (p && typeof p.ld === "number" && typeof p.png === "string") {
+      window.__gbDreamPic = { ld: p.ld, src: p.png };
+    }
+  }
+
   function localSoul() {
     try { return JSON.parse(store.getItem(KEY) || "null"); } catch (e) { return null; }
   }
@@ -297,7 +303,14 @@
     var b = ev && ev.detail && ev.detail.brain;
     if (typeof b === "boolean") window.__gbBoxBrain = b;
   });
+  // Whether the box paints this creature's dreams (`da`): upstream's stage loads at boot only when
+  // gb_dafleet says so, and this runs before its loader. A G2 session never paints.
+  if (state.status === 200 && state.json && typeof state.json.da === "number") {
+    if (state.json.da === 1) put("gb_dafleet", "1");
+    else { try { store.removeItem("gb_dafleet"); } catch (e) {} }
+  }
   if (state.status === 204) {
+    try { store.removeItem("gb_dafleet"); } catch (e) {}
     window.__gbBoxSoul = { g2: true };
     // A G2 session: the phone's own creature comes back if a persona had the key (or one
     // was set aside and the key since dropped).
@@ -346,6 +359,7 @@
       setMeta({ persona: pulled.json.persona, version: pulled.json.version, dirty: false });
       wearing = pulled.json.wearing || "";
       if (typeof pulled.json.undo_s === "number") undoS = pulled.json.undo_s;
+      dreamPic(pulled.json.picture);
     } else if (!meta().persona) {
       // Nothing from the box and nothing of a persona here: the creature runs as it is.
       return;
@@ -432,6 +446,31 @@
     });
   }
   if (meta().dirty) timer = setTimeout(push, PUSH_AFTER_MS);
+
+  // The newest dream picture: the box's, read by My thoughts (apply.py DREAM_ART_PATCHES). A boot
+  // that skipped the pull (a write was pending) asks for it on its own.
+  if (keep) {
+    fetch("/api/box/dreampic").then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { if (j && typeof j.ld === "number") dreamPic(j); }).catch(function () {});
+  }
+  window.gbBoxKeepDreamPic = function (ld, src) {
+    fetch("/api/box/dreampic", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ persona: loaded, ld: ld, png: src }),
+    }).catch(function () {});
+  };
+  // The painter loads while the dream is being written. Not while upstream's own breaker has
+  // paused pictures for the day (dream-stage.js PIX_MISS_MAX, PIX_CUT_MAX): no paint would follow.
+  window.gbBoxDreamWarm = function () {
+    var m = /^(\d{4}-\d\d-\d\d):(\d+):(\d+)$/.exec(String(store.getItem("gb_dpmiss") || ""));
+    if (m && m[1] === new Date().toISOString().slice(0, 10) && (+m[2] >= 3 || +m[3] >= 5)) return;
+    fetch("/api/dream-art", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ op: "warm" }),
+    }).catch(function () {});
+  };
 
   // 4b. Upstream's "reset his brain" and its undo (apply.py BRAIN_BOX_PATCHES): one call to the
   //     box, which checkpoints the soul and his pictures first. The undo is the box's to keep:
