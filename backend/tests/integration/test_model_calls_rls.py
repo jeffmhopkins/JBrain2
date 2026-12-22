@@ -201,8 +201,9 @@ async def test_a_group_shows_its_newest_preview_and_prune_drops_old_ones(
 ) -> None:
     """Migration 0354: a call keeps the opening of what it was asked, its group shows the
     newest one that has any, and the prune drops a preview no range on the page reaches."""
+    # One turn's calls, since a lone assistant call is a card of its own.
     for asked in ("First question", "Second question", ""):
-        with model_calls.about(preview=asked):
+        with model_calls.about(preview=asked, turn="run-asks"):
             async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
                 await asyncio.sleep(0.01)
         await _settled()
@@ -263,10 +264,10 @@ async def test_a_turns_peek_lists_its_calls_and_the_newest_words(
 
 async def _chat_turn(
     wired: async_sessionmaker,
-    scopes: str,
+    scopes: list[str],
     *,
     ref: str | None = None,
-    parent_scopes: str | None = None,
+    parent_scopes: list[str] | None = None,
 ) -> tuple[str, str]:
     """A chat reading `scopes` with one settled turn on record: its session and run ids.
 
@@ -293,7 +294,7 @@ async def _chat_turn(
             await s.execute(
                 text(
                     "INSERT INTO app.agent_sessions (id, principal_id, agent, domain_scopes)"
-                    " VALUES (CAST(:id AS uuid), :pid, 'jerv', CAST(:scopes AS text[]))"
+                    " VALUES (CAST(:id AS uuid), :pid, 'jerv', :scopes)"
                 ),
                 {"id": parent, "pid": owner.principal_id, "scopes": parent_scopes},
             )
@@ -301,7 +302,7 @@ async def _chat_turn(
             text(
                 "INSERT INTO app.agent_sessions"
                 " (id, principal_id, agent, domain_scopes, parent_session_id, depth)"
-                " VALUES (CAST(:id AS uuid), :pid, 'jerv', CAST(:scopes AS text[]),"
+                " VALUES (CAST(:id AS uuid), :pid, 'jerv', :scopes,"
                 " CAST(:parent AS uuid), :depth)"
             ),
             {
@@ -346,7 +347,7 @@ async def _chat_turn(
 async def test_a_settled_turns_peek_reads_its_rounds_from_the_transcript(
     wired: async_sessionmaker,
 ) -> None:
-    _, run = await _chat_turn(wired, "{general}")
+    _, run = await _chat_turn(wired, ["general"])
     found = await vitals_turns.peek(wired, OWNER, run)
     assert found is not None
     assert (found["asked"], found["source"], found["running"]) == (
@@ -367,7 +368,7 @@ async def test_a_settled_turns_peek_reads_its_rounds_from_the_transcript(
 
 async def test_a_firewalled_chats_peek_is_its_calls_alone(wired: async_sessionmaker) -> None:
     """Host telemetry holds no domain data: a chat reading health shows numbers, not words."""
-    _, run = await _chat_turn(wired, "{general,health}")
+    _, run = await _chat_turn(wired, ["general", "health"])
     found = await vitals_turns.peek(wired, OWNER, run)
     assert found is not None
     assert (found["asked"], found["source"], found["rounds"], found["answer"]) == (
@@ -384,14 +385,17 @@ async def test_a_firewalled_chats_peek_is_its_calls_alone(wired: async_sessionma
     ("scopes", "ref", "parent_scopes"),
     [
         # A task's calls name the task; its transcript's session is what it read.
-        ("{general,finance}", "task:7", None),
+        (["general", "finance"], "task:7", None),
         # A helper reads nothing firewalled, but its parent wrote its brief.
-        ("{}", None, "{general,location}"),
+        ([], None, ["general", "location"]),
     ],
     ids=["task", "helper"],
 )
 async def test_a_turn_firewalled_by_its_filed_or_parent_chat_peeks_as_calls(
-    wired: async_sessionmaker, scopes: str, ref: str | None, parent_scopes: str | None
+    wired: async_sessionmaker,
+    scopes: list[str],
+    ref: str | None,
+    parent_scopes: list[str] | None,
 ) -> None:
     _, run = await _chat_turn(wired, scopes, ref=ref, parent_scopes=parent_scopes)
     found = await vitals_turns.peek(wired, OWNER, run)
