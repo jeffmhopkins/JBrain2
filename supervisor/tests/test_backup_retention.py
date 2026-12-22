@@ -1,6 +1,6 @@
-"""backup.sh retention and the skip-unchanged blob tarball, run for real in a tmp dir.
+"""backup.sh retention and the differential blob store, run for real in a tmp dir.
 
-backup.sh keeps its pruning and fingerprint compare as POSIX functions and stops
+backup.sh keeps its pruning and store collection as POSIX functions and stops
 before touching docker when sourced with BACKUP_LIB_ONLY=1, so these drive the
 shipped code against fake files with a fixed "now" rather than a copy of it.
 restore.sh's tarball pick is lifted out of the script by its markers for the same
@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -145,31 +146,9 @@ def test_older_than_keep_days_goes(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
-def test_blobs_unchanged_compares_the_newest_tarballs_fingerprint(
-    tmp_path: Path,
-) -> None:
-    older, newest = "20261001-010000", "20261003-010000"
-    for s in (older, newest):
-        (tmp_path / f"blobs-{s}.tar.gz").touch()
-    (tmp_path / f"blobs-{older}.sha").write_text("same\n")
-    (tmp_path / f"blobs-{newest}.sha").write_text("abc\n")
-
-    same = _lib("blobs_unchanged_since . abc", tmp_path)
-    assert same.returncode == 0 and same.stdout.strip() == newest
-    # Only the NEWEST counts: matching an older one means the volume changed back,
-    # and the newest tarball is not what it holds.
-    assert _lib("blobs_unchanged_since . same", tmp_path).returncode == 1
-    # An empty fingerprint is a failed probe, which must always archive.
-    assert _lib("blobs_unchanged_since . ''", tmp_path).returncode == 1
-
-
-def test_a_tarball_without_a_fingerprint_never_reads_unchanged(tmp_path: Path) -> None:
-    (tmp_path / "blobs-20261003-010000.tar.gz").touch()
-    assert _lib("blobs_unchanged_since . abc", tmp_path).returncode == 1
-
-
 FAKE_DOCKER = r"""#!/bin/sh
 # Stands in for the docker CLI backup.sh calls; behaviour set by FAKE_* env vars.
+# The blob sync runs the REAL script backup.sh hands to `sh -c`, on FAKE_VOLUME.
 case "$1" in
   compose)
     [ -n "${FAKE_PGDUMP_FAIL:-}" ] && { printf 'partial'; exit 1; }
@@ -180,24 +159,16 @@ case "$1" in
     exit 0
     ;;
   run)
-    case "$*" in
-      *sha256sum*)
-        printf '%s  -\n' "${FAKE_FP:-}"
-        ;;
-      *"tar czf"*)
-        out=""
-        dest=""
-        for a in "$@"; do
-          case "$a" in
-            *:/out) out="${a%:/out}" ;;
-            /out/*) dest="${a#/out/}" ;;
-          esac
-        done
-        printf 'tar' > "$out/$dest"
-        [ -n "${FAKE_TAR_FAIL:-}" ] && exit 1
-        exit 0
-        ;;
-    esac
+    out=""
+    for a in "$@"; do
+      case "$a" in *:/out) out="${a%:/out}" ;; esac
+    done
+    while [ "$1" != "-c" ]; do shift; done
+    script="$2"
+    # -c SCRIPT -- /blobs /out STAMP
+    shift 5
+    [ -n "${FAKE_SYNC_FAIL:-}" ] && exit 1
+    sh -c "$script" -- "$FAKE_VOLUME" "$out" "$1"
     ;;
 esac
 """
@@ -228,66 +199,93 @@ def _finals(backups: Path) -> list[str]:
     return sorted(p.name for p in backups.iterdir() if not p.name.startswith("."))
 
 
-def test_a_backup_writes_dump_tarball_sha_and_sidecar_with_a_utc_stamp(
+def _volume(root: Path, files: dict[str, str]) -> Path:
+    vol = root / "volume"
+    for name, body in files.items():
+        f = vol / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(body)
+    return vol
+
+
+def _store(backups: Path) -> dict[str, str]:
+    store = backups / "blobstore"
+    return {
+        str(p.relative_to(store)): p.read_text()
+        for p in store.rglob("*")
+        if p.is_file()
+    }
+
+
+def test_a_backup_writes_dump_manifest_and_store_with_a_utc_stamp(
     tmp_path: Path,
 ) -> None:
+    vol = _volume(tmp_path, {"ab/cd/abcd1": "one", "ef/gh/efgh2": "two two"})
     before = datetime.now(UTC).replace(microsecond=0)
-    run = _backup(tmp_path, FAKE_FP="fp1")
+    run = _backup(tmp_path, FAKE_VOLUME=str(vol))
     assert run.returncode == 0, run.stderr
     backups = tmp_path / "backups"
     (dump,) = _names(backups, "jbrain-", ".dump")
     # The UTC clock, though the writer's TZ is New York.
     assert abs(_parse(dump) - before) < timedelta(minutes=1)
     assert _finals(backups) == [
-        f"blobs-{dump}.sha",
-        f"blobs-{dump}.tar.gz",
+        "blobs-" + dump + ".list",
+        "blobstore",
         f"jbrain-{dump}.blobs",
         f"jbrain-{dump}.dump",
     ]
-    assert (backups / f"jbrain-{dump}.blobs").read_text().strip() == dump
-    assert (backups / f"blobs-{dump}.sha").read_text().strip() == "fp1"
+    assert (backups / f"jbrain-{dump}.blobs").read_text().strip() == f"store:{dump}"
+    assert _store(backups) == {"ab/cd/abcd1": "one", "ef/gh/efgh2": "two two"}
+    listed = (backups / f"blobs-{dump}.list").read_text().splitlines()
+    assert [ln.split(" ", 2)[0::2] for ln in listed] == [
+        ["3", "./ab/cd/abcd1"],
+        ["7", "./ef/gh/efgh2"],
+    ]
+    assert "2 new or changed files copied" in run.stdout
     # No temp file outlives a successful run.
     assert [p.name for p in backups.iterdir() if p.name.startswith(".")] == []
 
 
-def test_unchanged_blobs_skip_the_tarball_and_the_sidecar_names_the_reused_one(
-    tmp_path: Path,
-) -> None:
-    backups = tmp_path / "backups"
-    backups.mkdir()
-    # Relative to the real clock: backup.sh prunes against `date`, so a fixed stamp
-    # ages out of KEEP_DAYS and gets pruned before the skip check sees it.
-    old = _stamp(datetime.now(UTC) - timedelta(days=3))
-    (backups / f"blobs-{old}.tar.gz").write_text("tar")
-    (backups / f"blobs-{old}.sha").write_text("fp1\n")
-
-    run = _backup(tmp_path, FAKE_FP="fp1")
-
+def test_the_next_backup_copies_only_what_is_new(tmp_path: Path) -> None:
+    vol = _volume(tmp_path, {"ab/cd/abcd1": "one"})
+    assert _backup(tmp_path, FAKE_VOLUME=str(vol)).returncode == 0
+    time.sleep(1.1)  # a fresh stamp for the second backup
+    _volume(tmp_path, {"ef/gh/efgh2": "two"})
+    run = _backup(tmp_path, FAKE_VOLUME=str(vol))
     assert run.returncode == 0, run.stderr
-    assert f"blobs unchanged since {old}, skipped" in run.stdout
-    (dump,) = _names(backups, "jbrain-", ".dump")
-    assert _names(backups, "blobs-", ".tar.gz") == {old}
-    assert (backups / f"jbrain-{dump}.blobs").read_text().strip() == old
-
-
-def test_a_changed_volume_or_a_failed_fingerprint_archives_again(
-    tmp_path: Path,
-) -> None:
+    assert "1 new or changed files copied" in run.stdout
     backups = tmp_path / "backups"
-    backups.mkdir()
-    old = _stamp(datetime.now(UTC) - timedelta(days=3))
-    (backups / f"blobs-{old}.tar.gz").write_text("tar")
-    empty_sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-    (backups / f"blobs-{old}.sha").write_text(f"{empty_sha}\n")
+    assert _store(backups) == {"ab/cd/abcd1": "one", "ef/gh/efgh2": "two"}
+    assert len(_names(backups, "blobs-", ".list")) == 2
 
-    # The hash of no input is a find that listed nothing: never "unchanged".
-    run = _backup(tmp_path, FAKE_FP=empty_sha)
-    assert run.returncode == 0, run.stderr
-    assert "skipped" not in run.stdout
-    assert len(_names(backups, "blobs-", ".tar.gz")) == 2
-    (new,) = _names(backups, "blobs-", ".tar.gz") - {old}
-    # And it is not recorded as a fingerprint either.
-    assert not (backups / f"blobs-{new}.sha").exists()
+
+def test_the_store_drops_what_no_kept_manifest_names(tmp_path: Path) -> None:
+    store = tmp_path / "blobstore" / "ab"
+    store.mkdir(parents=True)
+    (store / "kept").write_text("k")
+    (store / "gone").write_text("g")
+    dump = _stamp(NOW - timedelta(days=1))
+    (tmp_path / f"jbrain-{dump}.dump").touch()
+    (tmp_path / f"jbrain-{dump}.blobs").write_text(f"store:{dump}\n")
+    (tmp_path / f"blobs-{dump}.list").write_text("1 1 ./ab/kept\n")
+    old = _stamp(NOW - timedelta(days=20))
+    (tmp_path / f"jbrain-{old}.dump").touch()
+    (tmp_path / f"jbrain-{old}.blobs").write_text(f"store:{old}\n")
+    (tmp_path / f"blobs-{old}.list").write_text("1 1 ./ab/gone\n")
+
+    run = _prune(tmp_path)
+
+    assert _names(tmp_path, "blobs-", ".list") == {dump}
+    assert (store / "kept").exists() and not (store / "gone").exists()
+    assert "pruned 1 files from blobstore" in run.stdout
+
+
+def test_a_store_with_no_manifest_is_never_emptied(tmp_path: Path) -> None:
+    store = tmp_path / "blobstore" / "ab"
+    store.mkdir(parents=True)
+    (store / "x").write_text("x")
+    _prune(tmp_path)
+    assert (store / "x").exists()
 
 
 def test_a_backup_with_no_blob_volume_records_none(tmp_path: Path) -> None:
@@ -298,7 +296,7 @@ def test_a_backup_with_no_blob_volume_records_none(tmp_path: Path) -> None:
     assert (backups / f"jbrain-{dump}.blobs").read_text().strip() == "none"
 
 
-@pytest.mark.parametrize("failure", ["FAKE_PGDUMP_FAIL", "FAKE_TAR_FAIL"])
+@pytest.mark.parametrize("failure", ["FAKE_PGDUMP_FAIL", "FAKE_SYNC_FAIL"])
 def test_a_failed_step_leaves_no_final_named_file(tmp_path: Path, failure: str) -> None:
     backups = tmp_path / "backups"
     backups.mkdir()
@@ -307,8 +305,9 @@ def test_a_failed_step_leaves_no_final_named_file(tmp_path: Path, failure: str) 
     good = _stamp(datetime.now(UTC) - timedelta(days=3))
     (backups / f"jbrain-{good}.dump").write_text("good")
     (backups / f"jbrain-{good}.blobs").write_text("none\n")
+    vol = _volume(tmp_path, {"ab/cd/abcd1": "one"})
 
-    run = _backup(tmp_path, FAKE_FP="fp1", **{failure: "1"})
+    run = _backup(tmp_path, FAKE_VOLUME=str(vol), **{failure: "1"})
 
     assert run.returncode != 0
     assert _finals(backups) == [f"jbrain-{good}.blobs", f"jbrain-{good}.dump"]
@@ -336,10 +335,8 @@ def test_the_script_prunes_before_and_after_writing() -> None:
     dump = next(i for i, ln in enumerate(code) if "pg_dump" in ln)
     # Before: a full disk gets room for the dump. After: the new one is counted.
     assert len(prunes) == 2 and prunes[0] < dump < prunes[1]
-    # Busybox find in the alpine helper has no -printf; pipefail so a failed find is
-    # not hashed as an empty volume.
-    body = "\n".join(code)
-    assert "-printf" not in body and "set -o pipefail;" in body
+    # Busybox find in the alpine helper has no -printf.
+    assert "-printf" not in "\n".join(code)
 
 
 def test_prune_keeps_the_tarball_a_sidecar_names_and_drops_sidecars_with_dumps(
@@ -374,7 +371,11 @@ def _restore_pick(backups: Path, stamp: str) -> str:
     )
     assert match, "restore.sh lost its blob archive selection"
     run = subprocess.run(
-        ["bash", "-c", f'set -euo pipefail\n{match.group(0)}echo "${{BLOBS:-}}"'],
+        [
+            "bash",
+            "-c",
+            f'set -euo pipefail\n{match.group(0)}echo "${{BLOBS:-}}${{MANIFEST:-}}"',
+        ],
         cwd=backups.parent,
         env={**ENV, "STAMP": stamp},
         capture_output=True,
@@ -431,6 +432,26 @@ def test_restore_without_a_sidecar_takes_only_the_same_stamp_tarball(
     assert pick(backups, "20260801-000000") == ""
 
 
+def test_restore_takes_a_store_backup_from_its_manifest(tmp_path: Path) -> None:
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    (backups / "jbrain-20261004-100000.blobs").write_text("store:20261004-100000\n")
+    (backups / "blobs-20261004-100000.list").write_text("1 1 ./ab/x\n")
+    (backups / "jbrain-20261004-110000.blobs").write_text("store:20261004-110000\n")
+    assert _restore_pick(backups, "20261004-100000") == (
+        "backups/blobs-20261004-100000.list"
+    )
+    # A manifest that is gone leaves the volume alone rather than wiping it.
+    assert _restore_pick(backups, "20261004-110000") == ""
+
+
+def test_a_store_restore_checks_every_file_before_changing_anything() -> None:
+    text = (DEPLOY / "restore.sh").read_text()
+    check = text.index("are missing from the blobstore")
+    stop = text.index("docker compose stop api worker")
+    assert check < stop, "the store must be checked before the stack is touched"
+
+
 def test_restore_reads_the_whole_archive_before_changing_anything() -> None:
     text = (DEPLOY / "restore.sh").read_text()
     verify = text.index("tar tzf")
@@ -462,7 +483,7 @@ def test_a_database_only_backup_archives_no_blobs_while_the_nightly_is_fresh(
     backups.mkdir()
     nightly = _stamp(datetime.now(UTC) - timedelta(hours=10))
     (backups / f"blobs-{nightly}.tar.gz").write_text("tar")
-    run = _backup(tmp_path, FAKE_FP="fp1", BACKUP_DB_ONLY="1")
+    run = _backup(tmp_path, BACKUP_DB_ONLY="1")
     assert run.returncode == 0, run.stderr
     (dump,) = _names(backups, "jbrain-", ".dump")
     assert _names(backups, "blobs-", ".tar.gz") == {nightly}
@@ -478,11 +499,12 @@ def test_a_database_only_backup_archives_blobs_when_the_nightly_is_stale(
     backups.mkdir()
     old = _stamp(datetime.now(UTC) - timedelta(hours=40))
     (backups / f"blobs-{old}.tar.gz").write_text("tar")
-    run = _backup(tmp_path, FAKE_FP="fp1", BACKUP_DB_ONLY="1")
+    vol = _volume(tmp_path, {"ab/cd/abcd1": "one"})
+    run = _backup(tmp_path, FAKE_VOLUME=str(vol), BACKUP_DB_ONLY="1")
     assert run.returncode == 0, run.stderr
     (dump,) = _names(backups, "jbrain-", ".dump")
-    assert (backups / f"jbrain-{dump}.blobs").read_text().strip() == dump
-    assert len(_names(backups, "blobs-", ".tar.gz")) == 2
+    assert (backups / f"jbrain-{dump}.blobs").read_text().strip() == f"store:{dump}"
+    assert _names(backups, "blobs-", ".list") == {dump}
 
 
 def test_a_database_only_dump_never_displaces_its_days_nightly(tmp_path: Path) -> None:

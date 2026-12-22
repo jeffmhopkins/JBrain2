@@ -1,6 +1,7 @@
 #!/bin/sh
-# Nightly backup: schema+data dump plus blob volume archive. The update's own backup is the
-# dump alone (BACKUP_DB_ONLY=1, sidecar "db-only"), unless the newest blob archive is stale.
+# Nightly backup: schema+data dump plus the attachments, copied differentially into a shared
+# `blobstore/` with one manifest per backup (see BLOBSTORE_SYNC). The update's own backup is
+# the dump alone (BACKUP_DB_ONLY=1, sidecar "db-only"), unless the newest manifest is stale.
 # Restore with restore.sh (jbrain restore <stamp>) — drilled end-to-end; keep
 # both sides in step when adding volumes or moving data outside Postgres.
 #
@@ -9,22 +10,18 @@
 # fails there with "env: can't execute 'bash'". Busybox date/find/stat must do,
 # which is why the date maths goes through `date -d @EPOCH` only.
 #
-# Retention is by stamp, not mtime: every update used to archive blobs here, so a day of updates
-# used to keep a full ~1 GB blob tarball per run for 14 days (118 GB on the box,
-# 2026-10-04). Now: every backup from the last 48 h, then the newest per calendar
-# day back KEEP_DAYS days; an update's db-only dump never takes a day's slot. And a
-# blob tarball is only written when the volume changed since the newest one, so each
-# dump records the tarball it pairs with in
-# `jbrain-<stamp>.blobs` (its own, or the reused one). restore.sh reads that; only a
-# dump from before the sidecar existed falls back to "newest tarball at or before",
-# and pruning never drops a tarball a kept dump pairs with.
+# Retention is by stamp, not mtime: every backup from the last 48 h, then the newest per
+# calendar day back KEEP_DAYS days; an update's db-only dump never takes a day's slot. Each
+# dump records its attachments in `jbrain-<stamp>.blobs`: `store:<stamp>` (its manifest),
+# `db-only`, `none`, or, from before the store, the stamp of the full tarball it pairs with.
+# restore.sh reads that, and pruning never drops a tarball or a store file a kept dump needs.
 #
 # Stamps are UTC (`date -u`): update/import/reset run this in the UTC docker:cli
 # container and the nightly cron on the host, and local-time stamps from the two
 # did not order by real time.
 #
 # A backup is the dump AND its blobs or nothing: both are written to dot-prefixed
-# .tmp names and renamed only once every step succeeded, so a failed pg_dump or tar
+# .tmp names and renamed only once every step succeeded, so a failed pg_dump or sync
 # never leaves a final-named file that would read as the day's newest backup and
 # get the good one pruned.
 set -eu
@@ -131,6 +128,15 @@ prune_backups() { # DIR NOW_EPOCH KEEP_DAYS
     fi
   done
 
+  # A manifest belongs to the dump of its own stamp: it goes with it (or, with no dump,
+  # once out of the 48 h window, like an orphan sidecar), and the store follows.
+  for _s in $(_stamps "$1" 'blobs-' '\.list'); do
+    if [ ! -f "$1/jbrain-$_s.dump" ] && ! _ge "$(_stamp_num "$_s")" "$_recent"; then
+      rm -f "$1/blobs-$_s.list"
+    fi
+  done
+  gc_blobstore "$1"
+
   # A tarball some kept dump restores with stays whatever its own day says —
   # skipped writes mean a dump's blobs can be days older than the dump.
   _needed=""
@@ -149,15 +155,51 @@ prune_backups() { # DIR NOW_EPOCH KEEP_DAYS
   done
 }
 
-# Prints the newest tarball's stamp when its recorded fingerprint equals FP — the
-# volume is unchanged since, so another archive would be a byte-identical copy. A
-# tarball with no .sha (written before this check existed) never matches.
-blobs_unchanged_since() { # DIR FP
-  [ -n "$2" ] || return 1
-  _last="$(_stamps "$1" 'blobs-' '\.tar\.gz' | head -n 1)"
-  [ -n "$_last" ] && [ -f "$1/blobs-$_last.sha" ] || return 1
-  [ "$(cat "$1/blobs-$_last.sha")" = "$2" ] || return 1
-  printf '%s\n' "$_last"
+# The differential attachment backup. Attachments are immutable files named by their
+# digest, so a nightly full tarball re-compressed ~40 GB to save the few that were new, and
+# kept fourteen of them (measured 2026-12-21: backups at 249 GB). Instead every backup copies
+# only what the store lacks into one shared `blobstore/` and writes a manifest,
+# `blobs-<stamp>.list`, of exactly what the volume held ("<size> <mtime> <path>" a line).
+# The store is the union of the kept manifests; restore rebuilds the volume from one.
+#
+# Run inside a container holding the volume at SRC and the backups at OUT (and by the tests
+# directly): prints how many files it copied. A file is copied again when its size or mtime
+# differs, and lands under a temporary name first, so a stopped run never leaves half a file
+# under a real one.
+BLOBSTORE_SYNC='
+set -eu
+src="$1"; out="$2"; stamp="$3"
+list="$out/.blobs-$stamp.list.tmp"
+cd "$src"
+find . -type f -exec stat -c "%s %Y %n" {} + | LC_ALL=C sort -k3 > "$list"
+n=0
+while read -r size mtime path; do
+  dst="$out/blobstore/$path"
+  if [ -f "$dst" ] && [ "$(stat -c "%s %Y" "$dst")" = "$size $mtime" ]; then continue; fi
+  mkdir -p "${dst%/*}"
+  cp -p "$path" "$dst.part"
+  mv "$dst.part" "$dst"
+  n=$((n + 1))
+done < "$list"
+echo "$n"
+'
+
+# Drop every store file no kept manifest names: what makes a deleted attachment's bytes
+# leave the backups once the last backup that held it ages out. With no manifest at all it
+# does nothing, so a store whose manifests went missing is never emptied wholesale.
+gc_blobstore() { # DIR
+  [ -d "$1/blobstore" ] || return 0
+  ls "$1"/blobs-*.list >/dev/null 2>&1 || return 0
+  cat "$1"/blobs-*.list | sed 's/^[0-9]* [0-9]* //' | LC_ALL=C sort -u > "$1/.blobstore-keep.tmp"
+  (cd "$1/blobstore" && find . -type f) | LC_ALL=C sort > "$1/.blobstore-have.tmp"
+  _gone=0
+  LC_ALL=C comm -23 "$1/.blobstore-have.tmp" "$1/.blobstore-keep.tmp" > "$1/.blobstore-drop.tmp"
+  while IFS= read -r _p; do
+    rm -f "$1/blobstore/$_p"
+    _gone=$((_gone + 1))
+  done < "$1/.blobstore-drop.tmp"
+  rm -f "$1/.blobstore-keep.tmp" "$1/.blobstore-have.tmp" "$1/.blobstore-drop.tmp"
+  [ "$_gone" -eq 0 ] || echo "pruned $_gone files from blobstore"
 }
 
 # True when the newest blob archive is younger than MAX_AGE_S. A database-only backup leans
@@ -166,7 +208,8 @@ blobs_unchanged_since() { # DIR FP
 # attachments never change the newest archive simply ages; the full path then only
 # fingerprints and reuses it, which is cheap.
 blobs_archived_since() { # DIR NOW_EPOCH MAX_AGE_S
-  _last="$(_stamps "$1" 'blobs-' '\.tar\.gz' | head -n 1)"
+  _last="$({ _stamps "$1" 'blobs-' '\.tar\.gz'; _stamps "$1" 'blobs-' '\.list'; } \
+    | sort -r | head -n 1)"
   [ -n "$_last" ] || return 1
   _ge "$(_stamp_num "$_last")" "$(_stamp_at $(($2 - $3)))"
 }
@@ -179,14 +222,12 @@ fi
 cd "${JBRAIN_DIR:-/opt/jbrain2}"
 STAMP="$(date -u +%Y%m%d-%H%M%S)"
 DUMP_TMP="backups/.jbrain-$STAMP.dump.tmp"
-BLOB_TMP="backups/.blobs-$STAMP.tar.gz.tmp"
+LIST_TMP="backups/.blobs-$STAMP.list.tmp"
 # 36 h: a nightly missed once still leaves an update database-only.
 DB_ONLY_MAX_AGE_S=129600
-# sha256 of no input: what a find that listed nothing (or failed mid-pipe) hashes to.
-EMPTY_SHA=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 
 mkdir -p backups
-trap 'rm -f "$DUMP_TMP" "$BLOB_TMP"' EXIT
+trap 'rm -f "$DUMP_TMP" "$LIST_TMP"' EXIT
 
 # Before writing, too: on a full disk, this is what makes room for the dump.
 prune_backups backups "$(date +%s)" "$KEEP_DAYS"
@@ -205,26 +246,12 @@ if [ "${BACKUP_DB_ONLY:-}" = 1 ] && blobs_archived_since backups "$(date +%s)" "
   echo "blobs not archived (database-only backup; the nightly backup keeps them)"
   PAIRED=db-only
 elif docker volume inspect jbrain_blobs >/dev/null 2>&1; then
-  # Path, size and mtime of every file: cheap next to a 1 GB tar, and any add,
-  # delete or rewrite changes it. Taken BEFORE the tar, so a write racing the
-  # archive leaves a stale fingerprint and the next run archives again, never the
-  # reverse. A failed or empty fingerprint always archives.
-  FP="$(docker run --rm -v jbrain_blobs:/blobs:ro alpine sh -c \
-    "set -o pipefail; cd /blobs && find . -type f -exec stat -c '%n %s %Y' {} + | sort | sha256sum")" \
-    || FP=""
-  FP="${FP%% *}"
-  [ "$FP" != "$EMPTY_SHA" ] || FP=""
-  if SAME="$(blobs_unchanged_since backups "$FP")"; then
-    echo "blobs unchanged since $SAME, skipped"
-    PAIRED="$SAME"
-  else
-    docker run --rm -v jbrain_blobs:/blobs:ro -v "$PWD/backups:/out" alpine \
-      tar czf "/out/.blobs-$STAMP.tar.gz.tmp" -C /blobs .
-    mv "$BLOB_TMP" "backups/blobs-$STAMP.tar.gz"
-    # Written only once the archive is whole, so a failed tar is never "unchanged".
-    [ -z "$FP" ] || printf '%s\n' "$FP" > "backups/blobs-$STAMP.sha"
-    PAIRED="$STAMP"
-  fi
+  COPIED="$(docker run --rm -v jbrain_blobs:/blobs:ro -v "$PWD/backups:/out" alpine \
+    sh -c "$BLOBSTORE_SYNC" -- /blobs /out "$STAMP")"
+  # Only a whole sync names its manifest, so a failed one is never restorable.
+  mv "$LIST_TMP" "backups/blobs-$STAMP.list"
+  echo "blobs: $COPIED new or changed files copied to blobstore"
+  PAIRED="store:$STAMP"
 fi
 
 # Sidecar first, then the dump: a dump never exists without its pairing.
