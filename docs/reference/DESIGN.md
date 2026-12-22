@@ -2166,7 +2166,7 @@ arrange the grid themselves):
   Android's gesture/predictive back can't race it into an exit. The bare home stream
   and the Full Brain conversation are both "the main screen" — back always reaches one
   of them before it stops.
-- **Native host path.** Inside the owner Android app (a WebView; `OwnerActivity`), the
+- **Native host path.** Inside the owner Android app (a WebView; `android/`), the
   system back button is a native callback, not the History API — so `useBackGesture`
   detects that host (a `JBrainOwner/` UA marker), skips the history trap entirely, and
   publishes `window.__jbrainBack()` (closes the top layer, returns whether it did). The
@@ -2538,6 +2538,12 @@ loses, so what was on screen stays where it was.
 `{"reminder": words, "fire_at": iso}` in the turn's `continuation` slot (where a plan step
 keeps `{"step", "of"}`), live and stored, so the chat draws an amber hairline above it,
 *Reminder went off · 1:00 PM · Hourly update*, the twin of *Continuing plan · step n of m*.
+
+**Future task ran divider.** The turn a future task starts carries
+`{"future_task": title, "fire_at": iso}` the same way (two of a chat's merged into one turn join
+their titles with " · "), and the chat draws *Future task ran · 9:00 AM · Check the renewal* in
+the reminder divider's amber hairline and clock (`FutureTaskDivider`, `.fb-future-task-ran`).
+F3 of `../plans/FUTURE_TASKS_PLAN.md` may give it its own mark.
 
 **Timer chip** (owner's pick A, 2026-12-20, binding mock `docs/mocks/timer-indicator/mock.html`,
 column A). Outside the chat that holds them, timers show as an amber chip

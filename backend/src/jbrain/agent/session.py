@@ -36,7 +36,7 @@ _PREVIEW_LEN = 140  # the resume hint on a chat card; longer is clamped in the U
 # the app, the desk panel, and a scheduled task, whose chat he replies in like any other.
 TASK_ORIGIN = "task"
 OWNER_ORIGINS = ("pwa", "panel", TASK_ORIGIN)
-# The Camera alerts chat (agent/camera_alerts.py, migration 0358): opened by the box for a
+# The Camera alerts chat (agent/camera_alerts.py, migration 0359): opened by the box for a
 # motion wake, never by the owner, so it is in none of the lists above.
 CAMERA_ALERT_ORIGIN = "camera_alert"
 # The chats whose turns start with the owner typing: where a tool that must not run
@@ -133,6 +133,10 @@ class AgentSessionInfo:
     kept_from: datetime | None = None
     # The owner said jerv may never ask to search past chats from this chat.
     past_chats_never: bool = False
+    # Future tasks (FUTURE_TASKS_PLAN.md): may jerv book work here (ask | yes | never), and do
+    # this chat's rows show on the Tasks page.
+    future_tasks_policy: str = "yes"
+    future_tasks_listed: bool = True
 
     @property
     def search_eligible(self) -> bool:
@@ -215,6 +219,8 @@ def _info(
         retention_action=row.retention_action,
         kept_from=row.kept_from,
         past_chats_never=row.past_chats_never,
+        future_tasks_policy=row.future_tasks_policy,
+        future_tasks_listed=row.future_tasks_listed,
     )
 
 

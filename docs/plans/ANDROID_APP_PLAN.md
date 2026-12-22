@@ -12,6 +12,8 @@ enrollment) it builds on. Waves E and F stay there. Direction boards: `../mocks/
 
 - **H (home) ◻️** The new app with the PWA embedded, pairing by code, the direct connection at home,
   signed installs and updates from the box. The old app's code and the family map are deleted.
+  Built: pairing, :8443, and the app itself (`android/README.md`); the old app's code is gone. Also built: the box's own
+  owner CA in the build, signed installs and updates. Left: a run on a real phone, the family map.
 - **T (tunnel) ◻️** The gateway of `OWNER_TUNNEL_PLAN.md` §3.3, automatic switching between paths,
   and a throughput check on large uploads.
 - **N (notifications) ◻️** A stored outbox with per-phone acks, kinds, and the app's own
@@ -40,7 +42,7 @@ any owner session can fetch it.
 - `app.owner_devices`, device-bound owner sessions, `OwnerDeviceGuard` (revoke ends live streams at once).
 - Enrollment window, QR payload v1, MACs both ways, fingerprint words, owner confirm (`owner_tunnel/enrollment.py`,
   `api/owner_devices.py`); the box-monitor QR screen (`deploy/wall/enroll.html`); Settings -> Devices.
-- Not built: the tunnel gateway (B), any Android side beyond the S0 spike.
+- Not built: the tunnel gateway (B).
 - S0 (Pixel 10 Pro, 2026-10-17) passed on WebView: trust anchor + pin, proxy override with reverse bypass, service
   worker, fetch, SSE, WebSocket, client cert. It used a P-256 StrongBox key, and the design is now P-384 in the TEE.
   Re-check with the P-384 key and targetSdk 37.
@@ -76,6 +78,8 @@ any owner session can fetch it.
      `enrollment.box_statement` (the QR's text, the phone's own MAC, the id, the certificates). **The app must verify it
      with the baked-in CA before it shows words or keeps anything**, putting in the text it scanned and the MAC it made
      itself, and stop if it fails. That also vouches for the QR's addresses. It makes a new key for every scan.
+     The enroll request's TLS certificate is deliberately **not** checked: the LAN root can't be fetched before pairing,
+     nothing secret is sent, and the signature is the proof. The QR's `lanRoot` is unused by the app.
    - **Take-down withdraws the code.** Stopping the frame also closes the enrollment window (unless a phone was just
      added, as today), and the cast sidecar drops the frame, whose URL used to outlive a stop.
    - **Clock.** The window goes from 2 minutes to 5, from the tap; a TV can take several seconds to wake.
@@ -99,11 +103,22 @@ any owner session can fetch it.
    `location_fixes` through the existing ingest (geofences and dedup come with it). Modes, pause and switches are
    enforced on the phone. The on-demand fix in the maps plan (not in the repo yet) gains a native
    responder that works with the app closed. Location reads stay full-owner only.
-8. **Install and update.** CI builds a release APK with a stable key, v3 signing, `versionCode` from the run number.
-   Ops -> Update fetches it; the box serves updates to the app over the owner site, and the app checks the signer
-   before `PackageInstaller`. The **first** install has no app to check the signer and may not trust the box's
-   certificate, so it comes from the GitHub release over public TLS. `UPDATE_PACKAGES_WITHOUT_USER_ACTION` may allow promptless
-   self-updates; always handle `STATUS_PENDING_USER_ACTION`.
+8. **Install and update. Built.** The box signs the app, not GitHub, so there is no signing secret for the owner to keep
+   or for GitHub to leak. CI builds main unsigned and puts it on the `android-latest` release with its SHA-256, the
+   version being the workflow's run number. Every update's `owner-keys ensure` (`owner_tunnel/app_release.py`)
+   signs a new build with the box's own P-384 key (`app-signer.key`, made by the same command, in the box
+   backup) under APK Signature Scheme v3 (`owner_tunnel/apk.py`; CI has Google's `apksigner` judge it). Settings → Devices
+   offers it: a browser downloads it, and the app hands it to Android's installer (`Updater.kt`), which asks the owner and
+   refuses any other signer or an older version. The **first** install comes through the owner's signed-in PWA, over
+   whichever site it is open on; on the public one Cloudflare could swap it, so installing at home is the safer way.
+   GitHub is trusted for the app's code, as it is for the box's.
+   **A new web app needs none of this** (owner, 2026-12-22: no reinstall for every PWA update). The app shows the box's
+   own web app, which looks for a new version whenever it comes back on screen and hourly, and reloads itself
+   (`frontend/src/swUpdate.ts`), as the PWA does. The Android app is published only when its own code changes.
+9. **No lock on the key yet.** The tunnel plan wanted a fingerprint or screen lock before the key can be used. The app
+   does not ask: whoever holds the unlocked phone has the box until it is removed in Settings. A key that needs the
+   owner's finger can't keep wave N's background connection alive, so an app lock over the screen is the likelier
+   answer. The owner decides.
 
 ## Android facts checked 2026-12-22 (developer.android.com)
 - targetSdk 37 needs the `ACCESS_LOCAL_NETWORK` runtime permission for any LAN connection, `.local` lookups included;

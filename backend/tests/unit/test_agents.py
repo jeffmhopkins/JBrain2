@@ -109,6 +109,7 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "current_time",
             "wait",
             "reminder",
+            "future_task",
             "current_location",
             "weather",
             "analyze_image",

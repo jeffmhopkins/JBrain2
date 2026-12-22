@@ -12,6 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "jbrain360"
+rootProject.name = "jbrain"
 include(":app")
-include(":spike")

@@ -101,7 +101,7 @@ Built ahead of the cameras and of the owner's review of the motion mocks, so the
 data: pydantic models stored as JSON (`jbrain/cameras/motion_rules.py`), and changing what a
 rule can say needs no migration. Research: `docs/mocks/camera-screens/motion-research.md`.
 
-- **Migration 0358**, all owner-only and refused to jmolt: `app.camera_motion_settings` (one
+- **Migration 0359**, all owner-only and refused to jmolt: `app.camera_motion_settings` (one
   camera's `DetectionSettings` as JSON, and the sha-256 of its webhook token, never the
   token), `app.camera_zones` (watch / ignore polygons in percent of the picture, each on the
   saved view it was drawn on and gone with it, its `WatchRule` / `IgnoreRule` as JSON),

@@ -1713,6 +1713,14 @@ export interface ImageProvisionStatus extends UpdateStatus {
   target?: string | null;
 }
 
+/** Whether this connection may restore a backup; if not, the box's address at home and the
+ * address the box sees this connection come from. */
+export interface ImportAllowed {
+  allowed: boolean;
+  home_url: string;
+  seen_as: string;
+}
+
 export interface ExportStatus extends UpdateStatus {
   /** Set only once the export one-shot has exited cleanly. */
   filename: string | null;
@@ -2246,6 +2254,11 @@ export interface DebugTokenMint {
 
 /** One owner phone. A new one is pending (`confirmed: false`) until the owner checks `words`
  *  against the phone and confirms it; until then it cannot reach the box. */
+export interface OwnerApp {
+  version: number;
+  size: number;
+}
+
 export interface OwnerDevice {
   id: string;
   label: string;
@@ -8366,6 +8379,12 @@ export const api = {
     return (await response.json()) as OwnerDevice[];
   },
 
+  /** The Android app the box has signed, or null before an update has made one. */
+  async ownerApp(): Promise<OwnerApp | null> {
+    const response = await request("/api/owner-devices/app");
+    return (await response.json()) as OwnerApp | null;
+  },
+
   async confirmOwnerDevice(id: string, ownerKey: string): Promise<void> {
     await request(
       `/api/owner-devices/${encodeURIComponent(id)}/confirm`,
@@ -8829,6 +8848,11 @@ export const api = {
   async opsExportStatus(): Promise<ExportStatus> {
     const response = await request("/api/ops/export/status");
     return (await response.json()) as ExportStatus;
+  },
+
+  async opsImportAllowed(): Promise<ImportAllowed> {
+    const response = await request("/api/ops/import/allowed");
+    return (await response.json()) as ImportAllowed;
   },
 
   async opsImportUpload(file: File): Promise<{ archive: string }> {

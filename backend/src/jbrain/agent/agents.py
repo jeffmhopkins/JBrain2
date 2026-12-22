@@ -139,6 +139,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # A timer or reminder that goes off on the owner's phone (agent/remindertools.py):
         # "remind me in 20 minutes" outlives the turn (owner, 2026-12-19).
         "reminder",
+        # Work a chat books for later, run as one turn in that chat when it comes due
+        # (agent/futuretasktools.py, FUTURE_TASKS_PLAN.md).
+        "future_task",
         "current_location",
         # Forecast, history and the nearest tropical storm, picked by `when` (T1).
         "weather",

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <!-- The box, and only the box: its own CA is the one anchor for its private name, so no
+         public, system or user-installed CA can stand in for it. That CA logs nothing, hence no
+         certificate transparency. -->
+    <!-- Android 17 allows plain HTTP to the phone itself unless it is refused by name. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="true">localhost</domain>
+    </domain-config>
+    <domain-config>
+        <domain includeSubdomains="false">owner.jbrain.home.arpa</domain>
+        <trust-anchors>
+            <certificates src="@raw/owner_ca" />
+        </trust-anchors>
+        <certificateTransparency enabled="false" />
+    </domain-config>
+</network-security-config>

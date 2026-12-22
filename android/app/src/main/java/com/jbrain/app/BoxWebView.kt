@@ -1,0 +1,249 @@
+package com.jbrain.app
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.net.Uri
+import android.net.http.SslError
+import android.view.View
+import android.webkit.ClientCertRequest
+import android.webkit.GeolocationPermissions
+import android.webkit.HttpAuthHandler
+import android.webkit.PermissionRequest
+import android.webkit.SslErrorHandler
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+
+/** The box's web app in a WebView that can reach the box and nothing else on its behalf: its host
+ * goes through [BoxProxy], its certificate must come from the owner CA (res/xml/network_security),
+ * and the phone answers with its own. Links elsewhere open in the browser. */
+// RequiresFeature: [supported] is asked before one is made.
+@SuppressLint("SetJavaScriptEnabled", "RequiresFeature")
+class BoxWebView(val web: WebView, private val app: App, private val host: Host) {
+    interface Host : PageBridge.Host {
+        fun lost()
+        fun died()
+        fun signedOut()
+        fun openOutside(uri: Uri)
+        fun pickFiles(params: WebChromeClient.FileChooserParams, done: (Array<Uri>?) -> Unit)
+        fun ask(permissions: List<String>, done: (Set<String>) -> Unit)
+        fun fullscreen(view: View?)
+    }
+
+    private val bridge = PageBridge(web, host)
+    private val checkSession = Runnable {
+        if (view().let { isBox(it) && it.path != StartPage.PATH }) web.evaluateJavascript("fetch('$ME').then(() => 0)", null)
+    }
+
+    init {
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            mediaPlaybackRequiresUserGesture = false
+            // Tells the page its back key is this app's (frontend/src/useBackGesture.ts), and which
+            // version to offer an update to (DevicesSettings.tsx).
+            userAgentString = "$userAgentString JBrainOwner/${BuildConfig.VERSION_CODE}"
+        }
+        web.webViewClient = Client()
+        web.webChromeClient = Chrome()
+        web.setDownloadListener { url, _, disposition, type, _ ->
+            val uri = Uri.parse(url)
+            if (isBox(uri) || url.startsWith("blob:$OWNER_ORIGIN/") || uri.scheme == "data") {
+                val args = listOf(url, URLUtil.guessFileName(url, disposition, type), type.orEmpty())
+                // A name the box sent wins over the one the page gave, as in a browser.
+                val unnamed = disposition.isNullOrEmpty()
+                web.evaluateJavascript("__jbrainSave(${args.joinToString(transform = JSONObject::quote)}, $unnamed)", null)
+            } else {
+                host.openOutside(uri)
+            }
+        }
+        bridge.install()
+    }
+
+    /** Signs in and says how it went through [Host.started]. */
+    fun start() {
+        val config = ProxyConfig.Builder()
+            .addProxyRule("${BoxProxy.ADDRESS}:${app.proxy.port}")
+            // Reversed: the box's host is the only one that takes the proxy.
+            .addBypassRule(OWNER_HOST)
+            .setReverseBypassEnabled(true)
+            .build()
+        ProxyController.getInstance().setProxyOverride(config, app.mainExecutor) { web.loadUrl(StartPage.URL) }
+    }
+
+    fun openApp() = web.loadUrl("$OWNER_ORIGIN/")
+
+    /** Lets the page close its top layer; [none] runs when it had nothing open. */
+    fun back(none: () -> Unit) {
+        web.evaluateJavascript("window.__jbrainBack ? window.__jbrainBack() === true : null") { closed ->
+            when {
+                closed == "true" -> Unit
+                // Not the app's own page: a file it opened in its place.
+                closed == "null" && web.canGoBack() -> web.goBack()
+                else -> none()
+            }
+        }
+    }
+
+    private fun view() = Uri.parse(web.url.orEmpty())
+
+    /** Asks the box once whether this page is still signed in; [ME] failing is what tells. */
+    private fun checkSoon() {
+        web.removeCallbacks(checkSession)
+        web.postDelayed(checkSession, CHECK_MS)
+    }
+
+    fun close() {
+        web.removeCallbacks(checkSession)
+        bridge.reset()
+        web.destroy()
+    }
+
+    private fun isBox(uri: Uri) = NavigationPolicy.sameOrigin(OWNER_ORIGIN, uri.toString())
+
+    private inner class Client : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (isBox(request.url)) return false
+            // A frame may show what the page's own policy lets it; only the page itself is held.
+            if (!request.isForMainFrame) return false
+            host.openOutside(request.url)
+            return true
+        }
+
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            // A form's POST gets past shouldOverrideUrlLoading, and would put a stranger's page
+            // where the owner expects this app.
+            if (!isBox(request.url)) return if (request.isForMainFrame) nothing() else null
+            // Signing out ends the session without an error, and the page's own sign-in can't
+            // work on this site.
+            if (request.url.path == "/api/auth/logout") web.post(::checkSoon)
+            if (request.url.path != StartPage.PATH) return null
+            return WebResourceResponse(
+                "text/html", "utf-8", 200, "OK",
+                mapOf("Cache-Control" to "no-store"),
+                StartPage.HTML.byteInputStream(),
+            )
+        }
+
+        private fun nothing() =
+            WebResourceResponse("text/plain", "utf-8", 403, "Forbidden", emptyMap(), "".byteInputStream())
+
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            bridge.reset()
+            // Whatever got past the checks above, a POST's redirect say, ends here.
+            if (!isBox(Uri.parse(url)) && !url.startsWith("blob:$OWNER_ORIGIN/")) openApp()
+        }
+
+        override fun onReceivedClientCertRequest(view: WebView, request: ClientCertRequest) {
+            val key = app.pairing.keyAlias?.let(DeviceKey::load)
+            val cert = app.pairing.certificate
+            if (request.host != OWNER_HOST || key == null || cert == null) return request.cancel()
+            request.proceed(key.private, arrayOf(cert))
+        }
+
+        override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String) {
+            // A 407 names the proxy, never a page's host.
+            if (host == BoxProxy.ADDRESS && realm == app.proxy.realm) handler.proceed(app.proxy.user, app.proxy.password)
+            else handler.cancel()
+        }
+
+        // Whatever is wrong with it, it is not the box: there is no "proceed anyway".
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) = handler.cancel()
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) host.lost()
+        }
+
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            val path = request.url.path.orEmpty()
+            val refused = isBox(request.url) && response.statusCode in setOf(401, 403)
+            if (!refused || view().path == StartPage.PATH) return
+            // "Who am I" failing means the session ended or the phone was removed. Any other call
+            // may have been refused for a reason of its own, so that only asks.
+            if (path == ME) host.signedOut() else if (path.startsWith("/api/")) checkSoon()
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+            host.died()
+            return true
+        }
+    }
+
+    private inner class Chrome : WebChromeClient() {
+        private var leave: CustomViewCallback? = null
+
+        override fun onShowFileChooser(
+            view: WebView,
+            callback: ValueCallback<Array<Uri>>,
+            params: FileChooserParams,
+        ): Boolean {
+            host.pickFiles(params, callback::onReceiveValue)
+            return true
+        }
+
+        override fun onPermissionRequest(request: PermissionRequest) {
+            val wanted = request.resources.mapNotNull {
+                when (it) {
+                    PermissionRequest.RESOURCE_AUDIO_CAPTURE -> it to android.Manifest.permission.RECORD_AUDIO
+                    PermissionRequest.RESOURCE_VIDEO_CAPTURE -> it to android.Manifest.permission.CAMERA
+                    else -> null
+                }
+            }
+            if (!isBox(request.origin) || wanted.isEmpty()) return request.deny()
+            host.ask(wanted.map { it.second }) { granted ->
+                val given = wanted.filter { it.second in granted }.map { it.first }
+                // All or nothing: a page told yes to both would find one of them silent.
+                if (given.size == wanted.size) request.grant(given.toTypedArray()) else request.deny()
+            }
+        }
+
+        override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+            if (!isBox(Uri.parse(origin))) return callback.invoke(origin, false, false)
+            val where = listOf(
+                android.Manifest.permission.ACCESS_FINE_LOCATION,
+                android.Manifest.permission.ACCESS_COARSE_LOCATION,
+            )
+            // Approximate is an answer too.
+            host.ask(where) { granted -> callback.invoke(origin, granted.isNotEmpty(), false) }
+        }
+
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+            leave = callback
+            host.fullscreen(view)
+        }
+
+        override fun onHideCustomView() {
+            host.fullscreen(null)
+            // The page only learns it has left when it is told.
+            leave.also { leave = null }?.onCustomViewHidden()
+        }
+    }
+
+    fun leaveFullscreen() = (web.webChromeClient as? Chrome)?.onHideCustomView()
+
+    companion object {
+        private const val ME = "/api/auth/me"
+        private const val CHECK_MS = 1_000L
+
+        /** Whether this phone's WebView has what the app can't do without. */
+        fun supported() = listOf(
+            WebViewFeature.PROXY_OVERRIDE,
+            WebViewFeature.PROXY_OVERRIDE_REVERSE_BYPASS,
+            WebViewFeature.WEB_MESSAGE_LISTENER,
+            WebViewFeature.DOCUMENT_START_SCRIPT,
+        ).all(WebViewFeature::isFeatureSupported)
+    }
+}

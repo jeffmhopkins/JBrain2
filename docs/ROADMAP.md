@@ -691,6 +691,12 @@ tag with one Kept shelf atop Chats, and a deleted chat's pictures, tracks and vi
 it unless something keeps them. Open: media left by chats deleted before that last part shipped
 are not swept up; a count of them and the owner's word come first.
 
+**In progress:** future tasks (build plan: `docs/plans/FUTURE_TASKS_PLAN.md`, waves F0–F5) — a chat books
+itself work for later, run as one turn in that chat when it comes due, once or a short repeat: only the owner's own
+turn books outright and any other turn asks, 3 per chat and 50 on the box, one at a time and never ahead of the
+owner, shown under *Upcoming* on the Tasks page. F1 (the model and the `future_task` tool) and F2 (the run lane) are built; the
+chat's cards and the Tasks page are next. Mocks: `docs/mocks/future-tasks/`.
+
 **Scheduled:** task attachments and the task pad (build plan: `docs/plans/TASK_ATTACHMENTS_PLAN.md`,
 waves A1–A4) — a standing task holds up to 10 fixed files (a how-to guide, a template, last week's video),
 uploaded or picked from Artifacts, that every run gets read only and opens by key, plus one pad of its own
@@ -729,7 +735,7 @@ JavaScript, so today it could read or alter the owner app and its updates. The A
 enrolls by scanning a one-time QR on the box's own screen or a TV, then reaches Caddy over its own TLS
 tunneled inside the Cloudflare tunnel; Cloudflare carries only ciphertext. Sideloaded beside the
 public PWA first; debug access moves into the tunnel (E) before public owner access is retired (F).
-S0 ✅: the spike APK (`android/spike/`) passed on the owner's phone, so the box's CA is the
+S0 ✅: a spike APK (since deleted) passed on the owner's phone, so the box's CA is the
 WebView's only trust anchor for the owner host (hardware-backed client key, service workers work).
 
 **Shipped:** Kokoro TTS consolidation (build record: `docs/archive/KOKORO_TTS_CONSOLIDATION_PLAN.md`,

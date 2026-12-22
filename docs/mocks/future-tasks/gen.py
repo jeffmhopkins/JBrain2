@@ -377,7 +377,7 @@ def receipt() -> str:
         '<div class="fwhen">' + date("Wed", "Dec 23", "soon") + '<span class="um">'
         '<span class="ut">Check whether the blender refund posted</span>'
         '<span class="us">9:00 AM · runs in this chat · one turn</span></span></div>'
-        '<div class="fn">Shows on Tasks under Upcoming. 5 of 50 set across your chats.</div>'
+        '<div class="fn">Shows on Tasks under Upcoming.</div>'
         '<div class="facts"><span class="mini">Edit</span><span class="mini rose">Cancel</span></div></div>'
         "</div>" + omni()
     )
@@ -516,7 +516,7 @@ def page() -> str:
         '<!doctype html><html><head><meta charset="utf-8"><title>Future tasks</title>'
         f'<link rel="stylesheet" href="tokens.css"><style>{CSS}</style></head><body>'
         '<p class="dir">Future tasks: a chat schedules work for later</p>'
-        '<p class="dirsub">docs/proposed/FUTURE_TASKS_PLAN.md. Drawn to the owner’s rulings of 2026-12-22: jerv'
+        '<p class="dirsub">docs/plans/FUTURE_TASKS_PLAN.md. Drawn to the owner’s rulings of 2026-12-22: jerv'
         ' schedules freely only in the owner’s own turn, 3 per chat, 50 in all with no daily cap, 15 min to 1 year'
         ' ahead, repeats of at most 10 runs, one at a time, in the chat that set it, no quiet hours. Layout A.'
         ' Made-up details throughout.</p>'
