@@ -589,6 +589,10 @@ class FakeAttachments:
         self.asked.append((session_id, prefix))
         return self.info
 
+    async def pending_shelf(self, ctx: SessionContext, session_id: str) -> list[AttachmentInfo]:
+        info = self.info
+        return [info] if info is not None and info.shelved and info.turn_id is None else []
+
 
 def _with_files(labels: FakeLabels, atts: FakeAttachments):  # type: ignore[no-untyped-def]
     async def find_nothing(ctx: SessionContext, ref: str) -> ChatArtifact | None:
@@ -616,6 +620,16 @@ async def test_a_file_already_on_a_message_or_another_kind_is_not_looked_up() ->
     h = _with_files(FakeLabels(), atts)
     missing = await h["name_artifact"]({"artifact": "music:eeeeeeee", "name": "x"}, _ctx())
     assert "find_artifacts" in missing and atts.asked == []
+
+
+async def test_a_file_shelved_since_the_last_turn_is_found_and_named_as_the_owners() -> None:
+    shelved = replace(_att(SAVED, "beach.mp4", "video/mp4"), session_id="s1", shelved=True)
+    labels = FakeLabels()
+    h = _with_files(labels, FakeAttachments(shelved))
+    found = await h["find_artifacts"]({"query": "beach"}, _ctx())
+    assert f"att:{SAVED}" in found and "owner attached" in found
+    out = await h["name_artifact"]({"artifact": "att:eeeeeeee", "name": "beach"}, _ctx())
+    assert out.startswith(f"Saved. att:{SAVED}") and "owner attached" in out
 
 
 # --- the crew's work on the shelf (BUILDER_AGENTS_PLAN.md §4.3) -----------------------------

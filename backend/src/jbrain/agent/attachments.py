@@ -122,6 +122,8 @@ class AttachmentInfo:
     # that must keep a file to its own chat checks these.
     session_id: str | None = None
     turn_id: str | None = None
+    # Added from the Artifacts tab, not sent: never loaded into the conversation.
+    shelved: bool = False
 
 
 def _info(a: TurnAttachment) -> AttachmentInfo:
@@ -136,6 +138,7 @@ def _info(a: TurnAttachment) -> AttachmentInfo:
         has_description=a.has_description,
         session_id=str(a.session_id),
         turn_id=str(a.turn_id) if a.turn_id is not None else None,
+        shelved=a.shelved,
     )
 
 
@@ -183,6 +186,7 @@ class TurnAttachmentRepo:
         media_type: str,
         size_bytes: int,
         domain_code: str,
+        shelved: bool = False,
     ) -> AttachmentInfo:
         async with scoped_session(self._maker, ctx) as session:
             row = TurnAttachment(
@@ -192,6 +196,7 @@ class TurnAttachmentRepo:
                 filename=filename,
                 media_type=media_type,
                 size_bytes=size_bytes,
+                shelved=shelved,
             )
             session.add(row)
             await session.flush()
@@ -311,6 +316,27 @@ class TurnAttachmentRepo:
             )
             return [_info(r) for r in rows]
 
+    async def pending_shelf(self, ctx: SessionContext, session_id: str) -> list[AttachmentInfo]:
+        """What the owner shelved in this chat since its last recorded turn: the files the next
+        turn tells jerv about, and the shelf shows before any turn holds them."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                (
+                    await session.execute(
+                        select(TurnAttachment)
+                        .where(
+                            TurnAttachment.session_id == uuid.UUID(session_id),
+                            TurnAttachment.shelved.is_(True),
+                            TurnAttachment.turn_id.is_(None),
+                        )
+                        .order_by(TurnAttachment.created_at, TurnAttachment.id)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            return [_info(r) for r in rows]
+
     async def list_for_turns(
         self, ctx: SessionContext, turn_ids: Sequence[str]
     ) -> dict[str, list[AttachmentInfo]]:
@@ -338,7 +364,12 @@ class TurnAttachmentRepo:
         return by_turn
 
     async def bind_to_turn(
-        self, ctx: SessionContext, attachment_ids: Sequence[str], turn_id: str
+        self,
+        ctx: SessionContext,
+        attachment_ids: Sequence[str],
+        turn_id: str,
+        *,
+        session_id: str | None = None,
     ) -> None:
         """Bind pre-uploaded attachments to the user turn that referenced them, once
         that turn is recorded (pre-upload, reference-by-id). Runs under the session's
@@ -346,12 +377,16 @@ class TurnAttachmentRepo:
         id outside the session's firewall simply isn't matched, never bound."""
         if not attachment_ids:
             return
+        stmt = (
+            update(TurnAttachment)
+            .where(TurnAttachment.id.in_([uuid.UUID(a) for a in attachment_ids]))
+            # Never re-bind: a file already on a message stays there, so a stale id
+            # sent again cannot move it off the message it belongs to.
+            .where(TurnAttachment.turn_id.is_(None))
+            .values(turn_id=uuid.UUID(turn_id))
+        )
+        if session_id is not None:
+            # RLS scopes by domain, not chat: another chat's waiting file stays its own.
+            stmt = stmt.where(TurnAttachment.session_id == uuid.UUID(session_id))
         async with scoped_session(self._maker, ctx) as session:
-            await session.execute(
-                update(TurnAttachment)
-                .where(TurnAttachment.id.in_([uuid.UUID(a) for a in attachment_ids]))
-                # Never re-bind: a file already on a message stays there, so a stale id
-                # sent again cannot move it off the message it belongs to.
-                .where(TurnAttachment.turn_id.is_(None))
-                .values(turn_id=uuid.UUID(turn_id))
-            )
+            await session.execute(stmt)
