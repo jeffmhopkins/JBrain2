@@ -1872,6 +1872,7 @@ export class DreamHooks {
       if (rec.d && rec.d.shown) {
         n = 0;
         c = 0;
+      } else if (rec.hs === 503) {
       } else if (why === 'cut' || why === 'yield') c = Math.min(999, c + 1);
       else n = Math.min(999, n + 1);
       writePixMiss(store, day, n, c);
