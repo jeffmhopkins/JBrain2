@@ -7442,6 +7442,25 @@ def test_talking_over_a_held_reply_leaves_him_with_what_was_heard(say: str) -> N
     ]
 
 
+def test_talking_over_him_while_he_still_writes_is_remembered_as_a_cut() -> None:
+    say = "I like tacos. They are great. Do you?"
+    landed = json.dumps(say)
+    got = _brain_stream(
+        "var BARGE_PRE_ECHO=0.01,speakingUntil=0;inFlight=true;"
+        "silence=function(){ _voiceGen++; _chainQ=[]; };"
+        "speakStream=function(t){ spoken.push(t); if(spoken.length>1) _chainQ.push({t:t}); };"
+        + _feed("I like tacos. They are great. Do", "")
+        + "_bgStop(100,'fa',1);"
+        + _feed(say)
+        + f"var tr={{a:gbBrainRest({landed},{landed},'happy','en'),t:2}};_bgTurn(tr);"
+        "caption.textContent=JSON.stringify([tr.a,_bgCut()]);"
+    )
+    assert json.loads(got["caption"]) == [
+        "I like tacos. (you stopped: they talked over you)",
+        True,
+    ]
+
+
 def test_a_cut_off_reply_never_voices_its_broken_tail() -> None:
     """The landing keeps a truncated reply to its last whole sentence; so does the voice. One
     that only lost its closing quote still gets its last sentence said."""
@@ -7503,7 +7522,7 @@ def test_a_reply_talked_over_stays_quiet_to_its_end() -> None:
     assert got["spoken"] == ["Hi there!"] and got["caption"] == say
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert "voiceUnlock(); gbCutReply(); silence(); vadCancel();" in page
-    assert "function _bgStop(now,rt,e90){ var r=_bgRep, wt; gbCutReply();\n" in page
+    assert "\n  gbCutReply(); silence(); " in page
     assert '_fk==="stop")){ _brainSpeechHush++; gbCutReply(); }' in page
 
 
@@ -7591,6 +7610,8 @@ def test_saying_travel_mode_is_off_turns_it_off() -> None:
         ({"say": "I won't turn travel mode on."}, "Turn on travel mode", None),
         ({"say": "Travel mode is on."}, asked, None),
         ({"say": "My eyes are turning on, travel mode is done."}, asked, None),
+        ({"say": "Yes, travel mode is on."}, "Is travel mode on?", None),
+        ({"say": "Travel mode off."}, "Remind me to turn travel mode off tomorrow", None),
         ({"say": "Travel mode off."}, "Should I turn travel mode off?", None),
     ]
     script = code + "".join(

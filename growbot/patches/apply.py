@@ -3864,7 +3864,7 @@ function setTravel(on){
    asked for the switch by name and he answers that it is done, the words are the switch. Both must
    name the same way, so a question, an explanation or a refusal changes nothing. */
 function gbTravelSaid(o,req){ var t=o.travel, q=String(req&&req.text||""); if(t==="on"||t==="off"||!/\btravel(?:l?ing)? mode\b/i.test(q)) return t;
-  if(!/\b(?:turn|switch|put|go|enter|start|end|stop|exit|leave|disable|enable|set|get)\b|\btravel(?:l?ing)? mode (?:on|off)\b/i.test(q)||/\b(?:should|what|why|how|n['\u2019]t|don['\u2019]t|not)\b/i.test(q)) return t;
+  if(!/\b(?:turn|switch|put|go|enter|start|end|stop|exit|leave|disable|enable|set|get)\b|\btravel(?:l?ing)? mode (?:on|off)\b/i.test(q)||/\b(?:should|what|why|how|n['\u2019]t|don['\u2019]t|not|remind|later|tomorrow|after|before|until|when)\b|^\W*(?:is|are|was)\b/i.test(q)) return t;
   var off=/\b(?:off|out of|end|stop|exit|leave|disable)\b/i.test(q), on=/\b(?:on|into|go to|enter|start|enable)\b/i.test(q);
   if(off===on) return t;
   return gbSentences(String(o.say||"")).some(function(x){
@@ -5180,7 +5180,7 @@ _GB_BRAIN_STREAM_JS = r"""var _gbBrainQ=null, _gbBrainHeld=false;
 var GB_MOVE_VERB="(?:go|going|gonna|went|come|coming|came|spun|sat|bent|ran|up|on my feet|on my way|look(?:ing|ed)? (?:to |the |your )*(?:left|right|up|down|around|over|way)|(?:sway|nodd|ris|rose|circl|revers|lower|tap|tapp|swing|slid|crawl|climb|walk|mov|bounc|roll|pivot|lift|rais|stroll|step|stepp|march|strut|shuffl|scoot|turn|spin|spinn|twirl|rotat|stand|stood|sit|sitt|lie|ly|lay|crouch|squat|stretch|lean|tilt|bow|bend|nod|shak|shimm|wiggl|wobbl|wav|danc|jump|hop|hopp|run|runn|kick|rock|push|head|approach|follow|track|chas|stop|stopp|halt|freez|balanc)(?:e|es|s|ing|y|ed)?|(?:get|getting|got|back|backing) (?:up|down|off|away|over|closer))\\b";
 var GB_MOVE_I_RE=new RegExp("\\b(?:i|i['\u2019]?(?:m|ll|ve)|let(?:['\u2019]s| me| us)|watch me|my (?:legs?|body|head|feet|hips))\\s+"
   +"(?:(?:am|are|is|will|can|could|have|been|be|do|did|just|now|still|already|gonna|going to|about to|try to|a|an|the|little|here|then|also|even|right|\\w+ly|doing|taking|giving|starting|some)\\s+){0,4}"+GB_MOVE_VERB,"i");
-var GB_MOVE_START_RE=new RegExp("^\\W*(?:(?:okay|ok|sure|alright|all right|yes|yeah|yep|right|now|and|so|then|\\w+ly|doing|taking|a|one|some|little)\\W+)*(?:watch|on it|here (?:i|we)|(?:up|down|off|on|over) (?:i|we)|"+GB_MOVE_VERB+")\\b","i");
+var GB_MOVE_START_RE=new RegExp("^\\W*(?:(?:okay|ok|sure|alright|all right|yes|yeah|yep|right|now|and|so|then|\\w+ly|(?:doing|taking|giving) \\w+)\\W+)*(?:watch|on it|here (?:i|we)|(?:up|down|off|on|over) (?:i|we)|"+GB_MOVE_VERB+")\\b","i");
 // He says that he himself is moving: "I'm turning", "Backing up now". The truck may move freely.
 function gbClaimsMove(t){ return gbSentences(t).some(function(s){ return GB_MOVE_I_RE.test(s)
   ||s.split(/[,;:\u2014]/).some(function(c){ return GB_MOVE_START_RE.test(c); }); }); }
@@ -5255,8 +5255,9 @@ BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        "function _bgStop(now,rt,e90){ var r=_bgRep, wt;",
-        "function _bgStop(now,rt,e90){ var r=_bgRep, wt; gbCutReply();",
+        # After the reply is marked cut: this silences, and the mark needs its voice still current.
+        "  silence();                                                                                   // every engine and queue, as before",
+        "  gbCutReply(); silence();                                                                                   // every engine and queue, as before",
         1,
     ),
     (
