@@ -96,11 +96,7 @@ describe("engineBanners", () => {
     expect(after?.title).toBe("Starting Gufo failed");
   });
 
-  it("adds an amber strip for a perplexity job or a debug hold", () => {
-    const perplexity = engineBanners(
-      snap({ state: engineState({ perplexity_running: true, oneshot: "perplexity" }) }),
-    );
-    expect(perplexity.map((b) => b.title)).toEqual(["Perplexity test running"]);
+  it("adds an amber strip for a debug hold", () => {
     const held = engineBanners(
       snap({
         state: engineState({
@@ -111,8 +107,16 @@ describe("engineBanners", () => {
     expect(held.map((b) => [b.tone, b.detail])).toEqual([["amber", "debug: tool-probe sweep"]]);
     // Shows on its own while Gufo serves normally (that state has no strip).
     expect(
-      engineBanners(snap({ state: { ...gufoOn, perplexity_running: true } })).map((b) => b.tone),
+      engineBanners(
+        snap({
+          state: { ...gufoOn, admission: { closed: true, reason: "debug: hold", until: null } },
+        }),
+      ).map((b) => b.tone),
     ).toEqual(["amber"]);
+    // The retired perplexity job draws nothing, whatever an older server still sends.
+    expect(
+      engineBanners(snap({ state: { ...gufoOn, perplexity_running: true } })).map((b) => b.title),
+    ).toEqual([]);
   });
 });
 

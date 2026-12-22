@@ -80,8 +80,6 @@ function elapsed(fromIso: string, toIso?: string | null): string {
 function oneshotText(oneshot: string): string {
   if (oneshot === "update")
     return "A server update is running — the change waits until it finishes.";
-  if (oneshot === "perplexity")
-    return "The perplexity test (a debug one-shot) is running on the engine — the change waits until it finishes.";
   return `A supervisor one-shot (${oneshot}) is running — the change waits until it finishes.`;
 }
 

@@ -1,6 +1,6 @@
 """The local engine switch — ONE orchestration behind the owner route and the debug route.
 
-docs/plans/FLASH_NEXT_ENGINE_PLAN.md F3a. Gufo is the only engine a switch may start (owner,
+docs/archive/FLASH_NEXT_ENGINE_PLAN.md F3a. Gufo is the only engine a switch may start (owner,
 2026-12-21: the standard gateway and the Pooled engine are retired), so in practice this
 changes Gufo's model, pool or K/V type, and stops any retired engine's container still found
 up — never two engines up (§4d: their footprints together freeze a 128 GB box). The order is

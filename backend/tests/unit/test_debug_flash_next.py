@@ -1,7 +1,7 @@
-"""The Flash-Next debug tooling (docs/plans/FLASH_NEXT_ENGINE_PLAN.md §5): the debug engine
+"""The Flash-Next debug tooling (docs/archive/FLASH_NEXT_ENGINE_PLAN.md §5): the debug engine
 switch (since F3a a thin wrapper over the owner switch's ONE orchestration — drain, one-engine
 stop/start, smoke, rollback) and its one-engine guarantee, the engine-aware log reads, the
-slot save/restore probe, and the allowlisted perplexity one-shot. The supervisor, the gateway
+slot save/restore probe, and the retired perplexity one-shot's absence. The supervisor, the gateway
 and llama-server's upstream are all faked; nothing here touches docker or a model."""
 
 import asyncio
@@ -70,10 +70,6 @@ class _Supervisor:
         self.start_404: set[str] = set()
         # Services whose /stop is accepted but never takes effect.
         self.stuck: set[str] = set()
-        self.perplexity_state = "none"
-        self.perplexity_tail = ""
-        self.perplexity_posts: list[dict] = []
-        self.perplexity_answer = 202
         self.gufo_posts: list[dict] = []
         self.gufo_answer = 202
         self.gufo_tail = ""
@@ -90,11 +86,7 @@ class _Supervisor:
         if url == "/oneshot":
             if self.no_oneshot_route:
                 return _Resp(404)
-            running = "perplexity" if self.perplexity_state == "running" else self.oneshot
-            return _Resp(200, {"running": running})
-        if url == "/perplexity/status":
-            body = {"state": self.perplexity_state, "exit_code": None}
-            return _Resp(200, {**body, "log_tail": self.perplexity_tail})
+            return _Resp(200, {"running": self.oneshot})
         if url == "/gufo-probe/status":
             if self.gufo_answer == 404:
                 return _Resp(404)
@@ -123,13 +115,6 @@ class _Supervisor:
             elif service not in self.stuck:
                 self.states[service] = "exited"
             return _Resp(202, {"service": service})
-        if url == "/perplexity":
-            self.perplexity_posts.append(body)
-            self.events.append("perplexity")
-            if self.perplexity_answer == 202:
-                self.perplexity_state = "running"
-                return _Resp(202, {"oneshot": "jbrain-perplexity-1"})
-            return _Resp(self.perplexity_answer)
         if url == "/gufo-probe":
             self.gufo_posts.append(body)
             self.events.append("gufo-probe")
@@ -231,7 +216,6 @@ def _switch(
         ("GET", "/api/debug/llm/engine", None),
         ("POST", "/api/debug/llm/engine", {"engine": "flash-next"}),
         ("POST", "/api/debug/llm/slot-probe", {"synth_tokens": 64}),
-        ("GET", "/api/debug/llm/perplexity/status", None),
     ],
 )
 def test_every_new_route_requires_the_debug_token(
@@ -243,7 +227,6 @@ def test_every_new_route_requires_the_debug_token(
         assert resp.status_code == 401
     # Nothing reached the supervisor or the gateway on the way to the refusal.
     assert state.supervisor_client.events == []
-    assert state.supervisor_client.perplexity_posts == []
 
 
 # --- engine read + switch ---------------------------------------------------------------
@@ -396,18 +379,6 @@ def test_switch_rolls_back_when_the_target_never_reports_running(
     assert "did not report running" in final["reason"]
     assert sup.events[-2:] == ["stop flash-next", "start local-llm"]
     assert "llm_local_engine" not in state.settings_store.values
-
-
-def test_switch_refuses_while_a_perplexity_run_owns_the_box(
-    box: tuple[TestClient, str, Any],
-) -> None:
-    client, key, state = box
-    state.supervisor_client.perplexity_state = "running"
-
-    resp, _ = _switch(client, key, "flash-next")
-
-    assert resp.status_code == 409
-    assert state.supervisor_client.events == []
 
 
 def test_switch_aborts_before_stopping_anything_if_unload_fails(
@@ -795,29 +766,19 @@ def test_diff_with_nothing_shared_has_no_number() -> None:
 # --- perplexity one-shot ----------------------------------------------------------------
 
 
-def test_the_perplexity_run_is_gone_with_the_pooled_engine(
-    box: tuple[TestClient, str, Any],
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [("POST", "/api/debug/llm/perplexity"), ("GET", "/api/debug/llm/perplexity/status")],
+)
+def test_the_perplexity_job_is_gone_with_the_pooled_engine(
+    box: tuple[TestClient, str, Any], method: str, path: str
 ) -> None:
-    # It served from the retired flash-next container (owner, 2026-12-21, Gufo-only); only the
-    # read of a run's status is left.
+    # It served from the retired flash-next container (owner, 2026-12-21, Gufo-only), and the
+    # supervisor no longer has the job, so neither its run nor its status is a route.
     client, key, state = box
-    resp = client.post("/api/debug/llm/perplexity", json={}, headers=_auth(key))
+    resp = client.request(method, path, json={} if method == "POST" else None, headers=_auth(key))
     assert resp.status_code in (404, 405)
-    assert state.supervisor_client.perplexity_posts == []
     assert state.supervisor_client.events == []
-
-
-def test_perplexity_status_parses_the_final_estimate(box: tuple[TestClient, str, Any]) -> None:
-    client, key, state = box
-    sup = state.supervisor_client
-    sup.perplexity_state = "exited"
-    body = client.get("/api/debug/llm/perplexity/status", headers=_auth(key)).json()
-    assert body["ppl"] is None
-
-    sup.perplexity_tail = "[1]5.1,[2]5.3\nFinal estimate: PPL = 5.8123 +/- 0.04117\n"
-    body = client.get("/api/debug/llm/perplexity/status", headers=_auth(key)).json()
-    assert body["ppl"] == 5.8123 and body["ppl_error"] == 0.04117
-    assert body["state"] == "exited"
 
 
 # --- Gufo probe one-shot (GUFO_ENGINE_PLAN G0) -------------------------------------------
@@ -927,30 +888,22 @@ def test_gufo_probe_status_against_an_older_supervisor_is_409(
 # --- edges ------------------------------------------------------------------------------
 
 
-def test_a_supervisor_without_the_perplexity_job_reads_as_not_running(
-    box: tuple[TestClient, str, Any], monkeypatch: pytest.MonkeyPatch
+def test_a_supervisor_without_the_oneshot_route_reads_as_nothing_in_flight(
+    box: tuple[TestClient, str, Any],
 ) -> None:
     client, key, state = box
-    sup = state.supervisor_client
-    real_get = sup.get
-
-    async def older(url: str, params: dict | None = None, headers: dict | None = None):
-        if url == "/perplexity/status":
-            return _Resp(404)
-        return await real_get(url, params=params, headers=headers)
-
-    monkeypatch.setattr(sup, "get", older)
-    sup.no_oneshot_route = True
+    state.supervisor_client.no_oneshot_route = True
     body = client.get("/api/debug/llm/engine", headers=_auth(key)).json()
+    assert body["oneshot"] is None
     assert body["perplexity_running"] is False
 
 
-def test_perplexity_running_comes_from_the_one_oneshot_read(
+def test_the_engine_read_never_asks_for_the_retired_perplexity_job(
     box: tuple[TestClient, str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, key, state = box
     sup = state.supervisor_client
-    sup.perplexity_state = "running"
+    sup.oneshot = "update"
     real_get = sup.get
     reads: list[str] = []
 
@@ -960,8 +913,9 @@ def test_perplexity_running_comes_from_the_one_oneshot_read(
 
     monkeypatch.setattr(sup, "get", counting)
     body = client.get("/api/debug/llm/engine", headers=_auth(key)).json()
-    assert body["perplexity_running"] is True and body["oneshot"] == "perplexity"
-    assert "/perplexity/status" not in reads
+    # The field stays for clients that read it, and is always false.
+    assert body["perplexity_running"] is False and body["oneshot"] == "update"
+    assert not any(url.startswith("/perplexity") for url in reads)
 
 
 def test_a_supervisor_error_on_stop_fails_the_switch_and_nothing_starts(
@@ -1049,16 +1003,12 @@ def test_switch_refuses_while_any_oneshot_runs(box: tuple[TestClient, str, Any])
     assert state.local_gateway.unloaded == []
 
 
-def test_switch_against_an_older_supervisor_still_sees_a_perplexity_run(
+def test_switch_against_an_older_supervisor_goes_ahead(
     box: tuple[TestClient, str, Any],
 ) -> None:
+    # No /oneshot route reads as nothing in flight; there is no second read to fall back on.
     client, key, state = box
-    sup = state.supervisor_client
-    sup.no_oneshot_route = True
-    sup.perplexity_state = "running"
-    resp, _ = _switch(client, key, "flash-next")
-    assert resp.status_code == 409
-    sup.perplexity_state = "exited"
+    state.supervisor_client.no_oneshot_route = True
     resp, final = _switch(client, key, "flash-next")
     assert resp.status_code == 202 and final is not None and final["stage"] == "done"
 

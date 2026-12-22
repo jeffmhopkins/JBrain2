@@ -4,7 +4,7 @@
 //
 // It exists because a model change or a failure changes what every local answer runs on, and
 // the owner should never have to open Ops to learn that. Problems and transitions only: amber
-// while something holds the engine (a model change, a debug/perplexity job), rose after a
+// while something holds the engine (a model change, a debug job), rose after a
 // rollback until dismissed. Gufo serving normally shows nothing — the owner removed that steel
 // strip (2026-10-03); Ops → Engine says what serves. It reads the shared store only — the shell
 // polls — so rendering a top bar never costs a request.
@@ -80,16 +80,7 @@ export function engineBanners(snap: EngineSnapshot): EngineBannerItem[] {
       dismiss: () => dismissEngineSwitch(sw.id),
     });
   }
-  if (s.perplexity_running || s.oneshot === "perplexity") {
-    out.push({
-      key: "perplexity",
-      tone: "amber",
-      live: true,
-      title: "Perplexity test running",
-      detail: "debug one-shot · engine busy",
-      action: details,
-    });
-  } else if (s.admission.closed && !switchInFlight(s)) {
+  if (s.admission.closed && !switchInFlight(s)) {
     // Admission closed with no switch of ours running: a debug job holds the engine.
     out.push({
       key: "admission",

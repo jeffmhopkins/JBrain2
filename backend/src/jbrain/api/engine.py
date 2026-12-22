@@ -3,7 +3,7 @@
 Owner auth (the PWA session), not the debug token. The debug console's `/api/debug/llm/engine`
 routes are thin wrappers over the SAME two functions here (`engine_state`, `begin_switch`), so
 there is exactly one switching orchestration (jbrain.llm.engine_switch) whichever surface
-started it. docs/plans/FLASH_NEXT_ENGINE_PLAN.md F3a; the operator view is in
+started it. docs/archive/FLASH_NEXT_ENGINE_PLAN.md F3a; the operator view is in
 docs/runbooks/STRIX_HALO_SETUP.md.
 """
 
@@ -174,8 +174,10 @@ class EngineStateOut(BaseModel):
     consistent: bool
     # Whether each engine has weights installed to serve (Flash-Next: its one model).
     installed: dict[str, bool]
-    # The supervisor one-shot in flight (update, refresh, perplexity, …) — a switch waits.
+    # The supervisor one-shot in flight (update, refresh, gufo-probe, …) — a switch waits.
     oneshot: str | None
+    # Always false: the perplexity job retired with the Pooled engine. Kept so a client that
+    # still reads the field gets the shape it expects.
     perplexity_running: bool
     # A switch is running in this api process right now.
     switching: bool
@@ -258,25 +260,12 @@ class HttpSupervisor:
             if isinstance(c, dict) and "service" in c
         }
 
-    async def perplexity_running(self) -> bool:
-        try:
-            resp = await self._client.get(
-                "/perplexity/status", params={"tail": 1}, headers=self._headers
-            )
-            # A supervisor that predates the job has never run one.
-            if resp.status_code == 404:
-                return False
-            resp.raise_for_status()
-            return cast(dict[str, Any], resp.json()).get("state") == "running"
-        except (httpx.HTTPError, ValueError, AttributeError) as exc:
-            raise SupervisorError(str(exc)) from exc
-
     async def oneshot(self) -> str | None:
         try:
             resp = await self._client.get("/oneshot", headers=self._headers)
             if resp.status_code == 404:
-                # Predates the route: the perplexity read is the most it can say.
-                return "perplexity" if await self.perplexity_running() else None
+                # A supervisor that predates the route reports nothing in flight.
+                return None
             resp.raise_for_status()
             running = cast(dict[str, Any], resp.json()).get("running")
         except (httpx.HTTPError, ValueError, AttributeError) as exc:
@@ -324,7 +313,7 @@ class HttpSupervisor:
 
 def refuse_while_switching(request: Request, what: str) -> None:
     """409 for an engine-affecting operation (an update, a refresh, an engine start or
-    restart, jcode's power-on, a perplexity run) while an engine switch runs in this api.
+    restart, jcode's power-on, a probe) while an engine switch runs in this api.
     The supervisor's switch hold refuses the same operations for any caller; this is the
     api's own, immediate answer with the sentence the PWA shows."""
     existing = getattr(request.app.state, "engine_switcher", None)
@@ -461,9 +450,7 @@ async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
         consistent=running == [effective],
         installed=_installed(list(deps.local_models)),
         oneshot=oneshot,
-        # From the one /oneshot read (whose fallback on an older supervisor is itself the
-        # perplexity status), so the card's poll costs one supervisor round trip less.
-        perplexity_running=oneshot == "perplexity",
+        perplexity_running=False,
         switching=sw.busy,
         admission=AdmissionOut(
             closed=closure is not None,

@@ -111,7 +111,7 @@ def test_only_coder_egress_has_the_way_out() -> None:
 
 def test_nothing_that_holds_data_or_models_is_on_coder_core() -> None:
     services = _compose()["services"]
-    for name in ("db", "supervisor", "worker", "local-llm", "flash-next", "embed", "egress"):
+    for name in ("db", "supervisor", "worker", "gufo", "embed", "egress"):
         assert "coder_core" not in (services[name].get("networks") or []), name
 
 

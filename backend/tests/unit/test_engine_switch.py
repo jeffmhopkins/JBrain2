@@ -1,4 +1,4 @@
-"""Flash-Next F3a (docs/plans/FLASH_NEXT_ENGINE_PLAN.md): the owner engine switch and its ONE
+"""Flash-Next F3a (docs/archive/FLASH_NEXT_ENGINE_PLAN.md): the owner engine switch and its ONE
 orchestration (jbrain.llm.engine_switch), the cross-process drain (jbrain.llm.drain), the
 nightly guard, and the remap — every `local:*` route onto Flash-Next while it serves, and a
 Flash-Next pick back to the task default while Standard serves — at every entry point. The

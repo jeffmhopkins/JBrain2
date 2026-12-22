@@ -5339,33 +5339,21 @@ async def prime_model(
 # --- Local engine: Standard or Flash-Next (FLASH_NEXT_ENGINE_PLAN F3a) -------------------
 # Thin wrappers over the owner switch (jbrain.api.engine), so the token reaches the SAME
 # orchestration the PWA does — drain, one-engine stop/start, smoke test, auto-rollback, box
-# event — and there is no second switching path to drift. The perplexity job below keeps its
-# own small helpers: it is a supervisor one-shot, not a switch.
+# event — and there is no second switching path to drift.
 
 
 def _sup_headers(settings: Any) -> dict[str, str]:
     return {"Authorization": f"Bearer {settings.supervisor_token}"}
 
 
-async def _perplexity_running(request: Request, settings: Any) -> bool:
-    resp = await _supervisor(request).get(
-        "/perplexity/status", params={"tail": 1}, headers=_sup_headers(settings)
-    )
-    # A supervisor that predates the job has never run one.
-    if resp.status_code == 404:
-        return False
-    resp.raise_for_status()
-    return cast(dict[str, Any], resp.json()).get("state") == "running"
-
-
 async def _oneshot_in_flight(request: Request, settings: Any) -> str | None:
-    """The supervisor one-shot in flight ("update", "refresh", "perplexity", …), or None.
-    An update or refresh recreates containers and a perplexity run holds the box, so an
-    engine must not be started or stopped underneath any of them."""
+    """The supervisor one-shot in flight ("update", "refresh", "gufo-probe", …), or None.
+    An update or refresh recreates containers and a probe holds the box, so an engine must
+    not be started or stopped underneath any of them."""
     resp = await _supervisor(request).get("/oneshot", headers=_sup_headers(settings))
     if resp.status_code == 404:
-        # A supervisor that predates the route: the perplexity read is the most it can say.
-        return "perplexity" if await _perplexity_running(request, settings) else None
+        # A supervisor that predates the route reports nothing in flight.
+        return None
     resp.raise_for_status()
     running = cast(dict[str, Any], resp.json()).get("running")
     return str(running) if running else None
@@ -5744,40 +5732,9 @@ async def slot_probe(
     )
 
 
-# --- Perplexity one-shot (F2 check 6) ------------------------------------------------------
-# Only its status survives: the run itself served from the retired Pooled engine's container
-# (owner, 2026-12-21, Gufo-only), so the route that started one is gone. A box whose supervisor
-# still holds a run's log can read it here.
-
-_PPL_RE = re.compile(r"Final estimate: PPL = ([0-9.]+) \+/- ([0-9.]+)")
-
-
-@router.get("/llm/perplexity/status")
-async def perplexity_status(
-    request: Request,
-    settings: SettingsDep,
-    _p: DebugDep,
-    tail: Annotated[int, Query(ge=1, le=2000)] = 200,
-) -> dict[str, object]:
-    """The perplexity one-shot's state + log tail, with `ppl` / `ppl_error` parsed from
-    llama-perplexity's `Final estimate` line once it has printed one (null until then)."""
-    request.state.debug_detail = f"perplexity (tail {tail})"
-    resp = await _supervisor(request).get(
-        "/perplexity/status", params={"tail": tail}, headers=_sup_headers(settings)
-    )
-    resp.raise_for_status()
-    data = cast(dict[str, object], resp.json())
-    found = _PPL_RE.search(str(data.get("log_tail", "")))
-    return {
-        **data,
-        "ppl": float(found.group(1)) if found else None,
-        "ppl_error": float(found.group(2)) if found else None,
-    }
-
-
 # --- Gufo on the box (GUFO_ENGINE_PLAN G0) -----------------------------------------------
 # Stock Gufo measured on this box before any of the engine is built: a supervisor one-shot
-# (`deploy/gufo-probe-inner.sh`) that holds the box like the perplexity job, pulls the
+# (`deploy/gufo-probe-inner.sh`) that holds the box like an update, pulls the
 # digest-pinned upstream image, and reports what the plan's exit needs. Its findings are
 # `[gufo-probe] RESULT <name> <json>` lines; the status route parses them.
 
@@ -5819,8 +5776,8 @@ async def start_gufo_probe(
     """**Measure Gufo on the box** (GUFO_ENGINE_PLAN G0 and G1) — no terminal.
 
     A FIXED supervisor job; its only inputs are `keep_scratch` and `stage`. Stage g0 stops the
-    running engine (unloading resident models first so the ledger is discharged, as the perplexity
-    job does), pulls Gufo's runtime image by the digest pinned in `docker-compose.yml`, fetches
+    running engine (unloading resident models first so the ledger is discharged, as an update
+    does), pulls Gufo's runtime image by the digest pinned in `docker-compose.yml`, fetches
     shard 2 and the BF16 projector into `local-models/.gufo-probe` if the box lacks them (about 12.4
     GB), and records the weight hashes against Gufo's lock, the GGUF header, `gufo diagnose`, `gufo
     bench` at depth 0 / 8k / 32k, the largest session count that loads at 1M context, every

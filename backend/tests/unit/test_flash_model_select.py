@@ -7,7 +7,6 @@ The supervisor and the gateway are faked; nothing touches docker or a model."""
 from __future__ import annotations
 
 import dataclasses
-import subprocess
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -368,32 +367,6 @@ async def test_the_same_model_on_the_running_engine_is_a_no_op() -> None:
     deps = _deps(sup, gw, store, local_models=_BOTH)
     status = await _run(EngineSwitcher(_FAST), deps, engines.FLASH_NEXT, model=FN)
     assert status["stage"] == "done" and gw.unloaded == [] and gw.loaded == []
-
-
-# --- the llama.cpp patches at the new pin -----------------------------------------------------
-
-_PATCHES = _REPO / "deploy" / "apply-llama-patches.sh"
-_NATIVE_SERVER = """#include <fstream>
-static void save_slot_checkpoints(server_slot & slot, const std::string & filepath) {}
-void handle_save() {
-                    res->is_save  = true;
-}
-"""
-
-
-def test_native_checkpoints_get_only_the_marker_once(tmp_path: Path) -> None:
-    """At 4066b9d upstream persists checkpoints in the slot file (#26004); the patch then only
-    writes the `.ckpt` marker the api's kv_prefix gate looks for, and a re-run is a no-op."""
-    server = tmp_path / "tools" / "server" / "server-context.cpp"
-    server.parent.mkdir(parents=True)
-    server.write_text(_NATIVE_SERVER)
-    subprocess.run(["bash", str(_PATCHES), str(tmp_path)], check=True, capture_output=True)
-    once = server.read_text()
-    assert once.count("JBrain patch: native checkpoint marker") == 1
-    assert "JBrain patch: persist context checkpoints" not in once
-    assert '".ckpt"' in once
-    subprocess.run(["bash", str(_PATCHES), str(tmp_path)], check=True, capture_output=True)
-    assert server.read_text() == once
 
 
 def test_only_the_selected_flash_model_is_loadable() -> None:

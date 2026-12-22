@@ -1,6 +1,6 @@
 """Which on-box LLM engine serves local calls: Gufo, the only one left.
 
-There were three (docs/plans/FLASH_NEXT_ENGINE_PLAN.md §4d, docs/plans/GUFO_ENGINE_PLAN.md
+There were three (docs/archive/FLASH_NEXT_ENGINE_PLAN.md §4d, docs/plans/GUFO_ENGINE_PLAN.md
 §2): the standard llama-swap + llama-server gateway, the Pooled (Flash-Next) llama.cpp build
 and Gufo, each in its own compose service. The owner retired all but Gufo (2026-12-21), so
 `SELECTABLE` holds Gufo alone. The two retired names stay in `ENGINES` only so a stale stored
@@ -51,7 +51,7 @@ CONFIG_FILE: Mapping[Engine, str] = {
 
 # Docker states in which an engine container holds (or is about to re-take) its memory. The
 # one predicate shared — by value — with the supervisor (`gateway.ENGINE_UP_STATES`),
-# deploy/local-engine.sh `_le_running` and the perplexity job. `restarting` counts: a
+# and deploy/local-engine.sh `_le_running`. `restarting` counts: a
 # crash-looping engine re-allocates on every loop, so it is stopped before the other starts.
 UP_STATES = frozenset({"running", "paused", "restarting", "removing"})
 

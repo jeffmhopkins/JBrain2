@@ -358,10 +358,10 @@ function NewSessionSheet({
           <span className="coder-in ro">
             {holder ? (
               <>
-                {holder.model} <span className="coder-dim">· on box · pooled engine</span>
+                {holder.model} <span className="coder-dim">· on box · Gufo</span>
               </>
             ) : (
-              <span className="coder-dim">The model the pooled engine serves</span>
+              <span className="coder-dim">The model Gufo serves</span>
             )}
             <span className="coder-ro">read-only</span>
           </span>

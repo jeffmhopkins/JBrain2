@@ -92,7 +92,7 @@ describe("CoderScreen (list)", () => {
     expect(
       screen.getByText("Don't paste secrets here — the sandbox is untrusted.", { exact: false }),
     ).toBeInTheDocument();
-    expect(screen.getByText("The model the pooled engine serves")).toBeInTheDocument();
+    expect(screen.getByText("The model Gufo serves")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Repository"), {
       target: { value: "github.com/me/new" },
     });

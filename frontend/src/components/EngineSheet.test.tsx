@@ -236,7 +236,7 @@ describe("Gufo's Sheet", () => {
     expect(within(sheet).queryByRole("combobox")).toBeNull();
   });
 
-    it("resizes Gufo's pool through a resize confirm", async () => {
+  it("resizes Gufo's pool through a resize confirm", async () => {
     const calls = stub(gufoServing());
     render(<LocalEngineSection />);
     await choose({ pool: "1M" });

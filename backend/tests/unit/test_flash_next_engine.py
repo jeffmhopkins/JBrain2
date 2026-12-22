@@ -1,4 +1,4 @@
-"""Flash-Next F1 (docs/plans/FLASH_NEXT_ENGINE_PLAN.md): the catalog entry and its budget,
+"""Flash-Next F1 (docs/archive/FLASH_NEXT_ENGINE_PLAN.md): the catalog entry and its budget,
 default slots, and engine separation on every surface that offers, loads or reads a model.
 
 The config rendering itself is covered in test_llama_swap_config.py and the standard-file

@@ -2176,9 +2176,10 @@ export interface EngineState {
   consistent: boolean;
   /** Whether each engine has weights installed to serve. */
   installed: Record<EngineId, boolean>;
-  /** The supervisor one-shot in flight (update, perplexity, …) — a switch waits for it. */
+  /** The supervisor one-shot in flight (update, refresh, …) — a switch waits for it. */
   oneshot: string | null;
-  perplexity_running: boolean;
+  /** Always false since the perplexity job retired with the Pooled engine; still sent. */
+  perplexity_running?: boolean | undefined;
   /** A switch is running in the api right now. */
   switching: boolean;
   /** Local admission: closed while a switch (or a debug job) holds the engine. `until` is
