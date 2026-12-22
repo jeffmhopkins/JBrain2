@@ -63,8 +63,8 @@ makes every phone re-enroll and makes a build that carries the old CA useless, s
      box as a whole deserve the same check)**.** Any owner session could confirm, from any site. A stolen session plus
      one device on the LAN could arm, read the code off the frame, enroll and confirm itself, and that phone would
      outlive the stolen session. A LAN-only rule does not help, since that device is on the LAN. So confirm must come
-     from an already confirmed phone, or carry the owner key typed again (the first phone always needs this; rate
-     limited, never stored). Built before the code leaves the monitor.
+     from an already confirmed phone, or carry the owner key typed again (the first phone always needs this; never
+     stored). Built before the code leaves the monitor.
    - **More words, and waiting phones lapse.** Five words are 40 bits, sized for a two-minute race at the monitor. With
      the code easier to read, an attacker could swap in a phone whose key was ground to show the same words. Six
      words, and a phone not confirmed in 15 minutes is refused. Both land with the new places to show the code.

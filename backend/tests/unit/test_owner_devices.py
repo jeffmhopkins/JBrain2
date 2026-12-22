@@ -611,19 +611,6 @@ def test_a_session_alone_cannot_confirm_a_phone(
     assert phones.devices[0].confirmed_at is None
 
 
-def test_wrong_owner_keys_are_limited_but_never_block_the_right_one(
-    client: TestClient, repo: FakeAuthRepo, phones: FakeOwnerDeviceRepo
-) -> None:
-    did = phones.add(PHONE, confirmed=False)
-    owner_key = _as_owner(client, repo)
-    url = f"/api/owner-devices/{did}/confirm"
-    tries = [client.post(url, json={"owner_key": f"guess {i}"}).status_code for i in range(12)]
-    assert tries[0] == 403 and tries[-1] == 429
-    assert phones.devices[0].confirmed_at is None
-    # A stolen session guessing at it must not keep the owner out.
-    assert client.post(url, json={"owner_key": owner_key}).status_code == 204
-
-
 def test_a_confirmed_phone_confirms_the_next_without_the_key(
     client: TestClient, repo: FakeAuthRepo, phones: FakeOwnerDeviceRepo
 ) -> None:

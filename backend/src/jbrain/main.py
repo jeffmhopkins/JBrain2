@@ -2572,8 +2572,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.owner_enrollment = EnrollmentWindow()
     # The enroll route is unauthenticated until the MAC checks: ~10 tries a burst per source.
     app.state.owner_enroll_rate_limiter = TokenBucket(capacity=10, refill_per_sec=0.1)
-    # Owner-key tries when confirming a phone: a session alone may not guess at it.
-    app.state.owner_confirm_rate_limiter = TokenBucket(capacity=10, refill_per_sec=0.1)
     # Per-IP bound on the public JShare reads (api/jshare_public.py): one zipped site's page
     # load asks for every script, style and picture it has at once.
     app.state.jshare_rate_limiter = TokenBucket(capacity=400, refill_per_sec=40.0)

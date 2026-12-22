@@ -53,7 +53,7 @@ function WaitingPhone({
       .catch((e) => {
         setBusy(false);
         setError(
-          e instanceof ApiError && (e.status === 403 || e.status === 429)
+          e instanceof ApiError && e.status === 403
             ? e.message
             : "That didn't go through. Try again.",
         );
