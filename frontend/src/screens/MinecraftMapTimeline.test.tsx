@@ -399,8 +399,15 @@ describe("the map's timeline", { timeout: 20_000 }, () => {
       const steps: { t: [number, number, number, number]; seen: boolean }[] = [];
       const base = fetchMock.getMockImplementation();
       fetchMock.mockImplementation(async (input, init) => {
-        const got = await base?.(input, init);
         const path = new URL(String(input), "http://box").pathname;
+        // The fixture's week is rebuilt relative to now each minute, so a read after the
+        // minute turned would shift old steps past the trail's end, as if just walked. Keep
+        // the week it opened with; the walk below is the only thing that moves.
+        const clock = vi.spyOn(Date, "now");
+        if (path === "/api/minecraft/timeline") clock.mockReturnValue(NOW.getTime());
+        const answer = base?.(input, init);
+        clock.mockRestore();
+        const got = await answer;
         const step = steps.filter((x) => x.seen).at(-1);
         if (!got || !steps.length || !got.ok) return got as Response;
         if (path === "/api/minecraft/map/players" && step) {

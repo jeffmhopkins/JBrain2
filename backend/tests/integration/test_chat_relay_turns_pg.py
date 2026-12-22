@@ -184,10 +184,8 @@ async def test_ask_allow_and_the_other_chat_answers(
 
         fake = model(LlmTurn("ok", (), "end_turn", LlmUsage(1, 1)))
         send("make me a card")
-        assert "message_chat" not in _offered(fake)
-        fake = model(LlmTurn("ok", (), "end_turn", LlmUsage(1, 1)))
-        send("Let's have a chat about the launch")
-        assert "message_chat" not in _offered(fake)
+        # Offered whatever the words; the turn's pass decides what it may do.
+        assert "message_chat" in _offered(fake)
 
         fake = model(ask(there))
         assert AWAITING_OWNER in send(
@@ -254,7 +252,6 @@ async def test_ask_allow_and_the_other_chat_answers(
         brief = "\n".join(getattr(m, "text", "") for m in _calls(fake)[-1]["messages"])
         assert "Here is the card." in brief and "not his words" in brief
         assert "linked back" in brief and "# Go" in brief
-        assert "message_chat" not in _offered(fake)
         assert client.get(relay).json()["reply_state"] == "done"
         # Nothing is delivered twice, and a delivered message can't be taken back.
         assert portal.call(runner.tick) == 0
