@@ -89,6 +89,14 @@ given a roadmap slot in `../ROADMAP.md`, and promoted out of this folder.
   domain, fenced content stays fenced). Composed from four research passes (loop seam, existing
   machinery, accurate accounting, strategy + safety). Motivated by jmolt's autonomous hour and
   jerv's long fan turns.
+
+- `FUTURE_TASKS_PLAN.md` — a chat books itself one piece of work for later (owner,
+  2026-12-22: "kind of like a reminder but in the future"). Stored as a `chat_reminders` row of
+  kind `task`, run once in the chat that set it, listed under a new *Upcoming* section on the
+  Tasks page, with a *Future tasks* section in the chat's Settings tab. A hard turn budget
+  (3 per chat, 20 box-wide, 6 a day, one at a time, never ahead of the owner) and 11 decisions
+  for the owner to rule on. Mocks in `../mocks/future-tasks/`.
+
 _(`DITOO_PLAN.md` was superseded by `ROOM_ENDPOINT_PLAN.md` when the owner dropped the Ditoo
 for two Wi-Fi AMOLED endpoints, and now lives in `../archive/`.
 `ROOM_ENDPOINT_PLAN.md` itself was promoted to `../plans/` (Scheduled) on 2026-09-19, when the
