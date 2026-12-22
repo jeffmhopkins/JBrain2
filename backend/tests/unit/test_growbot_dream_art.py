@@ -392,6 +392,28 @@ def test_a_paints_refusals_reach_the_sidecar(fail: BaseException, status: int, w
     assert (got.status_code, got.json()["detail"]) == (status, why)
 
 
+async def test_the_boxs_own_paint_has_a_longer_deadline_and_wait() -> None:
+    painter, r = _painter()
+    await painter.paint(Ask.of(picture="a"), face="ember", kid=True, budget_s=90, later=True)
+    assert r.calls[0]["lock_wait_s"] == dream_art.LOCK_WAIT_LATER_MAX_S
+    # A phone's paint is held to the stage's deadline whatever it asks.
+    painter, r = _painter()
+    await painter.paint(Ask.of(picture="a"), face="ember", kid=True, budget_s=90)
+    assert r.calls[0]["lock_wait_s"] == dream_art.LOCK_WAIT_MAX_S
+
+
+def test_only_the_boxs_own_paint_may_ask_past_the_stages_deadline() -> None:
+    painter, r = _painter()
+    c = _client(_Repo(), painter)
+    phone = c.post("/internal/growbot/dream-art", json={**WHO, "picture": "a", "budget_s": 60})
+    assert phone.status_code == 422
+    body = {**WHO, "picture": "a", "budget_s": 90, "later": True}
+    assert c.post("/internal/growbot/dream-art", json=body).status_code == 200
+    body = {**WHO, "picture": "b", "budget_s": 91, "later": True}
+    assert c.post("/internal/growbot/dream-art", json=body).status_code == 422
+    assert len(r.calls) == 1
+
+
 def test_a_slow_paint_is_a_504() -> None:
     painter, r = _painter()
     r.sleep = 5

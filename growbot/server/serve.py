@@ -248,6 +248,7 @@ MAX_DREAM_ART_BODY = 16 * 1024
 DREAM_PIC_PATH = "/api/box/dreampic"
 MAX_DREAM_PIC_BODY = 72 * 1024
 DREAM_PIC_MAX = 65536
+DREAM_PIC_URL_RE = re.compile(r"data:image/png;base64,[A-Za-z0-9+/]+={0,2}")
 # The whole paint, from the request's arrival: under the stage's own 30 s fuse, so the answer it
 # gets is the box's word (busy, slow), never its own abort. The api holds it to the same.
 DREAM_ART_BUDGET_S = 28.0
@@ -258,6 +259,23 @@ DREAM_ART_BEAT = 120
 DREAM_ART_LINES = 4
 DREAM_ART_LINE = 400
 DREAM_ART_SCENE = 120
+# A dream the box dreamt after a visit is painted by the box too (plan U3), with nobody waiting
+# on a stage: cold (an hour past keep-warm), so with the api's longer deadline for it.
+DREAM_ART_LATER_BUDGET_S = 90.0
+# An open while that paint runs waits this long for it, then takes the words alone.
+DREAM_PIC_WAIT_S = 15.0
+# The stage's own sizes (dream-stage.js pickArtAspect, BEAT_SCREEN, V_OVERSCAN), for the shape
+# of a painting the page never asked for: the box picks it as the stage would.
+DREAM_ART_ASPECTS = (
+    ("21:9", 21 / 9),
+    ("16:9", 16 / 9),
+    ("3:2", 3 / 2),
+    ("4:3", 4 / 3),
+    ("1:1", 1.0),
+    ("3:4", 3 / 4),
+    ("2:3", 2 / 3),
+    ("9:16", 9 / 16),
+)
 # Whether the box paints, asked of the api this often at most (every page boot asks /api/config).
 DREAM_ART_STATE_S = 60.0
 # The page's own fuse on a dream is 90 s; an open waits for one already under way this long.
@@ -848,13 +866,16 @@ def _art_ask(msg: dict[str, Any]) -> dict[str, Any]:
     """The words of the stage's picture request, and nothing else of it: the beats (or the one
     picture), the narration lines, the scene's words and the aspect ratio. Clipped to what the
     api takes, so an over-long ask is painted short rather than refused."""
-    script = msg.get("script") if isinstance(msg.get("script"), dict) else {}
-    panels = script.get("panels") if isinstance(script.get("panels"), list) else []
+    script = msg.get("script")
+    script = script if isinstance(script, dict) else {}
+    panels = script.get("panels")
+    panels = panels if isinstance(panels, list) else []
     lines = [_clip(p.get("narration"), DREAM_ART_LINE) for p in panels if isinstance(p, dict)]
     scene = script.get("scene")
     if isinstance(scene, list):
         scene = " ".join(w for w in scene if isinstance(w, str))
-    beats = msg.get("beats") if isinstance(msg.get("beats"), list) else []
+    beats = msg.get("beats")
+    beats = beats if isinstance(beats, list) else []
     out: dict[str, Any] = {
         "beats": [_clip(b, DREAM_ART_BEAT) for b in beats if isinstance(b, str)][:DREAM_ART_BEATS],
         "picture": _clip(msg.get("picture"), DREAM_ART_BEAT),
@@ -865,6 +886,54 @@ def _art_ask(msg: dict[str, Any]) -> dict[str, Any]:
     if isinstance(ratio, str) and re.fullmatch(r"\d{1,2}:\d{1,2}", ratio):
         out["aspect"] = ratio
     return out
+
+
+def pick_art_aspect(n: int, pw: int, ph: int) -> str:
+    """dream-stage.js pickArtAspect: the listed aspect nearest n sentences of about a screen."""
+    target = max(1, n) * pw * 1.15 / (ph + 2 * 3)
+    return min(DREAM_ART_ASPECTS, key=lambda a: abs(math.log(a[1] / target)))[0]
+
+
+def _dream_json(raw: str) -> dict[str, Any] | None:
+    """The dream's answer as the page reads it: its JSON object, fenced or not."""
+    start, end = raw.find("{"), raw.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        got = json.loads(raw[start : end + 1])
+    except ValueError:
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def later_ask(raw: str, pw: int, ph: int) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """What to paint for a dream the box dreamt, and its shape, or None for a dream that named
+    no pictures (the painter was off at hand-over, or a saved custom template). The stage's
+    rule, from the pictures alone (the box can't split sentences as the page does): 3 or 4 make
+    a grid, a cell each; fewer, the first is one picture."""
+    o = _dream_json(raw)
+    pics = o.get("pictures") if o else None
+    if not isinstance(pics, list):
+        return None
+    beats = [p.strip()[:DREAM_ART_BEAT] for p in pics if isinstance(p, str) and p.strip()]
+    if not beats or o is None:
+        return None
+    say, scene = o.get("dream_say"), o.get("scene")
+    if isinstance(scene, list):
+        scene = " ".join(w for w in scene if isinstance(w, str))
+    ask: dict[str, Any] = {
+        "narration": [say.strip()[:DREAM_ART_LINE]] if isinstance(say, str) and say.strip() else [],
+        "scene": _clip(scene, DREAM_ART_SCENE).replace(",", " "),
+    }
+    n = min(len(beats), 6)
+    if n >= 3:
+        ask["beats"] = beats[:DREAM_ART_BEATS]
+        shape = {"grid": True, "n": len(ask["beats"]), "aspect": "9:16"}
+    else:
+        ask["picture"] = beats[0]
+        shape = {"grid": False, "n": n, "aspect": pick_art_aspect(n, pw, ph)}
+    ask["aspect"] = shape["aspect"]
+    return ask, shape
 
 
 def _art_refusal(up: Upstream) -> tuple[int, dict[str, str]]:
@@ -1286,6 +1355,13 @@ class _Later:
     state: str = "waiting"
     raw: str = ""
     task: asyncio.Task[None] | None = None
+    # The page's pixel buffer, which the box paints this dream's picture for (U3), and the
+    # picture with its shape once painted.
+    pw: int = 0
+    ph: int = 0
+    pic: str = ""
+    shape: dict[str, Any] | None = None
+    paint: asyncio.Task[None] | None = None
 
 
 def _reply_text(up: Upstream) -> str:
@@ -1340,6 +1416,8 @@ class GrowBot:
         # One paint at a time (the box paints one at a time anyway); apart from the soul sync,
         # so a paint's half a minute never holds a page's pull.
         self._paint_pool: Executor = ThreadPoolExecutor(1, "growbot-paint")
+        # The box's own paints (U3), apart, so a 90 s one never queues a phone's past its stage.
+        self._box_paint_pool: Executor = ThreadPoolExecutor(1, "growbot-box-paint")
         self._art_on = False
         # Paints running or queued: past one of each, a phone's paint is "not now" at once.
         self._painting = 0
@@ -2458,6 +2536,9 @@ class GrowBot:
         if len(self._dreams) >= DREAMS_MAX:
             return json_response(503, {"error": "the box is busy"}, headers)
         later = _Later(mark, body, phone)
+        pw, ph = msg.get("pw"), msg.get("ph")
+        if isinstance(pw, int) and isinstance(ph, int) and 16 <= pw <= 512 and 16 <= ph <= 2048:
+            later.pw, later.ph = pw, ph
         later.task = asyncio.create_task(self._dream_later(persona, later))
         self._dreams[persona] = later
         return json_response(200, {"ok": True}, headers)
@@ -2466,6 +2547,8 @@ class GrowBot:
         old = self._dreams.pop(persona, None)
         if old is not None and old.task is not None and old.state == "waiting":
             old.task.cancel()
+        if old is not None and old.paint is not None:
+            old.paint.cancel()
 
     async def _dream_open(self, persona: str, phone: str) -> dict[str, object]:
         later = self._dreams.get(persona)
@@ -2475,6 +2558,7 @@ class GrowBot:
             # Planted by a phone that has since handed the persona over: its soul moved on.
             self._dream_drop(persona)
             return {"ok": True}
+        opened = time.monotonic()
         if later.state == "dreaming" and later.task is not None:
             # A phone opening as the box dreams waits for it, rather than dreaming twice.
             with contextlib.suppress(asyncio.TimeoutError, asyncio.CancelledError):
@@ -2484,8 +2568,51 @@ class GrowBot:
         if later.state != "ready":
             self._dream_drop(persona)
             return {"ok": True}
-        del self._dreams[persona]
-        return {"ok": True, "raw": later.raw, "print": later.mark}
+        if later.paint is not None and not later.paint.done():
+            # The words are never lost to a slow paint: past this, they land unpainted.
+            wait = min(DREAM_WAIT_S - (time.monotonic() - opened), DREAM_PIC_WAIT_S)
+            with contextlib.suppress(asyncio.TimeoutError, asyncio.CancelledError):
+                await asyncio.wait_for(asyncio.shield(later.paint), max(0.0, wait))
+        if self._dreams.get(persona) is not later:
+            return {"ok": True}
+        self._dream_drop(persona)
+        out: dict[str, object] = {"ok": True, "raw": later.raw, "print": later.mark}
+        if later.pic and later.shape is not None:
+            out["pic"], out["shape"] = later.pic, later.shape
+        return out
+
+    async def _dream_paint(self, persona: str, later: _Later) -> None:
+        """The picture for a dream the box dreamt, painted as soon as its words are in and kept
+        beside them for the open that lands it. The api checks the planting phone still holds
+        the persona; any refusal leaves the dream unpainted."""
+        got = later_ask(later.raw, later.pw, later.ph)
+        if got is None or not await self._art_on_for(persona, later.phone):
+            return
+        ask, shape = got
+        payload = {
+            "persona": persona,
+            "phone": later.phone,
+            "op": "paint",
+            "later": True,
+            "budget_s": DREAM_ART_LATER_BUDGET_S,
+            **ask,
+        }
+        up = await self._call(
+            self._api_post,
+            "/internal/growbot/dream-art",
+            payload,
+            DREAM_ART_LATER_BUDGET_S + 5.0,
+            pool=self._box_paint_pool,
+        )
+        msg = _parse(up.body) if up.status == 200 else None
+        url = msg.get("dataUrl") if msg else None
+        if isinstance(url, str) and DREAM_PIC_URL_RE.fullmatch(url):
+            later.pic, later.shape = url, shape
+        elif up.status != 503:
+            _warn_once("dream-paint", f"a dream's picture failed ({up.status} {up.why})")
+
+    async def _art_on_for(self, persona: str, phone: str) -> bool:
+        return await self._art(Claims("", persona, phone))
 
     async def _dream_later(self, persona: str, later: _Later) -> None:
         await asyncio.sleep(DREAM_LATER_S)
@@ -2518,6 +2645,8 @@ class GrowBot:
             later.body = {}
             if raw and self._dreams.get(persona) is later:
                 later.raw, later.state = raw, "ready"
+                if later.pw:
+                    later.paint = asyncio.create_task(self._dream_paint(persona, later))
             elif self._dreams.get(persona) is later:
                 del self._dreams[persona]
 
