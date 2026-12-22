@@ -54,6 +54,7 @@ from jbrain.htmltext import page_media
 from jbrain.models.images import GeneratedImageRepo
 from jbrain.storage import BlobStore
 from jbrain.web.fetch import WebFetcher, WebFetchError
+from jbrain.web.imagesource import picture_address
 
 log = structlog.get_logger()
 
@@ -276,7 +277,9 @@ def build_save_file_handlers(
         if emit:
             emit("web_fetch", url)
         try:
-            got = await fetcher.fetch_file(url, max_bytes=MAX_SAVE_BYTES, page_bytes=_PAGE_BYTES)
+            got = await fetcher.fetch_file(
+                picture_address(url), max_bytes=MAX_SAVE_BYTES, page_bytes=_PAGE_BYTES
+            )
         except WebFetchError as exc:
             return host_throttle.failure(url, exc, ctx)
         source = (WebSource(url=url, title=url, read=True),)

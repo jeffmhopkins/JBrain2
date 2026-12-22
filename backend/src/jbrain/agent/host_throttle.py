@@ -28,8 +28,13 @@ def _host(url: str) -> str:
         return ""
 
 
+def site_label(url: str) -> str:
+    """The site a URL is on, as the picture tools name it to the model."""
+    return site_of(url) or _host(url) or "That site"
+
+
 def _elsewhere(url: str) -> str:
-    site = site_of(url) or _host(url)
+    site = site_label(url)
     return (
         "Take the picture from a different site: another image_search result, or image_search"
         f' again with exclude_sites ["{site}"]. Do not wait and retry this host this turn.'
