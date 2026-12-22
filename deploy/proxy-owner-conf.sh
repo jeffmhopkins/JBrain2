@@ -1,9 +1,9 @@
 #!/bin/sh
 # Render the owner site (docs/plans/OWNER_TUNNEL_PLAN.md §3.2): the owner app's private
 # origin, https://owner.jbrain.home.arpa on :8443, served with the box's owner-CA leaf and
-# requiring a client certificate from the enrollment CA. Nothing gets past the handshake
-# without an enrolled phone's key, which is the gate: the port is on the `edge` network
-# only, but cloudflared shares that network.
+# requiring a client certificate from the enrollment CA. No request reaches it
+# without an enrolled phone's key, which is the gate: the port is published on the
+# LAN and open on the `edge` network, which cloudflared shares.
 #
 # The files come from the api's `owner-keys ensure` one-shot. Until all three exist no
 # site is written, so Caddy's `import /etc/caddy/owner/*.caddy` matches nothing and the

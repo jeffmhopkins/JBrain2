@@ -334,7 +334,7 @@ def test_a_smoke_builds_network_gateway_disk_sandbox_then_reports_and_cleans(
     targets = json.loads(sandbox[5])
     assert targets == {
         "version": 1,
-        "ports": [80, 443, 8444, 8800, 19180, 19190, 3053, 53],
+        "ports": [80, 443, 8443, 8444, 8800, 19180, 19190, 3053, 53],
         "host_lan": ["192.168.1.20"],
         "lan_hosts": ["192.168.1.1"],
         "services": {

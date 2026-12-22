@@ -143,10 +143,9 @@ def test_lan_conf_renders_the_growbot_site_on_its_own_port(tmp_path: Path) -> No
     assert list(tmp_path.iterdir()) == []
 
 
-def test_proxy_publishes_the_growbot_port_and_never_the_owner_site() -> None:
+def test_proxy_publishes_the_growbot_port() -> None:
     proxy = yaml.safe_load(_COMPOSE.read_text())["services"]["proxy"]
     assert "8444:8444" in proxy["ports"]
-    assert all("8443" not in str(p) for p in proxy["ports"])
 
 
 def test_the_growbot_port_offers_no_http3_it_cannot_answer() -> None:

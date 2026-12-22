@@ -80,6 +80,38 @@ find "$1" -type d -exec chown "${owner:-1000:1000}" {} +
 '
 # --- end store restore ---
 
+# --- keys restore ---
+# Put the two CAs back from the archive $3 into the volumes at $1 (keys) and $2 (certificates).
+# All four are out of the archive before the first one is replaced. The volume roots take the
+# files' owner: the api makes the site's certificate there, and a fresh volume's root is root's.
+KEYS_RESTORE='
+set -eu
+umask 077
+work="$(mktemp -d)"
+trap "rm -rf \"$work\"" EXIT
+tar xpf "$3" -C "$work"
+put() {
+  cp -p "$work/$1" "$2/.$1.tmp"
+  mv "$2/.$1.tmp" "$2/$1"
+}
+for f in owner-ca.key enroll-ca.key owner-ca.crt enroll-ca.crt; do [ -s "$work/$f" ]; done
+for f in owner-ca.key enroll-ca.key; do put "$f" "$1"; done
+for f in owner-ca.crt enroll-ca.crt; do put "$f" "$2"; done
+chown "$(stat -c %u:%g "$1/owner-ca.key")" "$1" "$2"
+'
+# --- end keys restore ---
+
+# Names the files in $1, having read every byte: busybox's `tar t` skips over the last
+# file's contents, so an archive cut short there would still list whole.
+KEYS_CHECK='
+set -eu
+tar xOf "$1" > /dev/null
+tar tf "$1"
+'
+
+KEYS=""
+[ -f "backups/owner-keys-$STAMP.tar" ] && KEYS="owner-keys-$STAMP.tar"
+
 # Read the whole archive BEFORE anything changes. A tarball cut short by a full disk
 # (the old backup.sh wrote it straight to its final name) would otherwise wipe the
 # volume and then extract half of it. A damaged archive stops the restore here, with
@@ -102,6 +134,15 @@ if [ -n "$BLOBS" ]; then
   if ! docker run --rm -v /opt/jbrain2/backups:/in:ro alpine \
     tar tzf "/in/${BLOBS#backups/}" >/dev/null; then
     echo "error: ${BLOBS#backups/} is damaged or truncated — restore aborted, nothing changed" >&2
+    exit 1
+  fi
+fi
+
+if [ -n "$KEYS" ]; then
+  names="$(docker run --rm -v /opt/jbrain2/backups:/in:ro alpine \
+    sh -c "$KEYS_CHECK" -- "/in/$KEYS" | sort | tr '\n' ' ')" || names=""
+  if [ "$names" != "enroll-ca.crt enroll-ca.key owner-ca.crt owner-ca.key " ]; then
+    echo "error: $KEYS is damaged — restore aborted, nothing changed" >&2
     exit 1
   fi
 fi
@@ -133,6 +174,22 @@ else
   echo "warning: no blob archive for $STAMP — attachment bytes left as-is" >&2
 fi
 
+# With no archive (a backup from before they were in it) the box keeps the keys it has.
+if [ -n "$KEYS" ]; then
+  echo "phone-pairing keys from $KEYS"
+  docker run --rm -v jbrain_owner_keys:/keys -v jbrain_owner_site:/site \
+    -v /opt/jbrain2/backups:/in:ro alpine sh -c "$KEYS_RESTORE" -- /keys /site "/in/$KEYS"
+  # The site's certificate is made again if these are other keys than the box had.
+  docker compose run --rm --no-deps -T api python -m jbrain.cli owner-keys ensure \
+    || echo "warning: the owner site's certificate was not made; the next update retries" >&2
+fi
+
 docker compose up -d
+if [ -n "$KEYS" ]; then
+  # Caddy reads its certificate files only when it starts.
+  docker compose restart proxy || echo "warning: proxy restart failed" >&2
+fi
 
 echo "restore complete: $STAMP"
+# Revoking is a row in the database, so this holds with or without a key archive.
+echo "a phone revoked since this backup works again: check Settings -> Devices"

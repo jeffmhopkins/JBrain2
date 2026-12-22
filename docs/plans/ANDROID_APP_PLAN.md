@@ -31,9 +31,9 @@ enrollment) it builds on. Waves E and F stay there. Direction boards: `../mocks/
 - Stored family location history is kept unless the owner asks to erase it.
 
 ## What already exists on the box
-Wave A of the tunnel plan: its code is merged, but the wave stays open there because backup and restore do
-not yet carry the two key volumes (`backup.sh`, `restore.sh`, `export-inner.sh`, `import-inner.sh`). Losing them
-makes every phone re-enroll and makes a build that carries the old CA useless, so **wave H closes that first**.
+Wave A of the tunnel plan, with both CAs in the box backup and restore since wave H (2026-12-22): losing them makes
+every phone re-enroll and makes a build that carries the old CA useless. The downloadable export leaves them out, since
+any owner session can fetch it.
 
 - Owner CA, enrollment CA, P-384 keys (`owner_tunnel/keys.py`); the mTLS owner site on Caddy :8443
   (`deploy/proxy-owner-conf.sh`), private origin `owner.jbrain.home.arpa`.
@@ -79,13 +79,11 @@ makes every phone re-enroll and makes a build that carries the old CA useless, s
    - **Take-down withdraws the code.** Stopping the frame also closes the enrollment window (unless a phone was just
      added, as today), and the cast sidecar drops the frame, whose URL used to outlive a stop.
    - **Clock.** The window goes from 2 minutes to 5, from the tap; a TV can take several seconds to wake.
-3. **Direct at home.** Publish :8443 on the LAN, as :8444 is, so the app's CONNECT proxy opens plain TCP to it and
+3. **Direct at home. Box side built.** :8443 is published on the LAN, as :8444 is, so the app's CONNECT proxy opens plain TCP to it and
    the WebView's TLS ends at Caddy with no gateway hop. mTLS remains the gate. The PROXY-protocol wrapper must accept
    that header from the api only, and nothing enforces that yet: the `edge` network has no fixed addresses, and allowing
-   its whole range would let LAN clients that appear as the docker gateway forge an address. So wave H publishes 8443
-   **without** PROXY protocol, and wave T gives the gateway its own unpublished listener. Update in the same PR what
-   pins or assumes 8443 unpublished: `test_owner_site.py`, `test_lan_proxy.py`, the Coder sandbox isolation probes
-   (`deploy/coder/coder_smoke.py`, `supervisor/.../coder_host.py`), `LOCAL_ACCESS.md`, `GROWBOT_PLAN.md`. Security review.
+   its whole range would let LAN clients that appear as the docker gateway forge an address. So 8443 is published
+   **without** PROXY protocol, and wave T gives the gateway its own unpublished listener.
 4. **Path choice** in the app's proxy, per connection: on Wi-Fi or Ethernet try home first (jbrain.local, then the
    last address that worked) with a short head start, then the tunnel. The owner-CA pin rejects any other host at that
    address. Re-decide on every network change. Same origin on both paths, so cookies and storage carry over.
