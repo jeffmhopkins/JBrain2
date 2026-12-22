@@ -29,6 +29,7 @@ from jbrain.agent.chat_images import (
     id_prefix,
     sniff_image_media_type,
 )
+from jbrain.agent.chat_relays import lent_by
 from jbrain.db.session import scoped_session
 
 if TYPE_CHECKING:
@@ -273,8 +274,18 @@ def artifact_inputs(
             info = await attachments.get(att_ctx, prefix)
         else:
             info = await attachments.get_by_prefix(att_ctx, sid, prefix)
-        # RLS scopes a read by domain, not by chat: another chat's file is a miss here.
-        if info is None or info.session_id != sid:
+        # RLS scopes a read by domain, not by chat: another chat's file is a miss here, unless
+        # it lent this one the file with a message (a live link, checked now). A crew member's
+        # read never takes a lent file: it works from what jerv makes of it.
+        if info is not None and info.session_id != sid:
+            lent = (
+                await lent_by(maker, ctx.session, sid, f"att:{info.id}")
+                if chat is None and ctx.depth == 0
+                else None
+            )
+            if lent is None or lent != info.session_id:
+                info = None
+        if info is None:
             return None
         stem = _stem(info.filename)
         name = f"att-{info.id[:8]}" + (f"-{stem}" if stem else "")

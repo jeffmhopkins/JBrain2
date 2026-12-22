@@ -13,7 +13,7 @@ a trigger on every insert and every move to `sent` or `read`. Its refusal comes 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -40,6 +40,97 @@ NOT_A_PAIR = (
 
 class Refused(ValueError):
     """The step can't be taken; the message says why, for the owner."""
+
+
+ItemKind = Literal["image", "audio", "video", "document", "report", "file"]
+# A message links at most this many things: the card shows each, and the owner approves them all.
+MAX_ITEMS = 6
+
+
+@dataclass(frozen=True)
+class Closed:
+    """A message `finish` closed: `done` with a reply due back, or `failed`."""
+
+    id: str
+    state: str
+    to_session_id: str
+    read_run_id: str | None
+
+
+@dataclass(frozen=True)
+class ItemIn:
+    """One thing to link, as the sending chat's shelf keys it."""
+
+    key: str
+    title: str
+    kind: ItemKind
+    why: str = ""
+
+
+@dataclass(frozen=True)
+class Item:
+    id: str
+    relay_id: str
+    key: str
+    title: str
+    kind: ItemKind
+    direction: Literal["out", "back"]
+    mode: Literal["read", "edit"]
+    why: str
+    unlinked: bool
+
+
+@dataclass(frozen=True)
+class Linked:
+    """A thing another chat lent this one, as its shelf shows it: where it lives, and whether
+    it still opens (the two chats still pass the rule, and it is not unlinked)."""
+
+    item: Item
+    maker_id: str
+    maker_title: str
+    live: bool
+
+
+_ITEM_COLUMNS = (
+    "i.id::text AS id, i.relay_id::text AS relay_id, i.artifact_key, i.title, i.kind,"
+    " i.direction, i.mode, i.why, i.unlinked_at IS NOT NULL AS unlinked"
+)
+
+
+def _item(row: Any) -> Item:
+    return Item(
+        id=row.id,
+        relay_id=row.relay_id,
+        key=row.artifact_key,
+        title=row.title,
+        kind=row.kind,
+        direction=row.direction,
+        mode=row.mode,
+        why=row.why,
+        unlinked=bool(row.unlinked),
+    )
+
+
+async def _add_items(
+    s: AsyncSession, relay_id: str, items: Sequence[ItemIn], direction: str
+) -> None:
+    for it in items[:MAX_ITEMS]:
+        await s.execute(
+            text(
+                "INSERT INTO app.chat_relay_items"
+                " (relay_id, artifact_key, title, kind, direction, why)"
+                " VALUES (CAST(:r AS uuid), :k, :t, :kind, :d, :why)"
+                " ON CONFLICT DO NOTHING"
+            ),
+            {
+                "r": relay_id,
+                "k": it.key[:300],
+                "t": it.title[:200],
+                "kind": it.kind,
+                "d": direction,
+                "why": it.why[:200],
+            },
+        )
 
 
 @dataclass(frozen=True)
@@ -112,10 +203,20 @@ def _refused(exc: DBAPIError) -> Refused | None:
         return Refused("there is no standing OK for that chat; it needs a card")
     if "its card" in said:
         return Refused("a message is sent from its card")
+    if "read only" in said:
+        return Refused("a file can only go read only for now")
+    if "pass on" in said:
+        return Refused("a chat can only pass on what it made or was given, not what it was lent")
+    if "join a message" in said:
+        return Refused("a file can only go with a message as it is sent")
     return Refused(NOT_A_PAIR)
 
 
 class ChatRelays:
+    @property
+    def maker(self) -> async_sessionmaker[AsyncSession]:
+        return self._maker
+
     def __init__(self, maker: async_sessionmaker[AsyncSession]) -> None:
         self._maker = maker
 
@@ -157,21 +258,41 @@ class ChatRelays:
                 return False
         return True
 
-    async def draft(self, ctx: SessionContext, from_id: str, to_id: str, words: str) -> Relay:
-        """A message waiting on its card, replacing one still unanswered from this chat."""
-        return await self._insert(ctx, from_id, to_id, words, sent=False)
+    async def draft(
+        self,
+        ctx: SessionContext,
+        from_id: str,
+        to_id: str,
+        words: str,
+        items: Sequence[ItemIn] = (),
+    ) -> Relay:
+        """A message waiting on its card, replacing one still unanswered from this chat, with
+        the things it links (each shown on the card)."""
+        return await self._insert(ctx, from_id, to_id, words, sent=False, items=items)
 
     async def send_granted(
-        self, ctx: SessionContext, from_id: str, to_id: str, words: str
+        self,
+        ctx: SessionContext,
+        from_id: str,
+        to_id: str,
+        words: str,
+        items: Sequence[ItemIn] = (),
     ) -> Relay:
         """A message sent under the pair's Allow for rest of chat, with no card. The insert's
         trigger checks the grant again under a lock, so a Stop landing in between still holds."""
         if not await self.granted(ctx, from_id, to_id):
             raise Refused("there is no standing OK for that chat; it needs a card")
-        return await self._insert(ctx, from_id, to_id, words, sent=True)
+        return await self._insert(ctx, from_id, to_id, words, sent=True, items=items)
 
     async def _insert(
-        self, ctx: SessionContext, from_id: str, to_id: str, words: str, *, sent: bool
+        self,
+        ctx: SessionContext,
+        from_id: str,
+        to_id: str,
+        words: str,
+        *,
+        sent: bool,
+        items: Sequence[ItemIn] = (),
     ) -> Relay:
         words = words.strip()
         if not words or len(words) > MAX_WORDS:
@@ -206,6 +327,7 @@ class ChatRelays:
                         {"f": from_id, "t": to_id, "w": words, "sent": sent},
                     )
                 ).scalar_one()
+                await _add_items(s, relay_id, items, "out")
                 relay = await self._read(s, relay_id)
         except DBAPIError as exc:
             refused = _refused(exc)
@@ -235,7 +357,12 @@ class ChatRelays:
         return _relay(row) if row is not None else None
 
     async def answer(
-        self, ctx: SessionContext, relay_id: str, answer: Answer, words: str | None = None
+        self,
+        ctx: SessionContext,
+        relay_id: str,
+        answer: Answer,
+        words: str | None = None,
+        drop: Sequence[str] = (),
     ) -> Relay | None:
         """The owner's tap on the card, with his edit of the words if he made one. Allow sends
         it; Allow for rest of chat also turns the pair's grant on. The same answer twice
@@ -268,6 +395,15 @@ class ChatRelays:
                     ),
                     {"id": relay_id, "a": answer, "w": edited},
                 )
+                # The things the owner took off the card don't go, in the same write as his OK.
+                if drop:
+                    await s.execute(
+                        text(
+                            "DELETE FROM app.chat_relay_items WHERE relay_id = CAST(:id AS uuid)"
+                            " AND direction = 'out' AND artifact_key = ANY(:keys)"
+                        ),
+                        {"id": relay_id, "keys": list(drop)},
+                    )
                 if answer == "chat":
                     await s.execute(
                         text(
@@ -329,6 +465,99 @@ class ChatRelays:
                 {"n": limit},
             )
             return [_relay(r) for r in rows]
+
+    async def items(self, ctx: SessionContext, relay_id: str) -> list[Item]:
+        """The things a message links, going out and coming back, in the order they joined."""
+        if _uuid(relay_id) is None:
+            return []
+        async with scoped_session(self._maker, ctx) as s:
+            rows = await s.execute(
+                text(
+                    f"SELECT {_ITEM_COLUMNS} FROM app.chat_relay_items i"
+                    " WHERE i.relay_id = CAST(:r AS uuid) ORDER BY i.created_at, i.artifact_key"
+                ),
+                {"r": relay_id},
+            )
+            return [_item(r) for r in rows]
+
+    async def linked_into(self, ctx: SessionContext, chat: str) -> list[Linked]:
+        """What other chats lent this one, newest first, for its shelf: sent with a message to
+        it, or back with the reply to one it sent. One that no longer opens is listed too, as
+        "no longer available", until it is unlinked."""
+        if _uuid(chat) is None:
+            return []
+        async with scoped_session(self._maker, ctx) as s:
+            rows = await s.execute(
+                text(
+                    f"SELECT {_ITEM_COLUMNS},"
+                    "  CASE WHEN i.direction = 'out' THEN r.from_session_id"
+                    "   ELSE r.to_session_id END::text AS maker_id,"
+                    "  coalesce(m.title, '') AS maker_title,"
+                    "  EXISTS (SELECT 1 FROM app.chat_relay_link_ok(CAST(:c AS uuid),"
+                    "    i.artifact_key) l WHERE l.maker = CASE WHEN i.direction = 'out'"
+                    "    THEN r.from_session_id ELSE r.to_session_id END) AS live"
+                    " FROM app.chat_relay_items i"
+                    " JOIN app.chat_relays r ON r.id = i.relay_id"
+                    " LEFT JOIN app.agent_sessions m ON m.id = CASE WHEN i.direction = 'out'"
+                    "   THEN r.from_session_id ELSE r.to_session_id END"
+                    " WHERE i.unlinked_at IS NULL AND ("
+                    "  (i.direction = 'out' AND r.to_session_id = CAST(:c AS uuid)"
+                    "   AND r.state IN ('sent', 'read', 'done'))"
+                    "  OR (i.direction = 'back' AND r.from_session_id = CAST(:c AS uuid)"
+                    "   AND r.state = 'done'))"
+                    " ORDER BY i.created_at DESC LIMIT 60"
+                ),
+                {"c": chat},
+            )
+            return [
+                Linked(item=_item(r), maker_id=r.maker_id, maker_title=r.maker_title, live=r.live)
+                for r in rows
+            ]
+
+    async def link_maker(self, ctx: SessionContext, chat: str, key: str) -> str | None:
+        """The chat that made `key`, when a live link lends it to `chat`; None otherwise. Every
+        by-id reader of another chat's thing asks this, at each read."""
+        if _uuid(chat) is None or not key:
+            return None
+        async with scoped_session(self._maker, ctx) as s:
+            row = (
+                await s.execute(
+                    text(
+                        "SELECT maker::text FROM app.chat_relay_link_ok(CAST(:c AS uuid), :k)"
+                        " LIMIT 1"
+                    ),
+                    {"c": chat, "k": key},
+                )
+            ).first()
+            return row[0] if row is not None else None
+
+    async def link_back(self, ctx: SessionContext, relay_id: str, items: Sequence[ItemIn]) -> int:
+        """Link what the reading turn made back to the chat that asked, with its reply. A refusal
+        (a thing it was itself lent) skips that one. How many it linked."""
+        linked = 0
+        for it in items[:MAX_ITEMS]:
+            try:
+                async with scoped_session(self._maker, ctx) as s:
+                    await _add_items(s, relay_id, [it], "back")
+                linked += 1
+            except DBAPIError as exc:
+                if _refused(exc) is None:
+                    raise
+        return linked
+
+    async def unlink(self, ctx: SessionContext, item_id: str) -> bool:
+        """End a link for good. False for an unknown one."""
+        if _uuid(item_id) is None:
+            return False
+        async with scoped_session(self._maker, ctx) as s:
+            row = await s.execute(
+                text(
+                    "UPDATE app.chat_relay_items SET unlinked_at = coalesce(unlinked_at, now())"
+                    " WHERE id = CAST(:id AS uuid) RETURNING id"
+                ),
+                {"id": item_id},
+            )
+            return row.first() is not None
 
     async def for_chat(
         self, ctx: SessionContext, session_id: str, *, limit: int = 50
@@ -404,14 +633,14 @@ class ChatRelays:
 
     async def finish(
         self, ctx: SessionContext, *, keep: Iterable[str] = (), relay_id: str | None = None
-    ) -> int:
+    ) -> list[Closed]:
         """Close every message whose reading turn has ended: its answer becomes the reply,
         due back to the asking chat; a turn that errored or said nothing fails it. One claimed
         by a run that never opened (a restart between the claim and the run row) goes back to
         `sent` to be read again, or fails if the two chats no longer pass the rule; one row the
         trigger would refuse must never stall every chat's messages. A reply is kept only while
         the two chats still pass it. Messages this process still holds are left alone, as is any
-        whose run is still running. How many it closed."""
+        whose run is still running. What it closed."""
         where = "r.state = 'read' AND NOT (r.id::text = ANY(:keep))"
         params: dict[str, Any] = {"keep": list(keep)}
         if relay_id is not None:
@@ -445,11 +674,12 @@ class ChatRelays:
                     "   WHERE a.status <> 'running'"
                     " ) x"
                     f" WHERE x.id = r.id AND {where}"
-                    " RETURNING r.id"
+                    " RETURNING r.id::text AS id, r.state, r.to_session_id::text AS to_id,"
+                    " r.read_run_id::text AS run_id"
                 ),
                 params,
             )
-            return len(rows.all())
+            return [Closed(r.id, r.state, r.to_id, r.run_id) for r in rows]
 
     async def fail_unread_reply(self, ctx: SessionContext, relay_id: str) -> None:
         """A reply the asking chat can no longer read (the two chats stopped passing the rule)."""
@@ -655,3 +885,16 @@ async def _end_grant_rows(s: AsyncSession, where: str, params: dict[str, str]) -
         ),
         params,
     )
+
+
+async def lent_by(
+    maker: async_sessionmaker[AsyncSession], ctx: SessionContext, chat: str, key: str
+) -> str | None:
+    """The chat that lent `chat` the thing `key` through a live link, or None: what a by-id
+    reader asks before it opens another chat's file (CROSS_CHAT_MESSAGES_PLAN.md §5a). Any
+    failure to ask is no link: a reader fails closed."""
+    try:
+        return await ChatRelays(maker).link_maker(ctx, chat, key)
+    except Exception:  # noqa: BLE001 — not lent is the safe answer
+        log.warning("chat_relay.link_check_failed", chat=chat, exc_info=True)
+        return None

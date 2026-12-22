@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 from PIL import Image, ImageOps
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.agent.chat_relays import lent_by
 from jbrain.agent.contracts import ViewPayload
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import LlmImage
@@ -358,8 +359,17 @@ async def resolve_source(
     else:
         info = await attachments.get_by_prefix(att_ctx, agent_session_id, prefix)
     # A full id is looked up owner-wide, so the chat is checked here: another chat's
-    # photo is not "in this chat" even where the domain firewall would let it through.
-    if info is None or (info.session_id is not None and info.session_id != agent_session_id):
+    # photo is not "in this chat" even where the domain firewall would let it through,
+    # unless that chat lent it to this one with a message (a live link, checked now).
+    if info is not None and info.session_id is not None and info.session_id != agent_session_id:
+        lent = (
+            await lent_by(maker, session_ctx, agent_session_id, f"att:{info.id}")
+            if reach is None
+            else None
+        )
+        if lent != info.session_id:
+            info = None
+    if info is None:
         return "No attached image with that id is in this chat."
     try:
         return await blobs.get(info.sha256), info.sha256

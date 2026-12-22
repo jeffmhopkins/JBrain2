@@ -604,6 +604,28 @@ export interface ChatRelay {
   /** The other chat's tool steps on it so far. */
   steps?: { name: string; ok: boolean }[];
   asked_at?: string | null;
+  /** What it links, going out with it and coming back with its reply. */
+  items?: ChatRelayItem[];
+}
+
+/** A thing a message links: it stays on the shelf of the chat that made it. */
+export interface ChatRelayItem {
+  id?: string;
+  key: string;
+  title: string;
+  kind: "image" | "audio" | "video" | "document" | "report" | "file";
+  direction?: "out" | "back";
+  mode: "read" | "edit";
+  why: string;
+  unlinked?: boolean;
+}
+
+/** A thing another chat lent this one, for its shelf (GET /api/chat-relays/linked). */
+export interface LinkedItem {
+  item: ChatRelayItem & { id: string };
+  maker: { id: string; title: string };
+  /** False once the two chats can't talk: shown as no longer available. */
+  live: boolean;
 }
 
 /** A session's still-running detached turn, looked up after a full PWA reload

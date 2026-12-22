@@ -84,6 +84,10 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
           onClose={onClose}
           shown={shown && tab === "artifacts"}
           onPlanChanged={fb.reloadSessions}
+          onOpenChat={(id) => {
+            onClose();
+            fb.requestOpen(id);
+          }}
           bare
         />
       </div>

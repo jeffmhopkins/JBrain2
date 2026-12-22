@@ -52,6 +52,7 @@ import {
   withCrew,
 } from "./artifacts";
 import type { TranscriptMessage } from "./transcript";
+import type { LinkedItem } from "./types";
 import { fromTurn } from "./useFullBrain";
 import { Lightbox } from "./views/Lightbox";
 import { DocumentCard } from "./views/documentCard";
@@ -72,6 +73,89 @@ interface Props {
   onPlanChanged?: (() => void) | undefined;
   /** Inside the tabbed chat panel, whose own bar names the chat: the shelf draws no bar. */
   bare?: boolean;
+  /** Open another chat: where a thing another chat lent this one lives. */
+  onOpenChat?: ((id: string) => void) | undefined;
+}
+
+/** What other chats lent this one (CROSS_CHAT_MESSAGES_PLAN.md §5a), read as the panel opens
+ * and as the chat moves on. A box without the route lends nothing. */
+function useLinked(
+  sessionId: string | undefined,
+  shown: boolean,
+  turns: number,
+): [LinkedItem[], (id: string) => void] {
+  const [got, setGot] = useState<{ chat: string; items: LinkedItem[] } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: turns is the re-read trigger
+  useEffect(() => {
+    if (!sessionId || !shown) return;
+    let live = true;
+    api.linkedItems(sessionId).then(
+      (items) => live && setGot({ chat: sessionId, items }),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [sessionId, shown, turns]);
+  const drop = useCallback((id: string) => {
+    setGot((g) => g && { ...g, items: g.items.filter((l) => l.item.id !== id) });
+    api.unlinkItem(id).catch(() => {});
+  }, []);
+  return [got && got.chat === sessionId ? got.items : [], drop];
+}
+
+/** The ↙ tiles: each opens the chat where the original lives, never a copy. */
+function LinkedShelf({
+  items,
+  onOpenChat,
+  onUnlink,
+}: {
+  items: LinkedItem[];
+  onOpenChat?: ((id: string) => void) | undefined;
+  onUnlink: (id: string) => void;
+}): ReactNode {
+  if (items.length === 0) return null;
+  return (
+    <div className="art-linked">
+      <p className="art-linked-h">Linked from other chats</p>
+      <ul className="art-linked-list">
+        {items.map(({ item, maker, live }) => {
+          const img = live && item.key.startsWith("img:") ? item.key.slice(4) : null;
+          return (
+            <li key={item.id} className={`art-linked-it${live ? "" : " gone"}`}>
+              <button
+                type="button"
+                className="art-linked-open"
+                disabled={!live || !onOpenChat}
+                aria-label={`${item.title || "Untitled"}, from ${maker.title || "another chat"}`}
+                onClick={() => onOpenChat?.(maker.id)}
+              >
+                <span className="art-linked-pv" aria-hidden="true">
+                  {img ? <img src={generatedImageUrl(img)} alt="" loading="lazy" /> : "↙"}
+                </span>
+                <span className="art-linked-m">
+                  <b>{item.title || "Untitled"}</b>
+                  <small>
+                    {live
+                      ? `↙ ${maker.title || "another chat"} · Read only`
+                      : "No longer available: that chat changed"}
+                  </small>
+                </span>
+              </button>
+              <button
+                type="button"
+                className="art-linked-x"
+                aria-label={`Unlink ${item.title || "it"}`}
+                onClick={() => onUnlink(item.id)}
+              >
+                Unlink
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
 }
 
 function stillSrc(a: Artifact): string | null {
@@ -371,7 +455,9 @@ export function ArtifactsPanel({
   shown = true,
   onPlanChanged,
   bare = false,
+  onOpenChat,
 }: Props): ReactNode {
+  const [linked, unlink] = useLinked(sessionId, shown, messages.length);
   // The crew's work is read again as the chat moves on: a helper or builder makes things the
   // chat's own transcript doesn't hold.
   const crew = useCrew(sessionId, shown, messages);
@@ -743,7 +829,8 @@ export function ArtifactsPanel({
           </div>
         )}
         <PadShelf files={padFiles} onOpen={setPadOpen} />
-        {everything.length === 0 && padFiles.length === 0 && (
+        <LinkedShelf items={linked} onOpenChat={onOpenChat} onUnlink={unlink} />
+        {everything.length === 0 && padFiles.length === 0 && linked.length === 0 && (
           <div className="panel-empty">
             Nothing here yet. Images, music, reports, documents, plans and the files you attach in
             this chat collect here.

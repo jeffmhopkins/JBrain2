@@ -43790,3 +43790,122 @@ span.cm-link {
   color: var(--violet);
   font-size: var(--fs-secondary);
 }
+
+/* Linked from other chats (cross-chat X5a): the ↙ tiles on the shelf of the chat lent them, and
+   the read-only list on a message's card. The originals stay in the chat that made them. */
+.art-linked {
+  margin: 4px 0 12px;
+}
+.art-linked-h {
+  margin: 0 0 6px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.art-linked-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.art-linked-it {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding: 6px 0;
+}
+.art-linked-it.gone {
+  opacity: 0.6;
+}
+.art-linked-open {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  background: none;
+  border: 0;
+  text-align: left;
+  color: var(--text);
+}
+.art-linked-pv {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--violet-tint);
+  color: var(--violet);
+}
+.art-linked-pv img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.art-linked-m {
+  min-width: 0;
+}
+.art-linked-m b,
+.art-linked-m small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.art-linked-m small {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.art-linked-x {
+  flex: none;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.cm-items {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.cm-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--border);
+}
+.cm-item-m {
+  flex: 1;
+  min-width: 0;
+}
+.cm-item-m b,
+.cm-item-m small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cm-item-m small {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.cm-item-mode {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.cm-item-x {
+  flex: none;
+  padding: 2px 8px;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+}

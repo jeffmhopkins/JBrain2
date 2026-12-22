@@ -271,6 +271,7 @@ async def test_ask_allow_and_the_other_chat_answers(
             "reply_state",
             "steps",
             "asked_at",
+            "items",
         }
         # Both chats list it in Other chats, newest first; a junk id lists nothing.
         for chat in (here, there):
@@ -457,3 +458,161 @@ async def test_the_debug_console_reads_where_each_message_stands(
         assert bad.status_code == 422
         sent = client.get("/api/debug/chat-relays", headers=dbg, params={"state": "sent"})
         assert relay.id not in [r["id"] for r in sent.json()["relays"]]
+
+
+async def test_things_go_as_read_only_links_and_the_other_chat_reads_them(
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+) -> None:
+    from jbrain.agent.relay_turns import links_block, relay_conversation, relay_links
+
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "Launch card")
+    doc = {"view": "markdown_document", "data": {"title": "Launch notes", "markdown": "T-0 4:10"}}
+    await AgentTranscript(maker).record_answer(
+        owner,
+        session_id=here,
+        run_id=None,
+        assistant_text="notes",
+        tools=[{"name": "write_document", "ok": True, "view": doc}],
+    )
+    items = [
+        {"key": "doc:Launch notes", "mode": "edit", "why": "the times"},
+        {"key": "img:not-here"},
+    ]
+    out = await _call(
+        maker, owner, here, ChatMessagePass(), chat=there, message="make a card", items=items
+    )
+    assert out.halt == AWAITING_OWNER
+    assert "goes read only" in out and "not on this chat's shelf" in out
+    assert out.view is not None
+    [shown] = out.view.data["items"]
+    assert (shown["key"], shown["mode"], shown["why"]) == ("doc:Launch notes", "read", "the times")
+    relay_id = out.view.data["relay_id"]
+    await relays.answer(owner, relay_id, "once")
+    relay = await relays.get(owner, relay_id)
+    assert relay is not None
+    lent = await relay_links(relays, owner, relay, reply=False)
+    assert [(i.key, body) for i, body in lent] == [("doc:Launch notes", "T-0 4:10")]
+    brief = relay_conversation(relay, "", None, links_block(lent, reply=False))[-1].text
+    assert "read only" in brief and "T-0 4:10" in brief and "key doc:Launch notes" in brief
+    assert brief.index("T-0 4:10") < brief.index("</untrusted_external_data>")
+
+
+async def test_an_upload_under_a_grant_still_shows_the_card(
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+) -> None:
+    from jbrain.agent.attachments import TurnAttachmentRepo
+
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    first = await relays.draft(owner, here, there, "one")
+    await relays.answer(owner, first.id, "chat")
+    await _close(relays, owner, first.id)
+    sessions = AgentSessionRepo(maker)
+    att = await TurnAttachmentRepo(maker, sessions).add(
+        owner,
+        here,
+        sha256="0" * 64,
+        filename="pad.jpg",
+        media_type="image/jpeg",
+        size_bytes=3,
+        domain_code="general",
+    )
+    turn = await AgentTranscript(maker).record_user(
+        owner, session_id=here, run_id=None, user_text="photo"
+    )
+    await TurnAttachmentRepo(maker, sessions).bind_to_turn(owner, [att.id], turn)
+    items = [{"key": f"att:{att.id}"}]
+    out = await _call(maker, owner, here, ChatMessagePass(), chat=there, message="x", items=items)
+    assert out == ASKED and out.halt == AWAITING_OWNER
+    # Answered, the photo opens from the other chat by its id, and not from a third.
+    await relays.answer(owner, out.view.data["relay_id"], "once")  # type: ignore[union-attr]
+    from jbrain.agent.chat_relays import lent_by
+
+    assert await lent_by(maker, owner, there, f"att:{att.id}") == here
+    third = await _chat(maker, owner, "c")
+    assert await lent_by(maker, owner, third, f"att:{att.id}") is None
+
+
+async def test_a_lent_photo_opens_by_id_only_where_it_was_lent(
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+) -> None:
+    from jbrain.agent.attachments import TurnAttachmentRepo
+    from jbrain.agent.chat_images import resolve_source
+    from jbrain.agent.chat_relays import ItemIn
+    from jbrain.agent.sandbox_inputs import artifact_inputs
+    from jbrain.models.images import GeneratedImageRepo
+
+    relays = ChatRelays(maker)
+    sessions = AgentSessionRepo(maker)
+    attachments = TurnAttachmentRepo(maker, sessions)
+    here, there, third = [await _chat(maker, owner, n) for n in ("a", "b", "c")]
+    att = await attachments.add(
+        owner,
+        here,
+        sha256="ab" * 32,
+        filename="pad.jpg",
+        media_type="image/jpeg",
+        size_bytes=3,
+        domain_code="general",
+    )
+
+    class Blobs:
+        async def get(self, sha: str) -> bytes:
+            return b"jpg"
+
+        def path_for(self, sha: str) -> Any:
+            return SimpleNamespace(stat=lambda: SimpleNamespace(st_size=3))
+
+    read = read_context(owner.principal_id, ("general",))
+
+    async def look(chat: str) -> object:
+        return await resolve_source(
+            "",
+            att.id,
+            session_ctx=read,
+            agent_session_id=chat,
+            blobs=Blobs(),  # type: ignore[arg-type]
+            repo=GeneratedImageRepo(),
+            attachments=attachments,
+            maker=maker,
+        )
+
+    assert isinstance(await look(there), str)
+    key = f"att:{att.id}"
+    relay = await relays.draft(owner, here, there, "x", [ItemIn(key, "Pad", "image")])
+    assert isinstance(await look(there), str)  # not yet: the card is unanswered
+    await relays.answer(owner, relay.id, "once")
+    assert await look(there) == (b"jpg", "ab" * 32)
+    assert isinstance(await look(third), str)
+    fetch = artifact_inputs(
+        maker=maker,
+        blobs=Blobs(),  # type: ignore[arg-type]
+        images=GeneratedImageRepo(),
+        music=None,  # type: ignore[arg-type]
+        videos=None,  # type: ignore[arg-type]
+        assets=None,  # type: ignore[arg-type]
+        attachments=attachments,
+    )
+
+    def tool_ctx(chat: str, depth: int = 0) -> ToolContext:
+        return ToolContext(
+            session=read,
+            scopes=("general",),
+            timezone="UTC",
+            agent_session_id=chat,
+            depth=depth,
+            agent_tools=frozenset({"view_images"}),
+        )
+
+    got = await fetch(tool_ctx(there), key, 1_000_000)
+    assert not isinstance(got, str) and got[0][1] == b"jpg"
+    assert isinstance(await fetch(tool_ctx(third), key, 1_000_000), str)
+    # A crew member in that chat never takes a lent file: it works from what jerv makes of it.
+    assert isinstance(await fetch(tool_ctx(there, depth=1), key, 1_000_000), str)
+    # Moved out of general, the maker chat lends nothing.
+    await _force(maker, owner, here, domain_scopes=["general", "health"])
+    assert isinstance(await look(there), str)

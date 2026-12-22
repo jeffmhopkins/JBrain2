@@ -674,6 +674,7 @@ async def test_a_full_attachment_id_from_another_chat_is_not_in_this_chat() -> N
     @dataclass
     class _Info:
         session_id: str | None
+        id: str = "a1"
         sha256: str = "sha"
 
     class _Attachments:
