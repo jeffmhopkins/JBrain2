@@ -1695,7 +1695,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "e73d8e0b6fd9ba2ca73284604ee9b54300f787c637f851d07dce2db152dd878a",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
-        # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness, true peak, notes) and what to do when it's off.
+        # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,
+        # true peak, notes) and what to do when it's off.
         "video_status.tool": (
             "video_status",
             3,
