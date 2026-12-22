@@ -79,9 +79,9 @@ def keeps_checkpoint(served_model: str) -> bool:
 
 
 def creature_turn(persona_id: str | None, *, spoken: bool) -> None:
-    """Note a live turn of the creature's. Only `spoken`, the read-ahead its page sends while
-    somebody talks to it, counts as a reply and puts it first, so its idle beats never push
-    ahead of the chat the owner is in."""
+    """Note a live turn of the creature's. Only `spoken` counts as a reply and puts it first: the
+    read-ahead its page sends while somebody talks to it, or the first turn after a long quiet,
+    when somebody has just woken it. Its idle beats never push ahead of the owner's chat."""
     ref = _creature(persona_id)
     size = _replied.pop(ref, 0) if spoken else _replied.get(ref, 0)
     if spoken or ref in _replied:

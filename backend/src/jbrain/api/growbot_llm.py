@@ -539,11 +539,18 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
                 _apply_level(payload, level, model)
                 # Last, over the fit's refusal for every relay, and never from the page's body.
                 if chatting and not local_catalog.pins_slots(model):
+                    # Waking him counts as talking to him: ranked behind an open chat, his
+                    # greeting kept nothing and the owner's first words waited on two more full
+                    # reads (box, 2026-12-22: 10 s).
                     gufo_cache.creature_turn(
-                        rec.persona_id, spoken=warmup and _reads_ahead(payload["messages"])
+                        rec.persona_id,
+                        spoken=long_quiet or (warmup and _reads_ahead(payload["messages"])),
                     )
                     gufo_cache.note_creature_size(rec.persona_id, prompt_tokens)
                     payload["cache_ram"] = gufo_cache.keeps_creature(model, rec.persona_id)
+                    if stream:
+                        # The page draws how far a long read has got (growbot-status.js).
+                        payload["return_progress"] = True
                 async with (
                     pinned_request(
                         pool_guard,

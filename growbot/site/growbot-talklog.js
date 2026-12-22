@@ -65,14 +65,29 @@
   })();
   function storeKey() { return KEY; }
 
+  // What the page shows while it waits for a reply (visual-memory-ui.js vmTurnBegin): his
+  // words never look like this, and taken for them it became the reply's line, so each
+  // streamed sentence after it started a line of its own (owner, 2026-12-22).
+  function waiting(text) { return /^(…|\.\.\.|Thinking…)$/.test(text.trim()); }
+
+  // Lines saved while that happened: the waiting words, and a reply once per sentence.
+  function unstack(lines) {
+    var said = lines.filter(function (e) { return e.who === "you" || !waiting(e.text); });
+    return said.filter(function (e, i) {
+      var n = said[i + 1];
+      return !(e.who === "me" && n && n.who === "me" && n.t - e.t < 120000 &&
+        n.text.length > e.text.length && n.text.indexOf(e.text) === 0);
+    });
+  }
+
   function load() {
     try {
       store = window.localStorage;
       var raw = JSON.parse(store.getItem(storeKey()) || "[]");
       var cutoff = now() - KEEP_MS;
-      log = (Array.isArray(raw) ? raw : []).filter(function (e) {
+      log = unstack((Array.isArray(raw) ? raw : []).filter(function (e) {
         return e && typeof e.text === "string" && typeof e.t === "number" && e.t > cutoff && (e.who === "me" || e.who === "you");
-      }).slice(-KEEP);
+      })).slice(-KEEP);
       log.forEach(function (e) {
         e.id = nextId++;
         if (!Array.isArray(e.chunks)) e.chunks = [];
@@ -211,7 +226,7 @@
 
   function caption(text) {
     var t = String(text || "").replace(/\s+$/, "");
-    if (!t.trim() || /^(…|\.\.\.)$/.test(t.trim())) return;
+    if (!t.trim() || waiting(t)) return;
     if (reply && reply.entry && related(reply.entry.text, t)) {
       if (reply.entry.text !== t) { settle(reply.entry, t); changed(); }
       return;

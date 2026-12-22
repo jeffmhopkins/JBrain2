@@ -262,6 +262,14 @@ def test_his_live_turns_keep_a_checkpoint_on_gufo(
         "messages": [{"role": "assistant", "content": "hi"}, {"role": "user", "content": "."}],
     }
     warm = {**who, "x-growbot-warm": "1"}
+    # Waking him (his first turn after a long quiet) puts him first, so his greeting is kept.
+    gufo_cache.owner_replied("a")
+    c.post(_COMPLETIONS, json=body, headers=who)
+    assert list(gufo_cache._replied)[0] == "chat:a" and gw.sent[-1]["json"]["cache_ram"] is True
+    # A streamed turn says how far a long read has got, for the page's strip; a whole one can't.
+    assert gw.sent[-1]["json"]["return_progress"] is True
+    c.post(_COMPLETIONS, json=_chat(stream=False), headers={**who, "x-growbot-dream": "1"})
+    assert "return_progress" not in gw.sent[-1]["json"]
     # His own remark and the seal after it leave the owner's chat first.
     gufo_cache.owner_replied("a")
     for sent, headers in ((body, who), (seal, warm)):
