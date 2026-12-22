@@ -23,9 +23,13 @@ from jbrain.db.session import SessionContext, scoped_session
 
 log = structlog.get_logger()
 
-Answer = Literal["once", "chat", "no"]
+# "task": no tap; a scheduled task's run wrote it for itself, under the task's own allowance.
+Answer = Literal["once", "chat", "no", "task"]
 # How long an Allow waits for its reply to start; past it the owner is asked again.
 CLAIM_WITHIN = "10 minutes"
+# How long a task run's own grant lasts from its start; the sessions policy (migration 0349)
+# holds the same figure, so it runs out in the database too.
+TASK_WINDOW = "30 minutes"
 
 State = Literal[
     "waiting", "replaced", "ready", "lapsed", "running", "done", "unfinished", "stopped"
@@ -52,7 +56,7 @@ class Ask:
         if self.claimed_run_id is not None:
             if running:
                 return "running"
-            if self.answer == "chat" and self.ended:
+            if self.answer in ("chat", "task") and self.ended:
                 return "stopped"
             return "done" if self.replied else "unfinished"
         if self.ended:
@@ -243,6 +247,31 @@ class ChatSearchAsks:
                 )
             ).scalar_one_or_none()
 
+    async def grant_task(
+        self, ctx: SessionContext, session_id: str, run_id: str, words: str
+    ) -> str | None:
+        """A scheduled task's run lets itself search past chats, as its task allows: an ask
+        already answered and claimed by `run_id`, so no other turn can use it, live for
+        `TASK_WINDOW`. None when the chat has a public link; the ask trigger refuses a chat
+        that may not search at all (marked Never, not jerv's, not
+        started by the owner or a task)."""
+        async with scoped_session(self._maker, ctx) as s:
+            if not await lock_chat(s, session_id) or await _linked(s, session_id):
+                return None
+            ask_id = (
+                await s.execute(
+                    text(
+                        "INSERT INTO app.chat_search_asks"
+                        " (session_id, words, answer, answered_at, claimed_run_id)"
+                        " VALUES (CAST(:sid AS uuid), :words, 'task', now(), CAST(:run AS uuid))"
+                        " RETURNING id::text"
+                    ),
+                    {"sid": session_id, "words": words, "run": run_id},
+                )
+            ).scalar_one()
+        log.info("chat_search.task_granted", session_id=session_id, ask_id=ask_id)
+        return str(ask_id)
+
     async def stop(self, ctx: SessionContext, session_id: str) -> None:
         """End every Allow for rest of conversation in this chat."""
         async with scoped_session(self._maker, ctx) as s:
@@ -278,6 +307,8 @@ class ChatSearchAsks:
                     text(
                         "SELECT 1 FROM app.chat_search_asks WHERE id = CAST(:id AS uuid)"
                         " AND session_id = CAST(:sid AS uuid) AND ended_at IS NULL"
+                        " AND (answer <> 'task'"
+                        f"   OR answered_at > now() - interval '{TASK_WINDOW}')"
                     ),
                     {"id": ask_id, "sid": session_id},
                 )
@@ -289,7 +320,8 @@ async def end_grants(s: AsyncSession, session_id: str) -> None:
     await s.execute(
         text(
             "UPDATE app.chat_search_asks SET ended_at = now()"
-            " WHERE session_id = CAST(:sid AS uuid) AND answer = 'chat' AND ended_at IS NULL"
+            " WHERE session_id = CAST(:sid AS uuid) AND answer IN ('chat', 'task')"
+            "   AND ended_at IS NULL"
         ),
         {"sid": session_id},
     )

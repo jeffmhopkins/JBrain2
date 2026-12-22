@@ -1,10 +1,14 @@
 """A task's allowances document (tasks/allowances.py): junk reads as nothing allowed, a
 client's document is refused rather than trimmed, and a switched-off group hides its tools."""
 
+import importlib.util
+from pathlib import Path
+
 import pytest
 
 from jbrain.agent.agents import JERV_TOOLS
-from jbrain.tasks.allowances import TOOL_GROUPS, TaskAllowances, parse, validate
+from jbrain.agent.chat_search_asks import TASK_WINDOW
+from jbrain.tasks.allowances import TOOL_GROUPS, WINDOW_S, TaskAllowances, parse, validate
 
 
 def test_the_empty_document_allows_nothing_and_hides_nothing() -> None:
@@ -21,10 +25,13 @@ def test_the_empty_document_allows_nothing_and_hides_nothing() -> None:
         {"cast_tvs": "living"},
         {"cast_tvs": [1, None, ""]},
         {"tools_off": "web"},
+        {"search_chats": "true"},
+        {"search_chats": 1},
     ],
 )
 def test_junk_reads_as_off_never_as_allowed(raw: object) -> None:
-    assert parse(raw).cast_tvs == ()
+    allow = parse(raw)
+    assert allow.cast_tvs == () and allow.search_chats is False
 
 
 def test_parse_drops_repeats_unknown_groups_and_overlong_ids() -> None:
@@ -36,7 +43,7 @@ def test_parse_drops_repeats_unknown_groups_and_overlong_ids() -> None:
 
 
 def test_round_trips_through_json() -> None:
-    allow = TaskAllowances(cast_tvs=("kitchen",), tools_off=("radio",))
+    allow = TaskAllowances(cast_tvs=("kitchen",), search_chats=True, tools_off=("radio",))
     assert parse(allow.to_json()) == allow
 
 
@@ -48,6 +55,7 @@ def test_round_trips_through_json() -> None:
         {"cast_tvs": [""]},
         {"cast_tvs": [f"tv{i}" for i in range(33)]},
         {"jcontrol_text": True},
+        {"search_chats": "yes"},
         {"tools_off": ["web", "everything"]},
     ],
 )
@@ -112,3 +120,13 @@ ALWAYS_OFFERED = frozenset(
 def test_every_jerv_tool_is_in_a_group_or_reviewed_as_always_offered() -> None:
     grouped = frozenset().union(*TOOL_GROUPS.values())
     assert JERV_TOOLS - grouped == ALWAYS_OFFERED
+
+
+def test_the_databases_window_is_the_runners() -> None:
+    # The sessions policy (migration 0349) ends a task's past-chat grant on its own clock.
+    path = Path(__file__).parents[2] / "migrations" / "versions" / "0349_task_chat_search.py"
+    spec = importlib.util.spec_from_file_location("m0349", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.TASK_WINDOW == TASK_WINDOW == f"{WINDOW_S // 60} minutes"

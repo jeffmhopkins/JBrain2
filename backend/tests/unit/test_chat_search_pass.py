@@ -570,3 +570,15 @@ def test_the_panel_says_the_question_is_in_the_app() -> None:
 def test_a_chat_link_survives_an_awkward_title() -> None:
     assert _link("s2", "Fix [2*3] | bug†\n`x`") == "[Fix (2 3) / bug 'x'](chat:s2)"
     assert _link("s2", " ") == "[Untitled chat](chat:s2)"
+
+
+def test_a_task_run_still_writing_a_chat_counts_as_searching() -> None:
+    # A task run is no live turn, and its task may let it search: no public link meanwhile.
+    class Runner:
+        def holds_chat(self, session_id: str) -> bool:
+            return session_id == "task-chat"
+
+    state = SimpleNamespace(task_runner=Runner(), live_turns={})
+    assert api.searching(state, {"task-chat"})
+    assert not api.searching(state, {"other"})
+    assert not api.searching(SimpleNamespace(live_turns={}), {"task-chat"})

@@ -163,7 +163,12 @@ async def claim(
 
 def searching(app_state: Any, session_ids: Collection[str]) -> bool:
     """Whether a turn that can search past chats is running in one of these chats. What it found
-    is not in the stored transcript until it ends, so no public link may be made meanwhile."""
+    is not in the stored transcript until it ends, so no public link may be made meanwhile. A
+    scheduled task's run is no live turn, and its task may let it search, so any run still
+    writing one of these chats counts too."""
+    runner = getattr(app_state, "task_runner", None)
+    if runner is not None and any(runner.holds_chat(sid) for sid in session_ids):
+        return True
     return any(
         getattr(live, "past_chats", False)
         and not getattr(live, "done", True)

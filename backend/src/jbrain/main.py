@@ -28,6 +28,7 @@ from jbrain.agent.chat_media import ChatMediaReaper
 from jbrain.agent.chat_relays import ChatRelays
 from jbrain.agent.chat_reread import ChatRereads
 from jbrain.agent.chat_retention import chat_retention_loop
+from jbrain.agent.chat_search_asks import ChatSearchAsks
 from jbrain.agent.chatrelaytools import build_chat_message_handlers
 from jbrain.agent.chatsearchtools import build_chat_search_handlers
 from jbrain.agent.continuation import (
@@ -2040,6 +2041,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             push=app.state.push_notifier,
             notify=app.state.notify_bus,
             grants=app.state.settings_store,
+            chat_search=ChatSearchAsks(maker),
         )
         # Crisis drills (docs/plans/CRISIS_DRILL_PLAN.md): jerv through a scripted scenario on
         # decoy tools, one at a time, kept apart from chat sessions. A run a restart cut short

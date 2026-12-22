@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async
 from sqlalchemy.pool import NullPool
 
 from jbrain.agent import chat_search
+from jbrain.agent.chat_search_asks import ChatSearchAsks
 from jbrain.agent.session import AgentSessionRepo, NotSearchable
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.auth import service
@@ -690,3 +691,55 @@ def test_neither_query_names_a_column_that_holds_tool_text() -> None:
     source = Path(chat_search.__file__).read_text().split('"""', 2)[2]
     assert not re.search(r"\b(tools|reasoning|wire|plan|continuation)\b", source)
     assert not re.search(r"SELECT\s+(\w+\.)?\*", source)
+
+
+async def test_a_tasks_own_grant_reads_for_its_window_and_no_longer(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    here = await _chat(maker, owner, "morning", "hi", force={"origin": "task"})
+    past = await _chat(maker, owner, "porch", "sage gray")
+    asks = ChatSearchAsks(maker)
+    granted = await asks.grant_task(owner, here, str(uuid.uuid4()), "Allowed by the task News")
+    assert granted is not None
+    assert await _seen(maker, granted) == {past}
+    assert await asks.allowed_now(owner, here, granted) == "yes"
+    # Claimed by the run that wrote it, so no other turn can take it as its own.
+    assert await asks.claim(owner, granted, here, str(uuid.uuid4())) is None
+
+    # Past its 30 minutes the database reads nothing, and the tool's own check agrees.
+    async with scoped_session(maker, owner) as s:
+        await s.execute(
+            text(
+                "UPDATE app.chat_search_asks SET answered_at = now() - interval '31 minutes'"
+                " WHERE id = CAST(:id AS uuid)"
+            ),
+            {"id": granted},
+        )
+    assert await _seen(maker, granted) == set()
+    assert await asks.allowed_now(owner, here, granted) == "ended"
+    minute = timedelta(minutes=1)
+    assert await _seen(maker, await _ask(maker, owner, here, "task", answered=29 * minute)) == {
+        past
+    }
+
+
+async def test_a_task_chat_marked_never_gets_no_grant(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    here = await _chat(
+        maker, owner, "morning", "hi", force={"origin": "task", "past_chats_never": True}
+    )
+    with pytest.raises(DBAPIError):
+        await ChatSearchAsks(maker).grant_task(owner, here, str(uuid.uuid4()), "Allowed")
+
+
+async def test_stop_ends_a_tasks_grant_too(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    here = await _chat(maker, owner, "morning", "hi", force={"origin": "task"})
+    await _chat(maker, owner, "porch", "sage gray")
+    asks = ChatSearchAsks(maker)
+    granted = await asks.grant_task(owner, here, str(uuid.uuid4()), "Allowed")
+    assert granted is not None
+    await asks.stop(owner, here)
+    assert await _seen(maker, granted) == set()
