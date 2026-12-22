@@ -1,7 +1,7 @@
 """The warm-model Kokoro TTS server for the `tts-stt` speech service
 (deploy/tts-stt/tts_server.py).
 
-Kokoro + misaki are imported lazily inside _load_kokoro / _load_g2p (the real packages live
+Kokoro + misaki are imported lazily inside _new_kokoro / _load_g2p (the real packages live
 only in the tts-stt image), so these tests stub them before loading the module. They cover the
 warm model load (loads ONCE across many renders), the misaki-vs-espeak phonemizer path + the
 KOKORO_LEXICON overrides, the /tts/health readiness signal, the audiobook pacing (speed +
@@ -48,11 +48,21 @@ class _FakeKokoro:
 
     loads: list[str] = []
     last_create: dict = {}
+    session: "_FakeSession | None" = None
+    tokenizer: "_FakeTokenizer"
     # Deterministic per-voice style vectors so a blend's weighted average is exactly checkable.
     _STYLES = {"am_michael": [10.0, 20.0], "af_nicole": [30.0, 40.0]}
 
     def __init__(self, model_path: str, voices_path: str) -> None:
         type(self).loads.append(str(model_path))
+
+    @classmethod
+    def from_session(cls, session: "_FakeSession", voices_path: str) -> "_FakeKokoro":
+        cls.loads.append(session.path)
+        engine = cls.__new__(cls)
+        engine.session = session
+        engine.tokenizer = _FakeTokenizer()
+        return engine
 
     def get_voice_style(self, name: str) -> "_FakeStyle":
         return _FakeStyle(_FakeKokoro._STYLES.get(name, [0.0, 0.0]))
@@ -61,12 +71,53 @@ class _FakeKokoro:
         self, text, voice, speed=1.0, lang="en-us", is_phonemes=False, trim=True
     ):
         type(self).last_create = {
+            "session": self.session,
             "text": text,
             "voice": voice,
             "is_phonemes": is_phonemes,
             "speed": speed,
         }
         return [0.0, 0.5, -0.5, 1.0, -1.0] * 20, 24000  # 100 samples, the real engine's 24 kHz
+
+
+class _FakeTokenizer:
+    """kokoro-onnx's espeak phonemizer, which the server now calls itself under its lock."""
+
+    def phonemize(self, text: str, lang: str = "en-us") -> str:
+        return f"ESPEAK[{text}]"
+
+
+class _FakeSession:
+    def __init__(self, path: str, threads: int, config: dict[str, str]) -> None:
+        self.path = path
+        self.threads = threads
+        self.config = config
+
+
+class _KokoroOrt(types.ModuleType):
+    """onnxruntime as the Kokoro pool sees it: a session records its path and thread count."""
+
+    sessions: list[_FakeSession] = []
+
+    class SessionOptions:
+        def __init__(self) -> None:
+            self.intra_op_num_threads = 0
+            self.inter_op_num_threads = 0
+            self.config: dict[str, str] = {}
+
+        def add_session_config_entry(self, key: str, value: str) -> None:
+            self.config[key] = value
+
+    def __init__(self) -> None:
+        super().__init__("onnxruntime")
+        _KokoroOrt.sessions = []
+
+    @staticmethod
+    def InferenceSession(path: str, opts: object, providers: list[str]) -> _FakeSession:  # noqa: N802
+        assert providers == ["CPUExecutionProvider"]
+        session = _FakeSession(path, opts.intra_op_num_threads, opts.config)  # type: ignore[attr-defined]
+        _KokoroOrt.sessions.append(session)
+        return session
 
 
 class _FakeG2P:
@@ -91,7 +142,7 @@ def _load_server() -> types.ModuleType:
     _FakeKokoro.loads = []
     _FakeKokoro.last_create = {}
     _FakeG2P.calls = []
-    # Kokoro + misaki are imported lazily inside _load_kokoro / _load_g2p, so these fakes only
+    # Kokoro + misaki are imported lazily inside _new_kokoro / _load_g2p, so these fakes only
     # matter once a voice actually renders.
     fake_kokoro = types.ModuleType("kokoro_onnx")
     fake_kokoro.Kokoro = _FakeKokoro  # type: ignore[attr-defined]
@@ -131,6 +182,7 @@ def kokoro_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> types.Modu
     (kdir / mod.KOKORO_MODEL).write_bytes(b"onnx")
     (kdir / mod.KOKORO_VOICES_FILE).write_bytes(b"bin")
     monkeypatch.setattr(mod, "KOKORO_DIR", kdir)
+    monkeypatch.setitem(sys.modules, "onnxruntime", _KokoroOrt())
     return mod
 
 
@@ -172,6 +224,135 @@ def test_kokoro_warm_load_once(kokoro_server: types.ModuleType) -> None:
     assert len(_FakeKokoro.loads) == 1  # the ~310 MB model loads once across renders
 
 
+def test_concurrent_renders_each_take_their_own_session(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A video's narration sends lines together: each must render on its own session at the
+    # same time, not queue behind one, and no more sessions load than the cap.
+    import threading
+
+    monkeypatch.setattr(kokoro_server, "KOKORO_SESSIONS", 2)
+    monkeypatch.setattr(kokoro_server, "KOKORO_THREADS", 3)
+    gate = threading.Barrier(2, timeout=5)
+    real_create = _FakeKokoro.create
+
+    def create(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        gate.wait()  # both renders must be inside the engine at once to pass
+        return real_create(self, *args, **kwargs)
+
+    monkeypatch.setattr(_FakeKokoro, "create", create)
+    results: list[bytes | None] = []
+    threads = [
+        threading.Thread(target=lambda: results.append(kokoro_server.tts_wav("hi", "", lead_ms=0)))
+        for _ in range(2)
+    ]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(10)
+    assert len(results) == 2 and all(results)
+    # The first keeps onnxruntime's default threads and spinning, as read-aloud had; the
+    # second shares the cores and doesn't spin. The two load in either order.
+    first = next(s for s in _KokoroOrt.sessions if s.threads == 0)
+    second = next(s for s in _KokoroOrt.sessions if s is not first)
+    assert (first.threads, first.config) == (0, {})
+    assert second.threads == 3
+    assert second.config == {"session.intra_op.allow_spinning": "0"}
+    # A later lone render reuses an idle session rather than loading another, and always the
+    # first, full-thread one, whichever the burst returned last.
+    monkeypatch.setattr(_FakeKokoro, "create", real_create)
+    for _ in range(2):
+        assert kokoro_server.tts_wav("again", "", lead_ms=0) is not None
+        assert _FakeKokoro.last_create["session"] is first
+    assert len(_KokoroOrt.sessions) == 2
+    assert kokoro_server.tts_health()["kokoro_sessions"] == {
+        "loaded": 2,
+        "max": 2,
+        "extra_threads": 3,
+    }
+
+
+def test_a_render_waits_for_a_session_at_the_cap(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    monkeypatch.setattr(kokoro_server, "KOKORO_SESSIONS", 1)
+    pool = kokoro_server._kokoro_pool
+    held = pool.acquire()
+    got: list[object] = []
+    waiter = threading.Thread(target=lambda: got.append(pool.acquire()))
+    waiter.start()
+    waiter.join(0.2)
+    assert waiter.is_alive() and got == []  # at the cap: no second load, it waits
+    pool.release(held)
+    waiter.join(5)
+    assert got == [held] and len(_KokoroOrt.sessions) == 1
+
+
+def test_a_failed_session_load_frees_its_place(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(kokoro_server, "KOKORO_SESSIONS", 1)
+
+    def broken(*_a, **_k):  # type: ignore[no-untyped-def]
+        raise RuntimeError("no memory")
+
+    monkeypatch.setattr(_KokoroOrt, "InferenceSession", staticmethod(broken))
+    assert kokoro_server.tts_wav("hi", "", lead_ms=0) is None
+    assert kokoro_server._kokoro_pool.loaded == 0  # the next render may try again
+
+
+def test_a_failed_load_gives_its_index_back(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Session 1 failing while 2 loads must not hand out 2 again (two engines at one index), and
+    # the next load is session 1, the full-thread one.
+    monkeypatch.setattr(kokoro_server, "KOKORO_SESSIONS", 3)
+    indices: list[int] = []
+
+    def new(index: int) -> object:
+        indices.append(index)
+        if index == 1 and indices.count(1) == 1:
+            raise RuntimeError("no memory")
+        return object()
+
+    monkeypatch.setattr(kokoro_server, "_new_kokoro", new)
+    pool = kokoro_server._kokoro_pool
+    with pytest.raises(RuntimeError):
+        pool.acquire()
+    held = [pool.acquire(), pool.acquire(), pool.acquire()]
+    assert sorted(i for i, _ in held) == [1, 2, 3] and indices == [1, 1, 2, 3]
+    for h in held:
+        pool.release(h)
+    assert pool.acquire()[0] == 1
+
+
+def test_every_render_logs_its_timing(
+    kokoro_server: types.ModuleType, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kokoro_server._g2p_holder.clear()
+    assert kokoro_server.tts_wav("hello", "kokoro-af_heart", lead_ms=0, pitch=2.0) is not None
+    line = next(x for x in capsys.readouterr().err.splitlines() if "[tts] timing" in x)
+    for key in ("normalize_ms=", "g2p_ms=", "wait_ms=", "synth_ms=", "audio_s=", "kokoro_ms="):
+        assert key in line
+    assert "fx_ms=" in line  # the pitch shift ran an ffmpeg pass
+    assert kokoro_server._timing_header() in line
+
+
+def test_the_threads_default_shares_the_cores_between_sessions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("BRAIN_KOKORO_SESSIONS", "3")
+    monkeypatch.delenv("BRAIN_KOKORO_THREADS", raising=False)
+    monkeypatch.setattr("os.cpu_count", lambda: 32)
+    assert _load_server().KOKORO_THREADS == 5  # 16 cores (SMT) over 3 sessions
+    monkeypatch.setenv("BRAIN_KOKORO_THREADS", "4")
+    monkeypatch.setenv("BRAIN_KOKORO_SESSIONS", "junk")
+    mod = _load_server()
+    assert (mod.KOKORO_SESSIONS, mod.KOKORO_THREADS) == (3, 4)
+
+
 def test_stale_or_unknown_voice_id_falls_back_to_default(kokoro_server: types.ModuleType) -> None:
     # A blank, unprefixed (e.g. an old piper id still stored on a client), or unknown-name id must
     # render in the DEFAULT voice, never error out — the exposed roster is the finite valid set.
@@ -204,7 +385,6 @@ def test_kokoro_render_failure_is_logged_not_silent(
         raise RuntimeError("kokoro exploded")
 
     monkeypatch.setattr(_FakeKokoro, "create", boom)
-    kokoro_server._kokoro_holder.clear()
     assert kokoro_server.tts_wav("hi", "kokoro-af_heart", lead_ms=0) is None
     err = capsys.readouterr().err
     assert "render failed" in err
@@ -240,8 +420,9 @@ def test_kokoro_falls_back_to_espeak_when_misaki_absent(
         monkeypatch.delitem(sys.modules, name, raising=False)
     kokoro_server._g2p_holder.clear()
     assert kokoro_server.tts_wav("hello", "kokoro-af_heart", lead_ms=0) is not None
-    assert _FakeKokoro.last_create["is_phonemes"] is False  # raw text → kokoro's built-in espeak
-    assert _FakeKokoro.last_create["text"] == "hello"
+    # Kokoro's own espeak, phonemized by the server under the shared lock.
+    assert _FakeKokoro.last_create["is_phonemes"] is True
+    assert _FakeKokoro.last_create["text"] == "ESPEAK[hello]"
     assert _FakeG2P.calls == []  # misaki never ran
 
 
@@ -257,7 +438,7 @@ def test_kokoro_degrades_to_espeak_when_misaki_call_throws(
     monkeypatch.setattr(_FakeG2P, "__call__", boom)
     kokoro_server._g2p_holder.clear()
     assert kokoro_server.tts_wav("hello", "kokoro-af_heart", lead_ms=0) is not None
-    assert _FakeKokoro.last_create["is_phonemes"] is False  # espeak path used
+    assert _FakeKokoro.last_create["text"] == "ESPEAK[hello]"  # espeak path used
     assert "misaki phonemize failed" in capsys.readouterr().err
 
 

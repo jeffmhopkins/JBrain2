@@ -5,17 +5,14 @@ never write an unreadable setting. Owner-only is implicit pre-P7 (only the
 owner holds a session), and the store's RLS enforces it regardless.
 """
 
-import asyncio
 from typing import Annotated, Literal, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from jbrain import box_events
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
-from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.minecraft.sessions import check_gamertag
 from jbrain.settings_store import (
     BASE_IMAGE_REFRESH_DEFAULT,
@@ -49,11 +46,9 @@ from jbrain.settings_store import (
     OWNER_CALLSIGN_KEY,
     OWNER_TIMEZONE_KEY,
     PLANS_AUTO_APPROVE_KEY,
-    STT_ENGINE_KEY,
     SqlSettingsStore,
     is_valid_timezone,
 )
-from jbrain.transcribe import invalidate_stt_route
 
 # Owner-only at the router, so a route added here cannot admit a member, share or intake
 # cookie by being written against bare PrincipalDep (tests/unit/test_route_auth_matrix.py).
@@ -109,7 +104,6 @@ class SettingsOut(BaseModel):
     # Kokoro, with a device-native fallback) or "native" (the browser's own voice). Defaults to
     # on-box.
     brain_read_aloud_engine: Literal["piper", "native"] = "piper"
-    stt_engine: Literal["parakeet", "whisper"] = "parakeet"
     # Read-aloud voice effects (applied to the PWA read-aloud AND the wall display). speed is
     # Kokoro's native rate; pitch (semitones) + chorus are post-render ffmpeg effects on the box.
     # Defaults are no-ops (1.0× / 0 st / off).
@@ -169,7 +163,6 @@ class SettingsPatch(BaseModel):
     # row. Empty/blank is rejected below rather than stored (it would read as the default).
     brain_answer_voice: Annotated[str, Field(max_length=128)] | None = None
     brain_read_aloud_engine: Literal["piper", "native"] | None = None
-    stt_engine: Literal["parakeet", "whisper"] | None = None
     # Voice effects — bounded to the box's ranges at the edge so a junk value is a 422, not a
     # clamp-on-read surprise. Speed 0.5–2.0×, pitch ±12 semitones, chorus on/off.
     brain_answer_speed: (
@@ -205,7 +198,6 @@ async def _read(ctx, store: SqlSettingsStore) -> SettingsOut:
         brain_read_aloud=await store.brain_read_aloud(ctx),
         brain_answer_voice=await store.brain_answer_voice(ctx),
         brain_read_aloud_engine=await store.brain_read_aloud_engine(ctx),
-        stt_engine=await store.stt_engine(ctx),
         brain_answer_speed=await store.brain_answer_speed(ctx),
         brain_answer_pitch=await store.brain_answer_pitch(ctx),
         brain_answer_chorus=await store.brain_answer_chorus(ctx),
@@ -219,35 +211,6 @@ async def _read(ctx, store: SqlSettingsStore) -> SettingsOut:
 
 
 _log = structlog.get_logger()
-
-# How long a flip to Parakeet waits on whisper's gateway before answering the owner anyway.
-_WHISPER_UNLOAD_TIMEOUT_S = 10.0
-
-
-async def _unload_whisper(request: Request) -> None:
-    """Free whisper the moment the owner picks Parakeet, rather than leaving a loaded whisper
-    to its 5-minute idle unload. Best effort: an unreachable or unprovisioned gateway changes
-    nothing, and the setting is already saved. A whisper transcription still running at that
-    moment is cut off; its caller fails that one clip as it would on any gateway error."""
-    settings = getattr(request.app.state, "settings", None)
-    whisper_url = getattr(settings, "whisper_url", "")
-    if settings is None or not whisper_url:
-        return
-    # Unload only: the whisper gateway is exempt from the load guard's gpu_probe.
-    gateway = LocalGatewayClient(whisper_url)
-
-    async def unload_if_loaded() -> None:
-        # Only a loaded whisper is unloaded, so a flip with nothing to free writes no
-        # "whisper unloaded" row to the vitals screen.
-        if settings.whisper_model not in await gateway.running():
-            return
-        with box_events.because("speech-to-text switched to Parakeet"):
-            await gateway.unload(settings.whisper_model)
-
-    try:
-        await asyncio.wait_for(unload_if_loaded(), timeout=_WHISPER_UNLOAD_TIMEOUT_S)
-    except Exception as exc:  # noqa: BLE001 — never fail the settings save over it
-        _log.info("settings.whisper_unload_failed", error=str(exc))
 
 
 @router.get("/settings")
@@ -316,12 +279,6 @@ async def update_settings(
         await store.upsert(ctx, BRAIN_ANSWER_VOICE_KEY, voice)
     if body.brain_read_aloud_engine is not None:
         await store.upsert(ctx, BRAIN_READ_ALOUD_ENGINE_KEY, body.brain_read_aloud_engine)
-    if body.stt_engine is not None:
-        await store.upsert(ctx, STT_ENGINE_KEY, body.stt_engine)
-        # This process sees the flip on its next transcription; the worker by TTL expiry.
-        invalidate_stt_route()
-        if body.stt_engine == "parakeet":
-            await _unload_whisper(request)
     # Voice effects: store, then push to the wall (best-effort, like read_aloud) so the on-box
     # display reads at the chosen speed/pitch/chorus live, without waiting for a redeploy.
     value_emit = getattr(request.app.state, "brain_value_emit", None)

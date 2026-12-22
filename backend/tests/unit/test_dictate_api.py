@@ -19,11 +19,9 @@ from jbrain.transcribe import Transcript
 OWNER = PrincipalInfo(id="o1", kind="owner", label="owner")
 
 
-def _app(whisper_url: str = "http://stt/v1") -> TestClient:
+def _app(stt_url: str = "http://stt/v1") -> TestClient:
     app = FastAPI()
-    app.state.settings = SimpleNamespace(
-        whisper_url=whisper_url, whisper_model="m", whisper_timeout=60.0
-    )
+    app.state.settings = SimpleNamespace(stt_url=stt_url, stt_timeout=60.0)
     app.include_router(dictate.router, prefix="/api")
     app.dependency_overrides[owner_only] = lambda: OWNER
     return TestClient(app)
@@ -37,7 +35,7 @@ def heard(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         calls.append({"audio": audio, **kw})
         return Transcript(text="  Send.  ")
 
-    monkeypatch.setattr(dictate.WhisperCppClient, "transcribe", fake)
+    monkeypatch.setattr(dictate.SttClient, "transcribe", fake)
     return calls
 
 
@@ -48,7 +46,7 @@ def test_a_phrase_comes_back_as_its_words(heard: list[dict[str, Any]]) -> None:
     assert r.json() == {"text": "Send."}
     sent = heard[0]
     assert sent["audio"][:4] == b"RIFF" and sent["audio"].endswith(pcm)
-    assert sent["language"] == "en"
+    assert "language" not in sent and "audio_ctx" not in sent
     assert sent["media_type"] == "audio/wav"
 
 
@@ -76,20 +74,20 @@ def test_a_runaway_upload_is_refused_before_it_is_read(heard: list[dict[str, Any
 
 
 def test_a_box_that_cannot_hear_says_so() -> None:
-    assert _app(whisper_url="").post("/api/dictate", content=b"\x00\x00").status_code == 503
+    assert _app(stt_url="").post("/api/dictate", content=b"\x00\x00").status_code == 503
 
 
 def test_an_engine_fault_is_a_502(monkeypatch: pytest.MonkeyPatch) -> None:
     async def boom(self: object, audio: bytes, **kw: Any) -> Transcript:
         raise RuntimeError("engine down")
 
-    monkeypatch.setattr(dictate.WhisperCppClient, "transcribe", boom)
+    monkeypatch.setattr(dictate.SttClient, "transcribe", boom)
     assert _app().post("/api/dictate", content=b"\x00\x00").status_code == 502
 
 
 def test_a_non_owner_is_refused() -> None:
     app = FastAPI()
-    app.state.settings = SimpleNamespace(whisper_url="x", whisper_model="m", whisper_timeout=1)
+    app.state.settings = SimpleNamespace(stt_url="x", stt_timeout=1)
     app.include_router(dictate.router, prefix="/api")
 
     def refuse() -> PrincipalInfo:

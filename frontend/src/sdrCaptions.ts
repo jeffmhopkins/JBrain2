@@ -1,12 +1,12 @@
 // Live captions for the radio, off by default.
 //
-// Whisper is not a streaming model, so the box cuts the live audio into segments and
+// The box's speech-to-text is not a streaming model, so the box cuts the live audio into segments and
 // transcribes them one after another; this holds the newest line and who is listening.
 // Words carry per-token confidence, which the caption tints on the SAME rose→amber→
 // green scale as the transcript viewer (AudioTranscript.tsx exports `confidenceColor`).
 //
 // Off by default, and stopped the moment the sheet closes or the lease ends, because
-// captions hold a whisper model resident on the box's GPU alongside the chat model.
+// captions keep the speech-to-text model busy on the box's CPU, beside read-aloud.
 // That cost is the whole reason this is a toggle rather than something always running.
 //
 // A module store rather than React context, matching sdrSession.ts and sdrAudio.ts.
@@ -41,7 +41,7 @@ export type CaptionState = {
   on: boolean;
   /** The newest caption, or null while listening for the first one. */
   latest: Caption | null;
-  /** Set when the box cannot caption at all (no whisper gateway); clears on retry. */
+  /** Set when the box cannot caption at all (no speech-to-text); clears on retry. */
   error: string | null;
 };
 

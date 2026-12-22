@@ -97,7 +97,7 @@ from jbrain.llm import (
 )
 from jbrain.llm import engine as llm_engine
 from jbrain.llm.errors import LlmError
-from jbrain.llm.local_gateway import LocalGatewayClient, LocalGatewayError
+from jbrain.llm.local_gateway import LocalGatewayError
 from jbrain.llm.router import LlmRouter
 from jbrain.llm.slot_roles import SlotPin, SlotRole, role_for, slot_pin
 from jbrain.llm.types import (
@@ -124,7 +124,7 @@ from jbrain.sdr.sweep import channels, reduce_csv, steady_channels, waterfall_pn
 from jbrain.sdr.tuner import MAX_MHZ, TUNABLE_MIN_MHZ, nodes_in, out_of_range
 from jbrain.settings_store import SqlSettingsStore
 from jbrain.storage import BlobStore
-from jbrain.transcribe import WhisperCppClient
+from jbrain.transcribe import STT_MODEL, SttClient
 from jbrain.web.fetch import WebFetcher, WebFetchError
 from jbrain.web.moltbook import scrub_secret
 
@@ -3311,21 +3311,17 @@ async def sdr_capture(
     transcript: str | None = None
     error: str | None = None
     if transcribe:
-        # The whisper client is built per use from the setting, exactly as the video and
+        # The speech-to-text client is built per use from the setting, exactly as the video and
         # stream paths do in main.py — it is not held on app.state, and reading it from
         # there is how the first on-box capture came back untranscribed.
-        if not settings.whisper_url:
-            error = "no whisper gateway on this box (whisper_url unset)"
+        if not settings.stt_url:
+            error = "no speech-to-text on this box (brain_tts_url unset)"
         else:
             try:
                 result = await transcribe_audio_chunked(
-                    WhisperCppClient(
-                        settings.whisper_url,
-                        settings.whisper_model,
-                        timeout=settings.whisper_timeout,
-                    ),
-                    LocalGatewayClient(settings.whisper_url),
-                    settings.whisper_model,
+                    SttClient(settings.stt_url, timeout=settings.stt_timeout),
+                    None,
+                    STT_MODEL,
                     wav,
                     filename=f"sdr-{freq_hz}.wav",
                 )
@@ -3632,16 +3628,14 @@ async def sdr_listen_probe(
     if not wav_b64:
         answer["transcript_error"] = "the sidecar returned no audio to transcribe"
         return answer
-    if not settings.whisper_url:
-        answer["transcript_error"] = "no whisper gateway on this box (whisper_url unset)"
+    if not settings.stt_url:
+        answer["transcript_error"] = "no speech-to-text on this box (brain_tts_url unset)"
         return answer
     try:
         result = await transcribe_audio_chunked(
-            WhisperCppClient(
-                settings.whisper_url, settings.whisper_model, timeout=settings.whisper_timeout
-            ),
-            LocalGatewayClient(settings.whisper_url),
-            settings.whisper_model,
+            SttClient(settings.stt_url, timeout=settings.stt_timeout),
+            None,
+            STT_MODEL,
             base64.b64decode(wav_b64),
             filename=f"sdr-probe-{int(mhz * 1_000_000)}.wav",
         )

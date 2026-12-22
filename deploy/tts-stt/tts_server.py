@@ -3,9 +3,9 @@
 
 The box's read-aloud voice: renders answer text to WAV with Kokoro-82M and returns the
 audio. The ~310 MB Kokoro model loads once (lazily, on the first render) and is held
-resident so each clip renders fast instead of cold-loading the model every time. It
-shares the `tts-stt` container with the whisper.cpp STT server (llama-swap, a separate
-process on :8080); this is the TTS half, on :8801.
+resident so each clip renders fast instead of cold-loading the model every time. The same
+server on :8801 also answers the box's speech-to-text (Parakeet, `stt_parakeet.py`) and its
+sound tagger (CED-tiny).
 
 Reached over the internal docker network only (no LAN port): the authenticated api
 proxies it for the PWA read-aloud + Settings sample (`/api/brain/tts`,
@@ -32,6 +32,7 @@ import os
 import re
 import subprocess
 import sys
+import heapq
 import threading
 import time
 import urllib.parse
@@ -146,21 +147,85 @@ KOKORO_BLENDS: dict[str, tuple[tuple[str, float], ...]] = {
 # resolved speaker, bytes and elapsed ms. Failures ALWAYS log; this adds the success trace.
 _tts_debug = [False]
 
-# A lock serializing synthesis (onnxruntime is not safe to Run concurrently on one session —
-# renders are fast, so a single global lock is simplest and cheap).
-_synth_lock = threading.Lock()
+# Most Kokoro sessions held at once. A video's narration sends several lines together, and one
+# session behind one lock made them queue; separate sessions each bring their own thread pool. A
+# session scales worse the more threads it gets (measured on a 4-core container: 4 threads ran 3x one
+# thread, and 4 one-thread sessions beat one 4-thread session by 25%). Each extra session is
+# about 470 MB resident (measured), loaded only when every session is busy and then kept, so
+# read-aloud alone still holds one until the first burst.
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, str(default)))
+    except ValueError:
+        return default
 
-# Resident Kokoro engine (holds 0 or 1) — the ~310 MB model loads lazily on the first render
-# (outside _synth_lock) and is reused thereafter. Its own load lock (NOT _synth_lock, so a cold
-# load never blocks a render) makes the lazy init check-and-set atomic: without it two concurrent
-# first-renders on a threaded server could each construct a model and leave two resident.
-_kokoro_holder: list[Any] = []
-_kokoro_load_lock = threading.Lock()
+
+KOKORO_SESSIONS = max(1, _env_int("BRAIN_KOKORO_SESSIONS", 3))
+# Threads for each session after the first. The first keeps onnxruntime's default (every
+# physical core, spinning between ops), so a lone read-aloud clip is exactly as fast as before.
+# The extras share out half the logical CPUs (one per core on an SMT box) and don't spin: a
+# spinning session beside others burns the cores they need (measured: 3 sessions spinning spoke
+# 8 lines in 15.0 s, only the first spinning 11.8 s).
+KOKORO_THREADS = _env_int("BRAIN_KOKORO_THREADS", 0) or max(
+    1, (os.cpu_count() or 2) // 2 // KOKORO_SESSIONS
+)
+
+
+class _KokoroPool:
+    """Up to KOKORO_SESSIONS Kokoro engines, each rendering one clip at a time. A render takes
+    the lowest-numbered idle engine, so a lone clip always gets the first, full-thread session
+    rather than whichever narrow extra a burst returned last; or it loads a new one while under
+    the cap (outside the lock, so a cold load never blocks a render on a warm engine); or it
+    waits for one to come back."""
+
+    def __init__(self) -> None:
+        self._idle: list[tuple[int, Any]] = []
+        # Indices loaded or loading. A new engine takes the lowest free one, so a failed load of
+        # session 1 is retried as session 1, and no two engines share an index (the heap would
+        # then compare engines, which don't order).
+        self._used: set[int] = set()
+        self._cv = threading.Condition()
+
+    @property
+    def loaded(self) -> int:
+        return len(self._used)
+
+    def acquire(self) -> Any:
+        with self._cv:
+            while not self._idle and len(self._used) >= KOKORO_SESSIONS:
+                self._cv.wait()
+            if self._idle:
+                return heapq.heappop(self._idle)
+            index = next(i for i in range(1, KOKORO_SESSIONS + 1) if i not in self._used)
+            self._used.add(index)
+        try:
+            return index, _new_kokoro(index)
+        except BaseException:
+            with self._cv:
+                self._used.discard(index)
+                self._cv.notify()
+            raise
+
+    def release(self, held: tuple[int, Any]) -> None:
+        with self._cv:
+            heapq.heappush(self._idle, held)
+            self._cv.notify()
+
+
+_kokoro_pool = _KokoroPool()
 
 # Resident misaki G2P (holds 0 or 1 — the G2P, or None once we've learned it's unavailable, so
-# we don't retry the import every render). Loaded outside _synth_lock like the model; its own lock.
+# we don't retry the import every render). Its own load lock. `_g2p_lock` serializes ALL
+# phonemizing, misaki and espeak alike: espeak-ng holds process-global state (concurrent calls
+# return corrupted phonemes; kokoro-onnx 0.6.1 locks its own calls, the 0.4.7 fallback doesn't, and
+# misaki's espeak fallback would sit under a different lock), and spaCy isn't documented as
+# thread-safe. Only inference runs in parallel.
 _g2p_holder: list[Any] = []
 _g2p_load_lock = threading.Lock()
+_g2p_lock = threading.Lock()
+
+# The phase times of the render on this request's thread, for the /tts handler's X-TTS-Timing.
+_render_timing = threading.local()
 
 # Resident NeMo text normalizer (0 or 1 — the Normalizer, or None once it is known to be absent).
 # Its own lock serializes normalize(): pynini's FST composition isn't documented as thread-safe and
@@ -234,19 +299,27 @@ def kokoro_voices() -> list[str]:
     ]
 
 
-def _load_kokoro() -> Any:
-    """Return the resident Kokoro engine, loading (and caching) it on first use. The load is the
-    expensive step (~310 MB model); every render after reuses it. Imported lazily — the
-    `kokoro_onnx` package lives only in the tts-stt image, not the app/test venv."""
-    if not _kokoro_holder:
-        with _kokoro_load_lock:
-            if not _kokoro_holder:  # re-check: a racing caller may have loaded it while we waited
-                from kokoro_onnx import Kokoro
+def _new_kokoro(index: int) -> Any:
+    """The pool's `index`-th Kokoro engine (from 1), on its own onnxruntime session (the ~310 MB
+    load is the expensive step; the pool keeps it). Imported lazily — `kokoro_onnx` and
+    `onnxruntime` live only in the tts-stt image, not the app/test venv."""
+    import onnxruntime as ort
+    from kokoro_onnx import Kokoro
 
-                _kokoro_holder.append(
-                    Kokoro(str(KOKORO_DIR / KOKORO_MODEL), str(KOKORO_DIR / KOKORO_VOICES_FILE))
-                )
-    return _kokoro_holder[0]
+    opts = ort.SessionOptions()
+    if index > 1:
+        opts.intra_op_num_threads = KOKORO_THREADS
+        opts.inter_op_num_threads = 1
+        opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    session = ort.InferenceSession(
+        str(KOKORO_DIR / KOKORO_MODEL), opts, providers=["CPUExecutionProvider"]
+    )
+    threads = "default" if index == 1 else KOKORO_THREADS
+    print(
+        f"[tts] Kokoro session {index} of {KOKORO_SESSIONS} loaded ({threads} threads)",
+        file=sys.stderr,
+    )
+    return Kokoro.from_session(session, str(KOKORO_DIR / KOKORO_VOICES_FILE))
 
 
 def _floats_to_wav(samples: Any, sample_rate: int) -> bytes:
@@ -284,7 +357,7 @@ def _load_g2p() -> Any:
     num2words) with an espeak fallback for OOV — loaded once. Returns None when misaki isn't
     installed or fails to load, so the caller lets Kokoro phonemize with its built-in espeak.
     Non-fatal: a misaki problem disables the upgrade, never a broken render. trf=False keeps it on
-    the small en_core_web_sm spaCy model (bounded RAM). The load runs outside _synth_lock."""
+    the small en_core_web_sm spaCy model (bounded RAM)."""
     if not _g2p_holder:
         with _g2p_load_lock:
             if not _g2p_holder:
@@ -431,6 +504,23 @@ def _apply_fx(
         return wav
 
 
+def _ms_since(mark: float) -> int:
+    return int((time.monotonic() - mark) * 1000)
+
+
+def _phases() -> dict[str, Any]:
+    """This thread's render timing, started fresh by tts_wav for each request."""
+    phases = getattr(_render_timing, "phases", None)
+    if phases is None:
+        phases = _render_timing.phases = {}
+    return phases
+
+
+def _timing_header() -> str:
+    """This thread's last render as `key=value` pairs: the log line and the X-TTS-Timing header."""
+    return " ".join(f"{k}={v}" for k, v in _phases().items())
+
+
 def _kokoro_wav(
     text: str,
     voice_id: str,
@@ -441,15 +531,15 @@ def _kokoro_wav(
     chorus: bool | None = None,
     robot: bool | None = None,
 ) -> bytes | None:
-    """Render `text` with the warm Kokoro engine for a "kokoro-<voice>" id (already normalized by
+    """Render `text` with a pooled Kokoro engine for a "kokoro-<voice>" id (already normalized by
     tts_wav to a valid id, so an unknown name never reaches the engine). None (→ device native)
-    when Kokoro isn't baked or synth fails — every None path logs. The model LOAD runs outside
-    _synth_lock (a
-    multi-second one-time cost); only the synth call is serialized (onnxruntime isn't safe to
-    Run concurrently on one session). `speed`/`trail_ms` default to the KOKORO_SPEED/TRAIL_MS env
-    (audiobook pacing); `speed` is clamped here, `trail_ms` is bounded by the /tts handler / env.
-    `pitch` (semitones, default KOKORO_PITCH) and `chorus` (default KOKORO_CHORUS) are post-render
-    ffmpeg effects; pitch is clamped here and both are skipped when off (no ffmpeg on the dry path)."""
+    when Kokoro isn't baked or synth fails — every None path logs. Each engine renders one clip at
+    a time; renders on other threads take other engines, and only phonemizing is serialized. `speed`/`trail_ms` default to the KOKORO_SPEED/TRAIL_MS env (audiobook
+    pacing); `speed` is clamped here, `trail_ms` is bounded by the /tts handler / env. `pitch`
+    (semitones, default KOKORO_PITCH) and `chorus` (default KOKORO_CHORUS) are post-render ffmpeg
+    effects; pitch is clamped here and both are skipped when off (no ffmpeg on the dry path).
+    Every render logs one `[tts] timing` line of its phases, so a slow narration shows where its
+    time went in `logs tts-stt`."""
     name = voice_id[len(KOKORO_ID_PREFIX) :]
     spd = max(0.5, min(2.0, KOKORO_SPEED if speed is None else speed))
     pit = max(
@@ -464,38 +554,59 @@ def _kokoro_wav(
     if _tts_debug[0]:
         print(f"[tts] rendering {voice_id!r} -> kokoro voice={name} ({len(text)} chars)",
               file=sys.stderr)
+    phases = _phases()
     started = time.monotonic()
     try:
-        kokoro = _load_kokoro()
         g2p = _load_g2p()  # None → let Kokoro phonemize with its built-in espeak
-        # A blend id resolves to a computed style array; a normal voice passes its name string.
-        blend = KOKORO_BLENDS.get(name)
-        voice_arg: Any = _blend_style(kokoro, blend) if blend else name
-        with _synth_lock:
-            samples: Any = None
-            if g2p is not None:
-                try:
+        phonemes: str | None = None
+        if g2p is not None:
+            mark = time.monotonic()
+            try:
+                with _g2p_lock:
                     phonemes, _tokens = g2p(_apply_lexicon(text))
+            except Exception as exc:  # noqa: BLE001 — a G2P hiccup degrades to espeak, not silence
+                print(f"[tts] misaki phonemize failed for {voice_id!r}, using espeak: "
+                      f"{type(exc).__name__}: {exc}", file=sys.stderr)
+            phases["g2p_ms"] = _ms_since(mark)
+        mark = time.monotonic()
+        held = _kokoro_pool.acquire()
+        try:
+            phases["wait_ms"] = _ms_since(mark)
+            kokoro = held[1]
+            mark = time.monotonic()
+            # A blend id resolves to a computed style array; a normal voice passes its name.
+            blend = KOKORO_BLENDS.get(name)
+            voice_arg: Any = _blend_style(kokoro, blend) if blend else name
+            samples: Any = None
+            if phonemes is not None:
+                try:
                     samples, sample_rate = kokoro.create(
                         phonemes, voice=voice_arg, speed=spd, is_phonemes=True
                     )
-                except Exception as exc:  # noqa: BLE001 — a G2P hiccup degrades to espeak, not silence
-                    print(f"[tts] misaki phonemize failed for {voice_id!r}, using espeak: "
-                          f"{type(exc).__name__}: {exc}", file=sys.stderr)
-                    samples = None
-            if samples is None:  # no misaki, or it just failed — Kokoro's built-in espeak
-                samples, sample_rate = kokoro.create(text, voice=voice_arg, speed=spd, lang="en-us")
+                except Exception as exc:  # noqa: BLE001 — degrade to espeak, not silence
+                    print(f"[tts] misaki phonemes failed to render for {voice_id!r}, using "
+                          f"espeak: {type(exc).__name__}: {exc}", file=sys.stderr)
+            if samples is None:  # no misaki, or it just failed — Kokoro's own espeak
+                with _g2p_lock:
+                    spoken = kokoro.tokenizer.phonemize(text, "en-us")
+                samples, sample_rate = kokoro.create(
+                    spoken, voice=voice_arg, speed=spd, is_phonemes=True
+                )
+            phases["synth_ms"] = _ms_since(mark)
+        finally:
+            _kokoro_pool.release(held)
         data = _floats_to_wav(samples, int(sample_rate))
+        phases["audio_s"] = round(len(samples) / int(sample_rate), 2)
         if pit or cho or rob:  # a post-render effect is active — one ffmpeg pass (with speed)
+            mark = time.monotonic()
             data = _apply_fx(data, int(sample_rate), pit, cho, rob)
+            phases["fx_ms"] = _ms_since(mark)
     except Exception as exc:  # noqa: BLE001 — any synth failure must surface, not crash the server
         print(f"[tts] render failed for {voice_id!r} (kokoro): {type(exc).__name__}: {exc}",
               file=sys.stderr)
         return None
-    if _tts_debug[0]:
-        ms = int((time.monotonic() - started) * 1000)
-        print(f"[tts] rendered {voice_id!r} (kokoro): {len(data)} bytes in {ms} ms",
-              file=sys.stderr)
+    phases["kokoro_ms"] = _ms_since(started)
+    print(f"[tts] timing {voice_id} chars={len(text)} {_timing_header()}", file=sys.stderr)
     lead = LEAD_MS if lead_ms is None else lead_ms
     trail = KOKORO_TRAIL_MS if trail_ms is None else trail_ms
     return _pad(data, lead, trail)
@@ -519,6 +630,11 @@ def tts_health() -> dict[str, Any]:
         "lexicon_entries": len(KOKORO_LEXICON),
         "text_normalizer": "nemo" if _load_normalizer() is not None else "regex",
         "voice_count": len(tts_voices()),
+        "kokoro_sessions": {
+            "loaded": _kokoro_pool.loaded,
+            "max": KOKORO_SESSIONS,
+            "extra_threads": KOKORO_THREADS,
+        },
         "tagger_available": _tagger_available(),
         **stt_parakeet.health(),
     }
@@ -801,14 +917,17 @@ def tts_wav(
     env-defaulted, with a per-request override, clamped/handled in _kokoro_wav / the /tts handler)."""
     # Our own rules first (links, "City, ST", compass, dotted initialisms), then NeMo for the long
     # tail: abbreviations, dates, money, years and units.
+    _render_timing.phases = {}
+    mark = time.monotonic()
     text = _normalize_text(_speakable_text(text))
+    _phases()["normalize_ms"] = _ms_since(mark)
     return _kokoro_wav(
         text, _resolve_kokoro_voice(voice), lead_ms, speed, trail_ms, pitch, chorus, robot
     )
 
 
 # --- CED-tiny: the box's sound tagger (Apache-2.0) ------------------------------------------
-# No model on the box could hear a sound: the brain takes text and images only, and whisper
+# No model on the box could hear a sound: the brain takes text and images only, and Parakeet
 # writes words. CED-tiny (mispeech/ced-tiny, 6.7 MB of ONNX) scores a clip against AudioSet's 527
 # everyday sounds in ~20 ms on two CPU threads, and it scores them all at once, so one clip can be
 # both "Speech" and "Dog". The weights are baked into the image (Dockerfile.tts-stt, pinned by
@@ -846,7 +965,7 @@ def _load_tagger() -> Any:
                         import onnxruntime as ort
 
                         opts = ort.SessionOptions()
-                        # Two threads: it shares the container's CPU with Kokoro and whisper.
+                        # Two threads: it shares the container's CPU with Kokoro and Parakeet.
                         opts.intra_op_num_threads = 2
                         session = ort.InferenceSession(
                             str(CED_DIR / CED_MODEL), opts, providers=["CPUExecutionProvider"]
@@ -961,9 +1080,11 @@ def multipart_file(content_type: str, body: bytes) -> bytes | None:
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
-    def _send(self, code: int, body: bytes, ctype: str) -> None:
+    def _send(self, code: int, body: bytes, ctype: str, timing: str = "") -> None:
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if timing:
+            self.send_header("X-TTS-Timing", timing)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         if self.close_connection:
@@ -1025,7 +1146,7 @@ class Handler(BaseHTTPRequestHandler):
             if wav is None:
                 self._send(503, b"tts unavailable", "text/plain")
             else:
-                self._send(200, wav, "audio/wav")
+                self._send(200, wav, "audio/wav", timing=_timing_header())
         else:
             self._send(404, b"not found", "text/plain")
 
@@ -1074,10 +1195,10 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, json.dumps({"tags": tags}).encode(), "application/json")
 
     def _transcribe(self) -> None:
-        """OpenAI's audio transcription route, answered by Parakeet in whisper-server's
-        verbose_json shape, so the api reaches either engine with one client. The form's
-        `model`, `language`, `response_format` and whisper's `audio_ctx` are accepted and
-        ignored: Parakeet v2 is English only and always answers with words."""
+        """OpenAI's audio transcription route, answered by Parakeet in the verbose_json shape.
+        The form's `model`, `language` and `response_format` (and a stale client's whisper
+        `audio_ctx`) are accepted and ignored: Parakeet v2 is English only and always answers
+        with words."""
         try:
             n = int(self.headers.get("Content-Length", 0))
         except ValueError:
