@@ -1740,10 +1740,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             4,
             "4d56a4f479615b3a50f77b80cc5c8cf2508e440d71f051295597612ae93842e2",
         ),
+        # v10: a window runs up to 120 s, "listen for a minute" passes that length, and a
+        # window past the default runs in the background.
         "analyze_stream.tool": (
             "analyze_stream",
-            9,
-            "4f904b0825a1fbcd1be7784ff49863374007f5c40a9a3234e20b35a51939fbfe",
+            10,
+            "c9fdb1aeca5a1d49ed924bca072f1605bedbdf4c294679a36ce04fd0b19a582a",
         ),
         "grab_frame.tool": (
             "grab_frame",
