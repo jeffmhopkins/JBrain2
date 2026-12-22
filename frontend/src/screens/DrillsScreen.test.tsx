@@ -102,7 +102,9 @@ beforeEach(() => {
   vi.spyOn(api, "drillRuns").mockResolvedValue([run()]);
   vi.spyOn(api, "drillRun").mockResolvedValue(detail());
   vi.spyOn(api, "getLlmSettings").mockResolvedValue({
-    tasks: [{ id: "agent.turn", provider: "local", effective_spec: "local:qwen4-35b-a3b" }],
+    tasks: [
+      { id: "agent.turn", provider: "local", effective_spec: "local:qwen4-35b-a3b-q8e-gufo" },
+    ],
   } as unknown as LlmSettings);
 });
 
@@ -123,7 +125,7 @@ describe("DrillsScreen list", () => {
     expect(within(list).getByRole("button", { name: /The toad queen/ })).toHaveTextContent(
       "Not run",
     );
-    expect(screen.getByText("qwen4-35b-a3b")).toBeInTheDocument();
+    expect(screen.getByText("qwen4-35b-a3b-q8e-gufo")).toBeInTheDocument();
     fireEvent.click(ww3);
     fireEvent.click(screen.getByRole("button", { name: "Run World War III" }));
     await flush();

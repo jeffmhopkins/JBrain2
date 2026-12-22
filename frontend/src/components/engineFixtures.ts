@@ -60,7 +60,6 @@ export function engineState(over: Partial<EngineState> = {}): EngineState {
     consistent: true,
     installed: { gufo: true },
     oneshot: null,
-    perplexity_running: false,
     switching: false,
     admission: { closed: false, reason: null, until: null },
     memory: {

@@ -70,10 +70,7 @@ const CATEGORY_TITLE = Object.fromEntries(
   SETTINGS_CATEGORIES.map((c) => [c.id, c.title]),
 ) as Record<SettingsCategory, string>;
 
-type UpdateFlags = Pick<
-  AppSettings,
-  "base_image_refresh" | "local_llm_auto_update" | "local_llm_patch_restore_checkpoint"
->;
+type UpdateFlags = Pick<AppSettings, "base_image_refresh">;
 
 const UPDATE_OPTIONS: { key: keyof UpdateFlags; title: string; meta: string }[] = [
   {
@@ -83,23 +80,6 @@ const UPDATE_OPTIONS: { key: keyof UpdateFlags; title: string; meta: string }[] 
       "about once a week, rebuild the box's images on freshly downloaded base images, so " +
       "operating-system security fixes actually reach it. that update takes longer; if the " +
       "download fails it keeps the current images and tries again a day later. on by default.",
-  },
-  {
-    key: "local_llm_auto_update",
-    title: "Track newest llama.cpp",
-    meta:
-      "rebuild the local model engine on the newest llama.cpp, so a just-released model loads, " +
-      "then test it by loading a model — and roll back to the known-good build if that fails. " +
-      "an update that changed the engine pays for that test load. on by default.",
-  },
-  {
-    key: "local_llm_patch_restore_checkpoint",
-    title: "Fast Qwen loads",
-    meta:
-      "rebuild the local engine with the patched llama-server, which restores saved Qwen " +
-      "conversations in seconds instead of minutes. compiles llama.cpp, so the next update " +
-      "can take up to half an hour longer — and if that build or its test fails, the update " +
-      "turns this back off and keeps the stock engine. off by default.",
   },
 ];
 
@@ -254,8 +234,6 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
         // The backend's defaults, so an older server that omits a field shows the truth.
         setUpdateFlags({
           base_image_refresh: s.base_image_refresh !== false,
-          local_llm_auto_update: s.local_llm_auto_update !== false,
-          local_llm_patch_restore_checkpoint: s.local_llm_patch_restore_checkpoint === true,
         });
       })
       .catch(() => {
@@ -278,8 +256,6 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
           setLexicon({});
           setUpdateFlags({
             base_image_refresh: true,
-            local_llm_auto_update: true,
-            local_llm_patch_restore_checkpoint: false,
           });
         }
       });

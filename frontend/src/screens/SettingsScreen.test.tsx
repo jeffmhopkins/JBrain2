@@ -1159,8 +1159,6 @@ describe("Updates settings", () => {
   function stubUpdates(opts: { failPut?: boolean } = {}) {
     const state: Record<string, boolean> = {
       base_image_refresh: true,
-      local_llm_auto_update: true,
-      local_llm_patch_restore_checkpoint: false,
     };
     const puts: unknown[] = [];
     vi.stubGlobal(
@@ -1188,9 +1186,9 @@ describe("Updates settings", () => {
     await waitFor(() =>
       expect(refresh.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true"),
     );
-    expect(
-      within(screen.getByLabelText("Fast Qwen loads")).getByRole("button", { name: "Off" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    // The retired llama.cpp engine's rebuild switches are gone with it.
+    expect(screen.queryByLabelText("Track newest llama.cpp")).toBeNull();
+    expect(screen.queryByLabelText("Fast Qwen loads")).toBeNull();
 
     fireEvent.click(refresh.getByRole("button", { name: "Off" }));
 
@@ -1214,14 +1212,14 @@ describe("Updates settings", () => {
   it("puts a switch back and says so when the save fails", async () => {
     stubUpdates({ failPut: true });
     setup("Updates");
-    const gateway = within(await screen.findByLabelText("Track newest llama.cpp"));
+    const refresh = within(await screen.findByLabelText("Weekly security refresh"));
     await waitFor(() =>
-      expect(gateway.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true"),
+      expect(refresh.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true"),
     );
 
-    fireEvent.click(gateway.getByRole("button", { name: "Off" }));
+    fireEvent.click(refresh.getByRole("button", { name: "Off" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save that");
-    expect(gateway.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true");
+    expect(refresh.getByRole("button", { name: "On" })).toHaveAttribute("aria-pressed", "true");
   });
 });
