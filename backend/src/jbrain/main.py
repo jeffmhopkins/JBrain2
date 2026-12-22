@@ -247,6 +247,9 @@ from jbrain.api import rpg_voice as rpg_voice_api
 from jbrain.api import settings as settings_api
 from jbrain.api import shared_pads as shared_pads_api
 from jbrain.api import (
+    task_attachments as task_attachments_api,
+)
+from jbrain.api import (
     tasks as tasks_api,
 )
 from jbrain.api import tavily_settings as tavily_settings_api
@@ -399,6 +402,7 @@ from jbrain.settings_store import (
 )
 from jbrain.storage import FsBackupShelf, FsBlobStore, FsInternalSecrets, InternalSecrets
 from jbrain.stream import resolve_stream, ytdlp_available
+from jbrain.tasks.attachments import ArtifactCopier, RunFiles, TaskAttachmentRepo
 from jbrain.tasks.repo import TaskGroupRepo, TaskRepo, TaskRunRepo
 from jbrain.tasks.runner import LoopTurnExecutor, TaskRunner
 from jbrain.tasks.scheduler import _owner_principal_id, run_tasks_loop
@@ -2071,6 +2075,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.task_repo = TaskRepo(maker)
         app.state.task_groups = TaskGroupRepo(maker)
         app.state.task_runs = TaskRunRepo(maker)
+        # The files a task hands every run (docs/plans/TASK_ATTACHMENTS_PLAN.md).
+        app.state.task_attachments = TaskAttachmentRepo(maker, app.state.blob_store)
+        app.state.artifact_copier = ArtifactCopier(
+            maker=maker,
+            blobs=app.state.blob_store,
+            sessions=app.state.agent_sessions,
+            transcript=app.state.agent_transcript,
+            attachments=app.state.turn_attachments,
+            images=app.state.agent_image_repo,
+            music=app.state.generated_music_repo,
+            videos=app.state.generated_video_repo,
+        )
         app.state.task_runner = TaskRunner(
             sessions=app.state.agent_sessions,
             runlog=app.state.agent_runlog,
@@ -2081,6 +2097,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             notify=app.state.notify_bus,
             grants=app.state.settings_store,
             chat_search=ChatSearchAsks(maker),
+            files=RunFiles(
+                app.state.task_attachments, app.state.turn_attachments, app.state.blob_store
+            ),
         )
         # Crisis drills (docs/plans/CRISIS_DRILL_PLAN.md): jerv through a scripted scenario on
         # decoy tools, one at a time, kept apart from chat sessions. A run a restart cut short
@@ -2934,6 +2953,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(camera_motion_api.hook_router, prefix="/api")
     app.include_router(moltbook_settings_api.router, prefix="/api")
     app.include_router(tasks_api.router, prefix="/api")
+    app.include_router(task_attachments_api.router, prefix="/api")
     app.include_router(tiles.router, prefix="/api")
     app.include_router(wiki.router, prefix="/api")
     return app

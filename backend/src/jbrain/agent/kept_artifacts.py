@@ -62,6 +62,7 @@ class Kept:
     size_bytes: int
     kept_at: datetime
     sha256: str | None = None
+    domain_code: str = ""
 
 
 def _kept(r: KeptArtifact) -> Kept:
@@ -80,6 +81,7 @@ def _kept(r: KeptArtifact) -> Kept:
         size_bytes=int(r.size_bytes or 0),
         kept_at=r.kept_at,
         sha256=r.sha256,
+        domain_code=r.domain_code,
     )
 
 
@@ -90,7 +92,7 @@ class _Found:
     upload: AttachmentInfo | None = None
 
 
-def _find(turns: Sequence[TurnRecord], keys: set[str]) -> dict[str, _Found]:
+def find_shown(turns: Sequence[TurnRecord], keys: set[str]) -> dict[str, _Found]:
     """The newest card for each key, as the shelf shows it, and an upload's file."""
     out: dict[str, _Found] = {}
     for turn in reversed(turns):
@@ -150,13 +152,13 @@ class KeptArtifactRepo:
             return []
         info = await self._sessions.get(owner_ctx, session_id)
         turns = await self._transcript.load(ctx, session_id)
-        found = _find(turns, set(labels))
+        found = find_shown(turns, set(labels))
         # A file the chat's crew handled counts as the chat's; no other chat's does.
         chats = {session_id}
         missing = set(labels) - set(found)
         for member in await load_crew(self._sessions, self._transcript, ctx, session_id):
             chats.add(member.session_id)
-            for key, f in _find(member.turns, missing).items():
+            for key, f in find_shown(member.turns, missing).items():
                 found.setdefault(key, f)
         rows: list[dict[str, Any]] = []
         for key, f in found.items():
