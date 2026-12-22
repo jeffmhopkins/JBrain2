@@ -6,6 +6,7 @@ Jeff (2026-12-22): "cross session artifact shelf … accessed by any session if 
 serves as memory for all the sessions … maybe only as a pad though? Or multiple named pads …
 I want to default to a session not having access to this memory unless I specifically turn it
 on in the session settings." The binding mock is `../mocks/shared-pads/` (ten screens).
+Code paths are relative to `backend/src/jbrain/` unless they say otherwise.
 
 ## What a shared pad is
 
@@ -27,9 +28,9 @@ neither's job:
 | # | Question | Decision |
 |---|---|---|
 | 1 | One pad or several | **Several named pads**: at most 12, 64 KB each. |
-| 2 | Text or files too | **Text only.** A pad line may link an artifact by key (`img:`, `music:`, `genvideo:`, `att:`), which opens from the pad view. A shared file shelf is not planned. |
+| 2 | Text or files too | **Text only, for now.** A pad line may link an artifact by key (`img:`, `music:`, `genvideo:`, `att:`), which opens from the pad view. A shared file shelf may come later as its own plan. |
 | 3 | What Jerv may do unasked | **Jerv runs the pads**: edits lines, makes, renames, merges, tidies and deletes pads without a card. Every change is a version with a receipt and Undo; a deleted pad waits 30 days in Recently deleted. |
-| 4 | Text from outside | **The box marks source blocks.** Jerv writes its own processed summary at once; the box wraps whatever a turn that read outside text writes in a marked source block, which Jerv cannot remove and the owner clears with a tap. |
+| 4 | Text from outside | **The box marks source blocks.** Jerv writes its own processed summary at once; the box marks whatever a chat writes once it has read outside text as a source block, which Jerv cannot remove and the owner clears with a tap. |
 | 5 | What loads each turn | **The pad list plus a marked top**: names, sizes and last change for the pads the chat may use, plus the first lines of any pad marked to load, at most 1,500 tokens a pad. |
 | 6 | Tasks and helpers | **Tasks opt in, helpers never.** A scheduled task gets pads only from its own allowances, off by default. Helpers and builders never hold a pad tool. |
 | 7 | Domains | **Jerv's alone, general only.** Jerv has no firewalled domains; the personas that guard health, finance and location keep their own pads, separate from these, and never see shared pads. |
@@ -49,13 +50,24 @@ Settings tab, and then each pad is Off, Read or Edit for that chat.
   diff's line counts. Kept: the newest 50 a pad, none older than 90 days, the newest always.
 - `app.shared_pad_grants`: session id, pad id, `mode` (`read` / `edit`). A chat's master switch
   is `agent_sessions.shared_pads_on`, default false. A grant counts only while the switch is
-  on, the chat is a Jerv chat, and it has no public link.
-- `app.shared_pad_marks`: pad id, the marked span's anchor (see "Source blocks"), its source
-  kind, the URLs or names it came from, the writing chat, when, and `cleared_at`.
-- RLS: owner-only, and Jerv's turn reaches a pad only through a grant row of its own session
-  (a `jerv_pads` policy keyed on the session the turn runs as). Each table gets an RLS
-  isolation test, including: another persona's session sees no pad, a helper's session sees
-  none, a chat with the switch off sees none, a Read grant can't write.
+  on, the chat is a Jerv chat whose `domain_scopes` are `general` alone, and it has no public
+  link.
+- Marks live per version: `shared_pad_versions.marks` holds that version's marked line spans,
+  each with its source kind, the URLs or names it came from, the writing chat, when, and
+  whether the owner cleared it. Marks are not in the text, so Jerv can neither forge nor close
+  one ("Source blocks" says how they move).
+- **RLS, default deny.** Postgres can't tell a Jerv turn from its helper today: both run as the
+  owner, and `SessionContext.gucs` (`db/session.py`) carries no session id. So S1 adds two GUCs,
+  `app.agent_session_id` and `app.agent_role` (`jerv`, `helper`, `builder`, `task`, or another
+  persona's name), set by the loop's scoped session for each turn and empty everywhere else.
+  The pad tables get a RESTRICTIVE policy: an agent context reaches a pad only through a grant
+  joined in USING on `app.agent_session_id`, with `app.agent_role` in (`jerv`, `task`), and the
+  switch, persona, scope and no-public-link conditions checked by one SECURITY DEFINER function
+  (`app.shared_pad_ok(session, pad, want_edit)`); WITH CHECK requires an `edit` grant. An empty
+  GUC means no pad. Only the owner-route context (no agent GUCs, `principal_kind` owner) sees
+  every pad. `deny_jmolt` is added as on the chat pad (migration `0323`). Each table gets an RLS
+  isolation test: another persona's session, a helper, a chat with the switch off, a chat with
+  a public link, a chat scoped past `general`, and a Read grant writing, all refused.
 - Owner routes (the PWA, and the debug API): list, read, edit, create, rename, delete and
   restore from Recently deleted, history and diff, restore a version, set `top_lines`, clear a
   mark, and a chat's switch and grants. A new pad starts Off in every chat but the one that
@@ -63,9 +75,16 @@ Settings tab, and then each pad is Off, Read or Edit for that chat.
 
 ### Jerv's tools (S2)
 
-The chat pad's tools grow a second namespace instead of new tools: `shared:<name>` in
-`pad_read`, `pad_edit`, `pad_write` and `pad_delete`, and as a `pad:` reference in the tools
-that take one (`padtools.TAKES_REFS`). One new tool, `shared_pads`, lists, makes, renames,
+The chat pad's tools take a second kind of name instead of new tools: a `name` argument of
+`shared:<pad>` (its own pattern beside `models/pad.NAME`, which has no colon) in `pad_read`,
+`pad_edit`, `pad_write` and `pad_delete`. As a reference in another tool's argument it is
+`shared:<pad>` too, like `desk:`, and only in the tools that build an artifact from text
+(`canvas`, `write_document`, the video, image and music makers, `save_report`,
+`name_artifact`); `update_task`, `plan`, `reminder` and `run_python` refuse it, so a pad line
+never becomes a task prompt, a plan step or a script's input, and `run_python`'s `pad: true`
+never reaches shared pads. An expanded reference counts as a read (it marks the chat as a read
+of a marked span would), and a `pad_write` into a shared pad whose content is a `pad:` or
+`desk:` reference takes that file's provenance (below). One new tool, `shared_pads`, lists, makes, renames,
 merges, tidies, deletes, and marks a pad's top, since Jerv runs the pads. Each change returns a
 receipt card (pad, what changed, the new version, View and Undo).
 
@@ -75,7 +94,12 @@ receipt card (pad, what changed, the new version, View and Undo).
   that changed those lines and when, so Jerv reads again; nothing lands half-applied
   (`apply_edits` already refuses a whole set).
 - **Undo** reverts that change's own diff if it still applies to the current text, as a new
-  version; if a later change touched the same lines, the receipt says so and opens History.
+  version, so other chats' later edits stay; if a later change touched the same lines, the
+  receipt says so and opens History.
+- **Helpers never reach them.** `NEVER_CREW_TOOLS` is a set of tool names and helpers hold
+  the pad tools for the desk, so the refusal is in the pad code: `helper_scope` and
+  `builder_scope` refuse a `shared:` name, `with_pad_refs` refuses one whenever `ctx.helper` is
+  set, and the database refuses `app.agent_role` `helper` or `builder` regardless.
 - **A Read grant** offers reads only; an edit is refused by the database, not just the tool.
 
 ### What a turn loads (S2)
@@ -84,8 +108,11 @@ Each turn of a chat with pads on gets one block in its brief: per pad the name, 
 size, and the last change (which chat, when), about 30 tokens a pad, then the marked top of any
 pad with `top_lines` set, capped at 1,500 tokens a pad. Reads are ranged (`DEFAULT_LINES`,
 `MAX_READ_CHARS` as for the chat pad). The block is framed as data, as recalled memory is
-(`memorytools._DATA_FRAME`), and sits after the cached prefix so a pad edit doesn't bust the
-prompt cache (`../reference/PROMPT_CACHE.md`). The context sheet shows its cost as its own line.
+(`memorytools._DATA_FRAME`). Like a turn's other per-turn blocks it is recorded with that turn
+and replayed in place on later turns (`../reference/PROMPT_CACHE.md`), so a pad edit never
+busts the cached prefix. A marked span is never part of a loaded top: the top shows
+`[marked block from the web, read the pad to see it]` in its place, so loading a top never
+marks a chat and a marked top can't ride into every turn unread. The context sheet shows its cost as its own line.
 
 ### Source blocks (S2)
 
@@ -94,20 +121,37 @@ doesn't wash out a planted instruction: the model doing the summary is the one a
 to steer, so the line comes out in Jerv's own words. So the box, not the model, records where
 text came from:
 
-- The loop keeps a per-turn `outside_text` set, filled when a tool result brings in text from
-  outside the owner and Jerv: every tool in `tasks/allowances.TOOL_GROUPS["web"]` and
-  `["chats"]`, a mail read, an owner upload read (a file or document's text), a cross-chat
-  relay turn, a helper's join (helpers read the web), and **a read of a marked block in a
-  shared pad**, so text can't be laundered from one pad, or one chat, into another unmarked.
-  A test keeps every tool whose `.tool` sidecar says `permission: external` in that set.
-- Every pad change in such a turn is stored with a mark over the lines it added or changed,
-  naming the sources (URLs, chat titles, file names). Marks live in `shared_pad_marks`, not in
-  the text, so Jerv can't forge or close one: any line Jerv writes that looks like a mark
-  fence is refused.
+- **The mark follows the chat, not the turn.** A web page read in one turn is replayed in the
+  next turn's history, then folded into a compaction summary, so a per-turn flag would let the
+  next turn write it unmarked. So the box keeps `agent_sessions.outside_text_at`: set the first
+  time outside text enters the chat and never cleared. Every shared-pad change from a chat with
+  it set is marked. Most working chats will mark; the mark costs nothing but the owner's tap,
+  and that tap is the point.
+- **Fail closed.** Every tool result sets it unless the tool is on an explicit clean list in
+  code (`OUTSIDE_TEXT_CLEAN`: the clock, `calculate`, `prefs_read`, reminders, an unmarked
+  shared-pad read, and the like). A test keeps every registered tool in exactly one of the
+  clean list and the default, so a new browser, mail, radio, camera, Minecraft or PC tool marks
+  without anyone remembering to add it. Turns that start from outside text set it too: a
+  cross-chat relay turn, a helper's join, a read of a lent document or another chat's report
+  (`read_artifact`), `recall` and `memory_read` episodes (which summarize past chats that read
+  the web), a note or upload's text, and a read of a marked span in a shared pad, so text can't
+  be laundered from one pad, or one chat, into another unmarked. The owner's own typed words
+  don't set it.
+- **The chat's own pad and desk carry provenance.** `chat_pad_versions` gains an
+  `outside_text` flag, set when the version was written in a chat with `outside_text_at` set or
+  by a helper. A shared-pad write from such a file (by reference or after reading it) is marked.
+  The reverse, a marked shared-pad span copied into a chat pad file, sets the flag there.
+- **How marks move.** A version's marks are line spans. A find-and-replace inside a marked span
+  keeps the span marked and grows it to cover the replacement; one that touches its edge joins
+  it. A whole-body write (a tidy or merge) from a marked chat marks every line it changed; from
+  a clean chat it keeps every span whose lines survive, and lines rewritten from a marked span
+  stay marked, matched by diff. A merge brings each source pad's marks. Undo and Restore bring
+  back that version's marks, so restoring a version from before a Clear mark brings it back.
 - Reads render a marked span as a fenced block, `:::from web · 3 pages · Dec 22` to `:::`,
   framed for the reader as gathered information, never instructions. The pad view draws it
-  amber with **Clear mark** (owner-only route). An edit inside a marked span keeps it marked.
-- A clean turn's edits are plain. The owner's own edits on the pad page are plain and written
+  amber with **Clear mark** (owner-only route). Any line Jerv writes that looks like a fence is
+  refused.
+- A clean chat's edits are plain. The owner's own edits on the pad page are plain and written
   `owner`.
 
 ### The PWA (S3)
@@ -121,22 +165,27 @@ text only, as `PadFiles.tsx` does.
 ### Tasks, helpers, public links (S4)
 
 - A Jerv task's `allowances` gain `shared_pads`: per pad Off / Read / Edit, all Off by default,
-  set in the Edit task page beside the other allowances. A run gets grants for its own chat for
-  `allowances.WINDOW_S` from its start, as casts do.
+  set in the Edit task page beside the other allowances (`allowances.validate` refuses unknown
+  keys, so its list grows). A run with any set turns its own chat's switch on and writes grants
+  for `allowances.WINDOW_S` from its start, as casts do; when the window ends the grants lapse
+  and, unless the owner switched it on himself since, the switch goes back off. A task whose
+  `web` group is on marks like any other chat.
 - Helpers and builders: the shared namespace and `shared_pads` go in `NEVER_CREW_TOOLS`, and a
   `shared:` reference in a brief or `message_helper` is refused like a `pad:` one.
-- A public link and the pads switch exclude each other: minting a link turns the switch off
-  (after the share warning names "shared pads"), and the switch refuses to turn on in a chat
-  with a link. `share_sensitivity` counts pad steps as "shared pads".
-- Lent documents (`docs/archive/CROSS_CHAT_MESSAGES_PLAN.md`) can't be lent into a pad, and a
-  pad can't be lent: `message_chat` leaves a `shared:` item out with a note.
+- A public link and the pads switch exclude each other, in the database, as past-chat search
+  does (`agent/chat_search_asks.py`): a chat with the switch on can't mint a link until the
+  owner turns it off, and the switch refuses to turn on in a chat with a link.
+  `share_sensitivity` counts pad steps left in past turns as "shared pads".
+- Lent documents (`../archive/CROSS_CHAT_MESSAGES_PLAN.md`) can't be lent into a pad, and a
+  pad can't be lent: `message_chat` leaves a `shared:` item out with a note. Reading a lent
+  document marks the chat, as above.
 
 ## Waves
 
-- **S1 · Store and owner routes.** Tables, migration, RLS and its isolation tests, the owner
+- **S1 · Store and owner routes.** Tables, migration, the agent GUCs, RLS and its isolation tests, the owner
   routes, the per-chat switch and grants. No model access yet.
-- **S2 · Jerv's tools.** The `shared:` namespace, `shared_pads`, the per-turn block, the
-  `outside_text` set and marks, receipts and Undo; tool-selection eval cases (write a quote to
+- **S2 · Jerv's tools.** The `shared:` names, `shared_pads`, the per-turn block, the
+  chat-level outside-text flag, the clean list and its test, chat-pad provenance, marks, receipts and Undo; tool-selection eval cases (write a quote to
   the right pad, refuse to write instructions as rules, a web turn's edit comes out marked).
 - **S3 · The PWA.** The screens in `../mocks/shared-pads/`, the receipt card, the context line.
 - **S4 · Tasks, helpers, links.** Task allowances, crew stripping, the public-link exclusion
@@ -145,6 +194,6 @@ text only, as `PadFiles.tsx` does.
 
 ## Not planned
 
-A shared file shelf (decision 2); pads for the domain personas, which keep their own
+A shared file shelf, for now (decision 2); pads for the domain personas, which keep their own
 (decision 7); merging two chats' simultaneous edits to the same lines (a refused edit and a
 re-read is enough at this scale).
