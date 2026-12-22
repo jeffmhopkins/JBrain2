@@ -36,6 +36,9 @@ log = structlog.get_logger()
 # crafted playlist (HLS/concat) would otherwise make ffmpeg open URLs or other protocols it
 # names. Local files and pipes are all these reads ever need.
 INPUT_PROTOCOLS = ["-protocol_whitelist", "file,pipe"]
+# The demuxers an audio or video input may be read with: a crafted upload can't then be an HLS
+# or concat list that makes ffmpeg open other files on the box (as `cast/clip.py` guards).
+AV_FORMATS = ["-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mp3,wav,flac,ogg,aac"]
 
 
 async def run_media_proc(cmd: list[str], *, timeout_s: float) -> tuple[int | None, bytes, bytes]:

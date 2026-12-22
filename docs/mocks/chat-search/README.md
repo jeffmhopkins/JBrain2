@@ -2,7 +2,7 @@
 
 > **Status:** Living · **Last verified:** 2026-12-21
 
-The mock for `docs/plans/CHAT_SEARCH_PLAN.md` (S0). The first round was three hand-drawn options;
+The mock for `docs/archive/CHAT_SEARCH_PLAN.md` (S0). The first round was three hand-drawn options;
 the owner picked the pull-up sheet and asked for it to match the app and to work like the Context
 and Plan sheets (2026-12-21). This round is a throwaway copy of the real app with the feature
 wired in over its mock backend. The screenshots are the binding spec for S3 (approved

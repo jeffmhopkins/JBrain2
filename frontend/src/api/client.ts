@@ -18,6 +18,8 @@ import type {
   Decision,
   EnactResult,
   LiveRun,
+  PastChatAnswer,
+  PastChatAsk,
   ProposalDetail,
   RunAnnouncement,
   SessionCreate,
@@ -4561,6 +4563,17 @@ export interface GeneratedVideoStatus {
   quality: "draft" | "standard";
   recipe: string | null;
   error: string | null;
+  /** The finished render's sound against the mix's loudness target; null while it renders,
+   *  for a silent video, or when the reading failed. */
+  audio: GeneratedVideoAudio | null;
+}
+
+export interface GeneratedVideoAudio {
+  lufs: number;
+  true_peak_dbtp: number | null;
+  ok: boolean;
+  /** One short note per problem: off target, a loud stretch and where, peaks over the ceiling. */
+  notes: string[];
 }
 
 /** A render's live filmstrip (`GET /api/videos/{id}/strip`): empty until its stills are taken,
@@ -9752,6 +9765,25 @@ export const api = {
 
   async renameSession(id: string, title: string): Promise<void> {
     await request(`/api/sessions/${encodeURIComponent(id)}`, jsonInit("PATCH", { title }));
+  },
+
+  async setSessionSearchable(id: string, searchable: boolean): Promise<void> {
+    await request(`/api/sessions/${encodeURIComponent(id)}`, jsonInit("PATCH", { searchable }));
+  },
+
+  async pastChatAsk(id: string): Promise<PastChatAsk> {
+    return (await request(`/api/chat-search/asks/${encodeURIComponent(id)}`)).json();
+  },
+
+  async answerPastChatAsk(id: string, answer: PastChatAnswer): Promise<PastChatAsk> {
+    const path = `/api/chat-search/asks/${encodeURIComponent(id)}/answer`;
+    return (await request(path, jsonInit("POST", { answer }))).json();
+  },
+
+  /** Stop: end this chat's Allow for rest of conversation. */
+  async stopPastChats(sessionId: string): Promise<void> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/chat-search-grant`;
+    await request(path, { method: "DELETE" });
   },
 
   async deleteSession(id: string): Promise<void> {

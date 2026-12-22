@@ -1695,10 +1695,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "e73d8e0b6fd9ba2ca73284604ee9b54300f787c637f851d07dce2db152dd878a",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
+        # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,
+        # true peak, notes) and what to do when it's off.
         "video_status.tool": (
             "video_status",
-            2,
-            "58a2bf1c74a3590069a6d9785bb58fcb03603c99086f934cd4ff978a51eecb54",
+            3,
+            "37c20c38d98ce57ff3447a88ad2df17514216e7c36ef89fef6f8ea667c86fd93",
         ),
         # Stop a render the turn no longer wants (a stale page), freeing the renderer.
         "stop_video.tool": (
@@ -1718,10 +1720,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v20: no set count of revisions, drafts or stills; jerv decides.
         # v21: a script that throws stops every tween after it (check_video reports it as a
         # page_error); ids hold no dots; a tween's duration is a length, never an end time.
+        # v22: the mix is automatic (measured gain, riding, ducking, a limiter); data-volume
+        # is a trim, a page's own lane replaces riding, data-mix="off" turns it off.
         "check_video.tool": (
             "check_video",
-            21,
-            "0a967d70dc8ea7d3fe99c1a4cde6d7b57fe26f6a537fa395e0d4768b0f01e6e4",
+            22,
+            "f860bc6cdfbd21a2a806a206a82ef4554b87f04c0d57fea102fee8582d6c27f5",
         ),
         "read_video.tool": (
             "read_video",
@@ -2055,7 +2059,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "a2426628e5ed4d4b15b5997773c933337d137536bf72def767105d324c57eb39",
         ),
         # The owner's past chats, only when he asks and allows it on a card
-        # (agent/chatsearchtools.py, docs/plans/CHAT_SEARCH_PLAN.md S2).
+        # (agent/chatsearchtools.py, docs/archive/CHAT_SEARCH_PLAN.md S2).
         "search_chats.tool": (
             "search_chats",
             1,

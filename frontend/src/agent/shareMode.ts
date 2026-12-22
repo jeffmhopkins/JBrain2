@@ -22,5 +22,6 @@ export const SHARE_WITHHELD_VIEWS: ReadonlyMap<string, string> = new Map([
   ["location_map", "Map not included in shared chats"],
   ["hurricane_card", "Map not included in shared chats"],
   ["minecraft_map", "Map not included in shared chats"],
+  ["past_chats_results", "Past chats not included in shared chats"],
   ["plan_card", "Plan not included in shared chats"],
 ]);

@@ -308,6 +308,8 @@ export interface FullBrainDeps {
   archiveSession: (id: string) => Promise<void>;
   unarchiveSession: (id: string) => Promise<void>;
   rescopeSession: (id: string, domainScopes: string[]) => Promise<void>;
+  /** Optional: a view without it shows no switch. */
+  setSessionSearchable?: (id: string, searchable: boolean) => Promise<void>;
   uploadChatAttachment: (sessionId: string, file: File) => Promise<ChatAttachment>;
   getChatCapabilities: () => Promise<{
     supports_vision: boolean;
@@ -332,6 +334,7 @@ const LIVE: FullBrainDeps = {
   archiveSession: api.archiveSession,
   unarchiveSession: api.unarchiveSession,
   rescopeSession: api.rescopeSession,
+  setSessionSearchable: api.setSessionSearchable,
   uploadChatAttachment: api.uploadChatAttachment,
   getChatCapabilities: api.getChatCapabilities,
 };
@@ -538,6 +541,8 @@ export interface FullBrain {
       files?: File[];
       proposalOutcome?: boolean;
       deferredOutcome?: boolean;
+      /** The past-chats ask whose reply this starts; it carries no words of the owner's. */
+      chatSearchAsk?: string;
       coderMode?: CoderMode;
       /** Sent mid-turn but read too late: it starts this turn instead (the bubble says so). */
       lateNote?: boolean;
@@ -620,6 +625,8 @@ export interface FullBrain {
   archive: (id: string) => void;
   unarchive: (id: string) => void;
   rescope: (id: string, domainScopes: string[]) => void;
+  /** Let later chats search this one, or bar it. */
+  setSearchable: (id: string, searchable: boolean) => void;
 }
 
 /** Drive a conversation surface. `mode` is which tab is on screen (or null when
@@ -640,6 +647,7 @@ export function useFullBrain(
   const { sessionLiveRun, chatEvents } = deps;
   const { getTranscript } = deps;
   const { renameSession, deleteSession, archiveSession, unarchiveSession } = deps;
+  const { setSessionSearchable } = deps;
   const { rescopeSession, uploadChatAttachment, getChatCapabilities } = deps;
   const enabled = mode !== null;
   const [sessions, setSessions] = useState<AgentSession[]>([]);
@@ -1166,6 +1174,7 @@ export function useFullBrain(
       files?: File[];
       proposalOutcome?: boolean;
       deferredOutcome?: boolean;
+      chatSearchAsk?: string;
       coderMode?: CoderMode;
       lateNote?: boolean;
     },
@@ -1182,11 +1191,13 @@ export function useFullBrain(
     // positionally, and `_pair` drops those ids in silence.
     const asked = ask.answerable ? ask.questions : [];
     const draft = active ? (answerDrafts[active.id] ?? {}) : {};
-    const answers = answerList(asked, draft);
+    // The reply to a past-chats ask is not the owner writing: his half-filled block stays his.
+    const chatSearchAsk = opts?.chatSearchAsk;
+    const answers = chatSearchAsk ? [] : answerList(asked, draft);
     // Returns whether the turn actually STARTED — a caller (the inline-approval card)
     // relies on this to know its outcome message was really delivered, not dropped by
     // the one-turn-per-chat guard or the concurrent-turn cap.
-    if (!text && files.length === 0 && answers.length === 0) return false;
+    if (!text && files.length === 0 && answers.length === 0 && !chatSearchAsk) return false;
     // No scope yet — surface the picker rather than chatting against nothing.
     if (!active) {
       setPanel("sessions");
@@ -1253,7 +1264,7 @@ export function useFullBrain(
     // The send instant anchors the turn's total ("Thought for …" once it settles).
     const sentAt = Date.now();
     setSessionMessages(turnSessionId, (ms) =>
-      opts?.deferredOutcome
+      opts?.deferredOutcome || chatSearchAsk
         ? [...ms, streamingAssistant(sentAt)]
         : [
             ...ms,
@@ -1269,7 +1280,8 @@ export function useFullBrain(
     const coords = freshCoords();
     const pick = modelOverrides[turnSessionId];
     const effort = effortOverrides[turnSessionId];
-    const compact = compactRequests[turnSessionId] === true;
+    // The server compacts nothing on the reply to an ask, so the request waits for a message.
+    const compact = !chatSearchAsk && compactRequests[turnSessionId] === true;
     if (compact) {
       setCompactRequests(({ [turnSessionId]: _sent, ...rest }) => rest);
     }
@@ -1297,6 +1309,7 @@ export function useFullBrain(
       // A deferred tool call's finished result auto-resuming into the chat — framed
       // server-side as a data report so jerv acknowledges it (DEFERRED_TOOL_CALLS_PLAN P3).
       ...(opts?.deferredOutcome ? { deferred_outcome: true } : {}),
+      ...(chatSearchAsk ? { chat_search_ask: chatSearchAsk } : {}),
       // A Coder chat's Plan/Build toggle: the OpenCode agent this turn runs as.
       ...(turnMode ? { coder_mode: turnMode } : {}),
     };
@@ -1374,6 +1387,7 @@ export function useFullBrain(
     // is the one that came closest to its cap (the server files the same peak).
     let researchPeak = -1;
     const { controller } = turn;
+    let refusedAsk = false;
     // Fold one server event into the turn's own chat buffer (not whatever chat is on
     // screen — the owner may be viewing another session while this one streams). Usage
     // rides the whole conversation, so it's tracked apart from the transcript reducer.
@@ -1611,6 +1625,13 @@ export function useFullBrain(
         // its 409 means a live turn the loop reattaches to.
         setSessionMessages(turnSessionId, (ms) => endStream(ms, "refused"));
         setRefused({ session: turnSessionId, text: err.message });
+      } else if (body.chat_search_ask && !resumeRunId && turn.runId === null) {
+        // The reply to a past-chats ask that may never have started: an approval that can't be
+        // used, or a lost response. Waiting on it would hold the composer over nothing, so take
+        // its bubble back (the sheet reads the ask again and offers Continue) and look once for
+        // a turn that did start.
+        setSessionMessages(turnSessionId, (ms) => (ms.at(-1)?.streaming ? ms.slice(0, -1) : ms));
+        refusedAsk = true;
       } else {
         // The live stream dropped (the PWA backgrounded, a flaky socket, an idle-proxy cut).
         // The turn runs DETACHED server-side, so reconnect and ride it to settlement.
@@ -1643,6 +1664,11 @@ export function useFullBrain(
         }, LATE_TITLE_MS);
         lateTitleTimers.current.add(timer);
       }
+    }
+    if (refusedAsk) {
+      await reattach(turnSessionId).catch(() => {});
+      // Nothing running: the reply may already be over, and stored.
+      if (activeRef.current?.id === turnSessionId) reloadTranscript();
     }
   }
 
@@ -1899,6 +1925,26 @@ export function useFullBrain(
       prev.map((s) => (s.id === id ? { ...s, domain_scopes: domainScopes } : s)),
     );
     if (active?.id === id) setActive({ ...active, domain_scopes: domainScopes });
+    // Whether later chats may search it can change with the scope.
+    reloadSessions();
+  }
+
+  // Shown at once and put back if the server refuses, so a switch never reads what isn't stored.
+  async function setSearchable(id: string, searchable: boolean): Promise<void> {
+    if (!setSessionSearchable) return;
+    const apply = (on: boolean) => {
+      const set = (s: AgentSession) => (s.id === id ? { ...s, searchable: on } : s);
+      setSessions((prev) => prev.map(set));
+      setActive((cur) => (cur ? set(cur) : cur));
+    };
+    apply(searchable);
+    try {
+      await setSessionSearchable(id, searchable);
+      // A list asked for before this and still on its way would put the old value back.
+      reloadSessions();
+    } catch {
+      apply(!searchable);
+    }
   }
 
   // The meter's source, in priority order:
@@ -2056,5 +2102,6 @@ export function useFullBrain(
     archive: (id) => void archive(id).catch(() => {}),
     unarchive: (id) => void unarchive(id).catch(() => {}),
     rescope: (id, scopes) => void rescope(id, scopes).catch(() => {}),
+    setSearchable: (id, on) => void setSearchable(id, on),
   };
 }

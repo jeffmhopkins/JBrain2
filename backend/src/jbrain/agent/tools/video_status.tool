@@ -1,6 +1,6 @@
 ---
 name: video_status
-version: 2
+version: 3
 permission: web
 cost_class: cheap
 params:
@@ -27,3 +27,7 @@ When you need the finished video before going on (to watch it, or to say it is d
 this with `wait_s` (up to 1800) and it waits until the render ends: no reminder or loop of
 `wait` calls needed. If the owner writes meanwhile it returns at once; read the note, then
 call it again if you still need the video.
+A made video carries `audio`: its loudness (`lufs`, aimed at `target_lufs`), `true_peak_dbtp`,
+and `ok` with `notes` when it came out off target, loud somewhere (with the time) or over the
+peak ceiling. When it isn't ok, fix the page (a quieter trim, a volume lane over that stretch)
+and render again; tell the owner the sound was checked only when it is.

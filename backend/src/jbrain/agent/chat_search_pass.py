@@ -1,5 +1,5 @@
 """What one turn may do about the owner's past chats, and the words that let it ask
-(docs/plans/CHAT_SEARCH_PLAN.md, "Gate 1").
+(docs/archive/CHAT_SEARCH_PLAN.md, "Gate 1").
 
 Only `/chat` makes a pass, from the message it is answering; every other loop leaves
 `ToolContext.chat_search` at None and `search_chats` then does nothing. Imports nothing from the
