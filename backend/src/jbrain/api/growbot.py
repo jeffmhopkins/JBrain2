@@ -13,7 +13,8 @@ Three routers over one repo (`jbrain.growbot.repo`):
 - `debug_router` — a debug token (`DebugDep`, mounted only with debug access on): the same
   six, because the owner runs the box with no terminal (CLAUDE.md #10).
 - `internal_router` — the GrowBot sidecar (`growbot.token`, mounted under `/internal`, which
-  Caddy never routes): redeem a ticket, verify a chip's key, and read the LAN root certificate.
+  Caddy never routes): redeem a ticket, verify a chip's key, and read the LAN root certificate
+  and the speech-to-text choice.
 
 The sidecar's checks run under the system owner context, the wall's `/internal/pet` shape:
 the token has been checked, and the tables are owner-only.
@@ -641,6 +642,14 @@ async def lan_root(request: Request) -> Response:
     if not pem:
         raise HTTPException(status_code=404, detail="no LAN certificate")
     return Response(content=pem.encode(), media_type="application/x-pem-file")
+
+
+@internal_router.get("/stt-engine")
+async def stt_engine(request: Request) -> dict[str, str]:
+    """Which engine hears the creature's person: the same Settings choice every other clip on
+    the box follows (`jbrain.transcribe.SttRoute`), which the sidecar's own calls bypass."""
+    store = request.app.state.settings_store
+    return {"engine": await store.stt_engine(_SYSTEM_OWNER)}
 
 
 @internal_router.post("/robot/verify")

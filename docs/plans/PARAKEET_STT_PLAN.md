@@ -1,6 +1,6 @@
 # Parakeet speech-to-text: a fast English engine beside whisper, switched in Settings
 
-> **Status:** In progress · **Last verified:** 2026-12-18 · **Waves:** P1✅ P2◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** P1✅ P2◻️
 
 The owner asked on 2026-12-18 whether whisper should move onto Gufo, then whether a native
 speech-to-text model existed that was comparable and fit our needs. The research reply
@@ -83,6 +83,12 @@ Known gaps, left for P2 or later:
   it: a harmless extra call.
 - The multipart form is parsed in memory, so a maximum-size upload (110 MiB) briefly costs
   about 1.5 GB in `tts-stt`; uploads that large are rare (whisper has the same cap).
+
+**The GrowBot (2026-12-21).** Its sidecar called whisper itself, so the creature never got
+Parakeet whatever Settings said. `growbot/server/serve.py` now reads the same choice
+(`/internal/growbot/stt-engine`) and falls back to whisper per clip. Parakeet takes no `prompt`,
+so the page's hint of names no longer steers the transcript; the call log's `stt` rows carry the
+engine that answered.
 
 ### P2 — measured on the box ◻️
 

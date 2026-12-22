@@ -68,6 +68,9 @@ class _Fake(BaseHTTPRequestHandler):
     bodytest_reply: tuple[int, bytes] = (200, b'{"ok":true,"number":1}')
     skills_reply: tuple[int, bytes] = (200, b'{"skills":null}')
     stt_reply: bytes = b""
+    # The owner's speech-to-text choice, and Parakeet's answer (its clips say model=parakeet).
+    stt_engine: tuple[int, bytes] = (200, b'{"engine":"whisper"}')
+    parakeet_reply: tuple[int, bytes] = (200, b"{}")
     root_cert: bytes = b"-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n"
     tts_status = 200
     llm_status = 200
@@ -118,6 +121,8 @@ class _Fake(BaseHTTPRequestHandler):
                 self._reply(401, b"{}")
                 return
             self._reply(200, _Fake.root_cert, "application/x-pem-file")
+        elif path == "/internal/growbot/stt-engine":
+            self._reply(*(_Fake.stt_engine if authed_get(self) else (401, b"{}")))
         elif path == "/internal/growbot/llm/v1/models":
             if self.headers.get("Authorization") != f"Bearer {_TOKEN}":
                 self._reply(401, b"{}")
@@ -242,7 +247,10 @@ class _Fake(BaseHTTPRequestHandler):
             reply = {"choices": [{"message": {"content": "hi"}, "finish_reason": "stop"}]}
             self._reply(200, json.dumps(reply).encode())
         elif self.path == "/v1/audio/transcriptions":
-            self._reply(200, _Fake.stt_reply)
+            if b'name="model"\r\n\r\nparakeet\r\n' in body:
+                self._reply(*_Fake.parakeet_reply)
+            else:
+                self._reply(200, _Fake.stt_reply)
         elif self.path == "/tag":
             self._reply(*_Fake.tag_reply)
         elif self.path == "/internal/growbot/calls":
@@ -329,6 +337,8 @@ def fake() -> Iterator[str]:
     _Fake.seen = []
     _Fake.models = [{"id": "text-only", "vision": False}, {"id": "qwen3-vl-30b", "vision": True}]
     _Fake.stt_reply = b"{}"
+    _Fake.stt_engine = (200, b'{"engine":"whisper"}')
+    _Fake.parakeet_reply = (200, b"{}")
     _Fake.tag_reply = (404, b"{}")
     _Fake.tts_status = 200
     _Fake.llm_status = 200
@@ -1541,6 +1551,58 @@ def test_stt_without_audio_or_with_whisper_down(run: _Running) -> None:
     assert resp.status == 503  # never 429, which upstream reads as a spent allowance
     # The creature says why its ears are down, not one line for every failure.
     assert json.loads(resp.read()) == {"error": "the box's speech service isn't running"}
+
+
+def _heard(run: _Running, fields: dict[str, str]) -> tuple[dict[str, Any], list[str]]:
+    """One clip through the shim: its answer, and which engines were asked, in order."""
+    before = len(_Fake.seen)
+    body, ctype = _multipart(fields, _wav(1.0))
+    resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
+    asked = [
+        "parakeet" if b"\r\nparakeet\r\n" in s["body"] else "whisper"
+        for s in _Fake.seen[before:]
+        if s["path"] == "/v1/audio/transcriptions"
+    ]
+    return json.loads(resp.read()), asked
+
+
+def test_stt_follows_the_owners_engine_choice(run: _Running) -> None:
+    _Fake.stt_engine = (200, b'{"engine":"parakeet"}')
+    _Fake.parakeet_reply = (200, b'{"text":"from parakeet"}')
+    _Fake.stt_reply = b'{"text":"from whisper"}'
+    got, asked = _heard(run, {"language": "en", "prompt": "names: Quorra"})
+    assert got["text"] == "from parakeet" and asked == ["parakeet"]
+    assert _logged("stt")[-1]["model"] == "parakeet"
+    # The choice is kept rather than read for every clip.
+    assert _heard(run, {})[1] == ["parakeet"]
+    assert len([s for s in _Fake.seen if s["path"] == "/internal/growbot/stt-engine"]) == 1
+    # Parakeet is English only.
+    got, asked = _heard(run, {"language": "es"})
+    assert got["text"] == "from whisper" and asked == ["whisper"]
+
+
+def test_a_clip_parakeet_fails_goes_to_whisper(run: _Running) -> None:
+    _Fake.stt_engine = (200, b'{"engine":"parakeet"}')
+    _Fake.parakeet_reply = (503, b"stt unavailable")
+    _Fake.stt_reply = b'{"text":"from whisper"}'
+    got, asked = _heard(run, {})
+    assert got["text"] == "from whisper" and asked == ["parakeet", "whisper"]
+    row = _logged("stt")[-1]
+    assert row["ok"] and row["model"] == "whisper"
+    assert row["detail"]["parakeet_failed"] == "the box's speech model failed (HTTP 503)"
+
+
+def test_an_unreadable_engine_choice_keeps_the_last_one(
+    run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = run.app
+    assert app.stt_engine() == "whisper"
+    monkeypatch.setattr(gb, "STT_ENGINE_CACHE_S", 0.0)
+    for reply in ((500, b"{}"), (200, b"[]"), (200, b'{"engine":"other"}')):
+        _Fake.stt_engine = reply
+        assert app.stt_engine() == "whisper"
+    _Fake.stt_engine = (200, b'{"engine":"parakeet"}')
+    assert app.stt_engine() == "parakeet"
 
 
 def test_stt_failures_say_which(gb: types.ModuleType) -> None:
