@@ -52,7 +52,7 @@ CLIP_UPLOAD_TIMEOUT_S = 180.0
 YOUTUBE_SECONDS_MAX = 12 * 3600
 #: The sidecar launches the TV's YouTube app and hands it the video over YouTube's lounge API
 #: before it answers, and an off TV first has to wake.
-YOUTUBE_TIMEOUT_S = 60.0
+YOUTUBE_TIMEOUT_S = 90.0
 #: How the top line of the frame names a sender (the mock: "Dad · via jbrain").
 SENDER_LABELS = {"owner": "Dad", "jerv": "Jerv", "ops": "Ops", "debug": "jbrain test"}
 

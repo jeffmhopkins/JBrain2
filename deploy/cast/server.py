@@ -230,21 +230,22 @@ def route(
                 video_id = str(req["video_id"])
                 seconds = int(req.get("seconds", gate.MAX_YOUTUBE_S))
                 replace = req.get("replace") is True
-            except (ValueError, TypeError, KeyError, AttributeError):
+            except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
                 return _json(400, {"error": 'body must be {"video_id", "seconds"}'})
             if not _VIDEO_ID.fullmatch(video_id):
                 return _json(400, {"error": "video_id is not a YouTube video id"})
+            # Looked up first: only an unknown TV is a 404, never a launch's KeyError.
+            fleet.host_of(key)
             try:
-                return _json(202, fleet.youtube(key, video_id, seconds, replace=replace))
+                out = fleet.youtube(key, video_id, seconds, replace=replace)
             except gate.Refused as exc:
                 return _refused(exc)
-            except KeyError:
-                raise
             except Exception as exc:  # noqa: BLE001 - the launch's failure is the reply
-                return _json(
-                    502,
-                    {"error": f"the TV's YouTube app didn't take it ({exc})"[:300]},
-                )
+                # Its name only: the lounge API's error text carries session ids.
+                why = type(exc).__name__
+                error = f"the TV's YouTube app didn't take it ({why})"
+                return _json(502, {"error": error})
+            return _json(202, out)
         if method == "POST" and leaf == "/stop":
             try:
                 cast_id = str(json.loads(body or b"{}")["cast_id"])

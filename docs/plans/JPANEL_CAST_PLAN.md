@@ -170,8 +170,11 @@ re-encoded into a clip. Picked: open the TV's own YouTube app on the video. Ship
   somebody else cast to the same app is never ours. A launch that fails leaves what was ours
   before still ours.
 - **How long.** The box can't know a live stream's length, so a YouTube cast plays until it
-  ends, the remote moves on, or Jerv stops it. `seconds` is only the ceiling on when the box
-  quits it, 12 hours by default (`gate.MAX_YOUTUBE_S`, `cast.service.YOUTUBE_SECONDS_MAX`;
+  ends, the remote moves on, or Jerv stops it. The sidecar looks every 30 s: a video it sees
+  idle twice in a row has ended and is quit then (the app's end screen would otherwise read
+  busy), and one that is no longer ours is left alone for good. A launch that fails on an idle
+  TV closes the app it opened. `seconds` is only the ceiling on when the box quits it, 12 hours
+  by default (`gate.MAX_YOUTUBE_S`, `cast.service.YOUTUBE_SECONDS_MAX`;
   migration 0340 widens the record's bound).
 - **The card.** Its still is YouTube's thumbnail with the video's title and channel, from the
   chat link cards' fetcher (`web.youtube_card`, oEmbed and the thumbnail CDN only). A video
