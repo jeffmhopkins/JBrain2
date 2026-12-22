@@ -2071,18 +2071,25 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "1241e182d8ff4f5ac99a8c62f13a50bf388bc3f2ba064d39601474b344fb9735",
         ),
         # A message to another of the owner's chats, on a card or under his standing OK for
-        # that pair (agent/chatrelaytools.py, docs/plans/CROSS_CHAT_MESSAGES_PLAN.md X1).
-        # v2: `items`, read-only links to this chat's things (X5a).
+        # that pair (agent/chatrelaytools.py, docs/archive/CROSS_CHAT_MESSAGES_PLAN.md X1).
+        # v2: `items`, read-only links to this chat's things (X5a). v3: a document may go
+        # `mode: edit` (X5b).
         "message_chat.tool": (
             "message_chat",
-            2,
-            "99afa2474b8dbd801f9d029e2cda7b11a50fa2963c21d01913827998b1a87726",
+            3,
+            "7eba50182aa41b22cbc97711f285fc9098a7efea942dfc0b128d895f92ddc692",
         ),
         # A question to the owner about such a message, from the turn reading it (X4).
         "ask_back.tool": (
             "ask_back",
             1,
             "cc1ac3e4af374e1f4f7945e66900ddef62740657bc2f215e43791d6649a4c010",
+        ),
+        # A new version of a document another chat lent this one to edit (X5b).
+        "edit_linked.tool": (
+            "edit_linked",
+            1,
+            "48af235d45cb23872ee736ad0344279cad91669afb074700e40a38005b41e98b",
         ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
         # v7: `candidates` is a list, one entry per option — a comma string split

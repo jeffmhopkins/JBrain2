@@ -54,6 +54,9 @@ class _FakeLoop:
     def allow_ask_back(self, granted: object) -> None:
         _FakeLoop.ask_back = granted
 
+    def reveal(self, names: object) -> None:
+        _FakeLoop.revealed = names
+
     async def run_stream(self, **kwargs: object):  # type: ignore[no-untyped-def]
         _FakeLoop.seen_kwargs = kwargs
         yield _Ev("text_delta")

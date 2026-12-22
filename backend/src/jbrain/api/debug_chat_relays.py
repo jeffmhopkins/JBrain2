@@ -1,5 +1,5 @@
 """`GET /api/debug/chat-relays`: messages between the owner's chats, for a debug token
-(docs/plans/CROSS_CHAT_MESSAGES_PLAN.md §7).
+(docs/archive/CROSS_CHAT_MESSAGES_PLAN.md §7).
 
 The owner has no terminal (CLAUDE.md #10), so a stuck message ("Working" for an hour, a reply
 that never came back) is diagnosed here: each row's states, its runs and its two chats. Read

@@ -1,4 +1,4 @@
-// Jerv asks another chat (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md, mocks in
+// Jerv asks another chat (docs/archive/CROSS_CHAT_MESSAGES_PLAN.md, mocks in
 // docs/mocks/cross-chat/): the card in the asking chat, where the owner reads the message, can edit
 // it and lets it go, then follows it; and the "From another chat" bubble in the chat it went to.
 // The server holds every rule; this shows its answers and sends the owner's.
@@ -15,6 +15,7 @@ import type {
   ChatRelayQuestion,
   ChatRelayState,
   RelayCameIn,
+  RelayEditCameIn,
   RelayNote,
   RelayQuestionCameIn,
   RelayReplyCameIn,
@@ -99,16 +100,23 @@ const KIND_LABEL: Record<ChatRelayItem["kind"], string> = {
   file: "file",
 };
 
-/** The things a message links, each a read-only link; while the card waits, ✕ takes one off. */
+const MODE_LABEL = { read: "Read only", edit: "Can edit" } as const;
+
+/** The things a message links, each with its mode; while the card waits, ✕ takes one off and a
+ * document's mode flips between Read only and Can edit. */
 function Items({
   items,
   dropped,
   onDrop,
+  modes,
+  onMode,
   back,
 }: {
   items: ChatRelayItem[];
   dropped?: Set<string> | undefined;
   onDrop?: ((key: string) => void) | undefined;
+  modes?: Readonly<Record<string, "read" | "edit">> | undefined;
+  onMode?: ((key: string, mode: "read" | "edit") => void) | undefined;
   back?: boolean;
 }): ReactNode {
   const shown = items.filter((i) => !dropped?.has(i.key));
@@ -121,7 +129,26 @@ function Items({
             <b>{i.title || "Untitled"}</b>
             <small>{[KIND_LABEL[i.kind], i.why].filter(Boolean).join(" · ")}</small>
           </span>
-          <span className="cm-item-mode">Read only</span>
+          {(() => {
+            const mode = modes?.[i.key] ?? i.mode;
+            // Only a document keeps every version, so only it can go Can edit.
+            return onMode && i.kind === "document" ? (
+              <button
+                type="button"
+                className={`cm-item-mode cm-item-mode-btn${mode === "edit" ? " edit" : ""}`}
+                aria-label={`${i.title || "It"}: ${MODE_LABEL[mode]}. Tap for ${
+                  MODE_LABEL[mode === "edit" ? "read" : "edit"]
+                }`}
+                onClick={() => onMode(i.key, mode === "edit" ? "read" : "edit")}
+              >
+                {MODE_LABEL[mode]}
+              </button>
+            ) : (
+              <span className={`cm-item-mode${mode === "edit" ? " edit" : ""}`}>
+                {MODE_LABEL[mode]}
+              </span>
+            );
+          })()}
           {onDrop && (
             <button
               type="button"
@@ -221,6 +248,7 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dropped, setDropped] = useState<Set<string>>(() => new Set());
+  const [modes, setModes] = useState<Record<string, "read" | "edit">>({});
 
   const run = useCallback(
     (work: () => Promise<ChatRelay>) => {
@@ -238,6 +266,8 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
               ? e.message
               : "That didn’t go through. Try again.",
           );
+          // The server holds what it held: show its modes, not the taps that didn't go.
+          setModes({});
           setBusy(false);
         },
       );
@@ -248,7 +278,7 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
   if (relay === null) return null;
   const answer = (a: ChatRelayAnswer) => {
     const words = editing && draft.trim() !== relay.words ? draft.trim() : undefined;
-    run(() => api.answerChatRelay(relay.id, a, words, [...dropped]));
+    run(() => api.answerChatRelay(relay.id, a, words, [...dropped], modes));
   };
   const to = <ChatLink id={relay.to.id} title={relay.to.title} />;
 
@@ -315,12 +345,17 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
           items={(relay.items ?? []).filter((i) => i.direction !== "back")}
           dropped={waiting ? dropped : undefined}
           onDrop={waiting && !busy ? (key) => setDropped((d) => new Set(d).add(key)) : undefined}
+          modes={modes}
+          onMode={
+            waiting && !busy ? (key, m) => setModes((ms) => ({ ...ms, [key]: m })) : undefined
+          }
         />
         {waiting &&
           (relay.items ?? []).some((i) => i.direction !== "back" && !dropped.has(i.key)) && (
             <p className="pc-note">
               Links, not copies: the files stay here. Read only lets it look and build its own from
-              them. Can edit comes once a kind keeps its earlier versions.
+              them. Can edit, for a document, also lets it write a new version, which lands here and
+              keeps the one before.
             </p>
           )}
         {waiting ? (
@@ -461,6 +496,24 @@ export function ReplyBubble({ marker }: { marker: RelayReplyCameIn }): ReactNode
       </div>
       <div className="cm-incoming-body">{reply}</div>
       <div className="cm-incoming-f">You had asked: {words}</div>
+    </div>
+  );
+}
+
+/** A new version of this chat's document, written by the chat it was lent to (X5b): the card
+ * below it is that version, and the one before stays above. */
+export function EditBubble({ marker }: { marker: RelayEditCameIn }): ReactNode {
+  const { from, title, note } = marker.relay_edit;
+  return (
+    <div className="cm-incoming">
+      <div className="cm-incoming-h">
+        <CameInIcon />
+        New version of “{title}” from <ChatLink id={from.id} title={from.title} />
+      </div>
+      {note && <div className="cm-incoming-body">{note}</div>}
+      <div className="cm-incoming-f">
+        You let it edit this document. The version before it stays above.
+      </div>
     </div>
   );
 }

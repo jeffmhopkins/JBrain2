@@ -1,5 +1,5 @@
 """The messages one of the owner's chats sends another, and his standing OKs
-(docs/plans/CROSS_CHAT_MESSAGES_PLAN.md, X1).
+(docs/archive/CROSS_CHAT_MESSAGES_PLAN.md, X1).
 
 One row of `app.chat_relays` holds a message, the owner's answer and where its delivery stands:
 `waiting` on its card, then `sent`, `read` while the other chat's turn runs, and `done` or
@@ -13,7 +13,7 @@ a trigger on every insert and every move to `sent` or `read`. Its refusal comes 
 from __future__ import annotations
 
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -65,6 +65,8 @@ class ItemIn:
     title: str
     kind: ItemKind
     why: str = ""
+    # Can edit only for a document, which keeps every version (X5b); anything else is read.
+    mode: Literal["read", "edit"] = "read"
 
 
 @dataclass(frozen=True)
@@ -118,8 +120,8 @@ async def _add_items(
         await s.execute(
             text(
                 "INSERT INTO app.chat_relay_items"
-                " (relay_id, artifact_key, title, kind, direction, why)"
-                " VALUES (CAST(:r AS uuid), :k, :t, :kind, :d, :why)"
+                " (relay_id, artifact_key, title, kind, direction, why, mode)"
+                " VALUES (CAST(:r AS uuid), :k, :t, :kind, :d, :why, :mode)"
                 " ON CONFLICT DO NOTHING"
             ),
             {
@@ -129,6 +131,7 @@ async def _add_items(
                 "kind": it.kind,
                 "d": direction,
                 "why": it.why[:200],
+                "mode": it.mode,
             },
         )
 
@@ -203,8 +206,10 @@ def _refused(exc: DBAPIError) -> Refused | None:
         return Refused("there is no standing OK for that chat; it needs a card")
     if "its card" in said:
         return Refused("a message is sent from its card")
-    if "read only" in said:
-        return Refused("a file can only go read only for now")
+    if "lent to edit" in said:
+        return Refused("only a document can go Can edit; anything else goes read only")
+    if "can only be ended" in said:
+        return Refused("what goes with a message is set once it's sent")
     if "pass on" in said:
         return Refused("a chat can only pass on what it made or was given, not what it was lent")
     if "join a message" in said:
@@ -363,6 +368,7 @@ class ChatRelays:
         answer: Answer,
         words: str | None = None,
         drop: Sequence[str] = (),
+        modes: Mapping[str, str] | None = None,
     ) -> Relay | None:
         """The owner's tap on the card, with his edit of the words if he made one. Allow sends
         it; Allow for rest of chat also turns the pair's grant on. The same answer twice
@@ -395,6 +401,19 @@ class ChatRelays:
                             " AND direction = 'out' AND artifact_key = ANY(:keys)"
                         ),
                         {"id": relay_id, "keys": list(drop)},
+                    )
+                # His Read only / Can edit toggles, the same way; the database holds Can edit to
+                # a document.
+                for key, mode in (modes or {}).items():
+                    if mode not in ("read", "edit"):
+                        raise Refused("a link is read or edit")
+                    await s.execute(
+                        text(
+                            "UPDATE app.chat_relay_items SET mode = :m"
+                            " WHERE relay_id = CAST(:id AS uuid) AND direction = 'out'"
+                            " AND artifact_key = :k AND mode <> :m"
+                        ),
+                        {"id": relay_id, "k": key, "m": mode},
                     )
                 await s.execute(
                     text(
@@ -903,8 +922,8 @@ async def relaying(s: AsyncSession, session_id: str) -> bool:
 
 
 async def received(s: AsyncSession, session_id: str) -> bool:
-    """Whether this chat holds a message or a reply from another chat, as a turn of its own or
-    read mid-reply, which a link would publish. Read off
+    """Whether this chat holds a message, a reply or a document's new version from another chat,
+    as a turn of its own or read mid-reply, which a link would publish. Read off
     its own turns, not the relay rows: the row goes when the sending chat is deleted, and a turn
     that failed part-way still stored the message."""
     return bool(
@@ -913,7 +932,8 @@ async def received(s: AsyncSession, session_id: str) -> bool:
                 text(
                     "SELECT EXISTS (SELECT 1 FROM app.agent_turns"
                     " WHERE session_id = CAST(:sid AS uuid) AND ("
-                    "  continuation ?| array['relay', 'relay_reply', 'relay_question']"
+                    "  continuation ?| array['relay', 'relay_reply', 'relay_question',"
+                    "   'relay_edit']"
                     "  OR jsonb_path_exists(tools, '$[*].owner_notes[*].relay ? (@ != null)')))"
                 ),
                 {"sid": session_id},

@@ -2,7 +2,7 @@
 
 > **Status:** Living · **Last verified:** 2026-12-22
 
-The mocks for `docs/plans/CROSS_CHAT_MESSAGES_PLAN.md`. The owner asked on 2026-12-21: "can you
+The mocks for `docs/archive/CROSS_CHAT_MESSAGES_PLAN.md`. The owner asked on 2026-12-21: "can you
 ask that chat to build me a new card for the launch?", with the message going to the past chat
 jerv had just found, and the traffic shown in the Sub agents tab under an "Other chats" group.
 `mock.html` (with `tokens.css`, the app's own tokens) is the source; the PNGs are its render.

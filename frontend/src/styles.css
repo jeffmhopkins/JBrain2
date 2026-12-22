@@ -43546,7 +43546,7 @@ button.lyc-pill {
   text-align: right;
 }
 
-/* Messages between the owner's chats (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md, mocks in
+/* Messages between the owner's chats (docs/archive/CROSS_CHAT_MESSAGES_PLAN.md, mocks in
    docs/mocks/cross-chat/). Violet marks anything that crosses between chats. */
 .cm-ic {
   background: var(--violet-tint);
@@ -43846,6 +43846,16 @@ span.cm-link {
   background: var(--surface-2);
   color: var(--text-2);
   font-size: var(--fs-secondary);
+}
+.cm-item-mode.edit {
+  color: var(--green);
+}
+/* A document's mode flips on tap while the card waits. */
+.cm-item-mode-btn {
+  border: 1px solid var(--border);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  cursor: pointer;
 }
 .cm-item-x {
   flex: none;

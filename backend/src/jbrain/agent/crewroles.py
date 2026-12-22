@@ -48,6 +48,7 @@ _REACHES_THE_OWNER = frozenset(
         "radio",
         "message_chat",
         "ask_back",
+        "edit_linked",
     }
 )
 # Reads of the owner's data, the box, or media a child has no business opening.

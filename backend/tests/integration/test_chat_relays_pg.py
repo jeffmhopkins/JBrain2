@@ -1,5 +1,5 @@
 """Migration 0342 against real Postgres: which two chats may message each other is the
-database's decision (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md X1).
+database's decision (docs/archive/CROSS_CHAT_MESSAGES_PLAN.md X1).
 
 Every row of the plan's "Which chats can be messaged" list is proved by forcing one column of one
 chat and watching the trigger refuse, at the draft and again at delivery. So are the one-hop rule,
@@ -827,8 +827,8 @@ async def test_the_database_holds_the_link_rules(
         async with scoped_session(maker, owner) as s:
             await s.execute(text(sql), params)
 
-    # Not editable yet, from any writer.
-    with pytest.raises(DBAPIError, match="read only"):
+    # Only a document goes Can edit, from any writer.
+    with pytest.raises(DBAPIError, match="lent to edit"):
         await raw(
             "INSERT INTO app.chat_relay_items (relay_id, artifact_key, kind, direction, mode)"
             " VALUES (CAST(:r AS uuid), 'img:x', 'image', 'out', 'edit')",
@@ -843,6 +843,8 @@ async def test_the_database_holds_the_link_rules(
         "why = 'new orders'",
         "created_at = now() - interval '1 day'",
         "unlinked_at = NULL",
+        # Its mode is the owner's to flip only while the card waits.
+        "mode = 'edit'",
     ):
         with pytest.raises(DBAPIError, match="only be ended"):
             await raw(

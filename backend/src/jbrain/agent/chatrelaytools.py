@@ -1,5 +1,5 @@
 """jerv's `message_chat` tool: a message to another of the owner's chats, only when he asks and
-says yes (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md).
+says yes (docs/archive/CROSS_CHAT_MESSAGES_PLAN.md).
 
 What a call may do comes from `ToolContext.chat_message`, which only `/chat` sets, from the
 message the owner sent. With a pass, the call shows the owner the message on a card and ends the
@@ -15,9 +15,16 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent import relay_items
-from jbrain.agent.chat_message_pass import ASK_BACK, MAX_SENDS_PER_TURN, MESSAGE_CHAT
+from jbrain.agent.chat_message_pass import (
+    ASK_BACK,
+    EDIT_LINKED,
+    MAX_SENDS_PER_TURN,
+    MESSAGE_CHAT,
+)
 from jbrain.agent.chat_relays import MAX_WORDS, ChatRelays, ItemIn, Refused, Relay
 from jbrain.agent.contracts import ViewPayload
+from jbrain.agent.doctools import MAX_DOCUMENT_CHARS
+from jbrain.agent.item_edits import MAX_NOTE, Editable, ItemEdits
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.relay_questions import (
     MAX_QUESTION,
@@ -65,6 +72,35 @@ ASKED_BACK = (
 )
 
 
+EDIT_VIEW = "linked_document_edit"
+NOT_EDITABLE = (
+    "Not written: no other chat lent this one a document by that title to edit. A document"
+    " lent read only can't be changed from here: make your own with write_document, or tell"
+    " the owner the other chat would need to lend it to edit."
+)
+EDITED = (
+    "Written as a new version of “{title}” in the chat it lives in ({maker}); it lands there as"
+    " soon as that chat is free, and the version before stays there. Tell the owner, in a"
+    " line, what you changed."
+)
+
+
+def edit_view(link: Editable, edit_id: str, markdown: str, note: str) -> ViewPayload:
+    """The new version as the editing chat shows it: a document card naming where it lives,
+    not one of this chat's own (its shelf leaves it out)."""
+    return ViewPayload(
+        view=EDIT_VIEW,
+        data={
+            "edit_id": edit_id,
+            "title": link.title,
+            "markdown": markdown,
+            "words": len(markdown.split()),
+            "note": note,
+            "maker": {"id": link.maker_id, "title": link.maker_title},
+        },
+    )
+
+
 def question_view(question: Question, chat: str, title: str) -> ViewPayload:
     """The question's card, in the chat that asked it and the chat where it's answered."""
     return ViewPayload(
@@ -89,9 +125,9 @@ def view(relay: Relay, items: list[ItemIn] | None = None) -> ViewPayload:
             "words": relay.words,
             "state": relay.state,
             "sent_by": relay.sent_by,
-            # What goes with it, each a read-only link: the card shows them for the OK.
+            # What goes with it, each a link: the card shows them, and their modes, for the OK.
             "items": [
-                {"key": i.key, "title": i.title, "kind": i.kind, "mode": "read", "why": i.why}
+                {"key": i.key, "title": i.title, "kind": i.kind, "mode": i.mode, "why": i.why}
                 for i in items or []
             ],
         },
@@ -105,6 +141,7 @@ def _said(out: str, notes: list[str]) -> str:
 def build_chat_message_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, ToolHandler]:
     relays = ChatRelays(maker)
     questions = RelayQuestions(maker)
+    edits = ItemEdits(maker)
 
     async def message_chat(arguments: Mapping[str, Any], ctx: ToolContext) -> str:
         granted, here = ctx.chat_message, ctx.agent_session_id
@@ -133,11 +170,15 @@ def build_chat_message_handlers(maker: async_sessionmaker[AsyncSession]) -> dict
                 owner, here, it.key
             ):
                 notes.append(f"{it.title} was lent to this chat by another one; it stays.")
+            elif it.key.startswith("doc:") and await relay_items.written_elsewhere(
+                maker, owner, here, it.key
+            ):
+                notes.append(f"{it.title}'s newest version was written by another chat; it stays.")
             else:
                 kept.append(it)
         items = kept
-        # The owner's own upload always goes past his card, grant or not.
-        needs_card = relay_items.has_upload(items, on_shelf)
+        # The owner's own upload, or Can edit, always goes past his card, grant or not.
+        needs_card = relay_items.needs_card(items, on_shelf)
         try:
             if (
                 not granted.card_only
@@ -197,7 +238,34 @@ def build_chat_message_handlers(maker: async_sessionmaker[AsyncSession]) -> dict
             result_brief="asked the owner",
         )
 
-    return {MESSAGE_CHAT: message_chat, ASK_BACK: ask_back}
+    async def edit_linked(arguments: Mapping[str, Any], ctx: ToolContext) -> str:
+        here = ctx.agent_session_id
+        if here is None or ctx.depth != 0:
+            return ToolOutput(NOT_EDITABLE, failed=True)
+        title = " ".join(str(arguments.get("title") or "").split())
+        markdown = str(arguments.get("markdown") or "").strip()
+        note = " ".join(str(arguments.get("note") or "").split())[:MAX_NOTE]
+        if not title or not markdown:
+            return ToolOutput("`title` and the whole new `markdown` are needed.", failed=True)
+        if len(markdown) > MAX_DOCUMENT_CHARS:
+            return ToolOutput(
+                f"Not written: the document is over {MAX_DOCUMENT_CHARS} characters.", failed=True
+            )
+        owner = _owner(ctx)
+        link = await edits.editable(owner, here, title)
+        if link is None:
+            return ToolOutput(NOT_EDITABLE, failed=True)
+        try:
+            edit_id = await edits.write(owner, link, here, markdown, note)
+        except Refused as exc:
+            return ToolOutput(f"Not written: {exc}.", failed=True)
+        return ToolOutput(
+            EDITED.format(title=link.title, maker=link.maker_title or "another chat"),
+            view=edit_view(link, edit_id, markdown, note),
+            result_brief=f"edited {link.title}",
+        )
+
+    return {MESSAGE_CHAT: message_chat, ASK_BACK: ask_back, EDIT_LINKED: edit_linked}
 
 
 def _owner(ctx: ToolContext) -> SessionContext:

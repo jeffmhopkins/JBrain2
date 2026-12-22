@@ -132,7 +132,7 @@ describe("what other chats lent this one", () => {
           key: "doc:Notes",
           title: "Notes",
           kind: "document",
-          mode: "read",
+          mode: "edit",
           why: "",
         },
         maker: { id: "s9", title: "Pre-trade search" },
@@ -155,7 +155,7 @@ describe("what other chats lent this one", () => {
     const open = vi.fn();
     render(<ArtifactsPanel messages={[]} sessionId="s1" onClose={vi.fn()} onOpenChat={open} />);
     expect(await screen.findByText("Linked from other chats")).toBeInTheDocument();
-    expect(screen.getByText("↙ Pre-trade search · Read only")).toBeInTheDocument();
+    expect(screen.getByText("↙ Pre-trade search · Can edit")).toBeInTheDocument();
     expect(screen.getByText(/No longer available/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Notes, from Pre-trade search" }));
     expect(open).toHaveBeenCalledWith("s9");
