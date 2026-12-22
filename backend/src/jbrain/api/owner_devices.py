@@ -201,10 +201,12 @@ async def confirm_device(
         owner_key = (body.owner_key if body else "").strip()
         if not owner_key:
             raise HTTPException(status_code=403, detail="type your owner key to add this phone")
-        limiter = cast(TokenBucket, request.app.state.owner_confirm_rate_limiter)
-        if not limiter.allow(owner.id):
-            raise HTTPException(status_code=429, detail="too many tries; wait a minute")
         if not await service.is_owner_key(repo, owner_key):
+            # Only a wrong key is charged: every owner session shares the bucket, so a stolen
+            # one could otherwise empty it and keep the owner's right key out.
+            limiter = cast(TokenBucket, request.app.state.owner_confirm_rate_limiter)
+            if not limiter.allow(owner.id):
+                raise HTTPException(status_code=429, detail="too many tries; wait a minute")
             raise HTTPException(status_code=403, detail="that isn't your owner key")
     if not await devices.confirm(_ctx(owner), device_id):
         raise HTTPException(status_code=404, detail="no phone waiting")

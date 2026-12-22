@@ -162,6 +162,24 @@ describe("DevicesSettings", () => {
     expect(await within(banner).findByText("that isn't your owner key")).toBeInTheDocument();
   });
 
+  it("keeps the key typed for one waiting phone out of the other's banner", async () => {
+    const stranger = { ...PENDING, id: "p3", label: "Stranger" };
+    fakeBox({ devices: [{ ...PENDING }, stranger], confirmStatus: 403 });
+    render(<DevicesSettings />);
+    const mine = await screen.findByRole("region", { name: "Pixel 9 Pro wants in" });
+    const other = screen.getByRole("region", { name: "Stranger wants in" });
+    fireEvent.change(within(mine).getByLabelText(/Type your owner key/), {
+      target: { value: "my-key" },
+    });
+    expect(within(other).getByLabelText(/Type your owner key/)).toHaveValue("");
+    expect(within(other).getByRole("button", { name: "Confirm" })).toBeDisabled();
+    fireEvent.click(within(mine).getByRole("button", { name: "Confirm" }));
+    // Held while it is on its way, so a double tap can't send it twice.
+    expect(within(mine).getByRole("button", { name: "Confirm" })).toBeDisabled();
+    expect(await within(mine).findByText("that isn't your owner key")).toBeInTheDocument();
+    expect(within(other).queryByText("that isn't your owner key")).toBeNull();
+  });
+
   it("revokes a waiting phone on Not mine", async () => {
     const { calls } = fakeBox({ devices: [{ ...PENDING }] });
     render(<DevicesSettings />);

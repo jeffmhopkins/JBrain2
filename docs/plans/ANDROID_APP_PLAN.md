@@ -54,15 +54,20 @@ makes every phone re-enroll and makes a build that carries the old CA useless, s
    when it is spent, the window closes or the owner taps Stop. Never write the frame or payload to blobs, notices or
    logs. Keep the TV gate (never over a show). The box monitor's QR stays as it is.
    - **Threat model.** Section 3.5 of the tunnel plan shows the QR only on the box's loopback, so seeing it takes the
-     monitor. Now any owner session can read it, and on the public address Cloudflare could too. A TV frame crosses the LAN over plain HTTP, its address can be read from the TV's media status by other
-     LAN devices, and the cast sidecar holds the code, which `wall-enroll` was kept apart to avoid. Treat the code
+     monitor. Once this lands, any owner session can read it, and on the
+     public address Cloudflare could too. A TV frame crosses the LAN over plain HTTP, its address can be read from the
+     TV's media status by other LAN devices, and the cast sidecar holds the code, which `wall-enroll` was kept apart to avoid. Treat the code
      as no secret: enrolling still takes the home network, and getting in takes the confirm below. The owner chose this
      on 2026-12-22.
-   - **Confirm needs more than a session ✅.** Any owner session could confirm, from any site. A stolen session plus
+   - **Confirm needs more than a session** (the confirm route is built; other owner actions that change the
+     box as a whole deserve the same check)**.** Any owner session could confirm, from any site. A stolen session plus
      one device on the LAN could arm, read the code off the frame, enroll and confirm itself, and that phone would
      outlive the stolen session. A LAN-only rule does not help, since that device is on the LAN. So confirm must come
      from an already confirmed phone, or carry the owner key typed again (the first phone always needs this; rate
      limited, never stored). Built before the code leaves the monitor.
+   - **More words, and waiting phones lapse.** Five words are 40 bits, sized for a two-minute race at the monitor. With
+     the code easier to read, an attacker could swap in a phone whose key was ground to show the same words. Six
+     words, and a phone not confirmed in 15 minutes is refused. Both land with the new places to show the code.
    - **The phone checks the box.** A LAN attacker can cast a fake QR. The app refuses a QR whose owner-CA hash is not
      the one baked into the build, before it makes a key or sends anything.
    - **Take-down withdraws the code.** Stopping the frame also closes the enrollment window (unless a phone was just
