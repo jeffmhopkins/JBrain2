@@ -16,9 +16,10 @@ from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from jbrain import model_calls
+from jbrain import model_calls, vitals_turns
 from jbrain.db.session import SessionContext, scoped_session
 from tests.conftest import docker_available
+from tests.integration.test_note_conversation_rls import owner_ctx
 from tests.integration.test_rls import database_url  # noqa: F401
 
 pytestmark = [
@@ -200,8 +201,9 @@ async def test_a_group_shows_its_newest_preview_and_prune_drops_old_ones(
 ) -> None:
     """Migration 0354: a call keeps the opening of what it was asked, its group shows the
     newest one that has any, and the prune drops a preview no range on the page reaches."""
+    # One turn's calls, since a lone assistant call is a card of its own.
     for asked in ("First question", "Second question", ""):
-        with model_calls.about(preview=asked):
+        with model_calls.about(preview=asked, turn="run-asks"):
             async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
                 await asyncio.sleep(0.01)
         await _settled()
@@ -221,6 +223,194 @@ async def test_a_group_shows_its_newest_preview_and_prune_drops_old_ones(
             text("SELECT preview FROM app.model_calls WHERE preview <> '' ORDER BY preview")
         )
         assert kept.scalars().all() == ["Second question"]
+
+
+async def test_a_turn_is_one_card_and_a_lone_call_its_own(wired: async_sessionmaker) -> None:
+    """Migration 0357: a turn's calls share one card whatever their labels, two lone assistant
+    calls that look alike stay two, and a creature's thinks still group as one."""
+    with model_calls.about(kind="Chat", turn="run-1", preview="How long?"):
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+            pass
+        async with model_calls.track(model_calls.ASSISTANT, "naming a chat", model="m"):
+            pass
+    for _ in range(2):
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+            pass
+        async with model_calls.track(model_calls.CREATURE, "think", model="m"):
+            pass
+    await _settled()
+    found = await model_calls.window(wired, OWNER, seconds=60)
+    cards = sorted((g["card"].split(":")[0], g["calls"]) for g in found["groups"])
+    assert cards == [("", 2), ("call", 1), ("call", 1), ("turn", 2)]
+    (turn,) = (g for g in found["groups"] if g["turn"] == "run-1")
+    assert (turn["label"], turn["kind"], turn["preview"]) == ("assistant turn", "Chat", "How long?")
+    assert {c["card"] for c in found["calls"] if c["turn"] == "run-1"} == {"turn:run-1"}
+
+
+async def test_a_turns_peek_lists_its_calls_and_the_newest_words(
+    wired: async_sessionmaker,
+) -> None:
+    """With no transcript to read (a sub-agent still running), the peek is the turn's calls."""
+    with model_calls.about(kind="Sub-agent", turn="run-2", preview="Find the tides"):
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+            pass
+    await _settled()
+    found = await vitals_turns.peek(wired, OWNER, "run-2")
+    assert found is not None
+    assert (found["asked"], found["source"], len(found["calls"])) == ("Find the tides", "calls", 1)
+    assert found["rounds"] == []
+    assert await vitals_turns.peek(wired, OWNER, "run-none") is None
+
+
+async def _chat_turn(
+    wired: async_sessionmaker,
+    scopes: list[str],
+    *,
+    ref: str | None = None,
+    parent_scopes: list[str] | None = None,
+) -> tuple[str, str]:
+    """A chat reading `scopes` with one settled turn on record: its session and run ids.
+
+    `ref` stands in for the calls' own (a task names itself, not its session);
+    `parent_scopes` makes the chat a helper of a parent reading those.
+    """
+    owner = await owner_ctx(wired)
+    chat, run, parent = str(uuid.uuid4()), str(uuid.uuid4()), None
+    wire = {
+        "v": 1,
+        "rounds": [
+            {
+                "text": "",
+                "reasoning": "Check live traffic.",
+                "calls": [{"id": "c1", "name": "route_time", "arguments": {"to": "Rockledge"}}],
+            }
+        ],
+        "final": {"text": "About 24 minutes.", "reasoning": ""},
+    }
+    steps = [{"id": "c1", "name": "route_time", "result_brief": "24 min", "ok": True}]
+    async with scoped_session(wired, owner) as s:
+        if parent_scopes is not None:
+            parent = str(uuid.uuid4())
+            await s.execute(
+                text(
+                    "INSERT INTO app.agent_sessions (id, principal_id, agent, domain_scopes)"
+                    " VALUES (CAST(:id AS uuid), :pid, 'jerv', :scopes)"
+                ),
+                {"id": parent, "pid": owner.principal_id, "scopes": parent_scopes},
+            )
+        await s.execute(
+            text(
+                "INSERT INTO app.agent_sessions"
+                " (id, principal_id, agent, domain_scopes, parent_session_id, depth)"
+                " VALUES (CAST(:id AS uuid), :pid, 'jerv', :scopes,"
+                " CAST(:parent AS uuid), :depth)"
+            ),
+            {
+                "id": chat,
+                "pid": owner.principal_id,
+                "scopes": scopes,
+                "parent": parent,
+                "depth": 0 if parent is None else 1,
+            },
+        )
+        await s.execute(
+            text(
+                "INSERT INTO app.runs (id, session_id, kind, status, stop_reason, step_count,"
+                " cost_tokens, prompt_version) VALUES (CAST(:id AS uuid), CAST(:sid AS uuid),"
+                " 'agent', 'done', 'end_turn', 1, 10, 'v1')"
+            ),
+            {"id": run, "sid": chat},
+        )
+        await s.execute(
+            text(
+                "INSERT INTO app.agent_turns (id, session_id, run_id, role, content)"
+                " VALUES (gen_random_uuid(), CAST(:sid AS uuid), CAST(:run AS uuid), 'user',"
+                " 'How long to Rockledge?')"
+            ),
+            {"sid": chat, "run": run},
+        )
+        await s.execute(
+            text(
+                "INSERT INTO app.agent_turns (id, session_id, run_id, role, content, tools, wire)"
+                " VALUES (gen_random_uuid(), CAST(:sid AS uuid), CAST(:run AS uuid), 'assistant',"
+                " 'About 24 minutes.', CAST(:tools AS jsonb), CAST(:wire AS jsonb))"
+            ),
+            {"sid": chat, "run": run, "tools": json.dumps(steps), "wire": json.dumps(wire)},
+        )
+    with model_calls.about(kind="Chat", ref=ref or f"chat:{chat}", turn=run, preview="Labs?"):
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+            pass
+    await _settled()
+    return chat, run
+
+
+async def test_a_settled_turns_peek_reads_its_rounds_from_the_transcript(
+    wired: async_sessionmaker,
+) -> None:
+    _, run = await _chat_turn(wired, ["general"])
+    found = await vitals_turns.peek(wired, OWNER, run)
+    assert found is not None
+    assert (found["asked"], found["source"], found["running"]) == (
+        "How long to Rockledge?",
+        "saved",
+        False,
+    )
+    (round_,) = found["rounds"]
+    assert round_["reasoning"] == "Check live traffic."
+    assert [(t["name"], t["arg"], t["result"]) for t in round_["tools"]] == [
+        ("route_time", "Rockledge", "24 min")
+    ]
+    assert found["answer"] == {"reasoning": "", "text": "About 24 minutes."}
+    # Between rounds no call is open while tools run; the live handle keeps the sheet reading.
+    again = await vitals_turns.peek(wired, OWNER, run, live_running=True)
+    assert again is not None and again["running"] is True
+
+
+async def test_a_firewalled_chats_peek_is_its_calls_alone(wired: async_sessionmaker) -> None:
+    """Host telemetry holds no domain data: a chat reading health shows numbers, not words."""
+    _, run = await _chat_turn(wired, ["general", "health"])
+    found = await vitals_turns.peek(wired, OWNER, run)
+    assert found is not None
+    assert (found["asked"], found["source"], found["rounds"], found["answer"]) == (
+        "",
+        "calls",
+        [],
+        None,
+    )
+    (call,) = found["calls"]
+    assert (call["preview"], call["live_text"]) == ("", None)
+
+
+@pytest.mark.parametrize(
+    ("scopes", "ref", "parent_scopes"),
+    [
+        # A task's calls name the task; its transcript's session is what it read.
+        (["general", "finance"], "task:7", None),
+        # A helper reads nothing firewalled, but its parent wrote its brief.
+        ([], None, ["general", "location"]),
+    ],
+    ids=["task", "helper"],
+)
+async def test_a_turn_firewalled_by_its_filed_or_parent_chat_peeks_as_calls(
+    wired: async_sessionmaker,
+    scopes: list[str],
+    ref: str | None,
+    parent_scopes: list[str] | None,
+) -> None:
+    _, run = await _chat_turn(wired, scopes, ref=ref, parent_scopes=parent_scopes)
+    found = await vitals_turns.peek(wired, OWNER, run)
+    assert found is not None
+    assert (found["asked"], found["source"], found["rounds"]) == ("", "calls", [])
+
+
+async def test_a_turn_naming_a_chat_that_is_gone_fails_closed(wired: async_sessionmaker) -> None:
+    with model_calls.about(kind="Chat", ref=f"chat:{uuid.uuid4()}", turn="run-gone", preview="x"):
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+            pass
+    await _settled()
+    found = await vitals_turns.peek(wired, OWNER, "run-gone")
+    assert found is not None
+    assert (found["asked"], found["calls"][0]["preview"]) == ("", "")
 
 
 async def test_non_owner_sees_nothing_and_cannot_write(wired: async_sessionmaker) -> None:

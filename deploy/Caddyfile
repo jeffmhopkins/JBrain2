@@ -12,7 +12,8 @@
 # request whose Host differs from its SNI, so a cert-less handshake under a foreign name
 # cannot then ask for owner.jbrain.home.arpa. Caddy turns this on by itself when client
 # auth is configured; it is stated here so no default change or second site on :8443 can
-# turn it off. HTTP/3 is off because the tunnel only carries TCP.
+# turn it off. HTTP/3 is off because the tunnel and the published port only carry TCP. No
+# proxy_protocol here: the port is on the LAN, so any device could forge its address with one.
 {
 	servers :8443 {
 		strict_sni_host on

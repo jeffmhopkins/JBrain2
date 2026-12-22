@@ -209,6 +209,7 @@ from jbrain.api import (
 )
 from jbrain.api import brave_settings as brave_settings_api
 from jbrain.api import camera_settings as camera_settings_api
+from jbrain.api import cameras as cameras_api
 from jbrain.api import chat_relays as chat_relays_api
 from jbrain.api import chat_search as chat_search_api
 from jbrain.api import client_frames as client_frames_api
@@ -242,6 +243,7 @@ from jbrain.api import rpg_traveller as rpg_traveller_api
 from jbrain.api import rpg_traveller_creation as rpg_traveller_creation_api
 from jbrain.api import rpg_voice as rpg_voice_api
 from jbrain.api import settings as settings_api
+from jbrain.api import shared_pads as shared_pads_api
 from jbrain.api import (
     tasks as tasks_api,
 )
@@ -252,6 +254,8 @@ from jbrain.api.same_site import SameSiteGuard
 from jbrain.appointments.repo import SqlAppointmentsRepo
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.repo import SqlAuthRepo
+from jbrain.cameras.activity import CameraActivityRepo
+from jbrain.cameras.views import CameraViewRepo
 from jbrain.captions import fetch_caption_transcript
 from jbrain.cast.service import CastService, meta_line
 from jbrain.cast.sidecar import Sidecar
@@ -360,6 +364,7 @@ from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.owner_tunnel.devices import SqlOwnerDeviceRepo
 from jbrain.owner_tunnel.enrollment import EnrollmentWindow
 from jbrain.owner_tunnel.guard import OwnerDeviceGuard
+from jbrain.owner_tunnel.pairing_tv import PairingTv
 from jbrain.push import SqlFcmTokenRepo
 from jbrain.pysandbox import PySandboxClient
 from jbrain.queue import SYSTEM_CTX, PgJobQueue
@@ -842,6 +847,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.embed_client = TeiEmbedClient(settings.embed_url)
         settings_store = SqlSettingsStore(maker)
         app.state.settings_store = settings_store
+        # The LAN cameras' saved views and activity log (LAN_CAMERAS_PLAN.md W3a), shared by
+        # jerv's camera tools and the PWA's /api/cameras routes.
+        app.state.camera_views = CameraViewRepo(maker)
+        app.state.camera_activity = CameraActivityRepo(maker)
         # Clear any stranded code-mode box reservation at startup. The flag is persisted, but a
         # crash/reboot mid-code-session (e.g. earlyoom killing a process — the very incident this
         # guards) would otherwise leave it set with no code session running, wedging the box:
@@ -1672,6 +1681,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.blob_store,
             app.state.agent_image_repo,
             maker,
+            views=app.state.camera_views,
+            activity=app.state.camera_activity,
         )
         # jerv's web-image fetch (VIDEO_IMAGE_TOOLS_PLAN.md): fetch a web image's bytes
         # through the same SSRF-guarded fetcher web_fetch uses and persist it as a chat
@@ -1839,6 +1850,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.panel_notices = NoticeService(
             maker, app.state.blob_store, tts_url=settings.brain_tts_url, voice=_notice_voice
         )
+        app.state.pairing_tv = PairingTv(Sidecar(app.state.internal_secrets, settings.cast_url))
         app.state.cast_notices = CastService(
             maker,
             app.state.blob_store,
@@ -2846,6 +2858,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(search.router, prefix="/api")
     app.include_router(session_bridge.router, prefix="/api")
     app.include_router(sessions.router, prefix="/api")
+    app.include_router(shared_pads_api.router, prefix="/api")
     app.include_router(chat_search_api.sessions_router, prefix="/api")
     app.include_router(chat_search_api.router, prefix="/api")
     app.include_router(kept_api.router, prefix="/api")
@@ -2855,6 +2868,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(tavily_settings_api.router, prefix="/api")
     app.include_router(brave_settings_api.router, prefix="/api")
     app.include_router(camera_settings_api.router, prefix="/api")
+    app.include_router(cameras_api.router, prefix="/api")
     app.include_router(moltbook_settings_api.router, prefix="/api")
     app.include_router(tasks_api.router, prefix="/api")
     app.include_router(tiles.router, prefix="/api")

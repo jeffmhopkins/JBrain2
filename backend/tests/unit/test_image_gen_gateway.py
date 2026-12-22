@@ -104,3 +104,27 @@ def test_parse_vram_tolerates_bad_shapes() -> None:
     assert _parse_vram(["not", "a", "dict"]) == (None, None)
     assert _parse_vram({"devices": "nope"}) == (None, None)
     assert _parse_vram({"devices": [{"vram_total": "x", "vram_free": 1}]}) == (None, None)
+
+
+async def test_status_reports_comfyuis_own_pool_apart_from_the_device_wide_figure() -> None:
+    # `vram_total - vram_free` is device-wide (mem_get_info), so with an LLM resident it is
+    # mostly the LLM. Only torch's reserved pool is ComfyUI's own share.
+    payload = {
+        "devices": [
+            {
+                "vram_total": 121 * GB,
+                "vram_free": 72 * GB,
+                "torch_vram_total": 6 * GB,
+                "torch_vram_free": 1 * GB,
+            }
+        ]
+    }
+    status = await _client(lambda r: httpx.Response(200, json=payload)).status()
+    assert status.vram_total_gb == 121.0 and status.vram_free_gb == 72.0
+    assert status.process_gb == 6.0
+
+
+async def test_status_has_no_own_pool_when_comfyui_omits_it() -> None:
+    payload = {"devices": [{"vram_total": 8 * GB, "vram_free": 2 * GB}, "junk"]}
+    status = await _client(lambda r: httpx.Response(200, json=payload)).status()
+    assert status.process_gb is None

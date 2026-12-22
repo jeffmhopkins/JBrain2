@@ -32,6 +32,7 @@ from typing import Annotated, Any, Literal, cast
 
 import httpx
 import structlog
+from cryptography.hazmat.primitives import serialization
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import PlainTextResponse
@@ -118,12 +119,13 @@ from jbrain.llm.types import (
 from jbrain.models.agent import TurnAttachment
 from jbrain.models.notes import Attachment
 from jbrain.models.telemetry import DeployHistoryRepo
+from jbrain.owner_tunnel import keys as owner_keys
 from jbrain.sdr.resolve import for_purpose, refusal
 from jbrain.sdr.roles import GENERAL, Radio
 from jbrain.sdr.sweep import channels, reduce_csv, steady_channels, waterfall_png
 from jbrain.sdr.tuner import MAX_MHZ, TUNABLE_MIN_MHZ, nodes_in, out_of_range
 from jbrain.settings_store import SqlSettingsStore
-from jbrain.storage import BlobStore
+from jbrain.storage import BlobStore, FsOwnerKeyFiles
 from jbrain.transcribe import STT_MODEL, SttClient
 from jbrain.web.fetch import WebFetcher, WebFetchError
 from jbrain.web.moltbook import scrub_secret
@@ -378,6 +380,30 @@ class DeployRow(BaseModel):
 
 class VersionHistoryOut(BaseModel):
     deploys: list[DeployRow]
+
+
+class OwnerCaOut(BaseModel):
+    pem: str
+    # The Android `<pin digest="SHA-256">` value of its key.
+    pin: str
+
+
+@router.get("/owner-ca")
+async def owner_ca(settings: SettingsDep, _p: DebugDep) -> OwnerCaOut:
+    """The owner CA's certificate, which the Android app has baked in as its only trust for this
+    box (docs/plans/ANDROID_APP_PLAN.md). Public by nature; its key never leaves the api."""
+    try:
+        cert = owner_keys.owner_ca_cert(
+            FsOwnerKeyFiles(settings.owner_keys_dir, settings.owner_site_dir)
+        )
+    except owner_keys.KeysNotReady as exc:
+        raise HTTPException(
+            status_code=503, detail="not made yet: the next Ops → Update makes it"
+        ) from exc
+    return OwnerCaOut(
+        pem=cert.public_bytes(serialization.Encoding.PEM).decode(),
+        pin=owner_keys.spki_pin(cert),
+    )
 
 
 @router.get("/version/history")

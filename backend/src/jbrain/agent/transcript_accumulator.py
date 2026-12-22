@@ -460,6 +460,19 @@ class TranscriptAccumulator:
             record["input"] = turn_input
         return record
 
+    def rounds_so_far(self) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+        """The rounds recorded so far, the one whose calls are running included, and the final
+        round once there is one: the wire's shape, read while the turn runs (Box vitals' peek).
+        Non-mutating, unlike `wire`, which folds the open round in for good."""
+        rounds = [dict(r) for r in self._rounds]
+        if self._open is not None:
+            rounds.append(self._round(self._open))
+        return rounds, dict(self._final) if self._final is not None else None
+
+    def steps_by_id(self) -> dict[str, dict[str, Any]]:
+        """Each tool step as it stands, by call id, shallow-copied for a reader off the loop."""
+        return {k: dict(v) for k, v in self._steps.items()}
+
     def render_snapshot(self) -> dict[str, Any]:
         """The in-flight assistant turn's render SO FAR, in the transcript's own shape, so a
         reattaching PWA can SEED its bubble from this instead of replaying the whole live

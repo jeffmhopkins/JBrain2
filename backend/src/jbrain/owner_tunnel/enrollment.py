@@ -1,9 +1,9 @@
-"""Enrolling a phone by QR code on the box's own screen (docs/plans/OWNER_TUNNEL_PLAN.md §3.5).
+"""Enrolling a phone by QR code (docs/plans/OWNER_TUNNEL_PLAN.md §3.5, ANDROID_APP_PLAN.md).
 
-Arming opens a two-minute window and reveals nothing, so it can be pressed from anywhere. The
-window's single-use code reaches a phone only as a QR on the box's monitor: the wall fetches
-it over the internal network and shows it on a loopback-only port. Standing at the box is the
-proof.
+The owner opens a five-minute window from Settings → Devices and its single-use code is shown
+as a QR on a TV or in the PWA; the box's own monitor shows it too. So the code is not a secret
+and proves nothing about who scanned it: enrolling still takes the home network, and the phone
+gets in only once the owner confirms it with the owner key or from a paired phone.
 
 The code lives only in this process's memory, never on disk or in the database, so nothing
 `/sql` or a backup can read derives it, and a restart simply closes the window. The api runs
@@ -12,6 +12,10 @@ one process, so this is the one copy.
 Both directions of the exchange are bound to the code with labelled MACs: the phone's over
 its certificate request, the box's over the phone's MAC and everything it hands back. The
 labels stop either side's MAC being reflected as the other's.
+
+The code is readable off a TV, so the box's MAC does not prove the box: whoever drew the QR
+knows its code. `box_statement` is therefore signed with the owner CA's key as well, which the
+app has baked in. The app must check that before it shows any words.
 """
 
 import base64
@@ -26,15 +30,17 @@ from datetime import UTC, datetime, timedelta
 
 from jbrain.owner_tunnel.words import WORDS
 
-WINDOW = timedelta(minutes=2)
+WINDOW = timedelta(minutes=5)
 #: The QR's format version; the app refuses one it does not know.
 FORMAT = 1
-#: Words a fingerprint is read out in: 40 bits, plenty against a phone swapped in by someone
-#: who also has to win the race for a code that lives two minutes.
-FINGERPRINT_WORDS = 5
+#: Words a fingerprint is read out in: 48 bits, and each try at matching another
+#: phone's costs an enrollment, as long as the id is the real box's (`fingerprint`).
+FINGERPRINT_WORDS = 6
 
 _APP_TO_BOX = b"jbrain-enroll app->box\0"
 _BOX_TO_APP = b"jbrain-enroll box->app\0"
+_BOX_SIGNED = b"jbrain-enroll box signed\0"
+_WORDS = b"jbrain-enroll words\0"
 _B64URL = re.compile(r"[A-Za-z0-9_-]*")
 
 
@@ -56,9 +62,14 @@ def b64url_decode(text: str) -> bytes:
     return base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
 
 
-def fingerprint(key_hash: str) -> tuple[str, ...]:
-    """A device key as words, for the owner to compare on the box's screen and the phone."""
-    return tuple(WORDS[b] for b in bytes.fromhex(key_hash)[:FINGERPRINT_WORDS])
+def fingerprint(key_hash: str, device_id: str) -> tuple[str, ...]:
+    """A phone's key as words, for the owner to compare with what the phone shows. The box's
+    random id for it is mixed in, and the phone knows that only once enrolled: so a key's words
+    cannot be known, or ground to match another phone's, before its enrollment is spent. That
+    holds only for an id the real box chose. A fake box could search for one that makes this
+    phone show another's words, so the app takes the id from a signed reply (`box_statement`)."""
+    digest = hashlib.sha256(_WORDS + bytes.fromhex(key_hash) + device_id.encode()).digest()
+    return tuple(WORDS[b] for b in digest[:FINGERPRINT_WORDS])
 
 
 def app_mac(code: bytes, csr_pem: bytes) -> bytes:
@@ -68,10 +79,22 @@ def app_mac(code: bytes, csr_pem: bytes) -> bytes:
 def box_mac(code: bytes, app_tag: bytes, *issued: bytes) -> bytes:
     """Over the phone's own MAC and every certificate handed back, in order, so the reply
     is bound to that one request and nothing in it can be swapped."""
-    payload = _BOX_TO_APP + app_tag
-    for part in issued:
+    return hmac.new(code, _labelled(_BOX_TO_APP, app_tag, issued), hashlib.sha256).digest()
+
+
+def box_statement(qr: str, app_tag: bytes, *issued: bytes) -> bytes:
+    """The bytes the owner CA's key signs: the QR's whole text and what `box_mac` covers, under
+    a label of its own. The app puts in the text it scanned, so a QR this box did not draw fails,
+    its addresses included; and its own MAC, so a signature for one phone fits no other."""
+    return _labelled(_BOX_SIGNED, app_tag, (qr.encode(), *issued))
+
+
+def _labelled(label: bytes, app_tag: bytes, parts: tuple[bytes, ...]) -> bytes:
+    # The tag is always 32 bytes; the rest carry their lengths.
+    payload = label + app_tag
+    for part in parts:
         payload += len(part).to_bytes(4, "big") + part
-    return hmac.new(code, payload, hashlib.sha256).digest()
+    return payload
 
 
 def qr_payload(
@@ -133,6 +156,12 @@ class EnrollmentWindow:
     def close(self) -> None:
         self._window = None
 
+    def withdraw(self, code: bytes) -> None:
+        """End the window that showed `code`, unless it was scanned or replaced meanwhile."""
+        window = self._live()
+        if window is not None and window.code == code and not window.claimed:
+            self._window = None
+
     def snapshot(self) -> Snapshot:
         window = self._live()
         if window is None:
@@ -177,6 +206,13 @@ class EnrollmentWindow:
             # A phone that enrolled in the window's last seconds still gets a full window
             # for the owner to compare the words and reject a mismatch.
             claim.window.expires_at = max(claim.window.expires_at, self._now() + WINDOW)
+
+    def settle(self, device_id: str) -> None:
+        """The owner has let this phone in or turned it away, so its words are done with and
+        the next phone need not wait out the window."""
+        window = self._live()
+        if window is not None and window.enrolled and window.enrolled.device_id == device_id:
+            self._window = None
 
     def abandon(self, claim: "Claim") -> None:
         """The claimed enrollment failed: close its window so the screen asks for a new one

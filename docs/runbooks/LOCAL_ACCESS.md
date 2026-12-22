@@ -1,6 +1,6 @@
 # Local-network access (sign in when the internet is down)
 
-> **Status:** Living · **Last verified:** 2026-12-06
+> **Status:** Living · **Last verified:** 2026-12-22
 
 The Cloudflare Tunnel (`docs/runbooks/CLOUDFLARE_TUNNEL.md`) is how you reach JBrain from
 *outside* your house. But it depends on the internet: a power blip that takes the
@@ -138,7 +138,9 @@ so, since a page on the box cannot load to say it.
   port because a different port is a different origin and the app's paths collide with the
   PWA's. The proxy publishes `8444` on the box for the LAN (forward it nowhere). Same internal
   CA, so the same certificate warning and the same one-time root install apply. Blanking
-  `JBRAIN_LAN_ADDR` drops it with the LAN site. `8443`, the owner site, is never published.
+  `JBRAIN_LAN_ADDR` drops it with the LAN site. `8443`, the owner site, is
+  published too, for the owner's paired phones: no request reaches it without a paired
+  phone's certificate. Forward it nowhere either.
 - **The robots' clock on UDP `8123`.** The `growbot` service answers SNTP there: a robot has no
   internet, and its TLS check of the box's certificate dates needs the real time first. One
   48-byte reply per well-formed request, nothing larger, so it amplifies nothing; LAN only,

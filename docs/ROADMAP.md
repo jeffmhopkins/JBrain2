@@ -702,7 +702,7 @@ waves A1–A4) — a standing task holds up to 10 fixed files (a how-to guide, a
 uploaded or picked from Artifacts, that every run gets read only and opens by key, plus one pad of its own
 that carries over between runs, off by default. Mock: `docs/mocks/task-attachments/`.
 
-**Scheduled:** shared pads across chats (build plan: `docs/plans/SHARED_PADS_PLAN.md`, waves S1–S4) —
+**In progress:** shared pads across chats (build plan: `docs/plans/SHARED_PADS_PLAN.md`, waves S1–S4; S1, the store and owner routes, is built) —
 named text pads outside any one chat that Jerv keeps up across the chats the owner switches them on in,
 Off by default and then Off, Read or Edit per pad; Jerv runs them with versions and Undo, and the box marks
 anything written by a chat that read outside text. Mock: `docs/mocks/shared-pads/`.

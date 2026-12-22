@@ -99,6 +99,7 @@ from jbrain.agent.readtools import (
     canvas_hidden_tools,
     compose_hidden_tools,
 )
+from jbrain.agent.reflexion import SENSITIVE_SCOPES
 from jbrain.agent.relay_notes import RelayTake
 from jbrain.agent.relay_turns import RelayInbox
 from jbrain.agent.remindertools import owner_turn
@@ -2467,8 +2468,12 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         if body.deferred_outcome
         else "Answering your message",
         # The opening of what was asked, so the card says what the turn is about. Never for
-        # a chat that reads a firewalled domain: host telemetry holds no domain data.
-        preview=body.message if body.owner_authored and not session.domain_scopes else "",
+        # a chat that reads a firewalled domain: host telemetry holds no domain data. Every
+        # chat reads `general`, so only the firewalled scopes count.
+        preview=body.message
+        if body.owner_authored and SENSITIVE_SCOPES.isdisjoint(session.domain_scopes)
+        else "",
+        turn=run_id,
     ):
         # Only a turn the owner typed (not an outcome the server composed, nor a turn the
         # debug console sent or one in a debug chat) may start a repeating reminder or book a

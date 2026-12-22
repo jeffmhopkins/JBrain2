@@ -30,6 +30,11 @@ class SessionContext:
     # cannot read finance even though it keeps owner identity for owner-only
     # tables. Off by default — the worker and ordinary owner sessions see all.
     owner_scoped: bool = False
+    # Who is asking, for the shared pads (migration 0356), which every agent context reaches as
+    # the owner: `owner` on the owner's own pad routes, `jerv` with its chat's id on a Jerv turn.
+    # Left empty, as every other context leaves them, no shared pad is reachable at all.
+    agent_role: str = ""
+    agent_session_id: str = ""
 
     def gucs(self) -> dict[str, str]:
         return {
@@ -39,6 +44,8 @@ class SessionContext:
             "app.domain_scopes": ",".join(self.domain_scopes),
             "app.auth_context": self.auth_context,
             "app.owner_scoped": "true" if self.owner_scoped else "false",
+            "app.agent_role": self.agent_role,
+            "app.agent_session_id": self.agent_session_id,
         }
 
 

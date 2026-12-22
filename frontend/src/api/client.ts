@@ -371,6 +371,11 @@ export interface ModelCallGroup {
   via: string;
   /** The first lines of what the group's newest described call was asked, else "". */
   preview: string;
+  /** What the card stands for: "turn:<run>" (one turn), "call:<id>" (an assistant call no
+   *  turn made), or "" (calls grouped by what they are, a creature's thinks). */
+  card: string;
+  /** The turn's run when the card is a turn, else "". */
+  turn: string;
   /** On the box's GPU, or a cloud model the trace never sees. */
   local: boolean;
   calls: number;
@@ -414,6 +419,9 @@ export interface ModelCall {
   via: string;
   /** The first lines of what the turn was asked (up to two), else "". */
   preview: string;
+  /** The card it is listed on (as on `ModelCallGroup`) and the turn that made it, else "". */
+  card: string;
+  turn: string;
   input_tokens: number | null;
   cached_tokens: number | null;
   output_tokens: number | null;
@@ -491,6 +499,42 @@ export interface SpeedPoint {
   end_ms: number;
   prefill_tps: number | null;
   decode_tps: number | null;
+}
+
+export interface TurnTool {
+  name: string;
+  /** The argument that says what the call was about, and the start of what came back. */
+  arg: string;
+  result: string;
+  /** Null while the tool runs. */
+  ok: boolean | null;
+  ms: number | null;
+}
+
+export interface TurnSaid {
+  reasoning: string;
+  text: string;
+}
+
+/** One turn read like its conversation (GET /api/ops/vitals/turns/{turn}). */
+export interface TurnPeek {
+  turn: string;
+  running: boolean;
+  activity: string;
+  kind: string;
+  subject: string;
+  ref: string;
+  via: string;
+  label: string;
+  asked: string;
+  /** Each round the model made a call in, then the answer once written. */
+  rounds: (TurnSaid & { tools: TurnTool[] })[];
+  answer: TurnSaid | null;
+  /** The newest words of the call writing now. */
+  writing: string | null;
+  /** "live", "saved", or "calls" when no transcript holds the turn. */
+  source: string;
+  calls: ModelCall[];
 }
 
 /** One call's speed over its own duration (GET /api/ops/vitals/calls/{id}/trace). */
@@ -1859,6 +1903,92 @@ export interface CameraTestResult {
   tilt_pct: number | null;
 }
 
+/** One camera on the wall (GET /api/cameras): whether it answered a short probe, and where it
+ * points in percent of its travel. `view` is the saved view it sits at; `watch_view` is the one
+ * marked as its watch view. */
+export interface CameraStatus {
+  id: string;
+  name: string;
+  online: boolean;
+  /** The camera's error when it did not answer. */
+  detail: string;
+  pan_pct: number | null;
+  tilt_pct: number | null;
+  view: string | null;
+  watch_view: string | null;
+}
+
+export type CameraMoveAction = "nudge" | "goto" | "home" | "where" | "view";
+export type CameraDirection = "left" | "right" | "up" | "down";
+
+/** POST /api/cameras/{id}/move. */
+export interface CameraMoveIn {
+  action: CameraMoveAction;
+  direction?: CameraDirection;
+  amount_pct?: number;
+  pan_pct?: number;
+  tilt_pct?: number;
+  view?: string;
+}
+
+/** Where a move left the camera. `ok` false with a reason (at an end, no such view) is an
+ * answer, not an error: the camera did not move. */
+export interface CameraPosition {
+  ok: boolean;
+  detail: string;
+  pan_pct: number | null;
+  tilt_pct: number | null;
+  view: string | null;
+}
+
+export interface CameraView {
+  id: string;
+  camera_id: string;
+  name: string;
+  pan_pct: number;
+  tilt_pct: number;
+  is_watch: boolean;
+}
+
+/** A view to save: with neither pan nor tilt, where the camera points now. */
+export interface CameraViewIn {
+  name: string;
+  pan_pct?: number;
+  tilt_pct?: number;
+  watch?: boolean;
+}
+
+export interface CameraViewPatch {
+  name?: string;
+  pan_pct?: number;
+  tilt_pct?: number;
+  watch?: boolean;
+}
+
+/** One look or move from the camera activity log (GET /api/cameras/activity), newest first.
+ * `actor` is jerv in a chat, a scheduled task's run, or the owner in the PWA. */
+export interface CameraActivity {
+  id: string;
+  camera_id: string;
+  camera_name: string;
+  kind: "look" | "move" | string;
+  action: string;
+  actor: "jerv" | "task" | "owner" | string;
+  session_id: string | null;
+  session_title: string | null;
+  task_id: string | null;
+  task_name: string | null;
+  from_pan: number | null;
+  from_tilt: number | null;
+  to_pan: number | null;
+  to_tilt: number | null;
+  view_name: string | null;
+  image_id: string | null;
+  ok: boolean;
+  detail: string;
+  created_at: string;
+}
+
 /** The Brave Search tier (GET /api/settings/brave) — web_search's metered middle tier. The API
  * key is stored server-side and NEVER returned; `key_source` says whether the stored key or the
  * env fallback is in use. `effective` = a search would reach Brave now (wired, enabled, keyed and
@@ -2124,6 +2254,8 @@ export interface OwnerDevice {
   last_ingress: string | null;
   revoked: boolean;
   confirmed: boolean;
+  /** Waited too long to be confirmed: it can only be scanned again. */
+  lapsed: boolean;
   words: string[];
   /** Confirming it from here takes the owner key; from a confirmed phone it does not. */
   needs_key: boolean;
@@ -2549,8 +2681,15 @@ export interface LlmSettings {
   /** Live unified-memory gauge for the drawer meter; null when hosting is off / off-Linux. */
   /** `cache_gb` is page cache, which `used_gb` INCLUDES — broken out so the meter can name it
    *  rather than folding it into the system segment (with `--no-mmap` it is mostly a second
-   *  copy of model weights). Null when /proc/meminfo can't be read. */
-  host_memory: { total_gb: number; used_gb: number; cache_gb?: number | null } | null;
+   *  copy of model weights). Null when /proc/meminfo can't be read. `gpu_used_gb` is what the
+   *  iGPU holds (GTT + VRAM, device-wide, measured); its GTT part is inside `used_gb`. Null when the
+   *  supervisor can't be read. */
+  host_memory: {
+    total_gb: number;
+    used_gb: number;
+    cache_gb?: number | null;
+    gpu_used_gb?: number | null;
+  } | null;
   /** Why llama-swap is serving flags that no longer match the saved settings, or null when it
    *  is up to date. The re-stamp happens once, right before a load, and is best-effort — so
    *  without surfacing this a failed write leaves a model quietly running at a window the
@@ -2685,7 +2824,10 @@ export interface ImageSettings {
   reachable: boolean;
   models: ImageModelInfo[];
   /** Real VRAM total/free from ComfyUI; null when unreachable or unreported. */
-  memory: { total_gb: number; free_gb: number } | null;
+  /** `total_gb - free_gb` is DEVICE-WIDE (ComfyUI asks the driver, which counts the LLM
+   *  engine's models too); `process_gb` is ComfyUI's own reserved pool, the only figure that is
+   *  the image service's share. */
+  memory: { total_gb: number; free_gb: number; process_gb?: number | null } | null;
 }
 
 /** One attendee on an appointment — name plus optional iCalendar params. */
@@ -7376,6 +7518,69 @@ export const api = {
     return (await response.json()) as CameraTestResult;
   },
 
+  // The camera wall (docs/plans/LAN_CAMERAS_PLAN.md W3a/W3c). Status probes every camera at
+  // once and is reused for a few seconds box-side; `fresh` asks it to probe again.
+  async camerasStatus(fresh = false): Promise<CameraStatus[]> {
+    const response = await request(`/api/cameras${fresh ? "?fresh=true" : ""}`);
+    return ((await response.json()) as { cameras: CameraStatus[] }).cameras;
+  },
+
+  /** A live JPEG off the camera, as bytes: the wall shows it and Cast sends the same picture. */
+  async cameraStill(id: string, signal?: AbortSignal): Promise<Blob> {
+    const response = await request(`/api/cameras/${encodeURIComponent(id)}/still`, {
+      cache: "no-store",
+      signal: signal ?? null,
+    });
+    return await response.blob();
+  },
+
+  async moveCamera(id: string, body: CameraMoveIn): Promise<CameraPosition> {
+    const response = await request(
+      `/api/cameras/${encodeURIComponent(id)}/move`,
+      jsonInit("POST", body),
+    );
+    return (await response.json()) as CameraPosition;
+  },
+
+  async cameraViews(id: string): Promise<CameraView[]> {
+    const response = await request(`/api/cameras/${encodeURIComponent(id)}/views`);
+    return ((await response.json()) as { views: CameraView[] }).views;
+  },
+
+  async createCameraView(id: string, body: CameraViewIn): Promise<CameraView> {
+    const response = await request(
+      `/api/cameras/${encodeURIComponent(id)}/views`,
+      jsonInit("POST", body),
+    );
+    return (await response.json()) as CameraView;
+  },
+
+  async updateCameraView(id: string, viewId: string, body: CameraViewPatch): Promise<CameraView> {
+    const response = await request(
+      `/api/cameras/${encodeURIComponent(id)}/views/${encodeURIComponent(viewId)}`,
+      jsonInit("PATCH", body),
+    );
+    return (await response.json()) as CameraView;
+  },
+
+  async deleteCameraView(id: string, viewId: string): Promise<void> {
+    await request(`/api/cameras/${encodeURIComponent(id)}/views/${encodeURIComponent(viewId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  async cameraActivity(
+    opts: { cameraId?: string; before?: string; limit?: number } = {},
+  ): Promise<CameraActivity[]> {
+    const q = new URLSearchParams();
+    if (opts.cameraId) q.set("camera_id", opts.cameraId);
+    if (opts.before) q.set("before", opts.before);
+    if (opts.limit) q.set("limit", String(opts.limit));
+    const qs = q.toString();
+    const response = await request(`/api/cameras/activity${qs ? `?${qs}` : ""}`);
+    return ((await response.json()) as { items: CameraActivity[] }).items;
+  },
+
   // The Brave Search tier. Status hides the key; saving a patch leaves omitted fields intact; the
   // test spends one real query, counted against the month's budget.
   async getBraveSettings(): Promise<BraveSettings> {
@@ -8162,11 +8367,10 @@ export const api = {
   },
 
   async confirmOwnerDevice(id: string, ownerKey: string): Promise<void> {
-    await request(`/api/owner-devices/${encodeURIComponent(id)}/confirm`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ owner_key: ownerKey }),
-    });
+    await request(
+      `/api/owner-devices/${encodeURIComponent(id)}/confirm`,
+      jsonInit("POST", { owner_key: ownerKey }),
+    );
   },
 
   async revokeOwnerDevice(id: string): Promise<void> {
@@ -8177,9 +8381,25 @@ export const api = {
     await request(`/api/owner-devices/${encodeURIComponent(id)}`, jsonInit("PATCH", { label }));
   },
 
-  async armOwnerEnroll(): Promise<{ expires_at: string }> {
-    const response = await request("/api/owner-devices/enroll/arm", { method: "POST" });
-    return (await response.json()) as { expires_at: string };
+  /** Show the pairing code on a TV, or with none get it back as an SVG to draw here. */
+  async showPairingCode(
+    tvId: string | null,
+  ): Promise<{ expires_at: string; qr_svg: string | null }> {
+    const response = await request(
+      "/api/owner-devices/enroll/show",
+      jsonInit("POST", { tv_id: tvId }),
+    );
+    return (await response.json()) as { expires_at: string; qr_svg: string | null };
+  },
+
+  /** Whether a code is up, and on which TV; never the code. */
+  async pairingCodeShowing(): Promise<{ expires_at: string | null; tv_id: string | null }> {
+    const response = await request("/api/owner-devices/enroll/show");
+    return (await response.json()) as { expires_at: string | null; tv_id: string | null };
+  },
+
+  async stopPairingCode(): Promise<void> {
+    await request("/api/owner-devices/enroll/stop", { method: "POST" });
   },
 
   async ownerEnrollSubnet(): Promise<{ subnet: string }> {
@@ -9286,6 +9506,12 @@ export const api = {
       `/api/ops/vitals/speed?seconds=${seconds}${windowQuery(buckets, untilMs, "buckets")}`,
     );
     return (await response.json()) as CallSpeed;
+  },
+
+  /** One turn's calls with what it was asked, thought, called and answered. */
+  async opsVitalsTurn(turn: string): Promise<TurnPeek> {
+    const response = await request(`/api/ops/vitals/turns/${encodeURIComponent(turn)}`);
+    return (await response.json()) as TurnPeek;
   },
 
   /** One call's output over its own duration, for its speed graph. */

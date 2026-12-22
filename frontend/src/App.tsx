@@ -17,6 +17,7 @@ import { SEND_PATH } from "./panelNotice";
 import { loadPublicOrigin } from "./publicOrigin";
 import { AutomationsScreen } from "./screens/AutomationsScreen";
 import { CalendarScreen } from "./screens/CalendarScreen";
+import { CamerasScreen } from "./screens/CamerasScreen";
 import { CastScreen } from "./screens/CastScreen";
 import { CoderScreen } from "./screens/CoderScreen";
 import { ControlScreen } from "./screens/ControlScreen";
@@ -55,7 +56,7 @@ import { type ResearchKind, ResearchScreen } from "./screens/ResearchScreen";
 import { ReviewScreen } from "./screens/ReviewScreen";
 import { RunsScreen } from "./screens/RunsScreen";
 import { SearchScreen } from "./screens/SearchScreen";
-import { SettingsScreen } from "./screens/SettingsScreen";
+import { type SettingsCategory, SettingsScreen } from "./screens/SettingsScreen";
 import { TalkScreen } from "./screens/TalkScreen";
 import { TasksScreen } from "./screens/TasksScreen";
 import { TURN_FROM_CALL, VitalsScreen } from "./screens/VitalsScreen";
@@ -97,6 +98,7 @@ type Card =
   | "growbot"
   | "cast"
   | "homenet"
+  | "cameras"
   | "drills"
   | "rpg"
   | "endpoints"
@@ -148,6 +150,7 @@ const SCREEN_TITLES: Record<
   growbot: "GrowBot",
   cast: "Cast",
   homenet: "Home network",
+  cameras: "Cameras",
   drills: "Drills",
   rpg: "RPG",
   jshare: "JShare",
@@ -198,6 +201,8 @@ export function App() {
   // A chat song card's track, opened on its page as the Music screen comes up.
   const [musicSong, setMusicSong] = useState<string | null>(null);
   const clearMusicSong = useCallback(() => setMusicSong(null), []);
+  // Settings opened by a screen's "change it in Settings" link opens on that category.
+  const [settingsCategory, setSettingsCategory] = useState<SettingsCategory | undefined>();
   // jpanel's Flash tab recognized a Pico and handed it over: GrowBot opens on Add a robot.
   const [growbotAdd, setGrowbotAdd] = useState(false);
   const clearGrowbotAdd = useCallback(() => setGrowbotAdd(false), []);
@@ -350,6 +355,7 @@ export function App() {
   }
 
   function navigate(target: LauncherTarget) {
+    setSettingsCategory(undefined);
     // Picking a new card abandons any "return to the session's source card" intent.
     setSessionBackTo(null);
     // The launcher stays open beneath the card, so leaving the card lands back on the grid
@@ -759,6 +765,7 @@ export function App() {
             )}
             {card === "settings" && (
               <SettingsScreen
+                initialCategory={settingsCategory}
                 deviceLabel={session.principal.label}
                 onLogout={() => void logout()}
               />
@@ -767,6 +774,21 @@ export function App() {
             {card === "data" && <DataScreen />}
             {card === "cast" && <CastScreen />}
             {card === "homenet" && <HomeNetworkScreen />}
+            {card === "cameras" && (
+              <CamerasScreen
+                onOpenSession={(sessionId) => {
+                  // Only jerv steers the cameras, so every chat in the log is jerv's.
+                  dropToHome();
+                  setSessionBackTo("cameras");
+                  setOpenSession({ id: sessionId, agent: "jerv" });
+                }}
+                onOpenTasks={() => openCard("tasks")}
+                onOpenSettings={() => {
+                  setSettingsCategory("devices");
+                  openCard("settings");
+                }}
+              />
+            )}
             {card === "drills" && <DrillsScreen onOpenModels={() => openCard("llm-settings")} />}
             {card === "rpg" && (
               <Suspense fallback={null}>

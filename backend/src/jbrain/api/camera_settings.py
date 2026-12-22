@@ -18,11 +18,11 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from jbrain.agent.cameratools import describe
 from jbrain.agent.chat_images import model_view
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.api.settings import SettingsStoreDep
+from jbrain.cameras.aim import describe, pct_of
 from jbrain.cameras.config import (
     MAX_CAMERAS,
     MAX_NAME_CHARS,
@@ -131,7 +131,7 @@ async def read_cameras(principal: PrincipalDep, store: SettingsStoreDep) -> Came
 
 @router.put("/settings/cameras")
 async def update_cameras(
-    body: CamerasIn, principal: PrincipalDep, store: SettingsStoreDep
+    body: CamerasIn, request: Request, principal: PrincipalDep, store: SettingsStoreDep
 ) -> CamerasOut:
     ctx = ctx_for(principal)
     saved = {c.id: c for c in await load_cameras(store, ctx)}
@@ -156,6 +156,13 @@ async def update_cameras(
             )
         )
     await save_cameras(store, ctx, cameras)
+    # A removed camera's saved views go with it (api/cameras.py keeps them per camera id).
+    views = getattr(request.app.state, "camera_views", None)
+    if views is not None:
+        try:
+            await views.forget_cameras(ctx, [c.id for c in cameras])
+        except Exception:  # noqa: BLE001 — the cameras are saved; stale views are harmless
+            log.warning("camera.forget_views_failed", exc_info=True)
     return _out(cameras)
 
 
@@ -188,10 +195,11 @@ async def test_camera(
                 )
     except CameraError as exc:
         return CameraTestOut(ok=False, detail=f"No still: {exc}.")
+    pan, tilt = pct_of(position, motors)
     return CameraTestOut(
         ok=True,
         detail=f"Got a still and the position ({describe(position, motors)}).",
         image=image,
-        pan_pct=round(100 * position.x / motors.steps_pan),
-        tilt_pct=round(100 * position.y / motors.steps_tilt),
+        pan_pct=pan,
+        tilt_pct=tilt,
     )

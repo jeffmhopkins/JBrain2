@@ -610,6 +610,7 @@ class PlanContinuationRunner:
                 kind="Chat",
                 ref=f"chat:{sid}",
                 purpose="Working the next step of your plan",
+                turn=run_id,
             ):
                 turn_task = asyncio.ensure_future(
                     self.executor.run_turn(
