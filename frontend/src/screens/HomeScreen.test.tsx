@@ -461,7 +461,7 @@ describe("HomeScreen mode scoping", () => {
     fireEvent.touchStart(box, { touches: [{ clientX: 200, clientY: 40 }] });
     fireEvent.touchEnd(box, { changedTouches: [{ clientX: 80, clientY: 44 }] });
     expect(document.querySelector(".panel.right.open")).toBeInTheDocument();
-    expect(screen.getByLabelText("Artifacts")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Artifacts" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("gates the chat paperclip on the model's vision capability", async () => {
