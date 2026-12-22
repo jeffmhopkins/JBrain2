@@ -32,27 +32,44 @@ BEGIN
         RAISE EXCEPTION 'an item can only be linked read only for now'
             USING ERRCODE = 'insufficient_privilege';
     END IF;
+    IF TG_OP = 'DELETE' THEN
+        -- Only off a card still waiting (the owner's ✕), or with its message: a link that was
+        -- live is ended, never deleted, so Unlink stays for good.
+        SELECT * INTO parent FROM app.chat_relays WHERE id = OLD.relay_id;
+        IF FOUND AND parent.state <> 'waiting' THEN
+            RAISE EXCEPTION 'a link can only be ended'
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        RETURN OLD;
+    END IF;
     IF TG_OP = 'UPDATE' THEN
-        -- Only Unlink, which is for good.
-        IF NEW.relay_id <> OLD.relay_id OR NEW.artifact_key <> OLD.artifact_key
-           OR NEW.direction <> OLD.direction OR NEW.mode <> OLD.mode
-           OR (OLD.unlinked_at IS NOT NULL
-               AND NEW.unlinked_at IS DISTINCT FROM OLD.unlinked_at) THEN
+        -- Only Unlink, which is for good: what the owner approved never changes after.
+        IF (NEW.relay_id, NEW.artifact_key, NEW.title, NEW.kind, NEW.direction, NEW.mode,
+            NEW.why, NEW.created_at)
+           IS DISTINCT FROM (OLD.relay_id, OLD.artifact_key, OLD.title, OLD.kind,
+                             OLD.direction, OLD.mode, OLD.why, OLD.created_at)
+           OR OLD.unlinked_at IS NOT NULL OR NEW.unlinked_at IS NULL THEN
             RAISE EXCEPTION 'a link can only be ended'
                 USING ERRCODE = 'insufficient_privilege';
         END IF;
         RETURN NEW;
     END IF;
     SELECT * INTO parent FROM app.chat_relays WHERE id = NEW.relay_id;
-    -- Going out, an item joins the message while it waits on its card or as it is sent under a
-    -- grant; coming back, only with the reply of a message that was read.
-    IF (NEW.direction = 'out' AND parent.state NOT IN ('waiting', 'sent'))
-       OR (NEW.direction = 'back' AND parent.state NOT IN ('read', 'done')) THEN
+    -- Going out, an item joins the message while it waits on its card, or in the write that
+    -- sends it under a grant (`answered_at` is that write's own now()); coming back, only while
+    -- the message is read, before its reply is in.
+    IF (NEW.direction = 'out' AND NOT (parent.state = 'waiting'
+            OR (parent.state = 'sent' AND parent.sent_by = 'grant'
+                AND parent.answered_at = now())))
+       OR (NEW.direction = 'back' AND parent.state <> 'read') THEN
         RAISE EXCEPTION 'an item can only join a message as it is sent, or its reply'
             USING ERRCODE = 'insufficient_privilege';
     END IF;
     -- One hop, as for the message: a chat lends only its own things, never one it was lent.
-    IF EXISTS (
+    -- A document or report is keyed by its title, not an id, and its words are only ever read
+    -- from the chat that holds it, so one of its own under the same title is its own to lend.
+    IF NEW.artifact_key NOT LIKE 'doc:%' AND NEW.artifact_key NOT LIKE 'report:%'
+       AND EXISTS (
         SELECT 1 FROM app.chat_relay_link_ok(
             CASE WHEN NEW.direction = 'out' THEN parent.from_session_id
                  ELSE parent.to_session_id END,
@@ -120,7 +137,8 @@ def upgrade() -> None:
     op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON app.chat_relay_items TO jbrain_app")
     op.execute(_CHECK)
     op.execute(
-        "CREATE TRIGGER chat_relay_item_check BEFORE INSERT OR UPDATE ON app.chat_relay_items"
+        "CREATE TRIGGER chat_relay_item_check"
+        " BEFORE INSERT OR UPDATE OR DELETE ON app.chat_relay_items"
         " FOR EACH ROW EXECUTE FUNCTION app.chat_relay_item_check()"
     )
     op.execute(_LINK_OK)

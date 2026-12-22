@@ -380,8 +380,16 @@ Where X1 differs from the design above, the code is the record and these are the
 - **Only the sender's own shelf lends.** `items` are matched against the sending chat's shelf
   (its things and its crew's, as the panel shows them): images, tracks, recordings, made videos,
   documents, reports and files. A plan, a crop set or a video's analysis stays. At most 6. A key
-  not on the shelf is left out and the call says so. The trigger refuses an item the chat was
-  itself lent (one hop for things too).
+  not on the shelf is left out and the call says so. So is a helper's document or file (it lives
+  in the helper's session, which the other chat's readers don't reach; a helper's image goes). The
+  trigger refuses an item the chat was itself lent (one hop for things too), and the call leaves
+  such an item out with a note rather than sink the message. A document or report is keyed by its
+  title, not an id, and its words are only ever read from the chat that holds it, so a chat's own
+  document under a title it was also lent (its revision, say) is its own to lend or send back.
+- **What the owner approved never changes.** The trigger lets an item join only a card still
+  waiting, or the very write that sends a message under a grant; one coming back joins only while
+  the message is read, before its reply is in. After that the only change is Unlink, once, and
+  nothing on an answered card is deleted.
 - **Read only, everywhere.** `mode: edit` is accepted in the call but goes read only, and the
   call tells jerv; the database refuses `edit` from any writer until X5b. The owner's upload
   always shows the card, even under Allow for rest of chat. The card lists each item, Read only,
@@ -393,14 +401,18 @@ Where X1 differs from the design above, the code is the record and these are the
   `run_python`'s `artifacts`), at each read; a crew member's read never takes a lent file. Library
   images, tracks and videos already resolve for any root chat and are unchanged.
 - **The other chat reads them** as a list in its brief or mid-turn note, data like the message:
-  each item's title, kind and key, and a lent document's or report's words as the maker chat
-  holds them now (clipped to 8000 characters).
-- **Coming back**, what the reading run made (never an upload) is linked to the asking chat when
-  the runner closes the message, and its reply brief lists it the same way. The card shows
-  both lists.
+  each item's title and kind, an id-keyed item's key (a document's key is its title, so it never
+  shows raw), and a lent document's or report's words as the maker chat holds them now (8000
+  characters each, 16000 for the whole brief). Those words are a copy in the reading turn, as
+  the message's words are: ending the link later stops the file, not what was already read.
+- **Coming back**, what the runner's own reading run made (never an upload) is linked to the
+  asking chat before the message closes, so no turn reads the reply without its links, and its
+  reply brief lists it the same way. A message the owner's own live turn picked up mid-turn
+  sends nothing back: that run holds the owner's work too. The card shows both lists.
 - **On the shelf**, the receiving chat's Artifacts tab has **Linked from other chats**
   (`GET /api/chat-relays/linked?chat=`): each with ↙ and its maker chat, Read only, a tap opening
-  that chat, **Unlink** (`POST /api/chat-relays/items/{id}/unlink`, for good), and *no longer
+  that chat, **Unlink** (`POST /api/chat-relays/items/{id}/unlink`, for good, ending every live
+  link of that thing into the chat), one tile however many messages lent it, and *no longer
   available* while the two chats fail the rule.
 
 Each wave is a PR with its tests (real Postgres, LLM faked), the security paths (both gates, the

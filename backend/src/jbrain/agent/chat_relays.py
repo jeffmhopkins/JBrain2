@@ -386,6 +386,16 @@ class ChatRelays:
                 edited = relay.words if words is None else words.strip()
                 if not edited or len(edited) > MAX_WORDS:
                     raise Refused(f"a message is 1 to {MAX_WORDS} characters")
+                # The things the owner took off the card don't go, in the same write as his OK,
+                # while the card still waits (the database refuses it after).
+                if drop:
+                    await s.execute(
+                        text(
+                            "DELETE FROM app.chat_relay_items WHERE relay_id = CAST(:id AS uuid)"
+                            " AND direction = 'out' AND artifact_key = ANY(:keys)"
+                        ),
+                        {"id": relay_id, "keys": list(drop)},
+                    )
                 await s.execute(
                     text(
                         "UPDATE app.chat_relays SET answer = :a, answered_at = now(), words = :w,"
@@ -395,15 +405,6 @@ class ChatRelays:
                     ),
                     {"id": relay_id, "a": answer, "w": edited},
                 )
-                # The things the owner took off the card don't go, in the same write as his OK.
-                if drop:
-                    await s.execute(
-                        text(
-                            "DELETE FROM app.chat_relay_items WHERE relay_id = CAST(:id AS uuid)"
-                            " AND direction = 'out' AND artifact_key = ANY(:keys)"
-                        ),
-                        {"id": relay_id, "keys": list(drop)},
-                    )
                 if answer == "chat":
                     await s.execute(
                         text(
@@ -489,7 +490,9 @@ class ChatRelays:
         async with scoped_session(self._maker, ctx) as s:
             rows = await s.execute(
                 text(
-                    f"SELECT {_ITEM_COLUMNS},"
+                    "SELECT DISTINCT ON (i.artifact_key, CASE WHEN i.direction = 'out'"
+                    f"   THEN r.from_session_id ELSE r.to_session_id END) {_ITEM_COLUMNS},"
+                    "  i.created_at,"
                     "  CASE WHEN i.direction = 'out' THEN r.from_session_id"
                     "   ELSE r.to_session_id END::text AS maker_id,"
                     "  coalesce(m.title, '') AS maker_title,"
@@ -505,13 +508,16 @@ class ChatRelays:
                     "   AND r.state IN ('sent', 'read', 'done'))"
                     "  OR (i.direction = 'back' AND r.from_session_id = CAST(:c AS uuid)"
                     "   AND r.state = 'done'))"
-                    " ORDER BY i.created_at DESC LIMIT 60"
+                    " ORDER BY i.artifact_key, CASE WHEN i.direction = 'out'"
+                    "  THEN r.from_session_id ELSE r.to_session_id END,"
+                    "  i.unlinked_at IS NULL DESC, i.created_at DESC"
                 ),
                 {"c": chat},
             )
+            found = sorted(rows, key=lambda r: r.created_at, reverse=True)[:60]
             return [
                 Linked(item=_item(r), maker_id=r.maker_id, maker_title=r.maker_title, live=r.live)
-                for r in rows
+                for r in found
             ]
 
     async def link_maker(self, ctx: SessionContext, chat: str, key: str) -> str | None:
@@ -546,18 +552,35 @@ class ChatRelays:
         return linked
 
     async def unlink(self, ctx: SessionContext, item_id: str) -> bool:
-        """End a link for good. False for an unknown one."""
+        """End a link for good, and every other live one lending the same thing into the same
+        chat, so the tile's Unlink means it no longer opens there. False for an unknown one."""
         if _uuid(item_id) is None:
             return False
         async with scoped_session(self._maker, ctx) as s:
-            row = await s.execute(
+            row = (
+                await s.execute(
+                    text(
+                        "SELECT i.artifact_key, i.direction, CASE WHEN i.direction = 'out'"
+                        "  THEN r.to_session_id ELSE r.from_session_id END::text AS chat"
+                        " FROM app.chat_relay_items i JOIN app.chat_relays r ON r.id = i.relay_id"
+                        " WHERE i.id = CAST(:id AS uuid)"
+                    ),
+                    {"id": item_id},
+                )
+            ).first()
+            if row is None:
+                return False
+            await s.execute(
                 text(
-                    "UPDATE app.chat_relay_items SET unlinked_at = coalesce(unlinked_at, now())"
-                    " WHERE id = CAST(:id AS uuid) RETURNING id"
+                    "UPDATE app.chat_relay_items i SET unlinked_at = now()"
+                    " FROM app.chat_relays r WHERE r.id = i.relay_id AND i.unlinked_at IS NULL"
+                    "  AND i.artifact_key = :k AND ("
+                    "   (i.direction = 'out' AND r.to_session_id = CAST(:c AS uuid))"
+                    "   OR (i.direction = 'back' AND r.from_session_id = CAST(:c AS uuid)))"
                 ),
-                {"id": item_id},
+                {"k": row.artifact_key, "c": row.chat},
             )
-            return row.first() is not None
+            return True
 
     async def for_chat(
         self, ctx: SessionContext, session_id: str, *, limit: int = 50

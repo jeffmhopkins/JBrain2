@@ -79,7 +79,7 @@ def pick(asked: object, on_shelf: Sequence[ChatArtifact]) -> tuple[list[ItemIn],
     by_key = {a.key: a for a in on_shelf}
     items: list[ItemIn] = []
     notes: list[str] = []
-    for raw in asked:
+    for raw in asked[: MAX_ITEMS * 2]:
         entry: Mapping[str, Any] = raw if isinstance(raw, Mapping) else {"key": raw}
         key = str(entry.get("key") or "").strip()
         found = by_key.get(key)
@@ -89,6 +89,11 @@ def pick(asked: object, on_shelf: Sequence[ChatArtifact]) -> tuple[list[ItemIn],
             )
             continue
         if any(i.key == key for i in items):
+            continue
+        if found.by and (found.kind in ("document", "report") or key.startswith("att:")):
+            # A helper's document or file lives in its own session, which the other chat's
+            # readers don't reach; an image, track or video opens by its id from anywhere.
+            notes.append(f"{found.title} was made by a helper here and can't be linked yet.")
             continue
         if len(items) >= MAX_ITEMS:
             notes.append(f"Only {MAX_ITEMS} things go with one message; {key} stays.")

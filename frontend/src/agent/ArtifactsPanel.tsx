@@ -97,10 +97,20 @@ function useLinked(
       live = false;
     };
   }, [sessionId, shown, turns]);
-  const drop = useCallback((id: string) => {
-    setGot((g) => g && { ...g, items: g.items.filter((l) => l.item.id !== id) });
-    api.unlinkItem(id).catch(() => {});
-  }, []);
+  const drop = useCallback(
+    (id: string) => {
+      setGot((g) => g && { ...g, items: g.items.filter((l) => l.item.id !== id) });
+      // A refused Unlink puts the tile back as the server still holds it.
+      api.unlinkItem(id).catch(() => {
+        if (!sessionId) return;
+        api.linkedItems(sessionId).then(
+          (items) => setGot({ chat: sessionId, items }),
+          () => {},
+        );
+      });
+    },
+    [sessionId],
+  );
   return [got && got.chat === sessionId ? got.items : [], drop];
 }
 

@@ -310,12 +310,13 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
           dropped={waiting ? dropped : undefined}
           onDrop={waiting && !busy ? (key) => setDropped((d) => new Set(d).add(key)) : undefined}
         />
-        {waiting && (relay.items?.length ?? 0) > 0 && (
-          <p className="pc-note">
-            Links, not copies: the files stay here. Read only lets it look and build its own from
-            them. Can edit comes once a kind keeps its earlier versions.
-          </p>
-        )}
+        {waiting &&
+          (relay.items ?? []).some((i) => i.direction !== "back" && !dropped.has(i.key)) && (
+            <p className="pc-note">
+              Links, not copies: the files stay here. Read only lets it look and build its own from
+              them. Can edit comes once a kind keeps its earlier versions.
+            </p>
+          )}
         {waiting ? (
           <p className="pc-note">It can read this message, not the rest of this chat.</p>
         ) : relay.sent_by === "grant" ? (

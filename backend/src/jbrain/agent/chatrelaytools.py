@@ -92,6 +92,16 @@ def build_chat_message_handlers(maker: async_sessionmaker[AsyncSession]) -> dict
         asked = arguments.get("items")
         on_shelf = await relay_items.shelf(maker, owner, here) if asked else []
         items, notes = relay_items.pick(asked, on_shelf)
+        kept: list[ItemIn] = []
+        for it in items:
+            # One this chat was lent goes no further: left out here, so the message still goes.
+            if not it.key.startswith(("doc:", "report:")) and await relays.link_maker(
+                owner, here, it.key
+            ):
+                notes.append(f"{it.title} was lent to this chat by another one; it stays.")
+            else:
+                kept.append(it)
+        items = kept
         # The owner's own upload always goes past his card, grant or not.
         needs_card = relay_items.has_upload(items, on_shelf)
         try:

@@ -34,7 +34,7 @@ from jbrain import model_calls
 from jbrain.agent import relay_items
 from jbrain.agent.agents import agent_for
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
-from jbrain.agent.chat_relays import ChatRelays, Closed, Item, Relay
+from jbrain.agent.chat_relays import ChatRelays, Item, Relay
 from jbrain.agent.clock import now_block
 from jbrain.agent.continuation import TURN_STARTING_TTL_S, recent_work
 from jbrain.agent.history_replay import transcript_sites
@@ -120,6 +120,10 @@ def relay_note(relay: Relay, *, reply: bool, links: str = "") -> str:
     )
 
 
+# The most lent words one brief carries, all its documents together.
+LINKED_WORDS = 16_000
+
+
 def links_block(links: Sequence[tuple[Item, str | None]], *, reply: bool) -> str:
     """The things a message or reply links, as the turn reads them: data, each with its key and
     what it may do with it, and a lent document's words."""
@@ -134,11 +138,21 @@ def links_block(links: Sequence[tuple[Item, str | None]], *, reply: bool) -> str
         else "\n\nIt linked back what it made, read only: it stays in that chat. Look at it and"
         " build your own from it by its id; the original never changes."
     ]
+    room = LINKED_WORDS
     for item, body in links:
         why = f" ({_data(item.why)})" if item.why else ""
-        lines.append(f"- {_data(item.title)[:TITLE_CHARS]} [{item.kind}, key {item.key}]{why}")
-        if body:
-            lines.append(f"  Its words, as that chat holds them now:\n{_data(body)}")
+        # A document's or report's key is its title, which its words below already carry: only
+        # an id-keyed thing shows its key, and even that is data, kept to one line.
+        key = (
+            ""
+            if item.key.startswith(("doc:", "report:"))
+            else f", key {' '.join(_data(item.key).split())[:TITLE_CHARS]}"
+        )
+        lines.append(f"- {_data(item.title)[:TITLE_CHARS]} [{item.kind}{key}]{why}")
+        if body and room > 0:
+            words = _data(body)[:room]
+            room -= len(words)
+            lines.append(f"  Its words, as that chat holds them now:\n{words}")
     return "\n".join(lines)
 
 
@@ -296,8 +310,9 @@ class RelayRunner:
             return 0  # jmolt's night owns the box: the messages wait for the hour to end.
         closed = await self.relays.finish(owner_ctx, keep=self._holding)
         if closed:
+            # No links back from here: what closes here was read by the owner's own live turn,
+            # whose run holds work of its own, or by a run a restart cut off.
             log.info("chat_relay.finished", count=len(closed))
-            await self._link_back(owner_ctx, closed)
         await self.relays.finish_replies(owner_ctx, keep=self._holding)
         started = 0
         taken: set[str] = set()
@@ -391,7 +406,11 @@ class RelayRunner:
             turns = await self._load(owner_ctx, sid)
             tz = await self._timezone(owner_ctx)
             brief = reply_conversation if reply else relay_conversation
-            lent = await relay_links(self.relays, owner_ctx, relay, reply=reply)
+            try:
+                lent = await relay_links(self.relays, owner_ctx, relay, reply=reply)
+            except Exception:  # noqa: BLE001 — the message still goes, its links on the shelf
+                log.warning("chat_relay.links_unread", relay_id=relay.id, exc_info=True)
+                lent = []
             links = links_block(lent, reply=reply)
             conversation = brief(relay, recent_work(turns), tz, links)
             run_id = await self.runlog.start(
@@ -495,26 +514,24 @@ class RelayRunner:
                     elif reply:
                         await self.relays.settle_reply(owner_ctx, relay.id, ok=ok)
                     elif ok:
-                        # Its answer, now recorded, is the reply.
-                        closed = await self.relays.finish(owner_ctx, relay_id=relay.id)
-                        await self._link_back(owner_ctx, closed)
+                        # Its answer, now recorded, is the reply; what it made goes in first,
+                        # while the message is still read, so no turn reads the reply alone.
+                        await self._link_back(owner_ctx, relay, run_id)
+                        await self.relays.finish(owner_ctx, relay_id=relay.id)
                     else:
                         await self.relays.settle(owner_ctx, relay.id, ok=False)
             self._holding.discard(relay.id)
 
-    async def _link_back(self, owner_ctx: SessionContext, closed: Sequence[Closed]) -> None:
-        """What each answering turn made goes back with its reply, as read-only links."""
-        for c in closed:
-            if c.state != "done" or c.read_run_id is None:
-                continue
-            try:
-                made = await relay_items.made_by_run(
-                    self.relays.maker, owner_ctx, c.to_session_id, c.read_run_id
-                )
-                if made:
-                    await self.relays.link_back(owner_ctx, c.id, made)
-            except Exception:  # noqa: BLE001 — the reply still goes back, without its links
-                log.warning("chat_relay.link_back_failed", relay_id=c.id, exc_info=True)
+    async def _link_back(self, owner_ctx: SessionContext, relay: Relay, run_id: str) -> None:
+        """What the answering turn made goes back with its reply, as read-only links."""
+        try:
+            made = await relay_items.made_by_run(
+                self.relays.maker, owner_ctx, relay.to_session_id, run_id
+            )
+            if made:
+                await self.relays.link_back(owner_ctx, relay.id, made)
+        except Exception:  # noqa: BLE001 — the reply still goes back, without its links
+            log.warning("chat_relay.link_back_failed", relay_id=relay.id, exc_info=True)
 
     async def _hand_back(self, owner_ctx: SessionContext, relay_id: str, *, reply: bool) -> None:
         if reply:

@@ -4,6 +4,7 @@ X1): the tool under each pass, the card and its answer, and the turn in the othe
 from __future__ import annotations
 
 import asyncio
+import uuid
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import Any
@@ -201,7 +202,12 @@ async def test_ask_allow_and_the_other_chat_answers(
         assert (out["state"], out["sent_by"], out["words"]) == ("sent", "card", edited["words"])
         assert client.post(f"{relay}/answer", json={"answer": "no"}).status_code == 409
 
-        fake = model(LlmTurn("Here is the card.", (), "end_turn", LlmUsage(1, 1)))
+        # The answering turn writes the card, which goes back with its reply as a read-only link.
+        write = ToolCall("w", "write_document", {"title": "Launch card", "markdown": "# Go"})
+        fake = model(
+            LlmTurn("", (write,), "tool_use", LlmUsage(1, 1)),
+            LlmTurn("Here is the card.", (), "end_turn", LlmUsage(1, 1)),
+        )
         runner = RelayRunner(
             relays=ChatRelays(maker),
             sessions=app.state.agent_sessions,
@@ -223,6 +229,10 @@ async def test_ask_allow_and_the_other_chat_answers(
         assert client.get(relay).json()["state"] == "done"
         [turn] = client.get(f"/api/sessions/{there}/transcript").json()
         assert turn["role"] == "assistant" and turn["content"] == "Here is the card."
+        [made] = client.get(relay).json()["items"]
+        assert (made["key"], made["direction"], made["mode"]) == ("doc:Launch card", "back", "read")
+        [shelf] = client.get("/api/chat-relays/linked", params={"chat": here}).json()
+        assert (shelf["maker"]["id"], shelf["live"]) == (there, True)
         marker = turn["continuation"]["relay"]
         assert marker["from"] == {"id": here, "title": "A"}
         assert (marker["words"], marker["sent_by"]) == (edited["words"], "card")
@@ -241,6 +251,7 @@ async def test_ask_allow_and_the_other_chat_answers(
         assert back["continuation"]["relay_reply"]["reply"] == "Here is the card."
         brief = "\n".join(getattr(m, "text", "") for m in _calls(fake)[-1]["messages"])
         assert "Here is the card." in brief and "not his words" in brief
+        assert "linked back" in brief and "# Go" in brief
         assert "message_chat" not in _offered(fake)
         assert client.get(relay).json()["reply_state"] == "done"
         # Nothing is delivered twice, and a delivered message can't be taken back.
@@ -495,8 +506,36 @@ async def test_things_go_as_read_only_links_and_the_other_chat_reads_them(
     lent = await relay_links(relays, owner, relay, reply=False)
     assert [(i.key, body) for i, body in lent] == [("doc:Launch notes", "T-0 4:10")]
     brief = relay_conversation(relay, "", None, links_block(lent, reply=False))[-1].text
-    assert "read only" in brief and "T-0 4:10" in brief and "key doc:Launch notes" in brief
+    assert "read only" in brief and "T-0 4:10" in brief and "- Launch notes [document]" in brief
     assert brief.index("T-0 4:10") < brief.index("</untrusted_external_data>")
+
+
+async def test_a_thing_this_chat_was_lent_stays_and_the_message_still_goes(
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+) -> None:
+    from jbrain.agent.chat_relays import ItemIn
+
+    relays = ChatRelays(maker)
+    a, b, c = [await _chat(maker, owner, n) for n in ("a", "b", "c")]
+    card = "img:11111111-2222-3333-4444-555555555555"
+    lent = await relays.draft(owner, a, b, "look", [ItemIn(card, "Card", "image")])
+    await relays.answer(owner, lent.id, "once")
+    await _close(relays, owner, lent.id)
+    # b shows the lent card in its own chat, so it sits on b's shelf too.
+    shown = {"view": "generated_image", "data": {"image_id": card[4:], "prompt": "Card"}}
+    await AgentTranscript(maker).record_answer(
+        owner,
+        session_id=b,
+        run_id=None,
+        assistant_text="here",
+        tools=[{"name": "view_images", "ok": True, "view": shown}],
+    )
+    out = await _call(
+        maker, owner, b, ChatMessagePass(), chat=c, message="pass it", items=[{"key": card}]
+    )
+    assert out.startswith(ASKED) and "was lent to this chat" in out
+    assert out.view is not None and out.view.data["items"] == []
 
 
 async def test_an_upload_under_a_grant_still_shows_the_card(
@@ -569,16 +608,17 @@ async def test_a_lent_photo_opens_by_id_only_where_it_was_lent(
 
     read = read_context(owner.principal_id, ("general",))
 
-    async def look(chat: str) -> object:
+    async def look(chat: str, file: str = att.id, reach: object = None) -> object:
         return await resolve_source(
             "",
-            att.id,
+            file,
             session_ctx=read,
             agent_session_id=chat,
             blobs=Blobs(),  # type: ignore[arg-type]
             repo=GeneratedImageRepo(),
             attachments=attachments,
             maker=maker,
+            reach=reach,  # type: ignore[arg-type]
         )
 
     assert isinstance(await look(there), str)
@@ -588,6 +628,26 @@ async def test_a_lent_photo_opens_by_id_only_where_it_was_lent(
     await relays.answer(owner, relay.id, "once")
     assert await look(there) == (b"jpg", "ab" * 32)
     assert isinstance(await look(third), str)
+    # A crew member reading by id in that chat never reaches it either.
+    from jbrain.agent.chat_images import CrewReach
+
+    crew = CrewReach(chat=uuid.UUID(there))
+    assert isinstance(await look(there, reach=crew), str)
+    # A link never opens past the firewall: a health file stays shut to the other chat's read.
+    private = await attachments.add(
+        owner,
+        here,
+        sha256="cd" * 32,
+        filename="scan.jpg",
+        media_type="image/jpeg",
+        size_bytes=3,
+        domain_code="health",
+    )
+    second = await relays.draft(
+        owner, here, there, "y", [ItemIn(f"att:{private.id}", "Scan", "image")]
+    )
+    await relays.answer(owner, second.id, "once")
+    assert isinstance(await look(there, private.id), str)
     fetch = artifact_inputs(
         maker=maker,
         blobs=Blobs(),  # type: ignore[arg-type]
