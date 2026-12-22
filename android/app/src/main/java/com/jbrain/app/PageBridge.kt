@@ -94,8 +94,9 @@ class PageBridge(private val web: WebView, private val host: Host) {
               const tell = (o) => app.postMessage(JSON.stringify(o));
               navigator.share ??= async (d = {}) => {
                 if (d.files?.length) throw new DOMException("text only", "NotAllowedError");
-                // Android passes about a megabyte between apps; past it the page copies instead.
-                if ((d.text ?? "").length > 200_000) throw new DOMException("too long", "DataError");
+                // Android passes about half a megabyte to the share sheet, and holds the text twice.
+                const size = [d.title, d.text, d.url].join("").length;
+                if (size > 50_000) throw new DOMException("too long", "DataError");
                 tell({ do: "share", title: d.title, text: d.text, url: d.url && new URL(d.url, location.href).href });
               };
               const answer = () => new Promise((done, stop) => {
