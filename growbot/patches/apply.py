@@ -1043,6 +1043,8 @@ PATCHES += ROUND2_PATCHES
 # upstream. Pieces skip the phone's sound judge: by then the endpointer has heard seconds of
 # voice, and a streamed utterance is not a hum.
 _GB_STREAM_JS = r'''var _gbPieceNext=null, _gbUtts={}, _gbDead={}, _gbUttSeq=0, GB_ROLL_MIN_S=4, GB_ROLL_GAP_MS=450, GB_UTT_MAX_MS=120000, GB_PIECE_WAIT_MS=25000, GB_LONG_HOLD_MS=2500;
+// What the transcriber makes of road noise after a sentence.
+var GB_STRAY_RE=/^\W*(?:yeah|uh|um|mm+|hm+)\W*$/i;
 function _gbRollCheck(d,take){ var u=_pcmUtt; if(!_pcmLive||!u) return;
   var full=u.n>=u.buf.length, gap=Date.now()-vadVoiceT;
   if(!full&&!(u.n>=GB_ROLL_MIN_S*_pcmRate&&gap>=GB_ROLL_GAP_MS&&gap<_vadHold)) return;
@@ -1061,6 +1063,7 @@ function _gbSend(p,buf,n){
     catch(e){ _gbPieceNext=null; _gbPiece(p,""); } },0); }
 function _gbPiece(p,txt,meta,lang){ var g=_gbUtts[p.id];
   if(!g){ if(txt&&!_gbDead[p.id]){ try{ logEv("stt_late",{}); }catch(e){} showYouSaid(txt); sendTxtFrom(txt,meta); } return; }
+  if(p.seq&&GB_STRAY_RE.test(txt||"")&&g.text.some(Boolean)) txt="";
   g.text[p.seq]=txt||""; g.done[p.seq]=1; if(meta&&(p.fin||!g.meta)) g.meta=meta; if(lang) g.lang=lang; if(p.fin) g.fin=true;
   var said=g.text.filter(function(t){ return t; }).join(" ");
   if(said&&!g.fin){ try{ showYouSaid(said+" …"); }catch(e){} }
@@ -1273,8 +1276,10 @@ _GB_TALK_JS = (
     " thoughtful mind you are, not as a toy.\\ndo not flatter them or just agree: no"
     " openers like 'great question' or 'that is a smart concern'. when you see it differently,"
     " or spot a problem or a better option, say so plainly and why; when you agree, give your"
-    " own reason.\\nlength follows the topic: a substantial one gets"
-    " up to about 80 words, three to five sentences; a passing remark gets a line; silence is"
+    " own reason.\\nkeep it short, they are listening, not"
+    " reading, and may want to speak: one to three short sentences, about 35 words; a passing"
+    " remark gets a few words; only when they ask you to explain something or tell a story, up"
+    " to about 80 words; silence is"
     " still fine when nothing needs saying.\\ndo not end every reply with a question. ask one"
     " only when you truly want to know; otherwise say your piece and let them lead. a question"
     " that only repeats what they said, or asks how they feel about it, is not depth.\\nwhat"
@@ -1305,7 +1310,7 @@ TALK_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/prompts.js",
         "'\"say\":\"≤18 words spoken aloud,",
-        "'\"say\":\"' + (gbTalkGrown() ? \"≤80 words\" : \"≤18 words\") + ' spoken aloud,",
+        "'\"say\":\"' + (gbTalkGrown() ? \"≤35 words, up to 80 only when asked to explain or tell a story\" : \"≤18 words\") + ' spoken aloud,",
         1,
     ),
     # The dream's one tiny thing was offered every turn with no end, so "watch Jeff's beard"
@@ -3202,8 +3207,10 @@ PATCHES += TALKLOG_PATCHES
 # never had a chance to speak ... I almost prefer it to have him finish his thing before being able
 # to record me"). The log showed no barge-in at all: every reply that went unheard was upstream's
 # yield, which holds the whole reply silent while the ear is open, and road noise kept it open. Now:
-# - he always says his reply. Yield and barge-in are off unless a phone asks (localStorage
-#   gb_yield / gb_bargein = "1"); the mic already opens no utterance while he speaks;
+# - he always says his reply. Yield is off unless a phone asks (localStorage gb_yield = "1"); the
+#   mic already opens no utterance while he speaks. Barge-in was off too until 2026-12-22, when the
+#   owner missed it: upstream had by then rebuilt it to judge a voice against his own echo and the
+#   room, with two loud moments, rather than any sound. gb_bargein = "0" turns it off;
 # - a tap on him while his voice is playing stops him, the manual cut-in; if it is this reply's
 #   voice, the rest of the reply stays a caption (it rides the yield gate). Not during a
 #   tap-counting game, where taps are answers;
@@ -3226,11 +3233,11 @@ _GB_QUIET_JS = r"""var GB_NOISE_LP=-1.5, GB_NOISE_LP_DUTY=0.35, GB_NOISE_MX=0.2,
   GB_SCENE=/^(?:(?:oh|wow|hmm|look|ah),?\s+)?(?:i\s+(?:can\s+|still\s+|just\s+)?(?:see|spot|notice)\s+(?:a|an|the|some|lots?|many|two|three)\b|i(?:'|’)?m\s+(?:seeing|looking|watching)\b|my\s+eyes\b|(?:the|that|this)\s+(?:\w+\s+){0,2}(?:road|dashboard|dash|sky|lights?|street|highway|trees?|windshield|window|glow|scenery)\b|it(?:'|’)?s\s+(?:so\s+|very\s+|still\s+|getting\s+)?(?:dark|bright|night)\b|it\s+is\s+(?:so\s+|very\s+|still\s+|getting\s+)?(?:dark|bright|night)\b)/i,
   _gbSaid=[], _gbCut=false, _gbHuman=false, _gbAskSee=false;
 function gbOptIn(k){ try{ return localStorage.getItem(k)==="1"; }catch(e){ return false; } }
-function gbNoiseClip(sp,row){ try{
+function gbNoiseClip(sp,row,txt){ try{
   if(!sp||sp.lane!=="pcm") return "";
   var lp=row&&row.lp, mx=+sp.mx, du=+sp.duty;
   if(!isFinite(du)) return "";
-  if(isFinite(mx)&&mx>0&&mx<GB_NOISE_MX&&du<GB_NOISE_DUTY) return "quiet";
+  if(isFinite(mx)&&mx>0&&mx<GB_NOISE_MX&&du<GB_NOISE_DUTY&&String(txt||"").trim().split(/\s+/).length<3) return "quiet";
   if(typeof lp==="number"&&isFinite(lp)&&lp<GB_NOISE_LP&&du<GB_NOISE_LP_DUTY) return "lp";
 }catch(e){} return ""; }
 function gbSaidWords(t){ var w=String(t||"").toLowerCase().replace(/['’]/g,"").split(/[^a-z0-9]+/), out={}, n=0;
@@ -3265,14 +3272,8 @@ QUIET_RIDE_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        'function _bgFlag(){ try{ return localStorage.gb_bargein!=="0"; }catch(e){ return _bgUrl!=="0"; } }',
-        'function _bgFlag(){ return gbOptIn("gb_bargein"); }',
-        1,
-    ),
-    (
-        "v3/next.html",
         'logEv("stt",_sr); }catch(e){} var _g=_sttGate(d);',
-        'logEv("stt",_sr); }catch(e){} var _g=_sttGate(d); var _gbNz=_g.drop?"":gbNoiseClip((meta&&meta.gbSnap)||_sp,_sr);'
+        'logEv("stt",_sr); }catch(e){} var _g=_sttGate(d); var _gbNz=_g.drop?"":gbNoiseClip((meta&&meta.gbSnap)||_sp,_sr,d&&d.text);'
         ' if(_gbNz){ try{ _listenStash=null; logEv("stt_noise",{w:_gbNz});'
         ' if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); }catch(_nz){}'
         ' _sttPhase("done"); return; }',
@@ -3657,8 +3658,8 @@ FLOOR_SAID_PATCHES: list[tuple[str, str, str, int]] = [
         " asked you to do something, do it in this reply with the fields that do it and say in a"
         " line what you are doing; never say you are moving unless this reply moves you. Otherwise"
         " engage with what they actually said: add your own thought, what you know about it, or an"
-        " opinion, in two to four sentences; end with a question only if you truly want to"
-        " know.\","
+        " opinion, in one to three short sentences, about 35 words at most unless they ask you to"
+        " explain or tell a story; end with a question only if you truly want to know.\","
         " GB_ASK_SEE=/\\b(?:see|seeing|look|looking|show|camera|view|again|repeat|describe|colou?r|notice|watch|spot|where are we|what(?:\x27s| is) (?:that|this|it))\\b/i;\n"
         + _GB_FLOOR_SAID_JS + "function _calmBefore(now){",
         1,
@@ -3858,7 +3859,19 @@ function setTravel(on){
   if(TRAVEL){ try{ _camGen++; if(camOn) stopCam(); }catch(e){} }
   else{ try{ if(eyeWantOn&&!camOn&&!captureBlocked()) ensureCam(); }catch(e){} }
   try{logEv("travel_mode",{on:TRAVEL});}catch(e){}
-}/*}TRAVEL*/"""
+}
+/* He told his person "travel mode off" without sending it (owner's drive, 2026-12-22). When they
+   asked for the switch by name and he answers that it is done, the words are the switch. Both must
+   name the same way, so a question, an explanation or a refusal changes nothing. */
+function gbTravelSaid(o,req){ var t=o.travel, q=String(req&&req.text||""); if(t==="on"||t==="off"||!/\btravel(?:l?ing)? mode\b/i.test(q)) return t;
+  if(!/\b(?:turn|switch|put|go|enter|start|end|stop|exit|leave|disable|enable|set|get)\b|\btravel(?:l?ing)? mode (?:on|off)\b/i.test(q)||/\b(?:should|what|why|how|n['\u2019]t|don['\u2019]t|not|remind|later|tomorrow|after|before|until|when)\b|^\W*(?:is|are|was)\b/i.test(q)) return t;
+  var off=/\b(?:off|out of|end|stop|exit|leave|disable)\b/i.test(q), on=/\b(?:on|into|go to|enter|start|enable)\b/i.test(q);
+  if(off===on) return t;
+  return gbSentences(String(o.say||"")).some(function(x){
+    var m=/\btravel mode(?:['\u2019]s| is)?(?: now| back)? (on|off)\b|\bturn(?:ed|ing) travel mode (?:back )?(on|off)\b|\bturn(?:ed|ing) (on|off) travel mode\b/i.exec(x);
+    if(!m||(m[1]||m[2]||m[3]).toLowerCase()!==(off?"off":"on")||/\?\W*$/.test(x)) return false;
+    return !/\b(?:not|never|already|still|was|if|when|can|could|cannot|should|want)\b|n['\u2019]t\b/i.test(x.slice(0,m.index+m[0].length))&&
+      !/^\W*(?:means?|if|when|would|will)\b/i.test(x.slice(m.index+m[0].length)); })?(off?"off":"on"):t; }/*}TRAVEL*/"""
 _GB_TRAVEL_ROW_JS = (
     "function travelRow(){var on=!!window.TRAVEL;\n"
     " return '<button type=\"button\" class=\"gbkWrow\" id=\"gbkTravel\" aria-pressed=\"'+on+'\">"
@@ -3942,6 +3955,7 @@ PATCHES += [
         "v3/next.html",
         'gbEyeTo(o.eye==="back"?"environment":"user","self");',
         'gbEyeTo(o.eye==="back"?"environment":"user","self");'
+        ' o.travel=gbTravelSaid(o,_hreqAtIssue);'
         ' if(_hreqAtIssue&&!dreaming&&(o.travel==="on"||o.travel==="off")&&(o.travel==="on")!==TRAVEL)'
         ' setTravel(o.travel==="on");',
         1,
@@ -4434,7 +4448,7 @@ EXPLORE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "clock-tools2-quiet-since-travel-follow5\"",
-        "clock-tools2-quiet-since-travel-follow5-explore\"",
+        "clock-tools2-quiet-since-travel-follow5-explore-short\"",
         1,
     ),
     # A walk that ends on its own is no cancel (Dave simulator, 2026-11-17): a reply refuses
@@ -5163,28 +5177,40 @@ PATCHES += WAKE_GATE_PATCHES
 # person's turn streams; from the first such sentence on, the words wait for the landing as before,
 # and a refusal line follows whatever was already said.
 _GB_BRAIN_STREAM_JS = r"""var _gbBrainQ=null, _gbBrainHeld=false;
-var GB_MOVE_SAID_RE=/\b(?:go|going|gonna|went|come|coming|came|here i|watch|on it|spun|sat|bent|ran|i(?:['\u2019]m| am) up|on my feet|look(?:ing|ed)? (?:to |the |your )*(?:left|right|up|down|around|over|way)|(?:sway|nodd|ris|rose|circl|revers|lower|tap|tapp|swing|slid|crawl|climb|walk|mov|bounc|roll|pivot|lift|rais|stroll|step|stepp|march|strut|shuffl|scoot|turn|spin|spinn|twirl|rotat|stand|stood|sit|sitt|lie|ly|lay|crouch|squat|stretch|lean|tilt|bow|bend|nod|shak|shimm|wiggl|wobbl|wav|danc|jump|hop|hopp|run|runn|kick|rock|push|head|approach|follow|track|chas|stop|stopp|halt|freez|balanc)(?:e|es|s|ing|y|ed)?|(?:get|getting|got|back|backing|up|down|off|on my) (?:up|down|off|away|over|closer|i|we|way))\b/i;
+var GB_MOVE_VERB="(?:go|going|gonna|went|come|coming|came|spun|sat|bent|ran|up|on my feet|on my way|look(?:ing|ed)? (?:to |the |your )*(?:left|right|up|down|around|over|way)|(?:sway|nodd|ris|rose|circl|revers|lower|tap|tapp|swing|slid|crawl|climb|walk|mov|bounc|roll|pivot|lift|rais|stroll|step|stepp|march|strut|shuffl|scoot|turn|spin|spinn|twirl|rotat|stand|stood|sit|sitt|lie|ly|lay|crouch|squat|stretch|lean|tilt|bow|bend|nod|shak|shimm|wiggl|wobbl|wav|danc|jump|hop|hopp|run|runn|kick|rock|push|head|approach|follow|track|chas|stop|stopp|halt|freez|balanc)(?:e|es|s|ing|y|ed)?|(?:get|getting|got|back|backing) (?:up|down|off|away|over|closer))\\b";
+var GB_MOVE_I_RE=new RegExp("\\b(?:i|i['\u2019]?(?:m|ll|ve)|let(?:['\u2019]s| me| us)|watch me|my (?:legs?|body|head|feet|hips))\\s+"
+  +"(?:(?:am|are|is|will|can|could|have|been|be|do|did|just|now|still|already|gonna|going to|about to|try to|a|an|the|little|here|then|also|even|right|\\w+ly|doing|taking|giving|starting|some)\\s+){0,4}"+GB_MOVE_VERB,"i");
+var GB_MOVE_START_RE=new RegExp("^\\W*(?:(?:okay|ok|sure|alright|all right|yes|yeah|yep|right|now|and|so|then|\\w+ly|(?:doing|taking|giving) \\w+)\\W+)*(?:watch|on it|here (?:i|we)|(?:up|down|off|on|over) (?:i|we)|"+GB_MOVE_VERB+")\\b","i");
+// He says that he himself is moving: "I'm turning", "Backing up now". The truck may move freely.
+function gbClaimsMove(t){ return gbSentences(t).some(function(s){ return GB_MOVE_I_RE.test(s)
+  ||s.split(/[,;:\u2014]/).some(function(c){ return GB_MOVE_START_RE.test(c); }); }); }
 function gbBrainStreams(full){ var q=_gbBrainQ; if(!q||_gbBrainHeld||_gbCut) return false;
   if(document.hidden||q.id!==_brainGetupSeq||q.humanN!==_humanReqN||q.req!==_humanReq||q.hush!==_brainSpeechHush) return false;
   if(typeof _namedAskNow==="function"&&_namedAskNow()){ _gbBrainHeld=true; return false; }
   var s=extractSayPartial(full); if(!s) return false;
   var upto=s.closed?s.value.length:lastSentenceEnd(s.value);
-  if(GB_MOVE_SAID_RE.test(s.value.slice(_streamSpoke.length,upto))){ _gbBrainHeld=true; return false; }
+  if(gbClaimsMove(s.value.slice(_streamSpoke.length,upto))){ _gbBrainHeld=true; return false; }
   return true; }
 /* The landing's words when some were already said: only what is still owed, sentence by sentence
    from the cleaned reply, so a cut-off one never voices its broken tail. A line the page wrote
    itself (a refused move) follows what he said. Returns all he said, for his memory. */
 function gbBrainRest(said,original,emo,lang){
   function flat(t){ return String(t||"").replace(/([.!?\u2026])\s*\u2014\s*/g,"$1 ").replace(/([.!?\u2026]), /g,"$1 ").replace(/\s*\u2014\s*/g,", ").replace(/\s+/g," ").trim(); }
-  var spoke=flat(_streamSpoke), rest=said, all=said, left;
+  var spoke=_streamSaid?flat(_streamSpoke):"", rest=said, all=said, left;
   if(said!==original) all=(spoke+" "+said).trim();
   else { left=spoke; rest=gbSentences(flat(original)).filter(function(x){
     if(left.indexOf(x)===0){ left=left.slice(x.length).trim(); return false; }
     return !left||spoke.indexOf(x)<0; }).join(" "); }
   $("say").textContent=all; lastSpokeT=Date.now();
   if(!rest) return all;
-  if(_yieldNow()){ if(window.gbTalk) gbTalk.held(); return _gbCut?spoke:all; }
-  if(window.gbTalk) gbTalk.upto=all.length; speakStream(rest,emo,lang); if(window.gbTalk) gbTalk.upto=-1;
+  if(_yieldNow()){ if(window.gbTalk) gbTalk.held(); return _gbCut&&_streamSaid?spoke:all; }
+  if(!_streamSaid&&_speechBusy()) silence();
+  // A sentence at a time: one clip of the lot takes seconds to make before he is heard at all. Each
+  // is noted as onSayStream notes one, so talking over him leaves his memory with what was heard.
+  var at=all.length-rest.length; gbSentences(rest).forEach(function(x){ at=Math.max(at,all.indexOf(x,at))+x.length;
+    var b=_bgSnap(); if(window.gbTalk) gbTalk.upto=Math.min(at,all.length); speakStream(x,emo,lang);
+    if(!MUTED){ _streamSaid=true; _streamVoiced=all.slice(0,at); } _bgVoiced(b,all.slice(0,at)); });
+  if(window.gbTalk) gbTalk.upto=-1;
   return all; }
 /* Someone talked over him, or said stop, while he was still writing: the sentences to come stay
    silent too, not only the ones already queued. */
@@ -5214,7 +5240,7 @@ BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "      if(said&&_brainAtIssue.hush===_brainSpeechHush){ $('say').textContent=said;",
-        "      if(said&&_streamSaid&&_brainAtIssue.hush===_brainSpeechHush)"
+        "      if(said&&(_streamSaid||(_gbHuman&&!_replyAudio&&said===_brainOriginalSay))&&_brainAtIssue.hush===_brainSpeechHush)"
         " said=gbBrainRest(said,_brainOriginalSay,o.emotion,_replyLang);\n"
         # Hushed or out of date by now, but his memory keeps what was heard.
         "      else if(_streamSaid) said=_streamSpoke.trim();\n"
@@ -5229,8 +5255,9 @@ BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        "function _bgStop(now,rt,e90){ var r=_bgRep, wt;",
-        "function _bgStop(now,rt,e90){ var r=_bgRep, wt; gbCutReply();",
+        # After the reply is marked cut: this silences, and the mark needs its voice still current.
+        "  silence();                                                                                   // every engine and queue, as before",
+        "  gbCutReply(); silence();                                                                                   // every engine and queue, as before",
         1,
     ),
     (
@@ -5516,7 +5543,7 @@ PATCHES += WOKE_PATCHES
 # open ending ("and", "because", no full stop), a hum, his own movement and a clip the speech judge
 # refuses all wait out the old silence.
 _GB_EARLY_JS = r'''var _gbEarly=null, _gbHeld=null, GB_EARLY_BACK_MS=250, GB_HELD_QUIET_MS=2500, GB_HELD_MAX_MS=8000,
-  GB_EARLY_DROPS=2, _gbEarlyDrops=0, _gbVoice={start:0,last:0,ms:0,long:false};
+  GB_EARLY_DROPS=2, GB_SHORT_END_MS=1300, _gbEarlyDrops=0, _gbVoice={start:0,last:0,ms:0,long:false};
 var GB_OPEN_END_RE=/\b(?:and|but|or|so|because|cause|if|when|while|then|than|which|who|with|without|to|of|for|from|at|as|like|the|a|an|my|your|his|her|its|our|their|is|are|was|were|am|i|um|uh|er|hmm|maybe)[\s.,!]*$/i;
 function gbSaysDone(t){ t=String(t||"").trim();
   if(t.split(/\s+/).length<3||!/[.!?]["'\u201d\u2019)]*$/.test(t)||/\.\.\.["'\u201d\u2019)]*$/.test(t)) return false;
@@ -5536,7 +5563,7 @@ function gbPeek(u){ if(u.peekT===vadVoiceT||vadVoiceT-vadStartT<300||inFlight) r
    clip is used, so one "stop" is never counted as two. */
 function gbPeekHeard(txt,meta,lang){ var p=meta.gbPiece;
   if(p.wait){ p.then=function(){ gbPeekHeard(txt,meta,lang); }; return; }
-  if(p.no||inFlight||!vadOn||!_pcmLive||_pcmUtt!==p.peek||p.peek.gbId||vadVoiceT!==p.voice) return;
+  if((p.no&&String(txt||"").trim().split(/\s+/).length<4)||inFlight||!vadOn||!_pcmLive||_pcmUtt!==p.peek||p.peek.gbId||vadVoiceT!==p.voice) return;
   if(!String(txt||"").trim()){ if(_gbHeld){ vadCancel(); gbHeldAsk(); } return; }   // what stopped him was only a noise
   if(!gbSaysDone(txt)) return;
   gbEarlyAsk(function(){ vadOn=false; vadHoldUntil=Date.now()+5000;
@@ -5546,7 +5573,11 @@ function gbPeekHeard(txt,meta,lang){ var p=meta.gbPiece;
 function gbEarlyLong(p,g){ var u=_pcmUtt;
   if(inFlight||!vadOn||!_pcmLive||!u||u.gbId!==p.id||p.seq!==g.n-1||vadVoiceT>=u.t0||(vadVoiceT-vadStartT)<300) return false;
   for(var i=0;i<g.n;i++) if(!g.done[i]) return false;
-  if(!gbSaysDone(g.text.filter(function(t){ return t; }).join(" "))) return false;
+  var said=g.text.filter(function(t){ return t; }), gap=Date.now()-vadVoiceT;
+  if(!gbSaysDone(said.join(" "))) return false;
+  // The transcriber ends every piece with a full stop, so a short last one says little.
+  if(said[said.length-1].split(/\s+/).length<4&&gap<GB_SHORT_END_MS){
+    setTimeout(function(){ if(_gbUtts[p.id]===g) gbEarlyLong(p,g); },GB_SHORT_END_MS-gap); return false; }
   gbEarlyAsk(vadStop); return true; }
 /* What a look-up left for the next reply goes into the first request made, so a dropped one hands it
    back (`gbEarlyDrop`). Words asked again because nothing came of a drop (`again`) may be dropped
