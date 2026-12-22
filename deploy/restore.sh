@@ -58,6 +58,21 @@ elif [ -f "backups/blobs-$STAMP.tar.gz" ]; then
 fi
 # --- end pick ---
 
+# --- store restore ---
+# Rebuild the volume at $1 from the store at $2, as manifest $3 lists it. cp -p keeps each
+# file's owner, but the shard directories are made here as root; the api runs as appuser and
+# writes each upload's temp file inside its shard, so they go back to the volume root's owner.
+STORE_RESTORE='
+set -eu
+find "$1" -mindepth 1 -delete
+while read -r _size _mtime path; do
+  mkdir -p "$(dirname "$1/$path")"
+  cp -p "$2/$path" "$1/$path"
+done < "$3"
+find "$1" -mindepth 1 -type d -exec chown "$(stat -c %u:%g "$1")" {} +
+'
+# --- end store restore ---
+
 # Read the whole archive BEFORE anything changes. A tarball cut short by a full disk
 # (the old backup.sh wrote it straight to its final name) would otherwise wipe the
 # volume and then extract half of it. A damaged archive stops the restore here, with
@@ -103,14 +118,8 @@ if [ -n "$BLOBS" ]; then
     sh -c "tar tzf '/in/${BLOBS#backups/}' >/dev/null && find /blobs -mindepth 1 -delete && tar xzf '/in/${BLOBS#backups/}' -C /blobs"
 elif [ -n "$MANIFEST" ]; then
   echo "blobs from ${MANIFEST#backups/}"
-  docker run --rm -v jbrain_blobs:/blobs -v /opt/jbrain2/backups:/in:ro alpine sh -c '
-    set -eu
-    find /blobs -mindepth 1 -delete
-    while read -r _size _mtime path; do
-      mkdir -p "$(dirname "/blobs/$path")"
-      cp -p "/in/blobstore/$path" "/blobs/$path"
-    done < "/in/$1"
-  ' -- "${MANIFEST#backups/}"
+  docker run --rm -v jbrain_blobs:/blobs -v /opt/jbrain2/backups:/in:ro alpine \
+    sh -c "$STORE_RESTORE" -- /blobs /in/blobstore "/in/${MANIFEST#backups/}"
 elif [ "${paired:-}" = db-only ]; then
   echo "blobs left as they are (a database-only backup)"
 else

@@ -441,9 +441,13 @@ transitions emit workflow events).
   sidecar says `store:<stamp>`. A nightly full tarball of every attachment kept fourteen
   copies of a growing video library (249 GB, 2026-12-21). An **update's** backup is the
   dump alone (`db-only`, which restore treats like `none`) unless the newest manifest is
-  over 36 h old. Stamps are **UTC** (`date -u`), whichever of the host cron or the UTC
+  over 36 h old. The first store backup copies every attachment once (~40 GB, uncompressed)
+  while the old tarballs age out. Uploads still under their `.tmp` names are skipped, and a
+  failed attachment sync keeps the dump as `db-only` rather than lose it. One backup runs
+  at a time (`flock backups/.backup.lock`), so a nightly and an update never prune each
+  other's copies. Stamps are **UTC** (`date -u`), whichever of the host cron or the UTC
   updater container wrote them. **A backup is all or nothing**: dump and manifest are
-  written as dot-prefixed `.tmp` files and renamed only once every step succeeded (stale
+  written as dot-prefixed `.tmp` files and renamed only once their step succeeded (stale
   `.tmp`s are cleared after a day), so a failed pg_dump never lands as a 0-byte "newest"
   backup. **Retention is by stamp**, run before writing (so a full disk recovers) and
   after: every backup from the last 48 h, then the newest per calendar day back 14 days
@@ -451,7 +455,8 @@ transitions emit workflow events).
   never takes its day's slot. Store files no kept manifest names are then deleted, which
   is how a deleted attachment leaves the backups. `restore.sh <stamp>` checks every file
   the manifest names is in the store at its size before touching anything, then rebuilds
-  the volume from it; with `none`, `db-only` or a missing manifest it leaves the volume
+  the volume from it, its shard directories owned like the volume root so uploads keep
+  working; with `none`, `db-only` or a missing manifest it leaves the volume
   as-is rather than wipe it. Dumps from before the store pair with a full
   `blobs-<stamp>.tar.gz`, which restore still extracts and pruning keeps while a kept
   dump needs it.

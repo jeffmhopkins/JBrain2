@@ -195,6 +195,14 @@ def _backup(root: Path, **fake: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _temps(backups: Path) -> list[str]:
+    return [
+        p.name
+        for p in backups.iterdir()
+        if p.name.startswith(".") and p.name != ".backup.lock"
+    ]
+
+
 def _finals(backups: Path) -> list[str]:
     return sorted(p.name for p in backups.iterdir() if not p.name.startswith("."))
 
@@ -243,7 +251,7 @@ def test_a_backup_writes_dump_manifest_and_store_with_a_utc_stamp(
     ]
     assert "2 new or changed files copied" in run.stdout
     # No temp file outlives a successful run.
-    assert [p.name for p in backups.iterdir() if p.name.startswith(".")] == []
+    assert _temps(backups) == []
 
 
 def test_the_next_backup_copies_only_what_is_new(tmp_path: Path) -> None:
@@ -296,8 +304,7 @@ def test_a_backup_with_no_blob_volume_records_none(tmp_path: Path) -> None:
     assert (backups / f"jbrain-{dump}.blobs").read_text().strip() == "none"
 
 
-@pytest.mark.parametrize("failure", ["FAKE_PGDUMP_FAIL", "FAKE_SYNC_FAIL"])
-def test_a_failed_step_leaves_no_final_named_file(tmp_path: Path, failure: str) -> None:
+def test_a_failed_dump_leaves_no_final_named_file(tmp_path: Path) -> None:
     backups = tmp_path / "backups"
     backups.mkdir()
     # A good backup outside the 48 h window: a 0-byte dump from a failed pg_dump used
@@ -307,11 +314,79 @@ def test_a_failed_step_leaves_no_final_named_file(tmp_path: Path, failure: str) 
     (backups / f"jbrain-{good}.blobs").write_text("none\n")
     vol = _volume(tmp_path, {"ab/cd/abcd1": "one"})
 
-    run = _backup(tmp_path, FAKE_VOLUME=str(vol), **{failure: "1"})
+    run = _backup(tmp_path, FAKE_VOLUME=str(vol), FAKE_PGDUMP_FAIL="1")
 
     assert run.returncode != 0
     assert _finals(backups) == [f"jbrain-{good}.blobs", f"jbrain-{good}.dump"]
-    assert [p.name for p in backups.iterdir() if p.name.startswith(".")] == []
+    assert _temps(backups) == []
+
+
+def test_a_failed_sync_keeps_the_dump_alone(tmp_path: Path) -> None:
+    vol = _volume(tmp_path, {"ab/cd/abcd1": "one"})
+    run = _backup(tmp_path, FAKE_VOLUME=str(vol), FAKE_SYNC_FAIL="1")
+    assert run.returncode == 0, run.stderr
+    backups = tmp_path / "backups"
+    (dump,) = _names(backups, "jbrain-", ".dump")
+    # No manifest names a failed sync, and restore leaves the volume alone for db-only.
+    assert (backups / f"jbrain-{dump}.blobs").read_text().strip() == "db-only"
+    assert _names(backups, "blobs-", ".list") == set()
+    assert "attachment backup failed" in run.stderr
+    assert _temps(backups) == []
+
+
+def test_an_upload_still_in_its_temp_file_is_not_backed_up(tmp_path: Path) -> None:
+    vol = _volume(
+        tmp_path,
+        {"ab/cd/abcd1": "one", "ab/cd/abcd2.tmp": "half", ".incoming-x.tmp": "h"},
+    )
+    assert _backup(tmp_path, FAKE_VOLUME=str(vol)).returncode == 0
+    assert _store(tmp_path / "backups") == {"ab/cd/abcd1": "one"}
+
+
+def test_the_store_keeps_what_an_unfinished_sync_has_copied(tmp_path: Path) -> None:
+    store = tmp_path / "blobstore" / "ab"
+    store.mkdir(parents=True)
+    for name in ("old", "new", "next.part"):
+        (store / name).write_text(name)
+    dump = _stamp(NOW - timedelta(days=1))
+    (tmp_path / f"jbrain-{dump}.dump").touch()
+    (tmp_path / f"blobs-{dump}.list").write_text("1 1 ./ab/old\n")
+    # Another backup's sync is mid-copy: its path list is whole, its manifest not yet.
+    (tmp_path / ".blobs-20991231-000000.paths.tmp").write_text("./ab/new\n./ab/next\n")
+
+    _prune(tmp_path)
+
+    assert sorted(p.name for p in store.iterdir()) == ["new", "next.part", "old"]
+
+
+def test_a_second_backup_waits_for_the_first(tmp_path: Path) -> None:
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    lock = backups / ".backup.lock"
+    lock.touch()
+    with subprocess.Popen(["flock", str(lock), "sleep", "5"]) as holder:
+        time.sleep(0.3)
+        bindir = tmp_path / "bin"
+        bindir.mkdir()
+        (bindir / "docker").write_text(FAKE_DOCKER)
+        (bindir / "docker").chmod(0o755)
+        env = {k: v for k, v in ENV.items() if k != "BACKUP_LIB_ONLY"}
+        env.update(
+            JBRAIN_DIR=str(tmp_path),
+            PATH=f"{bindir}:{env['PATH']}",
+            FAKE_NO_VOLUME="1",
+        )
+        with pytest.raises(subprocess.TimeoutExpired):
+            subprocess.run(
+                ["sh", str(DEPLOY / "backup.sh")],
+                cwd=tmp_path,
+                env=env,
+                capture_output=True,
+                timeout=1.5,
+                check=False,
+            )
+        holder.kill()
+    assert _names(backups, "jbrain-", ".dump") == set()
 
 
 def test_prune_clears_day_old_temp_files_but_not_a_live_one(tmp_path: Path) -> None:
@@ -384,6 +459,45 @@ def _restore_pick(backups: Path, stamp: str) -> str:
     )
     assert run.returncode == 0, run.stderr
     return run.stdout.strip()
+
+
+def test_a_store_restore_rebuilds_the_volume_from_its_manifest(tmp_path: Path) -> None:
+    text = (DEPLOY / "restore.sh").read_text()
+    match = re.search(
+        r"^# --- store restore ---.*?^# --- end store restore ---\n", text, re.S | re.M
+    )
+    assert match, "restore.sh lost its store restore"
+    store = tmp_path / "blobstore"
+    for name in ("ab/cd/abcd1", "ef/gh/efgh2", "ef/gh/gone"):
+        (store / name).parent.mkdir(parents=True, exist_ok=True)
+        (store / name).write_text(name)
+    manifest = tmp_path / "blobs-x.list"
+    manifest.write_text("11 1 ./ab/cd/abcd1\n11 1 ./ef/gh/efgh2\n")
+    vol = tmp_path / "volume"
+    (vol / "zz").mkdir(parents=True)
+    (vol / "zz" / "stale").write_text("stale")
+
+    run = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f'{match.group(0)}sh -c "$STORE_RESTORE" -- "$@"',
+            "--",
+            str(vol),
+            str(store),
+            str(manifest),
+        ],
+        env=ENV,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert run.returncode == 0, run.stderr
+    assert sorted(str(p.relative_to(vol)) for p in vol.rglob("*") if p.is_file()) == [
+        "ab/cd/abcd1",
+        "ef/gh/efgh2",
+    ]
 
 
 def test_restore_uses_the_sidecar_over_stamp_order(tmp_path: Path) -> None:

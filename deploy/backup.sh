@@ -20,10 +20,10 @@
 # container and the nightly cron on the host, and local-time stamps from the two
 # did not order by real time.
 #
-# A backup is the dump AND its blobs or nothing: both are written to dot-prefixed
-# .tmp names and renamed only once every step succeeded, so a failed pg_dump or sync
-# never leaves a final-named file that would read as the day's newest backup and
-# get the good one pruned.
+# Nothing is final-named until it is whole: dump and manifest are written to dot-prefixed
+# .tmp names and renamed once their step succeeded, so a failed pg_dump never leaves a
+# final-named file that would read as the day's newest backup and get the good one pruned.
+# A failed attachment sync keeps the dump as db-only rather than lose both.
 set -eu
 
 KEEP_DAYS="${KEEP_DAYS:-14}"
@@ -163,50 +163,95 @@ prune_backups() { # DIR NOW_EPOCH KEEP_DAYS
 # The store is the union of the kept manifests; restore rebuilds the volume from one.
 #
 # Run inside a container holding the volume at SRC and the backups at OUT (and by the tests
-# directly): prints how many files it copied. A file is copied again when its size or mtime
-# differs, and lands under a temporary name first, so a stopped run never leaves half a file
-# under a real one.
+# directly): prints how many files it copied. The path list is written whole before anything
+# is copied, which is what gc_blobstore leans on when it races a sync. A file is copied again
+# when its size or mtime differs, and lands under a temporary name first, so a stopped run
+# never leaves half a file under a real one. The manifest records the store's copy as it
+# landed, so restore's size check always matches what this run wrote. Files are digest-named
+# hex, so the line format never meets a space or newline in a name.
 BLOBSTORE_SYNC='
 set -eu
 src="$1"; out="$2"; stamp="$3"
 list="$out/.blobs-$stamp.list.tmp"
+paths="$out/.blobs-$stamp.paths.tmp"
 cd "$src"
-find . -type f -exec stat -c "%s %Y %n" {} + | LC_ALL=C sort -k3 > "$list"
+# The api writes an upload under a .tmp name and renames it into place: not an attachment yet.
+# A find error must fail the backup: a short list would restore as a short volume.
+find . -type f ! -name "*.tmp" > "$paths.raw"
+LC_ALL=C sort "$paths.raw" > "$paths"
+rm -f "$paths.raw"
+: > "$list"
 n=0
-while read -r size mtime path; do
+while IFS= read -r path; do
+  # Renamed or deleted since the listing: not part of this backup.
+  cur="$(stat -c "%s %Y" "$path" 2>/dev/null)" || continue
   dst="$out/blobstore/$path"
-  if [ -f "$dst" ] && [ "$(stat -c "%s %Y" "$dst")" = "$size $mtime" ]; then continue; fi
-  mkdir -p "${dst%/*}"
-  cp -p "$path" "$dst.part"
-  mv "$dst.part" "$dst"
-  n=$((n + 1))
-done < "$list"
+  have=""
+  [ -f "$dst" ] && have="$(stat -c "%s %Y" "$dst")"
+  if [ "$have" != "$cur" ]; then
+    mkdir -p "${dst%/*}"
+    if ! cp -p "$path" "$dst.part"; then
+      rm -f "$dst.part"
+      [ -e "$path" ] && exit 1
+      continue
+    fi
+    mv "$dst.part" "$dst"
+    n=$((n + 1))
+  fi
+  echo "$(stat -c "%s %Y" "$dst") $path" >> "$list"
+done < "$paths"
+rm -f "$paths"
 echo "$n"
 '
 
 # Drop every store file no kept manifest names: what makes a deleted attachment's bytes
 # leave the backups once the last backup that held it ages out. With no manifest at all it
-# does nothing, so a store whose manifests went missing is never emptied wholesale.
+# does nothing, so a store whose manifests went missing is never emptied wholesale, and any
+# read error leaves the store as it is.
+#
+# backup.sh holds a lock, so no sync runs alongside; this still keeps one safe if it did.
+# The store is listed BEFORE the manifests are read, and an in-flight sync's path list is
+# whole before its first copy, so whatever the listing saw it copy is already named. Its
+# lists are read path list first, then its manifest, then the final manifests: each is
+# complete before the next one replaces it. A .part file is a copy in progress.
 gc_blobstore() { # DIR
   [ -d "$1/blobstore" ] || return 0
   ls "$1"/blobs-*.list >/dev/null 2>&1 || return 0
-  cat "$1"/blobs-*.list | sed 's/^[0-9]* [0-9]* //' | LC_ALL=C sort -u > "$1/.blobstore-keep.tmp"
-  (cd "$1/blobstore" && find . -type f) | LC_ALL=C sort > "$1/.blobstore-have.tmp"
+  _t="$1/.blobstore"
+  if ! { (cd "$1/blobstore" && find . -type f ! -name '*.part') > "$_t-have.tmp" &&
+    _gc_names "$1" > "$_t-keep.tmp" &&
+    LC_ALL=C sort "$_t-have.tmp" > "$_t-have.s.tmp" &&
+    LC_ALL=C sort -u "$_t-keep.tmp" > "$_t-keep.s.tmp" &&
+    LC_ALL=C comm -23 "$_t-have.s.tmp" "$_t-keep.s.tmp" > "$_t-drop.tmp"; }; then
+    rm -f "$_t"-*.tmp
+    echo "warning: blobstore not pruned (could not read it or its manifests)" >&2
+    return 0
+  fi
   _gone=0
-  LC_ALL=C comm -23 "$1/.blobstore-have.tmp" "$1/.blobstore-keep.tmp" > "$1/.blobstore-drop.tmp"
   while IFS= read -r _p; do
     rm -f "$1/blobstore/$_p"
     _gone=$((_gone + 1))
-  done < "$1/.blobstore-drop.tmp"
-  rm -f "$1/.blobstore-keep.tmp" "$1/.blobstore-have.tmp" "$1/.blobstore-drop.tmp"
+  done < "$_t-drop.tmp"
+  rm -f "$_t"-*.tmp
   [ "$_gone" -eq 0 ] || echo "pruned $_gone files from blobstore"
+}
+
+# Every path a manifest or an in-flight sync names; fails on any unreadable list.
+_gc_names() { # DIR
+  for _m in "$1"/.blobs-*.paths.tmp; do
+    [ -f "$_m" ] || continue
+    cat "$_m" || [ ! -e "$_m" ] || return 1
+  done
+  for _m in "$1"/.blobs-*.list.tmp "$1"/blobs-*.list; do
+    [ -f "$_m" ] || continue
+    sed 's/^[0-9]* [0-9]* //' "$_m" || [ ! -e "$_m" ] || return 1
+  done
 }
 
 # True when the newest blob archive is younger than MAX_AGE_S. A database-only backup leans
 # on the nightly for the attachments, so with the nightly missing or failing (nothing on the
 # PWA would say) it takes the full path itself instead of never again. On a box whose
-# attachments never change the newest archive simply ages; the full path then only
-# fingerprints and reuses it, which is cheap.
+# attachments never change that costs a listing and nothing copied.
 blobs_archived_since() { # DIR NOW_EPOCH MAX_AGE_S
   _last="$({ _stamps "$1" 'blobs-' '\.tar\.gz'; _stamps "$1" 'blobs-' '\.list'; } \
     | sort -r | head -n 1)"
@@ -227,7 +272,15 @@ LIST_TMP="backups/.blobs-$STAMP.list.tmp"
 DB_ONLY_MAX_AGE_S=129600
 
 mkdir -p backups
-trap 'rm -f "$DUMP_TMP" "$LIST_TMP"' EXIT
+trap 'rm -f "$DUMP_TMP" "$LIST_TMP" "backups/.blobs-$STAMP.paths.tmp"' EXIT
+
+# One backup at a time: the nightly cron, an update, an import and a reset can all start one,
+# and pruning in one would race another's copy. flock is util-linux on the host and busybox
+# in the docker:cli container; the same file through the bind mount is the same lock.
+if command -v flock >/dev/null 2>&1; then
+  exec 9>backups/.backup.lock
+  flock 9
+fi
 
 # Before writing, too: on a full disk, this is what makes room for the dump.
 prune_backups backups "$(date +%s)" "$KEEP_DAYS"
@@ -246,12 +299,18 @@ if [ "${BACKUP_DB_ONLY:-}" = 1 ] && blobs_archived_since backups "$(date +%s)" "
   echo "blobs not archived (database-only backup; the nightly backup keeps them)"
   PAIRED=db-only
 elif docker volume inspect jbrain_blobs >/dev/null 2>&1; then
-  COPIED="$(docker run --rm -v jbrain_blobs:/blobs:ro -v "$PWD/backups:/out" alpine \
-    sh -c "$BLOBSTORE_SYNC" -- /blobs /out "$STAMP")"
-  # Only a whole sync names its manifest, so a failed one is never restorable.
-  mv "$LIST_TMP" "backups/blobs-$STAMP.list"
-  echo "blobs: $COPIED new or changed files copied to blobstore"
-  PAIRED="store:$STAMP"
+  if COPIED="$(docker run --rm -v jbrain_blobs:/blobs:ro -v "$PWD/backups:/out" alpine \
+    sh -c "$BLOBSTORE_SYNC" -- /blobs /out "$STAMP")"; then
+    # Only a whole sync names its manifest, so a failed one is never restorable.
+    mv "$LIST_TMP" "backups/blobs-$STAMP.list"
+    echo "blobs: $COPIED new or changed files copied to blobstore"
+    PAIRED="store:$STAMP"
+  else
+    # The dump is still good, and the update leaning on this backup needs it; the next
+    # nightly retries the attachments.
+    echo "warning: attachment backup failed — keeping the database dump alone" >&2
+    PAIRED=db-only
+  fi
 fi
 
 # Sidecar first, then the dump: a dump never exists without its pairing.
