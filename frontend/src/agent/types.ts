@@ -685,7 +685,7 @@ export interface AgentSession {
   could_search_chats?: boolean;
   past_chats_never?: boolean;
   /** Kept this many days after the last message, then archived or deleted; null is forever
-   * (docs/plans/CHAT_PANEL_TABS_PLAN.md W2). */
+   * (docs/archive/CHAT_PANEL_TABS_PLAN.md W2). */
   retention_days?: number | null;
   retention_action?: RetentionAction;
   /** When the sweep next acts on it (the later of the last message and when the limit was set

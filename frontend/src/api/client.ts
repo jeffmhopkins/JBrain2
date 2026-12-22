@@ -99,6 +99,14 @@ export interface ArtifactLabel {
   kept?: boolean;
 }
 
+/** What deleting a chat would do (`GET /api/sessions/{id}/delete-preview`). */
+export interface DeletePreview {
+  kept: number;
+  images: number;
+  tracks: number;
+  videos: number;
+}
+
 /** A kept artifact whose chat was deleted (the Kept shelf, CHAT_PANEL_TABS_PLAN W3): the card
  * the chat showed it with, its label, the chat's title, and whether a file is kept with it. */
 export interface KeptArtifact {
@@ -9700,6 +9708,13 @@ export const api = {
   async listArtifactLabels(sessionId: string): Promise<ArtifactLabel[]> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/artifact-labels`;
     return (await (await request(path)).json()) as ArtifactLabel[];
+  },
+
+  /** What deleting this chat would do: artifacts moved to Kept, and the pictures, tracks and
+   * videos it made that go with it. */
+  async deletePreview(sessionId: string): Promise<DeletePreview> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/delete-preview`;
+    return (await (await request(path)).json()) as DeletePreview;
   },
 
   /** The Kept shelf: what was tagged Keep in chats since deleted. */

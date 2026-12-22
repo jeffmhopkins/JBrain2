@@ -6746,6 +6746,8 @@ export const mockFetch: typeof fetch = async (input, init) => {
     );
   }
   if (path === "/api/kept" && method === "GET") return json(mockKept);
+  if (/^\/api\/sessions\/[^/]+\/delete-preview$/.test(path) && method === "GET")
+    return json({ kept: 1, images: 3, tracks: 1, videos: 0 });
   const keptOne = path.match(/^\/api\/kept\/([^/]+)$/);
   if (keptOne && method === "DELETE") {
     const i = mockKept.findIndex((k) => k.id === decodeURIComponent(keptOne[1] ?? ""));

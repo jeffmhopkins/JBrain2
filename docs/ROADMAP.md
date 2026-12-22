@@ -666,6 +666,13 @@ conversation. Each jerv chat is searchable by default with a flag that bars it, 
 Open if use shows the need: meaning-based (embedding) search, and letting Teacher, Dave and the
 game chats join.
 
+**Shipped:** a chat's panel, tabbed (build record: `docs/archive/CHAT_PANEL_TABS_PLAN.md`) —
+Artifacts, Settings and Sub agents behind the left swipe, jerv's past-chats ask as an inline
+approval card, per-chat retention (default Forever) and *Never* for past-chat search, the 📌 Keep
+tag with one Kept shelf atop Chats, and a deleted chat's pictures, tracks and videos going with
+it unless something keeps them. Open: media left by chats deleted before that last part shipped
+are not swept up; a count of them and the owner's word come first.
+
 **Scheduled:** YuE2 as a third music model (build plan: `docs/plans/YUE2_MUSIC_PLAN.md`, waves Y0–Y4) —
 YuE2 3B on Gufo's experimental audio server, chosen per render beside ACE-Step standard and XL in jerv's
 `generate_music` and on the Music screen, loaded and unloaded by the render core like every other render model,

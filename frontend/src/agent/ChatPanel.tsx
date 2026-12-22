@@ -6,8 +6,8 @@
 // through the same calls the Chats rail makes, so the two never disagree.
 
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { api } from "../api/client";
-import { ArtifactsPanel, canKeep } from "./ArtifactsPanel";
+import { type DeletePreview, api } from "../api/client";
+import { ArtifactsPanel } from "./ArtifactsPanel";
 import { ChatShareSheet } from "./ChatShareSheet";
 import { type PastChats, PastChatsContext, SearchableSwitch } from "./PastChats";
 import { ScopeSheet, agentById, scopeKind } from "./SessionsPanel";
@@ -217,7 +217,7 @@ function ChatSettings({
   const [sharing, setSharing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // How many of its artifacts are tagged Keep, read as Delete arms: they go to the Kept shelf.
-  const [keeping, setKeeping] = useState<number | null>(null);
+  const [keeping, setKeeping] = useState<DeletePreview | null>(null);
   const keepAsk = useRef(0);
   const agent = agentById(chat.agent);
   const scope = scopeKind(chat.domain_scopes);
@@ -421,10 +421,9 @@ function ChatSettings({
               setKeeping(null);
               const ask = ++keepAsk.current;
               api
-                .listArtifactLabels(chat.id)
-                .then((ls) => ls.filter((l) => l.kept && canKeep(l.key)).length)
+                .deletePreview(chat.id)
                 // Unread, the note says how Keep works rather than guess a count.
-                .catch(() => 0)
+                .catch(() => ({ kept: 0, images: 0, tracks: 0, videos: 0 }))
                 .then((n) => {
                   if (ask === keepAsk.current) setKeeping(n);
                 });
@@ -437,13 +436,7 @@ function ChatSettings({
           {confirmDelete ? "Tap again to delete" : "Delete chat"}
         </button>
       </div>
-      {confirmDelete && keeping !== null && (
-        <p className="cp-delete-note">
-          {keeping > 0
-            ? `${keeping} kept ${keeping === 1 ? "artifact moves" : "artifacts move"} to Kept.`
-            : "Tag an artifact 📌 Keep first to save it past this chat."}
-        </p>
-      )}
+      {confirmDelete && keeping !== null && <p className="cp-delete-note">{deleteNote(keeping)}</p>}
 
       {scoping && (
         <ScopeSheet
@@ -688,4 +681,24 @@ function SubAgents({
       </p>
     </div>
   );
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The delete prompt's line: what moves to Kept, and what goes with the chat for good. */
+export function deleteNote(p: DeletePreview): string {
+  const kept =
+    p.kept > 0
+      ? `${plural(p.kept, "kept artifact moves", "kept artifacts move")} to Kept.`
+      : "Tag an artifact 📌 Keep first to save it past this chat.";
+  const media = [
+    p.images && plural(p.images, "picture", "pictures"),
+    p.tracks && plural(p.tracks, "track", "tracks"),
+    p.videos && plural(p.videos, "video", "videos"),
+  ].filter((m): m is string => Boolean(m));
+  const last = media.pop();
+  if (last === undefined) return kept;
+  const list = media.length ? `${media.join(", ")} and ${last}` : last;
+  const one = !media.length && last.startsWith("1 ");
+  return `${kept} ${list} ${one ? "goes" : "go"} with it for good.`;
 }
