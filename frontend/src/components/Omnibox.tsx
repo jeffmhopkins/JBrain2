@@ -163,8 +163,6 @@ interface OmniboxProps {
   /** A pill of the surface's own in the composer foot, beside the plan pill's place: the
    * Coder's plan, which lives in the box the way jerv's does. */
   footPill?: ReactNode;
-  /** The past-chats pill (`agent/PastChats.tsx`), after the plan's. */
-  pastChatsPill?: ReactNode;
 }
 
 export function Omnibox({
@@ -198,7 +196,6 @@ export function Omnibox({
   modeRow = true,
   header,
   footPill,
-  pastChatsPill,
 }: OmniboxProps) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -725,7 +722,6 @@ export function Omnibox({
                   {PLAN_PILL_LABELS[planStatus]}
                 </span>
               ))}
-            {pastChatsPill}
             {footPill}
             <div className="foot-icons">
               {/* The radio icon moved to the top bar, beside the vitals: this row is

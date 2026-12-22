@@ -1,6 +1,7 @@
-// Jerv searching the owner's past chats (docs/archive/CHAT_SEARCH_PLAN.md; the screens are
-// docs/mocks/chat-search/): the pull-up sheet that asks and shows what is allowed, the pill that
-// reopens it, the "future chats can search this one" switch, and the card of what a search found.
+// Jerv searching the owner's past chats (docs/archive/CHAT_SEARCH_PLAN.md): the approval card in
+// the chat where jerv asked (docs/mocks/chat-panel-tabs/; it replaced the pull-up sheet and its
+// composer pill, owner 2026-12-21), the "future chats can search this one" switch, and the card
+// of what a search found.
 // The server holds every rule here; this only shows its answers and sends the owner's.
 
 import {
@@ -14,7 +15,6 @@ import {
   useState,
 } from "react";
 import { ApiError, api } from "../api/client";
-import { Sheet } from "../components/Sheet";
 import { SearchIcon } from "../components/icons";
 import type { TranscriptMessage } from "./transcript";
 import type { PastChatAnswer, PastChatAsk, ViewPayload } from "./types";
@@ -93,40 +93,34 @@ export function latestAsk(
   return null;
 }
 
-// The asks the sheet already opened for, so a reload or a return never pops one again.
-const SEEN_KEY = "jbrain.pastChatAsksSeen";
-const SEEN_MAX = 50;
-
-/** True the first time only. */
-function firstSight(key: string): boolean {
-  try {
-    const raw = JSON.parse(localStorage.getItem(SEEN_KEY) ?? "[]");
-    const seen: unknown[] = Array.isArray(raw) ? raw : [];
-    if (seen.includes(key)) return false;
-    localStorage.setItem(SEEN_KEY, JSON.stringify([...seen, key].slice(-SEEN_MAX)));
-  } catch {
-    // Storage full or blocked: it may open again on a reload, nothing worse.
-  }
-  return true;
-}
-
 const LOST_REPLY_POLL_MS = 3000;
 
 export interface PastChats {
   /** False where there is nothing to show: no chat open, or one that can't ask. */
   shown: boolean;
-  /** The ask the sheet is about, while it still needs or explains something. */
+  /** The ask the inline card offers buttons for, while it still needs or explains something. */
   ask: PastChatAsk | null;
+  /** The newest ask's last read, whatever its state: its receipt once it is answered. */
+  known: PastChatAsk | null;
+  /** The chat's newest ask; only its receipt offers Stop or Ask again. */
+  latestId: string | null;
   allowed: boolean;
-  open: boolean;
-  setOpen: (open: boolean) => void;
+  /** A turn is running in the chat. */
+  replying: boolean;
+  /** The chat has a public link, so jerv can't search from it. */
+  linked: boolean;
   busy: boolean;
   error: string;
   answer: (answer: PastChatAnswer) => void;
   /** Start the reply an answer already given allows. */
   resume: () => void;
   stop: () => void;
+  /** Ask in the owner's own words, after a Don't allow. */
+  askAgain: (words: string) => void;
 }
+
+/** Set by the screen that owns the open chat; absent, an ask's card only reads. */
+export const PastChatsContext = createContext<PastChats | null>(null);
 
 /** The open chat's past-chat search. */
 export function usePastChats(fb: FullBrain, onScreen: boolean): PastChats {
@@ -137,7 +131,6 @@ export function usePastChats(fb: FullBrain, onScreen: boolean): PastChats {
   // `settled`: read while no turn was running, so "ready" means its reply really isn't coming.
   const [read, setRead] = useState<{ ask: PastChatAsk; settled: boolean } | null>(null);
   const newestRead = useRef(0);
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // What is on screen now: an answer still on its way when the owner opens another chat must not
@@ -167,6 +160,14 @@ export function usePastChats(fb: FullBrain, onScreen: boolean): PastChats {
     document.addEventListener("visibilitychange", look);
     return () => document.removeEventListener("visibilitychange", look);
   }, [reload]);
+  // A grant can end without this screen pressing Stop (a public link made, Stop on another
+  // device): the chat's flag going false is always a real end, so the ask is read again.
+  const allowedNow = chat?.past_chats_allowed ?? false;
+  const wasAllowed = useRef(allowedNow);
+  useEffect(() => {
+    if (wasAllowed.current && !allowedNow) void reload();
+    wasAllowed.current = allowedNow;
+  }, [allowedNow, reload]);
   // A reply that failed at once can come and go between two draws, so `busy` never moved.
   useEffect(() => {
     if (read && !read.settled && !fb.busy) void reload();
@@ -185,11 +186,16 @@ export function usePastChats(fb: FullBrain, onScreen: boolean): PastChats {
     };
   }, [lostReply]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: another chat's sheet closes with it
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another chat's error, or another ask's, is not this one's
   useEffect(() => {
-    setOpen(false);
     setError("");
-  }, [chatId]);
+  }, [chatId, askId]);
+  // "Jerv is busy" is news only while it is: the turn that was in the way ending clears it.
+  const wasBusy = useRef(fb.busy);
+  useEffect(() => {
+    if (wasBusy.current && !fb.busy) setError((e) => (e.startsWith("Jerv is busy") ? "" : e));
+    wasBusy.current = fb.busy;
+  }, [fb.busy]);
 
   const current = read !== null && read.ask.id === askId ? read.ask : null;
   // While a turn runs, "ready" is only this screen not having seen the claim yet; a turn that
@@ -202,11 +208,6 @@ export function usePastChats(fb: FullBrain, onScreen: boolean): PastChats {
     current && (current.state === "waiting" || ((pending || explains) && !latest?.movedOn))
       ? current
       : null;
-  const popFor =
-    ask && pending && read?.settled && !fb.busy && !busy ? `${ask.id}:${ask.state}` : "";
-  useEffect(() => {
-    if (popFor && firstSight(popFor)) setOpen(true);
-  }, [popFor]);
 
   async function act(work: () => Promise<void>): Promise<void> {
     const from = chatId;
@@ -224,23 +225,20 @@ export function usePastChats(fb: FullBrain, onScreen: boolean): PastChats {
   }
 
   async function start(id: string): Promise<void> {
-    // The chat can be busy with a turn the desk panel started: the sheet keeps Continue.
+    // The chat can be busy with a turn the desk panel started: the card keeps Continue.
     if (!(await fb.send("", { chatSearchAsk: id }))) {
       setError("Jerv is busy. Press Continue when it’s done.");
-      return;
     }
-    setOpen(false);
   }
 
   return {
     shown: chat !== null,
     ask,
+    known: current,
+    latestId: askId,
     allowed: chat?.past_chats_allowed ?? false,
-    open,
-    setOpen: (next) => {
-      setError("");
-      setOpen(next);
-    },
+    replying: fb.busy,
+    linked: chat?.shared ?? false,
     busy,
     error,
     answer: (given) =>
@@ -261,83 +259,42 @@ export function usePastChats(fb: FullBrain, onScreen: boolean): PastChats {
         fb.reloadSessions();
         await reload();
       }),
+    askAgain: (words) =>
+      void act(async () => {
+        const ask = words.trim()
+          ? `Search my past chats for ${words.trim()}.`
+          : "Search my past chats.";
+        if (!(await fb.send(ask))) {
+          setError("Jerv is busy. Try again when it’s done.");
+        }
+      }),
   };
 }
 
-export function PastChatsPill({ fb, st }: { fb: FullBrain; st: PastChats }): ReactNode {
-  const asking = st.ask?.state === "waiting" || st.ask?.state === "ready";
-  const barred = fb.active?.search_eligible && !fb.active.searchable;
-  const label = asking ? "search?" : st.allowed ? "past chats" : "";
-  const flag = asking ? " flag-not_approved" : st.allowed ? " flag-approved" : "";
-  const spoken = asking
-    ? "Past chats: jerv is asking to search"
-    : st.allowed
-      ? "Past chats: allowed in this conversation"
-      : barred
-        ? "Past chats: this chat is barred from search"
-        : "Past chats";
-  return (
-    <button
-      type="button"
-      className={`plan-pill pc-pill${flag}`}
-      aria-label={spoken}
-      onClick={() => st.setOpen(true)}
-    >
-      {!label && barred ? <SearchOffIcon size={14} /> : <SearchIcon size={14} />}
-      {label}
-    </button>
-  );
-}
+// --- the card in the chat ----------------------------------------------------------------
 
-// --- the sheet ----------------------------------------------------------------------------
-
-function heading(st: PastChats): { title: string; chip: string; flag: string } {
-  const amber = " flag-not_approved";
-  const green = " flag-approved";
-  switch (st.ask?.state) {
+function heading(ask: PastChatAsk): { title: string; chip: string; flag: string } {
+  switch (ask.state) {
     case "waiting":
-      return { title: "Let jerv search your past chats?", chip: "Needs your OK", flag: amber };
+      return {
+        title: "Search your past chats?",
+        chip: "Needs your OK",
+        flag: " flag-not_approved",
+      };
     case "ready":
-      return st.ask.answer === "no"
+      return ask.answer === "no"
         ? { title: "Searching past chats", chip: "Not allowed", flag: "" }
-        : { title: "Searching past chats", chip: "Allowed", flag: green };
+        : { title: "Searching past chats", chip: "Allowed", flag: " flag-approved" };
     case "lapsed":
       return { title: "Searching past chats", chip: "Expired", flag: "" };
-    case "unfinished":
+    default:
       return { title: "Searching past chats", chip: "Didn’t finish", flag: "" };
   }
-  return st.allowed
-    ? { title: "Searching past chats", chip: "Allowed", flag: green }
-    : { title: "Searching past chats", chip: "Asks first", flag: "" };
 }
 
-/** One line and the button that acts on it, as the Plan sheet's running step reads. */
-function Act({
-  text,
-  button,
-  onPress,
-  disabled,
-}: {
-  text: string;
-  button: string;
-  onPress: () => void;
-  disabled: boolean;
-}): ReactNode {
-  return (
-    <div className="plan-resume pc-on">
-      <span className="plan-resume-body">
-        <span className="plan-resume-txt">{text}</span>
-      </span>
-      <button type="button" className="plan-mini" disabled={disabled} onClick={onPress}>
-        {button}
-      </button>
-    </div>
-  );
-}
-
-function SheetBody({ fb, st }: { fb: FullBrain; st: PastChats }): ReactNode {
-  const { ask, busy } = st;
-  if (ask?.state === "waiting") {
+function Question({ st, ask }: { st: PastChats; ask: PastChatAsk }): ReactNode {
+  const { busy } = st;
+  if (ask.state === "waiting") {
     return (
       <>
         <div className="plan-body">
@@ -364,7 +321,7 @@ function SheetBody({ fb, st }: { fb: FullBrain; st: PastChats }): ReactNode {
             disabled={busy}
             onClick={() => st.answer("chat")}
           >
-            Allow for rest of conversation
+            Allow for the rest of this chat
             <small>Until you press Stop</small>
           </button>
           <button
@@ -379,88 +336,173 @@ function SheetBody({ fb, st }: { fb: FullBrain; st: PastChats }): ReactNode {
       </>
     );
   }
-  if (ask?.state === "ready") {
+  if (ask.state === "ready") {
     return (
-      <>
-        <Act
-          text={
-            ask.answer === "no"
+      <div className="plan-resume pc-on">
+        <span className="plan-resume-body">
+          <span className="plan-resume-txt">
+            {ask.answer === "no"
               ? "Jerv hasn’t answered yet. It will do it without your past chats."
-              : "Jerv hasn’t started its reply yet."
-          }
-          button="Continue"
-          onPress={st.resume}
-          disabled={busy || fb.busy}
-        />
-        {st.allowed && <Granted st={st} />}
-      </>
+              : "Jerv hasn’t started its reply yet."}
+          </span>
+        </span>
+        <button
+          type="button"
+          className="plan-mini"
+          disabled={busy || st.replying}
+          onClick={st.resume}
+        >
+          Continue
+        </button>
+      </div>
     );
   }
-  if (st.allowed) return <Granted st={st} />;
   const why =
-    ask?.state === "lapsed"
+    ask.state === "lapsed"
       ? "That approval ran out before jerv used it. "
-      : ask?.state === "unfinished"
-        ? "Jerv stopped before it said anything. "
-        : "";
+      : "Jerv stopped before it said anything. ";
   return (
     <div className="plan-body">
       <p>
-        {fb.active?.shared
-          ? "This chat has a public link, so jerv can’t search from here. Turn the link off, or start a new chat."
-          : why
-            ? `${why}Say “search my past chats” to be asked again.`
-            : "Say “search my past chats” and jerv will ask you here first."}
+        {st.linked
+          ? "This chat has a public link, so jerv can’t search from here. Turn the link off in Settings, or start a new chat."
+          : `${why}Say “search my past chats” to be asked again.`}
       </p>
     </div>
   );
 }
 
-function Granted({ st }: { st: PastChats }): ReactNode {
+/** What became of an ask that needs nothing more: one line, and on the newest ask its Stop or
+ * Ask again. */
+function Receipt({
+  st,
+  ask,
+  words,
+}: {
+  st: PastChats | null;
+  ask: PastChatAsk | null;
+  words: string;
+}): ReactNode {
+  const newest = st !== null && ask !== null && st.latestId === ask.id;
+  let text: ReactNode = (
+    <>
+      Asked to search past chats for <b>{words || "something"}</b>
+    </>
+  );
+  let action: { label: string; run: () => void } | null = null;
+  const stopped = (
+    <>
+      <b>Allowed</b>, then stopped
+    </>
+  );
+  if (ask?.state === "stopped") {
+    text = stopped;
+  } else if (ask?.answer === "chat") {
+    // Stop ends the grant and marks its ask stopped, so the ask's own state is the one to read:
+    // the chat's flag lags behind an Allow until the session list is read again.
+    text = (
+      <>
+        <b>Allowed</b> for the rest of this chat
+      </>
+    );
+    if (newest && st.allowed) action = { label: "Stop", run: st.stop };
+  } else if (ask?.answer === "once") {
+    text = (
+      <>
+        <b>Allowed</b> for one reply
+      </>
+    );
+  } else if (ask?.answer === "no") {
+    text = (
+      <>
+        <b>Not allowed</b> · searched nothing
+      </>
+    );
+    const again = ask.words;
+    if (newest && !st.linked) action = { label: "Ask again", run: () => st.askAgain(again) };
+  } else if (ask?.state === "replaced") {
+    text = "Replaced by a newer ask";
+  } else if (ask?.state === "lapsed") {
+    text = "Expired without an answer";
+  }
   return (
-    <Act
-      text="Allowed for the rest of this conversation"
-      button="Stop"
-      onPress={st.stop}
-      disabled={st.busy}
-    />
+    <div className="pc-receipt">
+      <span className="pc-receipt-ic" aria-hidden="true">
+        <SearchIcon size={12} />
+      </span>
+      <span className="pc-receipt-txt">{text}</span>
+      {action && st && (
+        <button
+          type="button"
+          className="plan-mini"
+          disabled={st.busy || st.replying}
+          onClick={action.run}
+        >
+          {action.label}
+        </button>
+      )}
+    </div>
   );
 }
 
-export function PastChatsSheet({ fb, st }: { fb: FullBrain; st: PastChats }): ReactNode {
-  const chat = fb.active;
-  const { title, chip, flag } = heading(st);
-  return (
-    <Sheet title="Past chats" onClose={() => st.setOpen(false)}>
-      <div className="plan-sheet pc-sheet">
-        <div className="plan-card">
-          <div className="plan-head">
-            <span className="plan-kb" aria-hidden="true">
-              <SearchIcon size={14} />
-            </span>
-            <span className="plan-title">{title}</span>
-            <output className={`plan-chip${flag}`}>{chip}</output>
-          </div>
-          <SheetBody fb={fb} st={st} />
-          {st.error && (
-            <p className="pc-error" role="alert">
-              {st.error}
-            </p>
-          )}
-          {chat?.search_eligible && (
-            <SearchableSwitch
-              on={chat.searchable ?? false}
-              hint={
-                chat.searchable
-                  ? "Only when you ask, and only after you allow it."
-                  : "Barred. No other chat can find it."
-              }
-              onChange={(on) => fb.setSearchable(chat.id, on)}
-            />
-          )}
+/** An older ask's answer, read once: the newest one's comes from the screen's own reads. */
+function useAskRecord(id: string | null, want: boolean): PastChatAsk | null {
+  const [got, setGot] = useState<PastChatAsk | null>(null);
+  useEffect(() => {
+    if (!want || id === null) return;
+    let live = true;
+    api.pastChatAsk(id).then(
+      (ask) => {
+        if (live) setGot(ask);
+      },
+      // Offline or gone: the receipt says only what was asked.
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [id, want]);
+  return got;
+}
+
+/** Jerv's ask, where it asked: the buttons while it needs an answer, then a one-line receipt
+ * (owner, 2026-12-21: "if the request is asked, just do an inline approval component"). */
+export function PastChatsAsk({ data }: ViewProps): ReactNode {
+  const st = useContext(PastChatsContext);
+  const id = typeof data.ask_id === "string" ? data.ask_id : null;
+  const words = typeof data.words === "string" ? data.words : "";
+  const live = st?.ask && st.ask.id === id ? st.ask : null;
+  const newest = st?.known && st.known.id === id ? st.known : null;
+  const record = useAskRecord(id, st !== null && live === null && newest === null);
+  if (st && live) {
+    const { title, chip, flag } = heading(live);
+    return (
+      <div className="plan-card pc-card">
+        <div className="plan-head">
+          <span className="plan-kb" aria-hidden="true">
+            <SearchIcon size={14} />
+          </span>
+          <span className="plan-title">{title}</span>
+          <output className={`plan-chip${flag}`}>{chip}</output>
         </div>
+        <Question st={st} ask={live} />
+        {st.error && (
+          <p className="pc-error" role="alert">
+            {st.error}
+          </p>
+        )}
       </div>
-    </Sheet>
+    );
+  }
+  return (
+    <>
+      <Receipt st={st} ask={newest ?? record} words={words} />
+      {st?.error && newest && (
+        <p className="pc-error" role="alert">
+          {st.error}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -497,7 +539,7 @@ function found(view: ViewPayload): FoundChat[] {
 }
 
 /** A turn's views with every search and read of past chats folded into one card, where the first
- * was: jerv often searches twice and then opens what it found. The ask itself is the sheet's. */
+ * was: jerv often searches twice and then opens what it found. The ask keeps its own card. */
 export function foldPastChats(views: ViewPayload[]): ViewPayload[] {
   if (!views.some((v) => v.view === ASK_VIEW || v.view === RESULTS_VIEW)) return views;
   const chats = new Map<string, FoundChat>();
@@ -510,7 +552,6 @@ export function foldPastChats(views: ViewPayload[]): ViewPayload[] {
   }
   let placed = chats.size === 0;
   return views.flatMap((v) => {
-    if (v.view === ASK_VIEW) return [];
     if (v.view !== RESULTS_VIEW) return [v];
     if (placed) return [];
     placed = true;

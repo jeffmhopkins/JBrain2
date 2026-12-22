@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FullBrainSurface, latestPlanWrite } from "../agent/FullBrainSurface";
 import { NoteConversation } from "../agent/NoteConversation";
-import { PastChatsPill, PastChatsSheet, usePastChats } from "../agent/PastChats";
+import { PastChatsContext, usePastChats } from "../agent/PastChats";
 import { PlanSheet } from "../agent/PlanSheet";
 import { answeredCount } from "../agent/asked";
 import { loadForChat } from "../agent/status";
@@ -526,44 +526,48 @@ export function HomeScreen({
           modelLoad={modelLoad}
         />
       ) : conversational ? (
-        <FullBrainSurface
-          fb={fb}
-          onOpenNote={onOpenNoteById}
-          onOpenEntity={onOpenEntity}
-          // Enacting a correction creates a note out of band; refresh the stream
-          // now so it's already there when the owner flips back to entry mode.
-          onProposalEnacted={() => void notes.refresh()}
-          // Read-aloud on: each settled answer gets a three-state play control by its
-          // copy button (play / pause / auto-play) that speaks that turn locally.
-          // Off/unavailable = no control.
-          readAloud={
-            readAloud.available
-              ? {
-                  playing: readAloud.playing,
-                  autoPlay: readAloud.autoPlay,
-                  onToggle: readAloud.toggle,
-                  onToggleAuto: readAloud.toggleAutoPlay,
-                  playSections: readAloud.playSections,
-                  progress: readAloud.progress,
-                }
-              : undefined
-          }
-          // The between-steps countdown for the status line above the composer: shown only
-          // while a continuation is actually armed (in_work + a due window), and Stop holds it.
-          planWaiting={
-            planSt.countdownVisible
-              ? {
-                  countdown: planSt.countdown,
-                  onStop: planSt.stop,
-                  onContinue: planSt.continueNow,
-                }
-              : undefined
-          }
-          // "Loading gpt-oss-120b… 43%" on the line above the composer while the weights
-          // come in. Without it that minute reads as "Thinking it through", which is the
-          // agent looking hung during the heaviest work the box does.
-          modelLoad={modelLoad}
-        />
+        // The open chat's past-chat search: its approval card sits in the transcript where jerv
+        // asked, and the Settings tab holds its grant.
+        <PastChatsContext.Provider value={pastChats.shown ? pastChats : null}>
+          <FullBrainSurface
+            fb={fb}
+            onOpenNote={onOpenNoteById}
+            onOpenEntity={onOpenEntity}
+            // Enacting a correction creates a note out of band; refresh the stream
+            // now so it's already there when the owner flips back to entry mode.
+            onProposalEnacted={() => void notes.refresh()}
+            // Read-aloud on: each settled answer gets a three-state play control by its
+            // copy button (play / pause / auto-play) that speaks that turn locally.
+            // Off/unavailable = no control.
+            readAloud={
+              readAloud.available
+                ? {
+                    playing: readAloud.playing,
+                    autoPlay: readAloud.autoPlay,
+                    onToggle: readAloud.toggle,
+                    onToggleAuto: readAloud.toggleAutoPlay,
+                    playSections: readAloud.playSections,
+                    progress: readAloud.progress,
+                  }
+                : undefined
+            }
+            // The between-steps countdown for the status line above the composer: shown only
+            // while a continuation is actually armed (in_work + a due window), and Stop holds it.
+            planWaiting={
+              planSt.countdownVisible
+                ? {
+                    countdown: planSt.countdown,
+                    onStop: planSt.stop,
+                    onContinue: planSt.continueNow,
+                  }
+                : undefined
+            }
+            // "Loading gpt-oss-120b… 43%" on the line above the composer while the weights
+            // come in. Without it that minute reads as "Thinking it through", which is the
+            // agent looking hung during the heaviest work the box does.
+            modelLoad={modelLoad}
+          />
+        </PastChatsContext.Provider>
       ) : (
         <Stream
           items={notes.items}
@@ -747,7 +751,6 @@ export function HomeScreen({
         // opens the plan popover. A draft shows inline in the chat, so the pill is null then.
         planStatus={pillStatus}
         onPlanPillTap={pillStatus ? () => setPlanSheet(true) : undefined}
-        pastChatsPill={pastChats.shown ? <PastChatsPill fb={fb} st={pastChats} /> : undefined}
         // A note thread's open question block, counted for the carry strip. The strip is
         // the composer's half of §3b I7: the block fills state, the omnibox send is the
         // one submit, and one send is one turn carrying every answer plus any typed text.
@@ -782,7 +785,6 @@ export function HomeScreen({
         />
       )}
       {planSheet && pillStatus && <PlanSheet st={planSt} onClose={() => setPlanSheet(false)} />}
-      {pastChats.shown && pastChats.open && <PastChatsSheet fb={fb} st={pastChats} />}
       {toast && (
         <output className="toast">
           {toast.message}
