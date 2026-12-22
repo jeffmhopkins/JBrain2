@@ -23,7 +23,7 @@ from jbrain.agent.grounding import (
 )
 
 # The base was measured on Qwen3.8 27B (retired 2026-12-05); Flash-Next is admitted in it.
-QWEN = "qwen3.8-flash-next"
+QWEN = "qwen3.8-flash-next-gufo"
 
 
 def _divisor_for(convention: Convention, values: list[float]) -> float:
@@ -37,7 +37,7 @@ def _divisor_for(convention: Convention, values: list[float]) -> float:
 
 def test_flash_next_is_admitted_in_the_qwen38_base() -> None:
     # Owner decision 2026-10-04: admitted without its own probe, in its family's base.
-    assert convention_for("qwen3.8-flash-next") is Convention.NORM_1000
+    assert convention_for("qwen3.8-flash-next-gufo") is Convention.NORM_1000
 
 
 def test_the_measured_reply_lands_where_the_probe_put_it() -> None:

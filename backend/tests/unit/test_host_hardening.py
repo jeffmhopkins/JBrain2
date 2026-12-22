@@ -66,7 +66,7 @@ def test_the_thresholds_can_actually_be_reached() -> None:
         "healthy box must not trip it"
     )
     # The victim and the protected set are the other half of it being safe to fire at all.
-    assert "--prefer ^llama-server$" in args
+    assert "--prefer ^gufo$" in args
     assert "postgres" in args and "dockerd" in args
 
 

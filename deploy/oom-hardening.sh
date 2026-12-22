@@ -7,7 +7,7 @@
 # budget is the primary guard, but it is a PER-PROCESS evictor: the api and the worker
 # each hold the free-RAM floor on their own, so a deferred worker model-load overlapping
 # an api one can still momentarily co-load past the floor. Back that with an OS net that
-# kills ONE llama-server (a reloadable model) before the kernel stalls, and start reclaim
+# kills the Gufo engine (a reloadable model) before the kernel stalls, and start reclaim
 # early enough that the killer actually gets CPU to act.
 #
 # Called by scripts/local-llm-setup.sh (install / enable-local-models) AND by the host
@@ -29,7 +29,8 @@ if ! command -v earlyoom >/dev/null 2>&1; then
     || { say "WARNING: earlyoom install failed — box is unhardened against overcommit"; exit 0; }
 fi
 
-# -r 60: report hourly-ish. --prefer a llama-server (evicting a model is recoverable);
+# -r 60: report hourly-ish. --prefer the Gufo engine (`gufo serve`, the process llama-swap
+# launches; evicting a model is recoverable);
 # --avoid the processes whose death takes the box or the data down.
 #
 # The thresholds are 30/20 (SIGTERM/SIGKILL) rather than the 10/5 they were, and that is
@@ -48,7 +49,7 @@ fi
 # tight" — which is the livelock, and is not a state this box reaches in health.
 # Kept character-identical to EARLYOOM_ARGS_LINE in deploy/update-inner.sh, which is how
 # the PWA path applies the same thresholds without a shell; a test pins the two together.
-echo 'EARLYOOM_ARGS="-r 60 -m 30 -m 20 -s 10 -s 5 --prefer ^llama-server$ --avoid ^(sshd|systemd|systemd-.*|dockerd|containerd|postgres|supervisor)$"' \
+echo 'EARLYOOM_ARGS="-r 60 -m 30 -m 20 -s 10 -s 5 --prefer ^gufo$ --avoid ^(sshd|systemd|systemd-.*|dockerd|containerd|postgres|supervisor)$"' \
   > /etc/default/earlyoom
 systemctl enable --now earlyoom >/dev/null 2>&1 || true
 systemctl restart earlyoom >/dev/null 2>&1 || say "WARNING: could not (re)start earlyoom"

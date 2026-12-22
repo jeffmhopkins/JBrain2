@@ -2,7 +2,7 @@
   "opencode_version": "1.19.6",
   "recorded_with": {
     "mcp_server_sha256": "8edd5a5201249b1eff5c0b20723d9641f62580814f7e5125379199bb9898abda",
-    "model": "qwen3.8-flash-next",
+    "model": "qwen4-35b-a3b-q8e-gufo",
     "overlay_sha256": "8da30b129746057ea3438fb7051158e463a6d62ad667b1e6f7fb6b61b96764de"
   },
   "tools": {

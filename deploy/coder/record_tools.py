@@ -46,7 +46,7 @@ DESKTOP_OUT = REPO / "backend" / "src" / "jbrain" / "coder" / "opencode_desktop_
 # Any name will do as long as it is shaped like the box's: OpenCode swaps edit/write for
 # apply_patch on a model id containing "gpt-" (tool/registry.ts), so a box model named
 # that way would need its own recording.
-RECORD_MODEL = "qwen3.8-flash-next"
+RECORD_MODEL = "qwen4-35b-a3b-q8e-gufo"
 # What the plan agent (the Plan toggle) must not be sent: the tools that write a file, start a
 # command, or hand the work to a subagent (whose own permissions are build's) — `agent.plan` in
 # opencode.json denies them, which hides them from the model.
