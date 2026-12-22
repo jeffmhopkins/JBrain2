@@ -368,7 +368,7 @@ the existing `GET /api/sessions/{id}/reminders` with a `kind` field.
   `future_task` tool with every booking limit, repeats included; the `kind` filter on
   `_open_series`; propose versus schedule by `owner_turn` and policy; the `reminder` tool's
   description and long-prompt guard. Tests as in section 12.
-  *As built:* migration 0355; `backend/src/jbrain/agent/futuretasktools.py` holds the tool, the
+  *As built:* migration 0358; `backend/src/jbrain/agent/futuretasktools.py` holds the tool, the
   caps (constants there rather than in `remindertools.py`, beside the code that checks them) and
   `FutureTaskRepo` (`book`, `pending`, `cancel`, `counts`, and `approve` / `decline` for F3/F4's
   routes). The `kind = 'reminder'` filter went on every `ReminderRepo` read and write, not only

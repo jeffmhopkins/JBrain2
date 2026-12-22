@@ -2,7 +2,7 @@
 
 A future task is work a chat books for later: when it comes due jerv takes one turn in that
 chat on the note it left itself, and the phone hears when the work is done. It is a
-`chat_reminders` row with `kind = 'task'` (migration 0355), so it reuses the reminder's claim
+`chat_reminders` row with `kind = 'task'` (migration 0358), so it reuses the reminder's claim
 stamps, series columns, cascade and RLS policy, and every reminder path skips it.
 
 The owner's bound (2026-12-22) is a ceiling he can say out loud: at most 50 on the books, each

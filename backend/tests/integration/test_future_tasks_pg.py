@@ -313,7 +313,7 @@ async def test_approving_refuses_once_the_chat_turned_never(
     assert row.awaiting_approval
 
 
-_MIGRATION = Path(__file__).parents[2] / "migrations" / "versions" / "0355_future_tasks.py"
+_MIGRATION = Path(__file__).parents[2] / "migrations" / "versions" / "0358_future_tasks.py"
 
 
 async def test_the_downgrade_drops_task_rows_before_their_kind(
@@ -336,7 +336,7 @@ async def test_the_downgrade_drops_task_rows_before_their_kind(
             ),
             {"sid": sid, "at": TOMORROW},
         )
-    spec = importlib.util.spec_from_file_location("migration_0355_pg", _MIGRATION)
+    spec = importlib.util.spec_from_file_location("migration_0358_pg", _MIGRATION)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

@@ -78,7 +78,7 @@ class AgentSession(Base):
     # counts from the later of this and the last message, so neither acts on a chat at once.
     kept_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     past_chats_never: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    # Future tasks (migration 0355): whether jerv may book work for later here (ask | yes |
+    # Future tasks (migration 0358): whether jerv may book work for later here (ask | yes |
     # never), and whether this chat's rows show on the Tasks page. Hidden rows still run.
     future_tasks_policy: Mapped[str] = mapped_column(Text, default="yes", server_default="yes")
     future_tasks_listed: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
@@ -387,7 +387,7 @@ class ChatReminder(Base):
     repeat_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     repeat_index: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     repeat_anchor: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # A future task (migration 0355) is this row with `kind = 'task'`: `title` names it, the
+    # A future task (migration 0358) is this row with `kind = 'task'`: `title` names it, the
     # `prompt` is the work, `message` the done ping's words. Proposed and not yet approved, it
     # is never claimed. `late_until` ends its wait; the rest record what became of it.
     kind: Mapped[str] = mapped_column(Text, default="reminder", server_default="reminder")
