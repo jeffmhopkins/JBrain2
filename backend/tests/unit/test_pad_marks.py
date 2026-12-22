@@ -123,3 +123,7 @@ def test_undo_matches_whole_lines_and_keeps_a_last_line_without_newline() -> Non
     with pytest.raises(SharedPadError):
         unpatch("B\nY\nC\n", "B\nY0\nC\n", "AB\nY\nC\nZ\n", 2)
     assert unpatch("A\nX\nmore", "A\nX0\nmore", "A\nX\nmore", 2) == "A\nX0\nmore"
+
+
+def test_every_break_but_a_newline_becomes_a_space() -> None:
+    assert pad_marks.one_line_breaks("a\r\nb\u2028c\rd\x85e\n") == "a\nb c d e\n"

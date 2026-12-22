@@ -1811,6 +1811,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             shelved = await get_turn_attachments(request).pending_shelf(attachment_ctx, session.id)
         except Exception:  # noqa: BLE001
             log.warning("agent.shelf_read_failed", session_id=session.id)
+    if shelved and shared_pads is not None:
+        # The shelf names files the owner attached earlier: outside text, as attachments are.
+        await shared_pads.mark()
     shelf_text = shelf_note(shelved)
     if shelf_text:
         attach_text = f"{attach_text}\n\n{shelf_text}" if attach_text else shelf_text

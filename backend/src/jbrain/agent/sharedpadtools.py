@@ -114,7 +114,7 @@ def _fenced_lines(
     used = 0
     end = start - 1
     for number in range(start, min(total, start + count - 1) + 1):
-        row = _line(number, rows_all[number - 1])
+        row = _line(number, pad_marks.one_line_breaks(rows_all[number - 1]))
         if rows and used + len(row) > MAX_READ_CHARS:
             break
         rows.append((number, row))
@@ -132,7 +132,9 @@ def _fenced_lines(
 
 def _found_lines(name: str, body: str, marks: list, needle: str) -> tuple[str, bool]:
     rows = [
-        (n, _line(n, line)) for n, line in enumerate(pad_marks.lines(body), 1) if needle in line
+        (n, _line(n, pad_marks.one_line_breaks(line)))
+        for n, line in enumerate(pad_marks.lines(body), 1)
+        if needle in line
     ]
     if not rows:
         return f"No line of shared pad {name} contains {needle[:80]!r}.", False
@@ -272,7 +274,7 @@ class SharedPadTools:
                 now = await self._repo.text(db, pad.id)
                 assert now is not None
                 try:
-                    changed = apply_edits(now.body, edits, what="pad")
+                    changed = pad_marks.one_line_breaks(apply_edits(now.body, edits, what="pad"))
                 except EditError as exc:
                     by = _who(pad.last_writer, grant.chat)
                     last = f"its last change was {pad.last_kind} by {by}"
@@ -280,7 +282,7 @@ class SharedPadTools:
                         f"{exc} Shared pad {pad.name} is at version {pad.version};"
                         f" {last} {_when(pad.updated_at, ctx.timezone)}. Read it again."
                     )
-                if (bad := _fence_refusal(changed, now.body)) is not None:
+                if (bad := _fence_refusal(changed)) is not None:
                     return bad
                 if changed == now.body:
                     return f"Shared pad {pad.name} is unchanged: each replace equals its find."
@@ -310,6 +312,7 @@ class SharedPadTools:
         content = arguments.get("content")
         if not isinstance(content, str) or not content:
             return "content must be the pad's text; nothing was written."
+        content = pad_marks.one_line_breaks(content)
         name = pad_name(str(arguments.get("name")))
         append = arguments.get("append") is True
         await self._flag(ctx, grant)
@@ -318,8 +321,15 @@ class SharedPadTools:
             async with self._session(ctx, grant) as db:
                 pad = await self._pad(db, name)
                 if pad is None:
-                    if (bad := _fence_refusal(content, "")) is not None:
+                    if (bad := _fence_refusal(content)) is not None:
                         return bad
+                    # The database marks the new pad by the chat's own flag, so it must be
+                    # recorded before the pad is made, or the pad would land unmarked.
+                    if grant.outside and not await grant.recorded():
+                        return (
+                            "Nothing was made: the box could not record that this chat read"
+                            " outside text, which it needs to mark the new pad. Try again."
+                        )
                     made = await self._repo.create(db, name, content, writer=str(grant.chat))
                     fresh = await self._repo.get(db, made)
                     assert fresh is not None
@@ -339,7 +349,7 @@ class SharedPadTools:
                     )
                 else:
                     body = content
-                if (bad := _fence_refusal(body, now.body)) is not None:
+                if (bad := _fence_refusal(body)) is not None:
                     return bad
                 version = await self._repo.write(
                     db,
@@ -409,6 +419,13 @@ class SharedPadTools:
                     to = arguments.get("to")
                     if not isinstance(to, str) or not to.strip():
                         return "rename needs `to`, the pad's new name."
+                    if grant.outside:
+                        # A name shows unfenced in every sharing chat's brief, so a chat that
+                        # read outside text can't choose one there.
+                        return (
+                            f"This chat has read outside text, so it can't rename {pad.name};"
+                            " the owner renames it on the pad's page, or a chat that hasn't."
+                        )
                     version = await self._repo.change(
                         db, pad.id, writer=str(grant.chat), name=pad_name(to)
                     )
@@ -454,6 +471,8 @@ class SharedPadTools:
     ) -> ToolOutput | str:
         names = arguments.get("from")
         content = arguments.get("content")
+        if isinstance(content, str):
+            content = pad_marks.one_line_breaks(content)
         if not isinstance(names, list) or not names or not all(isinstance(n, str) for n in names):
             return "merge needs `from`, the pads to fold in, by name."
         if not isinstance(content, str) or not content:
@@ -482,7 +501,7 @@ class SharedPadTools:
             )
         now = await self._repo.text(db, pad.id)
         assert now is not None
-        if (bad := _fence_refusal(content, now.body)) is not None:
+        if (bad := _fence_refusal(content)) is not None:
             return bad
         version = await self._repo.write(
             db,
@@ -542,11 +561,11 @@ def _refused(exc: SharedPadError, grant: SharedPadPass) -> str:
     return str(exc)
 
 
-def _fence_refusal(body: str, before: str) -> str | None:
-    """A new line that would read as a fence, which only the box draws."""
-    old = set(pad_marks.lines(before))
+def _fence_refusal(body: str) -> str | None:
+    """A line that would read as a fence, which only the box draws: one already in the pad is
+    refused too, since keeping it is how a copy would carry it on."""
     for n, line in enumerate(pad_marks.lines(body), start=1):
-        if line.lstrip().startswith(pad_marks.FENCE) and line not in old:
+        if line.lstrip().startswith(pad_marks.FENCE):
             return (
                 f"Line {n} starts with ':::', which only the box writes, to fence lines gathered"
                 " from outside; nothing was changed. Leave the fences out (the box keeps its"
@@ -642,7 +661,8 @@ async def pads_block(
         held = tops.get(pad.id)
         if held is None:
             continue
-        shown = pad_marks.top(held.body, held.marks, pad.top_lines)[:MAX_TOP_CHARS]
+        top = pad_marks.top(held.body, held.marks, pad.top_lines)
+        shown = pad_marks.one_line_breaks(top)[:MAX_TOP_CHARS]
         parts += ["", f"Top of {pad.name} (its first {pad.top_lines} lines):", shown]
     parts.append("(End of shared pads.)")
     return "\n".join(parts)

@@ -88,6 +88,9 @@ def check_name(name: str) -> str:
 
 
 def check_body(body: str) -> None:
+    if (n := pad_marks.fence_line(body)) is not None:
+        # Only the box draws a fence, around a source block, when a pad is read.
+        raise SharedPadError(f"Line {n} starts with ':::', which only the box writes.")
     size = len(body.encode())
     if size > MAX_PAD_BYTES:
         raise SharedPadError(
@@ -212,6 +215,7 @@ def _refusal(exc: DBAPIError) -> SharedPadError | None:
         "this chat may not make shared pads",
         "a change from a chat that read outside text is marked",
         "only the owner clears a mark",
+        "a chat that read outside text does not rename a pad",
         "a task's own pad is not given to a chat",
         "turn shared pads off in this chat before sharing it",
     ):

@@ -36,6 +36,12 @@ class SharedPadPass:
         # A chat that starts marked already has the flag recorded.
         self._persisted = self.outside
 
+    async def recorded(self) -> bool:
+        """Whether the chat's flag is on the chat itself, trying once more if it is not yet."""
+        if self.outside and not self._persisted:
+            await self.mark()
+        return self._persisted or not self.outside
+
     async def mark(self) -> None:
         self.outside = True
         if self._persisted or self.persist is None:

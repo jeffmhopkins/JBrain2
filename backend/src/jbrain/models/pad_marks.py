@@ -35,6 +35,17 @@ def lines(text: str) -> list[str]:
     return out
 
 
+# Breaks other than a newline: a reader may take each for a line of its own, so inside one pad
+# line they could draw a fence or a numbered line the box never did.
+_BREAKS = str.maketrans({c: " " for c in "\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"})
+
+
+def one_line_breaks(text: str) -> str:
+    """Text with every line break but a newline made a space (a CRLF a newline), so a line
+    reads as one line to anyone."""
+    return text.replace("\r\n", "\n").translate(_BREAKS)
+
+
 def marked_lines(marks: Iterable[Mapping[str, Any]]) -> dict[int, str]:
     """Line number (1-based) → the day its text first came in, for every marked line."""
     out: dict[int, str] = {}

@@ -157,6 +157,11 @@ def upgrade() -> None:
             END IF;
             SELECT s.outside_text_at IS NOT NULL INTO outside FROM app.agent_sessions s
              WHERE s.id::text = NEW.writer;
+            -- A name shows unfenced in the brief of every chat the pad is shared with.
+            IF coalesce(outside, true) AND NEW.kind = 'rename' THEN
+                RAISE EXCEPTION 'a chat that read outside text does not rename a pad'
+                    USING ERRCODE = 'insufficient_privilege';
+            END IF;
             -- A restore or an undo brings back lines the pad held before, so a line it adds
             -- must be in some kept version; any other change, in the one it replaces.
             IF coalesce(outside, true) AND NEW.kind IN ('create', 'edit', 'merge', 'tidy')

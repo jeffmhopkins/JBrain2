@@ -196,7 +196,14 @@ above:
   already flagged; the chat's own pad tools are on the clean list.
 - **Insertions join a mark only inside it** (both neighbours marked), not at its edge, so a
   clean chat's line appended after a source block stays plain.
-- **Undo** is kind `restore` with the note `undid vN`, since the kinds list has no `undo`.
+- **Undo** is its own kind, `undo`, and like a restore it may add only lines some kept version
+  held.
+- **A chat that read outside text can't rename a pad** (the database refuses it too): a name
+  shows unfenced in every sharing chat's brief. It may still make one, which the owner sees
+  before granting it anywhere.
+- **One line is one line.** Every line break but a newline in what Jerv writes becomes a space,
+  and reads show them so, since a reader could take a `\u2028` for a line of its own and see a
+  fence the box never drew. No writer, the owner included, may put in a line starting `:::`.
 - **Tool-selection eval cases are not written:** `backend/evals/` has no Jerv tool-selection
   corpus to add them to. The cases the plan names are pinned deterministically instead
   (`tests/integration/test_shared_pad_tools_pg.py`, `tests/unit/test_pad_marks.py`).
