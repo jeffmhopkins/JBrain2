@@ -410,16 +410,33 @@ describe("TasksScreen", () => {
     await waitFor(() => expect(replace).toHaveBeenCalled());
     expect(replace.mock.calls[0]?.[1].allowances).toEqual({
       cast_tvs: ["kitchen"],
-      jcontrol_text: false,
+
       tools_off: ["radio"],
     });
+  });
+
+  it("says a task with casting switched off can't cast, and hides the TV picker", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue(TVS);
+    const allowed = { ...GROUPED, allowances: { cast_tvs: ["kitchen"], tools_off: [] } };
+    mount([allowed]);
+    fireEvent.click(await screen.findByText("Morning brief"));
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    openRow("Tools");
+    fireEvent.click(screen.getByRole("switch", { name: "TV casting" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: /^Without asking/ })).toHaveTextContent(
+      "Nothing, casting is off",
+    );
+    openRow("Without asking");
+    expect(screen.queryByRole("button", { name: "Kitchen" })).not.toBeInTheDocument();
+    expect(screen.getByText(/TV casting is switched off in Tools/)).toBeInTheDocument();
   });
 
   it("gives another agent's task no allowance rows and saves none", async () => {
     vi.spyOn(api, "castTvs").mockResolvedValue(TVS);
     const allowed = {
       ...GROUPED,
-      allowances: { cast_tvs: ["kitchen"], jcontrol_text: false, tools_off: [] },
+      allowances: { cast_tvs: ["kitchen"], tools_off: [] },
     };
     const replace = vi.spyOn(api, "replaceTask").mockResolvedValue(GROUPED);
     mount([allowed]);
@@ -442,7 +459,7 @@ describe("TasksScreen", () => {
     >);
     const gone = {
       ...GROUPED,
-      allowances: { cast_tvs: ["den"], jcontrol_text: false, tools_off: [] },
+      allowances: { cast_tvs: ["den"], tools_off: [] },
     };
     mount([gone]);
     fireEvent.click(await screen.findByText("Morning brief"));

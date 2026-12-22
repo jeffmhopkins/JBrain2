@@ -1360,10 +1360,16 @@ class SqlSettingsStore:
     async def grant_cast(
         self, ctx: SessionContext, chat_id: str, tv_id: str, seconds: int | None = None
     ) -> None:
-        """Let this chat cast to `tv_id` without a card for `seconds` (a task run's window),
-        or for the rest of it (None: as long as JCONTROL_CHAT_GRANT_S, for the reason that
-        names). Expired and junk entries are dropped here, so the map stays as small as the
-        live grants."""
+        """Let this chat cast to `tv_id` without a card; see `grant_casts`."""
+        await self.grant_casts(ctx, chat_id, [tv_id], seconds)
+
+    async def grant_casts(
+        self, ctx: SessionContext, chat_id: str, tv_ids: Sequence[str], seconds: int | None = None
+    ) -> None:
+        """Let this chat cast to each of `tv_ids` without a card for `seconds` (a task run's
+        window), or for the rest of it (None: as long as JCONTROL_CHAT_GRANT_S, for the reason
+        that names). One write for all of them, so a task's TVs can't race each other. Expired
+        and junk entries are dropped here, so the map stays as small as the live grants."""
         now = time.time()
         grants = await self.get(ctx, CAST_GRANTS_KEY, {})
         kept: dict[str, dict[str, float]] = {}
@@ -1375,9 +1381,9 @@ class SqlSettingsStore:
             }
             if live:
                 kept[str(chat)] = live
-        kept.setdefault(chat_id, {})[tv_id] = now + (
-            JCONTROL_CHAT_GRANT_S if seconds is None else seconds
-        )
+        until = now + (JCONTROL_CHAT_GRANT_S if seconds is None else seconds)
+        for tv_id in tv_ids:
+            kept.setdefault(chat_id, {})[tv_id] = until
         await self.upsert(ctx, CAST_GRANTS_KEY, kept)
 
     async def brain_llm_stream(self, ctx: SessionContext) -> bool:

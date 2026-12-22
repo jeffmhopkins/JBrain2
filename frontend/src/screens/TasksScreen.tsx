@@ -324,15 +324,17 @@ function TaskCard({
         <div className="task-body">
           <div className="task-blab">Prompt</div>
           <div className="task-prompt">{task.prompt}</div>
-          {task.agent === "jerv" && (task.allowances?.cast_tvs.length ?? 0) > 0 && (
-            <p className="task-allow">
-              Casts to{" "}
-              {task.allowances?.cast_tvs.length === 1
-                ? "1 TV"
-                : `${task.allowances?.cast_tvs.length} TVs`}{" "}
-              without asking, for 30 minutes from each run's start.
-            </p>
-          )}
+          {task.agent === "jerv" &&
+            (task.allowances?.cast_tvs.length ?? 0) > 0 &&
+            !task.allowances?.tools_off.includes("cast") && (
+              <p className="task-allow">
+                Casts to{" "}
+                {task.allowances?.cast_tvs.length === 1
+                  ? "1 TV"
+                  : `${task.allowances?.cast_tvs.length} TVs`}{" "}
+                without asking, for 30 minutes from each run's start.
+              </p>
+            )}
           <div className="task-blab">Recent runs → sessions</div>
           {runs === null ? (
             <p className="muted task-norun">Loading runs…</p>
@@ -476,7 +478,6 @@ interface Draft {
   until: string;
   /** What a jerv run may do without a card (tasks/allowances.py on the box). */
   castTvs: string[];
-  jcontrolText: boolean;
   toolsOff: ToolGroup[];
 }
 
@@ -508,7 +509,6 @@ function draftFrom(task: Task | null): Draft {
       from: "06:00",
       until: "09:00",
       castTvs: [],
-      jcontrolText: false,
       toolsOff: [],
     };
   }
@@ -537,7 +537,6 @@ function draftFrom(task: Task | null): Draft {
     from: task.command_from ?? "06:00",
     until: task.command_until ?? "09:00",
     castTvs: task.allowances?.cast_tvs ?? [],
-    jcontrolText: task.allowances?.jcontrol_text ?? false,
     toolsOff: task.allowances?.tools_off ?? [],
   };
 }
@@ -577,8 +576,8 @@ function draftToInput(d: Draft): TaskInput {
     // to the curator and back starts from nothing allowed rather than from a forgotten grant.
     allowances:
       d.agent === "jerv"
-        ? { cast_tvs: d.castTvs, jcontrol_text: d.jcontrolText, tools_off: d.toolsOff }
-        : { cast_tvs: [], jcontrol_text: false, tools_off: [] },
+        ? { cast_tvs: d.castTvs, tools_off: d.toolsOff }
+        : { cast_tvs: [], tools_off: [] },
   };
   if (d.kind === "repeat") {
     base.schedule_freq = d.freq;
@@ -633,12 +632,16 @@ function agentSummary(d: Draft): string {
 function scheduleSummary(d: Draft): string {
   if (d.kind === "on_demand") return "On demand";
   if (d.kind === "on_command") return `On command · ${d.word.trim() || "no word yet"}`;
-  const time = new Date(`2000-01-01T${d.time}`).toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  // A cleared time or date input would otherwise read "Invalid Date" in the row.
+  const time = d.time
+    ? new Date(`2000-01-01T${d.time}`).toLocaleTimeString([], {
+        hour: "numeric",
+        minute: "2-digit",
+      })
+    : "no time set";
   if (d.kind === "once") {
-    const day = new Date(`${d.date}T${d.time}`).toLocaleDateString([], {
+    if (!d.date) return "Once · no date set";
+    const day = new Date(`${d.date}T${d.time || "00:00"}`).toLocaleDateString([], {
       month: "short",
       day: "numeric",
     });
@@ -646,6 +649,7 @@ function scheduleSummary(d: Draft): string {
   }
   if (d.freq === "daily") return `Daily · ${time}`;
   if (d.freq === "weekdays") return `Weekdays · ${time}`;
+  if (d.days.length === 0) return `Weekly, no days picked · ${time}`;
   return `${commandDaysLabel(d.days)} · ${time}`;
 }
 
@@ -654,11 +658,11 @@ function tvName(id: string, tvs: CastTv[] | null): string {
 }
 
 function allowedSummary(d: Draft, tvs: CastTv[] | null): string {
+  if (d.toolsOff.includes("cast")) return "Nothing, casting is off";
   const parts: string[] = [];
   const [only] = d.castTvs;
   if (d.castTvs.length === 1 && only) parts.push(`Casts to ${tvName(only, tvs)}`);
   else if (d.castTvs.length > 1) parts.push(`Casts to ${d.castTvs.length} TVs`);
-  if (d.jcontrolText) parts.push("types on PC");
   return parts.length ? parts.join(", ") : "Nothing, asks first";
 }
 
@@ -723,6 +727,16 @@ function AllowedFields({
     ...draft.castTvs.filter((id) => !known.some((t) => t.id === id)),
   ];
   const castOn = draft.castTvs.length > 0;
+  if (draft.toolsOff.includes("cast")) {
+    return (
+      <div className="ted-sheet">
+        <p className="ted-hint">
+          TV casting is switched off in Tools, so this task can't cast at all. Turn it back on there
+          to pick TVs it may cast to without asking.
+        </p>
+      </div>
+    );
+  }
   function toggleTv(id: string): void {
     set({
       castTvs: draft.castTvs.includes(id)
@@ -770,9 +784,9 @@ function AllowedFields({
         </div>
       </div>
       <p className="ted-warn ted-window">
-        Only in this task's own runs, and only for 30 minutes from when a run starts. A scheduled
-        run that starts more than 30 minutes late asks as usual, and so does the chat if you open it
-        later.
+        Only in this task's own runs, and only for 30 minutes from when a run starts. After that the
+        run's chat asks again, and a scheduled run that starts more than 30 minutes late asks from
+        the start. A radio command that starts this task gets the same.
       </p>
       <span className="ted-lab ted-sublab">Always asks</span>
       <div className="ted-deliv">

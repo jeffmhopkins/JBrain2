@@ -399,7 +399,7 @@ async def test_allowances_round_trip_and_a_run_grants_only_its_own_chat(
     repo = TaskRepo(maker)
     task = await _make_task(repo, owner)
     assert task.allowances == TaskAllowances()  # every existing task: nothing allowed
-    allow = TaskAllowances(cast_tvs=("kitchen",), jcontrol_text=True, tools_off=("radio",))
+    allow = TaskAllowances(cast_tvs=("kitchen",), tools_off=("radio",))
     updated = await repo.update(owner, task.id, allowances=allow)
     assert updated is not None and updated.allowances == allow
     fetched = await repo.get(owner, task.id)
@@ -425,7 +425,8 @@ async def test_allowances_round_trip_and_a_run_grants_only_its_own_chat(
     assert await store.cast_granted(owner, info.session_id, "kitchen")
     assert not await store.cast_granted(owner, info.session_id, "living")
     assert not await store.cast_granted(owner, str(uuid.uuid4()), "kitchen")
-    assert await store.jcontrol_text_free(owner, info.session_id)
+    # Typing on the PC is never a task allowance: its card guards Windows-key shortcuts too.
+    assert not await store.jcontrol_text_free(owner, info.session_id)
 
 
 async def test_a_task_grant_runs_out_with_its_window(maker: async_sessionmaker) -> None:

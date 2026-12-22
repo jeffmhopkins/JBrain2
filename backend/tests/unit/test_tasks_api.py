@@ -512,7 +512,7 @@ def test_allowances_are_validated_not_trimmed() -> None:
     with pytest.raises(ValidationError):
         TaskBody(prompt="x", allowances={"auto_approve_all": True})
     ok = TaskBody(prompt="x", allowances={"cast_tvs": ["kitchen"]})
-    assert ok.allowances == {"cast_tvs": ["kitchen"], "jcontrol_text": False, "tools_off": []}
+    assert ok.allowances == {"cast_tvs": ["kitchen"], "tools_off": []}
     assert TaskBody(prompt="x").allowances is None
 
 
@@ -545,5 +545,17 @@ async def test_an_edit_without_allowances_keeps_the_tasks_own() -> None:
     await tasks_api.replace_task(_request(repo), PRINCIPAL, "task-1", TaskBody(prompt="x"))  # type: ignore[arg-type]
     assert "allowances" not in repo.fields
     body = TaskBody(prompt="x", allowances={})
+    await tasks_api.replace_task(_request(repo), PRINCIPAL, "task-1", body)  # type: ignore[arg-type]
+    assert repo.fields["allowances"] == TaskAllowances()
+
+
+@pytest.mark.asyncio
+async def test_another_agents_task_stores_no_allowances() -> None:
+    repo = RecordingRepo()
+    body = TaskBody(prompt="x", agent="teacher", allowances={"cast_tvs": ["kitchen"]})
+    await tasks_api.create_task(_request(repo), PRINCIPAL, body)  # type: ignore[arg-type]
+    assert repo.fields["allowances"] == TaskAllowances()
+    # Switching away clears them even when the edit doesn't send any.
+    body = TaskBody(prompt="x", agent="teacher")
     await tasks_api.replace_task(_request(repo), PRINCIPAL, "task-1", body)  # type: ignore[arg-type]
     assert repo.fields["allowances"] == TaskAllowances()

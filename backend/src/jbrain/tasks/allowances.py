@@ -6,11 +6,17 @@ Stored as one JSONB document on `tasks.allowances` so a new allowance is a key, 
 migration. Everything is off until the owner turns it on, and only jerv tasks read it: the
 other agents hold none of these tools.
 
-An allowance is never a standing grant. The runner turns it into the SAME per-chat grants an
-approval card's "This chat" writes (`SqlSettingsStore.grant_cast` / `grant_jcontrol_text`),
-keyed to the chat that run creates and expiring `WINDOW_S` after the run starts. So the
-tools' own gates stay the only gate, and the owner reopening that chat later finds everything
-asking again.
+An allowance is never a standing grant. The runner turns it into the SAME per-chat grant an
+approval card's "This chat" writes (`SqlSettingsStore.grant_cast`), keyed to the chat that run
+creates and expiring `WINDOW_S` after the run starts. So the tool's own gate stays the only
+gate, and that chat asks again once the window is up.
+
+The switched-off groups bind the run's own turn only. A later turn in that chat (a plan step,
+the owner typing) gets the chat's ordinary tools, and needs an owner step to exist at all.
+
+Typing on the owner's PC is deliberately not an allowance: its card also guards Windows-key
+shortcuts (Win+R, then Enter, is a command), and an unattended run that read the web could be
+steered into one.
 """
 
 from __future__ import annotations
@@ -26,6 +32,8 @@ WINDOW_S = 30 * 60
 # The groups the owner can switch off for a task. A tool in no group is always offered: it
 # is either harmless (time, maths, notes pads) or how jerv asks the owner something.
 TOOL_GROUPS: dict[str, frozenset[str]] = {
+    # Everything that brings outside text or media into the run, since that is what could
+    # steer a run that may cast without asking.
     "web": frozenset(
         {
             "web_search",
@@ -41,6 +49,10 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
             "portal_search",
             "weather",
             "research_report",
+            "save_file",
+            "analyze_stream",
+            "grab_frame",
+            "external_video",
         }
     ),
     "cast": frozenset({"cast_to_tv", "panel_notify"}),
@@ -83,7 +95,6 @@ _MAX_ID = 64
 @dataclass(frozen=True)
 class TaskAllowances:
     cast_tvs: tuple[str, ...] = ()
-    jcontrol_text: bool = False
     tools_off: tuple[str, ...] = ()
 
     def hidden_tools(self) -> frozenset[str]:
@@ -95,7 +106,6 @@ class TaskAllowances:
     def to_json(self) -> dict[str, Any]:
         return {
             "cast_tvs": list(self.cast_tvs),
-            "jcontrol_text": self.jcontrol_text,
             "tools_off": list(self.tools_off),
         }
 
@@ -109,7 +119,6 @@ def parse(raw: object) -> TaskAllowances:
         cast_tvs=tuple(
             dict.fromkeys(t for t in (tvs if isinstance(tvs, list) else []) if _is_id(t))
         )[:_MAX_TVS],
-        jcontrol_text=doc.get("jcontrol_text") is True,
         tools_off=tuple(
             dict.fromkeys(g for g in (off if isinstance(off, list) else []) if g in TOOL_GROUPS)
         ),
@@ -118,14 +127,12 @@ def parse(raw: object) -> TaskAllowances:
 
 def validate(raw: Mapping[str, Any]) -> TaskAllowances:
     """Read a document a client sent, refusing what `parse` would quietly drop."""
-    unknown = set(raw) - {"cast_tvs", "jcontrol_text", "tools_off"}
+    unknown = set(raw) - {"cast_tvs", "tools_off"}
     if unknown:
         raise ValueError(f"unknown allowance: {', '.join(sorted(unknown))}")
     tvs = raw.get("cast_tvs", [])
     if not isinstance(tvs, list) or not all(_is_id(t) for t in tvs) or len(tvs) > _MAX_TVS:
         raise ValueError("cast_tvs must be a list of TV ids")
-    if not isinstance(raw.get("jcontrol_text", False), bool):
-        raise ValueError("jcontrol_text must be true or false")
     off = raw.get("tools_off", [])
     if not isinstance(off, list) or any(g not in TOOL_GROUPS for g in off):
         raise ValueError("tools_off names an unknown tool group")

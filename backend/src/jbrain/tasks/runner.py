@@ -115,12 +115,8 @@ class RunGrants(Protocol):
     """The per-chat grants an approval card writes (`SqlSettingsStore`), which a task's
     allowances are turned into for the chat each run creates."""
 
-    async def grant_cast(
-        self, ctx: SessionContext, chat_id: str, tv_id: str, seconds: int | None = None
-    ) -> None: ...
-
-    async def grant_jcontrol_text(
-        self, ctx: SessionContext, chat_id: str, minutes: int | None
+    async def grant_casts(
+        self, ctx: SessionContext, chat_id: str, tv_ids: Sequence[str], seconds: int | None = None
     ) -> None: ...
 
 
@@ -331,7 +327,8 @@ class TaskRunner:
         an earlier task ran long) gets none: a morning routine that would cast at noon asks
         instead. The claim hands the runner the slot it claimed as `next_run_at`."""
         allow = task.allowances
-        if self._grants is None or not (allow.cast_tvs or allow.jcontrol_text):
+        # With casting switched off the tool is hidden, and a grant nothing can use is noise.
+        if self._grants is None or not allow.cast_tvs or "cast" in allow.tools_off:
             return
         slot = task.next_run_at
         late = slot is not None and (datetime.now(UTC) - slot).total_seconds() > WINDOW_S
@@ -339,10 +336,7 @@ class TaskRunner:
             log.info("task.grants_skipped_late", task_id=task.id)
             return
         try:
-            for tv_id in allow.cast_tvs:
-                await self._grants.grant_cast(owner_ctx, chat_id, tv_id, seconds=WINDOW_S)
-            if allow.jcontrol_text:
-                await self._grants.grant_jcontrol_text(owner_ctx, chat_id, WINDOW_S // 60)
+            await self._grants.grant_casts(owner_ctx, chat_id, allow.cast_tvs, seconds=WINDOW_S)
         except Exception:  # noqa: BLE001 — the run goes on; the tools just ask
             log.warning("task.grant_failed", task_id=task.id, exc_info=True)
 

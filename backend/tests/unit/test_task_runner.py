@@ -409,16 +409,12 @@ async def test_a_caller_cancel_wins_over_a_pending_stop() -> None:
 class FakeGrants:
     def __init__(self, boom: bool = False) -> None:
         self.cast: list[tuple[str, str, int | None]] = []
-        self.text: list[tuple[str, int | None]] = []
         self._boom = boom
 
-    async def grant_cast(self, ctx, chat_id, tv_id, seconds=None):  # type: ignore[no-untyped-def]
+    async def grant_casts(self, ctx, chat_id, tv_ids, seconds=None):  # type: ignore[no-untyped-def]
         if self._boom:
             raise RuntimeError("settings store down")
-        self.cast.append((chat_id, tv_id, seconds))
-
-    async def grant_jcontrol_text(self, ctx, chat_id, minutes):  # type: ignore[no-untyped-def]
-        self.text.append((chat_id, minutes))
+        self.cast.extend((chat_id, tv, seconds) for tv in tv_ids)
 
 
 class HiddenExecutor(FakeExecutor):
@@ -433,9 +429,7 @@ class HiddenExecutor(FakeExecutor):
 
 def _allowing(**over: object) -> TaskInfo:
     return _task(
-        allowances=TaskAllowances(
-            cast_tvs=("kitchen", "living"), jcontrol_text=True, tools_off=("radio",)
-        ),
+        allowances=TaskAllowances(cast_tvs=("kitchen", "living"), tools_off=("radio",)),
         **over,
     )
 
@@ -453,7 +447,6 @@ async def test_allowances_become_grants_on_the_runs_own_chat_for_the_window() ->
     )
     await runner.run(OWNER, _allowing(), trigger="manual")
     assert grants.cast == [("sess-1", "kitchen", WINDOW_S), ("sess-1", "living", WINDOW_S)]
-    assert grants.text == [("sess-1", WINDOW_S // 60)]
     assert executor.hidden == [TOOL_GROUPS["radio"]]
 
 
@@ -470,7 +463,7 @@ async def test_a_scheduled_run_that_starts_late_gets_no_grants() -> None:
     )
     late = datetime.now(UTC) - timedelta(seconds=WINDOW_S + 60)
     await runner.run(OWNER, _allowing(next_run_at=late), trigger="schedule")
-    assert grants.cast == [] and grants.text == []
+    assert grants.cast == []
     on_time = datetime.now(UTC) - timedelta(seconds=30)
     await runner.run(OWNER, _allowing(next_run_at=on_time), trigger="schedule")
     assert len(grants.cast) == 2
@@ -488,7 +481,7 @@ async def test_only_a_jerv_task_reads_its_allowances() -> None:
         grants=grants,
     )
     await runner.run(OWNER, _allowing(agent="teacher"), trigger="manual")
-    assert grants.cast == [] and grants.text == [] and executor.hidden == [frozenset()]
+    assert grants.cast == [] and executor.hidden == [frozenset()]
 
 
 @pytest.mark.asyncio
@@ -503,3 +496,19 @@ async def test_a_failed_grant_costs_a_card_not_the_run() -> None:
     )
     info = await runner.run(OWNER, _allowing(), trigger="manual")
     assert info.status == "done"
+
+
+@pytest.mark.asyncio
+async def test_with_casting_switched_off_no_cast_grant_is_written() -> None:
+    grants = FakeGrants()
+    runner = TaskRunner(
+        sessions=FakeSessions(),  # type: ignore[arg-type]
+        runlog=FakeRunlog(),  # type: ignore[arg-type]
+        transcript=FakeTranscript(),  # type: ignore[arg-type]
+        runs=FakeRuns(),  # type: ignore[arg-type]
+        executor=FakeExecutor(),
+        grants=grants,
+    )
+    task = _task(allowances=TaskAllowances(cast_tvs=("kitchen",), tools_off=("cast",)))
+    await runner.run(OWNER, task, trigger="manual")
+    assert grants.cast == []

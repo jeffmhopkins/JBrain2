@@ -12,7 +12,8 @@ so the owner asked to rethink the whole page.
   a sheet), **C** folding sections. **B is binding.**
 - `without-asking.html` — the first pass at the settings themselves: *Without asking*, *Always
   asks*, *If something still needs me*, and the tool groups. Shipped from it: casting to picked
-  TVs, the always-asks list and the tool groups. Not yet: past-chat search, appointments, PC
-  typing in the editor, and *If something still needs me*.
+  TVs, the always-asks list and the tool groups. Not yet: past-chat search, appointments and
+  *If something still needs me*. PC typing was dropped: its card also guards Windows-key
+  shortcuts, which a run that read the web could be steered into.
 
 Both pages use `tokens.css`, the app's tokens copied verbatim.

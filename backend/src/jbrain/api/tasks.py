@@ -20,6 +20,7 @@ from jbrain.api.deps import owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.auth.service import PrincipalInfo
 from jbrain.sdr.command import MAX_FAILURES, key_to_text, new_key
+from jbrain.tasks.allowances import TaskAllowances
 from jbrain.tasks.allowances import parse as parse_allowances
 from jbrain.tasks.allowances import validate as validate_allowances
 from jbrain.tasks.repo import (
@@ -438,6 +439,12 @@ async def reorder_tasks(request: Request, principal: OwnerDep, body: ReorderBody
     return [TaskOut.of(t, latest.get(t.id), running=_running(request, t.id)) for t in moved]
 
 
+def _allowances_for(body: TaskBody) -> TaskAllowances:
+    """Only jerv holds the tools these allow, so another agent's task stores none: switching
+    a task to the curator and back starts from nothing allowed, not from a forgotten grant."""
+    return parse_allowances(body.allowances) if body.agent == "jerv" else TaskAllowances()
+
+
 @router.post("/tasks", status_code=201)
 async def create_task(request: Request, principal: OwnerDep, body: TaskBody) -> TaskOut:
     # A command task gets its secret here, once, generated on the box. The owner reveals
@@ -465,7 +472,7 @@ async def create_task(request: Request, principal: OwnerDep, body: TaskBody) -> 
         command_from=body.command_from,
         command_until=body.command_until,
         command_once=body.command_once,
-        allowances=parse_allowances(body.allowances),
+        allowances=_allowances_for(body),
     )
     return TaskOut.of(created)
 
@@ -501,7 +508,9 @@ async def replace_task(
         command_until=body.command_until,
         command_once=body.command_once,
         **(
-            {"allowances": parse_allowances(body.allowances)} if body.allowances is not None else {}
+            {"allowances": _allowances_for(body)}
+            if body.allowances is not None or body.agent != "jerv"
+            else {}
         ),
         # An edit that turns an ordinary task INTO a command needs a key, and one that
         # already has a key keeps it — editing the window must not silently invalidate
