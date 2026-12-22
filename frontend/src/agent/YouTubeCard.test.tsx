@@ -28,7 +28,7 @@ describe("YouTube link cards", () => {
     const card = li.querySelector(".md-yt") as HTMLElement;
     expect(card).not.toBeNull();
     // The bare URL is a link too, short until tapped.
-    expect(li.querySelector("button.md-link-short")?.getAttribute("title")).toBe(
+    expect(li.querySelector(".md-link-short")?.getAttribute("title")).toBe(
       "https://www.youtube.com/watch?v=Ab3_-Ab3_-1",
     );
     expect(card.querySelector("img")?.getAttribute("src")).toBe(
@@ -113,6 +113,6 @@ describe("YouTube link cards", () => {
       </LinkHostContext.Provider>,
     );
     expect(container.querySelector(".md-yt")).toBeNull();
-    expect(container.querySelector("button.md-link-short")).not.toBeNull();
+    expect(container.querySelector(".md-link-short")).not.toBeNull();
   });
 });

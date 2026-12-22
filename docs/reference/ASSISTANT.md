@@ -1677,7 +1677,10 @@ address its host with `/…` when it goes deeper (`shortLink`, so a three-line a
 address (beside the label when there is one), and tapping that follows it (`ExtLink` in
 `agent/markdown.tsx`; owner 2026-12-22: "links need to be a shortened version first … Once
 clicked, they expand to their full version"). A web citation chip (`[^n]` with a web source)
-still opens on one tap, since its favicon and number already are the short form.
+still opens on one tap, since its favicon and number already are the short form. A bare
+URL takes no host chip on an untrusted surface, since its short form already is the host it
+goes to (port kept); the short form is a `span role="button"` so a long label wraps with its
+sentence and a link in a plan task's toggle head neither nests a button nor toggles the row.
 
 **The chat's YouTube link cards — a second bounded exception to #9.** A reply that links a
 YouTube video (`watch?v=`, `youtu.be/`, `/shorts/`, `/live/`, `/embed/`; bare or as a

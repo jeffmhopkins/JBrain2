@@ -22,8 +22,10 @@ import "katex/dist/katex.min.css";
 import {
   Fragment,
   type ReactNode,
+  type SyntheticEvent,
   createContext,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -610,7 +612,7 @@ function scanEntities(text: string, key: string, ctx: Ctx): ReactNode[] {
 export function shortLink(href: string): string {
   try {
     const u = new URL(href);
-    const host = u.hostname.replace(/^www\./, "");
+    const host = u.host.replace(/^www\./, "");
     const deep = u.pathname.length > 1 || u.search !== "" || u.hash !== "";
     return deep ? `${host}/…` : host;
   } catch {
@@ -621,24 +623,50 @@ export function shortLink(href: string): string {
 /** An outward link that takes two taps: the first shows where it really goes (the full
  * address, beside the label when it has one), the second follows it. A one-tap link sent the
  * owner off the chat on a stray touch while scrolling, and a raw address took three lines of
- * the reply; the short form fixes both, and the expanded form is the honest preview. */
+ * the reply; the short form fixes both, and the expanded form is the honest preview. A span
+ * rather than a `<button>`, so a long label wraps with its sentence and a link in a task
+ * title (itself inside a toggle button) is not a button nested in a button. */
 function ExtLink({ href, label }: { href: string; label?: string | undefined }): ReactNode {
   const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLAnchorElement>(null);
+  const wasOpened = useRef(false);
+  useEffect(() => {
+    // Keep a keyboard or screen-reader user's place: the short form they acted on is gone.
+    if (open && wasOpened.current) anchor.current?.focus();
+  }, [open]);
+  const expand = (e: SyntheticEvent): void => {
+    // Inside a toggle (a plan task's head), the tap is the link's, not the row's.
+    e.stopPropagation();
+    e.preventDefault();
+    wasOpened.current = true;
+    setOpen(true);
+  };
   if (!open) {
     return (
-      <button
-        type="button"
+      // biome-ignore lint/a11y/useSemanticElements: a <button> is inline-block, so a long label would not wrap with its sentence, and a link in a plan task's head would nest a button in a button
+      <span
+        role="button"
+        tabIndex={0}
         className="md-link md-link-short"
         title={href}
-        aria-expanded={false}
-        onClick={() => setOpen(true)}
+        onClick={expand}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") expand(e);
+        }}
       >
         {label ?? shortLink(href)}
-      </button>
+      </span>
     );
   }
   return (
-    <a className="md-link md-link-open" href={href} target="_blank" rel="noreferrer noopener">
+    <a
+      ref={anchor}
+      className="md-link md-link-open"
+      href={href}
+      target="_blank"
+      rel="noreferrer noopener"
+      onClick={(e) => e.stopPropagation()}
+    >
       {label !== undefined && <span className="md-link-label">{label}</span>}
       <span className="md-link-full">{href}</span>
     </a>
@@ -784,7 +812,8 @@ function inlineRun(text: string, key: string, ctx: Ctx): ReactNode[] {
     } else if (/^https?:\/\//.test(tok)) {
       const href = safeHref(tok);
       if (href) {
-        out.push(<ExtLink key={k} href={href} />, hostChip(ctx, href, tok, k));
+        // No host chip: the short form already is the host the URL really goes to.
+        out.push(<ExtLink key={k} href={href} />);
       } else {
         out.push(tok);
       }

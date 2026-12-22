@@ -16,7 +16,7 @@ describe("Markdown", () => {
 
   it("renders a safe link and drops an unsafe scheme to text", () => {
     const { container } = render(<Markdown text="see [docs](https://example.com)" />);
-    const short = container.querySelector("button.md-link-short") as HTMLButtonElement;
+    const short = container.querySelector(".md-link-short") as HTMLElement;
     expect(short.textContent).toBe("docs");
     expect(container.querySelector("a")).toBeNull();
     fireEvent.click(short);
@@ -36,7 +36,7 @@ describe("Markdown", () => {
     const { container } = render(
       <Markdown text="Coverage: https://www.space.com/news/live/spacex-starship-flight-16. Then (see https://x.com)." />,
     );
-    const shorts = container.querySelectorAll("button.md-link-short");
+    const shorts = container.querySelectorAll(".md-link-short");
     expect([...shorts].map((b) => b.textContent)).toEqual(["space.com/…", "x.com"]);
     expect(shorts[0]?.getAttribute("title")).toBe(
       "https://www.space.com/news/live/spacex-starship-flight-16",
@@ -46,21 +46,42 @@ describe("Markdown", () => {
     // The punctuation after each URL stays prose.
     expect(container.textContent).toContain("space.com/…. Then (see x.com).");
     expect(container.querySelector("time")).toBeNull();
-    fireEvent.click(shorts[0] as HTMLButtonElement);
+    fireEvent.click(shorts[0] as HTMLElement);
     const a = container.querySelector("a.md-link") as HTMLAnchorElement;
     expect(a.getAttribute("href")).toBe(
       "https://www.space.com/news/live/spacex-starship-flight-16",
     );
     expect(a.textContent).toBe("https://www.space.com/news/live/spacex-starship-flight-16");
     // Only the tapped one opens; the other stays short.
-    expect(container.querySelectorAll("button.md-link-short")).toHaveLength(1);
+    expect(container.querySelectorAll(".md-link-short")).toHaveLength(1);
+    // Focus moves onto the link that replaced the short form.
+    expect(document.activeElement).toBe(a);
+  });
+
+  it("opens a link inside a toggle without toggling it, and by keyboard", () => {
+    const toggle = vi.fn();
+    const { container } = render(
+      // biome-ignore lint/a11y/useKeyWithClickEvents: a stand-in for a plan task's head
+      <div onClick={toggle}>
+        <Markdown text="task: http://10.0.0.5:8080/x" />
+      </div>,
+    );
+    const short = container.querySelector(".md-link-short") as HTMLElement;
+    expect(short.textContent).toBe("10.0.0.5:8080/…");
+    expect(short.getAttribute("role")).toBe("button");
+    fireEvent.keyDown(short, { key: "Enter" });
+    expect(container.querySelector("a.md-link")?.getAttribute("href")).toBe(
+      "http://10.0.0.5:8080/x",
+    );
+    fireEvent.click(container.querySelector("a.md-link") as HTMLElement);
+    expect(toggle).not.toHaveBeenCalled();
   });
 
   it("keeps a citation or calc marker glued onto a bare URL", () => {
     const { container } = render(
       <Markdown text="See https://example.com/page[^1] and https://example.com.[^2] then (https://x.com)[^3]." />,
     );
-    const titles = [...container.querySelectorAll("button.md-link-short")].map((b) =>
+    const titles = [...container.querySelectorAll(".md-link-short")].map((b) =>
       b.getAttribute("title"),
     );
     expect(titles).toEqual(["https://example.com/page", "https://example.com", "https://x.com"]);
@@ -73,7 +94,9 @@ describe("Markdown", () => {
         <Markdown text="go https://my-box@evil.example/x" />
       </LinkHostContext.Provider>,
     );
-    expect(container.querySelector(".md-link-host")?.textContent).toBe("evil.example");
+    // The short form is the real host, so it needs no chip beside it.
+    expect(container.querySelector(".md-link-short")?.textContent).toBe("evil.example/…");
+    expect(container.querySelector(".md-link-host")).toBeNull();
   });
 
   it("never links a non-web scheme, whatever its case or padding", () => {
@@ -270,7 +293,7 @@ describe("Markdown", () => {
     const { container } = render(
       <Markdown text="contact page: 【https://www.coghillfarm.com/contact】 for details." />,
     );
-    const short = container.querySelector("button.md-link-short") as HTMLButtonElement;
+    const short = container.querySelector(".md-link-short") as HTMLElement;
     expect(short.textContent).toBe("coghillfarm.com/…");
     fireEvent.click(short);
     expect(container.querySelector("a.md-link")?.getAttribute("href")).toBe(
