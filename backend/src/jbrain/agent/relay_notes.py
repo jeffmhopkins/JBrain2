@@ -15,19 +15,22 @@ from typing import Any
 # note's data sits under, could pass for another chat's message, which jerv is told to act on;
 # so only the loop's own fold may write it.
 HEADER = "[System event, not the owner's words"
-_HEADER_RE = re.compile(r"\[?\W*system\W+event\W+not\W+the\W+owner\W*s\W+words", re.I)
-_SOURCE_RE = re.compile(r"source\W*another\W*chat", re.I)
+_HEADER_RE = re.compile(
+    r"\[?[\W_]*system[\W_]+event[\W_]+not[\W_]+the[\W_]+owner[\W_]*s[\W_]+words", re.I
+)
+# The attribute form only: prose such as "open source, another chat app" is left alone.
+_SOURCE_RE = re.compile(r"source\s*=\s*[\"']?\s*another[\W_]*chat", re.I)
 _INVISIBLE_RE = re.compile("[\u200b-\u200f\u2060-\u2064\ufeff\u00ad]")
 
 
 def defang_relay_header(text: str) -> str:
-    """Untrusted text that quotes a relay note's header or its feed source, made inert."""
-    low = text.lower()
-    if "another" not in low and "system" not in low and not _INVISIBLE_RE.search(text):
-        return text
+    """Untrusted text that quotes a relay note's header or its feed source, made inert. Text
+    that spells neither is returned as it was, invisible joiners and all (Persian, emoji)."""
     bare = _INVISIBLE_RE.sub("", text)
+    if not _HEADER_RE.search(bare) and not _SOURCE_RE.search(bare):
+        return text
     bare = _HEADER_RE.sub("(quoted relay header removed)", bare)
-    return _SOURCE_RE.sub("source (quoted)", bare)
+    return _SOURCE_RE.sub("source=(quoted)", bare)
 
 
 @dataclass(frozen=True)

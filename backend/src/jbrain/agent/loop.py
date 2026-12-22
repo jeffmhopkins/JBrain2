@@ -109,6 +109,12 @@ from jbrain.llm.slot_roles import (
 
 log = structlog.get_logger()
 
+
+def _inert(text: str) -> str:
+    """Untrusted text with the owner-note and relay-note headers it might forge made inert."""
+    return defang_relay_header(defang_owner_marker(text))
+
+
 _SYSTEM = load_prompt(Path(__file__).parent / "prompts" / "system.prompt")
 SYSTEM_PROMPT: str = _SYSTEM.render()
 SYSTEM_VERSION: str = _SYSTEM.version
@@ -2208,14 +2214,14 @@ class AgentLoop:
                 if cut_short:
                     # Woken before every helper was done: jerv reads what woke it, below.
                     content = (
-                        (defang_owner_marker(crew.describe(got)) + "\n\n" if got else "")
+                        (_inert(crew.describe(got)) + "\n\n" if got else "")
                         + "(You had started answering, but stopped to wait for your helpers. "
                         "A helper asked you something or the owner sent you a message, below: "
                         "act on it, and the rest of the helpers' results come once they finish.)"
                     )
                 else:
                     content = (
-                        defang_owner_marker(crew.describe(got))
+                        _inert(crew.describe(got))
                         + "\n\n(You had started answering before these arrived: continue from"
                         " where you stopped, without restating it.)"
                     )
@@ -2233,7 +2239,7 @@ class AgentLoop:
                 # model-only suffix, so a reopened chat replays what jerv read. Another round
                 # always follows this one, so a note taken here does reach jerv.
                 join_suffix = ""
-                news = defang_owner_marker(crew.news())
+                news = _inert(crew.news())
                 if news:
                     join_suffix += _note_text(news)
                 taken = owner_notes.take() if owner_notes is not None else []
@@ -2427,7 +2433,7 @@ class AgentLoop:
                 # polling. Recorded as that result's model-only suffix, so a reopened chat
                 # replays what jerv actually read.
                 # Helper-written, so it must not be able to pose as the owner's note either.
-                news = defang_owner_marker(crew.news())
+                news = _inert(crew.news())
                 if news:
                     last = results[-1].tool_call_id
                     results[-1] = _with_note(results[-1], news)
@@ -3011,7 +3017,7 @@ class AgentLoop:
         # A page or file can carry the owner-note header word for word. Defanged here, so the
         # model, the step's summary and every replay read the same inert text, and only the
         # loop's own fold (`note_block`) speaks for the owner.
-        content = defang_relay_header(defang_owner_marker(d.result.content))
+        content = _inert(d.result.content)
         if content == d.result.content:
             return d
         return replace(d, result=replace(d.result, content=content))
