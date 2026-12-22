@@ -14,12 +14,12 @@ from typing import Any
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from jbrain.api import growbot_llm
-from jbrain.llm import engine, gpu_guard, local_catalog, openai_slot_fit, prefill
+from jbrain.llm import engine, gpu_guard, gufo_cache, local_catalog, openai_slot_fit, prefill
 from jbrain.llm.kv_pool_guard import KvPoolGuard
 from jbrain.llm.residency import ResidencyError
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, GROWBOT_ROLE
@@ -242,6 +242,52 @@ def test_only_chat_fields_reach_the_engine(tmp_path: Path) -> None:
     assert TestClient(app).post(_COMPLETIONS, json=_chat(**extra), headers=auth).status_code == 200
     sent = gw.sent[0]["json"]
     assert set(sent) == {"model", "messages", "temperature", "stop", "max_tokens"}
+
+
+def test_his_live_turns_keep_a_checkpoint_on_gufo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Owner, 2026-12-22: his conversation counts as one of the owner's chats. The lane says so
+    itself: the page's body never does, and a replay of a logged turn never takes the room."""
+    monkeypatch.setattr(gufo_cache, "_replied", {})
+    gufo = local_catalog.GUFO_QWEN4_ID
+    usage = b'data: {"choices":[],"timings":{"prompt_n":100,"cache_n":25000}}\n\n'
+    app, auth, gw = _app(tmp_path, models=(gufo,), gateway=_Gateway(chunks=(usage,)), active="gufo")
+    c = TestClient(app)
+    who = {**auth, "x-growbot-persona": "11111111-1111-1111-1111-111111111111"}
+    body = _chat(stream=True, cache_ram=False, cache_persist=True)
+    ahead = {**body, "messages": [{"role": "user", "content": t} for t in ("state", ".")]}
+    seal = {
+        **body,
+        "messages": [{"role": "assistant", "content": "hi"}, {"role": "user", "content": "."}],
+    }
+    warm = {**who, "x-growbot-warm": "1"}
+    # His own remark and the seal after it leave the owner's chat first.
+    gufo_cache.owner_replied("a")
+    for sent, headers in ((body, who), (seal, warm)):
+        assert c.post(_COMPLETIONS, json=sent, headers=headers).status_code == 200
+        assert list(gufo_cache._replied)[-1] == "chat:a"
+    c.post(_COMPLETIONS, json=body, headers={**who, "x-growbot-dream": "1"})
+    assert gw.sent[-1]["json"]["cache_ram"] is False
+    # Somebody talking to him puts him first.
+    c.post(_COMPLETIONS, json=ahead, headers=warm)
+    assert list(gufo_cache._replied)[0] == "chat:a"
+    gw.sent.clear()
+    gufo_cache._replied.pop("chat:a")
+    for sent, headers in ((ahead, warm), (body, who)):
+        assert c.post(_COMPLETIONS, json=sent, headers=headers).status_code == 200
+    assert [(s["json"]["cache_ram"], s["json"]["cache_persist"]) for s in gw.sent] == [
+        (True, False),
+        (True, False),
+    ]
+    assert list(gufo_cache._replied.values()) == [25_100]
+
+    async def replay(request: Request) -> Response:
+        return await growbot_llm.serve_turn(request, dict(body), replay=True)
+
+    app.add_api_route("/replayed", replay, methods=["POST"], response_model=None)
+    c.post("/replayed")
+    assert gw.sent[-1]["json"]["cache_ram"] is False
 
 
 @pytest.mark.parametrize(

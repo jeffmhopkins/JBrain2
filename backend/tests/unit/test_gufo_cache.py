@@ -215,6 +215,24 @@ def test_the_replies_remembered_are_bounded() -> None:
     assert "chat:0" not in gufo_cache._replied
 
 
+@pytest.mark.usefixtures("_fresh_replies")
+def test_the_creatures_conversation_counts_as_a_chat_once_spoken_to() -> None:
+    """Owner, 2026-12-22: "Yes, treat Dave as my chat". Talking to it is the reply; a beat of
+    its own never pushes ahead of the chat the owner is in."""
+    assert not gufo_cache.keeps_creature(GUFO, "p")
+    gufo_cache.owner_replied("a")
+    _size("a", 720_000)
+    gufo_cache.creature_turn("p", spoken=False)
+    gufo_cache.note_creature_size("p", 60_000)
+    assert _keeps("a") and not gufo_cache.keeps_creature(GUFO, "p")
+    gufo_cache.creature_turn("p", spoken=True)
+    assert gufo_cache.keeps_creature(GUFO, "p") and not _keeps("a")
+    gufo_cache.creature_turn("p", spoken=False)
+    assert gufo_cache._replied == {"chat:a": 720_000, "creature:p": 60_000}
+    pinned = next(m for m in local_catalog.CATALOG if m.pins_slots and m.kv_pool is not None)
+    assert not gufo_cache.keeps_creature(pinned.served_model, "p")
+
+
 def test_a_relayed_client_cannot_ask_for_the_ram_cache() -> None:
     payload: dict[str, Any] = {"model": GUFO, "cache_ram": True}
     strip_client_overrides(payload)

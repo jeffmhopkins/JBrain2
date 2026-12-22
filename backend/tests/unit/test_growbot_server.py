@@ -110,6 +110,7 @@ class _Fake(BaseHTTPRequestHandler):
                 "persona": self.headers.get("X-Growbot-Persona", ""),
                 "robot": self.headers.get("X-Growbot-Robot", ""),
                 "warm": self.headers.get("X-Growbot-Warm", ""),
+                "dream": self.headers.get("X-Growbot-Dream", ""),
             }
         )
 
@@ -3943,6 +3944,7 @@ def test_a_dream_handed_over_is_made_later_and_handed_back_once(
     _until(lambda: len(_dream_calls()) == 1)
     call = _dream_calls()[0]
     assert call["auth"] == f"Bearer {_TOKEN}" and call["persona"] == _PERSONA
+    assert call["dream"] == "1"  # so it is not taken for his conversation
     # Only the engine's fields, on the box's own model, as any of the page's calls.
     assert json.loads(call["body"]) == {
         "model": "qwen3-vl-30b",
