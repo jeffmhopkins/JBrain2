@@ -56,6 +56,9 @@ CHARS_PER_TOKEN = 4
 # What a replayed tool picture is counted as, in tokens: a 1024x576 generated image reads as
 # ~600 on Qwen-VL's grid and a 2000 px still ~2,500, under the 4,096 the slot charges at most.
 PICTURE_TOKENS = 2048
+# The least one reads as (a 1024x576 is ~600): the gap up to the router's fixed charge is what
+# the engine's own count may leave out of what the router will book.
+PICTURE_LEAST_TOKENS = 512
 # The owner's budget for replayed results (2026-10-06), and the level a move brings them back to.
 # On the exact path it bounds everything replayed beyond the prose: thinking and each turn's own
 # blocks count against it too, so the chat's growth stays inside the same ceiling.
@@ -418,12 +421,13 @@ def _whole_prompt(
     # The router books each picture and frame pair at its ceiling, not at what it reads as, and
     # refuses a prompt past the window before sending it. A refused turn stores nothing that
     # would compact the chat, so the chat compacts here first.
-    booked = sum(_pictures(t) for t in kept) * (IMAGE_TOKENS_CHARGE - PICTURE_TOKENS)
+    unbooked = IMAGE_TOKENS_CHARGE - PICTURE_LEAST_TOKENS
+    booked = sum(_pictures(t) for t in kept) * unbooked
     room = window - OUTPUT_ROOM_TOKENS
     crowded = booked > 0 and size + booked > room
     if size < levels.force and not crowded and not compact_now and not _ended_full(turns):
         return floor
-    if compact_now and size <= levels.keep and not _ended_full(turns):
+    if compact_now and size <= levels.keep and not crowded and not _ended_full(turns):
         # Already as small as a compaction would leave it: moving now buys a re-read for nothing.
         return floor
     protected = _protected(kept)
@@ -431,9 +435,10 @@ def _whole_prompt(
         if turn.seq >= protected and size + booked <= room:
             break
         size -= _turn_chars(turn, exact=True) / ratio
-        booked -= _pictures(turn) * (IMAGE_TOKENS_CHARGE - PICTURE_TOKENS)
+        booked -= _pictures(turn) * unbooked
         floor = turn.seq + 1
-        if size <= levels.keep and size + booked <= room:
+        # Half the window, not just under it: a crowded chat would compact again next turn.
+        if size <= levels.keep and size + booked <= window * KEEP_FRACTION:
             break
     return floor
 

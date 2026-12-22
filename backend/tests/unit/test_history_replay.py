@@ -749,3 +749,33 @@ def test_a_clip_the_last_call_never_read_is_added_to_the_size() -> None:
     read = hr.prompt_tokens(_watched(1, used=100_000, seconds=39.0), 0)[0]
     unread = hr.prompt_tokens(_watched(1, used=100_000, seconds=39.0, final=False), 0)[0]
     assert unread - read > 20 * hr.PICTURE_TOKENS * 0.8
+
+
+def test_a_chat_crowded_by_small_pictures_settles_after_one_compaction() -> None:
+    # Each picture reads as 600 tokens and is booked at 4,096, two a turn: the chat must compact
+    # before the router's booking passes the window, then not again on every turn after.
+    window, floor, moves = 262_144, 0, []
+    turns: list[TurnRecord] = []
+    for i in range(60):
+        kept = [t for t in turns if t.role == "assistant" and t.seq >= floor]
+        call, seq = f"c{i}", 1 + 2 * i
+        shown = [{"media_type": "image/png", "sha": f"{call}{k}"} for k in "ab"]
+        wire = {
+            "v": 1,
+            "rounds": [_round("", "", (call, "{}"))],
+            "final": {"text": "a", "reasoning": "", "model": "m"},
+            "images": {call: shown},
+            "usage": {"input": 60_000 + 1_000 * i + 1_200 * (len(kept) + 1), "output": 0},
+        }
+        step = {**_step(call), "summary": "x" * 4_000}
+        turns += [
+            TurnRecord(role="user", content="q", seq=seq),
+            TurnRecord(role="assistant", content="a", tools=[step], seq=seq + 1, wire=wire),
+        ]
+        moved = hr.advance_floor(turns, floor, exact=True, context_window=window)
+        if moved != floor:
+            floor = moved
+            moves.append(i)
+        live = sum(t.role == "assistant" and t.seq >= floor for t in turns)
+        assert 60_000 + 1_000 * i + live * 2 * 4_096 < window
+    assert moves and all(b - a >= 5 for a, b in zip(moves, moves[1:], strict=False))

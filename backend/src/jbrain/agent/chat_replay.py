@@ -47,21 +47,21 @@ MAX_REPLAYED_MEDIA_BYTES = 72 * 1024 * 1024
 
 async def tool_media(blobs: BlobStore, digests: Sequence[str]) -> dict[str, str]:
     """The stored tool pictures and clips an exact replay shows again, base64 by digest, from
-    `digests` newest first. One that cannot be read, or that `MAX_REPLAYED_MEDIA_BYTES` has no
-    room for, is left out, and its result replays without its media."""
-    room = MAX_REPLAYED_MEDIA_BYTES
+    `digests` newest first. One that cannot be read is left out, and its result replays without
+    its media. Past `MAX_REPLAYED_MEDIA_BYTES` the oldest go in halves (`chunked_cut`): dropped
+    one at a time, every new picture would move the cut and cost another full re-read."""
     out: dict[str, str] = {}
-    for sha in digests:
+    sizes: list[int] = []
+    for sha in reversed(digests):
         try:
             data = await blobs.get(sha)
         except Exception:  # noqa: BLE001 - missing media costs one re-read, not the turn
             log.warning("agent.tool_media_unread", sha=sha, exc_info=True)
             continue
-        room -= len(data)
-        if room < 0:
-            log.warning("agent.tool_media_over_budget", kept=len(out), of=len(digests))
-            break
         out[sha] = base64.b64encode(data).decode()
+        sizes.append(len(data))
+    for sha in list(out)[: chunked_cut(sizes, MAX_REPLAYED_MEDIA_BYTES, chunks=2)]:
+        del out[sha]
     return out
 
 

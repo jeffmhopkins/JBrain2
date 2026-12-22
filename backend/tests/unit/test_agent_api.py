@@ -5608,16 +5608,20 @@ async def test_a_tool_picture_that_cannot_be_read_replays_without_failing_the_tu
     assert found == {"a" * 64: "a2VwdA=="}
 
 
-async def test_replayed_media_stays_under_the_engines_request_size_newest_first(
+async def test_replayed_media_stays_under_the_engines_request_size_in_steps(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from jbrain.agent import chat_replay
 
     monkeypatch.setattr(chat_replay, "MAX_REPLAYED_MEDIA_BYTES", 8)
     blobs = FakeChatBlobs()
-    blobs.data |= {"new": b"12345", "old": b"67890"}
-    found = await chat_replay.tool_media(blobs, ["new", "old"])  # type: ignore[arg-type]
-    assert list(found) == ["new"]
+    blobs.data |= {k: b"12" for k in "abcdefg"}
+    # The oldest go in halves, so the cut stays put while the chat grows by the other half.
+    kept = [
+        "".join(await chat_replay.tool_media(blobs, list(reversed("abcdefg"[:n]))))  # type: ignore[arg-type]
+        for n in range(4, 8)
+    ]
+    assert kept == ["abcd", "cde", "cdef", "efg"]
 
 
 async def test_presence_and_the_disk_conversation_cache_never_meet() -> None:
