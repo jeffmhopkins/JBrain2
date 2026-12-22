@@ -42,6 +42,8 @@ from jbrain.agent import chat_replay, desktoptools, history_replay, jcontroltool
 from jbrain.agent.agents import agent_for
 from jbrain.agent.attachments import attachment_scopes
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
+from jbrain.agent.chat_search_asks import ChatSearchAsks
+from jbrain.agent.chat_search_pass import mentions_past_chats
 from jbrain.agent.clock import now_block
 from jbrain.agent.contracts import HistoryCompactedEvent
 from jbrain.agent.history_replay import transcript_sites
@@ -212,12 +214,24 @@ class InChatSteps:
             # Before the prompt is built, which may compact the chat: a step that then kept
             # its brief would have compacted it for nothing (`_names_on_request_tool`).
             turns = await self.transcript.load(owner_ctx, sid)
-            if _names_on_request_tool([t.content for t in turns if t.role == "user"]):
+            if await self._offers_on_request(
+                owner_ctx, sid, [t.content for t in turns if t.role == "user"]
+            ):
                 return False
         except Exception:  # noqa: BLE001 - unsure keeps the brief, which always works
             log.warning("plan.in_chat_unresolved", session_id=sid, exc_info=True)
             return False
         return True
+
+    async def _offers_on_request(
+        self, owner_ctx: SessionContext, sid: str, owner_texts: list[str]
+    ) -> bool:
+        """`_names_on_request_tool`, or a chat allowed to search past chats, which /chat offers
+        the search whatever its messages say."""
+        return _names_on_request_tool(owner_texts) or await self._may_search_chats(owner_ctx, sid)
+
+    async def _may_search_chats(self, owner_ctx: SessionContext, sid: str) -> bool:
+        return await ChatSearchAsks(self.maker).grant(owner_ctx, sid) is not None
 
     async def _chat_ran_on(
         self, owner_ctx: SessionContext, sid: str, provider: str, model: str, effort: str | None
@@ -259,6 +273,7 @@ class InChatSteps:
         try:
             window = await self.router.context_window("agent.turn", slot_role=SlotRole.SCHEDULED)
             can_see_images = await self.router.supports_vision("agent.turn")
+            can_see_video = can_see_images and await self.router.supports_video("agent.turn")
             override = None
             if self.settings_store is not None:
                 with contextlib.suppress(Exception):
@@ -274,13 +289,16 @@ class InChatSteps:
                 pending_chars=sum(len(m.text) for m in own),
                 override=override,
                 can_see_images=can_see_images,
+                can_see_video=can_see_video,
             )
             if replay is None:
                 return None
             entries, compacted = replay
             # `applies` checked the stored words; the replay's spelling of them is what /chat
             # reads.
-            if _names_on_request_tool([e.text for e in entries if e.role == "user"]):
+            if await self._offers_on_request(
+                owner_ctx, sid, [e.text for e in entries if e.role == "user"]
+            ):
                 return None
             anchored = await self._carried(owner_ctx, sid, entries, window, can_see_images)
         except Exception:  # noqa: BLE001 - the brief always works
@@ -835,14 +853,15 @@ def _clip(text: str, limit: int) -> str:
 
 
 def _names_on_request_tool(owner_texts: list[str]) -> bool:
-    """Whether the owner named JStream, JControl or Jerv's desktop in this chat, which /chat
-    then offers. A step keeps its brief there: its tools would not be the chat's, and an
+    """Whether the owner named JStream, JControl, Jerv's desktop or his past chats in this chat,
+    which /chat then offers. A step keeps its brief there: its tools would not be the chat's, and an
     unattended step must never be offered them (JStream's confirm waits for a later turn,
     which a step would be)."""
     return (
         bool(jstreamtools.reveal_for(owner_texts))
         or jcontroltools.mentions_jcontrol(owner_texts)
         or desktoptools.mentions_desktop(owner_texts)
+        or mentions_past_chats(owner_texts)
     )
 
 

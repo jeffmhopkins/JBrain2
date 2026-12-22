@@ -611,6 +611,14 @@ export interface AgentSession {
   plan_status?: string | null;
   /** A live public share link points at this chat — the Chats row shows a link glyph. */
   shared?: boolean;
+  /** Whether later chats may search this one, and whether they ever could: the switch and the
+   * barred mark show only where `search_eligible` (docs/archive/CHAT_SEARCH_PLAN.md). */
+  searchable?: boolean;
+  search_eligible?: boolean;
+  /** Whether jerv may ask here to search past chats, and whether an Allow for rest of
+   * conversation is on. */
+  can_search_chats?: boolean;
+  past_chats_allowed?: boolean;
   /** Reminders still to run in this chat and the soonest one's time (list view only): the
    *  Chats row's and the top bar's timer chip. */
   reminder_count?: number;
@@ -630,6 +638,27 @@ export interface SessionCreate {
   title?: string;
   /** The selected agent persona; omitted defaults to curator on the server. */
   agent?: string;
+  /** Whether later chats may search this one; omitted is yes. */
+  searchable?: boolean;
+}
+
+export type PastChatAnswer = "once" | "chat" | "no";
+
+/** One time jerv asked to search past chats, and where it stands. */
+export interface PastChatAsk {
+  id: string;
+  session_id: string;
+  words: string;
+  answer: PastChatAnswer | null;
+  state:
+    | "waiting"
+    | "replaced"
+    | "ready"
+    | "lapsed"
+    | "running"
+    | "done"
+    | "unfinished"
+    | "stopped";
 }
 
 export interface ChatMessage {
@@ -699,6 +728,9 @@ export interface ChatRequest {
    * (a full analyze_stream analysis): `message` is the server-authored summary + transcript,
    * framed as a data report so jerv acknowledges the finished work and can quote it. */
   deferred_outcome?: boolean;
+  /** This turn is the reply the owner's answer to a past-chats ask starts. The server writes what
+   * jerv is told from the stored answer; `message` is ignored. */
+  chat_search_ask?: string;
   /** The owner pressed Compact now: this turn trims the chat to its keep level first. */
   compact?: boolean;
   /** A Coder chat's Plan/Build toggle: OpenCode's no-edit plan agent, or its build agent.

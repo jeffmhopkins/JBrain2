@@ -193,13 +193,10 @@ class ToolResult:
     is_error: bool = False
     # Pictures the tool returned for the model to look at itself (a JControl screenshot),
     # sent only to a vision route. A later turn's exact replay shows them again
-    # (`TranscriptAccumulator`), unless they are for this turn only.
+    # (`TranscriptAccumulator`).
     images: Sequence[LlmImage] = ()
-    # The pictures are for this turn's later steps only: a later turn's replay shows the
-    # result without them, as it does a clip, and re-reads the chat from that result on.
-    images_this_turn_only: bool = False
     # A clip the tool returned for the model to watch (`watch_video`), sent only to a route
-    # that takes video natively; never kept for a later turn.
+    # that takes video natively, and replayed like the pictures.
     videos: Sequence[LlmVideo] = ()
 
 
@@ -320,12 +317,24 @@ class ToolCallChunk:
     text: str
 
 
+@dataclass(frozen=True)
+class PromptProgress:
+    """How far the engine has got through THIS call's prompt, in tokens, sent before its first
+    word. `processed` counts the `cached` ones, so a full cache hit reads processed == total.
+    Only an engine that says so in the call's own stream sends it (Gufo); the router takes it
+    for its narration and passes none on, so no consumer of a turn sees one."""
+
+    total: int
+    cached: int
+    processed: int
+
+
 # A streamed turn is a sequence of incremental TextChunks (and, for a reasoning
 # model, ReasoningChunks, and for a tool round ToolCallChunks) followed by exactly
 # one final LlmTurn. The chunks are display and accounting only: tool calls are
 # parsed whole and carried on the closing turn alongside the full text, reasoning,
 # stop reason, and usage.
-StreamPart = TextChunk | ReasoningChunk | ToolCallChunk | LlmTurn
+StreamPart = TextChunk | ReasoningChunk | ToolCallChunk | PromptProgress | LlmTurn
 
 
 class LlmClient(Protocol):

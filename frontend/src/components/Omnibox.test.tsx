@@ -3,7 +3,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import type { SegState } from "../notes/modes";
-import { Omnibox } from "./Omnibox";
+import { Omnibox, prefillProgress } from "./Omnibox";
 
 interface HarnessProps {
   onSend?: ReturnType<typeof vi.fn>;
@@ -480,6 +480,86 @@ describe("Omnibox", () => {
     // ~76% → the mid register, not yet high.
     expect(document.querySelector(".ctx-meter.ctx-mid")).toBeInTheDocument();
     expect(document.querySelector(".ctx-meter.ctx-high")).not.toBeInTheDocument();
+  });
+
+  it("turns the meter into the chat's prompt read while the box reads it", () => {
+    const box = (prefill: Parameters<typeof Omnibox>[0]["prefill"]) => (
+      <Omnibox
+        seg={{ row: "main", mode: "fullbrain" }}
+        onSegChange={vi.fn()}
+        onSend={vi.fn()}
+        onConversation={vi.fn()}
+        onOpenLauncher={vi.fn()}
+        contextUsage={{ used: 489_472, base: 300_000, window: 1_048_576 }}
+        prefill={prefill}
+      />
+    );
+    const read = {
+      model: "qwen4",
+      at_ms: 0,
+      percent: 0.9,
+      kind: "prefill" as const,
+      prompt_tokens: 489_472,
+      cached_tokens: 317_440,
+      read_tokens: 317_440 + 60_416,
+    };
+    const { rerender } = render(box(read));
+    // Counts of the new part only (binary k on a 1M window), and no "Reading" word.
+    expect(document.querySelector(".ctx-meter.ctx-prefill")).toBeInTheDocument();
+    expect(screen.getByText("59k/168k · 35%")).toBeInTheDocument();
+    expect(screen.queryByText(/Reading/)).not.toBeInTheDocument();
+    expect(document.querySelector<HTMLElement>(".ctx-fill-read")?.style.width).toBe("35%");
+
+    // The Pooled engine has no counts: the box's own fraction, alone.
+    rerender(box({ ...read, prompt_tokens: null, cached_tokens: null, read_tokens: null }));
+    expect(screen.getByText("90%")).toBeInTheDocument();
+
+    // A model load is not this chat's read: the plain meter stays.
+    rerender(box({ ...read, kind: "model_load" }));
+    expect(document.querySelector(".ctx-prefill")).not.toBeInTheDocument();
+    expect(screen.getByText("478k/1M · 47%")).toBeInTheDocument();
+
+    // The read ends (first token): back to the window's fill.
+    rerender(box(null));
+    expect(document.querySelector(".ctx-prefill")).not.toBeInTheDocument();
+  });
+
+  it("reads a prefill's progress from its counts, else its fraction", () => {
+    const base = { model: "m", at_ms: 0, kind: "prefill" as const };
+    expect(
+      prefillProgress({
+        ...base,
+        percent: 0.99,
+        prompt_tokens: 1000,
+        cached_tokens: 800,
+        read_tokens: 850,
+      }),
+    ).toEqual({ frac: 0.25, read: 50, total: 200 });
+    // Nothing new to read (all cached) falls back to the fraction, clamped.
+    expect(
+      prefillProgress({
+        ...base,
+        percent: 1.4,
+        prompt_tokens: 800,
+        cached_tokens: 800,
+        read_tokens: 800,
+      }),
+    ).toEqual({ frac: 1, read: null, total: null });
+    // A count past the prompt is held to it.
+    expect(
+      prefillProgress({
+        ...base,
+        percent: null,
+        prompt_tokens: 1000,
+        cached_tokens: 0,
+        read_tokens: 2000,
+      }),
+    ).toEqual({ frac: 1, read: 1000, total: 1000 });
+    expect(prefillProgress({ ...base, percent: null })).toEqual({
+      frac: null,
+      read: null,
+      total: null,
+    });
   });
 
   it("allows a files-only conversational send (caption optional)", () => {

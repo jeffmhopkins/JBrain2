@@ -135,7 +135,9 @@ _PHASE = {
 
 # How long `wait_subagents` waits when the model names no timeout, and the most it may.
 WAIT_DEFAULT_S = 60.0
-WAIT_MAX_S = 300.0
+# Long enough to see a builder's whole run through: the wait still ends at once when a
+# helper asks something or the owner writes.
+WAIT_MAX_S = 1800.0
 # How long `stop_helper` gives a stopped run to hand back its partial work.
 STOP_SETTLE_S = 10.0
 

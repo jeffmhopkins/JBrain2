@@ -11,6 +11,7 @@ three minutes ago is the explanation for the last three minutes of trace.
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 import pytest
 from sqlalchemy import text
@@ -257,6 +258,26 @@ async def test_in_flight_prefers_the_newer_of_two_open_rows(wired: async_session
     assert live["subject"] == "gpt-oss-120b"
 
 
+async def test_in_flight_carries_every_open_prefill_with_its_token_counts(
+    wired: async_sessionmaker,
+) -> None:
+    """A helper that starts reading after the chat that sent it holds the newest row; the
+    chat's own has to come along, or its line goes blank while it is still being read."""
+    owner = await _owner(wired)
+    async with (
+        box_events.lazy_span(box_events.PREFILL, "qwen4", ref="chat:one") as (chat, _),
+        box_events.lazy_span(box_events.PREFILL, "qwen4", ref="chat:helper") as (helper, _),
+    ):
+        await chat(0.5, 3000.0, box_events.PromptTokens(total=100, cached=60, read=80))
+        await helper(0.1, None)
+        now = await box_events.in_flight(wired, owner)
+        assert now is not None
+        assert (now["ref"], now["prompt_tokens"]) == ("chat:helper", None)
+        (own,) = cast("list[dict[str, object]]", now["others"])
+        assert own["ref"] == "chat:one"
+        assert (own["prompt_tokens"], own["cached_tokens"], own["read_tokens"]) == (100, 60, 80)
+
+
 async def test_prune_drops_rows_past_retention(wired: async_sessionmaker) -> None:
     owner = await _owner(wired)
     old = datetime.now(tz=UTC) - box_events.RETENTION - timedelta(hours=1)
@@ -370,6 +391,22 @@ async def test_a_fraction_never_goes_backwards_within_one_span(
         moved = await box_events.in_flight(wired, owner)
         assert moved is not None
         assert moved["progress"] == pytest.approx(0.9)
+
+
+async def test_a_prefill_read_again_keeps_the_count_its_bar_shows(
+    wired: async_sessionmaker,
+) -> None:
+    """A stream cut before its first word is re-issued on the same row and reads from the
+    start: the count must hold where the clamped fraction does, or 80% sits beside 5 tokens."""
+    owner = await _owner(wired)
+
+    async with box_events.lazy_span(box_events.PREFILL, "qwen4") as (publish, _):
+        await publish(0.8, 100.0, box_events.PromptTokens(total=100, cached=0, read=80))
+        await publish(0.05, 100.0, box_events.PromptTokens(total=100, cached=0, read=5))
+        held = await box_events.in_flight(wired, owner)
+        assert held is not None
+        assert held["progress"] == pytest.approx(0.8)
+        assert held["read_tokens"] == 80
 
 
 async def test_a_settled_load_reports_no_progress(wired: async_sessionmaker) -> None:

@@ -249,6 +249,65 @@ describe("ImageScreen", () => {
     // The lightbox shows the kind badge + meta and the use-as-source action.
     await waitFor(() => expect(screen.getByText(/seed 12009654/)).toBeInTheDocument());
   });
+
+  it("gallery tiles load the small thumbnail, lazily, with their place reserved", async () => {
+    stubFetch([img({ id: "t1", width: 1024, height: 576 })]);
+    render(<ImageScreen onClose={noop} />);
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Gallery 1" })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("tab", { name: "Gallery 1" }));
+    const tile = screen.getByRole("img", { name: "a teapot" });
+    expect(tile).toHaveAttribute("src", "/api/images/generated/t1/thumb");
+    expect(tile).toHaveAttribute("loading", "lazy");
+    expect(tile).toHaveAttribute("width", "1024");
+    expect(tile).toHaveAttribute("height", "576");
+  });
+
+  it("a very tall capture reserves only the top it shows", async () => {
+    stubFetch([img({ id: "tall", width: 1000, height: 8000 })]);
+    render(<ImageScreen onClose={noop} />);
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Gallery 1" })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("tab", { name: "Gallery 1" }));
+    const tile = screen.getByRole("img", { name: "a teapot" });
+    expect(tile).toHaveAttribute("width", "1000");
+    expect(tile).toHaveAttribute("height", "3000");
+  });
+
+  it("a tile retries on its own, then offers tap to retry instead of opening", async () => {
+    stubFetch([img({ id: "t1" })]);
+    render(<ImageScreen onClose={noop} />);
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Gallery 1" })).toBeInTheDocument());
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole("tab", { name: "Gallery 1" }));
+      // Each failure hides the picture (no alt text spilling over the tile) until the retry.
+      for (const [n, wait] of [
+        [1, 1500],
+        [2, 4000],
+        [3, 10000],
+      ] as const) {
+        fireEvent.error(screen.getByRole("img", { name: "a teapot" }));
+        expect(screen.queryByRole("img", { name: "a teapot" })).toBeNull();
+        expect(screen.queryByText(/tap to retry/)).toBeNull();
+        act(() => vi.advanceTimersByTime(wait));
+        expect(screen.getByRole("img", { name: "a teapot" })).toHaveAttribute(
+          "src",
+          `/api/images/generated/t1/thumb?retry=${n}`,
+        );
+      }
+      fireEvent.error(screen.getByRole("img", { name: "a teapot" }));
+      expect(screen.getByText("Picture didn't load · tap to retry")).toBeInTheDocument();
+
+      // A tap on a failed tile tries again rather than opening the lightbox.
+      fireEvent.click(screen.getByRole("button", { name: /didn't load, tap to retry/ }));
+      expect(screen.getByRole("img", { name: "a teapot" })).toHaveAttribute(
+        "src",
+        "/api/images/generated/t1/thumb?retry=4",
+      );
+      expect(screen.queryByText(/seed 418207733/)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("ImageScreen engine banner", () => {
@@ -286,11 +345,7 @@ describe("ImageScreen HD and the language-model unload", () => {
         });
       }
       if (path.endsWith("/api/settings/image")) {
-        const models = [
-          { id: "flux2-klein-9b", enabled: hdEnabled, size_gb: 14.9 },
-          { id: "flux2-klein-9b-nsfw", enabled: hdEnabled, size_gb: 15.1 },
-          { id: "flux2-klein-9b-nsfw-edit", enabled: hdEnabled, size_gb: 15.1 },
-        ];
+        const models = [{ id: "flux2-klein-9b", enabled: hdEnabled, size_gb: 14.9 }];
         return new Response(JSON.stringify({ enabled: true, reachable: true, models }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
@@ -380,72 +435,30 @@ describe("ImageScreen HD and the language-model unload", () => {
     expect(bodies[1]).toMatchObject({ model: "flux2-klein-9b", freeLlm: true });
   });
 
-  it("NSFW shows only with HD and sends the LoRA model", async () => {
-    const bodies = stubRender([ok(), ok()]);
-    render(<ImageScreen onClose={noop} />);
-    expect(screen.queryByRole("button", { name: "NSFW on" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "HD" }));
-    fireEvent.click(screen.getByRole("button", { name: "NSFW on" }));
-    expect(screen.getByText(/HD · NSFW · 1024×1024/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
-    await waitFor(() => expect(bodies).toHaveLength(1));
-    expect(bodies[0]?.model).toBe("flux2-klein-9b-nsfw");
-    // Back to Standard drops the LoRA with the 9B, even with the switch left on.
-    fireEvent.click(screen.getByRole("button", { name: "Standard" }));
-    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
-    await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]?.model).toBeNull();
-  });
-
   const json = (body: GeneratedImageOut) =>
     new Response(JSON.stringify(body), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
 
-  it("an NSFW render edits through the NSFW edit, with no references", async () => {
-    const nsfw = img({ id: "n-1", model: "flux2-klein-9b-nsfw" });
-    const bodies = stubRender([json(nsfw), json(img({ id: "e-1", kind: "edit" }))]);
+  it("offers no NSFW switch: the models are retired", () => {
+    stubRender([]);
     render(<ImageScreen onClose={noop} />);
     fireEvent.click(screen.getByRole("button", { name: "HD" }));
-    fireEvent.click(screen.getByRole("button", { name: "NSFW on" }));
+    expect(screen.queryByRole("button", { name: "NSFW on" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/nsfw/i)).not.toBeInTheDocument();
+  });
+
+  it("a retired model's render can't be the edit source", async () => {
+    const old = img({ id: "n-1", model: "flux2-klein-9b-nsfw" });
+    const bodies = stubRender([json(old)]);
+    render(<ImageScreen onClose={noop} />);
     fireEvent.click(screen.getByRole("button", { name: "Generate" }));
     await waitFor(() => screen.getByRole("button", { name: "use as edit source" }));
     fireEvent.click(screen.getByRole("button", { name: "use as edit source" }));
-    // Only the NSFW edit takes an NSFW render, so it came on with the pick.
-    expect(screen.getByText(/HD · NSFW · medium/)).toBeInTheDocument();
-    expect(screen.queryByText(/up to 2, for style/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Apply edit" }));
-    await waitFor(() => expect(bodies).toHaveLength(2));
-    expect(bodies[1]).toMatchObject({
-      model: "flux2-klein-9b-nsfw-edit",
-      sourceImageId: "n-1",
-      references: 0,
-    });
-    // Switched off with the NSFW render still the source, the plain edit would be refused.
-    fireEvent.click(screen.getByRole("button", { name: "NSFW off" }));
     expect(screen.getByRole("button", { name: "Apply edit" })).toBeDisabled();
-    expect(screen.getByText(/edited with HD and NSFW on/)).toBeInTheDocument();
-  });
-
-  it("an NSFW edit refuses an uploaded source and won't take one", async () => {
-    stubRender([]);
-    const { container } = render(<ImageScreen onClose={noop} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Edit" }));
-    const input = container.querySelector<HTMLInputElement>('.imgdrop input[type="file"]');
-    expect(input).not.toBeNull();
-    fireEvent.change(input as HTMLInputElement, {
-      target: { files: [new File(["x"], "photo.png", { type: "image/png" })] },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "HD" }));
-    fireEvent.click(screen.getByRole("button", { name: "NSFW on" }));
-    expect(screen.getByRole("button", { name: "Apply edit" })).toBeDisabled();
-    expect(screen.getByText(/not an upload or an edit of one/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Remove source" }));
-    expect(screen.getByText("NSFW edits a render the box generated")).toBeInTheDocument();
-    expect(container.querySelector<HTMLInputElement>('.imgdrop input[type="file"]')?.disabled).toBe(
-      true,
-    );
+    expect(screen.getByText(/model was retired/)).toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
   });
 
   it("a failure that isn't about room offers no unload", async () => {
@@ -488,20 +501,18 @@ describe("ImageScreen tabs", () => {
     expect(screen.getByText("from gallery")).toBeInTheDocument();
   });
 
-  it("an NSFW edit's pick greys out a render the box didn't make", async () => {
+  it("the gallery pick greys out a retired model's render", async () => {
     stubFetch([
-      img({ id: "plain-edit", kind: "edit", width: 768, height: 1344 }),
-      img({ id: "gen", kind: "generate" }),
+      img({ id: "old", model: "flux2-klein-9b-nsfw", width: 768, height: 1344 }),
+      img({ id: "edit", kind: "edit" }),
     ]);
     render(<ImageScreen onClose={noop} />);
     fireEvent.click(screen.getByRole("tab", { name: "Edit" }));
-    fireEvent.click(screen.getByRole("button", { name: "HD" }));
-    fireEvent.click(screen.getByRole("button", { name: "NSFW on" }));
     fireEvent.click(screen.getByRole("button", { name: /pick from gallery/ }));
-    expect(await screen.findByRole("button", { name: /edit render 768×1344/ })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: /generate render 768×1344/ })).toBeDisabled();
     // Tapping the tab it is already on keeps the pick going.
     fireEvent.click(screen.getByRole("tab", { name: /Gallery/ }));
-    fireEvent.click(screen.getByRole("button", { name: /generate render/ }));
+    fireEvent.click(screen.getByRole("button", { name: /edit render/ }));
     expect(screen.getByRole("tab", { name: "Edit" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("from gallery")).toBeInTheDocument();
   });

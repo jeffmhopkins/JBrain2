@@ -1,6 +1,6 @@
 ---
 name: watch_video
-version: 3
+version: 4
 permission: web
 cost_class: expensive
 # NOTE: no JSON-Schema `enum` below (gpt-oss's grammar path segfaults on one; see
@@ -46,5 +46,5 @@ Limits, per watch: low at 4 fps fits about 120 s, medium about 30 s, full about 
 watch it in parts. Each turn holds two watches' worth and each chat 8 watches an hour; a
 span that does not fit is refused with what does, never cut short. The result says how a
 frame maps to the video's time (at low and medium each frame is a grid of consecutive
-moments); go by that, not the clip's own timestamps. What you are shown is seen this turn
-only.
+moments); go by that, not the clip's own timestamps. What you are shown stays in the
+chat until its history is compacted.

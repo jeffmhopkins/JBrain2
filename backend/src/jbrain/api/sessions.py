@@ -31,8 +31,14 @@ from jbrain.agent.artifact_labels import (
     load_crew,
 )
 from jbrain.agent.remindertools import Reminder, ReminderRepo
-from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, EngineSessionRescope
+from jbrain.agent.session import (
+    AgentSessionInfo,
+    AgentSessionRepo,
+    EngineSessionRescope,
+    NotSearchable,
+)
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
+from jbrain.api.chat_search import may_ask, searching
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.db.session import scoped_session
@@ -63,6 +69,9 @@ class SessionCreate(BaseModel):
     # The selected agent persona (docs/reference/ASSISTANT.md "Agent selection"); validated
     # against the closed set before it is stored.
     agent: str = DEFAULT_AGENT
+    # Whether later chats may search this one. Only a jerv chat within `general` can be
+    # (`search_eligible`); for any other it is stored off.
+    searchable: bool = True
 
 
 class SessionOut(BaseModel):
@@ -97,6 +106,14 @@ class SessionOut(BaseModel):
     plan_status: str | None = None
     # A live public share link points at this chat (the Chats row's link glyph).
     shared: bool = False
+    # Whether later chats may search this one, and whether they ever could: the app draws the
+    # switch and the barred mark only where `search_eligible`.
+    searchable: bool = False
+    search_eligible: bool = False
+    # Jerv may ask here to search past chats (the app's pill shows on these).
+    can_search_chats: bool = False
+    # An Allow for rest of conversation is on: this chat may search past chats until Stop.
+    past_chats_allowed: bool = False
     # Reminders still to run here and the soonest one's time: the Chats row's and the top
     # bar's timer chip (list view only).
     reminder_count: int = 0
@@ -124,6 +141,10 @@ def session_out(info: AgentSessionInfo) -> SessionOut:
         context_slots=info.context_slots,
         plan_status=info.plan_status,
         shared=info.shared,
+        can_search_chats=may_ask(info),
+        past_chats_allowed=info.past_chats_allowed,
+        searchable=info.searchable,
+        search_eligible=info.search_eligible,
     )
 
 
@@ -144,6 +165,7 @@ async def create_session(
         agent=body.agent,
         # The panel's Recent list (`api.panel_convo`) shows the chats started here.
         origin="pwa",
+        searchable=body.searchable,
     )
     return session_out(info)
 
@@ -160,15 +182,27 @@ async def list_sessions(request: Request, principal: PrincipalDep) -> list[Sessi
     return out
 
 
-class SessionRename(BaseModel):
-    title: str
+class SessionPatch(BaseModel):
+    # A field left out is left alone.
+    title: str | None = None
+    searchable: bool | None = None
 
 
 @router.patch("/{session_id}")
-async def rename_session(
-    request: Request, principal: PrincipalDep, session_id: str, body: SessionRename
+async def update_session(
+    request: Request, principal: PrincipalDep, session_id: str, body: SessionPatch
 ) -> Response:
-    await get_agent_sessions(request).rename(ctx_for(principal), session_id, body.title)
+    """Rename a chat, or let later chats search it or not. The switch goes first: a refused one
+    (422, a chat no other may ever search) renames nothing."""
+    ctx = ctx_for(principal)
+    repo = get_agent_sessions(request)
+    if body.searchable is not None:
+        try:
+            await repo.set_searchable(ctx, session_id, body.searchable)
+        except NotSearchable as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if body.title is not None:
+        await repo.rename(ctx, session_id, body.title)
     return Response(status_code=204)
 
 
@@ -779,18 +813,27 @@ async def mint_chat_share(
 ) -> MintedChatShareOut:
     """Mint a public read link to this chat. 404 when the chat doesn't exist; 409 with the
     reasons when it holds private reads and the owner hasn't confirmed, so a stale client's
-    warning can't be the only thing between a firewalled note and a public link."""
+    warning can't be the only thing between a firewalled note and a public link. 409 too while a
+    turn that can search past chats runs: what it finds isn't stored yet to warn about."""
     maker = request.app.state.session_maker
     ctx = ctx_for(principal)
-    reasons = await chat_shares.share_sensitivity(maker, ctx, session_id)
-    if reasons is None:
-        raise HTTPException(status_code=404, detail="no such session")
-    if reasons and not (body is not None and body.confirm_sensitive):
+    try:
+        minted = await chat_shares.mint_share(
+            maker,
+            ctx,
+            session_id,
+            confirmed=body is not None and body.confirm_sensitive,
+            searching=lambda chats: searching(request.app.state, chats),
+        )
+    except chat_shares.StillSearching:
         raise HTTPException(
             status_code=409,
-            detail={"message": "this chat holds private reads", "sensitive": reasons},
-        )
-    minted = await chat_shares.mint_share(maker, ctx, session_id)
+            detail="jerv is looking in your past chats; wait for it to finish",
+        ) from None
+    except chat_shares.SensitiveShare as exc:
+        raise HTTPException(
+            status_code=409, detail={"message": str(exc), "sensitive": exc.reasons}
+        ) from None
     if minted is None:
         raise HTTPException(status_code=404, detail="no such session")
     token, link = minted

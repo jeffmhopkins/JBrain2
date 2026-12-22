@@ -198,13 +198,13 @@ async def test_rows_are_immutable_no_update_grant(maker: async_sessionmaker) -> 
             )
 
 
-async def test_the_agent_reader_hides_launcher_only_rows_in_sql(maker: async_sessionmaker) -> None:
-    """The NSFW klein's renders are the owner's gallery only: the agents' reader drops them
-    in the query itself (list, id and prefix), while the owner's reader still lists them."""
+async def test_the_agent_reader_hides_retired_nsfw_rows_in_sql(maker: async_sessionmaker) -> None:
+    """The retired NSFW klein's renders are the owner's gallery only: the agents' reader drops
+    them in the query itself (list, id and prefix), while the owner's reader still lists them."""
     from jbrain.image_gen import catalog
 
     owner = await _owner(maker)
-    agent = GeneratedImageRepo(hidden_models=catalog.launcher_only_ids())
+    agent = GeneratedImageRepo(hidden_models=catalog.RETIRED_HIDDEN_IDS)
     ids: dict[str, str] = {}
     async with scoped_session(maker, owner) as session:
         for model in ("flux2-klein-9b", "flux2-klein-9b-nsfw"):

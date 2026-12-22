@@ -16,7 +16,7 @@ from jbrain.agent.contracts import (
     ViewPayload,
 )
 from jbrain.agent.transcript_accumulator import RoundRecord, TranscriptAccumulator
-from jbrain.llm import LlmImage, ToolCall
+from jbrain.llm import LlmImage, LlmVideo, ToolCall
 
 
 def test_records_text_and_reasoning_offsets_at_the_tool_call() -> None:
@@ -338,7 +338,7 @@ def test_the_wire_record_names_each_results_pictures_by_digest() -> None:
     sha = hashlib.sha256(b"a still").hexdigest()
     # Digests only in the record; the bytes go to the blob store.
     assert wire["images"] == {"c1": [{"media_type": "image/jpeg", "sha": sha}]}
-    assert acc.tool_image_blobs() == {sha: b"a still"}
+    assert acc.tool_media_blobs() == {sha: b"a still"}
 
 
 def test_a_turn_with_no_pictures_records_none() -> None:
@@ -347,4 +347,47 @@ def test_a_turn_with_no_pictures_records_none() -> None:
     acc.record_round(RoundRecord("", "t", "m", (_call("c1"),)))
     wire = acc.wire()
     assert wire is not None and "images" not in wire
-    assert acc.tool_image_blobs() == {}
+    assert acc.tool_media_blobs() == {}
+
+
+def test_a_round_cut_mid_dispatch_is_the_records_last_one() -> None:
+    # Stopped with one result in, one call running and one never started: the engine holds all
+    # three calls, so the record must too.
+    acc = TranscriptAccumulator()
+    acc.open_round(
+        RoundRecord("On it.", "t", "m", tuple(_call(c) for c in ("c1", "c2", "c3")), input_tokens=9)
+    )
+    _resulted(acc, "c1")
+    acc.feed(ToolCallEvent(id="c2", name="search", arguments={}))
+    wire = acc.wire()
+    assert wire is not None
+    assert [c["id"] for c in wire["rounds"][0]["calls"]] == ["c1", "c2", "c3"]
+    assert wire["cut"] == ["c3"] and "final" not in wire
+    assert wire["usage"] == {"input": 9, "output": 0}
+    # Asked again, the cut round is not recorded twice.
+    assert acc.wire() == wire
+
+
+def test_a_finished_round_is_recorded_once() -> None:
+    acc = TranscriptAccumulator()
+    record = RoundRecord("", "t", "m", (_call("c1"),))
+    acc.open_round(record)
+    _resulted(acc, "c1")
+    acc.record_round(record)
+    wire = acc.wire()
+    assert wire is not None and len(wire["rounds"]) == 1 and "cut" not in wire
+
+
+def test_the_wire_record_names_each_results_clips_with_their_length() -> None:
+    import base64
+    import hashlib
+
+    acc = TranscriptAccumulator()
+    _resulted(acc, "c1")
+    clip = LlmVideo("video/mp4", base64.b64encode(b"a clip").decode(), 20.0)
+    acc.record_round(RoundRecord("", "t", "m", (_call("c1"),), videos={"c1": (clip,)}))
+    wire = acc.wire()
+    sha = hashlib.sha256(b"a clip").hexdigest()
+    assert wire is not None and "images" not in wire
+    assert wire["videos"] == {"c1": [{"media_type": "video/mp4", "sha": sha, "seconds": 20.0}]}
+    assert acc.tool_media_blobs() == {sha: b"a clip"}

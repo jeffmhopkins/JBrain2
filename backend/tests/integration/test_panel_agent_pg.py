@@ -414,10 +414,20 @@ async def test_one_rolling_thread_per_agent_and_clear_starts_another(maker: Make
     assert made is not None and made.agent == "minecraft_dave" and made.title == "Desk panel"
     assert (await sessions.get(owner, jerv)).agent == "jerv"  # type: ignore[union-attr]
 
+    # Later chats may search a panel chat with Jerv, never one with Dave.
+    assert (await sessions.get(owner, jerv)).searchable  # type: ignore[union-attr]
+    assert not made.searchable
+
     cleared = await thread("jerv", fresh=True)
     assert cleared not in (jerv, dave)
     assert await thread("dave") == dave, "clearing Jerv leaves Dave's thread alone"
     assert await sessions.get(owner, jerv) is not None, "the old thread stays in the PWA"
+
+    # The panel has no switch, so clearing a barred chat keeps the next one barred.
+    assert (await sessions.get(owner, cleared)).searchable  # type: ignore[union-attr]
+    await sessions.set_searchable(owner, cleared, False)
+    cleared = await thread("jerv", fresh=True)
+    assert not (await sessions.get(owner, cleared)).searchable  # type: ignore[union-attr]
 
     # A thread the owner deletes in the PWA is replaced, not resurrected.
     async with scoped_session(maker, owner) as s:

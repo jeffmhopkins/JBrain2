@@ -1377,6 +1377,30 @@ button.chip-ask {
   color: var(--amber);
 }
 
+/* A prompt being read (owner's pick C, docs/mocks/prefill-meter/): until the first token the
+   bar is that read's progress. The dotted lane is the new part of the prompt, the fill is how
+   much of it is read. The box reports once a second, so the fill eases across that second
+   rather than stepping. It keeps the meter's hue, so a chat past its compaction levels still
+   reads warm while it reads. */
+.ctx-fill-lane {
+  background: repeating-linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--ctx-hue) 35%, transparent) 0 3px,
+    transparent 3px 6px
+  );
+}
+
+.ctx-fill-read {
+  background: var(--ctx-hue);
+  transition: width 1s linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ctx-fill-read {
+    transition: none;
+  }
+}
+
 /* The Context sheet (tap the meter): Live slots / Disk cache tabs over the shared Sheet.
    Binding mock: docs/mocks/context-sheet/. */
 
@@ -27994,7 +28018,27 @@ button.task-band:active {
 }
 .imgtile img {
   width: 100%;
+  height: auto;
   display: block;
+}
+/* A tile whose picture failed twice: a quiet note in the tile's own frame, never the
+   prompt text the browser would otherwise spill over a broken image. */
+.imgtile--failed {
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.imgtile-wait {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+}
+.imgtile-retry {
+  padding: 32px 12px 16px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  text-align: center;
 }
 .imgtile-kind {
   position: absolute;
@@ -31477,6 +31521,12 @@ button.task-band:active {
   overflow: visible;
 }
 
+/* Zoomed, the columns either side of the window are off the plot, not spilled past it;
+   clipped sideways only, so strokes on the top and bottom edges keep their full width. */
+.stacked-plot.zoomed svg {
+  clip-path: inset(-10px 0);
+}
+
 .stacked-plot .rest {
   fill: var(--text-3);
   fill-opacity: 0.35;
@@ -31660,6 +31710,15 @@ button.task-band:active {
   font: inherit;
   text-align: left;
   min-height: 44px;
+}
+
+.vc-children {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-left: 18px;
+  padding-left: 10px;
+  border-left: 2px solid var(--border);
 }
 
 .vc-call > svg {
@@ -32407,6 +32466,15 @@ button.task-band:active {
   font-size: var(--fs-micro);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
+}
+
+.vitals-zoom-reset {
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
 }
 
 .vitals-axis.with-chips {
@@ -43032,4 +43100,119 @@ button.lyc-pill {
 }
 .bubble.me.midturn.waiting .midturn-state {
   color: var(--text-3);
+}
+
+/* Searching past chats (agent/PastChats.tsx; docs/mocks/chat-search/): the pull-up sheet in the
+   plan card, its pill, the searchable switch, and the card of what was found. */
+.pc-pill {
+  min-height: 26px;
+}
+.pc-sheet .plan-body p {
+  margin: 0 0 8px;
+}
+.pc-sheet .plan-body b {
+  color: var(--text);
+  font-weight: 600;
+}
+.pc-note {
+  font-size: var(--fs-secondary);
+}
+.pc-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 13px 14px;
+}
+.pc-acts button {
+  min-height: 44px;
+  font-size: var(--fs-note);
+  border-radius: var(--r-input);
+}
+.pc-acts .plan-mini {
+  color: var(--text);
+}
+.pc-acts .pc-no {
+  background: none;
+  border-color: transparent;
+  color: var(--text-2);
+}
+.pc-acts small {
+  display: block;
+  margin-top: 1px;
+  font-size: var(--fs-secondary);
+  font-weight: 400;
+  opacity: 0.8;
+}
+.pc-acts button {
+  padding-block: 6px;
+}
+.pc-on .plan-mini {
+  min-height: 44px;
+  min-width: 56px;
+}
+.pc-row {
+  border-top: 1px solid var(--border);
+  margin: 6px 0 0;
+  padding: 14px 13px 4px;
+}
+.pc-row b {
+  color: var(--text);
+  font-weight: 500;
+}
+.pc-new {
+  border-top: 0;
+  padding: 4px 2px 10px;
+}
+.pc-off {
+  color: var(--text-3);
+}
+.pc-hits-h {
+  margin: 0;
+  padding: 10px 12px 6px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.pc-hit {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 12px;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  text-align: left;
+  color: var(--text-3);
+}
+.pc-hit-m {
+  flex: 1;
+  min-width: 0;
+}
+.pc-hit-t {
+  display: block;
+  color: var(--text);
+  font-weight: 500;
+  font-size: var(--fs-note);
+}
+.pc-hit-s {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pc-row .settings-meta {
+  margin: 0;
+}
+.pc-error {
+  margin: 0;
+  padding: 0 13px 12px;
+  font-size: var(--fs-secondary);
+  color: var(--danger);
+}
+.pc-hit:disabled {
+  cursor: default;
 }

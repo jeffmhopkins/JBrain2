@@ -24,7 +24,7 @@ from jbrain.agent.identity import _ME_FRAME
 from jbrain.agent.loop import ToolOutput
 from jbrain.agent.owner_notes import OwnerInbox
 from jbrain.agent.run_bus import RunBus, RunEvent
-from jbrain.agent.session import AgentSessionInfo, is_unnamed
+from jbrain.agent.session import AgentSessionInfo, NotSearchable, is_unnamed
 from jbrain.agent.toolfile import ToolFile
 from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry
 from jbrain.agent.transcript_store import TurnRecord
@@ -65,7 +65,15 @@ class FakeAgentSessions:
         self._by_id[info.id] = info
 
     async def create(
-        self, ctx, *, domain_scopes, subject_ids=(), title="", agent="curator", origin=None
+        self,
+        ctx,
+        *,
+        domain_scopes,
+        subject_ids=(),
+        title="",
+        agent="curator",
+        origin=None,
+        searchable=False,
     ):  # type: ignore[no-untyped-def]
         info = AgentSessionInfo(
             id=f"sess-{len(self._by_id) + 1}",
@@ -78,8 +86,15 @@ class FakeAgentSessions:
             agent=agent,
             origin=origin,
         )
+        info = replace(info, searchable=searchable and info.search_eligible)
         self.add(info)
         return info
+
+    async def set_searchable(self, ctx, session_id, on):  # type: ignore[no-untyped-def]
+        info = self._by_id[session_id]
+        if on and not info.search_eligible:
+            raise NotSearchable("no")
+        self._by_id[session_id] = replace(info, searchable=on)
 
     async def list(self, ctx):  # type: ignore[no-untyped-def]
         return list(self._by_id.values())
@@ -2737,6 +2752,45 @@ def test_rename_session(
     assert sessions_store._by_id["sess-1"].title == "renamed"
 
 
+def test_a_new_jerv_chat_is_searchable_unless_the_switch_was_off(
+    client: TestClient, repo: FakeAuthRepo
+) -> None:
+    login(client, repo)
+
+    def make(**body: object) -> tuple[bool, bool]:
+        out = client.post("/api/sessions", json=body).json()
+        return out["searchable"], out["search_eligible"]
+
+    assert make(agent="jerv") == (True, True)
+    assert make(agent="jerv", searchable=False) == (False, True)
+    assert make(agent="jerv", domain_scopes=["general", "health"]) == (False, False)
+    assert make(agent="curator", domain_scopes=["general"]) == (False, False)
+
+
+def test_patch_switches_search_without_renaming(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    sid = client.post("/api/sessions", json={"agent": "jerv", "title": "porch"}).json()["id"]
+    assert client.patch(f"/api/sessions/{sid}", json={"searchable": False}).status_code == 204
+    assert not sessions_store._by_id[sid].searchable
+    assert sessions_store._by_id[sid].title == "porch"
+    assert client.patch(f"/api/sessions/{sid}", json={"searchable": True}).status_code == 204
+    assert sessions_store._by_id[sid].searchable
+
+
+def test_patch_refuses_search_on_a_chat_that_may_never_be_found(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "old", "active", ("health",), (), NOW, NOW))
+    body = {"title": "new", "searchable": True}
+    assert client.patch("/api/sessions/sess-1", json=body).status_code == 422
+    # Refused whole: the title did not change either.
+    assert sessions_store._by_id["sess-1"].title == "old"
+    assert client.patch("/api/sessions/sess-1", json={"searchable": False}).status_code == 204
+
+
 def test_delete_session(
     client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
 ) -> None:
@@ -2975,7 +3029,7 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v117") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v119") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
 
 
 def test_a_builders_session_takes_no_chat_turn(
@@ -5234,6 +5288,60 @@ def test_a_follow_up_shows_the_pictures_a_tool_showed_the_last_turn_again(
     assert follow_up["messages"][:n] == last["messages"]
 
 
+def test_a_follow_up_shows_a_watched_clip_again(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+    chat_blobs: FakeChatBlobs,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The News chat (2026-12-21): watch_video's clip rode its own turn only, so the follow-up's
+    # prompt diverged at it and the engine re-read ~518k tokens.
+    import base64
+
+    from jbrain.llm import LlmVideo
+    from jbrain.llm.openai_compat import _openai_messages
+
+    login(client, repo)
+    _jerv_session(sessions_store)
+    clip = LlmVideo("video/mp4", base64.b64encode(b"the clip").decode(), 20.0)
+
+    async def watch(arguments, ctx):  # type: ignore[no-untyped-def]
+        return ToolOutput("watching", videos=(clip,))
+
+    client.app.state.agent_registry = registry_with_tool("watch_video", watch)  # type: ignore[attr-defined]
+    call = ToolCall("c1", "watch_video", {"video_id": "v1"})
+    fake = FakeLlmClient(
+        turns=[
+            LlmTurn("", (call,), "tool_use", LlmUsage(10, 2), reasoning="Look at it."),
+            LlmTurn("Looks right.", (), "end_turn", LlmUsage(20, 3), reasoning="Fine."),
+            LlmTurn("Yes.", (), "end_turn", LlmUsage(30, 3), reasoning="Yes."),
+        ]
+    )
+    router = LlmRouter(
+        {"local": fake},
+        {"agent.turn": ("local", "qwen3.8-flash-next")},
+        pinned=frozenset({"agent.turn"}),
+    )
+
+    async def takes_video(*_args: object, **_kwargs: object) -> bool:
+        return True
+
+    monkeypatch.setattr(router, "supports_video", takes_video)
+    client.app.state.llm_router = router  # type: ignore[attr-defined]
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "watch it"})
+    wire = transcript.recorded[-1]["wire"]
+    (ref,) = wire["videos"]["c1"]
+    assert chat_blobs.data[ref["sha"]] == b"the clip"
+    transcript.turns["sess-j"] = _stored(transcript.recorded[-1], 1)
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "and the ending?"})
+    # As the adapter sends them, so a list and a tuple of the same results are the same prompt.
+    last, follow_up = (_openai_messages("", fake.stream_calls[k]["messages"]) for k in (1, 2))
+    assert any("input_video" in str(m["content"]) for m in last)
+    assert follow_up[: len(last)] == last
+
+
 def test_a_local_turn_sizes_its_compaction_against_its_own_slot(
     client: TestClient,
     repo: FakeAuthRepo,
@@ -5492,14 +5600,28 @@ async def test_a_prose_turns_tool_pictures_are_neither_kept_nor_named() -> None:
 
 
 async def test_a_tool_picture_that_cannot_be_read_replays_without_failing_the_turn() -> None:
-    from jbrain.agent.chat_replay import tool_images
+    from jbrain.agent.chat_replay import tool_media
 
     blobs = FakeChatBlobs()
     blobs.data["a" * 64] = b"kept"
-    found = await tool_images(blobs, {"a" * 64, "b" * 64}, can_see_images=True)  # type: ignore[arg-type]
+    found = await tool_media(blobs, ["a" * 64, "b" * 64])  # type: ignore[arg-type]
     assert found == {"a" * 64: "a2VwdA=="}
-    # A route that cannot see was never shown them.
-    assert await tool_images(blobs, {"a" * 64}, can_see_images=False) == {}  # type: ignore[arg-type]
+
+
+async def test_replayed_media_stays_under_the_engines_request_size_in_steps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.agent import chat_replay
+
+    monkeypatch.setattr(chat_replay, "MAX_REPLAYED_MEDIA_BYTES", 8)
+    blobs = FakeChatBlobs()
+    blobs.data |= {k: b"12" for k in "abcdefg"}
+    # The oldest go in halves, so the cut stays put while the chat grows by the other half.
+    kept = [
+        "".join(await chat_replay.tool_media(blobs, list(reversed("abcdefg"[:n]))))  # type: ignore[arg-type]
+        for n in range(4, 8)
+    ]
+    assert kept == ["abcd", "cde", "cdef", "efg"]
 
 
 async def test_presence_and_the_disk_conversation_cache_never_meet() -> None:

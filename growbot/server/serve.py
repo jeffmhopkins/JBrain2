@@ -104,6 +104,11 @@ BODY_TIMEOUT_S = 60.0
 UPSTREAM_TIMEOUT_S = 120.0
 # A clip is seconds long; a speech model that takes this long is stuck, not working.
 STT_TIMEOUT_S = 60.0
+# Parakeet answers a clip in about a tenth of its length, so one still out after this is stuck;
+# whisper then gets the clip.
+PARAKEET_TIMEOUT_S = 8.0
+# How long the owner's speech-to-text choice is kept: a flip in Settings lands within this.
+STT_ENGINE_CACHE_S = 30.0
 FIRST_FRAME_TIMEOUT_S = 10.0
 WS_PING_EVERY_S = 20.0
 # Upstream's relay drops a chip 45 s after its last heartbeat (relay_chip.py, "0923 RELAY
@@ -1253,6 +1258,8 @@ class GrowBot:
         self._root_cert = b""
         self._root_cert_at = -math.inf
         self._models_at = -math.inf
+        self._stt_engine = "parakeet"
+        self._stt_engine_at = -math.inf
         self._cals: dict[str, tuple[float, Any]] = {}
         self._policies: dict[str, tuple[float, bytes]] = {}
         self._wears: dict[tuple[str, str, str], tuple[float, bool]] = {}
@@ -1358,6 +1365,22 @@ class GrowBot:
         if up.status == 200 and b"BEGIN CERTIFICATE" in up.body and len(up.body) < 64 * 1024:
             self._root_cert, self._root_cert_at = up.body, time.monotonic()
         return self._root_cert
+
+    def stt_engine(self) -> str:
+        """The owner's Settings choice, "parakeet" or "whisper". A failed read keeps the last
+        one, and is not retried for every clip: the creature is waiting on this."""
+        if time.monotonic() - self._stt_engine_at < STT_ENGINE_CACHE_S:
+            return self._stt_engine
+        self._stt_engine_at = time.monotonic()
+        up = http_call(
+            self.config.api_url + "/internal/growbot/stt-engine",
+            headers=self._auth(),
+            timeout=2.0,
+        )
+        body = _parse(up.body) if up.status == 200 else None
+        if body is not None and body.get("engine") in ("parakeet", "whisper"):
+            self._stt_engine = body["engine"]
+        return self._stt_engine
 
     def models(self) -> list[dict[str, Any]]:
         """The box's installed models, as the api lists them. A failed read keeps the last good
@@ -2557,23 +2580,51 @@ class GrowBot:
         fields["audio_ctx"] = str(audio_window(audio.data) or 0)
         body, ctype = build_multipart(fields, audio)
         started = time.monotonic()
-        # Tagged alongside whisper (owner, 2026-11-13: "if I whistle or a dog is barking or a
+        # Tagged alongside the words (owner, 2026-11-13: "if I whistle or a dog is barking or a
         # piano is playing"): a sound behind the words rides the transcript as `gb_sounds`.
-        # The tag takes tens of ms against whisper's seconds, so the turn waits on nothing new.
+        # The tag takes tens of ms, so the turn waits on nothing new.
         tagging = (
             asyncio.ensure_future(self._call(self.tag, audio.data, pool=self._streams))
             if audio.data[:4] == b"RIFF"
             else None
         )
-        up = await self._call(
-            http_call,
-            self.config.stt_url + "/audio/transcriptions",
-            body,
-            {"Content-Type": ctype},
-            "POST",
-            STT_TIMEOUT_S,
-            pool=self._streams,
-        )
+        up: Upstream | None = None
+        used, fell_back = "whisper", ""
+        # Parakeet is English only. The page says so on every English phone; it leaves the
+        # language out only on a phone set to another one, to have whisper detect it.
+        if (
+            fields.get("language") == "en"
+            and await self._call(self.stt_engine, pool=self._streams) == "parakeet"
+        ):
+            heard_by, heard_type = build_multipart(
+                {"model": "parakeet", "response_format": "verbose_json"}, audio
+            )
+            up = await self._call(
+                http_call,
+                self.config.tts_url + "/v1/audio/transcriptions",
+                heard_by,
+                {"Content-Type": heard_type},
+                "POST",
+                PARAKEET_TIMEOUT_S,
+                pool=self._streams,
+            )
+            if up.status == 200:
+                used = "parakeet"
+            else:
+                # Busy, not baked or down: whisper hears this clip, as the api's own client does.
+                fell_back = _stt_failure(up, PARAKEET_TIMEOUT_S)
+                up = None
+        if up is None:
+            up = await self._call(
+                http_call,
+                self.config.stt_url + "/audio/transcriptions",
+                body,
+                {"Content-Type": ctype},
+                "POST",
+                # The page hangs up at 65 s, so a stalled Parakeet comes out of whisper's time.
+                max(1.0, STT_TIMEOUT_S - (time.monotonic() - started)),
+                pool=self._streams,
+            )
         if tagging is not None and up.status != 200:
             # No words to ride, so a slow tagger must not hold the failure back.
             tagging.cancel()
@@ -2584,13 +2635,14 @@ class GrowBot:
         row: dict[str, Any] = {
             "kind": "stt",
             "total_ms": took,
-            "model": "whisper",
+            "model": used,
             "detail": {
                 "audio_bytes": len(audio.data),
                 "audio_ctx": int(fields["audio_ctx"]),
                 "language": fields.get("language", ""),
                 "prompt": fields.get("prompt", "")[:200],
-            },
+            }
+            | ({"parakeet_failed": fell_back} if fell_back else {}),
             "timings": {"upstream_ms": took}
             | ({"audio_s": round(clip, 2)} if clip is not None else {}),
             **self._who(req),
@@ -3220,10 +3272,10 @@ async def stream_upstream(
     return Response(status, data, ctype or "application/json")
 
 
-def _stt_failure(up: Upstream) -> str:
+def _stt_failure(up: Upstream, limit_s: float = STT_TIMEOUT_S) -> str:
     """What the creature says when the box's speech model failed it."""
     if up.why == "timeout":
-        return f"the box's speech model took over {STT_TIMEOUT_S:.0f} s"
+        return f"the box's speech model took over {limit_s:.0f} s"
     if up.why == "down":
         return "the box's speech service isn't running"
     if up.why == "broken":

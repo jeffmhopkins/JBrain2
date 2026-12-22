@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -22,7 +22,9 @@ import {
   formatChip,
   formatElapsed,
   prefillColumns,
+  toZoom,
   withFreshCalls,
+  zoomView,
 } from "./VitalsScreen";
 
 const opsTurns = vi.hoisted(() => vi.fn());
@@ -1200,6 +1202,34 @@ describe("every model call", () => {
     expect(screen.getByText(/gateway HTTP 500/)).toBeInTheDocument();
   });
 
+  it("opens a group's calls indented under it, as its own children", async () => {
+    opsVitalsCalls.mockResolvedValue(
+      calls({
+        groups: [group({ activity: "coder", kind: "Coder", subject: "JBrain2", calls: 1 })],
+        calls: [
+          call({
+            activity: "coder",
+            kind: "Coder",
+            subject: "JBrain2",
+            error: "gateway HTTP 500",
+            status: "failed",
+            ended_ms: Date.now(),
+          }),
+        ],
+      }),
+    );
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    const row = await screen.findByRole("button", { name: /1 call/ });
+    expect(screen.queryByRole("region", { name: /calls$/ })).not.toBeInTheDocument();
+    fireEvent.click(row);
+
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    const children = screen.getByRole("region", { name: /calls$/ });
+    expect(children).toHaveClass("vc-children");
+    expect(within(children).getByText(/gateway HTTP 500/)).toBeInTheDocument();
+  });
+
   it("opens one call as its own level", async () => {
     const onSelectTurn = vi.fn();
     const running = gm();
@@ -1784,5 +1814,25 @@ describe("a call's speed graph", () => {
     render(<VitalsScreen selectedTurnId={`call:${reading.id}`} onSelectTurn={vi.fn()} />);
 
     expect(await screen.findByText(/Still reading the prompt/)).toBeInTheDocument();
+  });
+});
+
+describe("a zoomed graph on the box's clock", () => {
+  it("keeps a window off the newest columns on the same seconds as the grid steps", () => {
+    const zoom = toZoom({ from: 30, to: 60 }, "15m", 0, 10_000, 90);
+    expect(zoom.live).toBe(false);
+    // One step later the grid starts a column later; the window is a column earlier on it.
+    expect(zoomView(zoom, "15m", 10_000, 10_000, 90)).toEqual({ from: 29, to: 59 });
+  });
+
+  it("keeps a window that reaches now on now", () => {
+    const zoom = toZoom({ from: 60, to: 90 }, "15m", 0, 10_000, 90);
+    expect(zoom.live).toBe(true);
+    expect(zoomView(zoom, "15m", 50_000, 10_000, 90)).toEqual({ from: 60, to: 90 });
+  });
+
+  it("shows a newly picked range whole", () => {
+    const zoom = toZoom({ from: 30, to: 60 }, "15m", 0, 10_000, 90);
+    expect(zoomView(zoom, "1h", 0, 30_000, 120)).toBeNull();
   });
 });

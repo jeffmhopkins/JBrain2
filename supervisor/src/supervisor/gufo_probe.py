@@ -351,9 +351,19 @@ _CODE_PROMPT = (
     "Write a Python function that parses an ISO 8601 date string into a datetime, "
     "with type hints and a docstring. Only the code."
 )
-# Our own sampling, with thinking on: Gufo's published speeds are greedy with thinking
-# off, which flatters speculation.
-_OURS = {"temperature": 0.6, "top_p": 0.95, "top_k": 20, "min_p": 0.0}
+# Our own sampling, as the backend's catalog sends it for Qwen4 (`local_catalog.py`,
+# the Flash-Next entry it inherits): Gufo's published speeds are greedy with thinking
+# off, which flatters speculation. Runs before 2026-12-21 used temperature 0.6 here,
+# which no call of ours does, so their "ours" figures do not compare with later ones.
+_OURS = {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0}
+_OURS_PLAIN = {
+    "temperature": 0.7,
+    "top_p": 0.8,
+    "top_k": 20,
+    "min_p": 0.0,
+    "presence_penalty": 1.5,
+    "chat_template_kwargs": {"enable_thinking": False},
+}
 
 
 def _one_decode(base: str, fields: dict[str, Any]) -> dict[str, Any]:
@@ -397,13 +407,14 @@ def _concurrent(base: str, users: int, fields: dict[str, Any]) -> dict[str, Any]
 
 def decode_report(base: str, sessions: int) -> dict[str, Any]:
     """Short-code decode: greedy with thinking off (Gufo's published shape), then our
-    own sampling with thinking on, then several users at once: two, every session that
-    loaded, and 8 and 14 when they did (Gufo publishes nothing above 8). The timings
-    carry the draft acceptance that shows which MTP head serves."""
+    own sampling with thinking on and off, then several users at once: two, every
+    session that loaded, and 8 and 14 when they did (Gufo publishes nothing above 8).
+    The timings carry the draft acceptance that shows which MTP head serves."""
     greedy = {"temperature": 0, "chat_template_kwargs": {"enable_thinking": False}}
     return {
         "greedy": [_one_decode(base, greedy) for _ in range(3)],
         "ours_thinking": [_one_decode(base, _OURS) for _ in range(3)],
+        "ours_plain": [_one_decode(base, _OURS_PLAIN) for _ in range(3)],
         "concurrent": [
             _concurrent(base, n, _OURS)
             for n in sorted({2, sessions, 8, 14})

@@ -20,6 +20,7 @@ const SENSITIVE: Record<string, string> = {
   location: "Location",
   mail: "Email",
   memory: "Memory",
+  "past chats": "Past chats",
   measurements: "Measurement",
 };
 
@@ -121,7 +122,11 @@ export function ChatShareSheet({
         setStatus("");
         return;
       }
-      setStatus("Couldn’t create the link. Try again.");
+      // Plain words from the server (a search of past chats still running) say what to do.
+      const said = err instanceof ApiError && err.status === 409 ? err.message : "";
+      setStatus(
+        said && !said.startsWith("Request failed") ? said : "Couldn’t create the link. Try again.",
+      );
       setArmed(false);
     } finally {
       setBusy(false);

@@ -9,13 +9,15 @@ history from that record, and compare the two requests the adapter would send â€
 render happens server-side, so the messages array and `chat_template_kwargs` are the contract.
 """
 
+import asyncio
+import contextlib
 from typing import Any
 
 import pytest
 
 from jbrain.agent import history_replay as hr
 from jbrain.agent.contracts import ToolSpec
-from jbrain.agent.loop import AgentLoop, ToolContext
+from jbrain.agent.loop import AgentLoop, ToolContext, ToolHandler
 from jbrain.agent.toolfile import ToolFile
 from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
@@ -42,10 +44,10 @@ async def _search(arguments: dict, ctx: ToolContext) -> str:
     return f"found: {arguments.get('q', '')}"
 
 
-def _registry() -> ToolRegistry:
+def _registry(handler: ToolHandler = _search) -> ToolRegistry:
     spec = ToolSpec(name="search", version=1, params={"type": "object"}, permission="read")
     return ToolRegistry(
-        [RegisteredTool(toolfile=ToolFile(spec=spec, description="search"), handler=_search)]
+        [RegisteredTool(toolfile=ToolFile(spec=spec, description="search"), handler=handler)]
     )
 
 
@@ -187,3 +189,75 @@ async def test_the_prose_replay_is_what_used_to_break_the_cache() -> None:
     last, follow_up, _fake = await _two_turns(exact=False)
     n = len(last["messages"])
     assert follow_up["messages"][:n] != last["messages"]
+
+
+async def _cut_then_follow_up(cut_at: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A turn stopped while call `cut_at` runs, then a new message: what the engine read last
+    (with the calls it wrote), and the follow-up's prompt."""
+    started = asyncio.Event()
+
+    async def search(args: dict, ctx: ToolContext) -> str:
+        if args["q"] == cut_at:
+            started.set()
+            await asyncio.Event().wait()
+        return f"found {args['q']}"
+
+    calls = tuple(ToolCall(f"c{q}", "search", {"q": q}) for q in "xyz")
+    script = [
+        LlmTurn("", (ToolCall("c0", "search", {"q": "w"}),), "tool_use", LlmUsage(9, 9)),
+        LlmTurn("On it.", calls, "tool_use", LlmUsage(20, 9), reasoning="All three."),
+        LlmTurn("Done.", (), "end_turn", LlmUsage(40, 4)),
+    ]
+    fake = FakeLlmClient(turns=script)
+    router = LlmRouter(
+        {"local": fake}, {"agent.turn": ("local", FLASH)}, pinned=frozenset({"agent.turn"})
+    )
+    loop = AgentLoop(router, _registry(search))
+    acc = TranscriptAccumulator()
+
+    async def drive() -> None:
+        stream = loop.run_stream(
+            session=OWNER,
+            scopes=("general",),
+            conversation=[UserMessage(text="Look.")],
+            on_round=acc.record_round,
+            on_calls=acc.open_round,
+        )
+        async for event in stream:
+            acc.feed(event)
+
+    task = asyncio.create_task(drive())
+    await started.wait()
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    stored = [
+        TurnRecord(role="user", content="Look.", seq=1),
+        TurnRecord(
+            role="assistant",
+            content=acc.answer_text,
+            tools=_jsonb(acc.tool_steps()),
+            reasoning=acc.reasoning_text,
+            seq=2,
+            wire=_jsonb(acc.wire({"head": [], "tail": ["Look."]})),
+        ),
+    ]
+    await _turn(loop, [*_flatten(hr.build(stored, 0, exact=True)), UserMessage(text="Go on.")])
+    return _payload(fake.stream_calls[1]), _payload(fake.stream_calls[2])
+
+
+@pytest.mark.parametrize("cut_at", ["x", "y", "z"])
+async def test_a_stop_mid_tool_still_extends_what_the_engine_read(cut_at: str) -> None:
+    # Measured on the box (2026-12-21): a Stop during the second of two calls dropped the whole
+    # turn's record, and the next message re-read a 603k-token chat for six minutes.
+    last, follow_up = await _cut_then_follow_up(cut_at)
+    n = len(last["messages"])
+    assert follow_up["messages"][:n] == last["messages"]
+    step = follow_up["messages"][n]
+    assert step["content"] == "On it." and step["reasoning_content"] == "All three."
+    assert [c["id"] for c in step["tool_calls"]] == ["cx", "cy", "cz"]
+    results = follow_up["messages"][n + 1 : n + 4]
+    done = "xyz".index(cut_at)
+    assert [r["tool_call_id"] for r in results] == ["cx", "cy", "cz"]
+    assert ["interrupted" in r["content"] for r in results] == [i >= done for i in range(3)]
+    assert follow_up["messages"][n + 4 :] == [{"role": "user", "content": "Go on."}]

@@ -310,6 +310,7 @@ def test_a_non_streamed_completion_is_scrubbed_whole() -> None:
         "choices": [{"message": {"content": "ok"}}],
         "usage": {"prompt_tokens": 7, "prompt_tokens_details": {"cached_tokens": 3}},
         "timings": {"cache_n": 3},
+        "prompt_progress": {"total": 9, "cache": 3, "processed": 4},
     }
     app, session, _ = _app(upstream=Upstream([json.dumps(body).encode()]))
     r = _client(app).post(URL, json=_body(model="coder-small"), headers=AUTH)

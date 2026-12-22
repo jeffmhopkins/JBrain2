@@ -69,7 +69,7 @@ class BlobRef:
     holds: str
 
 
-def _frames(column: str, path: str) -> str:
+def _frames(column: str, *paths: str) -> str:
     """Match a digest inside a `[{t_ms, caption, thumb_id}, ...]` frame list.
 
     A video's frame thumbnails are ordinary blobs whose ONLY reference is a `thumb_id`
@@ -77,10 +77,11 @@ def _frames(column: str, path: str) -> str:
     chat's filmstrip. `jsonb_path_exists` with a bound variable rather than string-built
     json: the digest arrives as a parameter either way, and this keeps it one.
     """
-    return (
+    return " OR ".join(
         f"jsonb_path_exists({column},"
         f" '{path} ? (@ == $sha)',"
         " jsonb_build_object('sha', CAST(:sha AS text)))"
+        for path in paths
     )
 
 
@@ -145,12 +146,12 @@ BLOB_REFERENCES: tuple[BlobRef, ...] = (
         ),
         "a video's picture, clip, track, narration or audio data",
     ),
-    # The pictures a jerv turn's tool results showed the model, named only inside the turn's
-    # replay record so the next turn can show them again (agent/history_replay.py).
+    # The pictures and clips a jerv turn's tool results showed the model, named only inside the
+    # turn's replay record so the next turn can show them again (agent/history_replay.py).
     BlobRef(
         "app.agent_turns",
-        _frames("wire", "$.images.*[*].sha"),
-        "a picture a chat's tool showed the model",
+        _frames("wire", "$.images.*[*].sha", "$.videos.*[*].sha"),
+        "a picture or clip a chat's tool showed the model",
     ),
     BlobRef("app.jlaunch_runs", "artifact_sha256 = :sha", "a jlaunch build artifact"),
     # MISSED WHEN 0208 ADDED IT, which is precisely the failure this module's header

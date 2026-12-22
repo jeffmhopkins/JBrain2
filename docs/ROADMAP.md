@@ -659,9 +659,11 @@ screen fades as the GM calls intensity. The Music launcher, the render path and 
 track in chat, with a player card) and `make_loop` (a seamless loop of whole bars) are built;
 layers and sets come next.
 
-**Scheduled:** jerv searches past chats (build plan: `docs/plans/CHAT_SEARCH_PLAN.md`, waves S0–S3) —
+**Shipped:** jerv searches past chats (build record: `docs/archive/CHAT_SEARCH_PLAN.md`) —
 only when the owner asks in his own words and then approves a pop-up, once or for the rest of the
 conversation. Each jerv chat is searchable by default with a flag that bars it, enforced in Postgres.
+Open if use shows the need: meaning-based (embedding) search, and letting Teacher, Dave and the
+game chats join.
 
 **Scheduled:** YuE2 as a third music model (build plan: `docs/plans/YUE2_MUSIC_PLAN.md`, waves Y0–Y4) —
 YuE2 3B on Gufo's experimental audio server, chosen per render beside ACE-Step standard and XL in jerv's

@@ -28,6 +28,8 @@ def video_status(row: GeneratedVideo) -> dict[str, Any]:
         "quality": row.quality,
         "recipe": row.recipe,
         "error": row.error,
+        # Loudness, true peak and any notes from the finished render; None before it ends.
+        "audio": row.audio_check,
     }
 
 

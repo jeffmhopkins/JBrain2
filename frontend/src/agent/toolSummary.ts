@@ -106,6 +106,7 @@ const STEP_LABELS: Record<string, string> = {
   jstream: "Worked in JStream",
   jcontrol: "Used a PC",
   desktop: "Used its browser",
+  search_chats: "Looked in past chats",
   news: "Checked the news",
   news_search: "Searched the news",
   news_feed: "Read a news feed",
@@ -563,10 +564,15 @@ export function allStepLabels(): string[] {
     ...pairs.flatMap(([one, many]) => [one, many(2)]),
     stepLabel("lookup_medication"),
     "Updated the plan",
+    ASKED_FIRST,
   ];
 }
 
-export function stepLabel(name: string): string {
+// `chatsearchtools` answers a call that only raised the pop-up with this: nothing was looked at.
+const ASKED_FIRST = "Asked to look in past chats";
+
+export function stepLabel(name: string, result?: string): string {
+  if (name === "search_chats" && result === "asked you") return ASKED_FIRST;
   if (STEP_LABELS[name]) return STEP_LABELS[name];
   if (isCoderTool(name)) return coderLabel(name);
   if (name.startsWith("lookup_")) return `Checked ${name.slice(7).replace(/_/g, " ")}`;
@@ -592,6 +598,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   jcontrol: ["tool", "action", "keys"],
   // Jerv's own browser: the page it opened, else what it did.
   desktop: ["url", "do", "keys"],
+  search_chats: ["words", "after", "before"],
   news: ["query", "category"],
   news_search: ["query"],
   // A helper's crew talk: who it went to, then what was said.
@@ -1063,7 +1070,7 @@ export function toolStep(t: ToolActivity, running = false): ToolStep {
     ? "Updated the plan"
     : coder
       ? coderLabel(t.name, coderCount(t.name, t.args), t.args)
-      : stepLabel(t.name);
+      : stepLabel(t.name, t.result);
   return {
     id: t.id,
     name: t.name,

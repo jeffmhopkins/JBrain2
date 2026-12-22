@@ -1368,8 +1368,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "wait.tool": (
             "wait",
-            2,
-            "ec4bcb4472e52b950318a7b788f734ab9b97d6df5cc02ca15870e367ff8943c3",
+            3,
+            "a656f2f97492c0bfb35dbfaed6771e99d7b51b8abe7908772d7962462c58322c",
         ),
         # v2: dice_at_least / dice_at_most / dice_exactly, and a bad probability is a bad formula.
         "calculate.tool": (
@@ -1622,8 +1622,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # A chat track's render followed, and one no longer wanted stopped (musicrenders).
         "music_status.tool": (
             "music_status",
-            1,
-            "b2c5ed0a3ef898bb517086161940f09629fca0af5bd5162c9b81dc04adc0fbe1",
+            2,
+            "e1d68570fc9627247007342b5ca8fbf4ca1b96ff4c721fa91fa590ba151d8288",
         ),
         "stop_music.tool": (
             "stop_music",
@@ -1654,8 +1654,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v8: in a chat it returns as the render starts; music_status and stop_music follow it.
         "generate_music.tool": (
             "generate_music",
-            8,
-            "3f609b6def8d8be03ceec05dd17a3d753198d564ca44e7c4c7a748c7f47554eb",
+            9,
+            "17be808398d69a48245c59aa4df836a21ac5d221e6ab8244f6c6beb6b76819d7",
         ),
         # v2: a caption on an attached photo goes through render_html by its id now.
         # v3: ...on a canvas page, since render_html folded into canvas (FIGURE_TOOL_PLAN F2).
@@ -1695,10 +1695,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "e73d8e0b6fd9ba2ca73284604ee9b54300f787c637f851d07dce2db152dd878a",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
+        # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,
+        # true peak, notes) and what to do when it's off.
         "video_status.tool": (
             "video_status",
-            1,
-            "3a338462277146aedb03c9a99067755c3d7bc7a53b926a62cf0ffbaf62b5d691",
+            3,
+            "37c20c38d98ce57ff3447a88ad2df17514216e7c36ef89fef6f8ea667c86fd93",
         ),
         # Stop a render the turn no longer wants (a stale page), freeing the renderer.
         "stop_video.tool": (
@@ -1716,10 +1718,14 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v18: trimmed (tool catalog T1); every JBFX helper kept, said tersely.
         # v19: hand-timed clips must overlap by the fade, or a crossfade dips to black.
         # v20: no set count of revisions, drafts or stills; jerv decides.
+        # v21: a script that throws stops every tween after it (check_video reports it as a
+        # page_error); ids hold no dots; a tween's duration is a length, never an end time.
+        # v22: the mix is automatic (measured gain, riding, ducking, a limiter); data-volume
+        # is a trim, a page's own lane replaces riding, data-mix="off" turns it off.
         "check_video.tool": (
             "check_video",
-            20,
-            "9b154ea58e5073628a4d6f5b08508e1b9d99b13aeceac05fd1ca352c4a24aece",
+            22,
+            "f860bc6cdfbd21a2a806a206a82ef4554b87f04c0d57fea102fee8582d6c27f5",
         ),
         "read_video.tool": (
             "read_video",
@@ -1728,10 +1734,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # Watch a render or an attached video, a span at a time. v3: also as pictures, for a
         # model that sees images but takes no video.
+        # v4: what it shows stays in the chat until its history is compacted.
         "watch_video.tool": (
             "watch_video",
-            3,
-            "c9bd35ad6ec8296323c2487037eb9d4006304ccfcab4596a353e82f5d0a9196b",
+            4,
+            "4d56a4f479615b3a50f77b80cc5c8cf2508e440d71f051295597612ae93842e2",
         ),
         "analyze_stream.tool": (
             "analyze_stream",
@@ -1862,8 +1869,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v4: the wait ends early when a helper asks, or the owner sends a note.
         "wait_subagents.tool": (
             "wait_subagents",
-            4,
-            "14e1dd5349b51d0f36790856365e54ec83a2d9524d904b82139f1afaf4772834",
+            5,
+            "21d677b6334be7b582120bb350ea8fc8c6ff1b82602e18a1a78e8c0eb7ccf8e0",
         ),
         # jerv's desk tools: share a pad file with the crew, hand a desk file to one helper.
         "desk_share.tool": (
@@ -2051,6 +2058,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "desktop",
             3,
             "a2426628e5ed4d4b15b5997773c933337d137536bf72def767105d324c57eb39",
+        ),
+        # The owner's past chats, only when he asks and allows it on a card
+        # (agent/chatsearchtools.py, docs/archive/CHAT_SEARCH_PLAN.md S2).
+        "search_chats.tool": (
+            "search_chats",
+            1,
+            "061c97bb188c5a307aa52517bd35f6d63c2db8920cf257f42289a799ce97fade",
         ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
         # v7: `candidates` is a list, one entry per option — a comma string split
@@ -2277,8 +2291,8 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # `hide_after_s` now hides a plain notice after 20 s, and 0 asks for "until tapped".
         "panel_notify.tool": (
             "panel_notify",
-            2,
-            "72299688bd493e0ce43920d9c8722a06ed6c70c3dfc8bc0ef481e977b5eb5c40",
+            3,
+            "c6312576709b96c2886bd1549600e5b3726d22dc7ebbe0e56197067bb5ec7d14",
         ),
         # A picture on one of the house's TVs, on the owner's card (agent/casttools.py).
         # v2: a track, an announcement or a video too (K3). v3: status and stop. v4: update,

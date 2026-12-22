@@ -38,6 +38,7 @@ from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.tool_artifacts import artifact_domain, artifact_scopes
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.image_gen.catalog import RETIRED_HIDDEN_IDS
 from jbrain.models.agent import ArtifactLabel
 from jbrain.models.images import GeneratedImageRepo
 from jbrain.models.music import GeneratedMusicRepo
@@ -584,7 +585,9 @@ def artifact_finder(maker: async_sessionmaker[AsyncSession]) -> ArtifactFinder:
     exists for. Images came first; a video was the gap (the pig-mud chat's "No artifact
     'video:b95d729d'", twice, right after its render). A kind on the ref (`img:`, `music:`,
     `genvideo:`, or `video:`, which a model writes for a made video too) narrows the lookup."""
-    images, music, videos = GeneratedImageRepo(), GeneratedMusicRepo(), GeneratedVideoRepo()
+    # The agents' view of images: a retired NSFW render reads as missing, as in every image tool.
+    images = GeneratedImageRepo(hidden_models=RETIRED_HIDDEN_IDS)
+    music, videos = GeneratedMusicRepo(), GeneratedVideoRepo()
 
     async def find(ctx: SessionContext, ref: str) -> ChatArtifact | None:
         kind, _, raw = ref.strip().rpartition(":")
@@ -659,7 +662,7 @@ def crew_artifact_finder(maker: async_sessionmaker[AsyncSession]) -> CrewFinder:
     """A child's `artifact_finder`: only a picture or track its crew stored or jerv handed
     over, since a builder's own render this turn is not on any stored transcript yet. Videos
     wait for the video tools that would make them a crew's (B4c)."""
-    images, music = GeneratedImageRepo(), GeneratedMusicRepo()
+    images, music = GeneratedImageRepo(hidden_models=RETIRED_HIDDEN_IDS), GeneratedMusicRepo()
 
     async def find(ctx: SessionContext, ref: str, reach: CrewReach) -> ChatArtifact | None:
         kind, _, raw = ref.strip().rpartition(":")

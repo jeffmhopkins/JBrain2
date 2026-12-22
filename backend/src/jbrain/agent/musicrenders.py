@@ -26,6 +26,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
+from jbrain.agent.clock import Pending
 from jbrain.db.session import SessionContext
 from jbrain.image_gen.comfyui import OnProgress
 from jbrain.models.music import GeneratedMusic
@@ -119,6 +120,14 @@ class ChatMusicRenders:
         self._prune()
         return [r for k, r in self._renders.items() if str(k).startswith(prefix)]
 
+    def pending_for(self, chat: uuid.UUID) -> list[Pending]:
+        """The chat's tracks still rendering, for its `wait` to end on when one lands."""
+        return [
+            Pending(ended=r.ended, outcome=lambda r=r: _outcome(r))
+            for r in self._renders.values()
+            if r.chat == chat and r.state == "rendering"
+        ]
+
     def get(self, render_id: uuid.UUID) -> MusicRender | None:
         self._prune()
         return self._renders.get(render_id)
@@ -195,3 +204,12 @@ class ChatMusicRenders:
         for key, render in list(self._renders.items()):
             if render.finished_at is not None and now - render.finished_at > self._keep_s:
                 del self._renders[key]
+
+
+def _outcome(render: MusicRender) -> str:
+    named = f'"{render.title}" ({str(render.id)[:8]})' if render.title else str(render.id)[:8]
+    if render.state == "done":
+        return f"the track {named} you started is finished; music_status has it."
+    if render.state == "failed":
+        return f"the track {named} you started failed: {render.error}"
+    return f"the track {named} you started was stopped before it finished."

@@ -1,0 +1,405 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, api } from "../api/client";
+import type { NoteActions } from "../notes/useNoteActions";
+import type { NotesController } from "../notes/useNotes";
+import { HomeScreen } from "../screens/HomeScreen";
+import { SearchableSwitch, foldPastChats, latestAsk } from "./PastChats";
+import { stepLabel } from "./toolSummary";
+import type { AgentSession, ChatEvent, ChatRequest, PastChatAsk, ViewPayload } from "./types";
+import type { FullBrainDeps } from "./useFullBrain";
+
+const CHAT: AgentSession = {
+  id: "s1",
+  title: "Porch repaint",
+  status: "active",
+  agent: "jerv",
+  domain_scopes: [],
+  subject_ids: [],
+  created_at: "2026-12-21T00:00:00Z",
+  last_active_at: "2026-12-21T01:00:00Z",
+  turn_count: 1,
+  searchable: true,
+  search_eligible: true,
+  can_search_chats: true,
+  past_chats_allowed: false,
+};
+const OLD: AgentSession = {
+  ...CHAT,
+  id: "old",
+  title: "Porch paint",
+  last_active_at: "2026-12-07",
+};
+
+const view = (name: string, data: Record<string, unknown>): ViewPayload =>
+  ({ view: name, surface: "inline", refs: [], data }) as unknown as ViewPayload;
+
+/** The box: one chat in which jerv has asked, and what each answer makes of it. */
+function box(over: { chat?: Partial<AgentSession>; ask?: Partial<PastChatAsk> } = {}) {
+  let sessions = [{ ...CHAT, ...over.chat }, OLD];
+  let ask: PastChatAsk = {
+    id: "a1",
+    session_id: "s1",
+    words: "porch paint",
+    answer: null,
+    state: "waiting",
+    ...over.ask,
+  };
+  const sent: ChatRequest[] = [];
+  let finish: (() => void) | null = null;
+  let hold = false;
+  let stored = false;
+  let refuse: unknown = null;
+  vi.spyOn(api, "pastChatAsk").mockImplementation(async () => ask);
+  const answer = vi.spyOn(api, "answerPastChatAsk").mockImplementation(async (_id, given) => {
+    ask = { ...ask, answer: given, state: "ready" };
+    if (given === "chat") sessions = sessions.map((s) => ({ ...s, past_chats_allowed: true }));
+    return ask;
+  });
+  const stop = vi.spyOn(api, "stopPastChats").mockImplementation(async () => {
+    sessions = sessions.map((s) => ({ ...s, past_chats_allowed: false }));
+  });
+  const searchable = vi.fn(async (id: string, on: boolean) => {
+    sessions = sessions.map((s) => (s.id === id ? { ...s, searchable: on } : s));
+  });
+  const deps = {
+    listSessions: async () => sessions,
+    createSession: vi.fn(),
+    async *chat(body: ChatRequest): AsyncGenerator<ChatEvent> {
+      sent.push(body);
+      if (refuse) throw refuse;
+      yield { type: "run", run_id: "r1" } as ChatEvent;
+      if (hold)
+        await new Promise<void>((done) => {
+          finish = done;
+        });
+      ask = { ...ask, state: "done" };
+      yield { type: "text_delta", text: "Sage Gray." };
+      yield { type: "done", stop_reason: "end_turn" };
+    },
+    chatResume: async function* () {},
+    sessionLiveRun: vi.fn(async () => null),
+    cancelChatRun: async () => {},
+    stopChatHelper: async () => {},
+    getTranscript: async (id: string) =>
+      id === "s1"
+        ? [
+            { role: "user", content: "search my past chats", tools: [], attachments: [] },
+            {
+              role: "assistant",
+              content: "I need your OK first.",
+              tools: [
+                {
+                  id: "t1",
+                  name: "search_chats",
+                  args: { words: "porch paint" },
+                  ok: true,
+                  summary: "asked",
+                  sources: [],
+                  view: view("past_chats_ask", { ask_id: "a1", words: "porch paint" }),
+                },
+              ],
+            },
+            ...(stored
+              ? [{ role: "assistant", content: "Sage Gray, stored.", tools: [], attachments: [] }]
+              : []),
+          ]
+        : [{ role: "user", content: "satin for the porch", tools: [], attachments: [] }],
+    renameSession: async () => {},
+    deleteSession: async () => {},
+    archiveSession: async () => {},
+    unarchiveSession: async () => {},
+    rescopeSession: async () => {},
+    setSessionSearchable: searchable,
+    uploadChatAttachment: vi.fn(),
+    getChatCapabilities: async () => ({
+      supports_vision: false,
+      can_analyze_images: false,
+      context_window: 1000,
+    }),
+  } as unknown as FullBrainDeps;
+  const open = () =>
+    render(
+      <HomeScreen
+        notes={{ notes: [], items: [], loading: false, error: null } as unknown as NotesController}
+        actions={{} as NoteActions}
+        onOpenNote={vi.fn()}
+        onOpenSearch={vi.fn()}
+        onOpenLauncher={vi.fn()}
+        onOpenRadio={vi.fn()}
+        onOpenVitals={vi.fn()}
+        fbDeps={deps}
+      />,
+    );
+  return {
+    open,
+    sent,
+    answer,
+    stop,
+    searchable,
+    refuseWith: (err: unknown) => {
+      refuse = err;
+    },
+    holdReply: () => {
+      hold = true;
+      return () => finish?.();
+    },
+    /** The reply ran, but this screen never heard: its response was lost. */
+    loseReply: () => {
+      refuse = new TypeError("network");
+    },
+    setAsk: (over: Partial<PastChatAsk>) => {
+      ask = { ...ask, ...over };
+    },
+    store: () => {
+      stored = true;
+    },
+  };
+}
+
+const sheet = () => screen.findByRole("dialog", { name: "Past chats" });
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
+
+describe("asking to search past chats", () => {
+  it("opens by itself once, and the pill brings it back", async () => {
+    const b = box();
+    const { unmount } = b.open();
+    expect(within(await sheet()).getByText("porch paint")).toBeInTheDocument();
+    unmount();
+    b.open();
+    const pill = await screen.findByRole("button", { name: /jerv is asking to search/ });
+    expect(screen.queryByRole("dialog", { name: "Past chats" })).not.toBeInTheDocument();
+    fireEvent.click(pill);
+    expect(within(await sheet()).getByText("Needs your OK")).toBeInTheDocument();
+    // Opening and closing it answers nothing.
+    expect(b.answer).not.toHaveBeenCalled();
+    expect(b.sent).toEqual([]);
+  });
+
+  it.each([
+    [/This reply only/, "once"],
+    [/rest of conversation/, "chat"],
+    [/Don’t allow/, "no"],
+  ])("%s starts jerv's reply with that answer and no words of the owner's", async (name, given) => {
+    const b = box();
+    b.open();
+    fireEvent.click(within(await sheet()).getByRole("button", { name }));
+    expect(await screen.findByText("Sage Gray.")).toBeInTheDocument();
+    expect(b.answer).toHaveBeenCalledWith("a1", given);
+    expect(b.sent).toHaveLength(1);
+    expect(b.sent[0]).toMatchObject({ session_id: "s1", message: "", chat_search_ask: "a1" });
+    expect(document.querySelectorAll(".bubble.me")).toHaveLength(1);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Past chats" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("offers Continue when the reply never started", async () => {
+    const b = box();
+    b.refuseWith(new ApiError(409, "a turn is already running for this session"));
+    b.open();
+    fireEvent.click(within(await sheet()).getByRole("button", { name: /This reply only/ }));
+    const go = await waitFor(() => {
+      const button = screen.getByRole("button", { name: "Continue" });
+      expect(button).toBeEnabled();
+      return button;
+    });
+    // The empty reply is taken back rather than left waiting on nothing.
+    expect(document.querySelectorAll(".bubble.ai")).toHaveLength(1);
+    b.refuseWith(null);
+    fireEvent.click(go);
+    expect(await screen.findByText("Sage Gray.")).toBeInTheDocument();
+    expect(b.answer).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops asking the moment it is answered, while the reply runs", async () => {
+    const b = box();
+    const finish = b.holdReply();
+    b.open();
+    fireEvent.click(within(await sheet()).getByRole("button", { name: /rest of conversation/ }));
+    expect(
+      await screen.findByRole("button", { name: /allowed in this conversation/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /asking to search/ })).not.toBeInTheDocument();
+    await act(async () => finish());
+    expect(await screen.findByText("Sage Gray.")).toBeInTheDocument();
+  });
+
+  it("shows a reply whose start it never heard about", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const b = box();
+      b.loseReply();
+      b.open();
+      const allow = within(await sheet()).getByRole("button", { name: /This reply only/ });
+      b.answer.mockImplementationOnce(async () => {
+        const answered = { id: "a1", session_id: "s1", words: "", answer: "once", state: "ready" };
+        b.setAsk({ answer: "once", state: "running" });
+        return answered as PastChatAsk;
+      });
+      fireEvent.click(allow);
+      await waitFor(() => expect(b.sent).toHaveLength(1));
+      await act(async () => vi.advanceTimersByTimeAsync(100));
+      expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+      b.store();
+      b.setAsk({ state: "done" });
+      await act(async () => vi.advanceTimersByTimeAsync(3500));
+      expect(await screen.findByText("Sage Gray, stored.")).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a failed answer's news out of the chat opened meanwhile", async () => {
+    const b = box();
+    b.open();
+    let fail: (err: Error) => void = () => {};
+    b.answer.mockImplementationOnce(
+      () =>
+        new Promise((_ok, no) => {
+          fail = no;
+        }),
+    );
+    fireEvent.click(within(await sheet()).getByRole("button", { name: /This reply only/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Porch paint/, hidden: true }));
+    await screen.findByText("satin for the porch");
+    await act(async () => fail(new ApiError(409, "this question was replaced")));
+    fireEvent.click(screen.getByRole("button", { name: "Past chats" }));
+    expect(within(await sheet()).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("starts nothing in a chat the owner has left, and offers Continue on return", async () => {
+    const b = box();
+    b.open();
+    let land: () => void = () => {};
+    b.answer.mockImplementationOnce(async () => {
+      await new Promise<void>((done) => {
+        land = done;
+      });
+      b.setAsk({ answer: "once", state: "ready" });
+      return { id: "a1", session_id: "s1", words: "", answer: "once", state: "ready" };
+    });
+    fireEvent.click(within(await sheet()).getByRole("button", { name: /This reply only/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Porch paint/, hidden: true }));
+    await screen.findByText("satin for the porch");
+    await act(async () => land());
+    expect(b.sent).toEqual([]);
+    fireEvent.click(
+      screen.getAllByRole("button", { name: /Porch repaint/, hidden: true })[0] as HTMLElement,
+    );
+    expect(await screen.findByRole("button", { name: "Continue" })).toBeEnabled();
+  });
+
+  it("says why an answer was refused and keeps the question", async () => {
+    const b = box();
+    b.open();
+    b.answer.mockRejectedValueOnce(new ApiError(409, "this chat has a public link"));
+    fireEvent.click(within(await sheet()).getByRole("button", { name: /This reply only/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("this chat has a public link");
+    expect(b.sent).toEqual([]);
+  });
+
+  it("says an approval ran out, and does not pop up for it", async () => {
+    box({ ask: { answer: "once", state: "lapsed" } }).open();
+    fireEvent.click(await screen.findByRole("button", { name: "Past chats" }));
+    const dialog = await sheet();
+    expect(await within(dialog).findByText("Expired")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /Allow/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("the pill and its sheet", () => {
+  it("shows a grant and stops it", async () => {
+    const b = box({ chat: { past_chats_allowed: true }, ask: { answer: "chat", state: "done" } });
+    b.open();
+    fireEvent.click(await screen.findByRole("button", { name: /allowed in this conversation/ }));
+    fireEvent.click(within(await sheet()).getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(screen.getByText("Asks first")).toBeInTheDocument());
+    expect(b.stop).toHaveBeenCalledWith("s1");
+  });
+
+  it("bars the chat, and puts the switch back when the box refuses", async () => {
+    const b = box({ ask: { state: "done" } });
+    b.open();
+    fireEvent.click(await screen.findByRole("button", { name: "Past chats" }));
+    const sw = within(await sheet()).getByRole("switch");
+    fireEvent.click(sw);
+    expect(sw).toHaveAttribute("aria-checked", "false");
+    expect(b.searchable).toHaveBeenCalledWith("s1", false);
+    expect(screen.getByRole("button", { name: /barred from search/ })).toBeInTheDocument();
+    b.searchable.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => fireEvent.click(sw));
+    expect(sw).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("has no switch where no chat could search it, and no pill where jerv can't ask", async () => {
+    const { unmount } = box({ chat: { search_eligible: false }, ask: { state: "done" } }).open();
+    fireEvent.click(await screen.findByRole("button", { name: "Past chats" }));
+    expect(within(await sheet()).queryByRole("switch")).not.toBeInTheDocument();
+    unmount();
+    box({ chat: { can_search_chats: false } }).open();
+    await screen.findByText("I need your OK first.");
+    expect(screen.queryByRole("button", { name: /Past chats/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Past chats" })).not.toBeInTheDocument();
+  });
+
+  it("says a chat with a public link can't search", async () => {
+    box({ chat: { shared: true }, ask: { state: "done" } }).open();
+    fireEvent.click(await screen.findByRole("button", { name: "Past chats" }));
+    expect(within(await sheet()).getByText(/has a public link/)).toBeInTheDocument();
+  });
+});
+
+describe("what the transcript shows", () => {
+  const msg = (role: "user" | "assistant", views: ViewPayload[] = []) =>
+    ({
+      role,
+      text: "",
+      tools: [],
+      views,
+      streaming: false,
+      reasoning: "",
+      thinking: false,
+    }) as never;
+
+  it("finds the newest ask and whether the owner has moved on", () => {
+    const asked = (id: string) => msg("assistant", [view("past_chats_ask", { ask_id: id })]);
+    expect(latestAsk([msg("user"), asked("a1"), msg("user"), asked("a2")])).toEqual({
+      id: "a2",
+      movedOn: false,
+    });
+    expect(latestAsk([asked("a1"), msg("user"), msg("assistant")])?.movedOn).toBe(true);
+    expect(latestAsk([msg("user")])).toBeNull();
+  });
+
+  it("folds a turn's searches and reads into one card and draws no card for the ask", () => {
+    const row = (id: string, text = "") => ({ id, title: id, at: null, text });
+    const other = view("table", {});
+    const folded = foldPastChats([
+      view("past_chats_ask", { ask_id: "a1" }),
+      view("past_chats_results", { chats: [row("x")] }),
+      other,
+      view("past_chats_results", { chats: [row("x", "sage"), row("y")] }),
+      view("past_chats_results", { chats: [] }),
+    ]);
+    expect(folded.map((v) => v.view)).toEqual(["past_chats_results", "table"]);
+    expect(folded[0]?.data.chats).toEqual([row("x", "sage"), row("y")]);
+    expect(foldPastChats([view("past_chats_results", { chats: [] }), other])).toEqual([other]);
+  });
+
+  it("doesn't call asking a look", () => {
+    expect(stepLabel("search_chats", "asked you")).toBe("Asked to look in past chats");
+    expect(stepLabel("search_chats", "2 chats")).toBe("Looked in past chats");
+  });
+});
+
+it("the switch says what it will be", () => {
+  const change = vi.fn();
+  render(<SearchableSwitch on hint="h" onChange={change} />);
+  fireEvent.click(screen.getByRole("switch", { name: "Future chats can search this one" }));
+  expect(change).toHaveBeenCalledWith(false);
+});

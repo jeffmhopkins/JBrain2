@@ -11,14 +11,21 @@ the model has no clock of its own. Two complementary surfaces close that gap:
   SPECIFIC timezone — it reads a clock only, no owner notes or domain data, so it is
   safe even for the sandboxed `jerv` chatbot.
 - `wait` pauses the turn for a bounded number of seconds, so a model backing off a rate
-  limit says so as a step instead of hiding an `asyncio.sleep` inside `run_python`.
+  limit says so as a step instead of hiding an `asyncio.sleep` inside `run_python`. It ends
+  early when the owner writes mid-turn, a helper asks something, or a render the chat started
+  ends, so jerv never sits out a pause over something it is waiting to hear.
 
 Times render in the owner's IANA display zone (`ToolContext.timezone`), falling back
 to UTC when unknown — so the prose agrees with the client-localized cards.
 """
 
 import asyncio
+import contextlib
+import uuid
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Literal, TypeVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
@@ -70,6 +77,90 @@ def now_block(tz: str | None, *, now: datetime | None = None) -> str:
 WAIT_MAX_SECONDS = 120
 
 
+@dataclass(frozen=True)
+class Pending:
+    """A render a chat started that is still going: `ended` is set when it stops, however it
+    stops, and `outcome` then says how, in a sentence for jerv."""
+
+    ended: asyncio.Event
+    outcome: Callable[[], str]
+
+
+# A render service's running work for one chat, read at the start of each wait.
+Watch = Callable[[uuid.UUID], list[Pending]]
+
+_STIRRED = (
+    "Stopped waiting after {s} of {asked} seconds: news came in (the owner's note or a"
+    " helper's question). Read it before you wait again."
+)
+_ENDED = "Stopped waiting after {s} of {asked} seconds: {what}"
+
+
+T = TypeVar("T")
+
+
+async def unless_news(ctx: ToolContext, waiting: Awaitable[T]) -> tuple[bool, T | None]:
+    """Hold a tool for `waiting` unless the owner writes mid-turn (or a helper asks jerv
+    something) first: (True, its result), or (False, None) once news came in, with `waiting`
+    cancelled.
+    The loop hands jerv a note only between steps, so any tool that holds the turn on
+    something slow must let a note through, or the owner's words sit unread behind it.
+    Only for waits that are safe to cancel: the thing waited on runs on regardless."""
+    stir = ctx.crew.stir if ctx.crew is not None else None
+    if stir is None:
+        return True, await waiting
+    if stir.is_set():
+        if asyncio.iscoroutine(waiting):
+            waiting.close()
+        return False, None
+    held = asyncio.ensure_future(waiting)
+    stirred = asyncio.ensure_future(stir.wait())
+    try:
+        await asyncio.wait((held, stirred), return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        stirred.cancel()
+        if not held.done():
+            held.cancel()
+    if held.done() and not held.cancelled():
+        return True, held.result()
+    return False, None
+
+
+# How long a status tool may hold the turn for a render to finish: past a long video's
+# render, well inside the turn's own wall clock. Jerv's notes and the owner's still end it.
+UNTIL_DONE_MAX_S = 1800
+
+
+def until_done_seconds(raw: object) -> int:
+    """A status tool's `wait_s`: 0 (look, don't wait) up to `UNTIL_DONE_MAX_S`."""
+    try:
+        seconds = int(float(str(raw)))
+    except (OverflowError, ValueError):
+        return 0
+    return max(0, min(UNTIL_DONE_MAX_S, seconds))
+
+
+async def until_ended(ctx: ToolContext, ended: asyncio.Event, seconds: float) -> str:
+    """Hold a tool until `ended` is set: "ended", "timeout", or "news" when the owner (or a
+    helper) had something for jerv first."""
+
+    async def ends() -> bool:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(ended.wait(), timeout=seconds)
+        return ended.is_set()
+
+    finished, done = await unless_news(ctx, ends())
+    if not finished:
+        return "news"
+    return "ended" if done else "timeout"
+
+
+NEWS_CAME_IN = (
+    "Stopped waiting: news came in (the owner's note or a helper's question). Read it, then"
+    " call this again with wait_s if you still need the finished render."
+)
+
+
 def _wait_seconds(raw: object) -> int:
     try:
         seconds = int(float(str(raw)))
@@ -78,10 +169,18 @@ def _wait_seconds(raw: object) -> int:
     return max(1, min(WAIT_MAX_SECONDS, seconds))
 
 
-def build_clock_handlers() -> dict[str, ToolHandler]:
+def _chat(ctx: ToolContext) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(ctx.agent_session_id)) if ctx.agent_session_id else None
+    except ValueError:
+        return None
+
+
+def build_clock_handlers(watches: Sequence[Watch] = ()) -> dict[str, ToolHandler]:
     """The `current_time` and `wait` tools — a clock read and a pause, no owner data.
     Visible to every agent that holds them (the curator by default; the sandboxed jerv by
-    allowlist), since they touch no scoped data and so need no domain."""
+    allowlist), since they touch no scoped data and so need no domain. `watches` are the
+    render services whose chat renders end a wait (music, video)."""
 
     async def current_time_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         requested = str(arguments.get("timezone", "")).strip()
@@ -105,8 +204,40 @@ def build_clock_handlers() -> dict[str, ToolHandler]:
 
     async def wait_tool(arguments: dict, ctx: ToolContext) -> ToolOutput:
         seconds = _wait_seconds(arguments.get("seconds", 1))
-        # A plain sleep: a Stop cancels the dispatch task, which interrupts it at once.
-        await asyncio.sleep(seconds)
-        return ToolOutput(f"Waited {seconds} seconds. Carry on.", result_brief=f"{seconds}s")
+        # The crew's stir is set by an owner note or a helper's question; the loop hands both to
+        # jerv only between steps, so a wait that slept through one would keep it unread.
+        stir = ctx.crew.stir if ctx.crew is not None else None
+        chat = _chat(ctx)
+        pending = [p for w in watches for p in w(chat)] if chat is not None else []
+        if stir is not None and stir.is_set():
+            return ToolOutput(_STIRRED.format(s=0, asked=seconds), result_brief="news")
+        waiters: dict[asyncio.Task[Literal[True]], Pending | None] = {
+            asyncio.ensure_future(p.ended.wait()): p for p in pending
+        }
+        if stir is not None:
+            waiters[asyncio.ensure_future(stir.wait())] = None
+        if not waiters:
+            # Nothing to end it early (no crew, no render): a plain sleep, which a Stop
+            # interrupts by cancelling the dispatch task.
+            await asyncio.sleep(seconds)
+            return ToolOutput(f"Waited {seconds} seconds. Carry on.", result_brief=f"{seconds}s")
+        started = asyncio.get_running_loop().time()
+        try:
+            done, _ = await asyncio.wait(
+                waiters, timeout=seconds, return_when=asyncio.FIRST_COMPLETED
+            )
+        finally:
+            for fut in waiters:
+                fut.cancel()
+        if not done:
+            return ToolOutput(f"Waited {seconds} seconds. Carry on.", result_brief=f"{seconds}s")
+        took = min(seconds, round(asyncio.get_running_loop().time() - started))
+        ended = [p for p in waiters.values() if p is not None and p.ended.is_set()]
+        if not ended:
+            return ToolOutput(_STIRRED.format(s=took, asked=seconds), result_brief="news")
+        text = _ENDED.format(s=took, asked=seconds, what=" ".join(p.outcome() for p in ended))
+        if stir is not None and stir.is_set():
+            text += " News came in too (the owner's note or a helper's question)."
+        return ToolOutput(text, result_brief="render ended")
 
     return {"current_time": current_time_tool, "wait": wait_tool}

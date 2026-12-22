@@ -405,7 +405,7 @@ async def test_a_picture_only_model_gets_the_span_as_pictures_for_this_turn() ->
     assert rig.cuts == [] and rig.still_cuts == [
         {"start_s": 0.0, "seconds": 20.0, "fps": 4, "max_edge": 480, "grid": 4, "max_frames": 6}
     ]
-    assert out.videos == () and out.images_this_turn_only
+    assert out.videos == ()
     assert [base64.b64decode(i.data) for i in out.images] == [b"JPEG-%d" % k for k in range(6)]
     assert {i.media_type for i in out.images} == {"image/jpeg"}
     # Each picture is charged as an image, where a clip's six would be four.
@@ -413,7 +413,7 @@ async def test_a_picture_only_model_gets_the_span_as_pictures_for_this_turn() ->
     assert ctx.watched_video_tokens == [tokens]
     assert f"about {tokens} tokens: the span is attached as 6 pictures, look at them." in out
     assert "There are 6 pictures, in order." in out and "of picture k" in out
-    assert "The pictures stay in view for the rest of this turn only" in out
+    assert "The pictures stay in view until this chat is compacted" in out
     assert "at full and 4 fps 3.7 s fit one watch" in out
 
 

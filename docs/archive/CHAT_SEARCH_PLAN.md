@@ -1,6 +1,6 @@
 # Jerv searches past chats, when the owner says so
 
-> **Status:** Scheduled · **Last verified:** 2026-12-21 · **Waves:** S0◻️ S1◻️ S2◻️ S3◻️
+> **Status:** Shipped 2026-12 · migration 0338 (in `0337_chat_search.py`) · **Superseded-by:** —
 
 **The owner's ask (2026-12-21):** every chat he starts can, by default, be searched by later
 chats, with a flag that bars it. A new chat never searches past chats without his explicit
@@ -23,8 +23,8 @@ a past chat reaches a new one on its own.
 4. Jerv answers and names the chats it used, each a link that opens that chat.
 5. While the rest-of-conversation grant is on, that pill is green, and its sheet has **Stop**.
 
-Mocks: `docs/mocks/chat-search/` (the owner picked the pull-up sheet, 2026-12-21; its
-screenshots become the spec once he approves them, S0).
+Mocks: `docs/mocks/chat-search/` (the pull-up sheet, approved 2026-12-21; its
+screenshots are the spec).
 
 ## Which chats can be searched
 
@@ -218,9 +218,11 @@ this:
   empty `task_runs` and passes everything. Hence the column, which the policy can read on the row
   itself.
 - **`@@` is not leakproof**, so under RLS Postgres will not use a GIN index on the search vector;
-  it scans. On 45,000 synthetic turns in 1,500 chats the scan took 0.53 s with a stored vector.
-  That is fine at this size, so there is no index to maintain. S1 repeats the measurement on the
-  real table and raises it if a search passes 2 s.
+  it scans. On 45,000 synthetic turns in 1,500 chats a search takes 0.4 s, whether its words are
+  rare or in every turn (S1), so there is no index to maintain. Raise it if one passes 2 s.
+- **A policy that reads `agent_sessions` from the asks table would recurse** into the sessions
+  policy, which reads the asks. So who may ask (a jerv root chat with an app or panel `origin`) is
+  a trigger on the insert.
 
 ## Search and read
 
@@ -229,7 +231,8 @@ this:
 - `search`: words, optional `after` / `before` dates (words may be left out to list a period). It
   matches chat titles, the owner's messages and jerv's replies. It does **not** match tool
   results, reasoning or attachments. All words first, any word if that finds nothing. Up to 8
-  chats, each with title, date and its best snippets.
+  chats, each with title, date and its best snippets: most words found first, then a matching
+  title, then how often it matches, then the newest.
 - `read`: one chat by id, a page of turns around a hit, at most 12,000 characters a page.
 
 The vector is a plain nullable `agent_turns.search_tsv` column filled by a trigger over the first
@@ -276,10 +279,10 @@ in a chat can still be read out if the panel is switched to it, like the rest of
 Each wave is its own PR with its tests, reviewed by fresh agents (a second, security-only one on
 S1 and S2) before merge.
 
-**S0, the pick.** The owner picked the pull-up sheet (2026-12-21) and approves its redrawn mock,
-made from the real app's screens. No feature code.
+**S0, the pick. ✅** The owner picked the pull-up sheet and approved its redrawn mock, made from the
+real app's screens (2026-12-21).
 
-**S1, the lock and the search.** Migration (flag, backfill, vector, trigger, asks table, the three
+**S1, the lock and the search. ✅** Migration (flag, backfill, vector, trigger, asks table, the three
 policies), `chat_search_context`, the search and read functions, `searchable` on create, on
 `PATCH`, on re-scope and in `SessionOut`, with `search_eligible`. No tool yet, so nothing can call
 it. *Exit:* RLS tests at 100% for every row of the chats table, plus: no pin, an unanswered,
@@ -288,11 +291,11 @@ Brain chat and a task run with the flag forced true, a widened scope, a subject,
 and no owner table readable beyond the three (lookup tables with `USING (true)` policies excepted
 by name); a turn over 1 MB still saves; the timing check.
 
-**S2, the tool and the gates.** `search_chats.tool` and its two views (the pop-up, the results
+**S2, the tool and the gates. ✅** `search_chats.tool` and its two views (the pop-up, the results
 with chat ids and titles), the phrases, the pass, the ask, answer and Stop routes, the follow-up
-turn, the inbox rule, the link rule, the prompt line, `SENSITIVE_TOOLS`, the panel's words, and
-`past_chats_allowed`. Held off by a settings switch until S3, since a pop-up the app can't draw
-would strand a chat. *Exit:* a test for each row of the pass table and each caller given none; an
+turn, the inbox rule, the link rule, `SENSITIVE_TOOLS`, the panel's words, and
+`past_chats_allowed`. Held off by a settings switch (`chat_search_enabled`) until S3, since a
+pop-up the app can't draw would strand a chat; the prompt line waits for S3 with it. *Exit:* a test for each row of the pass table and each caller given none; an
 old ask in history does not count; Don't allow then an unrelated message does not re-ask; another
 card's outcome claims nothing; two turns racing for one ask; a 409 spends nothing; a crashed run
 then a new message; two asks in one round; an ask while a helper runs loses no helper result and
@@ -307,9 +310,10 @@ confirmed by any answer to the pop-up; Full Brain is never offered it; a link re
 search reply runs, and a search refused once a link exists; a chat that never asks is offered the
 same tools as today.
 
-**S3, the screens.** The chosen mock: the switch (in New chat, the *Past chats* sheet and the scope
+**S3, the screens. ✅** The chosen mock: the switch (in New chat, the *Past chats* sheet and the scope
 sheet, only where `search_eligible`), the row mark, the *Past chats* sheet and its pill (on every
-jerv chat that can ask), Continue, the result links and Stop. The switch from S2 is removed.
+jerv chat that can ask), Continue, the result links and Stop. The switch from S2 is removed, and
+jerv's prompt gains its line.
 *Exit:* component tests, light and dark screenshots against the mock, DESIGN.md and ASSISTANT.md
 updated, and this plan archived.
 

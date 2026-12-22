@@ -57,6 +57,7 @@ import {
 import { INLINE_KINDS, InlineProposal } from "./InlineProposal";
 import { LateNoteLine, MidTurnNotes } from "./MidTurnNotes";
 import { MUSIC_TOOL_NAMES, MusicComposeStatus } from "./MusicComposeStatus";
+import { OpenChatContext, foldPastChats, useOpenChat } from "./PastChats";
 import { ProposalTree } from "./ProposalTree";
 import { QuestionBlock } from "./QuestionBlock";
 import { ReminderStrip, clock } from "./ReminderStrip";
@@ -318,6 +319,7 @@ export function AgentTranscript({
   // streams, and a transformed chat would place anything `position: fixed` inside it against
   // itself instead of the screen (components/overlayRoot.tsx).
   const [overlayRoot, setOverlayRoot] = useState<HTMLElement | null>(null);
+  const openChat = useOpenChat(fb);
   const followFoot = useCallback((el: HTMLElement, now = false) => {
     if (follower.current?.box !== el) {
       follower.current?.cancel();
@@ -561,52 +563,54 @@ export function AgentTranscript({
   return (
     <div className="fullbrain" ref={setOverlayRoot}>
       <OverlayRootContext.Provider value={overlayRoot}>
-        {fb.active && <PinnedHelperMarkers chat={chatEl} crews={liveCrews} />}
-        {fb.active ? (
-          <main
-            // A helper's chat is read for its working, not its answer: its thinking trace runs
-            // the chat's full height rather than in the capped box a parent turn's foot keeps
-            // (owner, 2026-12-21).
-            className={`fb-chat${isHelperChat ? " fb-helper-chat" : ""}${skipOffScreen ? " fb-streaming" : ""}`}
-            aria-label="Conversation"
-            ref={attachChat}
-            onScroll={onChatScroll}
-          >
-            {fb.messages.map((m, i) => {
-              const isLast = i === fb.messages.length - 1;
-              const next = fb.messages[i + 1];
-              return (
-                <TranscriptRow
-                  // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
-                  key={i}
-                  index={i}
-                  message={m}
-                  isLast={isLast}
-                  replyText={next?.role === "user" ? next.text : undefined}
-                  // Only the last turn's questions are live, so only it re-renders as they fill.
-                  answers={isLast ? fb.answers : NO_ANSWERS}
-                  isHelperTurn={helperTurn === i}
-                  isHelperBrief={isHelperChat && i === 0 && m.role === "user"}
-                  busy={fb.busy}
-                  chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
-                  chatId={fb.active?.id}
-                  noteDomainCode={threadDomain}
-                  readAloud={rowReadAloud}
-                  actions={actions}
-                />
-              );
-            })}
-            {fb.messages.length === 0 && <p className="fb-empty">{emptyText}</p>}
-            {/* A working helper's chat takes no message; this is its one control. */}
-            {fb.helperRunning && (
-              <button type="button" className="fb-helper-stop" onClick={fb.stop}>
-                Stop this helper
-              </button>
-            )}
-          </main>
-        ) : (
-          <div className="fb-empty">{noSessionText}</div>
-        )}
+        <OpenChatContext.Provider value={openChat}>
+          {fb.active && <PinnedHelperMarkers chat={chatEl} crews={liveCrews} />}
+          {fb.active ? (
+            <main
+              // A helper's chat is read for its working, not its answer: its thinking trace runs
+              // the chat's full height rather than in the capped box a parent turn's foot keeps
+              // (owner, 2026-12-21).
+              className={`fb-chat${isHelperChat ? " fb-helper-chat" : ""}${skipOffScreen ? " fb-streaming" : ""}`}
+              aria-label="Conversation"
+              ref={attachChat}
+              onScroll={onChatScroll}
+            >
+              {fb.messages.map((m, i) => {
+                const isLast = i === fb.messages.length - 1;
+                const next = fb.messages[i + 1];
+                return (
+                  <TranscriptRow
+                    // biome-ignore lint/suspicious/noArrayIndexKey: append-only transcript
+                    key={i}
+                    index={i}
+                    message={m}
+                    isLast={isLast}
+                    replyText={next?.role === "user" ? next.text : undefined}
+                    // Only the last turn's questions are live, so only it re-renders as they fill.
+                    answers={isLast ? fb.answers : NO_ANSWERS}
+                    isHelperTurn={helperTurn === i}
+                    isHelperBrief={isHelperChat && i === 0 && m.role === "user"}
+                    busy={fb.busy}
+                    chatBusy={fb.busy || fb.activeTurns.length >= MAX_LIVE_TURNS}
+                    chatId={fb.active?.id}
+                    noteDomainCode={threadDomain}
+                    readAloud={rowReadAloud}
+                    actions={actions}
+                  />
+                );
+              })}
+              {fb.messages.length === 0 && <p className="fb-empty">{emptyText}</p>}
+              {/* A working helper's chat takes no message; this is its one control. */}
+              {fb.helperRunning && (
+                <button type="button" className="fb-helper-stop" onClick={fb.stop}>
+                  Stop this helper
+                </button>
+              )}
+            </main>
+          ) : (
+            <div className="fb-empty">{noSessionText}</div>
+          )}
+        </OpenChatContext.Provider>
       </OverlayRootContext.Provider>
 
       {/* The live status sits at the surface's bottom edge, just above the
@@ -889,6 +893,7 @@ export function FullBrainSurface({
           onArchive={fb.archive}
           onUnarchive={fb.unarchive}
           onRescope={fb.rescope}
+          onSearchable={fb.setSearchable}
           onSharesChanged={fb.reloadSessions}
         />
       </aside>
@@ -1604,7 +1609,7 @@ function Bubble({
   // `subagent_synthesis` view takes over on settle (and on reopen). Suppress the view
   // only while the live fan is actually showing, so the two never stack — then let the
   // view through once the fan stands down.
-  const viewsToRender = message.views
+  const viewsToRender = foldPastChats(message.views)
     .filter((v) => !(liveFanActive && v.view === "subagent_synthesis"))
     // A step view renders in its own step, never here — see STEP_VIEWS.
     .filter((v) => !STEP_VIEWS.has(v.view))

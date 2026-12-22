@@ -18,6 +18,8 @@ import type {
   Decision,
   EnactResult,
   LiveRun,
+  PastChatAnswer,
+  PastChatAsk,
   ProposalDetail,
   RunAnnouncement,
   SessionCreate,
@@ -177,6 +179,14 @@ export interface ModelLoad {
   /** `prefill` only: whose wait it is — "chat:<uuid>", "task:<uuid>" — or null when its run
    *  named none. A chat shows only its own (`loadForChat`). Absent on an older box. */
   ref?: string | null;
+  /** `prefill` only, and only from an engine that counts (Gufo): the whole prompt, the part of
+   *  it the cache answered, and how far it is read, the cached part included. */
+  prompt_tokens?: number | null;
+  cached_tokens?: number | null;
+  read_tokens?: number | null;
+  /** The prefills running beside this one: a helper's is often the newest, and a chat finds its
+   *  own here (`loadForChat`). Absent on an older box. */
+  others?: ModelLoad[];
 }
 
 /** What a turn was asked to do, resolved at its start (backend migration 0166). Every
@@ -4416,6 +4426,13 @@ export function youtubeThumbUrl(id: string): string | null {
   return youtubeLookups ? `/api/agent/youtube/${encodeURIComponent(id)}/thumbnail` : null;
 }
 
+/** A small WebP of a generated image for the gallery grid; the lightbox and the
+ * edit source keep the full-size `generatedImageUrl`. */
+export function generatedImageThumbUrl(id: string): string {
+  if (MOCK_MODE) return generatedImageUrl(id);
+  return `/api/images/generated/${encodeURIComponent(id)}/thumb`;
+}
+
 /** Source ("before") URL for an edit: the original bytes the edit started from,
  * resolved by the same id on the backend. */
 export function generatedImageSourceUrl(id: string): string {
@@ -4461,11 +4478,12 @@ export interface GenerateImageRequest {
  * XL (owner, 2026-12-15). Generate and edit are separate catalog rows over the same weights. */
 export const IMAGE_HD_MODEL_ID = "flux2-klein-9b";
 export const IMAGE_HD_EDIT_MODEL_ID = "flux2-klein-9b-edit";
-/** The HD klein with its adult-nudity LoRA: the Image screen's NSFW switch, never offered to
- * jerv (owner, 2026-12-15). */
-export const IMAGE_NSFW_MODEL_ID = "flux2-klein-9b-nsfw";
-/** Its edit: only on a render the box generated, never an upload or a reference. */
-export const IMAGE_NSFW_EDIT_MODEL_ID = "flux2-klein-9b-nsfw-edit";
+/** Models retired from the catalog whose renders stay owner-only: the server hides them from
+ * jerv and refuses them as an edit's source (catalog.py `RETIRED_HIDDEN_IDS`). */
+export const IMAGE_RETIRED_MODEL_IDS: ReadonlySet<string> = new Set([
+  "flux2-klein-9b-nsfw",
+  "flux2-klein-9b-nsfw-edit",
+]);
 
 /** The edit form's config. The source is a prior render (by id) or an uploaded
  * file (passed alongside, not on this object); aspect is inherited from the
@@ -4540,6 +4558,17 @@ export interface GeneratedVideoStatus {
   quality: "draft" | "standard";
   recipe: string | null;
   error: string | null;
+  /** The finished render's sound against the mix's loudness target; null while it renders,
+   *  for a silent video, or when the reading failed. */
+  audio: GeneratedVideoAudio | null;
+}
+
+export interface GeneratedVideoAudio {
+  lufs: number;
+  true_peak_dbtp: number | null;
+  ok: boolean;
+  /** One short note per problem: off target, a loud stretch and where, peaks over the ceiling. */
+  notes: string[];
 }
 
 /** A render's live filmstrip (`GET /api/videos/{id}/strip`): empty until its stills are taken,
@@ -9730,6 +9759,25 @@ export const api = {
 
   async renameSession(id: string, title: string): Promise<void> {
     await request(`/api/sessions/${encodeURIComponent(id)}`, jsonInit("PATCH", { title }));
+  },
+
+  async setSessionSearchable(id: string, searchable: boolean): Promise<void> {
+    await request(`/api/sessions/${encodeURIComponent(id)}`, jsonInit("PATCH", { searchable }));
+  },
+
+  async pastChatAsk(id: string): Promise<PastChatAsk> {
+    return (await request(`/api/chat-search/asks/${encodeURIComponent(id)}`)).json();
+  },
+
+  async answerPastChatAsk(id: string, answer: PastChatAnswer): Promise<PastChatAsk> {
+    const path = `/api/chat-search/asks/${encodeURIComponent(id)}/answer`;
+    return (await request(path, jsonInit("POST", { answer }))).json();
+  },
+
+  /** Stop: end this chat's Allow for rest of conversation. */
+  async stopPastChats(sessionId: string): Promise<void> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/chat-search-grant`;
+    await request(path, { method: "DELETE" });
   },
 
   async deleteSession(id: string): Promise<void> {
