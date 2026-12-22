@@ -4532,7 +4532,8 @@ showing its current value and opening the shared `Sheet` with that setting's con
 - **Schedule** — the kind tabs and their fields, shown as *Weekdays · 6:45 AM*.
 - **Without asking** (jerv only) — the house's TVs as chips; a picked one may be cast to with
   no card. Under them, a *Search my past chats* switch (off by default) lets the run search
-  past chats with no ask card, a chat marked Never still left out. The value reads *Casts to
+  past chats with no ask card (only chats open to search, until the run ends); with Web still
+  on, a hint says a page could try to steer the unwatched run, and suggests switching Web off. The value reads *Casts to
   Kitchen* (or *Casts to 2 TVs*, *Searches past chats*, or both) in `--ok-text`, or *Nothing,
   asks first*. A group switched off in Tools replaces its control with a line saying so. An amber note says the limits: only the task's own runs, only 30
   minutes from a run's start, and a scheduled run that starts more than 30 minutes late asks.

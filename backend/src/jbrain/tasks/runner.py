@@ -116,11 +116,14 @@ class PushPoke(Protocol):
 
 
 class TaskChatSearch(Protocol):
-    """`ChatSearchAsks.grant_task`: a run's own answered ask to search past chats."""
+    """`ChatSearchAsks.grant_task`: a run's own answered ask to search past chats, and
+    `stop`, which ends it."""
 
     async def grant_task(
         self, ctx: SessionContext, session_id: str, run_id: str, words: str
     ) -> str | None: ...
+
+    async def stop(self, ctx: SessionContext, session_id: str) -> None: ...
 
 
 class RunGrants(Protocol):
@@ -395,6 +398,13 @@ class TaskRunner:
             return await self._run_in(session, owner_ctx, task, profile, read_scopes, trigger)
         finally:
             self._chats.discard(session.id)
+            # A run that could search ends its grant with it, rather than leaving the rest of
+            # the window open with nobody using it.
+            if self._chat_search is not None and task.allowances.search_chats:
+                try:
+                    await self._chat_search.stop(owner_ctx, session.id)
+                except Exception:  # noqa: BLE001 — the window still closes on its own
+                    log.warning("task.chat_search_end_failed", task_id=task.id, exc_info=True)
 
     async def _run_in(
         self,

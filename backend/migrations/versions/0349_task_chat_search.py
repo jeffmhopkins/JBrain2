@@ -50,7 +50,11 @@ def _found_policy(task_clause: str) -> str:
     """
 
 
-_TASK = f"OR (a.answer = 'task' AND a.answered_at > now() - interval '{TASK_WINDOW}')"
+# Claimed as well, as a once answer is: only the run that wrote it holds a task's ask.
+_TASK = (
+    "OR (a.answer = 'task' AND a.claimed_run_id IS NOT NULL"
+    f" AND a.answered_at > now() - interval '{TASK_WINDOW}')"
+)
 
 
 def _answers(values: str) -> None:

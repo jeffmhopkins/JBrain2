@@ -802,11 +802,17 @@ function AllowedFields({
         <div className="ted-deliv">
           <DeliveryRow
             title="Search my past chats"
-            desc="Read earlier chats, like yesterday's news brief. Chats you marked Never stay out."
+            desc="Read earlier chats, like yesterday's news brief. Only chats open to search, and only until the run ends."
             on={draft.searchChats}
             onToggle={() => set({ searchChats: !draft.searchChats })}
           />
         </div>
+      )}
+      {draft.searchChats && !chatsOff && !draft.toolsOff.includes("web") && (
+        <p className="ted-hint">
+          This run can read the web too, with no one watching. A page could try to talk it into
+          sending what it found somewhere, so switch Web off in Tools if the task doesn't need it.
+        </p>
       )}
       <p className="ted-warn ted-window">
         Only in this task's own runs, and only for 30 minutes from when a run starts. After that the

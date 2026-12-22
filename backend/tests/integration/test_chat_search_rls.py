@@ -718,9 +718,10 @@ async def test_a_tasks_own_grant_reads_for_its_window_and_no_longer(
     assert await _seen(maker, granted) == set()
     assert await asks.allowed_now(owner, here, granted) == "ended"
     minute = timedelta(minutes=1)
-    assert await _seen(maker, await _ask(maker, owner, here, "task", answered=29 * minute)) == {
-        past
-    }
+    fresh = await _ask(maker, owner, here, "task", claimed=True, answered=29 * minute)
+    assert await _seen(maker, fresh) == {past}
+    # Only the run that wrote it holds a task's ask, so an unclaimed one reads nothing.
+    assert await _seen(maker, await _ask(maker, owner, here, "task")) == set()
 
 
 async def test_a_task_chat_marked_never_gets_no_grant(

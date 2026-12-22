@@ -517,11 +517,15 @@ async def test_with_casting_switched_off_no_cast_grant_is_written() -> None:
 class FakeTaskSearch:
     def __init__(self, ask: str | None = "ask-1") -> None:
         self.granted: list[tuple[str, str]] = []
+        self.stopped: list[str] = []
         self._ask = ask
 
     async def grant_task(self, ctx, session_id, run_id, words):  # type: ignore[no-untyped-def]
         self.granted.append((session_id, run_id))
         return self._ask
+
+    async def stop(self, ctx, session_id):  # type: ignore[no-untyped-def]
+        self.stopped.append(session_id)
 
 
 class SearchExecutor(FakeExecutor):
@@ -555,6 +559,8 @@ async def test_a_task_allowed_to_search_hands_its_own_run_a_conversation_pass() 
     (only,) = executor.passes
     assert only is not None
     assert only.kind == "conversation" and only.ask_id == "ask-1"  # type: ignore[attr-defined]
+    # The run's end ends its grant.
+    assert search.stopped == ["sess-1"]
 
 
 @pytest.mark.parametrize(
