@@ -20,6 +20,7 @@ between the check and the call. Stdlib and git only: it runs from any session.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -59,23 +60,35 @@ def problems(files: dict[str, str]) -> list[str]:
 
 
 def merged_folder(base: str) -> tuple[dict[str, str], list[str]]:
-    """Main's migration files with this branch's added or changed ones laid over them,
-    and the paths this branch touched."""
+    """Main's migration files with this branch's changes laid over them (added and
+    changed files from HEAD, deleted ones gone, a rename as both), and the paths this
+    branch touched."""
     fork = _git("merge-base", base, "HEAD").strip()
-    ours = [
-        p
-        for p in _git(
-            "diff", "--name-only", "--diff-filter=AM", fork, "HEAD", "--", VERSIONS
-        ).split()
-        if p.endswith(".py")
-    ]
     files = {
         p: _git("show", f"{base}:{p}")
         for p in _git("ls-tree", "--name-only", base, VERSIONS).split()
         if p.endswith(".py")
     }
-    for p in ours:
-        files[p] = _git("show", f"HEAD:{p}")
+    ours: list[str] = []
+    changes = _git(
+        "diff",
+        "--no-renames",
+        "--name-status",
+        "--diff-filter=AMD",
+        fork,
+        "HEAD",
+        "--",
+        VERSIONS,
+    )
+    for line in changes.splitlines():
+        status, _, path = line.partition("\t")
+        if not path.endswith(".py"):
+            continue
+        ours.append(path)
+        if status == "D":
+            files.pop(path, None)
+        else:
+            files[path] = _git("show", f"HEAD:{path}")
     return files, ours
 
 
@@ -84,6 +97,8 @@ def main() -> int:
     ap.add_argument("--merge", type=int, metavar="PR", help="then squash-merge this PR")
     ap.add_argument("--repo", default="jeffmhopkins/JBrain2")
     args = ap.parse_args()
+    # The paths are the repo's, whatever folder this runs from.
+    os.chdir(_git("rev-parse", "--show-toplevel").strip())
     _git("fetch", "-q", "origin", "main")
     files, ours = merged_folder("origin/main")
     found = problems(files) if ours else []
@@ -91,6 +106,13 @@ def main() -> int:
         print("Not safe to merge: with main as it is now, the migrations would have")
         for p in found:
             print(f"  - {p}")
+        main_only = {
+            p: _git("show", f"origin/main:{p}")
+            for p in _git("ls-tree", "--name-only", "origin/main", VERSIONS).split()
+            if p.endswith(".py")
+        }
+        if problems(main_only):
+            print("Main itself is already broken this way: wait for its fix to land.")
         print(
             "Renumber this branch's migration onto main's head: change its `revision`"
             " and `down_revision` but keep its filename (CI refuses a deleted revision"
