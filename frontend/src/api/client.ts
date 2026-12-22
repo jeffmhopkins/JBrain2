@@ -7482,9 +7482,10 @@ export const api = {
   },
 
   /** A live JPEG off the camera, as bytes: the wall shows it and Cast sends the same picture. */
-  async cameraStill(id: string): Promise<Blob> {
+  async cameraStill(id: string, signal?: AbortSignal): Promise<Blob> {
     const response = await request(`/api/cameras/${encodeURIComponent(id)}/still`, {
       cache: "no-store",
+      signal: signal ?? null,
     });
     return await response.blob();
   },

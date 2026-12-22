@@ -94,7 +94,7 @@
 .cam-pic {
   position: relative;
   aspect-ratio: 16 / 9;
-  background: #000;
+  background: var(--media-bg);
   overflow: hidden;
 }
 .cam-pic img {
@@ -115,7 +115,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  color: #8a8e96;
+  color: var(--media-faint);
   font-size: var(--fs-secondary);
 }
 .cam-badge {
@@ -125,8 +125,8 @@
   font-size: var(--fs-micro);
   font-weight: 500;
   white-space: nowrap;
-  background: rgba(14, 15, 17, 0.72);
-  color: #e6e7e9;
+  background: var(--media-chip);
+  color: var(--media-chip-text);
 }
 .cam-badge.tr {
   right: 8px;
@@ -325,7 +325,7 @@
   aspect-ratio: 16 / 9;
   border-radius: 8px;
   object-fit: cover;
-  background: #000;
+  background: var(--media-bg);
   flex: none;
   border: 1px solid var(--border);
 }

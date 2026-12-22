@@ -139,6 +139,16 @@ the image, like any other canvas content — and the legend's swatches repeat th
 | `--map-ink` | `#F2F2F2` | `#F2F2F2` | Glyph strokes and badge numerals on the halo |
 | `--map-ink-on` | `#0E0F11` | `#0E0F11` | The initial on a filled player disc |
 
+**Media-only tokens** (camera stills, `CamerasScreen`). A still is a photo, so the letterbox
+behind it and the badges laid over it stay dark in both themes, like the map's picture tokens.
+
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| `--media-bg` | `#000` | `#000` | The box a still (or its thumbnail) sits in |
+| `--media-chip` | `rgba(14,15,17,.72)` | `rgba(14,15,17,.72)` | A badge laid over a still (its age, where it points) |
+| `--media-chip-text` | `#E6E7E9` | `#E6E7E9` | Text on `--media-chip` |
+| `--media-faint` | `#8A8E96` | `#8A8E96` | The glyph and words in an empty still box |
+
 **Mode/domain coding rule** (settled in the Phase 1 omnibox review):
 green=entry/save, amber=research/read-only, steel=full-brain/agent,
 rose=medical, violet=financial. A surface's active segment, status dot,

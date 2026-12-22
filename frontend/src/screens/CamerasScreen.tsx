@@ -82,17 +82,25 @@ function errorText(e: unknown): string {
 }
 
 /** Every camera's latest still, shared by the wall and the Aim sheet so a look from either
- *  shows on both. Object URLs are revoked as they are replaced and when the screen goes. */
+ *  shows on both. Object URLs are revoked as they are replaced and when the screen goes; a
+ *  read still out when it goes is aborted, and one that lands anyway mints no URL. */
 function useStills() {
   const [stills, setStills] = useState<Record<string, Still>>({});
   const [failed, setFailed] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState<Set<string>>(new Set());
   const urls = useRef(new Map<string, string>());
   const inFlight = useRef(new Set<string>());
+  const alive = useRef(true);
+  const reads = useRef(new Set<AbortController>());
 
   useEffect(() => {
+    alive.current = true;
     const held = urls.current;
+    const out = reads.current;
     return () => {
+      alive.current = false;
+      for (const c of out) c.abort();
+      out.clear();
       for (const u of held.values()) URL.revokeObjectURL(u);
       held.clear();
     };
@@ -102,9 +110,12 @@ function useStills() {
     // One read per camera at a time: a slow camera must not pile up snapshots.
     if (inFlight.current.has(id)) return;
     inFlight.current.add(id);
+    const read = new AbortController();
+    reads.current.add(read);
     setLoading((s) => new Set(s).add(id));
     try {
-      const blob = await api.cameraStill(id);
+      const blob = await api.cameraStill(id, read.signal);
+      if (!alive.current) return;
       const url = URL.createObjectURL(blob);
       const old = urls.current.get(id);
       if (old) URL.revokeObjectURL(old);
@@ -115,14 +126,17 @@ function useStills() {
         return rest;
       });
     } catch (e) {
-      setFailed((f) => ({ ...f, [id]: errorText(e) }));
+      if (alive.current) setFailed((f) => ({ ...f, [id]: errorText(e) }));
     } finally {
       inFlight.current.delete(id);
-      setLoading((s) => {
-        const next = new Set(s);
-        next.delete(id);
-        return next;
-      });
+      reads.current.delete(read);
+      if (alive.current) {
+        setLoading((s) => {
+          const next = new Set(s);
+          next.delete(id);
+          return next;
+        });
+      }
     }
   }, []);
 
@@ -167,13 +181,18 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
     }
   }, []);
 
+  // Each first-page read starts a new generation; an older page (or an earlier first page)
+  // that lands after a newer first page would graft rows onto a list it wasn't read from.
+  const activityGen = useRef(0);
   const loadActivity = useCallback(async () => {
+    const gen = ++activityGen.current;
     try {
       const rows = await api.cameraActivity({ limit: ACTIVITY_PAGE });
+      if (gen !== activityGen.current) return;
       setActivity(rows);
       setMore(rows.length === ACTIVITY_PAGE);
     } catch {
-      setActivity((a) => a ?? []);
+      if (gen === activityGen.current) setActivity((a) => a ?? []);
     }
   }, []);
 
@@ -211,11 +230,14 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
   async function loadOlder() {
     const last = activity?.[activity.length - 1];
     if (!last) return;
+    const gen = activityGen.current;
     try {
       const rows = await api.cameraActivity({ before: last.created_at, limit: ACTIVITY_PAGE });
+      if (gen !== activityGen.current) return;
       setActivity((a) => [...(a ?? []), ...rows]);
       setMore(rows.length === ACTIVITY_PAGE);
     } catch (e) {
+      if (gen !== activityGen.current) return;
       setNotice(`Couldn't load older: ${errorText(e)}`);
     }
   }
@@ -315,7 +337,12 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
             void refresh(aimCam.id);
             void loadActivity();
           }}
-          onCast={() => setCastId(aimCam.id)}
+          onAt={(at) => placed(aimCam.id, at)}
+          onCast={() => {
+            // Aim closes first: two sheets open at once would both take the one Escape.
+            setAimId(null);
+            setCastId(aimCam.id);
+          }}
           onNotice={setNotice}
           onClose={() => setAimId(null)}
         />
@@ -659,7 +686,15 @@ function Axis({
   return (
     <div className="cam-axis-row">
       <span className="cam-axis-l">{label}</span>
-      <span className="cam-axis" role="meter" aria-label={label} aria-valuenow={value ?? 0}>
+      <span
+        className="cam-axis"
+        role="meter"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={value ?? undefined}
+        aria-valuetext={value === null ? "unknown" : undefined}
+      >
         {was !== null && was !== value && <em style={{ left: `${was}%` }} />}
         {value !== null && <i style={{ left: `${value}%` }} />}
       </span>
@@ -677,6 +712,7 @@ function AimSheet({
   now,
   onLook,
   onPlaced,
+  onAt,
   onCast,
   onNotice,
   onClose,
@@ -689,6 +725,8 @@ function AimSheet({
   now: number;
   onLook: () => void;
   onPlaced: (at: Partial<CameraStatus>) => void;
+  /** Where the camera is now, with no move to show for it: no new still, no activity. */
+  onAt: (at: Partial<CameraStatus>) => void;
   onCast: () => void;
   onNotice: (words: string) => void;
   onClose: () => void;
@@ -732,6 +770,10 @@ function AimSheet({
       const out = await api.moveCamera(id, body);
       if (!out.ok) {
         setRefusal(out.detail);
+        // A refusal at an end still says where the camera stands; the bars should agree.
+        if (out.pan_pct !== null && out.tilt_pct !== null) {
+          onAt({ pan_pct: out.pan_pct, tilt_pct: out.tilt_pct });
+        }
         return;
       }
       setWas(before);
@@ -843,9 +885,9 @@ function AimSheet({
           views={views}
           moving={moving}
           onGo={(name) => void move({ action: "view", view: name })}
-          onChanged={() => {
+          onChanged={(at) => {
             void loadViews();
-            onPlaced({});
+            if (at) onAt(at);
           }}
           onNotice={onNotice}
         />
@@ -868,7 +910,9 @@ function SavedViews({
   views: CameraView[] | null;
   moving: boolean;
   onGo: (name: string) => void;
-  onChanged: () => void;
+  /** The views changed; `at` is what that changes on the camera's own row (the view it is
+   *  at, its watch view), so the highlighted chip follows without a camera round trip. */
+  onChanged: (at: Partial<CameraStatus> | null) => void;
   onNotice: (words: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -876,14 +920,18 @@ function SavedViews({
   const [arming, setArming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function act(run: () => Promise<unknown>, done: string) {
+  async function act<T>(
+    run: () => Promise<T>,
+    done: string,
+    at: (out: T) => Partial<CameraStatus> | null = () => null,
+  ) {
     setBusy(true);
     try {
-      await run();
+      const out = await run();
       onNotice(done);
       setDraft(null);
       setArming(null);
-      onChanged();
+      onChanged(at(out));
     } catch (e) {
       onNotice(e instanceof ApiError ? e.message : `Couldn't save: ${errorText(e)}`);
     } finally {
@@ -896,11 +944,28 @@ function SavedViews({
     const name = draft.name.trim();
     if (!name) return;
     if (draft.kind === "save") {
-      void act(() => api.createCameraView(camera.id, { name }), `Saved ${name}`);
+      // A view saved with no pan or tilt is where the camera points, so it is at it now.
+      void act(
+        () => api.createCameraView(camera.id, { name }),
+        `Saved ${name}`,
+        (v) => ({ view: v.name }),
+      );
     } else {
       const id = draft.id;
-      void act(() => api.updateCameraView(camera.id, id, { name }), `Renamed to ${name}`);
+      const was = views?.find((v) => v.id === id)?.name ?? null;
+      void act(
+        () => api.updateCameraView(camera.id, id, { name }),
+        `Renamed to ${name}`,
+        (v) => renamed(was, v.name),
+      );
     }
+  }
+
+  function renamed(was: string | null, now: string | null): Partial<CameraStatus> {
+    const at: Partial<CameraStatus> = {};
+    if (was !== null && camera.view === was) at.view = now;
+    if (was !== null && camera.watch_view === was) at.watch_view = now;
+    return at;
   }
 
   const field = draft && (
@@ -971,6 +1036,7 @@ function SavedViews({
                     v.is_watch
                       ? `${v.name} is no longer the watch view`
                       : `${v.name} is the watch view`,
+                    (out) => ({ watch_view: out.is_watch ? out.name : null }),
                   )
                 }
               >
@@ -992,7 +1058,11 @@ function SavedViews({
                 disabled={busy}
                 onClick={() =>
                   arming === v.id
-                    ? void act(() => api.deleteCameraView(camera.id, v.id), `Deleted ${v.name}`)
+                    ? void act(
+                        () => api.deleteCameraView(camera.id, v.id),
+                        `Deleted ${v.name}`,
+                        () => renamed(v.name, null),
+                      )
                     : setArming(v.id)
                 }
               >
