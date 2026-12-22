@@ -677,14 +677,14 @@ function VitalsCard({
           )}
         </div>
         <div className="ops-vital">
-          <span className="ops-vk">Memory</span>
+          <span className="ops-vk">Disk</span>
           <span className="ops-vital-v">
-            {pct(memUsed, metrics.mem_total_bytes)}%{" "}
+            {pct(diskUsed, metrics.disk_total_bytes)}%{" "}
             <small>
-              {fmtBytes(memUsed)} / {fmtBytes(metrics.mem_total_bytes)}
+              {fmtBytes(diskUsed)} / {fmtBytes(metrics.disk_total_bytes)}
             </small>
           </span>
-          <Meter used={memUsed} total={metrics.mem_total_bytes} />
+          <Meter used={diskUsed} total={metrics.disk_total_bytes} />
         </div>
         <div className="ops-vital">
           <span className="ops-vk">Power</span>
@@ -700,14 +700,14 @@ function VitalsCard({
           </span>
         </div>
         <div className="ops-vital">
-          <span className="ops-vk">Disk</span>
+          <span className="ops-vk">Memory</span>
           <span className="ops-vital-v">
-            {pct(diskUsed, metrics.disk_total_bytes)}%{" "}
+            {pct(memUsed, metrics.mem_total_bytes)}%{" "}
             <small>
-              {fmtBytes(diskUsed)} / {fmtBytes(metrics.disk_total_bytes)}
+              {fmtBytes(memUsed)} / {fmtBytes(metrics.mem_total_bytes)}
             </small>
           </span>
-          <Meter used={diskUsed} total={metrics.disk_total_bytes} />
+          <Meter used={memUsed} total={metrics.mem_total_bytes} />
         </div>
       </div>
       <div className="ops-vitals-foot">
