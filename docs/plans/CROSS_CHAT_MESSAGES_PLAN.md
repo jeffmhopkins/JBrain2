@@ -1,6 +1,6 @@
 # Jerv asks another chat — one chat sends a past chat a message, and the reply comes back
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** X1✅ X2✅ X3✅ X4◻️ X5a✅ X5b◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** X1✅ X2✅ X3✅ X4✅ X5a✅ X5b◻️
 
 The owner asked on 2026-12-21, right after past-chat search found the chat that made the Dec 20
 Starship launch card: "can you ask that chat to build me a new card for the launch? And then it
@@ -269,7 +269,7 @@ by-id resolver and never parsed out of the message's text.
 | **X1** | Tables, RLS and isolation tests; the eligibility rule; Gate 1's pattern; `message_chat`; the approval card and answer route; delivery to an **idle** chat as a `relay` turn, with the violet bubble. A busy target waits: the message stays `sent` and starts its turn once that chat's reply ends. Take back while it waits. Built: see "X1 as built" below. |
 | **X2** | Delivery at the next tool step for a busy chat; the settle fallback; the reply back as a `relay_reply` turn; the live card's steps; Take back. Built: see "X2 as built" below. |
 | **X3** | The **Other chats** group on both sides, **Ask this chat** on the inline link, the debug route. Built: see "X3 as built" below. |
-| **X4** | `ask_back` questions and the one-hop trigger's full test matrix. |
+| **X4** | `ask_back` questions and the one-hop trigger's full test matrix. Built: see "X4 as built" below. |
 | **X5a** | Linked artifacts (§5a), **Read only**: `chat_relay_items`, `message_chat`'s `items`, the card's list (drop one before Allow), the other chat's brief and its by-id file reads, what the reading turn made linked back with the reply, and the ↙ **Linked from other chats** shelf with Unlink. Built: see "X5a as built" below. |
 | **X5b** | **Can edit**: each kind first keeps its prior version (a canvas scene, a `write_document` doc), then the mode toggle on the card, the revise path per kind, *edited by <chat>* on the maker's shelf, and Can edit for what comes back. Until then every link is Read only, and the database refuses `edit`. |
 
@@ -371,6 +371,51 @@ Where X1 differs from the design above, the code is the record and these are the
 - **The debug route** is `GET /api/debug/chat-relays[?state=&limit=]` (`api/debug_chat_relays.py`,
   `runbooks/DEBUG_ACCESS.md`): every chat's messages with their states and runs, words and
   reply clipped.
+
+### X4 as built (2026-12-22)
+
+Where X4 differs from §6, the code is the record and these are the reasons:
+
+- **Files.** Migration `0347_chat_relay_questions` (the table, its RLS and jmolt deny, a trigger),
+  `agent/relay_questions.py` (the store), `ask_back` in `agent/chatrelaytools.py` and
+  `tools/ask_back.tool`, the runner's half in `agent/relay_turns.py`, and the question card
+  (`QuestionCard` in `frontend/src/agent/ChatMessage.tsx`).
+- **A question is its own row, not a message.** §6 had it as a `chat_relays` row with
+  `parent_relay_id`, which needed an exception in the hop rule. A row in
+  `chat_relay_questions` under its message can't reach a third chat by construction and leaves
+  the hop rule as it was. The trigger holds the rest: a question is asked only by the run
+  reading its message (`asked_run_id` equals the message's `read_run_id`, while it is `read`),
+  one open at a time and 3 per message; it moves `waiting` → `answered` (his words, or `passed`)
+  → `delivered`, or `failed`; nothing about it changes after it is asked but its answer, once.
+  Asking, showing, answering and delivery each need both chats to pass the rule then. No
+  question is deleted (the app's role has no DELETE on the table): one goes only with its
+  message, so none can be removed to let a message close or to ask a fourth.
+- **Only the runner's own reading turn may ask.** It gets an `AskBackPass` (the message and its
+  run); no other loop makes one, so a message the owner's live turn picks up at a step can't halt
+  his work there, and a reply turn can't ask. The tool ends the turn (`AWAITING_OWNER`).
+- **The message stays read.** `finish` leaves a message with an open question alone while the two
+  chats pass, so no reply goes back from the turn that asked. When they stop passing it closes,
+  failed, and each tick fails what is left of its questions. A question he leaves for 2 days
+  (`WAIT_DAYS`) goes on without him, as his pass would, so the asked chat isn't held from
+  messaging, and neither chat from a public link, for good.
+- **Where he answers.** The next tick puts the question in the chat that sent the message, once
+  that chat is free, as a turn of its own (`continuation.relay_question`) whose stored text is a
+  fixed line in jerv's voice, never the asked chat's words, so they reach its model only as the
+  card's data. Like a reply turn (X2), it becomes the chat's last turn, so a card of jerv's still
+  waiting there (an `ask_owner` question, a plan to approve) can no longer be answered there. The
+  message's own card there shows it too, with *Asks you something*; the asked chat's `ask_back`
+  step shows the same card. He taps a choice, writes his own, or **Go on without**
+  (`POST /api/chat-relays/{id}/questions/{qid}/answer`). Either chat can take the answer; both
+  are his.
+- **His answer starts the asked chat's next turn on the same message**: the claim names the new
+  run on the message and delivers the question in one write, under the message's row lock, so
+  two claims can't both deliver it. Its brief carries every question and answer so far, as data,
+  and its bubble says what he answered. A turn that ends without asking writes the reply as
+  before; a run that never opened hands the message back to be read again, answers included,
+  and only by the runner: a live turn of that chat leaves a message he answered questions on.
+- **Shares.** A question shown in a chat counts as another chat's words for a public link, as the
+  message and its reply do, and a shared chat's JSON carries neither the question nor his answer
+  (`api/chat_share.py`), as its screen says.
 
 ### X5a as built (2026-12-22)
 

@@ -561,6 +561,20 @@ export interface RelayCameIn {
     from: { id: string; title: string };
     words: string;
     sent_by: "card" | "grant" | null;
+    /** When the owner's answer to its question started this turn (X4). */
+    answered?: { question: string; answer: string; passed?: boolean };
+  };
+}
+
+/** A question the chat reading this one's message asked the owner: shown here, where he
+ * answers it (X4). */
+export interface RelayQuestionCameIn {
+  relay_question: {
+    id: string;
+    question_id: string;
+    from: { id: string; title: string };
+    question: string;
+    options: string[];
   };
 }
 
@@ -576,7 +590,12 @@ export interface RelayReplyCameIn {
 
 /** What started a turn the owner did not: a plan step, a reminder, a message from another
  *  chat, or another chat's reply. Drawn above it. */
-export type TurnMarker = PlanContinuation | ReminderWentOff | RelayCameIn | RelayReplyCameIn;
+export type TurnMarker =
+  | PlanContinuation
+  | ReminderWentOff
+  | RelayCameIn
+  | RelayReplyCameIn
+  | RelayQuestionCameIn;
 
 export type ChatRelayAnswer = "once" | "chat" | "no";
 export type ChatRelayState =
@@ -606,6 +625,18 @@ export interface ChatRelay {
   asked_at?: string | null;
   /** What it links, going out with it and coming back with its reply. */
   items?: ChatRelayItem[];
+  /** What the chat reading it asked the owner about it, oldest first (X4). */
+  questions?: ChatRelayQuestion[];
+}
+
+export interface ChatRelayQuestion {
+  id: string;
+  question: string;
+  options: string[];
+  state: "waiting" | "answered" | "delivered" | "failed";
+  answer: string | null;
+  /** He let it go on without his answer. */
+  passed: boolean;
 }
 
 /** A thing a message links: it stays on the shelf of the chat that made it. */

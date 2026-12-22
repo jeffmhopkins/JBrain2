@@ -353,6 +353,8 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # A message to another of the owner's chats (agent/chatrelaytools.py), on request only,
         # and sent only once he allows it on a card or has allowed that chat for this one.
         "message_chat",
+        # A question to the owner about such a message, offered only on the turn reading it.
+        "ask_back",
     }
 )
 

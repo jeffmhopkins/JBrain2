@@ -25,6 +25,7 @@ from jbrain.agent.chat_relays import (
     ReplyState,
     State,
 )
+from jbrain.agent.relay_questions import MAX_ANSWER, Question, QuestionState, RelayQuestions
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
 
@@ -61,6 +62,24 @@ class LinkedOut(BaseModel):
     live: bool
 
 
+class QuestionOut(BaseModel):
+    """A question the asked chat put to the owner about the message (X4)."""
+
+    id: str
+    question: str
+    options: list[str]
+    state: QuestionState
+    answer: str | None
+    # He chose to let it go on without his answer.
+    passed: bool
+    created_at: datetime | None = None
+
+
+class QuestionAnswerIn(BaseModel):
+    # None passes: the chat goes on without his answer.
+    answer: str | None = Field(default=None, min_length=1, max_length=MAX_ANSWER)
+
+
 class RelayOut(BaseModel):
     id: str
     from_chat: ChatRef
@@ -77,6 +96,8 @@ class RelayOut(BaseModel):
     asked_at: datetime | None = None
     # The things it links, going out with it and coming back with its reply.
     items: list[ItemOut] = []
+    # What the asked chat asked the owner about it, oldest first.
+    questions: list[QuestionOut] = []
 
 
 class AnswerIn(BaseModel):
@@ -109,10 +130,26 @@ def _item_out(i: Item) -> ItemOut:
     )
 
 
+def _question_out(q: Question) -> QuestionOut:
+    return QuestionOut(
+        id=q.id,
+        question=q.question,
+        options=list(q.options),
+        state=q.state,
+        answer=q.answer,
+        passed=q.passed,
+        created_at=q.created_at,
+    )
+
+
 def _out(
-    relay: Relay, steps: list[tuple[str, bool]] | None = None, items: list[Item] | None = None
+    relay: Relay,
+    steps: list[tuple[str, bool]] | None = None,
+    items: list[Item] | None = None,
+    questions: list[Question] | None = None,
 ) -> RelayOut:
     return RelayOut(
+        questions=[_question_out(q) for q in questions or []],
         items=[_item_out(i) for i in items or []],
         # A reply the rule refused on its way back stays off the card too.
         reply=relay.reply_text if relay.reply_state != "failed" else None,
@@ -164,7 +201,30 @@ async def get_relay(request: Request, principal: PrincipalDep, relay_id: str) ->
     relay = await relays.get(ctx, relay_id)
     if relay is None:
         raise HTTPException(status_code=404, detail="no such message")
-    return _out(relay, await relays.steps(ctx, relay), await relays.items(ctx, relay_id))
+    asked = await RelayQuestions(request.app.state.session_maker).for_relay(ctx, relay_id)
+    return _out(relay, await relays.steps(ctx, relay), await relays.items(ctx, relay_id), asked)
+
+
+@router.post("/{relay_id}/questions/{question_id}/answer")
+async def answer_question(
+    request: Request,
+    principal: PrincipalDep,
+    relay_id: str,
+    question_id: str,
+    body: QuestionAnswerIn,
+) -> QuestionOut:
+    """The owner's answer to the asked chat's question, or his pass (no `answer`): it starts
+    that chat's next turn on the message. 409 once answered differently, or when the message is
+    no longer being read or the two chats may no longer message each other."""
+    try:
+        got = await RelayQuestions(request.app.state.session_maker).answer(
+            ctx_for(principal), relay_id, question_id, body.answer
+        )
+    except Refused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    if got is None:
+        raise HTTPException(status_code=404, detail="no such question")
+    return _question_out(got)
 
 
 @router.post("/{relay_id}/answer")

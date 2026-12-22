@@ -100,6 +100,8 @@ SENSITIVE_TOOLS: dict[str, str] = {
     "search_chats": PAST_CHATS,
     # Its card names the other chat and holds the words sent to it.
     "message_chat": OTHER_CHAT,
+    # Its card holds a question to the owner about another chat's message.
+    "ask_back": OTHER_CHAT,
 }
 
 
