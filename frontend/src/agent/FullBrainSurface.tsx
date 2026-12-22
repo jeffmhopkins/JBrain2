@@ -40,7 +40,7 @@ import { useHeightGlide } from "../heightGlide";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
 import { TOOL_FADE_MS, useStreamFade } from "../streamFade";
-import { RelayBubble, ReplyBubble } from "./ChatMessage";
+import { QuestionBubble, RelayBubble, ReplyBubble } from "./ChatMessage";
 import { ChatPanel } from "./ChatPanel";
 import { CoderAskContext, type CoderAskState } from "./CoderAskCard";
 import { CoderPlanCard } from "./CoderPlanCard";
@@ -986,6 +986,7 @@ export function ProposalSheet({
 export function TurnDivider({ marker }: { marker: TurnMarker }): ReactNode {
   if ("relay" in marker) return <RelayBubble marker={marker} />;
   if ("relay_reply" in marker) return <ReplyBubble marker={marker} />;
+  if ("relay_question" in marker) return <QuestionBubble marker={marker} />;
   return "reminder" in marker ? (
     <ReminderDivider marker={marker} />
   ) : (

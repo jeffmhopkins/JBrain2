@@ -20,6 +20,7 @@ import structlog
 
 from jbrain import model_calls
 from jbrain.agent.agents import AgentProfile, agent_for
+from jbrain.agent.chat_message_pass import AskBackPass
 from jbrain.agent.clock import now_block
 from jbrain.agent.contracts import ChatEvent, UsageEvent
 from jbrain.agent.loop import AgentLoop, AgentResult, guardrails_for_effort
@@ -102,6 +103,7 @@ class TurnExecutor(Protocol):
         supervised: bool = False,
         root_tree: bool = False,
         seen_sites: SeenSites | None = None,
+        ask_back: AskBackPass | None = None,
     ) -> ExecutedTurn: ...
 
 
@@ -140,6 +142,7 @@ class LoopTurnExecutor:
         supervised: bool = False,
         root_tree: bool = False,
         seen_sites: SeenSites | None = None,
+        ask_back: AskBackPass | None = None,
     ) -> ExecutedTurn:
         effort = await self.router.effective_reasoning_effort("agent.turn")
         # The context window the turn runs against — the meter's denominator, resolved exactly
@@ -179,6 +182,7 @@ class LoopTurnExecutor:
         takes_video = sees and await self.router.supports_video("agent.turn")
         watches = sees and await self.router.watches_video("agent.turn")
         loop.see_tool_videos(takes_video, stills=watches and not takes_video)
+        loop.allow_ask_back(ask_back)
         # `root_tree` seeds this turn as the ROOT of a sub-agent fan (depth 0), exactly as /chat
         # does — the budget sized off the turn's own per-turn cap. Without it `ctx.tree` is None,
         # and `spawn_subagent` refuses with "only available in an interactive owner turn",

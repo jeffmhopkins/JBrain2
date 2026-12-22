@@ -675,6 +675,13 @@ class ChatRelays:
         the two chats still pass it. Messages this process still holds are left alone, as is any
         whose run is still running. What it closed."""
         where = "r.state = 'read' AND NOT (r.id::text = ANY(:keep))"
+        # A message whose chat asked the owner something and waits on his answer, or on its
+        # delivery, is still being read: it closes once a turn ends without asking (X4).
+        where += (
+            " AND NOT (app.chat_relay_pair_ok(r.from_session_id, r.to_session_id) AND EXISTS ("
+            "  SELECT 1 FROM app.chat_relay_questions q WHERE q.relay_id = r.id"
+            "   AND q.state IN ('waiting', 'answered')))"
+        )
         params: dict[str, Any] = {"keep": list(keep)}
         if relay_id is not None:
             where += " AND r.id = CAST(:id AS uuid)"
@@ -827,7 +834,11 @@ class ChatRelays:
             rows = await s.execute(
                 text(
                     f"SELECT {_COLUMNS}{_FROM}"
-                    " WHERE (r.state = 'sent' AND r.to_session_id = CAST(:sid AS uuid))"
+                    " WHERE (r.state = 'sent' AND r.to_session_id = CAST(:sid AS uuid)"
+                    # One the owner already answered questions on is the runner's to read
+                    # again: its brief carries his answers.
+                    "     AND NOT EXISTS (SELECT 1 FROM app.chat_relay_questions q"
+                    "      WHERE q.relay_id = r.id))"
                     "    OR (r.reply_state = 'due' AND r.from_session_id = CAST(:sid AS uuid))"
                     " ORDER BY r.asked_at LIMIT 3"
                 ),
@@ -902,7 +913,7 @@ async def received(s: AsyncSession, session_id: str) -> bool:
                 text(
                     "SELECT EXISTS (SELECT 1 FROM app.agent_turns"
                     " WHERE session_id = CAST(:sid AS uuid) AND ("
-                    "  continuation ?| array['relay', 'relay_reply']"
+                    "  continuation ?| array['relay', 'relay_reply', 'relay_question']"
                     "  OR jsonb_path_exists(tools, '$[*].owner_notes[*].relay ? (@ != null)')))"
                 ),
                 {"sid": session_id},

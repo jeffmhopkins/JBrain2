@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from jbrain.agent.chat_search_pass import wanted_at
 
 MESSAGE_CHAT = "message_chat"
+ASK_BACK = "ask_back"
 # What one turn may send in all, card or grant, so a page jerv read can't fan a turn out.
 MAX_SENDS_PER_TURN = 2
 
@@ -30,6 +31,17 @@ class ChatMessagePass:
     @property
     def spent(self) -> bool:
         return self.closed or self.sends >= MAX_SENDS_PER_TURN
+
+
+@dataclass
+class AskBackPass:
+    """A turn the runner opened to read a message from another chat (X4): it may ask the owner
+    one question about it, which shows in the chat that sent it. No other loop makes one, so a
+    message a live turn picks up at its next step can't halt the owner's own work there."""
+
+    relay_id: str
+    run_id: str  # the run reading it, which the database holds the question to
+    asked: bool = False
 
 
 _VERB = r"(?:ask|tell|message|msg|text|ping|send|forward)"

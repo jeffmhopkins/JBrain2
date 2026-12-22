@@ -34,6 +34,7 @@ from jbrain import model_calls
 from jbrain.agent import relay_items
 from jbrain.agent.agents import agent_for
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
+from jbrain.agent.chat_message_pass import AskBackPass
 from jbrain.agent.chat_relays import ChatRelays, Item, Relay
 from jbrain.agent.clock import now_block
 from jbrain.agent.continuation import TURN_STARTING_TTL_S, recent_work
@@ -41,6 +42,7 @@ from jbrain.agent.history_replay import transcript_sites
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
 from jbrain.agent.owner_notes import defang_owner_marker
 from jbrain.agent.relay_notes import RelayRead, defang_relay_header
+from jbrain.agent.relay_questions import Question, RelayQuestions, Shown
 from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
@@ -60,18 +62,59 @@ TICK_SECONDS: Final = 5.0
 TITLE_CHARS: Final = 120
 
 
-def relay_marker(relay: Relay) -> dict[str, object]:
-    """The turn's bubble: who sent it, what it said, and how the owner let it go. It rides the
-    turn's `continuation` slot beside a plan step's `{"step", "of"}` and a reminder's
+def relay_marker(relay: Relay, answered: Question | None = None) -> dict[str, object]:
+    """The turn's bubble: who sent it, what it said, and how the owner let it go, with the
+    owner's answer when his answer to its question started this turn. It rides the turn's
+    `continuation` slot beside a plan step's `{"step", "of"}` and a reminder's
     `{"reminder", "fire_at"}`; the key tells them apart."""
+    body: dict[str, object] = {
+        "id": relay.id,
+        "from": {"id": relay.from_session_id, "title": relay.from_title},
+        "words": relay.words,
+        "sent_by": relay.sent_by,
+    }
+    if answered is not None:
+        body["answered"] = {
+            "question": answered.question,
+            "answer": answered.answer or "",
+            "passed": answered.passed,
+        }
+    return {"relay": body}
+
+
+# What the asking chat's history holds for a question shown there: never the asked chat's
+# words, which reach its model only as data.
+QUESTION_SHOWN = "The chat I messaged has a question for you about it, on the card here."
+
+
+def question_marker(shown: Shown) -> dict[str, object]:
+    """The card a question shows in the chat that sent its message, where the owner answers."""
+    q = shown.question
     return {
-        "relay": {
-            "id": relay.id,
-            "from": {"id": relay.from_session_id, "title": relay.from_title},
-            "words": relay.words,
-            "sent_by": relay.sent_by,
+        "relay_question": {
+            "id": q.relay_id,
+            "question_id": q.id,
+            "from": {"id": shown.asked_by, "title": shown.asked_title},
+            "question": q.question,
+            "options": list(q.options),
         }
     }
+
+
+def questions_block(asked: Sequence[Question]) -> str:
+    """What this chat asked the owner about the message, and what he said: data, as the
+    message is. The answers are the owner's own words, given on a card."""
+    done = [q for q in asked if q.state == "delivered"]
+    if not done:
+        return ""
+    lines = ["\n\nYou asked the owner about this message, and he answered on a card:"]
+    for q in done:
+        lines.append(f"- You asked: {_data(q.question)}\n  He said: {_data(q.said)}")
+    lines.append(
+        "Go on with what the message asks, using his answers; what you answer now goes back as"
+        " the reply."
+    )
+    return "\n".join(lines)
 
 
 def reply_marker(relay: Relay) -> dict[str, object]:
@@ -302,6 +345,16 @@ class RelayRunner:
     # Messages and replies this process has claimed and is running, which `finish` must leave
     # alone.
     _holding: set[str] = field(default_factory=set)
+    questions: RelayQuestions | None = None
+
+    def __post_init__(self) -> None:
+        if self.questions is None:
+            self.questions = RelayQuestions(self.relays.maker)
+
+    @property
+    def _questions(self) -> RelayQuestions:
+        assert self.questions is not None
+        return self.questions
 
     async def tick(self) -> int:
         """Close what has ended, then start the turns that can start; how many started."""
@@ -319,19 +372,33 @@ class RelayRunner:
             # whose run holds work of its own, or by a run a restart cut off.
             log.info("chat_relay.finished", count=len(closed))
         await self.relays.finish_replies(owner_ctx, keep=self._holding)
+        try:
+            await self._questions.sweep(owner_ctx)
+        except Exception:  # a race on one question heals next tick; a lasting fault is logged
+            log.warning("chat_relay.sweep_failed", exc_info=True)
+        await self._show_questions(pid, owner_ctx)
         started = 0
         taken: set[str] = set()
-        work: list[tuple[Relay, bool]] = [
-            *((r, False) for r in await self.relays.due(owner_ctx)),
-            *((r, True) for r in await self.relays.replies_due(owner_ctx)),
+        work: list[tuple[Relay, bool, Question | None]] = [
+            *((r, False, None) for r in await self.relays.due(owner_ctx)),
+            *((r, True, None) for r in await self.relays.replies_due(owner_ctx)),
         ]
-        for relay, reply in work:
+        try:
+            for q in await self._questions.due(owner_ctx):
+                if q.relay_id in self._holding:
+                    continue
+                relay = await self.relays.get(owner_ctx, q.relay_id)
+                if relay is not None:
+                    work.append((relay, False, q))
+        except Exception:  # noqa: BLE001 — answers wait; the messages and replies still go
+            log.warning("chat_relay.answers_unread", exc_info=True)
+        for relay, reply, answered in work:
             sid = relay.from_session_id if reply else relay.to_session_id
             # One turn per chat per tick; the next for it waits for that turn to end.
             if sid in taken:
                 continue
             try:
-                begun = await self._start(relay, pid, owner_ctx, reply=reply)
+                begun = await self._start(relay, pid, owner_ctx, reply=reply, answered=answered)
             except Exception:  # noqa: BLE001 — one bad row must not starve the rest
                 log.warning("chat_relay.start_failed", relay_id=relay.id, exc_info=True)
                 continue
@@ -339,6 +406,34 @@ class RelayRunner:
                 taken.add(sid)
                 started += 1
         return started
+
+    async def _show_questions(self, pid: str, owner_ctx: SessionContext) -> None:
+        """Put each new question in the chat that sent its message, as a card of its own, once
+        that chat is free (its message's card there shows it meanwhile)."""
+        try:
+            pending = await self._questions.to_show(owner_ctx)
+        except Exception:  # noqa: BLE001 — the messages still go
+            log.warning("chat_relay.questions_unread", exc_info=True)
+            return
+        for shown in pending:
+            if self._session_busy(shown.chat):
+                continue
+            try:
+                if not await self._questions.mark_shown(owner_ctx, shown.question.id):
+                    continue
+                await self.transcript.record_answer(
+                    owner_ctx,
+                    session_id=shown.chat,
+                    run_id=None,
+                    assistant_text=QUESTION_SHOWN,
+                    tools=[],
+                    continuation=question_marker(shown),
+                )
+            except Exception:  # noqa: BLE001 — its message's card still holds it
+                log.warning("chat_relay.question_unshown", exc_info=True)
+                continue
+            # The open chat reloads its turns on a run's end.
+            announce(self.runs, pid, shown.chat, str(uuid.uuid4()), "ended")
 
     def _session_busy(self, session_id: str) -> bool:
         if self.task_holds_chat(session_id):
@@ -354,7 +449,13 @@ class RelayRunner:
         return live >= self.max_concurrent
 
     async def _start(
-        self, relay: Relay, pid: str, owner_ctx: SessionContext, *, reply: bool = False
+        self,
+        relay: Relay,
+        pid: str,
+        owner_ctx: SessionContext,
+        *,
+        reply: bool = False,
+        answered: Question | None = None,
     ) -> bool:
         sid = relay.from_session_id if reply else relay.to_session_id
         if self._session_busy(sid) or self._at_global_cap():
@@ -367,9 +468,14 @@ class RelayRunner:
         # The claim names the run its turn opens, so `finish` can tell a dead one.
         run_key = str(uuid.uuid4())
         self._holding.add(relay.id)
-        claim = self.relays.claim_reply if reply else self.relays.claim
         try:
-            claimed = await claim(owner_ctx, relay.id, run_key)
+            if answered is not None:
+                # The owner answered its question: the message is read again, by this run.
+                claimed = await self._questions.claim(owner_ctx, relay.id, answered.id, run_key)
+            elif reply:
+                claimed = await self.relays.claim_reply(owner_ctx, relay.id, run_key)
+            else:
+                claimed = await self.relays.claim(owner_ctx, relay.id, run_key)
         except Exception:
             self._holding.discard(relay.id)
             self._release(key, live)
@@ -379,7 +485,7 @@ class RelayRunner:
             self._release(key, live)
             return False
         task = asyncio.create_task(
-            self._run(relay, pid, owner_ctx, live, key, run_key, reply=reply)
+            self._run(relay, pid, owner_ctx, live, key, run_key, reply=reply, answered=answered)
         )
         self._turns.add(task)
         task.add_done_callback(self._turns.discard)
@@ -400,6 +506,7 @@ class RelayRunner:
         run_key: str,
         *,
         reply: bool = False,
+        answered: Question | None = None,
     ) -> None:
         sid = relay.from_session_id if reply else relay.to_session_id
         run_id: str | None = None
@@ -419,6 +526,11 @@ class RelayRunner:
                 log.warning("chat_relay.links_unread", relay_id=relay.id, exc_info=True)
                 lent = []
             links = links_block(lent, reply=reply)
+            if not reply:
+                try:
+                    links += questions_block(await self._questions.for_relay(owner_ctx, relay.id))
+                except Exception:  # noqa: BLE001 — a read again without them still answers
+                    log.warning("chat_relay.questions_unread", relay_id=relay.id, exc_info=True)
             conversation = brief(relay, recent_work(turns), tz, links)
             run_id = await self.runlog.start(
                 owner_ctx, session_id=sid, prompt_version=profile.version, run_id=run_key
@@ -428,7 +540,7 @@ class RelayRunner:
             announce(self.runs, pid, sid, run_id, "started")
             acc = TranscriptAccumulator()
             live.acc = acc
-            marker = reply_marker(relay) if reply else relay_marker(relay)
+            marker = reply_marker(relay) if reply else relay_marker(relay, answered)
             live.continuation = marker
             status, stop_reason, steps, cost = "error", "error", 0, 0
             with model_calls.about(
@@ -454,6 +566,8 @@ class RelayRunner:
                         # Unread, the chat's own sites are unknown; the message's links still
                         # must not count as the owner's.
                         seen_sites=transcript_sites(turns) if turns is not None else SeenSites(),
+                        # Reading a message, it may ask the owner about it; never on a reply.
+                        ask_back=None if reply else AskBackPass(relay.id, run_id),
                     )
                 )
             live.task = turn_task
