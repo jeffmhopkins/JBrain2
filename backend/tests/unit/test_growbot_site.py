@@ -3175,6 +3175,7 @@ _STILL_SETUP = (
         ("pendingUser='and also';", False),
         ("inFlight=true;", False),
         ("document.hidden=true;", False),
+        ("var vadHoldUntil=Date.now()+60000;", False),
     ],
 )
 def test_a_slow_web_search_gets_one_still_looking_line(setup: str, speaks: bool) -> None:

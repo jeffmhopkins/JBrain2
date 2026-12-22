@@ -1767,7 +1767,9 @@ function gbLookStill(tag,at){
     var now=Date.now(), L=GB_LOOK_STILL_LINES[tag];
     if(_gbToolHeld[tag]!==at||!L) return;
     if(pendingUser||paused||document.hidden||energyState==="asleep"||inFlight) return;
-    if((typeof speakingUntil==="number"&&now<speakingUntil)||(typeof vadOn!=="undefined"&&vadOn)){
+    /* vadHoldUntil covers the beat between their last word and its transcript landing. */
+    if((typeof speakingUntil==="number"&&now<speakingUntil)||(typeof vadOn!=="undefined"&&vadOn)
+      ||(typeof vadHoldUntil==="number"&&now<vadHoldUntil)||(typeof _cueThinking==="function"&&_cueThinking())){
       if((waited+=250)<=GB_LOOK_STILL_WAIT_MS) setTimeout(go,250); return; }
     var line=L[Math.floor(Math.random()*L.length)];
     $("say").textContent=line; speak(line,"curious",typeof vtLang==="function"?vtLang():undefined); lastSpokeT=now;
