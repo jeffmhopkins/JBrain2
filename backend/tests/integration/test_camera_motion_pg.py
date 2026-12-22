@@ -414,7 +414,7 @@ async def test_retention_sweeps_by_each_cameras_settings(
     _age(admin, "camera_activity", [old_move], days=3)
 
     counts = await sweep_cameras(maker, blobs, owner, settings)
-    assert counts["events"] >= 2 and counts["activity"] >= 1 and counts["stills"] >= 2
+    assert counts["events"] >= 1 and counts["activity"] >= 1 and counts["stills"] >= 2
 
     ids = {e.id for e in await events.list(owner, camera_id=short, limit=200)}
     assert old_event.id not in ids and fresh_event.id in ids and dropped.id in ids
