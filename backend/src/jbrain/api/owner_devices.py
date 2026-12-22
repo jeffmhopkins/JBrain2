@@ -2,6 +2,7 @@
 confirming it by its words, the bound session a confirmed phone mints, and the owner's list
 of phones with rename and revoke (docs/plans/OWNER_TUNNEL_PLAN.md §3.4)."""
 
+import asyncio
 import hmac
 import io
 import ipaddress
@@ -26,7 +27,7 @@ from jbrain.auth.service import BOUND_SESSION_IDLE, PrincipalInfo
 from jbrain.config import Settings
 from jbrain.db.session import SessionContext
 from jbrain.locations.ratelimit import TokenBucket
-from jbrain.owner_tunnel import enrollment, keys
+from jbrain.owner_tunnel import app_release, enrollment, keys
 from jbrain.owner_tunnel.devices import AlreadyEnrolled, OwnerDeviceInfo, OwnerDeviceRepo
 from jbrain.owner_tunnel.enrollment import EnrollmentWindow
 from jbrain.owner_tunnel.guard import STATE_KEY, kick_device
@@ -159,6 +160,33 @@ async def list_devices(
 ) -> list[DeviceOut]:
     needs_key = _phone(request) is None
     return [DeviceOut.of(d, needs_key=needs_key) for d in await devices.list_all(_ctx(owner))]
+
+
+class AppOut(BaseModel):
+    version: int
+    size: int
+
+
+@router.get("/app")
+async def app_offered(_owner: OwnerDep, settings: SettingsDep) -> AppOut | None:
+    """The Android app this box has signed, or null before an update has made one."""
+    release = app_release.current(_key_files(settings))
+    return AppOut(version=release.version, size=release.size) if release else None
+
+
+@router.get("/app/jbrain.apk")
+async def app_download(_owner: OwnerDep, settings: SettingsDep) -> Response:
+    found = await asyncio.to_thread(app_release.signed_apk, _key_files(settings))
+    if found is None:
+        raise HTTPException(404, "this box has no app to hand out yet")
+    return Response(
+        found[1],
+        media_type="application/vnd.android.package-archive",
+        headers={
+            "Content-Disposition": 'attachment; filename="jbrain.apk"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.patch("/{device_id}", status_code=204)
@@ -416,6 +444,14 @@ async def enroll(
     )
 
 
+def _require_home(request: Request) -> None:
+    if not client_ip.from_home(request):
+        seen = client_ip.client_ip(request)
+        raise HTTPException(
+            403, f"Change this from the home network, or in the app there. The box saw {seen}."
+        )
+
+
 class SubnetIO(BaseModel):
     # A CIDR such as 192.168.1.0/24; empty for no address rule.
     subnet: str = Field(max_length=64)
@@ -428,9 +464,9 @@ async def get_enroll_subnet(request: Request, _owner: OwnerDep) -> SubnetIO:
 
 @router.put("/enroll/subnet")
 async def set_enroll_subnet(request: Request, body: SubnetIO, owner: OwnerDep) -> SubnetIO:
-    """LAN only: from anywhere else, a stolen owner session could widen it to the internet."""
-    if client_ip.ingress(request) != "lan" or client_ip.via_tunnel(request):
-        raise HTTPException(status_code=403, detail="change this from the home network")
+    """Home only: from anywhere else, a stolen owner session could widen it to the internet. The
+    subnet already set is not asked for, so a wrong one can be put right."""
+    _require_home(request)
     value = body.subnet.strip()
     if value:
         try:
@@ -458,10 +494,9 @@ async def get_public_url(request: Request, _owner: OwnerDep, settings: SettingsD
 async def set_public_url(
     request: Request, body: PublicUrlIO, owner: OwnerDep, settings: SettingsDep
 ) -> PublicUrlIO:
-    """LAN only, like the subnet: a stolen session that could repoint it would aim handed-off
+    """Home only, like the subnet: a stolen session that could repoint it would aim handed-off
     debug tokens and share links at a host of its choosing."""
-    if client_ip.ingress(request) != "lan" or client_ip.via_tunnel(request):
-        raise HTTPException(status_code=403, detail="change this from the home network")
+    _require_home(request)
     try:
         value = public_base.normalize(body.url)
     except ValueError as exc:

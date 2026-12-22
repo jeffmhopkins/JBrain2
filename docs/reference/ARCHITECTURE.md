@@ -77,9 +77,10 @@ hand-written fetch wrapper (`frontend/src/api/client.ts`) — OpenAPI-generated
 types are a future step, not yet in place. The full screen inventory is in
 `SERVICES.md`.
 
-PWAs cannot do continuous background location; GPS tracking uses the custom
-**JBrain360 Android app**, which posts batched fixes to the authenticated
-`/api/owntracks` ingestion endpoint (OwnTracks-shaped) — see `SERVICES.md`.
+PWAs cannot do continuous background location; phones that still
+have the retired JBrain360 app post batched fixes to the authenticated
+`/api/owntracks` ingestion endpoint (OwnTracks-shaped). The new Android app takes that
+over in its location wave (`../plans/ANDROID_APP_PLAN.md`) — see `SERVICES.md`.
 
 ## Security model: subjects, principals, domains
 
@@ -325,7 +326,8 @@ tolerating the api's brief restart window. Updates are **prompted** — never
 unattended — and must migrate before they restart. The Ops screen's **Data
 card** reuses the same one-shot pattern for whole-system **export/import**:
 export bundles a pg_dump + the blob volume + a manifest into one
-`.jbrain.tar` the browser downloads; import uploads an archive through the
+`.jbrain.tar` the browser downloads; import, which the api takes only over the home
+network (`client_ip.from_home`), uploads an archive through the
 api's backups mount, takes a safety backup, then a one-shot stops the
 writers, pg_restores, replaces the blobs, and restarts the stack. One-shots
 (update, export, import) are mutually exclusive. CI still publishes GHCR

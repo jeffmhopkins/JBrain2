@@ -1,4 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">JBrain360</string>
-    <string name="owner_app_name">JBrain</string>
+    <string name="app_name">JBrain</string>
+    <string name="scan_title">Scan the pairing code</string>
+    <string name="scan_hint">No code yet? In JBrain, open Settings → Devices and tap Show the code.</string>
+    <string name="scan_busy">Checking the code…</string>
+    <string name="removed_title">This phone was removed</string>
+    <string name="removed_body">It can no longer reach your box. To add it again, show a new code from Settings → Devices and scan it.</string>
+    <string name="camera_title">Allow the camera to scan</string>
+    <string name="camera_body">It is used only to read the pairing code.</string>
+    <string name="allow">Allow</string>
+    <string name="wrong_title">That code isn\'t from your box</string>
+    <string name="wrong_body">This phone won\'t trust it. Show a new code from Settings → Devices, and scan that one.</string>
+    <string name="late_title">That code ran out</string>
+    <string name="late_body">Codes last five minutes and work once. Show a new one from Settings → Devices.</string>
+    <string name="late_confirm">It was scanned but not confirmed within 15 minutes. Show a new code from Settings → Devices and scan it.</string>
+    <string name="unreachable_title">Can\'t reach your box</string>
+    <string name="unreachable_scan">Join your home Wi-Fi, then scan the code again.</string>
+    <string name="failed_title">That didn\'t work</string>
+    <string name="failed_body">The box couldn\'t add this phone. Show a new code from Settings → Devices and try again.</string>
+    <string name="words_title">Do these match?</string>
+    <string name="words_body">Check that Settings → Devices shows the same six words, then confirm there. They also stay in a notification while you switch.</string>
+    <string name="words_wait">Waiting for you to confirm…</string>
+    <string name="words_cancel">Start over</string>
+    <string name="lost_body">It isn\'t answering on the home network. This phone is still paired.</string>
+    <string name="opening_title">Opening JBrain…</string>
+    <string name="opening_body">Looking for your box on the home network.</string>
+    <string name="network_title">Let JBrain reach your home network</string>
+    <string name="network_body">Android is keeping it from your box. In this app\'s permissions, allow access to nearby devices and the local network.</string>
+    <string name="settings">Open app settings</string>
+    <string name="retry">Try again</string>
+    <string name="wifi">Open Wi-Fi settings</string>
+    <string name="webview_title">Update Android System WebView</string>
+    <string name="webview_body">JBrain needs a newer version of it. Update it in the Play Store, then open JBrain again.</string>
+    <string name="webview_open">Open the Play Store</string>
+    <string name="channel_pairing">Pairing</string>
+    <string name="saved">Saved to Downloads</string>
+    <string name="update_failed">Couldn\'t update the app</string>
+    <string name="save_failed">Couldn\'t save that file</string>
 </resources>

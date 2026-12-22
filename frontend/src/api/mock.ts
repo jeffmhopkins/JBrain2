@@ -8813,6 +8813,9 @@ export const mockFetch: typeof fetch = async (input, init) => {
   if (path.startsWith("/api/ops/export/file/")) {
     return new Response(new Blob(["mock export archive"]), { status: 200 });
   }
+  if (path === "/api/ops/import/allowed") {
+    return json({ allowed: true, home_url: "https://jbrain.local", seen_as: "192.168.1.20" });
+  }
   if (path === "/api/ops/import/upload" && init?.method === "POST") {
     return json({ archive: "import-20260610-134500.jbrain.tar" }, 201);
   }
@@ -9698,6 +9701,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
 
   // --- Owner phones (Settings → Devices) ---
   if (path === "/api/owner-devices" && method === "GET") return json(MOCK_OWNER_DEVICES);
+  if (path === "/api/owner-devices/app") return json({ version: 212, size: 14_998_000 });
   if (path === "/api/owner-devices/enroll/show" && method === "POST") {
     const waiting = MOCK_OWNER_DEVICES.some((d) => !d.confirmed && !d.revoked);
     if (waiting) {

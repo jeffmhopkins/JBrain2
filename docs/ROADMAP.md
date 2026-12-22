@@ -735,7 +735,7 @@ JavaScript, so today it could read or alter the owner app and its updates. The A
 enrolls by scanning a one-time QR on the box's own screen or a TV, then reaches Caddy over its own TLS
 tunneled inside the Cloudflare tunnel; Cloudflare carries only ciphertext. Sideloaded beside the
 public PWA first; debug access moves into the tunnel (E) before public owner access is retired (F).
-S0 ✅: the spike APK (`android/spike/`) passed on the owner's phone, so the box's CA is the
+S0 ✅: a spike APK (since deleted) passed on the owner's phone, so the box's CA is the
 WebView's only trust anchor for the owner host (hardware-backed client key, service workers work).
 
 **Shipped:** Kokoro TTS consolidation (build record: `docs/archive/KOKORO_TTS_CONSOLIDATION_PLAN.md`,
