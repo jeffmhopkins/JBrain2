@@ -1,6 +1,6 @@
 # Shared pads: notes that outlast a chat, for the chats the owner allows
 
-> **Status:** Scheduled · **Last verified:** 2026-12-22 — owner's decisions in (2026-12-22); nothing built · **Waves:** S1◻️ S2◻️ S3◻️ S4◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 — S1 built (migration `0354_shared_pads`, `models/shared_pads.py`, `api/shared_pads.py`); task pads stored from S1 (owner 2026-12-22) · **Waves:** S1✅ S2◻️ S3◻️ S4◻️
 
 Jeff (2026-12-22): "cross session artifact shelf … accessed by any session if it's allowed,
 serves as memory for all the sessions … maybe only as a pad though? Or multiple named pads …
@@ -33,6 +33,7 @@ neither's job:
 | 4 | Text from outside | **The box marks source blocks.** Jerv writes its own processed summary at once; the box marks whatever a chat writes once it has read outside text as a source block, which Jerv cannot remove and the owner clears with a tap. |
 | 5 | What loads each turn | **The pad list plus a marked top**: names, sizes and last change for the pads the chat may use, plus the first lines of any pad marked to load, at most 1,500 tokens a pad. |
 | 6 | Tasks and helpers | **Tasks opt in, helpers never.** A scheduled task gets pads only from its own allowances, off by default. Helpers and builders never hold a pad tool. |
+| 6b | A task's own pad | **One pad per scheduled task**, carried between its runs, off until the owner turns it on for that task, the pad tools offered only then (owner 2026-12-22: "scheduled tasks should also have a single pad … a toggle that we turn on or off"). Stored as a `shared_pads` row with `task_id`: never counted in the 12, never given to a chat. S4 builds its run grant and routes; the Edit task page's toggle is built by the task attachments work. |
 | 7 | Domains | **Jerv's alone, general only.** Jerv has no firewalled domains; the personas that guard health, finance and location keep their own pads, separate from these, and never see shared pads. |
 
 Settled before the decisions: a chat has no pads until the owner switches them on in its
@@ -80,6 +81,15 @@ Settings tab, and then each pad is Off, Read or Edit for that chat.
   restore from Recently deleted, history and diff, restore a version, set `top_lines`, clear a
   mark, and a chat's switch and grants. A new pad starts Off in every chat but the one that
   made it (Edit there); one the owner makes starts Off everywhere.
+
+As built (S1): the role values are `owner` and `jerv` (`task` joins in S4); the SECURITY
+DEFINER checks are `app.shared_pad_ok`, `app.shared_pad_create`, and triggers for the 12-pad cap
+(`shared_pads_cap`), the switch (`shared_pads_switch_check`: only the `owner` role turns it on,
+only on a chat that may hold pads), a share link (`shared_pads_link_check`) and a task pad's
+grant (`shared_pad_grant_check`). The owner routes are `/api/shared-pads` (list, create, read
+with `version` / `diff`, edit with `base_version`, rename and top, delete and undelete,
+versions, restore, chats) and `/api/sessions/{id}/shared-pads` (the switch, and a pad's mode).
+Each version names `owner` or the writing chat's id.
 
 ### Jerv's tools (S2)
 
@@ -191,7 +201,7 @@ text only, as `PadFiles.tsx` does.
 
 ## Waves
 
-- **S1 · Store and owner routes.** Tables, migration, the agent GUCs, RLS and its isolation tests, the owner
+- **S1 ✅ · Store and owner routes.** Tables, migration, the agent GUCs, RLS and its isolation tests, the owner
   routes, the per-chat switch and grants. No model access yet.
 - **S2 · Jerv's tools.** The `shared:` names, `shared_pads`, the per-turn block, the
   chat-level outside-text flag, the clean list and its test, chat-pad provenance, marks, receipts and Undo; tool-selection eval cases (write a quote to
