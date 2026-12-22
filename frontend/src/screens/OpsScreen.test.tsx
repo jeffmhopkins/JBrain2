@@ -506,6 +506,21 @@ describe("OpsScreen", () => {
     );
   });
 
+  it("gives Memory the full-width last row, with Disk in the pairs above it", async () => {
+    serve((path) =>
+      path === "/api/ops/metrics"
+        ? json({ ...METRICS, cpu_busy_percent: 31.4, cpu_threads: 32 })
+        : null,
+    );
+    render(<OpsScreen />);
+
+    const vitals = await screen.findByRole("region", { name: "Vitals" });
+    await waitFor(() => expect(vitals).toHaveTextContent(/CPU/));
+    const keys = Array.from(vitals.querySelectorAll(".ops-vital .ops-vk"), (k) => k.textContent);
+    expect(keys).toEqual(["CPU", "GPU", "Disk", "Power", "Memory"]);
+    expect(vitals.querySelector(".ops-vital:last-child")).toHaveClass("ops-vital-wide");
+  });
+
   it("re-reads the vitals on its own while they are on screen, and stops when they aren't", async () => {
     let gpu = 41;
     let reads = 0;
