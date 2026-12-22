@@ -93,7 +93,9 @@ names a checkpoint, and the api refuses any but a phone reset of that persona fr
 minutes. The pull's `undo_s` keeps the panel's Undo across a reload. The page sends the version
 it holds, so an owner's edit it has not pulled wins (409 `newer`), and the phone's own
 checkpoints are pruned in a bucket of their own (`PHONE_KEEP`), so a page that resets over and
-over never pushes out the owner's history. Nothing of the old brain stays on the phone, and the
+over never pushes out the owner's history. The reset answers with the new brain, which the page
+writes where its other tabs read it, so upstream's `brainAt` check reloads any still on the old
+one. Nothing of the old brain stays on the phone, and the
 owner's checkpoints and restore are unchanged.
 
 To move to a new upstream: change the pin in `upstream.json` (and run `./sync.sh
