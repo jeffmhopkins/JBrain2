@@ -256,7 +256,10 @@ class AgentTranscript:
         by_turn = await self._attachments.list_for_turns(ctx, turn_ids)
         out: list[tuple[str, list[AttachmentInfo]]] = []
         for tid in turn_ids:  # oldest-first, so the media read chronologically
-            media = [i for i in by_turn.get(tid, []) if i.media_type.startswith(prefix)]
+            # A shelved file was never in the conversation, so it is never carried into it.
+            media = [
+                i for i in by_turn.get(tid, []) if i.media_type.startswith(prefix) and not i.shelved
+            ]
             if media:
                 out.append((content_by_id.get(tid, ""), media))
         return out

@@ -9574,6 +9574,74 @@ export const api = {
     return (await response.json()) as ChatAttachment;
   },
 
+  /** Put a file on a chat's Artifacts shelf without sending it: jerv's next turn is told its
+   *  name, never its contents. Sent with progress, since a video to cast may be large. */
+  shelveChatFile(
+    sessionId: string,
+    file: File,
+    onProgress: (sent: number, total: number) => void,
+  ): Promise<ChatAttachment> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/shelf`;
+    const form = new FormData();
+    form.append("file", file, file.name);
+    if (MOCK_MODE) return mockUpload<ChatAttachment>(path, file, onProgress, undefined, form);
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      let settled = false;
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      };
+      xhr.open("POST", path);
+      xhr.withCredentials = true;
+      xhr.upload.onprogress = (event) => {
+        onProgress(event.loaded, event.lengthComputable ? event.total : file.size);
+      };
+      xhr.onload = () => {
+        let body: unknown = null;
+        try {
+          body = JSON.parse(xhr.responseText);
+        } catch {
+          // not JSON — the status line speaks for it below
+        }
+        const detail = (body as { detail?: unknown } | null)?.detail;
+        if (xhr.status === 401) {
+          unauthorizedHandler?.();
+          fail(new ApiError(401, "Not authenticated"));
+        } else if (xhr.status === 413) {
+          fail(
+            new ApiError(413, "Too big: the shelf takes up to 512 MB, and 100 MB away from home."),
+          );
+        } else if (xhr.status === 415) {
+          fail(new ApiError(415, "The shelf can't hold that kind of file."));
+        } else if (xhr.status < 200 || xhr.status >= 300) {
+          fail(
+            new ApiError(
+              xhr.status,
+              typeof detail === "string" && detail.trim()
+                ? detail
+                : `Request failed: ${xhr.status}`,
+            ),
+          );
+        } else if (!settled) {
+          settled = true;
+          resolve(body as ChatAttachment);
+        }
+      };
+      xhr.onerror = () => fail(new ApiError(0, "the connection dropped during the upload"));
+      xhr.ontimeout = () => fail(new ApiError(0, "the upload timed out"));
+      xhr.onloadend = () => fail(new ApiError(0, "the upload ended without an answer"));
+      xhr.send(form);
+    });
+  },
+
+  /** The files shelved in a chat since its last turn: no message holds them yet. */
+  async pendingShelf(sessionId: string): Promise<ChatAttachment[]> {
+    const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/shelf`);
+    return (await response.json()) as ChatAttachment[];
+  },
+
   // Whether the model serving agent.turn can accept images — gates the chat
   // attach affordance (hidden, with a hint, when vision is off).
   async getChatCapabilities(): Promise<{

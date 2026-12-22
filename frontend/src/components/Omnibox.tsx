@@ -13,8 +13,10 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { attachmentKind } from "../agent/attachmentKind";
 import { type CompactOverride, compactLevels } from "../agent/compaction";
+import { asksBeforeSending } from "../agent/shelf";
 import type { AppointmentRef } from "../agent/types";
 import type { ContextUsage } from "../agent/useFullBrain";
 import { type ModelLoad, api } from "../api/client";
@@ -24,6 +26,7 @@ import type { SendInput } from "../notes/useNotes";
 import { useDictation } from "../useDictation";
 import { ContextSheet, fmtCells } from "./ContextSheet";
 import { DictatePill, DictationStrip, useHoldToDictate } from "./DictationStrip";
+import { Sheet } from "./Sheet";
 import {
   BotIcon,
   ClipIcon,
@@ -163,6 +166,10 @@ interface OmniboxProps {
   /** A pill of the surface's own in the composer foot, beside the plan pill's place: the
    * Coder's plan, which lives in the box the way jerv's does. */
   footPill?: ReactNode;
+  /** Put files on the open chat's Artifacts shelf instead of sending them (owner 2026-12-22,
+   * the artifact-upload mock's frame 4). Present: a video, a track or a big file picked here
+   * asks first, with the shelf the default. Absent: every file goes with the message. */
+  onShelve?: ((files: File[]) => void) | undefined;
 }
 
 export function Omnibox({
@@ -196,9 +203,16 @@ export function Omnibox({
   modeRow = true,
   header,
   footPill,
+  onShelve,
 }: OmniboxProps) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
+  // Picked files that ask before they go: send with the message, or just shelve them. Asked
+  // about one chat only: another chat, or none, drops the question rather than shelving there.
+  const [asking, setAsking] = useState<File[]>([]);
+  const canShelve = onShelve !== undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the chat and the shelf are the triggers
+  useEffect(() => setAsking([]), [contextSessionId, canShelve]);
   // Remember the chosen destination per mode so flipping modes keeps it.
   const [destinations, setDestinations] = useState<Partial<Record<Mode, string>>>({});
   // The Context sheet, opened by a tap on the meter.
@@ -394,7 +408,12 @@ export function Omnibox({
   sendRef.current = send;
 
   function stageFiles(list: FileList | null) {
-    if (list) setFiles((prev) => [...prev, ...Array.from(list)]);
+    if (!list) return;
+    const picked = Array.from(list);
+    const ask = onShelve ? picked.filter(asksBeforeSending) : [];
+    const send = picked.filter((f) => !ask.includes(f));
+    if (send.length) setFiles((prev) => [...prev, ...send]);
+    if (ask.length) setAsking(ask);
   }
 
   // Both omnibox gestures live on the segment row only (Entry / Research / Full
@@ -797,6 +816,24 @@ export function Omnibox({
               e.target.value = "";
             }}
           />
+          {asking.length > 0 &&
+            onShelve &&
+            // Out of the composer's stacking context, so the sheet covers the whole screen.
+            createPortal(
+              <ShelveChoice
+                files={asking}
+                onShelve={() => {
+                  onShelve(asking);
+                  setAsking([]);
+                }}
+                onSend={() => {
+                  setFiles((prev) => [...prev, ...asking]);
+                  setAsking([]);
+                }}
+                onCancel={() => setAsking([])}
+              />,
+              document.body,
+            )}
         </div>
       </div>
     </div>
@@ -946,5 +983,82 @@ function ContextMeter({
         {fmt(usage.used)}/{fmt(usage.window)} · {pct}%
       </span>
     </button>
+  );
+}
+
+/** How jerv should get a video, a track or a big file picked in the composer: on the shelf,
+ * named but never loaded (the default), or with the message, where jerv reads it this turn. */
+function ShelveChoice({
+  files,
+  onShelve,
+  onSend,
+  onCancel,
+}: {
+  files: File[];
+  onShelve: () => void;
+  onSend: () => void;
+  onCancel: () => void;
+}) {
+  const [shelve, setShelve] = useState(true);
+  const mb = (n: number) => `${Math.max(0.1, n / (1024 * 1024)).toFixed(1)} MB`;
+  const one = files.length === 1;
+  return (
+    <Sheet
+      title={one ? "How should jerv get this?" : "How should jerv get these?"}
+      onClose={onCancel}
+    >
+      <ul className="shelve-files">
+        {files.map((f) => (
+          <li key={`${f.name}-${f.size}-${f.lastModified}`}>
+            {f.name || "file"} · {mb(f.size)}
+          </li>
+        ))}
+      </ul>
+      <fieldset className="shelve-opts" aria-label="How jerv gets it">
+        <label className={`shelve-opt${shelve ? " on" : ""}`}>
+          <input
+            type="radio"
+            name="shelve-choice"
+            className="shelve-radio"
+            checked={shelve}
+            onChange={() => setShelve(true)}
+          />
+          <span className="shelve-text">
+            <b>Just add to Artifacts</b>
+            <small>
+              jerv sees {one ? "its" : "their"} name, not {one ? "its" : "their"} contents. Good for
+              casting, sharing or keeping.
+            </small>
+          </span>
+        </label>
+        <label className={`shelve-opt${shelve ? "" : " on"}`}>
+          <input
+            type="radio"
+            name="shelve-choice"
+            className="shelve-radio"
+            checked={!shelve}
+            onChange={() => setShelve(false)}
+          />
+          <span className="shelve-text">
+            <b>Send with my message</b>
+            <small>
+              jerv reads or watches {one ? "it" : "them"} this turn. A long video costs context.
+            </small>
+          </span>
+        </label>
+      </fieldset>
+      <div className="shelve-btns">
+        <button type="button" className="shelve-btn" onClick={onCancel}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="shelve-btn shelve-btn-go"
+          onClick={shelve ? onShelve : onSend}
+        >
+          {shelve ? "Add" : "Attach"}
+        </button>
+      </div>
+    </Sheet>
   );
 }
