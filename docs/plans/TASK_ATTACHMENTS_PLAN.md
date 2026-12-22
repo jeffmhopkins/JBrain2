@@ -1,6 +1,6 @@
 # Task attachments and the task pad
 
-> **Status:** Proposed · **Last verified:** 2026-12-22 · **Waves:** A0✅ A1◻️ A2◻️ A3◻️ A4◻️
+> **Status:** Scheduled · **Last verified:** 2026-12-22 — the owner approved every recommendation ("Go", 2026-12-22) · **Waves:** A0✅ A1◻️ A2◻️ A3◻️ A4◻️
 
 The owner asked on 2026-12-22: "scheduled tasks that we do from the pwa … we should be able to
 attach an artifact. That way we can have like a how-to guide for making the video, or templates
@@ -10,7 +10,7 @@ that we turn on or off." The mock is `../mocks/task-attachments/` (eight screens
 are relative to `backend/src/jbrain/` unless they say otherwise.
 
 **Scope.** Standing Tasks only, the ones made on the Tasks page (`tasks/`, `models/tasks.py`).
-Not the future tasks a chat books for itself (`FUTURE_TASKS_PLAN.md`): those run in the chat
+Not the future tasks a chat books for itself (`../proposed/FUTURE_TASKS_PLAN.md`): those run in the chat
 that set them, which already holds its own artifacts and pad.
 
 ## 1. Why both
@@ -35,12 +35,12 @@ A guide the owner wants Jerv to improve goes on the pad, or the owner replaces t
   `cast_to_tv artifact=att:<id>`, the picture tools, `find_artifacts`, `name_artifact`.
 - Kept artifacts (`agent/kept_artifacts.py`) already snapshot an artifact into a blob that
   outlives its chat. The picker reuses that snapshot code.
-- Shared pads (`../plans/SHARED_PADS_PLAN.md`) give a pad an optional `task_id` in S1: at most
+- Shared pads (`SHARED_PADS_PLAN.md`) give a pad an optional `task_id` in S1: at most
   one per task, deleted with the task, outside the 12-pad cap, never granted to a chat.
 
-## 3. Decisions to confirm (recommendations)
+## 3. Decisions (owner, 2026-12-22: "Go" on every recommendation)
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 |---|---|---|
 | 1 | Where attachments come from | **Both.** *Upload a file* from the phone, streamed like the shelf upload (never through a model), and *From Artifacts*, which opens on **this task's own runs** (so last week's finished video is one tap), with *Kept* and *All chats* beside it. |
 | 2 | Latest version or a fixed copy | **A fixed copy, made when it is added.** Chats get deleted and their files go with them (owner, 2026-12-22), and a run months later must not find its template gone or changed under it. *Replace* swaps the file and keeps the name and note. Living text goes on the task pad. |

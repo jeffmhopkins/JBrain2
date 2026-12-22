@@ -1,8 +1,8 @@
 # Task attachments and the task pad
 
-> **Status:** Proposed · **Last verified:** 2026-12-22
+> **Status:** Scheduled · **Last verified:** 2026-12-22
 
-The mocks for `docs/proposed/TASK_ATTACHMENTS_PLAN.md`. `gen.py` builds `mock.html` over the
+The mocks for `docs/plans/TASK_ATTACHMENTS_PLAN.md`. `gen.py` builds `mock.html` over the
 real tokens (`tokens.css`, copied from `../future-tasks/`, which lifted them from
 `frontend/src/styles/tokens.css`), with that mock's chrome copied so the two read as one app.
 `render.js` screenshots each phone at 390x844, 2x (`node docs/mocks/task-attachments/render.js`).

@@ -539,7 +539,7 @@ def page() -> str:
         '<!doctype html><html><head><meta charset="utf-8"><title>Task attachments and task pad</title>'
         f'<link rel="stylesheet" href="tokens.css"><style>{CSS}</style></head><body>'
         '<p class="dir">Standing tasks: attachments and a task pad</p>'
-        '<p class="dirsub">docs/proposed/TASK_ATTACHMENTS_PLAN.md. Tasks made on the Tasks page only, not'
+        '<p class="dirsub">docs/plans/TASK_ATTACHMENTS_PLAN.md. Tasks made on the Tasks page only, not'
         ' future tasks a chat books. Made-up details throughout.</p>'
         f'<div class="row">{cols}</div></body></html>'
     )

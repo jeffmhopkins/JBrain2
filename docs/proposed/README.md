@@ -98,13 +98,6 @@ given a roadmap slot in `../ROADMAP.md`, and promoted out of this folder.
   ahead of the owner. All 11 decisions ruled by the owner on 2026-12-22; awaits build. Mocks in
   `../mocks/future-tasks/`.
 
-- `TASK_ATTACHMENTS_PLAN.md` — standing tasks get an **Attachments** area and a **task pad**
-  (owner, 2026-12-22: "a how-to guide for making the video, or templates or whatever").
-  Attachments are fixed copies (uploaded, or picked from Artifacts, this task's runs first),
-  shelved read only into every run's chat and named in its brief; a text file marked *Read at
-  start* loads its first 2,000 tokens. The task pad is the shared pads' per-task pad, off by
-  default. Mocks in `../mocks/task-attachments/`.
-
 _(`DITOO_PLAN.md` was superseded by `ROOM_ENDPOINT_PLAN.md` when the owner dropped the Ditoo
 for two Wi-Fi AMOLED endpoints, and now lives in `../archive/`.
 `ROOM_ENDPOINT_PLAN.md` itself was promoted to `../plans/` (Scheduled) on 2026-09-19, when the

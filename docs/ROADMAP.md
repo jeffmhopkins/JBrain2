@@ -684,6 +684,11 @@ tag with one Kept shelf atop Chats, and a deleted chat's pictures, tracks and vi
 it unless something keeps them. Open: media left by chats deleted before that last part shipped
 are not swept up; a count of them and the owner's word come first.
 
+**Scheduled:** task attachments and the task pad (build plan: `docs/plans/TASK_ATTACHMENTS_PLAN.md`,
+waves A1–A4) — a standing task holds up to 10 fixed files (a how-to guide, a template, last week's video),
+uploaded or picked from Artifacts, that every run gets read only and opens by key, plus one pad of its own
+that carries over between runs, off by default. Mock: `docs/mocks/task-attachments/`.
+
 **Scheduled:** shared pads across chats (build plan: `docs/plans/SHARED_PADS_PLAN.md`, waves S1–S4) —
 named text pads outside any one chat that Jerv keeps up across the chats the owner switches them on in,
 Off by default and then Off, Read or Edit per pad; Jerv runs them with versions and Undo, and the box marks
