@@ -1,5 +1,5 @@
 """The Kept shelf's routes: what the owner tagged Keep, saved when its chat was deleted
-(docs/plans/CHAT_PANEL_TABS_PLAN.md W3). Owner only; every read is RLS-scoped, so a kept file
+(docs/archive/CHAT_PANEL_TABS_PLAN.md W3). Owner only; every read is RLS-scoped, so a kept file
 from a medical chat is read under the medical firewall like the chat it came from."""
 
 from __future__ import annotations

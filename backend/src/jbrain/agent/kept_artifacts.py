@@ -1,5 +1,5 @@
 """Kept artifacts: what the owner tagged Keep outlives its chat on the Kept shelf
-(docs/plans/CHAT_PANEL_TABS_PLAN.md W3, migration 0343).
+(docs/archive/CHAT_PANEL_TABS_PLAN.md W3, migration 0343).
 
 Deleting a chat deletes its artifacts (Jeff, 2026-12-22), so a kept one is copied out first:
 the card the chat showed it with, its label, and for an upload or a saved file the blob,

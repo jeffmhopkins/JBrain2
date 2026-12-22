@@ -1,4 +1,4 @@
-// The Kept shelf (docs/plans/CHAT_PANEL_TABS_PLAN.md W3): what the owner tagged Keep, saved
+// The Kept shelf (docs/archive/CHAT_PANEL_TABS_PLAN.md W3): what the owner tagged Keep, saved
 // when its chat was deleted. Deleting a chat deletes its artifacts (owner 2026-12-22), so this
 // is the one place a kept picture, track, video, document or report lives on, each labelled
 // with the chat it came from. It reads `/api/kept`, which knows nothing about where the shelf

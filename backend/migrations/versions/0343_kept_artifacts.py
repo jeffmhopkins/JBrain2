@@ -1,6 +1,6 @@
 """The Keep tag, and where a kept artifact lives once its chat is deleted.
 
-docs/plans/CHAT_PANEL_TABS_PLAN.md W3. Jeff (2026-12-22): deleting a chat deletes its
+docs/archive/CHAT_PANEL_TABS_PLAN.md W3. Jeff (2026-12-22): deleting a chat deletes its
 artifacts, ★ Finals included, and a separate tag, **Keep** (shown as *Kept*), saves one past
 its chat. Only the owner sets it.
 

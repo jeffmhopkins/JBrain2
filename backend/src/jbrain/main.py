@@ -24,6 +24,7 @@ from jbrain.agent.brainevents import (
 from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
 from jbrain.agent.casttools import build_cast_handlers, cast_artifacts
+from jbrain.agent.chat_media import ChatMediaReaper
 from jbrain.agent.chat_relays import ChatRelays
 from jbrain.agent.chat_reread import ChatRereads
 from jbrain.agent.chat_retention import chat_retention_loop
@@ -2090,6 +2091,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.agent_transcript,
             app.state.turn_attachments,
         )
+        # A deleted chat's pictures, tracks and videos go with it unless something keeps them.
+        app.state.chat_media = ChatMediaReaper(maker, app.state.blob_store)
         # Tasks: saved prompts that spawn an agent session on a schedule or on demand.
         # The runner reuses the same session/run/transcript stack /chat does, headless;
         # the scheduler loop (below) is the web-process driver (that's where the agent
@@ -2416,6 +2419,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 SYSTEM_CTX,
                 _forget_chat_cache,
                 getattr(app.state, "kept_artifacts", None),
+                getattr(app.state, "chat_media", None),
             )
         )
         # The tool-use review (docs/reference/TOOL_USE_REVIEW.md) runs as workflow actions in

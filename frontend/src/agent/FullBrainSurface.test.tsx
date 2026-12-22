@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { useState } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { type ModelLoad, api } from "../api/client";
+import { deleteNote } from "./ChatPanel";
 import {
   AgentStatusLine,
   CoderTerminal,
@@ -4215,12 +4216,8 @@ describe("FullBrainSurface", () => {
     expect(document.querySelector(".panel.right.open")).not.toBeInTheDocument();
   });
 
-  it("says how many kept artifacts go to Kept as Delete arms", async () => {
-    vi.spyOn(api, "listArtifactLabels").mockResolvedValue([
-      { key: "img:a", name: "", note: "", role: "final", source_for: "", kept: true },
-      { key: "img:b", name: "", note: "", role: "final", source_for: "" },
-      { key: "narr:c", name: "", note: "", role: "", source_for: "", kept: true },
-    ]);
+  it("says what moves to Kept and what goes with the chat as Delete arms", async () => {
+    vi.spyOn(api, "deletePreview").mockResolvedValue({ kept: 1, images: 3, tracks: 1, videos: 0 });
     const listSessions = vi.fn(async () => [session({ id: "s1", title: "Old plan" })]);
     const getTranscript = vi.fn(
       async (): Promise<TranscriptTurn[]> => [{ role: "assistant", content: "Done.", tools: [] }],
@@ -4231,7 +4228,11 @@ describe("FullBrainSurface", () => {
     const panel = document.querySelector(".panel.right") as HTMLElement;
     fireEvent.click(within(panel).getByRole("tab", { name: "Settings" }));
     fireEvent.click(within(panel).getByRole("button", { name: "Delete chat" }));
-    expect(await within(panel).findByText("1 kept artifact moves to Kept.")).toBeInTheDocument();
+    expect(
+      await within(panel).findByText(
+        "1 kept artifact moves to Kept. 3 pictures and 1 track go with it for good.",
+      ),
+    ).toBeInTheDocument();
     vi.restoreAllMocks();
   });
 
@@ -4824,5 +4825,18 @@ describe("CoderTerminal", () => {
       </div>,
     );
     expect(box.scrollTop).toBe(100);
+  });
+});
+
+describe("deleteNote", () => {
+  it("names what moves to Kept and what goes, in plain English", () => {
+    const z = { kept: 0, images: 0, tracks: 0, videos: 0 };
+    expect(deleteNote(z)).toBe("Tag an artifact 📌 Keep first to save it past this chat.");
+    expect(deleteNote({ ...z, kept: 2, videos: 1 })).toBe(
+      "2 kept artifacts move to Kept. 1 video goes with it for good.",
+    );
+    expect(deleteNote({ ...z, images: 1, tracks: 2, videos: 3 })).toBe(
+      "Tag an artifact 📌 Keep first to save it past this chat. 1 picture, 2 tracks and 3 videos go with it for good.",
+    );
   });
 });
