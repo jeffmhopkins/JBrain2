@@ -1,6 +1,6 @@
 # Door talk: jerv hears and speaks through the cameras, and talks to visitors at the door
 
-> **Status:** Scheduled · **Last verified:** 2026-12-22 · **Waves:** A0✅ A1◻️ A2◻️ A3◻️ A4◻️ A5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** A0✅ A1◻️ A1b◻️ A2◻️ A3◻️ A4◻️ A5◻️
 
 Jeff (2026-12-22): *"We want tools for audio for both the back end and for agents. I'm
 thinking motion is detected at the front door, jerv prompts the pedestrian, who responds and
@@ -66,11 +66,21 @@ Thingino maintainers), which ffmpeg cannot send. [go2rtc](https://github.com/Ale
 
 Both jerv-only, in `NEVER_CREW_TOOLS` and the *Cameras* task tool group, like `camera_look`:
 
-- **`camera_say`** (camera, text up to 400 characters, optional voice): Kokoro, then the
-  camera's speaker. No approval card: the owner asked for jerv to speak at the door, and a
-  sentence from a porch speaker undoes itself. Limited to one at a time per camera.
+- **`camera_say`** (camera, text up to 400 characters): Kokoro in the read-aloud voice, then
+  the camera's speaker. One saying at a time per camera.
 - **`camera_listen`** (camera, 2 to 30 seconds): what was heard: the transcript if there was
-  English speech, the top sound tags, and how loud it was. The audio is never kept.
+  English speech (fenced as untrusted data), the top sound tags, and how loud it was. The audio
+  is never kept.
+
+**A chat holds a camera before it may use either** (owner, 2026-12-22: *"a session would be
+taking over a camera, and that would be something that would need approval for me … a timed
+thing … for a set amount of time or for until the session ends"*). The first call stages a
+`camera-talk` card; the owner picks 15 minutes, an hour, four hours or *This chat* (a chat that
+stays open never ends, so *This chat* lasts up to a week, like JControl's). One chat holds a
+camera at once: approving another takes it from the first, and the owner can let go early.
+The grant is one owner-only settings row (`cameras/talk_grants.py`); a tool only reads it.
+Stills and moves keep their own rules. The front door's visitor mode (§6) needs no card while
+it is switched on, since a visitor cannot wait for a tap.
 
 Plus owner routes for the PWA (`POST /api/cameras/{id}/say`, a text or a recorded clip; `GET
 /api/cameras/{id}/listen`) and debug routes, so a debug token can test both on the real camera
@@ -129,7 +139,8 @@ owner's rule for notifications); its tap opens that camera's live view, which ha
 door setting says whether jerv greets a visitor at once, or waits for the owner to choose and
 steps in after a short delay (default: waits 20 seconds).
 
-The takeover screen (mockups first, the owner's rule for camera screens):
+The takeover screen (mockups first, the owner's rule for camera screens; the first round is
+`../mocks/door-talk/mock.html`):
 the live still, the visitor's words as they come, and a hold-to-talk button. Taking over stops
 the door agent mid-turn; the owner's clip plays through the speaker. It is walkie-talkie, not
 a phone call, because it has to work away from home through the tunnel, where WebRTC's UDP
@@ -151,8 +162,20 @@ This doc.
 
 ### A1 — the audio toolkit, `camaudio`, and the two tools ◻️
 
-`jbrain/audio/`, the go2rtc sidecar and its seam, `camera_say` and `camera_listen`, the owner
-and debug routes, all against a fake go2rtc.
+`jbrain/audio/`, the go2rtc sidecar and its seam, `camera_say` and `camera_listen`, the timed
+camera card (migration: the `camera-talk` proposal kind) and its foot in the chat, the owner
+and debug routes, all against a fake go2rtc. go2rtc's API is also published on the host's
+loopback, behind `camaudio.token`, for the cast thread's live view of a camera on a TV; every
+camera's stream is put again each minute so that view can count on `cam_<id>`. Sayings and
+listens are not in the camera activity log yet (its `kind` CHECK is look and move); A3's
+migration adds them with the door conversations.
+
+### A1b — chat camera switches and clips ◻️
+
+Jeff (2026-12-22): a chat's Settings tab gets a switch per camera, by name. With a camera on,
+stills and short video clips need no approval in that chat; hearing and speaking always go
+through the card above. A `camera_clip` tool takes a few seconds of the camera's stream as a
+chat video, through camaudio's restream. Mockups first (`../mocks/door-talk/mock.html`).
 
 ### A2 — the ear ◻️
 

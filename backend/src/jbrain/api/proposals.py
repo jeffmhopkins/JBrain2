@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.agent.cameraaudiotools import camera_talk_executor
 from jbrain.agent.casttools import cast_artifacts, cast_executor
 from jbrain.agent.connectortools import build_leaf_executor
 from jbrain.agent.jcontroltools import jcontrol_executor
@@ -198,6 +199,14 @@ def _cast_executor(request: Request) -> Any:
     )
 
 
+def _camera_talk_executor(request: Request) -> Any:
+    """Lends a camera to the chat an approved camera card came from."""
+    grants = getattr(request.app.state, "camera_talk_grants", None)
+    if grants is None:
+        return None
+    return camera_talk_executor(lambda: request.app.state.settings_store, grants)
+
+
 @router.post("/{proposal_id}/enact")
 async def enact_proposal(request: Request, principal: OwnerDep, proposal_id: str) -> EnactOut:
     repo = get_proposals(request)
@@ -212,6 +221,7 @@ async def enact_proposal(request: Request, principal: OwnerDep, proposal_id: str
         request.app.state.settings,
         _jcontrol_executor(request),
         _cast_executor(request),
+        _camera_talk_executor(request),
     )
     ctx = ctx_for(principal)
     try:

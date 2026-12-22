@@ -897,6 +897,8 @@ export type ProposalKind =
   | "jcontrol"
   // A picture Jerv wants to cast to one of the house's TVs.
   | "cast"
+  // A chat asking to talk and listen through one of the cameras, for a set time.
+  | "camera-talk"
   // One-leaf removals jerv stages, a Minecraft server change, and a change to the
   // owner's standing instructions (prefs_write).
   | "remove-library-video"
