@@ -466,7 +466,13 @@ done
 write_declined "$declined_file" \
   "$(drop_ids "$declined $(cat "$remove_file")" "$requested")"
 
-# 8b. Clear the queues.
-docker compose run --rm -T api python -m jbrain.cli local-provision-clear || true
-docker compose run --rm -T api python -m jbrain.cli local-remove-clear || true
+# 8b. Clear the queues — only when step 1 read them: a queue this run never saw was never
+#    applied, and clearing it would drop the owner's install or uninstall instead of leaving
+#    it for the next update.
+if [ -n "$queues_read" ]; then
+  docker compose run --rm -T api python -m jbrain.cli local-provision-clear || true
+  docker compose run --rm -T api python -m jbrain.cli local-remove-clear || true
+else
+  say "leaving the install and uninstall queues for the next update (they could not be read)"
+fi
 say "model sync complete"

@@ -3164,6 +3164,46 @@ def test_a_failed_queue_read_is_told_apart_from_an_empty_queue() -> None:
 
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
+@pytest.mark.parametrize("rc", [0, 1])
+def test_the_queue_reads_run_under_set_eu_and_flag_a_failure(
+    tmp_path: Path, rc: int
+) -> None:
+    """The real step-1 lines, against a docker that prints an id and exits `rc`: a clean
+    read keeps the id, a failed one keeps nothing and clears `queues_read`, and neither
+    aborts the script."""
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    start = text.index("queues_read=1\n")
+    end = text.index("\n", text.index("|| { removing=''; queues_read=''; }")) + 1
+    script = (
+        f"docker() {{ echo qwen4-35b-a3b-q8e-gufo; return {rc}; }}\n"
+        + text[start:end]
+        + 'echo "R=$requested Q=$queues_read"\n'
+    )
+    out = subprocess.run(
+        ["sh", "-eu", "-c", script], capture_output=True, text=True, check=True
+    ).stdout
+    want = "R=qwen4-35b-a3b-q8e-gufo Q=1" if rc == 0 else "R= Q="
+    assert out.strip().splitlines()[-1] == want
+
+
+def test_a_queue_that_was_not_read_is_not_cleared() -> None:
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    gate = text.index("# 8b.")
+    clears = text.index("local-provision-clear", gate)
+    assert 'if [ -n "$queues_read" ]; then' in text[gate:clears]
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
+def test_stray_output_before_the_orphan_answer_is_ignored(tmp_path: Path) -> None:
+    _, remove, _ = _run_orphan_subtraction(
+        tmp_path,
+        current="qwen4-35b-a3b-q8e",
+        orphans="warning: something\norphaned-bases:qwen4-35b-a3b-q8e",
+    )
+    assert remove == "qwen4-35b-a3b-q8e"
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
 def test_an_orphan_the_box_never_had_is_not_retired(tmp_path: Path) -> None:
     """Keeps the routine fast path: an empty remove set on a box without the base."""
     _, remove, _ = _run_orphan_subtraction(tmp_path, current=GUFO_ID)
