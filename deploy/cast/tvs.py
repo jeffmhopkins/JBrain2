@@ -347,8 +347,17 @@ class Fleet:
                 tv.casting = casting
             # The launch's own words can carry the lounge session's ids: kept out.
             tv.history.note(f"{kind}_failed", error=type(exc).__name__)
-            if replaced is None and app_id == APP_YOUTUBE:
+            # Only the app the box itself opened: when it replaced our own YouTube
+            # video, that video is still up and still ours.
+            if app_id == APP_YOUTUBE and before.app_id != APP_YOUTUBE:
                 self._close_if_empty(tv)
+                # A launch that timed out may still open the app after the reply.
+                threading.Thread(
+                    target=self._close_late,
+                    args=(tv, tv.casting),
+                    daemon=True,
+                    name="cast-youtube-close",
+                ).start()
             raise
         threading.Thread(
             target=self._end,
@@ -377,6 +386,12 @@ class Fleet:
                 tv.history.note("youtube_closed")
         except Exception as exc:  # noqa: BLE001 - best-effort cleanup after a failure
             tv.history.note("youtube_close_failed", error=type(exc).__name__)
+
+    def _close_late(self, tv: Tv, casting: tuple[str, str, str] | None) -> None:
+        time.sleep(YOUTUBE_POLL_S)
+        with tv.lock:
+            if tv.casting == casting:
+                self._close_if_empty(tv)
 
     def _end(
         self, tv: Tv, seconds: int, cast_id: str, kind: str, state_before: str
@@ -431,7 +446,14 @@ class Fleet:
                 break
             time.sleep(min(YOUTUBE_POLL_S, left))
         r = reading(tv)
-        tv.history.note("youtube_left", app_id=r.app_id, display_name=r.display_name)
+        # The content id says whether the app moved on by itself (autoplay) or was
+        # taken over; either way it is not ours to quit.
+        tv.history.note(
+            "youtube_left",
+            app_id=r.app_id,
+            display_name=r.display_name,
+            content_id=tv.cc.media_controller.status.content_id,
+        )
 
     def _ours_on_screen(self, tv: Tv) -> bool:
         # The app id alone is not enough: a photo cast from a phone uses the same

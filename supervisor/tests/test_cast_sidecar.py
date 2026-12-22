@@ -782,8 +782,10 @@ def _youtube_fleet(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any]:
     cc.socket_client = SimpleNamespace(unregister_handler=cc.handlers.remove)
 
     def start_app(app_id: str, timeout: float) -> None:
-        cc.status.app_id = app_id
-        cc.media_controller.status.player_state = None
+        # As pychromecast does without force_launch: an app already up is left be.
+        if cc.status.app_id != app_id:
+            cc.status.app_id = app_id
+            cc.media_controller.status.player_state = None
 
     cc.start_app = start_app
     FakeYouTube.cc, FakeYouTube.fail = cc, False
@@ -825,11 +827,21 @@ def test_a_youtube_launch_that_fails_leaves_the_old_cast_ours(
     FakeYouTube.fail = True
     with pytest.raises(RuntimeError):
         fleet.youtube(TV, STARSHIP, 3600, replace=True)
-    # The launch's controller is never left registered.
-    assert cc.handlers == []
-    cc.status.app_id = tvs.APP_MEDIA_RECEIVER
-    cc.media_controller.status.content_id = "http://x/1.png"
-    assert fleet.stop(TV, first) is True
+    # The launch's controller is never left registered, and the app it opened over our
+    # notice is closed: nothing of ours is left on the screen to quit later.
+    assert cc.handlers == [] and cc.quits == 1
+    assert fleet.stop(TV, first) is False
+
+
+def test_a_failed_update_of_our_own_video_leaves_that_video_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _youtube_fleet(monkeypatch)
+    first = fleet.youtube(TV, STARSHIP, 3600)["cast_id"]
+    FakeYouTube.fail = True
+    with pytest.raises(RuntimeError):
+        fleet.youtube(TV, "nextVideo01", 3600, replace=True)
+    assert cc.quits == 0 and fleet.stop(TV, first) is True
 
 
 def test_a_failed_launch_closes_the_app_it_opened_on_an_idle_tv(
