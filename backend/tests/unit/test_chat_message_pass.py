@@ -7,6 +7,8 @@ from jbrain.agent.chat_message_pass import MAX_SENDS_PER_TURN, ChatMessagePass, 
 
 ASKS = [
     "Can you ask that chat to build me a new card for the launch?",
+    # What "Ask this chat" puts in the composer, whatever the length of the title.
+    "Ask that chat (“SpaceX Starship Launch Card For The Big Day Two”) to redo the card",
     "tell the launch card chat the time changed",
     "send the other conversation a note about it",
     "have the SpaceX chat build a new one",

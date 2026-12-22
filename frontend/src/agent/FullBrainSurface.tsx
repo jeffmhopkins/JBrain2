@@ -220,6 +220,8 @@ interface TranscriptProps extends Props {
 
 interface Props {
   fb: FullBrain;
+  /** Seed the composer, for "Ask this chat" on a past-chat link. Absent, links only open. */
+  onAskChat?: ((draft: string) => void) | undefined;
   /** Open a source note by id (from a Worked-block card). */
   onOpenNote?: ((noteId: string) => void) | undefined;
   /** Open an entity page by id (from a response entity chip). */
@@ -297,6 +299,7 @@ export function AgentTranscript({
   onOpenNote,
   onOpenEntity,
   onProposalEnacted,
+  onAskChat,
   readAloud,
   planWaiting,
   modelLoad,
@@ -321,7 +324,7 @@ export function AgentTranscript({
   // streams, and a transformed chat would place anything `position: fixed` inside it against
   // itself instead of the screen (components/overlayRoot.tsx).
   const [overlayRoot, setOverlayRoot] = useState<HTMLElement | null>(null);
-  const openChat = useOpenChat(fb);
+  const openChat = useOpenChat(fb, onAskChat);
   const followFoot = useCallback((el: HTMLElement, now = false) => {
     if (follower.current?.box !== el) {
       follower.current?.cancel();
@@ -874,6 +877,7 @@ export function FullBrainSurface({
   onOpenNote,
   onOpenEntity,
   onProposalEnacted,
+  onAskChat,
   readAloud,
   planWaiting,
   modelLoad,
@@ -895,6 +899,7 @@ export function FullBrainSurface({
         />
       ) : null}
       <AgentTranscript
+        onAskChat={onAskChat}
         fb={fb}
         onOpenNote={onOpenNote}
         onOpenEntity={onOpenEntity}

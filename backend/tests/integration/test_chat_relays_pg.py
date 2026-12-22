@@ -704,3 +704,19 @@ async def test_a_chat_reading_a_reply_may_not_ask_another(
     assert await relays.claim_reply(owner, relay_id, str(uuid.uuid4()))
     with pytest.raises(Refused):
         await relays.draft(owner, a, c, "pass it on")
+
+
+async def test_a_chat_lists_both_ways_and_the_console_reads_every_chat(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays = ChatRelays(maker)
+    a, b, c = [await _chat(maker, owner, n) for n in ("a", "b", "c")]
+    first = await relays.draft(owner, a, b, "one")
+    replaced = await relays.draft(owner, c, a, "old")
+    newer = await relays.draft(owner, c, a, "new")
+    assert [r.id for r in await relays.for_chat(owner, a)] == [newer.id, first.id]
+    assert [r.id for r in await relays.for_chat(owner, b)] == [first.id]
+    assert await relays.for_chat(owner, "not-a-uuid") == []
+    assert replaced.id in [r.id for r in await relays.recent(owner, state="replaced")]
+    assert {first.id, newer.id} <= {r.id for r in await relays.recent(owner, state="waiting")}
+    assert all(r.asked_at is not None for r in await relays.recent(owner))

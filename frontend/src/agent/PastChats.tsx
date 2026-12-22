@@ -16,7 +16,7 @@ import {
 } from "react";
 import { ApiError, api } from "../api/client";
 import { SearchIcon } from "../components/icons";
-import { type OpenChat, OpenChatContext } from "./openChat";
+import { type OpenChat, OpenChatContext, askThisChat } from "./openChat";
 import type { TranscriptMessage } from "./transcript";
 import type { PastChatAnswer, PastChatAsk, ViewPayload } from "./types";
 import type { FullBrain } from "./useFullBrain";
@@ -550,34 +550,46 @@ export function PastChatsFound({ data }: ViewProps): ReactNode {
           ? new Date(c.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })
           : "";
         const can = nav?.has(c.id) ?? false;
+        const ask = can ? nav?.ask : undefined;
         return (
-          <button
-            key={c.id}
-            type="button"
-            className="pc-hit"
-            disabled={!can}
-            onClick={() => nav?.open(c.id)}
-          >
-            <span className="pc-hit-m">
-              <span className="pc-hit-t">{c.title || "Untitled chat"}</span>
-              <span className="pc-hit-s">{[day, c.text].filter(Boolean).join(" · ")}</span>
-            </span>
-            {can && (
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
+          <div key={c.id} className="pc-hit-row">
+            <button
+              type="button"
+              className="pc-hit"
+              disabled={!can}
+              onClick={() => nav?.open(c.id)}
+            >
+              <span className="pc-hit-m">
+                <span className="pc-hit-t">{c.title || "Untitled chat"}</span>
+                <span className="pc-hit-s">{[day, c.text].filter(Boolean).join(" · ")}</span>
+              </span>
+              {can && (
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M9 6l6 6-6 6" />
+                </svg>
+              )}
+            </button>
+            {ask && (
+              <button
+                type="button"
+                className="pc-hit-ask"
+                aria-label={`Ask ${c.title || "that chat"}`}
+                onClick={() => ask(c.id)}
               >
-                <path d="M9 6l6 6-6 6" />
-              </svg>
+                ↗ Ask this chat
+              </button>
             )}
-          </button>
+          </div>
         );
       })}
     </div>
@@ -585,7 +597,7 @@ export function PastChatsFound({ data }: ViewProps): ReactNode {
 }
 
 /** Opens a found chat as any other: it isn't this one's child, so there is no way "back up". */
-export function useOpenChat(fb: FullBrain): OpenChat {
+export function useOpenChat(fb: FullBrain, onAsk?: (draft: string) => void): OpenChat {
   const now = useRef(fb);
   now.current = fb;
   const { sessions } = fb;
@@ -593,7 +605,12 @@ export function useOpenChat(fb: FullBrain): OpenChat {
     () => ({
       open: (id) => now.current.requestOpen(id),
       has: (id) => sessions.some((s) => s.id === id),
+      ...(onAsk
+        ? {
+            ask: (id: string) => onAsk(askThisChat(sessions.find((s) => s.id === id)?.title ?? "")),
+          }
+        : {}),
     }),
-    [sessions],
+    [sessions, onAsk],
   );
 }

@@ -9845,6 +9845,11 @@ export const api = {
     return (await request(path, jsonInit("POST", { answer }))).json();
   },
 
+  /** Every message a chat sent or was sent, newest first: the panel's Other chats. */
+  async chatRelays(chat: string): Promise<ChatRelay[]> {
+    return (await request(`/api/chat-relays?chat=${encodeURIComponent(chat)}`)).json();
+  },
+
   async chatRelay(id: string): Promise<ChatRelay> {
     return (await request(`/api/chat-relays/${encodeURIComponent(id)}`)).json();
   },

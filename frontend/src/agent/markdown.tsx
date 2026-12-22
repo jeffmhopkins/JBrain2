@@ -714,16 +714,56 @@ function WebCite({ n, url, title }: { n: number; url: string; title: string }): 
  * a previous chat"). Where that chat can't open, a share page or one since deleted, just its title. */
 function ChatLink({ id, title }: { id: string; title: string }): ReactNode {
   const nav = useContext(OpenChatContext);
+  // A long-press (or a right-click) offers Open and Ask this chat; a tap still just opens.
+  const [menu, setMenu] = useState(false);
+  const held = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const opened = useRef(false);
+  const letGo = () => {
+    if (held.current) clearTimeout(held.current);
+    held.current = null;
+  };
+  useEffect(
+    () => () => {
+      if (held.current) clearTimeout(held.current);
+    },
+    [],
+  );
   if (!nav?.has(id)) return title;
-  return (
+  const ask = nav.ask;
+  const link = (
     // A link, not a button: a button can't wrap with the line, and titles are long.
     <a
       className="md-chat"
       href={`#chat-${id}`}
       onClick={(e) => {
         e.preventDefault();
+        if (opened.current) {
+          opened.current = false;
+          return;
+        }
         nav.open(id);
       }}
+      onContextMenu={
+        ask
+          ? (e) => {
+              e.preventDefault();
+              setMenu(true);
+            }
+          : undefined
+      }
+      onPointerDown={
+        ask
+          ? () => {
+              letGo();
+              held.current = setTimeout(() => {
+                opened.current = true;
+                setMenu(true);
+              }, 500);
+            }
+          : undefined
+      }
+      onPointerUp={ask ? letGo : undefined}
+      onPointerLeave={ask ? letGo : undefined}
     >
       <svg
         viewBox="0 0 24 24"
@@ -738,6 +778,37 @@ function ChatLink({ id, title }: { id: string; title: string }): ReactNode {
       </svg>
       {title}
     </a>
+  );
+  if (!menu || !ask) return link;
+  return (
+    <>
+      {link}
+      <span className="md-chat-menu" role="menu" aria-label={title}>
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            setMenu(false);
+            nav.open(id);
+          }}
+        >
+          Open
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            setMenu(false);
+            ask(id);
+          }}
+        >
+          ↗ Ask this chat
+        </button>
+        <button type="button" role="menuitem" onClick={() => setMenu(false)}>
+          Cancel
+        </button>
+      </span>
+    </>
   );
 }
 

@@ -43737,3 +43737,53 @@ span.cm-link {
 .fb-shell .cm-midturn {
   margin: calc(6px * var(--font-scale)) 0;
 }
+
+/* Ask this chat (cross-chat X3): beside a found chat, and the inline chat link's long-press menu.
+   Neither sends: each puts "Ask that chat (…) to " in the composer. */
+.pc-hit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+}
+.pc-hit-row .pc-hit {
+  border-top: 0;
+}
+.pc-hit-ask {
+  flex: none;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: none;
+  color: var(--violet);
+  font-size: var(--fs-secondary);
+  white-space: nowrap;
+}
+.fb-shell .md-chat-menu {
+  display: inline-flex;
+  gap: calc(4px * var(--font-scale));
+  margin-left: calc(6px * var(--font-scale));
+  vertical-align: middle;
+}
+.fb-shell .md-chat-menu button {
+  padding: calc(2px * var(--font-scale)) calc(8px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-secondary);
+}
+.fb-shell .md-chat-menu button:nth-child(2) {
+  color: var(--violet);
+}
+.fb-shell .cp-relay-dir {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: calc(26px * var(--font-scale));
+  height: calc(26px * var(--font-scale));
+  border-radius: 50%;
+  background: var(--violet-tint);
+  color: var(--violet);
+  font-size: var(--fs-secondary);
+}

@@ -121,6 +121,7 @@ from jbrain.api import (
     chat_share,
     debug,
     debug_cast,
+    debug_chat_relays,
     debug_expiry,
     debug_image,
     debug_jlaunch,
@@ -2724,6 +2725,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(debug_jlaunch.router, prefix="/api")
         app.include_router(debug_toolreview.router, prefix="/api")
         app.include_router(debug_cast.router, prefix="/api")
+        app.include_router(debug_chat_relays.router, prefix="/api")
         app.include_router(home_network.debug_router, prefix="/api")
         app.include_router(jcontrol_api.debug_router, prefix="/api")
         app.include_router(cast_notices.debug_router, prefix="/api")
