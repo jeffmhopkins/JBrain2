@@ -1,10 +1,10 @@
 # Owner tunnel — the Android app reaches the box end to end, Cloudflare carries only ciphertext (proposed)
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** S0✅ A◻️ E◻️ F◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** S0✅ A◻️ B➡️ C➡️ D➡️ E◻️ F◻️
 
 **2026-12-22: waves B, C and D moved to `ANDROID_APP_PLAN.md`.** The app is a new one rather than a
 flavor of the old, pairing codes may be shown on a TV, and `:8443` is to be published on the LAN for
-a direct connection at home. Where §3.2, §3.5, §3.6 or §5 say otherwise, that plan wins.
+a direct connection at home. Where §2, §3.2, §3.5, §3.6, §4 or §5 say otherwise, that plan wins.
 
 **Scheduled 2026-10-17 (owner: "Go").** Revised after a four-lens review (§9). S0 passed on the
 owner's phone (§5): the `network_security_config` trust anchor is the trust mechanism. The owner's ask, 2026-10-17:
@@ -304,7 +304,7 @@ are not wiped by the signing switch below. Built on `OwnerActivity`, `OwnerWebVi
 | Cloudflare or a Cloudflare-account attacker reads or alters owner traffic | Yes | No: ciphertext only |
 | Edge-injected JS in the owner app / a tampered PWA update | Yes | No: assets arrive over the box-CA channel |
 | Stolen `CLOUDFLARE_TUNNEL_TOKEN` or repointed tunnel ingress (to `proxy:8443`, `proxy:443` by SNI, or `api:8000`) | Owner phishing and traffic | Ciphertext; mTLS and the LAN rules hold. Pointing at `api:8000` skips Caddy's `/api/jcode/llm` 404 and body caps, as it would today |
-| Leaked owner key used from outside | Full access | Nothing from outside: login is LAN-browser only and enrollment needs the box's screen |
+| Leaked owner key used from outside | Full access | Nothing from outside: login is LAN-browser only and enrollment needs the box's screen, or a TV on the home LAN plus a confirm from home (`ANDROID_APP_PLAN.md`) |
 | Stolen owner session cookie | Full access for up to a year | Useless off the enrolled device |
 | Debug grant seen in transit | Owner-grade bearer until expiry | After Wave E, the agent's own key never leaves it; nothing replayable crosses Cloudflare |
 | Stolen unlocked phone | n/a | Keystore user-auth gate and 30-day sessions; revoke from a second device or at the box |
@@ -380,14 +380,14 @@ cookie).
   fallback; the Gmail redirect, debug-token payload, external-LLM URL, JShare links and the
   QR use it, and the PWA's share builders use `publicOrigin()`). Still owed from
   §3.1: the two key volumes in the box backup and restore.
-- **B — box: the tunnel gateway. ◻️** §3.3 with nonce auth, drain and keepalive, the kick
+- **B — box: the tunnel gateway. ➡️ moved to `ANDROID_APP_PLAN.md`.** §3.3 with nonce auth, drain and keepalive, the kick
   registry, limits, debug-API counters, a throughput check. Tests with a fake device key
   against real Caddy.
-- **C — Android: owner flavor, tunnel service, trust, release signing. ◻️** Everything in §3.6.
+- **C — Android: owner flavor, tunnel service, trust, release signing. ➡️ moved to `ANDROID_APP_PLAN.md`.** Everything in §3.6.
   JVM tests for the reverse-bypass rule, the proxy's host gate and credential, the QR payload,
   both MACs, and the relay's OkHttp trust. Sideloadable from its GitHub release asset, beside
   the existing APK.
-- **D — side by side. ◻️** The owner uses the app daily while the public PWA stays as it is. Ops
+- **D — side by side. ➡️ moved to `ANDROID_APP_PLAN.md`.** The owner uses the app daily while the public PWA stays as it is. Ops
   shows tunnel health per device. A second device is enrolled. Checklist to sign off:
   notifications, share target, uploads and camera, downloads, the jcode and jlaunch terminals,
   link sharing, Gmail connect (its OAuth callback lands on the public host, so the app needs a
