@@ -15,6 +15,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Literal
 
 import structlog
@@ -55,12 +56,15 @@ class Relay:
     read_run_id: str | None
     reply_text: str | None = None
     reply_state: ReplyState | None = None
+    asked_at: datetime | None = None
+    answered_at: datetime | None = None
 
 
 _COLUMNS = (
     "r.id::text AS id, r.from_session_id::text AS from_session_id,"
     " r.to_session_id::text AS to_session_id, r.words, r.answer, r.sent_by, r.state,"
-    " r.read_run_id::text AS read_run_id, r.reply_text, r.reply_state,"
+    " r.read_run_id::text AS read_run_id, r.reply_text, r.reply_state, r.asked_at,"
+    " r.answered_at,"
     " coalesce(t.title, '') AS to_title, coalesce(f.title, '') AS from_title"
 )
 _FROM = (
@@ -84,6 +88,8 @@ def _relay(row: Any) -> Relay:
         read_run_id=row.read_run_id,
         reply_text=row.reply_text,
         reply_state=row.reply_state,
+        asked_at=row.asked_at,
+        answered_at=row.answered_at,
     )
 
 
@@ -321,6 +327,37 @@ class ChatRelays:
                     f"SELECT {_COLUMNS}{_FROM} WHERE r.state = 'sent' ORDER BY r.asked_at LIMIT :n"
                 ),
                 {"n": limit},
+            )
+            return [_relay(r) for r in rows]
+
+    async def for_chat(
+        self, ctx: SessionContext, session_id: str, *, limit: int = 50
+    ) -> list[Relay]:
+        """Every message this chat sent or was sent, newest first: the panel's Other chats. A
+        card replaced by a newer draft is left out, as the chat no longer shows it."""
+        if _uuid(session_id) is None:
+            return []
+        async with scoped_session(self._maker, ctx) as s:
+            rows = await s.execute(
+                text(
+                    f"SELECT {_COLUMNS}{_FROM}"
+                    " WHERE CAST(:sid AS uuid) IN (r.from_session_id, r.to_session_id)"
+                    "   AND r.state <> 'replaced'"
+                    " ORDER BY r.asked_at DESC LIMIT :n"
+                ),
+                {"sid": session_id, "n": limit},
+            )
+            return [_relay(r) for r in rows]
+
+    async def recent(
+        self, ctx: SessionContext, *, state: str | None = None, limit: int = 50
+    ) -> list[Relay]:
+        """The newest messages across every chat, for the debug console."""
+        where = " WHERE r.state = :state" if state else ""
+        async with scoped_session(self._maker, ctx) as s:
+            rows = await s.execute(
+                text(f"SELECT {_COLUMNS}{_FROM}{where} ORDER BY r.asked_at DESC LIMIT :n"),
+                {"state": state, "n": limit} if state else {"n": limit},
             )
             return [_relay(r) for r in rows]
 

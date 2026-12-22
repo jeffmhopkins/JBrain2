@@ -6,7 +6,17 @@ import { createContext } from "react";
 export interface OpenChat {
   open: (id: string) => void;
   has: (id: string) => boolean;
+  /** Puts "Ask that chat (…) to " in the composer: the owner's own words still send it, so they
+   * are what lets jerv draft the message. Absent where there is no composer. */
+  ask?: (id: string) => void;
+  /** The chat open now, which can't be asked: a chat never messages itself. */
+  here?: string;
 }
+
+/** The composer's start for asking a chat, matched by the server's "ask that chat" pattern
+ * whatever the title's length. */
+export const askThisChat = (title: string): string =>
+  `Ask that chat (“${title.trim() || "Untitled chat"}”) to `;
 export const OpenChatContext = createContext<OpenChat | null>(null);
 
 /** jerv's link to a past chat, `[title](chat:id)`; `chatsearchtools` hands it over ready-made. */

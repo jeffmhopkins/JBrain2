@@ -7,6 +7,7 @@ is delivered by the relay runner as soon as the other chat is free.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -50,6 +51,7 @@ class RelayOut(BaseModel):
     reply_state: ReplyState | None = None
     # The other chat's tool steps on it so far, for the card that follows it there.
     steps: list[StepOut] = []
+    asked_at: datetime | None = None
 
 
 class AnswerIn(BaseModel):
@@ -80,7 +82,14 @@ def _out(relay: Relay, steps: list[tuple[str, bool]] | None = None) -> RelayOut:
         answer=relay.answer,
         sent_by=relay.sent_by,
         state=relay.state,
+        asked_at=relay.asked_at,
     )
+
+
+@router.get("")
+async def list_for_chat(request: Request, principal: PrincipalDep, chat: str) -> list[RelayOut]:
+    """Every message a chat sent or was sent, newest first: the panel's Other chats group."""
+    return [_out(r) for r in await _relays(request).for_chat(ctx_for(principal), chat)]
 
 
 @router.get("/{relay_id}")
