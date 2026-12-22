@@ -35,8 +35,10 @@ A guide the owner wants Jerv to improve goes on the pad, or the owner replaces t
   `cast_to_tv artifact=att:<id>`, the picture tools, `find_artifacts`, `name_artifact`.
 - Kept artifacts (`agent/kept_artifacts.py`) already snapshot an artifact into a blob that
   outlives its chat. The picker reuses that snapshot code.
-- Shared pads (`SHARED_PADS_PLAN.md`) give a pad an optional `task_id` in S1: at most
-  one per task, deleted with the task, outside the 12-pad cap, never granted to a chat.
+- Shared pads (`SHARED_PADS_PLAN.md`) are being built now. Agreed with that thread on
+  2026-12-22: its S1 migration gives a pad an optional `task_id` (at most one per task, deleted
+  with the task, outside the 12-pad cap, never granted to a chat), and its S4 builds the task
+  pad's allowance, run grant and owner routes. That plan's text gains this when S1 lands.
 
 ## 3. Decisions (owner, 2026-12-22: "Go" on every recommendation)
 
@@ -47,7 +49,7 @@ A guide the owner wants Jerv to improve goes on the pad, or the owner replaces t
 | 3 | How big files stay out of the context | **Only names by default.** The run's brief lists each attachment as one line: key, name, kind, size and the owner's note (about 25 tokens). Jerv opens one by its key with the tools above when a step needs it. *Read at start* is per attachment: a text file's first 2,000 tokens go in the brief, at most two marked a task. Pictures, audio, video and anything past the limit are only named. |
 | 4 | Can a run change an attachment | **No.** Read only, in the database. What a run makes from a template is its own artifact. Jerv may suggest a change on the pad. |
 | 5 | Limits | **10 a task**, 512 MB a file (the shelf's cap, with its 2 GB disk floor). |
-| 6 | The task pad | **One a task, off by default** (owner). On: every run reads it at the start and edits it; off: the run holds no pad tools. Storage, tools, history and Undo are the shared pads' (S1, S2, S4). |
+| 6 | The task pad | **One a task, off by default** (owner). On: every run reads it at the start and edits it; off: the run holds no pad tools. Storage, tools, history and Undo are the shared pads' (S1, S2, S4). **Jerv tasks only**: shared pads are general-only, so a knowledge-base task shows no Task pad row. |
 
 ## 4. Design
 
@@ -56,8 +58,15 @@ A guide the owner wants Jerv to improve goes on the pad, or the owner replaces t
 `app.task_attachments`: id, `task_id` (cascades with the task), `position`, `name`, `note`,
 `read_at_start`, `sha256`, `filename`, `media_type`, `size_bytes`, `domain_code`, `source`
 (JSONB: `upload`, or the chat id, artifact key and title it was copied from), timestamps.
-Owner-only RLS, like `tasks`, with its isolation test. A row is never written by a run: the
-run's role has no write grant on it.
+
+- **Reads:** `app.has_domain_scope(domain_code)`, as `turn_attachments` and `kept_artifacts`
+  use, not the plain `is_owner()` of `tasks`: a row can be stamped health, and a scoped
+  context must not see it.
+- **Writes:** a RESTRICTIVE policy refuses INSERT, UPDATE and DELETE whenever
+  `app.owner_scoped` is on, so only the owner's own unscoped routes write, never a run (runs
+  share the app's database role, so there is no grant to withhold).
+- **Blobs:** `sha256` joins `BLOB_REFERENCES` (`blob_refs.py`), so deleting the source chat or
+  a kept artifact never unlinks a blob a task still points at.
 
 **Copying from Artifacts** snapshots the artifact into a blob as `kept_artifacts` does: a
 picture, track or video by its own file, an upload or saved file by its blob, a Markdown
@@ -73,7 +82,8 @@ refused by the route. A knowledge-base task may take one within its own `domain_
 All owner-only, RLS-scoped:
 `GET /api/tasks/{id}/attachments`,
 `POST /api/tasks/{id}/attachments` (streamed upload; refused on declared length past the cap,
-the disk floor, or the tenth),
+the disk floor, or the tenth; stamped `domain_for_session(task.domain_scopes)` as a chat
+upload is stamped),
 `POST /api/tasks/{id}/attachments/from-artifacts` (`[{chat_id, key}]`),
 `PATCH /api/tasks/{id}/attachments/{aid}` (name, note, read at start, position),
 `PUT /api/tasks/{id}/attachments/{aid}/file` (replace),
@@ -82,14 +92,19 @@ the disk floor, or the tenth),
 
 ### A run (A1)
 
-- At the run's start, `runner.py` shelves each attachment into the run's new chat as a
-  `turn_attachments` row (`shelved`, `from_task_attachment` set) over the same blob. No bytes
+- At the run's start, `runner.py` lists the attachments **under the run's scoped read
+  context** (`attachment_scopes`, not the unscoped `owner_ctx` it starts with), so a row the
+  run can't read (say the owner narrowed the task's scopes later) is skipped and never named;
+  the Edit task page flags it. Each one it can read is shelved into the run's new chat as a
+  `turn_attachments` row (`shelved`, the new `from_task_attachment` column set, its
+  `domain_code` copied) over the same blob. No bytes
   are copied. Every by-key tool then works unchanged, since the file is "uploaded into this
   chat".
-- The brief gains an *Attached to this task* block after the prompt: one line per attachment,
-  then the text of any marked *Read at start*. File text goes inside the `briefs.py`
-  untrusted-data fence like any file's, because a file picked from a web save may carry
-  outside words. The owner's prompt and each note are the owner's words and sit outside it.
+- A run today opens on two messages, the time and the prompt (`runner.py`). A third, *Attached
+  to this task*, follows them: one line per attachment, then the text of any marked *Read at
+  start*. File text passes through `briefs.neutralize_boundary` and sits inside
+  `<untrusted_external_data>`, because a file picked from a web save may carry outside words.
+  The owner's prompt and each note are the owner's words and sit outside it.
 - The run's chat shows *Brought from the task* under its task-run marker (mock F), and its
   Artifacts tab a *From the task* section, read only (mock G). A run's own file can be
   long-pressed to *Add to the task*.
@@ -116,8 +131,10 @@ both rows.
 ## 5. Waves
 
 - **A0 · Decisions and mocks.** This doc and `../mocks/task-attachments/`.
-- **A1 · Store, routes, run.** Migration, RLS and its isolation test, the routes, the
-  snapshot from Artifacts, shelving into the run, the brief block. Merges through
+- **A1 · Store, routes, run.** Migration (`task_attachments` and
+  `turn_attachments.from_task_attachment`), RLS and its isolation tests, the
+  `BLOB_REFERENCES` entry, the routes, the snapshot from Artifacts, shelving into the run, the
+  attachments message. Merges through
   `scripts/premerge-migrations.py --merge`.
 - **A2 · PWA.** Both rows, the attachments sheets, the picker, the run chat's strip, the
   shelf's *From the task* section, *Add to the task*. DESIGN.md.
@@ -128,11 +145,14 @@ both rows.
 
 ## 6. Tests
 
-- RLS: a non-owner reads and writes no `task_attachments` row; a run's chat cannot write one.
+- RLS: a non-owner reads and writes no `task_attachments` row; a general-scoped context reads
+  no health row; an owner-scoped (run) context writes none.
 - A Jerv task refuses a health chat's file, by the route and in the picker list.
 - Upload past 512 MB, below the disk floor, or as the eleventh is refused before the body is
   read.
-- Deleting the source chat leaves the attachment readable; deleting the task removes its rows.
+- Deleting the source chat leaves the attachment readable (its blob is referenced); deleting
+  the task removes its rows.
+- A run whose scopes no longer cover a row neither shelves nor names it.
 - A run's chat lists each attachment by key, holds the *Read at start* text within 2,000
   tokens and inside the fence, and `run_python` and `cast_to_tv` open one by key.
 - Replace keeps name, note and position; the next run gets the new bytes.
