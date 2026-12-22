@@ -3260,7 +3260,7 @@ function groqTranscribe(blob,type,meta){ meta=meta||_languageRequest(0); var ext
     .then(function(d){ if(_tm)clearTimeout(_tm);   // 0827: the leash is released HERE, once the body is parsed and the call is genuinely done
     if(_groqCool===_gc) _groqCool=0;   // 1114 F3: Groq answered, so the park ends, unless a newer refusal parked it while this call was out
     _sttOvl=Math.max(0,_sttOvl-1); var _sp=meta._earStats||_sttSnap||{};
-    try{ var _sr={ms:Date.now()-_sg0,kb:Math.round(blob.size/1024),tgt:"groq",lane:_sp.lane||_sttLane,mx:Math.round((_sp.mx||0)*1000)/1000,pv:_sp.pv,mean:_sp.mean||0,duty:_sp.duty||0,n:_sp.n||0,pri:STT_GROQ?1:0,ovl:_sttOvl,au:(meta&&meta.auto)?1:0}; try{ _sttConf(d,_sr,_sp); }catch(_c){} logEv("stt",_sr); }catch(e){} var _g=_sttGate(d); var _gbNz=_g.drop?"":gbNoiseClip((meta&&meta.gbSnap)||_sp,_sr); if(_gbNz){ try{ _listenStash=null; logEv("stt_noise",{w:_gbNz}); if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); }catch(_nz){} _sttPhase("done"); return; } if(_g.drop){ try{ logEv("stt_drop",{p:_g.p,tgt:"groq"}); if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,"",meta); _sttPhase("done"); return; } }catch(_e){} if(_sttLane==="pcm"){ try{ _listenFire(); }catch(_lf){} } _sttPhase("done"); return; } try{ _sttSoft(meta,d); }catch(_bs){} _sttPhase("done"); gbAlsoHeard(d); heardText((d&&d.text||"").trim(),meta,d&&d.language); })
+    try{ var _sr={ms:Date.now()-_sg0,kb:Math.round(blob.size/1024),tgt:"groq",lane:_sp.lane||_sttLane,mx:Math.round((_sp.mx||0)*1000)/1000,pv:_sp.pv,mean:_sp.mean||0,duty:_sp.duty||0,n:_sp.n||0,pri:STT_GROQ?1:0,ovl:_sttOvl,au:(meta&&meta.auto)?1:0}; try{ _sttConf(d,_sr,_sp); }catch(_c){} logEv("stt",_sr); }catch(e){} if(meta&&meta.gbPiece) meta.gbPiece.got=1; var _g=_sttGate(d); var _gbNz=_g.drop?"":gbNoiseClip((meta&&meta.gbSnap)||_sp,_sr); if(_gbNz){ try{ _listenStash=null; logEv("stt_noise",{w:_gbNz}); if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); }catch(_nz){} _sttPhase("done"); return; } if(_g.drop){ try{ logEv("stt_drop",{p:_g.p,tgt:"groq"}); if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,"",meta); _sttPhase("done"); return; } }catch(_e){} if(_sttLane==="pcm"){ try{ _listenFire(); }catch(_lf){} } _sttPhase("done"); return; } try{ _sttSoft(meta,d); }catch(_bs){} _sttPhase("done"); gbAlsoHeard(d); heardText((d&&d.text||"").trim(),meta,d&&d.language); })
     .catch(function(e){ if(_tm)clearTimeout(_tm); _sttPhase("done"); if(e&&e.q==="daily_limit"){ _sttOvl=Math.max(0,_sttOvl-1); if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); toast("my free ears are used up for today. type to me, or feed me and they come back."); return; }   /* 1113 rereview: this clip is over, so it leaves the in-flight count (it stayed at 1 for the page's life, and the get-up REFLEX reads it as busy) */   /* 0802 (C): quota = an upgrade moment, not an outage */
       if(e&&e.message==="q429") _groqCool=Date.now()+GROQ_PARK_MS; meta._gq=Date.now()-_sg0;   // 1114 F3: a Groq 429 that is not the day allowance parks Groq; gq = the ms this failed Groq trip cost, on the next lane's stt row
          // 0827: groq is primary for this device -> di is the backstop, same one-hop rule as the di lane
@@ -3291,7 +3291,7 @@ function diTranscribe(blob,type,meta){ meta=meta||_languageRequest(0); var ext=t
     .then(function(r){ /* 0827 FAIL-CLOSED (grok found it, measured 5 field cases: successes at 8832ms, 9339, 14276, 35010 and 58142ms — a 58-SECOND transcription is a person who was never answered). clearTimeout used to run HERE, in the HEADERS handler, so the BODY PARSE ran with no leash at all. Worse than the latency: those calls landed in the SUCCESS bucket, so they were invisible in the timeout rate and the instrument was lying about its own worst cases. The timer now stays armed until the parse finishes; an abort mid-parse rejects into the catch below, which is the existing fallback path. */ if(r.status===429){ return r.json().catch(function(){ return {}; }).then(function(j){ var e=new Error("di429"); e.q=(j&&j.error)||"429"; throw e; }); } if(!r.ok) throw new Error("di "+r.status); return r.json(); })
     .then(function(d){ if(_tm)clearTimeout(_tm);   // 0827: the leash is released HERE, once the body is parsed and the call is genuinely done
     _sttOvl=Math.max(0,_sttOvl-1); var _sp=meta._earStats||_sttSnap||{};
-    try{ var _sr={ms:Date.now()-_st0,kb:Math.round(blob.size/1024),tgt:"di",lane:_sp.lane||_sttLane,mx:Math.round((_sp.mx||0)*1000)/1000,pv:_sp.pv,mean:_sp.mean||0,duty:_sp.duty||0,n:_sp.n||0,pri:STT_GROQ?0:1,ovl:_sttOvl,au:(meta&&meta.auto)?1:0,gq:(meta&&typeof meta._gq==="number")?meta._gq:undefined}; try{ _sttConf(d,_sr,_sp); }catch(_c){} logEv("stt",_sr); }catch(e){} var _g=_sttGate(d); var _gbNz=_g.drop?"":gbNoiseClip((meta&&meta.gbSnap)||_sp,_sr); if(_gbNz){ try{ _listenStash=null; logEv("stt_noise",{w:_gbNz}); if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); }catch(_nz){} _sttPhase("done"); return; } if(_g.drop){ try{ logEv("stt_drop",{p:_g.p,tgt:"di"}); if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,"",meta); _sttPhase("done"); return; } }catch(_e){} if(_sttLane==="pcm"){ try{ _listenFire(); }catch(_lf){} } _sttPhase("done"); return; } try{ _sttSoft(meta,d); }catch(_bs){} _sttPhase("done"); gbAlsoHeard(d); heardText((d&&d.text||"").trim(),meta,d&&d.language); })
+    try{ var _sr={ms:Date.now()-_st0,kb:Math.round(blob.size/1024),tgt:"di",lane:_sp.lane||_sttLane,mx:Math.round((_sp.mx||0)*1000)/1000,pv:_sp.pv,mean:_sp.mean||0,duty:_sp.duty||0,n:_sp.n||0,pri:STT_GROQ?0:1,ovl:_sttOvl,au:(meta&&meta.auto)?1:0,gq:(meta&&typeof meta._gq==="number")?meta._gq:undefined}; try{ _sttConf(d,_sr,_sp); }catch(_c){} logEv("stt",_sr); }catch(e){} if(meta&&meta.gbPiece) meta.gbPiece.got=1; var _g=_sttGate(d); var _gbNz=_g.drop?"":gbNoiseClip((meta&&meta.gbSnap)||_sp,_sr); if(_gbNz){ try{ _listenStash=null; logEv("stt_noise",{w:_gbNz}); if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); }catch(_nz){} _sttPhase("done"); return; } if(_g.drop){ try{ logEv("stt_drop",{p:_g.p,tgt:"di"}); if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,"",meta); _sttPhase("done"); return; } }catch(_e){} if(_sttLane==="pcm"){ try{ _listenFire(); }catch(_lf){} } _sttPhase("done"); return; } try{ _sttSoft(meta,d); }catch(_bs){} _sttPhase("done"); gbAlsoHeard(d); heardText((d&&d.text||"").trim(),meta,d&&d.language); })
     .catch(function(e){ if(_tm)clearTimeout(_tm); if(e&&e.q==="daily_limit"){ _sttOvl=Math.max(0,_sttOvl-1); if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); _sttPhase("done"); toast("my free ears are used up for today. type to me, or feed me and they come back."); return; }   /* 0802: the allowance is per-device across BOTH engines — falling back to groq would burn a call to hit the same 429 */
       
       _sttOvl=Math.max(0,_sttOvl-1); if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); _sttPhase("done"); toast(window.gbBoxEars?window.gbBoxEars(e):"my ears are down on my end. try again in a moment, or type."); }); }   /* di failed OR timed out -> groq backstop. GUARDED: only the PRIMARY hands off; when groq is primary, di IS the backstop and must TERMINATE here — 0829: it used to terminate SILENTLY (no phase close, no toast), leaving the thinking spinner up and the person unanswered (the :957 phase-leak). */
@@ -3323,7 +3323,7 @@ function gbNowLine(now){ if(typeof gbTalkGrown!=="function"||!gbTalkGrown()) ret
     if(age>=GB_NOW_STALE_MS) s+=" — this note is old and may be out of date: if anything says otherwise, trust that and write a new one in now"; }
   else s+="\nwhere things stand: no note yet; once you know where you are or what you are doing together, write it in now";
   return s; }
-function heardText(txt,meta,detectedLang){ try{ if(window.gbEStop) window.gbEStop(txt); }catch(_es){} try{ if(window.gbBodyTest&&window.gbBodyTest.heard(txt)) return; }catch(_bt){} var toast=(meta&&meta.gbPiece)?function(){}:window.toast; try{ if(txt&&String(txt).trim()) _listenStash=null; else if(_sttLane==="pcm"&&!(meta&&meta.gbPiece)) _listenFire(); }catch(e){}   // 0823 listen: real words = never name the room; an empty settle on the pcm lane = the no-speech class
+function heardText(txt,meta,detectedLang){ if(meta&&meta.gbPiece&&meta.gbPiece.peek){ gbPeekHeard(txt,meta,detectedLang); return; } try{ if(window.gbEStop) window.gbEStop(txt); }catch(_es){} try{ if(window.gbBodyTest&&window.gbBodyTest.heard(txt)) return; }catch(_bt){} var toast=(meta&&meta.gbPiece)?function(){}:window.toast; try{ if(txt&&String(txt).trim()) _listenStash=null; else if(_sttLane==="pcm"&&!(meta&&meta.gbPiece)) _listenFire(); }catch(e){}   // 0823 listen: real words = never name the room; an empty settle on the pcm lane = the no-speech class
   var _orig=String(txt||"").toLowerCase().replace(/(\s+-)+\s*$/,"").replace(/[.!?\s]+$/,"").trim();   // K3 0808: the exact-phrase silence list below must judge the PRE-strip original — "Thank you *clicks*" stripped to exactly "thank you" and got eaten as a hallucination it never was. K3 0810 retro #1: trailing dash-run TYPOGRAPHY is stripped on BOTH sides of the equality (asterisk shells still differentiate) — else "you - -" diverges from its post-strip "you" and the silence list can never fire on the dash-decorated hallucinations
   txt=String(txt||"").replace(/\*(\S[^*\n]{0,38}\S|\S)\*/g," ").replace(/(\s+-)+\s*$/,"").replace(/\s+/g," ").trim();   // shells hug their asterisks (*tick*, *sad noises*); spoken math does not ("5 * 3 * 2" keeps its 3)   // 0808: Whisper annotates sounds it cannot word ("*tick* *clicks*", raw log) and those shells arrived as SPEECH; drop the shells, keep any real words, and an all-annotation clip falls through to the honest "didn't catch that" below   // 0810: trailing " - - -" runs are Whisper typography on fading audio (raw corpus: "you - -" class), never speech — same law as the bracket rule; "twenty-" keeps its hyphen (no space before it)
   var ph=txt.toLowerCase().replace(/[.!?\s]+$/,"");
@@ -8251,6 +8251,7 @@ function callModel(sys,msgs,slug,maxTok,tmo,_blind,_lane){
         Resolves with the complete raw text (same shape
         callModel returns), so think()'s parse/handling is unchanged. Any failure with zero text
         received throws → think() falls back to the buffered callModel. ---- */
+var _gbAbortThink=null;
 function callModelStream(sys,msgs,slug,maxTok,tmo,onText,Lover){
   var _streamInfo=arguments[7]||{}; _streamInfo.finish="unknown"; _streamInfo.transport="pending";
   var _streamStarted=Date.now(); delete _streamInfo.firstTextMs; delete _streamInfo.headersMs;
@@ -8264,6 +8265,7 @@ function callModelStream(sys,msgs,slug,maxTok,tmo,onText,Lover){
   var L=Lover||llmCfg();/*FREE-PARK{*/ if(!L&&typeof _freeHoldErr==="function"){ var _fph=_freeHoldErr(slug); if(_fph) return Promise.reject(_fph); }/*}FREE-PARK*/   // 🖥 LOCAL BRAIN (0811): ollama / lm studio / vllm / llama.cpp all emit the same OpenAI SSE this parser already reads — same pump, different door
   var _usageMeter=_usageBegin(L,slug,"stream"), _streamUsage=null;
   var ctl=window.AbortController?new AbortController():null;
+  if(!L) _gbAbortThink=function(){ if(ctl) ctl.abort(); };
   var _tmo=tmo||30000; if(L&&!L.probe) _tmo=85000;   /* 11-30 A2 (local brain): ONE fuse of 85 s for a local stream, whatever the call site passes, so a slow rig ends (and says why, see the AbortError below) before the stuck-turn watchdog (FLIGHT_MAX_MS, 100 s). It was a 60 s floor plus a 45 s buffered retry, about 105 s, and the watchdog fired first: 13 stuck turns in one day, all local. think() buys no buffered retry after it */   // (before 11-30) K3 F7: the call site passes 30000, so floor the local fuse here (streams show first words early — a slow rig deserves the long leash). 0909: a PROBE sets its own fuse and owns its own cancel button — a person watching a spinner is not a creature mid-thought, and 60s of nothing is not a test result.
   if(L&&L.probe&&typeof L.probe==="object"){ L.probe.abort=function(){ try{ if(ctl) ctl.abort(); }catch(e){} }; }   // the probe's cancel handle: one controller, owned here, so cancelling really does cancel the request
   var to=ctl?setTimeout(function(){try{ctl.abort();}catch(e){}},_tmo):null;
@@ -8593,6 +8595,7 @@ function onSayStream(full,replyLang){ if(typeof _erFeed==="function") _erFeed(_e
   var upto = s.closed ? v.length : lastSentenceEnd(v);                                  // while open, only voice COMPLETE sentences; on close, flush the remainder
   if(upto<=_streamSpoke.length) return;
   var chunk=gbNoRepeat(v.slice(_streamSpoke.length,upto).trim());
+  if(chunk&&gbEarlyBack()) return;
   _streamSpoke=v.slice(0,upto);
   var em=(/"emotion"\s*:\s*"(calm|curious|happy|alert|scared)"/.exec(full)||[])[1]||emotion;   // THIS reply's emotion once it has streamed in (it follows say in the schema) — else the previous think's (review: streamed voice wore last turn's mood)
   var vc=(typeof VOICE_CTL!=="undefined"&&VOICE_CTL)?_vcStream(full):null;   // 1117 ?voicectl=1 only: the voice field that came before say, the same for every sentence of this reply
@@ -9045,7 +9048,7 @@ function _earJudge(f32,srcRate,clipMs,cb,obs,prepMs){   /* 0925 (mishearing, ses
         var fr=new Float32Array(576); fr.set(ctx,0); fr.set(_ch,64); ctx=new Float32Array(_ch.subarray(448,512));   // context = last 64 of the chunk just fed, threaded like the state
         _vadRun({ input:new ort.Tensor("float32",fr,[1,576]), state:stT, sr:srT }).then(
           function(out){ try{ probs.push(+(out.output.data[0])||0); stT=out.stateN; idx++;
-            if(obs) setTimeout(stepFrame,0);
+            if(obs&&idx%4===0) setTimeout(stepFrame,0);
             // A promise chain can starve motion events for the whole clip. Only a running get-up,
             // walk or spin (_earSlice) needs task yields; the ordinary judge retains its original path.
             else if(_earSlice()&&performance.now()-sliceT>=25){
@@ -9427,10 +9430,95 @@ function* _earPrepSteps(u,rate,tailMs,noise,listen){
   for(i=0;i<ranges.length;i++){var r=ranges[i],key=r[0]+':'+r[1];if(!out.waves[key])out.waves[key]=yield* _earWavSteps(u.buf.subarray(r[0],r[1]),rate,16000);}
   return out;
 }
+var _gbEarly=null, _gbHeld=null, GB_EARLY_BACK_MS=250, GB_HELD_QUIET_MS=2500, GB_HELD_MAX_MS=8000,
+  GB_EARLY_DROPS=2, _gbEarlyDrops=0, _gbVoice={start:0,last:0,ms:0,long:false};
+var GB_OPEN_END_RE=/\b(?:and|but|or|so|because|cause|if|when|while|then|than|which|who|with|without|to|of|for|from|at|as|like|the|a|an|my|your|his|her|its|our|their|is|are|was|were|am|i|um|uh|er|hmm|maybe)[\s.,!]*$/i;
+function gbSaysDone(t){ t=String(t||"").trim();
+  if(t.split(/\s+/).length<3||!/[.!?]["'\u201d\u2019)]*$/.test(t)||/\.\.\.["'\u201d\u2019)]*$/.test(t)) return false;
+  var last=t.replace(/([.!?]["\u201d]?)\s+/g,"$1\u0001").split("\u0001").pop();
+  return !GB_OPEN_END_RE.test(last)&&!/^(?:and |but |so )?(?:if|when|because|while|since)\b[^,?]*$/i.test(last); }
+/* The gates a closed clip meets before the transcriber, on the audio so far: a hum or his own
+   movement is left to the close. The speech judge runs beside the transcription, as an observer. */
+function gbPeek(u){ if(u.peekT===vadVoiceT||vadVoiceT-vadStartT<300||inFlight) return; u.peekT=vadVoiceT;
+  var from=Math.max(0,u.pre-Math.round(0.13*_pcmRate)), p={peek:u,voice:vadVoiceT},
+    to=Math.min(u.n,u.pre+Math.round((vadVoiceT-u.t0+300)/1000*_pcmRate)), hz=0;
+  try{ hz=_looksHummed(u.buf,from,to,_pcmRate); }catch(e){}
+  if(hz>0||(hz<0&&u.t0<Math.max(selfMoveUntil,selfHoldUntil))) return;
+  if(JUDGE_ON&&_vadSess&&!_vadKill){ p.wait=true;
+    _earJudge(u.buf.subarray(from,to),_pcmRate,0,function(r){ var go=p.then; p.wait=false; p.no=!r.ok; if(go) go(); },1); }
+  _gbSend(p,u.buf.slice(0,u.n),u.n); }
+/* The peek's words, before any filter has acted on them: the normal path runs once, on whichever
+   clip is used, so one "stop" is never counted as two. */
+function gbPeekHeard(txt,meta,lang){ var p=meta.gbPiece;
+  if(p.wait){ p.then=function(){ gbPeekHeard(txt,meta,lang); }; return; }
+  if(p.no||inFlight||!vadOn||!_pcmLive||_pcmUtt!==p.peek||p.peek.gbId||vadVoiceT!==p.voice) return;
+  if(!String(txt||"").trim()){ if(_gbHeld){ vadCancel(); gbHeldAsk(); } return; }   // what stopped him was only a noise
+  if(!gbSaysDone(txt)) return;
+  gbEarlyAsk(function(){ vadOn=false; vadHoldUntil=Date.now()+5000;
+    if(typeof vmResultHumanActivity==="function") vmResultHumanActivity("new_hold");
+    pcmUttStop(false,0); delete meta.gbPiece; heardText(txt,meta,lang); }); }
+// A streamed utterance has its words already: with every piece in and no voice since, it can end.
+function gbEarlyLong(p,g){ var u=_pcmUtt;
+  if(inFlight||!vadOn||!_pcmLive||!u||u.gbId!==p.id||p.seq!==g.n-1||vadVoiceT>=u.t0||(vadVoiceT-vadStartT)<300) return false;
+  for(var i=0;i<g.n;i++) if(!g.done[i]) return false;
+  if(!gbSaysDone(g.text.filter(function(t){ return t; }).join(" "))) return false;
+  gbEarlyAsk(vadStop); return true; }
+/* What a look-up left for the next reply goes into the first request made, so a dropped one hands it
+   back (`gbEarlyDrop`). Words asked again because nothing came of a drop (`again`) may be dropped
+   once more and no further, so a noisy room cannot keep him from ever answering. */
+function gbEarlyAsk(end,again){ var n=_humanReqN, carry=_gbRecallCarry, brain=_gbBrainCarried; end();
+  if(!again&&_humanReqN!==n) _gbEarlyDrops=0;   // a clip that came to nothing resets nothing
+  if(_humanReqN!==n&&inFlight&&_humanReq&&_gbEarlyDrops<GB_EARLY_DROPS){ _gbEarly={gen:_flightGen,words:_humanReq.text,t:Date.now(),carry:carry,brain:brain};
+    try{ logEv("early_ask",{}); }catch(e){} } }
+// Words on the screen count as said: with his voice off they are all he says.
+function gbEarlyOn(e){ return !!e&&inFlight&&_flightGen===e.gen&&!_streamSaid&&!_streamSpoke; }
+/* Voice counted tick by tick since the last pause. The page's own times span first sound to last, so
+   two clicks half a second apart would read as speech. */
+function gbVoiceTick(now){ var v=_gbVoice;
+  if(!vadOn){ v.start=0; v.ms=0; return; }
+  if(v.start!==vadStartT){ v.start=v.last=vadStartT; v.ms=0; v.long=false; }
+  if(vadVoiceT>=v.last) v.ms+=Math.min(now-v.last,150); else if(now-vadVoiceT>=GB_ROLL_GAP_MS) v.ms=0;
+  if(v.ms>=1000) v.long=true; v.last=now; }
+// The person is speaking again, for at least this long; his own footsteps are not a person.
+function gbVoiceBack(e,ms){ return vadOn&&vadStartT>=e.t&&_gbVoice.start===vadStartT
+  &&_gbVoice.ms>=ms&&Date.now()>=selfMoveUntil; }
+function gbEarlyTick(now){ gbVoiceTick(now); var e=_gbEarly; if(!e) return;
+  if(!gbEarlyOn(e)) _gbEarly=null;
+  else if(gbVoiceBack(e,GB_EARLY_BACK_MS)) gbEarlyDrop(e,now); }
+/* Asked where he is about to say his first word: a voice that has only just started again is
+   enough there, since a moment later he would be talking over it. */
+function gbEarlyBack(){ var e=_gbEarly;
+  if(!gbEarlyOn(e)||!gbVoiceBack(e,150)) return false;
+  gbEarlyDrop(e,Date.now()); return true; }
+/* Given up as the stuck-thought watch gives one up: its handlers bail on the old generation, so it
+   says, moves and remembers nothing. A streamed request is closed too, so the box can stop it. */
+function gbEarlyDrop(e,now){ _gbEarly=null; _gbEarlyDrops++; _gbHeld={words:e.words,t:now};
+  inFlight=false; _flightT=0; _flightGen++;
+  if(e.carry&&_gbRecallCarry.indexOf(e.carry)<0) _gbRecallCarry=e.carry+(_gbRecallCarry?"\n"+_gbRecallCarry:"");
+  if(e.brain) _gbBrainCarried=true;
+  try{ if(typeof _gbAbortThink==="function") _gbAbortThink(); }catch(x){}
+  try{ if(typeof vmInvalidate==="function") vmInvalidate("user_input"); }catch(x){}
+  try{ $("say").classList.remove("thinking"); }catch(x){}
+  try{ logEv("early_drop",{ms:now-e.t}); }catch(x){}
+  gbHeldWatch(_gbHeld,now); }
+/* Held words are asked again once nothing has been heard, or is being transcribed, for a while. The
+   quiet has to last: a closed clip is with the speech judge for a moment before it shows as busy.
+   Clatter that never stops cannot hold them for ever: only a voice going on, or words, can. */
+function gbHeldWatch(h,busyT){ setTimeout(function(){ if(_gbHeld!==h) return;
+  var now=Date.now(), g=_pcmLive&&_pcmUtt&&_gbUtts[_pcmUtt.gbId], stt=_sttOvl>0||window._sttBusy;
+  if(vadOn||_pcmLive||stt||recording) busyT=now;
+  if(g&&g.text.join("")) h.t=now;   // real words: the wait starts over
+  var early=now-h.t<4*GB_HELD_MAX_MS; if(recording||(early&&vadOn&&_gbVoice.long)) h.voiceT=now;
+  var going=now-h.voiceT<750||(early&&stt);   // 750 ms: the clip is being handed over
+  if(now-busyT>=GB_HELD_QUIET_MS||(!going&&now-h.t>=GB_HELD_MAX_MS)) gbHeldAsk(); else gbHeldWatch(h,busyT); },250); }
+function gbHeldAsk(){ var h=_gbHeld; _gbHeld=null; if(!h) return;
+  pendingUser=pendingUser?h.words+Q_SEP+pendingUser:h.words; gbEarlyAsk(drainUser,true); }
+function gbHeldJoin(t){ var h=_gbHeld; _gbHeld=null; return h&&t?h.words+" "+t:t; }
 var _gbPieceNext=null, _gbUtts={}, _gbDead={}, _gbUttSeq=0, GB_ROLL_MIN_S=4, GB_ROLL_GAP_MS=450, GB_UTT_MAX_MS=120000, GB_PIECE_WAIT_MS=25000, GB_LONG_HOLD_MS=2500;
 function _gbRollCheck(d,take){ var u=_pcmUtt; if(!_pcmLive||!u) return;
   var full=u.n>=u.buf.length, gap=Date.now()-vadVoiceT;
-  if(!full&&!(u.n>=GB_ROLL_MIN_S*_pcmRate&&gap>=GB_ROLL_GAP_MS&&gap<_vadHold)) return;
+  if(!full&&!u.gbId&&u.n<GB_ROLL_MIN_S*_pcmRate&&gap>=GB_ROLL_GAP_MS&&gap<_vadHold){ gbPeek(u); return; }
+  if(!full&&!(u.n>=(u.gbId&&vadVoiceT>u.t0?1:GB_ROLL_MIN_S)*_pcmRate&&gap>=GB_ROLL_GAP_MS&&gap<_vadHold)) return;
   if(!_gbRoll(u)) return; if(full&&take<d.length&&_pcmUtt){ var rest=d.subarray(take); _pcmUtt.buf.set(rest,0); _pcmUtt.n=rest.length; } }
 function _gbRoll(u){ var fresh=new Float32Array(u.buf.length);
   if(!u.gbId){ u.gbId=++_gbUttSeq; _gbUtts[u.gbId]={text:[],done:[],n:0,meta:null,fin:false,t0:u.t0};
@@ -9444,11 +9532,11 @@ function _gbSend(p,buf,n){
   setTimeout(function(){ try{ var w=encodeWav(buf.subarray(0,n),_pcmRate,16000,null);
     _sttLane="pcm"; _gbPieceNext=p; transcribe(new Blob([w],{type:"audio/wav"}),"audio/wav",Math.round(n/_pcmRate*1000)); }
     catch(e){ _gbPieceNext=null; _gbPiece(p,""); } },0); }
-function _gbPiece(p,txt,meta,lang){ var g=_gbUtts[p.id];
+function _gbPiece(p,txt,meta,lang){ if(p.peek){ if(p.got) gbPeekHeard("",{gbPiece:p}); return; } var g=_gbUtts[p.id];
   if(!g){ if(txt&&!_gbDead[p.id]){ try{ logEv("stt_late",{}); }catch(e){} showYouSaid(txt); sendTxtFrom(txt,meta); } return; }
   g.text[p.seq]=txt||""; g.done[p.seq]=1; if(meta&&(p.fin||!g.meta)) g.meta=meta; if(lang) g.lang=lang; if(p.fin) g.fin=true;
   var said=g.text.filter(function(t){ return t; }).join(" ");
-  if(said&&!g.fin){ try{ showYouSaid(said+" …"); }catch(e){} }
+  if(said&&!g.fin){ if(gbEarlyLong(p,g)) return; try{ showYouSaid(said+" …"); }catch(e){} }
   _gbFlush(p.id,false); }
 function _gbFlush(id,force){ var g=_gbUtts[id]; if(!g||(!g.fin&&!force)) return;
   for(var i=0;i<g.n&&!force;i++) if(!g.done[i]) return;
@@ -10091,7 +10179,7 @@ function _nonstopSkip(now){
   if(now-_nonstopSentT>=NONSTOP_SAMPLE_MS){ try{ logEv("nonstop",{skip:_nonstopSkipN,n:_capRun,sh:NONSTOP_ON?0:1}); }catch(e){} _nonstopSkipN=0; _nonstopSentT=now; return false; }
   if(_capRun===NONSTOP_KEEP+1){ try{ logEv("nonstop",{on:1,n:_capRun,sh:NONSTOP_ON?0:1}); }catch(e){} }
   _nonstopSkipN++; return NONSTOP_ON; }
-/*}NONSTOP*/function vadTick(){ var now=Date.now();
+/*}NONSTOP*/function vadTick(){ var now=Date.now(); gbEarlyTick(now);
   var suppressed = now<speakingUntil+350 || paused || document.hidden || recording;   // never capture its OWN voice / a manual recording
   var voice = micRms > earFloor() + 0.05;   // 0827: the ONE door into hearing — see earFloor (tester-scoped until the flip)
   if(!vadOn){ if(voice && !suppressed){ vadStart(); _nearMx=0; }
@@ -14201,7 +14289,7 @@ function think(event,kind,extra){
     });
   });
   _p.then(function(raw){
-    if(_gen!==_flightGen) return;                          // the watchdog already gave up on this one and the creature moved on: do not speak, do not write
+    if(_gen===_flightGen) gbEarlyBack(); if(_gen!==_flightGen) return;                          // the watchdog already gave up on this one and the creature moved on: do not speak, do not write
     var _hidAtLand=!!document.hidden;                      /* 0924 (Brit session nx-mu5ra): think() refuses to START on a hidden page, but a reply can still LAND after the person has left (that session's think 6 landed 2 s after the hide and was voiced into Mail). hid:1 on the think row marks it. Read here, where the reply lands, not later in the handler. */
     if(typeof _erMine!=="undefined"&&_erMine) _erStop(_erMine);   // Spec A: the preview never outlives the stream; everything below decides the face and sky exactly as before (a stale flight's preview never shows: _erOn reads the generation)
     inFlight=false; _flightT=0; lastReplyT=Date.now(); try{ if(typeof _ysLand==="function") _ysLand(_hreqAtIssue); }catch(_yl){} $("say").classList.remove("thinking");
@@ -15658,6 +15746,7 @@ function _earBackLine(){ if(!_earToldT) return "";
    request it is answering. */
 function _humanAsk(t,auto){
   t=String(t||"").trim(); if(!t) return;
+  if(typeof gbHeldJoin==="function") t=gbHeldJoin(t);
   /* Self-sufficient on purpose: this is the one dispatch for an accepted human request and several
      harnesses slice it, or its callers, on their own. It must never throw for a missing neighbour. */
   if(typeof _humanReqN!=="number") _humanReqN=0;

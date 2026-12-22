@@ -8,6 +8,7 @@ import {
   FullBrainSurface,
   renderProgress,
   resolveSelectionClamp,
+  sendWhenFree,
 } from "./FullBrainSurface";
 import type { AgentStatus } from "./status";
 import { type ToolStep, stepLabel, toolStep } from "./toolSummary";
@@ -1822,6 +1823,51 @@ describe("FullBrainSurface", () => {
     expect(foot?.closest(".bubble.ai.bubble-media")).not.toBeNull();
     expect(screen.getByRole("button", { name: /Worked/ })).toHaveTextContent("1 step");
     expect(screen.getByRole("button", { name: /Thought/ })).toBeInTheDocument();
+  });
+
+  it("draws no empty reply bubble under a background job's card", async () => {
+    // A deferred turn ends on its task_status card with no prose. A check on the staged
+    // proposals that was always true drew an empty bubble beneath every analysis card.
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "tool_call", id: "v1", name: "analyze_stream", arguments: { url: "y" } };
+      yield { type: "tool_result", tool_call_id: "v1", ok: true, summary: "Analyzing" };
+      yield {
+        type: "tool_view",
+        tool_call_id: "v1",
+        view: {
+          view: "task_status",
+          surface: "inline",
+          data: { result_id: "r1", result_view: "video_analysis", title: "Analyzing video" },
+          refs: [],
+        },
+      };
+      yield { type: "done", stop_reason: "deferred" };
+    }
+    const { container } = render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "listen" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    await screen.findByRole("button", { name: /Worked/ });
+    const replies = [...container.querySelectorAll(".bubble.ai")];
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.classList.contains("bubble-media")).toBe(true);
+  });
+
+  it("holds a finished job's follow-up until the chat is free, rather than dropping it", async () => {
+    const waits: number[] = [];
+    const busy = [true, true, false];
+    const send = vi.fn(async () => true);
+    const ok = await sendWhenFree(
+      send,
+      () => busy.shift() ?? false,
+      async (ms) => {
+        waits.push(ms);
+      },
+    );
+    expect(ok).toBe(true);
+    // Sent once, after the owner's turn ended: never probed while busy.
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(waits).toHaveLength(2);
   });
 
   it("carries a prior image's id+seed into the next turn's history", async () => {

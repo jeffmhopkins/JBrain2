@@ -43,7 +43,9 @@ interface TaskStatusProps {
 // `caption` in the frames row, which lit "Analyze the frames" while the label still said
 // "Reading captions…"; the frames matcher is now `frame|analyz` only.
 const PHASES: { key: string; label: string; match: RegExp }[] = [
-  { key: "open", label: "Open the stream", match: /open|caption/i },
+  // A window is recorded under this step ("Recording the live stream 0:45 of 2:00"), and its
+  // seconds count along on it: a live window is read in real time.
+  { key: "open", label: "Open and record the stream", match: /open|caption|record|reading the/i },
   { key: "frames", label: "Analyze the frames", match: /frame|analyz/i },
   { key: "audio", label: "Transcribe the audio", match: /transcrib|audio/i },
   { key: "summary", label: "Write the summary", match: /writ|summar|fus/i },
@@ -258,6 +260,11 @@ export function TaskStatus({
               );
             })}
           </ul>
+          {/* The turn already ended: without this the card reads as jerv still busy, and the
+              owner waits on a chat that is free (owner, 2026-12-22). */}
+          <p className="tv-task-bg">
+            Runs in the background. Keep chatting; jerv posts back here when it's done.
+          </p>
           <button
             type="button"
             className="tv-task-stop"

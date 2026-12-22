@@ -7,6 +7,8 @@ under test."""
 
 from dataclasses import replace
 
+import pytest
+
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.streamtools import build_stream_handlers
 from jbrain.captions import CaptionTrack
@@ -568,8 +570,10 @@ async def test_short_window_stays_in_turn_even_with_defer_wired() -> None:
     assert q.jobs == [] and window.calls  # ran in-turn, nothing deferred
 
 
-async def test_long_window_defers() -> None:
-    # A window longer than the in-turn budget defers, like full mode.
+@pytest.mark.parametrize("window_s", [20, 90])
+async def test_long_window_defers(window_s: int) -> None:
+    # A window longer than the ~10 s default defers, like full mode: a live window is read
+    # in real time, so even 20 s held the chat for the whole read plus captioning.
     q, mr = FakeQueue(), FakeMediaResults()
     window = FakeSampler(StreamSample(frames=[SampledFrame(0, b"\xff\xd8x")]))
     handlers = _handlers(
@@ -581,7 +585,9 @@ async def test_long_window_defers() -> None:
         media_results=mr,
     )
 
-    out = await handlers["analyze_stream"]({"url": "u", "mode": "window", "window_s": 90}, CTX)
+    out = await handlers["analyze_stream"](
+        {"url": "u", "mode": "window", "window_s": window_s}, CTX
+    )
 
     assert isinstance(out, ToolOutput) and out.deferred is not None
     assert len(q.jobs) == 1 and window.calls == []
