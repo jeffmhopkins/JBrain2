@@ -427,6 +427,7 @@ class OpenAiCompatClient:
         sampling: Sampling | None = None,
         id_slot: int | None = None,
         replay_reasoning: bool = False,
+        keep_ram: bool = False,
     ) -> dict[str, Any]:
         # The router decides whether to replay (it may turn it off to fit a slot); the catalog
         # gate is re-checked here so no caller can put thinking on a wire that cannot take it.
@@ -453,14 +454,14 @@ class OpenAiCompatClient:
             kwargs["preserve_thinking"] = True
         self._apply_sampling(payload, sampling)
         self._apply_slot(payload, id_slot)
-        self._apply_cache_capture(payload)
+        self._apply_cache_capture(payload, keep_ram=keep_ram)
         return payload
 
-    def _apply_cache_capture(self, payload: dict[str, Any]) -> None:
+    def _apply_cache_capture(self, payload: dict[str, Any], *, keep_ram: bool = False) -> None:
         # Gufo's own fields; the router scopes them to Gufo, and a cloud API never sees them.
         if self.provider == "local":
             cache_capture.apply(payload)
-            gufo_cache.apply(payload)
+            gufo_cache.apply(payload, keep_ram=keep_ram)
 
     def _apply_slot(self, payload: dict[str, Any], id_slot: int | None) -> None:
         # llama-server's own field; a cloud OpenAI-compatible API would reject or misread it.
@@ -487,6 +488,7 @@ class OpenAiCompatClient:
         sampling: Sampling | None = None,
         id_slot: int | None = None,
         replay_reasoning: bool = False,
+        keep_ram: bool = False,
     ) -> LlmTurn:
         payload = self._converse_payload(
             model=model,
@@ -498,6 +500,7 @@ class OpenAiCompatClient:
             sampling=sampling,
             id_slot=id_slot,
             replay_reasoning=replay_reasoning,
+            keep_ram=keep_ram,
         )
         return await self._whole(payload, model)
 
@@ -540,6 +543,7 @@ class OpenAiCompatClient:
         sampling: Sampling | None = None,
         id_slot: int | None = None,
         replay_reasoning: bool = False,
+        keep_ram: bool = False,
     ) -> AsyncIterator[StreamPart]:
         """Stream a turn over chat-completions SSE chunks. Content deltas stream
         live; tool_call deltas arrive fragmented and keyed by index (id/name on
@@ -556,6 +560,7 @@ class OpenAiCompatClient:
             sampling=sampling,
             id_slot=id_slot,
             replay_reasoning=replay_reasoning,
+            keep_ram=keep_ram,
         )
         payload["stream"] = True
         payload["stream_options"] = {"include_usage": True}

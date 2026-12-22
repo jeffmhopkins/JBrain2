@@ -1712,6 +1712,13 @@ const ENGINE_STATE: EngineState = {
       kv_type: "q8_0",
       kv_types: ["f16", ...GUFO_MOCK_Q8_TYPES],
       default_kv_type: "q8_0",
+      cache_ram_gb: 10,
+      cache_ram_choices: [
+        { gb: 0, tokens: { q8_0: 0, f16: 0 } },
+        { gb: 5, tokens: { q8_0: 350000, f16: 200000 } },
+        { gb: 10, tokens: { q8_0: 700000, f16: 400000 } },
+        { gb: 16, tokens: { q8_0: 1150000, f16: 650000 } },
+      ],
       load_choices: GUFO_MOCK_PRICES.map(([pool_cells, kv_type, load_gb]) => ({
         pool_cells,
         kv_type,
@@ -7267,6 +7274,14 @@ export const mockFetch: typeof fetch = async (input, init) => {
     };
     // Mirror the backend: null clears back to the catalog floor rather than storing a row.
     if (model) model.image_min_tokens = floor ?? model.image_min_tokens_default;
+    return json(LLM_SETTINGS);
+  }
+  const ramMatch = path.match(/^\/api\/settings\/llm\/local-models\/(.+)\/cache-ram$/);
+  if (ramMatch && method === "PUT") {
+    const { gb } = JSON.parse(String(init?.body ?? "{}")) as { gb?: number | null };
+    const id = decodeURIComponent(ramMatch[1] ?? "");
+    const m = ENGINE_STATE.gufo_models?.find((x) => x.id === id);
+    if (m) m.cache_ram_gb = gb ?? 10;
     return json(LLM_SETTINGS);
   }
   const kvMatch = path.match(/^\/api\/settings\/llm\/local-models\/(.+)\/kv-type$/);

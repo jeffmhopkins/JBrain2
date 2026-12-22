@@ -38,8 +38,10 @@ def _gufo() -> local_catalog.LocalModel:
 @pytest.fixture(autouse=True)
 def _no_saved_kv_types() -> Iterator[None]:
     local_catalog.set_kv_type_selection({})
+    local_catalog.set_cache_ram_selection({})
     yield
     local_catalog.set_kv_type_selection({})
+    local_catalog.set_cache_ram_selection({})
 
 
 def _lay_down(root: Path, *, link: bool = True, engram: bool = True, shard2: bool = True) -> None:
@@ -161,9 +163,9 @@ def test_an_unsaved_pool_is_priced_at_its_default_size_not_the_context_window() 
     ("kv_type", "pool_gb", "total_gb"),
     [
         # GUFO_ENGINE_PLAN §3: ~25 GiB of pool at q8_0, ~45 at F16; the totals are §3's ~69
-        # and ~89 less the 16 GiB RAM cache, which is off, plus Gufo's 0.5 GiB disk backing.
-        (local_catalog.GUFO_KV_Q8_0, 24.8, 53.2),
-        (local_catalog.GUFO_KV_F16, 45.4, 73.8),
+        # and ~89 with a 10 GiB RAM cache in place of 16.
+        (local_catalog.GUFO_KV_Q8_0, 24.8, 62.7),
+        (local_catalog.GUFO_KV_F16, 45.4, 83.3),
     ],
 )
 def test_every_pricing_function_follows_the_kv_type(
@@ -176,8 +178,8 @@ def test_every_pricing_function_follows_the_kv_type(
     assert local_catalog._kv_gb(gufo, window, 14) == pytest.approx(pool_gb, abs=0.1)
     assert local_catalog.footprint_gb(gufo, window) == pytest.approx(total_gb, abs=0.2)
     host, device = local_catalog.declared_gb(gufo, window)
-    # The disk tier's capture backing is host-only; everything else reaches the GPU.
-    assert host - device == pytest.approx(local_catalog.GUFO_DISK_CAPTURE_BACKING_GB, abs=0.01)
+    # The RAM prefix cache is host-only; everything else reaches the GPU.
+    assert host - device == pytest.approx(gufo.cache_ram_gb, abs=0.01)
     assert host == pytest.approx(total_gb, abs=0.2)
     # A load books the device column: no llama.cpp vision warmup on Gufo.
     assert local_catalog.load_footprint_gb(gufo, window) == pytest.approx(device, abs=0.01)
@@ -400,6 +402,39 @@ def test_a_db_less_reader_prices_the_kv_type_the_config_serves(tmp_path: Path) -
     }
 
 
+@pytest.mark.parametrize("gb", [None, 0, 5, 16])
+def test_a_db_less_reader_books_the_ram_cache_the_config_serves(
+    tmp_path: Path, gb: int | None
+) -> None:
+    _lay_down(tmp_path)
+    gufo = _gufo()
+    local_catalog.set_cache_ram_selection({} if gb is None else {gufo.id: gb})
+    llama_swap_config.write(str(tmp_path), _manifest(), engine=engines.GUFO)
+    assert llama_swap_config.served_cache_ram_from_config(str(tmp_path), engines.GUFO) == {
+        gufo.served_model: 10 if gb is None else gb
+    }
+
+
+def test_the_ram_cache_is_sized_by_the_chat_it_holds() -> None:
+    """The sizes the settings page offers, and the chat lengths it says they fit."""
+    gufo = _gufo()
+    assert gufo.cache_ram_choices == (0, 5, 10, 16)
+    assert local_catalog.served_cache_ram_gb(gufo) == 10
+    assert local_catalog.checkpoint_tokens(gufo, 0) == 0
+    assert local_catalog.checkpoint_tokens(gufo, 5) >= 350_000
+    assert local_catalog.checkpoint_tokens(gufo, 10) >= 700_000
+    assert local_catalog.checkpoint_tokens(gufo, 16) >= 1_000_000
+    # f16 rows are nearly twice q8_0's, so the same memory holds a chat about half as long.
+    assert 400_000 <= local_catalog.checkpoint_tokens(gufo, 10, "f16") < 450_000
+    local_catalog.set_kv_type_selection({gufo.id: "f16"})
+    assert local_catalog.checkpoint_tokens(gufo, 10) < 450_000
+    # A size the entry does not offer reads as the default; a fixed entry takes no selection.
+    assert local_catalog.served_cache_ram_gb(gufo, {gufo.id: 7}) == 10
+    flash = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
+    assert flash is not None and flash.cache_ram_choices == ()
+    assert local_catalog.served_cache_ram_gb(flash, {flash.id: 0}) == flash.cache_ram_gb
+
+
 def test_an_unsized_load_footprint_prices_the_pool_default() -> None:
     gufo = _gufo()
     assert local_catalog.load_footprint_gb(gufo) == local_catalog.load_footprint_gb(
@@ -416,19 +451,35 @@ def test_a_flag_left_without_its_value_is_refused(gufo: bool) -> None:
             launch_flags.validate(args, gufo=gufo)
 
 
-def test_the_launch_line_turns_the_ram_cache_off_and_the_disk_tier_on(tmp_path: Path) -> None:
-    """Owner, 2026-12-21: the RAM cache's memory goes to the pool, and the disk tier holds the
-    keeper's primed prefixes (every other request says `cache_persist: false`). Gufo reads a
-    `0` RAM budget as automatic (up to 32 GiB, never booked), so it must say `off`."""
+def test_the_launch_line_keeps_one_long_chats_checkpoint_in_ram_and_prefixes_on_disk(
+    tmp_path: Path,
+) -> None:
+    """Owner, 2026-12-22: RAM for one long chat's checkpoint, so a Stop mid-answer has a point to
+    go back to; the disk tier holds the keeper's primed prefixes only (every other request says
+    `cache_persist: false`)."""
     _lay_down(tmp_path)
     text = llama_swap_config.render(_manifest(), str(tmp_path), engine=engines.GUFO)
     gufo = local_catalog.get(local_catalog.GUFO_QWEN4_ID)
     assert gufo is not None
-    assert "--cache-ram-bytes off" in text and "--cache-ram-bytes 0" not in text
+    assert f"--cache-ram-bytes {10 * 1024**3}" in text
+    # A chat of 700k tokens fits the ~89% of the budget Gufo gives checkpoints.
+    assert 0.89 * gufo.cache_ram_gb * 1024**3 > 700_000 * 12_800 + 60_000_000
     disk = f"{llama_swap_config.GUFO_PROMPT_CACHE_DIR}/{gufo.id}"
     assert f"--cache-disk {disk} --cache-disk-bytes {32 * 1024**3}" in text
-    # Its booking keeps only the backing Gufo pins for disk captures.
+    assert local_catalog.engine_cache_host_gb(gufo) == gufo.cache_ram_gb
+
+
+def test_an_entry_with_its_ram_cache_off_says_so_and_books_the_disk_backing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Gufo reads a `0` RAM budget as automatic (up to 32 GiB, never booked), so none is `off`."""
+    gufo = local_catalog.get(local_catalog.GUFO_QWEN4_ID)
+    assert gufo is not None
+    local_catalog.set_cache_ram_selection({gufo.id: 0})
     assert local_catalog.engine_cache_host_gb(gufo) == local_catalog.GUFO_DISK_CAPTURE_BACKING_GB
+    _lay_down(tmp_path)
+    text = llama_swap_config.render(_manifest(), str(tmp_path), engine=engines.GUFO)
+    assert "--cache-ram-bytes off" in text and "--cache-ram-bytes 0" not in text
 
 
 def test_an_entry_with_a_ram_cache_books_it() -> None:

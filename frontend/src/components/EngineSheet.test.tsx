@@ -174,7 +174,7 @@ describe("Gufo's Sheet", () => {
     render(<LocalEngineSection />);
     const sheet = await openSheet();
     expect(within(sheet).getByRole("button", { name: "Nothing changed" })).toBeDisabled();
-    expect(sheet).toHaveTextContent("Changing either unloads Gufo now.");
+    expect(sheet).toHaveTextContent("Changing any of these unloads Gufo now.");
     fireEvent.click(within(sheet).getByRole("button", { name: "f16" }));
     fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
 
@@ -192,7 +192,51 @@ describe("Gufo's Sheet", () => {
     expect(calls.posts).toEqual([]);
   });
 
-  it("resizes Gufo's pool through a resize confirm", async () => {
+  it("sizes the memory for chat checkpoints from a dropdown, through the confirm", async () => {
+    const choices = [
+      { gb: 0, tokens: { q8_0: 0, f16: 0 } },
+      { gb: 5, tokens: { q8_0: 350_000, f16: 200000 } },
+      { gb: 10, tokens: { q8_0: 700_000, f16: 400000 } },
+      { gb: 16, tokens: { q8_0: 1_150_000, f16: 650000 } },
+    ];
+    const model: GufoModel = { ...GUFO, cache_ram_gb: 10, cache_ram_choices: choices };
+    const calls = stub(gufoServing({ gufo_models: [model] }));
+    render(<LocalEngineSection />);
+    const sheet = await openSheet();
+    const pick = within(sheet).getByRole("combobox", { name: "Memory for chat checkpoints" });
+    expect(pick).toHaveValue("10");
+    expect(
+      within(pick)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["Off", "5 GB · chats to 350K", "10 GB · chats to 700K", "16 GB · chats to 1.15M"]);
+    // The lengths follow the picked K/V type, whose rows are what a checkpoint holds.
+    fireEvent.click(within(sheet).getByRole("button", { name: "f16" }));
+    expect(within(pick).getByText("10 GB · chats to 400K")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: /^q8_0/ }));
+    fireEvent.change(pick, { target: { value: "5" } });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
+    const confirm = await screen.findByRole("region", { name: "Confirm engine change" });
+    expect(within(confirm).getByText("Set chat checkpoints to 5 GB?")).toBeInTheDocument();
+    expect(confirm).toHaveTextContent("unloads now");
+    expect(confirm).not.toHaveTextContent("Memory goes from");
+    expect(calls.puts).toEqual([]);
+    fireEvent.click(within(confirm).getByRole("button", { name: "Change it" }));
+    await vi.waitFor(() =>
+      expect(calls.puts).toEqual([
+        { path: kvPath.replace("kv-type", "cache-ram"), body: { gb: 5 } },
+      ]),
+    );
+  });
+
+  it("offers no checkpoint size where the server names none", async () => {
+    stub(gufoServing());
+    render(<LocalEngineSection />);
+    const sheet = await openSheet();
+    expect(within(sheet).queryByRole("combobox")).toBeNull();
+  });
+
+    it("resizes Gufo's pool through a resize confirm", async () => {
     const calls = stub(gufoServing());
     render(<LocalEngineSection />);
     await choose({ pool: "1M" });
@@ -336,7 +380,7 @@ describe("Gufo's model choice", () => {
     const calls = stub(twoModels());
     render(<LocalEngineSection />);
     const sheet = await openSheet();
-    expect(sheet).toHaveTextContent("Changing the model, pool or K/V unloads Gufo now.");
+    expect(sheet).toHaveTextContent("Changing any of these unloads Gufo now.");
     fireEvent.click(within(sheet).getByRole("radio", { name: /^Qwen3\.8 Flash-Next/ }));
     // Flash-Next has a pool of its own and no K/V choice.
     expect(within(sheet).queryByRole("group", { name: "Gufo K/V cache" })).toBeNull();

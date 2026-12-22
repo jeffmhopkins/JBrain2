@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 17 Dec 2026 20:37:32 +0000
-Subject: [PATCH 3/3] feat(qwen4): --ngram-table takes the n-gram table from
+Subject: [PATCH] feat(qwen4): --ngram-table takes the n-gram table from
  another GGUF
 
 The trunk still binds and checks its own table; the named file's
@@ -25,7 +25,7 @@ entries made with one table never restore under another.
  create mode 100644 tests/families/qwen/qwen4exp/ngram_table_option_test.cpp
 
 diff --git a/src/families/qwen/qwen4exp_engine/drivers.cpp b/src/families/qwen/qwen4exp_engine/drivers.cpp
-index 0f8cc25a..45b94af4 100644
+index 88d1831c..da7a049d 100644
 --- a/src/families/qwen/qwen4exp_engine/drivers.cpp
 +++ b/src/families/qwen/qwen4exp_engine/drivers.cpp
 @@ -23,6 +23,7 @@
@@ -59,7 +59,7 @@ index 0f8cc25a..45b94af4 100644
        &error);
    PrintModelLoadTime(load_start, model != nullptr);
    if (!model)
-@@ -371,6 +379,7 @@ int RunQwen4expBenchmarkImpl(
+@@ -365,6 +373,7 @@ int RunQwen4expBenchmarkImpl(
            .rope_scaling = rope_scaling,
            .traits = &traits,
            .ops = &ops,
@@ -68,7 +68,7 @@ index 0f8cc25a..45b94af4 100644
        &error);
    if (model == nullptr) {
 diff --git a/src/families/qwen/qwen4exp_engine/engine.cpp b/src/families/qwen/qwen4exp_engine/engine.cpp
-index 6058b09d..ef2058ac 100644
+index 51eb9a6d..7a772f15 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.cpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.cpp
 @@ -180,12 +180,17 @@ std::shared_ptr<Model> Model::Load(
@@ -91,7 +91,7 @@ index 6058b09d..ef2058ac 100644
                        : std::make_unique<ext::qwen::qwen4exp::Stages>();
    m->prefill_chunk_ = m->source_->PreferredPrefillChunk();
 diff --git a/src/families/qwen/qwen4exp_engine/engine.hpp b/src/families/qwen/qwen4exp_engine/engine.hpp
-index 534afe90..8a961522 100644
+index d7949b23..f95527e9 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.hpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.hpp
 @@ -96,6 +96,10 @@ struct ModelOptions {

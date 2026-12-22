@@ -1017,6 +1017,16 @@ def test_slots_route_goes_through_the_owner_settings_path(
     assert client.put(url, headers=_auth(key), json={"nope": 1}).status_code == 422
 
 
+def test_cache_ram_route_goes_through_the_owner_settings_path(
+    debug_client: tuple[TestClient, str],
+) -> None:
+    client, key = debug_client
+    url = "/api/debug/llm/local-models/foo/cache-ram"
+    assert client.put(url, json={"gb": 5}).status_code == 401
+    assert client.put(url, headers=_auth(key), json={"gb": 5}).status_code == 409
+    assert client.put(url, headers=_auth(key), json={"nope": 1}).status_code == 422
+
+
 def test_slots_route_sets_and_bounds_a_local_models_slot_count() -> None:
     """The debug twin shares the owner route's rules: a standard model takes 1..2, and a pooled
     model (Flash-Next) only a no-op, refusing a change with the same 409 reason."""

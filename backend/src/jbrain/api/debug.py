@@ -5074,6 +5074,23 @@ async def set_kv_type(
     )
 
 
+@router.put("/llm/local-models/{model_id}/cache-ram")
+async def set_cache_ram(
+    model_id: str,
+    body: llm_settings.CacheRamIn,
+    request: Request,
+    settings: SettingsDep,
+    _p: DebugDep,
+) -> LlmSettingsOut:
+    """Set one model's memory for chat checkpoints (Gufo's `--cache-ram-bytes`, GiB, 0 for off),
+    the PWA control mirrored here. null clears it back to the default. A resident model is
+    unloaded to take it."""
+    request.state.debug_detail = f"{model_id}: {body.gb}"
+    return await llm_settings.set_local_cache_ram_value(
+        model_id, body.gb, settings, _store(request), _OWNER_CTX, _gateway(request)
+    )
+
+
 _INSTALL_ACTIONS = {
     ("POST", "install"): llm_settings.queue_install_value,
     ("DELETE", "install"): llm_settings.cancel_install_value,

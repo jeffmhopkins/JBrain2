@@ -432,7 +432,7 @@ async def add_floating(
     async def metrics() -> None:
         assert read_metrics is not None
         entry = local_catalog.get(local_catalog.id_for_served(served_model) or "")
-        ram = int(entry.cache_ram_gb * 1024**3) if entry is not None else None
+        ram = int(local_catalog.served_cache_ram_gb(entry) * 1024**3) if entry is not None else None
         disk = entry is not None and entry.cache_disk_gb > 0
         pool.engine_cache = engine_cache(
             await read_metrics(served_model), ram or None, disk_tier=disk

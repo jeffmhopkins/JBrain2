@@ -89,6 +89,7 @@ class FakeLlmClient:
         sampling: Sampling | None = None,
         id_slot: int | None = None,
         replay_reasoning: bool = False,
+        keep_ram: bool = False,
     ) -> LlmTurn:
         self.converse_calls.append(
             {
@@ -101,6 +102,7 @@ class FakeLlmClient:
                 "sampling": sampling,
                 "id_slot": id_slot,
                 "replay_reasoning": replay_reasoning,
+                "keep_ram": keep_ram,
             }
         )
         if not self._turns:
@@ -121,6 +123,7 @@ class FakeLlmClient:
         sampling: Sampling | None = None,
         id_slot: int | None = None,
         replay_reasoning: bool = False,
+        keep_ram: bool = False,
     ) -> AsyncIterator[StreamPart]:
         self.stream_calls.append(
             {
@@ -133,6 +136,7 @@ class FakeLlmClient:
                 "sampling": sampling,
                 "id_slot": id_slot,
                 "replay_reasoning": replay_reasoning,
+                "keep_ram": keep_ram,
             }
         )
         idx = len(self.stream_calls) - 1

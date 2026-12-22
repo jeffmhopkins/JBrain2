@@ -24,7 +24,8 @@ let
     # The generation parser over its corpus, with the real Qwen scanner and tool grammar,
     # whose expected stream patch 0009 changes.
     "generation_parse_test"
-    # The session cache, whose cold pick patch 0010 orders by `cache_sacrificial`.
+    # The session cache, whose cold pick patch 0010 orders by `cache_sacrificial`
+    # and whose RAM checkpoints patch 0011's `cache_ram: false` leaves alone.
     "component_text_cache_test"
   ];
 in

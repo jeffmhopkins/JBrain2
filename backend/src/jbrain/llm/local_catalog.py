@@ -578,6 +578,9 @@ class LocalModel:
     # field, so the flag and the booking move together. 0 on a Gufo entry is `off`, never
     # Gufo's own `0` (an automatic budget of up to 32 GiB the box never booked).
     cache_ram_gb: float = 0.0
+    # The RAM cache sizes (GiB) the owner may pick instead, 0 for off; empty for an entry whose
+    # size is fixed. `cache_ram_gb` is the default among them (`served_cache_ram_gb`).
+    cache_ram_choices: tuple[int, ...] = ()
     # DISK GiB for Gufo's restart-safe prompt cache (`--cache-disk-bytes`), which holds only the
     # prefixes the warm keeper primes: every other request is sent `cache_persist: false`
     # (`llm/gufo_cache.py`). 0 = no disk tier.
@@ -940,17 +943,19 @@ _GUFO_QWEN4_KV_GB_PER_128K: dict[str, float] = {
 # DERIVED (§3 "What it costs after G1"): fourteen sessions' fixed state at ~0.2 GiB once P2
 # stops reserving vision rows and pooled keys per session, plus Gufo's deferred scratch.
 _GUFO_QWEN4_RUNTIME_OVERHEAD_GB = 4.0
-# Gufo's RAM prefix cache, OFF (owner, 2026-12-21). Checkpoints are copies on this box (its
-# GTT leaves Gufo's page lending off), and the 16 GiB it held covered about 1.2M tokens of
-# copies that several checkpoints per conversation shared, while the same memory as K/V pool
-# keeps every conversation's live state whole. A chat now lives in its session (whose
-# reclaim order patch 0010's `cache_sacrificial` steers) and a new chat starts from its
-# persona's prefix on the disk tier.
-_GUFO_QWEN4_CACHE_RAM_GB = 0.0
+# Gufo's RAM prefix cache, sized for ONE long chat's checkpoint. Checkpoints are copies on this
+# box (its GTT leaves Gufo's page lending off), so 16 GiB of them went to the K/V pool on
+# 2026-12-21 and a chat lives in its session, with its persona's prefix on the disk tier. But the
+# model is recurrent: a session cannot step back, so with no checkpoint at all a Stop mid-answer
+# re-read the whole chat. The owner asked for one checkpoint back, for the chat last spoken in
+# (2026-12-22), at a size they pick. 10 GiB holds a chat of about 700k tokens
+# (`checkpoint_tokens`); one larger than the budget gets none. A chat's own checkpoints share
+# their rows.
+_GUFO_QWEN4_CACHE_RAM_GB = 10.0
 # The disk tier holds primed prefixes only (a persona's ~30-60k tokens is under a GiB at q8_0),
 # so this is room for every persona and learned prefix several times over.
 _GUFO_QWEN4_CACHE_DISK_GB = 32.0
-# With the RAM cache off and the disk tier on, Gufo keeps up to 512 MiB of pinned backing for
+# Were the RAM cache off with the disk tier on, Gufo would keep up to 512 MiB of pinned backing for
 # disk captures (gufo:docs/internal/server.md, `--cache-ram-bytes off`).
 GUFO_DISK_CAPTURE_BACKING_GB = 0.5
 # The Unsloth GGUF's `qwen4exp.context_length`. Gufo's source calls 262,144 the shipped native
@@ -1020,6 +1025,7 @@ CATALOG = CATALOG + (
         default_kv_type=GUFO_KV_Q8_0,
         runtime_overhead_gb=_GUFO_QWEN4_RUNTIME_OVERHEAD_GB,
         cache_ram_gb=_GUFO_QWEN4_CACHE_RAM_GB,
+        cache_ram_choices=(0, 5, 10, 16),
         cache_disk_gb=_GUFO_QWEN4_CACHE_DISK_GB,
         file_backed_gb=_GUFO_QWEN4_FILE_BACKED_GB,
         gguf_context_length=_QWEN4_GGUF_CONTEXT_LENGTH,
@@ -1115,6 +1121,7 @@ _GUFO_FLASH_NEXT = dataclasses.replace(
     default_kv_type="",
     runtime_overhead_gb=_GUFO_FLASH_NEXT_RUNTIME_OVERHEAD_GB,
     cache_ram_gb=_GUFO_FLASH_NEXT_CACHE_RAM_GB,
+    cache_ram_choices=(),
     file_backed_gb=_GUFO_FLASH_NEXT_FILE_BACKED_GB,
     gguf_context_length=slot_roles.FLASH_NEXT_CTX_TRAIN,
 )
@@ -1616,6 +1623,43 @@ def kv_type(model: LocalModel, saved: Mapping[str, str] | None = None) -> str:
     return chosen if chosen in model.kv_gb_per_128k_by_type else model.default_kv_type
 
 
+# The owner's saved RAM cache size per catalog id, kept like `_kv_type_selection`.
+_cache_ram_selection: dict[str, int] = {}
+
+
+def set_cache_ram_selection(saved: Mapping[str, object] | None) -> None:
+    global _cache_ram_selection
+    _cache_ram_selection = {
+        k: v
+        for k, v in (saved or {}).items()
+        if isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool)
+    }
+
+
+def served_cache_ram_gb(model: LocalModel, saved: Mapping[str, int] | None = None) -> float:
+    """GiB of RAM prompt cache `model` is served with: the owner's saved size when it is one of
+    the entry's, else its default. `saved` defaults to this process's selection."""
+    chosen = (_cache_ram_selection if saved is None else saved).get(model.id)
+    if chosen is not None and chosen in model.cache_ram_choices:
+        return float(chosen)
+    return model.cache_ram_gb
+
+
+# Beside its rows, a checkpoint copies ~60 MB of recurrent state whole (873 MB measured at 63,572
+# tokens of q8 K/V). Gufo keeps ~11% of the budget for its records.
+_CHECKPOINT_FIXED_BYTES = 60_000_000
+_CHECKPOINT_BUDGET_SHARE = 0.89
+
+
+def checkpoint_tokens(model: LocalModel, gb: float, kv: str | None = None) -> int:
+    """About how long a chat `gb` GiB of RAM cache holds the checkpoint of, in tokens, at the
+    K/V type `model` is served with (or `kv`): a checkpoint holds the session's own rows."""
+    saved = None if kv is None else {model.id: kv}
+    row_bytes = kv_gb_per_128k(model, saved) * 1024**3 / _KV_REFERENCE_TOKENS
+    room = gb * 1024**3 * _CHECKPOINT_BUDGET_SHARE - _CHECKPOINT_FIXED_BYTES
+    return max(0, int(room / row_bytes))
+
+
 def kv_gb_per_128k(model: LocalModel, saved: Mapping[str, str] | None = None) -> float:
     """GiB of K/V per 128k tokens at the type `model` is served with (`kv_type`)."""
     if not model.kv_gb_per_128k_by_type:
@@ -1694,8 +1738,9 @@ def footprint_gb(
 def engine_cache_host_gb(model: LocalModel) -> float:
     """Host GiB the engine's own prompt cache pins: its RAM budget, or with that off and a
     disk tier on, the capture backing Gufo keeps for disk writes."""
-    if model.cache_ram_gb:
-        return model.cache_ram_gb
+    ram = served_cache_ram_gb(model)
+    if ram:
+        return ram
     return GUFO_DISK_CAPTURE_BACKING_GB if model.cache_disk_gb else 0.0
 
 

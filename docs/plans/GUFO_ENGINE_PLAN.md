@@ -1,6 +1,6 @@
 # Gufo engine: Qwen4-35B-A3B on a Strix Halo engine, with a patched shared pool and the Q8 engram
 
-> **Status:** In progress · **Last verified:** 2026-12-22 (Gufo is the only on-box engine, no fallback, `GUFO_ONLY_ENGINE_PLAN.md`; G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache is off, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007 makes the MTP ceiling and gates serve options, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡
+> **Status:** In progress · **Last verified:** 2026-12-22 (Gufo is the only on-box engine, no fallback, `GUFO_ONLY_ENGINE_PLAN.md`; G3 started: a Gufo call reads its own prefill from its stream, §G3; G4 started: Qwen4's RAM cache, sized by the owner, holds checkpoints for the chats they replied in, the disk tier holds the keeper's primed prefixes only, patch 0010's `cache_sacrificial` lets automated sessions go before the owner's chats, and the pool offers 2.5M and 3M, §G4; one-off calls keep only their prefix in Gufo's cache, `cache_capture`, §4; patch 0009 streams a Qwen call's list or object argument as it is written, §6; patch 0008 gives Gufo a video part, built and unit-tested, its GPU path owed a box check, §6; patch 0007 makes the MTP ceiling and gates serve options, G5; renders run beside Gufo on a kernel with the GPU eviction fixes, §3; G7: Gufo offers four models, each with its own pool) · **Waves:** G0✅ G1🟡 G2✅ G3🟡 G4🟡 G5◻️ G6◻️ G7🟡
 
 The owner asked on 2026-12-17, after a day of slow full-page rewrites and a 226k-token chat
 that took minutes to re-read, whether Qwen4 should move to [Gufo](https://github.com/gufo-org/gufo).
@@ -519,6 +519,19 @@ once a session passes `indexer_top_k`. P2 maps pooled-key rows from the token fr
 snapshot payload version, so the first start on the new image discards the disk cache once. The
 G1 probe is owed again on the box before this image is trusted like the last one.
 
+**Pin bump to v0.44.0 (2026-12-21).** `PIN` moved from `50f23c7` to `6162ae2b`, the v0.44.0
+release, 77 commits later, and the ten patches were rebased onto it and regenerated. Three needed
+hands: 0004 and 0005 change the attention launchers beside block selection, which `gufo` #2250
+moved to `kernels_select.hip.cpp` (our patches never edited selection, so they now simply do not
+carry it), and 0009's parser tests sit beside #2185's. What meets our box: #2250 selects prompt
+rows without the score matrix from 64k tokens of context, so every long chat takes it (upstream
+measured +1.8% prefill at 256k, +13% at 512k and +32% at 1M on the Q8 build, with the same greedy
+output); it reads the pooled keys patch 0002 maps, only as far as the live blocks; #2250 also takes about 33 MiB more at load; #2238 writes a prompt target
+other requests share to disk as a branch point, so a primed prefix an earlier prompt shares is no
+longer skipped by the disk tier's spacing; #2203 adds each running request's draft
+acceptance to `/slots`. Owed on the box: the G1 probe with its GPU tests, and one
+prompt past 64k read on q8_0 K/V.
+
 ### G2 — The engine, with slot work off ✅
 *Landed so far (2026-12-17):* the engine identity (`gufo` in `llm/engine.py`, kept out of
 `engines.SELECTABLE`, so a switch onto it was a 409 until the rest of this wave landed), the
@@ -628,17 +641,22 @@ the default, and the firewall question goes away with conversations never writte
 owner's chats keeping their live sessions ahead of automated work: patch 0010 adds a per-request
 `cache_sacrificial`, which the box sends for scheduled tasks, background jobs and their
 sub-agents and primes, and Gufo's cold pick and reclaim take empty and sacrificial sessions
-before any holding a chat (`docs/reference/PROMPT_CACHE.md`, `llm/gufo_cache.py`). The keeper
+before any holding a chat (`docs/reference/PROMPT_CACHE.md`, `llm/gufo_cache.py`). **Amended
+2026-12-22:** the RAM cache is back at a size the owner picks (off, 5, 10 or 16 GiB, 10 by
+default), because with none a Stop mid-answer re-read the whole chat. It holds checkpoints only
+for the chats the owner replied in, latest first: patch 0011's `cache_ram: false` keeps every
+other call out. The keeper
 primes every persona's prefix to the disk tier once per api start, once the owner has been
-quiet ten minutes. Still owed here: the cache sizes as owner settings and the exit
+quiet ten minutes. Still owed here: the disk size as an owner setting and the exit
 measurements below, which `GET /api/debug/llm/cache-trace` now reads per turn.
 
-`--cache-ram-bytes` and `--cache-disk-bytes` as owner settings (the disk tier only once a
+`--cache-ram-bytes` (landed) and `--cache-disk-bytes` as owner settings (the disk tier only once a
 request can opt out of it, so a chat `kv_conversation.cache_allowed` keeps in RAM is never
 written; G2 ships with the disk tier off; the disk one reuses the F4
 conversation budget setting and its default), the pool size picker, and the shared-state and cache gauges
-on the vitals and the pool sheet. **Exit:** a 200k-token chat reopened after an engine restart
-reports `cache_n` close to its prompt, and the second turn of a long chat starts writing within
+on the vitals and the pool sheet. **Exit:** after an engine restart
+the owner's first turn reports `cache_n` close to its persona's primed prefix (a chat itself is
+read again: the owner chose on 2026-12-21 not to write chats to disk), and the second turn of a long chat starts writing within
 a few seconds; the startup log carries no `ram_budget_below_context` warning at the chosen size,
 or the owner has accepted it.
 
@@ -658,6 +676,14 @@ chosen as "within noise" of 0.9-0.98. The disk cache's identity carries the ceil
 `--mtp-draft-max` change misses every cached chat (a clean miss, not a bad restore) and the next
 long chat re-prefills; sweep the gates first. Not reachable by the patch: the alone-drop
 threshold (`traits().MtpAloneDropProbability()`), still a constant.
+
+**Swept on the box (2026-12-22, before the v0.44.0 pin, q8_mix_fit, our sampling, 12 answers of 700 tokens
+each on prompts up to 6k):** the defaults 91.6 and 91.7 tok/s (before and after), sampled gate
+0.85 92.3, 0.70 91.4, 0.98 91.4, `--mtp-draft-max 4` 91.5. No setting beats the noise, so the
+defaults stay. Not measured on long chats.
+
+**DFlash2 is parked (2026-12-22):** its published gain is 2-10% on short prompts and code and a
+loss on long ones, which is most of this box's traffic. What follows is the plan if that changes.
 
 MTP is on from G2. This wave adds DFlash2: a second weight source on a catalog entry
 (downloader, `resolve_weight`, `weights_size_gb`, the renderer), the drafter at its pinned
@@ -774,7 +800,7 @@ GTT is within 15% of its booking (else the overhead and cache figures move to th
   size. Raising the GTT is a host step the PWA cannot do; G0 reports it to the owner as a gap
   rather than working around it.
 - **Pre-1.0 churn and carried patches.** Gufo ships often and may break flags in a minor
-  release, and every pin bump rebases four patches. We pin a commit; the CI apply check, the
+  release, and every pin bump rebases every patch. We pin a commit; the CI apply check, the
   render golden file and the switch's smoke test catch a break before the owner sees it.
 - **ROCm on this box.** G0's `gufo diagnose` and the G6 soak are the checks, and the llama.cpp
   engine is one switch away.

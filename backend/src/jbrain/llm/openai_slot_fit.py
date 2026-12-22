@@ -59,10 +59,11 @@ def _shape_for_gufo(payload: dict[str, Any]) -> None:
     kwargs = payload.get("chat_template_kwargs")
     if isinstance(kwargs, dict) and "reasoning_effort" in kwargs:
         payload.pop("reasoning_effort", None)
-    # A relayed client's conversation stays off Gufo's disk tier, which holds the keeper's
-    # primed prefixes only (`gufo_cache`), and its session is ranked by the box, not by the
-    # client; a client cannot ask otherwise.
+    # A relayed client's conversation stays off Gufo's disk tier and out of its RAM cache, which
+    # hold the keeper's primed prefixes and the owner's own chats (`gufo_cache`), and its session
+    # is ranked by the box, not by the client; a client cannot ask otherwise.
     payload["cache_persist"] = False
+    payload["cache_ram"] = False
     payload.pop("cache_sacrificial", None)
     # Progress carries how much of the prompt was already cached, which tells a client whether
     # a guessed prefix is one the box has read (GUFO_ENGINE_PLAN G3).

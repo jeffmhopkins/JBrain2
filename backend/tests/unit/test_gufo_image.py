@@ -122,6 +122,18 @@ def test_sacrificial_sessions_go_first_and_the_image_tests_the_cold_pick() -> No
     assert '"component_text_cache_test"' in tests and "|component_text_cache_test|" in tests
 
 
+def test_a_request_can_leave_the_ram_cache_alone_and_the_image_tests_it() -> None:
+    """Patch 0011 keeps automated work from pushing out the checkpoints of the chats the owner
+    replied in (`llm/gufo_cache.py` sends `cache_ram`)."""
+    text = (_PATCHES / "0011-ram-cache-opt-out.patch").read_text()
+    assert '"invalid_cache_ram"' in text
+    assert "DeclinedRequestsLeaveRamCheckpointsAlone" in text
+    # A prime staged on its way to disk takes no chat's last checkpoint.
+    assert "+    if (r.covered_only && Priority(i, nullptr) > 2)" in text
+    tests = (_DEPLOY / "gufo" / "tests.nix").read_text()
+    assert '"component_text_cache_test"' in tests and '"chat_request_test"' in tests
+
+
 def test_base_images_are_pinned_by_digest() -> None:
     for arg in ("GUFO_NIX_IMAGE", "GUFO_RUNTIME_IMAGE"):
         assert re.fullmatch(r"\S+@sha256:[0-9a-f]{64}", _arg(arg)), arg

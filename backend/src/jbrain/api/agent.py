@@ -146,6 +146,7 @@ from jbrain.llm import (
     LlmRouter,
     LlmVideo,
     UserMessage,
+    gufo_cache,
     kv_conversation,
     local_catalog,
 )
@@ -2452,6 +2453,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         live.owner_notes = OwnerInbox()
     # The task copies the scope at creation, so every call the turn makes (its rounds, a
     # tool's vision call, a sub-agent's) is listed under this chat on Box vitals.
+    if body.owner_authored:
+        gufo_cache.owner_replied(str(session.id))
     with model_calls.about(
         activity=model_calls.CHAT,
         kind="Chat",
@@ -2526,11 +2529,12 @@ async def send_owner_note(request: Request, run_id: str, body: OwnerNoteIn) -> A
     own cancel (a server-minted run id, owner-only)."""
     live = request.app.state.live_turns.get(run_id)
     inbox = getattr(live, "owner_notes", None) if live is not None else None
-    if inbox is None or getattr(live, "done", True):
+    if live is None or inbox is None or getattr(live, "done", True):
         raise HTTPException(status_code=409, detail="the turn has ended")
     note = inbox.put(body.text)
     if isinstance(note, str):
         raise HTTPException(status_code=409, detail=note)
+    gufo_cache.owner_replied(str(live.session_id))
     return OwnerNoteOut(id=note.id, sent_at=note.sent_at)
 
 

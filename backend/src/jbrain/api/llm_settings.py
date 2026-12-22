@@ -1819,6 +1819,68 @@ async def set_local_kv_type_value(
     return await _snapshot(settings, store, ctx, gateway)
 
 
+class CacheRamIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # GiB of RAM prompt cache, 0 for off; null clears the override (back to the default).
+    gb: int | None = None
+
+
+@router.put("/settings/llm/local-models/{model_id}/cache-ram")
+async def set_local_cache_ram(
+    model_id: str,
+    body: CacheRamIn,
+    principal: PrincipalDep,
+    settings: SettingsDep,
+    store: SettingsStoreDep,
+    gateway: LocalGatewayDep,
+) -> LlmSettingsOut:
+    """Set (or clear, with null) how much memory one model keeps for chat checkpoints, on an
+    entry that offers a choice (Gufo's Qwen4). 409 when hosting is off, 404 for an unprovisioned
+    id, 422 for an entry with a fixed size or a size it does not offer. It is part of the launch
+    line, so a resident model is unloaded (or the change undone) as a K/V change's is."""
+    return await set_local_cache_ram_value(
+        model_id, body.gb, settings, store, ctx_for(principal), gateway
+    )
+
+
+async def set_local_cache_ram_value(
+    model_id: str,
+    gb: int | None,
+    settings: Settings,
+    store: SqlSettingsStore,
+    ctx: SessionContext,
+    gateway: LocalGatewayClient,
+) -> LlmSettingsOut:
+    """The RAM cache edit, shared by the owner screen and the debug console."""
+    model = _require_provisioned(settings, model_id)
+    if not model.cache_ram_choices:
+        raise HTTPException(status_code=422, detail=f"{model.label} has a fixed RAM cache")
+    if gb is not None and gb not in model.cache_ram_choices:
+        sizes = ", ".join(str(c) for c in model.cache_ram_choices)
+        raise HTTPException(status_code=422, detail=f"RAM cache must be one of {sizes} (GiB)")
+    stored = (await store.llm_local_cache_ram(ctx)).get(model_id)
+    before = local_catalog.served_cache_ram_gb(model, {} if stored is None else {model_id: stored})
+    # Only a non-default size is stored, so null and the default both clear the row.
+    saved = None if gb is None or gb == model.cache_ram_gb else gb
+    await store.set_llm_local_cache_ram(ctx, model_id=model_id, gb=saved)
+    if before != local_catalog.served_cache_ram_gb(
+        model, {} if saved is None else {model_id: saved}
+    ):
+
+        async def revert() -> None:
+            await store.set_llm_local_cache_ram(ctx, model_id=model_id, gb=stored)
+
+        await _unload_for_pool_resize(
+            gateway,
+            model,
+            revert,
+            f"{before:.0f} GB of chat checkpoints",
+            because="its memory for chat checkpoints changed — it reloads with the new size",
+        )
+    return await _snapshot(settings, store, ctx, gateway)
+
+
 class ImageMinTokensIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

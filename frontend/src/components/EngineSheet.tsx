@@ -10,11 +10,13 @@ import { openOnBoxModels } from "../engineState";
 import { GufoModelOptions, gufoModelName, poolLabel } from "./GufoModelOptions";
 import { Sheet } from "./Sheet";
 
-/** A model, pool and K/V cache type for Gufo to serve. */
+/** A model, pool, K/V cache type and checkpoint memory for Gufo to serve. */
 export interface EngineChoice {
   id: string;
   pool: number;
   kv: string | null;
+  /** The memory for chat checkpoints, null where the model has no choice of it. */
+  ram: number | null;
 }
 
 /** The model the Gufo engine serves: the server's `gufo_model` (its selection, else its first
@@ -41,6 +43,19 @@ function defaultKv(m: GufoModel): string | null {
   return m.kv_type ?? m.default_kv_type ?? null;
 }
 
+/** "10 GB · chats to 700K", or "Off": one size of the memory kept for chat checkpoints, at the
+ * picked K/V type. */
+function ramLabel(c: { gb: number; tokens: Record<string, number> }, kv: string | null): string {
+  if (c.gb === 0) return "Off";
+  const tokens = c.tokens[kv ?? ""];
+  if (tokens === undefined) return `${c.gb} GB`;
+  const size =
+    tokens >= 1_000_000
+      ? `${(tokens / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M`
+      : `${Math.round(tokens / 1000)}K`;
+  return `${c.gb} GB · chats to ${size}`;
+}
+
 /** What a load of `m` books at `pool` and `kv`, as the server priced it; null when it did not. */
 export function loadGb(m: GufoModel, pool: number, kv: string | null): number | null {
   const hit = m.load_choices?.find((c) => c.pool_cells === pool && (c.kv_type ?? null) === kv);
@@ -52,12 +67,16 @@ export function gbText(gb: number | null): string {
   return gb === null ? "—" : `${gb.toFixed(1)} GB`;
 }
 
-/** Whether `c` differs from what Gufo is set to serve: its model, pool or K/V. */
+/** Whether `c` differs from what Gufo is set to serve: its model, pool, K/V or checkpoint
+ *  memory. */
 export function choiceChanges(s: EngineState, c: EngineChoice): boolean {
   const m = s.gufo_models?.find((x) => x.id === c.id);
   return (
     m !== undefined &&
-    (c.id !== gufoModel(s)?.id || c.pool !== m.pool_cells || c.kv !== (m.kv_type ?? null))
+    (c.id !== gufoModel(s)?.id ||
+      c.pool !== m.pool_cells ||
+      c.kv !== (m.kv_type ?? null) ||
+      c.ram !== (m.cache_ram_gb ?? null))
   );
 }
 
@@ -82,10 +101,15 @@ export function EngineSheet({
   const [kvs, setKvs] = useState<Record<string, string | null>>(() =>
     Object.fromEntries(models.map((m) => [m.id, defaultKv(m)])),
   );
+  const [rams, setRams] = useState<Record<string, number | null>>(() =>
+    Object.fromEntries(models.map((m) => [m.id, m.cache_ram_gb ?? null])),
+  );
   const m = models.find((x) => x.id === picked) ?? null;
   const pool = m === null ? null : (pools[m.id] ?? m.pool_cells);
   const kv = m === null ? null : (kvs[m.id] ?? defaultKv(m));
-  const choice: EngineChoice | null = m === null || pool === null ? null : { id: m.id, pool, kv };
+  const ram = m === null ? null : (rams[m.id] ?? m.cache_ram_gb ?? null);
+  const choice: EngineChoice | null =
+    m === null || pool === null ? null : { id: m.id, pool, kv, ram };
   const changed = choice !== null && choiceChanges(s, choice);
   const served = gufoModel(s);
   const serving = s.running.includes("gufo") ? (served?.id ?? null) : null;
@@ -141,6 +165,8 @@ export function EngineSheet({
               showPool={models.length <= 1}
               onPool={(c) => setPools((p) => ({ ...p, [m.id]: c }))}
               onKv={(k) => setKvs((p) => ({ ...p, [m.id]: k }))}
+              ram={ram}
+              onRam={(gb) => setRams((p) => ({ ...p, [m.id]: gb }))}
             />
           )}
           {m === null && <small className="muted">Gufo reports no model.</small>}
@@ -173,6 +199,8 @@ function GufoSettings({
   showPool,
   onPool,
   onKv,
+  ram,
+  onRam,
 }: {
   s: EngineState;
   m: GufoModel;
@@ -181,6 +209,8 @@ function GufoSettings({
   showPool: boolean;
   onPool: (cells: number) => void;
   onKv: (kv: string) => void;
+  ram: number | null;
+  onRam: (gb: number) => void;
 }) {
   const gb = loadGb(m, pool, kv);
   const total = s.memory.gtt_total_gb;
@@ -223,6 +253,26 @@ function GufoSettings({
           ))}
         </fieldset>
       )}
+      {ram !== null && (m.cache_ram_choices?.length ?? 0) > 1 && (
+        <label className="eng-ram">
+          <span className="fmodel-pl">Chat checkpoints</span>
+          <select
+            aria-label="Memory for chat checkpoints"
+            value={ram}
+            onChange={(e) => onRam(Number(e.target.value))}
+          >
+            {m.cache_ram_choices?.map((c) => (
+              <option key={c.gb} value={c.gb}>
+                {ramLabel(c, kv)}
+              </option>
+            ))}
+          </select>
+          <small>
+            Memory on top of the load. It lets a chat you stop mid-answer pick up again without
+            re-reading it all. The chat you replied in last always comes first.
+          </small>
+        </label>
+      )}
       <div className="eng-mem">
         <span>
           Loads <b>{gbText(gb)}</b>
@@ -241,11 +291,7 @@ function GufoSettings({
         ) : null}
         <span>
           {others.join(" ")}
-          {s.running.includes("gufo")
-            ? showPool
-              ? " Changing either unloads Gufo now."
-              : " Changing the model, pool or K/V unloads Gufo now."
-            : ""}
+          {s.running.includes("gufo") ? " Changing any of these unloads Gufo now." : ""}
         </span>
       </div>
     </div>
