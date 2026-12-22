@@ -103,6 +103,11 @@ rules, per-camera detection settings, a pure rules engine, a motion events table
 retention, the camera's webhook trigger, and the alert path (wake jerv with the still, or
 notify the owner's phone). Research: `docs/mocks/camera-screens/motion-research.md`.
 
+Carried from W3a's review: retention for camera stills and `camera_activity` rows (stills
+carry no chat stamp, so nothing reaps them yet), a `(created_at, id)` cursor for activity
+paging, and refusing `save_view` with `watch=true` from a scheduled task's session once
+zones hang off the watch view.
+
 ### W3c — the camera screens in the PWA ◻️
 
 Waits for the owner's pick of the mocks in `docs/mocks/camera-screens/`.

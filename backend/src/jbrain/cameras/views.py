@@ -165,8 +165,8 @@ class CameraViewRepo:
                     )
                 ).one()
                 return _view(row)
-        except IntegrityError:
-            raise ViewError(f"this camera already has a view called {name!r}") from None
+        except IntegrityError as exc:
+            raise _conflict(exc, name) from None
 
     async def update(
         self,
@@ -215,8 +215,8 @@ class CameraViewRepo:
                     )
                 ).one()
                 return _view(row)
-        except IntegrityError:
-            raise ViewError(f"this camera already has a view called {clean!r}") from None
+        except IntegrityError as exc:
+            raise _conflict(exc, clean) from None
 
     async def delete(self, ctx: SessionContext, view_id: str) -> bool:
         vid = _uuid(view_id)
@@ -237,3 +237,10 @@ class CameraViewRepo:
                 {"keep": list(keep)},
             )
             return int(gone.rowcount)  # type: ignore[attr-defined]
+
+
+def _conflict(exc: IntegrityError, name: str | None) -> ViewError:
+    # Two saves racing to mark the watch view trip the one-watch index, not the name one.
+    if "camera_views_watch_idx" in str(exc.orig):
+        return ViewError("another save just set this camera's watch view; try again")
+    return ViewError(f"this camera already has a view called {name!r}")
