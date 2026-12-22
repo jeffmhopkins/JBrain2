@@ -215,24 +215,87 @@ def test_an_idle_model_is_unloaded_and_reloads_on_the_next_clip(
     assert baked.health()["stt_loaded"] is True
 
 
-def test_a_clip_that_finds_the_model_busy_answers_none_quickly(
+def test_a_clip_that_finds_the_model_busy_waits_its_turn(
     baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """None is a 503, which the api answers by asking whisper, instead of queueing a room-panel
-    utterance behind a long voice note until its timeout runs out."""
-    monkeypatch.setattr(baked, "BUSY_WAIT_S", 0.01)
+    """There is no other engine to hand a busy clip to, so it queues; only a wait past WAIT_S
+    is a 503."""
+    import threading
+
     monkeypatch.setattr(baked, "decode_audio", lambda raw: np.zeros(160, np.float32))
-    baked._lock.acquire()
+    assert baked._lock.acquire(timeout=0)
+    answers: list[object] = []
+    waiter = threading.Thread(target=lambda: answers.append(baked.transcribe(b"clip")))
+    waiter.start()
+    waiter.join(0.2)
+    assert waiter.is_alive() and not answers
+    baked._lock.release()
+    waiter.join(5)
+    assert answers and answers[0] is not None
+
+    monkeypatch.setattr(baked, "WAIT_S", 0.01)
+    assert baked._lock.acquire(timeout=0)
     try:
         assert baked.transcribe(b"clip") is None
     finally:
         baked._lock.release()
-    assert baked.transcribe(b"clip") is not None
 
 
-def test_audio_over_the_cap_goes_to_whisper(
+def test_the_model_lock_is_handed_over_in_arrival_order(baked: types.ModuleType) -> None:
+    """A long recording that releases between chunks and asks again goes behind a clip that
+    was already waiting, so a room utterance waits one chunk, not the whole recording."""
+    import threading
+
+    lock = baked.FairLock()
+    order: list[str] = []
+    assert lock.acquire(timeout=0)
+
+    def short() -> None:
+        assert lock.acquire(timeout=5)
+        order.append("short")
+        lock.release()
+
+    t = threading.Thread(target=short)
+    t.start()
+    while not lock._waiters:
+        pass
+    lock.release()
+    assert lock.acquire(timeout=5)  # the long job's next chunk
+    order.append("long")
+    lock.release()
+    t.join(5)
+    assert order == ["short", "long"]
+    assert lock.acquire(timeout=0)  # free again once nobody waits
+    lock.release()
+
+
+def test_a_timed_out_waiter_leaves_the_queue(baked: types.ModuleType) -> None:
+    lock = baked.FairLock()
+    assert lock.acquire(timeout=0)
+    assert lock.acquire(timeout=0.01) is False
+    assert not lock._waiters
+    lock.release()
+    assert lock.acquire(timeout=0)
+
+
+def test_a_long_recording_is_heard_chunk_by_chunk(
     baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    rate = baked.RATE
+    monkeypatch.setattr(baked, "CHUNK_S", 2)
+    monkeypatch.setattr(baked, "SEEK_S", 1)
+    monkeypatch.setattr(baked, "MIN_TAIL_S", 1)
+    monkeypatch.setattr(baked, "decode_audio", lambda raw: np.zeros(7 * rate, np.int16))
+    body = baked.transcribe(b"clip")
+    assert body is not None and body["duration"] == 7.0
+    chunks = baked._model[0].chunks
+    assert len(chunks) > 1 and sum(n for n, _ in chunks) == 7 * rate
+
+
+def test_audio_over_the_cap_is_refused(
+    baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert baked.MAX_AUDIO_S >= 3 * 60 * 60
     monkeypatch.setattr(baked, "MAX_AUDIO_S", 2)
     monkeypatch.setattr(baked, "decode_audio", lambda raw: np.zeros(3 * baked.RATE, np.float32))
     assert baked.transcribe(b"clip") is None
@@ -272,9 +335,9 @@ def test_decode_audio_resamples_any_container_to_16k_mono(stt: types.ModuleType)
         w.writeframes(b"\x00\x40\x00\x40" * 8000)  # one second, both channels at 0.5
     samples = stt.decode_audio(buf.getvalue())
 
-    assert samples.dtype == np.float32
+    assert samples.dtype == np.int16  # half the RAM of float32 for a long recording
     assert abs(len(samples) - stt.RATE) < 100
-    assert float(np.median(samples)) == pytest.approx(0.5, abs=0.01)
+    assert float(np.median(samples)) / 32768 == pytest.approx(0.5, abs=0.01)
     assert stt.decode_audio(b"not audio at all") is None
 
 

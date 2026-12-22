@@ -78,12 +78,7 @@ from jbrain.toolreview.nightly import REPORT_SPEC as TOOL_REVIEW_REPORT_SPEC
 from jbrain.toolreview.nightly import REVIEW_SPEC as TOOL_REVIEW_SPEC
 from jbrain.toolreview.nightly import ToolReviewRunner, load_tool_docs, tool_review_handlers
 from jbrain.toolreview.repo import ToolReviewRepo
-from jbrain.transcribe import (
-    SttRoute,
-    WhisperCppClient,
-    install_stt_route,
-    tts_stt_parakeet_url,
-)
+from jbrain.transcribe import STT_MODEL, SttClient
 from jbrain.usage import SqlUsageRecorder, TokenScope
 from jbrain.vision import RapidOcrClient
 from jbrain.wiki.actions import WIKI_SPECS, wiki_handlers
@@ -750,15 +745,15 @@ async def run() -> None:
     model_calls.configure(maker, source="worker")
     await model_calls.settle_orphans()
     blobs = FsBlobStore(settings.blob_dir)
-    # Audio transcription is gated on the whisper backend being configured: an
-    # empty whisper_url leaves audio attachments un-enqueued (no chunks) rather
-    # than queuing a transcribe_attachment job no model can serve.
-    transcribe_enabled = bool(settings.whisper_url)
+    # Audio transcription is gated on the speech service being configured: no stt_url
+    # leaves audio attachments un-enqueued (no chunks) rather than queuing a
+    # transcribe_attachment job no model can serve.
+    transcribe_enabled = bool(settings.stt_url)
     pipeline = IngestPipeline(
         maker,
         blobs,
         transcribe_enabled=transcribe_enabled,
-        transcribe_max_bytes=settings.whisper_max_bytes,
+        transcribe_max_bytes=settings.stt_max_bytes,
     )
     embedder = NoteEmbedder(maker, TeiEmbedClient(settings.embed_url), settings.embed_model)
     predicate_embedder = PredicateEmbedder(
@@ -773,13 +768,6 @@ async def run() -> None:
     # Live per-task routing/reasoning overrides apply to worker LLM calls too,
     # so the settings screen governs background analysis without a restart.
     worker_settings_store = SqlSettingsStore(maker)
-    # The Settings speech-to-text engine, read per transcription (TTL-cached) like the api's.
-    install_stt_route(
-        SttRoute(
-            lambda: worker_settings_store.stt_engine(queue.SYSTEM_CTX),
-            tts_stt_parakeet_url(settings.brain_tts_url),
-        )
-    )
     # The host-metrics sampler reads the supervisor (the only container with the
     # host's /proc + /sys mounted) over the internal network. Gated on a token so
     # an unconfigured dev worker doesn't spin on 401s; the worker shares the api's
@@ -983,22 +971,18 @@ async def run() -> None:
         "ocr_attachment": OcrPipeline(
             maker, blobs, router, SqlSettingsStore(maker), RapidOcrClient(settings.rapidocr_url)
         ).ocr_attachment,
-        # The audio sibling: transcribe an audio attachment via the whisper model in
-        # the local gateway, unloading it after (load-on-demand / unload-after). The
-        # handler is always wired so the action registry pairs; when whisper is
-        # unconfigured ingest enqueues no transcribe job, so it stays dormant.
+        # The audio sibling: transcribe an audio attachment with Parakeet. The handler is
+        # always wired so the action registry pairs; with no speech service ingest
+        # enqueues no transcribe job, so it stays dormant.
         "transcribe_attachment": TranscribePipeline(
             maker,
             blobs,
-            WhisperCppClient(
-                settings.whisper_url, settings.whisper_model, timeout=settings.whisper_timeout
-            ),
-            settings.whisper_model,
-            gateway=LocalGatewayClient(settings.whisper_url) if transcribe_enabled else None,
+            SttClient(settings.stt_url, timeout=settings.stt_timeout),
+            STT_MODEL,
         ).transcribe_attachment,
         # The video sibling (docs/archive/VIDEO_ANALYSIS_PLAN.md): sample + caption frames via
-        # the vision route, transcribe the audio via the same whisper path (degrades
-        # to frames-only when whisper is off), fuse on a timeline, and summarize.
+        # the vision route, transcribe the audio via the same speech-to-text path (degrades
+        # to frames-only without it), fuse on a timeline, and summarize.
         # On-demand only (the analyze_video tool kicks it, Wave 3), so it stays dormant
         # until asked; the handler is always wired so the action registry pairs.
         "analyze_video_attachment": VideoPipeline(
@@ -1006,14 +990,11 @@ async def run() -> None:
             blobs,
             router,
             transcribe=(
-                WhisperCppClient(
-                    settings.whisper_url, settings.whisper_model, timeout=settings.whisper_timeout
-                )
+                SttClient(settings.stt_url, timeout=settings.stt_timeout)
                 if transcribe_enabled
                 else None
             ),
-            transcribe_model=settings.whisper_model,
-            gateway=LocalGatewayClient(settings.whisper_url) if transcribe_enabled else None,
+            transcribe_model=STT_MODEL,
         ).analyze_video_attachment,
         # The URL sibling of analyze_video_attachment, deferred off a chat turn
         # (DEFERRED_TOOL_CALLS_PLAN.md P2): resolve a video URL with yt-dlp, run the shared
@@ -1024,14 +1005,11 @@ async def run() -> None:
             blobs,
             router,
             transcribe=(
-                WhisperCppClient(
-                    settings.whisper_url, settings.whisper_model, timeout=settings.whisper_timeout
-                )
+                SttClient(settings.stt_url, timeout=settings.stt_timeout)
                 if transcribe_enabled
                 else None
             ),
-            transcribe_model=settings.whisper_model,
-            gateway=LocalGatewayClient(settings.whisper_url) if transcribe_enabled else None,
+            transcribe_model=STT_MODEL,
         ).analyze_stream_url,
         # EMR import (docs/plans/EMR_IMPORT_PLAN.md), a two-stage pipeline the seeded
         # `emr_import`/`emr_parse` triggers drive off note.ingested. Stage 1 decrypts the

@@ -454,16 +454,6 @@ READ_ALOUD_ENGINES: tuple[ReadAloudEngine, ...] = ("piper", "native")
 BRAIN_READ_ALOUD_ENGINE_KEY = "brain_read_aloud_engine"
 BRAIN_READ_ALOUD_ENGINE_DEFAULT: ReadAloudEngine = "piper"
 
-# Which on-box engine transcribes speech (docs/plans/PARAKEET_STT_PLAN.md): "parakeet" (NVIDIA
-# Parakeet TDT v2 on the CPU, English only, in tts-stt beside Kokoro) or "whisper" (whisper.cpp
-# behind llama-swap). Default parakeet; any unrecognized stored value reads as the default.
-# `jbrain.transcribe.SttRoute` reads it per call, so a flip needs no restart.
-SttEngine = Literal["parakeet", "whisper"]
-STT_ENGINES: tuple[SttEngine, ...] = ("parakeet", "whisper")
-STT_ENGINE_KEY = "stt_engine"
-STT_ENGINE_DEFAULT: SttEngine = "parakeet"
-
-
 # Read-aloud voice EFFECTS the owner dials in Settings — applied to both the PWA read-aloud and
 # the on-box wall display. `speed` is Kokoro's native rate; `pitch` (semitones) and `chorus` are
 # post-render ffmpeg effects on the box (a native-voice read maps them onto the Web Speech utterance
@@ -1404,11 +1394,6 @@ class SqlSettingsStore:
             if raw in READ_ALOUD_ENGINES
             else BRAIN_READ_ALOUD_ENGINE_DEFAULT
         )
-
-    async def stt_engine(self, ctx: SessionContext) -> SttEngine:
-        """Which engine transcribes speech: "parakeet" (default) or "whisper"."""
-        raw = await self.get(ctx, STT_ENGINE_KEY, STT_ENGINE_DEFAULT)
-        return cast(SttEngine, raw) if raw in STT_ENGINES else STT_ENGINE_DEFAULT
 
     async def brain_answer_speed(self, ctx: SessionContext) -> float:
         """Read-aloud speed multiplier (Kokoro's native rate). Defaults to 1.0×; a non-numeric

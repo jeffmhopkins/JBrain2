@@ -68,7 +68,7 @@ from jbrain.sdr.tuner import (
     out_of_range,
     viewable,
 )
-from jbrain.transcribe import WhisperCppClient
+from jbrain.transcribe import SttClient
 
 router = APIRouter(prefix="/sdr", tags=["sdr"])
 
@@ -1423,14 +1423,12 @@ async def captions(request: Request, settings: SettingsDep, _owner: OwnerDep) ->
     crossed the floor, because whisper answers an empty band with fluent invented
     sentences rather than silence."""
     base = _base(settings)
-    if not settings.whisper_url:
+    if not settings.stt_url:
         raise HTTPException(
             status_code=503,
-            detail="no whisper gateway on this box, so live captions cannot run",
+            detail="no speech-to-text on this box, so live captions cannot run",
         )
-    whisper = WhisperCppClient(
-        settings.whisper_url, settings.whisper_model, timeout=settings.whisper_timeout
-    )
+    whisper = SttClient(settings.stt_url, timeout=settings.stt_timeout)
 
     async def pump():
         client = httpx.AsyncClient(base_url=base, timeout=None)
@@ -1584,7 +1582,7 @@ def _recording_out(row: dict[str, Any]) -> dict[str, Any]:
 RecordKind = Literal["audio", "captions"]
 
 
-def _captions_transcriber(settings: Any) -> WhisperCppClient:
+def _captions_transcriber(settings: Any) -> SttClient:
     """The model a captions recording feeds, or a 503 saying why there isn't one.
 
     The same refusal `GET /sdr/captions` gives, deliberately: a box with no whisper
@@ -1592,15 +1590,13 @@ def _captions_transcriber(settings: Any) -> WhisperCppClient:
     both is one thing for the owner to fix. Named as a function so the route reads as
     "this is what captions needs", rather than a settings lookup buried in an argument.
     """
-    if not settings.whisper_url:
+    if not settings.stt_url:
         raise HTTPException(
             status_code=503,
-            detail="There is no whisper gateway on this box, so captions cannot be "
+            detail="There is no speech-to-text on this box, so captions cannot be "
             "recorded. Record audio instead.",
         )
-    return WhisperCppClient(
-        settings.whisper_url, settings.whisper_model, timeout=settings.whisper_timeout
-    )
+    return SttClient(settings.stt_url, timeout=settings.stt_timeout)
 
 
 def _refused_recording(refused: RecorderRefused) -> HTTPException:

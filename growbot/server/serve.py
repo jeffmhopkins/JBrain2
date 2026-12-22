@@ -3,7 +3,7 @@
 
 One asyncio process behind Caddy's LAN site `https://<lan host>:8444` (docs/plans/GROWBOT_PLAN.md
 §2), and its away-from-home name `growbot.<host>` through the tunnel (growbot/README.md). It serves `GROWBOT_SITE` as the web root, answers the upstream app's `/api/*` calls from the
-box (the api's model lane, tts-stt's Kokoro and whisper, and fixed answers for the cloud-only
+box (the api's model lane, tts-stt's Kokoro and Parakeet, and fixed answers for the cloud-only
 routes), and relays WebSocket frames between the phone and the robot at `/d/<code>`.
 
 Security, in order of the request:
@@ -104,11 +104,6 @@ BODY_TIMEOUT_S = 60.0
 UPSTREAM_TIMEOUT_S = 120.0
 # A clip is seconds long; a speech model that takes this long is stuck, not working.
 STT_TIMEOUT_S = 60.0
-# Parakeet answers a clip in about a tenth of its length, so one still out after this is stuck;
-# whisper then gets the clip.
-PARAKEET_TIMEOUT_S = 8.0
-# How long the owner's speech-to-text choice is kept: a flip in Settings lands within this.
-STT_ENGINE_CACHE_S = 30.0
 FIRST_FRAME_TIMEOUT_S = 10.0
 WS_PING_EVERY_S = 20.0
 # Upstream's relay drops a chip 45 s after its last heartbeat (relay_chip.py, "0923 RELAY
@@ -432,7 +427,6 @@ class Config:
     site: Path
     api_url: str
     tts_url: str
-    stt_url: str
     token_file: Path
     session_file: Path | None = None
     default_model: str = "qwen4-35b-a3b-q8e"
@@ -452,7 +446,6 @@ class Config:
             site=Path(env("GROWBOT_SITE", str(HERE.parent / "site"))),
             api_url=env("GROWBOT_API_URL", "http://api:8000").rstrip("/"),
             tts_url=env("GROWBOT_TTS_URL", "http://tts-stt:8801").rstrip("/"),
-            stt_url=env("GROWBOT_STT_URL", "http://tts-stt:8080/v1").rstrip("/"),
             token_file=Path(
                 env("GROWBOT_TOKEN_FILE", "/run/jbrain-growbot/growbot.token")
             ),
@@ -1406,8 +1399,6 @@ class GrowBot:
         self._root_cert = b""
         self._root_cert_at = -math.inf
         self._models_at = -math.inf
-        self._stt_engine = "parakeet"
-        self._stt_engine_at = -math.inf
         self._cals: dict[str, tuple[float, Any]] = {}
         self._policies: dict[str, tuple[float, bytes]] = {}
         self._wears: dict[tuple[str, str, str], tuple[float, bool]] = {}
@@ -1523,22 +1514,6 @@ class GrowBot:
         if up.status == 200 and b"BEGIN CERTIFICATE" in up.body and len(up.body) < 64 * 1024:
             self._root_cert, self._root_cert_at = up.body, time.monotonic()
         return self._root_cert
-
-    def stt_engine(self) -> str:
-        """The owner's Settings choice, "parakeet" or "whisper". A failed read keeps the last
-        one, and is not retried for every clip: the creature is waiting on this."""
-        if time.monotonic() - self._stt_engine_at < STT_ENGINE_CACHE_S:
-            return self._stt_engine
-        self._stt_engine_at = time.monotonic()
-        up = http_call(
-            self.config.api_url + "/internal/growbot/stt-engine",
-            headers=self._auth(),
-            timeout=2.0,
-        )
-        body = _parse(up.body) if up.status == 200 else None
-        if body is not None and body.get("engine") in ("parakeet", "whisper"):
-            self._stt_engine = body["engine"]
-        return self._stt_engine
 
     def models(self) -> list[dict[str, Any]]:
         """The box's installed models, as the api lists them. A failed read keeps the last good
@@ -2922,7 +2897,7 @@ class GrowBot:
             # The page's sound-naming ear sends the clip as audio, which the brain cannot take:
             # stripped, it reached the creature's model as a bare "name this sound", which
             # answered "SPEECH: someone is talking" every time (field, 2026-11-13), sent the
-            # noise on to whisper, and took the creature's slot and its cached prompt with it.
+            # noise on to speech-to-text, and took the creature's slot and its cached prompt with it.
             # The speech service's sound tagger names it instead, and the brain is never called.
             return await self.name_sound(req.body, stream)
         models = await self._call(self.models)
@@ -2969,25 +2944,21 @@ class GrowBot:
         audio = next((p for p in parts if p.name == "file" and p.data), None)
         if audio is None:
             return json_response(400, {"error": "no audio"})
-        fields = {
-            "model": "whisper",
-            "response_format": "verbose_json",
-            "temperature": "0",
-        }
-        for part in parts:
-            value = part.data.decode("utf-8", "replace").strip()
-            if part.name == "language" and LANG_RE.fullmatch(value):
-                fields["language"] = value
-            elif part.name == "prompt" and value:
-                fields["prompt"] = value[:1000]
-            elif part.name == "temperature" and re.fullmatch(
-                r"(0|1)(\.\d{1,3})?", value
-            ):
-                fields["temperature"] = value
-        # Always sent, 0 (the full window) when unsized: whisper-server restores its defaults
-        # only after a successful request, so a failed one's small window would cut the next.
-        fields["audio_ctx"] = str(audio_window(audio.data) or 0)
-        body, ctype = build_multipart(fields, audio)
+        # Parakeet is English only and the box's only engine. The page names a language on
+        # every phone set to one; it is kept for the call log, where a non-English phone's
+        # clips explain themselves.
+        language = next(
+            (
+                v
+                for p in parts
+                if p.name == "language"
+                and LANG_RE.fullmatch(v := p.data.decode("utf-8", "replace").strip())
+            ),
+            "",
+        )
+        body, ctype = build_multipart(
+            {"model": "parakeet", "response_format": "verbose_json"}, audio
+        )
         started = time.monotonic()
         # Tagged alongside the words (owner, 2026-11-13: "if I whistle or a dog is barking or a
         # piano is playing"): a sound behind the words rides the transcript as `gb_sounds`.
@@ -2997,43 +2968,15 @@ class GrowBot:
             if audio.data[:4] == b"RIFF"
             else None
         )
-        up: Upstream | None = None
-        used, fell_back = "whisper", ""
-        # Parakeet is English only. The page says so on every English phone; it leaves the
-        # language out only on a phone set to another one, to have whisper detect it.
-        if (
-            fields.get("language") == "en"
-            and await self._call(self.stt_engine, pool=self._streams) == "parakeet"
-        ):
-            heard_by, heard_type = build_multipart(
-                {"model": "parakeet", "response_format": "verbose_json"}, audio
-            )
-            up = await self._call(
-                http_call,
-                self.config.tts_url + "/v1/audio/transcriptions",
-                heard_by,
-                {"Content-Type": heard_type},
-                "POST",
-                PARAKEET_TIMEOUT_S,
-                pool=self._streams,
-            )
-            if up.status == 200:
-                used = "parakeet"
-            else:
-                # Busy, not baked or down: whisper hears this clip, as the api's own client does.
-                fell_back = _stt_failure(up, PARAKEET_TIMEOUT_S)
-                up = None
-        if up is None:
-            up = await self._call(
-                http_call,
-                self.config.stt_url + "/audio/transcriptions",
-                body,
-                {"Content-Type": ctype},
-                "POST",
-                # The page hangs up at 65 s, so a stalled Parakeet comes out of whisper's time.
-                max(1.0, STT_TIMEOUT_S - (time.monotonic() - started)),
-                pool=self._streams,
-            )
+        up = await self._call(
+            http_call,
+            self.config.tts_url + "/v1/audio/transcriptions",
+            body,
+            {"Content-Type": ctype},
+            "POST",
+            STT_TIMEOUT_S,
+            pool=self._streams,
+        )
         if tagging is not None and up.status != 200:
             # No words to ride, so a slow tagger must not hold the failure back.
             tagging.cancel()
@@ -3044,14 +2987,8 @@ class GrowBot:
         row: dict[str, Any] = {
             "kind": "stt",
             "total_ms": took,
-            "model": used,
-            "detail": {
-                "audio_bytes": len(audio.data),
-                "audio_ctx": int(fields["audio_ctx"]),
-                "language": fields.get("language", ""),
-                "prompt": fields.get("prompt", "")[:200],
-            }
-            | ({"parakeet_failed": fell_back} if fell_back else {}),
+            "model": "parakeet",
+            "detail": {"audio_bytes": len(audio.data), "language": language},
             "timings": {"upstream_ms": took}
             | ({"audio_s": round(clip, 2)} if clip is not None else {}),
             **self._who(req),
@@ -3700,7 +3637,7 @@ TAG_TIMEOUT_S = 5.0
 # that was not words, and to mention a sound behind words. They start from a 32-clip ESC-50 run
 # (2026-11-13), where right answers mostly scored over 0.3. Speech sits between two failures. The
 # clips that reach the ear are the ones the speech judge refused, a soft sentence among them, and
-# SPEECH: is its only way back to whisper; but two SPEECH: answers on refused clips switch the
+# SPEECH: is its only way back to speech-to-text; but two SPEECH: answers on refused clips switch the
 # judge off for the session (the page's blind-judge tripwire), which the old always-SPEECH ear
 # did every time. So speech must be the clip's clearest sound, and at more than the naming bar.
 TAG_SPEECH_AT = 0.4
@@ -3830,7 +3767,7 @@ def _words(label: str) -> set[str]:
 
 def sound_name(tags: list[tuple[str, float]]) -> str:
     """What the ear answers for a clip: SPEECH: when the clearest sound is a person talking (the
-    page then sends the clip to whisper), else up to two sounds, else nothing."""
+    page then sends the clip to speech-to-text), else up to two sounds, else nothing."""
     clear = [(label, score) for label, score in tags if label not in TAG_VAGUE]
     if clear and clear[0][0] in TAG_SPEECH and clear[0][1] >= TAG_SPEECH_AT:
         return "SPEECH: someone is talking"
@@ -3942,18 +3879,6 @@ def wav_seconds(data: bytes) -> float | None:
     return None
 
 
-# Whisper encodes a fixed 30 s window, padding a short clip with silence, so a 3 s clip costs
-# what 30 s does: the creature's measured 10-30 s per clip. A window sized to the clip (~50
-# encoder frames a second, half again for margin, the room panels' floor of 160) is the panels'
-# cut from 9.5 s to 2.3 s (backend api/endpoint.py). Only a WAV, whose length its header
-# states; anything else keeps the full window rather than risk truncating it.
-def audio_window(data: bytes) -> int | None:
-    seconds = wav_seconds(data)
-    if seconds is None or seconds <= 0 or seconds > 30:
-        return None
-    return max(160, min(1500, int(seconds * 75)))
-
-
 def build_multipart(fields: dict[str, str], audio: Part) -> tuple[bytes, str]:
     boundary = "growbot" + secrets.token_hex(16)
     out = bytearray()
@@ -3984,10 +3909,10 @@ def _num(value: object) -> float | None:
 
 
 def normalise_transcript(raw: bytes) -> dict[str, Any]:
-    """whisper.cpp builds differ in what verbose_json carries; upstream reads Groq's shape: `text`,
-    and per segment `no_speech_prob` (its non-speech gate) and `avg_logprob` (its confidence
-    log). A missing probability reads as speech, so a build that omits it never makes the
-    creature deaf."""
+    """Parakeet's verbose_json in the shape upstream reads (Groq's): `text`, and per segment
+    `no_speech_prob` (its non-speech gate) and `avg_logprob` (its confidence log). Parakeet
+    gives no `no_speech_prob`, and a missing probability reads as speech, so the gate never
+    makes the creature deaf."""
     try:
         body: object = json.loads(raw)
     except ValueError:

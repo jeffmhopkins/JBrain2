@@ -294,7 +294,7 @@ async def test_a_sung_track_is_heard_and_its_check_stored() -> None:
     assert result is not None and result["state"] == "done"
     assert repo.stored == [result] and row.lyric_check == result
     (call,) = whisper.calls
-    assert call["language"] == "en" and call["filename"] == "track.mp3"
+    assert "language" not in call and call["filename"] == "track.mp3"
     assert call["audio"] == b"mp3:" + row.blob_sha256.encode()
     assert not checker.running(str(SOURCE))
 
@@ -305,6 +305,18 @@ async def test_a_whisper_failure_is_stored_for_the_card_to_say() -> None:
     result = await checker.start(CTX, str(SOURCE))
     assert result is not None and result["state"] == "failed"
     assert result["error"] == "Transcribing the track took too long."
+
+
+async def test_a_song_in_another_language_is_not_heard_at_all() -> None:
+    """Parakeet hears English only: a Spanish song's words would come back as English-sounding
+    guesses and every line would read as changed, so the check says why it did not run."""
+    row = _row(lyrics=SONG, language="es")
+    whisper = _Whisper(_heard("the kettle sings the morning slow"))
+    checker, repo = _checker({str(SOURCE): row}, whisper, _Router())
+    result = await checker.start(CTX, str(SOURCE))
+    assert result is not None and result["state"] == "failed"
+    assert result["error"] == "The lyric check only hears English lyrics."
+    assert whisper.calls == [] and repo.stored == [result]
 
 
 async def test_instrumentals_and_loops_are_not_checked() -> None:

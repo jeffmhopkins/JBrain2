@@ -212,7 +212,7 @@ async def test_transcribe_round_trip_blob_to_searchable_chunk(
     row = rows[0]._mapping
     assert (row["kind"], row["tool"], row["source_anchor"]) == (
         "transcript",
-        "whisper:whisper-large-v3",
+        "stt:whisper-large-v3",
         "memo.wav",
     )
     # The per-word breakdown is stored as JSONB for the karaoke UI.
@@ -262,7 +262,7 @@ async def test_transcribe_round_trip_blob_to_searchable_chunk(
 async def test_ingest_skips_transcription_when_backend_unconfigured(
     maker: async_sessionmaker[AsyncSession], blobs: FsBlobStore
 ) -> None:
-    """Empty whisper_url (transcribe_enabled False): no job, no chunks — graceful."""
+    """No speech service (transcribe_enabled False): no job, no chunks — graceful."""
     note_id, attachment_id = await make_note_with_audio(maker, blobs)
     await ingest(maker, blobs, enabled=False).ingest_note({"note_id": note_id})
     assert await transcribe_jobs_for(maker, attachment_id) == 0

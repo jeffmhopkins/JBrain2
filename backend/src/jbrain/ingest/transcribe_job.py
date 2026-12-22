@@ -55,7 +55,7 @@ TRANSCRIBE_ATTACHMENT_SPEC = ActionSpec(
     mutating=True,
     cost_class="expensive",
     dedup_key_expr="attachment_id",
-    description="Transcribe an audio attachment with the local whisper model.",
+    description="Transcribe an audio attachment with the on-box speech-to-text model.",
 )
 
 # A transcription is a model's hearing, not the author's words: the row's
@@ -169,7 +169,7 @@ class TranscribePipeline:
         row = AttachmentExtract(
             attachment_id=attachment_uuid,
             kind=KIND_TRANSCRIPT,
-            tool=f"whisper:{self._model}",
+            tool=f"stt:{self._model}",
             text=clean,
             confidence=transcript_confidence(words or []) if clean else 0.0,
             words=words,

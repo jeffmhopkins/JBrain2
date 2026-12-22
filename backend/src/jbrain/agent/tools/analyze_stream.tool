@@ -37,7 +37,7 @@ params:
       description: Whether to also transcribe the audio (window/full mode). Defaults to true; ignored in single mode.
     captions:
       type: string
-      description: "One of: auto | off | only. Full mode only: where the transcript comes from. `auto` (default) uses the provider's OWN captions when the video has them (YouTube etc.) — instant, covers the whole video, no length cap — and falls back to your local whisper otherwise. `off` forces local whisper (use this to RE-RUN a video with your own transcription instead of the provider's captions). `only` uses provider captions or none (never whisper). Ignored in window/single mode, which always whisper their short slice."
+      description: "One of: auto | off | only. Full mode only: where the transcript comes from. `auto` (default) uses the provider's OWN captions when the video has them (YouTube etc.) — instant, covers the whole video, no length cap — and falls back to your on-box speech-to-text (Parakeet, English only) otherwise. `off` forces on-box speech-to-text (use this to RE-RUN a video with your own transcription instead of the provider's captions). `only` uses provider captions or none (never on-box). Ignored in window/single mode, which always transcribe their short slice on the box."
     show:
       type: boolean
       description: Whether to show the owner the analysis card. Default true. Set false when the analysis is just an intermediate step toward your answer and the card would be noise. (A long full/window analysis that runs in the background still shows its progress card.)
@@ -72,11 +72,11 @@ this live stream" → `single` or `window`; "what happens around 3:00" → `wind
 
 In full mode the transcript comes from the provider's OWN captions when the video has
 them (most YouTube videos do) — instant, covering the whole video with no length cap —
-and otherwise from your local whisper. The card notes which source was used. This means
+and otherwise from your on-box speech-to-text (Parakeet, which hears English only). The card notes which source was used. This means
 a video longer than ~30 min can still get a COMPLETE transcript when it has captions;
-only a captionless long video falls back to whisper's first ~30 min. If the owner wants
+only a captionless long video falls back to the on-box transcript of its first ~30 min. If the owner wants
 your own transcription instead of the provider's captions (e.g. the captions look wrong
-or auto-generated), re-run the same URL with `captions: off` to force whisper; `only`
+or auto-generated), re-run the same URL with `captions: off` to force on-box speech-to-text; `only`
 uses captions or nothing. For a full transcript of a very long, captionless video, have
 the owner attach it and use the video tool instead.
 

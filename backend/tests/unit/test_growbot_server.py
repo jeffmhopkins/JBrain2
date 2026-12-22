@@ -63,7 +63,7 @@ def gb(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
 
 
 class _Fake(BaseHTTPRequestHandler):
-    """api, tts-stt Kokoro and whisper on one loopback server, told apart by path."""
+    """api, tts-stt Kokoro and Parakeet on one loopback server, told apart by path."""
 
     protocol_version = "HTTP/1.1"
     seen: list[dict[str, Any]] = []
@@ -71,9 +71,7 @@ class _Fake(BaseHTTPRequestHandler):
     bodytest_reply: tuple[int, bytes] = (200, b'{"ok":true,"number":1}')
     skills_reply: tuple[int, bytes] = (200, b'{"skills":null}')
     stt_reply: bytes = b""
-    # The owner's speech-to-text choice, and Parakeet's answer (its clips say model=parakeet).
-    stt_engine: tuple[int, bytes] = (200, b'{"engine":"whisper"}')
-    parakeet_reply: tuple[int, bytes] = (200, b"{}")
+    stt_status = 200
     root_cert: bytes = b"-----BEGIN CERTIFICATE-----\nAAA\n-----END CERTIFICATE-----\n"
     tts_status = 200
     llm_status = 200
@@ -130,8 +128,6 @@ class _Fake(BaseHTTPRequestHandler):
                 self._reply(401, b"{}")
                 return
             self._reply(200, _Fake.root_cert, "application/x-pem-file")
-        elif path == "/internal/growbot/stt-engine":
-            self._reply(*(_Fake.stt_engine if authed_get(self) else (401, b"{}")))
         elif path == "/internal/growbot/llm/v1/models":
             if self.headers.get("Authorization") != f"Bearer {_TOKEN}":
                 self._reply(401, b"{}")
@@ -278,10 +274,7 @@ class _Fake(BaseHTTPRequestHandler):
             reply = {"choices": [{"message": {"content": _Fake.llm_text}, "finish_reason": "stop"}]}
             self._reply(200, json.dumps(reply).encode())
         elif self.path == "/v1/audio/transcriptions":
-            if b'name="model"\r\n\r\nparakeet\r\n' in body:
-                self._reply(*_Fake.parakeet_reply)
-            else:
-                self._reply(200, _Fake.stt_reply)
+            self._reply(_Fake.stt_status, _Fake.stt_reply)
         elif self.path == "/tag":
             self._reply(*_Fake.tag_reply)
         elif self.path == "/internal/growbot/calls":
@@ -368,8 +361,7 @@ def fake() -> Iterator[str]:
     _Fake.seen = []
     _Fake.models = [{"id": "text-only", "vision": False}, {"id": "qwen3-vl-30b", "vision": True}]
     _Fake.stt_reply = b"{}"
-    _Fake.stt_engine = (200, b'{"engine":"whisper"}')
-    _Fake.parakeet_reply = (200, b"{}")
+    _Fake.stt_status = 200
     _Fake.tag_reply = (404, b"{}")
     _Fake.tts_status = 200
     _Fake.llm_status = 200
@@ -396,7 +388,6 @@ def run(gb: types.ModuleType, site: Path, fake: str, tmp_path: Path) -> Iterator
         site=site,
         api_url=fake,
         tts_url=fake,
-        stt_url=fake + "/v1",
         token_file=token,
         trusted_proxy="127.0.0.2",
         pwa_host="example.com",
@@ -776,7 +767,6 @@ def test_a_failed_proxy_lookup_keeps_the_last_good_address(
         site=site,
         api_url="http://127.0.0.1:9",
         tts_url="http://127.0.0.1:9",
-        stt_url="http://127.0.0.1:9",
         token_file=tmp_path / "none",
         trusted_proxy="127.0.0.1",
     )
@@ -802,7 +792,6 @@ def test_through_the_tunnel_the_client_is_cloudflares_answer(
         site=site,
         api_url="http://127.0.0.1:9",
         tts_url="http://127.0.0.1:9",
-        stt_url="http://127.0.0.1:9",
         token_file=tmp_path / "none",
         trusted_proxy="127.0.0.1",
         trusted_tunnel="127.0.0.5",
@@ -1176,7 +1165,7 @@ def test_llm_passes_on_a_warm_up_and_nothing_else(run: _Running) -> None:
 
 def test_stt_and_tts_each_log_a_row(run: _Running) -> None:
     _Fake.stt_reply = json.dumps({"text": " hello robot "}).encode()
-    body, ctype = _multipart({"model": "w", "prompt": "names: Quorra"}, _wav(2.0))
+    body, ctype = _multipart({"model": "w", "language": "en"}, _wav(2.0))
     assert (
         run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype}).status
         == 200
@@ -1184,7 +1173,8 @@ def test_stt_and_tts_each_log_a_row(run: _Running) -> None:
     (row,) = _logged("stt")
     assert row["ok"] and row["text"] == "hello robot" and row["robot"] == "gb-abc123"
     assert row["timings"]["audio_s"] == 2.0 and row["timings"]["upstream_ms"] >= 0
-    assert row["detail"]["prompt"] == "names: Quorra" and row["detail"]["audio_ctx"] == 160
+    assert row["model"] == "parakeet"
+    assert row["detail"] == {"audio_bytes": len(_wav(2.0)), "language": "en"}
     call = [s for s in _Fake.seen if s["path"] == "/internal/growbot/calls"][-1]
     assert call["auth"] == f"Bearer {_TOKEN}"
 
@@ -1200,7 +1190,7 @@ def test_stt_and_tts_each_log_a_row(run: _Running) -> None:
 
 
 def test_a_failed_transcription_logs_why(run: _Running) -> None:
-    run.app.config.stt_url = "http://127.0.0.1:9/v1"
+    run.app.config.tts_url = "http://127.0.0.1:9"
     body, ctype = _multipart({"model": "w"}, _wav(1.0))
     assert (
         run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype}).status
@@ -1217,7 +1207,6 @@ def test_the_log_drops_rows_rather_than_queue_without_end(
         site=tmp_path,
         api_url="http://127.0.0.1:9",
         tts_url="http://127.0.0.1:9",
-        stt_url="http://127.0.0.1:9",
         token_file=tmp_path / "none",
         trusted_proxy="127.0.0.2",
     )
@@ -1361,7 +1350,7 @@ def test_a_sound_to_name_is_named_by_the_tagger_never_the_brain(run: _Running) -
     assert _ear(run, _clip_part(clip), stream=True) == "a noise that might be bark or dog"
     tag = [s for s in _Fake.seen if s["path"] == "/tag"][-1]
     assert tag["body"] == clip and tag["ctype"] == "audio/wav"
-    # A person talking is handed back to whisper by the page's own SPEECH: rescue.
+    # A person talking is handed back to speech-to-text by the page's own SPEECH: rescue.
     _Fake.tag_reply = _tagged(("Inside", 0.7), ("Speech", 0.62), ("Music", 0.2))
     assert _ear(run, _clip_part(clip)) == "SPEECH: someone is talking"
     assert _brain_calls() == before
@@ -1431,7 +1420,7 @@ def test_the_ear_names_the_clearest_sounds_in_plain_words(gb: types.ModuleType) 
 
 def test_a_sound_behind_words_rides_the_transcript(run: _Running) -> None:
     """Owner, 2026-11-13: "if I whistle or a dog is barking or a piano is playing". The clip
-    is tagged alongside whisper and anything clear besides his voice comes back as gb_sounds."""
+    is tagged alongside the words and anything clear besides his voice comes back as gb_sounds."""
     clip = _wav(2.0)
     _Fake.stt_reply = json.dumps({"text": "play it again"}).encode()
     _Fake.tag_reply = _tagged(
@@ -1474,8 +1463,8 @@ def test_a_failed_transcription_does_not_wait_on_the_tagger(
     run: _Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """With no words there is nothing for a sound to ride, so a slow tagger must not hold
-    whisper's failure back."""
-    run.app.config.stt_url = "http://127.0.0.1:9/v1"
+    the transcription's failure back."""
+    run.app.config.tts_url = "http://127.0.0.1:9"
 
     def slow(clip: bytes) -> None:
         time.sleep(3)
@@ -1508,7 +1497,7 @@ def _multipart(fields: dict[str, str], audio: bytes) -> tuple[bytes, str]:
 
 
 @pytest.mark.parametrize("target", ["groq-audio", "deepinfra-audio"])
-def test_stt_rewrites_the_upload_for_whisper(
+def test_stt_rewrites_the_upload_for_parakeet(
     run: _Running, gb: types.ModuleType, target: str
 ) -> None:
     _Fake.stt_reply = json.dumps(
@@ -1521,6 +1510,7 @@ def test_stt_rewrites_the_upload_for_whisper(
             "response_format": "verbose_json",
             "temperature": "0",
             "language": "en",
+            "prompt": "names: Quorra",
         },
         audio,
     )
@@ -1528,17 +1518,17 @@ def test_stt_rewrites_the_upload_for_whisper(
     assert resp.status == 200
     got = json.loads(resp.read())
     assert got["text"] == "hello" and got["language"] == "en"
+    # Parakeet gives no no_speech_prob; a missing one reads as speech.
     assert got["segments"][0]["no_speech_prob"] == 0.0
     assert got["segments"][0]["avg_logprob"] == 0.0
     call = [s for s in _Fake.seen if s["path"] == "/v1/audio/transcriptions"][-1]
     parts = {p.name: p for p in gb.parse_multipart(call["body"], call["ctype"])}
-    assert parts["model"].data == b"whisper"
+    # Only what Parakeet reads: whisper's language, prompt, temperature and window are gone.
+    assert set(parts) == {"model", "response_format", "file"}
+    assert parts["model"].data == b"parakeet"
     assert parts["response_format"].data == b"verbose_json"
-    assert parts["language"].data == b"en"
     assert parts["file"].data == audio
     assert parts["file"].filename == "speech.webm"
-    # A webm states no length, so whisper keeps its full window, said out loud (0).
-    assert parts["audio_ctx"].data == b"0"
 
 
 def _wav(seconds: float, rate: int = 16000) -> bytes:
@@ -1558,21 +1548,8 @@ def _wav(seconds: float, rate: int = 16000) -> bytes:
     )
 
 
-def test_a_short_wav_buys_whisper_a_window_its_own_size(
-    run: _Running, gb: types.ModuleType
-) -> None:
-    """Whisper pads every clip to 30 s; a WAV states its length, so the encoder window is
-    sized to it, as the room panels' is."""
-    _Fake.stt_reply = json.dumps({"text": "hi"}).encode()
-    body, ctype = _multipart({"model": "whisper-large-v3-turbo"}, _wav(3.0))
-    resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
-    assert resp.status == 200
-    call = [s for s in _Fake.seen if s["path"] == "/v1/audio/transcriptions"][-1]
-    parts = {p.name: p for p in gb.parse_multipart(call["body"], call["ctype"])}
-    assert parts["audio_ctx"].data == b"225"
-    assert gb.audio_window(_wav(1.0)) == 160  # the floor
-    assert gb.audio_window(_wav(29.0)) == 1500  # the full window, never more
-    assert gb.audio_window(_wav(31.0)) is None
+def test_wav_seconds_reads_the_header(gb: types.ModuleType) -> None:
+    assert gb.wav_seconds(_wav(3.0)) == 3.0
     assert gb.wav_seconds(b"RIFF\0\0\0\0WAVEjunk") is None
     # A streamed WAV's placeholder size reads as the bytes actually present.
     streamed = bytearray(_wav(2.0))
@@ -1580,12 +1557,12 @@ def test_a_short_wav_buys_whisper_a_window_its_own_size(
     assert gb.wav_seconds(bytes(streamed)) == 2.0
 
 
-def test_stt_without_audio_or_with_whisper_down(run: _Running) -> None:
+def test_stt_without_audio_or_with_the_speech_service_down(run: _Running) -> None:
     body, ctype = _multipart({"model": "x"}, b"")
     resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
     assert resp.status == 400
     resp.read()
-    run.app.config.stt_url = "http://127.0.0.1:9/v1"
+    run.app.config.tts_url = "http://127.0.0.1:9"
     body, ctype = _multipart({}, b"audio")
     resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
     assert resp.status == 503  # never 429, which upstream reads as a spent allowance
@@ -1593,81 +1570,34 @@ def test_stt_without_audio_or_with_whisper_down(run: _Running) -> None:
     assert json.loads(resp.read()) == {"error": "the box's speech service isn't running"}
 
 
-def _heard(run: _Running, fields: dict[str, str]) -> tuple[dict[str, Any], list[str]]:
-    """One clip through the shim: its answer, and which engines were asked, in order."""
-    before = len(_Fake.seen)
-    body, ctype = _multipart(fields, _wav(1.0))
-    resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
-    asked = [
-        "parakeet" if b"\r\nparakeet\r\n" in s["body"] else "whisper"
-        for s in _Fake.seen[before:]
-        if s["path"] == "/v1/audio/transcriptions"
-    ]
-    return json.loads(resp.read()), asked
+def test_every_clip_goes_to_parakeet_whatever_its_language(run: _Running) -> None:
+    """Parakeet is the box's only engine: a phone set to another language (which names it, or
+    names none) is heard as English, and its call-log row says which it named."""
+    _Fake.stt_reply = b'{"text":"heard"}'
+    for i, (fields, named) in enumerate(
+        (({"language": "en"}, "en"), ({"language": "es"}, "es"), ({}, ""))
+    ):
+        before = len(_Fake.seen)
+        body, ctype = _multipart(fields, _wav(1.0))
+        resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
+        assert json.loads(resp.read())["text"] == "heard"
+        asked = [s for s in _Fake.seen[before:] if s["path"] == "/v1/audio/transcriptions"]
+        assert len(asked) == 1 and b"\r\nparakeet\r\n" in asked[0]["body"]
+        assert _logged("stt", i + 1)[i]["detail"]["language"] == named
 
 
-def test_stt_follows_the_owners_engine_choice(run: _Running) -> None:
-    _Fake.stt_engine = (200, b'{"engine":"parakeet"}')
-    _Fake.parakeet_reply = (200, b'{"text":"from parakeet"}')
-    _Fake.stt_reply = b'{"text":"from whisper"}'
-    got, asked = _heard(run, {"language": "en", "prompt": "names: Quorra"})
-    assert got["text"] == "from parakeet" and asked == ["parakeet"]
-    assert _logged("stt")[-1]["model"] == "parakeet"
-    # The choice is kept rather than read for every clip.
-    assert _heard(run, {"language": "en"})[1] == ["parakeet"]
-    assert len([s for s in _Fake.seen if s["path"] == "/internal/growbot/stt-engine"]) == 1
-    # Parakeet is English only, and the page names no language on a phone set to another one.
-    for fields in ({"language": "es"}, {}):
-        got, asked = _heard(run, fields)
-        assert got["text"] == "from whisper" and asked == ["whisper"]
-
-
-def test_a_clip_parakeet_fails_goes_to_whisper(run: _Running) -> None:
-    _Fake.stt_engine = (200, b'{"engine":"parakeet"}')
-    _Fake.parakeet_reply = (503, b"stt unavailable")
-    _Fake.stt_reply = b'{"text":"from whisper"}'
-    got, asked = _heard(run, {"language": "en"})
-    assert got["text"] == "from whisper" and asked == ["parakeet", "whisper"]
-    row = _logged("stt")[-1]
-    assert row["ok"] and row["model"] == "whisper"
-    assert row["detail"]["parakeet_failed"] == "the box's speech model failed (HTTP 503)"
-
-
-def test_a_stalled_parakeet_comes_out_of_whispers_time(
-    run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The page hangs up at 65 s, so the two engines together must answer inside 60."""
-    _Fake.stt_engine = (200, b'{"engine":"parakeet"}')
-    real, limits = gb.http_call, []
-
-    def call(url: str, data: Any = None, headers: Any = None, method: Any = None, timeout=10.0):
-        if not url.endswith("/audio/transcriptions"):
-            return real(url, data, headers, method, timeout)
-        limits.append(timeout)
-        if len(limits) == 1:
-            time.sleep(0.3)
-            return gb.Upstream(503, b"", "", "timeout")
-        return gb.Upstream(200, b'{"text":"from whisper"}', "application/json")
-
-    monkeypatch.setattr(gb, "http_call", call)
+def test_a_parakeet_failure_is_the_creatures_503(run: _Running) -> None:
+    """There is no second engine to ask, so a failed clip says why, once."""
+    _Fake.stt_status = 503
+    _Fake.stt_reply = b"stt unavailable"
     body, ctype = _multipart({"language": "en"}, _wav(1.0))
     resp = run.request("POST", "/api/llm?target=groq-audio", body, {"Content-Type": ctype})
-    assert json.loads(resp.read())["text"] == "from whisper"
-    assert limits[0] == gb.PARAKEET_TIMEOUT_S and limits[1] <= gb.STT_TIMEOUT_S - 0.3
-    assert _logged("stt")[-1]["detail"]["parakeet_failed"].endswith("took over 8 s")
-
-
-def test_an_unreadable_engine_choice_keeps_the_last_one(
-    run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    app = run.app
-    assert app.stt_engine() == "whisper"
-    monkeypatch.setattr(gb, "STT_ENGINE_CACHE_S", 0.0)
-    for reply in ((500, b"{}"), (200, b"[]"), (200, b'{"engine":"other"}')):
-        _Fake.stt_engine = reply
-        assert app.stt_engine() == "whisper"
-    _Fake.stt_engine = (200, b'{"engine":"parakeet"}')
-    assert app.stt_engine() == "parakeet"
+    assert resp.status == 503
+    assert json.loads(resp.read()) == {"error": "the box's speech model failed (HTTP 503)"}
+    asked = [s for s in _Fake.seen if s["path"] == "/v1/audio/transcriptions"]
+    assert len(asked) == 1
+    (row,) = _logged("stt")
+    assert not row["ok"] and row["model"] == "parakeet"
 
 
 def test_stt_failures_say_which(gb: types.ModuleType) -> None:
@@ -2415,7 +2345,8 @@ def test_the_compose_service_runs_the_bind_mounted_server() -> None:
     assert env["GROWBOT_SITE"] == "/app/site"
     assert env["GROWBOT_TOKEN_FILE"] == "/run/jbrain-growbot/growbot.token"
     assert env["GROWBOT_API_URL"] == "http://api:8000"
-    assert env["GROWBOT_STT_URL"] == "http://tts-stt:8080/v1"
+    assert env["GROWBOT_TTS_URL"] == "http://tts-stt:8801"
+    assert "GROWBOT_STT_URL" not in env  # Parakeet answers on the TTS server's port
     assert svc["build"]["dockerfile"] == "deploy/Dockerfile.growbot"
     dockerfile = (_DEPLOY / "Dockerfile.growbot").read_text()
     assert "FROM python:3.12-slim" in dockerfile

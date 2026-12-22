@@ -153,15 +153,6 @@ services:
       # empty falls back to the built-in default list (env_ignore_empty). A solver miss still
       # falls back to the normal path, so a byparr outage degrades rather than hard-fails.
       JBRAIN_SOLVER_FIRST_DOMAINS: ${SOLVER_FIRST_DOMAINS:-}
-      # On-box speech-to-text — served by the always-on `tts-stt` service (below), but the
-      # STT MODEL is a heavy opt-in download, so transcribe stays OFF (empty URL) until
-      # `jbrain enable-whisper` provisions the model and sets WHISPER_URL in .env
-      # (http://tts-stt:8080/v1). Empty here = audio attachments aren't transcribed and
-      # jerv's transcribe tool is hidden — never advertising an STT port that isn't loaded.
-      # Read-aloud (piper TTS) needs none of this; it works from the default tts-stt service.
-      JBRAIN_WHISPER_URL: ${WHISPER_URL:-}
-      JBRAIN_WHISPER_ENABLED: ${WHISPER_ENABLED:-false}
-      JBRAIN_WHISPER_MODEL: ${WHISPER_MODEL:-whisper}
       # Code mode (docs/archive/JCODE_PLAN.md) — OFF unless the operator opts in via
       # scripts/jcode-setup.sh. When enabled, points the api at the internal jcode
       # control server (Wave J2 proxies it to the owner); the shared token authenticates
@@ -498,7 +489,7 @@ services:
     networks: [internal]
 
   # The GrowBot desk robot's brain (growbot/, docs/plans/GROWBOT_PLAN.md): the creature's web
-  # app, its /api shim (the api's model lane, tts-stt's Kokoro and whisper) and the robot
+  # app, its /api shim (the api's model lane, tts-stt's Kokoro and Parakeet) and the robot
   # relay. Default-on, since a profile would need a `.env` edit (CLAUDE.md #10). Like the wall,
   # stdlib-only and bind-mounted read-only, so Ops -> Update ships a new page with no rebuild.
   # No published TCP port: it is reached only through Caddy's LAN site on :8444, which strips
@@ -516,7 +507,6 @@ services:
       GROWBOT_SITE: /app/site
       GROWBOT_API_URL: http://api:8000
       GROWBOT_TTS_URL: http://tts-stt:8801
-      GROWBOT_STT_URL: http://tts-stt:8080/v1
       GROWBOT_TOKEN_FILE: /run/jbrain-growbot/growbot.token
       GROWBOT_NTP_PORT: "8123"
       # The PWA's public name: the only page the away creature lets frame it (growbot/README.md).
@@ -817,21 +807,12 @@ services:
       - ./local-models:/models:ro
     networks: [gufo_probe]
 
-  # tts-stt — the box's speech I/O in one always-on container: whisper.cpp speech-to-text
-  # (llama-swap on :8080, the api reaches it at http://tts-stt:8080) AND warm Kokoro
-  # text-to-speech (tts_server.py on :8801, reached by the api's read-aloud proxy and the
-  # wall's /tts forward). DEFAULT-ON (no profile) — read-aloud must not depend on enabling
-  # STT. Built on the official llama-swap unified image (llama-swap + ffmpeg, Vulkan) with
-  # whisper.cpp's server + Python/Kokoro + the baked Kokoro weights layered on
-  # (deploy/Dockerfile.tts-stt). /dev/dri + the GIDs give whisper the iGPU; Kokoro is CPU.
-  # The CONTAINER is default-on (TTS always available); STT's GGML model is a heavy opt-in
-  # download provisioned by `jbrain enable-whisper` (scripts/whisper-setup.sh), which also
-  # sets WHISPER_URL so the api starts using it. Until then the entrypoint runs TTS only
-  # (no whisper config -> no llama-swap), so a stock box serves read-aloud, not a dead STT
-  # port. Internal only — neither port is published.
-  # Parakeet (docs/plans/PARAKEET_STT_PLAN.md) is the default STT: an English CPU model baked
-  # into the image (~650 MB) and served by tts_server.py on :8801 at /v1/audio/transcriptions;
-  # Settings → Speech-to-text picks it or whisper, and whisper is the per-call fallback.
+  # tts-stt — the box's speech I/O in one always-on container, all on the CPU: warm Kokoro
+  # text-to-speech, Parakeet speech-to-text (docs/plans/PARAKEET_STT_PLAN.md) and the CED sound
+  # tagger, every one served by tts_server.py on :8801. The api reaches read-aloud and
+  # transcription there (its STT URL is BRAIN_TTS_URL + /v1), and the wall forwards /tts to it.
+  # DEFAULT-ON (no profile); the weights are baked into the image (deploy/Dockerfile.tts-stt).
+  # Internal only — the port is not published.
   tts-stt:
     logging: *logbound
     image: jbrain2-tts-stt:local
@@ -839,29 +820,17 @@ services:
       context: ./src
       dockerfile: deploy/Dockerfile.tts-stt
       args:
-        # The base providing llama-swap + ffmpeg; whisper.cpp + Kokoro are layered on top.
-        WHISPER_BASE: ${WHISPER_IMAGE:-ghcr.io/mostlygeek/llama-swap:vulkan}
+        # The base providing ffmpeg and the distro; Kokoro and Parakeet are layered on top.
+        TTS_STT_BASE: ${TTS_STT_IMAGE:-ghcr.io/mostlygeek/llama-swap:vulkan}
     restart: unless-stopped
     environment:
       # Kokoro (TTS) — weights baked at /opt/kokoro; the warm server holds the model resident.
       BRAIN_TTS_PORT: "8801"
-    # The launcher starts the Kokoro TTS server (background, :8801) then execs llama-swap
-    # (foreground, :8080). Overrides the image's hardcoded `-config /app/config.yaml`
-    # entrypoint (which would load a bundled sample and crash-loop). --watch-config on
-    # llama-swap hot-reloads a model swap. Blank CMD so Docker can't re-append the default.
+    # The launcher picks the Python that has Kokoro's best G2P and execs tts_server.py. It
+    # overrides the base image's llama-swap entrypoint; blank CMD so Docker can't re-append it.
     entrypoint: ["/bin/sh", "/tts/entrypoint.sh"]
     command: []
-    devices:
-      - /dev/dri:/dev/dri
-    security_opt:
-      - seccomp=unconfined
-    # Join the HOST's video/render GIDs to open /dev/dri/renderD128 — the setup
-    # script writes the numeric host GIDs (shared with the local-llm gateway).
-    group_add:
-      - "${VIDEO_GID:-video}"
-      - "${RENDER_GID:-render}"
     volumes:
-      - ./whisper-models:/models:ro
       - ./src/deploy/tts-stt:/tts:ro
     networks: [internal, growbot_lane]
 

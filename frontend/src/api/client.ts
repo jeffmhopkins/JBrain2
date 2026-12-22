@@ -1732,9 +1732,6 @@ export interface AppSettings {
   // Kokoro, falls back to the device's native voice when the box is unreachable) or
   // "native" (always the browser's own Web Speech voice).
   brain_read_aloud_engine: "piper" | "native";
-  // Which on-box engine transcribes speech: "parakeet" (NVIDIA Parakeet on the CPU, English,
-  // the default) or "whisper" (whisper.cpp). A Parakeet failure falls back to whisper per call.
-  stt_engine?: "parakeet" | "whisper";
   // Read-aloud voice effects (applied to the PWA read-aloud AND the wall display). speed is
   // Kokoro's native rate (0.5–2.0×); pitch (semitones, ±12) + chorus + robot are post-render
   // ffmpeg effects on the box (a native-voice read maps speed/pitch onto the Web Speech utterance).

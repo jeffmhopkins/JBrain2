@@ -837,10 +837,6 @@ class FakeSettingsStore:
         raw = self.values.get("brain_read_aloud_engine", "piper")
         return raw if raw in ("piper", "native") else "piper"
 
-    async def stt_engine(self, ctx: object) -> str:
-        raw = self.values.get("stt_engine", "parakeet")
-        return raw if raw in ("parakeet", "whisper") else "parakeet"
-
     async def brain_answer_speed(self, ctx: object) -> float:
         try:
             val = float(self.values.get("brain_answer_speed", 1.0))  # type: ignore[arg-type]

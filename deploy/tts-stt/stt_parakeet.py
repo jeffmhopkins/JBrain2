@@ -1,16 +1,15 @@
 """Parakeet speech-to-text: NVIDIA's Parakeet TDT 0.6B v2 (CC-BY-4.0), English, on the CPU.
 
-The box's other STT engine beside whisper.cpp (docs/plans/PARAKEET_STT_PLAN.md). Whisper's
-encoder always chews a fixed 30 s window, so a four-second room utterance cost ~10 s on this
-CPU (ROOM_ENDPOINT_PLAN.md §10.4ca). Parakeet's FastConformer encoder costs in proportion to
-the audio, and it scores better than whisper large-v3 on the Open ASR leaderboard. It runs on
-the CPU on purpose: the iGPU belongs to the LLM engines, and one more GPU process is the
-co-residence risk the Gufo/ComfyUI hang made concrete.
+The box's only speech-to-text engine (docs/plans/PARAKEET_STT_PLAN.md). It replaced whisper.cpp,
+whose encoder always chewed a fixed 30 s window, so a four-second room utterance cost ~10 s on
+this CPU (ROOM_ENDPOINT_PLAN.md §10.4ca). Parakeet's FastConformer encoder costs in proportion
+to the audio. It runs on the CPU on purpose: the iGPU belongs to the LLM engines, and one more
+GPU process is the co-residence risk the Gufo/ComfyUI hang made concrete.
 
-It answers in whisper-server's verbose_json shape so the api's one parser
-(`jbrain.transcribe.parse_transcript`) reads both engines: per-word start/end from the TDT
-frame each token was emitted on and its duration head, and per-word probability from the
-joint network's softmax for the chosen token.
+It answers in the OpenAI verbose_json shape the api's parser
+(`jbrain.transcribe.parse_transcript`) reads: per-word start/end from the TDT frame each token
+was emitted on and its duration head, and per-word probability from the joint network's
+softmax for the chosen token.
 
 Weights are the ONNX export at `istupakov/parakeet-tdt-0.6b-v2-onnx` (int8 encoder + decoder,
 the NeMo 128-bin mel preprocessor as its own graph), baked into the image at /opt/parakeet,
@@ -25,6 +24,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -50,20 +50,25 @@ MAX_SYMBOLS_PER_STEP = 10
 CHUNK_S = 120
 SEEK_S = 10
 QUIET_WINDOW_S = 0.1
-# Matches the api's `whisper_max_bytes` with headroom for the multipart envelope.
+# Matches the api's `stt_max_bytes` with headroom for the multipart envelope.
 MAX_UPLOAD_BYTES = 110 * 1024 * 1024
 DECODE_TIMEOUT_S = 300
-# Longer recordings go to whisper (the route answers 503). It bounds both the decoded audio
-# held in RAM (float32 at 16 kHz is ~3.8 MB a minute) and how long one job holds the model.
-MAX_AUDIO_S = int(os.environ.get("BRAIN_STT_MAX_AUDIO_S", str(30 * 60)))
-# A clip that finds another being transcribed waits this long, then answers busy so the api
-# falls back to whisper at once instead of spending its whole timeout queued here.
-BUSY_WAIT_S = float(os.environ.get("BRAIN_STT_BUSY_WAIT_S", "2"))
+# Three hours, which a 100 MB lossy recording can hold. It bounds the decoded audio held in RAM,
+# kept as int16 at 16 kHz (~1.9 MB a minute, so ~350 MB at the limit), and how long one job
+# holds the model between chunks. Longer audio answers 503: there is no other engine to ask.
+MAX_AUDIO_S = int(os.environ.get("BRAIN_STT_MAX_AUDIO_S", str(3 * 60 * 60)))
+# How long a clip waits for the model, at each chunk. Long, because nothing else can hear it;
+# the api's own timeout is longer still. A short clip that arrives during a long recording
+# does not wait for the whole recording: `_lock` is fair and released between chunks, so it
+# runs at the next chunk boundary (one chunk is ~10 s of CPU).
+WAIT_S = float(os.environ.get("BRAIN_STT_WAIT_S", "900"))
+# Decodes that may run at once. Each holds its decoded audio in RAM until the clip is done.
+MAX_DECODES = 2
 # A remainder shorter than this joins the chunk before it: a sliver of trailing noise decoded
 # on its own comes back as an invented word ("Uh", "Yeah.").
 MIN_TAIL_S = 5
 THREADS = max(1, int(os.environ.get("BRAIN_STT_THREADS", "8")))
-# ~0.7 GB resident while loaded. Unloaded when idle, like whisper's llama-swap ttl, so a box
+# ~0.7 GB resident while loaded. Unloaded when idle, so a box
 # that transcribes once a day does not hold it all day.
 IDLE_UNLOAD_S = float(os.environ.get("BRAIN_STT_IDLE_UNLOAD_S", "600"))
 
@@ -84,7 +89,7 @@ def read_vocab(path: Path) -> list[str]:
 
 
 def decode_audio(raw: bytes) -> Any:
-    """Any container ffmpeg reads, as mono float32 samples at 16 kHz, at most MAX_AUDIO_S + 1 s
+    """Any container ffmpeg reads, as mono int16 samples at 16 kHz, at most MAX_AUDIO_S + 1 s
     of it; None when it reads nothing or fails. The upload goes through a temp file because a
     pipe cannot seek, and an MP4/M4A written with its index at the end (common for phone
     recordings) does not decode from one."""
@@ -106,14 +111,15 @@ def decode_audio(raw: bytes) -> Any:
             print(f"[stt] ffmpeg failed: {exc}", file=sys.stderr)
             return None
     if proc.returncode != 0:
-        # A half-decoded stream would be transcribed truncated with no error; whisper gets it.
+        # A half-decoded stream would be transcribed truncated with no error, so it is a 503.
         err = proc.stderr.decode("utf-8", "replace").strip()[-200:]
         print(f"[stt] ffmpeg exited {proc.returncode}: {err}", file=sys.stderr)
         return None
     pcm = proc.stdout[: len(proc.stdout) - len(proc.stdout) % 2]
     if not pcm:
         return None
-    return np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
+    # int16, half the RAM of float32 for a long recording; `Parakeet.chunk` scales each chunk.
+    return np.frombuffer(pcm, dtype="<i2")
 
 
 def chunk_bounds(samples: Any, rate: int = RATE) -> list[tuple[int, int]]:
@@ -185,7 +191,7 @@ def greedy_tdt(
 def words_from_tokens(
     vocab: list[str], tokens: list[tuple[int, int, int, float]], offset_s: float
 ) -> list[dict[str, Any]]:
-    """SentencePiece pieces → whisper-shaped words. A piece starting with "▁" begins a word;
+    """SentencePiece pieces → OpenAI-shaped words. A piece starting with "▁" begins a word;
     the rest (including punctuation) attach to it. Each word's text keeps a leading space,
     which is how `parse_transcript` tells word starts from continuations."""
     words: list[dict[str, Any]] = []
@@ -217,7 +223,7 @@ def words_from_tokens(
 
 
 def verbose_json(segments: list[list[dict[str, Any]]], bounds: list[tuple[int, int]]) -> dict:
-    """The whisper-server/OpenAI verbose_json body: one segment per chunk."""
+    """The OpenAI verbose_json body: one segment per chunk."""
     import math
 
     segs = []
@@ -286,7 +292,10 @@ class Parakeet:
     def chunk(self, samples: Any, offset_s: float) -> list[dict[str, Any]]:
         import numpy as np
 
-        wave = np.asarray(samples, dtype=np.float32)[None, :]
+        wave = np.asarray(samples, dtype=np.float32)
+        if np.asarray(samples).dtype == np.int16:
+            wave = wave / 32768.0
+        wave = wave[None, :]
         features, feature_lens = self.preprocessor.run(
             ["features", "features_lens"],
             {"waveforms": wave, "waveforms_lens": np.array([wave.shape[1]], dtype=np.int64)},
@@ -299,20 +308,58 @@ class Parakeet:
         return words_from_tokens(self.vocab, tokens, offset_s)
 
 
+class FairLock:
+    """A lock handed to its waiters in arrival order. `threading.Lock` is not: a long recording
+    that releases it between chunks and asks again at once usually wins it back, so a room
+    utterance queued behind a two-hour voice note would wait for all of it."""
+
+    def __init__(self) -> None:
+        self._mutex = threading.Lock()
+        self._waiters: deque[threading.Event] = deque()
+        self._held = False
+
+    def acquire(self, timeout: float) -> bool:
+        with self._mutex:
+            if not self._held and not self._waiters:
+                self._held = True
+                return True
+            turn = threading.Event()
+            self._waiters.append(turn)
+        if turn.wait(timeout):
+            return True
+        with self._mutex:
+            if turn.is_set():  # handed over just as the wait ran out
+                return True
+            self._waiters.remove(turn)
+            return False
+
+    def release(self) -> None:
+        with self._mutex:
+            if self._waiters:
+                self._waiters.popleft().set()  # stays held, now by the next waiter
+            else:
+                self._held = False
+
+
 _model: list[Parakeet | None] = []
-_lock = threading.Lock()
+_lock = FairLock()
+_decodes = threading.BoundedSemaphore(MAX_DECODES)
 _last_used = [0.0]
 _reaper_started = [False]
 
 
 def reap_if_idle(now: float) -> bool:
     """Drop the model (or a remembered failed load) once idle past IDLE_UNLOAD_S."""
-    with _lock:
+    if not _lock.acquire(timeout=0):
+        return False
+    try:
         if _model and now - _last_used[0] > IDLE_UNLOAD_S:
             if _model[0] is not None:
                 print("[stt] parakeet unloaded after idle", file=sys.stderr)
             _model.clear()
             return True
+    finally:
+        _lock.release()
     return False
 
 
@@ -344,30 +391,38 @@ def _get_model() -> Parakeet | None:
 
 
 def transcribe(raw: bytes, debug: bool = False) -> dict | None:
-    """The upload as verbose_json, or None when the model is not baked, will not load, is busy
-    with another clip past BUSY_WAIT_S, the audio is longer than MAX_AUDIO_S, or it does not
-    decode. Each None is a 503 the api answers by asking whisper. One clip at a time, decode
-    included, so concurrent long uploads cannot stack their decoded audio in RAM."""
-    if not _lock.acquire(timeout=BUSY_WAIT_S):
-        print("[stt] busy with another clip; the api will use whisper", file=sys.stderr)
+    """The upload as verbose_json, or None when the model is not baked or will not load, the
+    model stays busy past WAIT_S, the audio is longer than MAX_AUDIO_S, or it does not decode.
+    Each None is a 503. The model runs one chunk at a time, taken in arrival order, so a short
+    clip slips in between a long recording's chunks."""
+    if not _decodes.acquire(timeout=WAIT_S):
+        print("[stt] too many uploads decoding", file=sys.stderr)
         return None
     try:
         samples = decode_audio(raw)
         if samples is None or len(samples) == 0:
             return None
         if len(samples) > MAX_AUDIO_S * RATE:
-            print(f"[stt] longer than {MAX_AUDIO_S} s; the api will use whisper", file=sys.stderr)
+            print(f"[stt] longer than {MAX_AUDIO_S} s", file=sys.stderr)
             return None
-        model = _get_model()
-        if model is None:
-            return None
-        _last_used[0] = time.monotonic()
         started = time.monotonic()
         bounds = chunk_bounds(samples)
-        segments = [model.chunk(samples[s:e], s / RATE) for s, e in bounds]
-        _last_used[0] = time.monotonic()
+        segments = []
+        for s, e in bounds:
+            if not _lock.acquire(timeout=WAIT_S):
+                print("[stt] busy past the wait", file=sys.stderr)
+                return None
+            try:
+                model = _get_model()
+                if model is None:
+                    return None
+                _last_used[0] = time.monotonic()
+                segments.append(model.chunk(samples[s:e], s / RATE))
+                _last_used[0] = time.monotonic()
+            finally:
+                _lock.release()
     finally:
-        _lock.release()
+        _decodes.release()
     body = verbose_json(segments, bounds)
     if debug:
         took = round((time.monotonic() - started) * 1000)

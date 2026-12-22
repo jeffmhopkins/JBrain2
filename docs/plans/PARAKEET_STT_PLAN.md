@@ -1,6 +1,11 @@
-# Parakeet speech-to-text: a fast English engine beside whisper, switched in Settings
+# Parakeet speech-to-text: the box's only engine (whisper retired)
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** P1✅ P2◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** P1✅ P2✅ R1✅ R2◻️
+
+**2026-12-22, whisper retired.** The owner: "have we retired whisper yet? I think that we can.
+Parakeet has proved itself." Asked what that would cost, they chose English-only transcription
+everywhere over keeping whisper as a fallback or moving to the multilingual Parakeet v3. §4 is
+that retirement; §1-§3 are the history of running the two side by side.
 
 The owner asked on 2026-12-18 whether whisper should move onto Gufo, then whether a native
 speech-to-text model existed that was comparable and fit our needs. The research reply
@@ -92,9 +97,10 @@ leaves it out only on a phone set to another language. To check on the box: the 
 guards were tuned on whisper's `avg_logprob` (-0.8 and -1.5), and Parakeet gives no
 `no_speech_prob`, so a cough that decodes to "Yeah." could count as a turn.
 
-### P2 — measured on the box ◻️
+### P2 — measured on the box ✅ (by use)
 
-After Ops → Update rebuilds `tts-stt`:
+Closed by the owner's judgment rather than the checklist below: Parakeet served the box as the
+default from P1 until 2026-12-22 and "proved itself". The planned measurements were:
 
 - `GET /tts/health` (through the debug console) shows `stt_available: true`.
 - Time a room-panel turn's STT on Parakeet against the 9.5-10.7 s whisper figure from §10.4ca,
@@ -104,3 +110,40 @@ After Ops → Update rebuilds `tts-stt`:
   calibration such as the token's log-probability margin may be needed).
 - Then this plan archives, with any follow-ups (for example dropping whisper's 1.6 GB file if
   it is never chosen) carried to `ROADMAP.md`.
+
+## 4. Retiring whisper
+
+| What whisper still did | What happens now |
+|---|---|
+| A clip whose caller named a non-English language (a song's lyrics, a GrowBot phone set to another language) | Parakeet hears it as English. The lyric check refuses a non-English song outright ("only hears English lyrics") rather than marking every line changed; the GrowBot's call log keeps the language the page named. |
+| A clip that found Parakeet busy (2 s wait, then whisper) | It queues. The model lock is fair (`FairLock` in `stt_parakeet.py`) and released between 120 s chunks, so a room-panel utterance behind a long voice note waits one chunk (about 10 s of CPU), not the whole note. A clip waits at most 15 minutes a chunk (`BRAIN_STT_WAIT_S`), and the api's timeout went to 30 minutes (`stt_timeout`). |
+| Audio over 30 minutes | Parakeet takes up to 3 hours (`BRAIN_STT_MAX_AUDIO_S`), holding the decoded audio as int16 (~350 MB at the cap). At most two uploads decode at once. |
+| Any Parakeet error | The caller's error, as any other service failure. The image bake stays non-fatal so a failed weight fetch cannot also cost read-aloud; the build log says the box has no speech-to-text until the next build. |
+| Language detection | Every transcript answers `en`. |
+
+### R1 — Parakeet only ✅
+
+- api and worker: `jbrain.transcribe.SttClient` posts to Parakeet only; `SttRoute`, the engine
+  setting (`stt_engine`, its Settings card and the GrowBot's `/internal/growbot/stt-engine`) and
+  the per-call fallback are gone. The URL is derived, `Settings.stt_url` = `brain_tts_url` + `/v1`,
+  so the "every caller gates on `whisper_url`" gap from P1 closed with it: a box with read-aloud
+  has transcription. `whisper_*` config became `stt_timeout` and `stt_max_bytes`; the
+  `audio_ctx` window sizing in the room panel, jPanel and dictation went with whisper.
+- GrowBot sidecar: every clip goes to Parakeet on `GROWBOT_TTS_URL`; `GROWBOT_STT_URL`, the
+  whisper request rewrite and its `audio_ctx` sizing are gone.
+- tts-stt: no whisper.cpp build stage, no llama-swap launch, no `whisper-models` mount, no GPU
+  device or groups. The base image stays for its ffmpeg and distro (the Kokoro pins depend on
+  its Python 3.14); the build arg is `TTS_STT_BASE`.
+- Host: `scripts/whisper-setup.sh`, `deploy/whisper-config.sh` and `jbrain enable-whisper` are
+  deleted. Every update removes `whisper-models/` (~1.6 GB) and the `WHISPER_*` lines in `.env`,
+  so the owner's box is cleaned by Ops → Update with no terminal.
+
+### R2 — the leftovers ◻️
+
+- Delete the gateway-unload plumbing the transcription paths still carry (a `gateway` and
+  `model` passed through `transcribe_audio`, the video, stream and inline-video pipelines, the
+  transcribe tool and `whisper_hear`, all now always `None`), and rename what still says
+  whisper in code and comments (`SOURCE_WHISPER`, the SDR and stream comments) where the stored
+  value allows it.
+- Drop the update's whisper cleanup block once the owner's box has run one update past R1.
+- Then this plan archives.
