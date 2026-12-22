@@ -178,7 +178,7 @@ export function ArtifactLabelBar({
                 aria-pressed={label?.kept === true}
                 onClick={() => onChange({ kept: !label?.kept })}
               >
-                📌 {label?.kept ? "Kept" : "Keep"}
+                <span aria-hidden="true">📌</span> {label?.kept ? "Kept" : "Keep"}
               </button>
             )}
             <button

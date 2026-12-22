@@ -219,10 +219,11 @@ function emptyLabel(key: string): ArtifactLabel {
   return { key, name: "", note: "", role: "", source_for: "", kept: false };
 }
 
-/** Whether the box can keep this past its chat: a narration plays from its chat's manifest,
- * which goes with the chat (`kept_artifacts.can_keep`). */
+/** Whether the box can keep this past its chat (`kept_artifacts.can_keep`): a narration plays
+ * from its chat's manifest, a plan card reads the chat's plan, and a crop set its source
+ * picture through the chat, and all three go with the chat. */
 export function canKeep(key: string): boolean {
-  return !key.startsWith("narr:");
+  return !["narr:", "plan:", "crops:"].some((p) => key.startsWith(p));
 }
 
 /** A change as the box applies it (`ArtifactLabelRepo.set`), so the shelf shows at once what

@@ -20,6 +20,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.artifact_labels import (
@@ -33,11 +34,12 @@ from jbrain.agent.attachments import AttachmentInfo, TurnAttachmentRepo
 from jbrain.agent.session import AgentSessionRepo
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.models.agent import KeptArtifact
+from jbrain.models.agent import ArtifactLabel, KeptArtifact
 
-#: A recording's lines play from its manifest, which goes with the chat, so a narration can't
-#: be kept until it has a home of its own. The panel offers Keep on the rest.
-UNKEEPABLE_PREFIXES = ("narr:",)
+#: What can't outlive its chat yet, so the panel doesn't offer Keep: a narration plays from the
+#: chat's manifest, a plan card is a live view of the chat's plan row, and a crop set reads its
+#: source picture through the chat. All three go with the chat.
+UNKEEPABLE_PREFIXES = ("narr:", "plan:", "crops:")
 
 
 def can_keep(key: str) -> bool:
@@ -121,63 +123,100 @@ class KeptArtifactRepo:
         self._transcript = transcript
         self._attachments = attachments
 
-    async def kept_count(self, owner_ctx: SessionContext, session_id: str) -> int:
-        resolved = await self._labels.session_context(owner_ctx, session_id)
-        if resolved is None:
-            return 0
-        labels = await self._labels.list(resolved[0], session_id)
-        return sum(1 for lb in labels if lb.kept and can_keep(lb.key))
-
     async def save_from_chat(self, owner_ctx: SessionContext, session_id: str) -> list[str]:
-        """Copy the chat's kept artifacts to the shelf before it is deleted; their new ids.
-        A kept key the chat no longer shows (a dead label) is skipped. Raises if a copy can't
-        be written, so the caller doesn't delete what it couldn't save."""
+        """Copy the chat's kept artifacts to the shelf before it is deleted; the new ids. A kept
+        key the chat no longer shows (a dead label) is skipped, and one already copied (a
+        delete retried) isn't copied again. Raises if a copy can't be written, so the caller
+        doesn't delete what it couldn't save."""
         resolved = await self._labels.session_context(owner_ctx, session_id)
         if resolved is None:
             return []
-        ctx, domain = resolved
-        labels = {lb.key: lb for lb in await self._labels.list(ctx, session_id) if lb.kept}
-        labels = {k: v for k, v in labels.items() if can_keep(k)}
+        ctx, _ = resolved
+        sid = uuid.UUID(session_id)
+        async with scoped_session(self._maker, ctx) as session:
+            tagged = (
+                (
+                    await session.execute(
+                        select(ArtifactLabel).where(
+                            ArtifactLabel.session_id == sid, ArtifactLabel.kept.is_(True)
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        labels = {lb.artifact_key: lb for lb in tagged if can_keep(lb.artifact_key)}
         if not labels:
             return []
         info = await self._sessions.get(owner_ctx, session_id)
         turns = await self._transcript.load(ctx, session_id)
         found = _find(turns, set(labels))
+        # A file the chat's crew handled counts as the chat's; no other chat's does.
+        chats = {session_id}
         missing = set(labels) - set(found)
-        if missing:
-            for member in await load_crew(self._sessions, self._transcript, ctx, session_id):
-                for key, f in _find(member.turns, missing).items():
-                    found.setdefault(key, f)
-        rows: list[KeptArtifact] = []
+        for member in await load_crew(self._sessions, self._transcript, ctx, session_id):
+            chats.add(member.session_id)
+            for key, f in _find(member.turns, missing).items():
+                found.setdefault(key, f)
+        rows: list[dict[str, Any]] = []
         for key, f in found.items():
             lb = labels[key]
-            upload = f.upload
-            if upload is None and key.startswith("att:"):
-                # A file jerv saved from the web: its card names the upload by id.
-                upload = await self._attachments.get(ctx, key[4:])
+            upload = f.upload or await self._file_of(ctx, key, f.view, chats)
+            if key.startswith("att:") and upload is None:
+                continue  # a saved file is nothing without its file, and not another chat's
             rows.append(
-                KeptArtifact(
-                    id=uuid.uuid4(),
-                    domain_code=domain,
-                    artifact_key=key,
-                    kind=f.artifact.kind,
-                    title=f.artifact.title,
-                    name=lb.name,
-                    note=lb.note,
-                    role=lb.role,
-                    chat_id=uuid.UUID(session_id),
-                    chat_title=info.title if info else "",
-                    view=f.view,
-                    sha256=upload.sha256 if upload else None,
-                    filename=upload.filename if upload else "",
-                    media_type=upload.media_type if upload else "",
-                    size_bytes=upload.size_bytes if upload else 0,
-                )
+                {
+                    "id": uuid.uuid4(),
+                    # The thing's own domain, never the chat's as re-scoped since.
+                    "domain_code": upload.domain_code if upload else lb.domain_code,
+                    "artifact_key": key,
+                    "kind": f.artifact.kind,
+                    "title": f.artifact.title,
+                    "name": lb.name,
+                    "note": lb.note,
+                    "role": lb.role,
+                    "chat_id": sid,
+                    "chat_title": info.title if info else "",
+                    # A file is shown from the shelf's own copy: its card would read the
+                    # chat's attachment, which goes with the chat.
+                    "view": None if upload else f.view,
+                    "sha256": upload.sha256 if upload else None,
+                    "filename": upload.filename if upload else "",
+                    "media_type": upload.media_type if upload else "",
+                    "size_bytes": upload.size_bytes if upload else 0,
+                }
             )
-        rows = [r for r in rows if r.view is not None or r.sha256]
+        rows = [r for r in rows if r["view"] is not None or r["sha256"]]
+        if not rows:
+            return []
         async with scoped_session(self._maker, ctx) as session:
-            session.add_all(rows)
-        return [str(r.id) for r in rows]
+            made = await session.execute(
+                insert(KeptArtifact)
+                .values(rows)
+                .on_conflict_do_nothing(index_elements=["chat_id", "artifact_key"])
+                .returning(KeptArtifact.id)
+            )
+            return [str(i) for i in made.scalars().all()]
+
+    async def _file_of(
+        self, ctx: SessionContext, key: str, view: dict[str, Any] | None, chats: set[str]
+    ) -> AttachmentInfo | None:
+        """The upload behind a card that shows one: a file saved from the web (`att:`) or an
+        uploaded video's analysis (`video:`). Only this chat's or its crew's files."""
+        data = view.get("data") if isinstance(view, dict) else None
+        aid = ""
+        if key.startswith("att:"):
+            aid = key[4:]
+        elif key.startswith("video:") and isinstance(data, dict):
+            raw = data.get("attachment_id")
+            aid = raw if isinstance(raw, str) else ""
+        if not aid:
+            return None
+        try:
+            found = await self._attachments.get(ctx, aid)
+        except ValueError:
+            return None
+        return found if found and found.session_id in chats else None
 
     async def list(self, ctx: SessionContext) -> list[Kept]:
         async with scoped_session(self._maker, ctx) as session:

@@ -107,7 +107,9 @@ export function KeptShelf({
                   type="button"
                   key={k.id}
                   className="art-tile kept-tile"
-                  aria-label={`${nameOf(k)} · from ${k.chat_title || "a deleted chat"}`}
+                  aria-label={`${nameOf(k)}${k.role === "final" ? " · final" : ""} · from ${
+                    k.chat_title || "a deleted chat"
+                  }`}
                   onClick={() => setOpen(k)}
                 >
                   {src ? (
@@ -165,9 +167,10 @@ function KeptViewer({
           📌 Kept from <b>{k.chat_title || "a deleted chat"}</b> · {DAY.format(new Date(k.kept_at))}
         </p>
         {k.note && <p className="art-label-text">{k.note}</p>}
-        {k.view?.view === "markdown_document" ? (
+        {/* A kept file plays from the shelf's own copy; its card would read the chat's. */}
+        {!file && k.view?.view === "markdown_document" ? (
           <DocumentCard data={k.view.data} full />
-        ) : k.view ? (
+        ) : !file && k.view ? (
           <ToolView payload={k.view} />
         ) : file && k.media_type.startsWith("image/") ? (
           <img className="kept-full" src={file} alt={nameOf(k)} />
@@ -196,6 +199,9 @@ function KeptViewer({
           >
             {armed ? "Tap again to remove" : "Remove from Kept"}
           </button>
+          <span className="fb-sr-only" aria-live="polite">
+            {armed ? "Tap again to remove it from Kept" : ""}
+          </span>
         </div>
         {failed && (
           <p className="pc-error" role="alert">

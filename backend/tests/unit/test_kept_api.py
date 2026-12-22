@@ -131,5 +131,5 @@ def test_the_shelf_lists_serves_and_removes(
 
 
 def test_a_narration_cant_be_kept_yet() -> None:
-    assert not can_keep("narr:m")
+    assert not can_keep("narr:m") and not can_keep("plan:p") and not can_keep("crops:c")
     assert can_keep("img:a") and can_keep("doc:Go-bag list")

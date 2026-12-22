@@ -69,15 +69,19 @@ coordinator's pick of the two offered, 2026-12-22, easy to move later).
 - **The tag:** `artifact_labels.kept` (migration 0341), set by **📌 Keep** in the label bar
   beside ☆ Final / ◇ Source, wherever the bar shows (viewer, card, long-press menu). A kept tile
   wears a teal *📌 Kept* chip. Only the owner's label route writes it; jerv's `name_artifact` has
-  no such field. A narration can't take it yet: its lines play from the chat's manifest, which
-  goes with the chat.
+  no such field, and the tag alone never reaches jerv's per-turn label note. Three kinds can't take
+  it yet, because each reads something that goes with the chat: a narration (the chat's
+  manifest), a plan card (the chat's plan row) and a crop set (its source picture).
 - **The store:** `app.kept_artifacts`, standing alone with no tie to the chat or to where the
   shelf is drawn: the card the chat showed (`view`), the label, the chat's title, and for an
-  upload or a saved file its blob (registered in `blob_refs`). Stamped with the chat's domain, so
-  the `has_domain_scope` firewall holds (`tests/integration/test_kept_artifacts_rls.py`).
+  upload, a saved file or an uploaded video's analysis its blob (registered in `blob_refs`), shown
+  from that copy. Stamped with the thing's own domain (the upload's, else the label's), so a chat
+  re-scoped since moves nothing across the `has_domain_scope` firewall
+  (`tests/integration/test_kept_artifacts_rls.py`). One copy per (chat, key), and a file is only
+  taken from this chat or its crew.
 - **Saving:** `KeptArtifactRepo.save_from_chat` runs before the chat is deleted, in the Delete
   route and in the retention sweep (which takes the copy off again if the chat was kept in the
-  meantime). A copy that fails raises, so nothing kept is deleted unsaved. A crew member's kept
+  meantime, or the delete failed). A copy that fails raises, so nothing kept is deleted unsaved. A crew member's kept
   work is found in its transcript.
 - **The shelf:** *📌 Kept · N* under ＋ New chat once anything is kept (`agent/KeptShelf.tsx`),
   tiles labelled with the chat they came from; a tap opens the card (a document whole) or the

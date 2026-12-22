@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
-import { ArtifactsPanel, canLabel, fmtLength } from "./ArtifactsPanel";
+import { ArtifactsPanel, canKeep, canLabel, fmtLength } from "./ArtifactsPanel";
 import { streamingAssistant, userMessage } from "./transcript";
 import { loadPeaks } from "./waveform";
 
@@ -826,9 +826,9 @@ describe("ArtifactsPanel", () => {
       }));
       render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
       fireEvent.click(await screen.findByRole("button", { name: /^a fox · / }));
-      fireEvent.click(screen.getByRole("button", { name: "📌 Keep" }));
+      fireEvent.click(screen.getByRole("button", { name: "Keep" }));
       expect(set).toHaveBeenLastCalledWith("s1", { key: "img:g1", kept: true });
-      const keptBtn = await screen.findByRole("button", { name: "📌 Kept" });
+      const keptBtn = await screen.findByRole("button", { name: "Kept" });
       expect(keptBtn).toHaveAttribute("aria-pressed", "true");
       // Final stays its own tag.
       expect(screen.getByRole("button", { name: "☆ Final" })).toBeInTheDocument();
@@ -1082,4 +1082,10 @@ describe("ArtifactsPanel", () => {
       expect(screen.getByText("pic g1")).toBeInTheDocument();
     });
   });
+});
+
+it("canKeep refuses what reads its chat: narrations, plans and crop sets", () => {
+  for (const key of ["narr:m", "plan:p", "crops:c"]) expect(canKeep(key)).toBe(false);
+  for (const key of ["img:a", "doc:Go-bag list", "video:v", "att:x"])
+    expect(canKeep(key)).toBe(true);
 });

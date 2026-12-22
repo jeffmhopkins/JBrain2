@@ -210,7 +210,7 @@ function ChatSettings({
   const [sharing, setSharing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   // How many of its artifacts are tagged Keep, read as Delete arms: they go to the Kept shelf.
-  const [keeping, setKeeping] = useState(0);
+  const [keeping, setKeeping] = useState<number | null>(null);
   const agent = agentById(chat.agent);
   const scope = scopeKind(chat.domain_scopes);
   const turns = chat.turn_count ?? fb.sessions.find((s) => s.id === chat.id)?.turn_count;
@@ -410,6 +410,7 @@ function ChatSettings({
           onClick={() => {
             if (!confirmDelete) {
               setConfirmDelete(true);
+              setKeeping(null);
               api
                 .listArtifactLabels(chat.id)
                 .then((ls) => setKeeping(ls.filter((l) => l.kept && canKeep(l.key)).length))
@@ -423,7 +424,7 @@ function ChatSettings({
           {confirmDelete ? "Tap again to delete" : "Delete chat"}
         </button>
       </div>
-      {confirmDelete && (
+      {confirmDelete && keeping !== null && (
         <p className="cp-delete-note">
           {keeping > 0
             ? `${keeping} kept ${keeping === 1 ? "artifact moves" : "artifacts move"} to Kept.`

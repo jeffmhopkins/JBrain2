@@ -313,9 +313,14 @@ async def delete_session(request: Request, principal: PrincipalDep, session_id: 
     # What he tagged Keep goes to the Kept shelf first; a copy that fails raises, so nothing
     # kept is deleted unsaved.
     kept = getattr(request.app.state, "kept_artifacts", None)
-    if kept is not None and before is not None:
-        await kept.save_from_chat(ctx, session_id)
-    await get_agent_sessions(request).delete(ctx, session_id)
+    saved = await kept.save_from_chat(ctx, session_id) if kept and before else []
+    try:
+        await get_agent_sessions(request).delete(ctx, session_id)
+    except Exception:
+        # The chat stays, so its copies would be strays on the shelf.
+        if saved and kept is not None:
+            await kept.remove(ctx, saved)
+        raise
     await _forget_disk_conversation(request, _canonical_id(before, session_id))
     return Response(status_code=204)
 

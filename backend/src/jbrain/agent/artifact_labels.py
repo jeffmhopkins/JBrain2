@@ -560,7 +560,9 @@ def describe(a: ChatArtifact | None, key: str, label: Label | None) -> str:
 
 
 def label_block(labels: Sequence[Label], artifacts: Sequence[ChatArtifact]) -> str | None:
-    """The per-turn reminder of the chat's labelled artifacts, or None when none are."""
+    """The per-turn reminder of the chat's labelled artifacts, or None when none are. A label
+    holding only the owner's Keep tag says nothing jerv works from, so it isn't listed."""
+    labels = [lb for lb in labels if lb.name or lb.note or lb.role]
     if not labels:
         return None
     by_key = {a.key: a for a in artifacts}

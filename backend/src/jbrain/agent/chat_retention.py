@@ -47,9 +47,13 @@ async def sweep_chat_retention(
                 else []
             )
             # Checked again as it acts: the owner may have kept it since the read.
-            done = await repo.apply_lapsed(ctx, session_id)
-            if saved and done != "delete" and kept is not None:
-                await kept.remove(ctx, saved)
+            done: str | None = None
+            try:
+                done = await repo.apply_lapsed(ctx, session_id)
+            finally:
+                # Not deleted, or the delete failed: the copies would be strays on the shelf.
+                if saved and done != "delete" and kept is not None:
+                    await kept.remove(ctx, saved)
             if done == "delete":
                 deleted += 1
                 if forget is not None:

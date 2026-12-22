@@ -79,14 +79,15 @@ async def kept_file(
     return FileResponse(
         blobs.path_for(k.sha256),
         media_type=k.media_type or "application/octet-stream",
-        filename=k.filename or None,
+        # Always a name, so the file downloads rather than renders on the app's own origin.
+        filename=k.filename or "kept-file",
         headers={"X-Content-Type-Options": "nosniff"},
     )
 
 
 @router.delete("/{kept_id}", status_code=204)
 async def remove_kept(kept_id: str, principal: PrincipalDep, repo: KeptDep) -> None:
-    """Take it off the shelf. A file's blob stays until nothing else holds it (blob_refs)."""
+    """Take it off the shelf."""
     await _one(repo, principal, kept_id)
     await repo.remove(ctx_for(principal), [kept_id])
 

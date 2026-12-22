@@ -12,8 +12,10 @@ its chat. Only the owner sets it.
   with the chat. The row stands alone: no foreign key to the chat it came from, and nothing
   about where the Kept shelf is drawn, so the shelf can move without touching this.
 
-`domain_code` is the label's, stamped from the chat's scopes like every chat artifact, so the
-standard `has_domain_scope` policy covers it and a kept medical file stays medical.
+`domain_code` is the kept thing's own: a file's from its upload row, a card's from its label row
+(both stamped from the chat's scopes when written), so a chat re-scoped since never moves a kept
+medical file out of medical. The standard `has_domain_scope` policy covers it. One copy per
+(chat, key): a delete retried after a failure saves nothing twice.
 
 Revision ID: 0341
 Revises: 0340
@@ -54,6 +56,10 @@ def upgrade() -> None:
         """
     )
     op.execute("CREATE INDEX kept_artifacts_kept_idx ON app.kept_artifacts (kept_at DESC)")
+    op.execute(
+        "CREATE UNIQUE INDEX kept_artifacts_chat_key_idx"
+        " ON app.kept_artifacts (chat_id, artifact_key)"
+    )
     op.execute("ALTER TABLE app.kept_artifacts ENABLE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE app.kept_artifacts FORCE ROW LEVEL SECURITY")
     op.execute(

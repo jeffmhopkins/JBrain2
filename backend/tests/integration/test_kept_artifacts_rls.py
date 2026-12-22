@@ -108,17 +108,19 @@ async def test_a_kept_card_and_file_outlive_their_chat(
     await world.tag(owner, sid, f"att:{att.id}", kept=True)
     # Final alone is not Keep, and a kept key the chat no longer shows is a dead label.
     await world.tag(owner, sid, "img:gone", kept=True)
-    assert await world.kept.kept_count(owner, sid) == 3
-
     ids = await world.kept.save_from_chat(owner, sid)
-    await world.sessions.delete(owner, sid)
     assert len(ids) == 2
+    # A delete retried after a failure copies nothing twice.
+    assert await world.kept.save_from_chat(owner, sid) == []
+    await world.sessions.delete(owner, sid)
     shelf = {k.key: k for k in await world.kept.list(owner)}
     assert set(shelf) == {"doc:Go-bag list", f"att:{att.id}"}
     doc = shelf["doc:Go-bag list"]
     assert (doc.view, doc.name, doc.role, doc.chat_title) == (DOC, "Bag", "final", "Storm prep")
     f = shelf[f"att:{att.id}"]
     assert (f.sha256, f.filename, f.media_type) == ("ab" * 32, "routes.pdf", "application/pdf")
+    # Shown from the shelf's own copy: the card would read the chat's attachment, now gone.
+    assert f.view is None
 
     await world.kept.remove(owner, [doc.id])
     assert [k.key for k in await world.kept.list(owner)] == [f"att:{att.id}"]
@@ -163,3 +165,48 @@ async def test_the_sweep_saves_what_is_kept_and_only_when_it_deletes(
     shelf = await world.kept.list(owner)
     assert len(shelf) == before + 1
     assert shelf[0].key == "doc:Go-bag list"
+
+
+async def test_a_kept_file_keeps_its_own_domain_and_another_chats_file_isnt_taken(
+    world: World,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid, owner = await _owner(maker)
+    sid = await world.chat(owner, ("health",))
+    health = read_context(pid, ("health",))
+    att = await world.attachments.add(
+        health,
+        sid,
+        sha256="cd" * 32,
+        filename="scan.pdf",
+        media_type="application/pdf",
+        size_bytes=10,
+        domain_code="health",
+    )
+    other = await world.chat(owner, ("health",))
+    stray = await world.attachments.add(
+        health,
+        other,
+        sha256="ef" * 32,
+        filename="theirs.pdf",
+        media_type="application/pdf",
+        size_bytes=10,
+        domain_code="health",
+    )
+    for a in (att, stray):
+        view = {"view": "saved_file", "data": {"attachment_id": a.id, "filename": a.filename}}
+        await world.transcript.record_exchange(
+            health,
+            session_id=sid,
+            run_id=None,
+            user_text="save",
+            assistant_text="saved",
+            tools=[{"id": a.id, "name": "save_file", "ok": True, "view": view}],
+        )
+        await world.tag(owner, sid, f"att:{a.id}", kept=True)
+    # Re-scoped since: the chat's own stamp would now be general.
+    await world.sessions.set_scopes(owner, sid, ["health", "finance"])
+    await world.kept.save_from_chat(owner, sid)
+    keys = {k.key for k in await world.kept.list(health)}
+    assert keys == {f"att:{att.id}"}
+    assert await world.kept.list(read_context(pid, ("general",))) == []
