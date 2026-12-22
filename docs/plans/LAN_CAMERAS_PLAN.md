@@ -1,6 +1,6 @@
 # LAN cameras: jerv looks through and steers the house's pan/tilt cameras
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** W1✅ W2◻️ W3◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** W1✅ W2◻️ W3a✅ W3b◻️ W3c◻️ W3d◻️
 
 The owner ordered two Wyze Cam Pan v3 cameras to flash with
 [Thingino](https://github.com/themactep/thingino-firmware), an open firmware that talks
@@ -30,6 +30,17 @@ through them and turn them, built before they arrive. Runbook:
   in `NEVER_CREW_TOOLS`, and in a new *Cameras* task tool group. A move runs without an
   approval card: it changes only where the lens points, is clamped to the motors' ends, and
   the next move undoes it (the same reasoning that runs `panel_notify` directly).
+- **Shared aim.** `jbrain/cameras/aim.py` holds the percent-to-steps mapping, the clamp, and
+  each move (`nudge`, `goto`, `view`, `home`, `where`), so a move from jerv and one from the
+  PWA land on the same motor step.
+- **Saved views and the activity log** (migration 0355, both owner-only and refused to jmolt).
+  `app.camera_views` is a name and pan/tilt per camera, at most one of them the camera's
+  *watch view* (a partial unique index). `app.camera_activity` is every look and move: the
+  camera, who (jerv in a chat, a scheduled task, or the owner in the PWA), the chat and task
+  links, where it pointed before and after, the view it landed on, and the still it took.
+  The repo stamps a task run's chat as `task` with its task, so the tools need not know.
+  Writing the log never fails the call it records. A camera still's `generated_images` row
+  carries `camera_id`, and its card names the camera by id.
 - **One driver module.** `jbrain/cameras/thingino.py` holds every path, parameter and
   response shape. Nothing else knows the wire, so the first real install corrects it, or
   swaps it for ONVIF PTZ, in one PR. The tests run against a fake Thingino
@@ -65,7 +76,42 @@ counts and home, which way is right and up, how long `d=r` takes) and correct
 `thingino.py` and the fake together. If the motor CGI is missing or wrong on the Pan v3,
 switch the driver to ONVIF PTZ instead.
 
-### W3 — live view, motion, and casting ◻️
+### W3a — the PWA's camera API, saved views and the activity log (backend) ✅
 
-A live RTSP view in the PWA, motion events over MQTT or ONVIF reaching jerv, and casting a
-camera to a TV.
+Owner-only `/api/cameras` (`api/cameras.py`), no GUI yet (the screens wait for the owner's
+pick of `docs/mocks/camera-screens/`):
+
+- `GET /cameras`: every camera, online or not, with pan/tilt, the view it sits at and its
+  watch view. A short login and two motor reads each (3 s cap), run at once and reused for
+  10 s; `?fresh=true` probes again.
+- `GET /cameras/{id}/still`: the JPEG, `no-store`. Not logged: the PWA refreshes it as a
+  preview.
+- `POST /cameras/{id}/move`: `nudge` / `goto` / `view` / `home` / `where`, through `aim.py`,
+  logged with the owner as actor (`where` is a read and is not logged).
+- `GET|POST /cameras/{id}/views`, `PATCH|DELETE /cameras/{id}/views/{view_id}`: a view is
+  saved at a pan/tilt, or where the camera points now; `watch: true` moves the watch mark.
+- `GET /cameras/activity?camera_id=&before=&limit=`: newest first, paged by `created_at`.
+
+`camera_move` (v2) takes `action: view` with a view name, and `action: save_view` to name
+where the camera points now (so views can be made by asking jerv before the PWA has a screen
+for them); every answer names the saved view the camera sits at. Removing a camera in Settings drops its views.
+
+### W3b — motion: zones, rules, events and alerts (backend) ◻️
+
+Zones (watch / ignore polygons, in percent of the picture, tied to the watch view), per-zone
+rules, per-camera detection settings, a pure rules engine, a motion events table with
+retention, the camera's webhook trigger, and the alert path (wake jerv with the still, or
+notify the owner's phone). Research: `docs/mocks/camera-screens/motion-research.md`.
+
+Carried from W3a's review: retention for camera stills and `camera_activity` rows (stills
+carry no chat stamp, so nothing reaps them yet), a `(created_at, id)` cursor for activity
+paging, and refusing `save_view` with `watch=true` from a scheduled task's session once
+zones hang off the watch view.
+
+### W3c — the camera screens in the PWA ◻️
+
+Waits for the owner's pick of the mocks in `docs/mocks/camera-screens/`.
+
+### W3d — live view and casting ◻️
+
+A live RTSP view in the PWA and casting a camera to a TV.

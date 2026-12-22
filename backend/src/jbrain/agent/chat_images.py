@@ -215,6 +215,7 @@ async def persist_chat_image(
     model: str,
     prompt: str,
     agent_session_id: str | None = None,
+    camera_id: str | None = None,
 ) -> GeneratedImage:
     """Store `data` as a first-class chat image: validate + size it (raising on a
     non-image / oversized input), put the blob (rule 2), and insert one owner-only
@@ -237,6 +238,7 @@ async def persist_chat_image(
             seed=0,
             provenance=provenance,
             agent_session_id=agent_session_id,
+            camera_id=camera_id,
         )
 
 
@@ -258,6 +260,8 @@ def chat_image_view(row: GeneratedImage) -> ViewPayload:
             "model": row.model,
             "seed": row.seed,
             "provenance": row.provenance,
+            # A camera still names its camera by id, so a card can open that camera.
+            **({"camera_id": row.camera_id} if getattr(row, "camera_id", None) else {}),
         },
     )
 

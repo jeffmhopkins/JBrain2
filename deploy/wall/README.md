@@ -122,8 +122,8 @@ that opens `http://localhost:8800/` is moved there by the wall page itself. A ki
 `http://<host>.local:8800/` is not, and needs its start URL changed once, at the box's own
 browser (a gap: nothing in the repo owns that URL). That page
 is the same neural wall (it frames `:8800` from the box's loopback), and when the owner taps
-**Add a phone** in Settings it covers the wall with a one-time QR for the JBrain owner app
-(docs/plans/OWNER_TUNNEL_PLAN.md §3.5). Once the phone enrolls, it shows five words to compare
+**Show the code** in Settings → Devices it covers the wall with a one-time QR for the JBrain owner app
+(docs/plans/OWNER_TUNNEL_PLAN.md §3.5). Once the phone enrolls, it shows six words to compare
 with the phone's: **R** removes the phone if they differ. **Esc** closes a window no phone has
 used; the words of a phone just added stay until R or the window lapses, so nothing that
 reaches this screen can hide a phone it enrolled. Nothing here starts enrollment; only the
