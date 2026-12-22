@@ -286,6 +286,7 @@ function useSeen(el: Element | null): boolean {
 }
 
 function origin(a: Artifact): string {
+  if ("fromTask" in a && a.fromTask) return "from the task, read only";
   if (isMine(a)) return "you attached";
   const crew = a.by ? `made by ${a.by}, of this chat's crew` : "";
   if (a.origin === "web") return crew ? `saved from the web, ${crew}` : "saved from the web";
@@ -1118,7 +1119,8 @@ function ArtifactTile({
   // A crew piece jerv hasn't marked final or source yet is a draft (mock 4).
   const by = a.by ? `by ${a.by}${labelsLoaded && !mark?.role ? " · draft" : ""}` : "";
   const baseTag = made && fromPlan ? `${made} · plan` : made || (fromPlan ? "plan" : "");
-  const tagText = baseTag && by ? `${baseTag} · ${by}` : baseTag || by;
+  const fromTask = "fromTask" in a && a.fromTask === true;
+  const tagText = fromTask ? "read only" : baseTag && by ? `${baseTag} · ${by}` : baseTag || by;
   const kind = src ? made : kindText;
   const length = thumb && seconds > 0 ? ` · ${fmtLength(seconds)}` : "";
   // A name the owner or jerv gave it stands in for the prompt or file name.

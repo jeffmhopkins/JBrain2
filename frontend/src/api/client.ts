@@ -3832,6 +3832,52 @@ export interface CommandKey {
 }
 
 /** One execution of a task — links to the agent session it produced. */
+/** A file a standing task hands every run, read only (TASK_ATTACHMENTS_PLAN.md): a fixed copy
+ *  made when the owner added it. */
+export interface TaskAttachment {
+  id: string;
+  name: string;
+  note: string;
+  read_at_start: boolean;
+  filename: string;
+  media_type: string;
+  size_bytes: number;
+  /** Text, so it may be read at the start of a run. */
+  is_text: boolean;
+  /** Where the copy came from: `{from: "upload"}`, or a chat or Kept entry with its title. */
+  source: { from?: string; chat_title?: string; key?: string; title?: string };
+  created_at: string;
+  updated_at: string;
+}
+
+/** Something the picker offers: a chat's artifact by key, or a Kept entry by id. `allowed` is
+ *  false when the task's runs can't read it (a health chat's file for a Jerv task). */
+export interface AttachableItem {
+  key: string;
+  kind: string;
+  title: string;
+  allowed: boolean;
+  kept_id?: string | null;
+}
+
+export interface AttachableGroup {
+  chat_id: string | null;
+  title: string;
+  at: string | null;
+  items: AttachableItem[];
+}
+
+export interface AttachPick {
+  chat_id?: string;
+  key?: string;
+  kept_id?: string;
+}
+
+export interface AttachPickResult {
+  added: TaskAttachment[];
+  refused: { ref: string; why: string }[];
+}
+
 export interface TaskRun {
   id: string;
   task_id: string;
@@ -4357,6 +4403,70 @@ export function minecraftBackupFileUrl(name: string): string {
   return `/api/minecraft/backups/${encodeURIComponent(name)}/file`;
 }
 
+/** A task attachment's file, to open: served as a download, never sniffed into a page. */
+export function taskAttachmentFileUrl(taskId: string, attachmentId: string): string {
+  return `/api/tasks/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(attachmentId)}/file`;
+}
+
+/** Send one file as a form with upload progress, saying the box's refusals in words: the
+ *  chat shelf and a task's attachments both take files up to 512 MB. */
+function uploadWithProgress<T>(
+  method: "POST" | "PUT",
+  path: string,
+  file: File,
+  onProgress: (sent: number, total: number) => void,
+  words: { tooBig: string; badType: string },
+): Promise<T> {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  if (MOCK_MODE) return mockUpload<T>(path, file, onProgress, undefined, form, method);
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    let settled = false;
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    xhr.open(method, path);
+    xhr.withCredentials = true;
+    xhr.upload.onprogress = (event) => {
+      onProgress(event.loaded, event.lengthComputable ? event.total : file.size);
+    };
+    xhr.onload = () => {
+      let body: unknown = null;
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        // not JSON — the status line speaks for it below
+      }
+      const detail = (body as { detail?: unknown } | null)?.detail;
+      if (xhr.status === 401) {
+        unauthorizedHandler?.();
+        fail(new ApiError(401, "Not authenticated"));
+      } else if (xhr.status === 413) {
+        fail(new ApiError(413, words.tooBig));
+      } else if (xhr.status === 415) {
+        fail(new ApiError(415, words.badType));
+      } else if (xhr.status < 200 || xhr.status >= 300) {
+        fail(
+          new ApiError(
+            xhr.status,
+            typeof detail === "string" && detail.trim() ? detail : `Request failed: ${xhr.status}`,
+          ),
+        );
+      } else if (!settled) {
+        settled = true;
+        resolve(body as T);
+      }
+    };
+    xhr.onerror = () => fail(new ApiError(0, "the connection dropped during the upload"));
+    xhr.ontimeout = () => fail(new ApiError(0, "the upload timed out"));
+    xhr.onloadend = () => fail(new ApiError(0, "the upload ended without an answer"));
+    xhr.send(form);
+  });
+}
+
 /** dev:mock has no XHR backend, so the upload's progress is paced here and the answer
  *  comes from the mock transport like any other request. */
 async function mockUpload<T>(
@@ -4365,13 +4475,14 @@ async function mockUpload<T>(
   onProgress: (sent: number, total: number) => void,
   signal?: AbortSignal,
   body: BodyInit = file,
+  method = "POST",
 ): Promise<T> {
   for (let i = 1; i <= 10; i++) {
     await new Promise((r) => setTimeout(r, 250));
     if (signal?.aborted) throw new DOMException("The upload was canceled.", "AbortError");
     onProgress(Math.round((file.size * i) / 10), file.size);
   }
-  const response = await request(path, { method: "POST", body });
+  const response = await request(path, { method, body });
   return (await response.json()) as T;
 }
 
@@ -9843,6 +9954,88 @@ export const api = {
     return (await response.json()) as TaskRun[];
   },
 
+  // ----- task attachments (TASK_ATTACHMENTS_PLAN.md) -----
+
+  async taskAttachments(taskId: string): Promise<TaskAttachment[]> {
+    const response = await request(`/api/tasks/${encodeURIComponent(taskId)}/attachments`);
+    return (await response.json()) as TaskAttachment[];
+  },
+
+  uploadTaskAttachment(
+    taskId: string,
+    file: File,
+    onProgress: (sent: number, total: number) => void,
+  ): Promise<TaskAttachment> {
+    return uploadWithProgress<TaskAttachment>(
+      "POST",
+      `/api/tasks/${encodeURIComponent(taskId)}/attachments`,
+      file,
+      onProgress,
+      {
+        tooBig: "Too big: a task takes files up to 512 MB.",
+        badType: "A task can't hold that kind of file.",
+      },
+    );
+  },
+
+  replaceTaskAttachmentFile(
+    taskId: string,
+    attachmentId: string,
+    file: File,
+    onProgress: (sent: number, total: number) => void,
+  ): Promise<TaskAttachment> {
+    return uploadWithProgress<TaskAttachment>(
+      "PUT",
+      taskAttachmentFileUrl(taskId, attachmentId),
+      file,
+      onProgress,
+      {
+        tooBig: "Too big: a task takes files up to 512 MB.",
+        badType: "A task can't hold that kind of file.",
+      },
+    );
+  },
+
+  async attachFromArtifacts(taskId: string, items: AttachPick[]): Promise<AttachPickResult> {
+    const response = await request(
+      `/api/tasks/${encodeURIComponent(taskId)}/attachments/from-artifacts`,
+      jsonInit("POST", { items }),
+    );
+    return (await response.json()) as AttachPickResult;
+  },
+
+  async updateTaskAttachment(
+    taskId: string,
+    attachmentId: string,
+    patch: { name?: string; note?: string; read_at_start?: boolean },
+  ): Promise<TaskAttachment> {
+    const response = await request(
+      `/api/tasks/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(attachmentId)}`,
+      jsonInit("PATCH", patch),
+    );
+    return (await response.json()) as TaskAttachment;
+  },
+
+  async removeTaskAttachment(taskId: string, attachmentId: string): Promise<void> {
+    await request(
+      `/api/tasks/${encodeURIComponent(taskId)}/attachments/${encodeURIComponent(attachmentId)}`,
+      { method: "DELETE" },
+    );
+  },
+
+  async taskAttachable(
+    taskId: string,
+    from: "runs" | "kept" | "chat",
+    chatId?: string,
+  ): Promise<AttachableGroup[]> {
+    const q = new URLSearchParams({ from });
+    if (chatId) q.set("chat", chatId);
+    const response = await request(
+      `/api/tasks/${encodeURIComponent(taskId)}/attachable?${q.toString()}`,
+    );
+    return (await response.json()) as AttachableGroup[];
+  },
+
   // ----- task groups (Direction B: chips + move sheet) -----
 
   async taskGroups(): Promise<TaskGroup[]> {
@@ -9910,59 +10103,16 @@ export const api = {
     file: File,
     onProgress: (sent: number, total: number) => void,
   ): Promise<ChatAttachment> {
-    const path = `/api/sessions/${encodeURIComponent(sessionId)}/shelf`;
-    const form = new FormData();
-    form.append("file", file, file.name);
-    if (MOCK_MODE) return mockUpload<ChatAttachment>(path, file, onProgress, undefined, form);
-    return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      let settled = false;
-      const fail = (err: Error) => {
-        if (settled) return;
-        settled = true;
-        reject(err);
-      };
-      xhr.open("POST", path);
-      xhr.withCredentials = true;
-      xhr.upload.onprogress = (event) => {
-        onProgress(event.loaded, event.lengthComputable ? event.total : file.size);
-      };
-      xhr.onload = () => {
-        let body: unknown = null;
-        try {
-          body = JSON.parse(xhr.responseText);
-        } catch {
-          // not JSON — the status line speaks for it below
-        }
-        const detail = (body as { detail?: unknown } | null)?.detail;
-        if (xhr.status === 401) {
-          unauthorizedHandler?.();
-          fail(new ApiError(401, "Not authenticated"));
-        } else if (xhr.status === 413) {
-          fail(
-            new ApiError(413, "Too big: the shelf takes up to 512 MB, and 100 MB away from home."),
-          );
-        } else if (xhr.status === 415) {
-          fail(new ApiError(415, "The shelf can't hold that kind of file."));
-        } else if (xhr.status < 200 || xhr.status >= 300) {
-          fail(
-            new ApiError(
-              xhr.status,
-              typeof detail === "string" && detail.trim()
-                ? detail
-                : `Request failed: ${xhr.status}`,
-            ),
-          );
-        } else if (!settled) {
-          settled = true;
-          resolve(body as ChatAttachment);
-        }
-      };
-      xhr.onerror = () => fail(new ApiError(0, "the connection dropped during the upload"));
-      xhr.ontimeout = () => fail(new ApiError(0, "the upload timed out"));
-      xhr.onloadend = () => fail(new ApiError(0, "the upload ended without an answer"));
-      xhr.send(form);
-    });
+    return uploadWithProgress<ChatAttachment>(
+      "POST",
+      `/api/sessions/${encodeURIComponent(sessionId)}/shelf`,
+      file,
+      onProgress,
+      {
+        tooBig: "Too big: the shelf takes up to 512 MB, and 100 MB away from home.",
+        badType: "The shelf can't hold that kind of file.",
+      },
+    );
   },
 
   /** The files shelved in a chat since its last turn: no message holds them yet. */

@@ -294,6 +294,26 @@ describe("FullBrainSurface", () => {
     expect(divider?.nextElementSibling?.textContent).toContain("Weather is GO.");
   });
 
+  it("draws a future-task divider, not a plan step, above the turn a future task started", async () => {
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [
+        { role: "user", content: "check the renewal next week", tools: [] },
+        {
+          role: "assistant",
+          content: "It moved to approved.",
+          tools: [],
+          continuation: { future_task: "Check the renewal", fire_at: new Date().toISOString() },
+        },
+      ],
+    );
+    render(<Harness d={deps({ getTranscript })} />);
+    await waitFor(() => expect(screen.getByText("It moved to approved.")).toBeInTheDocument());
+    const [divider, ...rest] = [...document.querySelectorAll(".fb-future-task-ran")];
+    expect(rest).toHaveLength(0);
+    expect(divider?.textContent).toMatch(/^Future task ran · .+ · Check the renewal$/);
+    expect(document.body.textContent).not.toContain("Continuing plan");
+  });
+
   it("shows a code_run step's view INSTEAD of repeating it as prose", async () => {
     // Found by rendering the real app, not by a test: the step drew its `code_run` view and
     // then the fixed cascade printed the model-facing summary underneath it — the same

@@ -81,11 +81,12 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
             "read_video",
         }
     ),
-    "reminders": frozenset({"reminder"}),
+    "reminders": frozenset({"reminder", "future_task"}),
     "radio": frozenset({"radio", "aprs_recent"}),
     "pc": frozenset({"jcontrol", "desktop", "desk_handoff", "desk_share"}),
     # The owner's LAN cameras look into the house, so a task gets them only while switched on.
-    "cameras": frozenset({"camera_look", "camera_move"}),
+    # Saying and listening also need the owner's timed camera card in the task's chat.
+    "cameras": frozenset({"camera_look", "camera_move", "camera_say", "camera_listen"}),
     "helpers": frozenset(
         {"spawn_subagent", "wait_subagents", "check_helpers", "message_helper", "stop_helper"}
     ),

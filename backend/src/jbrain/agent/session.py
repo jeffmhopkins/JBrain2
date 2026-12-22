@@ -127,6 +127,10 @@ class AgentSessionInfo:
     kept_from: datetime | None = None
     # The owner said jerv may never ask to search past chats from this chat.
     past_chats_never: bool = False
+    # Future tasks (FUTURE_TASKS_PLAN.md): may jerv book work here (ask | yes | never), and do
+    # this chat's rows show on the Tasks page.
+    future_tasks_policy: str = "yes"
+    future_tasks_listed: bool = True
 
     @property
     def search_eligible(self) -> bool:
@@ -209,6 +213,8 @@ def _info(
         retention_action=row.retention_action,
         kept_from=row.kept_from,
         past_chats_never=row.past_chats_never,
+        future_tasks_policy=row.future_tasks_policy,
+        future_tasks_listed=row.future_tasks_listed,
     )
 
 

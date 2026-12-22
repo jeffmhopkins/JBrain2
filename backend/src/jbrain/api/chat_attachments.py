@@ -66,6 +66,9 @@ class AttachmentOut(BaseModel):
     has_extracts: bool = False
     has_description: bool = False
     shelved: bool = False
+    # A standing task's copy, handed to its run read only: the shelf tags it as the task's,
+    # not as something the owner sent, while it waits for the run's turn to hold it.
+    from_task: bool = False
 
 
 def _out(att: AttachmentInfo) -> AttachmentOut:
@@ -77,6 +80,7 @@ def _out(att: AttachmentInfo) -> AttachmentOut:
         has_extracts=att.has_extracts,
         has_description=att.has_description,
         shelved=att.shelved,
+        from_task=att.from_task is not None,
     )
 
 

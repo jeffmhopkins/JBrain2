@@ -1,6 +1,6 @@
 # Task attachments and the task pad
 
-> **Status:** Scheduled · **Last verified:** 2026-12-22 — the owner approved every recommendation ("Go", 2026-12-22) · **Waves:** A0✅ A1◻️ A2◻️ A3◻️ A4◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 — the owner approved every recommendation ("Go", 2026-12-22); A1 and A2 landed (A2's *Add to the task* long-press moved to A3) · **Waves:** A0✅ A1✅ A2✅ A3◻️ A4◻️
 
 The owner asked on 2026-12-22: "scheduled tasks that we do from the pwa … we should be able to
 attach an artifact. That way we can have like a how-to guide for making the video, or templates
@@ -10,7 +10,7 @@ that we turn on or off." The mock is `../mocks/task-attachments/` (eight screens
 are relative to `backend/src/jbrain/` unless they say otherwise.
 
 **Scope.** Standing Tasks only, the ones made on the Tasks page (`tasks/`, `models/tasks.py`).
-Not the future tasks a chat books for itself (`../proposed/FUTURE_TASKS_PLAN.md`): those run in the chat
+Not the future tasks a chat books for itself (`FUTURE_TASKS_PLAN.md`): those run in the chat
 that set them, which already holds its own artifacts and pad.
 
 ## 1. Why both
@@ -84,11 +84,16 @@ All owner-only, RLS-scoped:
 `POST /api/tasks/{id}/attachments` (streamed upload; refused on declared length past the cap,
 the disk floor, or the tenth; stamped `domain_for_session(task.domain_scopes)` as a chat
 upload is stamped),
-`POST /api/tasks/{id}/attachments/from-artifacts` (`[{chat_id, key}]`),
-`PATCH /api/tasks/{id}/attachments/{aid}` (name, note, read at start, position),
+`POST /api/tasks/{id}/attachments/from-artifacts` (`{items: [{chat_id, key} | {kept_id}]}`;
+each item is copied or refused on its own, with the reason),
+`PATCH /api/tasks/{id}/attachments/{aid}` (name, note, read at start),
+`POST /api/tasks/{id}/attachments/reorder`,
 `PUT /api/tasks/{id}/attachments/{aid}/file` (replace),
+`GET /api/tasks/{id}/attachments/{aid}/file` (open, served `nosniff`),
 `DELETE /api/tasks/{id}/attachments/{aid}`, and
-`GET /api/tasks/{id}/attachable?from=runs|kept|all` for the picker.
+`GET /api/tasks/{id}/attachable?from=runs|kept|chat&chat=<id>` for the picker: the task's last
+8 runs, the Kept shelf, or one chat picked from All chats, each item flagged when the task's
+runs can't read it. The code is `tasks/attachments.py` and `api/task_attachments.py`.
 
 ### A run (A1)
 
@@ -105,6 +110,13 @@ upload is stamped),
   start*. File text passes through `briefs.neutralize_boundary` and sits inside
   `<untrusted_external_data>`, because a file picked from a web save may carry outside words.
   The owner's prompt and each note are the owner's words and sit outside it.
+- That message is the run's own. A reply the owner sends in the run's chat later carries the
+  attachments' keys in its history (`[Added to Artifacts, not sent — att:…]`), not their notes
+  or text, so Jerv opens a file again by its key when a follow-up needs it.
+- Copying from Artifacts refuses a note's conversation (its scopes move with its note, so a
+  card's domain can't be read off the chat), a Coder chat and a builder, and holds the blob's
+  lock (`blob_refs.lock_blobs`) through the row's commit, so a chat delete can't free it in
+  between.
 - The run's chat shows *Brought from the task* under its task-run marker (mock F), and its
   Artifacts tab a *From the task* section, read only (mock G). A run's own file can be
   long-pressed to *Add to the task*.
@@ -131,14 +143,17 @@ both rows.
 ## 5. Waves
 
 - **A0 · Decisions and mocks.** This doc and `../mocks/task-attachments/`.
-- **A1 · Store, routes, run.** Migration (`task_attachments` and
+- **A1 · Store, routes, run.** ✅ Migration (`task_attachments` and
   `turn_attachments.from_task_attachment`), RLS and its isolation tests, the
   `BLOB_REFERENCES` entry, the routes, the snapshot from Artifacts, shelving into the run, the
   attachments message. Merges through
   `scripts/premerge-migrations.py --merge`.
-- **A2 · PWA.** Both rows, the attachments sheets, the picker, the run chat's strip, the
-  shelf's *From the task* section, *Add to the task*. DESIGN.md.
-- **A3 · Task pad toggle.** After shared pads S4 lands: the row, the sheet, *View pad*.
+- **A2 · PWA.** ✅ The *Attachments* row and its sheets, the picker, the run chat's
+  *Brought from the task* card, the shelf's *from the task, read only* tag. DESIGN.md. The
+  shelf tags task copies in place rather than grouping them under a *From the task* heading,
+  and *Add to the task* moved to A3.
+- **A3 · Task pad toggle.** After shared pads S4 lands: the row, the sheet, *View pad*; and
+  the run shelf's *Add to the task* long-press.
 - **A4 · On-box sign-off.** The owner attaches a guide and a template to a real task, turns
   its pad on, runs it twice, and checks the second run read the guide and the first run's pad
   lines.

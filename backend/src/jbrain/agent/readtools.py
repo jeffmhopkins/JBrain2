@@ -45,6 +45,7 @@ from jbrain.agent.clock import Watch, build_clock_handlers
 from jbrain.agent.connectortools import build_connector_handlers
 from jbrain.agent.contracts import EntityRef, NoteSource
 from jbrain.agent.doctools import build_document_handlers
+from jbrain.agent.futuretasktools import FutureTaskRepo, build_future_task_handlers
 from jbrain.agent.geocodetools import build_geocode_handlers
 from jbrain.agent.jmoltjournaltools import build_jmolt_journal_handlers
 from jbrain.agent.jmoltobservetools import build_jmolt_observe_handlers
@@ -1486,6 +1487,8 @@ def build_registry(
             **build_pronunciation_handlers(settings or lexicon_store(maker)),
             # `reminder`: a timer or reminder that outlives the turn, fired by main's loop.
             **build_reminder_handlers(ReminderRepo(maker, AgentSessionRepo(maker))),
+            # `future_task`: work booked for later in the chat (FUTURE_TASKS_PLAN.md).
+            **build_future_task_handlers(FutureTaskRepo(maker, AgentSessionRepo(maker))),
             # The sub-agent spawn primitive (docs/archive/SUBAGENT_SPAWNING_PLAN.md). A
             # late-bound handler: the service it forwards to needs the very registry
             # being built (it launches children on it), so it is wired below once the
