@@ -10,7 +10,8 @@ docs/plans/CHAT_PANEL_TABS_PLAN.md W2. The chat panel's Settings tab sets both.
   time counts from the later of this and `last_active_at`, so picking 7 days for a chat idle a year
   doesn't delete it within the hour, and an unarchived chat isn't archived again at once.
 - `past_chats_never`: jerv may not ask to search past chats from this chat. The ask trigger
-  0338 added reads it too, so the rule holds in the database and not only in `may_ask`.
+  0338 added (file 0337_chat_search.py) reads it too, so the rule holds in the database and not
+  only in `may_ask`.
 
 New columns on a table whose owner-only policy is row-level and whose grants are table-level, so
 both cover them unchanged.
@@ -84,6 +85,7 @@ def downgrade() -> None:
         """
         ALTER TABLE app.agent_sessions
             DROP COLUMN past_chats_never,
+            DROP COLUMN kept_from,
             DROP COLUMN retention_action,
             DROP COLUMN retention_days
         """

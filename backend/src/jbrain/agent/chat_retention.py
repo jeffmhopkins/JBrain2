@@ -5,9 +5,9 @@ Settings (docs/plans/CHAT_PANEL_TABS_PLAN.md W2). Every chat starts forever, so 
 only on a policy he chose. Time counts from the chat's last message (`last_active_at`), so a
 chat he keeps using never runs out.
 
-A delete goes through the same repo call as the Chats rail's Delete, and then forgets the chat's
-saved prompt cache on the SSD as the route does, so a swept chat leaves no more behind than one
-he deleted by hand.
+A delete removes the same row the Chats rail's Delete does, so the same rows cascade, and then
+forgets the chat's saved prompt cache on the SSD as the route does: a swept chat leaves no more
+behind than one he deleted by hand. Each chat is checked again in the statement that acts on it.
 """
 
 from __future__ import annotations
@@ -37,13 +37,13 @@ async def sweep_chat_retention(
     archived = deleted = 0
     for session_id, action in await repo.lapsed(ctx):
         try:
-            if action == "delete":
-                await repo.delete(ctx, session_id)
+            # Checked again as it acts: the owner may have kept it since the read.
+            done = await repo.apply_lapsed(ctx, session_id)
+            if done == "delete":
                 deleted += 1
                 if forget is not None:
                     await forget(session_id)
-            else:
-                await repo.set_status(ctx, session_id, "archived")
+            elif done == "archive":
                 archived += 1
         except Exception:
             log.exception("chat_retention.failed", session_id=session_id, action=action)

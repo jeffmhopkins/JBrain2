@@ -239,6 +239,19 @@ def outcome_for(
     return policy[permission]
 
 
+# A chat whose retention ran out, as `lapsed` and `apply_lapsed` both read it: a top-level chat
+# with a limit, past it counted from the later of its last message and the clock's restart, not
+# archived yet unless the policy deletes, and with no reminder still to go off.
+_LAPSED = (
+    "retention_days IS NOT NULL AND parent_session_id IS NULL"
+    " AND GREATEST(last_active_at, kept_from) < now() - make_interval(days => retention_days)"
+    " AND (retention_action = 'delete' OR status <> 'archived')"
+    " AND NOT EXISTS (SELECT 1 FROM app.chat_reminders r"
+    "   WHERE r.session_id = app.agent_sessions.id"
+    "     AND r.fired_at IS NULL AND r.canceled_at IS NULL)"
+)
+
+
 class AgentSessionRepo:
     """CRUD for agent sessions, on RLS-scoped sessions. Session management runs as
     the owner (full scope); the read narrowing applies to a session's tool reads,
@@ -606,6 +619,9 @@ class AgentSessionRepo:
             raise ValueError(
                 "keep a chat forever, or 7, 30, 90 or 365 days, then archive or delete"
             )
+        if days is None:
+            # Forever forgets a Delete, so a later limit starts from Archive, never a hidden one.
+            action = "archive"
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 update(AgentSession)
@@ -641,18 +657,34 @@ class AgentSessionRepo:
         a reminder still to go off waits for it."""
         async with scoped_session(self._maker, ctx) as session:
             rows = await session.execute(
-                text(
-                    "SELECT id::text, retention_action FROM app.agent_sessions"
-                    " WHERE retention_days IS NOT NULL AND parent_session_id IS NULL"
-                    "   AND GREATEST(last_active_at, COALESCE(kept_from, last_active_at))"
-                    "       < now() - make_interval(days => retention_days)"
-                    "   AND (retention_action = 'delete' OR status <> 'archived')"
-                    "   AND NOT EXISTS (SELECT 1 FROM app.chat_reminders r"
-                    "     WHERE r.session_id = agent_sessions.id"
-                    "       AND r.fired_at IS NULL AND r.canceled_at IS NULL)"
-                )
+                text(f"SELECT id::text, retention_action FROM app.agent_sessions WHERE {_LAPSED}")
             )
             return [(r[0], r[1]) for r in rows]
+
+    async def apply_lapsed(self, ctx: SessionContext, session_id: str) -> str | None:
+        """Archive or delete one chat if it is still lapsed now, in one statement, so a message,
+        a Forever, an unarchive or a reminder that landed since `lapsed` read it keeps the chat.
+        What was done ("archive" / "delete"), or None when the chat was kept."""
+        params = {"sid": session_id}
+        async with scoped_session(self._maker, ctx) as session:
+            gone = await session.execute(
+                text(
+                    "DELETE FROM app.agent_sessions WHERE id = CAST(:sid AS uuid)"
+                    f" AND retention_action = 'delete' AND {_LAPSED} RETURNING id"
+                ),
+                params,
+            )
+            if gone.first() is not None:
+                return "delete"
+            archived = await session.execute(
+                text(
+                    "UPDATE app.agent_sessions SET status = 'archived'"
+                    " WHERE id = CAST(:sid AS uuid)"
+                    f" AND retention_action = 'archive' AND {_LAPSED} RETURNING id"
+                ),
+                params,
+            )
+            return "archive" if archived.first() is not None else None
 
     async def rename(self, ctx: SessionContext, session_id: str, title: str) -> None:
         async with scoped_session(self._maker, ctx) as session:

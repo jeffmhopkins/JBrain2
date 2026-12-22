@@ -156,6 +156,25 @@ async def test_the_sweep_archives_or_deletes_only_what_ran_out(
     assert await sweep_chat_retention(repo, SYSTEM_CTX, forget) == (0, 0)
 
 
+async def test_a_chat_kept_after_the_read_is_left_alone(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    repo = AgentSessionRepo(maker)
+    sid = await _chat(maker, owner, idle_days=40)
+    await _policy(maker, owner, sid, 30, "delete", set_days_ago=40)
+    assert await repo.lapsed(SYSTEM_CTX) == [(sid, "delete")]
+    # He sends a message between the sweep's read and its act.
+    async with scoped_session(maker, owner) as s:
+        await s.execute(
+            text(
+                "UPDATE app.agent_sessions SET last_active_at = now() WHERE id = CAST(:id AS uuid)"
+            ),
+            {"id": sid},
+        )
+    assert await repo.apply_lapsed(SYSTEM_CTX, sid) is None
+    assert await _status(maker, owner, sid) == "active"
+
+
 async def test_a_new_limit_or_an_unarchive_restarts_the_clock(
     maker: async_sessionmaker, owner: SessionContext
 ) -> None:

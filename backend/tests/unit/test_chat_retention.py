@@ -21,6 +21,8 @@ class FakeRepo:
         self.archived: list[str] = []
         self.deleted: list[str] = []
         self.passes = 0
+        # Kept by the owner between the read and the act.
+        self.kept: set[str] = set()
 
     async def lapsed(self, ctx: SessionContext) -> list[tuple[str, str]]:
         self.passes += 1
@@ -28,19 +30,21 @@ class FakeRepo:
             raise RuntimeError("db down")
         return self._lapsed
 
-    async def set_status(self, ctx: SessionContext, sid: str, status: str) -> None:
+    async def apply_lapsed(self, ctx: SessionContext, sid: str) -> str | None:
         if sid == self.broken:
             raise RuntimeError("boom")
-        self.archived.append(sid)
+        if sid in self.kept:
+            return None
+        action = dict(self._lapsed)[sid]
+        (self.deleted if action == "delete" else self.archived).append(sid)
+        return action
 
-    async def delete(self, ctx: SessionContext, sid: str) -> None:
-        if sid == self.broken:
-            raise RuntimeError("boom")
-        self.deleted.append(sid)
 
-
-async def test_one_failing_chat_does_not_stop_the_rest() -> None:
-    repo = FakeRepo([("a", "archive"), ("b", "delete"), ("c", "delete")], broken="b")
+async def test_one_failing_chat_does_not_stop_the_rest_and_a_kept_one_is_not_counted() -> None:
+    repo = FakeRepo(
+        [("a", "archive"), ("b", "delete"), ("c", "delete"), ("d", "delete")], broken="b"
+    )
+    repo.kept.add("d")
     forgot: list[str] = []
 
     async def forget(sid: str) -> None:

@@ -1965,9 +1965,10 @@ export function useFullBrain(
     const apply = (s: AgentSession): AgentSession => {
       if (s.id !== id) return s;
       const next = { ...s, ...policy };
-      if ("retention_days" in policy) {
-        // A new limit restarts the clock, and Forever forgets a Delete, as the server does.
-        const days = policy.retention_days ?? null;
+      if ("retention_days" in policy || "retention_action" in policy) {
+        // Any change restarts the clock, and Forever forgets a Delete, as the server does.
+        const days =
+          "retention_days" in policy ? (policy.retention_days ?? null) : (s.retention_days ?? null);
         next.retention_due_at = days
           ? new Date(Date.now() + days * 86_400_000).toISOString()
           : null;
