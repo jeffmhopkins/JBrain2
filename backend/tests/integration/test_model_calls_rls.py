@@ -757,7 +757,8 @@ async def test_speed_over_a_past_window_leaves_out_calls_after_it(
                 text(
                     "INSERT INTO app.model_calls (started_at, ended_at, first_token_at, caller,"
                     " model, local, status, input_tokens, output_tokens, prompt_ms, decode_ms)"
-                    " VALUES (:at, :at + interval '10 seconds', :at + interval '1 second',"
+                    " VALUES (cast(:at AS timestamptz), cast(:at AS timestamptz)"
+                    " + interval '10 seconds', cast(:at AS timestamptz) + interval '1 second',"
                     " 'assistant', 'pastwin', true, 'ok', 4000, 100, 1000, 1000)"
                 ),
                 {"at": now - timedelta(minutes=ago)},
