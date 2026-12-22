@@ -15,7 +15,7 @@
 
 import { type ChangeEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Lightbox } from "../agent/views/Lightbox";
-import { EditCompare, ImageFrame } from "../agent/views/registry";
+import { EditCompare, ImageFrame, useRetryingImage } from "../agent/views/registry";
 import {
   ApiError,
   type EditImageRequest,
@@ -27,6 +27,7 @@ import {
   type ImageAspect,
   type ImageResolution,
   api,
+  generatedImageThumbUrl,
   generatedImageUrl,
 } from "../api/client";
 import { EngineBanner } from "../components/EngineBanner";
@@ -978,21 +979,74 @@ function GalleryPane({
       ) : (
         <div className="imggallery-grid">
           {gallery.map((g) => (
-            <button
+            <GalleryTile
               key={g.id}
-              type="button"
-              className="imgtile"
+              image={g}
               disabled={pickMode && isRetired(g)}
-              onClick={() => (pickMode ? onPick(g) : onOpen(g))}
-              aria-label={`${g.kind} render ${g.width}×${g.height}`}
-            >
-              <span className="imgtile-kind">{g.kind}</span>
-              <img src={generatedImageUrl(g.id)} alt={g.prompt || `${g.kind} render`} />
-            </button>
+              onTap={() => (pickMode ? onPick(g) : onOpen(g))}
+            />
           ))}
         </div>
       )}
     </section>
+  );
+}
+
+// One gallery tile. It shows the small thumbnail, loads only when scrolled near (the width and
+// height reserve its place, so tiles below the fold really are below it), and retries the way a
+// chat picture does (`useRetryingImage`): the gallery asks for many pictures at once, and one
+// dropped connection used to leave dozens broken with their prompt text spilling over the tile
+// until a reload. A tile that gives up says so plainly, and a tap on it tries again instead of
+// opening it (a Retry button can't sit inside the tile's own button).
+// The backend's GALLERY_THUMB_MAX_RATIO (jbrain/media.py): a tile is never taller than this.
+const THUMB_MAX_RATIO = 3;
+
+function GalleryTile({
+  image,
+  disabled,
+  onTap,
+}: {
+  image: GeneratedImageOut;
+  disabled: boolean;
+  onTap: () => void;
+}): ReactNode {
+  const img = useRetryingImage(generatedImageThumbUrl(image.id));
+  // The thumbnail shows at most the top THUMB_MAX_RATIO widths of a tall capture, so the
+  // reserved space matches what loads and the columns don't jump under the reader.
+  const shown =
+    image.width && image.height
+      ? { w: image.width, h: Math.min(image.height, image.width * THUMB_MAX_RATIO) }
+      : null;
+  const shape = shown ? { aspectRatio: `${shown.w} / ${shown.h}` } : undefined;
+  return (
+    <button
+      type="button"
+      className={img.failed ? "imgtile imgtile--failed" : "imgtile"}
+      disabled={disabled}
+      onClick={img.failed ? img.retry : onTap}
+      aria-label={
+        img.failed
+          ? `${image.kind} render didn't load, tap to retry`
+          : `${image.kind} render ${image.width}×${image.height}`
+      }
+    >
+      <span className="imgtile-kind">{image.kind}</span>
+      {img.showImg ? (
+        <img
+          src={img.src}
+          alt={image.prompt || `${image.kind} render`}
+          width={shown?.w}
+          height={shown?.h}
+          loading="lazy"
+          decoding="async"
+          onError={img.onError}
+        />
+      ) : img.failed ? (
+        <span className="imgtile-retry">Picture didn't load · tap to retry</span>
+      ) : (
+        <span className="imgtile-wait" style={shape} aria-hidden="true" />
+      )}
+    </button>
   );
 }
 

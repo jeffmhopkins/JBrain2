@@ -4431,6 +4431,13 @@ export function youtubeThumbUrl(id: string): string | null {
   return youtubeLookups ? `/api/agent/youtube/${encodeURIComponent(id)}/thumbnail` : null;
 }
 
+/** A small WebP of a generated image for the gallery grid; the lightbox and the
+ * edit source keep the full-size `generatedImageUrl`. */
+export function generatedImageThumbUrl(id: string): string {
+  if (MOCK_MODE) return generatedImageUrl(id);
+  return `/api/images/generated/${encodeURIComponent(id)}/thumb`;
+}
+
 /** Source ("before") URL for an edit: the original bytes the edit started from,
  * resolved by the same id on the backend. */
 export function generatedImageSourceUrl(id: string): string {
