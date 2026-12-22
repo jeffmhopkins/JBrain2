@@ -150,6 +150,22 @@ describe("DataScreen", () => {
     }
   });
 
+  it("import: away from home it says where to go instead of taking a file", async () => {
+    fetchMock.mockImplementation(async (input) =>
+      String(input) === "/api/ops/import/allowed"
+        ? json({ allowed: false, home_url: "https://jbrain.local", seen_as: "172.18.0.1" })
+        : new Response(null, { status: 404 }),
+    );
+    render(<DataScreen />);
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    expect(await screen.findByRole("link", { name: "jbrain.local" })).toHaveAttribute(
+      "href",
+      "https://jbrain.local",
+    );
+    expect(screen.getByText(/It sees you as 172\.18\.0\.1\./)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Choose a backup file…" })).toBeNull();
+  });
+
   it("reset: Reset tab arms a tap-again confirm and auto-disarms after 3s", async () => {
     fetchMock.mockImplementation(async (input) => {
       if (String(input) === "/api/ops/metrics") return metrics();

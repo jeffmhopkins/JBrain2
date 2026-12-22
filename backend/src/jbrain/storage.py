@@ -349,6 +349,10 @@ OWNER_KEY_FILES: dict[str, bool] = {
     "enroll-ca.crt": False,
     "site.crt": False,
     "site.key": False,
+    # The Android app's signing key with its certificate, and the app it signed last.
+    "app-signer.key": True,
+    "app.apk": True,
+    "app.json": True,
 }
 
 
@@ -390,10 +394,12 @@ class FsOwnerKeyFiles:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
         try:
             os.fchmod(fd, mode)
-            os.write(fd, data)
-            os.fsync(fd)
-            os.close(fd)
-            fd = -1
+            # Not os.write: on a full disk that writes part of an app and calls it done.
+            with os.fdopen(fd, "wb") as out:
+                fd = -1
+                out.write(data)
+                out.flush()
+                os.fsync(out.fileno())
             os.replace(tmp, target)
         finally:
             if fd >= 0:

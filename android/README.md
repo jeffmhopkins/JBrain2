@@ -27,8 +27,14 @@ ANDROID_HOME=~/android-sdk ./gradlew assembleDebug testDebugUnitTest lintDebug
 `EnrollmentTest` runs against an exchange the box's own code made; `backend/tests/unit/test_android_vector.py` fails when the
 box's side changes, so the two can't drift apart. Not covered by any test: a real camera, Keystore, WebView TLS and network.
 
+## Installing and updating
+
+CI leaves the build unsigned on the `android-latest` release. The box signs it on every Ops → Update and offers it in
+Settings → Devices; `Updater` passes a newer one to Android's installer. To sign one by hand the way the box does, with a
+throwaway key: `scripts/check-apk-signer.py`.
+
 ## The owner CA
 
 `app/src/main/res/raw/owner_ca.pem` is the box's public owner certificate, read with `GET /api/debug/owner-ca`
-(`docs/runbooks/DEBUG_ACCESS.md`). Until it is in place the file is a placeholder, which can pair with nothing, and a
-release build refuses it.
+(`docs/runbooks/DEBUG_ACCESS.md`, last on 2026-12-22). A box whose owner CA is made anew needs a new build, and every
+phone paired again; a release build refuses a placeholder.

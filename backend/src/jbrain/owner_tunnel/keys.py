@@ -242,11 +242,55 @@ def ensure(files: OwnerKeyFiles, now: dt.datetime | None = None) -> list[str]:
         files.write("site.key", _key_pem(key))
         files.write("site.crt", chain)
         made.append("owner site certificate")
+    if _load_app_signer(files) is None:
+        files.write("app-signer.key", _make_app_signer(now))
+        made.append("app signing key")
     return made
 
 
 class KeysNotReady(Exception):
     """The CAs have not been made yet (the update's `owner-keys ensure` has not run)."""
+
+
+def _make_app_signer(now: dt.datetime) -> bytes:
+    """The Android app's identity, key and certificate in one file so neither is ever without the
+    other. A phone takes an update only from the same one; Android reads nothing else in it."""
+    key = _new_key()
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "JBrain app")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - _CLOCK_SKEW)
+        .not_valid_after(now + CA_LIFETIME)
+        .sign(key, _HASH())
+    )
+    return _key_pem(key) + _cert_pem(cert)
+
+
+def _load_app_signer(
+    files: OwnerKeyFiles,
+) -> tuple[ec.EllipticCurvePrivateKey, x509.Certificate] | None:
+    data = files.read("app-signer.key")
+    key, certs = _load_key(data), _load_certs(data)
+    if key is None or len(certs) != 1 or not _same_key(key.public_key(), certs[0].public_key()):
+        return None
+    # Its dates are not checked: Android ignores them, and a new key would lock every phone out
+    # of updates.
+    return key, certs[0]
+
+
+def app_signer(files: OwnerKeyFiles) -> tuple[ec.EllipticCurvePrivateKey, x509.Certificate]:
+    signer = _load_app_signer(files)
+    if signer is None:
+        raise KeysNotReady("app signing key")
+    return signer
+
+
+def cert_sha256(cert: x509.Certificate) -> str:
+    return cert.fingerprint(hashes.SHA256()).hex()
 
 
 @dataclass(frozen=True)

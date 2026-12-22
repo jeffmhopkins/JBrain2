@@ -24,6 +24,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures.buildConfig = true
+
+    // The box signs it (backend owner_tunnel/apk.py), and refuses a file with a signing block.
+    dependenciesInfo.includeInApk = false
+
     testOptions.unitTests.isIncludeAndroidResources = true
 }
 

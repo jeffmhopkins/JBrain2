@@ -55,6 +55,7 @@ function tv(id: string, name: string, castable = true): CastTv {
 const SHOW = "Show the code for 5 minutes";
 
 interface Opts {
+  app?: { version: number; size: number };
   devices?: OwnerDevice[];
   armStatus?: number;
   stopStatus?: number;
@@ -79,6 +80,7 @@ function fakeBox(opts: Opts = {}) {
       state.lists += 1;
       return json(state.devices);
     }
+    if (path === "/api/owner-devices/app") return json(opts.app ?? null);
     if (path === "/api/cast/tvs") return json({ tvs: opts.tvs ?? [] });
     if (path === "/api/owner-devices/enroll/show" && method === "GET") {
       const up = opts.upOn !== undefined;
@@ -99,7 +101,7 @@ function fakeBox(opts: Opts = {}) {
     }
     if (path === "/api/owner-devices/enroll/subnet") {
       if (method === "PUT") {
-        if (opts.subnetStatus === 403) return json({ detail: "change this" }, 403);
+        if (opts.subnetStatus === 403) return json({ detail: "The box saw 172.18.0.1." }, 403);
         if (opts.subnetStatus === 422) return json({ detail: "not a subnet" }, 422);
         return json({ subnet: body.subnet });
       }
@@ -107,7 +109,7 @@ function fakeBox(opts: Opts = {}) {
     }
     if (path === "/api/owner-devices/public-url") {
       if (method === "PUT") {
-        if (opts.urlStatus === 403) return json({ detail: "change this" }, 403);
+        if (opts.urlStatus === 403) return json({ detail: "The box saw 172.18.0.1." }, 403);
         return json({ url: body.url, env_url: "" });
       }
       return json(opts.publicUrl ?? { url: "", env_url: "https://env.example.net" });
@@ -391,13 +393,13 @@ describe("DevicesSettings", () => {
     expect(publicOrigin()).toBe("https://brain.example.com");
   });
 
-  it("says to change the public address from home on a 403", async () => {
+  it("shows the box's reason when the public address is changed from elsewhere", async () => {
     fakeBox({ urlStatus: 403 });
     render(<DevicesSettings />);
     const input = await screen.findByLabelText("Public address");
     const card = input.closest("section") as HTMLElement;
     fireEvent.click(within(card).getByRole("button", { name: "Save" }));
-    expect(await within(card).findByText("Change this from the home network.")).toBeInTheDocument();
+    expect(await within(card).findByText("The box saw 172.18.0.1.")).toBeInTheDocument();
     expect(publicOrigin()).toBe(window.location.origin);
   });
 
@@ -422,7 +424,7 @@ describe("DevicesSettings", () => {
     input = await screen.findByLabelText("Home subnet");
     card = input.closest("section") as HTMLElement;
     fireEvent.click(within(card).getByRole("button", { name: "Save" }));
-    expect(await within(card).findByText("Change this from the home network.")).toBeInTheDocument();
+    expect(await within(card).findByText("The box saw 172.18.0.1.")).toBeInTheDocument();
     second.unmount();
 
     fakeBox({ subnetStatus: 422 });
@@ -489,5 +491,40 @@ describe("seenText", () => {
     expect(seenText("2026-10-10T09:00:00Z", now)).toBe(
       new Date("2026-10-10T09:00:00Z").toLocaleString(),
     );
+  });
+});
+
+describe("the Android app", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const inApp = (version: number) =>
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(`Chrome/155 JBrainOwner/${version}`);
+
+  it("is offered in a browser, with its size", async () => {
+    fakeBox({ app: { version: 7, size: 14_998_264 } });
+    render(<DevicesSettings />);
+    const link = await screen.findByRole("link", { name: "Get the Android app" });
+    expect(link).toHaveAttribute("href", "/api/owner-devices/app/jbrain.apk");
+    expect(link.parentElement).toHaveTextContent("version 7 · 15 MB");
+  });
+
+  it("offers itself an update only when the box has a newer one", async () => {
+    inApp(6);
+    fakeBox({ app: { version: 7, size: 1 } });
+    const { unmount } = render(<DevicesSettings />);
+    expect(await screen.findByRole("link", { name: "Update this app" })).toBeInTheDocument();
+    unmount();
+    inApp(7);
+    render(<DevicesSettings />);
+    expect(await screen.findByText("This app is up to date · version 7")).toBeInTheDocument();
+  });
+
+  it("says how to get one when the box has none", async () => {
+    fakeBox();
+    render(<DevicesSettings />);
+    expect(await screen.findByText(/The box has no app yet/)).toBeInTheDocument();
   });
 });
