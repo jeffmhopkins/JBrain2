@@ -270,8 +270,15 @@ async def test_ask_allow_and_the_other_chat_answers(
             "reply",
             "reply_state",
             "steps",
+            "asked_at",
         }
+        # Both chats list it in Other chats, newest first; a junk id lists nothing.
+        for chat in (here, there):
+            [listed] = client.get("/api/chat-relays", params={"chat": chat}).json()
+            assert (listed["id"], listed["from_chat"]["id"]) == (relay.rsplit("/", 1)[1], here)
+        assert client.get("/api/chat-relays", params={"chat": "nope"}).json() == []
         client.delete("/api/auth/session")
+        assert client.get("/api/chat-relays", params={"chat": here}).status_code == 401
         assert client.post(f"{relay}/take-back").status_code == 401
 
 
@@ -417,3 +424,36 @@ async def test_a_busy_chat_reads_it_at_its_next_tool_step(
         portal.call(_settled, runner)
         got = client.get(f"/api/chat-relays/{relay.id}").json()
         assert got["state"] == "done" and got["reply"] == "4, and I made the card."
+
+
+async def test_the_debug_console_reads_where_each_message_stands(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+    tmp_path: Any,
+) -> None:
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    relay = await relays.draft(owner, here, there, "x" * 400)
+    repo = SqlAuthRepo(maker)
+    debug_key, _ = await service.mint_capability(repo, "claude", ttl_hours=1)
+    app = create_app(
+        Settings(
+            secure_cookies=False,
+            database_url=database_url,
+            debug_access_enabled=True,
+            blob_dir=str(tmp_path),
+        )
+    )
+    dbg = {"Authorization": f"Bearer {debug_key}"}
+    with TestClient(app) as client:
+        assert client.get("/api/debug/chat-relays").status_code == 401
+        got = client.get("/api/debug/chat-relays", headers=dbg, params={"state": "waiting"})
+        assert got.status_code == 200, got.text
+        row = next(r for r in got.json()["relays"] if r["id"] == relay.id)
+        assert (row["state"], row["from"]["id"], row["to"]["id"]) == ("waiting", here, there)
+        assert len(row["words"]) == 161 and row["reply"] is None
+        bad = client.get("/api/debug/chat-relays", headers=dbg, params={"state": "lost"})
+        assert bad.status_code == 422
+        sent = client.get("/api/debug/chat-relays", headers=dbg, params={"state": "sent"})
+        assert relay.id not in [r["id"] for r in sent.json()["relays"]]
