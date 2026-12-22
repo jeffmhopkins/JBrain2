@@ -4,8 +4,11 @@ import { ApiError, api } from "../api/client";
 import type { NoteActions } from "../notes/useNoteActions";
 import type { NotesController } from "../notes/useNotes";
 import { HomeScreen } from "../screens/HomeScreen";
-import { SearchableSwitch, foldPastChats, latestAsk } from "./PastChats";
+import { SearchableSwitch, dropUnshownChats, latestAsk } from "./PastChats";
+import { Markdown } from "./markdown";
+import { OpenChatContext, withoutChatLinks } from "./openChat";
 import { ShareModeContext } from "./shareMode";
+import { speakable } from "./speakable";
 import { stepLabel } from "./toolSummary";
 import type { AgentSession, ChatEvent, ChatRequest, PastChatAsk, ViewPayload } from "./types";
 import type { FullBrainDeps } from "./useFullBrain";
@@ -452,24 +455,20 @@ describe("what the transcript shows", () => {
     expect(latestAsk([msg("user")])).toBeNull();
   });
 
-  it("folds a turn's searches and reads into one card and keeps the ask's own", () => {
-    const row = (id: string, text = "") => ({ id, title: id, at: null, text });
+  it("draws the chats jerv chose to show, and never what a search merely found", () => {
+    const row = { id: "x", title: "x", at: null, text: "" };
+    const ask = view("past_chats_ask", { ask_id: "a1" });
+    const shown = view("past_chats_results", { chats: [row], shown: true });
     const other = view("table", {});
-    const folded = foldPastChats([
-      view("past_chats_ask", { ask_id: "a1" }),
-      view("past_chats_results", { chats: [row("x")] }),
-      other,
-      view("past_chats_results", { chats: [row("x", "sage"), row("y")] }),
-      view("past_chats_results", { chats: [] }),
-    ]);
-    expect(folded.map((v) => v.view)).toEqual(["past_chats_ask", "past_chats_results", "table"]);
-    expect(folded[1]?.data.chats).toEqual([row("x", "sage"), row("y")]);
-    expect(foldPastChats([view("past_chats_results", { chats: [] }), other])).toEqual([other]);
+    // A list stored before jerv could choose has no `shown`.
+    const old = view("past_chats_results", { chats: [row] });
+    expect(dropUnshownChats([ask, old, other, shown])).toEqual([ask, other, shown]);
   });
 
   it("doesn't call asking a look", () => {
     expect(stepLabel("search_chats", "asked you")).toBe("Asked to look in past chats");
     expect(stepLabel("search_chats", "2 chats")).toBe("Looked in past chats");
+    expect(stepLabel("search_chats", "showed 1 chat")).toBe("Showed past chats");
   });
 });
 
@@ -490,4 +489,45 @@ it("the switch says what it will be", () => {
   render(<SearchableSwitch on hint="h" onChange={change} />);
   fireEvent.click(screen.getByRole("switch", { name: "Future chats can search this one" }));
   expect(change).toHaveBeenCalledWith(false);
+});
+
+describe("a past chat jerv names in its reply", () => {
+  const said = "It was **[Porch paint](chat:s2)**, on Dec 1.";
+  const nav = (known = true) => ({ open: vi.fn(), has: () => known });
+
+  it("opens that chat on a tap", () => {
+    const chats = nav();
+    render(
+      <OpenChatContext.Provider value={chats}>
+        <Markdown text={said} />
+      </OpenChatContext.Provider>,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Porch paint" }));
+    expect(chats.open).toHaveBeenCalledWith("s2");
+  });
+
+  it("is only its title once that chat is gone, and on a share page", () => {
+    for (const value of [nav(false), null]) {
+      const { container, unmount } = render(
+        <OpenChatContext.Provider value={value}>
+          <Markdown text={said} />
+        </OpenChatContext.Provider>,
+      );
+      expect(container).toHaveTextContent("It was Porch paint, on Dec 1.");
+      expect(screen.queryByRole("link")).toBeNull();
+      unmount();
+    }
+  });
+
+  it("never flashes its id while it is written, and copies without it", () => {
+    for (const written of ["(", "(ch", "(chat:7f0c"]) {
+      const { container, unmount } = render(
+        <Markdown text={`It was [Porch paint]${written}`} streaming />,
+      );
+      expect(container.textContent?.trim()).toBe("It was Porch paint");
+      unmount();
+    }
+    expect(withoutChatLinks(said)).toBe("It was **Porch paint**, on Dec 1.");
+    expect(speakable(said)).not.toContain("chat:");
+  });
 });

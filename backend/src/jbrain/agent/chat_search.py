@@ -274,6 +274,41 @@ async def _by_period(
     ]
 
 
+# Enough of a chat's first message to know it by.
+_OPENING_CHARS = 160
+
+
+async def show(
+    maker: async_sessionmaker[AsyncSession], ask_id: str, session_ids: Sequence[str]
+) -> list[ChatHit]:
+    """These chats, in this order, each with the owner's first message to know it by. One this ask
+    may not read is left out, whatever the reason."""
+    ids = [uuid.UUID(i) for i in session_ids][:MAX_CHATS]
+    async with scoped_session(maker, chat_search_context(ask_id)) as s:
+        chats = await s.execute(
+            text("SELECT id, title, last_active_at FROM app.agent_sessions WHERE id = ANY(:ids)"),
+            {"ids": ids},
+        )
+        by_id = {r.id: r for r in chats.all()}
+        openings = await s.execute(
+            text(
+                "SELECT DISTINCT ON (session_id) session_id, seq, role, created_at,"
+                f" left(content, {_OPENING_CHARS}) AS body FROM app.agent_turns"
+                " WHERE session_id = ANY(:ids) AND role = 'user' ORDER BY session_id, seq"
+            ),
+            {"ids": list(by_id)},
+        )
+        first = {
+            r.session_id: Snippet(r.seq, r.role, r.created_at, " ".join(r.body.split()))
+            for r in openings.all()
+        }
+    return [
+        ChatHit(str(i), by_id[i].title, by_id[i].last_active_at, [first[i]] if i in first else [])
+        for i in dict.fromkeys(ids)
+        if i in by_id
+    ]
+
+
 async def read(
     maker: async_sessionmaker[AsyncSession],
     ask_id: str,

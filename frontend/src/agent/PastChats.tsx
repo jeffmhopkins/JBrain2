@@ -16,6 +16,7 @@ import {
 } from "react";
 import { ApiError, api } from "../api/client";
 import { SearchIcon } from "../components/icons";
+import { type OpenChat, OpenChatContext } from "./openChat";
 import type { TranscriptMessage } from "./transcript";
 import type { PastChatAnswer, PastChatAsk, ViewPayload } from "./types";
 import type { FullBrain } from "./useFullBrain";
@@ -515,13 +516,6 @@ interface FoundChat {
   text: string;
 }
 
-/** How a found chat opens, and whether it still can. Absent where the transcript is read-only. */
-export interface OpenChat {
-  open: (id: string) => void;
-  has: (id: string) => boolean;
-}
-export const OpenChatContext = createContext<OpenChat | null>(null);
-
 function found(view: ViewPayload): FoundChat[] {
   const rows = Array.isArray(view.data.chats) ? view.data.chats : [];
   return rows.flatMap((r: unknown) => {
@@ -538,25 +532,10 @@ function found(view: ViewPayload): FoundChat[] {
   });
 }
 
-/** A turn's views with every search and read of past chats folded into one card, where the first
- * was: jerv often searches twice and then opens what it found. The ask keeps its own card. */
-export function foldPastChats(views: ViewPayload[]): ViewPayload[] {
-  if (!views.some((v) => v.view === ASK_VIEW || v.view === RESULTS_VIEW)) return views;
-  const chats = new Map<string, FoundChat>();
-  for (const v of views) {
-    if (v.view !== RESULTS_VIEW) continue;
-    for (const c of found(v)) {
-      const had = chats.get(c.id);
-      if (!had || (!had.text && c.text)) chats.set(c.id, c);
-    }
-  }
-  let placed = chats.size === 0;
-  return views.flatMap((v) => {
-    if (v.view !== RESULTS_VIEW) return [v];
-    if (placed) return [];
-    placed = true;
-    return [{ ...v, data: { chats: [...chats.values()] } }];
-  });
+/** A turn's views without the lists jerv didn't choose to show: turns from before `show` existed
+ * stored one for every search and read (owner, 2026-12-21: hide the list). */
+export function dropUnshownChats(views: ViewPayload[]): ViewPayload[] {
+  return views.filter((v) => v.view !== RESULTS_VIEW || v.data.shown === true);
 }
 
 export function PastChatsFound({ data }: ViewProps): ReactNode {

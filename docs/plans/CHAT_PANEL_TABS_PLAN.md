@@ -29,8 +29,8 @@ result ("Looks great"). The binding mock is `docs/mocks/chat-panel-tabs/`.
 
 `agent/ChatPanel.tsx` (tabs, Settings, Sub agents); `ArtifactsPanel` gains `bare` so the tab row's
 bar names the chat; `PastChats.tsx` loses the pill and the sheet and gains `PastChatsAsk`, the
-`past_chats_ask` view, fed by `PastChatsContext` from the home screen; `foldPastChats` keeps the
-ask's view. Every Settings control calls what the Chats rail already calls, so no route changes.
+`past_chats_ask` view, fed by `PastChatsContext` from the home screen; the ask's
+view is drawn where it asked. Every Settings control calls what the Chats rail already calls, so no route changes.
 Sub agents reads the session list's children (`parent_session_id`), the same rows the shelf's crew
 read keys on.
 

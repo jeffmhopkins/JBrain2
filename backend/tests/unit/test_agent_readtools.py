@@ -2060,11 +2060,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "a2426628e5ed4d4b15b5997773c933337d137536bf72def767105d324c57eb39",
         ),
         # The owner's past chats, only when he asks and allows it on a card
-        # (agent/chatsearchtools.py, docs/archive/CHAT_SEARCH_PLAN.md S2).
+        # (agent/chatsearchtools.py, docs/archive/CHAT_SEARCH_PLAN.md S2). v2: names each chat as
+        # a link, and action="show" draws the ones it picks, where every search drew its list.
         "search_chats.tool": (
             "search_chats",
-            1,
-            "061c97bb188c5a307aa52517bd35f6d63c2db8920cf257f42289a799ce97fade",
+            2,
+            "1241e182d8ff4f5ac99a8c62f13a50bf388bc3f2ba064d39601474b344fb9735",
         ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
         # v7: `candidates` is a list, one entry per option — a comma string split
