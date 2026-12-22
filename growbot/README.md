@@ -90,8 +90,11 @@ one call, `POST /api/box/persona {op: "reset"}` (`BRAIN_BOX_PATCHES`, growbot-bo
 pictures. The sidecar keeps that checkpoint's id for this phone alone, and `{op: "undo"}`
 restores it once, within ten minutes, while the phone still holds the persona. The page never
 names a checkpoint, and the api refuses any but a phone reset of that persona from the last ten
-minutes. The pull's `undo_s` keeps the panel's Undo across a reload. Nothing of the old brain
-stays on the phone, and the owner's checkpoints and restore are unchanged.
+minutes. The pull's `undo_s` keeps the panel's Undo across a reload. The page sends the version
+it holds, so an owner's edit it has not pulled wins (409 `newer`), and the phone's own
+checkpoints are pruned in a bucket of their own (`PHONE_KEEP`), so a page that resets over and
+over never pushes out the owner's history. Nothing of the old brain stays on the phone, and the
+owner's checkpoints and restore are unchanged.
 
 To move to a new upstream: change the pin in `upstream.json` (and run `./sync.sh
 --refresh-live` to take the site's newer files), run `./sync.sh`, and review the diff in its own

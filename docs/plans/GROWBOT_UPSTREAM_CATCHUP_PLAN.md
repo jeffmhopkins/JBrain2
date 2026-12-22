@@ -202,7 +202,8 @@ Where the build departs from the text above, and why:
   change from the ledger: the sidecar, not the page, keeps the reset's checkpoint id, for that
   phone alone, so the page can name no checkpoint at all, and the pull's `undo_s` keeps the Undo
   across a reload for the rest of its ten minutes. The undo has no `checkpoint` field from the
-  page. The dream picture's part waits for U2.
+  page, and the phone's reset checkpoints are pruned in their own bucket (`PHONE_KEEP`), not
+  against the owner's `AUTO_KEEP`. The dream picture's part waits for U2.
 - **Two state lines out of the system text.** Upstream's eye-pick line and learned-facts recall
   joined the cached system message; both move into the turn's own message.
 - **Upstream removed `looksLikeMeta`**, so our tightening of it is gone with it; the barge-in
