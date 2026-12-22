@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8">
+<title>Pairing the new app, three ways</title>
+<meta name="claude:search" content="Clickable mockup of pairing a phone with a home server: a code on a TV, a phone app that scans it, and a chat where the owner confirms five words. Three versions of the app's screens to compare, plus the screens for a wrong code, an expired code and a server that can't be reached.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:dark;--bg:#0e0f11;--surface:#17181b;--surface-2:#1e2024;--border:#26282c;--text:#e6e7e9;--text-2:#9a9da3;--text-3:#7b7e85;
+--steel:#7fa7c9;--steel-tint:rgba(127,167,201,.13);--green:#8fbc9a;--green-tint:rgba(143,188,154,.13);--amber:#c9a36a;--amber-tint:rgba(201,163,106,.13);--rose:#cf8a8f;--rose-tint:rgba(207,138,143,.13);--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#08090a;color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+header{max-width:1180px;margin:0 auto;padding:22px 16px 0}
+h1{font-size:26px;line-height:1.15;margin:0 0 6px}header p{margin:0;color:var(--text-2);max-width:66ch}
+.pick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0 8px}
+.pick button{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:10px;text-align:left;min-height:64px;line-height:1.3}
+.pick button b{display:block}.pick button span{font-size:13px;color:var(--text-2)}
+.pick [aria-pressed=true]{border-color:var(--steel);background:var(--steel-tint)}
+#about{min-height:3em}
+.stage{max-width:1180px;margin:0 auto;padding:14px 16px 20px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr) 340px 340px;align-items:start}
+.cap{font-size:14px;color:var(--text-2);margin:0 0 8px;display:flex;justify-content:space-between;gap:8px}
+.tv{aspect-ratio:16/9;background:#050506;border:6px solid #1c1d20;border-radius:10px;display:flex;align-items:center;justify-content:center;gap:5%;padding:4%;color:#e6e7e9;overflow:hidden}
+.tv .q{width:38%;background:#fff;border-radius:6px;line-height:0;flex:none}.tv svg,.tgt svg{width:100%;height:auto;display:block}
+.tv h2{margin:0 0 6px;font-size:clamp(17px,2.4vw,28px);line-height:1.1}.tv p{margin:0;color:var(--text-2);font-size:clamp(13px,1.3vw,16px)}
+.tv.off{color:#55585e}
+.phone{height:660px;background:var(--bg);border:1px solid #33363c;border-radius:34px;overflow:hidden;display:flex;flex-direction:column;position:relative}
+.nav{padding:18px 18px 10px;font-weight:600;font-size:18px}
+.scr{flex:1;overflow:auto;padding:4px 16px 16px;display:flex;flex-direction:column;gap:12px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:14px 16px}
+.card h3{margin:0 0 4px;font-size:16px}.m{margin:0;color:var(--text-2);font-size:14px}
+.btn{border:0;border-radius:12px;min-height:46px;padding:10px 14px;font-weight:600;background:var(--steel-tint);color:var(--steel);width:100%}
+.btn.go{background:var(--green-tint);color:var(--green)}.btn.no{background:var(--rose-tint);color:var(--rose)}.btn.q{background:var(--surface-2);color:var(--text-2)}
+.btn:disabled{opacity:.45;cursor:default}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.words{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.words span{font:16px var(--mono);color:var(--green);background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:5px 9px}
+.words.big{flex-direction:column;gap:8px}.words.big span{font-size:24px;padding:9px 16px}
+.cam{border:0;padding:0;position:relative;background:radial-gradient(circle at 30% 20%,#33302b,#15161a 70%);display:grid;place-items:center;overflow:hidden;width:100%}
+.cam .tgt{width:46%;background:#0a0a0b;border:5px solid #26282c;padding:9%;border-radius:4px;transform:rotate(-2deg)}.cam .tgt div{background:#fff}
+.cam .fr{position:absolute;width:62%;aspect-ratio:1;border:3px solid #fff;border-radius:22px;opacity:.85}
+.cam .off{color:#a5a8ae;font-size:14px;width:44%}
+.cam .tap{position:absolute;bottom:34px;background:rgba(0,0,0,.7);color:#fff;font-size:14px;border-radius:99px;padding:5px 12px}
+.sheet{background:var(--surface);border-top:1px solid var(--border);border-radius:22px 22px 0 0;padding:18px 18px 22px;margin-top:-22px;position:relative}
+.sheet h3{margin:0 0 4px;font-size:20px}
+.dots{display:flex;gap:6px;padding:0 18px 8px}.dots i{height:4px;border-radius:4px;flex:1;background:var(--surface-2)}.dots i.on{background:var(--steel)}
+.big{font-size:24px;line-height:1.2;margin:8px 0 6px;font-weight:650}
+.ck{list-style:none;margin:0;padding:0}.ck li{display:grid;grid-template-columns:26px 1fr;gap:8px;padding:10px 0;border-top:1px solid var(--border)}.ck li:first-child{border:0}
+.ck.card{padding:4px 14px}.ck .d{width:20px;height:20px;border-radius:50%;border:2px solid var(--text-3);margin-top:2px;display:grid;place-items:center;font-size:12px;font-weight:700}
+.ck .ok .d{background:var(--green);border-color:var(--green);color:#0e0f11}.ck .now .d{border-color:var(--amber)}.ck li:not(.ok):not(.now){color:var(--text-3)}
+.me{align-self:flex-end;background:var(--surface-2);border-radius:16px;padding:9px 13px;max-width:85%}.j{max-width:92%}
+input{width:100%;font-size:16px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:11px 12px;margin-top:8px}
+.warn{border-color:rgba(201,163,106,.45)}.sp{flex:1}
+.try{max-width:1180px;margin:0 auto;padding:0 16px 40px}.try h2{font-size:18px;margin:8px 0}
+.try div{display:flex;flex-wrap:wrap;gap:8px}.try button{background:var(--surface);border:1px solid var(--border);border-radius:99px;min-height:44px;padding:8px 16px}
+.tabs{display:none}
+@media(max-width:1000px){.stage{grid-template-columns:minmax(0,1fr);max-width:420px;gap:12px}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px}.tabs button{min-height:44px;border-radius:12px;border:1px solid var(--border);background:var(--surface);font-size:15px}.tabs [aria-pressed=true]{background:var(--steel-tint);border-color:var(--steel)}
+.tabs .dot::after{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--amber);margin-left:7px}
+.stage[data-t=app] #chatc,.stage[data-t=chat] #appc{display:none}.phone{height:600px}.pick button span{display:none}.pick button{min-height:48px;text-align:center}.tv{border-width:4px}}
+</style></head><body>
+<header><h1>Pairing the new app, three ways</h1>
+<p>Everything here works. Start in the chat, scan the TV with the app, then confirm the phone.</p>
+<div class="pick" id="pick"></div><p id="about"></p></header>
+<div class="stage" id="stage" data-t="chat">
+<div><p class="cap"><span>Living Room TV</span><span id="clock"></span></p><div id="tv"></div></div>
+<div class="tabs" id="tabs"><button id="t-chat" data-t="chat">Chat with jerv</button><button id="t-app" data-t="app">New app</button></div>
+<div id="appc"><p class="cap"><span>The new app</span></p><div class="phone" id="app"></div></div>
+<div id="chatc"><p class="cap"><span>jerv, in your browser</span></p><div class="phone" id="chat"></div></div>
+</div>
+<div class="try"><h2>See the other screens</h2><div>
+<button data-s="wrong">A code that isn't from your box</button><button data-s="late">The code ran out</button><button data-s="lost">Can't reach your box</button><button data-s="reset">Start over</button></div></div>
+<script>{
+const QR=`<svg viewBox="0 0 33 33" class="segno"><path class="qrline" stroke="#000" d="M2 2.5h7m1 0h1m1 0h1m1 0h1m1 0h1m2 0h2m1 0h1m1 0h7m-29 1h1m5 0h1m1 0h3m3 0h1m2 0h4m1 0h1m5 0h1m-29 1h1m1 0h3m1 0h1m2 0h2m2 0h1m3 0h1m2 0h1m1 0h1m1 0h3m1 0h1m-29 1h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m2 0h1m3 0h2m1 0h1m1 0h3m1 0h1m-29 1h1m1 0h3m1 0h1m4 0h1m1 0h2m2 0h2m1 0h1m1 0h1m1 0h3m1 0h1m-29 1h1m5 0h1m2 0h1m1 0h2m1 0h1m1 0h2m4 0h1m5 0h1m-29 1h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7m-21 1h1m2 0h4m3 0h2m-20 1h1m1 0h2m1 0h3m2 0h2m1 0h2m1 0h2m4 0h1m2 0h1m1 0h2m-28 1h3m1 0h1m1 0h1m1 0h1m1 0h1m4 0h3m5 0h1m-25 1h1m1 0h3m1 0h1m2 0h2m3 0h1m1 0h1m1 0h3m1 0h1m3 0h3m-28 1h1m5 0h3m2 0h3m2 0h3m2 0h3m-24 1h1m4 0h3m1 0h1m4 0h1m2 0h1m1 0h2m2 0h4m-26 1h1m2 0h1m3 0h1m1 0h1m1 0h1m1 0h2m1 0h5m3 0h2m-27 1h1m3 0h2m1 0h3m3 0h2m1 0h6m1 0h1m1 0h1m-20 1h2m1 0h1m2 0h1m1 0h1m3 0h1m2 0h1m-22 1h1m1 0h1m2 0h2m3 0h2m2 0h1m2 0h3m1 0h3m1 0h1m1 0h1m-25 1h1m3 0h1m2 0h3m1 0h1m2 0h1m1 0h5m1 0h1m-27 1h1m2 0h4m2 0h2m5 0h4m1 0h2m1 0h2m1 0h1m-24 1h1m2 0h1m3 0h1m4 0h5m4 0h2m1 0h1m-28 1h3m2 0h1m1 0h6m1 0h1m2 0h1m1 0h5m2 0h2m-21 1h2m3 0h2m4 0h2m3 0h3m1 0h1m-29 1h7m1 0h1m2 0h1m1 0h1m2 0h3m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m-29 1h1m5 0h1m1 0h2m1 0h1m4 0h1m2 0h2m3 0h3m-27 1h1m1 0h3m1 0h1m2 0h1m1 0h2m1 0h3m2 0h6m2 0h2m-29 1h1m1 0h3m1 0h1m1 0h2m1 0h1m1 0h2m2 0h1m6 0h1m1 0h2m-28 1h1m1 0h3m1 0h1m1 0h3m1 0h1m1 0h1m3 0h3m3 0h2m2 0h1m-29 1h1m5 0h1m2 0h2m2 0h4m1 0h1m1 0h2m1 0h2m2 0h2m-29 1h7m1 0h2m3 0h2m1 0h1m1 0h1m1 0h1m1 0h5"/></svg>`,W=["maple","otter","cabin","velvet","north"];
+const V={a:["Camera first","The app opens on the camera. Everything else slides up over it. Fewest taps."],
+b:["Step by step","One thing per screen: get ready, scan, check the words. Says why it asks for each permission."],
+c:["One page","A small camera on top and a checklist under it that ticks itself off, so you always see how far along you are."]};
+let v="a",s,left,timer;const $=i=>document.getElementById(i);
+const words=c=>`<div class="words ${c||""}">${W.map(w=>`<span>${w}</span>`).join("")}</div>`;
+const btn=(a,t,c="")=>`<button class="btn ${c}" data-a="${a}">${t}</button>`;
+function reset(){clearInterval(timer);s={tv:0,app:"start",chat:"idle",err:"",asked:0};left=120}
+const cam=h=>`<button class="cam" data-a="scan" style="height:${h}" aria-label="Scan the code">${s.tv?`<div class="tgt"><div>${QR}</div></div><span class="tap">Tap to scan</span>`:`<span class="off">Point at the code on your TV</span>`}<span class="fr"></span></button>`;
+const E={wrong:["That code isn't from your box","Nothing was sent. Ask jerv to show the code again, and scan that one."],late:["That code ran out","Codes last two minutes. Ask jerv for a new one."]};
+const err=()=>s.err?`<div class="card warn"><h3>${E[s.err][0]}</h3><p class="m">${E[s.err][1]}</p></div>`:"";
+const hint=`No code yet? Ask jerv: "show the pairing code on the living room TV".`;
+const wait="Check that jerv shows the same five words, then tap Confirm there. They also stay in a notification while you switch.";
+const done=`<div class="nav">jerv</div><div class="scr"><div class="card"><h3>This phone is paired</h3><p class="m">Direct connection, home network</p></div><div class="j">Pixel 10 Pro is in. What's next?</div><div class="sp"></div><div class="card m">Message jerv</div></div>`;
+const lost=()=>{const t=["Can't reach your box","It isn't answering at home or through the tunnel. This phone is still paired."];
+return v==="a"?`<div class="scr" style="justify-content:flex-end;padding-bottom:26px"><p class="big">${t[0]}</p><p class="m">${t[1]}</p>${btn("retry","Try again")}${btn("wifi","Open Wi-Fi settings","q")}</div>`
+:v==="b"?`<div class="nav">Not connected</div><div class="scr"><p class="big">${t[0]}</p><p class="m">${t[1]}</p><div class="card"><h3>Try this</h3><p class="m">1. Check this phone is online.</p><p class="m">2. At home, check the box has power.</p><p class="m">3. If it was updating, give it a few minutes.</p></div><div class="sp"></div>${btn("retry","Try again")}</div>`
+:`<div class="nav">${t[0]}</div><div class="scr"><ul class="ck card"><li class="ok"><span class="d">✓</span><span>This phone is online</span></li><li class="now"><span class="d"></span><span>Home network<p class="m">No answer from the box</p></span></li><li class="now"><span class="d"></span><span>Tunnel<p class="m">Connected, but the box isn't on the other end</p></span></li></ul><p class="m">This phone is still paired. The app keeps trying.</p>${btn("retry","Try now")}</div>`};
+function app(){
+if(s.app==="lost")return lost();if(s.app==="done")return done;
+const w=s.app==="words";
+if(v==="a")return w?`<div class="cam" style="height:32%"></div><div class="sheet" style="flex:1"><h3>Do these match?</h3><p class="m">${wait}</p>${words("big")}<p class="m">Waiting for you to confirm…</p></div>`
+:`${cam("70%")}<div class="sheet" style="flex:1">${s.err?`<h3>${E[s.err][0]}</h3><p class="m">${E[s.err][1]}</p>`:`<h3>Scan the code on your TV</h3><p class="m">${hint}</p>`}</div>`;
+if(v==="b"){const n=w?3:s.app==="start"?1:2,d=`<div class="dots">${[1,2,3].map(i=>`<i class="${i<=n?"on":""}"></i>`).join("")}</div>`;
+return n===1?`<div class="nav">Set up</div>${d}<div class="scr"><p class="big">Pair with your box</p><p class="m">Stay on the home Wi-Fi for this.</p><div class="card"><h3>Ask jerv for the code</h3><p class="m">Say "show the pairing code on the living room TV".</p></div><div class="card"><h3>Android will ask for two things</h3><p class="m">Camera, to read the code. Nearby devices, to talk to your box directly at home.</p></div><div class="sp"></div>${btn("next","The code is on my TV")}</div>`
+:n===2?`<div class="nav">Scan the code</div>${d}<div class="scr">${err()}<div style="border-radius:18px;overflow:hidden">${cam("330px")}</div><p class="m">${hint}</p><div class="sp"></div>${btn("back","Back","q")}</div>`
+:`<div class="nav">Check the words</div>${d}<div class="scr"><p class="big">Do these match what jerv shows?</p>${words("big")}<div class="sp"></div><div class="card"><p class="m">${wait}</p></div></div>`}
+const st=w?3:0,L=[["Read the code from the TV",hint],["Check it is your box","The code must match the box this app was built for."],["Add this phone",""],["You confirm the words",wait]];
+return `<div class="nav">Pair with your box</div><div class="scr">${err()}${w?"":`<div style="border-radius:18px;overflow:hidden;flex:none">${cam("230px")}</div>`}<ul class="ck card">${L.map((l,i)=>`<li class="${i<st?"ok":i===st?"now":""}"><span class="d">${i<st?"✓":""}</span><span>${l[0]}${i===st?`${i===3?words():""}<p class="m">${l[1]}</p>`:""}</span></li>`).join("")}</ul></div>`}
+function chat(){let o="";
+if(s.asked)o+=`<div class="me">Show the pairing code on the living room TV</div>`;
+if(s.chat==="showing")o+=`<div class="j">It's on the Living Room TV. Scan it with the new app.</div><div class="card"><h3>Code on Living Room TV</h3><p class="m" id="left"></p><div style="margin-top:10px">${btn("down","Take it down","q")}</div></div>`;
+if(s.chat==="gone")o+=`<div class="j">The code is off the TV and no longer works.</div>`;
+if(s.chat==="ask")o+=`<div class="card warn"><h3>Pixel 10 Pro wants in</h3><p class="m">It can't reach your box until you confirm. Do these match the phone?</p>${words()}<label class="m" for="key">First phone, so type your owner key. Later ones can be confirmed from this phone.</label><input id="key" type="password" autocomplete="off" placeholder="Anything works in this mockup"><div class="two">${btn("ok","Confirm","go")}${btn("no","Not mine","no")}</div></div>`;
+if(s.chat==="yes")o+=`<div class="card"><h3>Pixel 10 Pro is paired</h3><p class="m">See your phones in Settings → Devices.</p></div>`;
+if(s.chat==="nope")o+=`<div class="card"><h3>Phone turned away</h3><p class="m">It was never let in. Ask again for a new code.</p></div>`;
+const can=!["showing","ask"].includes(s.chat);
+return `<div class="nav">jerv</div><div class="scr">${o}<div class="sp"></div>${can?btn("ask",s.asked?"Ask for a new code":"Show the pairing code on the living room TV"):""}<div class="card m">Message jerv</div></div>`}
+function tick(){const t=`${left/60|0}:${String(left%60).padStart(2,"0")} left`;$("clock").textContent=s.tv?t:"";if($("left"))$("left").textContent=t}
+function draw(){
+$("pick").innerHTML=Object.entries(V).map(([k,x])=>`<button id="v-${k}" data-v="${k}" aria-pressed="${k===v}"><b>${k.toUpperCase()}. ${x[0]}</b><span>${{a:"Fewest taps",b:"Most explained",c:"Everything in view"}[k]}</span></button>`).join("");
+$("about").textContent=V[v][1];
+$("tv").innerHTML=s.tv?`<div class="tv"><div class="q">${QR}</div><div><h2>Pair a phone</h2><p>Scan this with the JBrain app, on the home Wi-Fi.</p></div></div>`:`<div class="tv off"><p>${s.chat==="ask"||s.chat==="yes"?"Code used, screen cleared":"Nothing playing"}</p></div>`;
+$("app").innerHTML=app();$("chat").innerHTML=chat();const t=$("stage").dataset.t;
+$("t-app").setAttribute("aria-pressed",t==="app");$("t-chat").setAttribute("aria-pressed",t==="chat");
+$("t-app").className=t==="chat"&&(s.tv||s.app==="done")?"dot":"";$("t-chat").className=t==="app"&&s.chat==="ask"?"dot":"";tick()}
+function down(c){s.tv=0;s.chat=c;clearInterval(timer)}
+const A={ask(){s.asked=1;s.tv=1;s.chat="showing";s.err="";if(s.app!=="scan")s.app="start";left=120;clearInterval(timer);timer=setInterval(()=>{if(--left<=0){down("gone");s.err="late";if(v==="b")s.app="scan";draw()}else tick()},1000)},
+down(){down("gone")},next(){s.app="scan"},back(){s.app="start"},scan(){if(!s.tv)return;down("ask");s.err="";s.app="words"},
+ok(){if(!$("key").value){$("key").focus();$("key").placeholder="Type your owner key first";return 1}s.chat="yes";s.app="done"},no(){s.chat="nope";s.app="start"},retry(){reset();s.app="done";s.chat="yes";s.asked=1},wifi(){return 1}};
+const S={wrong(){reset();s.app="scan";s.err="wrong"},late(){reset();s.app="scan";s.asked=1;s.chat="gone";s.err="late"},lost(){reset();s.app="lost";s.asked=1;s.chat="yes"},reset};
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+if(d.v)v=d.v;else if(d.t)$("stage").dataset.t=d.t;else if(d.s){S[d.s]();$("stage").dataset.t=d.s==="reset"?"chat":"app";$("stage").scrollIntoView({block:"nearest"})}else if(d.a){if(A[d.a]())return}else return;draw()});
+reset();draw()}
+</script></body></html>

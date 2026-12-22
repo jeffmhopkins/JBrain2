@@ -22,6 +22,7 @@ enrollment) it builds on. Waves E and F stay there. Direction boards: `../mocks/
 ## Owner decisions (2026-12-22)
 
 - Start wave H.
+- Pairing screens: **A, camera first** (`../mocks/android-pairing/`).
 - Notifications use the app's own connection. No Google wake-up; raise it again only if a week of
   real use shows a battery or delay problem.
 - The family map and family apps are retired. The new app is for the owner's phones only.
@@ -54,11 +55,11 @@ makes every phone re-enroll and makes a build that carries the old CA useless, s
      monitor. A TV frame crosses the LAN over plain HTTP, its address can be read from the TV's media status by other
      LAN devices, and the cast sidecar holds the code, which `wall-enroll` was kept apart to avoid. Treat the code
      as readable by anything on the LAN. The owner chose this on 2026-12-22.
-   - **Confirm needs more than a session.** Today any owner session may confirm, from any site. A stolen session plus
+   - **Confirm needs more than a session ✅.** Any owner session could confirm, from any site. A stolen session plus
      one device on the LAN could arm, read the code off the frame, enroll and confirm itself, and that phone would
      outlive the stolen session. A LAN-only rule does not help, since that device is on the LAN. So confirm must come
      from an already confirmed phone, or carry the owner key typed again (the first phone always needs this; rate
-     limited, never stored). This lands before the TV tool.
+     limited, never stored). Built before the TV tool.
    - **The phone checks the box.** A LAN attacker can cast a fake QR. The app refuses a QR whose owner-CA hash is not
      the one baked into the build, before it makes a key or sends anything.
    - **Take-down withdraws the code.** Stopping the frame also closes the enrollment window (unless a phone was just
