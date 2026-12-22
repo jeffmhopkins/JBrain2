@@ -87,7 +87,7 @@ export function AgentModelSheet({
               reasons: m.supports_reasoning,
             })),
         );
-        // While an engine with levels of its own serves (Flash-Next) and agent.turn runs on
+        // While an engine with levels of its own serves (Gufo) and agent.turn runs on
         // it, a turn carries THAT engine's level, not the Standard effort — so the marked
         // pill reads the engine's effective level, else what its model does with none sent.
         const engine = Object.values(s.engine_efforts ?? {}).find((e) => e.active);
