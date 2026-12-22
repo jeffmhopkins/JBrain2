@@ -51,9 +51,8 @@ class _Settings:
     supervisor_token = "t"
     # The real default (`config.py`): a box with no whisper gateway. Spelled out because
     # it is what makes "captions cannot be recorded here" reachable in a test.
-    whisper_url = ""
-    whisper_model = "whisper"
-    whisper_timeout = 300.0
+    stt_url = ""
+    stt_timeout = 300.0
 
 
 def _listening(**over: Any) -> dict[str, Any]:
@@ -765,9 +764,8 @@ async def test_deleting_an_unknown_recording_is_a_404(blobs: FsBlobStore) -> Non
 
 
 class _WhisperSettings(_Settings):
-    whisper_url = "http://gateway:8080/v1"
-    whisper_model = "whisper-large"
-    whisper_timeout = 300.0
+    stt_url = "http://tts-stt:8801/v1"
+    stt_timeout = 300.0
 
 
 def _captions_row(**over: Any) -> dict[str, Any]:
@@ -819,7 +817,7 @@ async def test_recording_captions_hands_the_recorder_the_whisper_client(
     )
 
 
-async def test_captions_on_a_box_with_no_whisper_are_a_503_with_a_sentence(
+async def test_captions_on_a_box_with_no_speech_to_text_are_a_503_with_a_sentence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The same refusal `GET /sdr/captions` gives, because it is the same missing thing —
@@ -832,7 +830,7 @@ async def test_captions_on_a_box_with_no_whisper_are_a_503_with_a_sentence(
         await sdr_api.record(_Settings(), OWNER, recorder, True, "captions")  # type: ignore[arg-type]
 
     assert refused.value.status_code == 503
-    assert "whisper" in str(refused.value.detail).lower()
+    assert "speech-to-text" in str(refused.value.detail).lower()
     assert recorder.started == []
 
 

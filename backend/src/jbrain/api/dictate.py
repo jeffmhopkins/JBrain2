@@ -6,8 +6,7 @@ short phrase, never a recording. The phone owns the phrase boundaries and the sp
 only answers "what was said", so the same route serves a phrase and a command word alike.
 
 Raw 16 kHz mono s16 in the body, the format `voiceMessage.ts` already produces, so the api
-container needs no codec. Parakeet hears it when that engine is picked in Settings, whisper
-otherwise (`WhisperCppClient`'s route), so audio never leaves the box.
+container needs no codec. Parakeet hears it on the box, so audio never leaves it.
 """
 
 from __future__ import annotations
@@ -21,7 +20,7 @@ from pydantic import BaseModel
 from jbrain.api.deps import OwnerDep
 from jbrain.api.endpoint import PANEL_RATE, _wav
 from jbrain.config import Settings
-from jbrain.transcribe import WhisperCppClient
+from jbrain.transcribe import SttClient
 
 log = structlog.get_logger()
 
@@ -45,7 +44,7 @@ class Heard(BaseModel):
 @router.post("")
 async def dictate(owner: OwnerDep, request: Request) -> Heard:
     settings = cast(Settings, request.app.state.settings)
-    if not settings.whisper_url:
+    if not settings.stt_url:
         raise HTTPException(status_code=503, detail="speech recognition not configured")
     # Refused before it is read when the header says it is far past a phrase: the trim below
     # is for a late timer's few hundred ms, not for holding a runaway upload in memory.
@@ -59,20 +58,12 @@ async def dictate(owner: OwnerDep, request: Request) -> Heard:
     pcm = pcm[: len(pcm) - len(pcm) % 2]
     if not pcm:
         raise HTTPException(status_code=400, detail="no audio")
-    client = WhisperCppClient(
-        base_url=settings.whisper_url,
-        model=settings.whisper_model,
-        timeout=min(settings.whisper_timeout, TIMEOUT_S),
-    )
-    seconds = len(pcm) / (PANEL_RATE * 2)
+    client = SttClient(settings.stt_url, timeout=min(settings.stt_timeout, TIMEOUT_S))
     try:
         result = await client.transcribe(
             _wav(pcm),
             filename="dictate.wav",
             media_type="audio/wav",
-            # Whisper's window sized to the phrase (see `transcribe`); Parakeet ignores it.
-            audio_ctx=max(160, min(1500, int(seconds * 50 * 1.5))),
-            language="en",
         )
     except Exception as exc:  # noqa: BLE001 — any engine fault reads the same to the phone
         log.warning("dictate.stt_failed", error=repr(exc))

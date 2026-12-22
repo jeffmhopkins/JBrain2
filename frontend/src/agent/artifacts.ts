@@ -6,7 +6,7 @@
 // no store of its own to fall out of step.
 
 import type { TranscriptMessage } from "./transcript";
-import type { ViewPayload } from "./types";
+import type { ChatAttachment, ViewPayload } from "./types";
 
 export type ArtifactKind = "image" | "audio" | "video" | "report" | "document" | "plan" | "file";
 
@@ -328,6 +328,20 @@ export function collectArtifacts(messages: readonly TranscriptMessage[]): Artifa
     }
     return [withPlan];
   });
+}
+
+/** The files the owner shelved since the chat's last turn, ahead of everything the transcript
+ * holds (newest first, as the shelf reads). Once a turn holds one, the fold lists it instead. */
+export function withShelved(
+  artifacts: readonly Artifact[],
+  pending: readonly ChatAttachment[],
+): Artifact[] {
+  const held = new Set(artifacts.map((a) => a.key));
+  const waiting = [...pending]
+    .reverse()
+    .map((a) => fromUpload(a))
+    .filter((a) => !held.has(a.key));
+  return waiting.length ? [...waiting, ...artifacts] : [...artifacts];
 }
 
 /** What a plan's steps made, in the shelf's order. */

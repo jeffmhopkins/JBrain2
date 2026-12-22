@@ -11,17 +11,22 @@ to the nearest bar when the downbeats are trusted, else to the nearest beat, nev
 
 from __future__ import annotations
 
+import asyncio
 import struct
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import httpx
+import structlog
 
 from jbrain.video.audio_data import DOWNBEAT_TRUST
 
 if TYPE_CHECKING:
     from jbrain.api.panel_agent import Voice
+
+log = structlog.get_logger(__name__)
 
 TtsFetch = Callable[[dict[str, str]], Awaitable[bytes]]
 
@@ -31,6 +36,9 @@ MAX_LINES = 40
 # Breathing room between one line's end and the next line's start.
 MIN_GAP_S = 0.25
 _TTS_TIMEOUT_S = 60.0
+# Lines spoken at once: the speech service holds this many Kokoro sessions
+# (`BRAIN_KOKORO_SESSIONS` in deploy/tts-stt/tts_server.py), so more would only queue there.
+CONCURRENT_LINES = 3
 
 
 class NarrationError(RuntimeError):
@@ -70,9 +78,18 @@ def _fetcher(tts_url: str) -> TtsFetch:
     base = tts_url.rstrip("/")
 
     async def fetch(params: dict[str, str]) -> bytes:
+        started = time.monotonic()
         async with httpx.AsyncClient(timeout=_TTS_TIMEOUT_S) as http:
             resp = await http.get(f"{base}/tts", params=params)
         resp.raise_for_status()
+        # The service's own phase times beside the round trip, so a slow narration says
+        # whether Kokoro, the text cleanup, the voice effects or the wait for a session cost it.
+        log.info(
+            "narration.line_spoken",
+            chars=len(params.get("text", "")),
+            round_trip_ms=int((time.monotonic() - started) * 1000),
+            tts_timing=resp.headers.get("x-tts-timing", ""),
+        )
         return resp.content
 
     return fetch
@@ -86,8 +103,8 @@ async def synthesize(
     fetch: TtsFetch | None = None,
 ) -> list[NarrationClip]:
     """Speak each line in `voice` (`panel_agent.owner_voice`; None is Kokoro's default),
-    through `tts_url` (`settings.brain_tts_url`) or `fetch`. One at a time: the box has one
-    Kokoro, and a video's lines are few."""
+    through `tts_url` (`settings.brain_tts_url`) or `fetch`, CONCURRENT_LINES at a time, the
+    clips returned in the lines' order. The first failure cancels the lines still speaking."""
     from jbrain.api import panel_agent  # noqa: PLC0415 - the api imports this module
 
     words = [line.strip() for line in lines]
@@ -103,15 +120,31 @@ async def synthesize(
         if not tts_url:
             raise NarrationError("This box has no speech service configured.")
         fetch = _fetcher(tts_url)
-    clips: list[NarrationClip] = []
-    for w in words:
-        try:
-            wav = await fetch(panel_agent.tts_params(voice, w))
-            duration = wav_duration_s(wav)
-        except (httpx.HTTPError, ValueError) as exc:
-            raise NarrationError(f"The speech service failed: {type(exc).__name__}") from None
-        clips.append(NarrationClip(text=w, wav=wav, duration_s=round(duration, 3)))
-    return clips
+    speak = fetch  # bound for the closure below, where pyright can't narrow `fetch`
+    gate = asyncio.Semaphore(CONCURRENT_LINES)
+
+    async def one(w: str) -> NarrationClip:
+        async with gate:
+            wav = await speak(panel_agent.tts_params(voice, w))
+        return NarrationClip(text=w, wav=wav, duration_s=round(wav_duration_s(wav), 3))
+
+    started = time.monotonic()
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(one(w)) for w in words]
+    except* (httpx.HTTPError, ValueError) as failed:
+        first = failed.exceptions[0]
+        raise NarrationError(f"The speech service failed: {type(first).__name__}") from None
+    except* Exception as other:
+        # Anything else (a bug, not the service) surfaces bare, as it did before the group.
+        raise other.exceptions[0] from None
+    log.info(
+        "narration.spoken",
+        lines=len(words),
+        concurrent=CONCURRENT_LINES,
+        elapsed_ms=int((time.monotonic() - started) * 1000),
+    )
+    return [t.result() for t in tasks]
 
 
 def span_s(durations: Sequence[float]) -> float:

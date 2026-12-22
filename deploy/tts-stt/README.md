@@ -7,7 +7,16 @@ One always-on container serving the box's **speech I/O**:
   every call (~1.5 s — the old subprocess-per-clip cost). **Kokoro-82M** (`kokoro_onnx`, a natural
   Apache-2.0 engine — one shared onnx model + a voice-styles bin serving many voices) is the sole
   on-box engine; the browser's native Web Speech voice is the only fallback (used when the box
-  can't run Kokoro). Serves `/tts`, `/tts/voices`, `/tts/silence`, `/healthz`, and latches the
+  can't run Kokoro). Kokoro is a **pool of up to `BRAIN_KOKORO_SESSIONS` (3) sessions**, one
+  clip at a time each, so a video's narration lines render together instead of queuing behind
+  one session. The first session keeps onnxruntime's default threads, so a lone read-aloud clip
+  is as fast as before (a render always takes the lowest-numbered idle session); an extra
+  session loads only when every session is busy and then stays resident (about 470 MB each,
+  measured), takes `BRAIN_KOKORO_THREADS` threads (default: half the logical CPUs over the
+  sessions) and doesn't spin. Every render logs one `[tts] timing` line (text cleanup, G2P, wait
+  for a session, synthesis and effects in ms, and the audio's length) and returns it as the
+  `X-TTS-Timing` header, which the api's narration logs per line; read it with the debug
+  console's `GET /logs/tts-stt`. `/tts/health` reports `kokoro_sessions`. Serves `/tts`, `/tts/voices`, `/tts/silence`, `/healthz`, and latches the
   `tts_debug` flag. Reached by the api's authenticated read-aloud proxy (`/api/brain/tts`,
   `/api/brain/voices`) and by the `wall` display's `/tts` forward. `/tts/voices` lists the Kokoro
   English voice roster (ids `kokoro-<voice>` — e.g. `kokoro-af_heart`, `kokoro-am_michael`; the
@@ -89,39 +98,35 @@ One always-on container serving the box's **speech I/O**:
   Its only caller is the GrowBot sidecar (`growbot/server/serve.py`), which turns the tags into
   words (`growbot/README.md`).
 - **STT, Parakeet (`POST :8801/v1/audio/transcriptions`)** — `stt_parakeet.py`, NVIDIA's
-  **Parakeet TDT 0.6B v2** (English, CC-BY-4.0) on the CPU, the box's **default** speech-to-text
-  (`docs/plans/PARAKEET_STT_PLAN.md`). The int8 ONNX export (~650 MB) is baked at `/opt/parakeet`
-  from one pinned revision, checked by SHA-256; ffmpeg decodes any upload to 16 kHz mono, and
-  recordings over 120 s go through in chunks cut at a quiet spot. One clip at a time: a clip that
-  finds another running waits 2 s (`BRAIN_STT_BUSY_WAIT_S`) and then answers 503, and audio over
-  30 minutes (`BRAIN_STT_MAX_AUDIO_S`) answers 503, so the api uses whisper for both. With
-  Parakeet chosen, every clip is heard as English unless its caller names another language.
-  Like `/tts` and `/tag` the route has no auth: it is reachable on `internal` and `growbot_lane`
-  only, and the one-at-a-time lock and the length cap bound what a caller can make it do. It answers whisper-server's
-  verbose_json (per-word `start`/`end` from the TDT decoder, `probability` from the joint
-  network's softmax), so the api reads both engines with one parser. Loaded on the first clip,
-  unloaded after 10 idle minutes (`BRAIN_STT_IDLE_UNLOAD_S`), one clip at a time on 8 threads
-  (`BRAIN_STT_THREADS`). Without the weights it answers 503 and the api uses whisper;
-  `/tts/health` reports `stt_available` and `stt_loaded`. Which engine the api uses is the
-  owner's **Settings → Voice → Speech-to-text** (Parakeet | Whisper), read per call, and any
-  Parakeet failure falls back to whisper on the same call.
-- **STT, whisper (`:8080`)** — whisper.cpp behind llama-swap (load-on-demand, idle-unload). The
-  api reaches it at `http://tts-stt:8080/v1`; the model + `llama-swap.yaml` config are
-  provisioned by `jbrain enable-whisper` (`scripts/whisper-setup.sh`). Whisper is the Settings
-  alternative, the fallback, and the engine for a clip whose caller names a non-English language.
+  **Parakeet TDT 0.6B v2** (English, CC-BY-4.0) on the CPU, the box's **only** speech-to-text
+  (`docs/plans/PARAKEET_STT_PLAN.md`; whisper.cpp was retired). The int8 ONNX export (~650 MB) is
+  baked at `/opt/parakeet` from one pinned revision, checked by SHA-256; ffmpeg decodes any upload
+  to 16 kHz mono (kept as int16), and recordings over 120 s go through in chunks cut at a quiet
+  spot. The model runs one chunk at a time, handed out in arrival order, so a short clip that
+  arrives during a long recording runs at the next chunk boundary rather than after the whole
+  recording; a clip waits at most 15 minutes per chunk (`BRAIN_STT_WAIT_S`) before a 503. Memory is
+  bounded by decoded length, not upload size: an upload of at most 4 MB takes one of four short
+  slots and decodes at most 20 minutes (longer, it is heard as a long recording), long recordings
+  share two slots, a slot busy for 30 s is a 503, ffmpeg opens only the uploaded file, and audio over 3 hours (`BRAIN_STT_MAX_AUDIO_S`) answers 503. Every
+  clip is heard as English, whatever language its caller names. Like `/tts` and `/tag` the route
+  has no auth: it is reachable on `internal` and `growbot_lane` only, and the wait, the decode
+  limit and the length cap bound what a caller can make it do. It answers OpenAI's verbose_json
+  (per-word `start`/`end` from the TDT decoder, `probability` from the joint network's softmax).
+  Loaded on the first clip, unloaded after 10 idle minutes (`BRAIN_STT_IDLE_UNLOAD_S`), on 8
+  threads (`BRAIN_STT_THREADS`). Without the weights it answers 503 and the box has no
+  transcription until a build bakes them; `/tts/health` reports `stt_available` and `stt_loaded`.
+  The api's URL for it is `BRAIN_TTS_URL` + `/v1`, so it needs no setting of its own.
 
 ## Why colocated + default-on
 
-Read-aloud (Kokoro) must not depend on enabling STT, so both are **default-on** (the old
-`whisper` compose profile is gone). The container's entrypoint runs the **Kokoro TTS server in
-the foreground** (the always-needed half) and starts **whisper/llama-swap only when its config
-exists** — so a fresh box without the whisper model still serves read-aloud instead of
-crash-looping. Kokoro is CPU; whisper uses the iGPU (`/dev/dri` + the video/render GIDs).
+Read-aloud, transcription and the sound tagger are all small CPU models with no provisioning
+step, so one default-on container serves them, and the owner never has to enable anything.
+Nothing in it touches the GPU, so it has no `/dev/dri` and no GPU group.
 
 ## Image + layout
 
-`deploy/Dockerfile.tts-stt` builds on the llama-swap Vulkan image (llama-swap + ffmpeg),
-compiles whisper.cpp's server, adds Python + `kokoro-onnx` (which pulls `onnxruntime`), and bakes
+`deploy/Dockerfile.tts-stt` builds on the llama-swap Vulkan image for its ffmpeg and distro
+(nothing of llama-swap runs), adds Python + `kokoro-onnx` (which pulls `onnxruntime`), and bakes
 the **Kokoro-82M** model + voice-styles bin (`kokoro-v1.0.onnx`, `voices-v1.0.bin`, ~340 MB,
 fetched with retry) into `/opt/kokoro`. The Kokoro pip install and weight fetch are **loud but
 non-fatal** — a transient blip can't abort an otherwise-fine `jbrain update` (a failure prints an
@@ -136,6 +141,11 @@ a `jbrain update` picks up code changes with no rebuild; only a voice/base bump 
 ## Env (compose)
 
 `BRAIN_TTS_PORT` (8801) · `BRAIN_KOKORO_DIR` (`/opt/kokoro`, the baked Kokoro model + voices bin) ·
+`BRAIN_KOKORO_SESSIONS` (3; most Kokoro sessions held at once, 1 restores the single session;
+like the other Kokoro knobs, not passed by `docker-compose.yml` today, so the defaults are what
+runs) ·
+`BRAIN_KOKORO_THREADS` (threads of each session after the first; default half the logical CPUs
+shared between the sessions) ·
 `BRAIN_TTS_LEAD_MS` (silence pad on the first clip of a turn) · **`BRAIN_KOKORO_SPEED`** (1.0;
 Kokoro read speed — set ~0.9 for a slower, warmer audiobook read) · **`BRAIN_KOKORO_TRAIL_MS`** (0;
 silence appended after each Kokoro clip for a beat between sentences).

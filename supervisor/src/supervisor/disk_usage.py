@@ -47,7 +47,7 @@ PROJECT_MOUNT = "/mnt/project"
 DOCKER_ROOT_MOUNT = "/mnt/docker-root"
 # Dirs whose children are the interesting unit (one model, one backup), so the
 # breakdown goes one level deeper under them.
-DEEP_DIRS = frozenset({"local-models", "comfyui-models", "whisper-models", "backups"})
+DEEP_DIRS = frozenset({"local-models", "comfyui-models", "backups"})
 # Host folders sized for `host_dirs`, with how many levels deep each is listed. Fixed:
 # a path never comes from a request. /home goes one deeper than /root so a user's
 # `~/.cache/huggingface` shows under either. /var stays at 2: at 3, `-a` lists every

@@ -2,6 +2,7 @@
 // Mirrors the real API contract closely enough for UI work: idempotent
 // note creation, cursor pagination, multipart attachments, always-on auth.
 
+import type { ChatAttachment } from "../agent/types";
 import type { SdrRecordingState } from "../sdrSession";
 import type {
   AppSettings,
@@ -1653,7 +1654,6 @@ const SETTINGS: AppSettings = {
   brain_answer_voice: "kokoro-af_heart",
   // The opaque "on-box" engine marker (Kokoro on the box, native fallback).
   brain_read_aloud_engine: "piper",
-  stt_engine: "parakeet",
   brain_answer_speed: 1.0,
   brain_answer_pitch: 0,
   brain_answer_chorus: false,
@@ -4469,6 +4469,8 @@ function mockHnSummary(): HomeNetSummary {
   };
 }
 
+const mockShelf: Record<string, ChatAttachment[]> = {};
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -6772,6 +6774,27 @@ export const mockFetch: typeof fetch = async (input, init) => {
     mockKept.splice(i, 1);
     return new Response(null, { status: 204 });
   }
+  // The Artifacts shelf's own uploads: what a chat holds until its next turn takes them.
+  const shelfPath = path.match(/^\/api\/sessions\/([^/]+)\/shelf$/);
+  if (shelfPath) {
+    const sid = decodeURIComponent(shelfPath[1] ?? "");
+    const shelf = mockShelf[sid] ?? [];
+    mockShelf[sid] = shelf;
+    if (method === "GET") return json(shelf);
+    if (method === "POST") {
+      const file = (init?.body as FormData | undefined)?.get?.("file");
+      const f = file instanceof File ? file : null;
+      const att = {
+        id: crypto.randomUUID(),
+        filename: f?.name || "file",
+        media_type: f?.type || "application/octet-stream",
+        size_bytes: f?.size ?? 0,
+        shelved: true,
+      };
+      shelf.push(att);
+      return json(att, 201);
+    }
+  }
   const labelsPath = path.match(/^\/api\/sessions\/([^/]+)\/artifact-labels$/);
   if (labelsPath) {
     const sid = decodeURIComponent(labelsPath[1] ?? "");
@@ -7144,9 +7167,6 @@ export const mockFetch: typeof fetch = async (input, init) => {
       } else if (key === "brain_read_aloud_engine") {
         if (value !== "piper" && value !== "native") return json({ detail: "bad engine" }, 422);
         SETTINGS.brain_read_aloud_engine = value;
-      } else if (key === "stt_engine") {
-        if (value !== "parakeet" && value !== "whisper") return json({ detail: "bad engine" }, 422);
-        SETTINGS.stt_engine = value;
       } else if (key === "pronunciation_lexicon") {
         if (typeof value !== "object" || value === null || Array.isArray(value)) {
           return json({ detail: "bad pronunciation_lexicon" }, 422);

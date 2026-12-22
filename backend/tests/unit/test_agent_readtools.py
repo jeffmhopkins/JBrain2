@@ -1742,10 +1742,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v10: a window runs up to 120 s, "listen for a minute" passes that length, and a
         # window past the default runs in the background.
+        # v11: whisper retired; full mode falls back to on-box Parakeet (English only).
         "analyze_stream.tool": (
             "analyze_stream",
-            10,
-            "c9fdb1aeca5a1d49ed924bca072f1605bedbdf4c294679a36ce04fd0b19a582a",
+            11,
+            "c09b7b9f287299d9dd7e18656cfc9c3d99220d5fe6e79042c1b55940cce122b0",
         ),
         "grab_frame.tool": (
             "grab_frame",

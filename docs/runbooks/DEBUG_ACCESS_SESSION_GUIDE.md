@@ -1,6 +1,6 @@
 # Connecting a Claude session to a running box (debug console)
 
-> **Status:** Living · **Last verified:** 2026-12-22 — the `video --spec` example names a Gufo model (the llama.cpp `qwen3.8-flash-next` is retired). Prior: `rpg-pack <dir>` added (loads a private RPG pack directory from its `pack.json`). Prior: `whoami` reports the token's expiry, and every call warns on stderr once under 24 h remain.
+> **Status:** Living · **Last verified:** 2026-12-22 — the `/disk` breakdown no longer lists the retired `whisper-models` (`../plans/PARAKEET_STT_PLAN.md` R1); earlier: the `video --spec` example names a Gufo model (the llama.cpp `qwen3.8-flash-next` is retired). Prior: `rpg-pack <dir>` added (loads a private RPG pack directory from its `pack.json`). Prior: `whoami` reports the token's expiry, and every call warns on stderr once under 24 h remain.
 
 This is the **assistant-facing** runbook for the owner debug console. For the
 design, the auth model, and the security trade-offs, read `docs/runbooks/DEBUG_ACCESS.md`
@@ -234,7 +234,7 @@ scripts/debug-connect.sh metrics
 
 # Where the disk went (no terminal needed): filesystem totals, docker images / container
 # writable layers / volumes / build cache with reclaimable bytes, and per-entry sizes of the
-# project dir — one level deeper under local-models, comfyui-models, whisper-models, backups.
+# project dir — one level deeper under local-models, comfyui-models, backups.
 # Cached ~60 s on the supervisor; --refresh rebuilds. A cold build can outlast the tunnel's
 # ~100 s edge limit: it still finishes and caches, so rerun WITHOUT --refresh a minute later.
 # `stale: true` = served from the last build while a new one runs. A du timeout (140 s cap)

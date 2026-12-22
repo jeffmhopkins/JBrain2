@@ -4,13 +4,10 @@ test_settings_pg."""
 
 import asyncio
 from collections.abc import Iterator
-from typing import cast
 
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from jbrain import transcribe
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
 from jbrain.main import create_app
@@ -66,7 +63,6 @@ def test_get_settings_defaults_to_full_analysis(
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
-        "stt_engine": "parakeet",
         "brain_answer_speed": 1.0,
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,
@@ -96,7 +92,6 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
-        "stt_engine": "parakeet",
         "brain_answer_speed": 1.0,
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,
@@ -121,7 +116,6 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
-        "stt_engine": "parakeet",
         "brain_answer_speed": 1.0,
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,
@@ -146,7 +140,6 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
-        "stt_engine": "parakeet",
         "brain_answer_speed": 1.0,
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,
@@ -178,7 +171,6 @@ def test_put_settings_round_trips_the_timezone(
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
-        "stt_engine": "parakeet",
         "brain_answer_speed": 1.0,
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,
@@ -287,70 +279,11 @@ def test_put_settings_round_trips_read_aloud_engine(
     assert back.json()["brain_read_aloud_engine"] == "piper"
 
 
-def test_put_settings_round_trips_stt_engine_and_expires_the_route(
-    client: tuple[TestClient, FakeSettingsStore],
-) -> None:
-    c, store = client
-    reads: list[int] = []
-
-    async def load() -> object:
-        reads.append(1)
-        return store.values.get("stt_engine", "parakeet")
-
-    route = transcribe.SttRoute(load, "http://tts:8801/v1", ttl_s=3600)
-    transcribe.install_stt_route(route)
-    try:
-        assert c.get("/api/settings").json()["stt_engine"] == "parakeet"
-        assert asyncio.run(route.engine()) == "parakeet"
-        resp = c.put("/api/settings", json={"stt_engine": "whisper"})
-        assert resp.status_code == 200
-        assert resp.json()["stt_engine"] == "whisper"
-        assert store.values["stt_engine"] == "whisper"
-        # The flip is seen on the next call despite the hour-long TTL.
-        assert asyncio.run(route.engine()) == "whisper"
-        assert len(reads) == 2
-        assert c.put("/api/settings", json={"stt_engine": "vosk"}).status_code == 422
-        assert store.values["stt_engine"] == "whisper"
-    finally:
-        transcribe.install_stt_route(None)
-
-
-def test_picking_parakeet_unloads_whisper_and_survives_a_dead_gateway(
-    client: tuple[TestClient, FakeSettingsStore], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from jbrain.api import settings as settings_api
-
-    c, store = client
-    unloaded: list[tuple[str, str]] = []
-    fail = [False]
-    loaded: set[str] = set()
-
-    class FakeGateway:
-        def __init__(self, url: str) -> None:
-            self.url = url
-
-        async def running(self) -> set[str]:
-            return loaded
-
-        async def unload(self, model: str) -> None:
-            if fail[0]:
-                raise RuntimeError("gateway down")
-            unloaded.append((self.url, model))
-
-    monkeypatch.setattr(settings_api, "LocalGatewayClient", FakeGateway)
-    app_settings = cast(FastAPI, c.app).state.settings
-    monkeypatch.setattr(app_settings, "whisper_url", "http://tts-stt:8080/v1")
-
-    assert c.put("/api/settings", json={"stt_engine": "whisper"}).status_code == 200
-    assert unloaded == []  # picking whisper leaves it to load on demand
-    assert c.put("/api/settings", json={"stt_engine": "parakeet"}).status_code == 200
-    assert unloaded == []  # nothing loaded, nothing to free
-    loaded.add(app_settings.whisper_model)
-    assert c.put("/api/settings", json={"stt_engine": "parakeet"}).status_code == 200
-    assert unloaded == [("http://tts-stt:8080/v1", app_settings.whisper_model)]
-    fail[0] = True
-    resp = c.put("/api/settings", json={"stt_engine": "parakeet"})
-    assert resp.status_code == 200 and store.values["stt_engine"] == "parakeet"
+def test_the_retired_stt_switch_is_refused(client: tuple[TestClient, FakeSettingsStore]) -> None:
+    """Parakeet is the only engine, so there is nothing to pick."""
+    c, _ = client
+    assert "stt_engine" not in c.get("/api/settings").json()
+    assert c.put("/api/settings", json={"stt_engine": "whisper"}).status_code == 422
 
 
 def test_put_settings_round_trips_pronunciation_lexicon(
@@ -468,7 +401,6 @@ def test_put_settings_with_empty_patch_changes_nothing(
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
-        "stt_engine": "parakeet",
         "brain_answer_speed": 1.0,
         "brain_answer_pitch": 0.0,
         "brain_answer_chorus": False,

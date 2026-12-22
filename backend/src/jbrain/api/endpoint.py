@@ -64,7 +64,7 @@ from jbrain.g2p import phonemes_for
 from jbrain.jpanel import debug_relay
 from jbrain.llm.router import LlmRouter
 from jbrain.settings_store import ENDPOINT_WIFI_KEY, SqlSettingsStore
-from jbrain.transcribe import WhisperCppClient
+from jbrain.transcribe import SttClient
 
 log = structlog.get_logger()
 
@@ -2225,14 +2225,13 @@ def _to_panel_rate(pcm: bytes, rate: int) -> bytes:
     return out.tobytes()
 
 
-# THE CLIP IS MOSTLY ROOM, AND WHISPER IS CHARGED FOR ALL OF IT.
+# THE CLIP IS MOSTLY ROOM, AND SPEECH-TO-TEXT IS CHARGED FOR ALL OF IT.
 #
-# Sizing the encoder window to the clip (below) cut a turn from 9.5 s to 2.3 s and then
-# stopped, because the clip is not the sentence. The panel opens the microphone, waits up to
-# three seconds for a child to start, records, and then waits 900 ms of silence to decide they
-# have finished — so *"yes, we wanted a story"* arrives as six seconds of audio with about a
-# second and a half of speech in it. Measured 2026-09-22: every turn in the log reports
-# `audio_ctx` 390-450, which is the six-second cap, whatever was actually said.
+# Parakeet's encoder costs in proportion to the audio (whisper's encoded a fixed 30 s window,
+# which a per-clip `audio_ctx` once trimmed). But the clip is not the sentence. The panel opens
+# the microphone, waits up to three seconds for a child to start, records, and then waits
+# 900 ms of silence to decide they have finished — so *"yes, we wanted a story"* arrives as six
+# seconds of audio with about a second and a half of speech in it (measured 2026-09-22).
 #
 # So find the speech and send that. The panel already knows where it is — `speech.c` has a VAD
 # running for the wake word — but it does not tell us, and a backend fix ships without an OTA.
@@ -2243,13 +2242,13 @@ def _to_panel_rate(pcm: bytes, rate: int) -> bytes:
 # is silence, and which one door slam therefore cannot move — and the gate sits three times
 # above it. A room so loud that nothing clears the gate trims nothing at all rather than
 # trimming wrongly, which is the failure worth having: an extra half second of silence costs
-# whisper a few milliseconds, and a clipped word is a wrong answer read aloud to a child.
+# the model a few milliseconds, and a clipped word is a wrong answer read aloud to a child.
 _TRIM_FRAME = PANEL_RATE // 50  # 20 ms: a word boundary is findable, one sample is not
 _TRIM_LEAD_MS = 200
 # Longer than the lead on purpose. A four-year-old trailing off at the end of a sentence is
-# the clip this must not lose, and whisper reads a trailing breath as punctuation. Together
+# the clip this must not lose, and the model reads a trailing breath as punctuation. Together
 # the two margins also put a 620 ms floor under any result, so a one-word turn still arrives
-# as a window whisper can place rather than a syllable it guesses at.
+# as a window the model can place rather than a syllable it guesses at.
 _TRIM_TAIL_MS = 400
 _TRIM_QUIET = 300  # on a 32767 scale; below this a room is just a room
 
@@ -2284,49 +2283,23 @@ def _trim_to_speech(
     return samples[start:end].tobytes()
 
 
-async def _panel_transcribe(settings: Settings, audio: bytes) -> tuple[str, int]:
-    """What the panel's clip says, and the encoder window it bought. 503 when the box cannot
+async def _panel_transcribe(settings: Settings, audio: bytes) -> str:
+    """What the panel's clip says. 503 when the box cannot
     hear: the pet and Jerv turns share this, so a fault in it reads the same on both."""
-    if not settings.whisper_url:
+    if not settings.stt_url:
         raise HTTPException(status_code=503, detail="speech recognition not configured")
 
-    client = WhisperCppClient(
-        base_url=settings.whisper_url,
-        model=settings.whisper_model,
-        timeout=min(settings.whisper_timeout, 60.0),
-    )
-    # THE ENCODER WINDOW, SIZED TO THE CLIP — the single largest cost in a panel turn.
-    #
-    # Whisper pads every clip to 30 seconds and encodes all of it, which is why §10.4ca
-    # measured 9,564 ms and 9,549 ms for two utterances of very different length. The panel
-    # records at most six seconds (`CAPTURE_MAX_MS`), so the default window does five times
-    # the work this route can ever need.
-    #
-    # ~50 encoder frames per second of audio against 1500 for the full window, with half as
-    # much again for margin and a floor — a window trimmed too close truncates the tail of a
-    # sentence, and a four-year-old trailing off is exactly the clip that would lose it.
-    #
-    # The floor was 256 while the clip was the whole six-second hold and the margin was the
-    # only thing standing between a word and a guess. `_trim_to_speech` now hands this the
-    # sentence with 200/400 ms of room either side, so the floor can be what a real utterance
-    # needs rather than what a padded one did: 160 is ~2.1 s of audio after the 1.5x margin,
-    # which is longer than anything that survives the trim.
-    seconds = len(audio) / float(PANEL_RATE * 2)
-    audio_ctx = max(160, min(1500, int(seconds * 50 * 1.5)))
+    client = SttClient(settings.stt_url, timeout=min(settings.stt_timeout, 60.0))
     try:
         transcript = await client.transcribe(
             _wav(audio),
             filename="panel.wav",
             media_type="audio/wav",
-            audio_ctx=audio_ctx,
-            # A bedroom in an English-speaking house has already answered this; without it
-            # whisper spends a decode pass detecting the language of every utterance.
-            language="en",
         )
     except Exception as exc:  # noqa: BLE001 — the panel gets an answer or a reason, never a hang
         log.warning("endpoint.converse_stt_error", error=repr(exc))
         raise HTTPException(status_code=503, detail="could not hear") from exc
-    return (transcript.text or "").strip(), audio_ctx
+    return (transcript.text or "").strip()
 
 
 async def _panel_speech(
@@ -2478,7 +2451,7 @@ async def _jerv_turn(
     audio = _trim_to_speech(audio)
     settings = cast(Settings, request.app.state.settings)
     stt_started = time.monotonic()
-    heard, audio_ctx = await _panel_transcribe(settings, audio)
+    heard = await _panel_transcribe(settings, audio)
     stt_ms = int((time.monotonic() - stt_started) * 1000)
     if not heard:
         log.info("endpoint.converse", persona="jerv", heard="", stt_ms=stt_ms, held_ms=held_ms)
@@ -2530,7 +2503,6 @@ async def _jerv_turn(
         heard=heard[:120],
         reply=reply[:120],
         stt_ms=stt_ms,
-        audio_ctx=audio_ctx,
         held_ms=held_ms,
         llm_ms=llm_ms,
         tts_ms=tts_ms,
@@ -2573,7 +2545,7 @@ async def _agent_turn(
     audio = _trim_to_speech(audio)
     settings = cast(Settings, request.app.state.settings)
     stt_started = time.monotonic()
-    heard, audio_ctx = await _panel_transcribe(settings, audio)
+    heard = await _panel_transcribe(settings, audio)
     stt_ms = int((time.monotonic() - stt_started) * 1000)
     if not heard:
         log.info("endpoint.converse", persona=agent, agent=True, heard="", stt_ms=stt_ms)
@@ -2604,7 +2576,6 @@ async def _agent_turn(
         heard=heard[:120],
         reply=answer.words[:120],
         stt_ms=stt_ms,
-        audio_ctx=audio_ctx,
         held_ms=held_ms,
         agent_ms=answer.waited_ms,
         tts_ms=tts_ms,
@@ -2775,7 +2746,7 @@ async def converse(
 
     settings = cast(Settings, request.app.state.settings)
     stt_started = time.monotonic()
-    raw_heard, audio_ctx = await _panel_transcribe(settings, audio)
+    raw_heard = await _panel_transcribe(settings, audio)
     # THE NAME THIS PANEL ANSWERS TO, not the one the firmware shipped with. The owner can
     # rename the pet (migration 0212) and the wake word changes with it, so a box stripping a
     # constant would leave `hey pip` on the front of every question and send it to the model.
@@ -2795,7 +2766,6 @@ async def converse(
             # same fault.
             **({"raw_heard": raw_heard} if raw_heard else {}),
             stt_ms=stt_ms,
-            audio_ctx=audio_ctx,
             held_ms=held_ms,
             spoken_ms=spoken_ms,
             reply="",
@@ -2847,7 +2817,6 @@ async def converse(
         # than the effect being asserted from a changelog. `held_ms` is what the panel
         # uploaded and `spoken_ms` what survived the trim: the gap between them is the room,
         # and if it ever closes the trim has stopped working.
-        audio_ctx=audio_ctx,
         held_ms=held_ms,
         spoken_ms=spoken_ms,
         llm_ms=llm_ms,

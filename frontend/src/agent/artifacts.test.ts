@@ -6,6 +6,7 @@ import {
   planWork,
   shelfMatch,
   withCrew,
+  withShelved,
 } from "./artifacts";
 import { type TranscriptMessage, streamingAssistant, userMessage } from "./transcript";
 import type { ViewPayload } from "./types";
@@ -356,5 +357,23 @@ describe("withCrew", () => {
     expect(out[0]?.by).toBeUndefined();
     expect(out[1]?.by).toBe("Heron page");
     expect(out[1] && "plan" in out[1]).toBe(false);
+  });
+});
+
+describe("withShelved", () => {
+  const up = (id: string) => ({
+    id,
+    filename: `${id}.mp4`,
+    media_type: "video/mp4",
+    size_bytes: 3,
+    shelved: true,
+  });
+
+  it("puts what waits for a turn first, newest first, and drops what a message already holds", () => {
+    const held = collectArtifacts([userMessage("cast it", [up("v1")])]);
+    const out = withShelved(held, [up("v1"), up("v2"), up("v3")]);
+    expect(out.map((a) => a.key)).toEqual(["att:v3", "att:v2", "att:v1"]);
+    expect(out.every(isMine)).toBe(true);
+    expect(withShelved(held, [])).toEqual(held);
   });
 });

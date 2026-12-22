@@ -1714,6 +1714,37 @@ describe("FullBrainSurface", () => {
     expect(bubbles[1]?.querySelector("[data-image-id='img_g1'], img")).not.toBeNull();
   });
 
+  it("says what the render waits on before its first step", async () => {
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield {
+        type: "tool_call",
+        id: "g1",
+        name: "generate_image",
+        arguments: { prompt: "a duck" },
+      };
+      yield {
+        type: "tool_progress",
+        tool_call_id: "g1",
+        step: 0,
+        total: 0,
+        label: "Queued behind ACE-Step 1.5, 1 ahead",
+      };
+      await held;
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "a duck" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+
+    await screen.findByText("Queued behind ACE-Step 1.5, 1 ahead");
+    release();
+  });
+
   it("runs one steady bar from the sampler's steps into the finish", async () => {
     // The sampler's steps fill the bar's first stretch; once the last one lands the card
     // says "finishing…" and keeps creeping on, never restarting at "step 1".
@@ -4154,6 +4185,34 @@ describe("FullBrainSurface", () => {
     await waitFor(() => screen.getByLabelText("Conversation"));
     expect(await screen.findByText("panel.pdf")).toBeInTheDocument();
     expect(document.querySelector(".bubble.me .att-pdf")).not.toBeNull();
+  });
+
+  it("shows a shelved file as an added line, never a chip in the bubble", async () => {
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [
+        {
+          role: "user",
+          content: "cast the beach video",
+          tools: [],
+          attachments: [
+            {
+              id: "v1",
+              filename: "beach.mp4",
+              media_type: "video/mp4",
+              size_bytes: 9,
+              shelved: true,
+            },
+          ],
+        },
+        { role: "assistant", content: "It's up.", tools: [] },
+      ],
+    );
+    render(<Harness d={deps({ getTranscript })} />);
+    await screen.findByText("It's up.");
+    const line = document.querySelector(".fb-shelved-line");
+    expect(line?.textContent).toBe("You added beach.mp4 to Artifacts");
+    expect(document.querySelector(".bubble.me .att-chips")).toBeNull();
+    expect(screen.getByText("cast the beach video")).toBeInTheDocument();
   });
 
   it("shelves the open chat's own artifacts, and the next chat's when the owner switches", async () => {

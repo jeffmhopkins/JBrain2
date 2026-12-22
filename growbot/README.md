@@ -1,6 +1,6 @@
 # growbot — the desk robot's brain on the box
 
-> **Status:** Living · **Last verified:** 2026-12-22 — re-pinned to growbot.dev's 2026-12-21 files (the live layer), nothing points off the box
+> **Status:** Living · **Last verified:** 2026-12-22 — speech-to-text is Parakeet alone (whisper retired, `GROWBOT_STT_URL` gone). Prior: re-pinned to growbot.dev's 2026-12-21 files (the live layer), nothing points off the box
 
 The GrowBot (growbot.dev) is a Raspberry Pi Pico 2 W robot whose "creature" is a web app on a
 phone. Stock, it thinks, hears, speaks and relays its leg commands through upstream's cloud.
@@ -182,8 +182,7 @@ so away, a phone reused the old script for hours after an update had landed (own
 | `GROWBOT_PORT` | `8810` | Listen port (plain HTTP, behind Caddy). |
 | `GROWBOT_SITE` | `/app/site` | Web root. |
 | `GROWBOT_API_URL` | `http://api:8000` | The api: ticket redeem, robot verify, the model lane. |
-| `GROWBOT_TTS_URL` | `http://tts-stt:8801` | Kokoro `/tts`. |
-| `GROWBOT_STT_URL` | `http://tts-stt:8080/v1` | whisper `/audio/transcriptions`, the fallback: with Parakeet chosen in Settings a clip goes to `GROWBOT_TTS_URL`'s `/v1/audio/transcriptions` first. |
+| `GROWBOT_TTS_URL` | `http://tts-stt:8801` | Kokoro `/tts`, Parakeet `/v1/audio/transcriptions` and the sound tagger `/tag`. |
 | `GROWBOT_TOKEN_FILE` | `/run/jbrain-growbot/growbot.token` | Bearer for the api's `/internal/growbot/*`; re-read per call. |
 | `GROWBOT_DEFAULT_MODEL` | `qwen4-35b-a3b-q8e` | Lineup fallback while the api lists no models. |
 | `GROWBOT_TRUSTED_PROXY` | `proxy` | The one peer whose `X-Real-IP` is believed (Caddy's compose name, re-resolved every minute). |
@@ -306,7 +305,7 @@ What the upstream app calls, and what answers on the box:
 | `/api/config` | `{fast, active, dream, fallback}`: one installed model, vision-capable first. |
 | `/api/models` | `{simple, all}`: the box's installed models from the api, all free to run. |
 | `/api/llm?target=openrouter`, `/api/llm-stream?target=openrouter` | The api's `/internal/growbot/llm/v1/chat/completions`, body reduced to the engine fields; an unknown model becomes the default. The stream is passed through as SSE as it arrives. A chat carrying audio (the page's sound-naming ear) never reaches the brain, which cannot hear: its `input_audio` WAV goes to the speech service's sound tagger (`/tag`) and the answer is the ear's name for it, in the same chat shape. `SPEECH: someone is talking` when speech is the clip's clearest sound at 0.4 or more (the page then sends the clip to whisper), else up to two sounds at 0.3 or more, said as a likelihood ("a noise that might be bark or dog", or "what sounds like …" at 0.7 or more; place and family labels such as Inside or Animal dropped, a label inside one already said folded in), else empty, which the ear reads as silence. An `audio_url` is never fetched. |
-| `/api/llm?target=groq-audio\|deepinfra-audio` | Parakeet when Settings → Speech-to-text says so (read from the api's `/internal/growbot/stt-engine`, kept 30 s) and the page says the clip is English (every English phone does; one set to another language names none, for whisper to detect); whisper otherwise, and for any clip Parakeet fails within 8 s. The whisper request is rebuilt as `model=whisper`, `response_format=verbose_json`, and normalised so `text` and every segment's `no_speech_prob` and `avg_logprob` exist (a missing probability reads as speech). 503 when whisper is down, never 429, with `error` saying which: not running, over 60 s, or the HTTP status it answered. A WAV clip is tagged alongside whisper, and when the words are not empty, a sound other than the person's voice at 0.4 or more rides back as `gb_sounds` ("a noise that might be piano"); the page makes it the ear's newest hearing (`EAR_TAG_PATCHES`). |
+| `/api/llm?target=groq-audio\|deepinfra-audio` | Parakeet on `GROWBOT_TTS_URL`, the box's only speech-to-text, whatever language the page names (a phone set to another language is heard as English; the call log keeps the language it named). The request is rebuilt as `model=parakeet`, `response_format=verbose_json`, dropping upstream's whisper fields, and the answer normalised so `text` and every segment's `no_speech_prob` and `avg_logprob` exist (Parakeet gives no `no_speech_prob`, and a missing one reads as speech). 503 when it fails, never 429, with `error` saying which: not running, over 60 s, or the HTTP status it answered. A WAV clip is tagged alongside the transcription, and when the words are not empty, a sound other than the person's voice at 0.4 or more rides back as `gb_sounds` ("a noise that might be piano"); the page makes it the ear's newest hearing (`EAR_TAG_PATCHES`). |
 | `/api/fish-tts` | Kokoro `GET /tts` with the text, a `kokoro-*` voice (else Kokoro's default), speed and pitch; WAV back. 503 when down, never 401/402, which upstream latches as a dead voice. |
 | `/api/device` | One owned device, nothing metered. |
 | `/api/redeem`, `/api/transfer` | 410: no credits on the box. |
@@ -701,11 +700,11 @@ warm-up the sidecar passes on as `X-Growbot-Warm`, so the engine has read the hi
 camera frames by the time the transcript lands; the turn then carries the words as its own last
 message and only those are left to read (`WARM_PATCHES`, `docs/plans/GROWBOT_PLAN.md` §2).
 
-Speech is the same lesson as the panels': whisper encodes a fixed 30 s window, so a 3 s clip
+Speech is the same lesson as the panels': whisper encoded a fixed 30 s window, so a 3 s clip
 cost 10-30 s on the box and outran upstream's 8 s / 12 s transcriber leashes every time (the
-mic never produced text). `serve.py` sizes `audio_ctx` to a WAV clip's own length (the room
-panels' 9.5 s to 2.3 s cut), and `STT_PATCHES` drop the cloud leashes and the hand-off to a
-backstop lane, which only re-sent the same clip to the same whisper.
+mic never produced text). Parakeet, which replaced it, costs in proportion to the clip, and
+`STT_PATCHES` drop the cloud leashes and the hand-off to a backstop lane, which only re-sent
+the same clip to the same engine.
 
 ### What it is doing (the status strip)
 
