@@ -58,10 +58,10 @@ Shipped in the PR that adds this plan.
   (`local_engine_retire` in `deploy/local-engine.sh`). The supervisor refuses to start,
   restart, refresh or rebuild either retired service.
 - The first update after this lands runs the PREVIOUS `update-inner.sh` (sh keeps the old file
-  open across the pull) against the new library and compose file. The library keeps every call
-  that script makes: `local_engine_start` also takes its two-argument shape (engine, ready) and
-  still requires readiness, and `local_engine_unload_for_update` removes the retired engines and
-  Gufo itself, since the old script's own `rm -sf local-llm flash-next gufo` fails on the
+  open across the pull) against the new library and compose file. The library kept every call
+  that script made: `local_engine_start` also took its two-argument shape (engine, ready) and
+  still required readiness, and `local_engine_unload_for_update` removed the retired engines and
+  Gufo itself, since the old script's own `rm -sf local-llm flash-next gufo` failed on the
   missing services. W3 dropped both once the owner's box had taken that update (2026-12-22).
 - `scripts/local-llm-setup.sh` installs each model's `weights_from` base with it and renders
   Gufo's own config, as the model sync does; with nothing recommended it asks for an id.
