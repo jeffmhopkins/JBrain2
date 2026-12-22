@@ -1,6 +1,10 @@
 # Owner tunnel — the Android app reaches the box end to end, Cloudflare carries only ciphertext (proposed)
 
-> **Status:** In progress · **Last verified:** 2026-12-06 · **Waves:** S0✅ A◻️ B◻️ C◻️ D◻️ E◻️ F◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** S0✅ A◻️ E◻️ F◻️
+
+**2026-12-22: waves B, C and D moved to `ANDROID_APP_PLAN.md`.** The app is a new one rather than a
+flavor of the old, pairing codes may be shown on a TV, and `:8443` is to be published on the LAN for
+a direct connection at home. Where §3.2, §3.5, §3.6 or §5 say otherwise, that plan wins.
 
 **Scheduled 2026-10-17 (owner: "Go").** Revised after a four-lens review (§9). S0 passed on the
 owner's phone (§5): the `network_security_config` trust anchor is the trust mechanism. The owner's ask, 2026-10-17:
