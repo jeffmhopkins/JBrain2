@@ -183,7 +183,7 @@ async def test_a_held_camera_speaks_in_the_read_aloud_voice(
     rig = Rig(monkeypatch)
     await rig.hold()
     out = await rig.say({"text": "  I'll be  right there. "})
-    assert "Said through camera Porch's speaker (2.5 s): I'll be right there." == out
+    assert out == "Said through camera Porch's speaker (2.5 s): I'll be right there."
     assert rig.spoken == [{"text": "I'll be right there.", "voice": "bf_emma"}]
     assert rig.audio.said[0][0] == "Porch"
 
