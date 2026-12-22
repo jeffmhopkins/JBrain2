@@ -42,6 +42,8 @@ from jbrain.agent.desktoptools import JervDesktop, build_desktop_handlers
 from jbrain.agent.drawtools import build_canvas_handlers
 from jbrain.agent.externaltools import build_external_handlers
 from jbrain.agent.fetchtools import build_fetch_image_handlers
+from jbrain.agent.future_task_turns import FutureTaskLane
+from jbrain.agent.futuretasktools import FutureTaskLaneRepo
 from jbrain.agent.genmodeltools import build_generation_model_handlers
 from jbrain.agent.gmailtools import build_gmail_handlers
 from jbrain.agent.grabtools import build_grab_frame_handlers
@@ -2320,6 +2322,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             notify=app.state.notify_bus,
             runs=app.state.run_bus,
             settings_store=app.state.settings_store,
+            # Future tasks: one turn at a time box-wide, only with two places free.
+            lane=FutureTaskLane(
+                repo=FutureTaskLaneRepo(maker),
+                sessions=app.state.agent_sessions,
+                executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
+                runlog=app.state.agent_runlog,
+                transcript=app.state.agent_transcript,
+                live_turns=app.state.live_turns,
+                turn_starting=app.state.turn_starting,
+                max_concurrent=agent._MAX_CONCURRENT_TURNS,
+                task_holds_chat=app.state.task_runner.holds_chat,
+                notify=app.state.notify_bus,
+                runs=app.state.run_bus,
+                settings_store=app.state.settings_store,
+            ),
         )
         reminder_task = asyncio.create_task(run_reminder_loop(app.state.reminder_runner))
         # Messages one chat sent another: a turn in the chat they went to, once it is free.

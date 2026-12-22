@@ -42,6 +42,7 @@ from jbrain.agent.remindertools import (
     _info,
     _local,
     _open,
+    _open_next,
     _parse_at,
     _until,
     every_words,
@@ -77,6 +78,10 @@ DEFAULT_LATE_HOURS: Final = 6
 MIN_LATE_HOURS: Final = 1
 MAX_LATE_HOURS: Final = 24
 POLICIES: Final = frozenset({"ask", "yes", "never"})
+# A turn that failed before the model answered (setup, model down) is tried once more, this
+# long after; one that failed after it answered is not.
+RETRY_AFTER: Final = timedelta(minutes=10)
+MAX_ATTEMPTS: Final = 2
 
 # Set by the future-task lane around a task's own turn (F2), so that turn can only propose,
 # whatever else it inherited. Default False.
@@ -113,6 +118,25 @@ def _open_tasks(now: datetime) -> tuple:
         *_open(),
         ChatReminder.finished_at.is_(None),
         not_(expired_ask),
+    )
+
+
+def _deadline() -> ColumnElement[datetime]:
+    """The last moment a run may start: its late window, or six hours for a row written
+    without one (a direct insert)."""
+    return func.coalesce(
+        ChatReminder.late_until,
+        ChatReminder.fire_at + timedelta(hours=DEFAULT_LATE_HOURS),
+    )
+
+
+def _waiting() -> tuple:
+    """A task the lane may still start: open, not finished and not an unanswered ask."""
+    return (
+        ChatReminder.kind == TASK,
+        *_open(),
+        ChatReminder.finished_at.is_(None),
+        or_(ChatReminder.proposed_at.is_(None), ChatReminder.approved_at.is_not(None)),
     )
 
 
@@ -272,6 +296,8 @@ class FutureTaskRepo:
                 "repeat_count": times,
                 "repeat_anchor": fire_at,
             }
+            # A run's wait never reaches the next run, so runs never stack.
+            late_until = min(late_until, fire_at + timedelta(minutes=every_minutes))
         async with scoped_session(self._maker, ctx) as session:
             await _lock(session, session_id)
             counts = await self.counts(ctx, session_id, now=now)
@@ -432,6 +458,170 @@ class FutureTaskRepo:
                 .returning(ChatReminder.id)
             )
             return bool(result.all())
+
+
+class FutureTaskLaneRepo:
+    """The lane's reads and writes (FUTURE_TASKS_PLAN §5): every one runs under the owner's
+    whole context, as the reminder runner's do, since the lane serves every chat."""
+
+    def __init__(self, maker: async_sessionmaker[AsyncSession]):
+        self._maker = maker
+
+    async def expire_asks(self, ctx: SessionContext, *, now: datetime) -> int:
+        """Cancel every ask whose time came unanswered (a proposed series as a whole: only
+        its first run is ever open). How many."""
+        async with scoped_session(self._maker, ctx) as session:
+            result = await session.execute(
+                update(ChatReminder)
+                .where(
+                    ChatReminder.kind == TASK,
+                    *_open(),
+                    ChatReminder.proposed_at.is_not(None),
+                    ChatReminder.approved_at.is_(None),
+                    ChatReminder.fire_at <= now,
+                )
+                .values(canceled_at=now)
+                .returning(ChatReminder.id)
+            )
+            return len(result.all())
+
+    async def miss_late(self, ctx: SessionContext, *, now: datetime) -> list[Reminder]:
+        """Mark `missed` every task whose late window ended before it could start, and open a
+        repeat's next run (which skips the slots that passed). The missed ones, oldest first."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                (
+                    await session.execute(
+                        update(ChatReminder)
+                        .where(*_waiting(), _deadline() < now)
+                        .values(outcome="missed", finished_at=now)
+                        .returning(ChatReminder)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for row in rows:
+                await _open_next(session, row, now)
+        return sorted((_info(r) for r in rows), key=lambda r: r.fire_at)
+
+    async def due(self, ctx: SessionContext, *, now: datetime) -> list[Reminder]:
+        """Tasks that may start now, oldest first."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                (
+                    await session.execute(
+                        select(ChatReminder)
+                        .where(*_waiting(), ChatReminder.fire_at <= now, _deadline() >= now)
+                        .order_by(ChatReminder.fire_at, ChatReminder.id)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return [_info(r) for r in rows]
+
+    async def claim(
+        self, ctx: SessionContext, task_ids: list[str], *, now: datetime
+    ) -> list[Reminder]:
+        """Stamp these tasks' turn as started, counting the attempt, and open each repeat's
+        next run in the same transaction. Only the ones still waiting and due come back: a
+        cancel or an edit that moved one won the race."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = (
+                (
+                    await session.execute(
+                        update(ChatReminder)
+                        .where(
+                            ChatReminder.id.in_([uuid.UUID(t) for t in task_ids]),
+                            *_waiting(),
+                            ChatReminder.fire_at <= now,
+                            _deadline() >= now,
+                        )
+                        .values(fired_at=now, attempts=ChatReminder.attempts + 1)
+                        .returning(ChatReminder)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for row in rows:
+                await _open_next(session, row, now)
+        return sorted((_info(r) for r in rows), key=lambda r: r.fire_at)
+
+    async def finish(
+        self,
+        ctx: SessionContext,
+        task_ids: list[str],
+        *,
+        now: datetime,
+        outcome: str,
+        run_id: str | None = None,
+        error: str | None = None,
+    ) -> None:
+        values: dict[str, object] = {"outcome": outcome, "finished_at": now, "last_error": error}
+        if run_id is not None:
+            values["run_id"] = uuid.UUID(run_id)
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                update(ChatReminder)
+                .where(
+                    ChatReminder.id.in_([uuid.UUID(t) for t in task_ids]),
+                    ChatReminder.kind == TASK,
+                )
+                .values(**values)
+            )
+
+    async def retry(self, ctx: SessionContext, task_id: str, *, now: datetime, error: str) -> bool:
+        """Hand a claimed task back to run again `RETRY_AFTER` from now, its late window
+        stretched to cover that much but never past a repeat's next run. False, with the task
+        left for the caller to fail, when the retry would not fit before that run."""
+        at = now + RETRY_AFTER
+        async with scoped_session(self._maker, ctx) as session:
+            row = (
+                await session.execute(
+                    select(ChatReminder)
+                    .where(ChatReminder.id == uuid.UUID(task_id), ChatReminder.kind == TASK)
+                    .with_for_update()
+                )
+            ).scalar_one_or_none()
+            if row is None or row.canceled_at is not None:
+                return False
+            late = max(row.late_until or row.fire_at, at + RETRY_AFTER)
+            info = _info(row)
+            if info.repeats and info.repeat_anchor is not None:
+                nxt = info.repeat_anchor + timedelta(
+                    minutes=(info.every_minutes or 0) * (info.repeat_index + 1)
+                )
+                late = min(late, nxt)
+            if late < at:
+                return False
+            row.fired_at = None
+            row.fire_at = at
+            row.late_until = late
+            row.last_error = error
+            return True
+
+    async def orphans(self, ctx: SessionContext, *, now: datetime) -> int:
+        """Fail every task whose turn was started and never finished: the process that ran it
+        is gone. Run once, when a lane starts, since only this process's lane claims."""
+        async with scoped_session(self._maker, ctx) as session:
+            result = await session.execute(
+                update(ChatReminder)
+                .where(
+                    ChatReminder.kind == TASK,
+                    ChatReminder.fired_at.is_not(None),
+                    ChatReminder.canceled_at.is_(None),
+                    ChatReminder.finished_at.is_(None),
+                )
+                .values(
+                    outcome="failed",
+                    finished_at=now,
+                    last_error="The box restarted while it ran.",
+                )
+                .returning(ChatReminder.id)
+            )
+            return len(result.all())
 
 
 def _whole(value: object) -> int | None:

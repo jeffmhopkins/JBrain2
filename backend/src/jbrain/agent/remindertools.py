@@ -215,6 +215,8 @@ async def _open_next(session: AsyncSession, row: ChatReminder, now: datetime) ->
             ChatReminder.series_id == row.series_id,
             ChatReminder.id != row.id,
             ChatReminder.notified_at.is_(None),
+            # A future task's missed run is finished, though it never started.
+            ChatReminder.finished_at.is_(None),
             *_open(),
         )
     )

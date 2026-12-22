@@ -218,11 +218,12 @@ async def test_approving_an_ask(
     # Moving a repeat's time past the year is refused, and leaves the ask as it was.
     with pytest.raises(BookingRefused, match="last run"):
         await tasks.approve(ctx, sid, ask.id, now=NOW, fire_at=NOW + timedelta(days=365))
-    # Pick another time: the series moves with it, the late window too.
+    # Pick another time: the series moves with it, the late window too (capped at the hour
+    # to its next run when it was booked).
     at = NOW + timedelta(days=2)
     done = await tasks.approve(ctx, sid, ask.id, now=NOW, fire_at=at)
     assert done is not None and done.approved_at == NOW and not done.awaiting_approval
-    assert (done.fire_at, done.repeat_anchor, done.late_until) == (at, at, at + timedelta(hours=6))
+    assert (done.fire_at, done.repeat_anchor, done.late_until) == (at, at, at + timedelta(hours=1))
     # Approved twice is still approved once.
     again = await tasks.approve(ctx, sid, ask.id, now=NOW + timedelta(minutes=1))
     assert again is not None and again.approved_at == NOW

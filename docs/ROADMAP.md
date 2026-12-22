@@ -687,8 +687,8 @@ are not swept up; a count of them and the owner's word come first.
 **In progress:** future tasks (build plan: `docs/plans/FUTURE_TASKS_PLAN.md`, waves F0–F5) — a chat books
 itself work for later, run as one turn in that chat when it comes due, once or a short repeat: only the owner's own
 turn books outright and any other turn asks, 3 per chat and 50 on the box, one at a time and never ahead of the
-owner, shown under *Upcoming* on the Tasks page. F1 (the model and the `future_task` tool) is built; the run lane,
-the chat's cards and the Tasks page are next. Mocks: `docs/mocks/future-tasks/`.
+owner, shown under *Upcoming* on the Tasks page. F1 (the model and the `future_task` tool) and F2 (the run lane) are built; the
+chat's cards and the Tasks page are next. Mocks: `docs/mocks/future-tasks/`.
 
 **Scheduled:** shared pads across chats (build plan: `docs/plans/SHARED_PADS_PLAN.md`, waves S1–S4) —
 named text pads outside any one chat that Jerv keeps up across the chats the owner switches them on in,

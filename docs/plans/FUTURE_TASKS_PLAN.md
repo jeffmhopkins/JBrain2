@@ -1,6 +1,6 @@
 # Future tasks: a chat schedules work for later
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** F0✅ F1✅ F2◻️ F3◻️ F4◻️ F5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** F0✅ F1✅ F2✅ F3◻️ F4◻️ F5◻️
 
 The owner asked on 2026-12-22 for "a scheduled task for future things, kind of like a reminder
 but in the future". Today's Tasks are standing jobs with their own prompt that run on a
@@ -12,8 +12,8 @@ before any build starts.
 
 This doc is the plan and the decisions. The owner ruled on all of them on 2026-12-22
 (section 10), so the decisions are locked. The mocks are `../mocks/future-tasks/`, drawn to
-those rulings. F1 is built (the model and the tool, section 9); nothing runs a future task
-until F2's lane. Paths are relative to `docs/`.
+those rulings. F1 (the model and the tool) and F2 (the lane that runs them) are built
+(section 9); the chat's cards and the Tasks page are next. Paths are relative to `docs/`.
 
 ## 1. What exists today
 
@@ -372,9 +372,23 @@ the existing `GET /api/sessions/{id}/reminders` with a `kind` field.
   its late window to each later run (`_open_next`), never past the gap. The tool's step label and
   inline arguments are in `frontend/src/agent/toolSummary.ts`, which the step-polish gate
   requires of every sidecar.
-- **F2 · The lane.** The future-task lane in `ReminderRunner`: one at a time, two free places,
+- **F2 · The lane.** ✅ The future-task lane in `ReminderRunner`: one at a time, two free places,
   `holds_chat`, coalescing, late window (capped at a repeat's next run), missed, one retry, done
   ping, opening a repeat's next run on claim or miss, the divider marker.
+  *As built:* `backend/src/jbrain/agent/future_task_turns.py` (`FutureTaskLane`, the brief, the
+  marker and the pings) over `FutureTaskLaneRepo` in `futuretasktools.py`. `ReminderRunner.tick`
+  ticks it after the reminders' own starts; under jmolt's hold it still expires asks and marks
+  late runs missed, and only the start waits. A claim stamps `fired_at` and counts the attempt,
+  so a running task holds no place in either cap. A missed run is `finished_at` with `fired_at`
+  still null, so `_open_next` now skips finished rows when it looks for an open sibling. The
+  retry moves the run's `fire_at` ten minutes on and stretches `late_until` to ten minutes past
+  that, never past a repeat's next run; with no room before that run it is `failed`. A turn
+  "failed before the model answered" when it raised with no answer text, step or thinking
+  recorded, or its chat is gone; a Stop is `failed`, never retried. On its first tick a lane
+  fails any task claimed and never finished (the box restarted mid-run). `book` also caps a
+  repeat's late window at its gap, not only the tool. The done and missed pings are
+  `kind = "future_task"`, `ref` the chat. The marker for a merged turn joins the titles with
+  " · ".
 - **F3 · In the chat.** Receipt and ask tool views, the divider, the Settings tab section, the
   `setPolicy` fields. DESIGN.md sections for each.
 - **F4 · Tasks page.** The routes, the Upcoming chip and section, row states, budget bar, ran
