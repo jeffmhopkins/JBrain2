@@ -501,7 +501,7 @@ async def test_a_sidecar_that_refuses_the_segments_keeps_its_own_sentence(
     assert "nothing is listening" in refused.value.detail
 
 
-async def test_captions_without_a_whisper_gateway_are_refused_with_a_sentence(
+async def test_captions_without_speech_to_text_are_refused_with_a_sentence(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Refused BEFORE the stream is opened: a capture with nothing to transcribe into
@@ -513,7 +513,7 @@ async def test_captions_without_a_whisper_gateway_are_refused_with_a_sentence(
         await _start(rec, kind="captions")
 
     assert refused.value.status == 503
-    assert "whisper" in refused.value.detail
+    assert "speech-to-text" in refused.value.detail
     assert opened == []
 
 

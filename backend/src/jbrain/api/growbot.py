@@ -644,14 +644,6 @@ async def lan_root(request: Request) -> Response:
     return Response(content=pem.encode(), media_type="application/x-pem-file")
 
 
-@internal_router.get("/stt-engine")
-async def stt_engine(request: Request) -> dict[str, str]:
-    """Which engine hears the creature's person: the same Settings choice every other clip on
-    the box follows (`jbrain.transcribe.SttRoute`), which the sidecar's own calls bypass."""
-    store = request.app.state.settings_store
-    return {"engine": await store.stt_engine(_SYSTEM_OWNER)}
-
-
 @internal_router.post("/robot/verify")
 async def verify_robot(request: Request, body: VerifyIn) -> OkOut:
     """Check the device key a chip presented on the relay for its pairing code."""

@@ -99,7 +99,6 @@ GROWBOT_ROUTES: list[tuple[str, str, dict[str, object] | None, int]] = [
     ("POST", "/internal/growbot/ticket/redeem", {"ticket": "t"}, 200),
     ("POST", "/internal/growbot/robot/verify", {"code": "gb-x", "key": "k"}, 200),
     ("GET", "/internal/growbot/lan-root", None, 404),
-    ("GET", "/internal/growbot/stt-engine", None, 200),
     ("GET", "/internal/growbot/llm/v1/models", None, 200),
     ("POST", "/internal/growbot/llm/v1/chat/completions", {"model": "x", "messages": []}, 400),
     ("POST", "/internal/growbot/soul/pull", {"persona": _PID, "phone": _PHONE}, 200),
@@ -190,11 +189,6 @@ class _YesGrowbotRepo:
         return True
 
 
-class _YesSettingsStore:
-    async def stt_engine(self, ctx: object) -> str:
-        return "parakeet"
-
-
 @pytest.fixture
 def app_client(tmp_path: Path) -> Iterator[tuple[FastAPI, TestClient]]:
     app = create_app(
@@ -206,7 +200,6 @@ def app_client(tmp_path: Path) -> Iterator[tuple[FastAPI, TestClient]]:
         app.state.growbot_personas = _YesPersonaRepo()
         app.state.growbot_body = _YesBodyRepo()
         app.state.growbot_policies = _YesPolicyRepo()
-        app.state.settings_store = _YesSettingsStore()
         yield app, c
 
 

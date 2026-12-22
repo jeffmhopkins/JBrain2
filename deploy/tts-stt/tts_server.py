@@ -3,9 +3,9 @@
 
 The box's read-aloud voice: renders answer text to WAV with Kokoro-82M and returns the
 audio. The ~310 MB Kokoro model loads once (lazily, on the first render) and is held
-resident so each clip renders fast instead of cold-loading the model every time. It
-shares the `tts-stt` container with the whisper.cpp STT server (llama-swap, a separate
-process on :8080); this is the TTS half, on :8801.
+resident so each clip renders fast instead of cold-loading the model every time. The same
+server on :8801 also answers the box's speech-to-text (Parakeet, `stt_parakeet.py`) and its
+sound tagger (CED-tiny).
 
 Reached over the internal docker network only (no LAN port): the authenticated api
 proxies it for the PWA read-aloud + Settings sample (`/api/brain/tts`,
@@ -927,7 +927,7 @@ def tts_wav(
 
 
 # --- CED-tiny: the box's sound tagger (Apache-2.0) ------------------------------------------
-# No model on the box could hear a sound: the brain takes text and images only, and whisper
+# No model on the box could hear a sound: the brain takes text and images only, and Parakeet
 # writes words. CED-tiny (mispeech/ced-tiny, 6.7 MB of ONNX) scores a clip against AudioSet's 527
 # everyday sounds in ~20 ms on two CPU threads, and it scores them all at once, so one clip can be
 # both "Speech" and "Dog". The weights are baked into the image (Dockerfile.tts-stt, pinned by
@@ -965,7 +965,7 @@ def _load_tagger() -> Any:
                         import onnxruntime as ort
 
                         opts = ort.SessionOptions()
-                        # Two threads: it shares the container's CPU with Kokoro and whisper.
+                        # Two threads: it shares the container's CPU with Kokoro and Parakeet.
                         opts.intra_op_num_threads = 2
                         session = ort.InferenceSession(
                             str(CED_DIR / CED_MODEL), opts, providers=["CPUExecutionProvider"]
@@ -1195,10 +1195,10 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, json.dumps({"tags": tags}).encode(), "application/json")
 
     def _transcribe(self) -> None:
-        """OpenAI's audio transcription route, answered by Parakeet in whisper-server's
-        verbose_json shape, so the api reaches either engine with one client. The form's
-        `model`, `language`, `response_format` and whisper's `audio_ctx` are accepted and
-        ignored: Parakeet v2 is English only and always answers with words."""
+        """OpenAI's audio transcription route, answered by Parakeet in the verbose_json shape.
+        The form's `model`, `language` and `response_format` (and a stale client's whisper
+        `audio_ctx`) are accepted and ignored: Parakeet v2 is English only and always answers
+        with words."""
         try:
             n = int(self.headers.get("Content-Length", 0))
         except ValueError:

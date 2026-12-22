@@ -59,7 +59,7 @@ from jbrain.api.notes import ctx_for
 from jbrain.blob_refs import blob_referenced
 from jbrain.config import Settings
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.transcribe import WhisperCppClient
+from jbrain.transcribe import SttClient
 
 log = structlog.get_logger(__name__)
 
@@ -554,23 +554,16 @@ async def send(
 
 async def _transcribe(settings: Settings, audio: bytes) -> str:
     """Best-effort. The audio is the message; the text is a convenience for the reader."""
-    if not settings.whisper_url:
+    if not settings.stt_url:
         return ""
     try:
-        client = WhisperCppClient(
-            base_url=settings.whisper_url,
-            model=settings.whisper_model,
-            timeout=min(settings.whisper_timeout, 60.0),
-        )
-        seconds = len(audio) / (PANEL_RATE * 2)
+        client = SttClient(settings.stt_url, timeout=min(settings.stt_timeout, 60.0))
         # Inside the `try`, so a timeout is one more transcription failure and the send succeeds.
         result = await asyncio.wait_for(
             client.transcribe(
                 _wav(audio),
                 filename="jpanel.wav",
                 media_type="audio/wav",
-                audio_ctx=max(160, min(1500, int(seconds * 50 * 1.5))),
-                language="en",
             ),
             STT_TIMEOUT_S,
         )

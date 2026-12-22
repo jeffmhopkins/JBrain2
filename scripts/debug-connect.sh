@@ -54,7 +54,7 @@
 #   scripts/debug-connect.sh beside-gufo [N|off]       # let renders run beside a loaded Gufo for N minutes
 #   scripts/debug-connect.sh disk [--refresh]          # where the disk went: fs, docker df, project dirs
 #     (Images/containers/volumes/build cache with reclaimable bytes, and du of PROJECT_DIR one
-#      level deeper under local-models, comfyui-models, whisper-models, backups. Cached ~60 s
+#      level deeper under local-models, comfyui-models, backups. Cached ~60 s
 #      on the supervisor; --refresh rebuilds. A cold build can outlast the tunnel's ~100 s
 #      edge limit — it still finishes and caches, so rerun WITHOUT --refresh a minute later.
 #      A du that hits its 140 s cap is PARTIAL (said in `errors`); a retry hits the same cap.
@@ -127,10 +127,10 @@
 #      `--from/--to` takes a hand-typed range instead of a curated section. TAKES A
 #      RADIO for those seconds.)
 #   scripts/debug-connect.sh listen-probe --mhz 146.94 [--mode fm] [--seconds 5] [--serial S] [--band]
-#     (--transcribe hands the DEMODULATED audio to whisper, which is the only check here
+#     (--transcribe hands the DEMODULATED audio to speech-to-text, the only check here
 #      that is not a measure of level — an FM discriminator is blind to amplitude, so a
 #      chain demodulating the wrong spectrum reads healthy on every other number. Judge
-#      `ok` first: whisper hallucinates fluently on noise.)
+#      `ok` first: speech-to-text hallucinates fluently on noise.)
 #     (Does the NUMPY DEMODULATOR work on this radio? The twin of spectrum-probe, and
 #      the only way to ask without being the owner pressing play: which engine really
 #      ran, whether the station landed where the offset tuning says it should, whether

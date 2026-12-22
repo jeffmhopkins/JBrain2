@@ -594,27 +594,15 @@ if grep -q '^TUNNEL_ENABLED=true' .env; then
   TUNNEL_PROFILE="--profile tunnel"
 fi
 
-# On-box speech-to-text: regenerate the whisper gateway config from the freshly pulled source.
-#
-# THE REASON THIS EXISTS. That config was written once, by a sudo host script, and never again
-# — so a flag added to the repo reached a live box only if somebody re-ran the provisioner by
-# hand, and the owner of this deployment has no terminal to do it from (CLAUDE.md #10). It is
-# also where the GPU choice lives, which is a setting the PWA has to be able to move.
-#
-# SAFE TO RUN UNCONDITIONALLY, which is the whole design of the script: no whisper-models dir
-# or no ggml model in it means it writes nothing and exits 0. The model filename is discovered
-# from disk rather than assumed, so a box on base.en is not repointed at a model it lacks, and
-# the file is written atomically because llama-swap watches it and a half-written config is no
-# transcription at all. Best-effort: a failure here must never abort an update.
-# The GPU choice itself, defaulted OFF for boxes that predate it: this iGPU is also serving
-# the language model, and a model evicted from it costs ~47 s to reload (§10.4ca). Putting
-# whisper there is a decision, not a default.
-grep -q '^WHISPER_GPU=' .env || printf 'WHISPER_GPU=%s\n' 'false' >> .env
+# Whisper's leftovers, on every update so a box that ever provisioned it is cleaned without a
+# terminal: Parakeet in the tts-stt image is the only speech-to-text now (PARAKEET_STT_PLAN.md),
+# so the ~1.6 GB model directory and the .env lines that pointed the api at whisper's gateway
+# are dead. A no-op once they are gone; a later change drops this block once the owner's box has
+# run it, the same two steps the retired LLM engines took.
 if [ -d whisper-models ]; then
-  WHISPER_GPU_PREF="$(grep -E '^WHISPER_GPU=' .env | tail -1 | cut -d= -f2 || true)"
-  sh src/deploy/whisper-config.sh whisper-models "${WHISPER_GPU_PREF:-false}" \
-    || echo "[update] whisper config regeneration skipped"
+  rm -rf whisper-models && echo "[update] removed the retired whisper model directory"
 fi
+sed -i -E '/^WHISPER_(URL|ENABLED|MODEL|GPU|IMAGE)=/d' .env
 
 # Read-aloud (server-side Kokoro TTS) needs NOTHING here: Kokoro AND its weights
 # are baked into the tts-stt image (deploy/Dockerfile.tts-stt), rebuilt
@@ -849,7 +837,7 @@ fi
 # Only OUR images are rebuilt; image-only services (db, cloudflared, the embedder, …) are
 # not pulled here — a floating tag moving under them has no smoke test and no rollback, so
 # they move when the repo pins a new version. `tts-stt` is left out too: its base is
-# llama-swap's floating `:vulkan` tag, i.e. a new whisper/llama.cpp stack with nothing to
+# llama-swap's floating `:vulkan` tag, i.e. a new ffmpeg and distro under Kokoro with nothing to
 # vet it. The engine (`gufo`) is not in these profiles: its bases are pinned by digest, and
 # local_engine_select builds it below.
 BASE_REFRESH_STATE=".jbrain-base-refresh"

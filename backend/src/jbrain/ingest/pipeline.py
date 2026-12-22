@@ -169,10 +169,10 @@ class IngestPipeline:
         self._maker = maker
         self._blobs = blobs
         self._registry = registry or default_registry()
-        # Audio transcription is an opt-in backend (the whisper gateway): when it
+        # Audio transcription is an opt-in backend (Parakeet on tts-stt): when it
         # is unconfigured, audio attachments enqueue no job and simply yield no
         # chunks — never a queued transcribe_attachment with no handler-reachable
-        # model. The worker flips this on when settings.whisper_url is set.
+        # model. The worker flips this on when settings.stt_url is set.
         self._transcribe_enabled = transcribe_enabled
         self._transcribe_max_bytes = transcribe_max_bytes
 
@@ -435,7 +435,7 @@ class IngestPipeline:
         """The audio twin of _enqueue_ocr_jobs: one transcribe_attachment job per
         audio attachment with no cache rows yet; returns the attachment ids with
         transcription outstanding after this run (newly enqueued + already
-        queued/running). No-op when the whisper backend is unconfigured — audio
+        queued/running). No-op when speech-to-text is unconfigured — audio
         then yields no chunks rather than a job with no reachable model.
 
         Oversized files are skipped at enqueue time (the per-task budget,

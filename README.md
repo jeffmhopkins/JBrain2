@@ -68,7 +68,7 @@ publishes a public results page when it finishes.
 **Your hardware, your data.** One Docker stack on Ubuntu. Cloud LLMs by default,
 or opt-in **on-box AI** on an AMD Strix Halo box: a catalog of local LLMs
 (llama.cpp/Vulkan, loaded and swapped on demand), image generation (ComfyUI /
-FLUX.2 [klein]), transcription (whisper), and neural **read-aloud** (Kokoro), so
+FLUX.2 [klein]), transcription (Parakeet), and neural **read-aloud** (Kokoro), so
 nothing leaves the machine. Self-hosted web search, page rendering, and OCR run in
 their own containers too.
 
@@ -95,7 +95,7 @@ the images from source, and prints your **owner key** exactly once — copy it
 to paper. Manage the stack with
 `jbrain status | restart | logs | update | backup | restore | reset-owner-key`;
 `jbrain update` pulls the latest main and rebuilds. Opt-in on-box features are
-one command each — `jbrain enable-local-models`, `enable-whisper`,
+one command each — `jbrain enable-local-models`,
 `enable-lan`, `enable-jcode-preview`, `strix-halo-host-setup` — with image
 generation and coding sandboxes enabled by their setup scripts under `scripts/`.
 
