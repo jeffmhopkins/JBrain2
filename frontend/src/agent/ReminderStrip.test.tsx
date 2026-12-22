@@ -5,6 +5,7 @@ import {
   ReminderStrip,
   countdown,
   readTucked,
+  remindersSet,
   repeatLine,
   ringStops,
   shortLeft,
@@ -46,6 +47,19 @@ describe("the reminder strip", () => {
     expect(countdown(at(2 * 3600 + 5 * 60), NOW)).toBe("2 h 5 min");
     expect(countdown(at(3 * 86400), NOW)).toBe("3 days");
     expect(countdown(at(30 * 3600), NOW)).toBe("1 day");
+  });
+
+  it("counts the reminders the newest message has finished setting", () => {
+    const step = (name: string, ok?: boolean) => (ok === undefined ? { name } : { name, ok });
+    expect(remindersSet([])).toBe(0);
+    expect(
+      remindersSet([
+        { tools: [step("reminder", true)] },
+        { tools: [step("reminder", true), step("reminder"), step("web_search", true)] },
+      ]),
+    ).toBe(1);
+    // A failed set still lands, so the strip reads again and stays true.
+    expect(remindersSet([{ tools: [step("reminder", false), step("reminder", true)] }])).toBe(2);
   });
 
   it("says how a repeating reminder repeats, and nothing for a one-off", () => {

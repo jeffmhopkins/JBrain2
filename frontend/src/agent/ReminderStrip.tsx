@@ -221,6 +221,16 @@ export function timelineSpan(
   return end > now ? { start: now, end } : null;
 }
 
+/** How many `reminder` calls the newest message has finished. The strip re-reads on this as
+ *  well as on turns, so one jerv sets shows the moment its call lands, not when the reply ends
+ *  (owner 2026-12-22: four set mid-turn only appeared once the answer was done). */
+export function remindersSet(
+  messages: readonly { tools?: readonly { name: string; ok?: boolean }[] }[],
+): number {
+  const tools = messages[messages.length - 1]?.tools ?? [];
+  return tools.filter((t) => t.name === "reminder" && t.ok !== undefined).length;
+}
+
 export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): ReactNode {
   const [items, setItems] = useState<ChatReminder[]>([]);
   const [now, setNow] = useState(() => Date.now());
