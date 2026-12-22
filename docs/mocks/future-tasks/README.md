@@ -1,8 +1,8 @@
 # Future tasks: the Tasks page, the chat cards, the chat setting
 
-> **Status:** Proposed, decisions locked by the owner on 2026-12-22, awaiting build · **Last verified:** 2026-12-22
+> **Status:** Living, decisions locked by the owner on 2026-12-22; the plan is in progress (F1 built, the screens drawn here come in F3 and F4) · **Last verified:** 2026-12-22
 
-The mocks for `docs/proposed/FUTURE_TASKS_PLAN.md`. `gen.py` builds `mock.html` over the real
+The mocks for `docs/plans/FUTURE_TASKS_PLAN.md`. `gen.py` builds `mock.html` over the real
 tokens (`tokens.css`, copied from `../chat-panel-tabs/`, which lifted them verbatim from
 `frontend/src/styles/tokens.css`). `render.js` screenshots each phone at 390x844, 2x, with
 Playwright (`node docs/mocks/future-tasks/render.js`). Every detail is made up.

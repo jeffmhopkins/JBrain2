@@ -1599,6 +1599,10 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # the same per-turn provider so the tool array is computed once (loop.py builds it
     # before the step loop, so nothing can be armed mid-turn anyway).
     canvas_hidden = await canvas_hidden_tools(router, model_override, profile.tools or frozenset())
+    # The chat's Never for future tasks takes the tool out of its turns; the handler refuses
+    # too, for the turns this route does not build (a reminder's, a plan step).
+    if session.future_tasks_policy == "never":
+        canvas_hidden = canvas_hidden | {"future_task"}
     hidden_provider = compose_hidden_tools(canvas_hidden)
     loop = AgentLoop(
         router,

@@ -1,6 +1,6 @@
 # Future tasks: a chat schedules work for later
 
-> **Status:** Proposed · **Last verified:** 2026-12-22 · **Waves:** F0✅ F1◻️ F2◻️ F3◻️ F4◻️ F5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** F0✅ F1✅ F2◻️ F3◻️ F4◻️ F5◻️
 
 The owner asked on 2026-12-22 for "a scheduled task for future things, kind of like a reminder
 but in the future". Today's Tasks are standing jobs with their own prompt that run on a
@@ -11,9 +11,9 @@ Tasks page, behind a toggle in the chat's Settings tab. And everything is mocked
 before any build starts.
 
 This doc is the plan and the decisions. The owner ruled on all of them on 2026-12-22
-(section 10), so the decisions are locked and the plan awaits build. The mocks are
-`../mocks/future-tasks/`, drawn to those rulings. Nothing is built. Paths are relative to
-`docs/`.
+(section 10), so the decisions are locked. The mocks are `../mocks/future-tasks/`, drawn to
+those rulings. F1 is built (the model and the tool, section 9); nothing runs a future task
+until F2's lane. Paths are relative to `docs/`.
 
 ## 1. What exists today
 
@@ -348,10 +348,22 @@ the existing `GET /api/sessions/{id}/reminders` with a `kind` field.
 
 - **F0 · Decisions and mocks.** Done. This doc and `../mocks/future-tasks/`; the owner ruled on
   section 10 and picked layout A on 2026-12-22.
-- **F1 · Model and tool.** Migration on `chat_reminders` and `agent_sessions`; the
+- **F1 · Model and tool.** ✅ Migration on `chat_reminders` and `agent_sessions`; the
   `future_task` tool with every booking limit, repeats included; the `kind` filter on
   `_open_series`; propose versus schedule by `owner_turn` and policy; the `reminder` tool's
   description and long-prompt guard. Tests as in section 12.
+  *As built:* migration 0354; `backend/src/jbrain/agent/futuretasktools.py` holds the tool, the
+  caps (constants there rather than in `remindertools.py`, beside the code that checks them) and
+  `FutureTaskRepo` (`book`, `pending`, `cancel`, `counts`, and `approve` / `decline` for F3/F4's
+  routes). The `kind = 'reminder'` filter went on every `ReminderRepo` read and write, not only
+  the listed ones: `claim_turn`, `release_turn`, `summary` (the Chats timer chip), snooze and move
+  too. A proposal whose time passed unanswered holds no place in either count, ahead of F2
+  canceling it. A proposal needs an hour of lead (section 7). *Never* hides the tool from the
+  chat's /chat turns and the handler refuses it in every other turn. `future_task_run`, the
+  contextvar F2 sets around a task's own turn, already forces a propose. A booked series carries
+  its late window to each later run (`_open_next`), never past the gap. The tool's step label and
+  inline arguments are in `frontend/src/agent/toolSummary.ts`, which the step-polish gate
+  requires of every sidecar.
 - **F2 · The lane.** The future-task lane in `ReminderRunner`: one at a time, two free places,
   `holds_chat`, coalescing, late window (capped at a repeat's next run), missed, one retry, done
   ping, opening a repeat's next run on claim or miss, the divider marker.

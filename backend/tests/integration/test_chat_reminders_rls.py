@@ -4,17 +4,22 @@ A reminder carries the tool-artifact firewall (`has_domain_scope` on its stamped
 health chat's reminder text is invisible to a general read, a scoped principal cannot stamp an
 out-of-scope domain, and jerv's empty-scoped chat round-trips its own 'general' reminders. The
 notify and turn claims each take a reminder once.
+
+A future task (migration 0354) is a row of the same table with `kind = 'task'`: it rides the
+same firewall, and every reminder path skips it, so no ping or reminder turn ever takes one.
 """
 
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from jbrain.agent.futuretasktools import FutureTaskRepo
 from jbrain.agent.remindertools import Reminder, ReminderRepo, TooManySeries
 from jbrain.agent.session import AgentSessionRepo, read_context
-from jbrain.db.session import SessionContext
+from jbrain.db.session import SessionContext, scoped_session
 from tests.conftest import docker_available
 from tests.integration.test_rls import OWNER, UNSCOPED, database_url  # noqa: F401
 from tests.integration.test_turn_attachments_rls import (  # noqa: F401
@@ -468,3 +473,196 @@ async def test_a_held_turn_steps_aside_for_a_newer_due_one(
     assert not await repo.claim_turn(owner, first.id, now=NOW + hour)
     assert [r.id for r in await repo.pending(general, session_id)] == [second.id]
     assert await repo.claim_turn(owner, second.id, now=NOW + hour)
+
+
+@pytest.fixture
+def tasks(maker: async_sessionmaker, sessions: AgentSessionRepo) -> FutureTaskRepo:  # noqa: F811
+    return FutureTaskRepo(maker, sessions)
+
+
+async def _task(
+    tasks: FutureTaskRepo,
+    ctx: SessionContext,
+    session_id: str,
+    domain: str,
+    *,
+    propose: bool = False,
+    fire_at: datetime = NOW - timedelta(minutes=1),
+    every_minutes: int | None = None,
+    times: int | None = None,
+) -> Reminder:
+    """A future task due at NOW, booked as if a day earlier so the lead check passes."""
+    booked = await tasks.book(
+        ctx,
+        session_id,
+        domain_code=domain,
+        title="Check the renewal",
+        note="search it",
+        fire_at=fire_at,
+        late_until=fire_at + timedelta(hours=1),
+        now=NOW - timedelta(days=1),
+        propose=propose,
+        every_minutes=every_minutes,
+        times=times,
+    )
+    return booked.task
+
+
+async def test_a_future_task_rides_the_reminder_firewall(
+    tasks: FutureTaskRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("health",))
+    resolved = await tasks.chat(owner, session_id)
+    assert resolved is not None
+    health, domain, policy = resolved
+    assert (domain, policy) == ("health", "yes")
+    made = await _task(tasks, health, session_id, domain)
+    assert (made.kind, made.title, made.set_by) == ("task", "Check the renewal", "turn")
+
+    assert [t.id for t in await tasks.pending(health, session_id)] == [made.id]
+    for other in (read_context(pid, ("general",)), read_context(pid, ("finance",)), UNSCOPED):
+        assert await tasks.pending(other, session_id) == []
+        assert not await tasks.cancel(other, session_id, made.id)
+    # A non-owner principal can't resolve the chat, and can't count the box either.
+    token = SessionContext(principal_kind="capability_token", domain_scopes=("health",))
+    assert await tasks.chat(token, session_id) is None
+
+    # A general chat's count still sees the health chat's task: read under the owner's whole
+    # context, yet only the number comes back.
+    general_chat = await _session(sessions, owner, ("general",))
+    general = read_context(pid, ("general",))
+    counts = await tasks.counts(general, general_chat, now=NOW - timedelta(days=1))
+    assert counts.box >= 1 and counts.chat == 0
+    assert await tasks.pending(general, session_id) == []
+
+
+async def test_a_scoped_principal_cannot_stamp_a_task_out_of_scope(
+    tasks: FutureTaskRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("general",))
+    with pytest.raises(ProgrammingError):
+        await _task(tasks, read_context(pid, ("general",)), session_id, "health")
+
+
+async def test_reminder_paths_never_see_a_future_task(
+    repo: ReminderRepo,
+    tasks: FutureTaskRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    """claim_notify, due_turns, claim_turn, turns_since, the per-chat pending count and the
+    reminder tool's list and cancel all skip a task row, an unapproved proposal included."""
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("general",))
+    general = read_context(pid, ("general",))
+    booked = await _task(tasks, general, session_id, "general")
+    ask_chat = await _session(sessions, owner, ("general",))
+    asked = await _task(tasks, general, ask_chat, "general", propose=True)
+    assert asked.awaiting_approval
+    task_ids = {booked.id, asked.id}
+
+    assert not task_ids & {r.id for r in await repo.claim_notify(owner, now=NOW)}
+    assert not task_ids & {r.id for r in await repo.due_turns(owner, now=NOW)}
+    for tid in task_ids:
+        assert not await repo.claim_turn(owner, tid, now=NOW)
+    # The per-chat pending count and the reminder tool's list read `pending`.
+    assert await repo.pending(general, session_id) == []
+    assert await repo.pending(general, ask_chat) == []
+    assert session_id not in await repo.summary(owner)
+    # The reminder tool's cancel, and the strip's snooze and move.
+    assert not await repo.cancel(general, session_id, booked.id)
+    assert await repo.snooze(general, session_id, booked.id, minutes=5, now=NOW) is None
+    later = NOW + timedelta(hours=2)
+    assert await repo.reschedule(general, session_id, booked.id, fire_at=later, now=NOW) is None
+    # A task's turn that ran is not one of the chat's reminder turns.
+    async with scoped_session(maker, owner) as session:
+        await session.execute(
+            text("UPDATE app.chat_reminders SET fired_at = :now WHERE id = :id"),
+            {"now": NOW, "id": booked.id},
+        )
+    assert await repo.turns_since(general, session_id, NOW - timedelta(days=1)) == 0
+    # And still none of it moved: the task reads back as it was booked.
+    assert [t.id for t in await tasks.pending(general, ask_chat)] == [asked.id]
+
+
+async def test_a_repeating_task_and_a_repeating_reminder_count_apart(
+    repo: ReminderRepo,
+    tasks: FutureTaskRepo,
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("general",))
+    general = read_context(pid, ("general",))
+    made = await _task(
+        tasks,
+        general,
+        session_id,
+        "general",
+        fire_at=NOW + timedelta(hours=1),
+        every_minutes=60,
+        times=3,
+    )
+    assert made.series_id == made.id
+    assert await repo.open_series(general, session_id) == 0
+    assert not await repo.cancel_series(general, session_id, made.id)
+    for _ in range(3):
+        await repo.create(
+            general,
+            session_id,
+            domain_code="general",
+            message="m",
+            fire_at=NOW + timedelta(hours=1),
+            every_minutes=60,
+            times=3,
+        )
+    assert await repo.open_series(general, session_id) == 3
+    assert (await tasks.counts(general, session_id, now=NOW)).chat == 1
+
+
+async def test_the_chats_future_task_settings_stay_the_owners(
+    sessions: AgentSessionRepo,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    pid = await _owner_principal(maker)
+    owner = SessionContext(principal_id=pid, principal_kind="owner")
+    session_id = await _session(sessions, owner, ("general",))
+    info = await sessions.get(owner, session_id)
+    assert info is not None
+    assert (info.future_tasks_policy, info.future_tasks_listed) == ("yes", True)
+    token = SessionContext(principal_kind="capability_token", domain_scopes=("general",))
+    for ctx in (UNSCOPED, token):
+        async with scoped_session(maker, ctx) as session:
+            seen = await session.execute(
+                text("SELECT future_tasks_policy FROM app.agent_sessions WHERE id = :id"),
+                {"id": session_id},
+            )
+            assert seen.first() is None
+            wrote = await session.execute(
+                text(
+                    "UPDATE app.agent_sessions SET future_tasks_policy = 'never',"
+                    " future_tasks_listed = false WHERE id = :id"
+                ),
+                {"id": session_id},
+            )
+            assert wrote.rowcount == 0  # type: ignore[attr-defined]
+    info = await sessions.get(owner, session_id)
+    assert info is not None
+    assert (info.future_tasks_policy, info.future_tasks_listed) == ("yes", True)
+    # The CHECK holds the policy to its three words.
+    with pytest.raises(Exception, match="future_tasks_policy"):
+        async with scoped_session(maker, owner) as session:
+            await session.execute(
+                text("UPDATE app.agent_sessions SET future_tasks_policy = 'always' WHERE id = :id"),
+                {"id": session_id},
+            )
