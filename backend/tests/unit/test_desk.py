@@ -1,4 +1,4 @@
-"""The desk (docs/plans/BUILDER_AGENTS_PLAN.md §4.2): the part of jerv's pad its helpers reach.
+"""The desk (docs/archive/BUILDER_AGENTS_PLAN.md §4.2): the part of jerv's pad its helpers reach.
 
 A helper runs as the owner, so the table's RLS can't tell it from jerv; these pin the scope
 every path applies instead: the pad tools, `pad:`/`desk:` references, run_python's load and

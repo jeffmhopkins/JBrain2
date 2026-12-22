@@ -575,7 +575,7 @@ RESEARCH_TOOLS = WEB_TOOLS | frozenset(
     {*MATH_TOOLS, "news", "science_search", "current_time", "portal_search"}
 )
 
-# What a builder adds to a helper's tools (docs/plans/BUILDER_AGENTS_PLAN.md §4.4): it makes
+# What a builder adds to a helper's tools (docs/archive/BUILDER_AGENTS_PLAN.md §4.4): it makes
 # things (a page or figure, a document, a saved file) rather than only finding them out, and
 # looks at pictures by id. Every by-id read a child makes resolves only to what its crew made or
 # jerv handed over (`chat_images.crew_reach`, §4.3). `ocr` reads only an upload in the caller's
@@ -993,7 +993,7 @@ AGENTS: dict[str, AgentProfile] = {
         budget_multiplier=2,
     ),
     # The builder sub-agent jerv spawns for a big, separable making part
-    # (docs/plans/BUILDER_AGENTS_PLAN.md): a helper's web sandbox plus the making tools, and
+    # (docs/archive/BUILDER_AGENTS_PLAN.md): a helper's web sandbox plus the making tools, and
     # like it no KB, no location, no memory. Its longer loops come from its crew role.
     "builder": _profile(
         "builder",

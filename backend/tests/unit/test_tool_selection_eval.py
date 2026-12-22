@@ -14,6 +14,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
+from jbrain import model_calls
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.loop import TURN_MAX_TOKENS
 from jbrain.agent.tool_usage import PersonaTurns, ToolUsage
@@ -179,7 +180,7 @@ class _Router:
     async def converse(self, task: str, **kw: Any) -> LlmTurn:
         if self.release is not None:
             await self.release.wait()
-        self.calls.append({"task": task, **kw})
+        self.calls.append({"task": task, "about": model_calls.current(), **kw})
         name = self.picks[(len(self.calls) - 1) % len(self.picks)]
         if name == "CUT":
             return LlmTurn(
@@ -245,6 +246,9 @@ async def test_the_eval_route_scores_the_fixture_with_jervs_own_prompt_and_tools
     assert first["max_tokens"] == TURN_MAX_TOKENS
     # A console run must not overwrite the warm jerv prefix in the interactive slot.
     assert first["slot_role"] == SlotRole.WORKSHOP
+    # Box vitals lists each probe as the eval and its case, never as one long chat turn.
+    assert (first["about"].kind, first["about"].purpose) == ("Tool eval", "Case forecast")
+    assert router.calls[-1]["about"].purpose == "Case thanks"
 
 
 async def test_a_helper_case_is_sent_its_own_run_mode_and_others_the_boxes(

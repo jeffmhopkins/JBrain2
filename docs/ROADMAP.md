@@ -224,6 +224,13 @@ deferred.)*
   research sub-agents (`agent/spawn.py`, migration 0105). The feeding waves and the
   review/summarize personas were removed in `plans/JERV_PLANS_AND_TASKS_PLAN.md` P4: a fan is
   flat, and dependent stages are a plan.
+- **Builders beside helpers** ✅ (`archive/BUILDER_AGENTS_PLAN.md`) — one `CrewRole` base, two
+  kinds of child: helpers find things out, builders make pages, documents, figures, files,
+  pictures, music and video through one shared render queue, and the crew passes work on a desk.
+  *Residual (with `plans/JERV_HELPERS_PLAN.md` H3):* the render caps (8 a builder, 12 a crew) are
+  still guesses no measured turn came near; jerv paints a lone picture set itself rather than
+  sending it to a builder (the eval's two render-set cases miss), which costs it context, not
+  time, and is H3's to weigh.
 - **Exact-math tools** ✅ (`archive/EXACT_MATH_TOOLS_PLAN.md`) — `calculate` (exact
   in-process arithmetic over a restricted AST + sympy; `agent/mathtools.py`) and
   `run_python` (the egress-free, read-only `pysandbox` compose sidecar;
