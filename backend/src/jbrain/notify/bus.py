@@ -1,4 +1,4 @@
-"""In-process owner-notification fan-out for the self-hosted push feed.
+"""Owner-notification fan-out for the self-hosted push feed.
 
 The native owner app holds one SSE connection per device to the notifications stream and
 posts a local Android notification per event; server-side subsystems publish here (the
@@ -10,11 +10,26 @@ round-trip.
 Mirrors `locations.live.LiveBroadcaster`: each subscriber gets a bounded queue, and on
 overflow the oldest event is dropped, so one slow or stuck connection can neither stall
 the others nor grow memory without bound.
+
+With a store (`notify.outbox`), a published event is written first and fanned out with the
+sequence number it was stored under, so a phone that was offline catches up from the outbox
+on reconnect instead of losing it (docs/plans/OWNER_NOTIFICATIONS_PLAN.md N1). The write
+happens on the bus's own task: `publish` stays synchronous and never waits on the database,
+because a reminder's ping must not be late behind a slow commit.
 """
 
 import asyncio
 import contextlib
 from dataclasses import dataclass
+from typing import Protocol
+
+import structlog
+
+log = structlog.get_logger()
+
+# Past this many events waiting for the store, new ones skip it and fan out live only: a
+# database outage must not grow memory without bound.
+_PENDING_MAX = 1000
 
 
 @dataclass(frozen=True)
@@ -27,12 +42,31 @@ class Notification:
     title: str
     body: str
     ref: str = ""
+    # The phone's channel (`notify.channels.CHANNELS`); "" = the kind's default.
+    channel: str = ""
+    # What a tap opens, `<screen>[:<id>]` (e.g. `chat:<session id>`); "" = from `ref`.
+    open: str = ""
+    # A newer event with the same key replaces the older one on the phone.
+    collapse: str = ""
+    # Hide the body on the lock screen (a chat that reads a firewalled domain).
+    private: bool = False
+    # Set by the store: the outbox sequence number (0 = never stored) and the row's id.
+    seq: int = 0
+    id: str = ""
+
+
+class OutboxStore(Protocol):
+    async def append(self, note: Notification) -> Notification:
+        """Store `note` and return it with its `seq` and `id` filled."""
+        ...
 
 
 class NotifyBus:
-    def __init__(self, maxsize: int = 128):
+    def __init__(self, maxsize: int = 128, store: OutboxStore | None = None):
         self._subscribers: set[asyncio.Queue[Notification]] = set()
         self._maxsize = maxsize
+        self._store = store
+        self._pending: asyncio.Queue[Notification] = asyncio.Queue(maxsize=_PENDING_MAX)
 
     def subscribe(self) -> "asyncio.Queue[Notification]":
         q: asyncio.Queue[Notification] = asyncio.Queue(maxsize=self._maxsize)
@@ -43,6 +77,28 @@ class NotifyBus:
         self._subscribers.discard(q)
 
     def publish(self, note: Notification) -> None:
+        if self._store is None:
+            self._fan_out(note)
+            return
+        try:
+            self._pending.put_nowait(note)
+        except asyncio.QueueFull:
+            self._fan_out(note)
+
+    async def run(self) -> None:
+        """Store then fan out each published event, for the app's lifetime. A failed write
+        still fans out (unstored, `seq` 0), so a live phone hears it either way."""
+        while True:
+            note = await self._pending.get()
+            stored = note
+            if self._store is not None:
+                try:
+                    stored = await self._store.append(note)
+                except Exception:
+                    log.warning("notify.store_failed", kind=note.kind, exc_info=True)
+            self._fan_out(stored)
+
+    def _fan_out(self, note: Notification) -> None:
         for q in self._subscribers:
             if q.full():
                 with contextlib.suppress(asyncio.QueueEmpty):

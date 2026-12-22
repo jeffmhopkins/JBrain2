@@ -359,6 +359,8 @@ from jbrain.music.lyric_checker import LyricChecker
 from jbrain.music.stems import StemsClient
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.notify import Notification, NotifyBus, notify_owner
+from jbrain.notify.outbox import SqlOwnerOutbox, prune_loop
+from jbrain.notify.replies import ReplyNotifier
 from jbrain.owner_tunnel.devices import SqlOwnerDeviceRepo
 from jbrain.owner_tunnel.enrollment import EnrollmentWindow
 from jbrain.owner_tunnel.guard import OwnerDeviceGuard
@@ -765,8 +767,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # notifier makes every crossing's poke a no-op.
         app.state.push_notifier = None
         # Self-hosted owner notifications: the native app streams these over SSE and posts
-        # them locally (task-ready, ...). Always on — it's in-process, no external service.
-        app.state.notify_bus = NotifyBus()
+        # them locally (task-ready, ...). Each is stored first, so a phone that was out of
+        # reach catches up when it reconnects (OWNER_NOTIFICATIONS_PLAN.md N1).
+        app.state.notify_outbox = SqlOwnerOutbox(maker, lambda: owner_principal_id(maker))
+        app.state.notify_bus = NotifyBus(store=app.state.notify_outbox)
         # Anti-brute-force on the unauthenticated redeem endpoint: ~10 attempts
         # burst per source IP, refilling 1 every 10s.
         app.state.pairing_rate_limiter = TokenBucket(capacity=10, refill_per_sec=0.1)
@@ -2380,6 +2384,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tool_review_task = asyncio.create_task(
             run_announce_loop(maker, app.state.tool_review_repo, app.state.notify_bus)
         )
+        # The outbox writer, its weekly prune, and a ping for each finished turn in a chat the
+        # owner has written in (OWNER_NOTIFICATIONS_PLAN.md N1, N2).
+        notify_tasks = [
+            asyncio.create_task(app.state.notify_bus.run()),
+            asyncio.create_task(prune_loop(app.state.notify_outbox)),
+            asyncio.create_task(
+                ReplyNotifier(
+                    app.state.run_bus,
+                    maker,
+                    app.state.notify_bus,
+                    lambda: owner_principal_id(maker),
+                ).run()
+            ),
+        ]
         # JPet drives tick: advances the family wall-pet's needs on a clock, in the web
         # process (pure arithmetic, never the job queue → the pet takes second seat).
         # The broadcaster fans each tick/command state change out to the Wall + phone
@@ -2525,6 +2543,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         jpanel_retention_task.cancel()
         chat_retention_task.cancel()
         tool_review_task.cancel()
+        for task in notify_tasks:
+            task.cancel()
         reminder_task.cancel()
         await app.state.reminder_runner.drain()
         relay_task.cancel()

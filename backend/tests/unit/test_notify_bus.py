@@ -67,3 +67,52 @@ def test_queue_is_asyncio_queue() -> None:
     bus = NotifyBus()
     q = bus.subscribe()
     assert isinstance(q, asyncio.Queue)
+
+
+class _Store:
+    def __init__(self, *, fail: bool = False) -> None:
+        self.fail = fail
+        self.seen: list[Notification] = []
+
+    async def append(self, note: Notification) -> Notification:
+        if self.fail:
+            raise RuntimeError("db down")
+        self.seen.append(note)
+        return Notification(**{**note.__dict__, "seq": len(self.seen), "id": f"n{len(self.seen)}"})
+
+
+async def _drain(bus: NotifyBus) -> None:
+    task = asyncio.create_task(bus.run())
+    for _ in range(5):
+        await asyncio.sleep(0)
+    task.cancel()
+
+
+async def test_a_stored_bus_writes_first_then_fans_out_with_the_seq() -> None:
+    store = _Store()
+    bus = NotifyBus(store=store)
+    q = bus.subscribe()
+    bus.publish(NOTE)
+    assert q.empty()  # nothing goes out before the write
+    await _drain(bus)
+    got = q.get_nowait()
+    assert (got.seq, got.id, got.title) == (1, "n1", "Task ready")
+    assert store.seen == [NOTE]
+
+
+async def test_a_failed_write_still_reaches_a_live_phone() -> None:
+    bus = NotifyBus(store=_Store(fail=True))
+    q = bus.subscribe()
+    bus.publish(NOTE)
+    await _drain(bus)
+    assert q.get_nowait() is NOTE
+
+
+def test_a_backed_up_store_falls_back_to_live_only(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    bus = NotifyBus(store=_Store())
+    monkeypatch.setattr(bus, "_pending", asyncio.Queue(maxsize=1))
+    q = bus.subscribe()
+    bus.publish(NOTE)  # fills the store queue
+    second = Notification(kind="task_run", title="2", body="", ref="")
+    bus.publish(second)  # no room: straight out, unstored
+    assert q.get_nowait() is second
