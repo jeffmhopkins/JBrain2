@@ -145,7 +145,7 @@ class TaskRun(Base):
 
 
 class TaskAttachment(Base):
-    """A file a task hands every run (docs/plans/TASK_ATTACHMENTS_PLAN.md, migration 0355): a
+    """A file a task hands every run (docs/plans/TASK_ATTACHMENTS_PLAN.md, migration 0357): a
     fixed copy over a content-addressed blob, made when the owner adds it, so the chat it came
     from can go. `domain_code` is the file's own firewall (RLS `has_domain_scope`); only the
     owner's unscoped routes write a row, never a run."""

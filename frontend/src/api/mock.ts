@@ -4344,6 +4344,8 @@ function mockTaskAttachment(
     updated_at: "2026-12-14T15:00:00Z",
   };
 }
+// Ids only go up, so one freed by a delete is never handed out again.
+let mockAttSeq = 10;
 const MOCK_TASK_ATTACHMENTS: TaskAttachment[] = [
   mockTaskAttachment(
     "mock-att-1",
@@ -8892,7 +8894,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
     const file = init?.body instanceof FormData ? init.body.get("file") : null;
     const name = file instanceof File ? file.name : "file";
     const made = mockTaskAttachment(
-      `mock-att-${MOCK_TASK_ATTACHMENTS.length + 1}`,
+      `mock-att-${++mockAttSeq}`,
       name.replace(/\.[^.]+$/, ""),
       name,
       file instanceof File && file.type ? file.type : "application/octet-stream",
@@ -8922,11 +8924,16 @@ export const mockFetch: typeof fetch = async (input, init) => {
     if (m && at >= 0 && method === "PUT") {
       const file = init?.body instanceof FormData ? init.body.get("file") : null;
       const old = MOCK_TASK_ATTACHMENTS[at] as TaskAttachment;
+      // As the box does: a file with no text can't stay marked to be read at the start.
+      const isText =
+        file instanceof File ? file.type.startsWith("text/") || file.type === "" : old.is_text;
       const row: TaskAttachment = {
         ...old,
         filename: file instanceof File ? file.name : old.filename,
         media_type: file instanceof File && file.type ? file.type : old.media_type,
         size_bytes: file instanceof File ? file.size : old.size_bytes,
+        is_text: isText,
+        read_at_start: old.read_at_start && isText,
         source: { from: "upload" },
         updated_at: new Date().toISOString(),
       };
@@ -8954,7 +8961,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
     const added = (body.items ?? []).map((it) => {
       const title = (it.key ?? it.kept_id ?? "file").split(":").slice(1).join(":") || "file";
       const made = mockTaskAttachment(
-        `mock-att-${MOCK_TASK_ATTACHMENTS.length + 1}`,
+        `mock-att-${++mockAttSeq}`,
         title,
         `${title}.md`,
         "text/markdown",

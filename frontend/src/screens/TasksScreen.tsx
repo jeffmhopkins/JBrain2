@@ -1039,7 +1039,7 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
                   : attachmentsSummary(attachments)
             }
             onOpen={
-              !draft.id
+              !draft.id || (attachments === null && !attachmentsFailed)
                 ? undefined
                 : attachmentsFailed
                   ? () => setAttachmentsAsk((n) => n + 1)

@@ -266,7 +266,7 @@ class TurnAttachment(Base):
     # Put on the chat's shelf from the Artifacts tab rather than sent with a message
     # (migration 0349): jerv learns its name only, and loads it by key when asked.
     shelved: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    # The task attachment this is a run's read-only copy of (migration 0355), so the chat shows
+    # The task attachment this is a run's read-only copy of (migration 0357), so the chat shows
     # it as brought from the task; NULL for everything the owner or jerv put in the chat.
     from_task_attachment: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
