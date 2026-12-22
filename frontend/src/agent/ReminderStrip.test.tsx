@@ -215,6 +215,14 @@ describe("the reminder strip", () => {
     expect(b).toBeGreaterThan(270);
     // One reminder keeps the ring that fills toward it.
     expect(ringStops([oven], NOW)).toBeNull();
+    // Two due together still get an arc each.
+    expect(ringStops([later("a", 10), later("b", 60), later("c", 60)], NOW)).toEqual([
+      expect.any(Number),
+      330,
+      360,
+    ]);
+    // One already going off leaves a single reminder still to come: the filling ring.
+    expect(ringStops([{ ...oven, fire_at: at(-5) }, laundry], NOW)).toBeNull();
   });
 
   it("a lone tucked reminder's ring fills as it nears", async () => {

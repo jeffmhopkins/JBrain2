@@ -71,10 +71,12 @@ const RING_GAP_DEG = 12;
  *  expanded … little gaps in the timer border"). Null below two reminders still to come: one
  *  reminder keeps the ring that fills toward it. */
 export function ringStops(items: readonly ChatReminder[], now: number): number[] | null {
-  const span = timelineSpan(items, now);
-  if (!span || items.length < 2) return null;
-  const min = Math.min(RING_MIN_DEG, 360 / (items.length + 1));
-  const deg = items.map(
+  // One already going off is the bell's to show (it rings), not an arc's.
+  const ahead = items.filter((r) => Date.parse(r.fire_at) > now);
+  const span = timelineSpan(ahead, now);
+  if (!span || ahead.length < 2) return null;
+  const min = Math.min(RING_MIN_DEG, 360 / (ahead.length + 1));
+  const deg = ahead.map(
     (r) => (Math.max(0, Date.parse(r.fire_at) - span.start) / (span.end - span.start)) * 360,
   );
   // Forward, so the next one's arc and every bunched one stay visible; then back from 12

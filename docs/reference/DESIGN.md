@@ -2513,11 +2513,12 @@ A rightward swipe on the strip (mostly sideways, past a third of its width; less
 and the click a drag ends in is swallowed), a tap on its head, or the list's **Tuck away**
 link folds it into one 46px bell floating at the conversation's top right, so the strip's row goes back
 to the transcript. An amber ring around the bell shows the chat's reminders and a badge counts them. With two or
-more, the ring is the strip's timeline bent round (owner 2026-12-22: "like the timeline view
+more still to come, the ring is the strip's timeline bent round (owner 2026-12-22: "like the timeline view
 when expanded where it has multiple timers on it … little gaps in the timer border"): it runs
 clockwise from now at 12 o'clock to the last reminder, which closes the circle there, with a
 notch where each goes off; the arc to the next one is amber and the later arcs a muted amber.
-Bunched reminders are pushed apart to at least 30° so each arc stays visible, keeping their
+Bunched reminders are pushed apart (up to 30°, less when there are many) so each arc stays
+visible, keeping their
 order but not their exact spacing (`ringStops`). With one, the ring fills as it nears (its own
 wait, as a circle); when one comes due the ring is full, the
 bell glows and rocks, and a label beside it names that reminder. A tap brings the strip back.
