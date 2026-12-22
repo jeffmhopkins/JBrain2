@@ -174,7 +174,7 @@ ending TLS in the api would mean in-process TLS, re-dispatch and static serving 
   matches; a copied cookie is worthless elsewhere.
 - **User-bound too.** A bound session lives 30 days, sliding. The Keystore key requires user
   authentication (biometric or screen lock) on app unlock, so a stolen unlocked phone does not
-  hold a year-long owner session.
+  hold a year-long owner session. **Not built:** see `ANDROID_APP_PLAN.md` change 9.
 - **Every owner-site `/api/*` request checks the device**, authenticated or not. Caddy accepts
   any CA-signed cert and serves the static SPA to it, which is harmless; the api refuses a
   revoked device everywhere.
@@ -319,7 +319,7 @@ are not wiped by the signing switch below. Built on `OwnerActivity`, `OwnerWebVi
 | Leaked owner key used from outside | Full access | Nothing from outside: login is LAN-browser only and enrollment needs the home network, plus a code (the box's screen, and once wave H lands a TV or the PWA) and the key typed at confirm, which this attacker has (`ANDROID_APP_PLAN.md`) |
 | Stolen owner session cookie | Full access for up to a year | Useless off the enrolled device |
 | Debug grant seen in transit | Owner-grade bearer until expiry | After Wave E, the agent's own key never leaves it; nothing replayable crosses Cloudflare |
-| Stolen unlocked phone | n/a | Keystore user-auth gate and 30-day sessions; revoke from a second device or at the box |
+| Stolen unlocked phone | n/a | No gate in the app yet (`ANDROID_APP_PLAN.md` change 9); 30-day sessions; revoke from a second device or at the box |
 | Cloudflare blocks or drops the connection | Outage | Still an outage (LAN path keeps working) |
 | GitHub compromise (box code, APK signing secret) | Trusted | Still trusted |
 
@@ -330,9 +330,9 @@ cookie).
 
 ## 5. Waves
 
-- **S0 — spike, go/no-go. ✅** The spike is a separate test APK (`android/spike/`,
-  `com.jbrain.tunnelspike`, published beside the main APK as `jbrain-tunnel-spike.apk`) that
-  carries its own stand-in box: a loopback TLS server that demands a client cert, behind an
+- **S0 — spike, go/no-go. ✅** The spike was a separate test APK (`com.jbrain.tunnelspike`, deleted with the old app
+  in wave H of `ANDROID_APP_PLAN.md`; its code is in git history) that
+  carried its own stand-in box: a loopback TLS server that demands a client cert, behind an
   in-app CONNECT proxy, with a test CA as the owner host's only anchor. It runs the checks below
   in two stages (the design, then the fallback) and produces a report to paste back. The
   Cloudflare and on-box checks are not in the APK; they fold into B. On a real phone: WebView honors the owner flavor's

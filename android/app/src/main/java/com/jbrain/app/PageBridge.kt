@@ -1,0 +1,142 @@
+package com.jbrain.app
+
+import android.net.Uri
+import android.webkit.WebView
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
+import org.json.JSONException
+import org.json.JSONObject
+
+/** What the box's pages may ask of the phone: say how signing in went, open the share sheet, and
+ * save a file. Only the box's own origin, and only its main frame; anything else is dropped. */
+class PageBridge(private val web: WebView, private val host: Host) {
+    interface Host {
+        fun started(answer: StartPage.Answer)
+        fun share(title: String?, text: String)
+        fun save(name: String, type: String): Saver
+        fun saved(ok: Boolean)
+    }
+
+    /** Where a file being saved goes. */
+    interface Saver {
+        fun write(chunk: ByteArray)
+        fun finish()
+        fun abandon()
+    }
+
+    private var saving: Saver? = null
+
+    fun install() {
+        val origins = setOf(OWNER_ORIGIN)
+        WebViewCompat.addWebMessageListener(web, NAME, origins) { _, message, origin, mainFrame, reply ->
+            if (mainFrame && isBox(origin)) receive(message, reply)
+        }
+        WebViewCompat.addDocumentStartJavaScript(web, SCRIPT, origins)
+    }
+
+    /** The page is gone, and with it the rest of the file. */
+    fun reset() {
+        saving?.abandon()
+        saving = null
+    }
+
+    private fun isBox(origin: Uri) = origin.scheme == "https" && origin.host == OWNER_HOST && origin.port in setOf(-1, 443)
+
+    private fun receive(message: WebMessageCompat, reply: JavaScriptReplyProxy) {
+        if (message.type == WebMessageCompat.TYPE_ARRAY_BUFFER) return chunk(message.arrayBuffer, reply)
+        val o = try {
+            JSONObject(message.data ?: return)
+        } catch (_: JSONException) {
+            return
+        }
+        when (o.optString("do")) {
+            "start" -> StartPage.answer(o.optString("state"))?.let(host::started)
+            "share" -> {
+                val text = listOf("text", "url").map(o::optString).filter(String::isNotEmpty).joinToString("\n")
+                if (text.isNotEmpty()) host.share(o.optString("title").ifEmpty { null }, text)
+            }
+            "save" -> {
+                reset()
+                saving = runCatching { host.save(o.optString("name"), o.optString("type")) }.getOrNull()
+                next(reply)
+            }
+            "saved" -> {
+                val ok = saving?.let { runCatching(it::finish).isSuccess } ?: false
+                saving = null
+                host.saved(ok)
+            }
+            "unsaved" -> {
+                reset()
+                host.saved(false)
+            }
+        }
+    }
+
+    private fun chunk(data: ByteArray, reply: JavaScriptReplyProxy) {
+        val written = saving?.let { runCatching { it.write(data) }.isSuccess } ?: return
+        if (!written) reset()
+        next(reply)
+    }
+
+    /** The page waits for this before it sends more, so a large file never piles up in memory. */
+    private fun next(reply: JavaScriptReplyProxy) = reply.postMessage(if (saving != null) "next" else "stop")
+
+    companion object {
+        private const val NAME = "jbrainApp"
+
+        // The WebView has no share sheet of its own, and its downloads would go to a system service
+        // that can't reach the box. One file at a time, since the pieces carry no name.
+        private val SCRIPT = """
+            (() => {
+              if (window !== window.top) return;
+              const app = window.jbrainApp;
+              const tell = (o) => app.postMessage(JSON.stringify(o));
+              navigator.share ??= async (d = {}) => {
+                if (d.files?.length) throw new DOMException("text only", "NotAllowedError");
+                // Android passes about half a megabyte to the share sheet, and holds the text twice.
+                const size = [d.title, d.text, d.url].join("").length;
+                if (size > 50_000) throw new DOMException("too long", "DataError");
+                tell({ do: "share", title: d.title, text: d.text, url: d.url && new URL(d.url, location.href).href });
+              };
+              const answer = () => new Promise((done, stop) => {
+                app.onmessage = (e) => (e.data === "next" ? done() : stop(new Error("not saved")));
+              });
+              const save = async (url, name, type) => {
+                try {
+                  const r = await fetch(url);
+                  if (!r.ok) throw new Error(String(r.status));
+                  let ready = answer();
+                  tell({ do: "save", name, type });
+                  await ready;
+                  const from = r.body.getReader();
+                  for (;;) {
+                    const { done, value } = await from.read();
+                    if (done) break;
+                    ready = answer();
+                    app.postMessage(value.slice().buffer);
+                    await ready;
+                  }
+                  tell({ do: "saved" });
+                } catch {
+                  tell({ do: "unsaved" });
+                }
+              };
+              // The app hears of a download only by its address, so the name a page gave it is kept here.
+              let named = {};
+              const note = (a) => { if (a?.download) named = { url: a.href, name: a.download }; };
+              const click = HTMLAnchorElement.prototype.click;
+              HTMLAnchorElement.prototype.click = function () { note(this); return click.call(this); };
+              addEventListener("click", (e) => note(e.target.closest?.("a[download]")), true);
+              // Pages let go of a file as soon as they have clicked it; the app reads it a moment later.
+              const revoke = URL.revokeObjectURL.bind(URL);
+              URL.revokeObjectURL = (url) => { setTimeout(revoke, 60_000, url); };
+              let last = Promise.resolve();
+              window.__jbrainSave = (url, name, type, unnamed) => {
+                if (unnamed && named.url === url) name = named.name;
+                last = last.then(() => save(url, name, type));
+              };
+            })();
+        """.trimIndent()
+    }
+}
