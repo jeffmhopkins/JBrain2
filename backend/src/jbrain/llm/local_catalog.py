@@ -2029,6 +2029,6 @@ if __name__ == "__main__":  # scripts/local-llm-setup.sh and the model sync read
     if sys.argv[1:2] == ["--with-bases"]:
         print(" ".join(with_bases(sys.argv[2:])))
     elif sys.argv[1:2] == ["--orphaned-bases"]:
-        print(" ".join(orphaned_bases(sys.argv[2:])))
+        print("orphaned-bases:" + " ".join(orphaned_bases(sys.argv[2:])))
     else:
         print(_manifest(sys.argv[1:]))

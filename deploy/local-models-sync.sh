@@ -82,13 +82,17 @@ grep -q '^LOCAL_LLM_ENABLED=true' .env || { say "hosting off — skipping model 
 catalog() { docker compose run --rm --no-deps -T api python "$@"; }
 
 # 1. The PWA install queue (owner-scoped DB read). This runs after `up -d`, so the
-#    db is up. A clean empty result is the normal "nothing queued" case.
-requested="$(docker compose run --rm -T api python -m jbrain.cli local-provision-ids || true)"
+#    db is up. A clean empty result is the normal "nothing queued" case. A FAILED read is
+#    not "nothing queued", and step 2c, which prunes, needs to tell the two apart.
+queues_read=1
+requested="$(docker compose run --rm -T api python -m jbrain.cli local-provision-ids)" \
+  || { requested=''; queues_read=''; }
 
 # 1b. The PWA UNINSTALL queue (the mirror). These ids are SUBTRACTED from the union
 #    below so a removed model drops out of LOCAL_MODELS / the manifest / llama-swap
 #    and stops being served — and, behind hard guards, has its weights pruned.
-removing="$(docker compose run --rm -T api python -m jbrain.cli local-remove-ids || true)"
+removing="$(docker compose run --rm -T api python -m jbrain.cli local-remove-ids)" \
+  || { removing=''; queues_read=''; }
 
 # 2. Current selection from .env (LOCAL_MODELS=["a","b"] -> newline list; ids have
 #    no spaces/quotes, so strip the JSON punctuation) + the recommended set.
@@ -142,17 +146,26 @@ requested="$(drop_ids "$requested" "$retired")"
 #    nothing serves and the PWA does not list, so the owner cannot remove it either: it is
 #    retired like a decommissioned id. The readers are every id this sync could keep (queued,
 #    installed, recommended) less the uninstall queue. A failed catalog read retires nothing.
-readers="$(drop_ids "$(printf '%s\n%s\n%s\n' "$requested" "$current" "$reco")" "$removing")"
-# shellcheck disable=SC2086  # $readers is a deliberately word-split id list.
-orphans="$(catalog -m jbrain.llm.local_catalog --orphaned-bases $readers 2>/dev/null | tail -n1 || true)"
-printf '%s' "$orphans" | grep -Eq '^[A-Za-z0-9._ -]+$' || orphans=''
-for oid in $orphans; do
-  if printf '%s\n' "$current" | grep -qxF "$oid" \
-      || find "$PWD/local-models/$oid" -maxdepth 3 -name '*.gguf' 2>/dev/null | grep -q .; then
-    say "removing $oid: no installed model reads its weights"
-    retire_present="${retire_present} ${oid}"
-  fi
-done
+# A queue read that failed could hide the very reader that keeps the base (the Gufo Qwen4
+#    queued from the PWA), so then nothing is retired here: the next update looks again. The
+#    catalog's answer carries a fixed prefix, so a traceback or an old api image's output is
+#    never read as ids.
+if [ -n "$queues_read" ]; then
+  readers="$(drop_ids "$(printf '%s\n%s\n%s\n' "$requested" "$current" "$reco")" "$removing")"
+  # shellcheck disable=SC2086  # $readers is a deliberately word-split id list.
+  orphans="$(catalog -m jbrain.llm.local_catalog --orphaned-bases $readers 2>/dev/null \
+    | sed -n 's/^orphaned-bases://p' | tail -n1 || true)"
+  printf '%s' "$orphans" | grep -Eq '^[A-Za-z0-9._ -]*$' || orphans=''
+  for oid in $orphans; do
+    if printf '%s\n' "$current" | grep -qxF "$oid" \
+        || find "$PWD/local-models/$oid" -maxdepth 3 -name '*.gguf' 2>/dev/null | grep -q .; then
+      say "removing $oid: no installed model reads its weights"
+      retire_present="${retire_present} ${oid}"
+    fi
+  done
+else
+  say "skipping the unused-weights check: the install or uninstall queue could not be read"
+fi
 union="$(printf '%s\n%s\n%s\n' "$requested" "$current" "$reco" | grep -v '^[[:space:]]*$' | sort -u)"
 remove_file="$(mktemp)"
 trap 'rm -f "$remove_file"' EXIT

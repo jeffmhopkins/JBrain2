@@ -3042,8 +3042,9 @@ def _run_orphan_subtraction(
     current: str,
     requested: str = "",
     removing: str = "",
-    orphans: str = "qwen4-35b-a3b-q8e",
+    orphans: str = "orphaned-bases:qwen4-35b-a3b-q8e",
     on_disk: tuple[str, ...] = (),
+    queues_read: str = "1",
 ) -> tuple[list[str], str, str]:
     """The sync from the hidden-base check through the set difference, with a fake
     catalog that prints `orphans` for any reader set. Returns the final ids, the remove
@@ -3060,6 +3061,7 @@ def _run_orphan_subtraction(
         + 'say() { echo "SAY $*"; }\n'
         + 'catalog() { echo "$*" > catalog.args; printf \'%s\\n\' "$ORPHANS"; }\n'
         + f"requested='{requested}'\nremoving='{removing}'\ncurrent='{current}'\n"
+        + f"queues_read='{queues_read}'\n"
         + "reco=''\nretired='qwen4-35b-a3b'\nretire_present=''\ndeclined_file=none\n"
         + _sync_fns("read_declined")
         + text[start:end]
@@ -3078,7 +3080,8 @@ def _run_orphan_subtraction(
     remove = next(ln for ln in lines if ln.startswith("REMOVE=")).removeprefix(
         "REMOVE="
     )
-    return ids, remove.strip(), (tmp_path / "catalog.args").read_text()
+    args_file = tmp_path / "catalog.args"
+    return ids, remove.strip(), args_file.read_text() if args_file.exists() else ""
 
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
@@ -3115,7 +3118,7 @@ def test_a_base_with_a_reader_installed_or_queued_stays(
     """The catalog answers by the readers it is handed: with the Gufo Qwen4 installed or
     queued it names no orphan, and the sync must ask with that reader."""
     ids, remove, args = _run_orphan_subtraction(
-        tmp_path, current=current, requested=requested, orphans=""
+        tmp_path, current=current, requested=requested, orphans="orphaned-bases:"
     )
     assert "qwen4-35b-a3b-q8e" in ids and remove == ""
     assert GUFO_ID in args.split()
@@ -3130,12 +3133,34 @@ def test_a_reader_queued_for_removal_does_not_keep_its_base(tmp_path: Path) -> N
 
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
-@pytest.mark.parametrize("answer", ["", "Traceback (most recent call last):"])
+@pytest.mark.parametrize(
+    "answer", ["", "Traceback (most recent call last):", "qwen4-35b-a3b-q8e", "]"]
+)
 def test_a_failed_orphan_read_retires_nothing(tmp_path: Path, answer: str) -> None:
     ids, remove, _ = _run_orphan_subtraction(
         tmp_path, current="qwen4-35b-a3b-q8e", orphans=answer
     )
     assert ids == ["qwen4-35b-a3b-q8e"] and remove == ""
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
+def test_a_failed_queue_read_retires_no_base(tmp_path: Path) -> None:
+    """A failed install-queue read can hide a queued Gufo Qwen4, the reader that keeps
+    the base: pruning then would cost a 44 GiB download, so the check waits for a good
+    read."""
+    ids, remove, args = _run_orphan_subtraction(
+        tmp_path, current="qwen4-35b-a3b-q8e", queues_read=""
+    )
+    assert ids == ["qwen4-35b-a3b-q8e"] and remove == "" and args == ""
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")
+def test_a_failed_queue_read_is_told_apart_from_an_empty_queue() -> None:
+    text = (DEPLOY / "local-models-sync.sh").read_text()
+    for cli in ("local-provision-ids", "local-remove-ids"):
+        line = next(ln for ln in text.splitlines() if f"jbrain.cli {cli}" in ln)
+        assert "|| true" not in line, cli
+    assert "queues_read=''" in text and 'if [ -n "$queues_read" ]; then' in text
 
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX sh available")

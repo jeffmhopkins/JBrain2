@@ -111,11 +111,11 @@ def test_a_listed_base_is_never_orphaned() -> None:
 def test_the_orphaned_bases_cli_prints_one_line(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # deploy/local-models-sync.sh reads the last line, space-separated.
+    # deploy/local-models-sync.sh reads the prefixed line, space-separated.
     for args, want in (([], BASE), ([GUFO_Q4], "")):
         monkeypatch.setattr(sys, "argv", ["local_catalog", "--orphaned-bases", *args])
         runpy.run_module("jbrain.llm.local_catalog", run_name="__main__")
-        assert capsys.readouterr().out == f"{want}\n"
+        assert capsys.readouterr().out == f"orphaned-bases:{want}\n"
 
 
 def test_every_other_entry_is_a_listed_gufo_model() -> None:
