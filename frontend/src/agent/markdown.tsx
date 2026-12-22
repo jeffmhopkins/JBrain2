@@ -33,7 +33,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { faviconUrl } from "../api/client";
-import { ExternalLinkIcon, LinkIcon, PlaceIcon } from "../components/icons";
+import { CheckIcon, CopyIcon, ExternalLinkIcon, LinkIcon, PlaceIcon } from "../components/icons";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
 import { useStreamFade } from "../streamFade";
@@ -804,6 +804,7 @@ function ExtLink({ href, label }: { href: string; label?: string | undefined }):
               </a>
               <button type="button" className="md-linkpop-btn" onClick={copy}>
                 {copied ? "Copied" : "Copy"}
+                {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
               </button>
             </div>
           </div>,
