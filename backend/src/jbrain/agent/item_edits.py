@@ -24,6 +24,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.chat_relays import Refused, _uuid
+from jbrain.agent.chat_search_asks import lock_chat
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.agent import AgentTurn
 
@@ -208,13 +209,15 @@ class ItemEdits:
         async with scoped_session(self._maker, ctx) as s:
             rows = await s.execute(
                 text(
-                    "SELECT e.id::text AS id, e.item_id::text AS item_id,"
+                    # The oldest per chat, so chats busy with edits waiting don't starve the rest.
+                    "SELECT DISTINCT ON (e.maker_session_id) e.id::text AS id,"
+                    " e.item_id::text AS item_id,"
                     " e.maker_session_id::text AS maker_id,"
                     " e.editor_session_id::text AS editor_id,"
                     " coalesce(ed.title, '') AS editor_title, e.title, e.markdown, e.note, e.state"
                     " FROM app.chat_item_edits e"
                     " LEFT JOIN app.agent_sessions ed ON ed.id = e.editor_session_id"
-                    " WHERE e.state = 'waiting' ORDER BY e.created_at LIMIT :n"
+                    " WHERE e.state = 'waiting' ORDER BY e.maker_session_id, e.created_at LIMIT :n"
                 ),
                 {"n": limit},
             )
@@ -226,6 +229,8 @@ class ItemEdits:
         didn't land (taken already, or refused)."""
         try:
             async with scoped_session(self._maker, ctx) as s:
+                # Held against a public link minted on it while another chat's words land there.
+                await lock_chat(s, edit.maker_id)
                 done = (
                     await s.execute(
                         text(

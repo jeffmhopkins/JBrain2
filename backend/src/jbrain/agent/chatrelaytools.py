@@ -170,6 +170,10 @@ def build_chat_message_handlers(maker: async_sessionmaker[AsyncSession]) -> dict
                 owner, here, it.key
             ):
                 notes.append(f"{it.title} was lent to this chat by another one; it stays.")
+            elif it.key.startswith("doc:") and await relay_items.written_elsewhere(
+                maker, owner, here, it.key
+            ):
+                notes.append(f"{it.title}'s newest version was written by another chat; it stays.")
             else:
                 kept.append(it)
         items = kept

@@ -459,31 +459,25 @@ class RelayRunner:
         for edit in waiting:
             if edit.maker_id in placed or self._session_busy(edit.maker_id):
                 continue
+            # Held as starting while it lands, so an owner's turn can't begin without it.
+            self.turn_starting[edit.maker_id] = time.monotonic()
             try:
                 if not await self._edits.place(owner_ctx, edit):
                     continue
             except Exception:  # noqa: BLE001 — it waits for the next tick
                 log.warning("chat_item_edit.unplaced", edit_id=edit.id, exc_info=True)
                 continue
+            finally:
+                self.turn_starting.pop(edit.maker_id, None)
             placed.add(edit.maker_id)
             # The open chat reloads its turns on a run's end.
             announce(self.runs, pid, edit.maker_id, str(uuid.uuid4()), "ended")
 
-    async def _edit_reveal(
-        self, owner_ctx: SessionContext, sid: str, lent: Sequence[tuple[Item, str | None]]
-    ) -> frozenset[str]:
-        """`edit_linked`, for a turn in a chat lent a document to edit."""
-        if any(item.mode == "edit" for item, _ in lent):
-            return frozenset({EDIT_LINKED})
-        try:
-            return (
-                frozenset({EDIT_LINKED})
-                if await self._edits.holds_any(owner_ctx, sid)
-                else (frozenset())
-            )
-        except Exception:  # noqa: BLE001 — the turn goes on without it
-            log.warning("chat_item_edit.reveal_failed", chat=sid, exc_info=True)
-            return frozenset()
+    @staticmethod
+    def _edit_reveal(lent: Sequence[tuple[Item, str | None]]) -> frozenset[str]:
+        """`edit_linked`, for a turn this message or reply lent a document to edit. Only then:
+        a turn reading one chat's words is never offered a write into a third chat."""
+        return frozenset({EDIT_LINKED}) if any(i.mode == "edit" for i, _ in lent) else frozenset()
 
     def _session_busy(self, session_id: str) -> bool:
         if self.task_holds_chat(session_id):
@@ -576,7 +570,7 @@ class RelayRunner:
                 log.warning("chat_relay.links_unread", relay_id=relay.id, exc_info=True)
                 lent = []
             links = links_block(lent, reply=reply)
-            reveal = await self._edit_reveal(owner_ctx, sid, lent)
+            reveal = self._edit_reveal(lent)
             if not reply:
                 try:
                     links += questions_block(await self._questions.for_relay(owner_ctx, relay.id))
@@ -696,10 +690,15 @@ class RelayRunner:
             self._holding.discard(relay.id)
 
     async def _link_back(self, owner_ctx: SessionContext, relay: Relay, run_id: str) -> None:
-        """What the answering turn made goes back with its reply, as read-only links."""
+        """What the answering turn made goes back with its reply: Can edit for a document only when
+        the owner OK'd the message on its card, never under a grant."""
         try:
             made = await relay_items.made_by_run(
-                self.relays.maker, owner_ctx, relay.to_session_id, run_id
+                self.relays.maker,
+                owner_ctx,
+                relay.to_session_id,
+                run_id,
+                edit=relay.sent_by == "card",
             )
             if made:
                 await self.relays.link_back(owner_ctx, relay.id, made)

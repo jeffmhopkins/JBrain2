@@ -474,9 +474,13 @@ eligibility rule, public-link refusal, the hop rule, the voice of the delivered 
 - **Going out**, jerv sets `mode: edit` on a document in `message_chat` (v3), and the owner can flip
   it on the card before Allow (`answer`'s `modes`, in the same write as his OK). Can edit always
   shows the card, like an upload: under a grant the database refuses an edit link. **Coming back**,
-  a document the reading run made goes Can edit, as it was made for the chat that asked.
-- **The edit.** `edit_linked(title, markdown, note)` (on request: offered only in a chat that holds
-  a live Can edit link) writes `app.chat_item_edits`, which the database admits only through a live
+  a document the reading run made goes Can edit, as it was made for the chat that asked, but only
+  on a message the owner OK'd on its card; under a grant it comes back Read only, so no chain of
+  grants ends in a write.
+- **The edit.** `edit_linked(title, markdown, note)` (on request: offered on the owner's own turn in
+  a chat that holds a live Can edit link, and on a relay turn only when that very message or reply
+  lent a document to edit, so a turn reading one chat's words is never offered a write into a
+  third) writes `app.chat_item_edits`, which the database admits only through a live
   Can edit link from the chat that holds the document to the one writing, at most 5 waiting for one
   chat. The editing chat shows the new version as a document card naming where it lives, kept off
   its own shelf.
@@ -489,7 +493,10 @@ eligibility rule, public-link refusal, the hop rule, the voice of the delivered 
   are fixed lines; the new text is the card's data only. So that chat's jerv is told to ask the
   owner what changed before revising the document again, or it would write over the edit from what
   it last wrote. A chat holding such a version counts as holding another chat's words for a public
-  link, and a shared chat's JSON carries neither the version nor its note.
+  link, and a shared chat's JSON carries neither the version nor its note. Nor is it ever read on:
+  while a document's newest version is another chat's, `relay_items.content` gives no words for it
+  and `message_chat` leaves it out with a note, since lending it would be a second hop, until the
+  holding chat writes it again itself.
 - **Not built:** telling the editing chat when an edit was refused as it landed (it shows only on
   the holding chat's side, by never arriving), and Can edit for kinds that don't keep versions.
 

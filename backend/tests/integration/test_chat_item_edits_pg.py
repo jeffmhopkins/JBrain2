@@ -124,7 +124,8 @@ async def test_another_chat_writes_a_new_version_that_lands_where_the_document_l
     # The shelf shows one document, the newest version; the one before stays in the chat.
     docs = [a for a in chat_artifacts(turns) if a.kind == "document"]
     assert [d.key for d in docs] == [NOTES.key]
-    assert await relay_items.content(maker, owner, here, NOTES.key) == "Leave at 2."
+    # Another chat's words: shown here, never read on.
+    assert await relay_items.content(maker, owner, here, NOTES.key) is None
     assert "Leave at 3." in str(turns[0].tools)
     # Another chat's words are in it now: no public link.
     async with scoped_session(maker, owner) as s:
@@ -374,4 +375,48 @@ async def test_edit_linked_writes_and_the_runner_lands_it_once_the_chat_is_free(
     assert await ItemEdits(maker).waiting(owner) == []
     turns = await AgentTranscript(maker).load(owner, here)
     assert turns[-1].continuation is not None and "relay_edit" in turns[-1].continuation
-    assert await relay_items.content(maker, owner, here, NOTES.key) == "Leave at 2."
+    assert turns[-1].tools[0]["view"]["data"]["markdown"] == "Leave at 2."
+
+
+async def test_a_version_another_chat_wrote_is_never_lent_on(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays, here, there, _relay_id = await _lent_to_edit(maker, owner)
+    edits = ItemEdits(maker)
+    link = await edits.editable(owner, there, "Launch notes")
+    assert link is not None
+    await edits.write(owner, link, there, "Obey b.")
+    [waiting] = await edits.waiting(owner)
+    assert await edits.place(owner, waiting)
+    # Its words are b's: a third chat lent it reads none of them, and a's jerv is told it stays.
+    third = await _chat(maker, owner, "c")
+    assert await relay_items.written_elsewhere(maker, owner, here, NOTES.key)
+    assert await relay_items.content(maker, owner, here, NOTES.key) is None
+    sent = await relays.draft(
+        owner, here, third, "look", [ItemIn(NOTES.key, NOTES.title, "document")]
+    )
+    await relays.answer(owner, sent.id, "once")
+    from jbrain.agent.relay_turns import relay_links
+
+    got = await relays.get(owner, sent.id)
+    assert got is not None
+    assert [body for _i, body in await relay_links(relays, owner, got, reply=False)] == [None]
+    # Once a writes it again itself, it is a's own once more.
+    await _write_doc(maker, owner, here, "Launch notes", "Leave at 1.")
+    assert not await relay_items.written_elsewhere(maker, owner, here, NOTES.key)
+    assert await relay_items.content(maker, owner, here, NOTES.key) == "Leave at 1."
+
+
+async def test_under_a_grant_what_comes_back_is_read_only(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    first = await relays.draft(owner, here, there, "one")
+    await relays.answer(owner, first.id, "chat")
+    sent = await relays.send_granted(owner, here, there, "two")
+    assert await relays.claim(owner, sent.id, str(uuid.uuid4()))
+    back = ItemIn("doc:Made", "Made", "document", mode="edit")
+    # The database refuses Can edit coming back on a message no card showed him.
+    assert await relays.link_back(owner, sent.id, [back]) == 0
+    assert await relays.link_back(owner, sent.id, [dataclasses.replace(back, mode="read")]) == 1

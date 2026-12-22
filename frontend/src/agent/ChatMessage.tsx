@@ -266,6 +266,8 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
               ? e.message
               : "That didn’t go through. Try again.",
           );
+          // The server holds what it held: show its modes, not the taps that didn't go.
+          setModes({});
           setBusy(false);
         },
       );

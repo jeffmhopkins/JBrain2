@@ -86,9 +86,15 @@ BEGIN
         RAISE EXCEPTION 'an item can only join a message as it is sent, or its reply'
             USING ERRCODE = 'insufficient_privilege';
     END IF;
+    -- Coming back, Can edit only on a message he OK'd on its card: no chain of grants writes.
+    IF NEW.direction = 'back' AND NEW.mode = 'edit' AND parent.sent_by IS DISTINCT FROM 'card' THEN
+        RAISE EXCEPTION 'only a document can be lent to edit, on his card'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
     -- One hop, as for the message: a chat lends only its own things, never one it was lent.
     -- A document or report is keyed by its title, not an id, and its words are only ever read
     -- from the chat that holds it, so one of its own under the same title is its own to lend.
+    -- A version another chat wrote into it is never read on (`relay_items.content`).
     IF NEW.artifact_key NOT LIKE 'doc:%' AND NEW.artifact_key NOT LIKE 'report:%'
        AND EXISTS (
         SELECT 1 FROM app.chat_relay_link_ok(
@@ -147,6 +153,10 @@ BEGIN
             WHERE l.maker = lender AND l.mode = 'edit') THEN
         RAISE EXCEPTION 'this chat may not edit that document'
             USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    -- Counted under a lock on the chat, so two writes at once can't both pass the cap.
+    IF TG_OP = 'INSERT' THEN
+        PERFORM pg_advisory_xact_lock(hashtext('chat_item_edits:' || NEW.maker_session_id::text));
     END IF;
     IF TG_OP = 'INSERT' AND (
         SELECT count(*) FROM app.chat_item_edits

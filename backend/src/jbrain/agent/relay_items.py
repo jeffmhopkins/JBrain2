@@ -126,11 +126,10 @@ def needs_card(items: Sequence[ItemIn], on_shelf: Sequence[ChatArtifact]) -> boo
     return any(i.key in uploads or i.mode == "edit" for i in items)
 
 
-async def content(
+async def _newest(
     maker: async_sessionmaker[AsyncSession], ctx: SessionContext, chat: str, key: str
-) -> str | None:
-    """A lent document's or report's words as the maker chat shows them now, newest first;
-    None for any other kind, or one no longer there."""
+) -> dict[str, Any] | None:
+    """The view data of the newest version of a document or report the chat shows."""
     if not key.startswith(("doc:", "report:")):
         return None
     sessions = AgentSessionRepo(maker)
@@ -145,18 +144,48 @@ async def content(
                 continue
             made = chat_artifacts([TurnRecord(role="assistant", content="", tools=[step])])
             if made and made[0].key == key:
-                data = view.get("data") or {}
-                body = data.get("markdown") or data.get("report_md") or ""
-                return str(body)[:CONTENT_CHARS] if body else None
+                data = view.get("data")
+                return data if isinstance(data, dict) else {}
     return None
 
 
+def _by_another_chat(data: Mapping[str, Any]) -> bool:
+    return data.get("edited_by") is not None
+
+
+async def content(
+    maker: async_sessionmaker[AsyncSession], ctx: SessionContext, chat: str, key: str
+) -> str | None:
+    """A lent document's or report's words as the maker chat shows them now; None for any other
+    kind, one no longer there, or a version another chat wrote (X5b): those words are that
+    chat's, and passing them on would be a second hop."""
+    data = await _newest(maker, ctx, chat, key)
+    if data is None or _by_another_chat(data):
+        return None
+    body = data.get("markdown") or data.get("report_md") or ""
+    return str(body)[:CONTENT_CHARS] if body else None
+
+
+async def written_elsewhere(
+    maker: async_sessionmaker[AsyncSession], ctx: SessionContext, chat: str, key: str
+) -> bool:
+    """Whether the newest version of this chat's document was written by another chat, so it
+    is not this chat's to lend on."""
+    data = await _newest(maker, ctx, chat, key)
+    return data is not None and _by_another_chat(data)
+
+
 async def made_by_run(
-    maker: async_sessionmaker[AsyncSession], ctx: SessionContext, chat: str, run_id: str
+    maker: async_sessionmaker[AsyncSession],
+    ctx: SessionContext,
+    chat: str,
+    run_id: str,
+    *,
+    edit: bool = True,
 ) -> list[ItemIn]:
     """What one run made in a chat, to link back with its reply: never an upload, never a
-    thing it was lent (the database refuses that one). A document goes Can edit: it was made
-    for the chat that asked."""
+    thing it was lent (the database refuses that one). A document goes Can edit, as it was made
+    for the chat that asked, when the owner OK'd the message on its card (`edit`)."""
     async with scoped_session(maker, ctx) as s:
         rows = await s.execute(
             text(
@@ -167,4 +196,4 @@ async def made_by_run(
         )
         turns = [TurnRecord(role="assistant", content="", tools=list(r.tools or [])) for r in rows]
     made = [a for a in chat_artifacts(turns) if a.origin != "upload" and linkable(a)]
-    return [_as_item(a, edit=True) for a in made[:MAX_ITEMS]]
+    return [_as_item(a, edit=edit) for a in made[:MAX_ITEMS]]
