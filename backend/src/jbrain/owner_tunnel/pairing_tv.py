@@ -31,9 +31,10 @@ class TvRefused(Exception):
 
 
 class PairingTv:
-    """One code on one TV at a time. Everything that touches a TV takes the lock in turn, so a
-    take-down asked for while a TV is waking runs once it is up, and a code moved to another TV
-    always clears the first."""
+    """One code on one TV at a time. Showing and asking for a take-down take the lock in turn, so
+    a take-down asked for while a TV is waking runs once it is up, and a code moved to another TV
+    always clears the first. The clearing itself runs outside the lock, by cast id: a TV that is
+    slow to let go must not hold up the next code, though that TV may refuse one meanwhile."""
 
     def __init__(self, sidecar: Sidecar) -> None:
         self._sidecar = sidecar
@@ -41,6 +42,10 @@ class PairingTv:
         self._up: tuple[str, str] | None = None
         # Held so a running take-down is not garbage collected.
         self._tasks: set[asyncio.Task[None]] = set()
+
+    @property
+    def tv_id(self) -> str | None:
+        return self._up[0] if self._up is not None else None
 
     async def show(
         self, tv_id: str, payload: str, seconds: int, *, live: Callable[[], bool]
@@ -70,6 +75,8 @@ class PairingTv:
                     timeout_s=CAST_TIMEOUT_S,
                 )
             except HTTPException as exc:
+                # Our last code on this TV, if there was one, died when this one was made.
+                self._clear_soon()
                 raise TvRefused(_why(exc)) from exc
             self._up = (tv_id, str(out.get("cast_id") or ""))
 
@@ -111,6 +118,8 @@ class PairingTv:
         """Wait for every take-down under way."""
         while self._tasks:
             await asyncio.gather(*self._tasks)
+            # Gathering tasks already done never yields, and their discards need a turn to run.
+            await asyncio.sleep(0)
 
 
 def _why(exc: HTTPException) -> str:

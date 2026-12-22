@@ -9216,6 +9216,13 @@ export const mockFetch: typeof fetch = async (input, init) => {
       qr_svg: tv ? null : MOCK_PAIRING_QR,
     });
   }
+  if (path === "/api/owner-devices/enroll/show" && method === "GET") {
+    const up = Date.now() < mockOwnerArmedUntil;
+    return json({
+      expires_at: up ? new Date(mockOwnerArmedUntil).toISOString() : null,
+      tv_id: null,
+    });
+  }
   if (path === "/api/owner-devices/enroll/stop" && method === "POST") {
     mockOwnerArmedUntil = 0;
     return new Response(null, { status: 204 });

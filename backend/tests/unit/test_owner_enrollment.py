@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 from cryptography import x509
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
@@ -287,6 +288,11 @@ def test_a_request_must_be_p384_and_self_signed() -> None:
         keys.parse_device_csr(pem)
 
 
+def test_no_owner_ca_no_signed_reply(tmp_path: Path) -> None:
+    with pytest.raises(keys.KeysNotReady):
+        keys.sign_as_owner_ca(FsOwnerKeyFiles(tmp_path / "k", tmp_path / "s"), b"x")
+
+
 def test_no_keys_no_signing(tmp_path: Path) -> None:
     empty = FsOwnerKeyFiles(tmp_path / "k", tmp_path / "s")
     pem, _ = _csr()
@@ -472,15 +478,21 @@ def test_a_phone_enrolls_with_the_qr_code_and_can_check_the_reply(box: _Box) -> 
     body = resp.json()
     # What the app does before it pins anything: the box's MAC over exactly what came back.
     app_tag = enrollment.app_mac(code, pem)
-    expected = enrollment.box_mac(
-        code,
-        app_tag,
-        body["device_id"].encode(),
-        body["cert"].encode(),
-        body["owner_ca"].encode(),
-        body["enroll_ca"].encode(),
-    )
+    covered = [body[k].encode() for k in ("device_id", "cert", "owner_ca", "enroll_ca")]
+    expected = enrollment.box_mac(code, app_tag, *covered)
     assert hmac.compare_digest(enrollment.b64url_decode(body["mac"]), expected)
+    # What a fake box, which knows the code of the QR it drew, cannot make: the owner CA's
+    # signature. A device id of its own choosing, or a reply to another phone, fails it.
+    owner_ca = x509.load_pem_x509_certificate(covered[2]).public_key()
+    assert isinstance(owner_ca, ec.EllipticCurvePublicKey)
+    sig, how = enrollment.b64url_decode(body["sig"]), ec.ECDSA(hashes.SHA384())
+    owner_ca.verify(sig, enrollment.box_statement(app_tag, *covered), how)
+    for forged in (
+        enrollment.box_statement(app_tag, b"another-id", *covered[1:]),
+        enrollment.box_statement(b"\0" * 32, *covered),
+    ):
+        with pytest.raises(InvalidSignature):
+            owner_ca.verify(sig, forged, how)
     key_hash = keys.public_key_sha256(key.public_key())
     (device,) = box.phones.devices
     assert (device.id, device.label, device.key_hash) == (body["device_id"], "Pixel", key_hash)
@@ -586,6 +598,7 @@ def test_without_keys_the_box_says_so(box: _Box, tmp_path: Path) -> None:
 def test_showing_a_code_is_owner_only(box: _Box) -> None:
     assert box.client.post("/api/owner-devices/enroll/show", json={}).status_code == 401
     assert box.client.post("/api/owner-devices/enroll/stop").status_code == 401
+    assert box.client.get("/api/owner-devices/enroll/show").status_code == 401
     assert box.window.snapshot().state == "idle"
 
 
@@ -687,6 +700,33 @@ def test_stop_ends_the_code_and_clears_the_tv(box: _Box) -> None:
     # Nothing is up any more, so a second stop asks the TV for nothing.
     _stop(box)
     assert len(box.tv.calls) == 2
+
+
+def test_the_page_can_find_a_code_it_left_up(box: _Box) -> None:
+    def showing() -> dict[str, Any]:
+        return box.client.get("/api/owner-devices/enroll/show", headers=box.owner()).json()
+
+    assert showing() == {"expires_at": None, "tv_id": None}
+    until = box.show(TV).json()["expires_at"]
+    # Where and until when, never the code.
+    assert showing() == {"expires_at": until, "tv_id": TV}
+    box.show()
+    assert showing()["tv_id"] is None and showing()["expires_at"]
+    # Spent: the banner takes over from here.
+    assert box.enroll(_csr()[0], _armed(box)).status_code == 200
+    assert showing() == {"expires_at": None, "tv_id": None}
+
+
+def test_a_code_refused_a_second_showing_takes_its_dead_first_down(box: _Box) -> None:
+    def refuse_casts() -> None:
+        if box.tv.paths[-1].endswith("/cast"):
+            raise HTTPException(409, {"why": "Pair a phone"})
+
+    box.show(TV)
+    box.tv.during = refuse_casts
+    assert box.show(TV).status_code == 409
+    box.settled()
+    assert box.tv.calls[-1] == (f"/tvs/{TV}/stop", {"cast_id": "c1"})
 
 
 def test_a_tv_still_waking_is_asked_again_to_clear(box: _Box) -> None:

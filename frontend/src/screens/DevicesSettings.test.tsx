@@ -58,6 +58,8 @@ interface Opts {
   devices?: OwnerDevice[];
   armStatus?: number;
   stopStatus?: number;
+  /** The TV a code is already up on when the page opens. */
+  upOn?: string;
   tvs?: CastTv[];
   urlStatus?: number;
   subnetStatus?: number;
@@ -78,6 +80,13 @@ function fakeBox(opts: Opts = {}) {
       return json(state.devices);
     }
     if (path === "/api/cast/tvs") return json({ tvs: opts.tvs ?? [] });
+    if (path === "/api/owner-devices/enroll/show" && method === "GET") {
+      const up = opts.upOn !== undefined;
+      return json({
+        expires_at: up ? new Date(Date.now() + 200_000).toISOString() : null,
+        tv_id: opts.upOn ?? null,
+      });
+    }
     if (path === "/api/owner-devices/enroll/show") {
       if (opts.armStatus === 409) return json({ detail: "That TV is in use: Netflix." }, 409);
       return json({
@@ -261,6 +270,19 @@ describe("DevicesSettings", () => {
     expect(calls).toContainEqual(expect.objectContaining({ body: { tv_id: "t2" } }));
   });
 
+  it("still offers Stop for a code left up, even with an earlier phone waiting", async () => {
+    const { calls } = fakeBox({
+      upOn: "t2",
+      tvs: [tv("t2", "Living Room TV", false)],
+      devices: [PENDING],
+    });
+    render(<DevicesSettings />);
+    expect(await screen.findByText("The code is on Living Room TV")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stop showing it" }));
+    expect(await screen.findByRole("button", { name: SHOW })).toBeInTheDocument();
+    expect(calls.some((c) => c.path === "/api/owner-devices/enroll/stop")).toBe(true);
+  });
+
   it("says why when the box won't show the code", async () => {
     fakeBox({ armStatus: 409 });
     render(<DevicesSettings />);
@@ -269,13 +291,15 @@ describe("DevicesSettings", () => {
     expect(screen.getByRole("button", { name: SHOW })).toBeEnabled();
   });
 
-  it("drops a phone nobody confirmed in time from the banners", async () => {
-    fakeBox({ devices: [{ ...PENDING, lapsed: true }] });
+  it("drops a phone nobody confirmed in time from the banners, and can remove it", async () => {
+    const { calls } = fakeBox({ devices: [{ ...PENDING, lapsed: true }] });
     render(<DevicesSettings />);
-    expect(
-      await screen.findByText("Not confirmed in time, scan again: Pixel 9 Pro"),
-    ).toBeInTheDocument();
+    const lapsed = await screen.findByRole("list", { name: "Not confirmed in time" });
     expect(screen.queryByRole("region", { name: "Pixel 9 Pro wants in" })).toBeNull();
+    fireEvent.click(within(lapsed).getByRole("button", { name: "Remove" }));
+    expect(await screen.findByText("Revoked: Pixel 9 Pro")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Not confirmed in time" })).toBeNull();
+    expect(calls.some((c) => c.path === "/api/owner-devices/p2/revoke")).toBe(true);
   });
 
   it("lists confirmed phones with last-seen, and says None yet when there are none", async () => {

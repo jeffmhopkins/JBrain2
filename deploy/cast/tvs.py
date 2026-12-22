@@ -447,7 +447,11 @@ class Fleet:
         if not self._quit_if_ours(tv, cast_id, kind, state_before=state_before):
             r = reading(tv)
             # Somebody took the TV over, or a newer cast replaced this one: leave
-            # whatever is on now alone.
+            # whatever is on now alone, for good. A late stop naming this cast must not
+            # find it still ours and close a receiver somebody has just opened.
+            with tv.lock:
+                if tv.casting is not None and tv.casting[0] == cast_id:
+                    tv.casting = None
             tv.history.note(
                 f"{kind}_left", app_id=r.app_id, display_name=r.display_name
             )
@@ -563,6 +567,7 @@ class Fleet:
             return True
 
     def _quit(self, tv: Tv, kind: str, **extra: Any) -> None:
-        tv.casting = None
+        # Ours until the TV has let go: a quit that fails can then be asked for again.
         tv.cc.quit_app()
+        tv.casting = None
         tv.history.note(f"{kind}_quit", **extra)

@@ -8189,6 +8189,12 @@ export const api = {
     return (await response.json()) as { expires_at: string; qr_svg: string | null };
   },
 
+  /** Whether a code is up, and on which TV; never the code. */
+  async pairingCodeShowing(): Promise<{ expires_at: string | null; tv_id: string | null }> {
+    const response = await request("/api/owner-devices/enroll/show");
+    return (await response.json()) as { expires_at: string | null; tv_id: string | null };
+  },
+
   async stopPairingCode(): Promise<void> {
     await request("/api/owner-devices/enroll/stop", { method: "POST" });
   },

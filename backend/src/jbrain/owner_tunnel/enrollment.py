@@ -12,6 +12,10 @@ one process, so this is the one copy.
 Both directions of the exchange are bound to the code with labelled MACs: the phone's over
 its certificate request, the box's over the phone's MAC and everything it hands back. The
 labels stop either side's MAC being reflected as the other's.
+
+The code is readable off a TV, so the box's MAC does not prove the box: whoever drew the QR
+knows its code. `box_statement` is therefore signed with the owner CA's key as well, which the
+app has baked in. The app must check that before it shows any words.
 """
 
 import base64
@@ -30,11 +34,12 @@ WINDOW = timedelta(minutes=5)
 #: The QR's format version; the app refuses one it does not know.
 FORMAT = 1
 #: Words a fingerprint is read out in: 48 bits, and each try at matching another
-#: phone's costs an enrollment (`fingerprint`).
+#: phone's costs an enrollment, as long as the id is the real box's (`fingerprint`).
 FINGERPRINT_WORDS = 6
 
 _APP_TO_BOX = b"jbrain-enroll app->box\0"
 _BOX_TO_APP = b"jbrain-enroll box->app\0"
+_BOX_SIGNED = b"jbrain-enroll box signed\0"
 _WORDS = b"jbrain-enroll words\0"
 _B64URL = re.compile(r"[A-Za-z0-9_-]*")
 
@@ -60,7 +65,9 @@ def b64url_decode(text: str) -> bytes:
 def fingerprint(key_hash: str, device_id: str) -> tuple[str, ...]:
     """A phone's key as words, for the owner to compare with what the phone shows. The box's
     random id for it is mixed in, and the phone knows that only once enrolled: so a key's words
-    cannot be known, or ground to match another phone's, before its enrollment is spent."""
+    cannot be known, or ground to match another phone's, before its enrollment is spent. That
+    holds only for an id the real box chose. A fake box could search for one that makes this
+    phone show another's words, so the app takes the id from a signed reply (`box_statement`)."""
     digest = hashlib.sha256(_WORDS + bytes.fromhex(key_hash) + device_id.encode()).digest()
     return tuple(WORDS[b] for b in digest[:FINGERPRINT_WORDS])
 
@@ -72,10 +79,21 @@ def app_mac(code: bytes, csr_pem: bytes) -> bytes:
 def box_mac(code: bytes, app_tag: bytes, *issued: bytes) -> bytes:
     """Over the phone's own MAC and every certificate handed back, in order, so the reply
     is bound to that one request and nothing in it can be swapped."""
-    payload = _BOX_TO_APP + app_tag
+    return hmac.new(code, _reply(_BOX_TO_APP, app_tag, issued), hashlib.sha256).digest()
+
+
+def box_statement(app_tag: bytes, *issued: bytes) -> bytes:
+    """The bytes the owner CA's key signs: what `box_mac` covers, under a label of its own. The
+    phone's MAC is in it, so a signature made for one phone and code fits no other."""
+    return _reply(_BOX_SIGNED, app_tag, issued)
+
+
+def _reply(label: bytes, app_tag: bytes, issued: tuple[bytes, ...]) -> bytes:
+    # The tag is always 32 bytes; the rest carry their lengths.
+    payload = label + app_tag
     for part in issued:
         payload += len(part).to_bytes(4, "big") + part
-    return hmac.new(code, payload, hashlib.sha256).digest()
+    return payload
 
 
 def qr_payload(

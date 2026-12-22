@@ -121,7 +121,8 @@ export function DevicesSettings() {
   const [picked, setPicked] = useState<string | null | undefined>(undefined);
   const [showing, setShowing] = useState(false);
   const [qr, setQr] = useState<string | null>(null);
-  const [shownOn, setShownOn] = useState("");
+  // The TV it is on; null is a screen, which after a reload is one we no longer have.
+  const [shownOn, setShownOn] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
@@ -135,19 +136,33 @@ export function DevicesSettings() {
   const mounted = useRef(true);
 
   const load = useCallback(() => {
-    void api
+    return api
       .ownerDevices()
       .then((list) => {
         if (mounted.current) setDevices(list);
+        return list;
       })
-      .catch(() => {
+      .catch((): OwnerDevice[] => {
         if (mounted.current) setDevices((d) => d ?? []);
+        return [];
       });
   }, []);
 
   useEffect(() => {
     mounted.current = true;
-    load();
+    // A code may still be up from before this page was left, and Stop must stay within reach.
+    // Asked after the list: an unused code means every phone already listed came before it.
+    void load()
+      .then(async (listed) => {
+        const r = await api.pairingCodeShowing();
+        if (!mounted.current || r.expires_at === null) return;
+        const until = new Date(r.expires_at).getTime();
+        for (const d of listed) pendingAtArm.current.add(d.id);
+        setShownOn((current) => current ?? r.tv_id);
+        setNow(Date.now());
+        setArmedUntil((current) => current ?? until);
+      })
+      .catch(() => {});
     void api
       .castTvs()
       .then((r) => {
@@ -206,7 +221,6 @@ export function DevicesSettings() {
   }, [scanned]);
 
   function show() {
-    const name = tvs.find((t) => t.id === place)?.name ?? "the TV";
     setArmError(null);
     setShowing(true);
     void api
@@ -214,7 +228,7 @@ export function DevicesSettings() {
       .then((r) => {
         pendingAtArm.current = new Set(pending.map((d) => d.id));
         setQr(r.qr_svg);
-        setShownOn(name);
+        setShownOn(place);
         setNow(Date.now());
         setArmedUntil(new Date(r.expires_at).getTime());
       })
@@ -303,7 +317,11 @@ export function DevicesSettings() {
               />
             ) : null}
             <p className="devices-armed-title">
-              {qr ? "Scan it with the new app" : `The code is on ${shownOn}`}
+              {qr
+                ? "Scan it with the new app"
+                : shownOn
+                  ? `The code is on ${tvs.find((t) => t.id === shownOn)?.name ?? "the TV"}`
+                  : "A code is up"}
             </p>
             <p className="settings-meta">
               On your home Wi-Fi.{" "}
@@ -418,9 +436,21 @@ export function DevicesSettings() {
           </ul>
         )}
         {lapsed.length > 0 && (
-          <p className="settings-meta devices-revoked">
-            Not confirmed in time, scan again: {lapsed.map((d) => d.label).join(", ")}
-          </p>
+          <ul className="devices-list" aria-label="Not confirmed in time">
+            {lapsed.map((d) => (
+              <li key={d.id} className="devices-row">
+                <div className="devices-row-main">
+                  <div className="devices-name">{d.label}</div>
+                  <p className="settings-meta">Not confirmed in time. Scan again to add it.</p>
+                </div>
+                <div className="devices-row-actions">
+                  <button type="button" onClick={() => act(api.revokeOwnerDevice(d.id))}>
+                    Remove
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
         {revoked.length > 0 && (
           <p className="settings-meta devices-revoked">

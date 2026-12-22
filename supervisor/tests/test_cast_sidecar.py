@@ -487,6 +487,28 @@ def test_a_cast_stopped_before_it_loaded_is_quit_too(
     assert fleet.stop(TV, cast_id) is True and cc.quits == 1
 
 
+def test_a_quit_that_fails_can_be_asked_for_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        tvs.threading,
+        "Thread",
+        lambda **_k: type("T", (), {"start": lambda self: None})(),
+    )
+    fleet, cc = _fleet_with_tv()
+    cast_id = fleet.cast(TV, "http://x/1.png", 30, "One")["cast_id"]
+    quit_app = cc.quit_app
+
+    def lost() -> None:
+        raise TimeoutError
+
+    cc.quit_app = lost
+    with pytest.raises(TimeoutError):
+        fleet.stop(TV, cast_id)
+    cc.quit_app = quit_app
+    assert fleet.stop(TV, cast_id) is True and cc.quits == 1
+
+
 def test_only_an_authorised_notice_may_send_a_frame_sized_body() -> None:
     def tok() -> bytes:
         return b"cast-tok"
@@ -1010,6 +1032,8 @@ def test_somebody_elses_photo_on_the_receiver_is_never_resent_over_or_closed(
     fleet, cc = _ended(monkeypatch, theirs, theirs)
     assert len(cc.played) == 1 and cc.quits == 0
     assert "notice_left" in _events(fleet)
+    # Later somebody opens the receiver afresh: a late stop must not find it ours.
+    assert fleet._get(TV).casting is None
 
 
 def test_a_receiver_somebody_else_loaded_is_never_ours_to_empty(

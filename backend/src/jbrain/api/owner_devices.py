@@ -280,6 +280,23 @@ async def show_code(
     return ShowOut(expires_at=expires_at)
 
 
+class ShowingOut(BaseModel):
+    # None when no code is up.
+    expires_at: datetime | None = None
+    tv_id: str | None = None
+
+
+@router.get("/enroll/show")
+async def code_showing(
+    request: Request, _owner: OwnerDep, window: EnrollmentWindowDep
+) -> ShowingOut:
+    """Whether a code is up, so the page still offers Stop after being left. Never the code."""
+    snap = window.snapshot()
+    if snap.code is None:
+        return ShowingOut()
+    return ShowingOut(expires_at=snap.expires_at, tv_id=_pairing_tv(request).tv_id)
+
+
 @router.post("/enroll/stop", status_code=204)
 async def stop_showing(request: Request, _owner: OwnerDep, window: EnrollmentWindowDep) -> None:
     """Take the code down and end it. A phone just added keeps its window: its words are what
@@ -324,6 +341,8 @@ class EnrollOut(BaseModel):
     enroll_ca: str
     words: list[str]
     mac: str
+    # base64url of the owner CA's signature over `enrollment.box_statement`
+    sig: str
 
 
 @router.post("/enroll")
@@ -371,14 +390,15 @@ async def enroll(
     window.record(claim, enrollment.Enrolled(device.id, words))
     # The words are not covered: the app makes them from its own key and the device id, which
     # is, never from this reply.
-    mac = enrollment.box_mac(
-        claim.code,
-        tag,
+    covered = (
         device.id.encode(),
         issued.cert_pem,
         issued.owner_ca_pem,
         issued.enroll_ca_pem,
     )
+    mac = enrollment.box_mac(claim.code, tag, *covered)
+    # Anyone who drew the QR can make that MAC; only this box can sign.
+    sig = keys.sign_as_owner_ca(_key_files(settings), enrollment.box_statement(tag, *covered))
     return EnrollOut(
         device_id=device.id,
         cert=issued.cert_pem.decode(),
@@ -386,6 +406,7 @@ async def enroll(
         enroll_ca=issued.enroll_ca_pem.decode(),
         words=list(words),
         mac=enrollment.b64url(mac),
+        sig=enrollment.b64url(sig),
     )
 
 
