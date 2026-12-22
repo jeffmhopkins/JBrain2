@@ -512,7 +512,11 @@ def test_allowances_are_validated_not_trimmed() -> None:
     with pytest.raises(ValidationError):
         TaskBody(prompt="x", allowances={"auto_approve_all": True})
     ok = TaskBody(prompt="x", allowances={"cast_tvs": ["kitchen"]})
-    assert ok.allowances == {"cast_tvs": ["kitchen"], "tools_off": []}
+    assert ok.allowances == {"cast_tvs": ["kitchen"], "search_chats": False, "tools_off": []}
+    with pytest.raises(ValidationError):
+        TaskBody(prompt="x", allowances={"search_chats": "yes"})
+    searching = TaskBody(prompt="x", allowances={"search_chats": True})
+    assert searching.allowances is not None and searching.allowances["search_chats"] is True
     assert TaskBody(prompt="x").allowances is None
 
 

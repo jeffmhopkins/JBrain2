@@ -4352,7 +4352,7 @@ const MOCK_TASK: Task = {
   running: false,
   allowances: {
     cast_tvs: ["c0000000-0000-4000-8000-000000000001"],
-
+    search_chats: true,
     tools_off: ["radio"],
   },
 };

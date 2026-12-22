@@ -6,10 +6,12 @@ Stored as one JSONB document on `tasks.allowances` so a new allowance is a key, 
 migration. Everything is off until the owner turns it on, and only jerv tasks read it: the
 other agents hold none of these tools.
 
-An allowance is never a standing grant. The runner turns it into the SAME per-chat grant an
-approval card's "This chat" writes (`SqlSettingsStore.grant_cast`), keyed to the chat that run
-creates and expiring `WINDOW_S` after the run starts. So the tool's own gate stays the only
-gate, and that chat asks again once the window is up.
+An allowance is never a standing grant. The runner turns a TV into the SAME per-chat grant an
+approval card's "This chat" writes (`SqlSettingsStore.grant_casts`), keyed to the chat that run
+creates and expiring `WINDOW_S` after the run starts, so the tool's own gate stays the only
+gate and that chat asks again once the window is up. Past-chat search is narrower still: the
+run writes its own answered ask (`ChatSearchAsks.grant_task`), claimed by that run alone and
+honoured by the database for `TASK_WINDOW`, and only the run's own turn is handed it.
 
 The switched-off groups bind the run's own turn only. A later turn in that chat (a plan step,
 the owner typing) gets the chat's ordinary tools, and needs an owner step to exist at all.
@@ -95,6 +97,7 @@ _MAX_ID = 64
 @dataclass(frozen=True)
 class TaskAllowances:
     cast_tvs: tuple[str, ...] = ()
+    search_chats: bool = False
     tools_off: tuple[str, ...] = ()
 
     def hidden_tools(self) -> frozenset[str]:
@@ -106,6 +109,7 @@ class TaskAllowances:
     def to_json(self) -> dict[str, Any]:
         return {
             "cast_tvs": list(self.cast_tvs),
+            "search_chats": self.search_chats,
             "tools_off": list(self.tools_off),
         }
 
@@ -119,6 +123,7 @@ def parse(raw: object) -> TaskAllowances:
         cast_tvs=tuple(
             dict.fromkeys(t for t in (tvs if isinstance(tvs, list) else []) if _is_id(t))
         )[:_MAX_TVS],
+        search_chats=doc.get("search_chats") is True,
         tools_off=tuple(
             dict.fromkeys(g for g in (off if isinstance(off, list) else []) if g in TOOL_GROUPS)
         ),
@@ -127,12 +132,14 @@ def parse(raw: object) -> TaskAllowances:
 
 def validate(raw: Mapping[str, Any]) -> TaskAllowances:
     """Read a document a client sent, refusing what `parse` would quietly drop."""
-    unknown = set(raw) - {"cast_tvs", "tools_off"}
+    unknown = set(raw) - {"cast_tvs", "search_chats", "tools_off"}
     if unknown:
         raise ValueError(f"unknown allowance: {', '.join(sorted(unknown))}")
     tvs = raw.get("cast_tvs", [])
     if not isinstance(tvs, list) or not all(_is_id(t) for t in tvs) or len(tvs) > _MAX_TVS:
         raise ValueError("cast_tvs must be a list of TV ids")
+    if not isinstance(raw.get("search_chats", False), bool):
+        raise ValueError("search_chats must be true or false")
     off = raw.get("tools_off", [])
     if not isinstance(off, list) or any(g not in TOOL_GROUPS for g in off):
         raise ValueError("tools_off names an unknown tool group")
