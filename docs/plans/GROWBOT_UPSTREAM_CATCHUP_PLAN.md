@@ -1,6 +1,6 @@
 # GrowBot upstream catch-up and dream pictures
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1🟡 U2◻️ U3◻️ U4◻️ U5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1✅ U2◻️ U3◻️ U4◻️ U5◻️
 
 The owner asked on 2026-12-21: *"maybe it's time to look at the grow page again. Like the actual
 official web page web app. Because I think they added a thing to allow dreams to have images"*,
