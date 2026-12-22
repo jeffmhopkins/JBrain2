@@ -1,6 +1,6 @@
 """The engine switch's quiet-window guard (`workflow.scheduler`) against real Postgres: it
 reads the schedules the tick fires and the run log, so the window it enforces cannot drift
-from the scheduler's own rows (docs/plans/FLASH_NEXT_ENGINE_PLAN.md F3a). Assertions are
+from the scheduler's own rows (docs/archive/FLASH_NEXT_ENGINE_PLAN.md F3a). Assertions are
 about this test's own rows, so a shared database's other schedules and runs never decide
 them; the window rule itself is unit-tested (`nightly_window_reason`)."""
 

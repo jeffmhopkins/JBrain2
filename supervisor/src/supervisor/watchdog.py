@@ -93,7 +93,7 @@ def _update_running(gateway: DockerGateway) -> bool:
     except Exception:
         log.warning("watchdog: could not read updater status; assuming busy")
         return True
-    # refresh recreates one service (it may be the api itself); perplexity stops the
+    # refresh recreates one service (it may be the api itself); gufo-probe stops the
     # engine and holds the box - both are deliberate, not a wedge to restart through.
     kinds = (
         "export",
@@ -102,7 +102,7 @@ def _update_running(gateway: DockerGateway) -> bool:
         "provision",
         "rebuild",
         "refresh",
-        "perplexity",
+        "gufo-probe",
     )
     for kind in kinds:
         try:

@@ -1,9 +1,9 @@
 """The Gufo probe one-shot (GUFO_ENGINE_PLAN G0).
 
-The route takes one bit; the job is a fixed script that holds the box the way the
-perplexity job does. These cover the HTTP surface, the hold around the script (run
-for real under `sh` against a fake `docker`), the reaper, the compose pin, the inner
-script's file handling, and the client's GGUF header reader.
+The route takes one bit; the job is a fixed script that holds the box
+(tests/test_engine_hold.py covers that hold). These cover the HTTP surface, the hold
+around the script (run for real under `sh` against a fake `docker`), the reaper, the
+compose pin, the inner script's file handling, and the client's GGUF header reader.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 from supervisor import gateway as gw
 from supervisor import gufo_probe
 from tests.conftest import AUTH, FakeGateway
-from tests.test_perplexity import _compose, _Container
+from tests.test_engine_hold import _compose, _Container
 from tests.test_switch_hold import _hold
 
 REPO = Path(__file__).resolve().parents[2]
@@ -91,7 +91,7 @@ case "$1" in
   ps)
     case "$*" in
       *status=running*) pool=$(ls "$STATE") ;;
-      *) pool="local-llm flash-next" ;;
+      *) pool="gufo" ;;
     esac
     for s in $pool; do
       case "$*" in *"service=$s"*) echo "id-$s";; esac
@@ -108,7 +108,7 @@ def test_the_hold_stops_the_engine_runs_the_script_and_restores(
 ) -> None:
     log, state = tmp_path / "docker.log", tmp_path / "state"
     state.mkdir()
-    (state / "flash-next").touch()
+    (state / "gufo").touch()
     fake = tmp_path / "docker"
     fake.write_text(_FAKE_HOLD_DOCKER)
     fake.chmod(0o755)
@@ -124,7 +124,7 @@ def test_the_hold_stops_the_engine_runs_the_script_and_restores(
     }
 
     proc = subprocess.run(
-        ["sh", "-c", gw._gufo_probe_command("jbrain", False, "flash-next")],
+        ["sh", "-c", gw._gufo_probe_command("jbrain", False, "gufo")],
         env=env,
         capture_output=True,
         text=True,
@@ -162,15 +162,13 @@ def test_the_hold_refuses_a_restore_that_is_not_an_engine() -> None:
 
 
 def test_the_gateway_labels_the_engine_to_restore() -> None:
-    gateway, containers = _compose(
-        [_Container("local-llm"), _Container("flash-next", running=False)]
-    )
+    gateway, containers = _compose([_Container("gufo")])
 
     assert gateway.start_gufo_probe(False).startswith("jbrain-gufo-probe-")
     (run,) = containers.runs
     assert run["labels"] == {
         gw.ONESHOT_LABEL: "gufo-probe",
-        gw.PERPLEXITY_RESTORE_LABEL: "local-llm",
+        gw.HOLD_RESTORE_LABEL: "gufo",
     }
 
 
@@ -179,11 +177,11 @@ def test_reaping_a_hung_probe_removes_its_containers_and_restores_the_engine() -
     hung = _Container(
         labels={
             gw.ONESHOT_LABEL: "gufo-probe",
-            gw.PERPLEXITY_RESTORE_LABEL: "local-llm",
+            gw.HOLD_RESTORE_LABEL: "gufo",
         },
         name=f"jbrain-gufo-probe-{epoch}",
     )
-    engine = _Container("local-llm", running=False)
+    engine = _Container("gufo", running=False)
     gateway, containers = _compose([hung, engine])
     # The reaper kills the script before its trap runs, so it must find the download
     # (still writing weights) and the client as well as the server.
@@ -243,7 +241,6 @@ def test_the_probe_network_has_no_gateway_and_no_other_member() -> None:
         "gufo-probe",
         "gufo-probe-client",
         "gufo-probe-patched",
-        "gufo-probe-llama",
     }
     for name in members:
         assert doc["services"][name]["networks"] == ["gufo_probe"]
@@ -253,7 +250,7 @@ def test_the_probe_network_has_no_gateway_and_no_other_member() -> None:
 
 def test_the_g1_services_are_locked_down_like_the_stock_one() -> None:
     services = yaml.safe_load(COMPOSE.read_text())["services"]
-    for name in ("gufo-probe-patched", "gufo-gputests", "gufo-probe-llama"):
+    for name in ("gufo-probe-patched", "gufo-gputests"):
         svc = services[name]
         assert svc["profiles"] == ["gufo-probe"]
         assert "restart" not in svc
@@ -266,11 +263,8 @@ def test_the_g1_services_are_locked_down_like_the_stock_one() -> None:
     assert "./local-models:/models:ro" in patched["volumes"]
     assert services["gufo-gputests"]["build"]["target"] == "gputests"
     assert "volumes" not in services["gufo-gputests"]
-    # llama.cpp gets the weights read-only and nothing else: no slot files, no build.
-    llama = services["gufo-probe-llama"]
-    assert llama["image"] == services["flash-next"]["image"]
-    assert llama["volumes"] == ["./local-models:/models:ro"]
-    assert llama["pull_policy"] == "never" and "build" not in llama
+    # llama.cpp's probe service went with the engines that built its image.
+    assert "gufo-probe-llama" not in services
 
 
 # --- the inner script ---------------------------------------------------------
@@ -476,12 +470,11 @@ def test_stage_g1_builds_our_image_and_runs_every_check(tmp_path: Path) -> None:
         "full http://jbrain-gufo-probe-serve:8080 q8_0 131072,524288,1048576" in c
         for c in calls
     )
-    # llama.cpp's own q8_0 agreement, from its locked-down probe service.
-    llama = [c for c in calls if "--name jbrain-gufo-probe-llama" in c]
-    assert any("gufo-probe-llama" in c and "-ctk q8_0 -ctv q8_0" in c for c in llama)
+    # llama.cpp no longer runs beside it: its image retired with its engines.
+    assert not any("gufo-probe-llama" in c for c in calls)
     assert not any(c.startswith("network connect") for c in calls)
     assert any("gufo-probe-client verdict /models/.gufo-probe" in c for c in calls)
-    for name in ("equal_stock_patched", "agree_gufo_q8", "agree_llama_q8"):
+    for name in ("equal_stock_patched", "agree_gufo_q8"):
         assert f"RESULT {name} " in out
     assert 'RESULT bench_q8_0 {"pp_32k":3140.21,"tg_32k":58.68}' in out
     assert (
@@ -838,7 +831,7 @@ def test_compare_treats_an_errored_greedy_run_as_missing(tmp_path: Path) -> None
     b.write_text('[gufo-probe] RESULT greedy_b {"error": "not ready"}\n')
     got = gufo_probe.compare_report(a, str(b))
     assert "error" in got and "b.log" in got["error"]
-    assert gufo_probe.main(["compare", a, str(b), "agree_llama_q8"]) == 1
+    assert gufo_probe.main(["compare", a, str(b), "agree_gufo_q8"]) == 1
 
 
 def _bench(folder: Path, f16: tuple[float, float], q8: tuple[float, float]) -> None:
@@ -849,25 +842,25 @@ def _bench(folder: Path, f16: tuple[float, float], q8: tuple[float, float]) -> N
     (folder / "bench.log").write_text("\n".join(lines) + "\n")
 
 
-def test_the_verdict_holds_q8_to_llama_cpp_s_agreement_and_f16_s_speed(
+def test_the_verdict_measures_q8_s_agreement_and_holds_f16_s_speed(
     tmp_path: Path,
 ) -> None:
     same = {"long": [1, 2, 3, 4], "code": [5, 6]}
     _greedy_log(tmp_path / "greedy-patched-f16.log", "f", {**same, "image": [7]})
-    _greedy_log(tmp_path / "greedy-patched-q8.log", "q", {**same, "image": [8]})
-    # llama.cpp ran no image prompt, so only long and code are compared.
-    _greedy_log(tmp_path / "greedy-llama-f16.log", "lf", same)
     _greedy_log(
-        tmp_path / "greedy-llama-q8_0.log", "lq", {"long": [1, 2, 9, 9], "code": [5, 6]}
+        tmp_path / "greedy-patched-q8.log",
+        "q",
+        {"long": [1, 2, 9, 9], "code": [5, 6], "image": [7]},
     )
     _bench(tmp_path, (3140.0, 58.7), (3000.0, 57.0))
 
     got = gufo_probe.verdict_report(str(tmp_path))
 
+    # llama.cpp's q8_0 was the yardstick once; it retired with its engines, so the
+    # share is reported over every prompt and not ranked against anything.
     assert got["agreement"] == {
-        "prompts": ["code", "long"],
-        "gufo_q8": 1.0,
-        "llama_q8": 0.75,
+        "prompts": ["code", "image", "long"],
+        "gufo_q8": round((0.5 + 1.0 + 1.0) / 3, 4),
         "ok": True,
     }
     assert got["speed"]["ok"] is True and got["ok"] is True
@@ -876,14 +869,14 @@ def test_the_verdict_holds_q8_to_llama_cpp_s_agreement_and_f16_s_speed(
     slow = gufo_probe.verdict_report(str(tmp_path))
     assert slow["speed"]["pp_32k"]["ratio"] < 0.9 and slow["ok"] is False
 
-    (tmp_path / "greedy-llama-q8_0.log").unlink()
+    (tmp_path / "greedy-patched-q8.log").unlink()
     assert "error" in gufo_probe.verdict_report(str(tmp_path))["agreement"]
     assert gufo_probe.main(["verdict", str(tmp_path)]) == 1
 
 
 def test_the_verdict_reports_the_other_q8_types_beside_q8_0(tmp_path: Path) -> None:
     same = {"long": [1, 2, 3, 4], "code": [5, 6]}
-    for tag in ("patched-f16", "patched-q8", "llama-f16", "llama-q8_0"):
+    for tag in ("patched-f16", "patched-q8"):
         _greedy_log(tmp_path / f"greedy-{tag}.log", tag, same)
     _greedy_log(
         tmp_path / "greedy-patched-q8_mix.log",
@@ -910,9 +903,9 @@ def test_the_verdict_reports_the_other_q8_types_beside_q8_0(tmp_path: Path) -> N
     assert got["ok"] is True
 
 
-def test_a_q8_types_agreement_does_not_need_llama_cpp(tmp_path: Path) -> None:
+def test_a_q8_types_agreement_is_reported_without_q8_0_s(tmp_path: Path) -> None:
     same = {"long": [1, 2, 3, 4], "code": [5, 6]}
-    for tag in ("patched-f16", "patched-q8", "patched-q8_fit"):
+    for tag in ("patched-f16", "patched-q8_fit"):
         _greedy_log(tmp_path / f"greedy-{tag}.log", tag, same)
 
     got = gufo_probe.verdict_report(str(tmp_path))
@@ -967,9 +960,9 @@ def test_stage_p4_reruns_the_gpu_tests_and_every_q8_type(tmp_path: Path) -> None
     assert any("build gufo-gputests" in c for c in calls)
     assert any(c.startswith("compose --profile gufo build gufo") for c in calls)
     assert not any("poolimage" in c for c in calls)
-    # The agreement runs over the many short prompts on both engines and both caches.
+    # The agreement runs over the many short prompts: F16 and each q8 type.
     greedy = [c for c in calls if "gufo-probe-client greedy" in c]
-    assert len(greedy) == 7 and all(c.endswith("--many") for c in greedy)
+    assert len(greedy) == 5 and all(c.endswith("--many") for c in greedy)
     for kv in ("q8_0", "q8_fit", "q8_mix", "q8_mix_fit"):
         assert any(f"--kv-type {kv} --speculative mtp" in c for c in serves), kv
         assert any(f"--kv-type {kv} -p 2048" in c for c in calls), kv

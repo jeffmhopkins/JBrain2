@@ -1,6 +1,6 @@
 # Connecting a Claude session to a running box (debug console)
 
-> **Status:** Living · **Last verified:** 2026-12-10 — `rpg-pack <dir>` added (loads a private RPG pack directory from its `pack.json`). Prior: `whoami` reports the token's expiry, and every call warns on stderr once under 24 h remain.
+> **Status:** Living · **Last verified:** 2026-12-22 — the `video --spec` example names a Gufo model (the llama.cpp `qwen3.8-flash-next` is retired). Prior: `rpg-pack <dir>` added (loads a private RPG pack directory from its `pack.json`). Prior: `whoami` reports the token's expiry, and every call warns on stderr once under 24 h remain.
 
 This is the **assistant-facing** runbook for the owner debug console. For the
 design, the auth model, and the security trade-offs, read `docs/runbooks/DEBUG_ACCESS.md`
@@ -132,8 +132,8 @@ scripts/debug-connect.sh vision <attachment_id> --task vision.ocr --system "ONLY
 # as a job and polls. Find a clip with `sql` (media_type like 'video/%').
 scripts/debug-connect.sh video <attachment_id>
 scripts/debug-connect.sh video <attachment_id> --mode frames
-# Pin the native call to Flash-Next for this probe only (video.summarize stays routed as is).
-scripts/debug-connect.sh video <attachment_id> --spec local:qwen3.8-flash-next
+# Pin the native call to one model for this probe only (video.summarize stays routed as is).
+scripts/debug-connect.sh video <attachment_id> --spec local:qwen4-35b-a3b-q8e-gufo
 scripts/debug-connect.sh video <attachment_id> --question "What does the person pick up?" --max-tokens 1024
 
 # Tool-calling probe — send a CHOSEN set of tool schemas (by registry name) to a routed

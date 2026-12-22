@@ -3,7 +3,7 @@
 Owner auth (the PWA session), not the debug token. The debug console's `/api/debug/llm/engine`
 routes are thin wrappers over the SAME two functions here (`engine_state`, `begin_switch`), so
 there is exactly one switching orchestration (jbrain.llm.engine_switch) whichever surface
-started it. docs/plans/FLASH_NEXT_ENGINE_PLAN.md F3a; the operator view is in
+started it. docs/archive/FLASH_NEXT_ENGINE_PLAN.md F3a; the operator view is in
 docs/runbooks/STRIX_HALO_SETUP.md.
 """
 
@@ -179,8 +179,10 @@ class EngineStateOut(BaseModel):
     consistent: bool
     # Whether each engine has weights installed to serve (Flash-Next: its one model).
     installed: dict[str, bool]
-    # The supervisor one-shot in flight (update, refresh, perplexity, …) — a switch waits.
+    # The supervisor one-shot in flight (update, refresh, gufo-probe, …) — a switch waits.
     oneshot: str | None
+    # Always false: the perplexity job retired with the Pooled engine. Kept so a client that
+    # still reads the field gets the shape it expects.
     perplexity_running: bool
     # A switch is running in this api process right now.
     switching: bool
@@ -263,25 +265,12 @@ class HttpSupervisor:
             if isinstance(c, dict) and "service" in c
         }
 
-    async def perplexity_running(self) -> bool:
-        try:
-            resp = await self._client.get(
-                "/perplexity/status", params={"tail": 1}, headers=self._headers
-            )
-            # A supervisor that predates the job has never run one.
-            if resp.status_code == 404:
-                return False
-            resp.raise_for_status()
-            return cast(dict[str, Any], resp.json()).get("state") == "running"
-        except (httpx.HTTPError, ValueError, AttributeError) as exc:
-            raise SupervisorError(str(exc)) from exc
-
     async def oneshot(self) -> str | None:
         try:
             resp = await self._client.get("/oneshot", headers=self._headers)
             if resp.status_code == 404:
-                # Predates the route: the perplexity read is the most it can say.
-                return "perplexity" if await self.perplexity_running() else None
+                # A supervisor that predates the route reports nothing in flight.
+                return None
             resp.raise_for_status()
             running = cast(dict[str, Any], resp.json()).get("running")
         except (httpx.HTTPError, ValueError, AttributeError) as exc:
@@ -329,7 +318,7 @@ class HttpSupervisor:
 
 def refuse_while_switching(request: Request, what: str) -> None:
     """409 for an engine-affecting operation (an update, a refresh, an engine start or
-    restart, jcode's power-on, a perplexity run) while an engine switch runs in this api.
+    restart, jcode's power-on, a probe) while an engine switch runs in this api.
     The supervisor's switch hold refuses the same operations for any caller; this is the
     api's own, immediate answer with the sentence the PWA shows."""
     existing = getattr(request.app.state, "engine_switcher", None)
@@ -402,9 +391,14 @@ async def _memory(request: Request) -> EngineMemoryOut:
     return out
 
 
+# The engines this api reports, in a fixed order: Gufo alone (owner, 2026-12-21). A retired
+# engine's container is neither read nor shown, so nothing here offers or counts it.
+_REPORTED: tuple[engines.Engine, ...] = tuple(e for e in engines.ENGINES if e in engines.SELECTABLE)
+
+
 def _installed(local_models: list[str]) -> dict[str, bool]:
     out: dict[str, bool] = {}
-    for engine in engines.ENGINES:
+    for engine in _REPORTED:
         out[engine] = any(
             engines.parse(m.engine) == engine for m in local_catalog.selected(local_models)
         )
@@ -412,7 +406,7 @@ def _installed(local_models: list[str]) -> dict[str, bool]:
 
 
 async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
-    """Desired + effective engine, both services, memory, admission, the guard and the last
+    """Desired + effective engine (Gufo), its service, memory, admission, the guard and the last
     switch. 502 when the supervisor cannot be read: every field here is about what runs."""
     deps = switch_deps(request, ctx)
     supervisor = cast(HttpSupervisor, deps.supervisor)
@@ -428,10 +422,10 @@ async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
         e: EngineServiceOut(
             service=engines.SERVICE[e], state=states.get(engines.SERVICE[e], MISSING)
         )
-        for e in engines.ENGINES
+        for e in _REPORTED
     }
     running: list[engines.Engine] = [
-        e for e in engines.ENGINES if engines.holds_memory(services[e].state)
+        e for e in _REPORTED if engines.holds_memory(services[e].state)
     ]
     closure = drain.closure_from(
         await request.app.state.settings_store.llm_local_admission(ctx), time.time()
@@ -461,9 +455,7 @@ async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
         consistent=running == [effective],
         installed=_installed(list(deps.local_models)),
         oneshot=oneshot,
-        # From the one /oneshot read (whose fallback on an older supervisor is itself the
-        # perplexity status), so the card's poll costs one supervisor round trip less.
-        perplexity_running=oneshot == "perplexity",
+        perplexity_running=False,
         switching=sw.busy,
         admission=AdmissionOut(
             closed=closure is not None,
@@ -473,17 +465,15 @@ async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
         memory=await _memory(request),
         guard=guard,
         switch=SwitchStatusOut.model_validate(last) if last is not None else None,
-        flash_model=_served_id(
-            engines.FLASH_NEXT,
-            await store.llm_local_engine_model(ctx, engines.FLASH_NEXT),
-            list(deps.local_models),
-        ),
+        # The Pooled engine's fields stay in the shape for the PWA, empty: that engine is
+        # retired.
+        flash_model=None,
         gufo_model=_served_id(
             engines.GUFO,
             await store.llm_local_engine_model(ctx, engines.GUFO),
             list(deps.local_models),
         ),
-        flash_models=await _engine_models(request, ctx, installed, engines.FLASH_NEXT),
+        flash_models=[],
         gufo_models=await _engine_models(request, ctx, installed, engines.GUFO),
     )
 

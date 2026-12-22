@@ -34,6 +34,8 @@ from jbrain.llm.kv_pool_guard import KvPoolBusyError, KvPoolGuard
 from jbrain.llm.residency import ResidencyError
 from jbrain.llm.slot_roles import JCODE_ROLE
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 MODEL = "qwen3.8-flash-next"
 TOKEN = "A" * 43
 GW = ("10.230.0.40", 51000)
@@ -41,7 +43,8 @@ AUTH = {"Authorization": f"Bearer {TOKEN}"}
 URL = "/api/coder/llm/v1/chat/completions"
 MODELS = "/api/coder/llm/v1/models"
 SCHEMA = {"type": "object", "properties": {"command": {"type": "string"}}}
-_POOL = local_catalog.pool_of(MODEL)
+# Read off the retired entry directly: the catalog gets it back only inside `legacy_models`.
+_POOL = local_catalog._FLASH_NEXT_TEMPLATE.kv_pool  # noqa: SLF001
 assert _POOL is not None
 POOL = _POOL
 

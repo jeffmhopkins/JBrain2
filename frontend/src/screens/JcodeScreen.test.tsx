@@ -11,7 +11,7 @@ function powerStatus(over: Partial<JcodePowerStatus> = {}): JcodePowerStatus {
     on: true,
     provisioned: true,
     services: [
-      { name: "local-llm", running: true },
+      { name: "gufo", running: true },
       { name: "jcode", running: true },
     ],
     coder_loaded: true,
@@ -314,7 +314,7 @@ describe("JcodeScreen engine banner", () => {
     act(() =>
       setEngineState(engineState({ switching: true, switch: switchStatus({ stage: "starting" }) })),
     );
-    expect(screen.getByText("Switching to Pooled")).toBeInTheDocument();
+    expect(screen.getByText("Starting Gufo")).toBeInTheDocument();
     const bar = container.querySelector(".jcode-bar");
     expect(bar?.nextElementSibling?.classList.contains("engine-banners")).toBe(true);
     resetEngineStore();

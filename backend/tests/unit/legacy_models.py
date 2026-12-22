@@ -1,4 +1,8 @@
-"""Standard-engine models retired from the catalog on 2026-12-05, kept as test fixtures.
+"""Models retired from the catalog on 2026-12-05 and 2026-12-21, kept as test fixtures.
+
+The 2026-12-21 cut (Gufo-only) added the two small Qwen3.5s, the Pooled engine's Flash-Next
+and the plain Qwen4 Q4: the llama.cpp machinery their tests cover goes in a later wave, and
+until then those tests read these entries through the same fixture.
 
 The owner cut the live catalog to the Pooled engine's models and the two small Qwen3.5s, but
 the standard-engine machinery (residency, the footprint model, the prompt cache, llama-swap
@@ -9,11 +13,13 @@ reachable only through the `legacy_models` fixture (`conftest.py`), never in pro
 """
 
 from jbrain.llm.local_catalog import (
+    _FLASH_NEXT_TEMPLATE,
     _QWEN38_KV_GB_PER_128K,
     QWEN38_EFFORT_LEVELS,
     QWEN38_TEMPLATE_DEFAULT_EFFORT,
     LocalModel,
     Sampling,
+    _qwen4,
 )
 
 LEGACY: tuple[LocalModel, ...] = (
@@ -580,5 +586,110 @@ LEGACY: tuple[LocalModel, ...] = (
         # Native 128k; serves the gateway default. Dense KV — a big -c costs the most here.
         native_context_window=131072,
         kv_gb_per_128k=8.0,
+    ),
+    LocalModel(
+        id="qwen3.5-0.8b",
+        label="Qwen3.5 0.8B · tiny",
+        served_model="qwen3.5-0.8b",
+        # Hybrid, and the card warns this tiny one is especially loop-prone — hence the high
+        # presence_penalty (2.0 non-thinking, 1.5 thinking) as the mitigation.
+        sampling=Sampling(temperature=1.0, top_p=1.0, top_k=20, min_p=0.0, presence_penalty=2.0),
+        sampling_thinking=Sampling(
+            temperature=1.0, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=1.5
+        ),
+        tiers=("low",),
+        supports_vision=False,
+        supports_tools=True,
+        recommended=False,
+        hf_repo="unsloth/Qwen3.5-0.8B-GGUF",
+        gguf_include="*Q8_0*.gguf",
+        mmproj_include=None,
+        quant="Q8_0",
+        # 8-bit of a 0.8B dense model — near-lossless at trivial cost. On this
+        # memory-bandwidth-bound box the Q4 savings (~0.3 GB) buy nothing, so the
+        # tiny model keeps its quality rather than shaving already-thin headroom.
+        size_gb=0.9,
+        # Measured 2026-08-23 on the box: 3.83 GiB resident after a real prefill at 32768,
+        # against 1.57 declared — the flat overhead constant was 2.3 GiB light on a model
+        # this small. 3.3 anchors the declaration at 4.33, +0.5 over the measurement.
+        runtime_overhead_gb=3.3,
+        note="Tiniest catalog model — a fast, cheap worker for side projects that "
+        "don't need to be smart (classification, extraction, short one-shots). "
+        "Newer generation than qwen3-30b: a hybrid reasoner whose thinking is a "
+        "chat-template toggle. Its level is set per task in LLM Settings (pick "
+        "'none' to run it as a snappy Instruct model, or a thinking level for the "
+        "extra depth). Loads instantly and co-resides beside anything.",
+        # A hybrid Qwen: emits <think> when thinking is on, so parse it onto the
+        # reasoning channel (deepseek) and drive the on/off via the hybrid toggle.
+        supports_reasoning=True,
+        reasoning_format="deepseek",
+        hybrid_thinking=True,
+        # Native 256k; serves the conservative gateway default like the other low-tier
+        # entries. Its KV cache is negligible at this size, so a big -c is cheap here.
+        native_context_window=262144,
+        kv_gb_per_128k=0.5,
+    ),
+    LocalModel(
+        id="qwen3.5-4b",
+        label="Qwen3.5 4B · small",
+        served_model="qwen3.5-4b",
+        # Hybrid: non-thinking temp 0.7 / top_p 0.8, thinking temp 1.0 / top_p 0.95; both keep
+        # presence_penalty 1.5 (Qwen3.5's anti-loop default), top_k 20.
+        sampling=Sampling(temperature=0.7, top_p=0.8, top_k=20, min_p=0.0, presence_penalty=1.5),
+        sampling_thinking=Sampling(
+            temperature=1.0, top_p=0.95, top_k=20, min_p=0.0, presence_penalty=1.5
+        ),
+        tiers=("low",),
+        supports_vision=False,
+        supports_tools=True,
+        recommended=False,
+        hf_repo="unsloth/Qwen3.5-4B-GGUF",
+        gguf_include="*Q8_0*.gguf",
+        mmproj_include=None,
+        quant="Q8_0",
+        # 8-bit of a 4B dense model (~4.3 GB) — the step up from 0.8b when the tiny
+        # model is too weak but you still want an instant, low-footprint local worker.
+        size_gb=4.3,
+        # MEASURED 2026-09-22, which is what the 9.5 that used to sit here asked for. That
+        # number was floor-anchored to a load the runaway watchdog ABORTED on 2026-08-23 at
+        # 12.8 GiB GTT and still climbing — an aborted load measures the abort, not the
+        # model. A completed one now has: serving at 65536, with this as the only resident
+        # model, the WHOLE BOX reported 7.85 GiB of GTT (`debug-connect.sh metrics`,
+        # `gpu_mem.gtt_used_bytes`), against a 15.0 GiB declaration. The declaration was
+        # roughly double the truth and it cost a real eviction — the operator loaded this
+        # 4.3 GB model beside gpt-oss-120b and the coordinator threw the 120b out to make
+        # room that already existed. 3.5 puts the declaration at 8.4 GiB at this window:
+        # still ABOVE everything measured, because part of that 7.85 is the box's own
+        # baseline GTT and not this model at all. Left deliberately generous rather than
+        # tightened to the reading, since the reading has no no-model baseline subtracted
+        # from it; revisit with one.
+        runtime_overhead_gb=3.5,
+        note="Small dense model — noticeably smarter than qwen3.5-0.8b while still "
+        "loading instantly and co-residing beside anything. A solid low-tier daily "
+        "driver for local one-shots. A hybrid reasoner: set its thinking level per "
+        "task in LLM Settings ('none' runs it as a snappy Instruct model); tools on.",
+        # A hybrid Qwen: emits <think> when thinking is on, so parse it onto the
+        # reasoning channel (deepseek) and drive the on/off via the hybrid toggle.
+        supports_reasoning=True,
+        reasoning_format="deepseek",
+        hybrid_thinking=True,
+        # Native 256k; serves the conservative gateway default like the other low-tier
+        # entries. A dense 4B KV stays cheap here, so a big -c is affordable.
+        native_context_window=262144,
+        kv_gb_per_128k=1.2,
+    ),
+    # GiB, the catalog's unit: shard 1 24.72 GB + the IQ4_NL engram 11.52 GB + the 0.90 GB
+    # projector = 37.14 GB = 34.6 GiB. The engram is 10.73 GiB of it.
+    _FLASH_NEXT_TEMPLATE,
+    _qwen4(
+        model_id="qwen4-35b-a3b",
+        label="Qwen4 35B-A3B · vision + reasoning (Pooled engine)",
+        quant="UD-Q4_K_XL",
+        size_gb=34.6,
+        engram_gb=10.73,
+        note="35B MoE (~3B active) + a 20B n-gram engram table, text + vision — Flash-Next's "
+        "smaller sibling (Dec 2026), served on the Pooled engine in place of Flash-Next, on the "
+        "same roles over fourteen slots and a 2M-token pool. ~35 GiB on disk; about "
+        "two-thirds Flash-Next's memory, estimated until it has served on the box.",
     ),
 )

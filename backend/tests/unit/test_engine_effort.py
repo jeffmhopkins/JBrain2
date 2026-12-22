@@ -33,7 +33,7 @@ from jbrain.llm.types import UserMessage
 from jbrain.main import create_app
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 FN = "qwen3.8-flash-next"
 FLASH = engines.FLASH_NEXT

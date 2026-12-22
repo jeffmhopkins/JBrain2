@@ -9,6 +9,8 @@ import pathlib
 from collections.abc import Collection
 from typing import Any, cast
 
+import pytest
+
 from jbrain.agent.agents import AGENTS
 from jbrain.agent.priming import jerv_prime_spec
 from jbrain.agent.readtools import OPTIONAL_CROP_TOOLS
@@ -22,6 +24,8 @@ from jbrain.agent.toolregistry import (
 )
 from jbrain.llm.openai_compat import openai_tools
 from jbrain.llm.types import LlmTool
+
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 # Both canvas tools and the crop tool ride the same model gate.
 # `canvas` is the same tool for every model since FIGURE_TOOL_PLAN F2; crop stays gated.

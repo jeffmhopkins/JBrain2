@@ -26,7 +26,7 @@ from jbrain.main import create_app
 from jbrain.web.fetch import WebFetcher
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
 

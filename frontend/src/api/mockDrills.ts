@@ -150,7 +150,7 @@ const DONE_SCORE: DrillScore = {
 function runs(): DrillRunDetail[] {
   const idle = new URLSearchParams(globalThis.location?.search ?? "").get("drill") === "idle";
   const base = {
-    model: "local:qwen4-35b-a3b",
+    model: "local:qwen4-35b-a3b-q8e-gufo",
     started_at: "2026-12-07T03:10:00Z",
     updated_at: "2026-12-07T03:30:00Z",
     error: null,

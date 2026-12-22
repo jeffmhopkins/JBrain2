@@ -1,9 +1,11 @@
-"""The one-engine guard on every route that can START an engine container.
+"""The engine guard on every route that can START an engine container.
 
-FLASH_NEXT_ENGINE_PLAN §4d: the standard `local-llm` gateway and `flash-next` together
-freeze a 128 GB box. The engine that is not selected is deliberately created and left
-stopped, so any route that starts a container — /start, and /restart, since `docker
-restart` of a stopped container starts it — must refuse to put a second engine up.
+Gufo is the only on-box engine. A stopped Gufo was stopped for a reason (a held-box job,
+the owner's Stop), so any route that starts a container — /start, and /restart, since
+`docker restart` of a stopped container starts it — goes through one guard: never under
+a one-shot or a held switch, never beside a retired engine (the standard `local-llm`
+gateway, the Pooled `flash-next`) a box still runs until its next update removes it.
+And no route starts, restarts or rebuilds a retired engine at all.
 """
 
 from __future__ import annotations
@@ -21,14 +23,15 @@ from supervisor.config import Settings
 from supervisor.gateway import ENGINE_UP_STATES, ContainerInfo, engine_up
 from tests.conftest import AUTH, TOKEN, FakeGateway
 
+RETIRED = ("local-llm", "flash-next")
 
-def _engines(gateway: FakeGateway, standard: str, flash: str) -> None:
-    for service, state in (("local-llm", standard), ("flash-next", flash)):
-        gateway.containers.append(
-            ContainerInfo(
-                service=service, state=state, health=None, started_at=None, image="i"
-            )
+
+def _add(gateway: FakeGateway, service: str, state: str) -> None:
+    gateway.containers.append(
+        ContainerInfo(
+            service=service, state=state, health=None, started_at=None, image="i"
         )
+    )
 
 
 def test_the_up_predicate_counts_every_state_that_holds_memory() -> None:
@@ -46,11 +49,9 @@ def test_the_up_predicate_counts_every_state_that_holds_memory() -> None:
 def test_restart_refuses_a_stopped_engine(
     client: TestClient, gateway: FakeGateway, state: str
 ) -> None:
-    """The created-and-stopped engine is exactly what Ops "Restart flash-next" would
-    otherwise start beside the running one."""
-    _engines(gateway, "running", state)
+    _add(gateway, "gufo", state)
 
-    resp = client.post("/restart", json={"service": "flash-next"}, headers=AUTH)
+    resp = client.post("/restart", json={"service": "gufo"}, headers=AUTH)
 
     assert resp.status_code == 409
     assert "not running" in resp.json()["detail"]
@@ -60,21 +61,21 @@ def test_restart_refuses_a_stopped_engine(
 def test_restart_of_the_running_engine_passes(
     client: TestClient, gateway: FakeGateway
 ) -> None:
-    _engines(gateway, "running", "exited")
+    _add(gateway, "gufo", "running")
 
-    resp = client.post("/restart", json={"service": "local-llm"}, headers=AUTH)
+    resp = client.post("/restart", json={"service": "gufo"}, headers=AUTH)
 
     assert resp.status_code == 202
-    assert gateway.restarted == ["local-llm"]
+    assert gateway.restarted == ["gufo"]
 
 
-def test_restart_of_a_running_engine_goes_through_the_guard(
+def test_restart_of_gufo_is_refused_beside_a_retired_engine(
     client: TestClient, gateway: FakeGateway
 ) -> None:
-    # Both up is already the §4d violation; a restart must not be a way to re-assert it.
-    _engines(gateway, "running", "restarting")
+    _add(gateway, "gufo", "running")
+    _add(gateway, "flash-next", "restarting")
 
-    resp = client.post("/restart", json={"service": "local-llm"}, headers=AUTH)
+    resp = client.post("/restart", json={"service": "gufo"}, headers=AUTH)
 
     assert resp.status_code == 409
     assert "flash-next is restarting" in resp.json()["detail"]
@@ -84,43 +85,49 @@ def test_restart_of_a_running_engine_goes_through_the_guard(
 def test_restart_of_an_engine_is_refused_during_a_oneshot(
     client: TestClient, gateway: FakeGateway
 ) -> None:
-    _engines(gateway, "running", "exited")
+    _add(gateway, "gufo", "running")
     gateway.oneshot_running = "refresh"
 
-    resp = client.post("/restart", json={"service": "local-llm"}, headers=AUTH)
+    resp = client.post("/restart", json={"service": "gufo"}, headers=AUTH)
 
     assert resp.status_code == 409
     assert gateway.restarted == []
 
 
-def test_restart_all_skips_a_stopped_engine(
+def test_restart_all_restarts_a_running_gufo_and_skips_the_retired(
     client: TestClient, gateway: FakeGateway
 ) -> None:
-    _engines(gateway, "running", "exited")
+    _add(gateway, "gufo", "running")
+    _add(gateway, "local-llm", "exited")
 
     resp = client.post("/restart", json={"service": "all"}, headers=AUTH)
 
     assert resp.status_code == 202
-    assert "flash-next" not in gateway.restarted
-    assert "local-llm" in gateway.restarted
-    assert resp.json()["restarting"] == [
-        "api",
-        "local-llm",
-        "postgres",
-        "supervisor",
-    ]
+    assert "gufo" in gateway.restarted and "local-llm" not in gateway.restarted
+    assert resp.json()["restarting"] == ["api", "gufo", "postgres", "supervisor"]
+
+
+def test_restart_all_skips_a_stopped_gufo(
+    client: TestClient, gateway: FakeGateway
+) -> None:
+    _add(gateway, "gufo", "exited")
+
+    resp = client.post("/restart", json={"service": "all"}, headers=AUTH)
+
+    assert resp.status_code == 202
+    assert "gufo" not in gateway.restarted
 
 
 def test_restart_all_skips_engines_the_guard_refuses(
     client: TestClient, gateway: FakeGateway
 ) -> None:
-    _engines(gateway, "running", "exited")
+    _add(gateway, "gufo", "running")
     gateway.oneshot_running = "update"
 
     resp = client.post("/restart", json={"service": "all"}, headers=AUTH)
 
     assert resp.status_code == 202
-    assert "local-llm" not in gateway.restarted
+    assert "gufo" not in gateway.restarted
     assert "api" in gateway.restarted
 
 
@@ -135,40 +142,94 @@ def test_restart_all_skips_engines_the_guard_refuses(
         "rebuild",
         "provision",
         "image-provision",
-        "perplexity",
+        "gufo-probe",
         "export",
     ],
 )
 def test_start_refuses_an_engine_while_any_oneshot_runs(
     client: TestClient, gateway: FakeGateway, kind: str
 ) -> None:
-    """An update/refresh/rebuild/provision drives the engines with docker directly; a
-    start from here would race it, not only a perplexity run."""
-    _engines(gateway, "exited", "exited")
+    """An update/refresh/rebuild/provision drives the engine with docker directly; a
+    start from here would race it."""
+    _add(gateway, "gufo", "exited")
     if kind == "update":
         gateway.updater_running = True
     else:
         gateway.oneshot_running = kind
 
-    resp = client.post("/start", json={"service": "flash-next"}, headers=AUTH)
+    resp = client.post("/start", json={"service": "gufo"}, headers=AUTH)
 
     assert resp.status_code == 409
     assert kind in resp.json()["detail"]
     assert gateway.started == []
 
 
-@pytest.mark.parametrize("state", ["paused", "restarting"])
-def test_start_refuses_while_the_other_engine_holds_memory(
-    client: TestClient, gateway: FakeGateway, state: str
+@pytest.mark.parametrize("service", RETIRED)
+@pytest.mark.parametrize("state", ["running", "paused", "restarting"])
+def test_gufo_never_starts_beside_a_retired_engine_that_holds_memory(
+    client: TestClient, gateway: FakeGateway, service: str, state: str
 ) -> None:
-    """A crash-looping (restarting) engine re-allocates on every loop: it must be
-    STOPPED before the other starts, never treated as down."""
-    _engines(gateway, state, "exited")
+    """A crash-looping (restarting) engine re-allocates on every loop: it is up."""
+    _add(gateway, service, state)
+    _add(gateway, "gufo", "exited")
 
-    resp = client.post("/start", json={"service": "flash-next"}, headers=AUTH)
+    resp = client.post("/start", json={"service": "gufo"}, headers=AUTH)
 
     assert resp.status_code == 409
+    assert f"{service} is {state}" in resp.json()["detail"]
     assert gateway.started == []
+
+
+def test_gufo_starts_beside_a_stopped_retired_engine(
+    client: TestClient, gateway: FakeGateway
+) -> None:
+    _add(gateway, "local-llm", "exited")
+    _add(gateway, "gufo", "exited")
+
+    resp = client.post("/start", json={"service": "gufo"}, headers=AUTH)
+
+    assert resp.status_code == 202
+    assert gateway.started == ["gufo"]
+
+
+@pytest.mark.parametrize("service", RETIRED)
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/start", {}),
+        ("/restart", {}),
+        ("/rebuild", {}),
+        ("/refresh", {}),
+    ],
+)
+def test_a_retired_engine_is_refused_before_any_docker_call(
+    client: TestClient,
+    gateway: FakeGateway,
+    service: str,
+    path: str,
+    body: dict[str, str],
+) -> None:
+    """Even with its container still on the box, nothing may start or rebuild one: it
+    would run beside Gufo."""
+    _add(gateway, service, "exited")
+
+    resp = client.post(path, json={"service": service, **body}, headers=AUTH)
+
+    assert resp.status_code == 404
+    assert "retired engine" in resp.json()["detail"]
+    assert gateway.started == [] and gateway.restarted == []
+    assert gateway.oneshots_started == []
+
+
+def test_a_retired_engine_can_still_be_stopped(
+    client: TestClient, gateway: FakeGateway
+) -> None:
+    """Stopping a leftover only frees memory: Ops may, before the update does."""
+    _add(gateway, "local-llm", "running")
+
+    resp = client.post("/stop", json={"service": "local-llm"}, headers=AUTH)
+
+    assert resp.status_code == 202
 
 
 class _SlowStartGateway(FakeGateway):
@@ -184,83 +245,32 @@ class _SlowStartGateway(FakeGateway):
         ]
 
 
-def test_concurrent_engine_starts_put_up_only_one() -> None:
+def test_concurrent_engine_starts_are_serialised() -> None:
+    """Two starts at once: the lock makes them one after the other, and the second
+    sees the first's engine already up — a start of a running container is a no-op."""
     gateway = _SlowStartGateway(containers=[])
-    _engines(gateway, "exited", "exited")
+    _add(gateway, "gufo", "exited")
     app = create_app(Settings(supervisor_token=TOKEN), gateway, watch_api=False)
     barrier = threading.Barrier(2)
+    order: list[float] = []
 
-    def call(service: str) -> int:
+    def call() -> int:
         with TestClient(app) as c:
             barrier.wait()
-            return c.post("/start", json={"service": service}, headers=AUTH).status_code
+            code = c.post("/start", json={"service": "gufo"}, headers=AUTH).status_code
+            order.append(time.monotonic())
+            return code
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        futures = [pool.submit(call, s) for s in ("local-llm", "flash-next")]
-        codes = sorted(f.result() for f in futures)
+        codes = sorted(f.result() for f in [pool.submit(call), pool.submit(call)])
 
-    assert codes == [202, 409], codes
-    assert len(gateway.started) == 1, gateway.started
-
-
-# --- the third engine (GUFO_ENGINE_PLAN G2) ------------------------------------
-
-
-def _gufo(gateway: FakeGateway, state: str) -> None:
-    gateway.containers.append(
-        ContainerInfo(
-            service="gufo", state=state, health=None, started_at=None, image="i"
-        )
-    )
-
-
-@pytest.mark.parametrize(
-    ("standard", "flash"), [("running", "exited"), ("exited", "running")]
-)
-def test_gufo_never_starts_beside_another_engine(
-    client: TestClient, gateway: FakeGateway, standard: str, flash: str
-) -> None:
-    _engines(gateway, standard, flash)
-    _gufo(gateway, "exited")
-
-    resp = client.post("/start", json={"service": "gufo"}, headers=AUTH)
-
-    assert resp.status_code == 409
-    assert gateway.started == []
-
-
-@pytest.mark.parametrize("service", ["local-llm", "flash-next"])
-def test_no_engine_starts_beside_a_running_gufo(
-    client: TestClient, gateway: FakeGateway, service: str
-) -> None:
-    _engines(gateway, "exited", "exited")
-    _gufo(gateway, "running")
-
-    resp = client.post("/start", json={"service": service}, headers=AUTH)
-
-    assert resp.status_code == 409
-    assert "gufo is running" in resp.json()["detail"]
-    assert gateway.started == []
-
-
-def test_restart_all_skips_a_stopped_gufo(
-    client: TestClient, gateway: FakeGateway
-) -> None:
-    _engines(gateway, "running", "exited")
-    _gufo(gateway, "exited")
-
-    resp = client.post("/restart", json={"service": "all"}, headers=AUTH)
-
-    assert resp.status_code == 202
-    assert "gufo" not in gateway.restarted
+    assert codes == [202, 202], codes
+    assert gateway.started == ["gufo", "gufo"]
+    assert abs(order[1] - order[0]) >= 0.15, "the second start waited for the first"
 
 
 def _comfyui(gateway: FakeGateway, state: str) -> None:
-    gateway.containers.append(
-        ContainerInfo(
-            service="comfyui", state=state, health=None, started_at=None, image="i"
-        )
-    )
+    _add(gateway, "comfyui", state)
 
 
 @pytest.mark.parametrize("state", ["exited", "created"])

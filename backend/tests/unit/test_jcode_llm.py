@@ -24,7 +24,7 @@ from jbrain.llm.openai_slot_fit import DEFAULT_OUTPUT_TOKENS
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, JCODE_ROLE
 from tests.unit.fakes import FakeSlotPlacer
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 _AUTH = {"Authorization": "Bearer sk-test"}
 
@@ -128,8 +128,9 @@ def test_models_lists_installed_tool_capable() -> None:
         alias, served, label, window = ln.split("|")
         assert alias and served and label and window.isdigit()
         by_served[served] = alias
-    # Short `/model` handles map onto the real served names.
-    assert by_served == {"qwen3.5-4b": "qwen-4b", "qwen3.5-0.8b": "qwen-tiny"}
+    # The handle is the served name itself: the short handles went with the standard engine's
+    # small Qwens.
+    assert by_served == {"qwen3.5-4b": "qwen3.5-4b", "qwen3.5-0.8b": "qwen3.5-0.8b"}
 
 
 def test_models_empty_when_hosting_off() -> None:
@@ -655,21 +656,3 @@ def test_on_standard_the_body_is_forwarded_byte_for_byte(monkeypatch: pytest.Mon
     body = {"model": "gpt-oss-120b", "messages": [], "reasoning_effort": "high"}
     payload = _send(_coder_app(rows, flash=False), monkeypatch, body)
     assert payload == body
-
-
-def test_under_flash_next_the_config_keeps_a_block_for_each_standard_coder() -> None:
-    # A shell opened while Flash-Next serves still renders blocks for the session's executor
-    # and planner names, so grok's default resolves and its `plan` pin stays a separate name.
-    lines = TestClient(_coder_app({})).get(f"{_MODELS}?format=lines", headers=_AUTH).text
-    rows = [ln.split("|") for ln in lines.strip().splitlines()]
-    assert [r[1] for r in rows] == [_FLASH, "gpt-oss-120b", "qwen3-coder-next"]
-    # Names with no short handle keep their served name as the handle.
-    assert [r[0] for r in rows[1:]] == ["gpt-oss-120b", "qwen3-coder-next"]
-    flash_label = rows[0][2]
-    assert all(r[2] == flash_label and r[3] == str(_JCODE_CAP) for r in rows)
-    # The JSON list is still the engine's own models only.
-    data = TestClient(_coder_app({})).get(_MODELS, headers=_AUTH).json()["data"]
-    assert [m["id"] for m in data] == [_FLASH]
-    # On Standard no extra handle is added.
-    std = TestClient(_coder_app({}, flash=False)).get(f"{_MODELS}?format=lines", headers=_AUTH)
-    assert _FLASH not in std.text and std.text.count("\n") == 2

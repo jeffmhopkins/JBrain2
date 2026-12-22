@@ -1,17 +1,17 @@
-"""Which on-box LLM engine serves local calls: the standard gateway, Flash-Next or Gufo.
+"""Which on-box LLM engine serves local calls: Gufo, the only one left.
 
-Three engines, never two up at once (docs/plans/FLASH_NEXT_ENGINE_PLAN.md §4d,
-docs/plans/GUFO_ENGINE_PLAN.md §2): each runs in its own compose service behind its own
-llama-swap config, and on a 128 GB box any two footprints added together are a freeze.
-Everything that starts, stops, renders or reads a gateway resolves the engine through here, so
-"which container, which config file" has exactly one answer.
+There were three (docs/archive/FLASH_NEXT_ENGINE_PLAN.md §4d, docs/plans/GUFO_ENGINE_PLAN.md
+§2): the standard llama-swap + llama-server gateway, the Pooled (Flash-Next) llama.cpp build
+and Gufo, each in its own compose service. The owner retired all but Gufo (2026-12-21), so
+`SELECTABLE` holds Gufo alone. The two retired names stay in `ENGINES` only so a stale stored
+value, a catalog entry that is a weights base and never serves (`qwen4-35b-a3b-q8e`), and the
+llama.cpp code Wave 2 deletes still parse; nothing starts, lists, offers or routes to them.
 
 Two settings, never an `.env` flag (the owner has no shell): the DESIRED engine
-(`settings_store.LLM_LOCAL_ENGINE_KEY`, the owner's choice, read by the update script through
-`jbrain.cli local-engine`) and the EFFECTIVE one (`LLM_LOCAL_ENGINE_EFFECTIVE_KEY`), written by
-whatever actually starts an engine. They differ when Flash-Next is wanted but could not start
-and the standard gateway serves instead; everything that loads, lists or re-stamps follows the
-EFFECTIVE engine, so that fallback never leaves the api refusing the engine that is up.
+(`settings_store.LLM_LOCAL_ENGINE_KEY`, read by the update script through `jbrain.cli
+local-engine`) and the EFFECTIVE one (`LLM_LOCAL_ENGINE_EFFECTIVE_KEY`), written by whatever
+actually starts an engine. Both read and write through `selectable`, so a box that stored a
+retired engine reads Gufo without a migration.
 """
 
 import contextlib
@@ -30,12 +30,11 @@ FLASH_NEXT: Engine = "flash-next"
 # (`LocalModel.pins_slots`).
 GUFO: Engine = "gufo"
 ENGINES: tuple[Engine, ...] = (STANDARD, FLASH_NEXT, GUFO)
-DEFAULT_ENGINE: Engine = STANDARD
+DEFAULT_ENGINE: Engine = GUFO
 
-# The engines a switch may start. A new engine stays out until its compose service, slot gates
-# and weights sync have landed: before then a switch onto it could only drain the box, fail its
-# smoke test and roll back. Gufo joined once GUFO_ENGINE_PLAN G2 landed.
-SELECTABLE: frozenset[Engine] = frozenset(ENGINES)
+# The engines a switch may start, a setting may hold and the api reports. Gufo alone (owner,
+# 2026-12-21): the standard gateway and the Pooled engine are retired.
+SELECTABLE: frozenset[Engine] = frozenset({GUFO})
 
 # Compose service per engine. Each carries the `local-llm` network alias so a client never
 # needs to know which is up; the service NAME is what start/stop/logs address.
@@ -52,7 +51,7 @@ CONFIG_FILE: Mapping[Engine, str] = {
 
 # Docker states in which an engine container holds (or is about to re-take) its memory. The
 # one predicate shared — by value — with the supervisor (`gateway.ENGINE_UP_STATES`),
-# deploy/local-engine.sh `_le_running` and the perplexity job. `restarting` counts: a
+# and deploy/local-engine.sh `_le_running`. `restarting` counts: a
 # crash-looping engine re-allocates on every loop, so it is stopped before the other starts.
 UP_STATES = frozenset({"running", "paused", "restarting", "removing"})
 
@@ -89,6 +88,13 @@ def parse(value: object) -> Engine:
     return DEFAULT_ENGINE
 
 
+def selectable(value: object) -> Engine:
+    """A stored or supplied engine as one that can run: a retired engine's name, like anything
+    unknown, reads as the default, so a box that last ran a retired engine comes back on Gufo."""
+    engine = parse(value)
+    return engine if engine in SELECTABLE else DEFAULT_ENGINE
+
+
 def config_path(root: str, engine: Engine) -> str:
     return os.path.join(root, CONFIG_FILE[engine])
 
@@ -98,7 +104,7 @@ def models_for(
 ) -> list[Mapping[str, object]]:
     """The manifest dicts (catalog entries) the given engine serves. An entry without an
     `engine` key predates the field and belongs to the standard gateway."""
-    return [m for m in models if parse(m.get("engine", DEFAULT_ENGINE)) == engine]
+    return [m for m in models if parse(m.get("engine", STANDARD)) == engine]
 
 
 # How long a read of the engine setting is trusted. Short, because the F2 debug route and the
@@ -134,7 +140,7 @@ class ActiveEngine:
         now = self._clock()
         if self._read_at is None or now - self._read_at >= self._ttl_s:
             with contextlib.suppress(Exception):
-                self._value = parse(await self._load())
+                self._value = selectable(await self._load())
             self._read_at = now
         return self._value
 

@@ -109,11 +109,11 @@ def test_jcode_declares_its_aggregate_resource_ceilings() -> None:
     )
 
 
-def test_flash_next_answers_at_the_gateway_name_its_clients_already_use() -> None:
-    """The api reaches its model at http://local-llm:8080. Flash-Next carries that alias on the
-    same network, so a switch needs no client change — and, like local-llm, it is on no
-    network the sandbox shares (N1: jcode's models come through the api's residency-aware
-    proxy, never the gateway directly)."""
-    nets = _spec()["services"]["flash-next"]["networks"]
-    assert set(nets) == set(_spec()["services"]["local-llm"]["networks"]) == {"internal"}
+def test_gufo_answers_at_the_gateway_name_its_clients_already_use() -> None:
+    """The api reaches its model at http://local-llm:8080. Gufo carries that alias on the
+    internal network alone, so no client names the engine — and it is on no network the
+    sandbox shares (N1: jcode's models come through the api's residency-aware proxy, never the
+    gateway directly)."""
+    nets = _spec()["services"]["gufo"]["networks"]
+    assert set(nets) == {"internal"}
     assert nets["internal"]["aliases"] == ["local-llm"]

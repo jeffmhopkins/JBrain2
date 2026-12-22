@@ -28,7 +28,7 @@ COMPOSE_PROJECT_LABEL = "com.docker.compose.project"
 COMPOSE_SERVICE_LABEL = "com.docker.compose.service"
 # "True" on a `docker compose run` container. It carries the SAME service label as the
 # long-running container, so a lookup by service alone can land on a transient one-off
-# (an update's `run --rm api`, the perplexity job's `run flash-next`) instead of the
+# (an update's `run --rm api`, the Gufo probe's `run gufo-probe`) instead of the
 # service the caller meant to start, stop or read.
 COMPOSE_ONEOFF_LABEL = "com.docker.compose.oneoff"
 
@@ -126,16 +126,17 @@ def _refresh_command(service: str) -> str:
     )
 
 
-# The on-box LLM engines (backend `jbrain.llm.engine.SERVICE`). Never two up: on a
-# 128 GB box any two footprints together are a freeze (FLASH_NEXT_ENGINE_PLAN §4d,
-# GUFO_ENGINE_PLAN).
-ENGINE_SERVICES = ("local-llm", "flash-next", "gufo")
-FLASH_NEXT_SERVICE = "flash-next"
+# The on-box LLM engine (backend `jbrain.llm.engine.SERVICE`): Gufo, the only one.
+ENGINE_SERVICES = ("gufo",)
+# The retired engines (the standard gateway, the Pooled engine). Their compose services
+# are gone, but a box can still carry their containers until its next update removes
+# them (deploy/local-engine.sh `local_engine_retire`): one still up counts against
+# starting Gufo, and no route will start, restart or rebuild one.
+RETIRED_ENGINE_SERVICES = ("local-llm", "flash-next")
 # Docker states in which an engine container holds (or is about to re-take) its memory.
-# ONE definition, mirrored in backend `jbrain.llm.engine.UP_STATES`,
-# deploy/local-engine.sh `_le_running` and the perplexity script below, so no path calls
-# an engine "down" that another calls "up". `restarting` counts: a crash-looping engine
-# re-allocates on every loop, so it is STOPPED before the other starts, never skipped.
+# ONE definition, mirrored in backend `jbrain.llm.engine.UP_STATES` and
+# deploy/local-engine.sh `_le_running`, so no path calls an engine "down" that another
+# calls "up". `restarting` counts: a crash-looping engine re-allocates on every loop.
 ENGINE_UP_STATES = frozenset({"running", "paused", "restarting", "removing"})
 
 
@@ -143,30 +144,11 @@ def engine_up(state: str) -> bool:
     return state in ENGINE_UP_STATES
 
 
-# The WikiText-2 raw test split, baked into the flash-next image at this fixed path
-# by deploy/Dockerfile.flash-next, and llama.cpp's perplexity tool by ABSOLUTE path —
-# the image's own pinned build, so a base-image binary on PATH never stands in for it.
-PERPLEXITY_TEXT = "/opt/jbrain/eval/wiki.test.raw"
-PERPLEXITY_BINARY = "/opt/llama.cpp/bin/llama-perplexity"
-# Fixed name for the job's model container, so a run killed mid-way (the one-shot
-# reaped, the daemon restarted) leaves something the next run can find and remove by
-# name rather than a second ~60 GiB process nobody is tracking.
-PERPLEXITY_CONTAINER = "jbrain-flash-next-perplexity"
-# The flags are FIXED here, never taken from a request: `-ngl 999` is the full offload
-# the serving config uses (the shape llama.cpp #29028 crashed on); the engram table
-# stays on the CPU because the 26.8 GiB tensor exceeds Vulkan's 4 GiB binding limit;
-# `-c 512` is the context the published WikiText-2 references are measured at.
-PERPLEXITY_ARGS = ("-ngl", "999", "-ot", "per_layer_token_embd=CPU", "-c", "512")
-
-
-# Label on a held-box one-shot (perplexity, gufo-probe) naming the engine service it
-# stopped and must put
-# back ("" for none). Read back by the reaper, because a one-shot killed past its max
-# runtime never runs its own EXIT trap.
-PERPLEXITY_RESTORE_LABEL = "jbrain.perplexity.restore"
-# Without a count the run would walk the whole test split (~560 chunks) — hours on this
-# box with the model loaded beside nothing else. Bounded by default, like the request.
-PERPLEXITY_DEFAULT_CHUNKS = 100
+# Label on a held-box one-shot (gufo-probe) naming the engine service it stopped and
+# must put back ("" for none). Read back by the reaper, because a one-shot killed past
+# its max runtime never runs its own EXIT trap. The value keeps its first job's name,
+# so a run started by an older supervisor is still read.
+HOLD_RESTORE_LABEL = "jbrain.perplexity.restore"
 
 
 def _engine_hold_command(project: str, restore: str, tag: str, body: str) -> str:
@@ -190,7 +172,8 @@ def _engine_hold_command(project: str, restore: str, tag: str, body: str) -> str
         f"--filter {q(f'label={COMPOSE_PROJECT_LABEL}={project}')} "
         f"--filter {q(f'label={COMPOSE_ONEOFF_LABEL}=False')}"
     )
-    engines = " ".join(q(s) for s in ENGINE_SERVICES)
+    # A retired engine the box still carries is stopped too: its memory is the same.
+    engines = " ".join(q(s) for s in (*ENGINE_SERVICES, *RETIRED_ENGINE_SERVICES))
     label = q(f"label={COMPOSE_SERVICE_LABEL}=")
     # Every state engine_up() counts, OR'd by docker: a bare `docker ps` lists only
     # what it calls running, and a paused or crash-looping engine still holds memory.
@@ -233,47 +216,6 @@ gpu_mem after_stop
 {body}"""
 
 
-def _perplexity_command(
-    project: str, model_path: str, chunks: int | None, restore: str
-) -> str:
-    """The perplexity one-shot's whole script — a FIXED job, never free-form exec.
-
-    The only caller-derived tokens are the model path (validated at the HTTP layer
-    against a strict pattern under /models) and an integer chunk count. Every
-    interpolated value is shell-quoted and appears only as a BARE word, never inside
-    double quotes — a quoted value inside "…" is not quoted at all, and that is how an
-    earlier version let `'$(…)'` in a path run. The engine hold is
-    `_engine_hold_command`."""
-    q = shlex.quote
-    count = chunks if chunks else PERPLEXITY_DEFAULT_CHUNKS
-    args = [*PERPLEXITY_ARGS, "--chunks", str(int(count))]
-    run = " ".join(
-        [
-            "docker compose --profile",
-            q(FLASH_NEXT_SERVICE),
-            "run --rm --no-deps -T --name",
-            q(PERPLEXITY_CONTAINER),
-            "--entrypoint",
-            q(PERPLEXITY_BINARY),
-            q(FLASH_NEXT_SERVICE),
-            "-m",
-            q(model_path),
-            "-f",
-            q(PERPLEXITY_TEXT),
-            *(q(a) for a in args),
-        ]
-    )
-    body = f"""docker rm -f {q(PERPLEXITY_CONTAINER)} >/dev/null 2>&1 || true
-printf '[perplexity] %s on %s, %s chunks\\n' \\
-  {q(model_path)} {q(PERPLEXITY_TEXT)} {int(count)}
-rc=0
-{run} || rc=$?
-echo "[perplexity] exit $rc"
-exit $rc
-"""
-    return _engine_hold_command(project, restore, "perplexity", body)
-
-
 # GUFO_ENGINE_PLAN G0: stock Gufo measured on the box, from the debug console. The
 # image is pinned by digest in docker-compose.yml (`gufo-probe`), never a tag; the job
 # itself is deploy/gufo-probe-inner.sh, a fixed script whose inputs are whether to keep
@@ -287,7 +229,6 @@ GUFO_PROBE_CONTAINERS = (
     "jbrain-gufo-probe-run",
     "jbrain-gufo-probe-download",
     "jbrain-gufo-probe-client",
-    "jbrain-gufo-probe-llama",
     "jbrain-gufo-probe-gputests",
 )
 GUFO_PROBE_STAGES = ("g0", "g1", "p4")
@@ -309,8 +250,8 @@ exit $rc
 
 # One-shot kinds that hold the box: they stop the engine and must put it back, and their
 # model containers are orphans once no one-shot runs.
-ENGINE_HOLD_KINDS = ("perplexity", "gufo-probe")
-HOLD_MODEL_CONTAINERS = (PERPLEXITY_CONTAINER, *GUFO_PROBE_CONTAINERS)
+ENGINE_HOLD_KINDS = ("gufo-probe",)
+HOLD_MODEL_CONTAINERS = GUFO_PROBE_CONTAINERS
 
 
 # The disk probe's helper runs the supervisor's OWN image: it is on the box by
@@ -417,8 +358,8 @@ class ProcessMemory:
     From `docker top`: the daemon runs ps on the HOST against the container's
     PIDs, so the RSS is the real host figure and it works even for an image with
     no ps binary. The breakdown a per-container total can't show — e.g. the
-    local-llm container runs llama-swap plus a separate llama-server per loaded
-    model, so 'what is the 120B vs the vision model' only resolves here."""
+    gufo container runs llama-swap plus the engine process it launched, so which
+    of the two holds the memory only resolves here."""
 
     service: str
     pid: int
@@ -524,8 +465,6 @@ class DockerGateway(Protocol):
     def start_rebuild(self, service: str) -> str: ...
 
     def start_refresh(self, service: str) -> str: ...
-
-    def start_perplexity(self, model_path: str, chunks: int | None) -> str: ...
 
     def start_gufo_probe(self, keep_scratch: bool, stage: str = "g0") -> str: ...
 
@@ -723,8 +662,7 @@ class ComposeDockerGateway:
 
     def _engine_to_restore(self) -> str:
         # Decided HERE, from the daemon's own view, and carried on a label so the reaper
-        # can still put the engine back after killing a hung run. Two engines up is
-        # already the §4d violation, so neither is put back.
+        # can still put the engine back after killing a hung run.
         up = [
             c.service
             for c in self.list_containers()
@@ -736,26 +674,18 @@ class ComposeDockerGateway:
         restore = self._engine_to_restore()
         return self._run_oneshot(
             "jbrain-gufo-probe",
-            {ONESHOT_LABEL: "gufo-probe", PERPLEXITY_RESTORE_LABEL: restore},
+            {ONESHOT_LABEL: "gufo-probe", HOLD_RESTORE_LABEL: restore},
             _gufo_probe_command(self._project, keep_scratch, restore, stage),
         )
 
-    def start_perplexity(self, model_path: str, chunks: int | None) -> str:
-        restore = self._engine_to_restore()
-        return self._run_oneshot(
-            "jbrain-perplexity",
-            {ONESHOT_LABEL: "perplexity", PERPLEXITY_RESTORE_LABEL: restore},
-            _perplexity_command(self._project, model_path, chunks, restore),
-        )
-
     def running_oneshot(self) -> str | None:
-        """The kind of the one-shot in flight ("update", "perplexity", ...), or None.
+        """The kind of the one-shot in flight ("update", "gufo-probe", ...), or None.
         Same rule - and the same reaping of a hung one - as the start guard."""
         return self._oneshot_running_kind()
 
     def list_oneoffs(self) -> list[ContainerInfo]:
         """`compose run` containers in the project, shown apart from the services so a
-        transient one (an update's `run api`, the perplexity run) is visible without
+        transient one (an update's `run api`, the Gufo probe's run) is visible without
         ever being mistaken for the service it was run from."""
         containers = self._client.containers.list(
             all=True,
@@ -964,7 +894,7 @@ class ComposeDockerGateway:
         # No one-shot is running, so a held-box model container still here is an
         # orphan of a killed run - tens of GiB nobody is tracking. Clear it before
         # anything else (an update) starts engines beside it.
-        self._remove_perplexity_orphan()
+        self._remove_hold_orphans()
         name = f"{prefix}-{int(time.time())}"
         self._client.containers.run(
             UPDATER_IMAGE,
@@ -1016,7 +946,7 @@ class ComposeDockerGateway:
         a daemon hiccup or a container that just exited on its own must never raise
         into the start path - the worst case is the guard blocks one more time.
 
-        A killed perplexity or gufo-probe one-shot never runs its EXIT trap, so its
+        A killed gufo-probe one-shot never runs its EXIT trap, so its
         model container would keep running and the engine it stopped would stay down.
         The reaper does the trap's work: remove the run, then restart the engine named
         on the label - only once the run is gone and no engine is up, so it never makes
@@ -1026,21 +956,22 @@ class ComposeDockerGateway:
             container.remove(force=True)
         if labels.get(ONESHOT_LABEL) not in ENGINE_HOLD_KINDS:
             return
-        if not self._remove_perplexity_orphan():
+        if not self._remove_hold_orphans():
             return
-        restore = labels.get(PERPLEXITY_RESTORE_LABEL, "")
+        restore = labels.get(HOLD_RESTORE_LABEL, "")
         if restore not in ENGINE_SERVICES:
             return
         with contextlib.suppress(Exception):
             if not any(
-                c.service in ENGINE_SERVICES and engine_up(c.state)
+                c.service in (*ENGINE_SERVICES, *RETIRED_ENGINE_SERVICES)
+                and engine_up(c.state)
                 for c in self.list_containers()
             ):
                 self._find(restore).start()
 
-    def _remove_perplexity_orphan(self) -> bool:
-        """Force-remove every held-box model container (the perplexity run, the Gufo
-        probe's) that exists. True when all are gone (or never existed), False if the
+    def _remove_hold_orphans(self) -> bool:
+        """Force-remove every held-box model container (the Gufo probe's) that
+        exists. True when all are gone (or never existed), False if the
         daemon would not remove one."""
         gone = True
         for name in HOLD_MODEL_CONTAINERS:

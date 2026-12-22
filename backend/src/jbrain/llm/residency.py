@@ -430,7 +430,7 @@ class ResidencyCoordinator:
 
     async def _active_engine(self) -> engines.Engine | None:
         """The active engine, or None when this coordinator is not engine-aware. A failed read
-        is the standard engine: a settings hiccup must not refuse every local load."""
+        is the default engine: a settings hiccup must not refuse every local load."""
         if self._engine_loader is None:
             return None
         active: engines.Engine = engines.DEFAULT_ENGINE

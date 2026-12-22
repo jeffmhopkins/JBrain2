@@ -68,7 +68,7 @@ def test_nothing_that_holds_data_or_models_shares_a_network_with_the_browser() -
     the blob-holding services are unreachable from the browser by construction."""
     services = _compose()["services"]
     browser_nets = set(services["browser"]["networks"])
-    for name in ("db", "supervisor", "worker", "local-llm", "flash-next", "embed", "comfyui"):
+    for name in ("db", "supervisor", "worker", "gufo", "embed", "comfyui"):
         assert not browser_nets & set(services[name].get("networks") or []), name
 
 
@@ -281,7 +281,7 @@ def test_no_model_server_is_reachable_from_a_sandbox_or_a_renderer() -> None:
     residency budget (a host freeze); its models come through the api's jcode proxy."""
     compose = _compose()
     fenced = {"jcode_fenced", "fetchers", "browser"}
-    for name in ("local-llm", "flash-next", "comfyui", "tts-stt", "embed", "db", "supervisor"):
+    for name in ("gufo", "comfyui", "tts-stt", "embed", "db", "supervisor"):
         nets = set(compose["services"][name].get("networks") or [])
         assert not fenced & nets, name
         assert "jcode" not in nets, name

@@ -122,8 +122,9 @@ type Level = "ok" | "warn" | "bad" | "off";
 const LEVEL_RANK: Record<Level, number> = { off: 0, ok: 0, warn: 1, bad: 2 };
 
 // Services the box runs only when switched on (a compose profile): stopped is their normal
-// resting state. The chosen engine is the exception — it is opt-in to the stack but the one
-// local AI runs on, so it stopping is a failure, not a choice (see `svcLevel`).
+// resting state. The chosen engine (Gufo) is the exception — it is opt-in to the stack but the
+// one local AI runs on, so it stopping is a failure, not a choice (see `svcLevel`). The retired
+// engines' services stay listed so a leftover container reads as off, never as down.
 const OPT_IN_SERVICES = new Set([
   "local-llm",
   "flash-next",
@@ -207,9 +208,10 @@ const SERVICE_WHAT: Record<string, string> = {
   postgres: "database",
   proxy: "front door",
   cloudflared: "remote-access tunnel",
-  "flash-next": "chat engine",
+  // A leftover container of an engine retired for Gufo, until the box's next update removes it.
+  "flash-next": "retired engine",
   gufo: "Gufo engine",
-  "local-llm": "Standard engine",
+  "local-llm": "retired engine",
   embed: "search embeddings",
   "tts-stt": "speech in and out",
   rapidocr: "text from images",
@@ -382,7 +384,7 @@ function PromptCacheControls() {
         <button
           type="button"
           role="switch"
-          aria-label="Keep chats on disk (Pooled conversation cache)"
+          aria-label="Keep chats on disk (conversation cache)"
           aria-checked={conversations ?? false}
           className={`settings-switch${conversations ? " on" : ""}`}
           disabled={conversations === null}
@@ -1313,8 +1315,8 @@ function HistoryCard({ refreshKey }: { refreshKey: number }) {
 
 // ===== Memory card — per-process RAM breakdown (stacked bar + sortable table) =====
 // Driven by /ops/metrics `processes` (the supervisor's `docker top`), this is the
-// only view that splits the local-llm container into its per-model llama-server
-// processes — the whole reason the 120B's footprint is legible here.
+// only view that splits an engine container into its processes, so a model's own footprint
+// is legible here.
 
 type MemItem = { service: string; rss_bytes: number; command: string };
 

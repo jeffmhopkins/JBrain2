@@ -28,6 +28,8 @@ from jbrain.llm.ledger import CoderRow
 from jbrain.llm.residency import ResidencyError
 from jbrain.settings_store import CoderSettings
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 MODEL = "qwen3.8-flash-next"
 OWNER = "00000000-0000-0000-0000-000000000001"
 CTX = cs.owner_ctx(OWNER)
