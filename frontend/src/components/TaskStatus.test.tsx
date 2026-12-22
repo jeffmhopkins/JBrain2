@@ -59,10 +59,29 @@ describe("TaskStatus", () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    const open = screen.getByText(/Open the stream/).closest("li");
+    const open = screen.getByText(/Open and record the stream/).closest("li");
     const frames = screen.getByText(/Analyze the frames/).closest("li");
     expect(open?.className).toContain("is-active");
     expect(frames?.className).not.toContain("is-active");
+  });
+
+  it("counts a live recording along and says the chat is free meanwhile", async () => {
+    // The turn ended when the job started; a card that only spun read as jerv still busy,
+    // and a 2-minute live window sat on "Opening stream…" until the owner stopped it.
+    vi.useFakeTimers();
+    deferredResult.mockResolvedValue({
+      ...running(),
+      progress: { step: 45, total: 120, label: "Recording the live stream 0:45 of 2:00" },
+    });
+    renderCard();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const open = screen.getByText(/Open and record the stream/).closest("li");
+    expect(open?.className).toContain("is-active");
+    expect(open).toHaveTextContent("45/120");
+    expect(screen.getByText("Recording the live stream 0:45 of 2:00")).toBeInTheDocument();
+    expect(screen.getByText(/Keep chatting/)).toBeInTheDocument();
   });
 
   it("rides out a transient poll failure and still reaches the result", async () => {

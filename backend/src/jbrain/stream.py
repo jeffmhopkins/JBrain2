@@ -32,6 +32,7 @@ the event loop and hands the frames/audio to the shared caption→fuse→reduce 
 
 from __future__ import annotations
 
+import asyncio
 import io
 import re
 import tempfile
@@ -553,34 +554,50 @@ async def sample_stream(
 
     with tempfile.TemporaryDirectory(prefix="jbrain-stream-") as tmp:
         tmpdir = Path(tmp)
-        sampled = await _extract_frames(
-            resolved.media_url,
-            tmpdir,
-            frames=frames,
-            window=window,
-            seek=seek,
-            longest_edge=longest_edge,
-            headers=resolved.http_headers,
+        # The audio leg reads the same window ALONGSIDE the frames, not after them. A live
+        # window is read in real time, so back to back a 2-minute listen took 4 minutes of
+        # capture, and its audio was the next two minutes rather than the ones the frames
+        # show (owner, 2026-12-22).
+        audio_leg = (
+            asyncio.ensure_future(
+                _extract_audio(*_audio_source(resolved), tmpdir, window=window, seek=seek)
+            )
+            if want_audio
+            else None
         )
-        # Single-grab hardening: a precise grab can land on a black fade/scene-cut frame;
-        # retry once a beat later and prefer a non-black result, so a transient artifact
-        # isn't reported as "the video is black." One extra grab at most (single mode only).
-        if frames <= 1 and _looks_black(sampled):
-            retry = await _extract_frames(
+        try:
+            sampled = await _extract_frames(
                 resolved.media_url,
                 tmpdir,
-                frames=1,
+                frames=frames,
                 window=window,
-                seek=seek + _BLACK_RETRY_DELTA_S,
+                seek=seek,
                 longest_edge=longest_edge,
                 headers=resolved.http_headers,
             )
-            if retry and not _looks_black(retry):
-                sampled = retry
-        deduped = dedup_frames(sampled, distance=dedup_distance)
-        audio = b""
-        if want_audio:
-            audio = await _extract_audio(*_audio_source(resolved), tmpdir, window=window, seek=seek)
+            # Single-grab hardening: a precise grab can land on a black fade/scene-cut frame;
+            # retry once a beat later and prefer a non-black result, so a transient artifact
+            # isn't reported as "the video is black." One extra grab at most (single mode only).
+            if frames <= 1 and _looks_black(sampled):
+                retry = await _extract_frames(
+                    resolved.media_url,
+                    tmpdir,
+                    frames=1,
+                    window=window,
+                    seek=seek + _BLACK_RETRY_DELTA_S,
+                    longest_edge=longest_edge,
+                    headers=resolved.http_headers,
+                )
+                if retry and not _looks_black(retry):
+                    sampled = retry
+            deduped = dedup_frames(sampled, distance=dedup_distance)
+            audio = await audio_leg if audio_leg is not None else b""
+        finally:
+            # A Stop (cancel) or a frames-leg crash must not leave the audio ffmpeg running
+            # against a temp dir that is about to be removed.
+            if audio_leg is not None and not audio_leg.done():
+                audio_leg.cancel()
+                await asyncio.gather(audio_leg, return_exceptions=True)
     return StreamSample(frames=deduped, audio_wav=audio)
 
 
