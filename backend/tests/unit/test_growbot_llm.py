@@ -269,6 +269,9 @@ def test_his_live_turns_keep_a_checkpoint_on_gufo(
         assert list(gufo_cache._replied)[-1] == "chat:a"
     c.post(_COMPLETIONS, json=body, headers={**who, "x-growbot-dream": "1"})
     assert gw.sent[-1]["json"]["cache_ram"] is False
+    # Somebody talking to him puts him first.
+    c.post(_COMPLETIONS, json=ahead, headers=warm)
+    assert list(gufo_cache._replied)[0] == "chat:a"
     gw.sent.clear()
     gufo_cache._replied.pop("chat:a")
     for sent, headers in ((ahead, warm), (body, who)):
