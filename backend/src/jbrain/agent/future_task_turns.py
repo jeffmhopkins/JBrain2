@@ -41,6 +41,8 @@ from jbrain.agent.clock import now_block
 from jbrain.agent.continuation import TURN_STARTING_TTL_S, recent_work
 from jbrain.agent.futuretasktools import (
     MAX_ATTEMPTS,
+    RESTARTED,
+    UNSAVED,
     FutureTaskLaneRepo,
     future_task_run,
 )
@@ -225,6 +227,8 @@ class FutureTaskLane:
     settings_store: SqlSettingsStore | None = None
     _running: asyncio.Task | None = None
     _swept: bool = False
+    # Why the next sweep closes what it finds: a restart, or a run whose result failed to save.
+    _sweep_reason: str = RESTARTED
     # Pings published while no device listened, by task and kind, sent again once one does:
     # the reminder runner's `_unheard`, holding the ping itself since a lane ping has no turn
     # to say it went unheard. In memory, so a restart loses them.
@@ -265,9 +269,10 @@ class FutureTaskLane:
         if not self._swept and not self.running:
             # Marked only once it worked: a claim before the sweep would wait on a turn no
             # process runs. Never while a turn runs, or it would close that turn's own rows.
-            for task in await self.repo.orphans(owner_ctx, now=now):
+            for task in await self.repo.orphans(owner_ctx, now=now, reason=self._sweep_reason):
                 self._ping(f"failed:{task.id}", failed_notification(task))
             self._swept = True
+            self._sweep_reason = RESTARTED
         await self.repo.expire_asks(owner_ctx, now=now)
         for task in await self.repo.miss_late(owner_ctx, now=now):
             self._ping(f"missed:{task.id}", missed_notification(task))
@@ -351,6 +356,7 @@ class FutureTaskLane:
             # next tick's sweep closes it. Safe, since this lane runs one turn at a time in one
             # process and the sweep waits for this turn to end.
             self._swept = False
+            self._sweep_reason = UNSAVED
         finally:
             live.done = True
             live.finish()

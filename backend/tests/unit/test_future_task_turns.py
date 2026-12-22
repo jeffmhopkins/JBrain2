@@ -17,7 +17,7 @@ from jbrain.agent.future_task_turns import (
     future_task_conversation,
     future_task_marker,
 )
-from jbrain.agent.futuretasktools import future_task_run
+from jbrain.agent.futuretasktools import RESTARTED, UNSAVED, future_task_run
 from jbrain.agent.live_turn import _LiveTurn
 from jbrain.agent.reminder_turns import ReminderRunner
 from jbrain.agent.remindertools import Reminder
@@ -57,8 +57,10 @@ class Repo:
     swept: int = 0
     orphaned: list[Reminder] = field(default_factory=list)
     sweep_fails: int = 0
+    sweep_reasons: list[str] = field(default_factory=list)
 
-    async def orphans(self, ctx, *, now):
+    async def orphans(self, ctx, *, now, reason=RESTARTED):
+        self.sweep_reasons.append(reason)
         if self.sweep_fails:
             self.sweep_fails -= 1
             raise RuntimeError("db down")
@@ -584,10 +586,10 @@ class GuardedRepo(Repo):
         await super().finish(ctx, task_ids, now=now, outcome=outcome, run_id=run_id, error=error)
         self.open_rows = [i for i in self.open_rows if i not in task_ids]
 
-    async def orphans(self, ctx, *, now):
+    async def orphans(self, ctx, *, now, reason=RESTARTED):
         self.orphaned = [replace(_task(i), attempts=1) for i in self.open_rows]
         self.open_rows = []
-        return await super().orphans(ctx, now=now)
+        return await super().orphans(ctx, now=now, reason=reason)
 
 
 @pytest.mark.parametrize("early", [False, True])
@@ -614,6 +616,8 @@ async def test_a_settle_that_fails_does_not_wedge_the_lane(early: bool) -> None:
     assert await lane.tick(OWNER, "owner-pid", now=NOW + timedelta(minutes=41))
     await _settle(lane)
     assert repo.swept == 2 and repo.claimed[-1] == ["b"]
+    # The row is closed as unsaved, not as if the box had restarted.
+    assert repo.sweep_reasons == [RESTARTED, UNSAVED]
 
 
 async def test_drain_cancels_the_turn_and_leaves_it_for_the_sweep() -> None:

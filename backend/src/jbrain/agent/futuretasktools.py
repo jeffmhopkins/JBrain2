@@ -156,6 +156,9 @@ def owner_wide(ctx: SessionContext) -> SessionContext:
 
 
 _BOX_LOCK: Final = "future-task-box"
+# What a swept run records as its error, by why the sweep found it unfinished.
+RESTARTED: Final = "The box restarted while it ran."
+UNSAVED: Final = "Its result could not be saved."
 
 
 async def _xact_lock(session: AsyncSession, key: str) -> None:
@@ -625,7 +628,9 @@ class FutureTaskLaneRepo:
             row.last_error = error
             return True
 
-    async def orphans(self, ctx: SessionContext, *, now: datetime) -> list[Reminder]:
+    async def orphans(
+        self, ctx: SessionContext, *, now: datetime, reason: str = RESTARTED
+    ) -> list[Reminder]:
         """Fail every task whose turn was started and never finished: the process that ran it
         is gone. Run when a lane starts, before its first claim, since one process runs the
         lane. Under the box's lock, so no claim lands mid-sweep, and a canceled one is closed
@@ -644,7 +649,7 @@ class FutureTaskLaneRepo:
                         .values(
                             outcome="failed",
                             finished_at=now,
-                            last_error="The box restarted while it ran.",
+                            last_error=reason,
                         )
                         .returning(ChatReminder)
                     )

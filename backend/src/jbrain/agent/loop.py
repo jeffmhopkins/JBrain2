@@ -157,6 +157,14 @@ OUTSIDE_TEXT_TOOLS: frozenset[str] = frozenset(
         "analyze_video",
         "analyze_stream",
         "watch_video",
+        "external_video",
+        "fetch_image",
+        "save_file",
+        # The desktop browser's pages and the owner's PCs' screens.
+        "desktop",
+        "jcontrol",
+        # A plan's task notes, written from what earlier steps found.
+        "plan",
         # Other chats.
         "search_chats",
         "ask_back",

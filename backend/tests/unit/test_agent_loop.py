@@ -3520,6 +3520,12 @@ def test_outside_seed_marks_a_replayed_outside_result() -> None:
         ("weather", 1, []),
         ("generate_image", 1, []),
         ("gmail_read", 1, ["history"]),
+        ("external_video", 1, ["history"]),
+        ("desktop", 1, ["history"]),
+        ("save_file", 1, ["history"]),
+        ("plan", 1, ["history"]),
+        ("jcontrol", 1, ["history"]),
+        ("fetch_image", 1, ["history"]),
     ],
 )
 def test_outside_seed_looks_back_three_turns_at_outside_text(
