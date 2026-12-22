@@ -129,7 +129,7 @@ class FakeFleet:
         self.tests: list[tuple[str, str, int]] = []
         self.casts: list[tuple[str, str, int, str]] = []
         self.mimes: list[str] = []
-        self.replaces: list[bool] = []
+        self.replaces: list[bool | str] = []
         self.videos: list[tuple[str, int, bool]] = []
 
     def snapshot(self) -> list[dict[str, Any]]:
@@ -162,7 +162,7 @@ class FakeFleet:
         title: str,
         mime: str = "image/png",
         long: bool = False,
-        replace: bool = False,
+        replace: bool | str = False,
     ) -> dict[str, Any]:
         self.replaces.append(replace)
         if key != TV:
@@ -438,6 +438,53 @@ def test_only_the_cast_on_screen_is_ever_quit(monkeypatch: pytest.MonkeyPatch) -
     fourth = fleet.cast(TV, "http://x/4.png", 30, "Four")["cast_id"]
     cc.media_controller.status.content_id = "http://phone/cat.jpg"
     assert fleet.stop(TV, fourth) is False and cc.quits == 1
+
+
+def test_a_cast_can_replace_just_the_one_it_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        tvs.threading,
+        "Thread",
+        lambda **_k: type("T", (), {"start": lambda self: None})(),
+    )
+    fleet, cc = _fleet_with_tv()
+    first = fleet.cast(TV, "http://x/1.png", 30, "One")["cast_id"]
+    with pytest.raises(gate.Refused):
+        fleet.cast(TV, "http://x/2.png", 30, "Two", replace="another cast")
+    fleet.cast(TV, "http://x/2.png", 30, "Two", replace=first)
+    # The first is gone, so naming it again must not take over what replaced it.
+    with pytest.raises(gate.Refused):
+        fleet.cast(TV, "http://x/3.png", 30, "Three", replace=first)
+    assert [t for _, t in cc.played] == ["One", "Two"]
+
+
+def test_the_cast_route_passes_a_named_replace_through() -> None:
+    image = base64.b64encode(frame.png()).decode()
+    fleet = FakeFleet()
+    for replace in ("c9" * 16, True, 1, None):
+        body = json.dumps({"image_b64": image, "replace": replace}).encode()
+        assert _route("POST", f"/tvs/{TV}/cast", body=body, fleet=fleet)[0] == 202
+    assert fleet.replaces == ["c9" * 16, True, False, False]
+
+
+def test_a_cast_stopped_before_it_loaded_is_quit_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        tvs.threading,
+        "Thread",
+        lambda **_k: type("T", (), {"start": lambda self: None})(),
+    )
+    fleet, cc = _fleet_with_tv()
+    cast_id = fleet.cast(TV, "http://x/1.png", 30, "One")["cast_id"]
+    # The receiver is up but has not reported our picture yet.
+    cc.media_controller.status.content_id = None
+    # Not once somebody else's media has been seen there.
+    fleet._tvs[TV].foreign = True
+    assert fleet.stop(TV, cast_id) is False and cc.quits == 0
+    fleet._tvs[TV].foreign = False
+    assert fleet.stop(TV, cast_id) is True and cc.quits == 1
 
 
 def test_only_an_authorised_notice_may_send_a_frame_sized_body() -> None:
@@ -995,3 +1042,20 @@ def test_a_receiver_somebody_else_loaded_is_never_ours_to_empty(
     fleet._get(TV).cc.status.app_id = None
     fleet.cast(TV, "http://x/2.png", 30, "Two")
     assert cc.tv.foreign is False
+
+
+def test_stopping_a_cast_drops_its_frame() -> None:
+    fleet, frames = FakeFleet(), server.Frames()
+    body = json.dumps(
+        {"image_b64": base64.b64encode(frame.png()).decode(), "seconds": 300}
+    ).encode()
+    path = f"/tvs/{TV}/cast"
+    assert _route("POST", path, body=body, fleet=fleet, frames=frames)[0] == 202
+    shown = "/frame/" + fleet.casts[0][1].rsplit("/", 1)[1]
+    assert _route("GET", shown, auth="", frames=frames)[0] == 200
+    # Another cast's stop leaves it; its own drops it.
+    stop = f"/tvs/{TV}/stop"
+    _route("POST", stop, body=b'{"cast_id": "c2"}', fleet=fleet, frames=frames)
+    assert _route("GET", shown, auth="", frames=frames)[0] == 200
+    _route("POST", stop, body=b'{"cast_id": "c1"}', fleet=fleet, frames=frames)
+    assert _route("GET", shown, auth="", frames=frames)[0] == 404

@@ -358,6 +358,7 @@ from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.owner_tunnel.devices import SqlOwnerDeviceRepo
 from jbrain.owner_tunnel.enrollment import EnrollmentWindow
 from jbrain.owner_tunnel.guard import OwnerDeviceGuard
+from jbrain.owner_tunnel.pairing_tv import PairingTv
 from jbrain.push import SqlFcmTokenRepo
 from jbrain.pysandbox import PySandboxClient
 from jbrain.queue import SYSTEM_CTX, PgJobQueue
@@ -1837,6 +1838,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.panel_notices = NoticeService(
             maker, app.state.blob_store, tts_url=settings.brain_tts_url, voice=_notice_voice
         )
+        app.state.pairing_tv = PairingTv(Sidecar(app.state.internal_secrets, settings.cast_url))
         app.state.cast_notices = CastService(
             maker,
             app.state.blob_store,

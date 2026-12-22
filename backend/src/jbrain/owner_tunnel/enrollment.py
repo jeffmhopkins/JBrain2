@@ -1,9 +1,9 @@
-"""Enrolling a phone by QR code on the box's own screen (docs/plans/OWNER_TUNNEL_PLAN.md §3.5).
+"""Enrolling a phone by QR code (docs/plans/OWNER_TUNNEL_PLAN.md §3.5, ANDROID_APP_PLAN.md).
 
-Arming opens a two-minute window and reveals nothing, so it can be pressed from anywhere. The
-window's single-use code reaches a phone only as a QR on the box's monitor: the wall fetches
-it over the internal network and shows it on a loopback-only port. Standing at the box is the
-proof.
+The owner opens a five-minute window from Settings → Devices and its single-use code is shown
+as a QR on a TV or in the PWA; the box's own monitor shows it too. So the code is not a secret
+and proves nothing about who scanned it: enrolling still takes the home network, and the phone
+gets in only once the owner confirms it with the owner key or from a paired phone.
 
 The code lives only in this process's memory, never on disk or in the database, so nothing
 `/sql` or a backup can read derives it, and a restart simply closes the window. The api runs
@@ -26,15 +26,16 @@ from datetime import UTC, datetime, timedelta
 
 from jbrain.owner_tunnel.words import WORDS
 
-WINDOW = timedelta(minutes=2)
+WINDOW = timedelta(minutes=5)
 #: The QR's format version; the app refuses one it does not know.
 FORMAT = 1
-#: Words a fingerprint is read out in: 40 bits, plenty against a phone swapped in by someone
-#: who also has to win the race for a code that lives two minutes.
-FINGERPRINT_WORDS = 5
+#: Words a fingerprint is read out in: 48 bits, and each try at matching another
+#: phone's costs an enrollment (`fingerprint`).
+FINGERPRINT_WORDS = 6
 
 _APP_TO_BOX = b"jbrain-enroll app->box\0"
 _BOX_TO_APP = b"jbrain-enroll box->app\0"
+_WORDS = b"jbrain-enroll words\0"
 _B64URL = re.compile(r"[A-Za-z0-9_-]*")
 
 
@@ -56,9 +57,12 @@ def b64url_decode(text: str) -> bytes:
     return base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
 
 
-def fingerprint(key_hash: str) -> tuple[str, ...]:
-    """A device key as words, for the owner to compare on the box's screen and the phone."""
-    return tuple(WORDS[b] for b in bytes.fromhex(key_hash)[:FINGERPRINT_WORDS])
+def fingerprint(key_hash: str, device_id: str) -> tuple[str, ...]:
+    """A phone's key as words, for the owner to compare with what the phone shows. The box's
+    random id for it is mixed in, and the phone knows that only once enrolled: so a key's words
+    cannot be known, or ground to match another phone's, before its enrollment is spent."""
+    digest = hashlib.sha256(_WORDS + bytes.fromhex(key_hash) + device_id.encode()).digest()
+    return tuple(WORDS[b] for b in digest[:FINGERPRINT_WORDS])
 
 
 def app_mac(code: bytes, csr_pem: bytes) -> bytes:
@@ -133,6 +137,12 @@ class EnrollmentWindow:
     def close(self) -> None:
         self._window = None
 
+    def withdraw(self, code: bytes) -> None:
+        """End the window that showed `code`, unless it was scanned or replaced meanwhile."""
+        window = self._live()
+        if window is not None and window.code == code and not window.claimed:
+            self._window = None
+
     def snapshot(self) -> Snapshot:
         window = self._live()
         if window is None:
@@ -177,6 +187,13 @@ class EnrollmentWindow:
             # A phone that enrolled in the window's last seconds still gets a full window
             # for the owner to compare the words and reject a mismatch.
             claim.window.expires_at = max(claim.window.expires_at, self._now() + WINDOW)
+
+    def settle(self, device_id: str) -> None:
+        """The owner has let this phone in or turned it away, so its words are done with and
+        the next phone need not wait out the window."""
+        window = self._live()
+        if window is not None and window.enrolled and window.enrolled.device_id == device_id:
+            self._window = None
 
     def abandon(self, claim: "Claim") -> None:
         """The claimed enrollment failed: close its window so the screen asks for a new one

@@ -181,11 +181,11 @@ ending TLS in the api would mean in-process TLS, re-dispatch and static serving 
 
 ### 3.5 Enrollment by QR code on the box's own screen
 
-There is no laptop or browser path (owner decision): the box's own monitor, already driven by
-the wall kiosk (`deploy/wall/`), is the only place a QR is ever shown.
+As first built, the box's own monitor, driven by the wall kiosk (`deploy/wall/`), was the only
+place a QR was shown. Since 2026-12-22 it is also shown on a TV or in the PWA (below).
 
-1. The owner taps **Add a phone** (Settings → Devices in the PWA or app). That only *arms*
-   enrollment for ~2 minutes and reveals nothing, so it can be pressed from anywhere. Nothing
+1. The owner taps **Show the code** (Settings → Devices in the PWA or app), which *arms*
+   enrollment for five minutes. Nothing
    at the box arms it (owner decision, 2026-10-18): the box's loopback screen is also reachable
    from the host-network containers (cast, minecraft), so arming stays behind the owner's
    session, and the box's keys only close the window or reject a phone.
@@ -207,10 +207,15 @@ the wall kiosk (`deploy/wall/`), is the only place a QR is ever shown.
    screen asks for a new one. The route is rate limited per client address.
 4. The monitor and the app both show the new device's fingerprint as a short word string; the
    owner checks they match. A mismatch revokes the device on the spot. The app derives its
-   words from its own key, never from the reply. The words stay up for a full window after the
+   words from its own key and its device id, which the MAC covers, never from words in the reply. The words stay up for a full window after the
    phone enrolls, and an owner session cannot re-arm over them, so a stolen one cannot wipe
    them before they are compared, and the box refuses to close them either (only R, which
    rejects the phone, or the window lapsing clears them).
+
+**The window is opened from Settings → Devices** (`POST /api/owner-devices/enroll/show`, owner,
+2026-12-22): five minutes, the QR on a chosen TV (`owner_tunnel/pairing_tv.py`) or in the PWA, and
+on the monitor as before. The words are six, and a phone not confirmed within 15 minutes never
+gets in. Why the code need not be secret: `ANDROID_APP_PLAN.md` item 2.
 
 **A new phone works only once the owner confirms it** (A5a): the device row starts pending
 (`confirmed_at` null), the device guard refuses it with "waiting for the owner to confirm this
@@ -231,7 +236,7 @@ The `wall-enroll` token lives alone in the `enroll_secrets` volume, which only t
 wall mount: the `internal_secrets` tokens are also readable by the cast sidecar and mosquitto,
 and the screen hands out the code.
 
-Physical presence at the box is the proof. The enrollment secret is never derived from stored
+The proof is the owner's confirm, not the code. The enrollment secret is never derived from stored
 data (an early draft keyed it on `hash_key(owner_key)`, which debug `/sql` can read), and the
 owner key is never typed into the app.
 

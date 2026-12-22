@@ -8,7 +8,7 @@ import datetime as dt
 import hashlib
 import hmac
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -17,16 +17,19 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from jbrain.api import client_ip
 from jbrain.api import endpoint as endpoint_api
 from jbrain.auth import service as auth_service
+from jbrain.cast.sidecar import Sidecar
 from jbrain.config import Settings
 from jbrain.db.session import SessionContext
 from jbrain.main import create_app
-from jbrain.owner_tunnel import enrollment, keys
+from jbrain.owner_tunnel import enrollment, keys, pairing_tv
 from jbrain.owner_tunnel.enrollment import Claim, Enrolled, EnrollmentWindow
+from jbrain.owner_tunnel.pairing_tv import PairingTv
 from jbrain.owner_tunnel.words import WORDS
 from jbrain.settings_store import OWNER_ENROLL_SUBNET_KEY
 from jbrain.storage import FsOwnerKeyFiles
@@ -162,14 +165,14 @@ def test_a_failed_enrollment_closes_only_its_own_window() -> None:
     assert window.snapshot().state == "idle"
 
 
-def test_fingerprint_reads_the_key_hash_in_words() -> None:
-    assert enrollment.fingerprint("00ff01" + "0" * 58) == (
-        WORDS[0],
-        WORDS[255],
-        WORDS[1],
-        WORDS[0],
-        WORDS[0],
-    )
+def test_fingerprint_is_the_key_and_the_boxs_id_in_words() -> None:
+    key = "00ff01" + "0" * 58
+    # Fixed so the app's own copy of this can be checked against it.
+    digest = hashlib.sha256(b"jbrain-enroll words\0" + bytes.fromhex(key) + b"dev-0").digest()
+    words = enrollment.fingerprint(key, "dev-0")
+    assert words == tuple(WORDS[b] for b in digest[:6])
+    # The same key enrolled again reads differently, so matching words can't be prepared.
+    assert enrollment.fingerprint(key, "dev-1") != words
     assert len(WORDS) == len(set(WORDS)) == 256
 
 
@@ -323,6 +326,43 @@ class _Secrets:
         return self.token if name == self.name else None
 
 
+TV = "0f4e6b0a-6c1e-4b0a-9a5e-3f1a2b3c4d5e"
+OTHER_TV = "1f4e6b0a-6c1e-4b0a-9a5e-3f1a2b3c4d5e"
+
+
+class _Sidecar(Sidecar):
+    """The cast sidecar: records what it was sent, and can refuse or act mid-cast."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.refuse: HTTPException | None = None
+        self.during: Callable[[], None] = lambda: None
+        self.not_yet = 0
+
+    async def call(
+        self,
+        method: str,
+        path: str,
+        *,
+        json: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+        content: bytes | None = None,
+        timeout_s: float = 0,
+    ) -> dict[str, Any]:
+        self.calls.append((path, json or {}))
+        if self.refuse is not None:
+            raise self.refuse
+        self.during()
+        if path.endswith("/stop") and self.not_yet:
+            self.not_yet -= 1
+            return {"stopped": False}
+        return {"cast_id": f"c{len(self.calls)}", "stopped": True}
+
+    @property
+    def paths(self) -> list[str]:
+        return [path for path, _ in self.calls]
+
+
 class _Box:
     def __init__(
         self,
@@ -331,8 +371,10 @@ class _Box:
         phones: FakeOwnerDeviceRepo,
         store: _Store,
         app: Any,
+        tv: "_Sidecar",
     ) -> None:
         self.client, self.repo, self.phones, self.store, self.app = client, repo, phones, store, app
+        self.tv = tv
 
     @property
     def window(self) -> EnrollmentWindow:
@@ -344,6 +386,16 @@ class _Box:
             return await auth_service.login(self.repo, key, "t")
 
         return {"cookie": f"{_COOKIE}={asyncio.run(go())}"}
+
+    def show(self, tv_id: str | None = None) -> Any:
+        return self.client.post(
+            "/api/owner-devices/enroll/show", json={"tv_id": tv_id}, headers=self.owner()
+        )
+
+    def settled(self) -> None:
+        """Let the take-downs under way finish."""
+        assert self.client.portal is not None
+        self.client.portal.call(self.app.state.pairing_tv.settled)
 
     def wall(self) -> dict[str, str]:
         return {"authorization": f"Bearer {WALL_TOKEN.decode()}"}
@@ -399,11 +451,14 @@ def box(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Box]:
         # The pet routes' token is a different one, and opens nothing here.
         app.state.internal_secrets = _Secrets("wall", b"pet-token")
         app.state.enroll_secrets = _Secrets("wall-enroll", WALL_TOKEN)
-        yield _Box(c, repo, phones, store, app)
+        monkeypatch.setattr(pairing_tv, "CLEAR_AGAIN_S", 0.0)
+        tv = _Sidecar()
+        app.state.pairing_tv = PairingTv(tv)
+        yield _Box(c, repo, phones, store, app, tv)
 
 
 def _armed(box: _Box) -> bytes:
-    assert box.client.post("/api/owner-devices/enroll/arm", headers=box.owner()).status_code == 200
+    box.window.arm()
     code = box.window.snapshot().code
     assert code is not None
     return code
@@ -429,7 +484,7 @@ def test_a_phone_enrolls_with_the_qr_code_and_can_check_the_reply(box: _Box) -> 
     key_hash = keys.public_key_sha256(key.public_key())
     (device,) = box.phones.devices
     assert (device.id, device.label, device.key_hash) == (body["device_id"], "Pixel", key_hash)
-    assert body["words"] == list(enrollment.fingerprint(key_hash))
+    assert body["words"] == list(enrollment.fingerprint(key_hash, body["device_id"]))
     # The box's screen now shows the same words for the owner to compare.
     screen = box.client.get("/internal/owner-enroll", headers=box.wall()).json()
     assert (screen["state"], screen["words"], screen["qr_svg"]) == ("enrolled", body["words"], None)
@@ -528,8 +583,9 @@ def test_without_keys_the_box_says_so(box: _Box, tmp_path: Path) -> None:
     assert box.window.snapshot().state == "idle"
 
 
-def test_arming_is_owner_only(box: _Box) -> None:
-    assert box.client.post("/api/owner-devices/enroll/arm").status_code == 401
+def test_showing_a_code_is_owner_only(box: _Box) -> None:
+    assert box.client.post("/api/owner-devices/enroll/show", json={}).status_code == 401
+    assert box.client.post("/api/owner-devices/enroll/stop").status_code == 401
     assert box.window.snapshot().state == "idle"
 
 
@@ -539,7 +595,7 @@ def test_a_session_cannot_arm_over_an_enrollment_in_flight(box: _Box) -> None:
     _armed(box)
     claim = box.window.claim(lambda _c: True)
     assert claim is not None
-    resp = box.client.post("/api/owner-devices/enroll/arm", headers=box.owner())
+    resp = box.show()
     assert resp.status_code == 409
     box.window.record(claim, Enrolled("dev-0", ("words",)))
     assert box.window.snapshot().state == "enrolled"
@@ -560,7 +616,7 @@ def test_an_unexpected_failure_closes_the_window(
 
 def test_words_waiting_to_be_compared_cannot_be_cleared(box: _Box) -> None:
     assert box.enroll(_csr()[0], _armed(box)).status_code == 200
-    resp = box.client.post("/api/owner-devices/enroll/arm", headers=box.owner())
+    resp = box.show()
     assert resp.status_code == 409
     assert box.window.snapshot().state == "enrolled"
     # Nor at the box: whatever shares its loopback could otherwise hide a phone it enrolled.
@@ -574,6 +630,197 @@ def test_enrollment_is_rate_limited_per_address(box: _Box) -> None:
     assert box.enroll(b"x", b"k" * 32).status_code == 429
     other = {**_LAN, "x-real-ip": "192.168.1.51"}
     assert box.enroll(b"x", b"k" * 32, other).status_code == 422
+
+
+# --- showing the code from Settings ----------------------------------------------------------
+
+
+def test_the_code_comes_back_as_a_qr_when_no_tv_is_picked(box: _Box) -> None:
+    resp = box.show()
+    assert resp.status_code == 200
+    assert resp.json()["qr_svg"].startswith("<svg")
+    assert resp.headers["cache-control"] == "no-store"
+    left = dt.datetime.fromisoformat(resp.json()["expires_at"]) - dt.datetime.now(dt.UTC)
+    assert dt.timedelta(minutes=4, seconds=50) < left <= dt.timedelta(minutes=5)
+    assert box.tv.calls == []
+
+
+def test_a_picked_tv_shows_the_code_and_the_pwa_does_not_get_it(box: _Box) -> None:
+    resp = box.show(TV)
+    assert resp.status_code == 200 and resp.json()["qr_svg"] is None
+    ((path, sent),) = box.tv.calls
+    assert path == f"/tvs/{TV}/cast" and sent["seconds"] == 300
+    assert base64.b64decode(sent["image_b64"]).startswith(b"\x89PNG")
+    assert box.window.snapshot().state == "armed"
+
+
+def test_a_scan_takes_the_code_off_the_tv(box: _Box) -> None:
+    box.show(TV)
+    code = box.window.snapshot().code
+    assert code is not None
+    assert box.enroll(_csr()[0], code).status_code == 200
+    box.settled()
+    assert box.tv.calls[-1] == (f"/tvs/{TV}/stop", {"cast_id": "c1"})
+
+
+def test_an_enrollment_that_fails_still_clears_the_tv(box: _Box, tmp_path: Path) -> None:
+    box.show(TV)
+    code = box.window.snapshot().code
+    assert code is not None
+    box.app.state.settings.owner_keys_dir = str(tmp_path / "none")
+    assert box.enroll(_csr()[0], code).status_code == 503
+    box.settled()
+    assert box.tv.paths[-1] == f"/tvs/{TV}/stop"
+
+
+def _stop(box: _Box) -> None:
+    resp = box.client.post("/api/owner-devices/enroll/stop", headers=box.owner())
+    assert resp.status_code == 204
+    box.settled()
+
+
+def test_stop_ends_the_code_and_clears_the_tv(box: _Box) -> None:
+    box.show(TV)
+    _stop(box)
+    assert box.window.snapshot().state == "idle"
+    assert box.tv.paths == [f"/tvs/{TV}/cast", f"/tvs/{TV}/stop"]
+    # Nothing is up any more, so a second stop asks the TV for nothing.
+    _stop(box)
+    assert len(box.tv.calls) == 2
+
+
+def test_a_tv_still_waking_is_asked_again_to_clear(box: _Box) -> None:
+    box.show(TV)
+    box.tv.not_yet = 2
+    _stop(box)
+    assert box.tv.paths == [f"/tvs/{TV}/cast", *[f"/tvs/{TV}/stop"] * 3]
+
+
+def test_stop_keeps_the_words_of_a_phone_just_added(box: _Box) -> None:
+    assert box.enroll(_csr()[0], _armed(box)).status_code == 200
+    resp = box.client.post("/api/owner-devices/enroll/stop", headers=box.owner())
+    assert resp.status_code == 204
+    assert box.window.snapshot().state == "enrolled"
+
+
+def test_closing_at_the_box_clears_the_tv_too(box: _Box) -> None:
+    box.show(TV)
+    assert box.client.post("/internal/owner-enroll/close", headers=box.wall()).status_code == 204
+    box.settled()
+    assert box.tv.paths[-1] == f"/tvs/{TV}/stop"
+
+
+@pytest.mark.parametrize(
+    ("refusal", "words"),
+    [
+        (HTTPException(409, {"why": "Netflix · playing"}), "in use: Netflix · playing"),
+        (HTTPException(404, {"error": "no TV"}), "can't see that TV"),
+        (HTTPException(503, "unreachable"), "couldn't reach that TV"),
+    ],
+)
+def test_a_tv_that_refuses_leaves_no_code_open(
+    box: _Box, refusal: HTTPException, words: str
+) -> None:
+    box.tv.refuse = refusal
+    resp = box.show(TV)
+    assert resp.status_code == 409 and words in resp.json()["detail"]
+    assert box.window.snapshot().state == "idle"
+
+
+def test_a_take_down_asked_for_while_the_tv_wakes_runs_once_it_is_up(box: _Box) -> None:
+    def stopped() -> None:
+        if box.tv.paths[-1].endswith("/cast"):
+            box.app.state.pairing_tv.take_down_soon()
+
+    box.tv.during = stopped
+    assert box.show(TV).status_code == 200
+    box.settled()
+    assert box.tv.paths == [f"/tvs/{TV}/cast", f"/tvs/{TV}/stop"]
+
+
+def test_a_failed_cast_never_ends_a_newer_code(box: _Box) -> None:
+    def newer() -> None:
+        box.window.arm()
+        raise HTTPException(503, "timed out")
+
+    box.tv.during = newer
+    assert box.show(TV).status_code == 409
+    assert box.window.snapshot().state == "armed"
+
+
+def test_a_code_stopped_before_its_turn_is_never_cast(
+    box: _Box, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def draw(payload: str) -> bytes:
+        box.window.close()
+        return b"png"
+
+    monkeypatch.setattr(pairing_tv.frame, "pairing", draw)
+    resp = box.show(TV)
+    assert resp.status_code == 409 and "stopped or used" in resp.json()["detail"]
+    assert box.tv.calls == []
+
+
+def test_moving_the_code_clears_the_tv_it_was_on(box: _Box) -> None:
+    box.show(TV)
+    box.show(OTHER_TV)
+    box.settled()
+    assert sorted(box.tv.paths) == sorted(
+        [f"/tvs/{TV}/cast", f"/tvs/{TV}/stop", f"/tvs/{OTHER_TV}/cast"]
+    )
+    box.show()
+    box.settled()
+    assert box.tv.paths[-1] == f"/tvs/{OTHER_TV}/stop"
+
+
+def test_only_our_own_code_is_replaced(box: _Box) -> None:
+    # `replace` would let the first one take over a video the box is casting there.
+    box.show(TV)
+    box.show(TV)
+    assert [sent["replace"] for _, sent in box.tv.calls] == [False, "c1"]
+
+
+def test_a_tv_that_cannot_be_cleared_is_not_an_error(box: _Box) -> None:
+    box.show(TV)
+    box.tv.refuse = HTTPException(503, "gone")
+    _stop(box)
+    assert len(box.tv.calls) == 1 + pairing_tv.CLEAR_TRIES
+
+
+def test_no_code_is_shown_when_there_is_no_qr_to_make(
+    box: _Box, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(endpoint_api, "_lan_ca", lambda: "")
+    resp = box.show()
+    assert resp.status_code == 503 and "no LAN site" in resp.json()["detail"]
+    assert box.window.snapshot().state == "idle"
+
+
+@pytest.mark.parametrize("tv_id", ["../stop", "", "x" * 36])
+def test_a_tv_id_is_only_ever_an_id(box: _Box, tv_id: str) -> None:
+    assert box.show(tv_id).status_code == 422
+    assert box.tv.calls == []
+
+
+@pytest.mark.parametrize("done", ["confirm", "revoke"])
+def test_settling_a_phone_frees_the_window_for_the_next(box: _Box, done: str) -> None:
+    device = box.enroll(_csr()[0], _armed(box)).json()["device_id"]
+    # Another phone's row says nothing about this window.
+    box.window.settle("dev-other")
+    assert box.show().status_code == 409
+
+    async def key() -> tuple[str, str]:
+        raw = await auth_service.rotate_owner_key(box.repo)
+        return raw, await auth_service.login(box.repo, raw, "t")
+
+    raw, token = asyncio.run(key())
+    resp = box.client.post(
+        f"/api/owner-devices/{device}/{done}",
+        json={"owner_key": raw},
+        headers={"cookie": f"{_COOKIE}={token}"},
+    )
+    assert resp.status_code == 204
+    assert box.show().status_code == 200
 
 
 # --- the box's screen ------------------------------------------------------------------------

@@ -264,11 +264,12 @@ class Fleet:
         title: str,
         mime: str = "image/png",
         long: bool = False,
-        replace: bool = False,
+        replace: bool | str = False,
     ) -> dict[str, Any]:
         """A notice: the same gate, cast and quit as a test, under the notice's title.
         `long` is a clip, which may run as long as it plays (K3). `replace` lets it take the
-        place of the box's own cast still on the screen, and nothing else. `cast_id` names
+        place of the box's own cast still on the screen (or, given a cast id, only of that
+        one), and nothing else. `cast_id` names
         it for `stop`."""
         clamp = gate.clamp_media_seconds if long else gate.clamp_notice_seconds
         seconds = clamp(seconds)
@@ -306,8 +307,19 @@ class Fleet:
         return {"id": key, **out}
 
     def stop(self, key: str, cast_id: str) -> bool:
-        """Take a cast down now, if it is still the one on the screen."""
-        return self._quit_if_ours(self._get(key), cast_id, "stop")
+        """Take a cast down now, if it is still the one on the screen, or if the receiver
+        it opened is up and still empty (stopped before the TV had loaded it)."""
+        tv = self._get(key)
+        if self._quit_if_ours(tv, cast_id, "stop"):
+            return True
+        with tv.lock:
+            # Stricter than the timer's own check: any content at all may be a photo
+            # somebody has just cast from their phone.
+            loaded = tv.cc.media_controller.status.content_id
+            if loaded or not self._empty_receiver(tv, cast_id):
+                return False
+            self._quit(tv, "stop")
+            return True
 
     def _play(
         self,
@@ -317,7 +329,7 @@ class Fleet:
         start: Callable[[], None],
         content: str,
         app_id: str,
-        replace: bool = False,
+        replace: bool | str = False,
     ) -> dict[str, Any]:
         with tv.lock:
             return self._play_locked(
@@ -332,12 +344,13 @@ class Fleet:
         start: Callable[[], None],
         content: str,
         app_id: str,
-        replace: bool,
+        replace: bool | str,
     ) -> dict[str, Any]:
         before = reading(tv)
         state, why = gate.verdict(before)
         casting = tv.casting
-        ours = replace and casting is not None and self._ours_on_screen(tv)
+        named = casting is not None and replace in (True, casting[0])
+        ours = named and self._ours_on_screen(tv)
         replaced = casting[0] if ours and casting is not None else None
         if replaced is not None:
             # Our own cast reads as busy (finding 6); an update may take its place, and the
