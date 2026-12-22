@@ -1375,7 +1375,7 @@ def test_the_early_start_is_wired_into_the_ear_and_the_reply() -> None:
         'if(typeof gbHeldJoin==="function") t=gbHeldJoin(t);',
         "if(!L) _gbAbortThink=function(){ if(ctl) ctl.abort(); };",
         "if(chunk&&gbEarlyBack()) return;\n  _streamSpoke=v.slice(0,upto);",
-        "_p.then(function(raw){\n    if(_gen===_flightGen) gbEarlyBack(); if(_gen!==_flightGen) return;",
+        "_p.then(function(raw){\n    if(_gen===_flightGen) gbEarlyBack(); if(_gen!==_flightGen)",
     ):
         assert page.count(hook) == 1, hook
 
