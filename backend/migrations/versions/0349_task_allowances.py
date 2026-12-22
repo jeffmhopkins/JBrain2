@@ -5,15 +5,15 @@ One JSONB document rather than a column per allowance, so the next allowance is 
 migration. The empty document is "nothing allowed, every tool offered": exactly how every
 existing task already runs.
 
-Revision ID: 0348
-Revises: 0347
+Revision ID: 0349
+Revises: 0348
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0348"
-down_revision = "0347"
+revision = "0349"
+down_revision = "0348"
 branch_labels = None
 depends_on = None
 
