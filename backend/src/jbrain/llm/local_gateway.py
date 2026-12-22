@@ -49,6 +49,7 @@ from jbrain import box_events, host_metrics
 from jbrain.llm import engine as engines
 from jbrain.llm import (
     gpu_guard,
+    gufo_cache,
     llama_swap_config,
     local_catalog,
     local_weights,
@@ -555,6 +556,8 @@ class LocalGatewayClient:
         used to do against a 10 s graceful stop. Widened rather than made unbounded, because a
         genuinely wedged llama-swap must still surface as an error rather than hang a
         request."""
+        # Its cut stream would otherwise be the only sign to it that the model went.
+        gufo_cache.stop_reread()
         try:
             async with httpx.AsyncClient(
                 timeout=max(self._timeout, 30.0), transport=self._transport

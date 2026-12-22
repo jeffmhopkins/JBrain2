@@ -4,6 +4,8 @@ primed prefixes, and in its sessions the owner's chats ahead of automated work (
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 from collections.abc import Iterator
 from typing import Any
@@ -13,6 +15,8 @@ import pytest
 
 from jbrain import model_calls
 from jbrain.llm import LlmRouter, UserMessage, gufo_cache, local_catalog, openai_compat
+from jbrain.llm.errors import LlmError
+from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.llm.openai_slot_fit import strip_client_overrides
 from tests.unit.streamed import whole_answer
 
@@ -266,3 +270,35 @@ def test_stored_chats_go_behind_the_ones_replied_in_since(monkeypatch: pytest.Mo
     assert list(gufo_cache._replied) == ["chat:older", "chat:newer", "chat:now"]  # noqa: SLF001
     assert gufo_cache.replied_since("now", 0.0)
     assert not gufo_cache.replied_since("newer", 0.0)
+
+
+@pytest.mark.parametrize(("rereading", "asks"), [(True, 1), (False, 3)])
+async def test_a_cut_reread_is_not_asked_again(rereading: bool, asks: int) -> None:
+    """Its engine went, for a render as a rule; the gateway would load it back beside that."""
+    sent: list[int] = []
+
+    def cut(_req: httpx.Request) -> httpx.Response:
+        sent.append(1)
+        return httpx.Response(200, text="", headers={"content-type": "text/event-stream"})
+
+    client = openai_compat.OpenAiCompatClient(
+        "http://local-llm:8080/v1", "", provider="local", transport=httpx.MockTransport(cut)
+    )
+    router = LlmRouter({"local": client}, {"agent.turn": ("local", GUFO)})
+    with gufo_cache.rereading() if rereading else contextlib.nullcontext(), pytest.raises(LlmError):
+        await _turn(router)
+    assert len(sent) == asks
+
+
+async def test_an_unload_stops_a_reread() -> None:
+    task = asyncio.create_task(asyncio.sleep(60))
+    gufo_cache.reread_running(task)
+    gateway = LocalGatewayClient(
+        "http://local-llm:8080", transport=httpx.MockTransport(lambda _r: httpx.Response(200))
+    )
+    try:
+        await gateway.unload(GUFO)
+        await asyncio.wait({task}, timeout=1)
+    finally:
+        gufo_cache.reread_running(None)
+    assert task.cancelled()

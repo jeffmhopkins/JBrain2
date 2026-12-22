@@ -5,7 +5,7 @@ An update restarts the engine, which drops every chat it held: the owner's next 
 token chat then waited 4 min 17 s while Gufo read it from the persona's prefix on (2026-12-21).
 The prompt built here is the chat's last request: its history as its next turn replays it, up to
 but not including the last reply. Gufo checkpoints a prompt at its end, before the reply, and the
-next turn's prompt carries on from exactly there; a stand-in message after the history would put
+next turn's prompt carries on from there; a stand-in message after the history would put
 that checkpoint past text the next turn never sends.
 """
 
@@ -93,6 +93,7 @@ class ChatRereads:
                         # A sub-agent's chat is its parent's work, and a debug chat the token
                         # holder's.
                         AgentSession.parent_session_id.is_(None),
+                        AgentSession.status != "archived",
                         AgentSession.origin.is_distinct_from("debug"),
                         *_OWNER_TURN,
                     )

@@ -50,6 +50,8 @@ _priming: ContextVar[bool] = ContextVar("jbrain_llm_gufo_priming", default=False
 _rereading: ContextVar[bool] = ContextVar("jbrain_llm_gufo_rereading", default=False)
 # The keeper's re-read of a chat in flight, for the owner's next request to cancel.
 _reread_task: asyncio.Task[Any] | None = None
+# When the owner last sent anything, on whichever model (monotonic).
+_waiting_at = float("-inf")
 # served model -> monotonic time of the latest request the owner is waiting on.
 _owner_at: dict[str, float] = {}
 # Chats the owner has replied in, the latest reply last, each with its prompt's size at its last
@@ -200,9 +202,20 @@ def reread_running(task: asyncio.Task[Any] | None) -> None:
     _reread_task = task
 
 
+def is_rereading() -> bool:
+    return _rereading.get()
+
+
 def owner_waiting() -> None:
     """The owner has just sent something: stop a re-read in flight, so it gives up the GPU, and the
     session it holds, before the owner's own request reaches the engine."""
+    global _waiting_at
+    _waiting_at = time.monotonic()
+    stop_reread()
+
+
+def stop_reread() -> None:
+    """End a re-read in flight, for the owner or for whatever is about to take the model down."""
     if _reread_task is not None:
         _reread_task.cancel()
 
@@ -229,6 +242,11 @@ def owner_quiet_s(served_model: str) -> float:
     to read a chat from, and `/slots` reads idle between a chat's tool rounds."""
     at = _owner_at.get(served_model)
     return float("inf") if at is None else time.monotonic() - at
+
+
+def owner_idle_s(served_model: str) -> float:
+    """`owner_quiet_s`, counting a message whose turn has not reached the engine yet."""
+    return min(owner_quiet_s(served_model), time.monotonic() - _waiting_at)
 
 
 def apply(payload: dict[str, Any], *, keep_ram: bool = False) -> None:

@@ -24,6 +24,7 @@ from jbrain.llm.router import LlmRouter
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import LlmTool, LlmTurn, LlmUsage, UserMessage
 from jbrain.llm.warm_keeper import WarmKeeper
+from jbrain.settings_store import RENDER_HOLD_NAME
 
 _DEFAULT = object()  # "argument not given", distinct from an explicit None
 
@@ -1329,6 +1330,7 @@ class _Chats:
 def fresh_gufo_cache(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("_replied", "_replied_at", "_owner_at"):
         monkeypatch.setattr(gufo_cache, name, {})
+    monkeypatch.setattr(gufo_cache, "_waiting_at", float("-inf"))
 
 
 def _reread(router: _FakeRouter) -> list[str]:
@@ -1359,6 +1361,7 @@ async def test_gufo_rereads_the_owners_chats_after_a_restart_the_latest_first(
     for _ in range(3):
         assert await keeper.reconcile_once() is True
     assert _reread(router) == ["last", "small"]
+    assert router.efforts.count("high") == 2  # the chat's own, not the task's
     assert source.loads == 1
     # The engine lost its cache again: so is everything it had read.
     keeper.note_prefix_lost(local_catalog.GUFO_QWEN4_ID)
@@ -1383,8 +1386,37 @@ async def test_no_chat_is_read_again_while_the_owner_is_chatting(fresh_gufo_cach
         assert await keeper.reconcile_once() is True
     assert _reread(router) == []
     gufo_cache._owner_at[served] -= warm_keeper.REREAD_QUIET_S  # noqa: SLF001
+    gufo_cache._waiting_at -= warm_keeper.REREAD_QUIET_S  # noqa: SLF001
     assert await keeper.reconcile_once() is True
     assert _reread(router) == ["a"]
+
+
+@pytest.mark.parametrize("arrives", ["message", "render"])
+async def test_nothing_is_read_when_the_box_is_wanted_while_a_prompt_is_built(
+    fresh_gufo_cache: None, arrives: str
+) -> None:
+    """Building a long chat's prompt takes seconds, and until it is sent there is nothing for the
+    owner's message, or a render, to stop."""
+    keeper, router, source = _rereading_keeper(RecentChat("a", "", 10))
+    held: set[str] = set()
+
+    async def hold_loader() -> Collection[str]:
+        return held
+
+    keeper._hold_loader = hold_loader
+    build = source.prompt
+
+    async def slow(chat_id: str, served: str) -> ChatPrompt | None:
+        if arrives == "message":
+            gufo_cache.owner_waiting()
+        else:
+            held.add(RENDER_HOLD_NAME)
+        return await build(chat_id, served)
+
+    source.prompt = slow  # type: ignore[method-assign]
+    for _ in range(3):
+        assert await keeper.reconcile_once() is True
+    assert _reread(router) == []
 
 
 async def test_a_reread_stops_for_the_owner_and_is_taken_up_again(fresh_gufo_cache: None) -> None:
@@ -1398,6 +1430,9 @@ async def test_a_reread_stops_for_the_owner_and_is_taken_up_again(fresh_gufo_cac
     assert gufo_cache._reread_task is None  # noqa: SLF001
     assert _reread(router) == []
     router.hold = None
+    assert await keeper.reconcile_once() is True
+    assert _reread(router) == []  # the owner is not quiet yet
+    gufo_cache._waiting_at -= warm_keeper.REREAD_QUIET_S  # noqa: SLF001
     assert await keeper.reconcile_once() is True
     assert _reread(router) == ["a"]
 

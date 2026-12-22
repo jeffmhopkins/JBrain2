@@ -4,21 +4,29 @@
 import uuid
 from collections.abc import AsyncIterator
 from datetime import timedelta
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from jbrain.agent.attachments import TurnAttachmentRepo
+from jbrain.agent.chat_replay import history_messages, replayed_history
 from jbrain.agent.chat_reread import RECENT, ChatRereads
 from jbrain.agent.continuation import InChatSteps
 from jbrain.agent.runlog import AgentRunLog
+from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.toolregistry import ToolRegistry
+from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import AssistantMessage, LlmMessage, UserMessage, local_catalog
+from jbrain.storage import FsBlobStore
 from tests.conftest import docker_available
 from tests.integration.test_rls import database_url  # noqa: F401
 
@@ -163,3 +171,52 @@ async def test_a_chat_is_read_as_its_last_owner_turn_was_sent(maker: async_sessi
 
     await ran({**STAMP, "model": "another", "on_request": []})
     assert await rereads.prompt(sid, GUFO) is None
+
+
+async def test_a_replayed_turns_photo_is_named_as_chat_names_it(
+    maker: async_sessionmaker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A turn replayed from its prose carries its photo's name in its words, which a context
+    without the attachment's domain cannot see: every message after it would then diverge."""
+    owner = await _owner(maker)
+    sid = await _chat(maker, owner, "chat")
+    sessions = AgentSessionRepo(maker)
+    transcript = AgentTranscript(maker, TurnAttachmentRepo(maker, sessions))
+    turn = await transcript.record_exchange(
+        owner, session_id=sid, run_id=None, user_text="look", assistant_text="nice", tools=[]
+    )
+    async with scoped_session(maker, owner) as s:
+        await s.execute(
+            text(
+                "INSERT INTO app.turn_attachments (id, session_id, turn_id, domain_code, sha256,"
+                " filename, media_type, size_bytes) VALUES"
+                " (gen_random_uuid(), :sid, :turn, 'general', 'sha', 'barn.jpg', 'image/jpeg', 9)"
+            ),
+            {"sid": sid, "turn": turn},
+        )
+
+    async def no_media(*_a: object, **_k: object) -> dict[int, Any]:
+        return {}
+
+    monkeypatch.setattr(InChatSteps, "_carried", no_media)
+    router = SimpleNamespace(
+        context_window=AsyncMock(return_value=1_048_576),
+        supports_vision=AsyncMock(return_value=True),
+        supports_video=AsyncMock(return_value=False),
+    )
+    steps = InChatSteps(
+        maker=maker,
+        router=cast(Any, router),
+        sessions=sessions,
+        transcript=transcript,
+        blobs=FsBlobStore(tmp_path),
+    )
+    chat = await replayed_history(
+        transcript, sessions, FsBlobStore(tmp_path), owner, sid, exact=True, can_see_images=True
+    )
+    assert chat is not None and "barn.jpg" in chat[0][0].text
+    # As the owner's plain context, and as the narrowed one the keeper and a plan step run under.
+    for ctx in (owner, read_context(owner.principal_id, ())):
+        built = await steps.history(ctx, sid)
+        assert built is not None
+        assert built[0] == history_messages(chat[0])

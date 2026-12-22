@@ -78,10 +78,12 @@ set up the way the owner asked on 2026-12-21 (`llm/gufo_cache.py`):
   last three days, only those whose checkpoints fit the RAM cache together (the latest always), once
   the owner has asked the model nothing for a minute and nothing else runs there. The prompt is the
   chat's replayed history up to its last reply, because Gufo checkpoints a prompt at its end and the
-  next turn goes on from exactly there. The turn's tools and effort come from its run's `call_stamp`,
+  next turn goes on from there. The turn's tools and effort come from its run's `call_stamp`,
   whose `on_request` names the on-request tools it was offered. A message from the owner cancels the
   re-read at once (`gufo_cache.owner_waiting`); Gufo keeps what it had read, and the keeper takes the
-  rest up when the owner is quiet again. A chat due for compaction, or last run on another model, is
+  rest up when the owner is quiet again. An unload or an engine switch stops it too, and it is never
+  asked again after a cut stream, so it cannot load the model back beside a render. The chat read
+  first is the one Gufo would drop first if the estimate of what fits were too generous. A chat due for compaction, or last run on another model, is
   left alone. Nothing goes to disk. Not yet measured on the box.
 - **A disk tier for prefixes only** (`--cache-disk`, 32 GiB, on the `gufo_cache` volume). Every
   request says `cache_persist: false` except the keeper's primes (`gufo_cache.priming()`), so only

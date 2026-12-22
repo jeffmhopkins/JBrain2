@@ -317,6 +317,12 @@ class InChatSteps:
     ) -> tuple[list[history_replay.Entry], bool, int, bool] | None:
         """The chat's exact replay on the default route: its entries, whether this render compacted
         it, the window it was fitted to, and whether the model sees pictures."""
+        info = await self.sessions.get(owner_ctx, sid)
+        if info is None:
+            return None
+        # With the attachments in scope: /chat's replay names an earlier turn's pictures in its
+        # words, so a context that can't see them spells that turn another way.
+        read_ctx = read_context(owner_ctx.principal_id, attachment_scopes(info.domain_scopes))
         window = await self.router.context_window("agent.turn", slot_role=slot_role)
         can_see_images = await self.router.supports_vision("agent.turn")
         can_see_video = can_see_images and await self.router.supports_video("agent.turn")
@@ -328,7 +334,7 @@ class InChatSteps:
             self.transcript,
             self.sessions,
             self.blobs,
-            owner_ctx,
+            read_ctx,
             sid,
             exact=True,
             context_window=window,

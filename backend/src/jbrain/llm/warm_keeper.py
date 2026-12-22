@@ -255,11 +255,7 @@ class WarmKeeper:
         served = await self._router.primary_local_served_model()
         if served is None:
             return True  # local hosting off — nothing to keep warm
-        try:
-            held = set(await self._hold_loader() or ())
-        except Exception:  # noqa: BLE001 — a settings read hiccup must not wedge the keeper
-            held = set()
-        if held and (served not in held or RENDER_HOLD_NAME in held):
+        if await self._held_elsewhere(served):
             return True  # code mode or a render owns the box; never load outside its hold
         try:
             running = await self._gateway.running()
@@ -452,6 +448,13 @@ class WarmKeeper:
         )
         return True
 
+    async def _held_elsewhere(self, served: str) -> bool:
+        try:
+            held = set(await self._hold_loader() or ())
+        except Exception:  # noqa: BLE001 — a settings read hiccup must not wedge the keeper
+            held = set()
+        return bool(held) and (served not in held or RENDER_HOLD_NAME in held)
+
     async def _open_gate(self, served: str) -> None:
         """Run the restore-gate probe when an update has left it awaiting one — before the
         pooled tending below, so a pass lets this same tick restore."""
@@ -510,7 +513,7 @@ class WarmKeeper:
             ):
                 left.pop(0)
                 continue
-            if gufo_cache.owner_quiet_s(served) < REREAD_QUIET_S or await self._engine_busy(served):
+            if gufo_cache.owner_idle_s(served) < REREAD_QUIET_S:
                 return
             try:
                 prompt = await self._chats.prompt(chat.id, served)
@@ -521,6 +524,13 @@ class WarmKeeper:
                 log.info("warm_keeper.chat_reread_skipped", model=served, chat=chat.id)
                 left.pop(0)
                 continue
+            # Both can have changed over the reads before this chat and the build of its prompt.
+            if await self._held_elsewhere(served) or await self._engine_busy(served):
+                return
+            # Last, with nothing awaited between it and the send: once that has begun, a message
+            # from the owner stops it.
+            if gufo_cache.owner_idle_s(served) < REREAD_QUIET_S:
+                return
             if not await self._reread(served, chat, prompt):
                 return
             # A loss reported meanwhile started a new list.
