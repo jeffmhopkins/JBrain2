@@ -1,5 +1,5 @@
 """Gate 1 of messaging another chat: only the owner's own words in this message can open it
-(docs/plans/CROSS_CHAT_MESSAGES_PLAN.md §4)."""
+(docs/archive/CROSS_CHAT_MESSAGES_PLAN.md §4)."""
 
 import pytest
 

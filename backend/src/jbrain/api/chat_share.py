@@ -98,10 +98,11 @@ async def view_chat_share(
 
 def _withheld(turn: TurnOut) -> TurnOut:
     """A question between two chats and the owner's answer to it stay out, as the card says
-    (CROSS_CHAT_MESSAGES_PLAN.md X4): the screen withholding them isn't enough when the JSON
-    still carries them."""
+    (CROSS_CHAT_MESSAGES_PLAN.md X4), and so does a document's version another chat wrote (X5b):
+    the screen withholding them isn't enough when the JSON still carries them."""
     cont = turn.continuation
-    if cont is not None and "relay_question" in cont:
+    edited = cont is not None and "relay_edit" in cont
+    if cont is not None and ("relay_question" in cont or edited):
         cont = None
     elif cont is not None and isinstance(cont.get("relay"), dict) and "answered" in cont["relay"]:
         cont = {**cont, "relay": {k: v for k, v in cont["relay"].items() if k != "answered"}}
@@ -110,6 +111,9 @@ def _withheld(turn: TurnOut) -> TurnOut:
         {**step, "args": {}, "view": {"view": QUESTION_VIEW, "data": {}}}
         if step.get("name") == ASK_BACK
         or (isinstance(step.get("view"), dict) and step["view"].get("view") == QUESTION_VIEW)
+        # A document's version another chat wrote is that chat's words.
+        else {**step, "view": None}
+        if edited
         else step
         for step in turn.tools
     ]

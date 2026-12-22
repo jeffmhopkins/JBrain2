@@ -9775,11 +9775,13 @@ export const api = {
     answer: ChatRelayAnswer,
     words?: string,
     drop: string[] = [],
+    modes: Record<string, "read" | "edit"> = {},
   ): Promise<ChatRelay> {
     const path = `/api/chat-relays/${encodeURIComponent(id)}/answer`;
     const body: Record<string, unknown> = { answer };
     if (words !== undefined) body.words = words;
     if (drop.length > 0) body.drop = drop;
+    if (Object.keys(modes).length > 0) body.modes = modes;
     return (await request(path, jsonInit("POST", body))).json();
   },
 

@@ -11,7 +11,7 @@ raises is recorded as an `error` run, never propagated to the scheduler tick.
 
 import asyncio
 import contextlib
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -104,6 +104,7 @@ class TurnExecutor(Protocol):
         root_tree: bool = False,
         seen_sites: SeenSites | None = None,
         ask_back: AskBackPass | None = None,
+        reveal: Collection[str] = (),
     ) -> ExecutedTurn: ...
 
 
@@ -143,6 +144,7 @@ class LoopTurnExecutor:
         root_tree: bool = False,
         seen_sites: SeenSites | None = None,
         ask_back: AskBackPass | None = None,
+        reveal: Collection[str] = (),
     ) -> ExecutedTurn:
         effort = await self.router.effective_reasoning_effort("agent.turn")
         # The context window the turn runs against — the meter's denominator, resolved exactly
@@ -183,6 +185,7 @@ class LoopTurnExecutor:
         watches = sees and await self.router.watches_video("agent.turn")
         loop.see_tool_videos(takes_video, stills=watches and not takes_video)
         loop.allow_ask_back(ask_back)
+        loop.reveal(reveal)
         # `root_tree` seeds this turn as the ROOT of a sub-agent fan (depth 0), exactly as /chat
         # does — the budget sized off the turn's own per-turn cap. Without it `ctx.tree` is None,
         # and `spawn_subagent` refuses with "only available in an interactive owner turn",

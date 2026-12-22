@@ -553,7 +553,7 @@ export interface ReminderWentOff {
 }
 
 /** The message from another of the owner's chats that started this turn
- * (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md). `sent_by` says how he let it go: read on its card,
+ * (docs/archive/CROSS_CHAT_MESSAGES_PLAN.md). `sent_by` says how he let it go: read on its card,
  * or under his standing OK for that chat, unread. */
 export interface RelayCameIn {
   relay: {
@@ -578,6 +578,17 @@ export interface RelayQuestionCameIn {
   };
 }
 
+/** A new version of this chat's document, which another chat it lent it to (Can edit) wrote
+ * (X5b). */
+export interface RelayEditCameIn {
+  relay_edit: {
+    edit_id: string;
+    from: { id: string; title: string };
+    title: string;
+    note: string;
+  };
+}
+
 /** The reply to a message this chat sent another, which started this turn. */
 export interface RelayReplyCameIn {
   relay_reply: {
@@ -595,7 +606,8 @@ export type TurnMarker =
   | ReminderWentOff
   | RelayCameIn
   | RelayReplyCameIn
-  | RelayQuestionCameIn;
+  | RelayQuestionCameIn
+  | RelayEditCameIn;
 
 export type ChatRelayAnswer = "once" | "chat" | "no";
 export type ChatRelayState =

@@ -64,7 +64,7 @@ from jbrain.agent.attachments import (
     is_video_media_type,
 )
 from jbrain.agent.brainevents import brain_text_enabled
-from jbrain.agent.chat_message_pass import ChatMessagePass, asks_to_message_chat
+from jbrain.agent.chat_message_pass import EDIT_LINKED, ChatMessagePass, asks_to_message_chat
 from jbrain.agent.chat_search_asks import ChatSearchAsks
 from jbrain.agent.chat_search_pass import (
     SEARCH_CHATS,
@@ -84,6 +84,7 @@ from jbrain.agent.inline_video import (
     InlineVideos,
     clip_note,
 )
+from jbrain.agent.item_edits import ItemEdits
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
 from jbrain.agent.loop import AgentLoop, guardrails_for_effort
 from jbrain.agent.media_results import MediaResults
@@ -1688,6 +1689,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # confirm takes any later turn it is offered in for the owner's yes, and this is not one.
     loop.allow_chat_search(past_chats, by_note=past_chats_on)
     loop.allow_chat_message(chat_message)
+    # A chat another lent a document to edit is offered the tool that writes its new version.
+    if session.agent == "jerv" and await _holds_edit_link(request, owner_ctx, str(session.id)):
+        loop.reveal({EDIT_LINKED})
     # Record WHAT this turn was asked to do, now that the route and the tools it is offered are
     # resolved — the run row was opened before any of it was known. This is the provenance the
     # vitals detail surface reads to answer "which model is answering, set up how". Wrapped
@@ -2089,7 +2093,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             on_crew=lambda crew: setattr(live, "crew", crew),
             owner_notes=live.owner_notes,
             # What another chat sends this one mid-reply rides in at its next tool step too
-            # (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md X2).
+            # (docs/archive/CROSS_CHAT_MESSAGES_PLAN.md X2).
             relay_take=_relay_take(request, owner_ctx, session, run_id),
             # Earlier turns' stored results, so the URL provenance gate still knows the sites
             # a compacted turn found (its replay carries only a stub).
@@ -2843,3 +2847,11 @@ async def agent_youtube_thumbnail(video_id: str, owner: OwnerDep, request: Reque
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+async def _holds_edit_link(request: Request, owner_ctx: SessionContext, chat: str) -> bool:
+    try:
+        return await ItemEdits(request.app.state.session_maker).holds_any(owner_ctx, chat)
+    except Exception:  # noqa: BLE001 — the turn goes on without it
+        log.warning("chat_item_edit.reveal_failed", chat=chat, exc_info=True)
+        return False

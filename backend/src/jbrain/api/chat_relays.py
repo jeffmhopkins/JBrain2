@@ -1,5 +1,5 @@
 """Messages between the owner's chats, for the app: the card's answer, its state, Take back and
-Stop (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md).
+Stop (docs/archive/CROSS_CHAT_MESSAGES_PLAN.md).
 
 Owner-only. An answer is written here and nowhere else. It starts nothing itself: a sent message
 is delivered by the relay runner as soon as the other chat is free.
@@ -106,6 +106,8 @@ class AnswerIn(BaseModel):
     words: str | None = Field(default=None, max_length=MAX_WORDS)
     # The things he took off the card: they don't go.
     drop: list[str] = Field(default_factory=list, max_length=MAX_ITEMS)
+    # His Read only / Can edit toggles, by key.
+    modes: dict[str, Literal["read", "edit"]] = Field(default_factory=dict, max_length=MAX_ITEMS)
 
 
 class StopIn(BaseModel):
@@ -236,7 +238,7 @@ async def answer_relay(
     try:
         relays = _relays(request)
         ctx = ctx_for(principal)
-        relay = await relays.answer(ctx, relay_id, body.answer, body.words, body.drop)
+        relay = await relays.answer(ctx, relay_id, body.answer, body.words, body.drop, body.modes)
     except Refused as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     if relay is None:

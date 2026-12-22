@@ -148,7 +148,9 @@ function LinkedShelf({
                   <b>{item.title || "Untitled"}</b>
                   <small>
                     {live
-                      ? `↙ ${maker.title || "another chat"} · Read only`
+                      ? `↙ ${maker.title || "another chat"} · ${
+                          item.mode === "edit" ? "Can edit" : "Read only"
+                        }`
                       : "No longer available: that chat changed"}
                   </small>
                 </span>

@@ -28,6 +28,23 @@ describe("markdown_document card", () => {
     expect(screen.getByText("socks")).toBeInTheDocument();
   });
 
+  it("names the chat that wrote a version, here and where it was written", () => {
+    show({ ...DOC, edited_by: { id: "s2", title: "Launch card" } });
+    expect(screen.getByText("Markdown · 5 words · edited by Launch card")).toBeInTheDocument();
+    cleanup();
+    render(
+      <ToolView
+        payload={{
+          view: "linked_document_edit",
+          surface: "inline",
+          data: { ...DOC, maker: { id: "s1", title: "Pre-trade" } },
+          refs: [],
+        }}
+      />,
+    );
+    expect(screen.getByText("Markdown · 5 words · new version, in Pre-trade")).toBeInTheDocument();
+  });
+
   it("renders nothing without a body", () => {
     const { container } = show({ title: "Empty", markdown: "" });
     expect(container.querySelector(".tv-doc")).toBeNull();

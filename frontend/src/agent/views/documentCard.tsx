@@ -12,6 +12,15 @@ export interface DocumentData {
   title: string;
   markdown: string;
   words: number;
+  /** Who else wrote this version: the chat that edited it here, or, on the card in the chat
+   * that edited it, the chat it lives in (cross-chat X5b). */
+  tag?: string;
+}
+
+function chatTitle(v: unknown): string | null {
+  if (typeof v !== "object" || v === null) return null;
+  const t = (v as { title?: unknown }).title;
+  return typeof t === "string" && t.trim() ? t.trim() : "another chat";
 }
 
 export function documentData(data: Record<string, unknown>): DocumentData | null {
@@ -22,7 +31,10 @@ export function documentData(data: Record<string, unknown>): DocumentData | null
     typeof data.words === "number" && data.words > 0
       ? data.words
       : markdown.split(/\s+/).filter(Boolean).length;
-  return { title, markdown, words };
+  const by = chatTitle(data.edited_by);
+  const home = chatTitle(data.maker);
+  const tag = by ? `edited by ${by}` : home ? `new version, in ${home}` : undefined;
+  return tag ? { title, markdown, words, tag } : { title, markdown, words };
 }
 
 /** The download's name: the title in lowercase words joined by dashes, never empty. */
@@ -154,7 +166,10 @@ export function DocumentCard({
         <span className="tv-doc-titles">
           {/* Opened from Artifacts, the panel's own bar already names it. */}
           {!full && <span className="tv-doc-title">{doc.title}</span>}
-          <span className="tv-doc-meta">Markdown · {words}</span>
+          <span className="tv-doc-meta">
+            Markdown · {words}
+            {doc.tag ? ` · ${doc.tag}` : ""}
+          </span>
         </span>
         {!full && (
           <span className="tv-doc-actions">

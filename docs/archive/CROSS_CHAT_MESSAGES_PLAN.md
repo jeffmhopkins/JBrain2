@@ -1,6 +1,6 @@
 # Jerv asks another chat — one chat sends a past chat a message, and the reply comes back
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** X1✅ X2✅ X3✅ X4✅ X5a✅ X5b◻️
+> **Status:** Shipped 2026-12-22 · **Last verified:** 2026-12-22 · **Waves:** X1✅ X2✅ X3✅ X4✅ X5a✅ X5b✅ · **Superseded-by:** —
 
 The owner asked on 2026-12-21, right after past-chat search found the chat that made the Dec 20
 Starship launch card: "can you ask that chat to build me a new card for the launch? And then it
@@ -271,7 +271,7 @@ by-id resolver and never parsed out of the message's text.
 | **X3** | The **Other chats** group on both sides, **Ask this chat** on the inline link, the debug route. Built: see "X3 as built" below. |
 | **X4** | `ask_back` questions and the one-hop trigger's full test matrix. Built: see "X4 as built" below. |
 | **X5a** | Linked artifacts (§5a), **Read only**: `chat_relay_items`, `message_chat`'s `items`, the card's list (drop one before Allow), the other chat's brief and its by-id file reads, what the reading turn made linked back with the reply, and the ↙ **Linked from other chats** shelf with Unlink. Built: see "X5a as built" below. |
-| **X5b** | **Can edit**: each kind first keeps its prior version (a canvas scene, a `write_document` doc), then the mode toggle on the card, the revise path per kind, *edited by <chat>* on the maker's shelf, and Can edit for what comes back. Until then every link is Read only, and the database refuses `edit`. |
+| **X5b** | **Can edit**, for documents: the mode in the call and the toggle on the card, `edit_linked`, the new version landing in the chat that holds it, *edited by <chat>*, and Can edit for a document that comes back. Built: see "X5b as built" below. |
 
 ### X1 as built (2026-12-22)
 
@@ -436,7 +436,7 @@ Where X4 differs from §6, the code is the record and these are the reasons:
   the message is read, before its reply is in. After that the only change is Unlink, once, and
   nothing on an answered card is deleted.
 - **Read only, everywhere.** `mode: edit` is accepted in the call but goes read only, and the
-  call tells jerv; the database refuses `edit` from any writer until X5b. The owner's upload
+  call tells jerv; the database refuses `edit` from any writer (X5b lifts it for a document). The owner's upload
   always shows the card, even under Allow for rest of chat. The card lists each item, Read only,
   with ✕ to take one off before Allow (`answer`'s `drop`, in the same write as the OK).
 - **A link is consulted, never parsed from words.** `app.chat_relay_link_ok(chat, key)` admits a
@@ -463,6 +463,36 @@ Where X4 differs from §6, the code is the record and these are the reasons:
 Each wave is a PR with its tests (real Postgres, LLM faked), the security paths (both gates, the
 eligibility rule, public-link refusal, the hop rule, the voice of the delivered note) at 100%.
 
+### X5b as built (2026-12-22)
+
+- **Documents only.** A `write_document` document already keeps every version: each write is its
+  own step in its chat, and the shelf shows the newest under its title. So an edit from another
+  chat is one more version there, never an overwrite, and no new store was needed. A canvas page
+  isn't linkable at all yet, and a report, an image, a track, a video and a file stay Read only:
+  none keeps its earlier versions, so the database refuses `edit` for anything but a `doc:` key
+  (migration `0349_chat_item_edits`).
+- **Going out**, jerv sets `mode: edit` on a document in `message_chat` (v3), and the owner can flip
+  it on the card before Allow (`answer`'s `modes`, in the same write as his OK). Can edit always
+  shows the card, like an upload: under a grant the database refuses an edit link. **Coming back**,
+  a document the reading run made goes Can edit, as it was made for the chat that asked.
+- **The edit.** `edit_linked(title, markdown, note)` (on request: offered only in a chat that holds
+  a live Can edit link) writes `app.chat_item_edits`, which the database admits only through a live
+  Can edit link from the chat that holds the document to the one writing, at most 5 waiting for one
+  chat. The editing chat shows the new version as a document card naming where it lives, kept off
+  its own shelf.
+- **Where it lands.** The runner places it once the chat that holds the document is free, as a turn
+  of its own (`continuation.relay_edit`) with a `write_document` step under the same title, in the
+  one write that marks it placed, which the database refuses unless the link is still live (an
+  Unlink, or either chat leaving the rule, fails it instead). The violet bubble names the chat that
+  wrote it, the card says *edited by <chat>*, and the version before stays in the chat above.
+- **Its words never reach the holding chat's model.** The turn's text and its step's replayed result
+  are fixed lines; the new text is the card's data only. So that chat's jerv is told to ask the
+  owner what changed before revising the document again, or it would write over the edit from what
+  it last wrote. A chat holding such a version counts as holding another chat's words for a public
+  link, and a shared chat's JSON carries neither the version nor its note.
+- **Not built:** telling the editing chat when an edit was refused as it landed (it shows only on
+  the holding chat's side, by never arriving), and Can edit for kinds that don't keep versions.
+
 ## 9. Decisions taken, easy to change
 
 - The other chat sees only the approved message, not a summary of the asking chat.
@@ -470,5 +500,5 @@ eligibility rule, public-link refusal, the hop rule, the voice of the delivered 
 - Results stay on the shelf of the chat that made them, linked from the asker's (owner,
   2026-12-21: links, not copies).
 - Going out, jerv sets each item's mode in the call, Read only when it names none; coming back, what was made for the asker is Can edit
-  where its kind keeps versions.
+  where its kind keeps versions (a document, as built).
 - General-scope chats only, both sides, until the owner asks for more.

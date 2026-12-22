@@ -1,5 +1,5 @@
 """Delivering a message from another chat, and its reply back: a turn in the chat it goes to,
-once that chat is free (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md §5, X1 and X2). A chat that is
+once that chat is free (docs/archive/CROSS_CHAT_MESSAGES_PLAN.md §5, X1 and X2). A chat that is
 mid-reply reads it at its next tool step instead (`RelayInbox`).
 
 The turn runs the way a reminder's does (`reminder_turns.ReminderRunner`): the /chat engine, a
@@ -34,11 +34,12 @@ from jbrain import model_calls
 from jbrain.agent import relay_items
 from jbrain.agent.agents import agent_for
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
-from jbrain.agent.chat_message_pass import AskBackPass
+from jbrain.agent.chat_message_pass import EDIT_LINKED, AskBackPass
 from jbrain.agent.chat_relays import ChatRelays, Item, Relay
 from jbrain.agent.clock import now_block
 from jbrain.agent.continuation import TURN_STARTING_TTL_S, recent_work
 from jbrain.agent.history_replay import transcript_sites
+from jbrain.agent.item_edits import ItemEdits
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
 from jbrain.agent.owner_notes import defang_owner_marker
 from jbrain.agent.relay_notes import RelayRead, defang_relay_header
@@ -173,13 +174,14 @@ def links_block(links: Sequence[tuple[Item, str | None]], *, reply: bool) -> str
     if not links:
         return ""
     lines = [
-        "\n\nIt links these from that chat, read only: they stay there. Look at them, quote them"
-        " and build your own from them (an image, track or video by its id with your usual"
-        " tools, a file by its att: id); anything you make is this chat's own, and the original"
-        " never changes."
+        "\n\nIt links these from that chat: they stay there. Look at them, quote them and build"
+        " your own from them (an image, track or video by its id with your usual tools, a file"
+        " by its att: id); anything you make is this chat's own. A read-only one never changes;"
+        " one marked Can edit you may also give a new version, with edit_linked and its title."
         if not reply
-        else "\n\nIt linked back what it made, read only: it stays in that chat. Look at it and"
-        " build your own from it by its id; the original never changes."
+        else "\n\nIt linked back what it made: it stays in that chat. Look at it and build your"
+        " own from it by its id. A read-only one never changes; one marked Can edit you may also"
+        " give a new version, with edit_linked and its title."
     ]
     room = LINKED_WORDS
     for item, body in links:
@@ -192,7 +194,8 @@ def links_block(links: Sequence[tuple[Item, str | None]], *, reply: bool) -> str
             else f", key {' '.join(_data(item.key).split())[:TITLE_CHARS]}"
         )
         title = " ".join(_data(item.title).split())[:TITLE_CHARS]
-        lines.append(f"- {title} [{item.kind}{key}]{why}")
+        mode = ", Can edit" if item.mode == "edit" else ", read only"
+        lines.append(f"- {title} [{item.kind}{key}{mode}]{why}")
         if body and room > 0:
             words = _data(body)[:room]
             room -= len(words)
@@ -346,10 +349,18 @@ class RelayRunner:
     # alone.
     _holding: set[str] = field(default_factory=set)
     questions: RelayQuestions | None = None
+    edits: ItemEdits | None = None
 
     def __post_init__(self) -> None:
         if self.questions is None:
             self.questions = RelayQuestions(self.relays.maker)
+        if self.edits is None:
+            self.edits = ItemEdits(self.relays.maker)
+
+    @property
+    def _edits(self) -> ItemEdits:
+        assert self.edits is not None
+        return self.edits
 
     @property
     def _questions(self) -> RelayQuestions:
@@ -377,6 +388,7 @@ class RelayRunner:
         except Exception:  # a race on one question heals next tick; a lasting fault is logged
             log.warning("chat_relay.sweep_failed", exc_info=True)
         await self._show_questions(pid, owner_ctx)
+        await self._place_edits(pid, owner_ctx)
         started = 0
         taken: set[str] = set()
         work: list[tuple[Relay, bool, Question | None]] = [
@@ -434,6 +446,44 @@ class RelayRunner:
                 continue
             # The open chat reloads its turns on a run's end.
             announce(self.runs, pid, shown.chat, str(uuid.uuid4()), "ended")
+
+    async def _place_edits(self, pid: str, owner_ctx: SessionContext) -> None:
+        """Land each new version another chat wrote in the chat that holds its document, once
+        that chat is free, as a turn of its own."""
+        try:
+            waiting = await self._edits.waiting(owner_ctx)
+        except Exception:  # noqa: BLE001 — the messages still go
+            log.warning("chat_item_edit.unread", exc_info=True)
+            return
+        placed: set[str] = set()
+        for edit in waiting:
+            if edit.maker_id in placed or self._session_busy(edit.maker_id):
+                continue
+            try:
+                if not await self._edits.place(owner_ctx, edit):
+                    continue
+            except Exception:  # noqa: BLE001 — it waits for the next tick
+                log.warning("chat_item_edit.unplaced", edit_id=edit.id, exc_info=True)
+                continue
+            placed.add(edit.maker_id)
+            # The open chat reloads its turns on a run's end.
+            announce(self.runs, pid, edit.maker_id, str(uuid.uuid4()), "ended")
+
+    async def _edit_reveal(
+        self, owner_ctx: SessionContext, sid: str, lent: Sequence[tuple[Item, str | None]]
+    ) -> frozenset[str]:
+        """`edit_linked`, for a turn in a chat lent a document to edit."""
+        if any(item.mode == "edit" for item, _ in lent):
+            return frozenset({EDIT_LINKED})
+        try:
+            return (
+                frozenset({EDIT_LINKED})
+                if await self._edits.holds_any(owner_ctx, sid)
+                else (frozenset())
+            )
+        except Exception:  # noqa: BLE001 — the turn goes on without it
+            log.warning("chat_item_edit.reveal_failed", chat=sid, exc_info=True)
+            return frozenset()
 
     def _session_busy(self, session_id: str) -> bool:
         if self.task_holds_chat(session_id):
@@ -526,6 +576,7 @@ class RelayRunner:
                 log.warning("chat_relay.links_unread", relay_id=relay.id, exc_info=True)
                 lent = []
             links = links_block(lent, reply=reply)
+            reveal = await self._edit_reveal(owner_ctx, sid, lent)
             if not reply:
                 try:
                     links += questions_block(await self._questions.for_relay(owner_ctx, relay.id))
@@ -568,6 +619,7 @@ class RelayRunner:
                         seen_sites=transcript_sites(turns) if turns is not None else SeenSites(),
                         # Reading a message, it may ask the owner about it; never on a reply.
                         ask_back=None if reply else AskBackPass(relay.id, run_id),
+                        reveal=reveal,
                     )
                 )
             live.task = turn_task

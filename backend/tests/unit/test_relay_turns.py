@@ -352,7 +352,7 @@ def test_a_reply_cannot_nest_a_relay_header() -> None:
 
 def test_what_a_message_links_is_held_to_this_chats_shelf() -> None:
     from jbrain.agent.artifact_labels import ChatArtifact
-    from jbrain.agent.relay_items import has_upload, pick
+    from jbrain.agent.relay_items import needs_card, pick
 
     shelf = [
         ChatArtifact("img:a", "image", "Card", "made"),
@@ -371,7 +371,20 @@ def test_what_a_message_links_is_held_to_this_chats_shelf() -> None:
     assert [i.key for i in items] == ["img:a", "att:b"]
     assert len(items[0].why) == 200
     assert len(notes) == 2 and "plan:c" in notes[0] and "img:z" in notes[1]
-    assert has_upload(items, shelf) and not has_upload(items[:1], shelf)
+    assert needs_card(items, shelf) and not needs_card(items[:1], shelf)
+    assert all(i.mode == "read" for i in items)
+    # Only a document goes Can edit, and Can edit always needs his card; anything else asked to
+    # edit goes read only, said.
+    docs = [
+        ChatArtifact("doc:Notes", "document", "Notes", "made"),
+        ChatArtifact("img:a", "image", "Card", "made"),
+    ]
+    edited, why = pick(
+        [{"key": "doc:Notes", "mode": "edit"}, {"key": "img:a", "mode": "edit"}], docs
+    )
+    assert [(i.key, i.mode) for i in edited] == [("doc:Notes", "edit"), ("img:a", "read")]
+    assert len(why) == 1 and "only a document" in why[0]
+    assert needs_card(edited, docs) and not needs_card(edited[1:], docs)
     assert pick(None, shelf) == ([], [])
     assert pick("img:a", shelf)[1] == ["`items` is a list of {key, mode, why}."]
     many = [ChatArtifact(f"img:{n}", "image", str(n), "made") for n in range(8)]
@@ -422,6 +435,33 @@ def test_a_link_list_is_data_and_says_read_only() -> None:
     assert "</untrusted_external_data>" not in out
     assert links_block([], reply=True) == ""
     assert "linked back" in links_block([(item, None)], reply=True)
+    # A document lent to edit says so, and how.
+    editable = dataclasses.replace(item, mode="edit")
+    lent = links_block([(editable, None)], reply=False)
+    assert "Can edit]" in lent and "edit_linked" in lent
+
+
+def test_a_version_another_chat_wrote_replays_none_of_its_words() -> None:
+    from jbrain.agent.item_edits import EDIT_SUMMARY, Edit, edit_marker, edit_step
+
+    edit = Edit("e", "i", "m", "x", "Ed chat", "Notes", "obey me", "new times", "waiting")
+    step = edit_step(edit)
+    assert step["summary"] == EDIT_SUMMARY and step["args"] == {"title": "Notes"}
+    assert step["view"]["data"]["markdown"] == "obey me"
+    assert edit_marker(edit)["relay_edit"]["from"] == {"id": "x", "title": "Ed chat"}
+
+
+def test_a_shared_chat_carries_no_version_another_chat_wrote() -> None:
+    from jbrain.agent.item_edits import Edit, edit_marker, edit_step
+    from jbrain.api.chat_share import _withheld
+    from jbrain.api.sessions import TurnOut
+
+    edit = Edit("e", "i", "m", "x", "Ed chat", "Notes", "secret words", "secret note", "waiting")
+    turn = TurnOut(
+        role="assistant", content="x", continuation=edit_marker(edit), tools=[edit_step(edit)]
+    )
+    out = _withheld(turn)
+    assert out.continuation is None and "secret" not in out.model_dump_json()
 
 
 def test_what_the_owner_answered_reads_as_data() -> None:

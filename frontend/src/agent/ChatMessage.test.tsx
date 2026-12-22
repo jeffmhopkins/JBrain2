@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
-import { RelayBubble } from "./ChatMessage";
+import { EditBubble, RelayBubble } from "./ChatMessage";
 import { TurnDivider } from "./FullBrainSurface";
 import { MidTurnNotes } from "./MidTurnNotes";
 import { OpenChatContext } from "./openChat";
@@ -53,7 +53,7 @@ describe("jerv's message to another chat", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /Allow once/ }));
     await waitFor(() =>
-      expect(answer).toHaveBeenCalledWith("r1", "once", "Make a fresh card, dark style.", []),
+      expect(answer).toHaveBeenCalledWith("r1", "once", "Make a fresh card, dark style.", [], {}),
     );
     expect(await screen.findByText("Asked another chat")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Take back" })).toBeTruthy();
@@ -66,7 +66,7 @@ describe("jerv's message to another chat", () => {
       .mockResolvedValue({ ...RELAY, answer: "chat", sent_by: "card", state: "sent" });
     render(<ToolView payload={payload()} />);
     fireEvent.click(await screen.findByRole("button", { name: /Allow for rest of chat/ }));
-    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", "chat", undefined, []));
+    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", "chat", undefined, [], {}));
   });
 
   it("says why the server refused, and keeps the buttons", async () => {
@@ -239,7 +239,29 @@ describe("things linked with a message", () => {
     fireEvent.click(screen.getByRole("button", { name: "Don't send Pad photo" }));
     expect(screen.queryByText("Pad photo")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Allow once/ }));
-    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", "once", undefined, ["att:p1"]));
+    await waitFor(() =>
+      expect(answer).toHaveBeenCalledWith("r1", "once", undefined, ["att:p1"], {}),
+    );
+  });
+
+  it("flips a document to Can edit on the card, and only a document", async () => {
+    const waiting: ChatRelay = { ...RELAY, items: [...items] };
+    vi.spyOn(api, "chatRelay").mockResolvedValue(waiting);
+    const answer = vi
+      .spyOn(api, "answerChatRelay")
+      .mockResolvedValue({ ...waiting, answer: "once", sent_by: "card", state: "sent" });
+    render(<ToolView payload={payload({ items: [...items] })} />);
+    const flip = await screen.findByRole("button", { name: /Launch notes: Read only/ });
+    expect(screen.queryByRole("button", { name: /Pad photo: Read only/ })).toBeNull();
+    fireEvent.click(flip);
+    expect(screen.getByRole("button", { name: /Launch notes: Can edit/ })).toBeTruthy();
+    expect(screen.getByText(/write a new version, which lands here/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Allow once/ }));
+    await waitFor(() =>
+      expect(answer).toHaveBeenCalledWith("r1", "once", undefined, [], {
+        "doc:Launch notes": "edit",
+      }),
+    );
   });
 
   it("shows what came back with the reply", async () => {
@@ -413,5 +435,37 @@ describe("a question back from the other chat", () => {
     vi.spyOn(api, "chatRelay").mockRejectedValue(new Error("offline"));
     render(<TurnDivider marker={marker} />);
     expect(await screen.findByText(/Couldn’t load/)).toBeTruthy();
+  });
+});
+
+describe("a new version another chat wrote", () => {
+  it("names the chat that wrote it, above the version", () => {
+    render(
+      <TurnDivider
+        marker={{
+          relay_edit: {
+            edit_id: "e1",
+            from: { id: "s2", title: "Launch card" },
+            title: "Launch notes",
+            note: "Moved the leave time up",
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText(/New version of “Launch notes” from/)).toBeTruthy();
+    expect(screen.getByText("Launch card")).toBeTruthy();
+    expect(screen.getByText("Moved the leave time up")).toBeTruthy();
+    expect(screen.getByText(/The version before it stays above/)).toBeTruthy();
+  });
+
+  it("leaves out an empty note", () => {
+    const { container } = render(
+      <EditBubble
+        marker={{
+          relay_edit: { edit_id: "e1", from: { id: "s2", title: "b" }, title: "N", note: "" },
+        }}
+      />,
+    );
+    expect(container.querySelector(".cm-incoming-body")).toBeNull();
   });
 });

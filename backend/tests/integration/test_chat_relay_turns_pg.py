@@ -1,4 +1,4 @@
-"""Jerv asks another chat, end to end on real Postgres (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md
+"""Jerv asks another chat, end to end on real Postgres (docs/archive/CROSS_CHAT_MESSAGES_PLAN.md
 X1): the tool under each pass, the card and its answer, and the turn in the other chat."""
 
 from __future__ import annotations
@@ -230,7 +230,8 @@ async def test_ask_allow_and_the_other_chat_answers(
         [turn] = client.get(f"/api/sessions/{there}/transcript").json()
         assert turn["role"] == "assistant" and turn["content"] == "Here is the card."
         [made] = client.get(relay).json()["items"]
-        assert (made["key"], made["direction"], made["mode"]) == ("doc:Launch card", "back", "read")
+        # Made for the chat that asked, a document goes back Can edit (X5b).
+        assert (made["key"], made["direction"], made["mode"]) == ("doc:Launch card", "back", "edit")
         [shelf] = client.get("/api/chat-relays/linked", params={"chat": here}).json()
         assert (shelf["maker"]["id"], shelf["live"]) == (there, True)
         marker = turn["continuation"]["relay"]
@@ -496,10 +497,11 @@ async def test_things_go_as_read_only_links_and_the_other_chat_reads_them(
         maker, owner, here, ChatMessagePass(), chat=there, message="make a card", items=items
     )
     assert out.halt == AWAITING_OWNER
-    assert "goes read only" in out and "not on this chat's shelf" in out
+    assert "not on this chat's shelf" in out
     assert out.view is not None
+    # A document may go Can edit (X5b), shown on the card for his OK.
     [shown] = out.view.data["items"]
-    assert (shown["key"], shown["mode"], shown["why"]) == ("doc:Launch notes", "read", "the times")
+    assert (shown["key"], shown["mode"], shown["why"]) == ("doc:Launch notes", "edit", "the times")
     relay_id = out.view.data["relay_id"]
     await relays.answer(owner, relay_id, "once")
     relay = await relays.get(owner, relay_id)
@@ -507,7 +509,7 @@ async def test_things_go_as_read_only_links_and_the_other_chat_reads_them(
     lent = await relay_links(relays, owner, relay, reply=False)
     assert [(i.key, body) for i, body in lent] == [("doc:Launch notes", "T-0 4:10")]
     brief = relay_conversation(relay, "", None, links_block(lent, reply=False))[-1].text
-    assert "read only" in brief and "T-0 4:10" in brief and "- Launch notes [document]" in brief
+    assert "T-0 4:10" in brief and "- Launch notes [document, Can edit]" in brief
     assert brief.index("T-0 4:10") < brief.index("</untrusted_external_data>")
 
 

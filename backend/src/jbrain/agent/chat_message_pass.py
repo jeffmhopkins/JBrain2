@@ -1,5 +1,5 @@
 """What one turn may do about messaging another chat, and the words that let it
-(docs/plans/CROSS_CHAT_MESSAGES_PLAN.md, "Gate 1").
+(docs/archive/CROSS_CHAT_MESSAGES_PLAN.md, "Gate 1").
 
 Only `/chat` makes a pass, from the message the owner sent; every other loop, a turn a message
 from another chat started included, leaves `ToolContext.chat_message` at None and `message_chat`
@@ -16,6 +16,8 @@ from jbrain.agent.chat_search_pass import wanted_at
 
 MESSAGE_CHAT = "message_chat"
 ASK_BACK = "ask_back"
+# A new version of a document another chat lent this one to edit (X5b).
+EDIT_LINKED = "edit_linked"
 # What one turn may send in all, card or grant, so a page jerv read can't fan a turn out.
 MAX_SENDS_PER_TURN = 2
 

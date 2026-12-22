@@ -660,6 +660,11 @@ screen fades as the GM calls intensity. The Music launcher, the render path and 
 track in chat, with a player card) and `make_loop` (a seamless loop of whole bars) are built;
 layers and sets come next.
 
+**Shipped:** jerv asks another chat (build record: `docs/archive/CROSS_CHAT_MESSAGES_PLAN.md`) —
+"ask that chat to …" sends one of the owner's past chats a message once he OKs it on a card, and its
+reply comes back. The Other chats group in the panel, questions back to the owner, and files passed
+as links: Read only, or Can edit for a document, whose new version lands where it lives.
+
 **Shipped:** jerv searches past chats (build record: `docs/archive/CHAT_SEARCH_PLAN.md`) —
 only when the owner asks in his own words and then approves a pop-up, once or for the rest of the
 conversation. Each jerv chat is searchable by default with a flag that bars it, enforced in Postgres.
