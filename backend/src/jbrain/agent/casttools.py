@@ -12,6 +12,11 @@ Each cast waits on an approval card in the chat unless the owner already answere
 TV with "This chat" (`SqlSettingsStore.cast_granted`, per chat AND per TV, so a grant for one
 set never reaches another). `web`-classed like `panel_notify`: opt-in and jerv-only; the card is
 the gate, not the policy, because what it guards is a screen in a room others share.
+
+A YouTube link (`youtube`) is cast differently: the TV's own YouTube app plays it, live streams
+included, so the box never fetches the video. Only its id leaves the tool, and the card's still
+is YouTube's thumbnail and title (`web.youtube_card`, the same two fixed hosts the chat's link
+cards use).
 """
 
 from __future__ import annotations
@@ -22,6 +27,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import structlog
 from fastapi import HTTPException
@@ -56,6 +62,7 @@ from jbrain.cast.service import (
     SECONDS_MIN,
     SENDER_LABELS,
     TITLE_MAX,
+    YOUTUBE_SECONDS_MAX,
     CastRefused,
     CastService,
     CastView,
@@ -65,6 +72,7 @@ from jbrain.jpanel.notice import NoticeRefused
 from jbrain.models.images import GeneratedImageRepo
 from jbrain.models.video import VideoAssetsRepo
 from jbrain.storage import BlobStore
+from jbrain.web.youtube_card import YouTubeCardFetcher, YouTubeUnavailable, valid_id
 
 log = structlog.get_logger()
 
@@ -91,6 +99,86 @@ MEDIA_MAX_BYTES = 512 * 1024 * 1024
 _PICTURE_EXT = frozenset({"png", "jpg", "jpeg", "webp", "gif", "bmp"})
 _SOUND_EXT = frozenset({"mp3", "wav", "m4a", "aac", "ogg", "oga", "flac", "opus"})
 _VIDEO_EXT = frozenset({"mp4", "mov", "webm", "mkv", "m4v"})
+
+
+_YOUTUBE_HOSTS = frozenset(
+    {
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com",
+        "music.youtube.com",
+        "youtube-nocookie.com",
+        "www.youtube-nocookie.com",
+    }
+)
+#: The path prefixes a video's own id follows: a live stream's page, a short, an embed.
+_YOUTUBE_PATHS = ("live", "shorts", "embed", "v")
+#: How the card and the TV's record name a video oEmbed couldn't title.
+YOUTUBE_FALLBACK_TITLE = "A YouTube video"
+
+
+def youtube_id(link: str) -> str | None:
+    """The video id in a YouTube link (watch, youtu.be, live, shorts, embed) or a bare id. A
+    channel's /live page names no video, so it gives None: the TV's app needs the video itself."""
+    link = link.strip()
+    if valid_id(link):
+        return link
+    parsed = urlsplit(link if "//" in link else f"https://{link}")
+    host = (parsed.hostname or "").lower()
+    parts = [p for p in parsed.path.split("/") if p]
+    found: str | None = None
+    if host in ("youtu.be", "www.youtu.be"):
+        found = parts[0] if parts else None
+    elif host in _YOUTUBE_HOSTS:
+        if parts[:1] == ["watch"]:
+            found = (parse_qs(parsed.query).get("v") or [None])[0]
+        elif len(parts) >= 2 and parts[0] in _YOUTUBE_PATHS:
+            found = parts[1]
+    return found if found and valid_id(found) else None
+
+
+def _youtube_seconds(raw: Any) -> int | str:
+    if raw is None:
+        return YOUTUBE_SECONDS_MAX
+    try:
+        return max(SECONDS_MIN, min(YOUTUBE_SECONDS_MAX, int(raw)))
+    except (TypeError, ValueError):
+        return f"`seconds` must be a whole number ({SECONDS_MIN}-{YOUTUBE_SECONDS_MAX})."
+
+
+def youtube_words(view: CastView) -> tuple[str, bool]:
+    """How the one TV took a YouTube cast: it plays until it ends, so no time is promised."""
+    if not view.tvs or view.tvs[0].outcome not in _UP:
+        return outcome_words(view)
+    tv = view.tvs[0]
+    said = f"It's playing on {tv.name} in the TV's YouTube app."
+    if tv.outcome == "woke":
+        said = (
+            f"{tv.name} was off; the cast woke it and it's playing in the TV's YouTube app. The"
+            " TV stays on afterwards until its remote or its sleep timer turns it off."
+        )
+    hours = view.seconds / 3600
+    limit = f"{hours:g} h" if hours >= 1 else f"{round(view.seconds / 60)} min"
+    return f"{said} The box takes it down after {limit} if it is still on.", True
+
+
+async def youtube_still(
+    fetcher: YouTubeCardFetcher | None, video_id: str
+) -> tuple[str, str, bytes | None]:
+    """The video's title, channel and thumbnail for the card. Best-effort: a video oEmbed won't
+    describe (embedding off, YouTube unreachable) still plays in the TV's app, under a plain
+    title."""
+    if fetcher is None:
+        return YOUTUBE_FALLBACK_TITLE, "", None
+    try:
+        meta = await fetcher.meta(video_id)
+        thumb = await fetcher.thumbnail(video_id)
+    except YouTubeUnavailable:
+        return YOUTUBE_FALLBACK_TITLE, "", None
+    if meta is None:
+        return YOUTUBE_FALLBACK_TITLE, "", thumb
+    title = meta.title.encode()[:TITLE_MAX].decode(errors="ignore").strip()
+    return title or YOUTUBE_FALLBACK_TITLE, meta.author, thumb
 
 
 def media_kind(name: str) -> str | None:
@@ -369,10 +457,135 @@ def build_cast_handlers(
     proposals: ProposalRepo | None,
     fetch: ArtifactFetch | None = None,
     speak: Speak | None = None,
+    youtube: YouTubeCardFetcher | None = None,
 ) -> dict[str, ToolHandler]:
     """`granted` is the owner's "This chat" on an earlier card for that TV, read per call;
     `meta` is the frame's top line ("Jerv · via jbrain · 13:05"); `proposals` stages the card;
-    `fetch` reads a chat artifact (a track or video to play), and `speak` says `say` aloud."""
+    `fetch` reads a chat artifact (a track or video to play), `speak` says `say` aloud, and
+    `youtube` titles a YouTube link's card."""
+
+    async def stage_card(
+        ctx: ToolContext, tv_id: str, tv_name: str, label: str, preview: dict[str, Any]
+    ) -> str | ToolOutput:
+        pid = ctx.session.principal_id
+        if proposals is None or not pid:
+            return (
+                f"Not cast: casting to {tv_name} needs the owner's approval, and it can't be put"
+                " to them here."
+            )
+        node = NodeSpec(id=str(uuid.uuid4()), type="leaf", op=CAST_OP, label=label, preview=preview)
+        domain, stager = card_scope(ctx)
+        spec = ProposalSpec(
+            kind="cast",  # = CAST_PROPOSAL_KIND; a literal so the CHECK test sees it
+            domain=domain,
+            title=label,
+            nodes=[node],
+            provenance={"source": "chat"},
+            session_id=ctx.agent_session_id,
+        )
+        try:
+            prop_id = await proposals.stage(stager, principal_id=pid, spec=spec)
+        except Exception as exc:  # noqa: BLE001 - "internal error" tells the model nothing
+            log.warning("cast.stage_failed", tv=tv_id, error=repr(exc))
+            return (
+                f"Not cast: casting to {tv_name} needs the owner's approval and the card couldn't"
+                " be made. Don't retry; tell the owner."
+            )
+        return ToolOutput(
+            f"Not cast yet: it is on an approval card in the chat ({label}). It goes to"
+            f" {tv_name} when the owner approves, and you hear the outcome then. Don't stage it"
+            " again; stop here and tell the owner it is waiting on their approval.",
+            proposal=ProposalRef(proposal_id=prop_id, kind=CAST_PROPOSAL_KIND),
+            result_brief="waiting on approval",
+        )
+
+    async def cast_youtube(
+        arguments: dict[str, Any],
+        ctx: ToolContext,
+        tv_id: str,
+        tv_name: str,
+        state: str,
+        replace: bool,
+    ) -> str | ToolOutput:
+        video_id = youtube_id(str(arguments.get("youtube") or ""))
+        if video_id is None:
+            return (
+                "Not cast: that isn't a link to one YouTube video. A channel's live page names"
+                " no video: give the stream's own watch link (youtube.com/watch?v=…)."
+            )
+        if any(arguments.get(k) for k in ("artifact", "image_id", "attachment_id", "say")):
+            return (
+                "A YouTube video plays as it is: give `youtube` alone, without a picture or `say`."
+            )
+        seconds = _youtube_seconds(arguments.get("seconds"))
+        if isinstance(seconds, str):
+            return seconds
+        found_title, author, thumb = await youtube_still(youtube, video_id)
+        title = str(arguments.get("title") or "").strip() or found_title
+        if len(title.encode()) > TITLE_MAX:
+            return f"`title` is at most {TITLE_MAX} bytes."
+        top = await meta()
+        body = f"{author} · on YouTube" if author else "On YouTube"
+        try:
+            frame = await asyncio.to_thread(F.render, title, body, thumb, meta=top)
+        except F.FrameError:
+            frame = await asyncio.to_thread(F.render, title, body, None, meta=top)
+        try:
+            row = await persist_chat_image(
+                maker,
+                ctx.session,
+                blobs,
+                images,
+                data=frame,
+                provenance=PROVENANCE_CAST,
+                model="cast",
+                prompt=title,
+            )
+        except (UndecodableImage, ImageTooLarge):
+            return "Not cast: the frame couldn't be kept."
+        if await granted(ctx.session, ctx.agent_session_id, tv_id):
+            try:
+                view = await casts.youtube(
+                    sender="jerv",
+                    title=title,
+                    poster=frame,
+                    video_id=video_id,
+                    seconds=seconds,
+                    tv_ids=[tv_id],
+                    replace=replace,
+                )
+            except CastRefused as exc:
+                return ToolOutput(refusal_words(exc), result_brief=f"refused: {exc.reason}")
+            except HTTPException as exc:
+                return f"The TVs can't be reached right now ({exc.detail}). Nothing was cast."
+            said, shown = youtube_words(view)
+            return ToolOutput(
+                said,
+                view=chat_image_view(row) if arguments.get("show") is True else None,
+                result_brief="shown" if shown else "not shown",
+            )
+        label = f"Update what's on {tv_name}" if replace else f"Play YouTube on {tv_name}"
+        return await stage_card(
+            ctx,
+            tv_id,
+            tv_name,
+            label,
+            {
+                "tv_id": tv_id,
+                "tv_name": tv_name,
+                "woke": state == "standby",
+                "image": str(row.id),
+                "title": title,
+                "body": f"{title} · {body}",
+                "text": body,
+                "seconds": seconds,
+                "meta": top,
+                # Read again when the owner approves (`cast_executor`): the id is all that
+                # goes to the TV.
+                "youtube": video_id,
+                "replace": replace,
+            },
+        )
 
     async def cast_to_tv(arguments: dict[str, Any], ctx: ToolContext) -> str | ToolOutput:
         try:
@@ -414,6 +627,8 @@ def build_cast_handlers(
                 f"Not cast: {tv_name} is {_state_words(tv)}. A cast never goes over something"
                 " on screen. Tell the owner rather than retrying."
             )
+        if str(arguments.get("youtube") or "").strip():
+            return await cast_youtube(arguments, ctx, tv_id, tv_name, state, replace)
         title = str(arguments.get("title") or "").strip()
         body = str(arguments.get("body") or "").strip()
         if len(title.encode()) > TITLE_MAX or len(body.encode()) > BODY_MAX:
@@ -534,12 +749,6 @@ def build_cast_handlers(
                 result_brief="shown" if shown else "not shown",
             )
 
-        pid = ctx.session.principal_id
-        if proposals is None or not pid:
-            return (
-                f"Not cast: casting to {tv_name} needs the owner's approval, and it can't be put"
-                " to them here."
-            )
         if replace:
             label = f"Update what's on {tv_name}"
         elif film is not None:
@@ -550,12 +759,12 @@ def build_cast_handlers(
             label = f"Cast to {tv_name}, with sound"
         else:
             label = f"Cast to {tv_name}"
-        node = NodeSpec(
-            id=str(uuid.uuid4()),
-            type="leaf",
-            op=CAST_OP,
-            label=label,
-            preview={
+        return await stage_card(
+            ctx,
+            tv_id,
+            tv_name,
+            label,
+            {
                 "tv_id": tv_id,
                 "tv_name": tv_name,
                 "woke": state == "standby",
@@ -573,30 +782,6 @@ def build_cast_handlers(
                 # In place of what the box has up there; the sidecar checks it is still ours.
                 "replace": replace,
             },
-        )
-        domain, stager = card_scope(ctx)
-        spec = ProposalSpec(
-            kind="cast",  # = CAST_PROPOSAL_KIND; a literal so the CHECK test sees it
-            domain=domain,
-            title=label,
-            nodes=[node],
-            provenance={"source": "chat"},
-            session_id=ctx.agent_session_id,
-        )
-        try:
-            prop_id = await proposals.stage(stager, principal_id=pid, spec=spec)
-        except Exception as exc:  # noqa: BLE001 - "internal error" tells the model nothing
-            log.warning("cast.stage_failed", tv=tv_id, error=repr(exc))
-            return (
-                f"Not cast: casting to {tv_name} needs the owner's approval and the card couldn't"
-                " be made. Don't retry; tell the owner."
-            )
-        return ToolOutput(
-            f"Not cast yet: it is on an approval card in the chat ({label}). It goes to"
-            f" {tv_name} when the owner approves, and you hear the outcome then. Don't stage it"
-            " again; stop here and tell the owner it is waiting on their approval.",
-            proposal=ProposalRef(proposal_id=prop_id, kind=CAST_PROPOSAL_KIND),
-            result_brief="waiting on approval",
         )
 
     return {"cast_to_tv": cast_to_tv}
@@ -635,6 +820,10 @@ def cast_executor(
         sound_ref, video_ref = str(p.get("sound") or ""), str(p.get("video") or "")
         say = str(p.get("say") or "")
         replace = p.get("replace") is True
+        video_id = str(p.get("youtube") or "")
+        if video_id:
+            await _enact_youtube(tv_id, title, frame, video_id, p.get("seconds"), replace)
+            return
         if sound_ref or video_ref or say:
             await _enact_clip(
                 ctx, proposal, tv_id, title, frame, sound_ref, video_ref, say, replace
@@ -656,6 +845,31 @@ def cast_executor(
         except HTTPException as exc:
             raise LeafRefused(f"the TVs can't be reached ({exc.detail})") from None
         said, shown = outcome_words(view)
+        if not shown:
+            raise LeafRefused(said)
+
+    async def _enact_youtube(
+        tv_id: str, title: str, frame: bytes, video_id: str, raw_seconds: Any, replace: bool
+    ) -> None:
+        # The card is stored data: only a well-formed id ever reaches the sidecar.
+        if not valid_id(video_id):
+            raise LeafRefused("the card's YouTube video is not a video id")
+        seconds = _youtube_seconds(raw_seconds)
+        try:
+            view = await casts.youtube(
+                sender="jerv",
+                title=title or YOUTUBE_FALLBACK_TITLE,
+                poster=frame,
+                video_id=video_id,
+                seconds=seconds if isinstance(seconds, int) else YOUTUBE_SECONDS_MAX,
+                tv_ids=[tv_id],
+                replace=replace,
+            )
+        except CastRefused as exc:
+            raise LeafRefused(refusal_words(exc)) from None
+        except HTTPException as exc:
+            raise LeafRefused(f"the TVs can't be reached ({exc.detail})") from None
+        said, shown = youtube_words(view)
         if not shown:
             raise LeafRefused(said)
 

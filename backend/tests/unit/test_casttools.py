@@ -89,6 +89,21 @@ class FakeCasts:
             [TvOutcome(tv, name, self.outcome, self.why, "c2")],
         )
 
+    async def youtube(self, **kw: Any) -> CastView:
+        self.sent.append({"youtube": True, **kw})
+        tv = kw["tv_ids"][0]
+        name = next(t["name"] for t in TVS if t["id"] == tv)
+        return CastView(
+            "n3",
+            kw["sender"],
+            kw["title"],
+            "",
+            kw["seconds"],
+            datetime.now(UTC),
+            None,
+            [TvOutcome(tv, name, self.outcome, self.why, "c3")],
+        )
+
 
 class FakeProposals:
     def __init__(self, fail: bool = False) -> None:
@@ -136,6 +151,7 @@ def _tool(
     proposals: FakeProposals | None = None,
     fetch: Any = None,
     speak: Any = None,
+    youtube: Any = None,
 ) -> Any:
     async def meta() -> str:
         return "Jerv · via jbrain · 13:05"
@@ -151,6 +167,7 @@ def _tool(
         proposals=FakeProposals() if proposals is None else proposals,  # type: ignore[arg-type]
         fetch=fetch,
         speak=speak,
+        youtube=youtube,
     )
     return handlers["cast_to_tv"]
 
@@ -930,3 +947,134 @@ async def test_an_approved_update_replaces(no_db: None) -> None:
     casts = FakeCasts()
     await _executor(casts)(OWNER_CTX, *_card())
     assert casts.sent[0]["replace"] is False
+
+
+# --- YouTube: the TV's own app plays it, live or not -------------------------------------------
+
+STREAM = "Xq3sZr7Kp0w"
+
+
+@pytest.mark.parametrize(
+    ("link", "video_id"),
+    [
+        (f"https://www.youtube.com/watch?v={STREAM}", STREAM),
+        (f"https://www.youtube.com/watch?app=desktop&v={STREAM}&t=30s", STREAM),
+        (f"youtube.com/watch?v={STREAM}", STREAM),
+        (f"https://m.youtube.com/watch?v={STREAM}", STREAM),
+        (f"https://youtu.be/{STREAM}?si=abc", STREAM),
+        (f"https://www.youtube.com/live/{STREAM}?feature=share", STREAM),
+        (f"https://youtube.com/shorts/{STREAM}", STREAM),
+        (f"https://www.youtube-nocookie.com/embed/{STREAM}", STREAM),
+        (STREAM, STREAM),
+        ("https://www.youtube.com/@NASASpaceflight/live", None),
+        ("https://www.youtube.com/watch?v=short", None),
+        (f"https://evil.example/watch?v={STREAM}", None),
+        (f"https://youtube.com.evil.example/watch?v={STREAM}", None),
+        ("", None),
+    ],
+)
+def test_a_youtube_link_is_known_by_its_video(link: str, video_id: str | None) -> None:
+    assert C.youtube_id(link) == video_id
+
+
+class FakeYouTube:
+    def __init__(self, title: str | None = "Starship Flight 16", down: bool = False) -> None:
+        self.title, self.down = title, down
+
+    async def meta(self, video_id: str) -> Any:
+        if self.down:
+            raise C.YouTubeUnavailable("offline")
+        return None if self.title is None else SimpleNamespace(title=self.title, author="NSF")
+
+    async def thumbnail(self, video_id: str) -> bytes | None:
+        if self.down:
+            raise C.YouTubeUnavailable("offline")
+        buf = io.BytesIO()
+        Image.new("RGB", (480, 360), (200, 30, 30)).save(buf, format="JPEG")
+        return buf.getvalue()
+
+
+async def test_a_youtube_link_waits_on_a_card_titled_from_youtube(kept: list[bytes]) -> None:
+    casts, proposals = FakeCasts(), FakeProposals()
+    tool = _tool(casts, proposals=proposals, youtube=FakeYouTube())
+    out = await tool(
+        {"tv": "big tv", "youtube": f"https://www.youtube.com/watch?v={STREAM}"}, _ctx()
+    )
+    assert "approval card" in _text(out) and casts.sent == []
+    ((_, spec),), (frame,) = proposals.staged, kept
+    (node,) = spec.nodes
+    assert node.label == "Play YouTube on Big TV"
+    p = node.preview
+    assert p["youtube"] == STREAM and p["title"] == "Starship Flight 16"
+    assert p["text"] == "NSF · on YouTube" and p["seconds"] == 43200
+    assert Image.open(io.BytesIO(frame)).size == (1920, 1080)
+
+
+async def test_a_granted_youtube_link_plays_at_once(kept: list[bytes]) -> None:
+    casts = FakeCasts()
+    tool = _tool(casts, grants=Grants((CHAT, BIG)), youtube=FakeYouTube())
+    out = await tool({"tv": "Big TV", "youtube": f"https://youtu.be/{STREAM}"}, _ctx())
+    assert "playing on Big TV in the TV's YouTube app" in _text(out)
+    assert "12 h" in _text(out)
+    (sent,) = casts.sent
+    assert sent["youtube"] and sent["video_id"] == STREAM and sent["seconds"] == 43200
+    assert sent["title"] == "Starship Flight 16" and sent["poster"] == kept[0]
+
+
+async def test_a_youtube_cast_may_be_held_shorter_and_renamed(kept: list[bytes]) -> None:
+    casts = FakeCasts()
+    tool = _tool(casts, grants=Grants((CHAT, BIG)), youtube=FakeYouTube())
+    await tool({"tv": "Big TV", "youtube": STREAM, "seconds": 1800, "title": "Launch!"}, _ctx())
+    (sent,) = casts.sent
+    assert sent["seconds"] == 1800 and sent["title"] == "Launch!"
+
+
+@pytest.mark.parametrize("fetcher", [None, FakeYouTube(title=None), FakeYouTube(down=True)])
+async def test_a_video_youtube_wont_describe_still_casts(kept: list[bytes], fetcher: Any) -> None:
+    casts = FakeCasts()
+    tool = _tool(casts, grants=Grants((CHAT, BIG)), youtube=fetcher)
+    out = await tool({"tv": "Big TV", "youtube": STREAM}, _ctx())
+    assert "playing" in _text(out)
+    assert casts.sent[0]["title"] == C.YOUTUBE_FALLBACK_TITLE
+
+
+@pytest.mark.parametrize(
+    ("args", "said"),
+    [
+        ({"youtube": "https://www.youtube.com/@NASASpaceflight/live"}, "own watch link"),
+        ({"youtube": STREAM, "image_id": "img-1"}, "give `youtube` alone"),
+        ({"youtube": STREAM, "say": "Liftoff"}, "give `youtube` alone"),
+        ({"youtube": STREAM, "seconds": "soon"}, "whole number"),
+    ],
+)
+async def test_a_bad_youtube_call_is_told_what_to_fix(
+    kept: list[bytes], args: dict[str, Any], said: str
+) -> None:
+    casts, proposals = FakeCasts(), FakeProposals()
+    out = await _tool(casts, proposals=proposals)({"tv": "Big TV", **args}, _ctx())
+    assert said in _text(out) and casts.sent == [] and proposals.staged == []
+
+
+async def test_a_youtube_link_never_goes_over_a_tv_in_use(kept: list[bytes]) -> None:
+    casts, proposals = FakeCasts(), FakeProposals()
+    tool = _tool(casts, grants=Grants((CHAT, TWINS)), proposals=proposals)
+    out = await tool({"tv": "twins", "youtube": STREAM}, _ctx())
+    assert "Not cast" in _text(out) and casts.sent == [] and proposals.staged == []
+
+
+async def test_an_approved_youtube_card_plays_its_video(no_db: None) -> None:
+    casts = FakeCasts()
+    await _executor(casts)(
+        OWNER_CTX, *_card(youtube=STREAM, title="Starship Flight 16", seconds=43200)
+    )
+    (sent,) = casts.sent
+    assert sent["video_id"] == STREAM and sent["poster"] == b"the frame"
+    assert sent["seconds"] == 43200 and sent["tv_ids"] == [PARENTS]
+
+
+async def test_a_youtube_card_with_a_bad_id_or_a_busy_tv_is_held(no_db: None) -> None:
+    with pytest.raises(LeafRefused, match="video id"):
+        await _executor(FakeCasts())(OWNER_CTX, *_card(youtube="../../etc"))
+    busy = FakeCasts(outcome="skipped", why="Netflix · playing")
+    with pytest.raises(LeafRefused, match="Netflix"):
+        await _executor(busy)(OWNER_CTX, *_card(youtube=STREAM))

@@ -649,6 +649,8 @@ function CastFrame({
 export function castPlays(preview: ProposalNode["preview"]): string {
   const runs = typeof preview.runs_s === "number" ? preview.runs_s : null;
   const long = runs === null ? "" : runs >= 90 ? ` · ${Math.round(runs / 60)} min` : ` · ${runs} s`;
+  if (typeof preview.youtube === "string" && preview.youtube)
+    return "Plays it in the TV's YouTube app, until it ends";
   if (preview.video) return `Plays the video, with its sound${long}`;
   if (preview.say) return `Says it aloud${long}`;
   if (preview.sound) return `Plays the track over this picture${long}`;
