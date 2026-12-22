@@ -1,0 +1,245 @@
+"""Jerv asks another chat, end to end on real Postgres (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md
+X1): the tool under each pass, the card and its answer, and the turn in the other chat."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from jbrain import main
+from jbrain.agent.chat_message_pass import MAX_SENDS_PER_TURN, ChatMessagePass
+from jbrain.agent.chat_relays import ChatRelays
+from jbrain.agent.chatrelaytools import (
+    ASKED,
+    HELPERS_FIRST,
+    NO_PASS,
+    SENT,
+    SPENT,
+    build_chat_message_handlers,
+)
+from jbrain.agent.loop import ToolContext, ToolOutput
+from jbrain.agent.relay_turns import RelayRunner
+from jbrain.agent.session import read_context
+from jbrain.auth import service
+from jbrain.auth.owner import owner_principal_id
+from jbrain.auth.repo import SqlAuthRepo
+from jbrain.config import Settings
+from jbrain.db.session import SessionContext
+from jbrain.llm import FakeLlmClient, LlmRouter
+from jbrain.llm.types import LlmTurn, LlmUsage, ToolCall
+from jbrain.main import create_app
+from jbrain.models.note_conversation import AWAITING_OWNER
+from jbrain.tasks.runner import LoopTurnExecutor
+from tests.conftest import docker_available
+from tests.integration.test_chat_relays_pg import _chat, _force, owner  # noqa: F401
+from tests.integration.test_rls import database_url  # noqa: F401
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
+]
+
+
+@pytest.fixture
+async def maker(database_url: str) -> AsyncIterator[async_sessionmaker]:  # noqa: F811
+    engine: AsyncEngine = create_async_engine(database_url, poolclass=NullPool)
+    yield async_sessionmaker(engine, expire_on_commit=False)
+    await engine.dispose()
+
+
+async def _call(
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+    here: str | None,
+    granted: ChatMessagePass | None,
+    crew: Any = None,
+    **arguments: object,
+) -> ToolOutput:
+    ctx = ToolContext(
+        session=read_context(owner.principal_id, ()),
+        scopes=(),
+        timezone="America/New_York",
+        agent_session_id=here,
+        chat_message=granted,
+        crew=crew,
+    )
+    out = await build_chat_message_handlers(maker)["message_chat"](arguments, ctx)
+    assert isinstance(out, ToolOutput)
+    return out
+
+
+async def test_without_a_pass_nothing_is_sent(
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+) -> None:
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    assert await _call(maker, owner, here, None, chat=there, message="x") == NO_PASS
+    assert await _call(maker, owner, None, ChatMessagePass(), chat=there, message="x") == NO_PASS
+    assert await ChatRelays(maker).due(owner) == []
+
+
+async def test_a_card_ends_the_turn_and_bad_calls_record_nothing(
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+) -> None:
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "Launch card")
+    granted = ChatMessagePass()
+    for bad in ({"chat": here, "message": "x"}, {"chat": there, "message": " "}, {"chat": there}):
+        assert (await _call(maker, owner, here, granted, **bad)).failed
+    waiting = ["child"]
+    crew = SimpleNamespace(uncollected=lambda: waiting)
+    assert await _call(maker, owner, here, granted, crew, chat=there, message="x") == HELPERS_FIRST
+    waiting.clear()
+    out = await _call(maker, owner, here, granted, crew, chat=there, message="make a card")
+    assert out == ASKED and out.halt == AWAITING_OWNER and out.hold_round
+    assert out.view is not None
+    assert out.view.data["to"] == {"id": there, "title": "Launch card"}
+    assert (out.view.data["words"], out.view.data["state"]) == ("make a card", "waiting")
+    # The database's rule answers for a chat that can't be messaged.
+    await _force(maker, owner, there, searchable=False)
+    refused = await _call(maker, owner, here, ChatMessagePass(), chat=there, message="again")
+    assert refused.failed and "can't message each other" in refused
+
+
+async def test_under_a_grant_it_sends_with_no_card_but_never_from_the_panel(
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+) -> None:
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    first = await relays.draft(owner, here, there, "one")
+    await relays.answer(owner, first.id, "chat")
+    await relays.settle(owner, first.id, ok=True, from_state="sent")
+    spoken = await _call(
+        maker, owner, here, ChatMessagePass(card_only=True), chat=there, message="x"
+    )
+    assert spoken == ASKED
+    granted = ChatMessagePass()
+    sent = await _call(maker, owner, here, granted, chat=there, message="two")
+    assert sent == SENT and sent.halt is None
+    assert sent.view is not None and sent.view.data["sent_by"] == "grant"
+    assert granted.sends == 1
+
+
+async def test_a_turn_sends_at_most_two(
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+) -> None:
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    granted = ChatMessagePass(sends=MAX_SENDS_PER_TURN)
+    assert await _call(maker, owner, here, granted, chat=there, message="x") == SPENT
+
+
+async def test_ask_allow_and_the_other_chat_answers(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The whole way: the owner asks, jerv drafts the card, he allows it with an edit, and the
+    other chat's turn reads it as a message from another chat, never as his words."""
+
+    async def no_loop(_runner: object) -> None:
+        await asyncio.Event().wait()
+
+    # The test ticks the runner itself, on the model it sets.
+    monkeypatch.setattr(main, "run_relay_loop", no_loop)
+    key = await service.rotate_owner_key(SqlAuthRepo(maker))
+    app = create_app(Settings(secure_cookies=False, database_url=database_url))
+
+    def model(*turns: LlmTurn) -> FakeLlmClient:
+        fake = FakeLlmClient(turns=list(turns), stream_chunks=[])
+        app.state.llm_router = LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")})
+        return fake
+
+    def ask(there: str) -> LlmTurn:
+        call = ToolCall("c", "message_chat", {"chat": there, "message": "make a launch card"})
+        return LlmTurn("", (call,), "tool_use", LlmUsage(1, 1))
+
+    with TestClient(app) as client:
+        assert client.get("/api/chat-relays/x").status_code == 401
+        assert client.post("/api/auth/session", json={"owner_key": key}).status_code == 204
+        made = [client.post("/api/sessions", json={"agent": "jerv", "title": t}) for t in "AB"]
+        here, there = (m.json()["id"] for m in made)
+
+        def send(message: str) -> str:
+            resp = client.post("/api/chat", json={"session_id": here, "message": message})
+            assert resp.status_code == 200, resp.text
+            return resp.text
+
+        def last_step() -> dict[str, Any]:
+            return client.get(f"/api/sessions/{here}/transcript").json()[-1]["tools"][0]
+
+        fake = model(LlmTurn("ok", (), "end_turn", LlmUsage(1, 1)))
+        send("make me a card")
+        assert "message_chat" not in _offered(fake)
+
+        fake = model(ask(there))
+        assert AWAITING_OWNER in send(
+            "Can you ask that chat to build me a new card for the launch?"
+        )
+        assert "message_chat" in _offered(fake)
+        step = last_step()
+        relay = f"/api/chat-relays/{step['view']['data']['relay_id']}"
+        assert client.get(relay).json()["state"] == "waiting"
+        assert client.post(f"{relay}/answer", json={"answer": "maybe"}).status_code == 422
+        edited = {"answer": "once", "words": "make a 16:9 launch card"}
+        out = client.post(f"{relay}/answer", json=edited).json()
+        assert (out["state"], out["sent_by"], out["words"]) == ("sent", "card", edited["words"])
+        assert client.post(f"{relay}/answer", json={"answer": "no"}).status_code == 409
+
+        fake = model(LlmTurn("Here is the card.", (), "end_turn", LlmUsage(1, 1)))
+        runner = RelayRunner(
+            relays=ChatRelays(maker),
+            sessions=app.state.agent_sessions,
+            executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
+            runlog=app.state.agent_runlog,
+            transcript=app.state.agent_transcript,
+            live_turns=app.state.live_turns,
+            owner_principal_id=lambda: owner_principal_id(maker),
+        )
+        # Busy: the chat's own turn runs first.
+        app.state.live_turns["r"] = SimpleNamespace(session_id=there, done=False)
+        # The app's database pool lives on the client's loop, so the runner runs there too.
+        assert client.portal.call(runner.tick) == 0
+        del app.state.live_turns["r"]
+        assert client.portal.call(runner.tick) == 1
+        client.portal.call(_settled, runner)
+        assert client.get(relay).json()["state"] == "done"
+        [turn] = client.get(f"/api/sessions/{there}/transcript").json()
+        assert turn["role"] == "assistant" and turn["content"] == "Here is the card."
+        marker = turn["continuation"]["relay"]
+        assert marker["from"] == {"id": here, "title": "A"}
+        assert (marker["words"], marker["sent_by"]) == (edited["words"], "card")
+        sent = "\n".join(getattr(m, "text", "") for m in _calls(fake)[-1]["messages"])
+        assert "make a 16:9 launch card" in sent and "not the owner's own words" in sent
+        # Nothing is delivered twice, and a delivered message can't be taken back.
+        assert client.portal.call(runner.tick) == 0
+        assert client.post(f"{relay}/take-back").status_code == 409
+
+        # A link to the chat that got it says why first.
+        refused = client.post(f"/api/sessions/{there}/shares")
+        assert refused.status_code == 409
+        assert refused.json()["detail"]["sensitive"] == ["another chat"]
+        stop = {"from_session_id": here, "to_session_id": there}
+        assert client.post("/api/chat-relays/grants/stop", json=stop).status_code == 204
+        assert client.get("/api/chat-relays/nope").status_code == 404
+
+
+async def _settled(runner: RelayRunner) -> None:
+    await asyncio.gather(*runner._turns)
+
+
+def _calls(fake: FakeLlmClient) -> list[dict[str, Any]]:
+    return [*fake.converse_calls, *fake.stream_calls]
+
+
+def _offered(fake: FakeLlmClient) -> set[str]:
+    return {t.name for call in _calls(fake) for t in call["tools"]}

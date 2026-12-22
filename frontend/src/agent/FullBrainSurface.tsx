@@ -40,6 +40,7 @@ import { useHeightGlide } from "../heightGlide";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
 import { TOOL_FADE_MS, useStreamFade } from "../streamFade";
+import { RelayBubble } from "./ChatMessage";
 import { ChatPanel } from "./ChatPanel";
 import { CoderAskContext, type CoderAskState } from "./CoderAskCard";
 import { CoderPlanCard } from "./CoderPlanCard";
@@ -950,6 +951,7 @@ export function ProposalSheet({
 
 /** The divider above a turn the owner did not start: a plan step or a reminder going off. */
 export function TurnDivider({ marker }: { marker: TurnMarker }): ReactNode {
+  if ("relay" in marker) return <RelayBubble marker={marker} />;
   return "reminder" in marker ? (
     <ReminderDivider marker={marker} />
   ) : (

@@ -64,6 +64,7 @@ from jbrain.agent.attachments import (
     is_video_media_type,
 )
 from jbrain.agent.brainevents import brain_text_enabled
+from jbrain.agent.chat_message_pass import ChatMessagePass, asks_to_message_chat
 from jbrain.agent.chat_search_asks import ChatSearchAsks
 from jbrain.agent.chat_search_pass import (
     SEARCH_CHATS,
@@ -1345,6 +1346,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # sent, before anything below rewrites `body.message`.
     past_chats: ChatSearchPass | None = None
     past_chats_on = False
+    chat_message: ChatMessagePass | None = None
     claimed_run_id: str | None = None
     if body.chat_search_ask is not None:
         claimed_run_id = str(uuid.uuid4())
@@ -1368,13 +1370,13 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         )
     elif owner_spoke(request, body, session) and chat_search_api.may_ask(session):
         past_chats_on = True
+        said = await _owner_typed(request, owner_ctx, session, body)
         past_chats = await chat_search_api.owner_pass(
-            request,
-            owner_ctx,
-            session,
-            said=await _owner_typed(request, owner_ctx, session, body),
-            spoken=body.spoken,
+            request, owner_ctx, session, said=said, spoken=body.spoken
         )
+        # Messaging another chat opens on the same words, and only on them (Gate 1).
+        if asks_to_message_chat([said]):
+            chat_message = ChatMessagePass(card_only=body.spoken)
 
     # An owner message supersedes any pending plan auto-continuation for this jerv chat:
     # cancel the timer, clear await-owner, and reset the continuation cap — so the owner
@@ -1741,6 +1743,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # After an approval jerv is offered the search and no other on-request tool: JStream's
     # confirm takes any later turn it is offered in for the owner's yes, and this is not one.
     loop.allow_chat_search(past_chats, by_note=past_chats_on)
+    loop.allow_chat_message(chat_message)
     content = await build_attachment_content(
         get_turn_attachments(request),
         get_blob_store(request),

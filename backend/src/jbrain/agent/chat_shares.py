@@ -27,6 +27,7 @@ import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.agent.chat_relays import end_relay_grants, received, relaying
 from jbrain.agent.chat_search_asks import end_grants, lock_chat
 from jbrain.agent.reflexion import SENSITIVE_SCOPES
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
@@ -61,6 +62,8 @@ class SharedChat:
 _LINK_FIELDS = "id, session_id, created_at, last_viewed_at, view_count"
 
 PAST_CHATS = "past chats"
+# A message from another chat (`chat_relays`), whose words came from that chat.
+OTHER_CHAT = "another chat"
 
 # Tools whose stored step quotes something private that no note source tags with a domain:
 # the owner's mail, the agent's memory of them, and the readers of firewalled data whose
@@ -188,6 +191,8 @@ async def _chat_sensitivity(session: AsyncSession, sid: str) -> list[str] | None
         # of the helper's own would show.
         asked_by = sensitivity_reasons([], await _stored_tools(session, chat.parent_session_id))
         reasons |= {PAST_CHATS} & set(asked_by)
+    if await received(session, sid):
+        reasons.add(OTHER_CHAT)
     return sorted(reasons)
 
 
@@ -225,7 +230,8 @@ class SensitiveShare(Exception):
 
 
 class StillSearching(Exception):
-    """A turn that can search past chats is running, and its steps are not stored yet."""
+    """A turn that can search past chats is running, or a message to or from another chat is on
+    its way, and what it carries is not stored yet."""
 
 
 async def mint_share(
@@ -243,8 +249,10 @@ async def mint_share(
     `searching` says whether a turn that can search past chats runs in any of these chats. It is
     asked first, then the stored steps are read, then the link is made, all under the chat's row
     lock, which every search takes too (`chat_search_asks.allowed_now`): so a search either
-    finished and is in the warning, or finds the link and does not run. The link also ends the
-    chat's own Allow for rest of conversation."""
+    finished and is in the warning, or finds the link and does not run. A message on its way to or
+    from the chat refuses the link the same way (`chat_relays.relaying`), under the same lock the
+    message takes. The link also ends the chat's own Allow for rest of conversation, and every
+    standing OK to message it or from it."""
     sid = _uuid_or_none(session_id)
     if sid is None:
         return None
@@ -261,12 +269,13 @@ async def mint_share(
                 {"sid": sid},
             )
         ).scalar_one()
-        if searching({sid, parent} if parent else {sid}):
+        if searching({sid, parent} if parent else {sid}) or await relaying(session, sid):
             raise StillSearching
         reasons = await _chat_sensitivity(session, sid)
         if reasons and not confirmed:
             raise SensitiveShare(reasons)
         await end_grants(session, sid)
+        await end_relay_grants(session, sid)
         row = (
             await session.execute(
                 text(

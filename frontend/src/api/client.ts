@@ -14,6 +14,8 @@ import type {
   AgentSession,
   ChatAttachment,
   ChatEvent,
+  ChatRelay,
+  ChatRelayAnswer,
   ChatRequest,
   Decision,
   EnactResult,
@@ -9798,6 +9800,28 @@ export const api = {
   async answerPastChatAsk(id: string, answer: PastChatAnswer): Promise<PastChatAsk> {
     const path = `/api/chat-search/asks/${encodeURIComponent(id)}/answer`;
     return (await request(path, jsonInit("POST", { answer }))).json();
+  },
+
+  async chatRelay(id: string): Promise<ChatRelay> {
+    return (await request(`/api/chat-relays/${encodeURIComponent(id)}`)).json();
+  },
+
+  /** The owner's answer on a message's card, with his edit of its words if he made one. */
+  async answerChatRelay(id: string, answer: ChatRelayAnswer, words?: string): Promise<ChatRelay> {
+    const path = `/api/chat-relays/${encodeURIComponent(id)}/answer`;
+    const body = words === undefined ? { answer } : { answer, words };
+    return (await request(path, jsonInit("POST", body))).json();
+  },
+
+  async takeBackChatRelay(id: string): Promise<ChatRelay> {
+    const path = `/api/chat-relays/${encodeURIComponent(id)}/take-back`;
+    return (await request(path, { method: "POST" })).json();
+  },
+
+  /** Stop: end Allow for rest of chat between these two chats. */
+  async stopChatRelays(fromSessionId: string, toSessionId: string): Promise<void> {
+    const body = { from_session_id: fromSessionId, to_session_id: toSessionId };
+    await request("/api/chat-relays/grants/stop", jsonInit("POST", body));
   },
 
   /** Stop: end this chat's Allow for rest of conversation. */

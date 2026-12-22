@@ -1,0 +1,141 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError, api } from "../api/client";
+import { RelayBubble } from "./ChatMessage";
+import { TurnDivider } from "./FullBrainSurface";
+import { OpenChatContext } from "./PastChats";
+import { SHARE_WITHHELD_VIEWS } from "./shareMode";
+import type { ChatRelay, ViewPayload } from "./types";
+import { ToolView } from "./views/registry";
+
+const RELAY: ChatRelay = {
+  id: "r1",
+  from_chat: { id: "s1", title: "Pre-trade search" },
+  to: { id: "s2", title: "Launch card" },
+  words: "Make a fresh launch card.",
+  answer: null,
+  sent_by: null,
+  state: "waiting",
+};
+
+const payload = (over: Record<string, unknown> = {}): ViewPayload =>
+  ({
+    view: "chat_message",
+    surface: "inline",
+    refs: [],
+    data: {
+      relay_id: "r1",
+      to: { id: "s2", title: "Launch card" },
+      words: RELAY.words,
+      state: "waiting",
+      sent_by: null,
+      ...over,
+    },
+  }) as unknown as ViewPayload;
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("jerv's message to another chat", () => {
+  it("asks before it sends, and sends the owner's edit", async () => {
+    let held = RELAY;
+    vi.spyOn(api, "chatRelay").mockImplementation(async () => held);
+    const answer = vi.spyOn(api, "answerChatRelay").mockImplementation(async (_id, a, words) => {
+      held = { ...RELAY, answer: a, words: words ?? RELAY.words, sent_by: "card", state: "sent" };
+      return held;
+    });
+    render(<ToolView payload={payload()} />);
+    expect(await screen.findByText("Message another chat?")).toBeTruthy();
+    expect(screen.getByText("Make a fresh launch card.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: "Make a fresh card, dark style." },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Allow once/ }));
+    await waitFor(() =>
+      expect(answer).toHaveBeenCalledWith("r1", "once", "Make a fresh card, dark style."),
+    );
+    expect(await screen.findByText("Asked another chat")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Take back" })).toBeTruthy();
+  });
+
+  it("sends no words when the owner left them alone", async () => {
+    vi.spyOn(api, "chatRelay").mockResolvedValue(RELAY);
+    const answer = vi
+      .spyOn(api, "answerChatRelay")
+      .mockResolvedValue({ ...RELAY, answer: "chat", sent_by: "card", state: "sent" });
+    render(<ToolView payload={payload()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Allow for rest of chat/ }));
+    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", "chat", undefined));
+  });
+
+  it("says why the server refused, and keeps the buttons", async () => {
+    vi.spyOn(api, "chatRelay").mockResolvedValue(RELAY);
+    vi.spyOn(api, "answerChatRelay").mockRejectedValue(
+      new ApiError(409, "these chats may not message each other"),
+    );
+    render(<ToolView payload={payload()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Allow once/ }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "these chats may not message each other",
+    );
+    expect(screen.getByRole("button", { name: /Allow once/ })).toBeTruthy();
+  });
+
+  it("folds to a receipt once cancelled", async () => {
+    vi.spyOn(api, "chatRelay").mockResolvedValue(RELAY);
+    vi.spyOn(api, "answerChatRelay").mockResolvedValue({
+      ...RELAY,
+      answer: "no",
+      state: "declined",
+    });
+    render(<ToolView payload={payload()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("Not sent")).toBeTruthy();
+  });
+
+  it("says a grant send went without a card", async () => {
+    vi.spyOn(api, "chatRelay").mockResolvedValue({
+      ...RELAY,
+      answer: "chat",
+      sent_by: "grant",
+      state: "done",
+    });
+    render(<ToolView payload={payload({ state: "sent", sent_by: "grant" })} />);
+    expect(await screen.findByText("Replied")).toBeTruthy();
+    expect(screen.getByText(/without a card/)).toBeTruthy();
+  });
+
+  it("is withheld from a shared chat", () => {
+    expect(SHARE_WITHHELD_VIEWS.has("chat_message")).toBe(true);
+  });
+});
+
+describe("the message in the chat it went to", () => {
+  const marker = {
+    relay: {
+      id: "r1",
+      from: { id: "s1", title: "Pre-trade search" },
+      words: "Make a fresh launch card.",
+      sent_by: "card" as const,
+    },
+  };
+
+  it("draws its own bubble that names the sender and opens it", () => {
+    const open = vi.fn();
+    render(
+      <OpenChatContext.Provider value={{ has: () => true, open }}>
+        <TurnDivider marker={marker} />
+      </OpenChatContext.Provider>,
+    );
+    expect(screen.getByText("From another chat")).toBeTruthy();
+    expect(screen.getByText(/you OK’d it/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Pre-trade search" }));
+    expect(open).toHaveBeenCalledWith("s1");
+  });
+
+  it("says a grant send was not reviewed", () => {
+    render(<RelayBubble marker={{ relay: { ...marker.relay, sent_by: "grant" } }} />);
+    expect(screen.getByText(/not reviewed/)).toBeTruthy();
+    expect(screen.getByText("Pre-trade search").tagName).toBe("SPAN");
+  });
+});

@@ -20,6 +20,7 @@ from typing import Any, Protocol
 
 import structlog
 
+from jbrain.agent.chat_message_pass import MESSAGE_CHAT, ChatMessagePass
 from jbrain.agent.chat_search_pass import SEARCH_CHATS, ChatSearchPass, mentions_past_chats
 from jbrain.agent.contracts import (
     ChatEvent,
@@ -436,6 +437,9 @@ class ToolContext:
     # What this turn may do about the owner's past chats (agent/chat_search_pass.py). None, as
     # every loop but /chat leaves it, is nothing.
     chat_search: ChatSearchPass | None = None
+    # What this turn may do about messaging another chat (agent/chat_message_pass.py). None, as
+    # every loop but /chat leaves it, is nothing.
+    chat_message: ChatMessagePass | None = None
     depth: int = 0
     agent_tools: frozenset[str] = frozenset()
     tree: TreeState | None = None
@@ -1131,6 +1135,7 @@ class AgentLoop:
         self._watch_stills = False
         self._owner_words: tuple[str, ...] = ()
         self._chat_search: ChatSearchPass | None = None
+        self._chat_message: ChatMessagePass | None = None
         self._notes_may_ask = False
 
     def hear_owner(self, texts: Sequence[str]) -> None:
@@ -1144,6 +1149,12 @@ class AgentLoop:
         self._notes_may_ask = by_note
         if granted is not None:
             self._revealed |= {SEARCH_CHATS}
+
+    def allow_chat_message(self, granted: ChatMessagePass | None) -> None:
+        """This turn's pass for `message_chat`, which a pass also offers."""
+        self._chat_message = granted
+        if granted is not None:
+            self._revealed |= {MESSAGE_CHAT}
 
     def _asked_by_note(self, notes: Sequence[OwnerNote], tool_ctx: ToolContext) -> bool:
         """Whether these mid-turn messages let this turn ask to search past chats, which it
@@ -1850,6 +1861,7 @@ class AgentLoop:
             canvas_show_budget=ToolCallBudget(limit=CANVAS_SHOW_BUDGET),
             cite_computations=cite_computations,
             chat_search=self._chat_search,
+            chat_message=self._chat_message,
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
             riding_video_tokens=_attached_video_tokens(messages),
         )

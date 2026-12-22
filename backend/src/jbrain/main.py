@@ -24,6 +24,8 @@ from jbrain.agent.brainevents import (
 from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
 from jbrain.agent.casttools import build_cast_handlers, cast_artifacts
+from jbrain.agent.chat_relays import ChatRelays
+from jbrain.agent.chatrelaytools import build_chat_message_handlers
 from jbrain.agent.chatsearchtools import build_chat_search_handlers
 from jbrain.agent.continuation import (
     InChatSteps,
@@ -76,6 +78,7 @@ from jbrain.agent.proposals import ProposalRepo
 from jbrain.agent.publicrecordstools import build_public_records_handlers
 from jbrain.agent.pythontools import build_python_handlers, music_audio
 from jbrain.agent.readtools import build_registry
+from jbrain.agent.relay_turns import RelayRunner, run_relay_loop
 from jbrain.agent.reminder_turns import ReminderRunner, run_reminder_loop
 from jbrain.agent.remindertools import ReminderRepo
 from jbrain.agent.researchtools import build_research_report_handlers
@@ -195,6 +198,7 @@ from jbrain.api import (
     appointments as appointments_api,
 )
 from jbrain.api import brave_settings as brave_settings_api
+from jbrain.api import chat_relays as chat_relays_api
 from jbrain.api import chat_search as chat_search_api
 from jbrain.api import client_frames as client_frames_api
 from jbrain.api import client_ip as client_ip_api
@@ -1956,6 +1960,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             jcontrol_handlers=jcontrol_handlers,
             desktop_handlers=desktop_handlers,
             chat_search_handlers=build_chat_search_handlers(maker),
+            chat_message_handlers=build_chat_message_handlers(maker),
             canvas_handlers=canvas_handlers,
             crop_handlers=crop_handlers,
             panel_handlers=panel_handlers,
@@ -2353,6 +2358,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings_store=app.state.settings_store,
         )
         reminder_task = asyncio.create_task(run_reminder_loop(app.state.reminder_runner))
+        # Messages one chat sent another: a turn in the chat they went to, once it is free.
+        app.state.relay_runner = RelayRunner(
+            relays=ChatRelays(maker),
+            sessions=app.state.agent_sessions,
+            executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
+            runlog=app.state.agent_runlog,
+            transcript=app.state.agent_transcript,
+            live_turns=app.state.live_turns,
+            owner_principal_id=lambda: _owner_principal_id(maker),
+            turn_starting=app.state.turn_starting,
+            max_concurrent=agent._MAX_CONCURRENT_TURNS,
+            runs=app.state.run_bus,
+            settings_store=app.state.settings_store,
+        )
+        relay_task = asyncio.create_task(run_relay_loop(app.state.relay_runner))
         # The guided-intake reaper: abandons stale drafting intake sessions (§6), under the
         # full-owner system context so it can sweep every link's sessions.
         intake_reaper_task = asyncio.create_task(
@@ -2532,6 +2552,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tool_review_task.cancel()
         reminder_task.cancel()
         await app.state.reminder_runner.drain()
+        relay_task.cancel()
+        await app.state.relay_runner.drain()
         stranded_reaper_task.cancel()
         if vitals_sampler_task is not None:
             vitals_sampler_task.cancel()
@@ -2843,6 +2865,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sessions.router, prefix="/api")
     app.include_router(chat_search_api.sessions_router, prefix="/api")
     app.include_router(chat_search_api.router, prefix="/api")
+    app.include_router(chat_relays_api.router, prefix="/api")
     app.include_router(settings_api.router, prefix="/api")
     app.include_router(gmail_settings_api.router, prefix="/api")
     app.include_router(tavily_settings_api.router, prefix="/api")

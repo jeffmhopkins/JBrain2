@@ -133,6 +133,12 @@ def _before(said: str, at: int) -> str:
     return _SENTENCE_END.split(said[max(0, at - _REACH) : at])[-1]
 
 
+def wanted_at(said: str, at: int) -> bool:
+    """Whether the sentence up to `at` leaves what follows a request, not refused or wondered
+    about. Shared with `chat_message_pass`, which reads its own verbs the same way."""
+    return _wanted(_before(said, at))
+
+
 def _looks_there(said: str, place: re.Match[str]) -> bool:
     """Whether the look-verb nearest before this mention of past chats sends jerv there."""
     before = _before(said, place.start())

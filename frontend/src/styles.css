@@ -43396,3 +43396,109 @@ button.lyc-pill {
 .fb-shell .cp-delete.armed {
   background: var(--danger-tint);
 }
+
+/* Messages between the owner's chats (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md, mocks in
+   docs/mocks/cross-chat/). Violet marks anything that crosses between chats. */
+.cm-ic {
+  background: var(--violet-tint);
+  color: var(--violet);
+}
+.cm-card .plan-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cm-to {
+  font-size: var(--fs-secondary);
+  font-weight: 400;
+  color: var(--text-2);
+}
+.cm-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--violet);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--violet) 40%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+span.cm-link {
+  cursor: default;
+  text-decoration: none;
+}
+.cm-quote {
+  position: relative;
+  margin: 0 0 8px;
+  padding: 8px 52px 8px 11px;
+  border-left: 2px solid var(--violet);
+  border-radius: 0 var(--r-input) var(--r-input) 0;
+  background: var(--surface-2);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cm-edit-btn {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 44px;
+  min-height: 36px;
+  border: 0;
+  background: none;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.cm-edit {
+  width: 100%;
+  min-height: 96px;
+  margin: 0 0 8px;
+  padding: 8px 11px;
+  border: 1px solid var(--violet);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  font: inherit;
+  color: var(--text);
+  resize: vertical;
+}
+.pc-acts .cm-approve {
+  background: var(--violet);
+  border-color: var(--violet);
+  color: var(--bg);
+}
+.cm-row {
+  flex-direction: row;
+  justify-content: flex-end;
+}
+.cm-receipt .cm-ic {
+  background: var(--violet-tint);
+  color: var(--violet);
+}
+.fb-shell .cm-incoming {
+  margin: 10px 0 12px;
+  padding: 10px 13px;
+  border: 1px solid color-mix(in srgb, var(--violet) 35%, transparent);
+  border-radius: var(--r-card);
+  background: var(--violet-tint);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.fb-shell .cm-incoming-h {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  color: var(--violet);
+}
+.fb-shell .cm-incoming-f {
+  margin-top: 8px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  white-space: normal;
+}
