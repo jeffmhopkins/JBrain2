@@ -368,7 +368,14 @@ async def test_a_videos_sound_check_is_an_owner_only_outcome(maker: async_sessio
     repo = GeneratedVideoRepo()
     check = {"lufs": -16.2, "true_peak_dbtp": -1.3, "ok": True, "notes": []}
     async with scoped_session(maker, owner) as s:
-        done = await repo.update_outcome(s, video_id, status="ready", audio_check=check)
+        done = await repo.update_outcome(
+            s,
+            video_id,
+            status="ready",
+            blob_sha256="b" * 64,
+            size_bytes=1234,
+            audio_check=check,
+        )
         assert done is not None and done.audio_check == check
     async with scoped_session(maker, NON_OWNER) as s:
         assert await repo.update_outcome(s, video_id, audio_check={"ok": False}) is None
