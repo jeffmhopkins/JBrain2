@@ -16,15 +16,15 @@ docs/plans/LAN_CAMERAS_PLAN.md W3a. The owner's cameras live in one secret setti
 Owner-only, and refused to jmolt (it runs as the owner, 0178, and has no business with what
 the house cameras see).
 
-Revision ID: 0354
-Revises: 0353
+Revision ID: 0355
+Revises: 0354
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0354"
-down_revision = "0353"
+revision = "0355"
+down_revision = "0354"
 branch_labels = None
 depends_on = None
 
