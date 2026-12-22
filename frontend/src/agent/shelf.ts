@@ -24,17 +24,22 @@ let uploads: ShelfUpload[] = [];
 // What each chat holds on its shelf that no turn has taken yet, as far as this page knows: what
 // it uploaded and what the shelf read back. A send takes it for its bubble's "added" lines.
 const known = new Map<string, ChatAttachment[]>();
+// What a send already took: the box binds it only as that turn is recorded, so a shelf read
+// in between still lists it, and must not hand it to the next send too.
+const taken = new Set<string>();
 
 function remember(sessionId: string, items: readonly ChatAttachment[]): void {
   const have = known.get(sessionId) ?? [];
   const ids = new Set(have.map((a) => a.id));
-  known.set(sessionId, [...have, ...items.filter((a) => !ids.has(a.id))]);
+  const fresh = items.filter((a) => !ids.has(a.id) && !taken.has(a.id));
+  known.set(sessionId, [...have, ...fresh]);
 }
 
 /** The shelved files the next turn of `sessionId` takes, forgotten as they go. */
 export function takeKnownShelf(sessionId: string): ChatAttachment[] {
   const got = known.get(sessionId) ?? [];
   known.delete(sessionId);
+  for (const a of got) taken.add(a.id);
   return got.map((a) => ({ ...a, shelved: true }));
 }
 
@@ -50,12 +55,13 @@ export function shelfHistorySuffix(attachments: readonly ChatAttachment[]): stri
 
 const SHELF_NAME_MAX = 120;
 
-// Python's unicodedata category C* (control, format, unassigned, private, surrogate) and Z*
-// (separators) read as a space; quotes and brackets go. `[...s]` walks code points, as Python.
+// Control, format, private-use and surrogate code points and separators read as a space, as in
+// Python (not unassigned ones: the two Unicode tables differ there); quotes and brackets go.
+// `[...s]` walks code points, as Python does.
 function shelfName(filename: string): string {
   const kept = [...filename]
     .filter((c) => !'"[]'.includes(c))
-    .map((c) => (/[\p{C}\p{Z}]/u.test(c) ? " " : c))
+    .map((c) => (/[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Z}]/u.test(c) ? " " : c))
     .join("");
   const one = kept
     .split(/[\s\p{Z}]+/u)

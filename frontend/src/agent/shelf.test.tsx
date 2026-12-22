@@ -85,5 +85,10 @@ describe("shelf", () => {
     act(() => shelveFiles("s7", [new File(["a"], "v7.mp4", { type: "video/mp4" })]));
     await waitFor(() => expect(takeKnownShelf("s7").map((a) => a.id)).toEqual(["v7"]));
     expect(takeKnownShelf("s7")).toEqual([]);
+    // A shelf read before the box binds it lists it still: the next send must not take it again.
+    vi.spyOn(api, "pendingShelf").mockResolvedValue([att("v7")]);
+    const { result } = renderHook(() => useShelf("s7", true, 1));
+    await waitFor(() => expect(result.current.pending.map((a) => a.id)).toContain("v7"));
+    expect(takeKnownShelf("s7")).toEqual([]);
   });
 });

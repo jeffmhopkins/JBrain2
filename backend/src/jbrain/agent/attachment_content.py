@@ -318,11 +318,14 @@ def _shelf_size(n: int) -> str:
 _SHELF_NAME_MAX = 120
 # The most files one turn's note names; the rest are a count, and find_artifacts lists them.
 SHELF_NOTE_MAX = 30
+_SHELF_BLANK = frozenset({"Cc", "Cf", "Co", "Cs"})
 
 
 def shelf_name(filename: str) -> str:
     kept = "".join(
-        " " if unicodedata.category(c).startswith(("C", "Z")) else c
+        # Not Cn: which code points are unassigned differs between this Python and a browser,
+        # and the PWA mirrors this byte for byte.
+        " " if unicodedata.category(c) in _SHELF_BLANK or unicodedata.category(c)[0] == "Z" else c
         for c in filename
         if c not in '"[]'
     )

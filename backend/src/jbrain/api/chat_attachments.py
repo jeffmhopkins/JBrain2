@@ -180,7 +180,8 @@ async def shelve_chat_file(
 
     The body is parsed here rather than by an `UploadFile` parameter, which would spool a body
     of any size to disk before this could look at it: the declared length is checked first,
-    then counted again as the file is copied into the blob store."""
+    then counted again as the file is copied into the blob store. The parser still spools the
+    accepted part to a temp file, so a file briefly takes its size twice."""
     owner_ctx = ctx_for(principal)
     info = await sessions.get(owner_ctx, session_id)
     if info is None:
