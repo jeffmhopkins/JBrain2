@@ -1103,6 +1103,8 @@ async def test_a_childs_model_calls_list_as_a_sub_agent_of_the_parents_work(
             subject="Trip",
             ref="chat:sess-1",
             purpose="Find flights",
+            # The child is a turn of its own, so Box vitals gives it its own card and peek.
+            turn="run-1",
         )
     ]
 

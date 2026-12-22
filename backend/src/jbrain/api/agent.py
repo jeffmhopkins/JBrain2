@@ -2456,6 +2456,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # The opening of what was asked, so the card says what the turn is about. Never for
         # a chat that reads a firewalled domain: host telemetry holds no domain data.
         preview=body.message if body.owner_authored and not session.domain_scopes else "",
+        turn=run_id,
     ):
         # Only a turn the owner typed (not an outcome the server composed) may start a
         # repeating reminder; the task copies the flag with the context.

@@ -185,8 +185,9 @@ class About:
     (`kind`, "Campaign GM"), the thing it belongs to (`subject`, a chat's title, a campaign,
     a Coder session), a link the page can open (`ref`, "chat:<uuid>"), why it ran
     (`purpose`, "Narrating round 14"), who set it going when that was not the owner's
-    own app (`via`, DEBUG_TOKEN), and the opening lines of what it was asked (`preview`),
-    so a card says at a glance what a turn is about (owner, 2026-12-22)."""
+    own app (`via`, DEBUG_TOKEN), the opening lines of what it was asked (`preview`), so a
+    card says at a glance what a turn is about, and the run whose agent loop made it (`turn`),
+    so the page keys one card per turn and can show the turn itself (owner, 2026-12-22)."""
 
     activity: str = ""
     kind: str = ""
@@ -195,6 +196,7 @@ class About:
     purpose: str = ""
     via: str = ""
     preview: str = ""
+    turn: str = ""
 
 
 _NOWHERE = About()
@@ -212,6 +214,7 @@ def about(
     purpose: str = "",
     via: str = "",
     preview: str = "",
+    turn: str = "",
 ) -> Iterator[None]:
     """Name every model call made inside the block.
 
@@ -224,6 +227,7 @@ def about(
     given = {"activity": activity, "kind": kind, "subject": subject, "ref": ref}
     given["purpose"] = purpose
     given["via"] = via
+    given["turn"] = turn
     fields = {k: _clip(v) for k, v in given.items() if v}
     if opening := preview_of(preview):
         fields["preview"] = opening
@@ -279,9 +283,9 @@ def preview_of(text: str) -> str:
 _INSERT = """
     INSERT INTO app.model_calls
         (id, started_at, caller, label, task, model, local, persona_id, robot, source,
-         activity, kind, subject, ref, purpose, via, preview)
+         activity, kind, subject, ref, purpose, via, preview, turn)
     VALUES (:id, :started_at, :caller, :label, :task, :model, :local, :persona_id, :robot,
-            :source, :activity, :kind, :subject, :ref, :purpose, :via, :preview)
+            :source, :activity, :kind, :subject, :ref, :purpose, :via, :preview, :turn)
 """
 
 _LIVE = """
@@ -461,6 +465,7 @@ def _described(caller: str, **given: str) -> dict[str, str]:
         "purpose": _clip(given["purpose"] or scope.purpose),
         "via": scope.via,
         "preview": scope.preview,
+        "turn": scope.turn,
     }
 
 
@@ -849,8 +854,8 @@ _WHO = "COALESCE(p.name, NULLIF(m.robot, ''), '')"
 _ROW = f"""
     SELECT m.id, m.started_at, m.ended_at, m.caller, {_WHO} AS who, m.label, m.task, m.model,
            m.local, m.status, m.error, m.source, m.activity, m.kind, m.subject, m.ref,
-           m.purpose, m.via, m.preview, m.first_token_at, m.input_tokens, m.cached_tokens,
-           m.output_tokens, m.live_tokens, m.live_text, m.prompt_ms, m.decode_ms
+           m.purpose, m.via, m.preview, m.turn, m.first_token_at, m.input_tokens,
+           m.cached_tokens, m.output_tokens, m.live_tokens, m.live_text, m.prompt_ms, m.decode_ms
 """
 
 # Seconds a call spent reading its prompt and writing its answer. The engine's own timings
@@ -929,6 +934,8 @@ def _call(r: Any, now: datetime | None = None) -> dict[str, Any]:
         "purpose": r.purpose,
         "via": r.via,
         "preview": r.preview,
+        "turn": r.turn,
+        "card": _card(r.turn, r.caller, r.id),
         "input_tokens": r.input_tokens,
         "cached_tokens": r.cached_tokens,
         "output_tokens": r.output_tokens,
@@ -938,6 +945,31 @@ def _call(r: Any, now: datetime | None = None) -> dict[str, Any]:
         "live_text": r.live_text if r.ended_at is None else None,
         **_speeds(r, now or datetime.now(tz=UTC)),
     }
+
+
+# The row shape another reader (a turn's peek) selects, and turns into the same dict.
+ROW_SELECT = _ROW
+
+
+def call_out(r: Any, now: datetime | None = None) -> dict[str, Any]:
+    return _call(r, now)
+
+
+def _card(turn: str, caller: str, call_id: Any) -> str:
+    """The card a call is listed on: its turn's, else its own for an assistant call no turn
+    made (a debug probe), else "" for a call grouped by what it is (a creature's thousand
+    thinks are one card). The SQL twin is `_CARD_SQL`."""
+    if turn:
+        return f"turn:{turn}"
+    return f"call:{call_id}" if caller == ASSISTANT else ""
+
+
+_CARD_SQL = (
+    "CASE WHEN m.turn <> '' THEN 'turn:' || m.turn"
+    f" WHEN m.caller = '{ASSISTANT}' THEN 'call:' || m.id::text ELSE '' END"
+)
+# What a card shows of its calls: the first call's, which for a turn is its opening round.
+_FIRST = "(array_agg({col} ORDER BY m.started_at))[1] AS {name}"
 
 
 def _sum_rate(tokens: Any, seconds: Any) -> float | None:
@@ -969,8 +1001,21 @@ async def window(
             await session.execute(
                 text(
                     f"""
-                    SELECT {activity} AS activity, m.kind, m.subject, max(m.ref) AS ref,
-                           m.caller, {_WHO} AS who, m.label, m.model, m.via,
+                    WITH m AS (
+                        SELECT m.*, {activity} AS act, {_WHO} AS who_, {_CARD_SQL} AS card
+                        {_WINDOW}
+                    )
+                    SELECT m.card,
+                           {_FIRST.format(col="m.act", name="activity")},
+                           {_FIRST.format(col="m.kind", name="kind")},
+                           {_FIRST.format(col="m.subject", name="subject")},
+                           max(m.ref) AS ref,
+                           {_FIRST.format(col="m.caller", name="caller")},
+                           {_FIRST.format(col="m.who_", name="who")},
+                           {_FIRST.format(col="m.label", name="label")},
+                           {_FIRST.format(col="m.model", name="model")},
+                           {_FIRST.format(col="m.via", name="via")},
+                           max(m.turn) AS turn,
                            bool_or(m.local) AS local,
                            count(*) AS calls,
                            count(*) FILTER (WHERE m.ended_at IS NULL) AS running,
@@ -988,8 +1033,18 @@ async def window(
                            max(m.started_at) AS last_at,
                            (array_agg(m.preview ORDER BY m.started_at DESC)
                                FILTER (WHERE m.preview <> ''))[1] AS preview
-                    {_WINDOW}
-                    GROUP BY 1, m.kind, m.subject, m.caller, who, m.label, m.model, m.via
+                    FROM m
+                    -- A turn or a lone assistant call is its own card; anything else is
+                    -- grouped by what it is, as before turns were recorded.
+                    GROUP BY m.card,
+                             CASE WHEN m.card = '' THEN m.act END,
+                             CASE WHEN m.card = '' THEN m.kind END,
+                             CASE WHEN m.card = '' THEN m.subject END,
+                             CASE WHEN m.card = '' THEN m.caller END,
+                             CASE WHEN m.card = '' THEN m.who_ END,
+                             CASE WHEN m.card = '' THEN m.label END,
+                             CASE WHEN m.card = '' THEN m.model END,
+                             CASE WHEN m.card = '' THEN m.via END
                     ORDER BY last_at DESC
                     """  # noqa: S608 - fixed SQL fragments, every value is bound
                 ),
@@ -1036,6 +1091,8 @@ async def window(
             "model": g.model,
             "via": g.via,
             "preview": g.preview or "",
+            "card": g.card,
+            "turn": g.turn or "",
             "local": bool(g.local),
             "calls": int(g.calls),
             "running": int(g.running),

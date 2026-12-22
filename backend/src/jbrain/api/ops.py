@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from jbrain import box_events, model_calls, ops_metrics
+from jbrain import box_events, model_calls, ops_metrics, vitals_turns
 from jbrain.agent.prompt_capture import prompt_for
 from jbrain.agent.runlog import RunLogReader
 from jbrain.agent.transcript_store import AgentTranscript
@@ -1192,6 +1192,12 @@ class ModelCallGroupOut(BaseModel):
     model: str
     # Who set the work going when it was not the owner's own app ("debug token"), else empty.
     via: str
+    # The first lines of what the card's newest described call was asked, else empty.
+    preview: str
+    # What the card stands for: "turn:<run>" for a turn, "call:<id>" for an assistant call no
+    # turn made, "" for calls grouped by what they are; `turn` is the run alone.
+    card: str
+    turn: str
     # On the GPU trace (a local model) or not (a fake, or an old cloud row in the ledger).
     local: bool
     calls: int
@@ -1232,6 +1238,9 @@ class ModelCallOut(BaseModel):
     purpose: str
     # Who set it going when it was not the owner's own app ("debug token"), else empty.
     via: str
+    preview: str
+    card: str
+    turn: str
     # What the server reported; null when it reported nothing (yet).
     input_tokens: int | None
     cached_tokens: int | None
@@ -1419,6 +1428,67 @@ async def vitals_call_trace(
     if found is None:
         raise HTTPException(status_code=404, detail="no such call")
     return CallTraceOut(**found)
+
+
+class TurnToolOut(BaseModel):
+    name: str
+    # The argument that says what the call was about, and the start of what came back.
+    arg: str
+    result: str
+    # Null while the tool runs.
+    ok: bool | None
+    ms: int | None
+
+
+class TurnSaidOut(BaseModel):
+    reasoning: str
+    text: str
+
+
+class TurnRoundOut(TurnSaidOut):
+    tools: list[TurnToolOut]
+
+
+class TurnPeekOut(BaseModel):
+    """One turn read like its conversation (jbrain.vitals_turns)."""
+
+    turn: str
+    running: bool
+    activity: str
+    kind: str
+    subject: str
+    ref: str
+    via: str
+    label: str
+    asked: str
+    # Each round the model made a call in, in order; the answer after them, once written.
+    rounds: list[TurnRoundOut]
+    answer: TurnSaidOut | None
+    # The newest words of the call writing now.
+    writing: str | None
+    # Where the rounds came from: "live" (the running turn), "saved" (its transcript) or
+    # "calls" (no transcript: a sub-agent still running, or a turn whose chat is gone).
+    source: str
+    calls: list[ModelCallOut]
+
+
+@router.get("/vitals/turns/{turn}")
+async def vitals_turn(request: Request, principal: PrincipalDep, turn: str) -> TurnPeekOut:
+    """One turn's calls with what it was asked, thought, called and answered: the peek a card
+    opens on the vitals screen."""
+    maker = cast("async_sessionmaker[AsyncSession]", request.app.state.session_maker)
+    ctx = SessionContext(principal_id=principal.id, principal_kind=principal.kind)
+    live = getattr(request.app.state, "live_turns", {}).get(turn)
+    found = await vitals_turns.peek(
+        maker,
+        ctx,
+        turn[:64],
+        live_acc=getattr(live, "acc", None),
+        live_question=getattr(live, "question", "") or "",
+    )
+    if found is None:
+        raise HTTPException(status_code=404, detail="no such turn")
+    return TurnPeekOut(**found)
 
 
 class ClientVitalsReport(BaseModel):

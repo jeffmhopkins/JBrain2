@@ -10,6 +10,7 @@ import asyncio
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -873,6 +874,9 @@ def test_vitals_calls_serve_the_window_grouped_and_clamped(
         "ref": "",
         "purpose": "Choosing its next move",
         "via": "debug token",
+        "preview": "",
+        "card": "",
+        "turn": "",
         "input_tokens": None,
         "cached_tokens": None,
         "output_tokens": None,
@@ -896,6 +900,9 @@ def test_vitals_calls_serve_the_window_grouped_and_clamped(
             "label": "think",
             "model": "qwen3-vl",
             "via": "debug token",
+            "preview": "Go find the cat",
+            "card": "turn:r9",
+            "turn": "r9",
             "local": True,
             "calls": 214,
             "running": 1,
@@ -935,6 +942,8 @@ def test_vitals_calls_serve_the_window_grouped_and_clamped(
     assert body["running"][0]["purpose"] == "Choosing its next move"
     assert body["running"][0]["who"] == "Dave"
     assert body["calls"][0]["id"] == "c1"
+    # Each field the card reads reaches the phone (the turn preview once stopped here).
+    assert (body["groups"][0]["preview"], body["groups"][0]["turn"]) == ("Go find the cat", "r9")
     assert (body["running"][0]["via"], body["running"][0]["live_text"]) == (
         "debug token",
         "I could go left",
@@ -976,3 +985,60 @@ def test_a_call_trace_serves_its_output_over_time(
     assert body["prompt_ms"] == 1900.0
     assert client.get(f"{base}2/trace").status_code == 404
     assert client.get("/api/ops/vitals/calls/not-a-uuid/trace").status_code == 422
+
+
+# --- GET /ops/vitals/turns/{turn} — one turn read like its conversation ------------------
+
+
+def test_vitals_turn_requires_owner(client: TestClient) -> None:
+    assert client.get("/api/ops/vitals/turns/r1").status_code == 401
+
+
+def test_vitals_turn_serves_the_peek_and_reads_a_running_turn_live(
+    client: TestClient, repo: FakeAuthRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[tuple[str, object, str]] = []
+
+    async def fake_peek(
+        maker: object, ctx: object, turn: str, *, live_acc: object, live_question: str
+    ) -> dict[str, object] | None:
+        seen.append((turn, live_acc, live_question))
+        if turn != "r1":
+            return None
+        return {
+            "turn": "r1",
+            "running": True,
+            "activity": "chat",
+            "kind": "Chat",
+            "subject": "Drive time",
+            "ref": "chat:s1",
+            "via": "",
+            "label": "assistant turn",
+            "asked": "How long to Rockledge?",
+            "rounds": [
+                {
+                    "reasoning": "Live traffic.",
+                    "text": "",
+                    "tools": [
+                        {"name": "route_time", "arg": "x", "result": "24 min", "ok": True, "ms": 9}
+                    ],
+                }
+            ],
+            "answer": None,
+            "writing": "About 21",
+            "source": "live",
+            "calls": [],
+        }
+
+    monkeypatch.setattr(ops.vitals_turns, "peek", fake_peek)
+    # Shutdown cancels whatever live turns the app holds, so this one answers that too.
+    live = SimpleNamespace(acc="the-acc", question="How long to Rockledge?", cancel=lambda: None)
+    monkeypatch.setitem(client.app.state.live_turns, "r1", live)  # type: ignore[attr-defined]
+    login(client, repo)
+
+    body = client.get("/api/ops/vitals/turns/r1").json()
+
+    assert seen[0] == ("r1", "the-acc", "How long to Rockledge?")
+    assert body["rounds"][0]["tools"][0]["result"] == "24 min"
+    assert (body["writing"], body["source"]) == ("About 21", "live")
+    assert client.get("/api/ops/vitals/turns/nope").status_code == 404

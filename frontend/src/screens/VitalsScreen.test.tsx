@@ -38,6 +38,7 @@ vi.mock("../api/client", async (importOriginal) => ({
     opsVitalsHistory,
     opsVitalsEvents,
     opsVitalsCalls,
+    opsVitalsTurn,
     opsVitalsAttribution,
     opsVitalsRangeHistory,
     opsVitalsSpeed,
@@ -80,6 +81,7 @@ const opsVitalsCallTrace = vi.hoisted(() =>
   }),
 );
 const opsVitalsCalls = vi.hoisted(() => vi.fn(noCalls));
+const opsVitalsTurn = vi.hoisted(() => vi.fn());
 const seedSpy = vi.hoisted(() => vi.fn());
 const opsReportClientVitals = vi.hoisted(() => vi.fn(async () => {}));
 
@@ -1013,6 +1015,8 @@ function group(over: Partial<ModelCallGroup> = {}): ModelCallGroup {
     model: "qwen3-vl-30b",
     via: "",
     preview: "",
+    card: "",
+    turn: "",
     local: true,
     calls: 214,
     running: 0,
@@ -1052,6 +1056,8 @@ function call(over: Partial<ModelCall> = {}): ModelCall {
     purpose: "Choosing its next move",
     via: "",
     preview: "",
+    card: "",
+    turn: "",
     input_tokens: null,
     cached_tokens: null,
     output_tokens: null,
@@ -1201,6 +1207,73 @@ describe("every model call", () => {
     expect((await screen.findAllByText("Dave thinking")).length).toBeGreaterThan(0);
   });
 
+  it("opens a turn's peek: what it was asked, each call's thinking and tools, the answer", async () => {
+    // The owner's pick A of docs/mocks/vitals-turns/ (2026-12-22).
+    const bare = { kind: "Chat", subject: "Drive time", caller: "assistant", who: "" };
+    const first = call({ ...bare, task: "agent.turn", status: "ok", ended_ms: Date.now() });
+    const last = call({ ...bare, task: "agent.turn", status: "ok", ended_ms: Date.now() });
+    opsVitalsCalls.mockResolvedValue(
+      calls({ groups: [group({ ...bare, card: "turn:r1", turn: "r1", calls: 2 })] }),
+    );
+    opsVitalsTurn.mockResolvedValue({
+      turn: "r1",
+      running: false,
+      activity: "chat",
+      kind: "Chat",
+      subject: "Drive time",
+      ref: "chat:s1",
+      via: "",
+      label: "assistant turn",
+      asked: "How long to Rockledge at 5pm?",
+      rounds: [
+        {
+          reasoning: "Rush hour, so live traffic.",
+          text: "",
+          tools: [{ name: "route_time", arg: "Rockledge", result: "24 min", ok: true, ms: 1200 }],
+        },
+      ],
+      answer: { reasoning: "", text: "About 21 minutes via I-95." },
+      writing: null,
+      source: "saved",
+      calls: [first, last],
+    });
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Chat/ }));
+
+    expect(opsVitalsTurn).toHaveBeenCalledWith("r1");
+    expect(await screen.findByText("How long to Rockledge at 5pm?")).toBeInTheDocument();
+    expect(screen.getByText("Rush hour, so live traffic.")).toBeInTheDocument();
+    expect(screen.getByText("route_time")).toBeInTheDocument();
+    expect(screen.getByText("24 min")).toBeInTheDocument();
+    expect(screen.getByText("About 21 minutes via I-95.")).toBeInTheDocument();
+    expect(screen.getAllByText(/^call [12] ·/)).toHaveLength(2);
+  });
+
+  it("keeps lone calls apart, folding a long run of alike ones under the first", async () => {
+    // The report: 59 unrelated debug calls read as one "assistant turn" (owner, 2026-12-22).
+    const lone = (n: number) =>
+      group({
+        kind: "",
+        subject: "",
+        caller: "assistant",
+        who: "",
+        label: "assistant turn",
+        via: "debug token",
+        card: `call:c${n}`,
+        calls: 1,
+        preview: `case ${n}`,
+        last_ms: Date.now() - n * 1000,
+      });
+    opsVitalsCalls.mockResolvedValue(calls({ groups: [1, 2, 3, 4].map(lone) }));
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    expect(await screen.findByText("case 1")).toBeInTheDocument();
+    expect(screen.queryByText("case 2")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /3 more like this/ }));
+    expect(screen.getByText("case 4")).toBeInTheDocument();
+  });
+
   it("lists each call on request, with why one failed", async () => {
     opsVitalsCalls.mockResolvedValue(
       calls({
@@ -1219,7 +1292,7 @@ describe("every model call", () => {
     );
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /Show each call/ }));
+    fireEvent.click(await screen.findByRole("tab", { name: /Calls/ }));
 
     expect(screen.getByText(/gateway HTTP 500/)).toBeInTheDocument();
   });
@@ -1465,7 +1538,7 @@ describe("the speed lines on the graph", () => {
     opsVitalsCalls.mockResolvedValue(calls({ groups: [group()] }));
     render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: /Show the slowest calls/ }));
+    fireEvent.click(await screen.findByRole("tab", { name: /Slowest/ }));
 
     expect(screen.getByText("Campaign GM")).toBeInTheDocument();
   });

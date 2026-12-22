@@ -8024,6 +8024,43 @@ export const mockFetch: typeof fetch = async (input, init) => {
       points,
     });
   }
+  if (path.startsWith("/api/ops/vitals/turns/")) {
+    const chat = mockVitalsCalls(Date.now()).calls.find((c) => c.turn !== "");
+    if (chat === undefined) return json({ detail: "no such turn" }, 404);
+    return json({
+      turn: chat.turn,
+      running: false,
+      activity: chat.activity,
+      kind: chat.kind,
+      subject: chat.subject,
+      ref: chat.ref,
+      via: "",
+      label: chat.label,
+      asked: "What's on this week?",
+      rounds: [
+        {
+          reasoning: "They want the week ahead. The calendar has it.",
+          text: "",
+          tools: [
+            {
+              name: "calendar_events",
+              arg: "this week",
+              result: "6 events",
+              ok: true,
+              ms: 820,
+            },
+          ],
+        },
+      ],
+      answer: {
+        reasoning: "",
+        text: "Six things this week. The big one is the dentist Thursday at 9.",
+      },
+      writing: null,
+      source: "saved",
+      calls: [chat],
+    });
+  }
   if (path.startsWith("/api/ops/vitals/calls")) return json(mockVitalsCalls(Date.now()));
   if (path.startsWith("/api/ops/vitals/attribution")) {
     const params = url.searchParams;
@@ -9271,6 +9308,8 @@ function mockVitalsCalls(now: number) {
     purpose: "",
     via: "",
     preview: "",
+    card: "",
+    turn: "",
     input_tokens: null,
     cached_tokens: null,
     output_tokens: null,
@@ -9319,6 +9358,9 @@ function mockVitalsCalls(now: number) {
     subject: "What's on this week?",
     ref: "chat:s1",
     purpose: "Answering your message",
+    preview: "What's on this week?",
+    card: "turn:run-mock-chat",
+    turn: "run-mock-chat",
     input_tokens: 22_000,
     cached_tokens: 19_000,
     output_tokens: 640,
@@ -9373,6 +9415,8 @@ function mockVitalsCalls(now: number) {
     model: c.model,
     via: c.via,
     preview: c.preview,
+    card: c.card,
+    turn: c.turn,
     local: c.local,
     calls,
     running: c.status === "running" ? 1 : 0,

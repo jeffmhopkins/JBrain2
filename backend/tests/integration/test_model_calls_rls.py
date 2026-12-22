@@ -16,7 +16,7 @@ from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-from jbrain import model_calls
+from jbrain import model_calls, vitals_turns
 from jbrain.db.session import SessionContext, scoped_session
 from tests.conftest import docker_available
 from tests.integration.test_rls import database_url  # noqa: F401
@@ -221,6 +221,43 @@ async def test_a_group_shows_its_newest_preview_and_prune_drops_old_ones(
             text("SELECT preview FROM app.model_calls WHERE preview <> '' ORDER BY preview")
         )
         assert kept.scalars().all() == ["Second question"]
+
+
+async def test_a_turn_is_one_card_and_a_lone_call_its_own(wired: async_sessionmaker) -> None:
+    """Migration 0355: a turn's calls share one card whatever their labels, two lone assistant
+    calls that look alike stay two, and a creature's thinks still group as one."""
+    with model_calls.about(kind="Chat", turn="run-1", preview="How long?"):
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+            pass
+        async with model_calls.track(model_calls.ASSISTANT, "naming a chat", model="m"):
+            pass
+    for _ in range(2):
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+            pass
+        async with model_calls.track(model_calls.CREATURE, "think", model="m"):
+            pass
+    await _settled()
+    found = await model_calls.window(wired, OWNER, seconds=60)
+    cards = sorted((g["card"].split(":")[0], g["calls"]) for g in found["groups"])
+    assert cards == [("", 2), ("call", 1), ("call", 1), ("turn", 2)]
+    (turn,) = (g for g in found["groups"] if g["turn"] == "run-1")
+    assert (turn["label"], turn["kind"], turn["preview"]) == ("assistant turn", "Chat", "How long?")
+    assert {c["card"] for c in found["calls"] if c["turn"] == "run-1"} == {"turn:run-1"}
+
+
+async def test_a_turns_peek_lists_its_calls_and_the_newest_words(
+    wired: async_sessionmaker,
+) -> None:
+    """With no transcript to read (a sub-agent still running), the peek is the turn's calls."""
+    with model_calls.about(kind="Sub-agent", turn="run-2", preview="Find the tides"):
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+            pass
+    await _settled()
+    found = await vitals_turns.peek(wired, OWNER, "run-2")
+    assert found is not None
+    assert (found["asked"], found["source"], len(found["calls"])) == ("Find the tides", "calls", 1)
+    assert found["rounds"] == []
+    assert await vitals_turns.peek(wired, OWNER, "run-none") is None
 
 
 async def test_non_owner_sees_nothing_and_cannot_write(wired: async_sessionmaker) -> None:
