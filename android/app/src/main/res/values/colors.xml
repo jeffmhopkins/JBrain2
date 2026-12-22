@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The PWA's tokens (docs/reference/DESIGN.md, frontend/src/styles/tokens.css). On light, the accents are its *-text ones. -->
+<resources>
+    <color name="bg">#F7F7F5</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface_2">#F0F0EE</color>
+    <color name="border">#E2E2DF</color>
+    <color name="text">#1A1B1E</color>
+    <color name="text_2">#5C5F66</color>
+    <color name="steel">#4F6477</color>
+    <color name="steel_tint">#217FA7C9</color>
+    <color name="green">#506557</color>
+</resources>

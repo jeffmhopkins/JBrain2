@@ -53,7 +53,9 @@ export default defineConfig({
         // index.html saved under the file's name.
         // The Coder desktop viewer must always come from the network, under Caddy's sandbox
         // CSP, never as this app from the fallback.
-        navigateFallbackDenylist: [/^\/s\//, /^\/api\//, /^\/coder-vnc\.html/],
+        // The Android app answers /__app/ itself (android StartPage.kt); this worker sits in front
+        // of it, and its fallback would keep the phone from ever signing in again.
+        navigateFallbackDenylist: [/^\/s\//, /^\/api\//, /^\/coder-vnc\.html/, /^\/__app\//],
         // The main chunk crossed Workbox's 2 MiB default; past the limit it is silently left out
         // of the precache, and the installed PWA would no longer open offline.
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,

@@ -283,7 +283,7 @@ else
 fi
 
 # --- Android app build (opt-in, NOT bootstrapped here) ---
-# The JBrain360 app (android/) builds against the Android SDK — ~1 GB of
+# The JBrain app (android/) builds against the Android SDK — ~1 GB of
 # downloads a web/CI container never needs — so it is provisioned separately by
 # android/setup-android-sdk.sh, and CI's `android` job sets up its own SDK.
 # Mentioned here per the dev-setup single-source-of-truth rule; a no-op in dev.

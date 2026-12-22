@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The PWA's tokens (docs/reference/DESIGN.md, frontend/src/styles/tokens.css). -->
+<resources>
+    <color name="bg">#0E0F11</color>
+    <color name="surface">#17181B</color>
+    <color name="surface_2">#1E2024</color>
+    <color name="border">#26282C</color>
+    <color name="text">#E6E7E9</color>
+    <color name="text_2">#9A9DA3</color>
+    <color name="steel">#7FA7C9</color>
+    <color name="steel_tint">#217FA7C9</color>
+    <color name="green">#8FBC9A</color>
+</resources>
