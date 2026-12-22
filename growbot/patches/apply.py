@@ -5726,8 +5726,9 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
         "v3/dream-stage.js",
         "      } else if (why === 'cut' || why === 'yield') c = Math.min(999, c + 1);\n"
         "      else n = Math.min(999, n + 1);\n",
+        "      } else if (rec.hs === 503) {\n"
         "      } else if (why === 'cut' || why === 'yield') c = Math.min(999, c + 1);\n"
-        "      else if (rec.hs !== 503) n = Math.min(999, n + 1);\n",
+        "      else n = Math.min(999, n + 1);\n",
         1,
     ),
     # The painter loads while the dream is being written (its call takes most of a minute), so

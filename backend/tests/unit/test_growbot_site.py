@@ -786,10 +786,15 @@ def test_dream_pictures_are_painted_on_the_box() -> None:
     )
     assert "&&!_gbBoxLand&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang)" in page
     assert "window.gbBoxKeepDreamPic(ld.t,src)" in page
-    assert "p=window.__gbBox?(window.__gbDreamPic||null)" in page
+    # The box's picture still passes upstream's own whole-URL check before it becomes HTML.
+    guard = page.index("p=window.__gbBox?(window.__gbDreamPic||null)")
+    end = page.index('<img id="gbkDreamPic"', guard)
+    assert (
+        r"!/^data:image\/png;base64,[A-Za-z0-9+\/]+={0,2}$/.test(p.src)) return" in page[guard:end]
+    )
     assert "if(_gbF&&!_gbDsP) _gbF.draw(" in page
     stage = (_SITE / "v3" / "dream-stage.js").read_text(encoding="utf-8")
-    assert "else if (rec.hs !== 503) n = Math.min(999, n + 1);" in stage
+    assert "} else if (rec.hs === 503) {\n      } else if (why === 'cut'" in stage
     prompts = (_SITE / "v3" / "prompts.js").read_text(encoding="utf-8")
     assert 'DREAM_SCENE_FIELD + "," + DREAM_PICTURE_FIELD' in prompts
     shim = (_SITE / "growbot-box.js").read_text(encoding="utf-8")

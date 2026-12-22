@@ -228,8 +228,8 @@ Where the build departs from the text above, and why:
     fleet-armed load unless `gu` is `1`, and on a URL-armed load when `gu` is `0`. `gu: 0` turns it off even for a phone armed by the `?getupauto=1`
     URL switch. `gu` is sent as `0`, on purpose. Our patches keep upstream's
     automatic get-ups off, and only the Body tab's Get up runs (`gbBoxGetupOn`), while `gu: 1`
-    would arm the fleet get-up on every phone. Tests assert that `gu` is present whenever
-    `updatedAt` is, and that the Body tab's Get up still works with `_guOff` true.
+    would arm the fleet get-up on every phone. A sidecar test asserts that `gu` is present whenever
+    `updatedAt` is.
   - `da` is the painter state, and `0` for a session with no persona (a G2 phone), so those
     phones never load the stage. It's never the persona's pref. The stage has to load
     for the Settings row to show, so a `da` that followed `gb_dreampix` would hide the row the
@@ -417,8 +417,11 @@ columns' delete, reset and duplicate behaviour.
   the api checks the holder on every paint (U2a), and the sidecar passes its 409 `moved` and 404
   `gone` on.
 - One paint executor so far, of one worker. U3 adds the box's own beside it. The budget is taken
-  when that worker picks the call up, and a paint queued past its whole budget is `slow` without
-  reaching the api.
+  when that worker picks the call up. A paint left with too little to paint in, or arriving with
+  one paint running and another queued, is 503 `busy` (another dream's wait, not a slow painter).
+- The painter state the sidecar asks names the asking phone, as every internal growbot route
+  wants, though its answer is the box's and is kept a minute for every phone.
+- A 503 counts toward neither of the breaker's limits, cut or missed.
 - The Dave sim's box paints only when a run sets `paints`, since a staged dream changes how the
   landing plays and the stock runs are timed on the plain one. `paint_refusal` and
   `paint_delay_s` give a refusal or a slow painter on cue.

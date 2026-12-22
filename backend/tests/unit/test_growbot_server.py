@@ -204,6 +204,10 @@ class _Fake(BaseHTTPRequestHandler):
                 self._reply(401, b"{}")
                 return
             default: tuple[int, dict[str, Any]] = (200, {"kept": True})
+            # Every internal growbot route wants the phone named (growbot_dream_art.PhoneIn).
+            if json.loads(body or b"{}").get("phone") != _PHONE and "phone" not in self.path:
+                self._reply(401, b'{"detail":"unauthorized"}')
+                return
             if self.path.endswith("/state"):
                 default = (200, {"on": True})
             elif self.path.endswith("/get"):
@@ -4283,6 +4287,7 @@ def test_a_paint_the_api_never_answers_is_slow(
     run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(gb, "DREAM_ART_BUDGET_S", 0.2)
+    monkeypatch.setattr(gb, "DREAM_ART_PAINT_MIN_S", 0.05)
     _Fake.art_sleep = 6.0
     assert _soul_call(run, "POST", "/api/dream-art", _SCRIPT) == (504, {"error": "slow"})
 
@@ -4301,13 +4306,27 @@ def test_a_paint_queued_behind_another_asks_only_for_what_is_left(
             assert first.result()[0] == 200
             return second.result()
 
+    monkeypatch.setattr(gb, "DREAM_ART_PAINT_MIN_S", 0.1)
     monkeypatch.setattr(gb, "DREAM_ART_BUDGET_S", 1.0)
     assert two()[0] == 200
     assert 0 < _art_sent()[1]["budget_s"] < 0.6
-    # Queued past its whole budget, it is slow before it reaches the api.
-    monkeypatch.setattr(gb, "DREAM_ART_BUDGET_S", 0.4)
-    assert two() == (504, {"error": "slow"})
+    # Left too little to paint in, it is "not now" before it reaches the api: the wait was
+    # another dream's, which the stage's breaker must not count.
+    monkeypatch.setattr(gb, "DREAM_ART_PAINT_MIN_S", 0.5)
+    assert two() == (503, {"error": "busy"})
     assert len(_art_sent()) == 1
+
+
+def test_a_paint_past_one_queued_is_busy_at_once(run: _Running) -> None:
+    _Fake.art_sleep = 0.8
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        first = pool.submit(_soul_call, run, "POST", "/api/dream-art", _SCRIPT)
+        _until(lambda: len(_art_sent()) == 1)
+        second = pool.submit(_soul_call, run, "POST", "/api/dream-art", _SCRIPT)
+        _until(lambda: run.app._painting == 2)
+        assert _soul_call(run, "POST", "/api/dream-art", _SCRIPT) == (503, {"error": "busy"})
+        assert first.result()[0] == second.result()[0] == 200
+    assert run.app._painting == 0
 
 
 def test_dream_pictures_are_only_for_a_persona_on_the_box(run: _Running) -> None:
@@ -4333,7 +4352,9 @@ def test_whether_the_box_paints_is_asked_once_a_minute(run: _Running) -> None:
     _Fake.soul = {"/internal/growbot/dream-art/state": (200, {"on": False})}
     for _ in range(3):
         assert _soul_call(run, "GET", "/api/box/persona/state")[1]["da"] == 0
-    assert len(_art_sent("/internal/growbot/dream-art/state")) == 1
+    assert _art_sent("/internal/growbot/dream-art/state") == [
+        {"persona": _PERSONA, "phone": _PHONE}
+    ]
     run.app._art_at = -math.inf
     _Fake.soul = {"/internal/growbot/dream-art/state": (500, {})}
     assert _soul_call(run, "GET", "/api/box/persona/state")[1]["da"] == 0

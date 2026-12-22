@@ -251,6 +251,8 @@ DREAM_PIC_MAX = 65536
 # The whole paint, from the request's arrival: under the stage's own 30 s fuse, so the answer it
 # gets is the box's word (busy, slow), never its own abort. The api holds it to the same.
 DREAM_ART_BUDGET_S = 28.0
+# A paint needs at least this long (the api's own PAINT_MIN_S).
+DREAM_ART_PAINT_MIN_S = 4.0
 DREAM_ART_BEATS = 4
 DREAM_ART_BEAT = 120
 DREAM_ART_LINES = 4
@@ -1339,6 +1341,8 @@ class GrowBot:
         # so a paint's half a minute never holds a page's pull.
         self._paint_pool: Executor = ThreadPoolExecutor(1, "growbot-paint")
         self._art_on = False
+        # Paints running or queued: past one of each, a phone's paint is "not now" at once.
+        self._painting = 0
         self._art_at = -math.inf
         self._act_rid = ACT_RID_BASE
         self._dreams: dict[str, _Later] = {}
@@ -2196,7 +2200,7 @@ class GrowBot:
                 {"undo_s": self._undo_left(claims.phone, claims.persona)} if pull else {}
             )
             if req.method == "GET" and state:
-                extra["da"] = 1 if await self._art() else 0
+                extra["da"] = 1 if await self._art(claims) else 0
             return json_response(200, {**got, **extra, "persona": claims.persona}, headers)
         if up.status in (400, 404, 409, 413):
             try:
@@ -2538,7 +2542,7 @@ class GrowBot:
         # G2 session keeps its own and gets none). `gu`: no growbot.dev, so nothing to update
         # from. Upstream reads both only from a config with `updatedAt`.
         claims = self._claims(req)
-        da = 1 if claims is not None and claims.persona and await self._art() else 0
+        da = 1 if claims is not None and claims.persona and await self._art(claims) else 0
         return json_response(
             200,
             {
@@ -2555,14 +2559,20 @@ class GrowBot:
             [("Cache-Control", "no-store")],
         )
 
-    async def _art(self) -> bool:
-        """Whether the box paints: the api's word, kept a minute. A failed ask keeps the last."""
+    async def _art(self, claims: Claims) -> bool:
+        """Whether the box paints: the api's word, kept a minute for the whole box (it is the
+        box's, not the persona's; the api only asks that a phone names itself). A failed ask
+        keeps the last."""
         now = time.monotonic()
         if now - self._art_at < DREAM_ART_STATE_S:
             return self._art_on
         self._art_at = now
         up = await self._call(
-            self._api_post, "/internal/growbot/dream-art/state", {}, 5.0, pool=self._cal_pool
+            self._api_post,
+            "/internal/growbot/dream-art/state",
+            {"persona": claims.persona, "phone": claims.phone},
+            5.0,
+            pool=self._cal_pool,
         )
         got = _parse(up.body) if up.status == 200 else None
         if isinstance(got, dict) and isinstance(got.get("on"), bool):
@@ -2598,7 +2608,14 @@ class GrowBot:
             code = 202 if up.status == 202 else 503
             return json_response(code, {"warm": code == 202}, headers)
         payload = {**who, "op": "paint", **_art_ask(msg)}
-        up = await self._call(self._paint, payload, start, pool=self._paint_pool)
+        # The box paints one at a time: a queue past one only spends the stage's wait.
+        if self._painting >= 2:
+            return json_response(503, {"error": "busy"}, headers)
+        self._painting += 1
+        try:
+            up = await self._call(self._paint, payload, start, pool=self._paint_pool)
+        finally:
+            self._painting -= 1
         if up.status == 200:
             got = _parse(up.body)
             url = got.get("dataUrl") if got else None
@@ -2611,8 +2628,10 @@ class GrowBot:
         # The budget is what is left of the stage's wait once this worker takes the call, so a
         # paint queued behind another never asks the api for time the stage won't give it.
         left = DREAM_ART_BUDGET_S - (time.monotonic() - start)
-        if left <= 0:
-            return Upstream(503, b"", "", "timeout")
+        # Too little left to paint in: the wait was another paint's, which is "not now" (the
+        # stage's breaker skips it), never this painter being slow.
+        if left < DREAM_ART_PAINT_MIN_S:
+            return Upstream(503, b'{"detail":"busy"}', "application/json")
         payload = {**payload, "budget_s": round(left, 2)}
         return self._api_post("/internal/growbot/dream-art", payload, left + 5.0)
 
