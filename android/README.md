@@ -30,5 +30,5 @@ box's side changes, so the two can't drift apart. Not covered by any test: a rea
 ## The owner CA
 
 `app/src/main/res/raw/owner_ca.pem` is the box's public owner certificate, read with `GET /api/debug/owner-ca`
-(`docs/runbooks/DEBUG_ACCESS.md`). Until it is in place the file is a placeholder, which can pair with nothing, and a
-release build refuses it.
+(`docs/runbooks/DEBUG_ACCESS.md`, last on 2026-12-22). A box whose owner CA is made anew needs a new build, and every
+phone paired again; a release build refuses a placeholder.
