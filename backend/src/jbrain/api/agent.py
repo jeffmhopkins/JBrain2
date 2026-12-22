@@ -100,13 +100,15 @@ from jbrain.agent.readtools import (
     compose_hidden_tools,
 )
 from jbrain.agent.reflexion import SENSITIVE_SCOPES
-from jbrain.agent.relay_notes import RelayTake
+from jbrain.agent.relay_notes import RelayRead, RelayTake
 from jbrain.agent.relay_turns import RelayInbox
 from jbrain.agent.remindertools import owner_turn
 from jbrain.agent.rpgtools import traveller_rules_prompt
 from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, is_unnamed, read_context
+from jbrain.agent.shared_pad_pass import SharedPadPass
+from jbrain.agent.sharedpadtools import outside_flag, pads_block, record_outside
 from jbrain.agent.slot_usage import SlotUsageTally
 from jbrain.agent.spawn import helpers_block, streams_together
 from jbrain.agent.tool_artifacts import CANVAS_KIND, ToolArtifactRepo
@@ -165,6 +167,7 @@ from jbrain.minecraft import guide as minecraft_guide
 from jbrain.models.agent import TURN_WALL_CLOCK
 from jbrain.models.owner_prefs import OwnerPrefsRepo
 from jbrain.models.plan import PlanRepo
+from jbrain.models.shared_pads import SharedPadRepo
 from jbrain.notes.service import NotesRepo
 from jbrain.storage import BlobStore
 from jbrain.web import FaviconFetcher, FaviconResult
@@ -697,6 +700,8 @@ async def _record_transcript(
                 tools=tools,
                 reasoning=reasoning,
                 wire=wire,
+                # The finished analysis it answers from is a transcript or a page's text.
+                outside=True,
             )
             return
         user_turn_id = await transcript.record_exchange(
@@ -708,6 +713,8 @@ async def _record_transcript(
             tools=tools,
             reasoning=reasoning,
             wire=wire,
+            # A file the owner attached may hold anyone's words (agent/outside_text.py).
+            outside=bool(attachment_ids or shelved_ids),
         )
         # The shelved files ride outside the per-turn cap: they cost the turn one line each.
         bound = list(dict.fromkeys([*attachment_ids[:MAX_ATTACHMENTS_PER_TURN], *shelved_ids]))
@@ -824,6 +831,50 @@ async def _artifact_label_blocks(
         shelf = crew_artifacts(shelf, crew)
     body = label_block(labels, shelf)
     return [UserMessage(text=body)] if body else []
+
+
+async def _shared_pad_pass(
+    request: Request, owner_ctx: SessionContext, session: AgentSessionInfo, body: ChatRequest
+) -> SharedPadPass | None:
+    """This turn's shared-pad pass (docs/plans/SHARED_PADS_PLAN.md S2): only a root Jerv chat
+    the owner switched shared pads on in, and None on any hiccup, so pads stay off rather than
+    a turn breaking. The database decides again on every read and write."""
+    if session.agent != "jerv" or session.depth or session.parent_session_id:
+        return None
+    maker = request.app.state.session_maker
+    try:
+        chat = uuid.UUID(str(session.id))
+        async with scoped_session(maker, owner_ctx) as db:
+            on = await SharedPadRepo().switch(db, chat)
+            outside = await outside_flag(db, chat)
+    except Exception:  # noqa: BLE001 — pads off this turn, never a broken turn
+        log.warning("agent.shared_pads_unread", exc_info=True)
+        return None
+    if not on:
+        return None
+
+    async def persist() -> None:
+        async with scoped_session(maker, owner_ctx) as db:
+            await record_outside(db, chat)
+
+    return SharedPadPass(chat, outside=outside, persist=persist)
+
+
+def _starts_outside(body: ChatRequest, shelved: Sequence[object]) -> bool:
+    """Whether the turn starts with outside text, before any tool runs: a file the owner
+    attached now or earlier (the shelf names those), or a finished analysis it answers from."""
+    return bool(body.attachment_ids or body.deferred_outcome or shelved)
+
+
+async def _shared_pad_blocks(
+    request: Request, owner_ctx: SessionContext, granted: SharedPadPass | None, tz: str | None
+) -> list[LlmMessage]:
+    """The turn's shared-pad brief, when pads are on: recorded with the turn like the plan
+    block, so a later turn replays it in place and a pad edit never moves the cached prefix."""
+    if granted is None:
+        return []
+    maker = request.app.state.session_maker
+    return [UserMessage(text=await pads_block(maker, owner_ctx, granted, tz))]
 
 
 # Tools whose holder never gets reflexion's buffer-then-retry: a retry re-produces the whole
@@ -1268,14 +1319,29 @@ async def _coder_chat(
 
 
 def _relay_take(
-    request: Request, owner_ctx: SessionContext, session: AgentSessionInfo, run_id: str
+    request: Request,
+    owner_ctx: SessionContext,
+    session: AgentSessionInfo,
+    run_id: str,
+    shared_pads: SharedPadPass | None = None,
 ) -> RelayTake | None:
     """This turn's reader of messages and replies from other chats; none for a chat that can
-    never get one (the database decides the rest)."""
+    never get one (the database decides the rest). Another chat's words are outside text, so
+    a message read mid-turn marks this chat's shared-pad writes from then on."""
     runner = getattr(request.app.state, "relay_runner", None)
     if runner is None or session.agent != "jerv" or session.depth != 0:
         return None
-    return RelayInbox(runner.relays, owner_ctx, session.id, run_id).take
+    take = RelayInbox(runner.relays, owner_ctx, session.id, run_id).take
+    if shared_pads is None:
+        return take
+
+    async def marking() -> list[RelayRead]:
+        came = await take()
+        if came:
+            await shared_pads.mark()
+        return came
+
+    return marking
 
 
 @router.post("/chat")
@@ -1701,6 +1767,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # confirm takes any later turn it is offered in for the owner's yes, and this is not one.
     loop.allow_chat_search(past_chats, by_note=past_chats_on)
     loop.allow_chat_message(chat_message)
+    shared_pads = await _shared_pad_pass(request, owner_ctx, session, body)
+    loop.allow_shared_pads(shared_pads)
     # A chat another lent a document to edit is offered the tool that writes its new version.
     if session.agent == "jerv" and await _holds_edit_link(request, owner_ctx, str(session.id)):
         loop.reveal({EDIT_LINKED})
@@ -1749,6 +1817,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             shelved = await get_turn_attachments(request).pending_shelf(attachment_ctx, session.id)
         except Exception:  # noqa: BLE001
             log.warning("agent.shelf_read_failed", session_id=session.id)
+    if shared_pads is not None and _starts_outside(body, shelved):
+        await shared_pads.mark()
     shelf_text = shelf_note(shelved)
     if shelf_text:
         attach_text = f"{attach_text}\n\n{shelf_text}" if attach_text else shelf_text
@@ -1937,11 +2007,17 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # block nothing would say they no longer hold.
         log.warning("agent.plan_block_failed", exc_info=True)
         plan_blocks = [UserMessage(text=PLAN_STATE_UNKNOWN_BLOCK)]
+    pad_blocks: list[LlmMessage] = []
+    try:
+        pad_blocks = await _shared_pad_blocks(request, owner_ctx, shared_pads, owner_tz)
+    except Exception:  # noqa: BLE001 — the pads stay reachable by tool; the brief is a courtesy
+        log.warning("agent.shared_pad_block_failed", exc_info=True)
     own_blocks = [
         *resume_blocks,
         *artifact_blocks,
         *report_blocks,
         *plan_blocks,
+        *pad_blocks,
         *volatile,
         conversation[-1],
     ]
@@ -2123,7 +2199,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             owner_notes=live.owner_notes,
             # What another chat sends this one mid-reply rides in at its next tool step too
             # (docs/archive/CROSS_CHAT_MESSAGES_PLAN.md X2).
-            relay_take=_relay_take(request, owner_ctx, session, run_id),
+            relay_take=_relay_take(request, owner_ctx, session, run_id, shared_pads),
             # Earlier turns' stored results, so the URL provenance gate still knows the sites
             # a compacted turn found (its replay carries only a stub).
             seen_seed=[t for e in replayed or () for t in e.provenance],

@@ -23,6 +23,7 @@ from jbrain.analysis.repo import SqlAnalysisRepo
 from jbrain.api.deps import owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.auth.service import PrincipalInfo
+from jbrain.cameras.config import load_cameras
 from jbrain.connectors.service import ConnectorService
 from jbrain.jcontrol.sidecar import JControlSidecar
 from jbrain.notes.repo import SqlNotesRepo
@@ -195,6 +196,7 @@ def _cast_executor(request: Request) -> Any:
         images=state.agent_image_repo,
         fetch=cast_artifacts(state),
         speak=notices.voice_wav if notices is not None else None,
+        cameras=lambda ctx: load_cameras(state.settings_store, ctx),
     )
 
 

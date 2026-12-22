@@ -16,7 +16,8 @@ import base64
 import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from dataclasses import replace as dc_replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -53,6 +54,11 @@ YOUTUBE_SECONDS_MAX = 12 * 3600
 #: The sidecar launches the TV's YouTube app and hands it the video over YouTube's lounge API
 #: before it answers, and an off TV first has to wake.
 YOUTUBE_TIMEOUT_S = 90.0
+#: A camera's live picture has no end of its own; "until I stop" is bounded by the sidecar's
+#: own ceiling (deploy/cast/gate.py MAX_LIVE_S, LAN_CAMERAS_PLAN.md W3d).
+LIVE_SECONDS_MAX = 2 * 3600
+#: go2rtc answers a stream's first playlist only once it holds a segment, a few seconds in.
+LIVE_TIMEOUT_S = 30.0
 #: How the top line of the frame names a sender (the mock: "Dad · via jbrain").
 SENDER_LABELS = {"owner": "Dad", "jerv": "Jerv", "ops": "Ops", "debug": "jbrain test"}
 
@@ -97,11 +103,37 @@ class CastView:
     tvs: list[TvOutcome] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class LiveUp:
+    """A camera's live picture the box has up: what the Cameras screen badges and stops.
+    Kept in memory only: after a restart the sidecar still quits it on time, and the screen
+    merely stops showing it as live."""
+
+    notice_id: str
+    camera_id: str
+    camera_name: str
+    sender: str
+    until: datetime
+    #: tv_id -> the sidecar's cast id, for the TVs that took it.
+    casts: dict[str, str]
+    tv_names: dict[str, str]
+
+
+#: The outcomes that mean the cast went up on that TV.
+_UP = frozenset({"shown", "woke"})
+
+
+def live_stream(camera_id: str) -> str:
+    """The camera's go2rtc stream name (the camaudio restream's own naming)."""
+    return f"cam_{camera_id}"
+
+
 class CastService:
     def __init__(self, maker: async_sessionmaker, blobs: BlobStore, sidecar: Sidecar) -> None:
         self._maker = maker
         self._blobs = blobs
         self._sidecar = sidecar
+        self._live: dict[str, LiveUp] = {}
 
     async def tvs(self) -> dict[str, Any]:
         return await self._sidecar.call("GET", "/tvs")
@@ -220,6 +252,126 @@ class CastService:
             lambda tv, name: self._youtube_one(tv, name, video_id, seconds, replace),
         )
 
+    async def live(
+        self,
+        *,
+        sender: str,
+        camera_id: str,
+        camera_name: str,
+        poster: bytes | None,
+        seconds: int,
+        tv_ids: list[str],
+        meta: str = "",
+        replace: str | bool | None = None,
+    ) -> CastView:
+        """A camera's live picture on each TV (LAN_CAMERAS_PLAN.md W3d): the sidecar relays the
+        camera's restream, so the box sends only the stream's name. `poster` is the still the
+        record shows; without one a plain card is drawn. `replace` is a live notice of ours to
+        take the place of on the TVs it is up on (Cameras' +5 min); each TV that takes the new
+        one leaves the old. `True` takes the place of whatever the box has up (jerv's update
+        over its own still)."""
+        title = f"{camera_name} · live"
+        if not tv_ids:
+            raise CastRefused("no_tvs")
+        seconds = max(SECONDS_MIN, min(LIVE_SECONDS_MAX, seconds))
+        old = self._live.get(replace) if isinstance(replace, str) else None
+        if isinstance(replace, str) and old is None:
+            raise CastRefused("not_live", status=404)
+        await self.sweep()
+        try:
+            if poster is not None:
+                png = await asyncio.to_thread(F.take, poster)
+            else:
+                png = await asyncio.to_thread(
+                    F.render, title, "Live from the camera", None, meta=meta
+                )
+        except F.FrameError:
+            raise CastRefused("bad_picture", status=415) from None
+        stream = live_stream(camera_id)
+        view = await self._deliver(
+            sender,
+            title,
+            "",
+            png,
+            seconds,
+            tv_ids,
+            lambda tv, name: self._live_one(
+                tv,
+                name,
+                stream,
+                seconds,
+                title,
+                old.casts.get(tv) if old else replace is True,
+            ),
+        )
+        up = {t.tv_id: t.cast_id for t in view.tvs if t.cast_id and t.outcome in _UP}
+        if up:
+            # Again now that it is recorded: a live cast to the same TV that finished in the
+            # meantime would otherwise list that TV twice.
+            for gone in self._forget_live(set(up), view.id):
+                await self._mark_stopped(gone)
+            self._live[view.id] = LiveUp(
+                notice_id=view.id,
+                camera_id=camera_id,
+                camera_name=camera_name,
+                sender=sender,
+                until=view.created_at + timedelta(seconds=seconds),
+                casts=up,
+                tv_names={t.tv_id: t.name for t in view.tvs if t.tv_id in up},
+            )
+        return view
+
+    def _forget_live(self, tvs: set[str], keep: str) -> list[str]:
+        """A cast that went up on a TV replaced whatever live picture the box had there
+        (only our own could be, the gate refusing anything else), so that TV leaves it.
+        Returns the live casts that no TV holds any more."""
+        emptied: list[str] = []
+        for nid, up in list(self._live.items()):
+            if nid == keep or not (tvs & set(up.casts)):
+                continue
+            left = {k: v for k, v in up.casts.items() if k not in tvs}
+            if left:
+                self._live[nid] = dc_replace(up, casts=left)
+            else:
+                del self._live[nid]
+                emptied.append(nid)
+        return emptied
+
+    def live_now(self, now: datetime | None = None) -> list[LiveUp]:
+        """The live pictures still within their time, newest first. One the owner took down,
+        or that a TV dropped on its own, may linger here until its time is up."""
+        now = now or datetime.now(UTC)
+        for k in [k for k, v in self._live.items() if v.until <= now]:
+            del self._live[k]
+        return sorted(self._live.values(), key=lambda v: v.until, reverse=True)
+
+    async def _live_one(
+        self,
+        tv_id: str,
+        name: str | None,
+        stream: str,
+        seconds: int,
+        title: str,
+        replace: str | bool | None,
+    ) -> TvOutcome:
+        if name is None:
+            return TvOutcome(tv_id, "TV", "skipped", "not on the network")
+        return await self._outcome(
+            tv_id,
+            name,
+            self._sidecar.call(
+                "POST",
+                f"/tvs/{tv_id}/live",
+                json={
+                    "src": stream,
+                    "seconds": seconds,
+                    "title": title[:80],
+                    **({"replace": replace} if replace else {}),
+                },
+                timeout_s=LIVE_TIMEOUT_S,
+            ),
+        )
+
     async def _deliver(
         self,
         sender: str,
@@ -274,6 +426,10 @@ class CastService:
                     },
                 )
             await s.commit()
+        for gone in self._forget_live(
+            {o.tv_id for o in outcomes if o.outcome in _UP}, str(notice_id)
+        ):
+            await self._mark_stopped(gone)
         log.info(
             "cast.sent",
             notice=str(notice_id),
@@ -444,7 +600,19 @@ class CastService:
             except HTTPException:
                 stopped[tv.tv_id] = False
         if tv_ids is not None:
+            up = self._live.get(notice_id)
+            if up is not None:
+                left = {k: v for k, v in up.casts.items() if k not in tv_ids}
+                if left:
+                    self._live[notice_id] = dc_replace(up, casts=left)
+                else:
+                    self._live.pop(notice_id, None)
             return stopped
+        self._live.pop(notice_id, None)
+        await self._mark_stopped(notice_id)
+        return stopped
+
+    async def _mark_stopped(self, notice_id: str) -> None:
         async with scoped_session(self._maker, _OWNER) as s:
             await s.execute(
                 text(
@@ -454,7 +622,6 @@ class CastService:
                 {"id": notice_id},
             )
             await s.commit()
-        return stopped
 
     async def sweep(self) -> int:
         """Delete notices older than the week they are kept, with their frames, each blob only

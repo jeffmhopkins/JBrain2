@@ -354,6 +354,7 @@ _AUTHORS_BRIEF = {
     "pad_write",
     "pad_edit",
     "pad_delete",
+    "shared_pads",
 }
 
 # Tools that need no authored brief, because their result is already STRUCTURED and

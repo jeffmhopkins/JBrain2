@@ -91,6 +91,7 @@ beforeEach(() => {
   vi.spyOn(api, "cameraActivity").mockResolvedValue(ROWS);
   vi.spyOn(api, "cameraStill").mockResolvedValue(new Blob(["jpeg"], { type: "image/jpeg" }));
   vi.spyOn(api, "cameraViews").mockResolvedValue(VIEWS);
+  vi.spyOn(api, "cameraLiveCasts").mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -421,7 +422,10 @@ describe("the Aim sheet", () => {
       ).toBe(false),
     );
     fireEvent.click(within(sheet).getByRole("button", { name: "Cast still" }));
-    const cast = await screen.findByRole("dialog", { name: "Cast this still" });
+    const cast = await screen.findByRole("dialog", { name: "Cast Porch" });
+    expect(within(cast).getByRole("button", { name: "Still" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(cast.isConnected).toBe(false));
@@ -523,6 +527,13 @@ describe("the Aim sheet", () => {
   });
 });
 
+/** The sheet opens on Live; Still waits for the camera's still to land. */
+async function pickStill(sheet: HTMLElement) {
+  const still = within(sheet).getByRole("button", { name: "Still" }) as HTMLButtonElement;
+  await waitFor(() => expect(still.disabled).toBe(false));
+  fireEvent.click(still);
+}
+
 describe("casting a still", () => {
   const TVS = [
     { id: "tv1", name: "Living room TV", state: "idle", why: "", castable: true },
@@ -543,13 +554,9 @@ describe("casting a still", () => {
     });
     renderScreen();
     await screen.findByRole("region", { name: "Porch" });
-    await waitFor(() =>
-      expect(
-        (screen.getByRole("button", { name: "Cast Porch's still" }) as HTMLButtonElement).disabled,
-      ).toBe(false),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Cast Porch's still" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cast Porch" }));
     const sheet = await screen.findByRole("dialog");
+    await pickStill(sheet);
     const go = await within(sheet).findByRole("button", { name: "Cast to Living room TV" });
     expect(
       within(sheet)
@@ -574,13 +581,9 @@ describe("casting a still", () => {
     });
     renderScreen();
     await screen.findByRole("region", { name: "Porch" });
-    await waitFor(() =>
-      expect(
-        (screen.getByRole("button", { name: "Cast Porch's still" }) as HTMLButtonElement).disabled,
-      ).toBe(false),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Cast Porch's still" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cast Porch" }));
     const sheet = await screen.findByRole("dialog");
+    await pickStill(sheet);
     fireEvent.click(await within(sheet).findByRole("button", { name: "Cast to Living room TV" }));
     expect(await within(sheet).findByText("The TVs couldn't read that still.")).toBeTruthy();
   });
@@ -590,12 +593,94 @@ describe("casting a still", () => {
     vi.spyOn(api, "castTvs").mockRejectedValue(new ApiError(503, "no sidecar"));
     renderScreen();
     await screen.findByRole("region", { name: "Porch" });
-    await waitFor(() =>
-      expect(
-        (screen.getByRole("button", { name: "Cast Porch's still" }) as HTMLButtonElement).disabled,
-      ).toBe(false),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Cast Porch's still" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cast Porch" }));
     expect(await screen.findByText("The box can't reach its TV finder right now.")).toBeTruthy();
+  });
+});
+
+describe("casting a camera live", () => {
+  const TVS = [
+    { id: "tv1", name: "Living room TV", state: "idle", why: "Ambient", castable: true },
+    { id: "tv2", name: "Kitchen", state: "busy", why: "Netflix", castable: false },
+  ].map((t) => ({
+    model: null,
+    reading: { app_id: null, display_name: null, connected: true },
+    ...t,
+  }));
+  const LIVE = {
+    notice_id: "live-1",
+    camera_id: "porch",
+    camera_name: "Porch",
+    sender: "owner",
+    until: new Date(Date.now() + 5 * 60_000).toISOString(),
+    tvs: [{ tv_id: "tv1", name: "Living room TV", outcome: "shown", why: "" }],
+  };
+
+  it("opens on Live and casts the camera to the picked TVs for the picked time", async () => {
+    vi.spyOn(api, "cameraLiveCasts").mockResolvedValue([]);
+    vi.spyOn(api, "castTvs").mockResolvedValue({ tvs: TVS as CastTv[] });
+    const go = vi
+      .spyOn(api, "castCameraLive")
+      .mockResolvedValue({ notice_id: "live-1", tvs: LIVE.tvs, live: LIVE });
+    renderScreen();
+    await screen.findByRole("region", { name: "Porch" });
+    fireEvent.click(screen.getByRole("button", { name: "Cast Porch" }));
+    const sheet = await screen.findByRole("dialog", { name: "Cast Porch" });
+    expect(within(sheet).getByRole("button", { name: "Live" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    fireEvent.click(within(sheet).getByRole("button", { name: "Until I stop" }));
+    fireEvent.click(
+      await within(sheet).findByRole("button", { name: "Cast live to Living room TV" }),
+    );
+    await waitFor(() =>
+      expect(go).toHaveBeenCalledWith("porch", { tv_ids: ["tv1"], seconds: 7200 }),
+    );
+    expect(await screen.findByText("Live on Living room TV")).toBeTruthy();
+  });
+
+  it("says why a TV didn't take it", async () => {
+    vi.spyOn(api, "cameraLiveCasts").mockResolvedValue([]);
+    vi.spyOn(api, "castTvs").mockResolvedValue({ tvs: TVS as CastTv[] });
+    vi.spyOn(api, "castCameraLive").mockResolvedValue({
+      notice_id: "live-1",
+      tvs: [{ tv_id: "tv1", name: "Living room TV", outcome: "skipped", why: "Netflix open" }],
+      live: null,
+    });
+    renderScreen();
+    await screen.findByRole("region", { name: "Porch" });
+    fireEvent.click(screen.getByRole("button", { name: "Cast Porch" }));
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(
+      await within(sheet).findByRole("button", { name: "Cast live to Living room TV" }),
+    );
+    expect(await screen.findByText("Living room TV didn't take it: Netflix open")).toBeTruthy();
+  });
+
+  it("badges a camera that is live on a TV, with more time and Stop", async () => {
+    vi.spyOn(api, "cameraLiveCasts").mockResolvedValue([LIVE]);
+    const more = vi
+      .spyOn(api, "extendCameraLive")
+      .mockResolvedValue({ notice_id: "live-2", tvs: LIVE.tvs, live: LIVE });
+    const stop = vi.spyOn(api, "stopCameraLive").mockResolvedValue();
+    renderScreen();
+    const card = await screen.findByRole("region", { name: "Porch" });
+    expect(await within(card).findByText("LIVE ON TV")).toBeTruthy();
+    expect(within(card).getByText(/^On Living room TV · \d min left$/)).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "+5 min" }));
+    await waitFor(() => expect(more).toHaveBeenCalledWith("live-1", 300));
+    expect(await screen.findByText("5 more minutes")).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "Stop Porch on the TV" }));
+    await waitFor(() => expect(stop).toHaveBeenCalledWith("live-1"));
+    await waitFor(() => expect(within(card).queryByText("LIVE ON TV")).toBeNull());
+    expect(await screen.findByText("Porch is off the TV")).toBeTruthy();
+  });
+
+  it("shows nothing live when the box can't say", async () => {
+    vi.spyOn(api, "cameraLiveCasts").mockRejectedValue(new Error("404"));
+    renderScreen();
+    const card = await screen.findByRole("region", { name: "Porch" });
+    expect(within(card).queryByText("LIVE ON TV")).toBeNull();
+    expect(within(card).getByRole("button", { name: "Cast Porch" })).toBeTruthy();
   });
 });

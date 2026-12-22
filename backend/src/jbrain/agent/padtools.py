@@ -47,6 +47,8 @@ from jbrain.models.pad import (
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+    from jbrain.agent.sharedpadtools import SharedPadTools
+
 # `pad:<name>` is the file as it stands; `pad:<name>@<n>` one of its kept versions, which is
 # how a version is restored (pad_write content="pad:video.html@3").
 PAD_REF = re.compile(rf"pad:({NAME.pattern})(?:@(\d{{1,6}}))?")
@@ -60,6 +62,35 @@ MAX_READ_CHARS = 24_000
 MAX_LINE_CHARS = 2_000
 MAX_MATCHES = 40
 _NO_CHAT = "The pad belongs to a chat; this turn has none."
+# `shared:<pad>` names a shared pad (agent/sharedpadtools.py), here and as a reference.
+SHARED = "shared:"
+SHARED_REF = re.compile(r"shared:(\S(?:.{0,46}\S)?)")
+# The tools a shared pad's text may be handed to by reference: those that build an artifact
+# from text on the box. A pad line is never a task prompt, a plan step or a script's input.
+SHARED_TAKES = frozenset(
+    {
+        "pad_write",
+        "canvas",
+        "write_document",
+        "check_video",
+        "make_video",
+        "read_video",
+        "generate_image",
+        "edit_image",
+        "generate_music",
+        "edit_music",
+        "make_loop",
+        "track_score",
+        "save_report",
+        "name_artifact",
+    }
+)
+
+
+def is_shared(name: object) -> bool:
+    return isinstance(name, str) and name.startswith(SHARED)
+
+
 # The tools whose arguments name a pad file rather than carry one: expanding a reference there
 # would read the file's text as a file name, or hand a file's text to another agent as its brief
 # or a note, where it would read as instructions. A helper's crew notes pass one as written.
@@ -230,22 +261,75 @@ def _label(ref: Ref) -> str:
     return f"file {ref[0]}" if ref[1] is None else f"{ref[0]} version {ref[1]}"
 
 
+def _shared_refs(value: object, found: set[str]) -> None:
+    if isinstance(value, str):
+        if SHARED_REF.fullmatch(value):
+            found.add(value)
+    elif isinstance(value, dict):
+        for item in value.values():
+            _shared_refs(item, found)
+    elif isinstance(value, list):
+        for item in value:
+            _shared_refs(item, found)
+
+
+def _swap_shared(value: object, texts: dict[str, str]) -> object:
+    if isinstance(value, str):
+        return texts.get(value, value)
+    if isinstance(value, dict):
+        return {key: _swap_shared(item, texts) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_swap_shared(item, texts) for item in value]
+    return value
+
+
 def with_pad_refs(
     name: str,
     handler: ToolHandler,
     maker: async_sessionmaker[AsyncSession],
     repo: PadRepo | None = None,
+    shared: SharedPadTools | None = None,
 ) -> ToolHandler:
     """The handler, taking any argument (at any depth) that is exactly `pad:<name>` as that
     file's text, for a tool in TAKES_REFS; any other tool refuses a call carrying one. Only a
     whole value is a reference, so text that merely mentions one is left alone; a reference to
     a missing file refuses the call rather than running it on the literal."""
 
+    from jbrain.agent.sharedpadtools import SharedPadTools as _Shared
+
     pad = repo or PadRepo()
+    pads = shared or _Shared(maker)
     if name in _NAMES_A_FILE:
         return handler
 
     async def run(arguments: dict, ctx: ToolContext) -> Any:
+        named: set[str] = set()
+        # pad_write's `name` is where it writes, which may itself be a shared pad.
+        scanned = (
+            {k: v for k, v in arguments.items() if k != "name"}
+            if name == "pad_write"
+            else arguments
+        )
+        _shared_refs(scanned, named)
+        if named:
+            if name not in SHARED_TAKES:
+                return (
+                    f"{name} did not run: it takes no shared: reference. A shared pad's text"
+                    " goes only to a tool that builds something from it on the box; write"
+                    " what is needed out."
+                )
+            expanded = await pads.expand(sorted(named), ctx)
+            if isinstance(expanded, str):
+                return f"{name} did not run: {expanded}"
+            texts, missing = expanded
+            if missing:
+                return (
+                    f"{name} did not run: this chat has no shared pad"
+                    f" {', '.join(map(repr, missing))}. shared_pads lists the ones it has."
+                )
+            swapped = _swap_shared(scanned, texts)
+            assert isinstance(swapped, dict)
+            arguments = {**arguments, **swapped}
         wanted: set[Ref] = set()
         _refs(arguments, wanted)
         chat = chat_of(ctx) if wanted and has_pad(ctx) else None
@@ -414,11 +498,19 @@ def listing(ctx: ToolContext, entries: list[PadEntry]) -> str:
 
 
 def build_pad_handlers(
-    maker: async_sessionmaker[AsyncSession], repo: PadRepo | None = None
+    maker: async_sessionmaker[AsyncSession],
+    repo: PadRepo | None = None,
+    shared: SharedPadTools | None = None,
 ) -> dict[str, ToolHandler]:
+    from jbrain.agent.sharedpadtools import SharedPadTools as _Shared
+
     pad = repo or PadRepo()
+    # A `shared:<pad>` name is a shared pad, not a file of this chat's (agent/sharedpadtools.py).
+    pads = shared or _Shared(maker)
 
     async def pad_read(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
+        if is_shared(arguments.get("name")):
+            return await pads.read(arguments, ctx)
         chat = chat_of(ctx)
         if chat is None:
             return _NO_CHAT
@@ -489,6 +581,8 @@ def build_pad_handlers(
         return ToolOutput(crew_framed(ctx, name, writers, shown), result_brief=this)
 
     async def pad_write(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
+        if is_shared(arguments.get("name")):
+            return await pads.write(arguments, ctx)
         chat = chat_of(ctx)
         if chat is None:
             return _NO_CHAT
@@ -525,6 +619,8 @@ def build_pad_handlers(
         )
 
     async def pad_edit(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
+        if is_shared(arguments.get("name")):
+            return await pads.edit(arguments, ctx)
         chat = chat_of(ctx)
         if chat is None:
             return _NO_CHAT
@@ -565,6 +661,8 @@ def build_pad_handlers(
         )
 
     async def pad_delete(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
+        if is_shared(arguments.get("name")):
+            return await pads.delete(arguments, ctx)
         chat = chat_of(ctx)
         if chat is None:
             return _NO_CHAT
@@ -676,4 +774,5 @@ def build_pad_handlers(
         "pad_delete": pad_delete,
         "desk_share": desk_share,
         "desk_handoff": desk_handoff,
+        "shared_pads": pads.manage,
     }

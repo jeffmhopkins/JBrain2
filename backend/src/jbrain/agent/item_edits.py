@@ -252,6 +252,15 @@ class ItemEdits:
                         continuation=edit_marker(edit),
                     )
                 )
+                # Another chat's words, written here past `AgentTranscript`, so its flag is set
+                # here too (agent/outside_text.py).
+                await s.execute(
+                    text(
+                        "UPDATE app.agent_sessions SET outside_text_at = now()"
+                        " WHERE id = CAST(:id AS uuid) AND outside_text_at IS NULL"
+                    ),
+                    {"id": edit.maker_id},
+                )
         except DBAPIError as exc:
             if _refused(exc) is None:
                 raise

@@ -1926,6 +1926,25 @@ export interface CameraStatus {
   watch_view: string | null;
 }
 
+/** A camera live on TVs (GET /api/cameras/live-casts, LAN_CAMERAS_PLAN.md W3d): the TVs that
+ * took it and when the box takes it down. */
+export interface CameraLiveCast {
+  notice_id: string;
+  camera_id: string;
+  camera_name: string;
+  sender: string;
+  until: string;
+  tvs: { tv_id: string; name: string; outcome: string; why: string }[];
+}
+
+/** POST /api/cameras/{id}/cast-live and .../extend: how each TV took it, and what is live now
+ * (null when no TV took it). */
+export interface CameraLiveResult {
+  notice_id: string;
+  tvs: { tv_id: string; name: string; outcome: string; why: string }[];
+  live: CameraLiveCast | null;
+}
+
 export type CameraMoveAction = "nudge" | "goto" | "home" | "where" | "view";
 export type CameraDirection = "left" | "right" | "up" | "down";
 
@@ -7656,6 +7675,37 @@ export const api = {
       signal: signal ?? null,
     });
     return await response.blob();
+  },
+
+  async cameraLiveCasts(): Promise<CameraLiveCast[]> {
+    const response = await request("/api/cameras/live-casts", { cache: "no-store" });
+    return ((await response.json()) as { live: CameraLiveCast[] }).live;
+  },
+
+  async castCameraLive(
+    id: string,
+    body: { tv_ids: string[]; seconds: number },
+  ): Promise<CameraLiveResult> {
+    const response = await request(
+      `/api/cameras/${encodeURIComponent(id)}/cast-live`,
+      jsonInit("POST", body),
+    );
+    return (await response.json()) as CameraLiveResult;
+  },
+
+  async extendCameraLive(noticeId: string, seconds: number): Promise<CameraLiveResult> {
+    const response = await request(
+      `/api/cameras/live-casts/${encodeURIComponent(noticeId)}/extend`,
+      jsonInit("POST", { seconds }),
+    );
+    return (await response.json()) as CameraLiveResult;
+  },
+
+  async stopCameraLive(noticeId: string): Promise<void> {
+    await request(
+      `/api/cameras/live-casts/${encodeURIComponent(noticeId)}/stop`,
+      jsonInit("POST", {}),
+    );
   },
 
   async moveCamera(id: string, body: CameraMoveIn): Promise<CameraPosition> {
