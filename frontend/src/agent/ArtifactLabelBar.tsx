@@ -1,4 +1,4 @@
-// The name, note and Final / Source controls of one artifact, shown where it is looked at
+// The name, note, Final / Source and Keep controls of one artifact, shown where it is looked at
 // (owner 2026-12-16, mock C "label where you look"): at the foot of the full-screen viewer
 // and under a track's, report's or document's card in the Artifacts panel. Final and Source
 // are one tap each (owner 2026-12-17: the finished piece, and the approved parts it was built
@@ -36,6 +36,9 @@ interface Props {
    * sources already show below the bar). */
   sources?: number;
   onSources?: (() => void) | undefined;
+  /** Offer Keep: saved to the Kept shelf when the chat is deleted. Off where the box can't
+   * keep the thing past its chat yet (a narration). */
+  keepable?: boolean;
 }
 
 export function ArtifactLabelBar({
@@ -48,6 +51,7 @@ export function ArtifactLabelBar({
   finals = [],
   sources = 0,
   onSources,
+  keepable = true,
 }: Props): ReactNode {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(label?.name ?? "");
@@ -167,6 +171,16 @@ export function ArtifactLabelBar({
             >
               {role === "source" ? "◆ Source" : "◇ Source"}
             </button>
+            {keepable && (
+              <button
+                type="button"
+                className={`art-label-pill${label?.kept ? " art-label-kept" : ""}`}
+                aria-pressed={label?.kept === true}
+                onClick={() => onChange({ kept: !label?.kept })}
+              >
+                <span aria-hidden="true">📌</span> {label?.kept ? "Kept" : "Keep"}
+              </button>
+            )}
             <button
               ref={editBtn}
               type="button"
