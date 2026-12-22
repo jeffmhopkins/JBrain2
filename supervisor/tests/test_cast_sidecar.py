@@ -898,3 +898,68 @@ def test_a_youtube_app_somebody_took_over_is_left_alone(
     fleet, cc = _watched(monkeypatch, ["PLAYING", (tvs.APP_YOUTUBE, "theirVideo1")])
     assert cc.quits == 0
     assert any(e.get("event") == "youtube_left" for e in fleet.history(TV))
+
+
+def _ended(
+    monkeypatch: pytest.MonkeyPatch, at_resend: Any, at_end: Any
+) -> tuple[Any, Any]:
+    """Run a notice's timer to its end. `at_resend` and `at_end` set what the TV reads
+    at each look: a callable given the fake Chromecast."""
+    timers: list[dict[str, Any]] = []
+
+    def thread(**kw: Any) -> SimpleThread:
+        timers.append(kw)
+        return SimpleThread()
+
+    monkeypatch.setattr(tvs.threading, "Thread", thread)
+    fleet, cc = _fleet_with_tv()
+    fleet.cast(TV, "http://x/1.png", 30, "One")
+    looks = iter([at_resend, at_end])
+    monkeypatch.setattr(tvs.time, "sleep", lambda _s: next(looks)(cc))
+    timers[0]["target"](*timers[0]["args"])
+    return fleet, cc
+
+
+def _lost(cc: Any) -> None:
+    # The connection dropped as the TV woke: the receiver is open, our frame never came.
+    cc.media_controller.status.content_id = None
+    cc.media_controller.status.player_state = "UNKNOWN"
+
+
+def _shown(cc: Any) -> None:
+    cc.media_controller.status.player_state = "PAUSED"
+
+
+def _events(fleet: Any) -> list[str]:
+    return [e["event"] for e in fleet.history(TV) if e.get("kind") == "event"]
+
+
+def test_a_frame_lost_while_the_tv_woke_is_sent_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _ended(monkeypatch, _lost, _shown)
+    assert [u for u, _ in cc.played] == ["http://x/1.png", "http://x/1.png"]
+    assert cc.quits == 1 and "notice_resent" in _events(fleet)
+
+
+def test_a_receiver_left_open_and_empty_is_closed_at_the_end(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rather than left reading busy, refusing every cast until somebody uses the
+    remote."""
+    fleet, cc = _ended(monkeypatch, _shown, _lost)
+    assert len(cc.played) == 1 and cc.quits == 1
+    quit_note = [e for e in fleet.history(TV) if e.get("event") == "notice_quit"]
+    assert quit_note[0]["empty"] is True
+
+
+def test_somebody_elses_photo_on_the_receiver_is_never_resent_over_or_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def theirs(cc: Any) -> None:
+        cc.media_controller.status.content_id = "http://phone/cat.jpg"
+        cc.media_controller.status.player_state = "PAUSED"
+
+    fleet, cc = _ended(monkeypatch, theirs, theirs)
+    assert len(cc.played) == 1 and cc.quits == 0
+    assert "notice_left" in _events(fleet)

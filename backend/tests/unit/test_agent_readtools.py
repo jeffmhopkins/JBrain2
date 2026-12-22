@@ -2316,11 +2316,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v2: a track, an announcement or a video too (K3). v3: status and stop. v4: update,
         # and `show` (the frame stays out of the chat unless asked). v5: `youtube`, a video
         # played in the TV's own YouTube app. v6: a picture under `say` stays up for
-        # `seconds`, and a picture with its own words in it goes alone.
+        # `seconds`, and a picture with its own words in it goes alone. v7: the picture is up
+        # 5 s before `say` starts.
         "cast_to_tv.tool": (
             "cast_to_tv",
-            6,
-            "c1d577449ff5d63c95d708c28469142b7d4e03a648c6f65296d868d0da7990ce",
+            7,
+            "edb9da3de468daa4a75239ca8350f0a2ef1b8257f12a8a4fe60d9956d36ced77",
         ),
         "mc_server_status.tool": (
             "mc_server_status",

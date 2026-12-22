@@ -50,6 +50,11 @@ YOUTUBE_POLL_S = 30
 YOUTUBE_GRACE_S = 90
 #: How long the YouTube app may take to open, from off included.
 YOUTUBE_LAUNCH_S = 45
+#: When a frame or clip that never loaded is sent again. Measured 2026-12-22: a cast that
+#: woke a Philips set from off lost its connection as the receiver opened, and the media
+#: never arrived; the receiver then sat open with nothing in it, reading busy, and refused
+#: every cast until somebody used the remote.
+RESEND_AFTER_S = 8
 
 
 @dataclass
@@ -361,7 +366,7 @@ class Fleet:
             raise
         threading.Thread(
             target=self._end,
-            args=(tv, seconds, cast_id, kind, state),
+            args=(tv, seconds, cast_id, kind, state, start),
             daemon=True,
             name=f"cast-{kind}",
         ).start()
@@ -394,12 +399,24 @@ class Fleet:
                 self._close_if_empty(tv)
 
     def _end(
-        self, tv: Tv, seconds: int, cast_id: str, kind: str, state_before: str
+        self,
+        tv: Tv,
+        seconds: int,
+        cast_id: str,
+        kind: str,
+        state_before: str,
+        start: Callable[[], None] | None = None,
     ) -> None:
         if kind == "youtube":
             self._watch_youtube(tv, seconds, cast_id, state_before)
             return
-        time.sleep(seconds)
+        first = min(seconds, RESEND_AFTER_S)
+        time.sleep(first)
+        if start is not None:
+            self._resend_if_empty(tv, cast_id, kind, start)
+        time.sleep(seconds - first)
+        if self._quit_if_empty(tv, cast_id, kind, state_before=state_before):
+            return
         if not self._quit_if_ours(tv, cast_id, kind, state_before=state_before):
             r = reading(tv)
             # Somebody took the TV over, or a newer cast replaced this one: leave
@@ -407,6 +424,41 @@ class Fleet:
             tv.history.note(
                 f"{kind}_left", app_id=r.app_id, display_name=r.display_name
             )
+
+    def _empty_receiver(self, tv: Tv, cast_id: str) -> bool:
+        """The receiver this cast opened is still up with nothing of anybody's in it: no
+        media loaded, or none playing or paused. Someone's own photo or video would be."""
+        casting = tv.casting
+        if casting is None or casting[0] != cast_id or casting[2] != APP_MEDIA_RECEIVER:
+            return False
+        if reading(tv).app_id != APP_MEDIA_RECEIVER:
+            return False
+        status = tv.cc.media_controller.status
+        return (
+            status.content_id != casting[1]
+            and status.player_state not in gate.ACTIVE_PLAYER_STATES
+        )
+
+    def _resend_if_empty(
+        self, tv: Tv, cast_id: str, kind: str, start: Callable[[], None]
+    ) -> None:
+        with tv.lock:
+            if not self._empty_receiver(tv, cast_id):
+                return
+            tv.history.note(f"{kind}_resent")
+            try:
+                start()
+            except Exception as exc:  # noqa: BLE001 - the quit at its end still runs
+                tv.history.note(f"{kind}_resend_failed", error=type(exc).__name__)
+
+    def _quit_if_empty(self, tv: Tv, cast_id: str, kind: str, **extra: Any) -> bool:
+        """Close the receiver our cast left open and empty, so the TV doesn't read busy
+        with nothing on it."""
+        with tv.lock:
+            if not self._empty_receiver(tv, cast_id):
+                return False
+            self._quit(tv, kind, empty=True, **extra)
+            return True
 
     def _watch_youtube(
         self, tv: Tv, seconds: int, cast_id: str, state_before: str

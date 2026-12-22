@@ -1,6 +1,6 @@
 ---
 name: cast_to_tv
-version: 6
+version: 7
 permission: web
 side_effecting: true
 params:
@@ -35,7 +35,7 @@ params:
       description: Optional text under the title, at most 600 bytes.
     say:
       type: string
-      description: Words to announce aloud on the TV in the owner's read-aloud voice, at most 1000 characters, over the picture (or over the words themselves when there is none). Not with a track or video.
+      description: Words to announce aloud on the TV in the owner's read-aloud voice, at most 1000 characters, over the picture (or over the words themselves when there is none). The picture is up alone for 5 seconds before the words start, so add no pause of your own. Not with a track or video.
     seconds:
       type: integer
       description: How long a still stays up before the box takes it down, 5-300 (default 60). With `say` or a track over a picture, the picture stays up for `seconds` when you give it, even after the sound ends (the TV goes blank the moment a clip ends, so give it whenever the picture should outlast the words); without it, only while the sound plays. A video plays to its end (up to 30 minutes). A YouTube video plays until it ends or is stopped; give seconds only to have the box take it down sooner (at most 43200, the default).
