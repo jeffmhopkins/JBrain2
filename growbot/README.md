@@ -49,13 +49,15 @@ parts (`GROWBOT_UPSTREAM_CATCHUP_PLAN.md` U1). `commit` is the GitHub commit, wh
 firmware, the policies and every app file the site hasn't changed. `live` names the files
 growbot.dev serves newer than that commit, `{base, taken, files: [{path, sha256}]}`, and their
 bytes are committed in `patches/live/`: `sync.sh` lays them over the GitHub checkout after
-checking each one's SHA-256, so a rebuild never depends on what growbot.dev serves today.
+checking each one's SHA-256, so a rebuild never depends on what growbot.dev serves today. A
+changed commit fails the lay until `--refresh-live` re-takes the live files against it.
 `github_files` is the SHA-256 of every app path at the GitHub commit, which the lay checks the
 checkout against and the box's watcher can compare with later.
 
 Only `./sync.sh --refresh-live`, run in a catch-up PR, fetches from growbot.dev
 (`patches/live.py refresh`). It fetches every app path in the pinned tree plus every
-same-origin script, `import` and worker the served `v3/next.html` and its modules reference,
+same-origin script, `import`, worker and injected `.src` the served `v3/next.html` and its
+modules reference (a path answered with an HTML page instead of the file counts as not served),
 pins each file whose bytes differ from GitHub's, and fails on a pinned file no longer served.
 Files the build excludes, and two the site serves that we never take (meSpeak, Vercel's
 insights), are skipped. The site's bytes are under the same licence as the GitHub repo
@@ -579,7 +581,7 @@ diary id, and every remembered `?flag` (`getup`, `ftdial`, `fishwa`, `asfix`,
 upstream's newer switches (barge-in, body voice, dream pictures, eye pick, his pixel face's
 style in `gb_face_style`, which upstream calls `gb_face` but `growbot-face.js` reads as the face's
 name, music, non-stop talk, his own moves, solo, voice control, the walk steer, and others). The
-list is `KEYS` (48, which a test holds to 64) and `PREFIXES` in `growbot-box.js`; the box keeps
+list is `KEYS` (a test holds it to 64) and `PREFIXES` in `growbot-box.js`; the box keeps
 them in `growbot_personas.prefs` and bounds only their shape (128 keys, prefixes counted per key,
 16 KB each, 64 KB in all). What stays on the phone is about the phone, or a secret: its tilt
 calibration (`gb_up_vec`), its USB mic choice (`gb_mic_raw`), crash and reload-loop marks, the consent it gave, upstream's tokens and keys (a fish.audio key in

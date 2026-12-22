@@ -1,8 +1,9 @@
 #!/bin/sh
 # Re-build growbot/site/ and growbot/firmware/ from the upstream commit pinned in
 # patches/upstream.json, with the growbot.dev files committed in patches/live/ laid over it.
-# To move to a new upstream, change the pin, run this, and review the diff in its own PR: a
-# patch that no longer applies fails here, naming itself.
+# To move to a new upstream, change the pin, run this with --refresh-live (the live files and
+# github_files are taken against a commit), and review the diff in its own PR: a patch that no
+# longer applies fails here, naming itself.
 #
 #   ./sync.sh                  rebuild from the pin and the committed live/ files (no growbot.dev)
 #   ./sync.sh --refresh-live   first re-take growbot.dev's newer files into live/ (a catch-up PR)
@@ -24,8 +25,6 @@ git -C "$work/upstream" fetch -q --depth 1 "$repo" "$commit"
 git -C "$work/upstream" checkout -q FETCH_HEAD
 if [ "$refresh" = 1 ]; then
   python3 -I "$here/patches/live.py" refresh --upstream "$work/upstream"
-else
-  python3 -I "$here/patches/live.py" github-files --upstream "$work/upstream"
 fi
 python3 -I "$here/patches/live.py" lay --upstream "$work/upstream"
 python3 -I "$here/patches/apply.py" --upstream "$work/upstream" --vendor-cache "${GROWBOT_VENDOR_CACHE:-$work/vendor}" --out "$here"

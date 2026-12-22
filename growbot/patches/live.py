@@ -4,11 +4,13 @@ GitHub trails the site by weeks, and the owner wants the site (docs/plans/
 GROWBOT_UPSTREAM_CATCHUP_PLAN.md U1). The newer bytes are committed in patches/live/ and
 pinned by SHA-256 in upstream.json's `live` block, so a rebuild never depends on growbot.dev:
 
-    live.py lay --upstream DIR            lay the committed live/ files over a pinned checkout
-    live.py refresh --upstream DIR        fetch growbot.dev, pin every file that differs
-    live.py github-files --upstream DIR   write the pin's app hashes (U5's baseline on the box)
+    live.py lay --upstream DIR       lay the committed live/ files over a pinned checkout
+    live.py refresh --upstream DIR   fetch growbot.dev, pin every file that differs, and record
+                                     the checkout's app hashes (github_files, U5's baseline)
 
-Only `refresh`, run in a catch-up PR, touches the network.
+Only `refresh`, run in a catch-up PR, touches the network or writes the pin. `lay` checks the
+checkout against the committed github_files, so a changed commit with live files taken against
+the old one fails until `refresh` re-takes them.
 """
 
 from __future__ import annotations
@@ -36,8 +38,10 @@ ENTRY = "v3/next.html"
 NOT_TAKEN = {"v3/mespeak.js", "_vercel/insights/script.js"}
 
 # Same-origin references a served page or module loads: script and module src, static and
-# dynamic imports, and module workers. A scheme or a protocol-relative target is never ours.
+# dynamic imports, module workers, and scripts the page injects itself (`s.src="/x.js"`). A
+# scheme or a protocol-relative target is never ours.
 _REFS = (
+    re.compile(r"""\.src\s*=\s*["']([^"']+\.m?js(?:\?[^"']*)?)["']"""),
     re.compile(r"""<script[^>]*\ssrc\s*=\s*["']([^"']+)["']""", re.I),
     re.compile(r"""\bimport\s*(?:[\w*{}\s,]+\s*from\s*)?["']([^"']+)["']"""),
     re.compile(r"""\bimport\(\s*["']([^"']+)["']"""),
@@ -83,7 +87,10 @@ def lay(upstream: Path) -> None:
     have = {e["path"]: e["sha256"] for e in github_files(upstream)}
     if want != have:
         off = sorted(p for p in want.keys() | have.keys() if want.get(p) != have.get(p))
-        raise LiveError(f"github_files does not match the pinned checkout: {', '.join(off[:8])}")
+        raise LiveError(
+            "github_files does not match the pinned checkout (a new commit needs"
+            f" sync.sh --refresh-live): {', '.join(off[:8])}"
+        )
     for entry in pin.get("live", {}).get("files", []):
         rel = entry["path"]
         src = LIVE / rel
@@ -148,6 +155,14 @@ def _get(rel: str) -> bytes | None:
         raise
 
 
+def _served(rel: str, data: bytes | None) -> bytes | None:
+    """A host that answers an unknown path with its app page would pin that page as the file."""
+    if data is None or rel.endswith(".html"):
+        return data
+    head = data[:200].lstrip().lower()
+    return None if head.startswith((b"<!doctype", b"<html")) else data
+
+
 def refresh(upstream: Path, taken: str | None = None) -> list[str]:
     """Fetch the site, commit every file that differs from the pin, and re-pin them."""
     pin = _load()
@@ -161,7 +176,7 @@ def refresh(upstream: Path, taken: str | None = None) -> list[str]:
         if rel in seen:
             continue
         seen.add(rel)
-        data = _get(rel)
+        data = _served(rel, _get(rel))
         if data is None:
             continue
         served[rel] = data
@@ -199,15 +214,9 @@ def refresh(upstream: Path, taken: str | None = None) -> list[str]:
     return newer
 
 
-def write_github_files(upstream: Path) -> None:
-    pin = _load()
-    pin["github_files"] = github_files(upstream)
-    _save(pin)
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("op", choices=("lay", "refresh", "github-files"))
+    parser.add_argument("op", choices=("lay", "refresh"))
     parser.add_argument("--upstream", type=Path, required=True)
     parser.add_argument("--taken")
     args = parser.parse_args(argv)
@@ -217,8 +226,6 @@ def main(argv: list[str] | None = None) -> int:
         elif args.op == "refresh":
             for rel in refresh(args.upstream, args.taken):
                 print(f"live: {rel}")
-        else:
-            write_github_files(args.upstream)
     except LiveError as e:
         print(f"live.py: {e}", file=sys.stderr)
         return 1

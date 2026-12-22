@@ -220,6 +220,8 @@ class Sim:
             is_mobile=True,
             has_touch=True,
             permissions=["camera", "microphone"],
+            # A service worker's own fetches would pass the context's routes unseen.
+            service_workers="block",
         )
         await ctx.add_init_script(path=str(HERE / "phone.js"))
         if self.o.cam_flip is not None:
@@ -236,8 +238,9 @@ class Sim:
                 f" localStorage.setItem('gb_up_vec', {json.dumps(up)});"
                 " localStorage.setItem('gb_up_vec_s', '1'); } } catch (e) {}"
             )
-        # Registered first, so it answers only what the box's own route does not: anything off
-        # the box is logged and refused, and the run's last check fails on it (no cloud, ever).
+        # Registered first, so it answers only what the box's own route does not: a request off
+        # the box is logged and refused, a socket, navigation or popup off it is logged, and
+        # the run's last check fails on any of them (no cloud, ever).
         await ctx.route("**/*", self._off_box_route)
         ctx.on("page", lambda p: self._seen(p.url, "popup"))
         await ctx.route(f"{ORIGIN}/**", self._http)

@@ -676,10 +676,15 @@ def test_no_runtime_load_of_any_absolute_url(path: Path) -> None:
 # pinned vendored bundles is read raw, comments and all: stripping comments without a full JS
 # parser can read the "//" in "https://" as one and pass vacuously, so the allowlist is exact
 # instead, per file and count.
-_SCHEME = re.compile(r"(?:https?|wss?)://[^\s\"'`<>)]*|mailto:[^\s\"'`<>)]*", re.I)
+# A scheme anywhere, and in a string a protocol-relative "//host" or an escaped "https:\/\/".
+_SCHEME = re.compile(
+    r"(?:https?|wss?)://[^\s\"'`<>)]*|mailto:[^\s\"'`<>)]*"
+    r"""|["'`]//[a-z0-9][^\s"'`<>)]*|["'`](?:https?|wss?):\\/\\/[^\s"'`<>)]*""",
+    re.I,
+)
 _NAVIGATE = re.compile(
     r"""(?:window\.open|location\.(?:assign|replace))\s*\(\s*["'`](?:[a-z][a-z0-9+.-]*:|//)"""
-    r"""|location\.href\s*=\s*["'`](?:[a-z][a-z0-9+.-]*:|//)""",
+    r"""|(?:\blocation|\.href)\s*=\s*["'`](?:[a-z][a-z0-9+.-]*:|//)""",
     re.I,
 )
 _SCHEME_ALLOWED = {
@@ -723,11 +728,21 @@ def test_the_off_box_check_catches_a_literal_wherever_it_hides() -> None:
         "/* http://example.org */ var b='wss://evil.example';\n"
         "var c=`mailto:someone@example.com`; window.open('//cdn.example/x');\n"
         'location.href="tel:123"; location.replace("/ok"); window.open("","_blank");\n'
+        "a.href='//evil.example/b'; location=\"//evil.example/c\"; var d='https:\\/\\/e.example';\n"
+        '<link rel="dns-prefetch" href="//evil.example/f">\n'
     )
     got = {lit for _, lit in _off_box_literals("x.js", planted)}
     assert "https://example.com/a" in got and "http://example.org" in got
     assert "wss://evil.example" in got and "mailto:someone@example.com" in got
-    assert "window.open('//" in got and 'location.href="tel:' in got
+    assert "window.open('//" in got and '.href="tel:' in got
+    for hidden in (
+        "'//evil.example/b",
+        '"//evil.example/c',
+        "'https:\\/\\/e.example",
+        '"//evil.example/f',
+    ):
+        assert hidden in got, hidden
+    assert ".href='//" in got and 'location="//' in got
     assert not any("/ok" in lit or '""' in lit for lit in got)
 
 

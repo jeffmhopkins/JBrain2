@@ -5540,8 +5540,12 @@ def _strip_fences(root: Path) -> None:
             if any(opens in span[len(opens) :] for span in spans):
                 raise PatchError(f"{rel}: nested {family} fences")
             text = re.sub(re.escape(opens) + r".*?" + re.escape(closes), "", text, flags=re.S)
-            if re.search(rf"\b{family}_ON\b", text):
-                raise PatchError(f"{rel}: {family}_ON is read outside its fences")
+            # Upstream names a family's switch without its dash (STT-OR, STTOR_ON). Its fenced
+            # declaration is gone, so a read left outside the fences is a ReferenceError unless
+            # the code around it asks typeof first, as upstream's own cross-family reads do.
+            switch = family.replace("-", "") + "_ON"
+            if re.search(rf"\b{switch}\b", text) and f"typeof {switch}" not in text:
+                raise PatchError(f"{rel}: {switch} is read outside its fences")
         path.write_text(text, encoding="utf-8")
 
 
