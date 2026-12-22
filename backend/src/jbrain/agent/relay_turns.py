@@ -372,8 +372,10 @@ class RelayRunner:
             # whose run holds work of its own, or by a run a restart cut off.
             log.info("chat_relay.finished", count=len(closed))
         await self.relays.finish_replies(owner_ctx, keep=self._holding)
-        with contextlib.suppress(Exception):
+        try:
             await self._questions.sweep(owner_ctx)
+        except Exception:  # a race on one question heals next tick; a lasting fault is logged
+            log.warning("chat_relay.sweep_failed", exc_info=True)
         await self._show_questions(pid, owner_ctx)
         started = 0
         taken: set[str] = set()

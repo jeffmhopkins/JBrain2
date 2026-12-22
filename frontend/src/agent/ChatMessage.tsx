@@ -677,6 +677,10 @@ export function QuestionBubble({ marker }: { marker: RelayQuestionCameIn }): Rea
 
 /** The ask_back step, in the chat that asked: the same card, naming where it's answered. */
 export function ChatQuestionCard({ data }: ViewProps): ReactNode {
+  const shared = useContext(ShareModeContext);
+  if (shared) {
+    return <p className="pc-note">A question from another chat, not included in shared chats</p>;
+  }
   const d = data as {
     relay_id?: string;
     question_id?: string;

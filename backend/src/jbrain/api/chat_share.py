@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent import chat_shares
+from jbrain.agent.chat_message_pass import ASK_BACK
 from jbrain.agent.relay_questions import QUESTION_VIEW
 from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.api.agent import serve_favicon
@@ -105,8 +106,10 @@ def _withheld(turn: TurnOut) -> TurnOut:
     elif cont is not None and isinstance(cont.get("relay"), dict) and "answered" in cont["relay"]:
         cont = {**cont, "relay": {k: v for k, v in cont["relay"].items() if k != "answered"}}
     tools = [
-        {**step, "view": {"view": QUESTION_VIEW, "data": {}}}
-        if isinstance(step.get("view"), dict) and step["view"].get("view") == QUESTION_VIEW
+        # The step's args carry the question too, and the step row would show it inline.
+        {**step, "args": {}, "view": {"view": QUESTION_VIEW, "data": {}}}
+        if step.get("name") == ASK_BACK
+        or (isinstance(step.get("view"), dict) and step["view"].get("view") == QUESTION_VIEW)
         else step
         for step in turn.tools
     ]

@@ -450,7 +450,13 @@ def test_a_shared_chat_carries_no_question_or_answer() -> None:
         role="assistant",
         content="x",
         continuation={"relay_question": {"question": "secret?"}},
-        tools=[{"name": "ask_back", "view": {"view": "chat_question", "data": {"q": "secret?"}}}],
+        tools=[
+            {
+                "name": "ask_back",
+                "args": {"question": "secret?", "options": ["secret yes"]},
+                "view": {"view": "chat_question", "data": {"q": "secret?"}},
+            }
+        ],
     )
     out = _withheld(asked)
     assert out.continuation is None and "secret" not in out.model_dump_json()
