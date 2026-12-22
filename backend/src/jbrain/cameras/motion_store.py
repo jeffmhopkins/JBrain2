@@ -1,5 +1,5 @@
 """The motion tables: per-camera detection settings and webhook token, zones, and motion
-events (migration 0355, all owner-only). docs/plans/LAN_CAMERAS_PLAN.md W3b.
+events (migration 0356, all owner-only). docs/plans/LAN_CAMERAS_PLAN.md W3b.
 
 Rules and settings are stored as JSON and read back through the pydantic models in
 `motion_rules`, so a stored value the models no longer accept reads as the defaults.

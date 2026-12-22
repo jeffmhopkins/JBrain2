@@ -36,7 +36,7 @@ _PREVIEW_LEN = 140  # the resume hint on a chat card; longer is clamped in the U
 # the app, the desk panel, and a scheduled task, whose chat he replies in like any other.
 TASK_ORIGIN = "task"
 OWNER_ORIGINS = ("pwa", "panel", TASK_ORIGIN)
-# The Camera alerts chat (agent/camera_alerts.py, migration 0355): opened by the box for a
+# The Camera alerts chat (agent/camera_alerts.py, migration 0356): opened by the box for a
 # motion wake, never by the owner, so it is in none of the lists above.
 CAMERA_ALERT_ORIGIN = "camera_alert"
 # The chats whose turns start with the owner typing: where a tool that must not run

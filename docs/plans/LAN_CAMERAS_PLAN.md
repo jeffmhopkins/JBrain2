@@ -102,16 +102,14 @@ Built ahead of the cameras and of the owner's review of the motion mocks, so the
 data: pydantic models stored as JSON (`jbrain/cameras/motion_rules.py`), and changing what a
 rule can say needs no migration. Research: `docs/mocks/camera-screens/motion-research.md`.
 
-- **Migration 0355**, all owner-only and refused to jmolt: `app.camera_motion_settings` (one
+- **Migration 0356**, all owner-only and refused to jmolt: `app.camera_motion_settings` (one
   camera's `DetectionSettings` as JSON, and the sha-256 of its webhook token, never the
   token), `app.camera_zones` (watch / ignore polygons in percent of the picture, each on the
   saved view it was drawn on and gone with it, its `WatchRule` / `IgnoreRule` as JSON),
   `app.camera_motion_events` (outcome, drop reason, zone, classes, box, still, the alert's
   state, when it was claimed, and what jerv said). `camera_activity.actor` gains `motion`,
   its camera index takes `id`, for the cursor, and `agent_sessions.origin` gains
-  `camera_alert`. **Ordering:** it must land after the migrations of #2600, #2605, #2610
-  and #2613, which merge first in that order; the file keeps its name until then and is
-  renumbered at merge (`scripts/premerge-migrations.py`).
+  `camera_alert`.
 - **Settings per camera:** on/off, sensitivity (a minimum confidence and box size), quiet
   hours and what they do (jerv decides / log only / as usual), the repeat limit per zone,
   the daily jerv-wake cap, how long events and the camera log are kept, keeping dropped
