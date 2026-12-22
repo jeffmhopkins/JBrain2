@@ -30,7 +30,6 @@ import {
 } from "../api/client";
 import { type PlotLine, type StackedColumn, StackedGpuPlot } from "../components/StackedGpuPlot";
 import { ChevronLeftIcon, ChevronRightIcon } from "../components/icons";
-import { type PlotView, clampView } from "../components/plotView";
 import {
   type VitalsSample,
   perSecond,
@@ -50,6 +49,20 @@ import {
   formatRate,
 } from "./vitalsCalls";
 import { type SpeedLine, buildSpeedLines, speedDuring } from "./vitalsSpeedLines";
+import {
+  type GraphWindow,
+  type Grid,
+  fromView,
+  gridColumns,
+  gridCovers,
+  gridEnd,
+  gridKey,
+  planGrid,
+  pollFor,
+  spanLabel,
+  toView,
+  viewBounds,
+} from "./vitalsWindow";
 
 /** The ranges, each with how many columns the graph draws and how often its slower reads
  *  poll. `live` ranges plot the browser's own 1 Hz ring; the rest read the box's history. */
@@ -130,18 +143,8 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
     null,
     range.live ? TICK_MS : WIDE_CALLS_MS,
   );
-  const attribution = useWindowPoll<CallAttribution | null>(
-    range.seconds,
-    (s) => api.opsVitalsAttribution(s, range.buckets),
-    null,
-    range.pollMs,
-  );
-  const wide = useWindowPoll<VitalsRangeHistory | null>(
-    range.live ? 0 : range.seconds,
-    api.opsVitalsRangeHistory,
-    null,
-    range.pollMs,
-  );
+  // The preset's own read, for the medians row and the slowest calls in the list below; the
+  // graph reads the speeds of whatever window it was dragged to itself.
   const speed = useWindowPoll<CallSpeed | null>(
     range.seconds,
     (s) => api.opsVitalsSpeed(s, range.buckets),
@@ -194,8 +197,6 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
           range={range}
           onRange={setRangeKey}
           calls={calls}
-          attribution={attribution}
-          wide={wide}
           speed={speed}
           gpuNow={roster?.gpu_busy_percent ?? null}
         />
@@ -243,13 +244,11 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
 
 // ---- level 1: the plot ----------------------------------------------------
 
-/** One column per step of a grid anchored to whole steps of the box's clock, ending at the
- *  column that holds "now". Anchored, so a sample keeps its column from one poll to the next
- *  (the attribution read is stamped to the millisecond and would otherwise move every edge
- *  each second); on the box's clock, so the colors and the call times line up with the ring's
- *  samples whatever the phone's clock says. Each column holds the GPU reading bucketed into
- *  it, split by the features' share of model-busy time. */
-/** The graph's column grid on the box's clock: whole steps, the last column holding now. */
+/** A range's grid on the box's clock: whole steps, the last column holding now. Anchored, so
+ *  a sample keeps its column from one poll to the next (the attribution read is stamped to
+ *  the millisecond and would otherwise move every edge each second); on the box's clock, so
+ *  the colors and the call times line up with the ring's samples whatever the phone's clock
+ *  says. */
 export function columnGrid(
   range: { seconds: number; buckets: number },
   boxNow: number,
@@ -259,6 +258,7 @@ export function columnGrid(
   return { startMs, stepMs, endMs: startMs + range.buckets * stepMs };
 }
 
+/** A range's columns ending now: the live ranges from the ring, the rest from the box. */
 export function buildColumns(
   range: { seconds: number; buckets: number; live: boolean },
   samples: VitalsSample[],
@@ -267,38 +267,69 @@ export function buildColumns(
   now: number,
   offsetMs = 0,
 ): { columns: StackedColumn[]; startMs: number; stepMs: number } {
-  const n = range.buckets;
+  const { startMs, stepMs } = columnGrid(range, now - offsetMs);
+  const columns = columnsOn(
+    { startMs, stepMs, n: range.buckets },
+    range.live ? samples : [],
+    range.live ? null : wide,
+    attribution,
+    now,
+    offsetMs,
+  );
+  return { columns, startMs, stepMs };
+}
+
+/** Each column's GPU reading, split by the features' share of model-busy time. The reading
+ *  is the browser's one-second ring where it holds the column (the last hour) and the box's
+ *  history elsewhere, so a window reaching back past the hour joins the two. */
+export function columnsOn(
+  grid: { startMs: number; stepMs: number; n: number },
+  samples: VitalsSample[],
+  wide: VitalsRangeHistory | null,
+  attribution: CallAttribution | null,
+  now: number,
+  offsetMs = 0,
+): StackedColumn[] {
+  const { startMs, stepMs, n } = grid;
   const boxNow = now - offsetMs;
-  const { startMs, stepMs } = columnGrid(range, boxNow);
-  // An attribution read for another range (still in flight after a switch) is not drawn.
-  const grid =
+  // An attribution read for another grid (still in flight after a switch) is not drawn.
+  const att =
     attribution !== null && Math.abs(attribution.step_ms - stepMs) < 1 ? attribution : null;
-  const shift = grid === null ? 0 : Math.round((grid.start_ms - startMs) / stepMs);
-  const sum = new Array<number>(n).fill(0);
-  const count = new Array<number>(n).fill(0);
-  const peak = new Array<number | null>(n).fill(null);
-  const add = (at: number, gpu: number | null, max: number | null): void => {
+  const shift = att === null ? 0 : Math.round((att.start_ms - startMs) / stepMs);
+  const tally = () => ({
+    sum: new Array<number>(n).fill(0),
+    count: new Array<number>(n).fill(0),
+    peak: new Array<number | null>(n).fill(null),
+  });
+  const ring = tally();
+  const box = tally();
+  const add = (
+    t: ReturnType<typeof tally>,
+    at: number,
+    gpu: number | null,
+    max: number | null,
+  ): void => {
     if (gpu === null) return;
     const i = Math.floor((at - startMs) / stepMs);
     if (i < 0 || i >= n) return;
-    sum[i] = (sum[i] ?? 0) + gpu;
-    count[i] = (count[i] ?? 0) + 1;
-    peak[i] = Math.max(peak[i] ?? 0, max ?? gpu);
+    t.sum[i] = (t.sum[i] ?? 0) + gpu;
+    t.count[i] = (t.count[i] ?? 0) + 1;
+    t.peak[i] = Math.max(t.peak[i] ?? 0, max ?? gpu);
   };
-  if (range.live) {
+  if (samples.length > 0 && startMs + n * stepMs > boxNow - HISTORY_SECONDS * 1000) {
     // Bucketed by whole second through perSecond, so a reconnect's duplicate second counts
     // once, at its higher reading; the ring is on the phone's clock, the grid on the box's.
-    const perSec = perSecond(samples, range.seconds, (x) => x.gpu, now);
-    const first = (Math.floor(now / 1000) - range.seconds + 1) * 1000 - offsetMs;
-    perSec.forEach((v, k) => add(first + k * 1000, v, null));
-  } else {
-    for (const x of wide?.samples ?? []) add(x.at_ms, x.gpu, x.gpu_max ?? null);
+    const perSec = perSecond(samples, HISTORY_SECONDS, (x) => x.gpu, now);
+    const first = (Math.floor(now / 1000) - HISTORY_SECONDS + 1) * 1000 - offsetMs;
+    perSec.forEach((v, k) => add(ring, first + k * 1000, v, null));
   }
+  for (const x of wide?.samples ?? []) add(box, x.at_ms, x.gpu, x.gpu_max ?? null);
   const stepS = stepMs / 1000;
-  const columns = sum.map((total, i): StackedColumn => {
-    const c = count[i] ?? 0;
-    const gpu = c === 0 ? null : total / c;
-    const busy = ACTIVITIES.map((a) => grid?.busy_s[a.key]?.[i - shift] ?? 0);
+  return ring.sum.map((_, i): StackedColumn => {
+    const src = (ring.count[i] ?? 0) > 0 ? ring : box;
+    const c = src.count[i] ?? 0;
+    const gpu = c === 0 ? null : (src.sum[i] ?? 0) / c;
+    const busy = ACTIVITIES.map((a) => att?.busy_s[a.key]?.[i - shift] ?? 0);
     const held = busy.reduce((x, y) => x + y, 0);
     // The colored part is the GPU reading times how much of the bucket some call held a
     // model or ran a render; what is left (a load) stays neutral. The column holding now
@@ -307,11 +338,10 @@ export function buildColumns(
     const covered = gpu === null || held === 0 ? 0 : gpu * Math.min(1, held / lived);
     return {
       gpu,
-      peak: peak[i] ?? null,
+      peak: src.peak[i] ?? null,
       parts: busy.map((x) => (held === 0 ? 0 : (covered * x) / held)),
     };
   });
-  return { columns, startMs, stepMs };
 }
 
 function clock(ms: number, withDay: boolean): string {
@@ -320,79 +350,175 @@ function clock(ms: number, withDay: boolean): string {
   return withDay ? `${d.toLocaleDateString([], { weekday: "short" })} ${time}` : time;
 }
 
+/** How long a moved window must sit still before its columns are re-read for it. */
+const REGRID_MS = 250;
+
+/** The graph's speeds are re-read at most this often: the heaviest of its reads. */
+const SPEED_POLL_MS = 5000;
+
+interface GridData {
+  key: string;
+  grid: Grid;
+  attribution: CallAttribution | null;
+  wide: VitalsRangeHistory | null;
+  speed: CallSpeed | null;
+}
+
+/** The graph's reads for one grid, together, so the columns on screen and their colors,
+ *  history and speeds always belong to one grid: a new grid takes over the plot when its
+ *  reads land, and until then the last one stays drawn (the window over it already moved). */
+function useGridData(grid: Grid): GridData | null {
+  const foreground = useForeground();
+  const [held, setHeld] = useState<GridData | null>(null);
+  const key = gridKey(grid);
+  const every = pollFor(grid);
+  const current = useRef(grid);
+  current.current = grid;
+
+  useEffect(() => {
+    if (!foreground) return;
+    const g = current.current;
+    let cancelled = false;
+    let speed: { at: number; value: CallSpeed | null } | null = null;
+    const load = async (): Promise<void> => {
+      const boxNow = Date.now() - vitalsClockOffset();
+      const end = gridEnd(g, boxNow);
+      const n = gridColumns(g, boxNow);
+      const seconds = (n * g.stepMs) / 1000;
+      // A grid ending in the past asks for that end; one following now leaves it to the box.
+      const until = g.endMs === null ? null : end - 1;
+      const stale = speed === null || Date.now() - speed.at >= SPEED_POLL_MS;
+      try {
+        const [attribution, wide, fresh] = await Promise.all([
+          api.opsVitalsAttribution(seconds, n, until),
+          g.ring ? null : api.opsVitalsRangeHistory(seconds, n, g.endMs === null ? null : end),
+          stale ? api.opsVitalsSpeed(seconds, n, until) : (speed?.value ?? null),
+        ]);
+        if (stale) speed = { at: Date.now(), value: fresh };
+        if (!cancelled) setHeld({ key, grid: g, attribution, wide, speed: fresh });
+      } catch {
+        // A failed read leaves what is on screen; the next tick retries.
+      }
+    };
+    // Chained from completion, NOT setInterval: a read slower than the period would stack
+    // requests on exactly the busy box this screen exists to watch.
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const loop = async (): Promise<void> => {
+      await load();
+      if (!cancelled) timer = setTimeout(() => void loop(), every);
+    };
+    void loop();
+    return () => {
+      cancelled = true;
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [foreground, key, every]);
+
+  return held;
+}
+
 function VitalsPlot({
   range,
   onRange,
   calls,
-  attribution,
-  wide,
-  speed,
+  speed: preset,
   gpuNow,
 }: {
   range: Range;
   onRange: (r: RangeKey) => void;
   calls: ModelCalls | null;
-  attribution: CallAttribution | null;
-  wide: VitalsRangeHistory | null;
+  /** The preset's trailing read: the medians row under the graph. */
   speed: CallSpeed | null;
   gpuNow: number | null;
 }) {
-  const samples = useTickingHistory(range.live ? range.seconds : 0);
+  const samples = useTickingHistory(HISTORY_SECONDS);
   const now = Date.now();
   const offset = vitalsClockOffset();
-  const { columns, startMs, stepMs } = buildColumns(range, samples, wide, attribution, now, offset);
-  const [zoom, setZoom] = useState<Zoom | null>(null);
-  const view = clampView(
-    zoomView(zoom, range.key, startMs, stepMs, columns.length),
-    columns.length,
+  const boxNow = now - offset;
+  const [win, setWin] = useState<GraphWindow>(() => ({
+    spanMs: range.seconds * 1000,
+    endMs: null,
+  }));
+  const [want, setWant] = useState<Grid>(() => planGrid(win, boxNow));
+  const [moving, setMoving] = useState(false);
+  // A window that moved, or a grid that following now has outgrown, is re-cut once the
+  // fingers are off it: re-reading mid-gesture would move the columns under them.
+  const tick = Math.floor(now / 5000);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `tick` re-checks a grid following now every few seconds, as now moves without any other dependency changing.
+  useEffect(() => {
+    if (moving) return;
+    const t = setTimeout(() => {
+      const bn = Date.now() - vitalsClockOffset();
+      if (!gridCovers(want, win, bn)) setWant(planGrid(win, bn));
+    }, REGRID_MS);
+    return () => clearTimeout(t);
+  }, [win, want, moving, tick]);
+  const data = useGridData(want);
+  const grid = data?.grid ?? want;
+  const n = gridColumns(grid, boxNow);
+  const { startMs, stepMs } = grid;
+  const columns = columnsOn(
+    { startMs, stepMs, n },
+    samples,
+    data?.wide ?? null,
+    data?.attribution ?? null,
+    now,
+    offset,
   );
-  const onView = (v: PlotView | null): void =>
-    setZoom(v === null ? null : toZoom(v, range.key, startMs, stepMs, columns.length));
-  const readings = columns.filter((c) => c.gpu !== null);
+  const following = win.endMs === null;
+  const view = toView(win, grid, boxNow);
+  const bounds = viewBounds(grid, boxNow);
+  const visEnd = win.endMs ?? boxNow;
+  const visStart = visEnd - win.spanMs;
+  const visible = columns.slice(
+    Math.max(0, Math.floor(view.from)),
+    Math.max(0, Math.ceil(view.to)),
+  );
+  const readings = visible.filter((c) => c.gpu !== null);
   const avg =
     readings.length === 0 ? null : readings.reduce((x, c) => x + (c.gpu ?? 0), 0) / readings.length;
   const top = readings.reduce((x, c) => Math.max(x, c.peak ?? c.gpu ?? 0), 0);
   const busyMs = (calls?.activities ?? []).reduce((x, a) => x + a.busy_ms, 0);
-  const withDay = range.seconds > 86_400;
+  const withDay = win.spanMs > 86_400_000 || visStart < boxNow - 20 * 3_600_000;
+  const span = spanLabel(win.spanMs);
   const listed = [...(calls?.running ?? []), ...(calls?.calls ?? [])];
+  const speed = data?.speed ?? null;
   // The lines follow one model, the busiest on the GPU: two models' speeds on one line
   // would read as the box speeding up and slowing down when it only switched models.
   // A call writing now leads over one that finished: it is what the owner is watching.
-  const writing = (calls?.running ?? []).find((c) => c.local);
+  const writing = following ? (calls?.running ?? []).find((c) => c.local) : undefined;
   const lead =
     speed?.models.find((m) => m.local && m.model === writing?.model) ??
     speed?.models.find((m) => m.local) ??
     null;
-  const running = (calls?.running ?? []).filter((c) => c.local && c.model === lead?.model);
-  const points = withFreshCalls(lead?.points ?? [], calls?.calls ?? [], lead?.model ?? null);
-  const speedLines = buildSpeedLines(
-    points,
-    running,
-    { startMs, stepMs, n: columns.length },
-    now - offset,
-    {
-      decode: range.live
-        ? decodeColumns(
-            samples,
-            lead?.model ?? null,
-            startMs,
-            stepMs,
-            columns.length,
-            offset,
-            now,
-            speed !== null && lead?.decode_cols != null
-              ? { startMs: speed.grid_start_ms, stepMs: speed.step_ms, values: lead.decode_cols }
-              : null,
-          )
-        : speed !== null && lead?.decode_cols != null
-          ? { startMs: speed.grid_start_ms, stepMs: speed.step_ms, values: lead.decode_cols }
-          : null,
-      // The live ranges plot the box's one-second ring, which keeps its prefill meter too.
-      prefill: range.live
-        ? prefillColumns(samples, startMs, stepMs, columns.length, offset, now)
-        : null,
-    },
-  );
+  // The calls list is the newest calls: they join the lines only while the window is on now.
+  const running = following
+    ? (calls?.running ?? []).filter((c) => c.local && c.model === lead?.model)
+    : [];
+  const points = following
+    ? withFreshCalls(lead?.points ?? [], calls?.calls ?? [], lead?.model ?? null)
+    : (lead?.points ?? []);
+  const traced =
+    speed !== null && lead?.decode_cols != null
+      ? { startMs: speed.grid_start_ms, stepMs: speed.step_ms, values: lead.decode_cols }
+      : null;
+  // A window away from now has no reading "now" for the meters to lead its newest column.
+  const meterNow = following ? now : Number.POSITIVE_INFINITY;
+  const speedLines = buildSpeedLines(points, running, { startMs, stepMs, n }, boxNow, {
+    // The ring keeps the box's own meters for its hour, one reading a second; past it the
+    // calls' per-column output and their own averages draw the lines.
+    decode: decodeColumns(
+      samples,
+      lead?.model ?? null,
+      startMs,
+      stepMs,
+      n,
+      offset,
+      meterNow,
+      traced,
+    ),
+    prefill: prefillColumns(samples, startMs, stepMs, n, offset, meterNow),
+  });
   // The tip names the calls the line drew, a running call included, by their own averages:
   // up to six hours the decode line itself reads the box's per-column output instead.
   const tipPoints = [
@@ -400,7 +526,7 @@ function VitalsPlot({
     ...running.map((c) => ({
       at_ms: c.started_ms,
       first_token_ms: c.first_token_ms,
-      end_ms: now - offset,
+      end_ms: boxNow,
       prefill_tps: c.prefill_tps,
       decode_tps: c.decode_tps,
     })),
@@ -410,19 +536,20 @@ function VitalsPlot({
     { key: "decode", className: "speed-decode", ...plotLine(speedLines.decode) },
   ];
   const hasLines = lines.some((l) => l.d !== "" || l.live !== "");
+  const fine = stepMs <= 30_000;
 
   const tip = (i: number) => {
     const col = columns[i];
     if (col === undefined) return null;
     const t0 = startMs + i * stepMs;
     const t1 = t0 + stepMs;
-    // Short ranges name the calls in flight; a long range's bucket holds too many, so it
-    // gives each feature's share instead. Never a split of the GPU between calls.
-    const inFlight = range.live
-      ? listed.filter((c) => c.local && c.started_ms < t1 && (c.ended_ms ?? now - offset) >= t0)
+    // Fine columns name the calls in flight; a wide column holds too many, so it gives each
+    // feature's share instead. Never a split of the GPU between calls.
+    const inFlight = fine
+      ? listed.filter((c) => c.local && c.started_ms < t1 && (c.ended_ms ?? boxNow) >= t0)
       : [];
     // Only the newest calls are on hand, so an older column may match none: it then reads
-    // as feature shares, like a long range's.
+    // as feature shares, like a wide column's.
     const names = [...new Map(inFlight.map((c) => [callTitle(c) + c.subject, c])).values()];
     const held = col.parts.reduce((x, y) => x + y, 0);
     return (
@@ -430,7 +557,7 @@ function VitalsPlot({
         <p>
           <b>{clock(t0 + offset, withDay)}</b> ·{" "}
           {col.gpu === null ? "no reading" : `${Math.round(col.gpu)}% busy`}
-          {!range.live && col.peak !== null && ` · peak ${Math.round(col.peak)}%`}
+          {!fine && col.peak !== null && ` · peak ${Math.round(col.peak)}%`}
         </p>
         {names.length > 0
           ? names.slice(0, 4).map((c) => (
@@ -457,50 +584,62 @@ function VitalsPlot({
     );
   };
 
+  const goTo = (w: GraphWindow): void => {
+    setWin(w);
+    setWant(planGrid(w, Date.now() - vitalsClockOffset()));
+  };
+  const toPreset = (r: Range): void => {
+    goTo({ spanMs: r.seconds * 1000, endMs: null });
+    onRange(r.key);
+  };
+  // The medians are of finished calls: the followed model's in the preset, else the busiest
+  // model that has them.
+  const medians =
+    preset?.models.find((m) => m.local && m.calls > 0 && m.model === lead?.model) ??
+    preset?.models.find((m) => m.local && m.calls > 0) ??
+    null;
+
   return (
     <section className="card vitals-plot-card">
       <div className="vitals-headline">
         <span className="big">{gpuNow === null ? "—" : `${Math.round(gpuNow)}%`}</span>
         <span className="lbl">GPU busy now</span>
         <span className="rt">
-          {avg === null ? "" : `${range.key} avg ${Math.round(avg)}% · peak ${Math.round(top)}%`}
+          {avg === null ? "" : `${span} avg ${Math.round(avg)}% · peak ${Math.round(top)}%`}
           <br />
           {busyMs > 0 && `models held ${formatHeld(busyMs)}`}
         </span>
       </div>
-      {readings.length > 0 ? (
-        <StackedGpuPlot
-          columns={columns}
-          layers={ACTIVITIES.map((a) => ({ key: a.key, color: a.color }))}
-          showPeak={!range.live}
-          renderTip={tip}
-          label={`GPU busy over the last ${range.key}, colored by the feature using it`}
-          lines={lines}
-          view={view}
-          onView={onView}
-        />
-      ) : (
-        <p className="vitals-quiet">no readings for this window yet</p>
-      )}
-      <div className={`vitals-axis${hasLines && readings.length > 0 ? " with-chips" : ""}`}>
-        {view === null ? (
-          <>
-            <span>−{range.key}</span>
-            <span>now</span>
-          </>
-        ) : (
-          <>
-            <span>{clock(startMs + view.from * stepMs + offset, withDay)}</span>
-            <button type="button" className="vitals-zoom-reset" onClick={() => setZoom(null)}>
-              Show all {range.key}
-            </button>
-            <span>
-              {view.to >= columns.length - 0.01
-                ? "now"
-                : clock(startMs + view.to * stepMs + offset, withDay)}
-            </span>
-          </>
+      <StackedGpuPlot
+        columns={columns}
+        layers={ACTIVITIES.map((a) => ({ key: a.key, color: a.color }))}
+        showPeak={stepMs >= 60_000}
+        renderTip={tip}
+        label={`GPU busy over ${span}${following ? " to now" : ""}, colored by the feature using it`}
+        lines={lines}
+        view={view}
+        bounds={bounds}
+        onView={(v) => {
+          setMoving(true);
+          setWin(fromView(v, grid, Date.now() - vitalsClockOffset()));
+        }}
+        onSettle={() => setMoving(false)}
+        onReset={() => toPreset(range)}
+        showChips={following}
+      />
+      {readings.length === 0 && <p className="vitals-quiet">no readings for this window yet</p>}
+      <div className={`vitals-axis${hasLines ? " with-chips" : ""}`}>
+        <span>{following ? `−${span}` : clock(visStart + offset, withDay)}</span>
+        {!following && (
+          <button
+            type="button"
+            className="vitals-zoom-reset"
+            onClick={() => goTo({ ...win, endMs: null })}
+          >
+            Back to now
+          </button>
         )}
+        <span>{following ? "now" : clock(visEnd + offset, withDay)}</span>
       </div>
       <Legend calls={calls} />
       {lead !== null && (
@@ -518,82 +657,33 @@ function VitalsPlot({
       )}
       {/* biome-ignore lint/a11y/useSemanticElements: a segmented range picker, not a form group — a fieldset/legend would announce it as one. */}
       <div className="vitals-ranges" role="group" aria-label="Range">
-        {RANGES.map((r) => (
-          <button
-            key={r.key}
-            type="button"
-            className={r.key === range.key ? "on" : ""}
-            aria-pressed={r.key === range.key}
-            onClick={() => {
-              setZoom(null);
-              onRange(r.key);
-            }}
-          >
-            {r.key}
-          </button>
-        ))}
+        {RANGES.map((r) => {
+          const on = following && Math.abs(win.spanMs - r.seconds * 1000) < 1000;
+          return (
+            <button
+              key={r.key}
+              type="button"
+              className={on ? "on" : ""}
+              aria-pressed={on}
+              onClick={() => toPreset(r)}
+            >
+              {r.key}
+            </button>
+          );
+        })}
       </div>
-      {lead !== null && (
-        // The medians are of finished calls: a lead whose only call is still writing has none,
-        // so the row reads the busiest model that has them.
-        <SpeedRow
-          model={
-            lead.calls > 0 ? lead : (speed?.models.find((m) => m.local && m.calls > 0) ?? lead)
-          }
-        />
-      )}
+      {medians !== null && <SpeedRow model={medians} />}
       <p className="vitals-note">
-        {range.live
-          ? "One-second samples. "
-          : "The box's history, averaged per column; the dotted line is each column's peak. "}
-        Pinch to zoom in, then drag to move along the range; double-tap for all of it. Colors split
-        the reading by how long each feature held a model or a render; gray is GPU work none
-        accounts for, like a model loading.
+        Pinch to zoom and drag to move back through the last 30 days; the buttons set the window's
+        width and bring it back to now, as does a double tap. A finer window reads finer columns:
+        one-second samples over the last hour, the box's history before it, where the dotted line is
+        each column's peak. Colors split the reading by how long each feature held a model or a
+        render; gray is GPU work none accounts for, like a model loading.
         {lead !== null &&
-          " The lines are the speed of prefill (reading the prompt, drawn while a call reads) and decode (writing the answer, drawn while it writes), each on its own scale and each the model's whole speed, calls running at once added together; on 15m and 1h prefill is the box's own meter, every model it is reading for; on a wide range a column averages both phases of many calls. A chip is the newest, dashed while a call writes. The row holds the range's medians."}
+          " The lines are the speed of prefill (reading the prompt, drawn while a call reads) and decode (writing the answer, drawn while it writes), each on its own scale and each the model's whole speed, calls running at once added together; over the last hour both are the box's own meters. A chip is the newest, dashed while a call writes. The row holds the range's medians."}
       </p>
     </section>
   );
-}
-
-/** A zoomed window held on the box's clock, not in columns: the grid slides a column each
- *  step, and a window held in columns would slide with it. One that reaches now (`live`)
- *  keeps reaching it, its width fixed, so a zoom on the newest minutes stays on them.
- *  Tagged with its range too, so a read for the old range is never drawn on the new one. */
-export interface Zoom {
-  range: string;
-  fromMs: number;
-  toMs: number;
-  live: boolean;
-}
-
-export function toZoom(
-  v: PlotView,
-  range: string,
-  startMs: number,
-  stepMs: number,
-  n: number,
-): Zoom {
-  return {
-    range,
-    fromMs: startMs + v.from * stepMs,
-    toMs: startMs + v.to * stepMs,
-    live: v.to >= n - 0.01,
-  };
-}
-
-export function zoomView(
-  zoom: Zoom | null,
-  range: string,
-  startMs: number,
-  stepMs: number,
-  n: number,
-): PlotView | null {
-  if (zoom === null || zoom.range !== range) return null;
-  const span = (zoom.toMs - zoom.fromMs) / stepMs;
-  if (zoom.live) return { from: n - span, to: n };
-  const from = (zoom.fromMs - startMs) / stepMs;
-  return { from, to: from + span };
 }
 
 function plotLine(line: SpeedLine): Pick<PlotLine, "d" | "live" | "chip" | "chipY"> {

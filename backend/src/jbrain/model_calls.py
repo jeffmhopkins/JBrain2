@@ -1262,7 +1262,8 @@ async def speed(
                extract(epoch FROM m.first_token_at - m.started_at) AS ttft_s
         FROM app.model_calls m
         LEFT JOIN app.growbot_personas p ON p.id = m.persona_id
-        WHERE m.started_at >= :start AND m.ended_at IS NOT NULL AND m.status = 'ok'
+        WHERE m.started_at >= :start AND m.started_at < :now
+          AND m.ended_at IS NOT NULL AND m.status = 'ok'
     """
     params = {"start": start, "now": moment}
     pct = "percentile_cont({q}) WITHIN GROUP (ORDER BY {col})"

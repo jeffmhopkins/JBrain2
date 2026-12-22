@@ -1047,31 +1047,60 @@ class VitalsHistoryOut(BaseModel):
     step_seconds: int = 1
 
 
+# Enough buckets for a phone-wide graph at any range, few enough that a 7-day read stays small.
+_MAX_BUCKETS = 400
+
 # The agent roster's and box events' widest window: they answer for the moment, not the week.
 _MAX_HISTORY_SECONDS = 900
 # The widest window the graph offers. A request past this is clamped rather than rejected.
 _MAX_GRAPH_SECONDS = 7 * 86400
 
 
+# How far back the graph can be dragged: the host history's minute tier and the model-call
+# record both keep thirty days.
+_MAX_GRAPH_AGE_SECONDS = 30 * 86400
+
+
+def _graph_until(until_ms: int | None) -> datetime | None:
+    """The end of a window the graph was dragged back to, kept between thirty days ago and
+    now; None (the default) is a window ending now."""
+    if until_ms is None:
+        return None
+    now = datetime.now(tz=UTC)
+    until = datetime.fromtimestamp(until_ms / 1000, tz=UTC)
+    return max(now - timedelta(seconds=_MAX_GRAPH_AGE_SECONDS), min(until, now))
+
+
 @router.get("/vitals/history")
 async def vitals_history(
-    request: Request, principal: PrincipalDep, seconds: int = _MAX_HISTORY_SECONDS
+    request: Request,
+    principal: PrincipalDep,
+    seconds: int = _MAX_HISTORY_SECONDS,
+    until_ms: int | None = None,
+    points: int = ops_metrics.MAX_POINTS,
 ) -> VitalsHistoryOut:
     """The GPU load already recorded, so the graph opens with a past instead of filling from
     empty after a reload. Up to the ring's span (an hour) it is every one-second sample
     (vitals_ring); past it, the host history Ops already keeps (5-second samples, one-minute
-    buckets past two days, hourly past thirty), downsampled to a few hundred points with each
-    point's peak kept."""
+    buckets past two days, hourly past thirty), downsampled to about `points` points with
+    each point's peak kept. With `until_ms` the window ends there instead of now: the graph
+    dragged into the past, always read from the host history."""
     ring = cast(VitalsRing, request.app.state.vitals_ring)
     window = max(1, min(seconds, _MAX_GRAPH_SECONDS))
-    if window <= RING_SAMPLES:
+    until = _graph_until(until_ms)
+    if window <= RING_SAMPLES and until is None:
         return VitalsHistoryOut(
             samples=[VitalsSampleOut(**cast(dict[str, Any], s)) for s in ring.since(window)]
         )
     maker = cast("async_sessionmaker[AsyncSession]", request.app.state.session_maker)
     ctx = SessionContext(principal_id=principal.id, principal_kind=principal.kind)
+    end = until or datetime.now(tz=UTC)
     found = await ops_metrics.history(
-        maker, ctx, since=datetime.now(tz=UTC) - timedelta(seconds=window)
+        maker,
+        ctx,
+        since=end - timedelta(seconds=window),
+        until=until,
+        max_points=max(1, min(points, _MAX_BUCKETS)),
     )
     return VitalsHistoryOut(
         samples=[
@@ -1274,16 +1303,13 @@ class ModelCallAttributionOut(BaseModel):
     busy_s: dict[str, list[float]]
 
 
-# Enough buckets for a phone-wide graph at any range, few enough that a 7-day read stays small.
-_MAX_BUCKETS = 400
-
-
 @router.get("/vitals/attribution")
 async def vitals_attribution(
     request: Request,
     principal: PrincipalDep,
     seconds: int = _MAX_HISTORY_SECONDS,
     buckets: int = 120,
+    until_ms: int | None = None,
 ) -> ModelCallAttributionOut:
     """Which feature held the box's models when, so the GPU graph can be colored by who
     used it. Split by time held, never by GPU share: one reading cannot be divided between
@@ -1295,6 +1321,7 @@ async def vitals_attribution(
         ctx,
         seconds=_calls_window(seconds),
         buckets=max(1, min(buckets, _MAX_BUCKETS)),
+        now=_graph_until(until_ms),
     )
     return ModelCallAttributionOut(**found)
 
@@ -1344,8 +1371,10 @@ async def vitals_speed(
     principal: PrincipalDep,
     seconds: int = 86400,
     buckets: int = 48,
+    until_ms: int | None = None,
 ) -> SpeedOut:
-    """Prefill and decode speed per model over the window (the vitals graph's speed lines)."""
+    """Prefill and decode speed per model over the window (the vitals graph's speed lines),
+    ending at `until_ms` when the graph was dragged into the past, else now."""
     maker = cast("async_sessionmaker[AsyncSession]", request.app.state.session_maker)
     ctx = SessionContext(principal_id=principal.id, principal_kind=principal.kind)
     found = await model_calls.speed(
@@ -1353,6 +1382,7 @@ async def vitals_speed(
         ctx,
         seconds=_calls_window(seconds),
         buckets=max(1, min(buckets, _MAX_BUCKETS)),
+        now=_graph_until(until_ms),
     )
     return SpeedOut(
         start_ms=found["start_ms"],

@@ -7052,6 +7052,12 @@ export interface DrillRunDetail extends DrillRun {
   beats: DrillStep[];
 }
 
+/** The column count and, for a window the vitals graph was dragged back to, its end. */
+function windowQuery(count: number | undefined, untilMs: number | null | undefined, name: string) {
+  const parts = count === undefined ? "" : `&${name}=${count}`;
+  return untilMs == null ? parts : `${parts}&until_ms=${Math.round(untilMs)}`;
+}
+
 export const api = {
   async login(ownerKey: string, deviceLabel: string): Promise<void> {
     await request(
@@ -9159,23 +9165,40 @@ export const api = {
     return (await response.json()) as ModelCalls;
   },
 
-  /** The GPU history for a range wider than the browser's own ring (6h, 24h, 7d). */
-  async opsVitalsRangeHistory(seconds: number): Promise<VitalsRangeHistory> {
-    const response = await request(`/api/ops/vitals/history?seconds=${seconds}`);
+  /** The GPU history the box keeps, for the part of the graph the browser's own ring does
+   *  not hold: `points` columns ending at `untilMs` (box clock), or now. */
+  async opsVitalsRangeHistory(
+    seconds: number,
+    points?: number,
+    untilMs?: number | null,
+  ): Promise<VitalsRangeHistory> {
+    const response = await request(
+      `/api/ops/vitals/history?seconds=${seconds}${windowQuery(points, untilMs, "points")}`,
+    );
     return (await response.json()) as VitalsRangeHistory;
   },
 
   /** Which feature held the box's models when, bucketed across the window. */
-  async opsVitalsAttribution(seconds: number, buckets: number): Promise<CallAttribution> {
+  async opsVitalsAttribution(
+    seconds: number,
+    buckets: number,
+    untilMs?: number | null,
+  ): Promise<CallAttribution> {
     const response = await request(
-      `/api/ops/vitals/attribution?seconds=${seconds}&buckets=${buckets}`,
+      `/api/ops/vitals/attribution?seconds=${seconds}${windowQuery(buckets, untilMs, "buckets")}`,
     );
     return (await response.json()) as CallAttribution;
   },
 
   /** Prefill and decode speed per model across the window. */
-  async opsVitalsSpeed(seconds: number, buckets: number): Promise<CallSpeed> {
-    const response = await request(`/api/ops/vitals/speed?seconds=${seconds}&buckets=${buckets}`);
+  async opsVitalsSpeed(
+    seconds: number,
+    buckets: number,
+    untilMs?: number | null,
+  ): Promise<CallSpeed> {
+    const response = await request(
+      `/api/ops/vitals/speed?seconds=${seconds}${windowQuery(buckets, untilMs, "buckets")}`,
+    );
     return (await response.json()) as CallSpeed;
   },
 
