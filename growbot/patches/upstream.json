@@ -1,6 +1,6 @@
 {
   "repo": "https://github.com/britcruise9/GrowBot",
-  "commit": "f1dd1b20b4a6849d1ec09a087ea6aa81957dd14f",
+  "commit": "642b89c7b7030f275cc455ca87de5a84ada6f9fa",
   "vendor": [
     {
       "path": "ml/ort.min.js",
@@ -104,5 +104,321 @@
     "license": "MIT (MicroPython v1.28.0 for the Raspberry Pi Pico 2 W)",
     "url": "https://micropython.org/resources/firmware/RPI_PICO2_W-20260406-v1.28.0.uf2",
     "sha256": "686f0d0bd427ca68d149016808f95765df7921c5845d22ff8ebaec287300fce4"
-  }
+  },
+  "live": {
+    "base": "https://growbot.dev",
+    "taken": "2026-12-22",
+    "files": [
+      {
+        "path": "tester/index.html",
+        "sha256": "4cc665c4f9759176e8c331be0d35f7700c7e08f866db6d0f829fce89319fb2e1"
+      },
+      {
+        "path": "v3/agent-face-track.mjs",
+        "sha256": "825f4cc1f70e90222858d4795c2492477e8acfa166e1aeac3d648db33816146d"
+      },
+      {
+        "path": "v3/bodyvoice.js",
+        "sha256": "f7736058e7198ac2f6451e09f9d76117bff08d8ae1141b31e65608e953754a12"
+      },
+      {
+        "path": "v3/dream-stage.js",
+        "sha256": "2a1b476c14d121b1bea5b23fc8efdd4fb2e1913bf22cb5423f797b4761c5ba64"
+      },
+      {
+        "path": "v3/next.html",
+        "sha256": "953cbae548d9ef1d5093161a5ce2074a45f300de7b6183da8385e5c6156be91f"
+      },
+      {
+        "path": "v3/prompts.js",
+        "sha256": "4ce7f3eac9ecdfb620ef9b59f79f203b3cffa2d72285eaed9551bf63e69efeb1"
+      },
+      {
+        "path": "v3/soul.js",
+        "sha256": "3bb8cb4092f3aac6afb6ec94f1aa31ea5e49de2258d43a99f94b6b90a281af95"
+      },
+      {
+        "path": "v3/visual-memory-ui.js",
+        "sha256": "a330b5488c69156ff165ba8cc7c018fea798fa93478d8dd30a4f2f187a5cde81"
+      },
+      {
+        "path": "v3/visual-memory.js",
+        "sha256": "94e550c754507556991b5a3b831ea6bc117be6f284fb4af66b767a417790a87d"
+      }
+    ]
+  },
+  "github_files": [
+    {
+      "path": "README.md",
+      "sha256": "ec2d38d78f30f763a651e3fd2132c9d6340d92b358162c34750113de04db5f27"
+    },
+    {
+      "path": "agent-gateway.js",
+      "sha256": "666601ada26a9891759d1c0e9486b2c94936b7085f08414e17e6f7dde032c2e8"
+    },
+    {
+      "path": "analytics.js",
+      "sha256": "4cf7c030b37e0de5dc54a98324f87f835099d037096ecdf8a07ece4ec4b8d596"
+    },
+    {
+      "path": "assets/brand/growbot-horizontal-inverse-tm-v1.svg",
+      "sha256": "0582a9b50adc368fcb154416b24334649102f3fde58368f3910e12316529fef4"
+    },
+    {
+      "path": "brain-dial.js",
+      "sha256": "84f9ecdbe71e832282bbba50051f421d8823d9c124dd979157722102cb625833"
+    },
+    {
+      "path": "feedback-widget.js",
+      "sha256": "9aec66a4ba7e7e54d27e46ab942e3fcc56ff451f7e5948d619a4addab86a0996"
+    },
+    {
+      "path": "forward-basic.js",
+      "sha256": "82152ce9a9d051787b8e41f2d00ff2e3d6c39696f5f991ef7444d64c127b4f33"
+    },
+    {
+      "path": "forward-choice.mjs",
+      "sha256": "b45d23a207dd0a419ec1da7d5a40005cb8c84f1da223667f6ccc1cf1d98ecfbd"
+    },
+    {
+      "path": "forward-walk.js",
+      "sha256": "faaf5085a28e925e9a74c69f26eb12a0f15204f27f479ca9d2b7f324fa6a2a59"
+    },
+    {
+      "path": "gb-attr.js",
+      "sha256": "40454e06b3a87ec5dd23a06c15d85a81a79d3f9866b64904ca47e3c3a87ca18b"
+    },
+    {
+      "path": "getup-agent.js",
+      "sha256": "01f309c1376321428b5a4c0c841730a6bb58ff8d981c64121ce1d93ab2653c85"
+    },
+    {
+      "path": "getup-wire.js",
+      "sha256": "982346f970e503819a99037aecfae6cb02a0e89cd1088506b13028d3d6f709ca"
+    },
+    {
+      "path": "growbot_policy.js",
+      "sha256": "9d3600a4c6aee6a59dfcc697b315fec633959b39a849ab77aaf92290c23bdc32"
+    },
+    {
+      "path": "growbot_runner.js",
+      "sha256": "bb4936cb0555fdd3686251a45ef9c4832822e9981c4563325bfa1be84074534c"
+    },
+    {
+      "path": "leg-trim.mjs",
+      "sha256": "b0f930f7c470edfe691ebfde8e3e66d5691cc4b494d45c9574f4e3fc9e994aa8"
+    },
+    {
+      "path": "normal-spin.js",
+      "sha256": "231172d4208ec859e8861ad281390e6af6faa8f82422fec1c8aac7964a91acb0"
+    },
+    {
+      "path": "optional-gyro-bench/baseline-runner.mjs",
+      "sha256": "1c60aceff0ddeaab8a4bb3804a3b0d7550f5c7a1fb24bd04467b0011494cf029"
+    },
+    {
+      "path": "optional-gyro-bench/runner.mjs",
+      "sha256": "b6d099c6138fbe734dbfddd1d020888bc4d8003f0df7d5e55a79a3d3d0daef14"
+    },
+    {
+      "path": "optional-gyro-bench/sensors.mjs",
+      "sha256": "4e7f119d058f80bb84548640aa4a402655bcf017aedb48d2a66908f70c09d9e2"
+    },
+    {
+      "path": "optional-gyro-bench/specialist.json",
+      "sha256": "aa136d27272e63452068883cb9578026fd167e4ee472054a672863ead14b3b45"
+    },
+    {
+      "path": "parts.js",
+      "sha256": "eae146ee64aa743b115340189c09e0f0c409df9baa33c709a897c5323e83ded6"
+    },
+    {
+      "path": "policies/diy-v1/spin_ccw.json",
+      "sha256": "392d248a7352b19431238bcac0f204e4a63fa6ae8bc63d9d2f14d65174c9982e"
+    },
+    {
+      "path": "policies/diy-v1/spin_cw.json",
+      "sha256": "0ff8d656d3cbd2b3fb2c8f8e0866f3d764dde038d045dd7ed62516ee5e8df67a"
+    },
+    {
+      "path": "policies/diy-v1/walk_back.json",
+      "sha256": "476fa09440918680b72511aff715306137feb03b3c0973be937bfc82d0bfbce5"
+    },
+    {
+      "path": "policies/diy-v1/walk_fwd.json",
+      "sha256": "1623e0f8141325b90928a35b4137aee4853ee9aea539c2cbe751acb9d2db3986"
+    },
+    {
+      "path": "policies/forward-0930/walk_fwd.json",
+      "sha256": "1ad9c42e06a064f1169b4a779c7d94e24ace4adbc64d73da68740dc1e27d5685"
+    },
+    {
+      "path": "policies/normal-spin-1005/ccw.json",
+      "sha256": "ac6a19eb1b7be0b77aa97225029d8697519f5eb46c3be9b6a5f57492ada60441"
+    },
+    {
+      "path": "policies/normal-spin-1005/cw.json",
+      "sha256": "ca510c4eeba5cee6fc6213a0537931e5e087901e9fc06a37c791321cf64fa337"
+    },
+    {
+      "path": "policies/spin-v4-0911.json",
+      "sha256": "566d7e6fc9e97e58fe993e9ac80c9da5919cb1bc0d3752a54062a39cf72bba9a"
+    },
+    {
+      "path": "policy-residual.mjs",
+      "sha256": "1c60aceff0ddeaab8a4bb3804a3b0d7550f5c7a1fb24bd04467b0011494cf029"
+    },
+    {
+      "path": "policy_85mm.json",
+      "sha256": "5d031d6ffb9485754197905acbfe87ecc6cd381163f155022bf88bc0d803ec5b"
+    },
+    {
+      "path": "policy_drrma.json",
+      "sha256": "ed76c0afafc26b3df2b3b028ad11a0cae7c82a70aab3154c90caa378fef63d57"
+    },
+    {
+      "path": "relay-transport.js",
+      "sha256": "3c621b3a71ea7354f010d49e4d8e4c537b345994d629e748cbe6ecb86e7c84b9"
+    },
+    {
+      "path": "spin-wire.js",
+      "sha256": "90a18a8000795b74bcc1dc1491e9fbe4b40c06ddc2a533426f503ada7a860903"
+    },
+    {
+      "path": "tester/arm.html",
+      "sha256": "03b4a7743a38efd41d14c5a12277762f77d63a9b37651c414ee992f9d872d57e"
+    },
+    {
+      "path": "tester/custom.html",
+      "sha256": "684d04795babb1a3c266ada91ca59262d8c2f1ac013682e0df3b41d8a5b1b545"
+    },
+    {
+      "path": "tester/face-evidence/combined-gaze.mjs",
+      "sha256": "c000652b40a163f32d126848a0010cd2161205c2900fe1ee8f2fe5556f723e72"
+    },
+    {
+      "path": "tester/face-evidence/hold-zone.mjs",
+      "sha256": "77fd879299edaeba4ff2cb933c14f3c88dd15b9ec40790f5ed2a685ae202bed3"
+    },
+    {
+      "path": "tester/face-evidence/profile.mjs",
+      "sha256": "9e40a05c5dfa43ac0f52df0e9a971cc5cf85fdad8ca9fb813fab2ae2ae6b4044"
+    },
+    {
+      "path": "tester/face-evidence/stance-guard.mjs",
+      "sha256": "5fa043eecfaa3f776edcc77eb4a0583e41313a824ef059cab12f8d9133413050"
+    },
+    {
+      "path": "tester/face-original.html",
+      "sha256": "5504ededee36ec3f651b05175ef603b620d5f2620195285f0413e3239f73fdf4"
+    },
+    {
+      "path": "tester/face.html",
+      "sha256": "804f59ec318adafc8e8cbc7ee0e92cf84ac3daa2ce70f30dbbef40c8a4b54f96"
+    },
+    {
+      "path": "tester/forward-test.js",
+      "sha256": "55efca91723bb090beaed5d892ce00477d998b5c351b8e9f60db040bad9c2684"
+    },
+    {
+      "path": "tester/index.html",
+      "sha256": "a5c810119ea43ddf58c459d8207116d7c9cb31be8ddc57b2b27b0fd127ecd402"
+    },
+    {
+      "path": "tester/motor.html",
+      "sha256": "971fe280c821c602f4abd8616287bd70bc05ffd07508bb264c45261122ddb690"
+    },
+    {
+      "path": "tester/policy.html",
+      "sha256": "9b6872e254968e271e7b8c771e295fa8e2b34d279ab3148a11a05b8092e45af8"
+    },
+    {
+      "path": "trim-store.js",
+      "sha256": "e069694d8477ea1f2a9188f6dc337e95221788ca38f3b6691e9bf5c5bf35e5fa"
+    },
+    {
+      "path": "v2/episodes-recorder.js",
+      "sha256": "715f44be263138dbed8029f5c2aadcc261fb4e662131f049ab334789a7c2258c"
+    },
+    {
+      "path": "v3/agent-face-track.mjs",
+      "sha256": "e5cdfd3e08c2443ababa4724a268fdd3c59090a7e24963d3c2f0bae123735148"
+    },
+    {
+      "path": "v3/agent_kernel.js",
+      "sha256": "6082afb761748eec8ae6d54466f886155902f374a557c6e6f8e917408b8cfcef"
+    },
+    {
+      "path": "v3/body.json",
+      "sha256": "f9c9e6102d5f7fb3802c30d2f5f3cbf9e89973451c7deb7faec73ce5c6c78911"
+    },
+    {
+      "path": "v3/bodyvoice.js",
+      "sha256": "b984b8954d68b1bf74226a78ec31dd94ce0944d7a8cf6f0dc6d6c037564c6231"
+    },
+    {
+      "path": "v3/dream-stage.js",
+      "sha256": "4011bb18584b2cecea77ad440a6c757ea2538e7cc6c82b1d44b59ba919f07aba"
+    },
+    {
+      "path": "v3/expression.js",
+      "sha256": "a977f4db90c69303a8b00af4de5665263d32bbb642b71db48290a4d905882134"
+    },
+    {
+      "path": "v3/face-detector-worker.js",
+      "sha256": "cb4fa34455861d4ac5667933908eb5399a4faf8a78406a8f4822348c631b7b18"
+    },
+    {
+      "path": "v3/face-optical-flow.mjs",
+      "sha256": "307f99f44b51eebd9096451cfdabcfbb2d6d55e862bccf2f2fe88ab9b2ffa6f2"
+    },
+    {
+      "path": "v3/face-worker-client.mjs",
+      "sha256": "2ccc6b1f7e8a1617e071c3ac68f9dcea950df5efb43af9c80cefa69c70dbbd9d"
+    },
+    {
+      "path": "v3/imitation-agent.js",
+      "sha256": "9c6812633878dbb5afde29cdf1b484f9ead2afd643e6481dcb489327ed58fde5"
+    },
+    {
+      "path": "v3/imitation-features.js",
+      "sha256": "1652f0f6986cf9dd58f77c92e8b9fb8b26173103f8fcd4013977bc524a4e6a14"
+    },
+    {
+      "path": "v3/imitation-worker.js",
+      "sha256": "f46e9de68d23928191411b9a92ec0246f534615e208a7a093d592aa9d56c842b"
+    },
+    {
+      "path": "v3/imitation.js",
+      "sha256": "28d5621dc6084d218f0771f4666b2b561c6cf7272881044895866295d371655c"
+    },
+    {
+      "path": "v3/next.html",
+      "sha256": "622090e8da2f3a56ed3bb247bffa7a55c41f1e482c9b8bb2445a2451446573ae"
+    },
+    {
+      "path": "v3/prompts.js",
+      "sha256": "621497187dd9302067c41ade260eed05b85e3765482b2b15346988365fa19179"
+    },
+    {
+      "path": "v3/soul.js",
+      "sha256": "f7315b6fdd5edee6e8f9fffe163d24491999d6d2aa2df0fa5051425691d0a1c4"
+    },
+    {
+      "path": "v3/visual-memory-ui.js",
+      "sha256": "0020f6d2553a96e3573e986efb6b08cba5fcba961f37d8877fad9350c7ec095d"
+    },
+    {
+      "path": "v3/visual-memory.js",
+      "sha256": "00f12b4b6e923e0ce1b970a55e40d5d685561889622ecdb16ea59484fe14bfd4"
+    },
+    {
+      "path": "v3/welcome-cue.js",
+      "sha256": "c7340c91341800368100d902b57181c843ce3fbdbf461dab46c817161b3ec3db"
+    },
+    {
+      "path": "v3/world-eye.js",
+      "sha256": "558824840ead31197e0f5061cc61b5ded49a4ea73eba415b669278490d902b55"
+    }
+  ]
 }

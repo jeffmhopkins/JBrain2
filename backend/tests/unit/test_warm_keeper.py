@@ -157,6 +157,15 @@ class _Registry:
         return base
 
 
+@pytest.fixture(autouse=True)
+def _owner_never_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """gufo_cache's owner clock is the process's: any earlier test in this worker that sent a
+    request through the api (test_coder_llm_route's relay does) leaves the owner looking busy,
+    and the keeper's quiet-only work never runs."""
+    monkeypatch.setattr(gufo_cache, "_owner_at", {})
+    monkeypatch.setattr(gufo_cache, "_waiting_at", float("-inf"))
+
+
 def _keeper(
     *,
     router: object,

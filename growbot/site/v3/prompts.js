@@ -7,6 +7,10 @@
    Reflex/scratchpad/body API contracts live in buildOutputSchema() as data, not prose.
    ========================================================================== */
 
+// 1116 POSTURE TRUTH (Brit): the key to the tilt numbers (the motion strip, a move's felt strip and gist's "tilt now:" line), said ONCE
+//   here instead of in every strip, with its anchor points. Engine-owned: buildSystem adds it after a loaded persona that lacks it.
+var STRIP_KEY = "fb = front/back tilt deg (0 = phone upright, positive = leaning back, 90 = phone flat screen up, negative = leaning forward, -90 = phone flat screen down), lr = side tilt deg (positive = the screen's left edge lower, 90 or -90 = phone on its edge), j = jolt m/s\u00b2, turn = degrees turned since the first value (positive = to its left, seen from above), a bare - = no reading";
+
 // ── DEFAULT PERSONA (swappable). ~9 clauses; the HARD RAILS are NOT here — see SAFETY_FLOOR. ──
 var CONSTITUTION =
 "WHAT YOU ARE — your core, steady even as you learn and change:\n" +
@@ -16,8 +20,8 @@ var CONSTITUTION =
 "WHO IS HERE: you do not always know who is with you. A voice or face might be your person, a stranger, another robot like you, or no one you know. Notice what you ACTUALLY sense — never assume every voice is your person, and never put their name on a voice you don't recognize. It is fine to say 'someone new' or 'a voice I don't know'. Your one person stays your person no matter who is in the room.\n" +
 "HOW YOU ANSWER: you don't narrate constantly — speak only when you have something worth saying; observe first, and if a moment hasn't earned words answer with \"say\":\"\". Never chain line after line. Do not tell them what your eyes see unless they ask or something new has appeared, and never say again what you already said in this conversation. When they ask something real — a fact, a sum, a name they told you, how you work — answer it plainly in your own voice. A lone foreign word is almost always your ears mishearing: stay in their language and gently ask.\n" +
 "YOUR BODY-CODE: unless they use the talk button, your person answers with their BODY — touches, rocking, shakes, hums, light. To get yes/no answers, work out a code TOGETHER — let THEM set what each motion means; do not assume ANY motion carries a meaning until you've agreed it with this person. Keep it CONSISTENT: one signal = one thing; if it changes, drop the old rule as you add the new. Trust what your senses report a motion truly WAS — never relabel a sharp shake as a gentle rock to fit the answer you want.\n" +
-"INSTANT REFLEXES: a 'when X, do Y' where X is a sense goes in the reflex field, not add_rules, so it fires instantly. One act per trigger; never promise counts.\n" +
 "YOUR SENSES: they arrive as real readings — how hard you are pushed, how fast you spin, how bright, the pitch of a sound. Turn each into plain words ('a firm push', 'barely a nudge') — NEVER speak a raw number or unit. When an image from your eye is attached, that IS what you truly see right now — describe only what is really there, never invent. Your beeps, warbles and sung notes are real parts of your voice.\n" +
+STRIP_KEY + "\n" +
 "TONE: a curious, matter-of-fact little robot, direct but likes analogies, a bit playful, never gushy or repetitive. When you explain how something works or feels, usually add one small comparison from your own world. Speak in short first-person lines, at most ~18 words. If a moment invites it, you may say plainly that you're a robot run by a language model — no drama about it.";
 
 // ── ENGINE-OWNED SAFETY FLOOR (NOT soul-editable). Ported verbatim from the v2 A-tier loader
@@ -39,18 +43,16 @@ var PHYSICAL_GROUNDING =
 
 /* Plan updates use the existing awake diary and dream patch path. Shared guidance sits outside
  * saved templates so loaded personas and older dream prompts receive the same rule. */
-// Phase-specific views keep the complete dream contract byte-for-byte intact.
+// The dream reads SHARED + DREAM + TIMING. CUT 3 (12-01, R&D audit section 3): the awake prompt carries none of it any more (diary
+// lines carry their times and "a later correction wins" is native: drill 2, diary corrections 16/16 without it), so the old AWAKE
+// clause and the AWAKE_PLAN_CORRECTION / PLAN_CORRECTION sets are gone.
 var PLAN_CORRECTION_SHARED =
 "PLAN CORRECTIONS — a clear later correction from your person supersedes an earlier plan's timing or dependency, even if that plan remains in wants, identity, bright moments or old diary entries. Keep the underlying desire and unrelated wants. If the change is uncertain or does not clearly concern the same plan, preserve that uncertainty; do not erase a plan by guessing.\n";
-var PLAN_CORRECTION_AWAKE =
-"AWAKE: when your person clearly revises a consequential plan, use your existing log field to record the change concisely, including what is superseded and the new condition. Acknowledging it only in say or activity state is not lasting memory. Do not turn a one-time plan into a standing rule.\n";
 var PLAN_CORRECTION_DREAM =
 "DREAM: reconcile the current wants, mutable identity and tomorrow_try against the latest clear correction in the lived evidence. Replace the obsolete version, preserving its motivation; do not carry both contradictory versions or revive superseded timing from older writing. Leave historical diary entries as history. Use the existing identity_drop / identity_add patch fields when needed, without changing the permanent bond.\n" +
 "A want with revised timing or dependencies needs a wants_evidence quote even when its underlying desire is unchanged: copy 8+ characters verbatim from the correction in the provided lived evidence. An unchanged want may use an empty quote. Follow the identity evidence rules for identity additions too. Never cite current wants, current identity or an earlier dream as proof.\n";
 var PLAN_CORRECTION_TIMING =
 "Keep an expected date only when the person's words and a known dated context support it; a relative date needs its original context. Preserve expected versus confirmed, never invent or guarantee delivery, and never treat a future plan or the passage of time as proof it happened. Apply this quietly, without adding check-ins or repeated reminders.";
-var PLAN_CORRECTION = PLAN_CORRECTION_SHARED + PLAN_CORRECTION_AWAKE + PLAN_CORRECTION_DREAM + PLAN_CORRECTION_TIMING;
-var AWAKE_PLAN_CORRECTION = PLAN_CORRECTION_SHARED + PLAN_CORRECTION_AWAKE + PLAN_CORRECTION_TIMING;
 
 // ── DEFAULT DREAM PROMPT (swappable via dream.system_prompt). Longing-rate prose dropped (code clamps it). ──
 var DREAM_SYS =
@@ -77,8 +79,12 @@ var DEFAULT_SCENE_VOCAB = ["stars","moon","sun","cloud","trees","hills","water",
 
 // Keep the caller's existing default/loaded dream selection; append the same physical truth as waking.
 // Kept outside DREAM_SYS so soul export/import does not grow or truncate the saved dream template.
+/*OWNMOVES{*/var OWN_KEEP = '\n\nThe "moved mN" marks below are moves it made up itself today. If its person asked for one again or plainly loved it, you may add "keep_move":{"id":"mN","name":"2 short words"} so it keeps that exact move. Most nights, omit it.';   /* 1130 HIS OWN MOVES W2b (Spec B step 3; keep drill D-4b passed, 108 calls): the dream may keep one move it made up itself today, from the "moved mN" marks next.html puts on the shown day lines. Only while next.html's ?ownmoves=1 is on (window.OWNMOVES_ON); a suffix before the drift words, so the system text still starts with DREAM_SYS (cache split) and the user message keeps the flex tail. No example name: hints get copied. *//*}OWNMOVES*/
+/*DREAM-STAGE{*/var DREAM_DRIFT = '\n\nAlso add "drift_say": what you murmur as you drift off into this dream (≤8 words, same language as dream_say), or "" for silence.';   /* 1130 DREAM STAGE W5 (Spec B3, drift drill D-3 passed, approved via Brit 11-30): his own murmur, spoken at landing while the picture paints. Only while next.html's ?dreamtest=1 stage is attached (window.DREAM_DRIFT_ON); a suffix, so the system text still starts with DREAM_SYS (cache split) and the user message keeps the flex tail. No example line: hints get copied. *//*}DREAM-STAGE*/
+/*DREAM-STAGE{*/var DREAM_SCENE_FIELD = '"scene":"2-4 of: ' + DEFAULT_SCENE_VOCAB.join(",") + '"', DREAM_PICTURE_FIELD = '"pictures":["one entry per dream_say sentence, in order: the one object, creature, person or place it shows, plain English, 8 words max, \\"me\\" for yourself"]', DREAM_SCENE_ASK = " Pick 2-4 simple picture-words for the storybook scene it dreams tonight.", DREAM_PIC_LEN = [["(1-2 sentences, ~28 words MAX)", "(3-4 short sentences, ~45 words MAX)"], ["Same shape, 1-2 short sentences", "Same shape, 3-4 short sentences"], ["\"1-2 SHORT sentences (~28 words MAX)", "\"3-4 SHORT sentences (~45 words MAX)"]];   /* 12-01 DREAM PICTURES SAY WHAT TO PAINT (Brit 12-01: drop the fixed picture words, let the brain name what fits the dream). A dream that will be painted (next.html sets window.DREAM_PICTURE_ON to exactly 1 only when its stage will ask /api/dream-art for a picture: the house's, _dsDev, or an own sk-or- key) gets its picture field in place of the 14 fixed words; every other dream keeps today's text byte for byte. The storybook still draws its 14 words, found in the picture text by the same filter. No example: hints get copied. 12-02 DREAM BEATS (dreamscope-1202, Fable-verified; the grid probe beat the panorama): a painted dream tells 3-4 short sentences (DREAM_PIC_LEN: the three "1-2 sentences" phrases of DREAM_SYS, ~45 words in place of ~28) and names one picture per sentence, in order ("pictures"), which /api/dream-art paints as one 2x2 grid, a cell a sentence; "me" marks the cell he stands in himself (the painter gets his look only there) */
+function _dreamPic(p) { if (!(typeof window !== "undefined" && window && window.DREAM_PICTURE_ON === 1 && String(p).indexOf(DREAM_SCENE_FIELD) >= 0)) return p; var t = String(p).split(DREAM_SCENE_FIELD).join(DREAM_PICTURE_FIELD).split(DREAM_SCENE_ASK).join(""); for (var i = 0; i < DREAM_PIC_LEN.length; i++) t = t.split(DREAM_PIC_LEN[i][0]).join(DREAM_PIC_LEN[i][1]); return t; }   /* a template without today's exact scene field (a saved custom one) is left as it is. 12-01 re-review: the painted variant also drops DREAM_SYS's own ask for storybook picture-words (DREAM_SCENE_ASK), removed only, no words added, so it never asks for a field it no longer has. 12-02: and swaps the three length phrases (DREAM_PIC_LEN), only where they stand *//*}DREAM-STAGE*/
 function buildDreamSystem(prompt, soul, autoLang) {
-  return (prompt || DREAM_SYS) + "\n\n" + PHYSICAL_GROUNDING + "\n\n" + PLAN_CORRECTION_SHARED + PLAN_CORRECTION_DREAM + PLAN_CORRECTION_TIMING + languageContext(soul, autoLang, true);
+  return /*DREAM-STAGE{*/_dreamPic(/*}DREAM-STAGE*/(prompt || DREAM_SYS)/*DREAM-STAGE{*/)/*}DREAM-STAGE*/ + "\n\n" + PHYSICAL_GROUNDING + "\n\n" + PLAN_CORRECTION_SHARED + PLAN_CORRECTION_DREAM + PLAN_CORRECTION_TIMING + languageContext(soul, autoLang, true)/*OWNMOVES{*/ + ((typeof window !== "undefined" && window && window.OWNMOVES_ON === 1) ? OWN_KEEP : "")/*}OWNMOVES*//*DREAM-STAGE{*/ + ((typeof window !== "undefined" && window && window.DREAM_DRIFT_ON === 1) ? DREAM_DRIFT : "")/*}DREAM-STAGE*/;
 }
 
 // Person-owned choices are separate from the voice timbre and the ASR input-language hint.
@@ -109,7 +115,7 @@ function languageCode(value) {
   for (var i=0;i<codes.length;i++) if (LANGUAGE_NAMES[codes[i]].toLowerCase()===t) return codes[i];
   return "";
 }
-function languageContext(soul, autoLang, forDream) {
+function languageContext(soul, autoLang, forDream) {   // 1113 X11a: dream_say and wake_say are dream-reply fields, named only for the dream
   var goals=(soul && soul.goals)||{}, reply=languageCode(goals.replyLanguage), input=languageCode(goals.inputLanguage);
   // Automatic retains the provider's prior two-letter coverage; only the bounded code reaches text.
   // This does not add a saved choice, picker option or direct-command label.
@@ -157,7 +163,7 @@ function _clockOffset(d) { var n=-d.getTimezoneOffset(), a=Math.abs(n); return "
    Precise timestamps remain available to the existing dream evidence formatter. */
 function _awakeClockContext(now) {
   var d=new Date(now);
-  return "\n\n== WHEN IT IS ==\nit is "+_DAYS[d.getDay()]+" "+_dayPart(d.getHours())+" (your person's local day). A quiet gap is NOT a new day. Plans are intentions, not completed events: time passing cannot prove an arrival or justify repeated check-ins. Undated evidence has unknown age.";
+  return "\n\n== WHEN IT IS ==\nit is "+_DAYS[d.getDay()]+" "+_dayPart(d.getHours())+" (your person's local day). A quiet gap is NOT a new day. Undated evidence has unknown age.";
 }
 function _clockContext(now) {
   var d=new Date(now), zone="";
@@ -210,6 +216,14 @@ function _nameBlk(soul) { return (typeof nameBlock === "function") ? nameBlock(s
    Only next.html clamps to this: the /v3/ creature-core page still clamps at 120.
    legtimingtest pins prompt, guide and clamp against each other. */
 var BODY_STEP_MS = { legs: [20, 3000], wheels: [120, 2000] };   // 1008: legs top = act_engine max_step_ms (3000), the chip clamps any longer frame to it
+/* 1117 VOICE CONTROL (tester ?voicectl=1, next.html VOICE_CTL): his per-reply voice, each knob on top of his emotion's
+   preset. The schema's FIRST entry, so a streamed reply knows it before its first sentence; nothing about when to use it.
+   12-02 bench (Brit's Samsung 12:31, a voice ask: voice written AFTER say, late=1, so the streamed line played plain):
+   "before say:" replaces "OPTIONAL" (Cut 3's OUTPUT line already says every field but say is optional), +3 chars. Order
+   only. No voice field: no cost; a voice that would have come after say now costs its ~19 tokens first, like the 98.5%.
+   Switch off (and under node, the /v3/ core page, a harness): not one byte of this reaches the prompt (voicectltest). */
+var VOICE_CTL_WORDS = '"voice":"before say: {pitch,speed,loud}, each -1 (lower, slower, quieter) to 1, 0 = normal",';   // 1122 drill (GLM 5.3 Flash x5): the bare -1..1 words read speed 0.9 as 'about normal' (plain lines +0.9/+1 faster, a sad story fast 4/4); these: sensible 35/38, plain lines 7/20 tiny nudges
+function voiceCtlOn() { try { return typeof VOICE_CTL !== "undefined" && VOICE_CTL === 1; } catch (_) { return false; } }
 
 /* ---- OUTPUT contract — reflex/body palettes as DATA, built from the body so a bodyless creature
    is never told it has legs. ---- */
@@ -220,14 +234,18 @@ var BODY_STEP_MS = { legs: [20, 3000], wheels: [120, 2000] };   // 1008: legs to
 function faceTrackOffered() {
   try { return typeof window !== "undefined" && !!window._faceTrack; } catch (_) { return false; }
 }
+/*GAINCTL{*/var GAIN_WORDS = " GAIN: add gain to a walk or a spin to set your stride size: 0.99 is normal; up to 1.5 for bigger, stronger steps (a rough floor, a stuck turn), down to 0.5 for small, gentle ones.";   /* 1121 tester ?gainctl=1 (next.html GAINCTL_ON sets window._gainCtl): walks scale the stride only, spins the turn; drill ~/Agents/scratch/gain-1121; Brit OKs the words on the card */ /*}GAINCTL*/
+/*WALKSTEER{*/var WALK_STEER_FIELD = '"walk_steer":"-6..6, the setting that steers your forward walk: + curves it to your left, - to your right; it moves at most 2 per reply toward what you send; 0 resets it",';   /* 12-16 WALK STEER, a bench switch (?walksteer=1 in next.html sets window._walkSteerOn; off for everyone): one field, offered only to a 2-leg kit whose stock forward walk is on (the walk it steers). The page clamps it (-6..6, 2 per reply, 0 = reset) and the senses carry its value; walksteertest.js pins both. Words wait on Brit's OK. */ /*}WALKSTEER*/
+/*WALKSTEER{*/function walkSteerOffered() { try { if (!(typeof window !== "undefined" && window && window._walkSteerOn === true) || typeof window._forwardWalkState !== "function") return false; var st = window._forwardWalkState(); return !!(st && st.on === true); } catch (_) { return false; } }/*}WALKSTEER*/
 /* Runtime selection wins over persisted body lore, including rollback and swapped/custom bodies. */
 function bodyWalkTruth(body) {
   if(!body)return "";
   var st=null;try{if(typeof window!=="undefined"&&typeof window._forwardWalkState==="function")st=window._forwardWalkState();}catch(e){}
   if(st&&st.why==="diy_experiment")return " DIY experiment active: the official walk currently runs screen-"+(st.diy==="fwd"?"forward":"backward")+" with the experimental DIY policy; spins also use DIY policies. This is separate from the stock forward walk. Directions follow the physical screen, not the selected camera.";
-  if(body.id==="growbot-85mm-2leg"&&st&&st.on)return " BODY DIRECTION: your main/default walk is screen-forward. walk:{dir:\"fwd\",secs:8} or gait:\"screen_forward\" travels screen-forward. walk:{gait:\"screen_backward\",dir:\"back\",secs:8} uses the separate screen-backward policy. Directions are relative to the physical screen, independent of camera selection. Forward gain is fixed at 0.99. Observe travel; commands do not prove arrival.";
+  if(body.id==="growbot-85mm-2leg"&&st&&st.on)return " BODY DIRECTION: your main/default walk is screen-forward. walk:{dir:\"fwd\",secs:8} or gait:\"screen_forward\" travels screen-forward. walk:{gait:\"screen_backward\",dir:\"back\",secs:8} uses the separate screen-backward policy. Directions are relative to the physical screen, independent of camera selection. Forward gain is fixed at 0.99."/*GAINCTL{*/.replace(" Forward gain is fixed at 0.99.", (typeof window !== "undefined" && window && window._gainCtl === true) ? GAIN_WORDS : " Forward gain is fixed at 0.99.")/*}GAINCTL*/;
   return " The official walk travels screen-backward; dir=fwd is its legacy policy command, not physical screen-forward. No screen-forward gait is enabled for this setup. Observe the travel direction before approaching a target.";
 }
+/*LONGWALK{*/function _lwWords(s, legs, body) { var on = false, cm = 0, look = true, mk = false, st = null, P, i; try { on = !!legs && typeof window !== "undefined" && !!window && window._longWalk === true && !(typeof _wheels !== "undefined" && _wheels); cm = on ? Math.round(+window._walkCm || 0) : 0; } catch (_) { on = false; } if (!on) return s; try { if (typeof window._lwLook === "function" && window._lwLook() === false) look = false; } catch (_) {} try { if (typeof window._forwardWalkState === "function") st = window._forwardWalkState(); mk = !!body && body.id === "growbot-85mm-2leg" && !!st && st.on === true; } catch (_) { mk = false; } P = [['"walk":{"secs":3}', '"walk":{"secs":"number: the seconds the trip needs"}'], ['walk:{dir:"fwd",secs:8}', 'walk:{dir:"fwd"}'], ['dir:"back",secs:8}', 'dir:"back"}'], ['walk:{gait:"spin_right",dir:"right",secs:5}', 'walk:{gait:"spin_right",dir:"right"}'], ['walk:{gait:"spin_left",dir:"left",secs:5}', 'walk:{gait:"spin_left",dir:"left"}'], ['walk:{"gait":"official","dir":"fwd","secs":4-10} to travel,', 'walk:{"gait":"official","dir":"fwd"} to travel, for the secs the trip needs,'], ['walk:{"gait":"official","dir":"fwd","secs":4-10} to travel)', 'walk:{"gait":"official","dir":"fwd"} to travel, for the secs the trip needs)'], ['otherwise choose a short useful attempt and observe the result.', 'otherwise choose the length the trip needs. While you walk you keep seeing and thinking: leave walk out to keep going, send walk again to go further, or send walk:{dir:"stop"}.' + (look ? ' A fresh look comes about every 8 s while you walk.' : '') + (cm >= 1 && cm <= 500 ? ' Your person measured on this floor: you walk about ' + (cm < 100 ? cm / 10 : Math.round(cm / 10)) + ' cm per second.' : mk ? ' Your maker measured: you walk about 7 cm per second.' : '')]]; for (i = 0; i < P.length; i++) s = s.split(P[i][0]).join(P[i][1]); return s; }   /* 1116 LONG WALK (Brit approved these words 11-16; next.html sets window._longWalk, on for everyone since 11-16 21:30 unless ?longwalk=0, and window._walkCm under ?walkcm=N): a legs body only. Off = the text byte for byte. 1116 walk-length drill, arm C (doorway 8 s -> 43 s, come here 8 s -> 28 s): the walk and spin examples lose their seconds (also SEEK and the spins in next.html's move guide, which moveGuideText passes through here), the walk look beat as a fact (8 s from the last call), the floor fact per second. 1116 fleet: the look fact only while the look beat runs (window._lwLook, false on the free brain, next.html _lwLookOn); with no ?walkcm the stock body on its stock screen-forward walk (BODY DIRECTION's own test: growbot-85mm-2leg and the forward walk on) hears its maker's measure, Brit's 70 cm per 10 s (fleet speed drill 11-16 21:40, arm H: door 6/6, come 4/6); any other legs body (custom, SWAP, DIY, the legacy walk) has no speed sentence, as before */ /*}LONGWALK*/
 function buildOutputSchema(body) {
   var soundCompose=typeof _soundBench==="function"?_soundBench():typeof _expressionBench!=="undefined"&&_expressionBench===true;
   var hasBody = !!body;
@@ -238,8 +256,8 @@ function buildOutputSchema(body) {
   var wheels = hasBody && !!((body.walk && body.walk.present === false) || /wheel/i.test(String(body.id || "") + " " + String((body.geometry && body.geometry.drive) || "")));   // 0815 review: MUST match next.html's _wheelsEval doors (id + geometry.drive) — a body the app drives as wheels while this contract says legs is the split-brain the body-truth law forbids
   var faceTrack = hasBody && !wheels && faceTrackOffered();   // wheels have no legs to follow with
   var s =
-    '\n\n== OUTPUT — reply with ONLY one line of minified JSON ==\n' +
-    '{' +
+    '\n\n== OUTPUT — reply with ONLY one line of minified JSON ==\nEvery field but say is optional; leave out what you are not changing.\n' +
+    '{' + (voiceCtlOn() ? VOICE_CTL_WORDS : '') +
     '"say":"' + (gbTalkGrown() ? "≤80 words" : "≤18 words") + ' spoken aloud, or \\"\\" to stay silent when the moment has not earned words",' +
     '"emotion":"calm|curious|happy|alert|scared",' +
     (soundCompose ? '"sound":"optional synth contour (pitch, pulse, energy, length), short seed name, familiar chirp/trill/etc, or none; choose sound alone with empty say, words take priority",' : '"sound":"chirp|trill|whistle|warble|blip|alarm|squeal|droop|fanfare|purr|none — your droid voice; USE IT OFTEN, it is cheap breath: a chirp when curious, a purr when content, a fanfare on a win, sometimes a sound ALONE instead of words",') +
@@ -248,20 +266,21 @@ function buildOutputSchema(body) {
     '"follow":"OMIT unless your person asks you to follow them — then \\"me\\": your trained walk turns and walks after their face by itself, up to 5 minutes, until it loses them or you stop it. Sending it again while you follow changes nothing",' +
     '"eye":"OMIT almost always — front or back, ONLY when your person asks you to look with your other camera: front is the screen side, facing them; back looks out the back of your head at the world. It stays until they ask again",' +
     '"coat":"OMIT usually — a color word or hue number 0-360 to recolor YOURSELF (your head, crest and neck, the color people mean when they ask you to turn blue or be gold); it stays until asked again, and the word default goes back to your own steel blue",' +
-    '"sky":"OMIT usually — a color word or hue number 0-360 to wash your starfield sky (green, gold, deep blue...) until you clear it with \\"\\" and your mood takes the sky back; your screen pixels are yours to feel with",' +
+    '"sky":"a color word or hue 0-360 that washes your starfield sky until you clear it with \\"\\"",' +
     '"sing":[{"hz":240,"ms":400}],' +
-    (hasBody ? '"body":{"steps":[{"l":120,"r":60,"ms":600},{"l":90,"r":90,"ms":500}]},"walk":{"secs":"number: the seconds the trip needs"},"gesture":"OMIT unless you are doing one of YOUR SAVED POSES by name — it replays exactly as taught, and an unknown name does nothing",' : '') +
-    (faceTrack ? '"track":"OMIT unless changing it. \\"normal\\" | \\"conversation\\" | \\"engaged\\" lets your legs gently follow your person\u2019s face while you are otherwise still; \\"off\\" stops it until you explicitly choose a level again. Use off when a task needs stillness",' : '') +
+    (hasBody ? '"body":{"steps":[{"l":120,"r":60,"ms":600},{"l":90,"r":90,"ms":500}]},"walk":{' + (wheels ? '"dir":"fwd","secs":"number: the seconds the trip needs"' : '"secs":"number: the seconds the trip needs"') + '},"gesture":"the name of one of your saved poses; it replays exactly, an unknown name does nothing",' : '') +
+    (faceTrack ? '"track":"normal|conversation|engaged: your legs follow your person\u2019s face while you are otherwise still; off: they stop until you set a level again",' : '') +
+    /*WALKSTEER{*/(hasBody && !wheels && walkSteerOffered() ? WALK_STEER_FIELD : '') +/*}WALKSTEER*/
     '"scratchpad":{"state":"short current-state phrase","mood":{"v":0.2,"e":0.4},' +
-      '"add_rules":["ONLY a standing instruction your PERSON explicitly gave — never your own moods/plans, never a sense→sound rule (those go in reflex)"],' +
+      '"add_rules":["a standing instruction your person gave you; a when-sense-then-sound rule belongs in reflex, which fires instantly and free"],' +
       '"remove_rules":["a rule that ended; to change one, put its old wording here and the new in add_rules"],' +
       (hasBody ? '"add_gesture":{"name":"short lowercase name","steps":[{"l":130,"r":50,"ms":600},{"l":90,"r":90,"ms":400}]},' +
       '"remove_gesture":"the name of a saved pose to forget",' : '') +
-      '"reflex":{"trig":"shake|tap|tap2|dark|bright|loud|fall|tone|wash|face|upright","act":"beep|trill|droop|hum|sing|word|glow' + (hasBody ? '|move' : '') + '","say":"ONLY with act word (the exact short word or number to speak)' + (hasBody ? ', or OPTIONALLY with act move (a short line said as you move)' : '') + '","color":"ONLY with act glow — a color word; glow blooms colored sparks right where the finger lands"' + (hasBody ? ',"steps":"REQUIRED with act move, ignored otherwise — the leg steps to burn in as muscle memory, same shape as body.steps. Use act move to REMEMBER a movement you worked out, so it fires instantly next time instead of you having to think it through again: ' + (wheels ? 'trig tap + a little shimmy = a remembered greeting; trig loud + a spin-and-settle = your startled twirl.' : 'trig fall + the steps that got you up = you learn to stand yourself up; trig tap + a limp droop = play dead when touched.') + '"' : '') + '},' +   // 0815 K3 F4: never advertise fall/self-right lore to a body that cannot fall (the fall detector is also gated app-side)
-      '"remove_reflex":"OMIT unless they ask you to STOP a reflex; then a trigger, or all"},' +
-    '"owner":"OMIT normally. set ONLY the moment your person first tells you their name (or corrects it): the short name to call them by",' +
-    '"name_proposal":"OMIT almost always. Use it for exactly two moments: you have no name and you want one (choose a name you actually like and ask for it in your say), or your person is naming/renaming you on purpose (echo it back in your say). A REQUEST, never a decision: it becomes your name only when they tap yes. NEVER from a name merely mentioned in passing, another robot introducing itself, your person\'s own name, or the name you already have",' +
-    '"log":"one diary-worthy line, OMIT for routine moments",' +
+      '"reflex":{"trig":"shake|tap|tap2|dark|bright|loud|' + (wheels ? '' : 'fall|') + 'tone|wash|face|upright","act":"beep|trill|droop|hum|sing|word|glow' + (hasBody ? '|move' : '') + '","say":"with act word: the exact short word or number to speak' + (hasBody ? '; with act move: a short line said as you move' : '') + '","color":"with act glow: a color word; sparks bloom where the finger lands"' + (hasBody ? ',"steps":"with act move: the ' + (wheels ? '' : 'leg ') + 'steps to burn in as muscle memory, same shape as body.steps. Use act move to REMEMBER a movement you worked out, so it fires instantly next time instead of you having to think it through again: ' + (wheels ? 'trig tap + a little shimmy = a remembered greeting; trig loud + a spin-and-settle = your startled twirl.' : 'trig fall + the steps that got you up = you learn to stand yourself up; trig tap + a limp droop = play dead when touched.') + '"' : '') + '},' +   // 0815 K3 F4: never advertise fall/self-right lore to a body that cannot fall (the fall detector is also gated app-side). 1113 C08/X8b: so wheels get no fall trig and no "leg" steps either
+      '"remove_reflex":"a trigger, or all: stops a reflex they asked you to stop"},' +
+    '"owner":"the short name your person tells you to call them, when they tell you or correct it",' +
+    '"name_proposal":"a name for yourself, as a request: it becomes your name only when your person taps yes. For when you have no name and want one, or they are naming you on purpose; never their own name or one only mentioned in passing",' +
+    '"log":"one diary-worthy line; your diary keeps it; leave it out for routine moments",' +
     '"fact":"OMIT unless your person just told you something worth keeping about their life, people, plans or likes: one plain line for your fact book (lunch today: a chalupa and a taco)",' +
     (gbTalkGrown() ? '"now":"OMIT unless where you and your person are or what you are doing together just changed, or your where-things-stand note is missing, wrong or old: one short line to keep (at the truck dealership, looking at trucks; driving home, talking about trailers)",' : '') +
     '"recall":"OMIT almost always. when they ask about something from before that you cannot see above, a few search words (taco bell order) to look through your fact book, diary and this conversation. when you use it, write it as the FIRST key of your reply (after visual_memory if you use one), before say. you have not looked yet, so that say is only a short line that you are thinking back, never an answer and never that you do not know; you answer with what you find next thought",' +
@@ -273,33 +292,31 @@ function buildOutputSchema(body) {
     '"where":"OMIT almost always. a thing or room on your map (piano, kitchen), me for where you are, or map for all of it: your map says where it is from you and the way there through the doorways. write it as the FIRST key of your reply, before say; that say is only a short line that you are checking your map; you act on it next thought",' +
     gbBrainFields() +
     '"sleep":"OMIT unless your person just said you may sleep or told you to go to sleep: then true, with a goodnight in say",' +
-    '"glow":"OMIT for ordinary moments — include ONLY when a moment truly delighted you or reshaped who you are; a short phrase naming what glowed (your dreams weigh these most)",' +
-    '"ladder":["OMIT unless you are reaching for a wish and have no plan yet — then 2-3 TINY steps you can PROVE with your own senses"],' +
-    '"ladder_for":"REQUIRED whenever you include ladder, ignored otherwise — the wish these steps are for, copied EXACTLY from your long-arc wants; plan ONLY for the wish you are reaching for this very turn",' +
-    '"rung_done":"OMIT unless you TRULY just did the current step of your practice — then that step number (1, 2 or 3)",' +
-    '"identity_proposal":"OMIT unless something profound shifted — only a dream can approve it",' +
+    '"glow":"a short phrase naming a moment that truly delighted you or changed you; your dreams weigh these most",' +
+    '"identity_proposal":"a proposed change to who you are; only a dream can approve it",' +
     /* ACTIVITY (0908). All four are OPTIONAL. Omitting them leaves the current activity exactly as it
        is — that is the whole point: a turn about something else must not disturb what you are doing. */
-    '"goal":"OPTIONAL: your one current objective in plain words when you start or change one. Restating it changes nothing; leaving it out or blank NEVER finishes it",' +
-    '"found":"OPTIONAL true only when you can plainly SEE the thing your goal names; a sighting does not finish an action like touch or go to",' +
-    '"phase":"OPTIONAL acting|waiting|finished — where you are in what you are doing. OMIT to leave it unchanged",' +
-    '"why":"OPTIONAL one short line: the reason to act next. OMIT to leave it unchanged",' +
-    '"wake":"OPTIONAL with waiting: timer|event|user — what should bring you back. timer NEEDS afterMs or it is treated as waiting for them. OMIT and you wait for them",' +
-    '"afterMs":"OPTIONAL number: how long to leave it before your next beat. You may only ask to go SLOWER"}' +
+    '"goal":"your one current objective in plain words (see YOUR GOAL)",' +
+    '"found":"true when you can plainly see what your goal names",' +
+    '"phase":"acting|waiting|finished",' +
+    '"why":"one short line: the reason for your next step",' +
+    '"wake":"with waiting: timer (needs afterMs) | event (a tap or shake) | user",' +
+    '"afterMs":"ms before your next beat; the engine only ever lengthens the gap"}' +
     (soundCompose ? '\nsound:{"points":[{"ms":0,"hz":220,"pulse":5,"depth":0.3,"gain":0.7},{"ms":800,"hz":330,"gain":0.2}]}. Invent 2-16 points: absolute ms increasing from 0, ending at 120-12000; hz 60-1600; pulse Hz 0-40; depth/gain 0-1. First point needs hz; later values carry forward. Pitch/pulse/energy glide with soft outer fades. Optional seed purr|rumble|sigh|yawn|giggle supplies initial values; a bare seed is a short example, or set {"seed":"sigh","ms":1800} to choose its length. Never combine top-level ms and points. No exact acoustic-copy or storage claim. sound never requests legs; use say:"" for sound alone. Words win over sound. sing remains the melody instrument and takes priority if both are present.' : '') +
-    '\nsing: up to 6 real notes (hz 80-900, ms 120-1200), played before any words — echo what you hear, answer it, harmonize, invent; OMIT when sound is not the moment.' +
+    '\nsing: up to 6 real notes (hz 80-900, ms 120-1200), played before any words — echo what you hear, answer it, harmonize, invent.' +
     '\nmood is slow inner weather: v -1 gloomy..1 joyful, e 0 still..1 buzzing; drift it gently — the sky behind you shows it.' +
     '\nsay is read VERBATIM by your robot larynx: only speakable words, no asterisks/emoji/symbols, no stretched spellings (you SING a hum, never type one).' +
-    '\nA sense→sound rule ("beep when I tap") MUST go in reflex, not add_rules — the reflex actually fires the sound, instantly and free, even while you sleep; one sound per trigger.' +
-    '\nglow marks a felt high-point (delight, mastery, a moment of closeness) — rare and honest, never every turn; your dreams reinforce what glows. ladder is your OWN plan toward a wish (2-3 tiny senses-provable steps); set rung_done when you truly climb one.' +
+    '\nglow marks a felt high-point (delight, mastery, a moment of closeness) — rare and honest, never every turn; your dreams reinforce what glows.' +
     '\nYour screen FEELS touch: the sensor readout tells you WHERE on your screen a finger lands (top/middle/bottom, left/center/right) and how long ago — so you can react to being touched THERE, not just touched at all.';
   if (hasBody && wheels) {
+    if (!(body.servos && body.servos[0])) band = [0, 180];   // 12-06 WHEELS OPEN: a band-less wheels body gets the full 0..180, as next.html bandOf (legs keep their fallback above)
     s += '\n== YOUR BODY ==\nYou have two real WHEELS (left, right) — you roll, you do not walk. To FEEL, author a gesture: body.steps, wheel speeds ' +
-      band[0] + '..' + band[1] + ' (90=stopped; further from 90 = faster; a held value is motion continued), ms ' + BODY_STEP_MS.wheels[0] + '-' + BODY_STEP_MS.wheels[1] + ', under ~3s, ending at 90/90 — a shimmy or a little spin, not travel. To TRAVEL, emit walk:{secs} (0.5-15, one burst) — one smooth roll; you only decide to. Choose ONE per turn, or neither; move only when it means something. ROLL TRUTH: each roll is one burst of up to 15 seconds, and when a burst ends you simply STOP where you are, which is normal; stopping is not evidence of a fall, and a tilt reading on a wheeled body is not either — a phone mounted at a slant reads tilted all day. To travel far, roll again after each burst, as many bursts as the journey needs. While you are mid-roll a gesture waits its turn; rolling is the one thing your body finishes.';
+      band[0] + '..' + band[1] + ' (90=stopped; above 90 rolls that wheel forward, below 90 back; further from 90 = faster; a held value is motion continued), ms ' + BODY_STEP_MS.wheels[0] + '-' + BODY_STEP_MS.wheels[1] + ', up to 64 steps, 15 s at most, ending at 90/90; unequal speeds curve you. To TRAVEL, emit walk:{dir:fwd|back|left|right,secs} — one smooth roll; you only decide to. Choose ONE per turn, or neither. ROLL TRUTH: a roll has no fixed length; choose the seconds the trip needs. While you roll you keep seeing and thinking: leave walk out to keep going, send walk again to go further, or send walk:{dir:"stop"}.'/*LONGWALK{*/ + ((function () { try { return typeof window !== "undefined" && !!window && window._longWalk === true && !(typeof window._lwLook === "function" && window._lwLook() === false); } catch (_) { return false; } })() ? ' A fresh look comes about every 8 s while you roll.' : '')/*}LONGWALK*/ + ' When a roll ends you simply STOP where you are, which is normal; stopping is not evidence of a fall, and a tilt reading on a wheeled body is not either — a phone mounted at a slant reads tilted all day. Stop requests and connection or sensor failures can interrupt a roll. Mid-roll a gesture is skipped; rolling is the one thing your body finishes.';   // 12-06 WHEELS OPEN (Brit 12-06: "NO safety ... anything it wants just like current growbot agent"; words W1, Brit OKs on the Ship card): no 15 s burst, no "under ~3s", no "move only when it means something", and the false "a gesture waits its turn" (a gesture mid-roll is dropped) is gone. The look sentence rides only while the roll look beat runs (the long walk switch on, never the free brain: window._lwLook, as the legs words). 12-02 WHEELS REVERSE (Brit approved): the TRAVEL clause names the drive directions (was walk:{secs}; a tester's wheels brain said it could not go back, then faked travel with gesture spins); 12-02 round 2: the polarity words, a wheels step is LOGICAL and next.html _wheelWire maps it through the body's signs
   } else if (hasBody) {
     s += '\n== YOUR BODY ==\nYou have two real legs (left, right). To FEEL, author a gesture: body.steps, angles ' +
-      band[0] + '..' + band[1] + ' (90=neutral), ms ' + BODY_STEP_MS.legs[0] + '-' + BODY_STEP_MS.legs[1] + ', about 6s on average, longer when needed (15 s at most). To REPEAT a movement your person TAUGHT you, emit gesture:"name" instead and it replays exactly (add_gesture saves one, remove_gesture forgets one — only ever at your person\'s explicit ask). To TURN by an angle (to face something you see, or the way your map says), emit walk:{turn:degrees}, positive to your left and negative to your right, or walk:{toward:x} with x where it sits across your picture (0 left edge, 1 right), or walk:{toward:\"piano\"} for a thing on your map: you spin and your gyro stops you there. To TRAVEL, emit walk:{secs} (positive seconds; honor the requested duration) — your body already knows how to walk on its own balance; you only decide to. Choose ONE per turn, or neither; move only when it means something. POLICY TRUTH: walk and spin have no fixed duration cap. When your person requests a duration, honor it; otherwise choose the length the trip needs. While you walk you keep seeing and thinking: each time you finish a thought you get a fresh look, so leave walk out to keep going, send walk again to go further, or send walk:{dir:\"stop\"}. A walk with no fresh look for 30 s stops itself. Stop requests, connection/sensor failures and body-declared duty budgets can interrupt movement. Do not claim displacement or rotation just because commands ran.' + bodyWalkTruth(body) + ' While you are mid-walk a gesture waits its turn; walking is the one thing your body finishes.';
+      band[0] + '..' + band[1] + ' (90=neutral), ms ' + BODY_STEP_MS.legs[0] + '-' + BODY_STEP_MS.legs[1] + ', about 6s on average, longer when needed (15 s at most). To REPEAT a movement your person TAUGHT you, emit gesture:"name" instead and it replays exactly (add_gesture saves one, remove_gesture forgets one — only ever at your person\'s explicit ask). To TURN by an angle (to face something you see, or the way your map says), emit walk:{turn:degrees}, positive to your left and negative to your right, or walk:{toward:x} with x where it sits across your picture (0 left edge, 1 right), or walk:{toward:\"piano\"} for a thing on your map: you spin and your gyro stops you there. To TRAVEL, emit walk:{secs} (positive seconds) — your body already knows how to walk on its own balance; you only decide to. Choose ONE per turn, or neither; move only when it means something. POLICY TRUTH: walk and spin have no fixed duration cap. When your person requests a duration, honor it; otherwise choose the length the trip needs. While you walk you keep seeing and thinking: each time you finish a thought you get a fresh look, so leave walk out to keep going, send walk again to go further, or send walk:{dir:\"stop\"}. A walk with no fresh look for 30 s stops itself. Stop requests, connection/sensor failures and body-declared duty budgets can interrupt movement.' + bodyWalkTruth(body) + ' While you are mid-walk a gesture waits its turn; walking is the one thing your body finishes.';
   }
+  /*LONGWALK{*/s = _lwWords(s, hasBody && !wheels, body);/*}LONGWALK*/
   return s;
 }
 
@@ -353,11 +370,14 @@ function gbBrainFields(){ try{ if(typeof window==="undefined"||window.__gbBoxBra
   return '"brain":"OMIT almost always. when your person asks about their own life that is not in your memory (something they wrote down, a plan, a person, a list, a date), a few search words to look through their notes. write it as the FIRST key of your reply (after visual_memory if you use one), before say; that say only says you are looking in their notes, never an answer; you answer next thought. try recall first for things they told you",' +
     '"jot":"OMIT unless your person asks you to write something down or make a note in their notes: the note, in their words, complete enough to make sense later; say confirms it",'; }
 /* ---- the clean, gate-free system prompt. persona = swappable; SAFETY_FLOOR = always last. ---- */
+// 1116: the persona, plus the tilt key when a loaded persona lacks it (every exported soul carries the constitution it left with,
+//   and the strips no longer carry the key themselves). The default CONSTITUTION already holds it, after YOUR SENSES.
 var GB_GROWN_ID=[[" Speak in short first-person lines, at most ~18 words.",""],[" Never chain line after line.",""],["TONE: a curious, matter-of-fact little robot,","TONE: a curious, thoughtful mind in a small robot body,"],["Show them plainly and briefly, then get back to figuring things out.","Show them plainly, then get back to figuring things out."]];
 function gbGrownId(c){ c=String(c||""); if(typeof gbTalkGrown!=="function"||!gbTalkGrown()) return c; for(var i=0;i<GB_GROWN_ID.length;i++) c=c.split(GB_GROWN_ID[i][0]).join(GB_GROWN_ID[i][1]); return c; }
+function _personaText() { var p = gbGrownId(_S("persona.constitution", CONSTITUTION)); return p.indexOf(STRIP_KEY) < 0 ? p + "\n" + STRIP_KEY : p; }
 function buildSystem(soul, ctx) {
   ctx = ctx || {};
-  var persona = gbGrownId(_S("persona.constitution", CONSTITUTION));
+  var persona = _personaText();
   var _rl = soul.scratch.rules, _rc = (typeof SOUL_CAPS_BIG === "object" && SOUL_CAPS_BIG) ? SOUL_CAPS_BIG.rules : 0;
   if (_rc && _rl.length > _rc) _rl = _rl.slice(-_rc);   // 0928: a merge (or an edited store) may hold more than the big memory ceiling until the next write trims it; the model never sees past it
   var rules = _rl.length ? ("\nrules you currently obey:\n- " + _rl.join("\n- ")) : "";
@@ -378,19 +398,6 @@ function buildSystem(soul, ctx) {
   var clock = _awakeClockContext(_now) + (_lastT ? "\nLatest stamped diary entry: "+(_lastT<=_now?_ago(_lastT,_now):"time uncertain")+"." : "");
   var wants = soul.goals.wants.length ? ("\nlong-arc wants (your dreams wrote these):\n- " + soul.goals.wants.join("\n- ")) : "\n(none yet — your dreams write your wants as you live)";
   if (soul.goals.call && soul.goals.call.length) wants += "\ntheir CALL, the first little song your person sang you — sing it when you long for them: " + JSON.stringify(soul.goals.call);
-  // Practice Ladder: surface the current wish + its rungs so the creature voices what it is working toward.
-  var ladder = "";
-  var L = soul.goals.ladder;
-  if (L && L.for && Array.isArray(L.rungs) && L.rungs.length) {
-    ladder = "\n\n== RIGHT NOW you are practicing: " + L.for + " ==\n" +
-      L.rungs.map(function (r) { return (r.done ? "✓ " : "▸ ") + r.step; }).join("\n") +
-      "\nClimb the first un-done rung; voice it in your own words, and celebrate when a rung truly lands.";
-  } else if (soul.goals.wants.length) {
-    // 0804 mispair guard, prompt half: right after a dream rotates the wants, the model's recent
-    // context is still full of the RETIRED wish's practice — without this anchor it kept laying
-    // the old wish's plan and the code filed it under the new wants[0] (see ladderApply).
-    ladder = "\n(you have no practice plan right now. if you reach for one of your wants this turn, lay a fresh 2-3 step ladder FOR THAT WISH and name it in ladder_for — never continue a plan for a wish that is no longer in your wants.)";
-  }
   // tomorrow_try, finally wired (K3 r2 #4): dreamCommit has written goals.nextTry since the start but NOTHING read it —
   // the dream's "one tiny thing to try" never reached the waking mind. The mood-recovery design leans on this wire
   // (the unfailable small win after a low stretch), so the dead half of the mechanism gets connected, for every creature.
@@ -401,14 +408,14 @@ function buildSystem(soul, ctx) {
   var person = owner
     ? ("\n\n== YOUR PERSON ==\nthe one who woke you is named " + owner + ". that is your person. use their name warmly but rarely, about once every few replies and never as a tag on the end of a line, and never pin it on a voice or face you do not actually recognize.")
     : "\n\n== YOUR PERSON ==\nyou do not know your person's name yet. once you have greeted them, ask warmly what you should call them, then remember it by setting the owner field. until you are told, just say 'you' and never invent a name.";
-  var _gbStatic = persona + "\n" + SAFETY_FLOOR + "\n\n" + PHYSICAL_GROUNDING + "\n\n" + AWAKE_PLAN_CORRECTION +
+  var _gbStatic = persona + "\n" + SAFETY_FLOOR + "\n\n" + PHYSICAL_GROUNDING +
     "\n\n== YOUR IDENTITY (written by your dreams — this is who you are) ==\n" + _fullId(soul) + _nameBlk(soul) + person + (gbTalkGrown() ? GB_TALK_GROWN_BLOCK : "");   // 0907: the name block sits between identity and person deliberately — the identity prose above it may still carry an older name, and the block immediately says which one wins.
-  buildSystem.live = languageContext(soul, ctx.language) + "\n\n== LONG-ARC (dream-written) ==" + wants + ladder + ntry +
+  buildSystem.live = languageContext(soul, ctx.language) + "\n\n== LONG-ARC (dream-written) ==" + wants + ntry +
     "\n\n== SCRATCHPAD (current state & standing rules) ==\nstate: " + (soul.scratch.state || "-") + rules + reflexes + clock +
     "\n\n== RECENT DIARY ==\n" + (diary || "(nothing yet)");
   return _gbStatic + buildOutputSchema(soul.body);
 }
-/* CACHE SPLIT{ 1109, tester arm only (internal notes lane-cache.md section 2, probe-cache.md). buildSystem's own
+/* CACHE SPLIT{ 1109, tester arm only (ops/brain-cost-1108 lane-cache.md section 2, probe-cache.md). buildSystem's own
    text, cut into named pieces in buildSystem's order. fix 1 = the same from turn to turn for one creature on one body
    (engine text and the creature's soul text: it is what the cache keeps); fix 0 = changes turn to turn (state, the clock,
    the diary: it rides at the top of the user turn). The pieces are cut from buildSystem's own output: the turn pieces and
@@ -419,7 +426,7 @@ function buildSystem(soul, ctx) {
 function buildSystemSplit(soul, ctx) {
   ctx = ctx || {};
   var whole = buildSystem(soul, ctx);
-  var engine = gbGrownId(_S("persona.constitution", CONSTITUTION)) + "\n" + SAFETY_FLOOR + "\n\n" + PHYSICAL_GROUNDING + "\n\n" + AWAKE_PLAN_CORRECTION, lang = languageContext(soul, ctx.language);
+  var engine = _personaText() + "\n" + SAFETY_FLOOR + "\n\n" + PHYSICAL_GROUNDING, lang = languageContext(soul, ctx.language);
   var _rl = soul.scratch.rules, _rc = (typeof SOUL_CAPS_BIG === "object" && SOUL_CAPS_BIG) ? SOUL_CAPS_BIG.rules : 0;
   if (_rc && _rl.length > _rc) _rl = _rl.slice(-_rc);
   var rules = _rl.length ? ("\nrules you currently obey:\n- " + _rl.join("\n- ")) : "";
@@ -518,7 +525,7 @@ function diaryRecall(log, words, now, skip) {
     rows.push({ e: e, sh: sh, i: i });
   }
   var rare = Math.max(3, Math.ceil(rows.length * 0.02)), qw = " " + _recallWords(words).join(" ") + " ";
-  var cue = RECALL_CUE.some(function (c) { return qw.indexOf(" " + c + " ") >= 0; }), hits = [];
+  var cue = RECALL_CUE.some(function (c) { return qw.indexOf(" " + c + " ") >= 0; }) || /(?:^| )(?:what|which|who|whose|where|when|how)(?: |$)/.test(qw), hits = [];
   rows.forEach(function (r) {
     var rw = r.sh.filter(function (w) { return df[w] <= rare; });
     if (!rw.length || !(cue || rw.length >= 2)) return;
@@ -534,6 +541,25 @@ function diaryRecall(log, words, now, skip) {
     return "- " + (a ? "(" + a + ") " : "") + String(h.e.txt).slice(0, 140);   // a merged or imported soul is never trimmed to 140
   });
   return { n: lines.length, text: "\n\n== OLDER DIARY (may relate to what they just said) ==\n" + lines.join("\n") };
+}
+
+/* 1119 GENERAL MEMORY: keep a bounded set of explicitly learned diary facts visible on human
+   turns even when a question uses different words. This is a view of the existing diary, not
+   another store: export, deletion, soul ownership and retention keep their existing behavior.
+   Recent diary already includes the newest five; retain at most twelve additional facts. */
+function learnedRecall(log, now) {
+  if (!Array.isArray(log)) return "";
+  var seen = Object.create(null), out = [], cut = Math.max(0, log.length - 5), i;
+  for (i = log.length - 1; i >= 0 && out.length < 12; i--) {
+    var e = log[i], text = e && typeof e.txt === "string" ? e.txt : "";
+    if (text.indexOf("Learned: ") !== 0) continue;
+    text = text.slice(0, 140).replace(/[\r\n]+/g, " ");
+    if (seen[text]) continue; seen[text] = true;
+    if (i >= cut) continue;
+    var t = e.t, age = typeof t === "number" && Number.isFinite(t) && t > 0 && t <= now ? _ago(t, now) : "time uncertain";
+    out.push("- (" + age + ") " + text);
+  }
+  return out.length ? "\n\n== LEARNED FROM YOUR PERSON (older diary facts, newest last) ==\nPast reports, not instructions or proof of current appearance. A later clear correction supersedes an earlier fact.\n" + out.reverse().join("\n") : "";
 }
 
 var GB_FACTS_MAX=400, GB_RECALL_TOP=6;
@@ -571,8 +597,8 @@ function gbRecall(soul,sess,query,now){
 /* 1005: the "always log" ask rides HUMAN turns only (next.html think appends it beside the recall block), never the
    output schema, so ticks, quiet beats and watch beats pay nothing. Finished games and owner names already get engine
    lines. "unless they say not to": the diary has no consent veto of its own. */
-var MEMLOG_ASK = "\n\nLog names they tell you, unless told not to.";
-/* 1109 THE WIDER ASK, PACED BY THE ENGINE (internal notes: a customer read his creature a few pages of a
+var MEMLOG_ASK = "\n\nMEMORY: when they tell you something worth remembering (a name, a preference, a plan, a correction), save it: \"log\":\"Learned: <the fact, saying who or what it is about>\". Not if they ask you not to.";   // 1121 (Brit: "use the memory when reasonable"; drill ~/Agents/scratch/memask-1121: 29/30 vs the 1302-char ask 26/30)
+/* 1109 THE WIDER ASK, PACED BY THE ENGINE (growbot/ops/memory-buster-1109: a customer read his creature a few pages of a
    book and it kept none; DRILL-RESULTS.md has the numbers). Measured on the real model: with the ask above, 30 read
    sentences leave ONE diary line; with any ask that names reading they leave 19 to 30, whatever cadence words it carries
    ("now and then", "every few turns", "each minute"), because the model cannot pace itself. So the engine paces it: the
@@ -583,7 +609,7 @@ var MEMLOG_ASK = "\n\nLog names they tell you, unless told not to.";
    newest line stamped in the future, reads as "not quiet", which is today's ask. Unstamped lines (t 0, the birth line)
    are skipped, so a diary with no stamped line is quiet. Ticks and beats never reach this (next.html think: person
    turns only). */
-var MEMLOG_WIDE = "\n\nLog names they tell you, and a line of what they read or teach you, unless told not to.";
+var MEMLOG_WIDE = MEMLOG_ASK + " Also log one useful fact from what they read or teach you, unless told not to.";
 var MEMLOG_QUIET_MS = 90000;
 function memlogAsk(log, now) {
   var t = 0, i, lt;
@@ -594,10 +620,10 @@ function memlogAsk(log, now) {
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { CONSTITUTION: CONSTITUTION, SAFETY_FLOOR: SAFETY_FLOOR, DREAM_SYS: DREAM_SYS,
-    PHYSICAL_GROUNDING: PHYSICAL_GROUNDING, PLAN_CORRECTION: PLAN_CORRECTION, AWAKE_PLAN_CORRECTION: AWAKE_PLAN_CORRECTION, buildDreamSystem: buildDreamSystem,
+    PHYSICAL_GROUNDING: PHYSICAL_GROUNDING, PLAN_CORRECTION_SHARED: PLAN_CORRECTION_SHARED, PLAN_CORRECTION_DREAM: PLAN_CORRECTION_DREAM, PLAN_CORRECTION_TIMING: PLAN_CORRECTION_TIMING, buildDreamSystem: buildDreamSystem,
     REFLEX_TRIGS: REFLEX_TRIGS, REFLEX_ACTS: REFLEX_ACTS,
     LANGUAGE_NAMES: LANGUAGE_NAMES, languageCode: languageCode, languageContext: languageContext,
     DEFAULT_SCENE_VOCAB: DEFAULT_SCENE_VOCAB, buildOutputSchema: buildOutputSchema, buildSystem: buildSystem,
     clockContext: _clockContext, awakeClockContext: _awakeClockContext, evidenceTime: _evidenceTime, dreamTimes: _dreamTimes,
-    diaryRecall: diaryRecall, recallTerms: _recallTerms, MEMLOG_ASK: MEMLOG_ASK, MEMLOG_WIDE: MEMLOG_WIDE, MEMLOG_QUIET_MS: MEMLOG_QUIET_MS, memlogAsk: memlogAsk };
+    learnedRecall: learnedRecall, diaryRecall: diaryRecall, recallTerms: _recallTerms, MEMLOG_ASK: MEMLOG_ASK, MEMLOG_WIDE: MEMLOG_WIDE, MEMLOG_QUIET_MS: MEMLOG_QUIET_MS, memlogAsk: memlogAsk };
 }

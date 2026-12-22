@@ -662,3 +662,44 @@ def test_a_battery_run_is_scored_against_the_house() -> None:
     )
     assert "| flat-s0 | 2/3 |" in md and "| x-s1 | error: boom |" in md
     assert "Every room reached in 0 of 2 runs" in md
+
+
+@pytest.mark.parametrize(
+    ("url", "want"),
+    [
+        (f"{simbox.ORIGIN}/v3/next.html?id=x", True),
+        (f"wss://{simbox.ORIGIN.split('//')[1]}/d/robot", True),
+        ("about:blank", True),
+        ("blob:https://growbot.sim/1234", True),
+        ("data:image/png;base64,AAAA", True),
+        ("https://growbot.dev/start", False),
+        ("https://openrouter.ai/api/v1/chat/completions", False),
+        (f"{simbox.ORIGIN}.evil.example/x", False),
+        ("wss://growbot-relay.growbot.workers.dev/d/x", False),
+        ("mailto:info@growbot.dev", False),
+    ],
+)
+def test_the_runs_request_log_tells_the_box_from_anywhere_else(url: str, want: bool) -> None:
+    assert simrun.on_box(url) is want
+
+
+def test_a_request_off_the_box_is_refused_and_fails_the_run() -> None:
+    sim = SimpleNamespace(off_box=[], timeline=[], now=lambda: 1.0)
+    sim.note = lambda kind, **d: sim.timeline.append({"kind": kind, **d})
+    aborted: list[bool] = []
+
+    async def abort() -> None:
+        aborted.append(True)
+
+    route = SimpleNamespace(request=SimpleNamespace(url="https://growbot.dev/api/x"), abort=abort)
+    sim._seen = lambda url, how: simrun.Sim._seen(sim, url, how)
+    asyncio.run(simrun.Sim._off_box_route(sim, route))
+    simrun.Sim._seen(sim, f"{simbox.ORIGIN}/v3/next.html", "navigate")
+    assert aborted == [True]
+    assert sim.off_box == [{"t": 1.0, "how": "request", "url": "https://growbot.dev/api/x"}]
+    run = (_SIM / "dave_sim" / "run.py").read_text(encoding="utf-8")
+    assert 'self.check(not self.off_box, "nothing left the box"' in run
+    # The catch-all is registered before the box's route, so Playwright tries the box first.
+    assert run.index('ctx.route("**/*", self._off_box_route)') < run.index(
+        'ctx.route(f"{ORIGIN}/**", self._http)'
+    )

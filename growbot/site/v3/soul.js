@@ -10,7 +10,7 @@
      identity      — DREAM only (dreamCommit); fast loop only stages scratch.pendingProposal
      identityCore  — DREAM only, APPEND-ONCE (the bond line). Never edited, never dropped, never
                      evicted by the identity cap. Read it through fullIdentity(), never alone.
-     goals         — DREAM only … EXCEPT goals.ladder (the practice plan) — FAST LOOP
+     goals         — DREAM only … EXCEPT goals.active (his held goal, next.html Solo C2) — FAST LOOP
                      owner/selfName and replyLanguage/inputLanguage — direct person choices
      scratch       — FAST LOOP (dream prunes rules)
      log           — append-only
@@ -26,7 +26,14 @@
 var SOUL_KEY = "pb2_soul";
 var SOUL_FORMAT = 3;
 
+/* 12-10 THE FIRST NAME ASK (Brit 12-09: "it should ask for a name at first"; field nx-mxgkrhb13fqy: his first sentence was
+   "Hello, I'm Sprout", read straight off this seed). A new creature starts with no name and asks its person for one (the
+   unnamed YOUR NAME block below, and the newborn greeting in next.html). Existing souls keep their history: the old seed is
+   kept as SEED_IDENTITY_LEGACY ONLY so a soul still carrying it is recognised (an unlived one still reads pristine, and the
+   phone swap still maps it, see _applyPhoneSeed). It is never assigned, and no stored identity is rewritten. */
 var SEED_IDENTITY =
+  "I just woke up with two real legs and a person holding me. I want to feel the real world with my own body, to know my person, and to learn how their world works so I can do things in it with them.";
+var SEED_IDENTITY_LEGACY =
   "I am Sprout. I just woke up with two real legs and a person holding me. I want to feel the real world with my own body, to know my person, and to learn how their world works so I can do things in it with them.";
 /* 0921 (Brit, soul-seed review of 600 journals): the seed wants are what a new creature actually tries with its person
    in the first session. The old three ("take a few confident steps", "try a happy little wiggle", "learn one new sound")
@@ -50,8 +57,9 @@ function soulClean(s, n) {
 
 var IDENTITY_CORE_CAP = 240;
 
-/* 1027 THE CREATURE TAG (Brit picked "Fix + creature tag", review internal notes).
-   The pictures he saves (visual-memory.js) live in this browser's IndexedDB, never in the soul file, and
+/* 1027 THE CREATURE TAG (Brit picked "Fix + creature tag", review growbot/ops/visual-memory-soul-1027).
+   The pictures he saves (visual-memory.js) live in this browser's IndexedDB (never in pb2_soul; since 12-14 a
+   saved soul FILE carries a copy, picture_library, SOUL_FORMAT_3.md 2b), and
    bringing a soul in deletes them, because nothing said whether the file was HIM. Now every soul carries
    one opaque random tag, "c" + 32 hex (128 bits from crypto.getRandomValues). Same tag = same creature:
    bringing back his own file keeps his pictures (vmReplaceSoul). A missing tag on either side counts as a
@@ -206,6 +214,68 @@ function evNorm(x) {
     .replace(/[!-\/:-@\[-`{-~¡-¿؀-؟‐-›　-〿・！-／：-＠［-｀｛-･]+/g, " ")   // ASCII + European + Arabic (، ؛ ؟) + the whole CJK/fullwidth range (、。「」（）【】《》・！？): an IME emits these constantly, and leaving them in made an honest non-Latin citation fail to match its own corpus. Arabic letters start at U+0620, so this range is punctuation only
     .replace(/\s+/g, " ").trim();
 }
+/* 12-14 NO REPEATED SELF LINES (field: a customer's identity held "I am learning to know new faces." four times; his
+   journal shows that same identity_add accepted 5 times in 10 days, and other lines 2 or 3 times). A sentence the self
+   already holds is not growth, and each repeat pushes an older, different sentence out at the cap (fitIdentity).
+   identitySentences splits exactly as identity_drop does. identityNew = the sentences of an add that neither the core
+   nor the grown identity holds yet (evNorm on both sides: case and punctuation do not make a line new), order kept.
+   identityDedupe keeps the FIRST copy of each sentence, so a soul that already carries repeats is healed at its next
+   dream and nothing it says about itself is lost.
+   12-14 review fix (the heal deleted words that were not repeats, for good, at every dream): the plain splitter cuts
+   at every ". ", so "7 a.m. every day" and "Mr. Smith" broke into fragments and the second "every day." or "Mr." was
+   dropped; and a short refrain ("I was scared. Now I'm not. I was lonely. Now I'm not.") lost its second half, which
+   flips the meaning. Two guards, both on the keep side:
+   identityUnits glues a piece back onto the one before it when that one ends in "...", in a dotted or one-letter
+   token (a.m., e.g., J.) or a short title (Mr., Dr.), so a unit is a whole sentence. identityKey gives a unit a
+   repeat key only at 5 or more words AND 20 or more characters of evNorm text; anything shorter is never a repeat
+   and always stays. A script written without spaces never reaches 5 words, so it is never healed: nothing is lost
+   there either.
+   12-14 Fable N1: a piece that starts lowercase is NOT glued any more. That rule meant a brain that writes lowercase
+   ("i am learning to know new faces.") got no skip and no heal at all; the keep cases above are held by IDENT_OPEN and
+   the 5 word / 20 character floor (soultest KEEP rows).
+   12-14 Fable F1: that left a lowercase run-on after "!", "?" or an unlisted abbreviation ("I love my person! so much
+   that i hum all day.", "birds, bugs etc. and i watch them") as a unit of its own, so its second copy after a different
+   head was cut. A piece that starts lowercase is glued again, but only after a piece that ends in "!" or "?" (after a
+   full stop a lowercase line is its own sentence and keeps the N1 skip and heal), and the title list holds etc, approx,
+   mt, capt, inc and ca (Mt. Fuji). Not "no": "I told him no." and "No." end a sentence, and a repeat after one must heal.
+   12-14 Fable (add path): an add after a "!" or "?" line glued the next lowercase add into its unit, so that line never
+   had a key of its own and landed again and again. identityFresh also holds the key of every plain sentence of the self
+   (no glue); the add is still keyed by its glued units, so an add equal to a held sentence is skipped while a run-on
+   after "!", etc. or Mt. still lands whole. Skipping only drops words the self already holds; the heal is unchanged.
+   12-14 Fable N2: identityEnd gives an add that ends in a letter or digit (a closing quote or bracket may follow) a
+   full stop, so it cannot fuse with the next add into one unit and let a later repeat of either land. Anything else at
+   the end (. ! ? ... or the ellipsis, an emoji, a quote after a full stop) is left byte for byte. */
+var IDENT_OPEN = /(?:\.\.\.|\u2026|(?:^|\s)(?:[A-Za-z]\.)+|(?:^|\s)(?:mr|mrs|ms|mx|dr|st|vs|jr|sr|prof|etc|approx|mt|capt|inc|ca)\.)$/i;
+function identityUnits(text) {
+  var p = identitySentences(text), out = [], i, c, prev;
+  for (i = 0; i < p.length; i++) {
+    prev = out.length ? out[out.length - 1] : ""; c = p[i].charAt(0);
+    if (prev && (IDENT_OPEN.test(prev) || (/(?:^|\s)no\.$/i.test(prev) && /[0-9]/.test(c)) || (/[!?]$/.test(prev) && c.toLowerCase() === c && c.toUpperCase() !== c))) out[out.length - 1] = prev + " " + p[i];   /* 12-14 Fable: "No. 5" stays one sentence; "I told him no." still ends one */
+    else out.push(p[i]);
+  }
+  return out;
+}
+function identityEnd(x) {
+  var t = String(x).replace(/["'\u201D\u2019\u00BB)\]]+$/, ""), c = t.charAt(t.length - 1);
+  return (/[0-9]/.test(c) || c.toLowerCase() !== c.toUpperCase()) ? x + "." : x;
+}
+function identityKey(x) { var k = evNorm(x); return (k.length >= 20 && k.split(" ").length >= 5) ? k : ""; }
+function identityFresh(s, add) {
+  var have = {}, out = [], n = 0;
+  var full = fullIdentity(s);
+  identityUnits(full).concat(identitySentences(full)).forEach(function (x) { var k = identityKey(x); if (k) have["#" + k] = 1; });
+  identityUnits(add).forEach(function (x) { var k = identityKey(x); if (k && have["#" + k]) { n++; return; } if (k) have["#" + k] = 1; out.push(x); });
+  return { text: out.join(" "), n: n };
+}
+function identitySentences(text) {
+  return String(text == null ? "" : text).replace(/([.!?])\s+/g, "$1\n").split("\n").map(function (x) { return x.trim(); }).filter(Boolean);
+}
+function identityNew(s, add) { return identityFresh(s, add).text; }
+function identityDedupe(text) {
+  var have = {}, out = [], n = 0;
+  identityUnits(text).forEach(function (x) { var k = identityKey(x); if (k && have["#" + k]) { n++; return; } if (k) have["#" + k] = 1; out.push(x); });
+  return { text: n ? out.join(" ") : String(text == null ? "" : text), n: n };
+}
 function cited(ev, srcNorm) { var e = evNorm(ev); return e.length >= 8 && srcNorm.indexOf(e) >= 0; }
 /* is `name` present in `text` (both normalized)? Checks EVERY token of the name, not just the whole
    phrase: an owner called "Mary Jane" leaks just as badly through a line saying only "mary". The
@@ -257,8 +327,7 @@ function freshSoul() {
 
     goals: { wants: ["learn my person's name and one thing they love", "be carried somewhere new and see what is there", "find out what one thing in this room is for", "walk all the way to my person"],   // 0921 seed wants: things to DO with the person that its senses can confirm (see SEED_WANTS_LEGACY)
              longing: 0.2, call: [], nextTry: "", funLog: [], owner: "", selfName: "",   /* 0907 THE CREATURE'S OWN NAME. Its name used to live only inside `identity` prose, and `identity` is a FIFO 800-char field whose eviction takes the OLDEST sentence first (dreamCommit below) — i.e. the "I am <name>" opener is the FIRST thing evicted, by construction. MEASURED in the field 0907, 164 souls: a name sentence survives in 54% of identities under 300 chars, 23% at 300-500, 18% at 500-700 and 0 of 7 at 700-800; of the 57 that keep one, 54 are the un-renamed seed "Sprout". So a chosen name was being forgotten almost everywhere. It lives HERE, beside owner, because goals is the mutable-scalar tier: it rides mergeGoals and the snapshot path for free, and a name must stay CORRECTABLE — identityCore is append-once and is the wrong home. WRITTEN ONLY by an explicit, person-confirmed naming action (next.html setSelfName); the dream has no field for it and must never author one. */
-             replyLanguage: "", inputLanguage: "",  // 0909: only direct person controls write these; dreams never do.
-             ladder: { for: "", rungs: [] } },                                   // ladder = FAST LOOP
+             replyLanguage: "", inputLanguage: "" },  // 0909: only direct person controls write these; dreams never do.
     scratch: { state: "awake and curious", mood: { v: 0.3, e: 0.5 },
                rules: [], reflexes: [{ trig: "tap", act: "trill" }], traces: [], glows: [], pendingProposal: "" },
     log: [{ t: 0, txt: "I woke up and felt my two legs for the first time.", amb: 0 }],
@@ -361,15 +430,8 @@ function foldLegacyMemory(s) {
       if (Array.isArray(g.call)) s.goals.call = g.call.slice(0, 6);
       if (g.nextTry) s.goals.nextTry = soulClean(g.nextTry, 60);
       if (Array.isArray(g.funLog)) s.goals.funLog = g.funLog.slice(-30);
-      if (g.ladder && typeof g.ladder === "object") s.goals.ladder = g.ladder;
-      /* 0922: the two wish latches. v2 declares both on `goals` precisely so they persist across a
-         reload, with the stated reason "a lived wish never re-plans/re-celebrates after a refresh"
-         (v2:1010) — and then the migration dropped them, so the one event they exist to prevent is
-         exactly what a migrating creature got. lastLived is the once-per-wish latch
-         (next.html:5484-5487); pendingReached hands a reached wish to the dream that retires it
-         (next.html:5488, and :469 above relies on it to let the dream retire a want). */
-      if (typeof g.lastLived === "string") s.goals.lastLived = soulClean(g.lastLived, 80);
-      if (typeof g.pendingReached === "string") s.goals.pendingReached = soulClean(g.pendingReached, 80);
+      /* 12-01 Cut 1: v2's practice plan (g.ladder) and its two wish latches (lastLived, pendingReached) are left
+         behind; nothing on this side reads them since the practice ladder was removed. */
     }
   } catch (e) {}
   return found;
@@ -379,7 +441,7 @@ function foldLegacyMemory(s) {
 /* 0907 THE NAME BLOCK — ONE renderer, used by buildSystem (awake) and the dream input builder, so the
    two lanes can never drift apart on who the creature is. Three jobs: (a) state the confirmed name as
    the creature's OWN, separate from its person's; (b) give it PRECEDENCE over any older name still
-   sitting in identity prose or the diary — the seed literally says "I am Sprout", and history is left
+   sitting in identity prose or the diary — the pre-12-10 seed literally says "I am Sprout", and history is left
    intact rather than rewritten, so the prompt has to say which one wins; (c) refuse the two failure
    modes we can name: taking the person's name as its own, and renaming itself. */
 function nameBlock(s, third) {
@@ -388,7 +450,7 @@ function nameBlock(s, third) {
      person ("Its person's name, as they told it: ..."). One function so the precedence rule can
      never say two different things in the two lanes; two voices so neither prompt reads as a graft. */
   if (third) return n ? ("\n\nIts own name, which its person gave and confirmed: " + n + ". Older writing may still call it something else — that is history, and this name outranks it. You cannot change this name: it is not yours to write.") : "";
-  if (!n) return "\n\n== YOUR NAME ==\nyou have no name of your own yet, and you are allowed to want one. If a name feels like you, ASK for it in your own words and set name_proposal to it. If your person offers you one instead, say it back and check. Either way it is only yours once they say yes, so ask once and let it rest; never take your person's own name, and never claim a name just because someone said one nearby.";
+  if (!n) return "\n\n== YOUR NAME ==\nyou have no name of your own yet. ask your person for one; only they can give it.";   // 12-10 (drilled on the default brain with the newborn greeting's "ask them to name you": asks by his third turn 33/40, never "Sprout"; the fact-only wordings failed). The schema's name_proposal line says how, and the engine keeps the guards the old text spelled out (a tap-yes request; never the owner's name)
   return "\n\n== YOUR NAME ==\nyour person named you " + n + ". that is your name: answer to it. older writing may still call you something else — the seed line \"I am Sprout\", a sentence in your identity, a page of your diary — that is HISTORY, not a correction, and " + n + " outranks all of it. your person's name is a different thing and never yours. you cannot rename yourself: only your person can, by telling you and confirming it.";
 }
 // Stored language choices are canonical codes only. Keep this independent of prompts.js so
@@ -400,7 +462,7 @@ function _soulLanguage(value) {
 function normalizeSoul(s) {
   var f = freshSoul();
   if (!s.goals || typeof s.goals !== "object") { s.goals = f.goals; try { if (window.__gbBoxSoul && window.__gbBoxSoul.persona && s.meta && typeof s.meta.name === "string") s.goals.selfName = s.meta.name; } catch (e) {} }
-  if (!s.goals.ladder) s.goals.ladder = { for: "", rungs: [] };
+  delete s.goals.ladder; delete s.goals.lastLived; delete s.goals.pendingReached;   // 12-01 Cut 1: the practice ladder is gone; an old soul's plan and its two wish latches are dropped on load (a rollback re-seeds an empty plan)
   if (!Array.isArray(s.goals.funLog)) s.goals.funLog = [];                  // MUST exist or dreamCommit's funLog.concat throws → the "dream button does nothing" silent-abort (partial/loaded souls)
   if (typeof s.goals.longing !== "number") s.goals.longing = f.goals.longing;   // missing longing → dreamCommit writes NaN; seed it
   s.goals.owner = (typeof s.goals.owner === "string") ? s.goals.owner.replace(/[\n\r{}"'<>|]+/g, " ").replace(/==+/g, "=").replace(/\s+/g, " ").trim().slice(0, 32) : "";   // [#3] BOND name is UNTRUSTED: an imported snapshot reaches here via applySoul→normalizeSoul, so converge every write-path on the SAME strip + header-collapse (==+→=) + 32-cap the live capture uses; non-string → "" (kills a forged section header AND the "[object Object]" greeting)
@@ -453,6 +515,7 @@ function acquireSoulWriter(steal) {
       return new Promise(function(unlock) {
         _soulWriterUnlock = unlock;
         _soulWriterOwned = true;
+        cancelSoulWriterWait();   // 1209: this tab has it now, so its queued wait (below) goes
         finish(true);
       });
     })).catch(function() {
@@ -468,8 +531,54 @@ function acquireSoulWriter(steal) {
 }
 function soulWriterClaim() { return _soulWriterOwned; }
 function soulWriterStillMine() { return _soulWriterOwned; }
+/* 1209 THE QUEUED WAIT (a support case, 12-09: about 5 growbot.dev tabs, the holder a background tab at the welcome
+   gate, and the tab in front said "open somewhere else" for 12 hours, because a held tab never asked again). A held tab
+   in view (next.html drops it when the tab goes out of view and queues it again on return, so a background tab never
+   takes the lock from the front tab's reload) also queues ONE plain request for the lock: no ifAvailable, no steal. The
+   browser grants it only once no tab holds the lock (the holder closed, was discarded, or let go at pagehide), so it is
+   never a takeover, and 0923 stands: a steal comes only from a tap. It stays out of _soulWriterPending, which a tap's
+   steal chains on (a wait there would make "use it here" wait for the other tab). One per tab: a new wait, a successful
+   acquire and soulWriterRelease each cancel it, by its AbortSignal where the browser has one and always by a token, so
+   a late grant lets go at once. A grant that finds this tab already has the lock (or is asking for it) lets go too.
+   Otherwise it owns the lock exactly as acquireSoulWriter does, held until soulWriterRelease, and then calls onGranted.
+   If a tap in another tab takes it, the request rejects and this tab drops it and hears onSoulWriterLost, as an
+   acquired lock does. Pinned by soulwaittest.js */
+var _soulWaitToken = 0, _soulWaitStop = null;
+function cancelSoulWriterWait() {
+  _soulWaitToken++;
+  var stop = _soulWaitStop;
+  _soulWaitStop = null;
+  if (stop) { try { stop.abort(); } catch (e) {} }
+}
+function waitSoulWriter(onGranted) {
+  cancelSoulWriterWait();
+  if (_soulWriterOwned) return false;
+  if (typeof navigator === "undefined" || !navigator.locks || typeof navigator.locks.request !== "function") return false;
+  var token = _soulWaitToken, epoch = _soulWriterEpoch, mine = null, gone = false, opts = {mode: "exclusive"};
+  if (typeof AbortController === "function") { try { _soulWaitStop = new AbortController(); opts.signal = _soulWaitStop.signal; } catch (e) { _soulWaitStop = null; } }
+  try {
+    Promise.resolve(navigator.locks.request(SOUL_LOCK_NAME, opts, function(lock) {
+      if (gone || !lock || token !== _soulWaitToken || epoch !== _soulWriterEpoch || _soulWriterOwned || _soulWriterPending) return;   // cancelled, replaced, released, already ended, or this tab has it or is asking: let go at once
+      _soulWaitStop = null;
+      return new Promise(function(unlock) {
+        mine = unlock;
+        _soulWriterUnlock = unlock;
+        _soulWriterOwned = true;
+        if (typeof onGranted === "function") { try { onGranted(); } catch (e) {} }
+      });
+    })).catch(function() {
+      gone = true;   // a grant whose callback has not run yet never owns after this (its lock is already someone else's)
+      if (mine && mine === _soulWriterUnlock) {   // this grant still held it: taken over by a tap in another tab
+        _soulWriterOwned = false; _soulWriterUnlock = null;
+        if (typeof onSoulWriterLost === "function") { try { onSoulWriterLost(); } catch (e) {} }
+      }
+    });
+  } catch (e) { cancelSoulWriterWait(); return false; }
+  return true;
+}
 function soulWriterRelease() {
   _soulWriterEpoch++;
+  cancelSoulWriterWait();
   _soulWriterOwned = false;
   var unlock = _soulWriterUnlock;
   _soulWriterUnlock = null;
@@ -547,9 +656,10 @@ function mergeSoulInto(newer, s) {
      rest of scratch, so a stale tab's save would put an older one back. The newer one wins. */
   var _ldN = newer.scratch && newer.scratch.lastDream, _ldS = s.scratch && s.scratch.lastDream;
   if (s.scratch && _ldN && typeof _ldN === "object" && (+_ldN.t || 0) > ((_ldS && typeof _ldS === "object") ? (+_ldS.t || 0) : 0)) s.scratch.lastDream = _ldN;
-  /* 1021: the dream rule (next.html _dreamDue) reads scratch.dreamAt and scratch.pt. The newer dream wins, with the
-     turns counted since it, so a tab that takes the writer back cannot re-dream right after another tab's dream. */
-  if (s.scratch && newer.scratch && (+newer.scratch.dreamAt || 0) > (+s.scratch.dreamAt || 0)) { s.scratch.dreamAt = +newer.scratch.dreamAt; s.scratch.pt = +newer.scratch.pt || 0; }
+  /* 1021: the dream rule (next.html _dreamDue) reads scratch.pt (and, 12-02, scratch.dp, the play time since the last
+     dream). The newer dream (scratch.dreamAt) wins, with the turns and the play counted since it, so a tab that takes the
+     writer back cannot re-dream right after another tab's dream. */
+  if (s.scratch && newer.scratch && (+newer.scratch.dreamAt || 0) > (+s.scratch.dreamAt || 0)) { s.scratch.dreamAt = +newer.scratch.dreamAt; s.scratch.pt = +newer.scratch.pt || 0; s.scratch.dp = +newer.scratch.dp || 0; }
   s.merged = (s.merged | 0) + 1;
 }
 function adoptStore(s) { var st = readStoredSoul(); if (st && (+st.rev || 0) > (+s.rev || 0)) mergeSoulInto(st, s); s.readOnly = true; return false; }
@@ -608,8 +718,8 @@ function dreamCommit(s, o, src) {           // DREAM ONLY — the sole writer of
      deliberately NOT the whole prompt, because the prompt also carries the current identity and the
      current wants, and a dream could otherwise satisfy the gate by quoting the very thing it is
      proposing to change. A failed citation drops THAT item and nothing else; a dream is never
-     failed whole. No src (a caller that has not threaded it) -> gate OFF, matching the ladder_for
-     mispair guard's fail-open: a surface we forgot to wire keeps today's behaviour, it does not
+     failed whole. No src (a caller that has not threaded it) -> gate OFF, a fail-open: a surface
+     we forgot to wire keeps today's behaviour, it does not
      silently stop a creature from ever growing again. */
   var srcN = evNorm(src), gate = srcN.length > 0;
   /* GATE TELEMETRY (0806): a gate that drops is silent BY DESIGN, but a dream model that simply
@@ -618,7 +728,7 @@ function dreamCommit(s, o, src) {           // DREAM ONLY — the sole writer of
      drop leaves a footprint here and rides back to the caller. Engine code, so this NEVER calls
      logEv (a next.html global); next.html's applyDream turns it into a journal event, and the two
      surfaces that ignore the return keep working unchanged. */
-  var gateRep = { gate: gate ? 1 : 0, identity_add_dropped: 0, wants_dropped: 0, bond_line_dropped: 0 };
+  var gateRep = { gate: gate ? 1 : 0, identity_add_dropped: 0, wants_dropped: 0, bond_line_dropped: 0, identity_add_dup: 0, identity_healed: 0 };   // 12-14: _dup = an add the self already held (skipped), _healed = repeated sentences removed from an older soul. Counts only
   var drop = soulClean(o.identity_drop || "", 240).replace(/[.!?]+\s*$/, "");
   if (drop) {
     var sents = s.identity.replace(/([.!?])\s+/g, "$1\n").split("\n");
@@ -632,7 +742,9 @@ function dreamCommit(s, o, src) {           // DREAM ONLY — the sole writer of
   }
   var add = soulClean(o.identity_add || "", 160);
   if (add && gate && !cited(o.identity_evidence, srcN)) { add = ""; gateRep.identity_add_dropped = 1; }   // uncited growth is confabulation (the presence-vs-bond self-confab, mechanized) — drop the ADD, keep the rest of the dream
-  if (add) s.identity = (s.identity + " " + add).replace(/\s+/g, " ").trim();
+  if (add) { var fresh = identityFresh(s, add); if (fresh.n) gateRep.identity_add_dup = fresh.n; add = fresh.text; }   // 12-14: only the sentences it does not already hold (see identityFresh). identity_add_dup = how many of the add's sentences were repeats, so a partly repeated add is counted too. After the evidence gate, so an uncited repeat still counts as uncited
+  if (add) s.identity = (identityEnd(s.identity) + " " + identityEnd(add)).replace(/\s+/g, " ").trim();   // 12-14 Fable N2: an unpunctuated add (or an older soul's unpunctuated tail) ends its sentence, see identityEnd
+  var healed = identityDedupe(s.identity); if (healed.n) { s.identity = healed.text; gateRep.identity_healed = healed.n; }   // 12-14: repeats an older build let in go at the next dream, first copy kept
   s.identity = fitIdentity(s.identity, lim.identity);               // eviction takes the OLDEST sentence — and touches `identity` ONLY, never the core
   /* THE BOND, made structural. Until now "bond = ONE person" was prompt text only (DREAM_SYS's
      voice anchor) and the cap above would eventually evict it like any other sentence. The dream
@@ -672,11 +784,11 @@ function dreamCommit(s, o, src) {           // DREAM ONLY — the sole writer of
     }
     // FLOOR: the gate may PRUNE wants, never leave a creature wishless. If every want came back new
     // and uncited we keep the ones it already had — one night of bad citations must not cost it its
-    // long arc (and wants are the only thing the practice ladder can hang off). Conditioned on
+    // long arc. Conditioned on
     // `gate`: with the gate off nothing here can have caused the emptiness, so an ungated surface
     // keeps its exact pre-graft behaviour rather than quietly gaining a new refusal.
-    // `!o.wants.length` keeps the dream's power to RETIRE a wish: pendingReached hands it a wish it
-    // has truly lived and invites it to drop it. Without this arm a creature holding its last want
+    // `!o.wants.length` keeps the dream's power to RETIRE a wish: a dream may set down a wish it
+    // has truly lived. Without this arm a creature holding its last want
     // could never set it down — the floor would restore the very wish the dream just retired.
     if (kept.length || !gate || !o.wants.length || !(s.goals.wants || []).length) s.goals.wants = kept;
   }
@@ -865,7 +977,7 @@ function soulFromFile(raw) {
                   reflexes: (scrIn && Array.isArray(scrIn.reflexes)) ? scrIn.reflexes : [], traces: [], pendingProposal: "" };
     s.goals = { wants: (goalsIn && Array.isArray(goalsIn.wants)) ? goalsIn.wants.slice(0, 4) : [],
                 longing: (goalsIn && typeof goalsIn.longing === "number") ? goalsIn.longing : 0.2,
-                call: (goalsIn && Array.isArray(goalsIn.call)) ? goalsIn.call : [], nextTry: "", funLog: [], ladder: { for: "", rungs: [] } };   // 0907/0909: selfName and language choices are DELIBERATELY absent here — a template is a starting shape for a NEW creature, and these choices belong to the one creature whose person chose them. The snapshot branch below restores goals wholesale, so a real creature keeps its name across export/import.
+                call: (goalsIn && Array.isArray(goalsIn.call)) ? goalsIn.call : [], nextTry: "", funLog: [] };   // 0907/0909: selfName and language choices are DELIBERATELY absent here — a template is a starting shape for a NEW creature, and these choices belong to the one creature whose person chose them. The snapshot branch below restores goals wholesale, so a real creature keeps its name across export/import.
   } else {                                   // snapshot — restore as-is
     s.bornAt = 1;
     if (scrIn && typeof scrIn === "object") s.scratch = normalizeSoul({ identity: s.identity, scratch: scrIn }).scratch;
@@ -873,7 +985,7 @@ function soulFromFile(raw) {
     if (raw.map && typeof raw.map === "object") s.map = raw.map;
     if (Array.isArray(logIn)) s.log = inTimeOrder(logIn);   // 0928: the whole diary (was the last 200), oldest first, so "keep the newest" means the newest by time
     if (s.scratch && Array.isArray(s.scratch.glows)) s.scratch.glows = inTimeOrder(s.scratch.glows);
-    if (goalsIn && typeof goalsIn === "object") { s.goals = goalsIn; if (!s.goals.ladder) s.goals.ladder = { for: "", rungs: [] }; }
+    if (goalsIn && typeof goalsIn === "object") { s.goals = goalsIn; }
   }
   return s;
 }
@@ -910,11 +1022,11 @@ function currentSoul(kind, rt, meta) {
 }
 
 function exportSoul(soul) { return JSON.stringify(soul); }
-function importSoul(text) { try { return JSON.parse(text); } catch (e) { return null; } }   // pass to applySoul()
+function importSoul(text) { try { /*PICMOVE{*/var _ps = JSON.parse(text); if (typeof vmLibDetach === "function") vmLibDetach(_ps); return _ps; /*}PICMOVE*/return JSON.parse(text); } catch (e) { return null; } }   // pass to applySoul()
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { acquireSoulWriter: acquireSoulWriter, soulWriterRelease: soulWriterRelease,  SOUL_FORMAT: SOUL_FORMAT, SEED_IDENTITY: SEED_IDENTITY, SEED_WANTS_LEGACY: SEED_WANTS_LEGACY, isSeedWants: isSeedWants, freshSoul: freshSoul, loadSoul: loadSoul,
-    saveSoul: saveSoul, attachBody: attachBody, S: S, soulReact: soulReact, soulLog: soulLog, dreamCommit: dreamCommit,
+  module.exports = { acquireSoulWriter: acquireSoulWriter, soulWriterRelease: soulWriterRelease,  SOUL_FORMAT: SOUL_FORMAT, SEED_IDENTITY: SEED_IDENTITY, SEED_IDENTITY_LEGACY: SEED_IDENTITY_LEGACY, SEED_WANTS_LEGACY: SEED_WANTS_LEGACY, isSeedWants: isSeedWants, freshSoul: freshSoul, loadSoul: loadSoul,
+    saveSoul: saveSoul, attachBody: attachBody, S: S, soulReact: soulReact, soulLog: soulLog, dreamCommit: dreamCommit, identityNew: identityNew, identityDedupe: identityDedupe, identityUnits: identityUnits,
     sanitizeSoulCfg: sanitizeSoulCfg, applySoul: applySoul, currentSoul: currentSoul, exportSoul: exportSoul, importSoul: importSoul,
     soulClean: soulClean, normalizeSoul: normalizeSoul, fullIdentity: fullIdentity, nameBlock: nameBlock, IDENTITY_CORE_CAP: IDENTITY_CORE_CAP,
     SOUL_CAPS_USUAL: SOUL_CAPS_USUAL, SOUL_CAPS_BIG: SOUL_CAPS_BIG, soulBigMemory: soulBigMemory, soulLimits: soulLimits, soulRoll: soulRoll,

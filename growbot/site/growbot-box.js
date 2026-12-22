@@ -484,10 +484,17 @@
     gb_eye: 1, gb_face_color: 1, gb_face_dir: 1, gb_next_games3: 1, gb_vol: 1, pb2_voice: 1,
     gb_low_power: 1, gb_next_log: 1, pb2_journal: 1, gb_nx_sid: 1, gb_getup: 1, gb_ftdial: 1, gb_ftdial_set: 1,
     gb_fishwa: 1, gb_asfix: 1, gb_judge0: 1, gb_bodysnd: 1, gb_listen: 1, gb_stt: 1,
-    gb_rest: 1, gb_rest_stand: 1, gb_legslew: 1, gb_talk: 1
+    gb_rest: 1, gb_rest_stand: 1, gb_legslew: 1, gb_talk: 1,
+    // Upstream's creature settings since 2026-12-21 (GROWBOT_UPSTREAM_CATCHUP_PLAN.md 3.2).
+    gb_bargein: 1, gb_bodyvoice: 1, gb_chips_done: 1, gb_dreampix: 1, gb_earpad: 1,
+    gb_eyepick: 1, gb_face_style: 1, gb_gainctl: 1, gb_gu_off: 1, gb_longwalk: 1, gb_mouth: 1,
+    gb_music: 1, gb_nonstop: 1, gb_ownmoves: 1, gb_shortesc: 1, gb_showpic: 1, gb_solo: 1,
+    gb_split: 1, gb_tall: 1, gb_tapstop: 1, gb_upreflex: 1, gb_voicectl: 1, gb_walk_steer: 1,
+    gb_walkcm: 1, gb_walksteer: 1
   };
-  // Per persona namespace (visual memory on or off) and per robot (keep tracking me).
-  var PREFIXES = ["gb_vismem_native/", "gb_ft_latch:"];
+  // Per persona namespace (visual memory on or off) and per robot (keep tracking me, and who
+  // asked for it).
+  var PREFIXES = ["gb_vismem_native/", "gb_ft_latch:", "gb_ft_latch_by:"];
   var store;
   try { store = window.localStorage; store.getItem(META); } catch (e) { return; }
   var realSet = Storage.prototype.setItem, realRemove = Storage.prototype.removeItem;
@@ -1224,11 +1231,15 @@
   window.__gbBox = true;
   // What those settings left on a phone: a model or effort pick (the box picks the model), an
   // OpenRouter or custom-endpoint key and URL, the credits wall, and the cloud journal's erase
-  // and watch link. Dropped before the page reads them, so none of it steers the creature.
+  // and watch link, the dream stage's own OpenRouter key (a path that skips the box), and the
+  // picture generation upstream bumps to forget his pictures (the box keeps and resets those).
+  // Dropped before the page reads them, so none of it steers the creature.
   try {
     ["gb_brain", "gb_free_pick", "gb_effort", "pb_byok", "pb_llm_url", "pb_llm_model",
       "pb_llm_key", "pb_llm_vision", "pb_llm_json", "pb_energy_out", "pb2_erase",
-      "gb_nx_watch"].forEach(function (k) { window.localStorage.removeItem(k); });
+      "gb_nx_watch", "gb_dream_orkey", "gb_vm_gen"].forEach(function (k) {
+      window.localStorage.removeItem(k);
+    });
     // The brain log goes to the box, not the cloud, and its only switch was the cloud notes
     // card hidden below: an old opt-out would keep it off for good, so it is lifted.
     ["gb_next_log", "pb2_journal"].forEach(function (k) {
