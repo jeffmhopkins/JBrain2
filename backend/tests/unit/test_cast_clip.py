@@ -94,23 +94,45 @@ def _check(mp4: bytes) -> None:
     assert [s["codec_name"] for s in audio] == ["aac"]
 
 
-def test_a_still_is_held_for_as_long_as_its_sound() -> None:
+def test_a_still_is_up_before_its_sound_and_held_to_its_end() -> None:
     made = asyncio.run(K.still_with_sound(_png(), _wav(2.0)))
     _check(made.data)
-    assert made.seconds == pytest.approx(2.0, abs=0.1)
-    assert asyncio.run(K.duration(made.data)) == pytest.approx(2.0, abs=0.3)
+    assert made.seconds == pytest.approx(K.LEAD_IN_S + 2.0, abs=0.1)
+    assert asyncio.run(K.duration(made.data)) == pytest.approx(K.LEAD_IN_S + 2.0, abs=0.3)
 
 
 def test_a_still_is_held_past_its_sound_for_the_hold_given() -> None:
-    made = asyncio.run(K.still_with_sound(_png(), _wav(1.0), hold_s=3))
+    made = asyncio.run(K.still_with_sound(_png(), _wav(1.0), hold_s=9))
     _check(made.data)
-    assert made.seconds == pytest.approx(3.0)
-    assert asyncio.run(K.duration(made.data)) == pytest.approx(3.0, abs=0.3)
+    assert made.seconds == pytest.approx(9.0)
+    assert asyncio.run(K.duration(made.data)) == pytest.approx(9.0, abs=0.3)
 
 
 def test_a_hold_shorter_than_the_sound_never_cuts_it() -> None:
     made = asyncio.run(K.still_with_sound(_png(), _wav(2.0), hold_s=1))
-    assert made.seconds == pytest.approx(2.0, abs=0.1)
+    assert made.seconds == pytest.approx(K.LEAD_IN_S + 2.0, abs=0.1)
+
+
+def _peak_db(mp4: bytes, start: float, length: float) -> float:
+    """The loudest sample in a stretch of the clip's sound, in dB (-91 is digital silence)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / "c.mp4"
+        src.write_bytes(mp4)
+        out = subprocess.run(
+            ["ffmpeg", "-nostdin", "-ss", str(start), "-t", str(length), "-i", str(src)]
+            + ["-af", "volumedetect", "-f", "null", "-"],
+            check=True,
+            capture_output=True,
+        )
+    line = next(x for x in out.stderr.decode().splitlines() if "max_volume" in x)
+    return float(line.split("max_volume:")[1].split("dB")[0])
+
+
+def test_the_sound_waits_for_the_picture_and_the_hold_is_silent() -> None:
+    made = asyncio.run(K.still_with_sound(_png(), _wav(1.0), hold_s=9))
+    assert _peak_db(made.data, 0, K.LEAD_IN_S - 0.3) < -80
+    assert _peak_db(made.data, K.LEAD_IN_S + 0.1, 0.6) > -30
+    assert _peak_db(made.data, K.LEAD_IN_S + 1.3, 2.0) < -80
 
 
 def test_a_silent_video_gets_a_silent_track() -> None:

@@ -720,7 +720,9 @@ def build_cast_handlers(
             runs = await K.duration(film if film is not None else sound or b"")
             if runs is None:
                 return "Not cast: that sound or video can't be read."
-            runs = max(runs, hold or 0)
+            if film is None:
+                # A still's clip opens on its picture alone, then holds it past the sound.
+                runs = max(runs + K.LEAD_IN_S, hold or 0)
         try:
             row = await persist_chat_image(
                 maker,

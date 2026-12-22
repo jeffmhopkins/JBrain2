@@ -66,6 +66,12 @@ _IN = [*INPUT_PROTOCOLS, *_FORMATS]
 _VIDEO_RATE = ["-maxrate", "2M", "-bufsize", "4M"]
 
 
+#: Silence before a still's sound. Measured on the house's sets (2026-12-22): the receiver
+#: starts the sound while its screen is still black, so a spoken line began before the picture
+#: was up; five seconds was the lead-in that showed the picture first.
+LEAD_IN_S = 5.0
+
+
 class ClipError(RuntimeError):
     """The clip could not be made; the message is ffmpeg's last words, never the media."""
 
@@ -77,10 +83,10 @@ class Clip:
 
 
 async def still_with_sound(frame: bytes, sound: bytes, hold_s: float | None = None) -> Clip:
-    """`frame` held on screen for as long as `sound` runs, or `hold_s` if that is longer (cut
-    at MAX_SECONDS). The hold is silence after the sound: when the clip ends the TV drops to
-    its receiver's own blank screen, so an announcement over a board would otherwise take the
-    board down with its last word."""
+    """`frame` held on screen from LEAD_IN_S before `sound` until it ends, or for `hold_s` if
+    that is longer (cut at MAX_SECONDS). The hold is silence after the sound: when the clip
+    ends the TV drops to its receiver's own blank screen, so an announcement over a board
+    would otherwise take the board down with its last word."""
     with tempfile.TemporaryDirectory(prefix="jbrain-castclip-") as tmp:
         root = Path(tmp)
         pic, audio, out = root / "frame", root / "sound", root / "out.mp4"
@@ -89,8 +95,8 @@ async def still_with_sound(frame: bytes, sound: bytes, hold_s: float | None = No
         seconds = await probe_duration_s(audio)
         if seconds is None:
             raise ClipError("the sound can't be read")
-        pad = hold_s is not None and hold_s > seconds
-        seconds = min(max(seconds, hold_s or 0.0), MAX_SECONDS)
+        seconds = min(max(LEAD_IN_S + seconds, hold_s or 0.0), MAX_SECONDS)
+        lead = round(LEAD_IN_S * 1000)
         await _ffmpeg(
             [
                 "-loop",
@@ -107,7 +113,9 @@ async def still_with_sound(frame: bytes, sound: bytes, hold_s: float | None = No
                 "0:v",
                 "-map",
                 "1:a",
-                *(["-af", "apad"] if pad else []),
+                # The track starts after the lead-in, and silence runs on past its end.
+                "-af",
+                f"adelay={lead}:all=1,apad",
                 "-vf",
                 _SCALE,
                 # A still needs no more than a couple of frames a second, and the TV's
@@ -116,7 +124,7 @@ async def still_with_sound(frame: bytes, sound: bytes, hold_s: float | None = No
                 "2",
                 "-tune",
                 "stillimage",
-                # The looped still never ends by itself, nor a padded track: `-t` ends both.
+                # Neither the looped still nor the padded track ends by itself: `-t` ends both.
                 "-t",
                 f"{seconds:.3f}",
                 *_OUT,

@@ -608,7 +608,8 @@ async def test_a_track_waits_on_a_card_that_says_it_plays(clips: list[Any]) -> N
     node = cards.staged[0][1].nodes[0]
     assert node.label == "Cast to Parents, with sound"
     assert node.preview["sound"] == "music:abcd1234" and node.preview["video"] == ""
-    assert node.preview["runs_s"] == 42
+    # The track's 42.4 s after the picture's lead-in.
+    assert node.preview["runs_s"] == 47
     # Nothing to look at was given, so the TV shows a plain card while it plays.
     assert node.preview["title"] == "Now playing"
     assert clips == []  # the clip is made when the owner approves, not before
