@@ -417,6 +417,28 @@ def test_a_shelved_file_is_stored_streamed_and_listed_until_a_turn_holds_it(
     assert len(c.get(f"/api/sessions/{sid}/shelf").json()) == 1
 
 
+def test_the_shelf_says_which_files_a_task_handed_its_run(
+    client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
+) -> None:
+    c, sessions, repo, _ = client
+    sid = sessions.add((), agent="jerv")
+    c.post(f"/api/sessions/{sid}/shelf", files={"file": ("mine.md", b"# mine", "text/markdown")})
+    copy = AttachmentInfo(
+        id=str(uuid.uuid4()),
+        filename="guide.md",
+        media_type="text/markdown",
+        size_bytes=6,
+        sha256="0" * 64,
+        domain_code="general",
+        session_id=sid,
+        shelved=True,
+        from_task=str(uuid.uuid4()),
+    )
+    repo.rows[copy.id] = copy
+    got = {a["filename"]: a["from_task"] for a in c.get(f"/api/sessions/{sid}/shelf").json()}
+    assert got == {"mine.md": False, "guide.md": True}
+
+
 def test_a_shelved_file_over_the_cast_cap_is_refused(
     client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
     monkeypatch: pytest.MonkeyPatch,

@@ -99,6 +99,7 @@ BLOB_REFERENCES: tuple[BlobRef, ...] = (
     ),
     BlobRef("app.turn_tool_artifacts", "sha256 = :sha", "a saved tool artifact"),
     BlobRef("app.kept_artifacts", "sha256 = :sha", "a kept file from a deleted chat"),
+    BlobRef("app.task_attachments", "sha256 = :sha", "a file attached to a task"),
     BlobRef(
         "app.attachment_extracts",
         _frames("analysis", "$.frames[*].thumb_id"),
