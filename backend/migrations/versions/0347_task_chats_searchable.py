@@ -35,13 +35,17 @@ BACKFILL_ORIGIN = """
       AND EXISTS (SELECT 1 FROM app.task_runs r WHERE r.session_id = s.id)
 """
 #: The disk-exclusion list is read as 0338 read it: it names chats that once read wider than
-#: `general`, and one that is malformed or full means every chat is on it.
+#: `general`, and one that is malformed or full means every chat is on it. Nothing has written it
+#: since #2567 (2026-12-22), and a task chat had no switch to lose, so a chat used since then that
+#: carries a replay floor, which a re-scope raises, is taken as once wider. Compaction raises it
+#: too; the owner can open such a chat himself.
 BACKFILL_SEARCHABLE = """
     UPDATE app.agent_sessions s SET searchable = true
     WHERE s.agent = 'jerv' AND s.depth = 0 AND s.parent_session_id IS NULL
       AND s.origin = 'task'
       AND s.domain_scopes <@ ARRAY['general']::text[]
       AND cardinality(s.subject_ids) = 0
+      AND (s.replay_floor_seq = 0 OR s.last_active_at < '2026-12-22 00:00+00')
       AND NOT EXISTS (
           SELECT 1 FROM app.settings x
           WHERE x.key = 'llm_kv_conversation_excluded_sessions'

@@ -25,7 +25,12 @@ from jbrain.agent.contracts import ChatEvent, UsageEvent
 from jbrain.agent.loop import AgentLoop, AgentResult, guardrails_for_effort
 from jbrain.agent.readtools import canvas_hidden_tools, compose_hidden_tools
 from jbrain.agent.runlog import AgentRunLog, StepTally
-from jbrain.agent.session import TASK_ORIGIN, AgentSessionRepo, read_context
+from jbrain.agent.session import (
+    TASK_ORIGIN,
+    AgentSessionInfo,
+    AgentSessionRepo,
+    read_context,
+)
 from jbrain.agent.slot_usage import SlotFill, SlotUsageTally
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
@@ -271,9 +276,16 @@ class TaskRunner:
         # a dropped "Run now" request), which must still propagate.
         self._active: dict[str, list[asyncio.Future[ExecutedTurn]]] = {}
         self._stopping: set[asyncio.Future[ExecutedTurn]] = set()
+        # The chats of the runs in flight, until their exchange is stored.
+        self._chats: set[str] = set()
 
     def is_running(self, task_id: str) -> bool:
         return bool(self._active.get(task_id))
+
+    def holds_chat(self, session_id: str) -> bool:
+        """Whether a run is still writing this chat. A run is no live turn, so whatever would
+        start a turn there on its own (another chat's message) asks here first."""
+        return session_id in self._chats
 
     def stop(self, task_id: str) -> bool:
         """Cancel every in-flight run of `task_id`. The run then finishes as an `error`
@@ -307,6 +319,21 @@ class TaskRunner:
             # persona or a scope that is never searchable.
             searchable=True,
         )
+        self._chats.add(session.id)
+        try:
+            return await self._run_in(session, owner_ctx, task, profile, read_scopes, trigger)
+        finally:
+            self._chats.discard(session.id)
+
+    async def _run_in(
+        self,
+        session: AgentSessionInfo,
+        owner_ctx: SessionContext,
+        task: TaskInfo,
+        profile: AgentProfile,
+        read_scopes: tuple[str, ...],
+        trigger: str,
+    ) -> TaskRunInfo:
         run_id = await self._runlog.start(
             owner_ctx, session_id=session.id, prompt_version=profile.version
         )

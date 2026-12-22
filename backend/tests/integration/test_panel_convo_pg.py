@@ -189,10 +189,11 @@ def test_recent_is_the_owner_s_panel_and_pwa_chats_with_that_agent(box: Box) -> 
         )
     )
     untitled = _run(_chat(m, owner, title="", minutes_ago=30))
-    # Never listed: another agent, the game door's (no origin), a sub-agent child, a chat with
-    # nothing said, an archived one, and another principal's.
+    # Never listed: another agent, the game door's (no origin), a task's, a sub-agent child, a chat
+    # with nothing said, an archived one, and another principal's.
     _run(_chat(m, owner, agent="minecraft_dave", title="Wheat farm", minutes_ago=1))
     _run(_chat(m, owner, title="In game: Steve", origin=None, minutes_ago=1))
+    _run(_chat(m, owner, title="News", origin="task", minutes_ago=1))
     # The debug console's measuring chats (0308) are the token's, not the owner's talk.
     _run(_chat(m, owner, title="Debug · pelican", origin="debug", minutes_ago=1))
     _run(_chat(m, owner, title="child", parent=tides, minutes_ago=1))
@@ -289,6 +290,7 @@ def test_select_refuses_what_the_list_would_not_show(box: Box) -> None:
         "another agent's": _run(_chat(m, owner, agent="minecraft_dave", title="Wheat farm")),
         "a child": _run(_chat(m, owner, title="child", parent=root)),
         "the game door's": _run(_chat(m, owner, title="In game: Steve", origin=None)),
+        "a scheduled task's": _run(_chat(m, owner, title="News", origin="task")),
         "another principal's": _run(_chat(m, _run(_stranger(m)), title="Not his")),
         "a health-scoped one": _run(_chat(m, owner, title="Bloodwork", scopes=("health",))),
         "a finance-scoped one": _run(_chat(m, owner, title="Taxes", scopes=("finance",))),

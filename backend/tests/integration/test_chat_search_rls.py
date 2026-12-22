@@ -502,6 +502,11 @@ async def test_the_task_backfill_opens_the_chats_his_tasks_started(
     once_wide = await run_of()
     wide = await run_of(domain_scopes=["general", "health"])
     brain = await run_of(agent="curator")
+    # Widened and put back once nothing kept the list: the floor its re-scope raised tells.
+    put_back = await run_of()
+    for scopes in (["general", "health"], ["general"]):
+        await AgentSessionRepo(maker).set_scopes(owner, put_back, scopes)
+    long = await run_of(replay_floor_seq=1, last_active_at=datetime(2026, 12, 21, tzinfo=UTC))
     game = await _chat(maker, owner, "game", "x", force={"origin": None, "searchable": False})
     barred = await _chat(maker, owner, "barred", "x", force={"searchable": False})
     async with scoped_session(maker, owner) as s:
@@ -523,6 +528,8 @@ async def test_the_task_backfill_opens_the_chats_his_tasks_started(
         once_wide: ("task", False),
         wide: ("task", False),
         brain: ("task", False),
+        put_back: ("task", False),
+        long: ("task", True),
         game: (None, False),
         # His switch on a chat he started himself is not touched.
         barred: ("pwa", False),

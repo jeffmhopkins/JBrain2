@@ -207,6 +207,22 @@ async def test_a_runs_chat_is_marked_as_a_tasks_and_open_to_later_chats() -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("boom", [False, True])
+async def test_a_run_holds_its_chat_until_it_is_over(boom: bool) -> None:
+    held: list[bool] = []
+
+    class Looks(FakeExecutor):
+        async def run_turn(self, **kwargs):  # type: ignore[no-untyped-def]
+            held.append(runner.holds_chat("sess-1"))
+            return await super().run_turn(**kwargs)
+
+    runner = _runner(executor=Looks(boom=boom))
+    await runner.run(OWNER, _task(), trigger="schedule")
+    assert held == [True]
+    assert not runner.holds_chat("sess-1")
+
+
+@pytest.mark.asyncio
 async def test_curator_keeps_its_selected_scope() -> None:
     sessions, executor = FakeSessions(), FakeExecutor()
     runner = _runner(sessions=sessions, executor=executor)
