@@ -1754,6 +1754,27 @@ function gbBrainAsk(q,kind,extra){
    follow-up quiet like the notes': a web page's words may be anyone's, and where the person is
    stays out of the soul, which travels with the persona. */
 var GB_LOOK_GAP_MS=4000, _gbLookT={};
+/* A slow find gets one more line, so the wait is not silence (owner, 2026-12-22: "does he say
+   something like 'let me look that up... hmm...' or does it just wait?"). Said once, only while
+   that lookup is still out and nothing else is talking: not over his own voice, not over the
+   person, not when they have already spoken again or he is busy thinking. */
+var GB_LOOK_STILL_MS=3000, GB_LOOK_STILL_WAIT_MS=2500,
+  GB_LOOK_STILL_LINES={web:["Hmm, still looking.","Almost there.","Just a second more.","Hmm, give me a moment."],
+    gps:["Hmm, one moment.","Almost there.","Just a second more."]};
+function gbLookStill(tag,at){
+  var waited=0;
+  function go(){ try{
+    var now=Date.now(), L=GB_LOOK_STILL_LINES[tag];
+    if(_gbToolHeld[tag]!==at||!L) return;
+    if(pendingUser||paused||document.hidden||energyState==="asleep"||inFlight) return;
+    if((typeof speakingUntil==="number"&&now<speakingUntil)||(typeof vadOn!=="undefined"&&vadOn)){
+      if((waited+=250)<=GB_LOOK_STILL_WAIT_MS) setTimeout(go,250); return; }
+    var line=L[Math.floor(Math.random()*L.length)];
+    $("say").textContent=line; speak(line,"curious",typeof vtLang==="function"?vtLang():undefined); lastSpokeT=now;
+    logEv(tag+"_still",{});
+  }catch(e){} }
+  setTimeout(go,GB_LOOK_STILL_MS);
+}
 function gbToolQuiet(tags){ return tags.some(function(k){ return k==="brain"||k==="web"||k==="gps"; }); }
 function gbLookAsk(tag,sub,body,ev,said,kind,extra){
   var now=Date.now();
@@ -1761,7 +1782,7 @@ function gbLookAsk(tag,sub,body,ev,said,kind,extra){
   if(kind!=="event"){ logEv(tag+"_skip",{why:"kind"}); return; }
   if(extra&&extra.recallFollow){ logEv(tag+"_skip",{why:"follow"}); return; }
   if(now-(_gbLookT[tag]||0)<GB_LOOK_GAP_MS||now-(_gbToolHeld[tag]||0)<GB_BRAIN_HUNG_MS){ logEv(tag+"_skip",{why:"gap"}); return; }
-  _gbLookT[tag]=now; gbToolPill(tag); _gbToolHeld[tag]=now;
+  _gbLookT[tag]=now; gbToolPill(tag); _gbToolHeld[tag]=now; gbLookStill(tag,now);
   function found(text){ delete _gbToolHeld[tag]; gbToolFollow(tag,text,ev); }
   gbBrainPost(sub,body).then(function(r){
     var j=r.json;

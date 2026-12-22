@@ -3161,6 +3161,57 @@ def test_a_web_search_goes_to_the_box_and_is_answered_quietly_in_a_follow_up() -
     assert got["quiet"] is True
 
 
+_STILL_SETUP = (
+    "var said=[],speakingUntil=0,vadOn=false,lastSpokeT=0,box={textContent:''};"
+    "function $(){ return box; } function speak(t,e,l){ said.push([t,e]); }"
+)
+
+
+@pytest.mark.parametrize(
+    ("setup", "speaks"),
+    [
+        ("", True),
+        ("delete _gbToolHeld.web;", False),
+        ("pendingUser='and also';", False),
+        ("inFlight=true;", False),
+        ("document.hidden=true;", False),
+    ],
+)
+def test_a_slow_web_search_gets_one_still_looking_line(setup: str, speaks: bool) -> None:
+    """Owner, 2026-12-22: a wait while he searches is filled with a short line, said only while
+    the search is still out and nobody else is talking."""
+    got = _recall_page(
+        _BRAIN_SETUP + _STILL_SETUP + "fetch=function(){ return new Promise(function(){}); };"
+        "gbWebAsk('weather today','event',{});"
+        + setup
+        + "timers.splice(0).forEach(function(f){ f(); });"
+        "console.log(JSON.stringify({said:said,logs:logs,box:box.textContent}));"
+    )
+    if speaks:
+        [(line, emo)] = got["said"]
+        assert line in (
+            "Hmm, still looking.",
+            "Almost there.",
+            "Just a second more.",
+            "Hmm, give me a moment.",
+        )
+        assert emo == "curious" and got["box"] == line
+        assert ["web_still", {}] in got["logs"]
+    else:
+        assert got["said"] == []
+
+
+def test_the_still_looking_line_waits_for_his_own_voice_and_then_gives_up() -> None:
+    got = _recall_page(
+        _BRAIN_SETUP + _STILL_SETUP + "fetch=function(){ return new Promise(function(){}); };"
+        "speakingUntil=Date.now()+60000;gbWebAsk('weather','event',{});"
+        "var n=0; while(timers.length&&n<40){ timers.shift()(); n++; }"
+        "var a=said.length; speakingUntil=0;"
+        "console.log(JSON.stringify({a:a,n:n,said:said.length}));"
+    )
+    assert got == {"a": 0, "n": 12, "said": 0}
+
+
 def test_where_he_is_goes_to_the_box_and_is_answered_in_a_follow_up() -> None:
     got = _recall_page(
         _BRAIN_SETUP
