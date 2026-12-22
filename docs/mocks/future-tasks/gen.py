@@ -189,6 +189,7 @@ body { background: #05070a; color: var(--text); font: 15px/1.4 system-ui, -apple
 .note { font-size: 12px; color: var(--text-3); margin: 8px 6px 0; line-height: 1.4; }
 .toast { position: absolute; left: 14px; right: 14px; bottom: 18px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 14px; padding: 11px 14px; font-size: 13px; display: flex; gap: 10px; align-items: center; }
 .toast span { flex: 1; }
+.rg { color: var(--warn-text); font-weight: 700; margin-right: 3px; }
 """
 
 CAL = (
@@ -252,7 +253,9 @@ def tcard(name: str, agent: str, agcls: str, when: str, meta: str, band: str, ne
 
 UP_REFUND = urow("Wed", "Dec 23", "Check whether the blender refund posted",
                  "9:00 AM tomorrow · look at the order page", cls="soon")
-UP_SWIM = urow("Mon", "Jan 5", "Find spring swim sign-up dates", "6:00 PM · for Tamsin, Saturdays only")
+RG = '<span class="rg">↻</span>'
+UP_SWIM = urow("Mon", "Jan 5", "Check if spring swim sign-ups opened",
+               RG + "Every 2 weeks · 3 of 6 left")
 UP_FAIR1 = urow("Mon", "Jan 12", "Poster checklist for the science fair", "4:00 PM · use what we listed today")
 UP_FAIR2 = urow("Fri", "Jan 23", "What to bring to judging", "7:30 AM · Quorra’s table is B-14")
 UP_GARDEN = urow("Sun", "Feb 15", "Which seeds to start indoors", "8:00 AM · check the last frost date first")
@@ -287,7 +290,7 @@ def tasks_b() -> str:
         '<div class="seg"><span>Standing <span class="n">4</span></span>'
         '<span class="on">Upcoming <span class="n">5</span></span></div>'
         '<div class="body">'
-        '<div class="ghdr"><h3 class="gname">By chat</h3><span class="gright">5 of 20 · next in 15h</span></div>'
+        '<div class="ghdr"><h3 class="gname">By chat</h3><span class="gright">5 of 50 · next in 15h</span></div>'
         + ucard("Refund for the blender", "Jerv", UP_REFUND)
         + ucard("Quorra’s science fair", "Jerv", UP_FAIR1 + UP_FAIR2)
         + ucard("Tamsin’s swim lessons", "Jerv", UP_SWIM)
@@ -321,7 +324,7 @@ def tasks_c() -> str:
         + arow("7:00 AM", "st", "Daily news", "Standing · daily")
         + '</div><p class="day">Mon Jan 5</p><div class="card">'
         + arow("6:45 AM", "st", "Morning brief", "Standing · weekdays")
-        + arow("6:00 PM", "fu", "Find spring swim sign-up dates", "Tamsin’s swim lessons")
+        + arow("6:00 PM", "fu", "Check if spring swim sign-ups opened", "Tamsin’s swim lessons")
         + '</div><p class="day">Later</p><div class="card">'
         + arow("Jan 12", "fu", "Poster checklist for the science fair", "Quorra’s science fair")
         + "</div></div>"
@@ -332,20 +335,22 @@ def detail() -> str:
     return tasks_a() + (
         '<div class="scrim"></div><div class="sheet"><div class="grab"></div>'
         '<div class="sh"><span class="ucal">' + CAL + '</span><span class="sht">Future task</span>'
-        '<span class="flag amb">in 15 h</span></div>'
-        '<p class="shs">From <b style="color:var(--steel-text)">Refund for the blender ›</b> · set by jerv when you asked, Dec 18</p>'
-        '<div class="lab">Title</div><div class="inp">Check whether the blender refund posted</div>'
-        '<div class="lab">Runs at</div><div class="inp">Wed, Dec 23 · 9:00 AM</div>'
+        '<span class="flag amb">in 14 days</span></div>'
+        '<p class="shs">From <b style="color:var(--steel-text)">Tamsin’s swim lessons ›</b> · set by jerv when you asked, Dec 15</p>'
+        '<div class="lab">Title</div><div class="inp">Check if spring swim sign-ups opened</div>'
+        '<div class="lab">Next run</div><div class="inp">Mon, Jan 5 · 6:00 PM</div>'
         '<div class="nudges"><span class="nudge">+1 hour</span><span class="nudge">+1 day</span>'
         '<span class="nudge">+1 week</span><span class="nudge">Pick…</span></div>'
-        '<div class="lab">What jerv will do</div><div class="inp ta">Open the order page for the'
-        ' blender return and check the refund status. If it posted, say how much and when. If not,'
-        ' say what the store page says about timing.</div>'
+        '<div class="lrow"><span class="meta">Repeat<small>' + RG + 'Every 2 weeks · 3 of 6 left · last run Feb 2</small></span>'
+        '<span class="chev">›</span></div>'
+        '<div class="lab" style="margin-top:4px">What jerv will do</div><div class="inp ta">Look at the rec'
+        ' center’s swim page for spring Saturday sessions for Tamsin. If sign-up is open, lead with'
+        ' that, then the dates and price. If not, say when it opens if the page says.</div>'
         '<div class="lab">If it can’t start on time</div><div class="opts">'
         '<span class="opt on">Run up to 6 h late</span><span class="opt">Skip it</span></div>'
-        '<div class="lrow"><span class="meta">Tell my phone when it’s done<small>Held until 7:00 AM'
-        ' inside quiet hours.</small></span>' + sw(True) + "</div>"
-        '<div class="sfoot"><span class="sbtn del">Cancel task</span><span class="sbtn">Run now</span>'
+        '<div class="lrow"><span class="meta">Tell my phone when it’s done<small>After each run.</small></span>'
+        + sw(True) + "</div>"
+        '<div class="sfoot"><span class="sbtn del">Cancel series</span><span class="sbtn">Run now</span>'
         '<span class="sbtn save">Save</span></div></div>'
     )
 
@@ -372,7 +377,7 @@ def receipt() -> str:
         '<div class="fwhen">' + date("Wed", "Dec 23", "soon") + '<span class="um">'
         '<span class="ut">Check whether the blender refund posted</span>'
         '<span class="us">9:00 AM · runs in this chat · one turn</span></span></div>'
-        '<div class="fn">Shows on Tasks under Upcoming. 5 of 20 set across your chats.</div>'
+        '<div class="fn">Shows on Tasks under Upcoming. 5 of 50 set across your chats.</div>'
         '<div class="facts"><span class="mini">Edit</span><span class="mini rose">Cancel</span></div></div>'
         "</div>" + omni()
     )
@@ -428,7 +433,7 @@ def settings_tab(listed: bool = True, policy: str = "Yes") -> str:
         '<small>Yes: when you ask in this chat. A turn you didn’t start always asks first.</small></div></div>'
         f'<div class="itopts"><div class="opts">{opts}</div></div>'
         f'<div class="it"><div class="meta"><b>Show on the Tasks page</b><small>{hint_list}</small></div>{sw(listed)}</div>'
-        '</div><p class="note">2 of 3 this chat can hold. A future task runs once, in this chat, and uses one turn.</p>'
+        '</div><p class="note">2 of 3 this chat can hold. Each run is one turn, in this chat. A repeat counts as one.</p>'
         '<div class="sec">Search</div><div class="grp">'
         '<div class="it"><div class="meta"><b>Future chats can search this one</b><small>Only when you ask, and only after you allow it.</small></div>'
         + sw(True) + "</div></div></div>"
@@ -439,29 +444,32 @@ def limit_chat() -> str:
     return chat_head("Quorra’s science fair") + (
         '<div class="chat">'
         '<div class="msg">Also check every Monday until the fair if the rules changed.</div>'
-        '<div class="reply">A future task runs once, and this chat already has 2 of its 3. Every Monday'
-        ' is a standing task. I filled one in for you to look over.</div>'
-        '<div class="fcard"><div class="fh"><span class="ucal" style="background:var(--surface-2);color:var(--text-3)">' + CAL + '</span>'
-        '<span class="fht">Not scheduled</span><span class="flag rose">Repeats</span></div>'
-        '<div class="fb" style="color:var(--text-2);font-size:13px">Future tasks don’t repeat. A standing task on'
-        ' Tasks can, with its own prompt and settings.</div>'
-        '<div class="facts" style="padding-top:10px"><span class="mini amb">Make a standing task</span>'
-        '<span class="mini">Just once, Mon Jan 5</span></div></div>'
+        '<div class="reply">Set. I’ll read the fair’s rules page each Monday morning and tell you'
+        ' only what changed.</div>'
+        '<div class="fcard"><div class="fh"><span class="ucal">' + CAL + '</span>'
+        '<span class="fht">Repeating task set</span><span class="flag ok">Scheduled</span></div>'
+        '<div class="fwhen">' + date("Mon", "Jan 5") + '<span class="um">'
+        '<span class="ut">Check the fair rules for changes</span>'
+        '<span class="us">' + RG + 'Every week · 9:00 AM · 3 runs, last Jan 19</span></span></div>'
+        '<div class="fn">Each run is one turn in this chat. The series counts as one: 3 of 3 here,'
+        ' 6 of 50 across your chats.</div>'
+        '<div class="facts"><span class="mini">Edit</span><span class="mini rose">Cancel series</span></div></div>'
         '<div class="msg">Ok, and check the venue parking on Thursday Jan 8.</div>'
         '<div class="fcard"><div class="fh"><span class="ucal" style="background:var(--surface-2);color:var(--text-3)">' + CAL + '</span>'
-        '<span class="fht">Thu Jan 8 is full</span><span class="flag amb">6 of 6 that day</span></div>'
-        '<div class="fb" style="color:var(--text-2);font-size:13px">At most six future tasks run on one day, across all chats.</div>'
-        '<div class="facts" style="padding-top:10px"><span class="mini ok">Fri Jan 9, 9:00 AM</span>'
-        '<span class="mini">See that day</span></div></div>'
+        '<span class="fht">Not scheduled</span><span class="flag amb">3 of 3 in this chat</span></div>'
+        '<div class="fb" style="color:var(--text-2);font-size:13px">A chat holds three future tasks, and a'
+        ' repeat counts as one. Cancel one to make room, or get a plain reminder.</div>'
+        '<div class="facts" style="padding-top:10px"><span class="mini">See this chat’s 3</span>'
+        '<span class="mini amb">Just remind me Thu</span></div></div>'
         "</div>" + omni()
     )
 
 
 def limit_tasks() -> str:
-    return rbar() + chips("Upcoming", 18) + (
+    return rbar() + chips("Upcoming", 46) + (
         '<div class="body">'
-        '<div class="budget warn"><span><b>18</b> of 20 set</span><span class="bar"><i style="width:90%"></i></span>'
-        '<span style="color:var(--warn-text)">Thu Jan 8 full</span></div>'
+        '<div class="budget warn"><span><b>46</b> of 50 set</span><span class="bar"><i style="width:92%"></i></span>'
+        '<span style="color:var(--warn-text)">4 left</span></div>'
         '<div class="ghdr"><h3 class="gname">Now</h3><span class="gcount">3</span></div>'
         + ucard("Refund for the blender", "Jerv",
                 urow("Today", "9:00", "Check whether the blender refund posted", "Due 4 min ago", cls="soon",
@@ -474,28 +482,28 @@ def limit_tasks() -> str:
                      status='<span class="ust rose">Missed · box was busy</span>', x=False)
                 + '<div class="acts2"><span class="mini amb">Run now</span><span class="mini">Reschedule</span>'
                 '<span class="mini rose">Drop</span></div>', agcls="health")
-        + '<div class="ghdr"><h3 class="gname">Ran overnight</h3><span class="gcount">1</span></div>'
+        + '<div class="ghdr"><h3 class="gname">Ran this morning</h3><span class="gcount">1</span></div>'
         '<div class="card">'
-        + urow("Today", "2:10", "Price check on the heater", "Ran 2:10 AM · ping held for quiet hours",
-               status='<span class="ust ok">Done · told you at 7:00</span>', x=False)
+        + urow("Today", "7:00", "Price check on the heater", RG + "Weekly · next Tue Dec 29 · 2 of 4 left",
+               status='<span class="ust ok">Done · told you at 7:02</span>', x=False)
         + "</div></div>"
     )
 
 
 SCREENS = [
-    ("a-tasks-upcoming", "dark", "<b>A · Tasks page (recommended).</b> Upcoming sits above the standing tasks, one card per chat, soonest first. ✕ cancels. A hidden chat is counted, never silent.", tasks_a),
+    ("a-tasks-upcoming", "dark", "<b>A · Tasks page (chosen).</b> Upcoming sits above the standing tasks, one card per chat, soonest first. ✕ cancels. ↻ marks a repeat. A hidden chat is counted, never silent.", tasks_a),
     ("a-tasks-upcoming-light", "light", "<b>A · light theme.</b> Same screen.", tasks_a),
-    ("b-tasks-segmented", "dark", "<b>B · alternative.</b> Standing and Upcoming as two tabs. Cleaner, but Upcoming is out of sight on open.", tasks_b),
-    ("c-tasks-agenda", "dark", "<b>C · alternative.</b> One agenda by day, standing runs and future tasks mixed. Best for ‘what happens Monday’, noisy with daily tasks.", tasks_c),
-    ("d-detail-sheet", "dark", "<b>Detail sheet.</b> Tap an Upcoming row. Change the time, edit the note, late rule, done ping, Run now, Cancel.", detail),
+    ("b-tasks-segmented", "dark", "<b>B · not chosen.</b> Standing and Upcoming as two tabs. Cleaner, but Upcoming is out of sight on open.", tasks_b),
+    ("c-tasks-agenda", "dark", "<b>C · not chosen.</b> One agenda by day, standing runs and future tasks mixed. Best for ‘what happens Monday’, noisy with daily tasks.", tasks_c),
+    ("d-detail-sheet", "dark", "<b>Detail sheet.</b> Tap an Upcoming row, here a repeat. Change the time, see the repeat, edit the note, late rule, done ping, Run now, Cancel series.", detail),
     ("e-chat-scheduled", "dark", "<b>In chat, the owner asked.</b> Jerv schedules it directly. The card is a receipt with Edit and Cancel.", receipt),
     ("e-chat-scheduled-light", "light", "<b>In chat, light theme.</b>", receipt),
     ("f-chat-asks-first", "dark", "<b>In chat, asks first.</b> A turn the owner didn’t start (here the future task’s own run) wants a follow-up. It waits for a yes.", asks),
     ("f-chat-asks-first-light", "light", "<b>Asks first, light theme.</b>", asks),
     ("g-settings-tab", "dark", "<b>Chat Settings tab.</b> A new Future tasks section: this chat’s list, who may schedule, and Show on the Tasks page.", settings_tab),
     ("g-settings-tab-light", "light", "<b>Settings tab, light, hidden from Tasks.</b>", lambda: settings_tab(listed=False)),
-    ("h-limit-in-chat", "dark", "<b>Limits, in chat.</b> A repeat is refused with a standing-task offer. A full day offers the next free slot.", limit_chat),
-    ("i-tasks-busy-missed", "dark", "<b>Limits, on Tasks.</b> Budget bar, waiting for the owner’s turn, queued behind another, missed with Run now, and a ping held for quiet hours.", limit_tasks),
+    ("h-limit-in-chat", "dark", "<b>Repeats and limits, in chat.</b> A repeat's receipt shows its series. A fourth in the chat is refused, with a plain reminder offered.", limit_chat),
+    ("i-tasks-busy-missed", "dark", "<b>Limits, on Tasks.</b> Budget bar out of 50, waiting for the owner’s turn, queued behind another, missed with Run now, and a repeat’s run with its next one.", limit_tasks),
 ]
 
 
@@ -508,9 +516,10 @@ def page() -> str:
         '<!doctype html><html><head><meta charset="utf-8"><title>Future tasks</title>'
         f'<link rel="stylesheet" href="tokens.css"><style>{CSS}</style></head><body>'
         '<p class="dir">Future tasks: a chat schedules work for later</p>'
-        '<p class="dirsub">docs/proposed/FUTURE_TASKS_PLAN.md. Drawn to the recommended decisions: jerv schedules'
-        ' freely only in the owner’s own turn, 3 per chat, 20 in all, 6 a day, 15 min to 90 days ahead, one-shot,'
-        ' one at a time, in the chat that set it, pings held in quiet hours. Made-up details throughout.</p>'
+        '<p class="dirsub">docs/proposed/FUTURE_TASKS_PLAN.md. Drawn to the owner’s rulings of 2026-12-22: jerv'
+        ' schedules freely only in the owner’s own turn, 3 per chat, 50 in all with no daily cap, 15 min to 1 year'
+        ' ahead, repeats of at most 10 runs, one at a time, in the chat that set it, no quiet hours. Layout A.'
+        ' Made-up details throughout.</p>'
         f'<div class="row">{cols}</div></body></html>'
     )
 

@@ -1,17 +1,19 @@
 # Future tasks: a chat schedules work for later
 
-> **Status:** Proposed · **Last verified:** 2026-12-22 · **Waves:** F0◻️ F1◻️ F2◻️ F3◻️ F4◻️ F5◻️
+> **Status:** Proposed · **Last verified:** 2026-12-22 · **Waves:** F0✅ F1◻️ F2◻️ F3◻️ F4◻️ F5◻️
 
 The owner asked on 2026-12-22 for "a scheduled task for future things, kind of like a reminder
 but in the future". Today's Tasks are standing jobs with their own prompt that run on a
-schedule. A future task is different: a chat books itself to pick something up later, once,
-and do work when it comes due. The owner set three conditions. It must not turn into "a
+schedule. A future task is different: a chat books itself to pick something up later, once or
+a few times, and do work when it comes due. The owner set three conditions. It must not turn into "a
 bajillion things always requesting turns". Every chat with a future task must show up on the
 Tasks page, behind a toggle in the chat's Settings tab. And everything is mocked and decided
 before any build starts.
 
-This doc is the plan and the decisions. The mocks are `../mocks/future-tasks/`. Nothing is
-built. Paths are relative to `docs/`.
+This doc is the plan and the decisions. The owner ruled on all of them on 2026-12-22
+(section 10), so the decisions are locked and the plan awaits build. The mocks are
+`../mocks/future-tasks/`, drawn to those rulings. Nothing is built. Paths are relative to
+`docs/`.
 
 ## 1. What exists today
 
@@ -76,9 +78,10 @@ then archive and delete. Per-chat policy columns on `agent_sessions` (`past_chat
 
 ## 2. The concept
 
-A **future task** is a one-off piece of work that a chat books for a later time. When it comes
-due, jerv takes one turn in that chat on the note it left itself, does the work, and replies.
-The phone hears about it when the work is done.
+A **future task** is a piece of work that a chat books for a later time. When it comes due,
+jerv takes one turn in that chat on the note it left itself, does the work, and replies. The
+phone hears about it when the work is done. It runs once, or repeats a few times on a cadence
+(at most 10 runs, section 5).
 
 | | Reminder or timer | Future task | Standing Task |
 |---|---|---|---|
@@ -86,10 +89,10 @@ The phone hears about it when the work is done.
 | Who makes it | jerv, any turn | jerv, in the owner's turn; else it asks | The owner, on Tasks |
 | Where it runs | The chat that set it | The chat that set it | A new chat each run |
 | Phone ping | When it goes off | When the work is done | If the task says so |
-| How far ahead | 15 s to 30 days | 15 min to 90 days | Any |
-| Repeats | Yes, owner-turn only, bounded | No | Yes |
+| How far ahead | 15 s to 30 days | 15 min to 1 year | Any |
+| Repeats | Yes, owner-turn only, bounded | Yes, at most 10 runs, 1 h to 90 days apart | Yes |
 | Seen where | The chat's strip, the Chats chip | The chat's Settings tab, Tasks › Upcoming | Tasks |
-| Counts against | Per-chat caps | Per-chat, box-wide and per-day caps | Its schedule |
+| Counts against | Per-chat caps | Per-chat and box-wide caps | Its schedule |
 
 The line between a reminder and a future task is the ping. A reminder's ping is the point,
 and its turn is a short follow-up. A future task's turn is the point, and the ping carries its
@@ -115,21 +118,30 @@ New columns on `app.chat_reminders` (one migration):
 - `proposed_at timestamptz`, `approved_at timestamptz`: an asks-first task is a row with
   `proposed_at` set and `approved_at` null. The runner never claims one. Unanswered at
   `fire_at`, it is canceled.
-- `late_until timestamptz`: the last moment it may still start. Default `fire_at + 6 h`.
+- `late_until timestamptz`: the last moment it may still start. Default `fire_at + 6 h`; for a
+  repeat, never past the next run's time.
 - `attempts smallint NOT NULL DEFAULT 0`, `last_error text`
 - `finished_at timestamptz`, `run_id uuid` (the run-log row), `outcome text CHECK (outcome IN
   ('done','failed','missed','skipped'))`
-- `notify_done boolean NOT NULL DEFAULT true`, `ping_held_until timestamptz`
+- `notify_done boolean NOT NULL DEFAULT true`
 - An index for the budget reads: `(kind, fire_at) WHERE fired_at IS NULL AND canceled_at IS NULL`.
+
+**Repeats need no new columns.** A repeating future task is a series exactly as a repeating
+reminder is (migration 0336): one row per run sharing `series_id`, run `repeat_index` of
+`repeat_count`, `repeat_every_minutes` apart, counted from `repeat_anchor`. Only the next run
+is ever open. The run after one opens when that run is claimed or marked missed
+(`next_occurrence`, which skips slots that already passed, so a late run never fires the rest
+in a row). Cancelling the open row ends the series. The unique `(series_id, repeat_index)` index
+keeps the insert idempotent. `_open_series` and `MAX_SERIES_PER_CHAT` gain a `kind` filter, so a
+chat's three repeating reminders and its three future tasks are counted apart.
 
 New columns on `app.agent_sessions`:
 
 - `future_tasks_policy text NOT NULL DEFAULT 'yes' CHECK (... IN ('ask','yes','never'))`
 - `future_tasks_listed boolean NOT NULL DEFAULT true`
 
-One owner setting in `settings_store`: `quiet_hours` (`{"from": "22:00", "until": "07:00"}`,
-default on). The caps are constants in `remindertools.py`, as today's are, so a change is a
-reviewed PR rather than a slider.
+No new owner setting. The caps are constants in `remindertools.py`, as today's are, so a
+change is a reviewed PR rather than a slider.
 
 **RLS.** The rows keep the `has_domain_scope(domain_code)` policy. The new Tasks route reads
 under the owner's own context, which holds every scope, so a health chat's future task shows
@@ -144,6 +156,8 @@ principal sees nothing. The new `agent_sessions` columns ride that table's exist
   from another chat): jerv can only propose. The row is written with `proposed_at`, and the
   card asks (mock F). A turn that read a hostile page cannot quietly book more unwatched turns.
   This is the same line `owner_turn` already draws for repeating reminders.
+- **Repeats follow the same rule.** The owner's own turn starts a repeat at once; any other turn
+  proposes it, and the ask card shows the cadence and the run count.
 - **Policy *Ask first***: even the owner's turn proposes.
 - **Policy *Never***: the tool is not offered in that chat's turns at all.
 - **The owner on the Tasks page**: the detail sheet edits and cancels. Making a new one from
@@ -154,34 +168,39 @@ principal sees nothing. The new `agent_sessions` columns ride that table's exist
 
 ## 5. The turn budget
 
-The design goal is a hard ceiling the owner can say out loud: **at most 6 future-task turns on
-any day, one at a time, never ahead of the owner.**
+The design goal is a ceiling the owner can say out loud: **at most 50 future tasks on the books,
+each at most 10 runs, run one at a time, never ahead of the owner.** There is no daily cap
+(owner, 2026-12-22). So the queue below and the 50 cap are the only bounds on turns.
 
 ### Limits checked when it is booked
 
 | Limit | Value | Why |
 |---|---|---|
 | Minimum lead | 15 min | Shorter is a timer. |
-| Maximum horizon | 90 days | Long enough for a warranty or a school term; past that it is a calendar entry. |
-| Per chat | 3 open | One chat is one thread of work. Matches `MAX_SERIES_PER_CHAT`. |
-| Box-wide | 20 open | Fits on one phone screen of Upcoming. |
-| Per local day | 6 due | Caps the worst day before it happens, so nothing is deferred by surprise. |
-| Proposals | Count toward all three | A pile of unanswered asks cannot overflow later. |
+| Maximum horizon | 1 year | Covers a renewal or a yearly check. Every run of a repeat must fall inside it. |
+| Per chat | 3 open | One chat is one thread of work. Matches `MAX_SERIES_PER_CHAT`. A repeat counts as one. |
+| Box-wide | 50 open | The owner's number. A repeat counts as one. |
+| Proposals | Count toward both caps | A pile of unanswered asks cannot overflow later. |
 | Note | 2000 characters | Same as a reminder's prompt. |
-| Repeat | Not allowed | Repeating work is a standing Task. jerv offers to fill one in (mock H). |
+| Repeat runs | 2 to 10 | A short series of check-ins, not a standing job. |
+| Repeat cadence | 1 hour to 90 days | Tighter is a timer's job; wider is a calendar's. |
 | Chain | A future task's own turn may only propose | No self-perpetuating chain, without a depth counter. |
 
-Every refusal names the limit and offers the nearest way forward: the next day with room, or
-cancelling one of the chat's three (mock H).
+A repeat is checked as a whole when it is booked: its last run, `fire_at` plus
+`(runs - 1) × cadence`, must be inside the year. So a 90-day cadence holds at most 5 runs. A
+repeat is never extended from its last run; a new series is a new booking, under the same rules.
 
-All three caps are counted under the per-chat advisory lock that `create` already takes for
-series, plus one box-wide lock key for the box and day caps, so two turns cannot both take the
-last place.
+Every refusal names the limit and offers the nearest way forward: cancelling one of the chat's
+three, fewer runs or a shorter gap for a repeat, or a plain reminder instead (mock H).
+
+Both caps are counted under the per-chat advisory lock that `create` already takes for series,
+plus one box-wide lock key for the box cap, so two turns cannot both take the last place.
 
 ### When one comes due
 
 - **One at a time.** A separate lane in `ReminderRunner`: at most one future-task turn runs
-  box-wide. Reminders keep their own path.
+  box-wide. Reminders keep their own path. Each run of a repeat is one turn in this lane, like
+  any other.
 - **Never ahead of the owner.** It starts only when its chat has no turn running or starting,
   no Task run holds the chat (`TaskRunner.holds_chat`, which the reminder path does not check
   today), and the box has at least two free places under the live-turn cap. A future task
@@ -191,14 +210,17 @@ last place.
 - **Order.** Oldest `fire_at` first. The rest show *Queued · 2nd in line* (mock I).
 - **Slot.** `SlotRole.SCHEDULED`, as reminders and Tasks use, so it never evicts the chat's
   interactive prefix.
-- **jmolt's night.** Held, as today.
+- **jmolt's night.** Held, as every scheduled turn is today. A future task due while the hold is
+  set waits for it inside its late window, then is missed.
 
 ### Late, missed, failed
 
 - **Late window.** Default 6 h after `fire_at`; jerv may set 1 to 24 h, and the owner picks
-  *Run up to 6 h late* or *Skip it* in the sheet. Past `late_until` without starting, it is
-  marked `missed` and the phone is told (subject to quiet hours). The row stays under Upcoming
-  with *Run now · Reschedule · Drop* for 7 days, then drops off.
+  *Run up to 6 h late* or *Skip it* in the sheet. For a repeat the window ends at the next run's
+  time at the latest, so runs never stack. Past `late_until` without starting, it is marked
+  `missed` and the phone is told. The row stays under Upcoming with *Run now · Reschedule ·
+  Drop* for 7 days, then drops off. A missed run of a repeat does not end it; the next run
+  opens as usual.
 - **Retry.** One automatic retry 10 minutes later, only when the turn failed before the model
   answered (setup error, model down). A turn that ran and errored is `failed`, shown with its
   error and *Run now*. No second retry.
@@ -207,16 +229,25 @@ last place.
 
 ### Quiet hours
 
-A future task due inside quiet hours **runs on time** (the box is idle at night) but its ping
-is held until quiet hours end (`ping_held_until`), then sent as one grouped notification. A
-*missed* notice is held the same way. Reminders are not touched: a reminder at 2 a.m. is one
-the owner asked for.
+None (owner, 2026-12-22). A future task runs and pings at the time it was booked for, day or
+night, as a reminder does.
 
 ### What this costs, worst case
 
-Six turns a day on the scheduled slot, each on a short brief. Today, by contrast, one chat
-alone may run 24 one-off reminder turns a day and nothing caps the box. This plan does not
-change reminders, but section 11 names that as the next thing to look at.
+With no daily cap, the honest ceiling is the books: **50 open, each at most 10 runs, so at most
+500 future-task turns standing at any moment.** The tightest a day can get is 50 hourly repeats
+booked the same morning: 50 runs due every hour for 10 hours, **up to 500 turns in one day**.
+The lane takes them one at a time and only with two free places, so they can never crowd the
+owner out, but it can stay busy all day. Coalescing trims some, since a chat's three due
+together are one turn. What the lane cannot start inside its late window, which for an hourly
+repeat is under an hour, is missed rather than stacked. Each turn is on the scheduled slot and a
+short brief.
+
+Nothing unattended refills the books. A future task's own turn, a plan step, a Task run or a
+relay can only propose, so once the owner stops booking, the turns left are the ones already
+there. For comparison, one chat alone may run 24 one-off reminder turns a day today, and nothing
+caps the box. This plan does not change reminders, but section 11 names that as the next thing
+to look at.
 
 ## 6. The chat Settings toggle
 
@@ -229,41 +260,46 @@ A new *Future tasks* section in the Settings tab, between the chat's facts and *
 - **Show on the Tasks page.** Default on. Writes `future_tasks_listed`. Off hides this chat's
   rows from Upcoming, but they **still run and still count**, and Upcoming says
   "＋1 in a chat you hid from Tasks · Show". Nothing that wakes the box is ever invisible.
-- A note under the group: "2 of 3 this chat can hold. A future task runs once, in this chat,
-  and uses one turn."
+- A note under the group: "2 of 3 this chat can hold. Each run is one turn, in this chat. A
+  repeat counts as one."
 
 The section shows only for jerv chats, like the past-chats rows.
 
 ## 7. The Tasks page, reworked
 
-Recommended layout **A** (mock A). Alternatives B (two tabs) and C (one agenda by day) are drawn
-for the GUI gate (`reference/PROCESS.md` "GUI gate").
+Layout **A** (mock A), chosen by the owner on 2026-12-22. Alternatives B (two tabs) and C (one
+agenda by day) stay in the mocks folder, marked not chosen.
 
 - **Chip row.** *All · Upcoming N · the owner's groups · Ungrouped*. Upcoming is amber, the
   pending colour, and filters to future tasks only.
 - **In *All*, Upcoming comes first**, above the standing tasks. One card per chat, soonest-due
   chat first. Its head is the chat's name, its agent chip (or the domain chip for a firewalled
   chat), and a chevron that opens the chat. Its rows are soonest first: a date block (amber when
-  within a day), title, time and the first line of the note, and a 44px ✕.
+  within a day), title, time and the first line of the note, and a 44px ✕. A repeating row shows
+  the repeat glyph that reminder rows use, its cadence and the runs left, and only its next run
+  is listed. Its ✕ ends the series.
 - **States on a row**, as one pill under the title: *Waiting · you're in this chat* (amber,
   pulsing), *Queued · 2nd in line*, *Needs your OK* (a proposal; tap opens the chat at its card),
   *Missed* (rose, with actions), *Done · told you at 7:00*.
-- **Budget bar** under the chips when the Upcoming chip is on, or whenever 15 or more are set:
-  *18 of 20 set*, and the first full day if any (mock I).
+- **Budget bar** under the chips when the Upcoming chip is on, or whenever 40 or more are set:
+  *46 of 50 set* (mock I).
 - **Ran recently.** Under Upcoming, a folded *Ran this week* list. Each row opens the chat at
   the turn the run made.
 - **Standing tasks** below, unchanged: group headers, cards, result bands, the Edit task page.
 - **Organize mode** does not touch Upcoming; future tasks are ordered by time only.
-- **Detail sheet** (mock D): title; *Runs at* with *+1 hour · +1 day · +1 week · Pick…*; the note,
+- **Detail sheet** (mock D): title; *Runs at* with *+1 hour · +1 day · +1 week · Pick…*; for a
+  repeat, a *Repeat* row (*Every 2 weeks · 3 of 6 left*, with the last run's date); the note,
   editable (the edit becomes the owner's words and the brief says so); *If it can't start on
-  time*; *Tell my phone when it's done*; *Cancel task · Run now · Save*. *Run now* is subject
-  to the same lane: it queues if another is running.
+  time*; *Tell my phone when it's done*; *Cancel task · Run now · Save*. On a repeat the first
+  button reads *Cancel series*, and moving *Runs at* moves the rest of the series with it. *Run
+  now* is subject to the same lane: it queues if another is running.
 - **The launcher's Tasks tile badge** adds future tasks that finished and whose chat the owner
   has not opened, using the same device-local viewed map (`tasks/viewed.ts`).
 
 Routes (all owner-only, RLS-scoped):
 `GET /api/future-tasks` (Upcoming, ran recently, budget, hidden count),
-`PATCH /api/future-tasks/{id}` (time, title, note, late rule, ping),
+`PATCH /api/future-tasks/{id}` (time, title, note, late rule, ping; the owner may shorten a
+repeat's runs but not add to them),
 `DELETE /api/future-tasks/{id}`, `POST /api/future-tasks/{id}/run`,
 `POST /api/future-tasks/{id}/approve` and `/decline` (the ask card). The chat's own list rides
 the existing `GET /api/sessions/{id}/reminders` with a `kind` field.
@@ -271,7 +307,8 @@ the existing `GET /api/sessions/{id}/reminders` with a `kind` field.
 ## 8. In the chat
 
 - **Receipt card** (mock E): `future_task` tool view. Date block, title, time, "runs in this
-  chat · one turn", the box-wide count, *Edit* (the detail sheet) and *Cancel*.
+  chat · one turn", the box-wide count (*5 of 50 set*), *Edit* (the detail sheet) and *Cancel*.
+  A repeat's receipt adds its cadence, run count and last date (mock H).
 - **Ask card** (mock F): the inline approval pattern (`reference/DESIGN.md` "Past chats in the
   chat"). *Schedule it · Pick another time · Don't*. After an answer it folds to a one-line
   receipt.
@@ -280,86 +317,57 @@ the existing `GET /api/sessions/{id}/reminders` with a `kind` field.
 - **Not on the reminder strip.** The strip's timeline is minutes and hours. A task 40 days out
   would squash it. The chat's future tasks live in the Settings tab.
 - **The tool.** A new `future_task` tool (`set`, `list`, `cancel`) beside `reminder`, so the
-  model sees two clear jobs. `set` takes `title`, `at`, `note`, optional `late_hours`. Its
-  result tells jerv whether it was scheduled or proposed, and why if refused.
+  model sees two clear jobs. `set` takes `title`, `at`, `note`, optional `late_hours`, and an
+  optional `every_minutes` with `times` for a repeat (both or neither, as the `reminder` tool
+  takes them). Its result tells jerv whether it was scheduled or proposed, and why if refused.
 
 ## 9. Waves
 
-- **F0 · Decisions and mocks.** This doc and `../mocks/future-tasks/`. The owner rules on
-  section 10 and picks a Tasks layout. Exit: decisions ratified in this doc.
+- **F0 · Decisions and mocks.** Done. This doc and `../mocks/future-tasks/`; the owner ruled on
+  section 10 and picked layout A on 2026-12-22.
 - **F1 · Model and tool.** Migration on `chat_reminders` and `agent_sessions`; the
-  `future_task` tool with every booking limit; propose versus schedule by `owner_turn` and
-  policy; the `reminder` tool's description and long-prompt guard. Tests as in section 12.
+  `future_task` tool with every booking limit, repeats included; the `kind` filter on
+  `_open_series`; propose versus schedule by `owner_turn` and policy; the `reminder` tool's
+  description and long-prompt guard. Tests as in section 12.
 - **F2 · The lane.** The future-task lane in `ReminderRunner`: one at a time, two free places,
-  `holds_chat`, coalescing, late window, missed, one retry, quiet-hours ping hold, done ping,
-  the divider marker. The `quiet_hours` setting with its row in Settings.
+  `holds_chat`, coalescing, late window (capped at a repeat's next run), missed, one retry, done
+  ping, opening a repeat's next run on claim or miss, the divider marker.
 - **F3 · In the chat.** Receipt and ask tool views, the divider, the Settings tab section, the
   `setPolicy` fields. DESIGN.md sections for each.
 - **F4 · Tasks page.** The routes, the Upcoming chip and section, row states, budget bar, ran
   recently, the detail sheet, the hidden-chat line, the tile badge. DESIGN.md "Tasks" updated.
-- **F5 · On-box sign-off.** The owner books three from a real chat, hides one, lets one go
-  missed, and confirms the ping and the Tasks page on the phone.
+- **F5 · On-box sign-off.** The owner books three from a real chat, one of them an hourly repeat
+  of 3 runs, hides one, lets one go missed, and confirms the pings and the Tasks page on the
+  phone.
 
 Each wave is one PR with its tests and doc changes, per `reference/PROCESS.md`. F1 carries a
 migration, so it merges through `scripts/premerge-migrations.py --merge`.
 
-## 10. Decisions
+## 10. Decisions (owner, 2026-12-22)
 
-Each has one recommendation. The mocks are drawn to the recommendations.
+The owner ruled on all eleven. Four of them override the recommendation, marked *overrode*. The
+rest of this doc and the mocks follow these rulings.
 
-1. **Who can schedule a future task?**
-   (a) jerv freely, from any turn. (b) jerv freely in the owner's own turn; any other turn asks
-   first. (c) Owner only, from the Tasks page.
-   **Recommend (b).** The owner asking is the consent, and an unwatched turn cannot book more
-   unwatched turns.
-
-2. **How many per chat?**
-   (a) 1. (b) 3. (c) 5.
-   **Recommend (b) 3.** Enough for a short thread of follow-ups, and it matches the series cap.
-
-3. **How many box-wide, and per day?**
-   (a) 10 open, 3 a day. (b) 20 open, 6 a day. (c) 50 open, no daily cap.
-   **Recommend (b).** Twenty fits one screen, and six a day is a ceiling the owner can say out loud.
-
-4. **How far ahead, and how soon?**
-   (a) 15 min to 30 days, like reminders. (b) 15 min to 90 days. (c) 1 hour to 1 year.
-   **Recommend (b).** Reminders already cover a month; a quarter covers a term or a warranty.
-
-5. **Repeating, or one-shot only?**
-   (a) One-shot only; offer a standing Task for repeats. (b) Bounded repeats, like reminders.
-   (c) Unbounded repeats.
-   **Recommend (a).** Standing Tasks already do repeating work well, with their own settings.
-
-6. **What happens when several are due, or the box is busy?**
-   (a) Start each as soon as its chat is free, as reminders do. (b) One at a time box-wide,
-   only with two free places, same-chat ones merged into one turn. (c) Batch every due one into
-   a single digest turn.
-   **Recommend (b).** It bounds load at the moment it matters and never takes the owner's seat.
-
-7. **Run in the original chat, or a fresh one?**
-   (a) The chat that set it, on a short brief. (b) A new chat linked back, like a Task run.
-   **Recommend (a).** The answer belongs with the thread, and the reminder brief keeps it cheap.
-
-8. **Quiet hours?**
-   (a) None; jmolt's night hold only. (b) Run on time, hold the ping until quiet hours end.
-   (c) Never schedule inside quiet hours.
-   **Recommend (b).** The box is idle at night; the owner only cares about not being buzzed.
-
-9. **The chat Settings toggle: what does it control, and its default?**
-   (a) One switch, visibility on Tasks only. (b) One switch, scheduling only. (c) Both: a
-   *Ask first · Yes · Never* choice for scheduling and a *Show on Tasks* switch, both
-   defaulting to allow and show.
-   **Recommend (c).** They are different worries; a hidden chat is still counted on Tasks.
-
-10. **Where is a future task stored?**
-    (a) `chat_reminders` with a `kind` column. (b) A new `chat_future_tasks` table. (c) The
-    `tasks` table as a `once` task with an origin chat.
-    **Recommend (a).** It reuses the claims, the firewall, the cascade and the runner;
-    `tasks` is owner-only and runs in a fresh chat.
-
-11. **Tasks page layout.**
-    (A) Upcoming above standing tasks, plus an Upcoming chip. (B) Two tabs. (C) One agenda by day.
-    **Recommend A.** He asked to see them under Tasks, and A shows them the moment it opens.
+1. **Who can schedule.** jerv freely in the owner's own turn; any other turn asks first. As
+   recommended.
+2. **Per chat.** 3 open. As recommended.
+3. **Box-wide.** 50 open, no daily cap. *Overrode* 20 open and 6 a day.
+4. **Horizon.** 15 minutes to 1 year ahead. *Overrode* 90 days.
+5. **Repeats.** Limited repeats. *Overrode* one-shot only. Built on the reminder series: at most
+   10 runs, 1 hour to 90 days apart, every run inside the year. A series counts as one of the
+   chat's 3 and one of the 50. Each run is one turn in the same queue. Starting one follows
+   ruling 1.
+6. **Several due, or the box busy.** One at a time box-wide, only with two free places,
+   same-chat ones merged into one turn. As recommended. With no daily cap, this queue and the 50
+   cap are the only bounds on turns (section 5).
+7. **Which chat.** The chat that booked it, on a short brief. As recommended.
+8. **Quiet hours.** No special handling: it runs and pings at the booked time. *Overrode* "run
+   on time, hold the ping".
+9. **The chat Settings toggle.** Both controls: *Ask first · Yes · Never* for scheduling and
+   *Show on the Tasks page*, defaulting to *Yes* and shown. As recommended.
+10. **Storage.** `chat_reminders` with a `kind` column. As recommended.
+11. **Tasks layout.** A: Upcoming above the standing tasks, plus an Upcoming chip. As
+    recommended.
 
 ## 11. Open questions
 
@@ -382,27 +390,32 @@ Backend (real Postgres via testcontainers, LLM faked):
   future task is invisible to a general and a finance context; a scoped principal cannot stamp
   an out-of-scope domain; a non-owner principal reads none from `GET /api/future-tasks`; the
   new `agent_sessions` columns cannot be read or written across principals.
-- **Booking limits**, each at the edge: 14 and 15 min lead, 90 days and a minute over, the
-  4th in a chat, the 21st box-wide, the 7th on one local day across a DST change, a repeat ask,
-  a proposal counting toward each cap, two concurrent bookings racing for the last place.
+- **Booking limits**, each at the edge: 14 and 15 min lead, 1 year and a minute over, the 4th
+  in a chat, the 51st box-wide, a proposal counting toward each cap, two concurrent bookings
+  racing for the last place.
+- **Repeats**: 1 and 2 runs, 10 and 11; a 59 and a 60 minute cadence, 90 days and a minute over;
+  a last run a minute past the year refused; a series counts once toward the chat's 3 and the
+  50; a repeating reminder and a repeating future task do not share `MAX_SERIES_PER_CHAT`; the
+  next run opens on claim and on miss, and skips slots already passed; cancelling the open run
+  ends the series; a non-owner turn's repeat is a proposal.
 - **Who schedules**: owner turn with policy *Yes* schedules; *Ask first* proposes; *Never*
   hides the tool; a reminder turn, plan step, Task run and relay turn each only propose.
 - **Lane**: never two at once; waits for a live or starting turn in its chat; waits for a Task
   run holding the chat; waits with fewer than two free places; same-chat coalescing within 30
   minutes and not at 31; oldest first.
-- **Late and failure**: missed past `late_until`; one retry on a setup failure and none after;
+- **Late and failure**: missed past `late_until`; a repeat's late window ends at its next run;
+  one retry on a setup failure and none after;
   failed after a model answer; proposal canceled at `fire_at`; archived chat still runs;
   deleted chat cascades.
-- **Quiet hours**: runs on time, ping held to the end of the window, grouped; outside the
-  window sent at once; missed notice held.
 - **The `reminder` tool**: a long prompt past a day is refused with a pointer to `future_task`.
 - Security paths (propose versus schedule, RLS) at 100% coverage.
 
 Frontend (Vitest):
 
 - Upcoming groups by chat, sorts by time, shows each state pill, cancels with a 44px target.
+- A repeating row shows the glyph, cadence and runs left; its ✕ and *Cancel series* end it.
 - The hidden-chat line counts and *Show* reveals.
-- The budget bar shows at 15 and names the first full day.
+- The budget bar shows at 40 and reads *N of 50 set*.
 - The detail sheet nudges, saves, and shows the server's refusal words.
 - The Settings section writes `future_tasks_policy` and `future_tasks_listed` through `setPolicy`.
 - The receipt and ask cards' actions call the right routes and fold to a receipt.

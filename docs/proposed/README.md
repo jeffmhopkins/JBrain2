@@ -90,12 +90,13 @@ given a roadmap slot in `../ROADMAP.md`, and promoted out of this folder.
   machinery, accurate accounting, strategy + safety). Motivated by jmolt's autonomous hour and
   jerv's long fan turns.
 
-- `FUTURE_TASKS_PLAN.md` — a chat books itself one piece of work for later (owner,
-  2026-12-22: "kind of like a reminder but in the future"). Stored as a `chat_reminders` row of
-  kind `task`, run once in the chat that set it, listed under a new *Upcoming* section on the
-  Tasks page, with a *Future tasks* section in the chat's Settings tab. A hard turn budget
-  (3 per chat, 20 box-wide, 6 a day, one at a time, never ahead of the owner) and 11 decisions
-  for the owner to rule on. Mocks in `../mocks/future-tasks/`.
+- `FUTURE_TASKS_PLAN.md` — a chat books itself work for later (owner, 2026-12-22: "kind of
+  like a reminder but in the future"). Stored as a `chat_reminders` row of kind `task`, run in
+  the chat that set it, once or as a short repeat (at most 10 runs), listed under a new
+  *Upcoming* section on the Tasks page, with a *Future tasks* section in the chat's Settings
+  tab. Limits: 3 per chat, 50 box-wide, 15 minutes to a year ahead, one at a time, never
+  ahead of the owner. All 11 decisions ruled by the owner on 2026-12-22; awaits build. Mocks in
+  `../mocks/future-tasks/`.
 
 _(`DITOO_PLAN.md` was superseded by `ROOM_ENDPOINT_PLAN.md` when the owner dropped the Ditoo
 for two Wi-Fi AMOLED endpoints, and now lives in `../archive/`.
