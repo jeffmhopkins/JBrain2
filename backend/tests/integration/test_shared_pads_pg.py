@@ -455,3 +455,17 @@ async def test_a_switch_and_a_link_at_the_same_moment_cant_both_land(
     results = await asyncio.gather(switch_on(), share(), return_exceptions=True)
     assert results[0] is None
     assert isinstance(results[1], DBAPIError) and "before sharing it" in str(results[1])
+
+
+async def test_history_names_the_chats_that_wrote_by_title(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    chat = await _chat(maker, owner)
+    async with scoped_session(maker, owner) as s:
+        await s.execute(
+            text("UPDATE app.agent_sessions SET title = 'Roof repair quotes' WHERE id = :id"),
+            {"id": chat},
+        )
+    async with scoped_session(maker, owner_pad_context(owner)) as s:
+        titles = await repo.writer_titles(s, [str(chat), OWNER, str(uuid.uuid4()), "task:x"])
+    assert titles == {str(chat): "Roof repair quotes"}

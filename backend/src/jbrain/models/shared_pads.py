@@ -674,3 +674,19 @@ class SharedPadRepo:
             {"pad": pad_id},
         )
         return [PadChat(r.id, r.title or "", r.mode, r.shared_pads_on) for r in rows]
+
+    async def writer_titles(self, db: AsyncSession, writers: list[str]) -> dict[str, str]:
+        """The chat titles behind version writers, so History names a chat and not its id. A
+        writer that is no chat (the owner, or a chat deleted since) is left out."""
+        ids: list[uuid.UUID] = []
+        for w in set(writers):
+            try:
+                ids.append(uuid.UUID(w))
+            except ValueError:
+                continue
+        if not ids:
+            return {}
+        rows = await db.execute(
+            text("SELECT id, title FROM app.agent_sessions WHERE id = ANY(:ids)"), {"ids": ids}
+        )
+        return {str(r.id): r.title or "Untitled chat" for r in rows}

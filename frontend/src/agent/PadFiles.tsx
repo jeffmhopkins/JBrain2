@@ -199,7 +199,7 @@ export function DeskSheet({
 }
 
 /** A listing with a line-number gutter, colored as `lang`. */
-function Listing({ code, lang }: { code: string; lang: FenceLang }): ReactNode {
+export function Listing({ code, lang }: { code: string; lang: FenceLang }): ReactNode {
   const body = useHighlighted(code, lang, true);
   const count = code === "" ? 0 : code.replace(/\n$/, "").split("\n").length;
   const numbers = useMemo(

@@ -47,6 +47,7 @@ import { CoderAskCard } from "../CoderAskCard";
 import { DeepestRunCard } from "../DeepResearchProgress";
 import { PastChatsAsk, PastChatsFound } from "../PastChats";
 import { ReportPlayer, type ReportReadAloud } from "../ReportPlayer";
+import { SharedPadReceipt } from "../SharedPads";
 import { type CiteTarget, Markdown } from "../markdown";
 import { SHARE_WITHHELD_VIEWS, ShareModeContext } from "../shareMode";
 import type { ToolActivity } from "../transcript";
@@ -4628,6 +4629,8 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   diff: DiffView,
   // The Coder agent's question for the owner; its tap sends through CoderAskContext.
   coder_ask: CoderAskCard,
+  // A shared pad change: the pad, its version, View and Undo (SharedPads.tsx).
+  shared_pad_receipt: SharedPadReceipt,
 };
 
 /** Views that render inside their tool's STEP rather than in the bubble.

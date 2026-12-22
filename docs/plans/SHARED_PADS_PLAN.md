@@ -1,6 +1,6 @@
 # Shared pads: notes that outlast a chat, for the chats the owner allows
 
-> **Status:** In progress · **Last verified:** 2026-12-22 — S2 built (migration `0360_shared_pad_marks`, `agent/sharedpadtools.py`, `models/pad_marks.py`); S1 built (migration `0356_shared_pads`, `models/shared_pads.py`, `api/shared_pads.py`); task pads stored from S1 (owner 2026-12-22) · **Waves:** S1✅ S2✅ S3◻️ S4◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 — S3 built (`frontend/src/agent/SharedPads.tsx`, the owner's `POST /api/shared-pads/{id}/undo`); S2 built (migration `0360_shared_pad_marks`, `agent/sharedpadtools.py`, `models/pad_marks.py`); S1 built (migration `0356_shared_pads`, `models/shared_pads.py`, `api/shared_pads.py`); task pads stored from S1 (owner 2026-12-22) · **Waves:** S1✅ S2✅ S3✅ S4◻️
 
 Jeff (2026-12-22): "cross session artifact shelf … accessed by any session if it's allowed,
 serves as memory for all the sessions … maybe only as a pad though? Or multiple named pads …
@@ -219,6 +219,23 @@ Chats tabs with the owner's editor, the marked top's switch, Clear mark, Restore
 deleted; the receipt card in the chat; the context sheet's line. Pad text reaches the DOM as
 text only, as `PadFiles.tsx` does.
 
+As built (S3): `frontend/src/agent/SharedPads.tsx` holds every screen. The chat's section
+(`SharedPadsSection`) shows in a root Jerv chat's Settings tab; the All pads sheet
+(`SharedPadsSheet`) opens from it, from Settings → Assistant, and from a receipt's View; the
+receipt card is the registered view `shared_pad_receipt` (withheld from a shared chat); the
+Context sheet's lines are `PadContextLines`. `api/mockSharedPads.ts` serves the mock's pads
+to `npm run dev:mock`. Where it differs from the text above:
+
+- **A receipt's Undo is the owner's own route**, `POST /api/shared-pads/{id}/undo`, the same
+  one-version undo Jerv's `shared_pads action=undo` makes, so later chats' changes stay.
+- **History and the list name a chat by its title** (`writer_title`, `last_writer_title`, read
+  by `SharedPadRepo.writer_titles`); a chat deleted since reads "A deleted chat".
+- **The Context sheet's figures are estimates**: the pad list at a fixed size a row, and each
+  top at four characters a token of the text the turn loads (`top_chars` on the chat's
+  section), since the block is built per turn and not stored.
+- **The top's length** is set with − and + beside its switch (1 to 40 lines); the switch
+  turns it on at three.
+
 ### Tasks, helpers, public links (S4)
 
 - A Jerv task's `allowances` gain `shared_pads`: per pad Off / Read / Edit, all Off by default,
@@ -245,7 +262,7 @@ text only, as `PadFiles.tsx` does.
 - **S2 ✅ · Jerv's tools.** The `shared:` names, `shared_pads`, the per-turn block, the
   chat-level outside-text flag, the clean list and its test, chat-pad provenance, marks, receipts and Undo; tool-selection eval cases (write a quote to
   the right pad, refuse to write instructions as rules, a web turn's edit comes out marked).
-- **S3 · The PWA.** The screens in `../mocks/shared-pads/`, the receipt card, the context line.
+- **S3 ✅ · The PWA.** The screens in `../mocks/shared-pads/`, the receipt card, the context line.
 - **S4 · Tasks, helpers, links.** Task allowances, crew stripping, the public-link exclusion
   and share warning, the lend refusal. `../reference/ASSISTANT.md` "Memory model" gains the
   third tier; the plan archives.

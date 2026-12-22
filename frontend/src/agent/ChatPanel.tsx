@@ -14,6 +14,7 @@ import { ChatShareSheet } from "./ChatShareSheet";
 import { ConversationModel } from "./ConversationModel";
 import { type PastChats, PastChatsContext, SearchableSwitch } from "./PastChats";
 import { ScopeSheet, agentById, scopeKind } from "./SessionsPanel";
+import { SharedPadsSection } from "./SharedPads";
 import { type AgentSession, type ChatRelay, RETENTION_DAYS, type RetentionAction } from "./types";
 import type { ChatPanelTab, FullBrain } from "./useFullBrain";
 
@@ -380,6 +381,10 @@ function ChatSettings({
             {searchError && <p className="pc-error">{searchError}</p>}
           </div>
         </>
+      )}
+
+      {chat.agent === "jerv" && !chat.parent_session_id && (
+        <SharedPadsSection sessionId={chat.id} publicLink={chat.shared ?? false} />
       )}
 
       {setPolicy && !chat.parent_session_id && (

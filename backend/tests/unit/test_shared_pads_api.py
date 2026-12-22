@@ -152,10 +152,19 @@ class FakeRepo:
             raise SharedPadNotFound("No such version.")
         return await self.write(db, pid, old, writer=writer, kind="restore")
 
+    async def undo(self, db: Any, pid: uuid.UUID, version: int, *, writer: str) -> int:
+        before = await self.body(db, pid, version - 1)
+        if before is None:
+            raise SharedPadNotFound(f"Version {version} or the one before it is no longer kept.")
+        return await self.write(db, pid, before, writer=writer, kind="undo")
+
+    async def writer_titles(self, db: Any, writers: list[str]) -> dict[str, str]:
+        return {str(CHAT): "Roof repair quotes"} if str(CHAT) in writers else {}
+
     async def history(self, db: Any, pid: uuid.UUID) -> list[PadVersion]:
         versions = self.pads.get(pid, {"versions": []})["versions"]
         return [
-            PadVersion(n, OWNER, kind, "", len(body), NOW)
+            PadVersion(n, str(CHAT) if kind == "edit" else OWNER, kind, "", len(body), NOW)
             for n, (kind, body) in reversed(list(enumerate(versions, 1)))
         ]
 
@@ -269,7 +278,16 @@ def test_a_chats_switch_and_its_pad_modes(
     start = client.get(f"/api/sessions/{CHAT}/shared-pads").json()
     assert start == {
         "on": False,
-        "pads": [{"id": pid, "name": "Gift ideas", "size": 0, "top_lines": 0, "mode": "off"}],
+        "pads": [
+            {
+                "id": pid,
+                "name": "Gift ideas",
+                "size": 0,
+                "top_lines": 0,
+                "mode": "off",
+                "top_chars": 0,
+            }
+        ],
     }
     assert client.put(f"/api/sessions/{CHAT}/shared-pads", json={"on": True}).json()["on"]
     other = uuid.uuid4()
@@ -323,3 +341,36 @@ def test_a_read_carries_its_marks_and_the_owner_clears_one(
     assert client.get(f"/api/shared-pads/{pid}").json()["marks"] == []
     nope = client.post("/api/shared-pads/nope/clear-mark", json={"line": 1, "base_version": 1})
     assert nope.status_code in (404, 422)
+
+
+def test_a_receipts_undo_takes_back_one_version_and_history_names_the_chat(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    pads: FakeRepo,
+) -> None:
+    login(client, repo)
+    pid = client.post("/api/shared-pads", json={"name": "House", "body": "a\n"}).json()["id"]
+    client.put(f"/api/shared-pads/{pid}", json={"body": "a\nb\n", "base_version": 1})
+    undone = client.post(f"/api/shared-pads/{pid}/undo", json={"version": 2})
+    assert undone.status_code == 200 and undone.json()["version"] == 3
+    assert client.get(f"/api/shared-pads/{pid}").json()["content"] == "a\n"
+    kept = client.get(f"/api/shared-pads/{pid}/versions").json()
+    assert [v["writer_title"] for v in kept] == ["", "Roof repair quotes", ""]
+    assert client.post(f"/api/shared-pads/{pid}/undo", json={"version": 9}).status_code == 404
+    assert client.post(f"/api/shared-pads/{pid}/undo", json={"version": 1}).status_code == 422
+
+
+def test_a_chats_section_counts_only_the_tops_it_loads(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    pads: FakeRepo,
+) -> None:
+    login(client, repo)
+    pid = client.post("/api/shared-pads", json={"name": "House", "body": "one\ntwo\n"}).json()["id"]
+    client.patch(f"/api/shared-pads/{pid}", json={"top_lines": 1})
+    off = client.get(f"/api/sessions/{CHAT}/shared-pads").json()["pads"][0]
+    assert off["top_chars"] == 0
+    client.put(f"/api/sessions/{CHAT}/shared-pads/{pid}", json={"mode": "read"})
+    assert client.get(f"/api/sessions/{CHAT}/shared-pads").json()["pads"][0]["top_chars"] == len(
+        "one"
+    )
