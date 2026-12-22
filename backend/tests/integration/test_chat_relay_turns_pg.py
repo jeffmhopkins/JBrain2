@@ -838,3 +838,128 @@ async def test_ask_back_needs_the_reading_turns_pass(
     assert out.view.data["options"] == ["16:9", "7"]
     assert out.view.data["chat"] == {"id": here, "title": "a"}
     assert await ask({"question": "again"}, ctx(granted)) == ASKED_ONE
+
+
+async def test_one_picture_asked_for_comes_back_as_a_link_to_use(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The owner's ask, 2026-12-22: "message that chat and tell it to send you one reference
+    image of the pigs". The other chat hands back a picture it already has with `link_back`; it
+    comes back as a read-only link whose key the asking chat's reply turn reads, to use as a
+    reference by its id."""
+
+    async def no_loop(_runner: object) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(main, "run_relay_loop", no_loop)
+    key = await service.rotate_owner_key(SqlAuthRepo(maker))
+    app = create_app(Settings(secure_cookies=False, database_url=database_url))
+
+    def model(*turns: LlmTurn) -> FakeLlmClient:
+        fake = FakeLlmClient(turns=list(turns), stream_chunks=[])
+        app.state.llm_router = LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")})
+        return fake
+
+    pigs = "3f2a9c1e-0b7d-4c55-8e21-6a0f9d4b7c10"
+    with TestClient(app) as client:
+        assert client.post("/api/auth/session", json={"owner_key": key}).status_code == 204
+        portal = client.portal
+        assert portal is not None
+        here, there = (
+            portal.call(_chat, maker, owner, "Searching past chats"),
+            portal.call(_chat, maker, owner, "Three pigs"),
+        )
+        picture = {"view": "generated_image", "data": {"image_id": pigs, "prompt": "Three pigs"}}
+        portal.call(
+            lambda: AgentTranscript(maker).record_answer(
+                owner,
+                session_id=there,
+                run_id=None,
+                assistant_text="The pigs.",
+                tools=[{"id": "g", "name": "generate_image", "ok": True, "view": picture}],
+            )
+        )
+        relays = ChatRelays(maker)
+        relay = portal.call(
+            relays.draft, owner, here, there, "Send one reference image of the pigs"
+        )
+        portal.call(lambda: relays.answer(owner, relay.id, "once"))
+        # The reading turn hands back the picture it has, then says so.
+        hand = ToolCall("l", "link_back", {"items": [f"img:{pigs}", "img:nope"]})
+        fake = model(
+            LlmTurn("", (hand,), "tool_use", LlmUsage(1, 1)),
+            LlmTurn("Sent you the pigs.", (), "end_turn", LlmUsage(1, 1)),
+        )
+        runner = RelayRunner(
+            relays=relays,
+            sessions=app.state.agent_sessions,
+            executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
+            runlog=app.state.agent_runlog,
+            transcript=app.state.agent_transcript,
+            live_turns=app.state.live_turns,
+            owner_principal_id=lambda: owner_principal_id(maker),
+        )
+        assert portal.call(runner.tick) == 1
+        portal.call(_settled, runner)
+        assert "link_back" in _offered(fake)
+        sent = "\n".join(getattr(m, "text", "") for m in _calls(fake)[0]["messages"])
+        assert "link_back" in sent
+        got = client.get(f"/api/chat-relays/{relay.id}").json()
+        assert got["state"] == "done"
+        [item] = got["items"]
+        assert (item["key"], item["direction"], item["mode"]) == (f"img:{pigs}", "back", "read")
+        # The asking chat's reply turn reads its key, to use as a reference picture by id.
+        fake = model(LlmTurn("It sent the pigs.", (), "end_turn", LlmUsage(1, 1)))
+        runner.executor = LoopTurnExecutor(app.state.llm_router, app.state.agent_registry)
+        assert portal.call(runner.tick) == 1
+        portal.call(_settled, runner)
+        brief = "\n".join(getattr(m, "text", "") for m in _calls(fake)[-1]["messages"])
+        assert f"key img:{pigs}" in brief and "linked back" in brief
+        [shelf] = client.get("/api/chat-relays/linked", params={"chat": here}).json()
+        assert (shelf["item"]["key"], shelf["live"]) == (f"img:{pigs}", True)
+
+
+async def test_link_back_holds_to_the_reading_turn_and_this_chats_own(
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+) -> None:
+    from jbrain.agent.chat_message_pass import AskBackPass
+    from jbrain.agent.chatrelaytools import NO_LINK_BACK
+
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    pic = {"view": "generated_image", "data": {"image_id": "11111111-2222-3333-4444-555555555555"}}
+    await AgentTranscript(maker).record_answer(
+        owner,
+        session_id=there,
+        run_id=None,
+        assistant_text="x",
+        tools=[{"id": "g", "name": "generate_image", "ok": True, "view": pic}],
+    )
+    handler = build_chat_message_handlers(maker)["link_back"]
+
+    async def call(granted: AskBackPass | None, depth: int = 0, **arguments: object) -> ToolOutput:
+        ctx = ToolContext(
+            session=read_context(owner.principal_id, ()),
+            scopes=(),
+            timezone="UTC",
+            agent_session_id=there,
+            ask_back=granted,
+            depth=depth,
+        )
+        out = await handler(arguments, ctx)
+        assert isinstance(out, ToolOutput)
+        return out
+
+    key = "img:11111111-2222-3333-4444-555555555555"
+    assert await call(None, items=[key]) == NO_LINK_BACK
+    granted = AskBackPass(str(uuid.uuid4()), str(uuid.uuid4()))
+    assert await call(granted, depth=1, items=[key]) == NO_LINK_BACK
+    assert (await call(granted, items=["img:nope"])).failed
+    out = await call(granted, items=[key, key])
+    assert not out.failed and [(i.key, i.mode) for i in granted.back] == [(key, "read")]
+    await call(granted, items=[key])
+    assert len(granted.back) == 1
+    assert here != there

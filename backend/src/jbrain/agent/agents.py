@@ -357,6 +357,8 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "ask_back",
         # A new version of a document another chat lent this one to edit, offered only then.
         "edit_linked",
+        # What this chat already has, handed back with the reply, on the turn reading a message.
+        "link_back",
     }
 )
 

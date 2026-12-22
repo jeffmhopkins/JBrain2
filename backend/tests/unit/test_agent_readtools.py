@@ -2085,6 +2085,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "cc1ac3e4af374e1f4f7945e66900ddef62740657bc2f215e43791d6649a4c010",
         ),
+        # What this chat already has, handed back with the reply to a message.
+        "link_back.tool": (
+            "link_back",
+            1,
+            "d7be056db848e9fd21def489033e6718146708dc18ba782a1e03f738f49bc43b",
+        ),
         # A new version of a document another chat lent this one to edit (X5b).
         "edit_linked.tool": (
             "edit_linked",

@@ -497,6 +497,13 @@ eligibility rule, public-link refusal, the hop rule, the voice of the delivered 
   while a document's newest version is another chat's, `relay_items.content` gives no words for it
   and `message_chat` leaves it out with a note, since lending it would be a second hop, until the
   holding chat writes it again itself.
+- **Handing back what it already has (built 2026-12-22, after the owner asked a chat to "send
+  you one reference image of the pigs"):** the plan's `reply_items=[key]` was never built, so
+  only what the reading turn made could come back. It is now the `link_back` tool, offered only
+  on a turn reading a message (with `ask_back`, at depth 0): it names keys off that chat's own
+  shelf, up to the item cap, and they go back Read only with the reply. Never an upload, an item
+  it was lent, or a document whose newest version is another chat's. An `img:` key that comes
+  back is used in the asking chat by its id, as a reference picture.
 - **Not built:** telling the editing chat when an edit was refused as it landed (it shows only on
   the holding chat's side, by never arriving), and Can edit for kinds that don't keep versions.
 

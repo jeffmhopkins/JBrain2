@@ -104,6 +104,8 @@ SENSITIVE_TOOLS: dict[str, str] = {
     "ask_back": OTHER_CHAT,
     # Its card names the chat whose document it wrote a version of.
     "edit_linked": OTHER_CHAT,
+    # Its card names the chat it handed things back to.
+    "link_back": OTHER_CHAT,
 }
 
 

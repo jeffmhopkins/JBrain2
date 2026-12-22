@@ -9,6 +9,7 @@ talk is the database's rule (`chat_relays`), and a refusal there is the answer h
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Mapping
 from typing import Any
 
@@ -18,10 +19,11 @@ from jbrain.agent import relay_items
 from jbrain.agent.chat_message_pass import (
     ASK_BACK,
     EDIT_LINKED,
+    LINK_BACK,
     MAX_SENDS_PER_TURN,
     MESSAGE_CHAT,
 )
-from jbrain.agent.chat_relays import MAX_WORDS, ChatRelays, ItemIn, Refused, Relay
+from jbrain.agent.chat_relays import MAX_ITEMS, MAX_WORDS, ChatRelays, ItemIn, Refused, Relay
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.doctools import MAX_DOCUMENT_CHARS
 from jbrain.agent.item_edits import MAX_NOTE, Editable, ItemEdits
@@ -73,6 +75,13 @@ ASKED_BACK = (
 
 
 EDIT_VIEW = "linked_document_edit"
+NO_LINK_BACK = (
+    "Not linked: only a turn reading a message from another chat hands things back to it."
+)
+LINKED_BACK = (
+    "These go back with your reply, each a read-only link that stays here: {names}. Say in your"
+    " reply what each is."
+)
 NOT_EDITABLE = (
     "Not written: no other chat lent this one a document by that title to edit. A document"
     " lent read only can't be changed from here: make your own with write_document, or tell"
@@ -265,7 +274,48 @@ def build_chat_message_handlers(maker: async_sessionmaker[AsyncSession]) -> dict
             result_brief=f"edited {link.title}",
         )
 
-    return {MESSAGE_CHAT: message_chat, ASK_BACK: ask_back, EDIT_LINKED: edit_linked}
+    async def link_back(arguments: Mapping[str, Any], ctx: ToolContext) -> str:
+        granted, here = ctx.ask_back, ctx.agent_session_id
+        if granted is None or here is None or ctx.depth != 0:
+            return ToolOutput(NO_LINK_BACK, failed=True)
+        owner = _owner(ctx)
+        asked = arguments.get("items")
+        on_shelf = await relay_items.shelf(maker, owner, here)
+        items, notes = relay_items.pick(asked, on_shelf)
+        uploads = {a.key for a in on_shelf if a.origin == "upload"}
+        kept: list[ItemIn] = []
+        for it in items:
+            if it.key in uploads:
+                notes.append(f"{it.title} is the owner's upload; only he can send it on.")
+            elif not it.key.startswith(("doc:", "report:")) and await relays.link_maker(
+                owner, here, it.key
+            ):
+                notes.append(f"{it.title} was lent to this chat by another one; it stays.")
+            elif it.key.startswith("doc:") and await relay_items.written_elsewhere(
+                maker, owner, here, it.key
+            ):
+                notes.append(f"{it.title}'s newest version was written by another chat; it stays.")
+            else:
+                kept.append(dataclasses.replace(it, mode="read"))
+        known = {i.key for i in granted.back}
+        for it in kept:
+            if it.key not in known and len(granted.back) < MAX_ITEMS:
+                granted.back.append(it)
+                known.add(it.key)
+        if not kept:
+            return ToolOutput(_said("Nothing to hand back.", notes), failed=True)
+        names = ", ".join(i.title or i.key for i in kept)
+        return ToolOutput(
+            _said(LINKED_BACK.format(names=names), notes),
+            result_brief=f"sent back {len(kept)}",
+        )
+
+    return {
+        MESSAGE_CHAT: message_chat,
+        ASK_BACK: ask_back,
+        EDIT_LINKED: edit_linked,
+        LINK_BACK: link_back,
+    }
 
 
 def _owner(ctx: ToolContext) -> SessionContext:

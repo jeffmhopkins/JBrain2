@@ -110,6 +110,7 @@ const STEP_LABELS: Record<string, string> = {
   message_chat: "Messaged another chat",
   ask_back: "Asked about another chat's message",
   edit_linked: "Edited another chat's document",
+  link_back: "Shared something back with another chat",
   news: "Checked the news",
   news_search: "Searched the news",
   news_feed: "Read a news feed",
@@ -609,6 +610,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   message_chat: ["message"],
   ask_back: ["question"],
   edit_linked: ["title"],
+  link_back: ["items"],
   news: ["query", "category"],
   news_search: ["query"],
   // A helper's crew talk: who it went to, then what was said.
