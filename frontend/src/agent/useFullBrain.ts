@@ -30,6 +30,7 @@ import type {
   LiveRun,
   RunAnnouncement,
   SessionCreate,
+  SessionPolicy,
   TranscriptTurn,
 } from "./types";
 import { STEP_VIEWS } from "./views/registry";
@@ -310,6 +311,8 @@ export interface FullBrainDeps {
   rescopeSession: (id: string, domainScopes: string[]) => Promise<void>;
   /** Optional: a view without it shows no switch. */
   setSessionSearchable?: (id: string, searchable: boolean) => Promise<void>;
+  /** Optional: a view without it shows no retention or Never choice. */
+  setSessionPolicy?: (id: string, policy: SessionPolicy) => Promise<void>;
   uploadChatAttachment: (sessionId: string, file: File) => Promise<ChatAttachment>;
   getChatCapabilities: () => Promise<{
     supports_vision: boolean;
@@ -335,6 +338,7 @@ const LIVE: FullBrainDeps = {
   unarchiveSession: api.unarchiveSession,
   rescopeSession: api.rescopeSession,
   setSessionSearchable: api.setSessionSearchable,
+  setSessionPolicy: api.setSessionPolicy,
   uploadChatAttachment: api.uploadChatAttachment,
   getChatCapabilities: api.getChatCapabilities,
 };
@@ -627,6 +631,8 @@ export interface FullBrain {
   rescope: (id: string, domainScopes: string[]) => void;
   /** Let later chats search this one, or bar it. */
   setSearchable: (id: string, searchable: boolean) => void;
+  /** Set a chat's retention or its Never for past-chat search; null when this view can't. */
+  setPolicy: ((id: string, policy: SessionPolicy) => void) | null;
 }
 
 /** Drive a conversation surface. `mode` is which tab is on screen (or null when
@@ -647,7 +653,7 @@ export function useFullBrain(
   const { sessionLiveRun, chatEvents } = deps;
   const { getTranscript } = deps;
   const { renameSession, deleteSession, archiveSession, unarchiveSession } = deps;
-  const { setSessionSearchable } = deps;
+  const { setSessionSearchable, setSessionPolicy } = deps;
   const { rescopeSession, uploadChatAttachment, getChatCapabilities } = deps;
   const enabled = mode !== null;
   const [sessions, setSessions] = useState<AgentSession[]>([]);
@@ -1950,6 +1956,59 @@ export function useFullBrain(
     }
   }
 
+  // As the switch: shown at once, put back if the server refuses. A Never also ends any
+  // Allow for the rest of the chat, as the server does in the same write.
+  async function setPolicy(id: string, policy: SessionPolicy): Promise<void> {
+    if (!setSessionPolicy) return;
+    const before =
+      sessionsRef.current.find((s) => s.id === id) ?? (active?.id === id ? active : null);
+    const apply = (s: AgentSession): AgentSession => {
+      if (s.id !== id) return s;
+      const next = { ...s, ...policy };
+      if ("retention_days" in policy || "retention_action" in policy) {
+        // Any change restarts the clock, and Forever forgets a Delete, as the server does.
+        const days =
+          "retention_days" in policy ? (policy.retention_days ?? null) : (s.retention_days ?? null);
+        next.retention_due_at = days
+          ? new Date(Date.now() + days * 86_400_000).toISOString()
+          : null;
+        if (days === null && !policy.retention_action) next.retention_action = "archive";
+      }
+      if (policy.past_chats_never === true) {
+        next.can_search_chats = false;
+        next.past_chats_allowed = false;
+      } else if (policy.past_chats_never === false) {
+        next.can_search_chats = s.could_search_chats ?? false;
+      }
+      return next;
+    };
+    setSessions((prev) => prev.map(apply));
+    setActive((cur) => (cur ? apply(cur) : cur));
+    try {
+      await setSessionPolicy(id, policy);
+    } catch {
+      // Put back only what this tap changed, so an overlapping tap's change stands.
+      if (before) {
+        const keys = [
+          ...Object.keys(policy),
+          "retention_action",
+          "retention_due_at",
+          "can_search_chats",
+          "past_chats_allowed",
+        ] as (keyof AgentSession)[];
+        const back = (s: AgentSession): AgentSession => {
+          if (s.id !== id) return s;
+          const next: Record<string, unknown> = { ...s };
+          for (const k of keys) next[k] = before[k];
+          return next as unknown as AgentSession;
+        };
+        setSessions((prev) => prev.map(back));
+        setActive((cur) => (cur ? back(cur) : cur));
+      }
+    }
+    reloadSessions();
+  }
+
   // The meter's source, in priority order:
   //   1. a live turn's usage (the freshest truth);
   //   2. an EMPTY chat → a near-empty bar from the known window, so the composer shows
@@ -2106,5 +2165,6 @@ export function useFullBrain(
     unarchive: (id) => void unarchive(id).catch(() => {}),
     rescope: (id, scopes) => void rescope(id, scopes).catch(() => {}),
     setSearchable: (id, on) => void setSearchable(id, on),
+    setPolicy: setSessionPolicy ? (id, policy) => void setPolicy(id, policy) : null,
   };
 }

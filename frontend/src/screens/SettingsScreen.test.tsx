@@ -424,6 +424,27 @@ describe("SettingsScreen auto-approve plans toggle", () => {
   });
 });
 
+describe("SettingsScreen keep new chats", () => {
+  it("reads forever from an older server and saves a default with its action", async () => {
+    const { puts } = stubSettingsFetch();
+    setup("Assistant");
+    const days = within(screen.getByLabelText("Keep new chats"));
+    await waitFor(() =>
+      expect(days.getByRole("button", { name: "Forever" })).toHaveAttribute("aria-pressed", "true"),
+    );
+    expect(screen.queryByLabelText("When a new chat runs out")).not.toBeInTheDocument();
+    fireEvent.click(days.getByRole("button", { name: "90 days" }));
+    await waitFor(() =>
+      expect(puts).toContainEqual({ chat_retention_days: 90, chat_retention_action: "archive" }),
+    );
+    const then = within(screen.getByLabelText("When a new chat runs out"));
+    fireEvent.click(then.getByRole("button", { name: "Delete it" }));
+    await waitFor(() =>
+      expect(puts).toContainEqual({ chat_retention_days: 90, chat_retention_action: "delete" }),
+    );
+  });
+});
+
 describe("SettingsScreen Tavily web-fetch panel", () => {
   it("saves+tests a key (never echoing it) and toggles the tier off", async () => {
     const { tavilyPuts } = stubSettingsFetch();
