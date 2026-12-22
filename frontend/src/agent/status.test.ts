@@ -332,6 +332,10 @@ describe("loadForChat", () => {
 
   it("hides another run's prefill", () => {
     expect(loadForChat(prefill("task:t1"), "s1")).toBeNull();
+    // A helper that began reading later holds the newest row; the chat keeps its own line.
+    const both = { ...prefill("chat:helper"), others: [prefill("task:t1"), prefill("chat:s1")] };
+    expect(loadForChat(both, "s1")).toEqual(prefill("chat:s1"));
+    expect(loadForChat(both, "elsewhere")).toBeNull();
     expect(loadForChat(prefill("chat:s2"), "s1")).toBeNull();
     expect(loadForChat(prefill(null), "s1")).toBeNull();
     expect(loadForChat(prefill("chat:s1"), undefined)).toBeNull();

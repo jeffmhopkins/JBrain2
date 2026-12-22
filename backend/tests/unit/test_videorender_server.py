@@ -68,9 +68,35 @@ elif cmd == "lint" and "HANG" in page:
 elif cmd == "lint":
     print(json.dumps({
         "ok": True, "errorCount": 0, "warningCount": 1,
-        "findings": [{"code": "w", "severity": "warning", "file": str(project / "index.html")}],
+        "findings": [{
+            "code": "w", "severity": "warning", "file": str(project / "index.html"), "line": 3,
+        }],
         "_meta": {"cwd": str(project)},
     }))
+elif cmd == "check" and "CHECKSTALL" in page:
+    time.sleep(60)
+elif cmd == "check" and "CHECKFAIL" in page:
+    print(json.dumps({"ok": False, "error": {"message": "Chrome did not start"}}))
+    sys.exit(1)
+elif cmd == "check":
+    Path(os.environ["VR_TEST_OUT"], "check-argv.json").write_text(json.dumps(sys.argv))
+    # check's own stop is an error too, but not the page's; its lint section has no lines.
+    runtime = [
+        {"code": "layout_w", "severity": "warning", "message": "noise"},
+        {"code": "check_budget_reached", "severity": "error", "message": "budget"},
+    ]
+    if "THROWS" in page:
+        runtime.append({
+            "code": "page_error", "severity": "error", "message": "SyntaxError: '#cd1.5'",
+            "sourceFile": str(project / "index.html"),
+        })
+    print("Checking...")
+    print(json.dumps({
+        "ok": False,
+        "lint": {"ok": True, "errorCount": 0, "findings": [{"code": "w", "severity": "warning"}]},
+        "runtime": {"ok": False, "findings": runtime},
+    }))
+    sys.exit(1)
 elif cmd == "snapshot":
     times = args[args.index("--at") + 1].split(",")
     shots = Path(args[args.index("-o") + 1])
@@ -588,6 +614,63 @@ def test_lint_answers_findings_without_sidecar_paths(client: TestClient) -> None
     assert report["ok"] is True
     assert "_meta" not in report
     assert report["findings"][0]["file"] == "index.html"
+
+
+def test_lint_keeps_lints_lines_and_leaves_checks_own_stops_out(
+    client: TestClient, tmp_path: Path
+) -> None:
+    report = client.post("/lint", content=_project()).json()
+    assert report["ok"] is True
+    assert [(f["code"], f["line"]) for f in report["findings"]] == [("w", 3)]
+    argv = json.loads((tmp_path / "check-argv.json").read_text())
+    assert argv[1] == "check" and "--json" in argv and "--no-cache" in argv
+
+
+def test_a_page_whose_script_throws_lints_with_an_error(client: TestClient) -> None:
+    report = client.post("/lint", content=_project("THROWS")).json()
+    assert report["ok"] is False
+    assert report["errorCount"] == 1
+    thrown = report["findings"][-1]
+    assert thrown["code"] == "page_error"
+    assert thrown["sourceFile"] == "index.html"
+
+
+@pytest.mark.parametrize(
+    ("lint_out", "check_out"),
+    [
+        ("not json", "{}"),
+        ('{"findings": []}', "not json"),
+        ('{"findings": null}', "{}"),
+        ("[]", "{}"),
+    ],
+)
+def test_a_report_that_is_not_the_clis_json_is_refused(
+    server: types.ModuleType, lint_out: str, check_out: str
+) -> None:
+    with pytest.raises(ValueError):
+        server.lint_report(lint_out, check_out)
+
+
+def test_a_check_that_hangs_times_out_and_frees_its_slot(
+    client: TestClient, server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server, "LINT_TIMEOUT_S", 0.5)
+    assert client.post("/lint", content=_project("CHECKSTALL")).status_code == 504
+    assert server._one_shots == 0
+    assert client.post("/lint", content=_project()).status_code == 200
+
+
+def test_a_check_that_fails_whole_leaves_lints_report(client: TestClient) -> None:
+    report = client.post("/lint", content=_project("CHECKFAIL")).json()
+    assert report["ok"] is True
+    assert [f["code"] for f in report["findings"]] == ["w"]
+
+
+def test_a_check_without_a_runtime_section_adds_nothing(server: types.ModuleType) -> None:
+    report = server.lint_report(
+        '{"ok": true, "errorCount": 0, "findings": []}', '{"runtime": null}'
+    )
+    assert report["ok"] is True and report["findings"] == []
 
 
 def test_snapshots_return_one_still_per_time(client: TestClient, server: types.ModuleType) -> None:

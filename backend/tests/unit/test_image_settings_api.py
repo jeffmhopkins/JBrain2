@@ -248,6 +248,12 @@ class _FakeRender:
     async def interrupt(self) -> None:
         self.interrupted = getattr(self, "interrupted", 0) + 1
 
+    def restart_held_in_background(self) -> None:
+        self.restart_checks = getattr(self, "restart_checks", 0) + 1
+
+    def busy(self) -> bool:
+        return getattr(self, "restarting", False)
+
     async def apply_keep_warm(self) -> None:
         self.applied += 1
 
@@ -579,6 +585,7 @@ def test_stop_and_free_go_through_the_render_core(client: tuple[TestClient, Fast
 
     assert test_client.post("/api/settings/image/free").status_code == 200
     assert render.settings_freed == 1 and gw.freed is True and render.cold == 1
+    assert render.restart_checks == 1, "what ComfyUI kept is given back too"
 
 
 def test_a_stop_that_hangs_answers_within_its_wait(
@@ -673,3 +680,18 @@ def test_switching_needs_the_owner() -> None:
         app.state.auth_repo = FakeAuthRepo()
         resp = anon.put("/api/settings/image/models/yue2-3b/switch", json={"on": False})
         assert resp.status_code == 401
+
+
+def test_a_free_that_meets_comfyui_mid_restart_is_not_a_failure(
+    client: tuple[TestClient, FastAPI],
+) -> None:
+    """The render core restarting ComfyUI to free what it kept is the free the owner asked for:
+    ComfyUI unreachable meanwhile must not read as a 502."""
+    test_client, app = client
+    render = _FakeRender()
+    render.restarting = True  # type: ignore[attr-defined]
+    _enable(app, _FakeGateway(GatewayStatus(reachable=True), fail_free=True))
+    app.state.image_render = render
+    assert test_client.post("/api/settings/image/free").status_code == 200
+    render.restarting = False  # type: ignore[attr-defined]
+    assert test_client.post("/api/settings/image/free").status_code == 502

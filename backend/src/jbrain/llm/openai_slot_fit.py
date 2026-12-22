@@ -64,6 +64,9 @@ def _shape_for_gufo(payload: dict[str, Any]) -> None:
     # client; a client cannot ask otherwise.
     payload["cache_persist"] = False
     payload.pop("cache_sacrificial", None)
+    # Progress carries how much of the prompt was already cached, which tells a client whether
+    # a guessed prefix is one the box has read (GUFO_ENGINE_PLAN G3).
+    payload.pop("return_progress", None)
     gufo_cache.owner_request(str(payload.get("model", "")))
 
 

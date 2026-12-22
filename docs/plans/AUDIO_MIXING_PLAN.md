@@ -146,7 +146,7 @@ post-render step, so it doesn't touch the page check that PR 2518 is changing (o
   `loudest_lufs` and its time, `ok`, `notes`). `video_status` carries it as `audio`; the card
   shows the loudness and a "Sound: …" line when it isn't ok. A failed reading costs the card
   that line, never the video.
-- Jerv's `check_video` (v21) and `video_status` (v2) say the mix is automatic, `data-volume` is
+- Jerv's `check_video` (v22) and `video_status` (v2) say the mix is automatic, `data-volume` is
   a trim, a page's own lane replaces riding, and what to do when `audio` isn't ok.
 
 On a synthetic 40 s test (a pink-noise bed with a 10 LU louder chorus, two narration lines),

@@ -8,15 +8,15 @@ the render ends, for a silent video, or when the reading failed.
 A render-outcome column, so it joins the column-level UPDATE grant 0309 gave the outcome. The
 table's owner-only policy is row-level and covers it unchanged.
 
-Revision ID: 0337
-Revises: 0336
+Revision ID: 0339
+Revises: 0338
 Create Date: 2026-12-21
 """
 
 from alembic import op
 
-revision = "0337"
-down_revision = "0336"
+revision = "0339"
+down_revision = "0338"
 branch_labels = None
 depends_on = None
 

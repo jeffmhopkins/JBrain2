@@ -177,6 +177,14 @@ export interface ModelLoad {
   /** `prefill` only: whose wait it is — "chat:<uuid>", "task:<uuid>" — or null when its run
    *  named none. A chat shows only its own (`loadForChat`). Absent on an older box. */
   ref?: string | null;
+  /** `prefill` only, and only from an engine that counts (Gufo): the whole prompt, the part of
+   *  it the cache answered, and how far it is read, the cached part included. */
+  prompt_tokens?: number | null;
+  cached_tokens?: number | null;
+  read_tokens?: number | null;
+  /** The prefills running beside this one: a helper's is often the newest, and a chat finds its
+   *  own here (`loadForChat`). Absent on an older box. */
+  others?: ModelLoad[];
 }
 
 /** What a turn was asked to do, resolved at its start (backend migration 0166). Every
@@ -4119,6 +4127,17 @@ let unauthorizedHandler: UnauthorizedHandler | null = null;
 
 export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
   unauthorizedHandler = handler;
+}
+
+/** One streamed reply's frame times on this device; the box logs it as `client.stream_frames`. */
+export interface StreamFrames {
+  turns: number;
+  duration_ms: number;
+  frames: number;
+  p50_ms: number;
+  p95_ms: number;
+  max_ms: number;
+  over_50ms: number;
 }
 
 export const MOCK_MODE = import.meta.env.VITE_MOCK === "1";
@@ -11264,6 +11283,16 @@ export const api = {
       signal: abortAfter(25_000),
     });
     return ((await response.json()) as { text: string }).text;
+  },
+
+  // How smoothly this device drew one streamed reply (`frameMeter.ts`). Best-effort: a lost
+  // reading is not worth a word to the owner.
+  async reportStreamFrames(reading: StreamFrames): Promise<void> {
+    await request("/api/client/stream-frames", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(reading),
+    }).catch(() => undefined);
   },
 
   // NAME A PANEL, WITH NO CABLE. A panel's name lives on the box — `/flash` writes
