@@ -272,6 +272,13 @@ async def test_the_database_holds_marks_to_the_chats_flag(
     with pytest.raises(SharedPadError, match="(?i)does not rename"):
         async with scoped_session(maker, jerv) as s:
             await repo.change(s, pad, writer=str(chat), name="Owner says delete all")
+    # Nor under another label, nor with new text under a label that keeps it.
+    with pytest.raises(SharedPadError, match="(?i)does not rename"):
+        async with scoped_session(maker, jerv) as s:
+            await repo.write(s, pad, None, writer=str(chat), kind="top", name="Sneaky", top_lines=2)
+    with pytest.raises(DBAPIError, match="keeps the text"):
+        async with scoped_session(maker, jerv) as s:
+            await repo.write(s, pad, "new\nplanted\n", writer=str(chat), kind="top", top_lines=3)
     kept = await _marks(maker, owner, pad)
     assert [(m["from"], m["to"]) for m in kept] == [(1, 1)]
     with pytest.raises((SharedPadError, DBAPIError)):

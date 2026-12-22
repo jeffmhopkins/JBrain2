@@ -155,6 +155,13 @@ def upgrade() -> None:
                 RAISE EXCEPTION 'marks are set by the box'
                     USING ERRCODE = 'insufficient_privilege';
             END IF;
+            -- Those kinds name a change that leaves the text alone; the label alone can't let
+            -- new lines past the rule below.
+            IF NEW.kind IN ('rename', 'top', 'delete', 'undelete')
+               AND NEW.body IS DISTINCT FROM prev.body THEN
+                RAISE EXCEPTION 'a % keeps the text', NEW.kind
+                    USING ERRCODE = 'check_violation';
+            END IF;
             SELECT s.outside_text_at IS NOT NULL INTO outside FROM app.agent_sessions s
              WHERE s.id::text = NEW.writer;
             -- A name shows unfenced in the brief of every chat the pad is shared with.
@@ -190,9 +197,37 @@ def upgrade() -> None:
         """
     )
     op.execute(_create(marked=True))
+    # The name itself, whatever kind the version says: it shows unfenced in every sharing
+    # chat's brief, so a chat that read outside text never sets one.
+    op.execute(
+        """
+        CREATE FUNCTION app.shared_pad_name_check() RETURNS trigger
+        LANGUAGE plpgsql SECURITY DEFINER
+        SET search_path = pg_catalog
+        AS $$
+        BEGIN
+            IF NEW.name IS DISTINCT FROM OLD.name
+               AND current_setting('app.agent_role', true) IS DISTINCT FROM 'owner'
+               AND coalesce((SELECT s.outside_text_at IS NOT NULL FROM app.agent_sessions s
+                              WHERE s.id::text = current_setting('app.agent_session_id', true)),
+                            true) THEN
+                RAISE EXCEPTION 'a chat that read outside text does not rename a pad'
+                    USING ERRCODE = 'insufficient_privilege';
+            END IF;
+            RETURN NEW;
+        END
+        $$
+        """
+    )
+    op.execute(
+        "CREATE TRIGGER shared_pad_name_check BEFORE UPDATE OF name ON app.shared_pads"
+        " FOR EACH ROW EXECUTE FUNCTION app.shared_pad_name_check()"
+    )
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER shared_pad_name_check ON app.shared_pads")
+    op.execute("DROP FUNCTION app.shared_pad_name_check()")
     op.execute(_create(marked=False))
     op.execute("UPDATE app.shared_pad_versions SET kind = 'restore' WHERE kind = 'undo'")
     op.execute("ALTER TABLE app.shared_pad_versions DROP CONSTRAINT shared_pad_versions_kind_check")

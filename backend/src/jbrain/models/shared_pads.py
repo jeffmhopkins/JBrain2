@@ -87,8 +87,8 @@ def check_name(name: str) -> str:
     return name
 
 
-def check_body(body: str) -> None:
-    if (n := pad_marks.fence_line(body)) is not None:
+def check_body(body: str, *, fences: bool = True) -> None:
+    if fences and (n := pad_marks.fence_line(body)) is not None:
         # Only the box draws a fence, around a source block, when a pad is read.
         raise SharedPadError(f"Line {n} starts with ':::', which only the box writes.")
     size = len(body.encode())
@@ -300,6 +300,7 @@ class SharedPadRepo:
         """A new pad. The owner's routes insert it; a Jerv chat (`writer` its id) goes through
         `app.shared_pad_create`, which also gives that chat Edit on it and nothing else."""
         name = check_name(name)
+        body = pad_marks.one_line_breaks(body)
         check_body(body)
         try:
             async with db.begin_nested():
@@ -363,8 +364,9 @@ class SharedPadRepo:
         ).first()
         if now is None:
             raise SharedPadNotFound("No such pad.")
-        text_now: str = now.body if body is None else body
-        check_body(text_now)
+        # Stored text never holds a break but a newline, whoever writes it (pad_marks).
+        text_now: str = now.body if body is None else pad_marks.one_line_breaks(body)
+        check_body(text_now, fences=body is not None)
         if expect is not None and now.version != expect:
             raise SharedPadError(
                 f"The pad changed since version {expect}; it is at version {now.version}."

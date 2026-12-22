@@ -106,6 +106,15 @@ async def test_another_chat_writes_a_new_version_that_lands_where_the_document_l
     assert await edits.place(owner, waiting)
     assert not await edits.place(owner, waiting)
     assert await edits.waiting(owner) == []
+    # Another chat's words landed here, so its shared-pad writes are marked from now on.
+    async with scoped_session(maker, owner) as s:
+        flagged = (
+            await s.execute(
+                text("SELECT outside_text_at IS NOT NULL FROM app.agent_sessions WHERE id = :i"),
+                {"i": uuid.UUID(here)},
+            )
+        ).scalar()
+    assert flagged
     turns = await AgentTranscript(maker).load(owner, here)
     newest = turns[-1]
     assert newest.content == EDIT_PLACED

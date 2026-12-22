@@ -6070,3 +6070,14 @@ def test_session_live_run_carries_a_plan_steps_place(
         "step": 5,
         "of": 9,
     }
+
+
+def test_a_turn_starts_with_outside_text_when_it_carries_a_file_or_an_analysis() -> None:
+    import jbrain.api.agent as agent_mod
+
+    ask = agent_mod.ChatRequest
+    plain = ask(session_id="s", message="hi")
+    assert not agent_mod._starts_outside(plain, [])
+    assert agent_mod._starts_outside(plain, [object()])
+    assert agent_mod._starts_outside(ask(session_id="s", message="hi", attachment_ids=["a"]), [])
+    assert agent_mod._starts_outside(ask(session_id="s", message="x", deferred_outcome=True), [])

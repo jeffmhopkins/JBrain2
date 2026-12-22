@@ -274,7 +274,7 @@ class SharedPadTools:
                 now = await self._repo.text(db, pad.id)
                 assert now is not None
                 try:
-                    changed = pad_marks.one_line_breaks(apply_edits(now.body, edits, what="pad"))
+                    changed = apply_edits(now.body, _one_line(edits), what="pad")
                 except EditError as exc:
                     by = _who(pad.last_writer, grant.chat)
                     last = f"its last change was {pad.last_kind} by {by}"
@@ -282,7 +282,7 @@ class SharedPadTools:
                         f"{exc} Shared pad {pad.name} is at version {pad.version};"
                         f" {last} {_when(pad.updated_at, ctx.timezone)}. Read it again."
                     )
-                if (bad := _fence_refusal(changed)) is not None:
+                if (bad := _fence_refusal(changed, now.body)) is not None:
                     return bad
                 if changed == now.body:
                     return f"Shared pad {pad.name} is unchanged: each replace equals its find."
@@ -349,7 +349,7 @@ class SharedPadTools:
                     )
                 else:
                     body = content
-                if (bad := _fence_refusal(body)) is not None:
+                if (bad := _fence_refusal(body, now.body)) is not None:
                     return bad
                 version = await self._repo.write(
                     db,
@@ -501,7 +501,7 @@ class SharedPadTools:
             )
         now = await self._repo.text(db, pad.id)
         assert now is not None
-        if (bad := _fence_refusal(content)) is not None:
+        if (bad := _fence_refusal(content, now.body)) is not None:
             return bad
         version = await self._repo.write(
             db,
@@ -561,11 +561,24 @@ def _refused(exc: SharedPadError, grant: SharedPadPass) -> str:
     return str(exc)
 
 
-def _fence_refusal(body: str) -> str | None:
-    """A line that would read as a fence, which only the box draws: one already in the pad is
-    refused too, since keeping it is how a copy would carry it on."""
+def _one_line(edits: object) -> object:
+    """Each replace with its breaks but newlines made spaces, as the pad stores them."""
+    if not isinstance(edits, list):
+        return edits
+    return [
+        {**e, "replace": pad_marks.one_line_breaks(e["replace"])}
+        if isinstance(e, dict) and isinstance(e.get("replace"), str)
+        else e
+        for e in edits
+    ]
+
+
+def _fence_refusal(body: str, before: str = "") -> str | None:
+    """A new line that would read as a fence, which only the box draws. No writer can add one
+    since S2, so a line already there is the owner's from before, and is left to him."""
+    old = set(pad_marks.lines(before))
     for n, line in enumerate(pad_marks.lines(body), start=1):
-        if line.lstrip().startswith(pad_marks.FENCE):
+        if line.lstrip().startswith(pad_marks.FENCE) and line not in old:
             return (
                 f"Line {n} starts with ':::', which only the box writes, to fence lines gathered"
                 " from outside; nothing was changed. Leave the fences out (the box keeps its"

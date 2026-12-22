@@ -198,12 +198,15 @@ above:
   clean chat's line appended after a source block stays plain.
 - **Undo** is its own kind, `undo`, and like a restore it may add only lines some kept version
   held.
-- **A chat that read outside text can't rename a pad** (the database refuses it too): a name
+- **A chat that read outside text can't rename a pad** (the database refuses any change of
+  the name from such a chat, whatever the version's kind, and a version kind that keeps the
+  text must keep it): a name
   shows unfenced in every sharing chat's brief. It may still make one, which the owner sees
   before granting it anywhere.
 - **One line is one line.** Every line break but a newline in what Jerv writes becomes a space,
   and reads show them so, since a reader could take a `\u2028` for a line of its own and see a
-  fence the box never drew. No writer, the owner included, may put in a line starting `:::`.
+  fence the box never drew; the repo stores every writer's text so. No writer, the owner
+  included, may add a line starting `:::`.
 - **Tool-selection eval cases are not written:** `backend/evals/` has no Jerv tool-selection
   corpus to add them to. The cases the plan names are pinned deterministically instead
   (`tests/integration/test_shared_pad_tools_pg.py`, `tests/unit/test_pad_marks.py`).

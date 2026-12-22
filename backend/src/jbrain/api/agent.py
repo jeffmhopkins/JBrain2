@@ -856,12 +856,13 @@ async def _shared_pad_pass(
         async with scoped_session(maker, owner_ctx) as db:
             await record_outside(db, chat)
 
-    granted = SharedPadPass(chat, outside=outside, persist=persist)
-    # A file the owner attached, or a finished analysis this turn answers from, is outside text
-    # the turn starts with, before any tool runs.
-    if body.attachment_ids or body.deferred_outcome:
-        await granted.mark()
-    return granted
+    return SharedPadPass(chat, outside=outside, persist=persist)
+
+
+def _starts_outside(body: ChatRequest, shelved: Sequence[object]) -> bool:
+    """Whether the turn starts with outside text, before any tool runs: a file the owner
+    attached now or earlier (the shelf names those), or a finished analysis it answers from."""
+    return bool(body.attachment_ids or body.deferred_outcome or shelved)
 
 
 async def _shared_pad_blocks(
@@ -1811,8 +1812,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             shelved = await get_turn_attachments(request).pending_shelf(attachment_ctx, session.id)
         except Exception:  # noqa: BLE001
             log.warning("agent.shelf_read_failed", session_id=session.id)
-    if shelved and shared_pads is not None:
-        # The shelf names files the owner attached earlier: outside text, as attachments are.
+    if shared_pads is not None and _starts_outside(body, shelved):
         await shared_pads.mark()
     shelf_text = shelf_note(shelved)
     if shelf_text:
