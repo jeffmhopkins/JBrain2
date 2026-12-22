@@ -443,6 +443,9 @@ async def motion_hook(camera_id: str, request: Request) -> dict[str, str]:
     """The camera's own motion alarm. One answer for every refusal, so the route says
     nothing about which cameras exist."""
     refused = HTTPException(401, "not accepted")
+    presented = _presented(request)
+    if not presented:
+        raise refused  # Refused before any read: no token, nothing to look up.
     pipeline = cast(MotionPipeline | None, getattr(request.app.state, "motion_pipeline", None))
     settings = cast(
         MotionSettingsStore | None, getattr(request.app.state, "camera_motion_settings", None)
@@ -453,7 +456,7 @@ async def motion_hook(camera_id: str, request: Request) -> dict[str, str]:
     camera = await pipeline.camera(ctx, camera_id)
     if camera is None or client_ip(request) != camera.host:
         raise refused
-    if not token_matches(_presented(request), await settings.webhook_hash(ctx, camera.id)):
+    if not token_matches(presented, await settings.webhook_hash(ctx, camera.id)):
         raise refused
     frame = await _still_in(request)
     result = await pipeline.trigger(ctx, camera, source="webhook", frame=frame)
