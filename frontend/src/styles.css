@@ -16453,6 +16453,7 @@ button.small {
   mask-image: linear-gradient(to bottom, #000 70%, transparent);
 }
 .fb-shell .tv-doc-more {
+  position: relative;
   margin-top: calc(4px * var(--font-scale));
   padding: 0;
   border: 0;
@@ -16461,6 +16462,12 @@ button.small {
   font: inherit;
   font-size: calc(12px * var(--font-scale));
   cursor: pointer;
+}
+/* a thumb-sized hit area that paints nothing (DESIGN.md: the 44px floor is on the hit area) */
+.fb-shell .tv-doc-more::after {
+  content: "";
+  position: absolute;
+  inset: -13px -8px;
 }
 .fb-shell .tv-dr-roster {
   margin-top: calc(8px * var(--font-scale));
