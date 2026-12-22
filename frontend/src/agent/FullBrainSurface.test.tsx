@@ -4215,6 +4215,26 @@ describe("FullBrainSurface", () => {
     expect(document.querySelector(".panel.right.open")).not.toBeInTheDocument();
   });
 
+  it("says how many kept artifacts go to Kept as Delete arms", async () => {
+    vi.spyOn(api, "listArtifactLabels").mockResolvedValue([
+      { key: "img:a", name: "", note: "", role: "final", source_for: "", kept: true },
+      { key: "img:b", name: "", note: "", role: "final", source_for: "" },
+      { key: "narr:c", name: "", note: "", role: "", source_for: "", kept: true },
+    ]);
+    const listSessions = vi.fn(async () => [session({ id: "s1", title: "Old plan" })]);
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [{ role: "assistant", content: "Done.", tools: [] }],
+    );
+    render(<Harness d={deps({ listSessions, getTranscript })} />);
+    await screen.findByText("Done.");
+    fireEvent.click(screen.getByText("open-artifacts"));
+    const panel = document.querySelector(".panel.right") as HTMLElement;
+    fireEvent.click(within(panel).getByRole("tab", { name: "Settings" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete chat" }));
+    expect(await within(panel).findByText("1 kept artifact moves to Kept.")).toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+
   it("archives from Settings and closes, and Unarchive reads back at once", async () => {
     const archiveSession = vi.fn(async () => {});
     const unarchiveSession = vi.fn(async () => {});

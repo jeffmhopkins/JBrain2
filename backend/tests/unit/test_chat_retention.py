@@ -23,6 +23,11 @@ class FakeRepo:
         self.passes = 0
         # Kept by the owner between the read and the act.
         self.kept: set[str] = set()
+        # Deleted by hand between the read and the act.
+        self.gone: set[str] = set()
+
+    async def get(self, ctx: SessionContext, sid: str) -> object | None:
+        return None if sid in self.gone or sid in self.deleted else object()
 
     async def lapsed(self, ctx: SessionContext) -> list[tuple[str, str]]:
         self.passes += 1
@@ -34,6 +39,8 @@ class FakeRepo:
         if sid == self.broken:
             raise RuntimeError("boom")
         if sid in self.kept:
+            return None
+        if sid in self.gone:
             return None
         action = dict(self._lapsed)[sid]
         (self.deleted if action == "delete" else self.archived).append(sid)
@@ -68,3 +75,28 @@ async def test_the_loop_outlives_a_failed_pass(monkeypatch: pytest.MonkeyPatch) 
     with pytest.raises(asyncio.CancelledError):
         await chat_retention_loop(repo, CTX)  # type: ignore[arg-type]
     assert repo.passes == 2
+
+
+class FakeKept:
+    def __init__(self) -> None:
+        self.shelf: dict[str, str] = {}
+
+    async def save_from_chat(self, ctx: SessionContext, sid: str) -> list[str]:
+        self.shelf[f"k-{sid}"] = sid
+        return [f"k-{sid}"]
+
+    async def remove(self, ctx: SessionContext, ids: list[str]) -> None:
+        for i in ids:
+            self.shelf.pop(i, None)
+
+
+async def test_kept_copies_leave_with_a_chat_that_stays_and_stay_with_one_that_went() -> None:
+    repo = FakeRepo([("kept", "delete"), ("gone", "delete"), ("broke", "delete"), ("ok", "delete")])
+    repo.kept.add("kept")
+    repo.gone.add("gone")
+    repo.broken = "broke"
+    shelf = FakeKept()
+    await sweep_chat_retention(repo, CTX, None, shelf)  # type: ignore[arg-type]
+    # The chat kept meanwhile and the failed delete both stayed: no strays. The one deleted by
+    # hand meanwhile is gone, and its copy is all that's left of it.
+    assert set(shelf.shelf.values()) == {"gone", "ok"}

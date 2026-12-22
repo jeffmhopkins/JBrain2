@@ -394,6 +394,8 @@ def client(
         app.state.agent_transcript = transcript
         app.state.turn_attachments = chat_attachments
         app.state.blob_store = chat_blobs
+        # No Kept shelf unless a test brings one (test_kept_api): Delete skips the save.
+        app.state.kept_artifacts = None
         app.state.agent_registry = ToolRegistry([])  # no tools: the model answers directly
         app.state.settings_store = FakeSettingsStore()  # /chat reads owner_timezone
         app.state.llm_router = stream_router(
