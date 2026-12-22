@@ -48,7 +48,7 @@ CLIP_TAIL_S = 10
 CLIP_UPLOAD_TIMEOUT_S = 180.0
 #: A YouTube video plays in the TV's own app, so the box can't know how long it runs; this is
 #: only when the box quits it if our video is still on (deploy/cast/gate.py MAX_YOUTUBE_S,
-#: migration 0340). A launch's coverage runs for hours.
+#: migration 0341). A launch's coverage runs for hours.
 YOUTUBE_SECONDS_MAX = 12 * 3600
 #: The sidecar launches the TV's YouTube app and hands it the video over YouTube's lounge API
 #: before it answers, and an off TV first has to wake.

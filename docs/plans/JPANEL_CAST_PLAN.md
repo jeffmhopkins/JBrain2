@@ -175,7 +175,7 @@ re-encoded into a clip. Picked: open the TV's own YouTube app on the video. Ship
   busy), and one that is no longer ours is left alone for good. A launch that fails on an idle
   TV closes the app it opened. `seconds` is only the ceiling on when the box quits it, 12 hours
   by default (`gate.MAX_YOUTUBE_S`, `cast.service.YOUTUBE_SECONDS_MAX`;
-  migration 0340 widens the record's bound).
+  migration 0341 widens the record's bound).
 - **The card.** Its still is YouTube's thumbnail with the video's title and channel, from the
   chat link cards' fetcher (`web.youtube_card`, oEmbed and the thumbnail CDN only). A video
   oEmbed won't describe still casts, under a plain title. The card reads *Play YouTube on X*

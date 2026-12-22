@@ -1,6 +1,7 @@
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from typing import TYPE_CHECKING
 
@@ -121,6 +122,18 @@ def _reset_gufo_owner_clock() -> "Iterator[None]":
     gufo_cache._owner_at.clear()  # noqa: SLF001
     yield
     gufo_cache._owner_at.clear()  # noqa: SLF001
+
+
+@pytest.fixture(autouse=True)
+def _fresh_regen_lock() -> None:
+    """The gateway re-stamp lock is process-global, and an app torn down while waiting on it
+    leaves its waiter behind: the next test to take it, on another event loop, then failed with
+    "bound to a different event loop". Only once the module is loaded, so the suites that never
+    touch the api don't pay for importing it."""
+    import asyncio
+
+    if (llm_settings := sys.modules.get("jbrain.api.llm_settings")) is not None:
+        llm_settings._REGEN_LOCK = asyncio.Lock()  # type: ignore[attr-defined]  # noqa: SLF001
 
 
 @pytest.fixture(autouse=True)

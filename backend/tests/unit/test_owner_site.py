@@ -157,6 +157,9 @@ class _PortTaken(Exception):
 
 
 class _Stack:
+    # How long Caddy gets to open its ports and issue its certificate.
+    start_s = 20.0
+
     def __init__(self, root: Path, site_dir: Path, files: FsOwnerKeyFiles) -> None:
         self.files = files
         self._root = root
@@ -244,7 +247,7 @@ class _Stack:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
         )
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + self.start_s
         for port in self.ports.values():
             while True:
                 try:
@@ -252,8 +255,12 @@ class _Stack:
                     break
                 except OSError:
                     if self.proc.poll() is not None or time.monotonic() > deadline:
+                        exited = self.proc.poll() is not None
+                        # Its stderr only ends when it does: reading it from a live Caddy
+                        # waited forever, and stalled the whole CI job.
+                        self.proc.kill()
                         err = self.proc.stderr.read().decode() if self.proc.stderr else ""
-                        if self.proc.poll() is not None and "address already in use" in err:
+                        if exited and "address already in use" in err:
                             raise _PortTaken from None
                         raise AssertionError(f"caddy did not start: {err[-2000:]}") from None
                     time.sleep(0.1)
@@ -526,6 +533,22 @@ def test_a_taken_port_is_re_picked(
     finally:
         s.stop()
         held.close()
+
+
+def test_a_caddy_that_never_listens_fails_instead_of_hanging(
+    tmp_path: Path, key_dirs: tuple
+) -> None:
+    files, site = key_dirs
+    s = _Stack(tmp_path, site, files)
+    silent = tmp_path / "silent"
+    silent.write_text("#!/bin/sh\necho stuck >&2\nexec sleep 60\n")
+    silent.chmod(0o755)
+    s.caddy, s.start_s = str(silent), 0.5
+    try:
+        with pytest.raises(AssertionError, match="caddy did not start: stuck"):
+            s.start()
+    finally:
+        s.stop()
 
 
 def test_the_growbot_port_advertises_no_http3(stack: _Stack) -> None:
