@@ -1049,9 +1049,10 @@ async def test_brain_access_binds_to_the_holding_phone_and_only_it(
 async def test_a_dream_picture_is_kept_with_the_persona_and_goes_with_its_brain(
     maker: async_sessionmaker,
 ) -> None:
-    """Migration 0343: the newest dream picture, from the phone holding the persona only, never
-    an older dream's over a newer one's; the soul pull carries it; a reset clears it; a
-    duplicate does not copy it; and the column holds only a bounded PNG data URL."""
+    """The `growbot_dream_pic` migration: the newest dream picture, from the phone holding the
+    persona only, never an older dream's over a newer one's; the soul pull carries it; a reset
+    clears it; a duplicate does not copy it; and the column holds only a bounded PNG data
+    URL."""
     c = _client(maker)
     pid = _make(c)["id"]
     repo = SqlPersonaRepo(maker)

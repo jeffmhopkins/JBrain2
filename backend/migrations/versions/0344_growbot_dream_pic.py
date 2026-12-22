@@ -9,15 +9,15 @@ brain reset clears it and a duplicate never copies it. `dream_pic_ld` is the dre
 
 The columns ride `growbot_personas`' owner-only RLS; no new table, so no new isolation test.
 
-Revision ID: 0343
-Revises: 0342
+Revision ID: 0344
+Revises: 0343
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0343"
-down_revision = "0342"
+revision = "0344"
+down_revision = "0343"
 branch_labels = None
 depends_on = None
 

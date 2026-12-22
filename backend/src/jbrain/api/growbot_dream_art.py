@@ -1,6 +1,7 @@
 """The creature's dream pictures, for the GrowBot sidecar
 (docs/plans/GROWBOT_UPSTREAM_CATCHUP_PLAN.md U2): whether the box paints, the paint itself
-(growbot/dream_art.py), and the newest picture kept with the persona (migration 0343).
+(growbot/dream_art.py), and the newest picture kept with the persona (the `growbot_dream_pic`
+migration).
 
 Each route is the sidecar's (`require_growbot`) and names the phone and persona from the
 phone's session; each one but the painter's on/off answers only the phone holding that persona,

@@ -397,7 +397,7 @@ columns' delete, reset and duplicate behaviour.
 - The painter is `growbot/dream_art.py` (`DreamArt`, `build_prompt`, `core_aspect`). The routes are
   `api/growbot_dream_art.py`: `dream-art/state`, `dream-art` (paint or `op: warm`), `dreampic`
   and `dreampic/get`.
-- Migration 0343 adds `dream_pic` / `dream_pic_ld`, with a CHECK that holds the column to a PNG
+- The `growbot_dream_pic` migration adds `dream_pic` / `dream_pic_ld`, with a CHECK that holds the column to a PNG
   data URL of at most 64 KB that names its dream.
 - The soul pull carries the picture as `picture: {ld, png}`.
 - Like the soul routes, the api checks again on every paint and picture that the phone holds the
