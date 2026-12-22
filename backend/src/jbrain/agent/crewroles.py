@@ -64,6 +64,7 @@ _OWNER_READS = frozenset(
         "external_video",
         "research_report",
         "news_briefing",
+        "search_chats",
         "compare_images",
         "crop_regions",
         "track_score",

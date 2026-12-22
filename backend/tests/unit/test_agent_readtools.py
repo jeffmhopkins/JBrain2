@@ -2054,6 +2054,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
             3,
             "a2426628e5ed4d4b15b5997773c933337d137536bf72def767105d324c57eb39",
         ),
+        # The owner's past chats, only when he asks and allows it on a card
+        # (agent/chatsearchtools.py, docs/plans/CHAT_SEARCH_PLAN.md S2).
+        "search_chats.tool": (
+            "search_chats",
+            1,
+            "061c97bb188c5a307aa52517bd35f6d63c2db8920cf257f42289a799ce97fade",
+        ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
         # v7: `candidates` is a list, one entry per option — a comma string split
         # "Both good, go ahead as-is" into two answers.

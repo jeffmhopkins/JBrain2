@@ -190,6 +190,9 @@ OPTIONAL_JCONTROL_TOOL = frozenset({"jcontrol"})
 # jerv's own desktop browser (docs/plans/JERV_DESKTOP_PLAN.md), wired in main.py; a registry
 # built without it (tests, the worker) drops the sidecar.
 OPTIONAL_DESKTOP_TOOL = frozenset({"desktop"})
+# jerv's search of the owner's past chats, wired in main.py: only /chat can give a turn the pass
+# it needs, so a registry built for anything else drops it.
+OPTIONAL_CHAT_SEARCH_TOOL = frozenset({"search_chats"})
 # The one figure tool (FIGURE_TOOL_PLAN.md), which absorbed `render_html` and
 # `show_canvas`: optional because its handler is only wired when the image/attachment
 # stores exist. It is offered alike to every model; what a model may do with it is gated
@@ -1254,6 +1257,7 @@ def build_registry(
     jstream_handlers: dict[str, ToolHandler] | None = None,
     jcontrol_handlers: dict[str, ToolHandler] | None = None,
     desktop_handlers: dict[str, ToolHandler] | None = None,
+    chat_search_handlers: dict[str, ToolHandler] | None = None,
     canvas_handlers: dict[str, ToolHandler] | None = None,
     crop_handlers: dict[str, ToolHandler] | None = None,
     panel_handlers: dict[str, ToolHandler] | None = None,
@@ -1365,6 +1369,8 @@ def build_registry(
             # jerv's `desktop` (`web`-gated, on request only): its own Chromium on a Coder
             # desktop session the owner gave it.
             **(desktop_handlers or {}),
+            # jerv's `search_chats` (`web`-gated, on request only): the owner's past chats.
+            **(chat_search_handlers or {}),
             **(canvas_handlers or {}),
             **(crop_handlers or {}),
             # jerv's `panel_notify` (JPANEL_C6_PLAN.md §2): a notice on the owner's desk
@@ -1506,6 +1512,7 @@ def build_registry(
             | OPTIONAL_JSTREAM_TOOL
             | OPTIONAL_JCONTROL_TOOL
             | OPTIONAL_DESKTOP_TOOL
+            | OPTIONAL_CHAT_SEARCH_TOOL
             | OPTIONAL_CANVAS_TOOLS
             | OPTIONAL_CROP_TOOLS
             | OPTIONAL_PANEL_TOOL

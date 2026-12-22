@@ -68,8 +68,10 @@ class AgentRunLog:
         kind: str = "agent",
         parent_run_id: str | None = None,
         call_stamp: dict[str, Any] | None = None,
+        run_id: str | None = None,
     ) -> str:
-        """Open a RUNNING run row and return its id.
+        """Open a RUNNING run row and return its id: `run_id` where the caller had to name the
+        run before opening it, else a new one.
 
         `call_stamp` records what this run was asked to do — model, provider, effort,
         context window, tools, persona, the triggering message (migration 0166). It is
@@ -89,6 +91,8 @@ class AgentRunLog:
                 parent_run_id=uuid.UUID(parent_run_id) if parent_run_id else None,
                 call_stamp=call_stamp,
             )
+            if run_id is not None:
+                run.id = uuid.UUID(run_id)
             session.add(run)
             await session.flush()
             return str(run.id)

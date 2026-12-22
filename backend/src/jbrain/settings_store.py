@@ -387,6 +387,10 @@ GROWBOT_AWAKE_S = 180.0
 # access"). Pairings live in the jcontrol sidecar and survive it being off. Absent is on;
 # only an explicit `true` keeps it on once set, so a junk value reads as off.
 JCONTROL_ENABLED_KEY = "jcontrol_enabled"
+# Whether jerv may ask to search past chats. Off until the app can draw the pop-up
+# (docs/plans/CHAT_SEARCH_PLAN.md, S3, which removes it): an ask nobody can answer would strand
+# a chat.
+CHAT_SEARCH_ENABLED_KEY = "chat_search_enabled"
 # Read only (look) or read and write (click, type, keys). Read only until the owner says
 # otherwise, and only an explicit `true` is write.
 JCONTROL_WRITE_KEY = "jcontrol_write"
@@ -1351,6 +1355,9 @@ class SqlSettingsStore:
     async def jcontrol_enabled(self, ctx: SessionContext) -> bool:
         """Whether Jerv's `jcontrol` tool may run. On until the owner turns it off."""
         return await self.get(ctx, JCONTROL_ENABLED_KEY, True) is True
+
+    async def chat_search_enabled(self, ctx: SessionContext) -> bool:
+        return await self.get(ctx, CHAT_SEARCH_ENABLED_KEY, False) is True
 
     async def jerv_desktop_sid(self, ctx: SessionContext) -> str | None:
         """The sid of the desktop session Jerv may use, or None."""

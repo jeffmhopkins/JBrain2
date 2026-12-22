@@ -49,6 +49,7 @@ from jbrain.agent.artifact_labels import (
     label_block,
     load_crew,
 )
+from jbrain.agent.asktools import split_candidates
 from jbrain.agent.attachment_content import (
     MAX_ATTACHMENTS_PER_TURN,
     MAX_IMAGES_PER_TURN,
@@ -63,6 +64,13 @@ from jbrain.agent.attachments import (
     is_video_media_type,
 )
 from jbrain.agent.brainevents import brain_text_enabled
+from jbrain.agent.chat_search_asks import ChatSearchAsks
+from jbrain.agent.chat_search_pass import (
+    SEARCH_CHATS,
+    ChatSearchPass,
+    mentions_past_chats,
+    typed_part,
+)
 from jbrain.agent.chat_title import start_title_job, title_chat
 from jbrain.agent.clock import now_block
 from jbrain.agent.compact_override import CompactOverride
@@ -106,6 +114,7 @@ from jbrain.analysis.clarify import (
     NOTE_CONVERSE_AGENT,
     OwnerReply,
     chat_answers_text,
+    chat_questions,
     close_owner_reply,
     owner_reply_notice,
     owner_turn_text,
@@ -118,6 +127,7 @@ from jbrain.analysis.clarify import (
 from jbrain.analysis.pipeline import AnalysisPipeline
 from jbrain.analysis.repo import SqlAnalysisRepo
 from jbrain.analysis.thirdparty import conversation_is_third_party
+from jbrain.api import chat_search as chat_search_api
 from jbrain.api.deps import owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.api.research_service import ResearchLibrary
@@ -296,6 +306,10 @@ class ChatRequest(BaseModel):
     # on the conversation channel (#1) — jerv acknowledges the finished work and can quote
     # its content, rather than treating the report as an instruction.
     deferred_outcome: bool = False
+    # The reply to the owner's answer on a past-chats ask (docs/plans/CHAT_SEARCH_PLAN.md): the
+    # ask's id. The server claims it and writes `message` from the stored answer, so nothing else
+    # the client sends with it counts but the model pick.
+    chat_search_ask: str | None = None
     # The owner pressed Compact now in the Context sheet: this turn's render trims the chat to
     # the keep level (`history_replay.compact_levels`) whatever its size. Local route only;
     # the cloud path keeps its own replay budget.
@@ -314,13 +328,13 @@ class ChatRequest(BaseModel):
     def owner_authored(self) -> bool:
         """Whether `message` is text JEFF TYPED, rather than text the server composed.
 
-        The two outcome flags above are the only shapes that make it false, and both say
-        so in their own comments. Named here rather than spelled inline at each use so
-        "is this the owner talking?" has one answer in this module: `_record_transcript`
+        The two outcome flags and `chat_search_ask` above are the only shapes that make it
+        false, and each says so in its own comment. Named here rather than spelled inline at
+        each use so "is this the owner talking?" has one answer in this module: `_record_transcript`
         asks it to decide whether a user turn exists at all, and the note-conversation
         reply path asks it before appending anything to the owner's note as source text.
         """
-        return not (self.proposal_outcome or self.deferred_outcome)
+        return not (self.proposal_outcome or self.deferred_outcome or self.chat_search_ask)
 
 
 # The data-framed note a `spoken` turn carries (the "[current date & time …]" pattern): where the
@@ -333,6 +347,26 @@ SPOKEN_TURN_BLOCK = (
 
 
 MINECRAFT_INTRO_FALLBACK = "## This chat\nCall mc_player to see whose chat this is."
+
+
+async def _owner_typed(
+    request: Request, owner_ctx: SessionContext, session: AgentSessionInfo, body: ChatRequest
+) -> str:
+    """What the owner himself wrote in this message: its text, and his answers to jerv's
+    questions less any option jerv offered in them. An answer whose question can't be found says
+    nothing here: the option it may have tapped can't be told from his own words."""
+    if not mentions_past_chats(a.answer for a in body.answers):
+        return body.message
+    asked = await chat_questions(
+        request.app.state.session_maker, owner_ctx, session_id=str(session.id)
+    )
+    options = {q.id: split_candidates(q.candidates) for q in asked}
+    typed = [
+        typed_part(a.answer, options[a.question_id])
+        for a in body.answers
+        if a.question_id in options
+    ]
+    return "\n".join([body.message, *typed])
 
 
 async def _jcontrol_on(request: Request, owner_ctx: SessionContext) -> bool:
@@ -1134,7 +1168,12 @@ async def _disk_conversation_key(
     None to keep it in RAM. A slot file sits outside Postgres's domain firewalls, so only a
     chat that cannot hold firewalled or private data gets one (`kv_conversation.cache_allowed`):
     which includes no location, mail or records tool having run in ANY of its turns — read off
-    the transcript, so it holds across restarts. Anything unreadable keeps it in RAM."""
+    the transcript, so it holds across restarts. Anything unreadable keeps it in RAM.
+
+    A helper's chat never gets one: its task can quote what its parent found, and its own
+    transcript doesn't show that."""
+    if session.parent_session_id is not None:
+        return None
     if not kv_conversation.cache_allowed(
         reads_knowledge_base=profile.reads_knowledge_base,
         persona_tools=(
@@ -1298,11 +1337,49 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     turn_started = time.monotonic()
     request.app.state.turn_starting[str(session.id)] = turn_started
 
+    # What this turn may do about the owner's past chats. An approval is claimed only here, past
+    # the guards, so a refused turn spends none; the pass itself is worked out from what the owner
+    # sent, before anything below rewrites `body.message`.
+    past_chats: ChatSearchPass | None = None
+    past_chats_on = False
+    claimed_run_id: str | None = None
+    if body.chat_search_ask is not None:
+        claimed_run_id = str(uuid.uuid4())
+        # Before the claim, so the card never reads "didn't finish" while the reply starts.
+        request.app.state.chat_search_starting[claimed_run_id] = turn_started
+        try:
+            past_chats, note = await chat_search_api.claim(
+                request, owner_ctx, session, body.chat_search_ask, claimed_run_id
+            )
+        except BaseException:
+            request.app.state.turn_starting.pop(str(session.id), None)
+            request.app.state.chat_search_starting.pop(claimed_run_id, None)
+            raise
+        body = ChatRequest(
+            session_id=body.session_id,
+            message=note,
+            chat_search_ask=body.chat_search_ask,
+            history=body.history,
+            model=body.model,
+            reasoning_effort=body.reasoning_effort,
+        )
+    elif owner_spoke(request, body, session) and chat_search_api.may_ask(session):
+        past_chats_on = await chat_search_api.enabled(request, owner_ctx)
+        if past_chats_on:
+            past_chats = await chat_search_api.owner_pass(
+                request,
+                owner_ctx,
+                session,
+                said=await _owner_typed(request, owner_ctx, session, body),
+                spoken=body.spoken,
+            )
+
     # An owner message supersedes any pending plan auto-continuation for this jerv chat:
     # cancel the timer, clear await-owner, and reset the continuation cap — so the owner
     # both steers and refreshes the loop's budget (JERV_PLANNING_TOOL_PLAN.md). A
     # deferred_outcome resume is a system event, not the owner steering, so it's skipped.
-    if session.agent == "jerv" and not body.deferred_outcome:
+    # So is the reply to a past-chats ask: no answer may restart a plan he stopped meanwhile.
+    if session.agent == "jerv" and not (body.deferred_outcome or body.chat_search_ask):
         with contextlib.suppress(Exception):
             async with scoped_session(request.app.state.session_maker, owner_ctx) as _db:
                 active_id = await PlanRepo().active_plan_id(_db, str(session.id))
@@ -1483,7 +1560,10 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             body = body.model_copy(update={"message": turn_text})
 
     runlog = get_agent_runlog(request)
-    run_id = await runlog.start(owner_ctx, session_id=session.id, prompt_version=profile.version)
+    named: dict[str, Any] = {"run_id": claimed_run_id} if claimed_run_id is not None else {}
+    run_id = await runlog.start(
+        owner_ctx, session_id=session.id, prompt_version=profile.version, **named
+    )
     await sessions.touch(owner_ctx, session.id)
 
     tally = StepTally(runlog.bound(owner_ctx, run_id))
@@ -1652,7 +1732,12 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # Jerv's desktop: only on a box that can run a Coder sandbox.
         if desktoptools.mentions_desktop(owner_texts) and await _desktop_usable(request, owner_ctx):
             reveal |= desktoptools.reveal_for(owner_texts)
+        if past_chats_on and mentions_past_chats(owner_texts):
+            reveal |= {SEARCH_CHATS}
         loop.reveal(reveal)
+    # After an approval jerv is offered the search and no other on-request tool: JStream's
+    # confirm takes any later turn it is offered in for the owner's yes, and this is not one.
+    loop.allow_chat_search(past_chats, by_note=past_chats_on)
     content = await build_attachment_content(
         get_turn_attachments(request),
         get_blob_store(request),
@@ -1916,6 +2001,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     if "location" in session.domain_scopes:
         here, here_as_of = await _resolve_here(request, owner_ctx, here)
 
+    answer_only = body.deferred_outcome or body.chat_search_ask is not None
+
     async def drive_turn(live: _LiveTurn) -> None:
         stop_reason = "error"
         status = "error"
@@ -2115,7 +2202,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                     acc.tool_steps(),
                     body.attachment_ids,
                     acc.reasoning_text,
-                    omit_user_turn=body.deferred_outcome,
+                    omit_user_turn=answer_only,
                     wire=await _wire_record(
                         request,
                         acc,
@@ -2233,7 +2320,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                             acc.tool_steps(),
                             body.attachment_ids,
                             acc.reasoning_text,
-                            omit_user_turn=body.deferred_outcome,
+                            omit_user_turn=answer_only,
                             wire=await _wire_record(
                                 request,
                                 acc,
@@ -2244,6 +2331,11 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                                 context_window=context_window,
                                 exact=exact_route,
                             ),
+                        )
+                if claimed_run_id is not None and past_chats is not None and past_chats.ask_id:
+                    with contextlib.suppress(Exception):
+                        await ChatSearchAsks(request.app.state.session_maker).end_once(
+                            owner_ctx, past_chats.ask_id
                         )
                 with contextlib.suppress(Exception):
                     await runlog.finish(
@@ -2352,6 +2444,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # run id we expose on the response header.
     live = _LiveTurn(session.id, started=turn_started)
     live.question = body.message if body.owner_authored else ""
+    live.past_chats = past_chats is not None and past_chats.searches
     if not buffer_retry:
         live.owner_notes = OwnerInbox()
     # The task copies the scope at creation, so every call the turn makes (its rounds, a
@@ -2386,6 +2479,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # live_turns now holds this session; drop the startup marker (its job was to cover the
     # setup window above until this registration).
     request.app.state.turn_starting.pop(str(session.id), None)
+    if claimed_run_id is not None:
+        request.app.state.chat_search_starting.pop(claimed_run_id, None)
 
     # X-Accel-Buffering off so nginx streams events instead of buffering the turn.
     return StreamingResponse(

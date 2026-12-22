@@ -24,6 +24,7 @@ from jbrain.agent.brainevents import (
 from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
 from jbrain.agent.casttools import build_cast_handlers, cast_artifacts
+from jbrain.agent.chatsearchtools import build_chat_search_handlers
 from jbrain.agent.continuation import (
     InChatSteps,
     PlanContinuationRunner,
@@ -194,6 +195,7 @@ from jbrain.api import (
     appointments as appointments_api,
 )
 from jbrain.api import brave_settings as brave_settings_api
+from jbrain.api import chat_search as chat_search_api
 from jbrain.api import client_frames as client_frames_api
 from jbrain.api import client_ip as client_ip_api
 from jbrain.api import dictate as dictate_api
@@ -704,6 +706,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # /chat before it registers in live_turns, read by the plan-continuation sweep so it
         # yields to an owner turn mid-startup (JERV_PLANNING_TOOL_PLAN.md).
         app.state.turn_starting = {}
+        # Runs an approval to search past chats has just started, by run id, until they are live.
+        app.state.chat_search_starting = {}
         # "A foreground client is watching this session's plan" markers (session_id → monotonic
         # ts), set by the live-run poll endpoint, read by the plan-continuation sweep so a step
         # fired while the owner is present runs SUPERVISED — the lifted per-turn budget.
@@ -1951,6 +1955,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             jstream_handlers=jstream_handlers,
             jcontrol_handlers=jcontrol_handlers,
             desktop_handlers=desktop_handlers,
+            chat_search_handlers=build_chat_search_handlers(maker),
             canvas_handlers=canvas_handlers,
             crop_handlers=crop_handlers,
             panel_handlers=panel_handlers,
@@ -2836,6 +2841,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(search.router, prefix="/api")
     app.include_router(session_bridge.router, prefix="/api")
     app.include_router(sessions.router, prefix="/api")
+    app.include_router(chat_search_api.sessions_router, prefix="/api")
+    app.include_router(chat_search_api.router, prefix="/api")
     app.include_router(settings_api.router, prefix="/api")
     app.include_router(gmail_settings_api.router, prefix="/api")
     app.include_router(tavily_settings_api.router, prefix="/api")

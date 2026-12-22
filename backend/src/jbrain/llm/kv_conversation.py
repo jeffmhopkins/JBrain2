@@ -87,6 +87,8 @@ EXCLUDED_TOOLS: Final = frozenset(
         "read_appointment",
         "read_appointments",
         "manage_appointment",
+        # It can quote a chat that was itself kept off the disk.
+        "search_chats",
     }
 )
 EXCLUDED_TOOL_PREFIXES: Final = ("gmail_",)
