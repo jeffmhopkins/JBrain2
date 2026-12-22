@@ -470,7 +470,7 @@ eligibility rule, public-link refusal, the hop rule, the voice of the delivered 
   chat is one more version there, never an overwrite, and no new store was needed. A canvas page
   isn't linkable at all yet, and a report, an image, a track, a video and a file stay Read only:
   none keeps its earlier versions, so the database refuses `edit` for anything but a `doc:` key
-  (migration `0349_chat_item_edits`).
+  (migration `0350_chat_item_edits`).
 - **Going out**, jerv sets `mode: edit` on a document in `message_chat` (v3), and the owner can flip
   it on the card before Allow (`answer`'s `modes`, in the same write as his OK). Can edit always
   shows the card, like an upload: under a grant the database refuses an edit link. **Coming back**,

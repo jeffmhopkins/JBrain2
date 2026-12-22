@@ -5,7 +5,7 @@ The document stays in the chat that holds it. The other chat's `edit_linked` wri
 and the runner places it in that chat once it's free, as a turn of its own holding a
 `markdown_document` step under the same title, so its shelf shows the newest version and every
 earlier one stays in the chat above it. Who may edit what is the database's rule
-(`app.chat_item_edit_check`, migration 0349): a live Can edit link, checked when the edit is
+(`app.chat_item_edit_check`, migration 0350): a live Can edit link, checked when the edit is
 written and again in the write that places it.
 
 The placed turn's text and its step's replayed result are fixed lines, never the other chat's
