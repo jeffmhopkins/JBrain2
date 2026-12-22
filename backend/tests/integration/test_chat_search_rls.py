@@ -506,7 +506,7 @@ async def test_the_task_backfill_opens_the_chats_his_tasks_started(
     put_back = await run_of()
     for scopes in (["general", "health"], ["general"]):
         await AgentSessionRepo(maker).set_scopes(owner, put_back, scopes)
-    long = await run_of(replay_floor_seq=1, last_active_at=datetime(2026, 12, 21, tzinfo=UTC))
+    compacted = await run_of(replay_floor_seq=1)
     game = await _chat(maker, owner, "game", "x", force={"origin": None, "searchable": False})
     barred = await _chat(maker, owner, "barred", "x", force={"searchable": False})
     async with scoped_session(maker, owner) as s:
@@ -529,7 +529,7 @@ async def test_the_task_backfill_opens_the_chats_his_tasks_started(
         wide: ("task", False),
         brain: ("task", False),
         put_back: ("task", False),
-        long: ("task", True),
+        compacted: ("task", False),
         game: (None, False),
         # His switch on a chat he started himself is not touched.
         barred: ("pwa", False),

@@ -276,15 +276,15 @@ class TaskRunner:
         # a dropped "Run now" request), which must still propagate.
         self._active: dict[str, list[asyncio.Future[ExecutedTurn]]] = {}
         self._stopping: set[asyncio.Future[ExecutedTurn]] = set()
-        # The chats of the runs in flight, until their exchange is stored.
+        # The chats of the runs in flight.
         self._chats: set[str] = set()
 
     def is_running(self, task_id: str) -> bool:
         return bool(self._active.get(task_id))
 
     def holds_chat(self, session_id: str) -> bool:
-        """Whether a run is still writing this chat. A run is no live turn, so whatever would
-        start a turn there on its own (another chat's message) asks here first."""
+        """Whether a run is still writing this chat. A run is no live turn, so the
+        relay runner asks here before another chat's message starts a turn there."""
         return session_id in self._chats
 
     def stop(self, task_id: str) -> bool:
