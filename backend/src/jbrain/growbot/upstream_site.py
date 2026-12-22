@@ -44,8 +44,8 @@ SiteChange = Literal["changed", "new", "gone"]
 # A static import is matched at its `from "x"` (or a bare `import "x"`), never by spanning the
 # import list: a span is quadratic on text like `import import ...`, and this is site text.
 _REFS = (
-    re.compile(r"""\.src\s*=\s*["']([^"']+\.m?js(?:\?[^"']*)?)["']"""),
-    re.compile(r"""<script\b[^>]{0,400}?\ssrc\s*=\s*["']([^"']+)["']""", re.I),
+    re.compile(r"""\.src\s*=\s*["']([^"'?]+\.m?js(?:\?[^"']*)?)["']"""),
+    re.compile(r"""<script\b[^<>]*?\ssrc\s*=\s*["']([^"']+)["']""", re.I),
     re.compile(r"""\b(?:import|from)\s*["']([^"']+)["']"""),
     re.compile(r"""\bimport\(\s*["']([^"']+)["']"""),
     re.compile(r"""new\s+Worker\(\s*(?:new\s+URL\(\s*)?["']([^"']+)["']"""),

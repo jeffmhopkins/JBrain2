@@ -41,8 +41,8 @@ NOT_TAKEN = {"v3/mespeak.js", "_vercel/insights/script.js"}
 # dynamic imports, module workers, and scripts the page injects itself (`s.src="/x.js"`). A
 # scheme or a protocol-relative target is never ours.
 _REFS = (
-    re.compile(r"""\.src\s*=\s*["']([^"']+\.m?js(?:\?[^"']*)?)["']"""),
-    re.compile(r"""<script\b[^>]{0,400}?\ssrc\s*=\s*["']([^"']+)["']""", re.I),
+    re.compile(r"""\.src\s*=\s*["']([^"'?]+\.m?js(?:\?[^"']*)?)["']"""),
+    re.compile(r"""<script\b[^<>]*?\ssrc\s*=\s*["']([^"']+)["']""", re.I),
     re.compile(r"""\b(?:import|from)\s*["']([^"']+)["']"""),
     re.compile(r"""\bimport\(\s*["']([^"']+)["']"""),
     re.compile(r"""new\s+Worker\(\s*(?:new\s+URL\(\s*)?["']([^"']+)["']"""),

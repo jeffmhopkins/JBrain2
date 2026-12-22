@@ -854,11 +854,19 @@ def test_the_site_read_is_switched_from_the_body_tab_or_the_console(base: str) -
 
 
 def test_reading_references_stays_linear_on_hostile_text() -> None:
-    hostile = "import " * 100_000 + "<script " * 100_000 + 'import {a} from "./ok.js"'
+    hostile = (
+        "import " * 100_000
+        + "<script " * 100_000
+        + '"<script src="'
+        + "a" * 200_000
+        + '\n.src="'
+        + "a.js?" * 100_000
+        + '\nimport {a} from "./ok.js"'
+    )
     start = time.monotonic()
     found = upstream_site.referenced("v3/next.html", hostile)
     assert time.monotonic() - start < 2.0
-    assert found == {"v3/ok.js"}
+    assert found == {"v3/a.js", "v3/ok.js"}
 
 
 def test_a_site_too_slow_to_read_is_given_up(monkeypatch: pytest.MonkeyPatch) -> None:
