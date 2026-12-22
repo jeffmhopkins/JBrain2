@@ -7,15 +7,15 @@ conversation: the turn's attachment conversion, the carried images and clips, an
 history's media references. Until that turn is recorded the row has no `turn_id`, which is how
 the shelf lists what jerv has not been told about yet. Rides the table's existing RLS policies.
 
-Revision ID: 0347
-Revises: 0346
+Revision ID: 0348
+Revises: 0347
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0347"
-down_revision = "0346"
+revision = "0348"
+down_revision = "0347"
 branch_labels = None
 depends_on = None
 

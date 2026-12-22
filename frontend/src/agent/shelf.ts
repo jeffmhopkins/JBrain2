@@ -21,6 +21,48 @@ export interface ShelfUpload {
 }
 
 let uploads: ShelfUpload[] = [];
+// What each chat holds on its shelf that no turn has taken yet, as far as this page knows: what
+// it uploaded and what the shelf read back. A send takes it for its bubble's "added" lines.
+const known = new Map<string, ChatAttachment[]>();
+
+function remember(sessionId: string, items: readonly ChatAttachment[]): void {
+  const have = known.get(sessionId) ?? [];
+  const ids = new Set(have.map((a) => a.id));
+  known.set(sessionId, [...have, ...items.filter((a) => !ids.has(a.id))]);
+}
+
+/** The shelved files the next turn of `sessionId` takes, forgotten as they go. */
+export function takeKnownShelf(sessionId: string): ChatAttachment[] {
+  const got = known.get(sessionId) ?? [];
+  known.delete(sessionId);
+  return got.map((a) => ({ ...a, shelved: true }));
+}
+
+/** How a turn that took shelved files reads in later turns' history: their keys, never as
+ * media. CACHE CONTRACT: mirrors backend `attachment_content.shelf_history_suffix` and
+ * `shelf_name` byte for byte; change both in one PR. */
+export function shelfHistorySuffix(attachments: readonly ChatAttachment[]): string {
+  const shelved = attachments.filter((a) => a.shelved);
+  if (shelved.length === 0) return "";
+  const refs = shelved.map((a) => `att:${a.id} (${shelfName(a.filename)})`).join("; ");
+  return `\n\n[Added to Artifacts, not sent — ${refs}]`;
+}
+
+const SHELF_NAME_MAX = 120;
+
+// Python's unicodedata category C* (control, format, unassigned, private, surrogate) and Z*
+// (separators) read as a space; quotes and brackets go. `[...s]` walks code points, as Python.
+function shelfName(filename: string): string {
+  const kept = [...filename]
+    .filter((c) => !'"[]'.includes(c))
+    .map((c) => (/[\p{C}\p{Z}]/u.test(c) ? " " : c))
+    .join("");
+  const one = kept
+    .split(/[\s\p{Z}]+/u)
+    .filter(Boolean)
+    .join(" ");
+  return [...one].slice(0, SHELF_NAME_MAX).join("") || "untitled";
+}
 // Bumped as each upload lands, so a shelf reads what the box now holds.
 let landed = 0;
 const listeners = new Set<() => void>();
@@ -74,7 +116,8 @@ export function shelveFiles(sessionId: string, files: readonly File[]): void {
     api
       .shelveChatFile(sessionId, file, (sent, total) => patch(id, { sent, total }))
       .then(
-        () => {
+        (att) => {
+          remember(sessionId, [att]);
           landed += 1;
           drop(id);
         },
@@ -100,6 +143,26 @@ export function asksBeforeSending(file: File): boolean {
 
 const ASK_OVER_BYTES = 20 * 1024 * 1024;
 
+/** What the shelf takes: the box's chat-attachment allowlist (backend
+ * `agent.attachments.ALLOWED_MEDIA_TYPES`), so the picker offers nothing it would refuse. */
+export const SHELF_ACCEPT = [
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "image/gif",
+  "application/pdf",
+  "text/plain",
+  "text/markdown",
+  "text/csv",
+  "application/json",
+  "audio/*",
+  "video/mp4",
+  "video/quicktime",
+  "video/webm",
+  "video/x-matroska",
+  "video/mpeg",
+].join(",");
+
 /** This chat's uploads under way, and the files shelved since its last turn (which no message
  * holds yet). Read again as each upload lands and as the chat moves on (`turns`). */
 export function useShelf(
@@ -119,6 +182,7 @@ export function useShelf(
         if (!live) return;
         // A file a turn has just taken leaves this list before the chat's own messages are
         // read again, so the shelf keeps it until they hold it (`withShelved` drops the twin).
+        remember(sessionId, items);
         setGot((prev) => {
           const kept = prev && prev.chat === sessionId ? prev.items : [];
           const fresh = new Set(items.map((a) => a.id));

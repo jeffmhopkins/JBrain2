@@ -207,8 +207,12 @@ export function Omnibox({
 }: OmniboxProps) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
-  // Picked files that ask before they go: send with the message, or just shelve them.
+  // Picked files that ask before they go: send with the message, or just shelve them. Asked
+  // about one chat only: another chat, or none, drops the question rather than shelving there.
   const [asking, setAsking] = useState<File[]>([]);
+  const canShelve = onShelve !== undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the chat and the shelf are the triggers
+  useEffect(() => setAsking([]), [contextSessionId, canShelve]);
   // Remember the chosen destination per mode so flipping modes keeps it.
   const [destinations, setDestinations] = useState<Partial<Record<Mode, string>>>({});
   // The Context sheet, opened by a tap on the meter.

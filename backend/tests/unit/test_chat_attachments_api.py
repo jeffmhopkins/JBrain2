@@ -116,6 +116,14 @@ class FakeTurnAttachments:
         return thumb_id if thumb_id in members else None
 
 
+@pytest.fixture(autouse=True)
+def _no_disk_floor(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A CI runner's disk is no box's: the floor gets its own test.
+    from jbrain.api import chat_attachments
+
+    monkeypatch.setattr(chat_attachments, "SHELF_FREE_FLOOR_BYTES", 0)
+
+
 @pytest.fixture
 def client(
     tmp_path: Path,
@@ -412,15 +420,56 @@ def test_a_shelved_file_is_stored_streamed_and_listed_until_a_turn_holds_it(
 def test_a_shelved_file_over_the_cast_cap_is_refused(
     client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     from jbrain.api import chat_attachments
 
+    monkeypatch.setattr(chat_attachments, "SHELF_MAX_BYTES", 4)
+    monkeypatch.setattr(chat_attachments, "_FORM_SLACK", 0)
+    c, sessions, repo, _ = client
+    sid = sessions.add((), agent="jerv")
+    resp = c.post(f"/api/sessions/{sid}/shelf", files={"file": ("a.mp4", b"12345", "video/mp4")})
+    # Refused on its declared length, before the body is read: nothing reaches the blobs.
+    assert resp.status_code == 413
+    assert repo.added == []
+    assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
+
+
+def test_a_shelved_file_longer_than_it_said_is_refused_and_leaves_no_blob(
+    client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from jbrain.api import chat_attachments
+
+    # The envelope's slack lets a body past the cap through the length check; the copy's own
+    # count still stops it, and the spooled part never becomes a blob.
     monkeypatch.setattr(chat_attachments, "SHELF_MAX_BYTES", 4)
     c, sessions, repo, _ = client
     sid = sessions.add((), agent="jerv")
     resp = c.post(f"/api/sessions/{sid}/shelf", files={"file": ("a.mp4", b"12345", "video/mp4")})
     assert resp.status_code == 413
     assert repo.added == []
+    assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
+
+
+def test_the_shelf_keeps_the_disk_floor_and_a_cap_on_unsent_files(
+    client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.api import chat_attachments
+
+    c, sessions, repo, _ = client
+    sid = sessions.add((), agent="jerv")
+    up = {"file": ("a.mp4", b"1", "video/mp4")}
+    monkeypatch.setattr(chat_attachments, "SHELF_FREE_FLOOR_BYTES", 1 << 62)
+    assert c.post(f"/api/sessions/{sid}/shelf", files=up).status_code == 507
+    monkeypatch.setattr(chat_attachments, "SHELF_FREE_FLOOR_BYTES", 0)
+    monkeypatch.setattr(chat_attachments, "SHELF_MAX_PENDING", 1)
+    assert c.post(f"/api/sessions/{sid}/shelf", files=up).status_code == 201
+    full = c.post(f"/api/sessions/{sid}/shelf", files=up)
+    assert full.status_code == 409 and "send a message" in full.json()["detail"]
+    assert len(repo.added) == 1
 
 
 def test_the_shelf_refuses_what_a_chat_cannot_hold(
@@ -428,13 +477,15 @@ def test_the_shelf_refuses_what_a_chat_cannot_hold(
 ) -> None:
     c, sessions, repo, _ = client
     jerv = sessions.add((), agent="jerv")
-    coder = sessions.add((), agent="coder")
     bad = c.post(
         f"/api/sessions/{jerv}/shelf", files={"file": ("a.exe", b"MZ", "application/x-msdownload")}
     )
     assert bad.status_code == 415
-    no_shelf = c.post(f"/api/sessions/{coder}/shelf", files={"file": ("a.mp4", b"1", "video/mp4")})
-    assert no_shelf.status_code == 409
+    up = {"file": ("a.mp4", b"1", "video/mp4")}
+    for agent in ("coder", "note_ingest", "builder"):
+        other = sessions.add((), agent=agent)
+        assert c.post(f"/api/sessions/{other}/shelf", files=up).status_code == 409
+    assert c.post(f"/api/sessions/{jerv}/shelf", data={"x": "1"}).status_code in (411, 422)
     missing = c.post(
         f"/api/sessions/{uuid.uuid4()}/shelf", files={"file": ("a.mp4", b"1", "video/mp4")}
     )

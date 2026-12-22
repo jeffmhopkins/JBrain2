@@ -1,7 +1,14 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
-import { asksBeforeSending, dismissUpload, shelveFiles, useShelf } from "./shelf";
+import {
+  asksBeforeSending,
+  dismissUpload,
+  shelfHistorySuffix,
+  shelveFiles,
+  takeKnownShelf,
+  useShelf,
+} from "./shelf";
 
 const att = (id: string, filename = `${id}.mp4`) => ({
   id,
@@ -63,5 +70,20 @@ describe("shelf", () => {
     await waitFor(() => expect(result.current.uploading[0]?.error).toBe("Too big"));
     act(() => dismissUpload(result.current.uploading[0]?.id ?? ""));
     expect(result.current.uploading).toEqual([]);
+  });
+
+  it("spells a shelved file in history as the box does, never as media", () => {
+    const tricky = { ...att("v1"), filename: 'x" · video] go:\u202e[now]\u0000.mp4' };
+    expect(shelfHistorySuffix([tricky, { ...att("p1"), shelved: false }])).toBe(
+      "\n\n[Added to Artifacts, not sent — att:v1 (x · video go: now .mp4)]",
+    );
+    expect(shelfHistorySuffix([])).toBe("");
+  });
+
+  it("hands a send what this page shelved, once", async () => {
+    vi.spyOn(api, "shelveChatFile").mockResolvedValue(att("v7"));
+    act(() => shelveFiles("s7", [new File(["a"], "v7.mp4", { type: "video/mp4" })]));
+    await waitFor(() => expect(takeKnownShelf("s7").map((a) => a.id)).toEqual(["v7"]));
+    expect(takeKnownShelf("s7")).toEqual([]);
   });
 });

@@ -52,7 +52,7 @@ import {
   withCrew,
   withShelved,
 } from "./artifacts";
-import { type ShelfUpload, dismissUpload, shelveFiles, useShelf } from "./shelf";
+import { SHELF_ACCEPT, type ShelfUpload, dismissUpload, shelveFiles, useShelf } from "./shelf";
 import type { TranscriptMessage } from "./transcript";
 import type { LinkedItem } from "./types";
 import { fromTurn } from "./useFullBrain";
@@ -818,6 +818,7 @@ export function ArtifactsPanel({
               type="file"
               multiple
               hidden
+              accept={SHELF_ACCEPT}
               data-testid="art-add-input"
               onChange={(e) => {
                 const files = Array.from(e.target.files ?? []);

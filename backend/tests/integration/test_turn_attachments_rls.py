@@ -574,7 +574,11 @@ async def test_the_shelf_lists_what_no_turn_holds_and_never_carries_it(
         assistant_text="ok",
         tools=[],
     )
-    await repo.bind_to_turn(general, [sent.id, shelved.id], turn_id)
+    # Bound only within its own chat: a turn of another chat naming its id takes nothing.
+    other = await _session(sessions, owner, ())
+    await repo.bind_to_turn(general, [shelved.id], turn_id, session_id=other)
+    assert [a.id for a in await repo.pending_shelf(general, session_id)] == [shelved.id]
+    await repo.bind_to_turn(general, [sent.id, shelved.id], turn_id, session_id=session_id)
     assert await repo.pending_shelf(general, session_id) == []
     (user, _) = await transcript.load(owner, session_id)
     assert {a.filename: a.shelved for a in user.attachments} == {

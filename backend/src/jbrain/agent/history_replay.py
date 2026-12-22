@@ -33,7 +33,7 @@ from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from jbrain.agent.attachment_content import decorated_history_text
+from jbrain.agent.attachment_content import decorated_history_text, shelf_history_suffix
 from jbrain.agent.compact_override import CompactOverride
 from jbrain.agent.loop import PROSE_BREAK, TURN_MAX_TOKENS
 from jbrain.agent.transcript_accumulator import INTERRUPTED
@@ -688,7 +688,8 @@ def _user_text(turn: TurnRecord) -> str:
         if not a.shelved
         and (a.media_type.startswith("image/") or a.media_type.startswith("video/"))
     ]
-    return decorated_history_text(turn.content, media) if media else turn.content
+    text = decorated_history_text(turn.content, media) if media else turn.content
+    return text + shelf_history_suffix(turn.attachments)
 
 
 def _provenance(turn: TurnRecord) -> tuple[str, ...]:

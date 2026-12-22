@@ -157,7 +157,15 @@ def test_a_shelved_file_is_never_spelled_as_media_the_owner_attached() -> None:
     shelved = AttachmentInfo("v1", "beach.mp4", "video/mp4", 1, "s", "general", shelved=True)
     turn = TurnRecord(role="user", content="cast it", attachments=[shelved], seq=1)
     (entry,) = hr.build([turn], floor=0)
-    assert entry.text == "cast it"
+    # Its key stays in view in later turns, in a form nothing carries as media.
+    assert entry.text == "cast it\n\n[Added to Artifacts, not sent — att:v1 (beach.mp4)]"
+    image = AttachmentInfo("i1", "a.png", "image/png", 1, "s", "general")
+    turn = TurnRecord(role="user", content="and this", attachments=[image, shelved], seq=1)
+    (entry,) = hr.build([turn], floor=0)
+    assert entry.text == (
+        "and this\n\n[Images the owner attached this turn — source_attachment_id=i1 (a.png)]"
+        "\n\n[Added to Artifacts, not sent — att:v1 (beach.mp4)]"
+    )
 
 
 def test_the_render_is_identical_turn_over_turn() -> None:

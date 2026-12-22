@@ -57,9 +57,11 @@ from jbrain.agent.attachment_content import (
     build_attachment_content,
     carry_forward_content,
     decorated_history_text,
+    shelf_history_suffix,
     shelf_note,
 )
 from jbrain.agent.attachments import (
+    AttachmentInfo,
     TurnAttachmentRepo,
     attachment_scopes,
     is_video_media_type,
@@ -709,7 +711,9 @@ async def _record_transcript(
         # The shelved files ride outside the per-turn cap: they cost the turn one line each.
         bound = list(dict.fromkeys([*attachment_ids[:MAX_ATTACHMENTS_PER_TURN], *shelved_ids]))
         if bound:
-            await get_turn_attachments(request).bind_to_turn(attachment_ctx, bound, user_turn_id)
+            await get_turn_attachments(request).bind_to_turn(
+                attachment_ctx, bound, user_turn_id, session_id=session.id
+            )
 
 
 async def _pending_resume_blocks(
@@ -1727,11 +1731,14 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # What the owner put on the shelf since the last turn: named here, never loaded, and bound
     # to this turn's user row as it is recorded. A turn that records no owner message (an
     # analysis resume, a chat-search answer) leaves them for the next one that does.
-    shelved = (
-        []
-        if body.deferred_outcome or body.chat_search_ask is not None
-        else await get_turn_attachments(request).pending_shelf(attachment_ctx, session.id)
-    )
+    shelved: list[AttachmentInfo] = []
+    if not body.deferred_outcome and body.chat_search_ask is None:
+        # Best-effort, like the attachments above: a failed read leaves them for the next
+        # turn rather than failing this one with its run already open.
+        try:
+            shelved = await get_turn_attachments(request).pending_shelf(attachment_ctx, session.id)
+        except Exception:  # noqa: BLE001
+            log.warning("agent.shelf_read_failed", session_id=session.id)
     shelf_text = shelf_note(shelved)
     if shelf_text:
         attach_text = f"{attach_text}\n\n{shelf_text}" if attach_text else shelf_text
@@ -1778,7 +1785,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         if live_note_images or live_clips:
             live_anchor = (
                 # The client decorates images AND videos, in attachment order.
-                decorated_history_text(body.message, content.media_infos),
+                decorated_history_text(body.message, content.media_infos)
+                + shelf_history_suffix(shelved),
                 "\n\n".join(p for p in (live_note, clip_note(live_clips)) if p),
                 tuple(live_note_images),
                 final_videos,

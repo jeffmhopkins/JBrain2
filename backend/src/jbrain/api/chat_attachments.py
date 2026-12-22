@@ -14,8 +14,9 @@ from typing import Annotated, cast
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
-from jbrain.agent.agents import runs_in_agent_loop
+from jbrain.agent.agents import CREW_ONLY_PERSONAS, runs_in_agent_loop
 from jbrain.agent.attachments import (
     AttachmentInfo,
     TurnAttachmentRepo,
@@ -24,6 +25,7 @@ from jbrain.agent.attachments import (
 )
 from jbrain.agent.casttools import MEDIA_MAX_BYTES
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo
+from jbrain.analysis.clarify import NOTE_CONVERSE_AGENT
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import MAX_ATTACHMENT_BYTES, ctx_for
 from jbrain.coder.sessions import UPLOAD_MAX_BYTES
@@ -81,6 +83,13 @@ def _out(att: AttachmentInfo) -> AttachmentOut:
 # A shelved file is never decoded for the model, only handed to a tool by key, so it may be as
 # big as the biggest thing a tool takes: a video cast to a TV (casttools.MEDIA_MAX_BYTES).
 SHELF_MAX_BYTES = MEDIA_MAX_BYTES
+# What a multipart envelope adds around the file: boundaries and the part's headers.
+_FORM_SLACK = 64 * 1024
+# A shelf upload leaves at least this much of the blob volume free, since notes, recordings
+# and renders share it.
+SHELF_FREE_FLOOR_BYTES = 2 * 1024 * 1024 * 1024
+# Unsent files a chat may hold at once: each is a line in the next turn.
+SHELF_MAX_PENDING = 30
 _CHUNK = 1024 * 1024
 
 
@@ -159,7 +168,7 @@ async def upload_chat_attachment(
 @sessions_router.post("/{session_id}/shelf", status_code=201)
 async def shelve_chat_file(
     session_id: str,
-    file: UploadFile,
+    request: Request,
     principal: PrincipalDep,
     repo: TurnAttachmentsDep,
     sessions: AgentSessionsDep,
@@ -167,40 +176,65 @@ async def shelve_chat_file(
 ) -> AttachmentOut:
     """Put a file on the chat's Artifacts shelf without sending it. Jerv's next turn is told
     its key, name, kind and size (`attachment_content.shelf_note`) and nothing more, so a long
-    video costs the conversation one line. Streamed to the blob store, never held whole."""
-    media_type = file.content_type or "application/octet-stream"
+    video costs the conversation one line.
+
+    The body is parsed here rather than by an `UploadFile` parameter, which would spool a body
+    of any size to disk before this could look at it: the declared length is checked first,
+    then counted again as the file is copied into the blob store."""
     owner_ctx = ctx_for(principal)
     info = await sessions.get(owner_ctx, session_id)
     if info is None:
         raise HTTPException(status_code=404, detail="session not found")
-    if not runs_in_agent_loop(info.agent):
+    # A Coder chat has no shelf; a note's thread files belong to the note; a builder never
+    # takes an owner turn, so a file shelved there would wait forever.
+    if (
+        not runs_in_agent_loop(info.agent)
+        or info.agent == NOTE_CONVERSE_AGENT
+        or info.agent in CREW_ONLY_PERSONAS
+    ):
         raise HTTPException(status_code=409, detail="this chat has no Artifacts shelf")
-    if not is_allowed_media_type(media_type):
-        raise HTTPException(status_code=415, detail=f"unsupported media type: {media_type}")
+    declared = request.headers.get("content-length")
+    if declared is None or not declared.isdigit():
+        raise HTTPException(status_code=411, detail="a length is required")
+    if int(declared) > SHELF_MAX_BYTES + _FORM_SLACK:
+        raise HTTPException(status_code=413, detail="file too large")
+    if blobs.free_bytes() - int(declared) < SHELF_FREE_FLOOR_BYTES:
+        raise HTTPException(status_code=507, detail="the box is short of disk space")
     ctx = await repo.session_read_context(owner_ctx, info.id)
     if ctx is None:
         raise HTTPException(status_code=404, detail="session not found")
-    size = 0
+    if len(await repo.pending_shelf(ctx, info.id)) >= SHELF_MAX_PENDING:
+        raise HTTPException(
+            status_code=409, detail="the shelf holds enough unsent files; send a message first"
+        )
+    async with request.form(max_files=1, max_fields=1) as form:
+        file = form.get("file")
+        if not isinstance(file, StarletteUploadFile):
+            raise HTTPException(status_code=422, detail="no file")
+        media_type = file.content_type or "application/octet-stream"
+        if not is_allowed_media_type(media_type):
+            raise HTTPException(status_code=415, detail=f"unsupported media type: {media_type}")
+        size = 0
 
-    async def chunks() -> AsyncIterator[bytes]:
-        nonlocal size
-        while chunk := await file.read(_CHUNK):
-            size += len(chunk)
-            if size > SHELF_MAX_BYTES:
-                raise HTTPException(status_code=413, detail="file too large")
-            yield chunk
+        async def chunks() -> AsyncIterator[bytes]:
+            nonlocal size
+            while chunk := await file.read(_CHUNK):
+                size += len(chunk)
+                if size > SHELF_MAX_BYTES:
+                    raise HTTPException(status_code=413, detail="file too large")
+                yield chunk
 
-    digest = await blobs.put_stream(chunks())
-    att = await repo.add(
-        ctx,
-        info.id,
-        sha256=digest,
-        filename=file.filename or "file",
-        media_type=media_type,
-        size_bytes=size,
-        domain_code=domain_for_session(info.domain_scopes),
-        shelved=True,
-    )
+        digest = await blobs.put_stream(chunks())
+        att = await repo.add(
+            ctx,
+            info.id,
+            sha256=digest,
+            filename=file.filename or "file",
+            media_type=media_type,
+            size_bytes=size,
+            domain_code=domain_for_session(info.domain_scopes),
+            shelved=True,
+        )
     return _out(att)
 
 

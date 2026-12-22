@@ -364,7 +364,12 @@ class TurnAttachmentRepo:
         return by_turn
 
     async def bind_to_turn(
-        self, ctx: SessionContext, attachment_ids: Sequence[str], turn_id: str
+        self,
+        ctx: SessionContext,
+        attachment_ids: Sequence[str],
+        turn_id: str,
+        *,
+        session_id: str | None = None,
     ) -> None:
         """Bind pre-uploaded attachments to the user turn that referenced them, once
         that turn is recorded (pre-upload, reference-by-id). Runs under the session's
@@ -372,12 +377,16 @@ class TurnAttachmentRepo:
         id outside the session's firewall simply isn't matched, never bound."""
         if not attachment_ids:
             return
+        stmt = (
+            update(TurnAttachment)
+            .where(TurnAttachment.id.in_([uuid.UUID(a) for a in attachment_ids]))
+            # Never re-bind: a file already on a message stays there, so a stale id
+            # sent again cannot move it off the message it belongs to.
+            .where(TurnAttachment.turn_id.is_(None))
+            .values(turn_id=uuid.UUID(turn_id))
+        )
+        if session_id is not None:
+            # RLS scopes by domain, not chat: another chat's waiting file stays its own.
+            stmt = stmt.where(TurnAttachment.session_id == uuid.UUID(session_id))
         async with scoped_session(self._maker, ctx) as session:
-            await session.execute(
-                update(TurnAttachment)
-                .where(TurnAttachment.id.in_([uuid.UUID(a) for a in attachment_ids]))
-                # Never re-bind: a file already on a message stays there, so a stale id
-                # sent again cannot move it off the message it belongs to.
-                .where(TurnAttachment.turn_id.is_(None))
-                .values(turn_id=uuid.UUID(turn_id))
-            )
+            await session.execute(stmt)

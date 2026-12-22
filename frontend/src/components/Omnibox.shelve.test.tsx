@@ -59,4 +59,21 @@ describe("Omnibox send-or-shelve", () => {
     expect(screen.queryByText("How should jerv get this?")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove beach.mp4" })).toBeInTheDocument();
   });
+
+  it("drops the question when the chat changes under it", () => {
+    const props = {
+      seg: { row: "main", mode: "fullbrain" } as const,
+      onSegChange: vi.fn(),
+      onSend: vi.fn(),
+      onConversation: vi.fn(),
+      onOpenLauncher: vi.fn(),
+      onShelve: vi.fn(),
+    };
+    const { rerender } = render(<Omnibox {...props} contextSessionId="a" />);
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [film()] } });
+    expect(screen.getByText("How should jerv get this?")).toBeInTheDocument();
+    rerender(<Omnibox {...props} contextSessionId="b" />);
+    expect(screen.queryByText("How should jerv get this?")).not.toBeInTheDocument();
+  });
 });
