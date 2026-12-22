@@ -24637,6 +24637,11 @@ span.atx-w {
     transform: rotate(360deg);
   }
 }
+.tv-task-bg {
+  margin: 0;
+  font-size: var(--fs-head);
+  color: var(--text-3);
+}
 .tv-task-stop {
   align-self: flex-start;
   font-size: var(--fs-head);

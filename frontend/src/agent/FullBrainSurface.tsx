@@ -674,13 +674,32 @@ function useRowActions(now: {
       openProposal: (id) => box.now.fb.setOpenProposal(id),
       proposalEnacted: hasEnacted ? () => box.now.onProposalEnacted?.() : undefined,
       proposalOutcome: (outcome) => box.now.fb.send(outcome, { proposalOutcome: true }),
-      deferredComplete: (text) => void box.now.fb.send(text, { deferredOutcome: true }),
+      deferredComplete: (text) =>
+        void sendWhenFree(() => box.now.fb.send(text, { deferredOutcome: true })),
       planChanged: () => box.now.fb.reloadSessions(),
       stop: () => box.now.fb.stop(),
       openSession: (id) => box.now.fb.openChild(id),
     }),
     [box, hasNote, hasEntity, hasEnacted],
   );
+}
+
+// The background job is a claimed, one-shot resume: the card has already won it on the server
+// by the time it calls back, so a send refused because the owner is mid-turn in this chat (the
+// one-turn-per-chat guard) must wait its turn, not drop. Dropped, the analysis card filled in
+// but jerv never spoke of it, which made keeping chatting during a job a trap.
+const RESUME_RETRY_MS = 2000;
+const RESUME_GIVE_UP_MS = 30 * 60_000;
+
+export async function sendWhenFree(
+  send: () => Promise<boolean>,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<boolean> {
+  for (let waited = 0; waited <= RESUME_GIVE_UP_MS; waited += RESUME_RETRY_MS) {
+    if (await send()) return true;
+    await wait(RESUME_RETRY_MS);
+  }
+  return false;
 }
 
 /** Whether every turn of the open chat has been laid out. A chat opened while it streams has to
@@ -1903,7 +1922,7 @@ function Bubble({
     const lastAnalysis = analysisViews.length - 1;
     const hasOtherReply =
       otherViews.length > 0 ||
-      staged !== undefined ||
+      stagedAffordance !== null ||
       interruptedSpawn ||
       generalKnowledge ||
       loopNote !== null;

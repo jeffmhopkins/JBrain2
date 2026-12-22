@@ -536,3 +536,62 @@ async def test_unreadable_media_returns_empty(tmp_path) -> None:
     bogus.write_bytes(b"this is not a video")
     sample = await sample_stream(_resolved(str(bogus)), frames=3, window_s=2)
     assert sample.frames == [] and sample.audio_wav == b""
+
+
+async def test_window_audio_is_captured_alongside_the_frames(monkeypatch) -> None:
+    # A live window is read in real time: run back to back, a 2-minute listen took 4 minutes
+    # and its audio was the next two minutes. Both legs must be open at the same moment.
+    import asyncio
+
+    open_legs: list[str] = []
+    overlap: list[bool] = []
+
+    async def leg(name: str, result):
+        open_legs.append(name)
+        await asyncio.sleep(0.05)
+        overlap.append(len(open_legs) == 2)
+        return result
+
+    async def frames(*_a, **_k):
+        return await leg("frames", [])
+
+    async def audio(*_a, **_k):
+        return await leg("audio", b"RIFF" + b"\0" * 100)
+
+    monkeypatch.setattr(stream_mod, "ffmpeg_available", lambda: True)
+    monkeypatch.setattr(stream_mod, "_extract_frames", frames)
+    monkeypatch.setattr(stream_mod, "_extract_audio", audio)
+    sample = await sample_stream(
+        _resolved("x", is_live=True), frames=4, window_s=60, want_audio=True
+    )
+    assert sorted(open_legs) == ["audio", "frames"] and all(overlap)
+    assert sample.audio_wav.startswith(b"RIFF")
+
+
+async def test_a_cancelled_window_stops_its_audio_leg(monkeypatch) -> None:
+    # A Stop mid-capture must not leave the audio ffmpeg reading into a removed temp dir.
+    import asyncio
+
+    audio_cancelled = asyncio.Event()
+
+    async def frames(*_a, **_k):
+        await asyncio.sleep(10)
+
+    async def audio(*_a, **_k):
+        try:
+            await asyncio.sleep(10)
+        except asyncio.CancelledError:
+            audio_cancelled.set()
+            raise
+
+    monkeypatch.setattr(stream_mod, "ffmpeg_available", lambda: True)
+    monkeypatch.setattr(stream_mod, "_extract_frames", frames)
+    monkeypatch.setattr(stream_mod, "_extract_audio", audio)
+    task = asyncio.ensure_future(
+        sample_stream(_resolved("x", is_live=True), frames=4, window_s=60, want_audio=True)
+    )
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert audio_cancelled.is_set()

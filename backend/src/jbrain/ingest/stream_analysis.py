@@ -249,9 +249,13 @@ async def run_stream_pipeline(
         want_transcript and transcript is None and not forbid_whisper and transcribe is not None
     )
 
-    sample = await sample_for_mode(
-        mode, resolved, arguments, use_whisper, window_sampler, full_sampler
-    )
+    capture = sample_for_mode(mode, resolved, arguments, use_whisper, window_sampler, full_sampler)
+    if mode == "window" and on_progress is not None:
+        sample = await _with_recording_clock(
+            capture, clamp_window(arguments.get("window_s")), resolved.is_live, on_progress
+        )
+    else:
+        sample = await capture
     if not sample.frames and not sample.audio_wav and transcript is None:
         return None
     if use_whisper and sample.audio_wav:
@@ -283,6 +287,48 @@ async def run_stream_pipeline(
         return None
     result.analysis.update(path=PATH_FRAMES, fallback=reason)
     return result, sample.frames, source
+
+
+_CLOCK_TICK_S = 1.0
+
+
+def _mmss(seconds: float) -> str:
+    whole = int(seconds)
+    return f"{whole // 60}:{whole % 60:02d}"
+
+
+async def _with_recording_clock(
+    capture: Awaitable[StreamSample], window: float, live: bool, on_progress: ProgressFn
+) -> StreamSample:
+    """Await the window capture while counting it along on the card. A live window is read
+    in real time, so two minutes of stream is two minutes of ffmpeg with nothing else to
+    report: a card stuck on "Opening stream…" that long read as hung, and the owner
+    stopped a capture that was working (owner, 2026-12-22). A VOD window reads faster than
+    real time, so its clock simply stops early when the capture returns."""
+    verb = "Recording the live stream" if live else "Reading the video"
+    task = asyncio.ensure_future(capture)
+    started = asyncio.get_running_loop().time()
+    total = max(1, round(window))
+    try:
+        while True:
+            elapsed = min(asyncio.get_running_loop().time() - started, window)
+            on_progress(int(elapsed), total, f"{verb} {_mmss(elapsed)} of {_mmss(window)}")
+            done, _ = await asyncio.wait({task}, timeout=_CLOCK_TICK_S)
+            if done:
+                sample = task.result()
+                log.info(
+                    "stream.window_captured",
+                    live=live,
+                    window_s=window,
+                    elapsed_s=round(asyncio.get_running_loop().time() - started, 1),
+                    frames=len(sample.frames),
+                    audio_bytes=len(sample.audio_wav),
+                )
+                return sample
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
 
 class StreamClipper(Protocol):
