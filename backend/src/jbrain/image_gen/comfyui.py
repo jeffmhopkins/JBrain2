@@ -30,6 +30,8 @@ import structlog
 import websockets
 from websockets.exceptions import InvalidURI, WebSocketException
 
+from jbrain.image_gen import stage
+
 log = structlog.get_logger()
 
 # A live-progress callback the WebSocket path calls as sampling advances:
@@ -483,13 +485,14 @@ class ComfyUiImageGen:
                 self._ws_url(client_id), open_timeout=self._timeout
             ) as ws:
                 prompt_id = await self._submit(workflow, client_id=client_id)
-                samplers = frozenset(
-                    node_id
+                classes = {
+                    str(node_id): str(node.get("class_type") or "")
                     for node_id, node in workflow.items()
-                    if node.get("class_type") in _SAMPLER_CLASSES
-                )
+                }
+                samplers = frozenset(n for n, c in classes.items() if c in _SAMPLER_CLASSES)
                 await asyncio.wait_for(
-                    self._drive_ws(ws, prompt_id, on_progress, samplers=samplers), limit
+                    self._drive_ws(ws, prompt_id, on_progress, samplers=samplers, classes=classes),
+                    limit,
                 )
         except ImageGenError:
             raise  # interrupt / execution error already shaped
@@ -507,6 +510,7 @@ class ComfyUiImageGen:
         on_progress: OnProgress,
         *,
         samplers: frozenset[str] = frozenset(),
+        classes: dict[str, str] | None = None,
     ) -> None:
         """Relay sampling progress: emit `on_progress` once per sampler step with the
         latest preview, and return when our prompt finishes (executing → node null).
@@ -517,9 +521,15 @@ class ComfyUiImageGen:
         step over /ws, so relaying each one is just a base64 + SSE — no extra render
         cost. We only suppress a repeat at the same step so a duplicate message isn't a
         redundant tick. With `samplers`, a tick from any other node (the decode) is dropped;
-        a tick naming no node is kept, as older ComfyUI builds omit it."""
+        a tick naming no node is kept, as older ComfyUI builds omit it.
+
+        Everything else the run does goes to the render's stage (`stage.report`): which node is
+        running, and the count of one that reports its own (ACE-Step's planner writes its
+        2,400 tokens under the text encode, minutes before the sampler's first step)."""
+        classes = classes or {}
         last_value = -1
         preview: bytes | None = None
+        doing = ""
         async for raw in ws:
             if isinstance(raw, bytes | bytearray):
                 pv = _parse_preview(bytes(raw))
@@ -537,10 +547,15 @@ class ComfyUiImageGen:
             mtype = msg.get("type")
             if mtype == "progress":
                 node = data.get("node")
-                if samplers and node is not None and str(node) not in samplers:
-                    continue
                 total = int(data.get("max") or 0)
                 value = int(data.get("value") or 0)
+                foreign = samplers and node is not None and str(node) not in samplers
+                # An older build names no node: while a pre-step stage runs (the planner), its
+                # ticks are that stage's, or they would read as sampler steps.
+                if foreign or (node is None and doing in (_PLANNING, _READING)):
+                    if doing:
+                        stage.report(doing, done=value, total=total, before_start=_before(doing))
+                    continue
                 if total > 0 and value != last_value:
                     last_value = value
                     on_progress(value, total, preview)
@@ -550,6 +565,13 @@ class ComfyUiImageGen:
                 raise ImageGenError(f"ComfyUI run failed: {data!r}")
             elif mtype == "executing" and data.get("node") is None:
                 return  # our prompt finished executing
+            elif mtype == "executing":
+                node_id = str(data.get("node"))
+                # The sampler moves its model onto the GPU before its first step, which can
+                # take a while cold: say so, or the planner's full bar sits there looking stuck.
+                doing = _LOADING if node_id in samplers else _node_stage(classes.get(node_id, ""))
+                if doing:
+                    stage.report(doing, before_start=_before(doing))
 
     def _ws_url(self, client_id: str) -> str:
         """The /ws URL for the base http(s) URL, carrying the client_id ComfyUI keys
@@ -664,6 +686,34 @@ class ComfyUiImageGen:
         if not resp.content:
             raise ImageGenError("ComfyUI returned an empty image body")
         return resp.content
+
+
+_LOADING = "Loading the model"
+_PLANNING = "Planning the track"
+_READING = "Reading the prompt"
+_DECODING = "Decoding"
+_SAVING = "Saving"
+
+
+def _node_stage(class_type: str) -> str:
+    """The card's words for a node ComfyUI says it is running, "" for one with none of its
+    own (a sampler's steps already speak for it; small glue nodes pass in a blink)."""
+    if "Loader" in class_type:
+        return _LOADING
+    if class_type.startswith("TextEncodeAceStep"):
+        return _PLANNING
+    if "TextEncode" in class_type:
+        return _READING
+    if class_type.startswith("VAEDecode"):
+        return _DECODING
+    if class_type.startswith("Save"):
+        return _SAVING
+    return ""
+
+
+def _before(label: str) -> bool:
+    # Decoding and saving follow the steps; the rest only ever come before the first one.
+    return label not in (_DECODING, _SAVING)
 
 
 def _parse_preview(frame: bytes) -> bytes | None:

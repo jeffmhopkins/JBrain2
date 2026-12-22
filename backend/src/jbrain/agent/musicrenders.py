@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 
 from jbrain.agent.clock import Pending
 from jbrain.db.session import SessionContext
+from jbrain.image_gen import stage
 from jbrain.image_gen.comfyui import OnProgress
 from jbrain.models.music import GeneratedMusic
 from jbrain.notify import Notification, NotifyBus, notify_owner
@@ -56,7 +57,16 @@ class MusicRender:
     state: str = "rendering"  # rendering | done | failed | stopped
     done: int = 0
     total: int = 0
+    # What it is doing besides sampling (`image_gen.stage`): loading, the planner, decoding.
+    # `stage_done`/`stage_total` are that stage's own count, when it has one; `stage_at` is
+    # when it began, so the card can show it is alive rather than stuck.
     label: str = ""
+    stage_done: int = 0
+    stage_total: int = 0
+    stage_at: float | None = None
+    loaded_gb: float = 0.0
+    load_gb: float = 0.0
+    label_before_start: bool = False
     # A failure in the words the tool would have returned had it waited.
     error: str = ""
     row: GeneratedMusic | None = None
@@ -101,7 +111,7 @@ class ChatMusicRenders:
         row_id: uuid.UUID,
         title: str = "",
         notify: bool = True,
-        label: str = "Waiting for the music model",
+        label: str = "Starting",
     ) -> MusicRender:
         self._prune()
         if sum(1 for r in self._renders.values() if r.state == "rendering") >= self._max_active:
@@ -109,7 +119,16 @@ class ChatMusicRenders:
                 f"{self._max_active} tracks are already rendering or waiting; start this one"
                 " once one is done."
             )
-        render = MusicRender(id=row_id, chat=chat, ctx=ctx, title=title, notify=notify, label=label)
+        render = MusicRender(
+            id=row_id,
+            chat=chat,
+            ctx=ctx,
+            title=title,
+            notify=notify,
+            label=label,
+            stage_at=self._clock(),
+            label_before_start=True,
+        )
         self._renders[row_id] = render
         render.task = asyncio.create_task(self._drive(render, run))
         return render
@@ -127,6 +146,11 @@ class ChatMusicRenders:
             for r in self._renders.values()
             if r.chat == chat and r.state == "rendering"
         ]
+
+    def stage_seconds(self, render: MusicRender) -> int:
+        """How long the render has been in its current stage, for the card and the status tool:
+        a count that keeps rising is what tells the owner it is alive, not stuck."""
+        return 0 if render.stage_at is None else max(0, round(self._clock() - render.stage_at))
 
     def get(self, render_id: uuid.UUID) -> MusicRender | None:
         self._prune()
@@ -161,12 +185,17 @@ class ChatMusicRenders:
                 await task
 
     async def _drive(self, render: MusicRender, run: Run) -> None:
+        sink = _CardStage(render, self._clock)
+
         def on_progress(done: int, total: int, _preview: bytes | None) -> None:
             render.done, render.total = done, total
-            render.label = ""
+            if done > 0 and render.label_before_start:
+                # Loading and planning are over once a step has run: the steps speak now.
+                sink.stage("", 0, 0, before_start=False)
 
         try:
-            render.row = await run(on_progress)
+            with stage.reporting(sink):
+                render.row = await run(on_progress)
             render.state = "done"
         except asyncio.CancelledError:
             render.state, render.error = "stopped", STOPPED
@@ -204,6 +233,51 @@ class ChatMusicRenders:
         for key, render in list(self._renders.items()):
             if render.finished_at is not None and now - render.finished_at > self._keep_s:
                 del self._renders[key]
+
+
+class _CardStage:
+    """A render's `image_gen.stage` sink: the reports land on its entry for the card."""
+
+    def __init__(self, render: MusicRender, clock: Callable[[], float]) -> None:
+        self._render = render
+        self._clock = clock
+
+    @property
+    def started(self) -> bool:
+        return self._render.done > 0
+
+    def stage(self, label: str, done: int, total: int, *, before_start: bool) -> None:
+        render = self._render
+        if label != render.label:
+            render.stage_at = self._clock()
+            render.loaded_gb = render.load_gb = 0.0
+        render.label, render.stage_done, render.stage_total = label, done, total
+        render.label_before_start = before_start
+
+    def load(self, loaded_gb: float, of_gb: float) -> None:
+        self._render.loaded_gb, self._render.load_gb = loaded_gb, of_gb
+
+
+def where(render: MusicRender, seconds: int) -> str:
+    """Where a running render stands, in words: the stage, its count or the steps, and how long
+    it has been at a stage with no count (a load, ComfyUI starting) so a wait reads as alive."""
+    label = render.label
+    if render.stage_total > 0:
+        pct = min(100, round(100 * render.stage_done / render.stage_total))
+        return f"{label}, {pct}%"
+    if render.total == 100:
+        return f"{label or 'Composing'}, {render.done}% done"
+    if render.total > 0:
+        return f"{label or 'Composing'}, step {render.done} of {render.total}"
+    said = label or "Starting"
+    if render.load_gb > 0:
+        said += f", {render.loaded_gb:.1f} of {render.load_gb:.0f} GB loaded"
+    return f"{said}, {_span(seconds)} so far" if seconds >= 5 else said
+
+
+def _span(seconds: int) -> str:
+    minutes, secs = divmod(seconds, 60)
+    return f"{minutes}m {secs:02d}s" if minutes else f"{secs}s"
 
 
 def _outcome(render: MusicRender) -> str:

@@ -1046,12 +1046,17 @@ async def get_chat_render(music_id: str, owner: OwnerDep, request: Request) -> d
         raise HTTPException(status_code=404, detail="no such render") from exc
     renders = _chat_renders(request)
     found = renders.get(key) if renders is not None else None
-    if found is not None and found.state != "done":
+    if found is not None and renders is not None and found.state != "done":
         return {
             "state": found.state,
             "done": found.done,
             "total": found.total,
             "label": found.label,
+            "stage_done": found.stage_done,
+            "stage_total": found.stage_total,
+            "stage_s": renders.stage_seconds(found),
+            "loaded_gb": round(found.loaded_gb, 1),
+            "load_gb": round(found.load_gb, 1),
             "error": found.error,
             "track": None,
         }
@@ -1064,6 +1069,11 @@ async def get_chat_render(music_id: str, owner: OwnerDep, request: Request) -> d
         "done": 0,
         "total": 0,
         "label": "",
+        "stage_done": 0,
+        "stage_total": 0,
+        "stage_s": 0,
+        "loaded_gb": 0.0,
+        "load_gb": 0.0,
         "error": "",
         "track": music_view(row).data,
     }
