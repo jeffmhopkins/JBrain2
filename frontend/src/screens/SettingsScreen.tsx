@@ -42,7 +42,7 @@ import { ReadTextScreen } from "./ReadTextScreen";
 
 // The settings grew past one scroll, so the screen opens on a launcher-style tile grid
 // (DESIGN.md "Navigation: the card launcher") and each category pushes its own page.
-type SettingsCategory =
+export type SettingsCategory =
   | "appearance"
   | "voice"
   | "capture"
@@ -111,10 +111,12 @@ const MODEL_LABEL: Record<ReadAloudModel, string> = {
 interface SettingsScreenProps {
   deviceLabel: string;
   onLogout: () => void;
+  /** Open on this category, as a screen's "change it in Settings" link does. */
+  initialCategory?: SettingsCategory | undefined;
 }
 
-export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
-  const [category, setCategory] = useState<SettingsCategory | null>(null);
+export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: SettingsScreenProps) {
+  const [category, setCategory] = useState<SettingsCategory | null>(initialCategory ?? null);
   const [theme, setTheme] = useState<ThemePref>(getThemePref);
   const [fontScale, setScale] = useState<FontScale>(getFontScale);
   const [locationOn, setLocationOn] = useState<boolean>(isLocationCaptureEnabled);

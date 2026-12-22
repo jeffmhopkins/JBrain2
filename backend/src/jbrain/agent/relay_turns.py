@@ -600,6 +600,7 @@ class RelayRunner:
                 purpose="Another chat replied to this one"
                 if reply
                 else "Another chat sent this one a message",
+                turn=run_id,
             ):
                 turn_task = asyncio.ensure_future(
                     self.executor.run_turn(
