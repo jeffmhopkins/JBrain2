@@ -557,11 +557,14 @@ async def test_llm_local_engine_effective_is_its_own_key_and_gufo_only(
     from jbrain.settings_store import LLM_LOCAL_ENGINE_EFFECTIVE_KEY, LLM_LOCAL_ENGINE_KEY
 
     store = SqlSettingsStore(maker)
+    # The database is shared across this module's tests, so the desired key is pinned to a
+    # marker here rather than assumed absent: the effective write must leave it as it was.
+    await store.upsert(OWNER, LLM_LOCAL_ENGINE_KEY, "desired-marker")
     assert await store.llm_local_engine_effective(OWNER) == "gufo"
     # An older update script recording the standard gateway records gufo.
     assert await store.set_llm_local_engine_effective(OWNER, "standard") == "gufo"
     assert await store.get(OWNER, LLM_LOCAL_ENGINE_EFFECTIVE_KEY, None) == "gufo"
-    assert await store.get(OWNER, LLM_LOCAL_ENGINE_KEY, None) is None
+    assert await store.get(OWNER, LLM_LOCAL_ENGINE_KEY, None) == "desired-marker"
     for stale in ("standard", "flash-next", "gpt-9"):
         await store.upsert(OWNER, LLM_LOCAL_ENGINE_EFFECTIVE_KEY, stale)
         assert await store.llm_local_engine_effective(OWNER) == "gufo"
