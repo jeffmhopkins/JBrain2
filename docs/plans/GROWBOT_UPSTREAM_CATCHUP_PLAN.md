@@ -555,6 +555,11 @@ none. The tests use recorded bytes and no network.
 - The notification names the set by a digest of each file's path, change and served hash, so
   a file that moves again is told again.
 - Turning it off forgets the list, so the card never shows a stale one.
+- Site text is untrusted, so the read is bounded: reference patterns are linear (a static import
+  is matched at its `from "x"`, here and in `live.py`), only hashes are kept, a file is capped at
+  6 MB and 30 s and a cut one is refused, the whole read gives up after 180 s, and a redirect off
+  `https://growbot.dev/` makes the read unreadable rather than hashing another host's bytes.
+- The debug probe refuses blank beats (422) instead of painting nothing.
 
 ### Sequencing
 

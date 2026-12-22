@@ -288,8 +288,10 @@ from jbrain.growbot.repo import SqlGrowbotRepo
 from jbrain.growbot.upstream import MAX_COMPARE_BYTES as GROWBOT_COMPARE_MAX_BYTES
 from jbrain.growbot.upstream import NOTIFY_KIND as GROWBOT_UPSTREAM_NOTIFY_KIND
 from jbrain.growbot.upstream import UpstreamWatch, read_pin, run_upstream_loop
+from jbrain.growbot.upstream_site import FILE_DEADLINE_S as GROWBOT_SITE_FILE_DEADLINE_S
 from jbrain.growbot.upstream_site import MAX_FILE_BYTES as GROWBOT_SITE_MAX_BYTES
-from jbrain.growbot.upstream_site import read_site_pin
+from jbrain.growbot.upstream_site import SITE_BASE as GROWBOT_SITE_BASE
+from jbrain.growbot.upstream_site import SiteUnreadable, read_site_pin
 from jbrain.host_settings import kernel_has_eviction_fixes
 from jbrain.htmlrender import HtmlRenderClient
 from jbrain.image_gen import catalog as image_catalog
@@ -627,16 +629,24 @@ def _growbot_compare_fetch(fetcher: WebFetcher) -> Callable[[str], Awaitable[byt
 
 def _growbot_site_fetch(fetcher: WebFetcher) -> Callable[[str], Awaitable[bytes | None]]:
     """growbot.dev's raw bytes for the U5 read, None for a file it doesn't serve (404). Never
-    `fetch`, whose reader fallback is a cloud service."""
+    `fetch`, whose reader fallback is a cloud service. A redirect off growbot.dev, or a body
+    cut by the cap, is unreadable rather than hashed as the site's file."""
 
     async def fetch(url: str) -> bytes | None:
         try:
-            _, body = await fetcher.fetch_bytes(url, max_bytes=GROWBOT_SITE_MAX_BYTES)
+            async with asyncio.timeout(GROWBOT_SITE_FILE_DEADLINE_S):
+                got = await fetcher.fetch_file(
+                    url, max_bytes=GROWBOT_SITE_MAX_BYTES, page_bytes=GROWBOT_SITE_MAX_BYTES
+                )
         except WebFetchError as exc:
             if exc.status == 404:
                 return None
             raise
-        return body
+        if not got.final_url.startswith(f"{GROWBOT_SITE_BASE}/"):
+            raise SiteUnreadable("growbot.dev sent the box somewhere else")
+        if got.truncated:
+            raise SiteUnreadable("a growbot.dev file is far bigger than the app's")
+        return got.body
 
     return fetch
 

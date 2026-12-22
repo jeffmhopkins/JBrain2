@@ -204,8 +204,8 @@ async def debug_dream_art(request: Request, body: ProbeIn, _p: DebugDep) -> Prob
     the box's own paint's deadline; refused like a paint (503 busy, no_room or off, 504 slow)."""
     painter = _painter(request)
     ask = Ask.of(beats=list(body.beats), picture="", narration=[], scene="", aspect="9:16")
-    if len(ask.beats) < 3:
-        ask = Ask.of(beats=[], picture=body.beats[0], narration=[], scene="", aspect="9:16")
+    if ask.empty():
+        raise HTTPException(status_code=422, detail="nothing to paint")
     seconds: list[float] = []
     png = b""
     for _ in range(2 if body.twice else 1):

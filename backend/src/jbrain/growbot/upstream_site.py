@@ -30,17 +30,23 @@ SITE_BASE = "https://growbot.dev"
 ENTRY = "v3/next.html"
 # The app is about a hundred files; a site that answers with many more is not being read right.
 MAX_FILES = 400
-MAX_FILE_BYTES = 8_000_000
+# The biggest file (the creature's page) is under 3 MB.
+MAX_FILE_BYTES = 6_000_000
+# The whole read, so a site that trickles can't hold the upstream check (and its lock) for long.
+READ_DEADLINE_S = 180.0
+FILE_DEADLINE_S = 30.0
 MAX_PATH = 200
 
 SiteChange = Literal["changed", "new", "gone"]
 
 # The same-origin references a served page or module loads (`live.py` `_REFS`): script and
 # module src, static and dynamic imports, module workers, and scripts a page injects itself.
+# A static import is matched at its `from "x"` (or a bare `import "x"`), never by spanning the
+# import list: a span is quadratic on text like `import import ...`, and this is site text.
 _REFS = (
     re.compile(r"""\.src\s*=\s*["']([^"']+\.m?js(?:\?[^"']*)?)["']"""),
-    re.compile(r"""<script[^>]*\ssrc\s*=\s*["']([^"']+)["']""", re.I),
-    re.compile(r"""\bimport\s*(?:[\w*{}\s,]+\s*from\s*)?["']([^"']+)["']"""),
+    re.compile(r"""<script\b[^>]{0,400}?\ssrc\s*=\s*["']([^"']+)["']""", re.I),
+    re.compile(r"""\b(?:import|from)\s*["']([^"']+)["']"""),
     re.compile(r"""\bimport\(\s*["']([^"']+)["']"""),
     re.compile(r"""new\s+Worker\(\s*(?:new\s+URL\(\s*)?["']([^"']+)["']"""),
 )
@@ -144,7 +150,8 @@ async def site_changes(pin: SitePin, fetch: FetchFile) -> list[SiteFile]:
     """Every file growbot.dev serves differently from what the box was built from, sorted."""
     queue = sorted(set(pin.built) | {ENTRY}, reverse=True)
     seen: set[str] = set()
-    served: dict[str, bytes] = {}
+    # Only each file's hash is kept: the bodies together could be hundreds of MB.
+    served: dict[str, str] = {}
     while queue:
         rel = queue.pop()
         if rel in seen or rel in pin.not_taken:
@@ -155,14 +162,14 @@ async def site_changes(pin: SitePin, fetch: FetchFile) -> list[SiteFile]:
         data = _served(rel, await fetch(f"{SITE_BASE}/{rel}"))
         if data is None:
             continue
-        served[rel] = data
+        served[rel] = hashlib.sha256(data).hexdigest()
         if re.search(r"\.(m?js|html)$", rel):
             queue.extend(sorted(referenced(rel, data.decode("utf-8", "replace")) - seen))
     if ENTRY not in served:
         raise SiteUnreadable("growbot.dev didn't serve the creature's page")
     out: list[SiteFile] = []
-    for rel, data in served.items():
-        want, have = pin.built.get(rel), hashlib.sha256(data).hexdigest()
+    for rel, have in served.items():
+        want = pin.built.get(rel)
         if want is None:
             out.append(SiteFile(path=rel, change="new", sha256=have))
         elif have != want:

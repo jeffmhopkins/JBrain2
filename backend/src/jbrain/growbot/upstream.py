@@ -27,6 +27,7 @@ import structlog
 from pydantic import BaseModel, ValidationError
 
 from jbrain.growbot.upstream_site import (
+    READ_DEADLINE_S,
     FetchFile,
     SiteFile,
     SitePin,
@@ -346,7 +347,16 @@ class UpstreamWatch:
                 }
             )
         try:
-            files = await site_changes(pin, self._fetch_site)
+            async with asyncio.timeout(READ_DEADLINE_S):
+                files = await site_changes(pin, self._fetch_site)
+        except TimeoutError:
+            log.warning("growbot.upstream.site_slow")
+            return status.model_copy(
+                update={
+                    "site_checked_at": now,
+                    "site_error": "growbot.dev was too slow to read. The box tries again later.",
+                }
+            )
         except Exception as exc:  # noqa: BLE001 — any failure is "couldn't check", kept apart
             log.warning("growbot.upstream.site_failed", error=repr(exc))
             why = str(exc) if isinstance(exc, SiteUnreadable) else "growbot.dev didn't answer."

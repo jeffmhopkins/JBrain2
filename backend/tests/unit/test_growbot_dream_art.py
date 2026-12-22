@@ -583,3 +583,5 @@ def test_the_debug_probe_needs_a_token_and_says_why_it_could_not_paint() -> None
     assert (got.status_code, got.json()["detail"]) == (503, "no_room")
     bad = _debug(painter).post("/api/debug/growbot/dream-art", json={"resolution": "hd"})
     assert bad.status_code == 422
+    blank = _debug(painter).post("/api/debug/growbot/dream-art", json={"beats": [" "]})
+    assert (blank.status_code, blank.json()["detail"]) == (422, "nothing to paint")

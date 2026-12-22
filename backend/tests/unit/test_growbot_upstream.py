@@ -9,9 +9,10 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -23,6 +24,8 @@ from jbrain.auth.service import PrincipalInfo
 from jbrain.growbot import upstream, upstream_site
 from jbrain.growbot.upstream import Pin, UpstreamWatch, is_policy_path, read_pin
 from jbrain.growbot.upstream_site import SitePin, SiteUnreadable, read_site_pin, site_changes
+from jbrain.main import _growbot_site_fetch
+from jbrain.web.fetch import FetchedFile, WebFetcher, WebFetchError
 
 PIN = "4a2cfc29ea5e79a2f1d5e9df30a602729d67b71b"
 OLD = "57d5322dd4c9729604728df2083b5d9d81972feb"
@@ -826,6 +829,12 @@ def test_the_committed_pin_reads_and_skips_what_the_box_never_takes() -> None:
         ("https://x/y.js", None),
         ("/v3/pic.png", None),
         ("/v3/a b.js", None),
+        ("..\\..\\etc.js", None),
+        ("%2e%2e/x.js", None),
+        ("javascript:x.js", None),
+        ("data:text/javascript,x.js", None),
+        ("/../../../v3/w.js", "v3/w.js"),
+        ("/" + "a" * 198 + ".js", None),
     ],
 )
 def test_a_site_reference_resolves_inside_the_site_or_not_at_all(
@@ -842,3 +851,71 @@ def test_the_site_read_is_switched_from_the_body_tab_or_the_console(base: str) -
     assert on["site_on"] is True and on["site_files"] == []
     assert client.post(f"{base}/site", json={"on": False}).json()["site_on"] is False
     assert client.post(f"{base}/site", json={}).status_code == 422
+
+
+def test_reading_references_stays_linear_on_hostile_text() -> None:
+    hostile = "import " * 100_000 + "<script " * 100_000 + 'import {a} from "./ok.js"'
+    start = time.monotonic()
+    found = upstream_site.referenced("v3/next.html", hostile)
+    assert time.monotonic() - start < 2.0
+    assert found == {"v3/ok.js"}
+
+
+def test_a_site_too_slow_to_read_is_given_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(upstream, "READ_DEADLINE_S", 0.05)
+    box = Box()
+
+    async def slow(url: str) -> bytes | None:
+        await asyncio.sleep(1)
+        return None
+
+    box.fetch_site = slow  # type: ignore[method-assign]
+    status = asyncio.run(box.watch().set_site(True))
+    assert "too slow" in status.site_error and status.site_files is None
+
+
+class _Fetcher:
+    """Only `fetch_file`: the read never reaches `fetch` (a cloud fallback) or `fetch_bytes`."""
+
+    def __init__(self, answer: FetchedFile | WebFetchError) -> None:
+        self.answer = answer
+        self.asked: list[tuple[str, int, int]] = []
+
+    async def fetch_file(self, url: str, *, max_bytes: int, page_bytes: int) -> FetchedFile:
+        self.asked.append((url, max_bytes, page_bytes))
+        if isinstance(self.answer, WebFetchError):
+            raise self.answer
+        return self.answer
+
+
+def _got(url: str, *, truncated: bool = False) -> FetchedFile:
+    return FetchedFile("text/javascript", b"x", truncated, url, "")
+
+
+def test_the_site_fetch_stays_on_growbot_dev_and_refuses_a_cut_file() -> None:
+    url = "https://growbot.dev/v3/a.js"
+
+    def run(answer: FetchedFile | WebFetchError) -> bytes | None:
+        fetcher = _Fetcher(answer)
+        fetch = _growbot_site_fetch(cast(WebFetcher, fetcher))
+
+        async def once() -> bytes | None:
+            return await fetch(url)
+
+        got = asyncio.run(once())
+        assert fetcher.asked == [(url, upstream_site.MAX_FILE_BYTES, upstream_site.MAX_FILE_BYTES)]
+        return got
+
+    assert run(_got(url)) == b"x"
+    assert run(WebFetchError("gone", status=404)) is None
+    with pytest.raises(WebFetchError):
+        run(WebFetchError("down", status=500))
+    for off in (
+        "https://evil.example/v3/a.js",
+        "http://growbot.dev/v3/a.js",
+        "https://growbot.dev.evil/x",
+    ):
+        with pytest.raises(SiteUnreadable, match="somewhere else"):
+            run(_got(off))
+    with pytest.raises(SiteUnreadable, match="bigger"):
+        run(_got(url, truncated=True))
