@@ -31,6 +31,7 @@ from jbrain.image_gen.render import (
     ImageRenderService,
     ModelNotInstalledError,
     NoRoomError,
+    RenderBusyError,
     RenderValidationError,
     gufo_ledger_room,
     gufo_render_pause,
@@ -1375,3 +1376,139 @@ async def test_the_retired_nsfw_ids_are_refused_by_both_graphs(tmp_path: Path) -
             resolution="tiny",
             model="flux2-klein-9b-nsfw-edit",
         )
+
+
+# -- a caller with a deadline of its own (a creature's dream picture, GROWBOT_UPSTREAM U2) ------
+
+
+async def test_a_render_that_will_not_wait_is_busy_while_another_holds_the_lock(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    started, release = asyncio.Event(), asyncio.Event()
+
+    class _Slow(FakeImageGen):
+        async def generate(self, spec: GenSpec, on_progress: OnProgress | None = None) -> bytes:
+            started.set()
+            await release.wait()
+            return await super().generate(spec, on_progress)
+
+    async def keep() -> float:
+        return 600.0
+
+    svc, _, _, _ = _service(_Slow(), _provision(tmp_path), keep_warm_loader=keep)
+    song = asyncio.create_task(svc.render_generate(prompt="x", aspect="square", resolution="tiny"))
+    await started.wait()
+    with pytest.raises(RenderBusyError):
+        await svc.render_generate(prompt="y", aspect="square", resolution="tiny", lock_wait_s=0)
+    with pytest.raises(RenderBusyError):
+        await svc.render_generate(prompt="y", aspect="square", resolution="tiny", lock_wait_s=0.05)
+    with pytest.raises(RenderBusyError):
+        await svc.warm()
+    release.set()
+    await song
+    # Once it is free (after the core's own tidy-up, which takes the lock a moment), a bounded
+    # wait renders as any other.
+    png, _, _ = await svc.render_generate(
+        prompt="y", aspect="square", resolution="tiny", lock_wait_s=2
+    )
+    assert png.startswith(b"\x89PNG")
+
+
+async def test_a_bounded_wait_renders_once_the_lock_comes_free_in_time(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    started, release = asyncio.Event(), asyncio.Event()
+
+    class _Slow(FakeImageGen):
+        async def generate(self, spec: GenSpec, on_progress: OnProgress | None = None) -> bytes:
+            if not started.is_set():
+                started.set()
+                await release.wait()
+            return await super().generate(spec, on_progress)
+
+    svc, _, _, _ = _service(_Slow(), _provision(tmp_path))
+    first = asyncio.create_task(svc.render_generate(prompt="x", aspect="square", resolution="tiny"))
+    await started.wait()
+    second = asyncio.create_task(
+        svc.render_generate(prompt="y", aspect="square", resolution="tiny", lock_wait_s=5)
+    )
+    await asyncio.sleep(0)
+    release.set()
+    await first
+    png, spec, _ = await second
+    assert png.startswith(b"\x89PNG") and spec.prompt == "y"
+
+
+async def test_steps_override_is_bounded_by_the_catalogs(tmp_path: Path, drops: list[str]) -> None:
+    fake = FakeImageGen()
+    svc, _, _, _ = _service(fake, _provision(tmp_path))
+    _, spec, _ = await svc.render_generate(prompt="x", aspect="square", resolution="tiny", steps=1)
+    assert spec.steps == 1 and fake.last_gen is not None and fake.last_gen.steps == 1
+    most = catalog.get(GEN_MODEL).steps  # type: ignore[union-attr]
+    for bad in (0, most + 1):
+        with pytest.raises(RenderValidationError):
+            await svc.render_generate(prompt="x", aspect="square", resolution="tiny", steps=bad)
+
+
+async def test_warm_loads_the_model_with_one_tiny_step_and_leaves_it_warm(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    fake = FakeImageGen()
+
+    async def keep() -> float:
+        return 600.0
+
+    svc, _, _, _ = _service(fake, _provision(tmp_path), keep_warm_loader=keep)
+    assert await svc.warm() is True
+    assert fake.last_gen is not None
+    assert fake.last_gen.steps == 1 and (fake.last_gen.width, fake.last_gen.height) == (512, 512)
+    assert svc._warm is not None  # noqa: SLF001
+
+
+async def test_warm_does_nothing_when_the_owner_keeps_nothing_warm(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    fake = FakeImageGen()
+
+    async def keep() -> float:
+        return 0.0
+
+    svc, _, _, _ = _service(fake, _provision(tmp_path), keep_warm_loader=keep)
+    assert await svc.warm() is False
+    assert fake.last_gen is None
+
+
+async def test_warm_refuses_when_there_is_no_room(tmp_path: Path, drops: list[str]) -> None:
+    fake = FakeImageGen()
+
+    async def keep() -> float:
+        return 600.0
+
+    svc, _, _, _ = _service(
+        fake, _provision(tmp_path), keep_warm_loader=keep, read_memory=_free(_FLOOR_GB + 1)
+    )
+    with pytest.raises(NoRoomError):
+        await svc.warm()
+    assert fake.last_gen is None
+
+
+async def test_a_render_that_will_not_wait_is_busy_while_a_woken_waiter_has_not_run(
+    tmp_path: Path, drops: list[str]
+) -> None:
+    """Released, with a waiter woken but not yet run: the lock reads free, yet an acquire would
+    queue behind that waiter's whole render."""
+
+    async def keep() -> float:
+        return 600.0
+
+    svc, _, _, _ = _service(FakeImageGen(), _provision(tmp_path), keep_warm_loader=keep)
+    lock = svc._lock  # noqa: SLF001
+    await lock.acquire()
+    waiter = asyncio.create_task(lock.acquire())
+    await asyncio.sleep(0)
+    lock.release()
+    assert not lock.locked()
+    with pytest.raises(RenderBusyError):
+        await svc.warm()
+    await waiter
+    lock.release()

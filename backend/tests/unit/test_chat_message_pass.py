@@ -7,6 +7,8 @@ from jbrain.agent.chat_message_pass import MAX_SENDS_PER_TURN, ChatMessagePass, 
 
 ASKS = [
     "Can you ask that chat to build me a new card for the launch?",
+    # What "Ask this chat" puts in the composer, whatever the length of the title.
+    "Ask that chat (“SpaceX Starship Launch Card For The Big Day Two”) to redo the card",
     "tell the launch card chat the time changed",
     "send the other conversation a note about it",
     "have the SpaceX chat build a new one",
@@ -16,6 +18,9 @@ ASKS = [
     "Ok. Ask the other chat whether it kept the logo",
     "have that chat make it again",
     "message chat 7f0c2a about the photo",
+    "let the other chat know the time moved",
+    "get that chat to redo the card",
+    "have the chat from yesterday redo it",
 ]
 
 DOES_NOT = [
@@ -36,6 +41,8 @@ DOES_NOT = [
     "ask ChatGPT what it thinks",
     "get a chat going with the team",
     "have the conversation with your sister",
+    "let the conversation continue",
+    "get the conversation going",
     "send it to a chat app",
     "",
 ]

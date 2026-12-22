@@ -2,7 +2,7 @@
 
 > **Status:** Settled · **Last verified:** 2026-12-22 — owner approved ("Looks great", 2026-12-21)
 
-The binding mock for `docs/plans/CHAT_PANEL_TABS_PLAN.md`. `gen.py` builds `mock.html` over the
+The binding mock for `docs/archive/CHAT_PANEL_TABS_PLAN.md`. `gen.py` builds `mock.html` over the
 real tokens (`tokens.css`). Round one had a *Chat* tab, a *Crew* tab and an amber pill that showed
 only while jerv asked; the owner renamed the tabs *Settings* and *Sub agents*, removed the pill in
 every state, and asked for the ask to be an inline approval card (2026-12-21).

@@ -30,6 +30,7 @@ import type {
   StripStill,
   TranscriptTurn,
   TurnMarker,
+  ViewPayload,
 } from "../agent/types";
 import type { AprsCommandState, AprsLogState, AprsToggleResult } from "../aprsLog";
 import type { AprsRoster, AprsStationDetail } from "../aprsStations";
@@ -93,6 +94,36 @@ export interface ArtifactLabel {
   note: string;
   role: ArtifactRole;
   source_for: string;
+  /** The owner's Keep tag: saved to the Kept shelf when the chat is deleted. An older server
+   * omits it. */
+  kept?: boolean;
+}
+
+/** What deleting a chat would do (`GET /api/sessions/{id}/delete-preview`). */
+export interface DeletePreview {
+  kept: number;
+  images: number;
+  tracks: number;
+  videos: number;
+}
+
+/** A kept artifact whose chat was deleted (the Kept shelf, CHAT_PANEL_TABS_PLAN W3): the card
+ * the chat showed it with, its label, the chat's title, and whether a file is kept with it. */
+export interface KeptArtifact {
+  id: string;
+  key: string;
+  kind: "image" | "audio" | "video" | "report" | "document" | "plan" | "file";
+  title: string;
+  name: string;
+  note: string;
+  role: ArtifactRole;
+  chat_title: string;
+  view: ViewPayload | null;
+  has_file: boolean;
+  filename: string;
+  media_type: string;
+  size_bytes: number;
+  kept_at: string;
 }
 
 /** One of a chat's reminders whose turn has not run (agent/remindertools.py), for the strip
@@ -138,6 +169,7 @@ export interface ArtifactLabelChange {
   note?: string;
   role?: ArtifactRole;
   source_for?: string;
+  kept?: boolean;
 }
 
 export interface Principal {
@@ -4173,6 +4205,11 @@ export function attachmentUrl(id: string): string {
   return `/api/attachments/${encodeURIComponent(id)}`;
 }
 
+/** A kept file from a deleted chat, served from the Kept shelf. */
+export function keptFileUrl(id: string): string {
+  return `/api/kept/${encodeURIComponent(id)}/file`;
+}
+
 /** Download URL for a chat attachment (distinct from a note attachment's path). */
 export function chatAttachmentUrl(id: string): string {
   return `/api/chat-attachments/${encodeURIComponent(id)}`;
@@ -4795,6 +4832,18 @@ export interface GrowbotUpstream {
   compare_url: string;
   checked_at: string | null;
   error: string;
+  /** growbot.dev itself (U5): off until the owner turns it on. Absent on an older box. */
+  site_on?: boolean;
+  site_checked_at?: string | null;
+  /** null: never read (or off); [] it serves what the robot was built from. */
+  site_files?: GrowbotSiteFile[] | null;
+  site_error?: string;
+}
+
+export interface GrowbotSiteFile {
+  path: string;
+  change: "changed" | "new" | "gone";
+  sha256: string;
 }
 
 /** What the Body tab can ask the creature wearing a robot to do: walks and spins (escape
@@ -9558,6 +9607,22 @@ export const api = {
     return (await (await request(path)).json()) as ArtifactLabel[];
   },
 
+  /** What deleting this chat would do: artifacts moved to Kept, and the pictures, tracks and
+   * videos it made that go with it. */
+  async deletePreview(sessionId: string): Promise<DeletePreview> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/delete-preview`;
+    return (await (await request(path)).json()) as DeletePreview;
+  },
+
+  /** The Kept shelf: what was tagged Keep in chats since deleted. */
+  async keptArtifacts(): Promise<KeptArtifact[]> {
+    return (await (await request("/api/kept")).json()) as KeptArtifact[];
+  },
+
+  async removeKept(id: string): Promise<void> {
+    await request(`/api/kept/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
   /** Set the fields given on one artifact's label; the rest keep their value. A label
    * cleared of everything comes back empty and is gone. */
   async setArtifactLabel(
@@ -9702,6 +9767,11 @@ export const api = {
   async answerPastChatAsk(id: string, answer: PastChatAnswer): Promise<PastChatAsk> {
     const path = `/api/chat-search/asks/${encodeURIComponent(id)}/answer`;
     return (await request(path, jsonInit("POST", { answer }))).json();
+  },
+
+  /** Every message a chat sent or was sent, newest first: the panel's Other chats. */
+  async chatRelays(chat: string): Promise<ChatRelay[]> {
+    return (await request(`/api/chat-relays?chat=${encodeURIComponent(chat)}`)).json();
   },
 
   async chatRelay(id: string): Promise<ChatRelay> {
@@ -11975,6 +12045,11 @@ export const api = {
 
   async growbotCheckUpstream(): Promise<GrowbotUpstream> {
     const response = await request("/api/growbot/upstream/check", { method: "POST" });
+    return (await response.json()) as GrowbotUpstream;
+  },
+
+  async growbotUpstreamSite(on: boolean): Promise<GrowbotUpstream> {
+    const response = await request("/api/growbot/upstream/site", jsonInit("POST", { on }));
     return (await response.json()) as GrowbotUpstream;
   },
 

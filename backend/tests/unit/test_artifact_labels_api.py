@@ -38,7 +38,17 @@ class FakeLabelRepo:
         return [lb for (sid, _), lb in self.rows.items() if sid == session_id]
 
     async def set(  # type: ignore[no-untyped-def]
-        self, ctx, session_id, key, *, domain_code, name=None, note=None, role=None, source_for=None
+        self,
+        ctx,
+        session_id,
+        key,
+        *,
+        domain_code,
+        name=None,
+        note=None,
+        role=None,
+        source_for=None,
+        kept=None,
     ):
         if key == "img:taken":
             raise LabelConflict(key)
@@ -52,8 +62,9 @@ class FakeLabelRepo:
             note=cur.note if note is None else note,
             role=("source" if source_for else cur.role) if role is None else role,
             source_for=cur.source_for if source_for is None else source_for,
+            kept=cur.kept if kept is None else kept,
         )
-        if not (cur.name or cur.note or cur.role):
+        if not (cur.name or cur.note or cur.role or cur.kept):
             self.rows.pop((session_id, key), None)
             return None
         self.rows[(session_id, key)] = cur
@@ -74,8 +85,17 @@ def test_label_routes_require_the_owner(client: TestClient, labels: FakeLabelRep
     assert labels.calls == []
 
 
-def _out(key: str, name: str = "", note: str = "", role: str = "", source_for: str = ""):  # type: ignore[no-untyped-def]
-    return {"key": key, "name": name, "note": note, "role": role, "source_for": source_for}
+def _out(  # type: ignore[no-untyped-def]
+    key: str, name: str = "", note: str = "", role: str = "", source_for: str = "", kept=False
+):
+    return {
+        "key": key,
+        "name": name,
+        "note": note,
+        "role": role,
+        "source_for": source_for,
+        "kept": kept,
+    }
 
 
 def test_owner_names_marks_and_clears_a_label(
@@ -250,3 +270,20 @@ def test_the_crew_route_folds_in_this_chats_children_only(
     ]
     assert got[0]["turns"][0]["content"] == "made a page"
     assert client.get("/api/sessions/ghost/crew").status_code == 404
+
+
+def test_keep_is_a_tag_of_its_own_and_a_narration_cant_take_it(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    labels: FakeLabelRepo,
+) -> None:
+    login(client, repo)
+    put = client.put("/api/sessions/s1/artifact-labels", json={"key": "img:a", "kept": True})
+    assert put.json() == _out("img:a", kept=True)
+    # Final beside it, and Keep off again, leave each other alone.
+    put = client.put("/api/sessions/s1/artifact-labels", json={"key": "img:a", "role": "final"})
+    assert put.json() == _out("img:a", role="final", kept=True)
+    put = client.put("/api/sessions/s1/artifact-labels", json={"key": "img:a", "kept": False})
+    assert put.json() == _out("img:a", role="final")
+    narr = client.put("/api/sessions/s1/artifact-labels", json={"key": "narr:m", "kept": True})
+    assert narr.status_code == 422

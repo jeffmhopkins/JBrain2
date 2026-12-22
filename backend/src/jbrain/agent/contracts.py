@@ -585,6 +585,9 @@ class OwnerNoteRead(BaseModel):
     # When the owner sent it, and when jerv's turn took it in: unix seconds.
     sent_at: float
     read_at: float
+    # Set when it came from another chat instead (`agent/relay_notes.py`): drawn as that
+    # chat's bubble, never as the owner's.
+    relay: dict[str, Any] | None = None
 
 
 class OwnerNoteReadEvent(BaseModel):

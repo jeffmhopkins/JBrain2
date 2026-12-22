@@ -218,7 +218,17 @@ class FakeLabels:
         return list(self.rows.values())
 
     async def set(  # type: ignore[no-untyped-def]
-        self, ctx, session_id, key, *, domain_code, name=None, note=None, role=None, source_for=None
+        self,
+        ctx,
+        session_id,
+        key,
+        *,
+        domain_code,
+        name=None,
+        note=None,
+        role=None,
+        source_for=None,
+        kept=None,
     ):
         self.sets.append({"key": key, "domain": domain_code})
         self.chats.append(session_id)
@@ -228,6 +238,7 @@ class FakeLabels:
             name=cur.name if name is None else name,
             note=cur.note if note is None else note,
             role=cur.role if role is None else role,
+            kept=cur.kept if kept is None else kept,
         )
         # The repo's rule: a link makes a source, and only a source keeps one.
         if source_for:
@@ -236,7 +247,7 @@ class FakeLabels:
             cur = replace(cur, source_for=source_for)
         if cur.role != "source":
             cur = replace(cur, source_for="")
-        if not (cur.name or cur.note or cur.role):
+        if not (cur.name or cur.note or cur.role or cur.kept):
             self.rows.pop(key, None)
             return None
         self.rows[key] = cur

@@ -212,6 +212,12 @@
     return { status: r.status, json: json };
   }
 
+  function dreamPic(p) {
+    if (p && typeof p.ld === "number" && typeof p.png === "string") {
+      window.__gbDreamPic = { ld: p.ld, src: p.png };
+    }
+  }
+
   function localSoul() {
     try { return JSON.parse(store.getItem(KEY) || "null"); } catch (e) { return null; }
   }
@@ -297,7 +303,14 @@
     var b = ev && ev.detail && ev.detail.brain;
     if (typeof b === "boolean") window.__gbBoxBrain = b;
   });
+  // Whether the box paints this creature's dreams (`da`): upstream's stage loads at boot only when
+  // gb_dafleet says so, and this runs before its loader. A G2 session never paints.
+  if (state.status === 200 && state.json && typeof state.json.da === "number") {
+    if (state.json.da === 1) put("gb_dafleet", "1");
+    else { try { store.removeItem("gb_dafleet"); } catch (e) {} }
+  }
   if (state.status === 204) {
+    try { store.removeItem("gb_dafleet"); } catch (e) {}
     window.__gbBoxSoul = { g2: true };
     // A G2 session: the phone's own creature comes back if a persona had the key (or one
     // was set aside and the key since dropped).
@@ -330,6 +343,7 @@
 
   // 2. The box's soul, which every write this page makes starts from.
   var wearing = persona ? state.json.wearing || "" : null;
+  var undoS = 0;
   if (!keep) {
     var pulled = sync("GET", PATH);
     if (isAway(pulled.status, pulled.json)) { away(pulled.status); return; }
@@ -344,6 +358,8 @@
       if (!put(KEY, JSON.stringify(pulled.json.soul))) return;
       setMeta({ persona: pulled.json.persona, version: pulled.json.version, dirty: false });
       wearing = pulled.json.wearing || "";
+      if (typeof pulled.json.undo_s === "number") undoS = pulled.json.undo_s;
+      dreamPic(pulled.json.picture);
     } else if (!meta().persona) {
       // Nothing from the box and nothing of a persona here: the creature runs as it is.
       return;
@@ -430,6 +446,68 @@
     });
   }
   if (meta().dirty) timer = setTimeout(push, PUSH_AFTER_MS);
+
+  // The newest dream picture: the box's, read by My thoughts (apply.py DREAM_ART_PATCHES). A boot
+  // that skipped the pull (a write was pending) asks for it on its own.
+  if (keep) {
+    fetch("/api/box/dreampic").then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) { if (j && typeof j.ld === "number") dreamPic(j); }).catch(function () {});
+  }
+  window.gbBoxKeepDreamPic = function (ld, src) {
+    fetch("/api/box/dreampic", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ persona: loaded, ld: ld, png: src }),
+    }).catch(function () {});
+  };
+  // The painter loads while the dream is being written. Not while upstream's own breaker has
+  // paused pictures for the day (dream-stage.js PIX_MISS_MAX, PIX_CUT_MAX): no paint would follow.
+  window.gbBoxDreamWarm = function () {
+    var m = /^(\d{4}-\d\d-\d\d):(\d+):(\d+)$/.exec(String(store.getItem("gb_dpmiss") || ""));
+    if (m && m[1] === new Date().toISOString().slice(0, 10) && (+m[2] >= 3 || +m[3] >= 5)) return;
+    fetch("/api/dream-art", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ op: "warm" }),
+    }).catch(function () {});
+  };
+
+  // 4b. Upstream's "reset his brain" and its undo (apply.py BRAIN_BOX_PATCHES): one call to the
+  //     box, which checkpoints the soul and his pictures first. The undo is the box's to keep:
+  //     the sidecar holds that checkpoint for this phone alone, for the few minutes the pull
+  //     says (`undo_s`), so nothing of the old brain stays on the phone. Synchronous, as
+  //     upstream's reset is: the panel reloads the page the moment it says yes.
+  var undoUntil = undoS > 0 ? Date.now() + undoS * 1000 : 0;
+  window.gbBoxUndoable = function () { return Date.now() < undoUntil; };
+  window.gbBoxBrain = function (op) {
+    if (op !== "reset" && op !== "undo") return false;
+    if (op === "undo" && !window.gbBoxUndoable()) return false;
+    // A push on its way moves the box past the version this call names, which would spend the
+    // undo on a refusal: the panel's "try again" comes back once it has landed.
+    if (inflight) return false;
+    // No push of the old brain may land after the new one.
+    held = true;
+    clearTimeout(timer);
+    var r = sync("POST", PATH, JSON.stringify({ op: op, persona: loaded, base: meta().version }));
+    if (r.status !== 200 || !r.json || typeof r.json.version !== "number") {
+      // The sidecar spends an undo before it asks, so a failed one is not offered again.
+      if (op === "undo") undoUntil = 0;
+      held = false;
+      if (meta().dirty) timer = setTimeout(push, PUSH_AFTER_MS);
+      return false;
+    }
+    undoUntil = r.json.undo_s > 0 ? Date.now() + r.json.undo_s * 1000 : 0;
+    // The new brain goes where this phone's other tabs read it, as upstream's own reset writes
+    // it: its new `brainAt` makes a tab that takes the writer lock next reload, not run on.
+    if (r.json.soul && typeof r.json.soul === "object") put(KEY, JSON.stringify(r.json.soul));
+    // The shared version stays where it was, so a push from a tab still on the old brain is
+    // refused as `newer` (which reloads it) rather than landing on the new one. This tab pulls
+    // the new version at the reload upstream makes next.
+    var m = meta();
+    m.dirty = false;
+    setMeta(m);
+    return true;
+  };
 
   // 5. An owner's edit, a hand-over or a deletion, noticed within a poll.
   function poll() {

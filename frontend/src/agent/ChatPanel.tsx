@@ -1,15 +1,17 @@
 // The left-swipe panel of a chat, tabbed (owner 2026-12-21; mock docs/mocks/chat-panel-tabs/):
 // Artifacts is the shelf as it was, Settings gathers what is otherwise scattered over the Chats
 // rail and the composer (name, read scope, public link, past-chat search, archive, delete), and
-// Sub agents lists the helpers and builders this chat started. Every control here saves at once
+// Sub agents lists the helpers and builders this chat started, and under Other chats the messages
+// it sent other chats (↗) or was sent (↙) (option A, docs/mocks/cross-chat/). Every control here saves at once
 // through the same calls the Chats rail makes, so the two never disagree.
 
-import { type ReactNode, useContext, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { type DeletePreview, api } from "../api/client";
 import { ArtifactsPanel } from "./ArtifactsPanel";
 import { ChatShareSheet } from "./ChatShareSheet";
 import { type PastChats, PastChatsContext, SearchableSwitch } from "./PastChats";
 import { ScopeSheet, agentById, scopeKind } from "./SessionsPanel";
-import { type AgentSession, RETENTION_DAYS, type RetentionAction } from "./types";
+import { type AgentSession, type ChatRelay, RETENTION_DAYS, type RetentionAction } from "./types";
 import type { FullBrain } from "./useFullBrain";
 
 export type ChatPanelTab = "artifacts" | "settings" | "subagents";
@@ -32,6 +34,7 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
   const [tab, setTab] = useState<ChatPanelTab>("artifacts");
   const chat = fb.active;
   const children = chat ? fb.sessions.filter((s) => s.parent_session_id === chat.id) : [];
+  const relays = useChatRelays(chat?.id ?? null, shown, fb.busy);
   return (
     <section className="panel-content cp" aria-label="This chat">
       <div className="panel-bar">
@@ -43,7 +46,7 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
       </div>
       <div className="seg-row chat-seg cp-tabs" role="tablist" aria-label="Chat panel">
         {TABS.map((t) => {
-          const count = t.id === "subagents" ? children.length : 0;
+          const count = t.id === "subagents" ? children.length + relays.length : 0;
           return (
             <button
               type="button"
@@ -113,9 +116,14 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
             fb={fb}
             parentId={chat?.id ?? null}
             kids={children}
+            relays={relays}
             onOpen={(s) => {
               onClose();
               fb.open(s);
+            }}
+            onOpenChat={(id) => {
+              onClose();
+              fb.requestOpen(id);
             }}
           />
         </div>
@@ -208,6 +216,9 @@ function ChatSettings({
   const [scoping, setScoping] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // How many of its artifacts are tagged Keep, read as Delete arms: they go to the Kept shelf.
+  const [keeping, setKeeping] = useState<DeletePreview | null>(null);
+  const keepAsk = useRef(0);
   const agent = agentById(chat.agent);
   const scope = scopeKind(chat.domain_scopes);
   const turns = chat.turn_count ?? fb.sessions.find((s) => s.id === chat.id)?.turn_count;
@@ -407,6 +418,15 @@ function ChatSettings({
           onClick={() => {
             if (!confirmDelete) {
               setConfirmDelete(true);
+              setKeeping(null);
+              const ask = ++keepAsk.current;
+              api
+                .deletePreview(chat.id)
+                // Unread, the note says how Keep works rather than guess a count.
+                .catch(() => ({ kept: 0, images: 0, tracks: 0, videos: 0 }))
+                .then((n) => {
+                  if (ask === keepAsk.current) setKeeping(n);
+                });
               return;
             }
             onClose();
@@ -416,6 +436,7 @@ function ChatSettings({
           {confirmDelete ? "Tap again to delete" : "Delete chat"}
         </button>
       </div>
+      {confirmDelete && keeping !== null && <p className="cp-delete-note">{deleteNote(keeping)}</p>}
 
       {scoping && (
         <ScopeSheet
@@ -480,22 +501,128 @@ function PastChatsRow({ st }: { st: PastChats }): ReactNode {
   );
 }
 
+/** This chat's messages with other chats, read when the panel opens and after each turn. */
+function useChatRelays(chatId: string | null, shown: boolean, busy: boolean): ChatRelay[] {
+  const [got, setGot] = useState<{ chat: string; relays: ChatRelay[] } | null>(null);
+  const relays = got && got.chat === chatId ? got.relays : [];
+  const moving = relays.some(
+    (r) => r.state === "sent" || r.state === "read" || r.reply_state === "due",
+  );
+  // A turn starting or ending is what changes a message on this side, so it re-reads on both;
+  // while one is on its way it re-reads every few seconds too, as the other chat moves it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: busy is the re-read trigger
+  useEffect(() => {
+    if (!chatId || !shown) return;
+    let live = true;
+    const read = () =>
+      api.chatRelays(chatId).then(
+        (got) => live && setGot({ chat: chatId, relays: got }),
+        () => undefined,
+      );
+    void read();
+    const every = moving ? setInterval(read, 5000) : null;
+    return () => {
+      live = false;
+      if (every) clearInterval(every);
+    };
+  }, [chatId, shown, busy, moving]);
+  return relays;
+}
+
+const RELAY_FLAG: Record<ChatRelay["state"], [string, string]> = {
+  waiting: ["Needs your OK", "flag-not_approved"],
+  replaced: ["Replaced", "flag-failed"],
+  declined: ["Cancelled", "flag-failed"],
+  sent: ["Sent", "flag-not_approved"],
+  taken_back: ["Taken back", "flag-failed"],
+  read: ["Working", "flag-not_approved"],
+  done: ["Answered", "flag-approved"],
+  failed: ["Failed", "flag-failed"],
+};
+
+function OtherChats({
+  here,
+  relays,
+  onOpenChat,
+}: {
+  here: string;
+  relays: ChatRelay[];
+  onOpenChat: (id: string) => void;
+}): ReactNode {
+  return (
+    <>
+      <p className="cp-sec">Other chats</p>
+      <div className="cp-group">
+        {relays.map((r) => {
+          const out = r.from_chat.id === here;
+          const other = out ? r.to : r.from_chat;
+          const [label, flag] = RELAY_FLAG[r.state];
+          const when = r.asked_at
+            ? new Date(r.asked_at).toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+              })
+            : "";
+          const words = r.words.length > 60 ? `${r.words.slice(0, 60)}…` : r.words;
+          return (
+            <button
+              key={r.id}
+              type="button"
+              className="cp-row cp-kid cp-relay"
+              aria-label={`${out ? "Asked" : "Asked by"} ${other.title || "a chat"}: ${label}`}
+              onClick={() => onOpenChat(other.id)}
+            >
+              <span className="cp-relay-dir" aria-hidden="true">
+                {out ? "↗" : "↙"}
+              </span>
+              <span className="cp-meta">
+                <b>{other.title || "Untitled chat"}</b>
+                <small>{[`“${words}”`, when].filter(Boolean).join(" · ")}</small>
+              </span>
+              <output className={`plan-chip ${flag}`}>{label}</output>
+              <span className="cp-chev" aria-hidden="true">
+                ›
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
 function SubAgents({
   fb,
   parentId,
   kids,
+  relays,
   onOpen,
+  onOpenChat,
 }: {
   fb: FullBrain;
   parentId: string | null;
   kids: AgentSession[];
+  relays: ChatRelay[];
   onOpen: (s: AgentSession) => void;
+  onOpenChat: (id: string) => void;
 }): ReactNode {
+  const others =
+    parentId && relays.length > 0 ? (
+      <OtherChats here={parentId} relays={relays} onOpenChat={onOpenChat} />
+    ) : null;
   if (kids.length === 0) {
-    return (
+    return others ? (
+      <div className="panel-body cp-settings">
+        {others}
+        <p className="cp-note">
+          ↗ chats this one asked, ↙ chats that asked this one. A tap opens that chat.
+        </p>
+      </div>
+    ) : (
       <div className="panel-body">
         <div className="panel-empty">
-          No sub agents yet. When this chat sends off a helper or a builder, it shows here.
+          No sub agents yet. When this chat sends off a helper or a builder, or messages another
+          chat, it shows here.
         </div>
       </div>
     );
@@ -547,10 +674,31 @@ function SubAgents({
           <div className="cp-group">{rest.map(row)}</div>
         </>
       )}
+      {others}
       <p className="cp-note">
         Every sub agent this chat sent off. A tap opens its own chat; what they make lands on the
-        Artifacts tab too.
+        Artifacts tab too.{others ? " ↗ chats this one asked, ↙ chats that asked this one." : ""}
       </p>
     </div>
   );
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The delete prompt's line: what moves to Kept, and what goes with the chat for good. */
+export function deleteNote(p: DeletePreview): string {
+  const kept =
+    p.kept > 0
+      ? `${plural(p.kept, "kept artifact moves", "kept artifacts move")} to Kept.`
+      : "Tag an artifact 📌 Keep first to save it past this chat.";
+  const media = [
+    p.images && plural(p.images, "picture", "pictures"),
+    p.tracks && plural(p.tracks, "track", "tracks"),
+    p.videos && plural(p.videos, "video", "videos"),
+  ].filter((m): m is string => Boolean(m));
+  const last = media.pop();
+  if (last === undefined) return kept;
+  const list = media.length ? `${media.join(", ")} and ${last}` : last;
+  const one = !media.length && last.startsWith("1 ");
+  return `${kept} ${list} ${one ? "goes" : "go"} with it for good.`;
 }

@@ -405,6 +405,17 @@ export interface OwnerNote {
   text: string;
   sent_at: number;
   read_at: number;
+  /** Set when another chat sent it instead (a message, or the reply to one): drawn as that
+   * chat's bubble, never the owner's. */
+  relay?: RelayNote | null;
+}
+
+/** What came in from another chat mid-reply, read at a tool step. */
+export interface RelayNote {
+  kind: "message" | "reply";
+  id: string;
+  from: { id: string; title: string };
+  sent_by: "card" | "grant" | null;
 }
 
 /** jerv read what the owner sent mid-turn: it rode in on the result of `tool_call_id`. */
@@ -553,9 +564,19 @@ export interface RelayCameIn {
   };
 }
 
-/** What started a turn the owner did not: a plan step, a reminder, or a message from another
- *  chat. Drawn above it. */
-export type TurnMarker = PlanContinuation | ReminderWentOff | RelayCameIn;
+/** The reply to a message this chat sent another, which started this turn. */
+export interface RelayReplyCameIn {
+  relay_reply: {
+    id: string;
+    from: { id: string; title: string };
+    words: string;
+    reply: string;
+  };
+}
+
+/** What started a turn the owner did not: a plan step, a reminder, a message from another
+ *  chat, or another chat's reply. Drawn above it. */
+export type TurnMarker = PlanContinuation | ReminderWentOff | RelayCameIn | RelayReplyCameIn;
 
 export type ChatRelayAnswer = "once" | "chat" | "no";
 export type ChatRelayState =
@@ -577,6 +598,12 @@ export interface ChatRelay {
   answer: ChatRelayAnswer | null;
   sent_by: "card" | "grant" | null;
   state: ChatRelayState;
+  /** What the other chat answered, once its turn ended, and where its way back stands. */
+  reply?: string | null;
+  reply_state?: "due" | "read" | "done" | "failed" | null;
+  /** The other chat's tool steps on it so far. */
+  steps?: { name: string; ok: boolean }[];
+  asked_at?: string | null;
 }
 
 /** A session's still-running detached turn, looked up after a full PWA reload
@@ -658,7 +685,7 @@ export interface AgentSession {
   could_search_chats?: boolean;
   past_chats_never?: boolean;
   /** Kept this many days after the last message, then archived or deleted; null is forever
-   * (docs/plans/CHAT_PANEL_TABS_PLAN.md W2). */
+   * (docs/archive/CHAT_PANEL_TABS_PLAN.md W2). */
   retention_days?: number | null;
   retention_action?: RetentionAction;
   /** When the sweep next acts on it (the later of the last message and when the limit was set

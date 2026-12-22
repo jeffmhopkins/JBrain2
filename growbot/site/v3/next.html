@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><script src="/growbot-box.js?v=68b158737322"></script><script src="/growbot-face.js?v=7e7411d0426e"></script><script src="/growbot-status.js?v=cdb91f8cbf85"></script><script src="/growbot-eyes.js?v=de5a948ed530"></script><script src="/growbot-talklog.js?v=a5b74514ee91"></script><script src="/growbot-vision.js?v=065e966e3518"></script><script src="/growbot-grid.js?v=73fa8d8f8b5f"></script><script src="/growbot-pano.js?v=139904412435"></script><script src="/growbot-looks.js?v=1fdb1b15ec15"></script><script src="/growbot-map.js?v=a59cbabf6b98"></script><link rel="manifest" href="/manifest.webmanifest">
+<!doctype html><html lang="en"><head><script src="/growbot-box.js?v=443d7665515c"></script><script src="/growbot-face.js?v=7e7411d0426e"></script><script src="/growbot-status.js?v=cdb91f8cbf85"></script><script src="/growbot-eyes.js?v=de5a948ed530"></script><script src="/growbot-talklog.js?v=a5b74514ee91"></script><script src="/growbot-vision.js?v=065e966e3518"></script><script src="/growbot-grid.js?v=73fa8d8f8b5f"></script><script src="/growbot-pano.js?v=139904412435"></script><script src="/growbot-looks.js?v=1fdb1b15ec15"></script><script src="/growbot-map.js?v=a59cbabf6b98"></script><link rel="manifest" href="/manifest.webmanifest">
 <meta charset="utf-8"/>
 <script>/* 0924 JS_ERR (logging audit #6): this page had no global error handler and most of its catch blocks are empty, so a crash in the face/walk/motion loops left no trace. FIRST script, so it also sees errors thrown while the page loads. It only QUEUES {k:"err"|"rej", m: message capped at 120 chars, src: the script's file name (never its query string), line, col}, at most 5 per distinct message and 30 per load. A rejection that is not an Error logs its TYPE only, never its value. The main script drains the queue into logEv("js_err") (which redacts every string) and then logs directly through window.__jsErrSink. Never throws. */
 (function(){ var q=[], per={}, tot=0; window.__jsErrQ=q;
@@ -2756,17 +2756,17 @@ function _bkWakeOnly(){ try{ var a=document.getElementById("wgAdopt"); if(!a||!w
    dream showed a painted frame (12-02), is a house dream asked what to paint (_dsPic). */
 var _dsDa=-1;   // the latest fresh /api/config answer's da: 1, 0, or -1 (none stored, or no answer yet)
 (function(){ var q=null; try{ q=new URLSearchParams(location.search).get("dreamtest"); if(q==="1") localStorage.gb_dreamtest="1"; else if(q==="0") localStorage.removeItem("gb_dreamtest"); if(q!=="1"&&localStorage.gb_dreamtest!=="1"&&localStorage.gb_dafleet!=="1") return; }catch(e){ if(q!=="1") return; }
-  import("/v3/dream-stage.js?v=1202c").then(function(m){ var h=(m&&typeof m.attachDreamHooks==="function")?m.attachDreamHooks():null;
+  import(window._dsMod="/v3/dream-stage.js?v=1202c").then(function(m){ var h=(m&&typeof m.attachDreamHooks==="function")?m.attachDreamHooks():null;
     if(h&&["onDreamPrepare","onDreamLineStart","onDreamEnd","draw"].every(function(k){ return typeof h[k]==="function"; })){ _dsL=h; window.DREAM_DRIFT_ON=1; } }).catch(function(){}); })();   // DREAM_DRIFT_ON: prompts.js asks the dream for drift_say (W5) only while a stage is attached
 function _dsCfgSee(j){ if(!j||typeof j!=="object"||j.fellBack||!j.updatedAt) return;   // no answer (the fallback lineup, or a failed server read: updatedAt 0) changes nothing
   _dsDa=(j.da===0||j.da===1)?j.da:-1;
   try{ if(_dsDa===1) localStorage.setItem("gb_dafleet","1"); else localStorage.removeItem("gb_dafleet"); }catch(e){} }
-function _dsDev(){ try{ var t=localStorage.getItem("pb_device")||"";   // this page's device token for a house picture, or "" (the server still checks the money)
+function _dsDev(){ try{ if(window.__gbBox) return (_dsL&&_dsDa!==0&&localStorage.getItem("gb_dreampix")!=="0")?"box":""; var t=localStorage.getItem("pb_device")||"";   // this page's device token for a house picture, or "" (the server still checks the money)
   if(!t||_dsDa===0||llmCfg()||brainChoice()==="free"||localStorage.getItem("pb_energy_out")==="1"||localStorage.getItem("gb_dreampix")==="0") return "";
   return t; }catch(e){ return ""; } }
-function _dsPixShow(){ try{ if(!_dsL||llmCfg()||brainChoice()==="free") return false;   // the Settings row: the stage attached, no own key, no local brain, not the free brain
+function _dsPixShow(){ try{ if(window.__gbBox) return !!_dsL&&_dsDa!==0; if(!_dsL||llmCfg()||brainChoice()==="free") return false;   // the Settings row: the stage attached, no own key, no local brain, not the free brain
   return !/^sk-or-/.test(String(localStorage.getItem("gb_dream_orkey")||"").trim())&&!/^sk-or-/.test(String(localStorage.getItem("pb_byok")||"").trim()); }catch(e){ return false; } }
-function _dsPic(){ try{ return !!_dsL&&((!!_dsDev()&&(localStorage.getItem("gb_dpok")==="1"||/^\d{4}-\d\d-\d\d:0:0$/.test(String(localStorage.getItem("gb_dpmiss")||""))))||/^sk-or-/.test(String(localStorage.getItem("gb_dream_orkey")||"").trim())||/^sk-or-/.test(String(localStorage.getItem("pb_byok")||"").trim())); }catch(e){ return false; } }   /* 12-01 (Brit: let the brain say what to paint): true when this dream will be painted: attached, and an own sk-or- key in either slot (dream-stage.js readDreamArtKey), or the house's dev (_dsDev) on a phone whose last house answer was a 200 (gb_dpok, kept by _dsEnd). dream() sets window.DREAM_PICTURE_ON from it, so prompts.js asks this dream for "picture" in place of the 14 fixed words; every other phone's dream is today's. _dsDev knows nothing of money: a phone the house refuses (never bought, gift only, too little, a cap, an upstream failure) or the stage's breaker paused keeps today's prompt and storybook, so its dreams never lose their scene words to a picture nobody paints. 12-02 (R2: a paying phone's first house dream after the picture release had no flag yet, so it was painted from its sentences): the stage's own breaker record also counts, gb_dpmiss "<day>:0:0" (dream-stage.js), which only a house picture painted AND shown writes (the stage before the picture release wrote it the same way) and any later house dream that shows none overwrites; a never-paid phone, or one the house refused since, never holds it. With neither, the first house picture still paints from today's scene words (api/dream-art.js never takes a dream's sentences); from its 200 on, the brain says what to paint. */
+function _dsPic(){ try{ if(window.__gbBox) return !!_dsL&&!!_dsDev(); return !!_dsL&&((!!_dsDev()&&(localStorage.getItem("gb_dpok")==="1"||/^\d{4}-\d\d-\d\d:0:0$/.test(String(localStorage.getItem("gb_dpmiss")||""))))||/^sk-or-/.test(String(localStorage.getItem("gb_dream_orkey")||"").trim())||/^sk-or-/.test(String(localStorage.getItem("pb_byok")||"").trim())); }catch(e){ return false; } }   /* 12-01 (Brit: let the brain say what to paint): true when this dream will be painted: attached, and an own sk-or- key in either slot (dream-stage.js readDreamArtKey), or the house's dev (_dsDev) on a phone whose last house answer was a 200 (gb_dpok, kept by _dsEnd). dream() sets window.DREAM_PICTURE_ON from it, so prompts.js asks this dream for "picture" in place of the 14 fixed words; every other phone's dream is today's. _dsDev knows nothing of money: a phone the house refuses (never bought, gift only, too little, a cap, an upstream failure) or the stage's breaker paused keeps today's prompt and storybook, so its dreams never lose their scene words to a picture nobody paints. 12-02 (R2: a paying phone's first house dream after the picture release had no flag yet, so it was painted from its sentences): the stage's own breaker record also counts, gb_dpmiss "<day>:0:0" (dream-stage.js), which only a house picture painted AND shown writes (the stage before the picture release wrote it the same way) and any later house dream that shows none overwrites; a never-paid phone, or one the house refused since, never holds it. With neither, the first house picture still paints from today's scene words (api/dream-art.js never takes a dream's sentences); from its 200 on, the brain says what to paint. */
 function _dsNum(v,x){ return typeof v==="number"&&isFinite(v)?Math.round(v):x; }
 function _dsCall(k,a,b,c,e){ var d=_ds, f=_dsL&&_dsL[k]; if(typeof f!=="function") return; try{ return f.call(_dsL,a,b,c,e); }catch(x){ if(d) d.bad=1; } }   // a throw marks this dream's stage bad (no more calls but its one end)
 function _dsLines(s){ var r=String(s||"").trim(), L=[], k;
@@ -2811,6 +2811,18 @@ function _dsEnd(why){ var d=_ds; if(!d) return; _ds=null;   // cleared first: a 
    last dream card shows it (dreamPicHTML) only beside that same dream. One dream_pic row: its size in KB and whether it was
    halved (hf), numbers only. */
 var DREAM_PIC_MAX=60000;
+function gbBoxLandPic(c,ldt){ var s=c&&c.shape, u=window._dsMod;
+  if(!u||!s||typeof c.pic!=="string"||!/^data:image\/png;base64,/.test(c.pic)||!(ldt>0)) return;
+  var g=s.grid===true, n=Math.max(1,Math.min(g?4:6,s.n|0));
+  import(u).then(function(m){ return (g?m.rasterizeGridStrip(c.pic,PW,PH,m.DREAM_GRID,n):m.rasterizeStrip(c.pic,PW,PH,m.DREAM_GRID)).then(function(st){
+    var q=m.quantizeDreamStrip(st,m.DREAM_GRID,g&&m.DREAM_BEAT_PAL===1?n:1).quantized, cv, x, src, hf=0;
+    if(!q||!(q.width>0)||!(q.height>0)||q.width*q.height>2000000) return;
+    cv=document.createElement("canvas"); cv.width=q.width; cv.height=q.height; x=cv.getContext("2d"); x.putImageData(new ImageData(q.rgba,q.width,q.height),0,0);
+    src=cv.toDataURL("image/png");
+    if(src.length>DREAM_PIC_MAX){ var h2=document.createElement("canvas"), x2; h2.width=Math.max(1,Math.round(q.width/2)); h2.height=Math.max(1,Math.round(q.height/2)); x2=h2.getContext("2d"); x2.imageSmoothingEnabled=false; x2.drawImage(cv,0,0,h2.width,h2.height); src=h2.toDataURL("image/png"); hf=1; }
+    if(src.length>DREAM_PIC_MAX||src.indexOf("data:image/png;base64,")!==0) return;
+    window.__gbDreamPic={ld:ldt,src:src}; if(typeof window.gbBoxKeepDreamPic==="function") window.gbBoxKeepDreamPic(ldt,src);
+    try{ logEv("dream_pic",{kb:Math.round(src.length/1024),hf:hf,box:1}); }catch(e){} }); }).catch(function(){}); }
 function _dsKeep(d){ var st=_dsL&&_dsL.stage, sd=st&&st.d, q=sd&&sd.shown&&sd.pano&&sd.pano.quantized, ld=_live&&_live.scratch&&_live.scratch.lastDream, c, x, src, hf=0;
   if(!q||!q.rgba||!(q.width>0)||!(q.height>0)||q.rgba.length!==q.width*q.height*4||q.width*q.height>2000000) return;
   if(!ld||typeof ld.t!=="number"||!(ld.t>0)||ld.t>d.t0||d.t0-ld.t>60000) return;   // this stage's own dream only
@@ -2818,7 +2830,8 @@ function _dsKeep(d){ var st=_dsL&&_dsL.stage, sd=st&&st.d, q=sd&&sd.shown&&sd.pa
   src=c.toDataURL("image/png");
   if(src.length>DREAM_PIC_MAX){ var h2=document.createElement("canvas"), x2; h2.width=Math.max(1,Math.round(q.width/2)); h2.height=Math.max(1,Math.round(q.height/2)); x2=h2.getContext("2d"); x2.imageSmoothingEnabled=false; x2.drawImage(c,0,0,h2.width,h2.height); src=h2.toDataURL("image/png"); hf=1; }
   if(src.length>DREAM_PIC_MAX||src.indexOf("data:image/png;base64,")!==0) return;
-  localStorage.setItem("gb_dreampic",JSON.stringify({ld:ld.t,src:src}));
+  if(window.__gbBox){ window.__gbDreamPic={ld:ld.t,src:src}; if(typeof window.gbBoxKeepDreamPic==="function") window.gbBoxKeepDreamPic(ld.t,src); }
+  else localStorage.setItem("gb_dreampic",JSON.stringify({ld:ld.t,src:src}));
   try{ logEv("dream_pic",{kb:Math.round(src.length/1024),hf:hf}); }catch(e){} }
 function _dsRest(d,k){ var r=d.L.slice(k).join(" "), t=k>0?((r&&d.wk)?(r+" … "+d.wk):(d.wk||r)):d.wl;   // before line 0 that is today's very line
   _dsEnd("error"); if(t){ $("say").textContent=t; speak(t,"calm",d.lang); } }
@@ -6269,7 +6282,7 @@ function drawDream(t){
   if(!window._wakeGateUp){ cx.setTransform(DPR,0,0,DPR,0,0); cx.clearRect(0,0,W,H); cx.imageSmoothingEnabled=false; cx.drawImage(px,0,0,PW,PH,0,0,W,H); }   /* 1109 (review D-02): behind the wake screen the dream is still painted into px; only this copy to the screen is skipped (see drawFace) */
 }
 function drawFace(t){ scheduleFace(); var _gbF=window.gbFace&&window.gbFace.on()?window.gbFace:null;
-  /*DREAM-STAGE{*/if(!(typeof _ds!=="undefined"&&_ds&&_dsFrame(t))){   /* a staged dream (see DREAM STAGE): when the stage painted this frame, only the copy to the screen below runs *//*}DREAM-STAGE*/
+  /*DREAM-STAGE{*/var _gbDsP=false; if(!(typeof _ds!=="undefined"&&_ds&&(_gbDsP=_dsFrame(t)===true))){   /* a staged dream (see DREAM STAGE): when the stage painted this frame, only the copy to the screen below runs *//*}DREAM-STAGE*/
   if(!running||!cv) return;
   if(dreamScene){ if(Date.now()>speakingUntil&&!dreaming){ dreamScene=false; } else { drawDream(t); return; } }   // storybook holds while the dream thinks OR the wake line still speaks, then hands back to the face
   var _fe=(typeof _erEmo==="function")?_erEmo():emotion, tgt=EMO[_fe]||EMO.curious;   // Spec A: _fe = emotion, or this streaming reply's own once its value has closed (preview only, see _erTop)
@@ -6350,7 +6363,7 @@ function drawFace(t){ scheduleFace(); var _gbF=window.gbFace&&window.gbFace.on()
   if(dreaming) { pg.fillStyle="rgba(96,64,176,.30)"; pg.fillRect(0,0,PW,PH); }   /* [0726 item 4] violet sleep veil over the whole frame: the 0710 hue-265 sky write (dream():_skyHue=265) lands on a 6%-lightness fill and was unreadable; this dims + washes so the dream visibly reads as sleep. zzz pixels + eyes stay visible through it; #dreamCap carries the words. */
   if(typeof _mouthFrame==="function") _mouthFrame(t,col);   // 12-14 MOUTH: his mouth, in the colour his eyes were just drawn in (see _mouthFrame)
   /*DREAM-STAGE{*/}/*}DREAM-STAGE*/
-  if(!window._wakeGateUp){ cx.setTransform(DPR,0,0,DPR,0,0); cx.clearRect(0,0,W,H); cx.imageSmoothingEnabled=false; cx.drawImage(px,0,0,PW,PH,0,0,W,H); if(_gbF) _gbF.draw(cx,W,H,{t:t,emotion:emotion,eye:P.eye,smile:_smileR,energy:moodCur.e,blink:t<blinkUntil,paused:paused,dreaming:dreaming,think:_think,orbit:_oa,looking:_looking,gx:gx2/3,gy:gy2/2,touchT:_lt?_lt.t:0,shake:shakeCur,talking:Date.now()<speakingUntil,glow:col}); } }   /* 1109 (review D-02): the full-screen wake screen (window._wakeGateUp) covers this canvas, so the copy to the screen is skipped behind it. Everything above still runs every frame (easing, blink, stars, sparks, the dream handoff, the paint into px) and scheduleFace is untouched: no timer, nothing paused. The Wake tap copies px across itself (see wgWake), so the canvas holds the newest frame the moment the screen goes, in low power too. */
+  if(!window._wakeGateUp){ cx.setTransform(DPR,0,0,DPR,0,0); cx.clearRect(0,0,W,H); cx.imageSmoothingEnabled=false; cx.drawImage(px,0,0,PW,PH,0,0,W,H); if(_gbF&&!_gbDsP) _gbF.draw(cx,W,H,{t:t,emotion:emotion,eye:P.eye,smile:_smileR,energy:moodCur.e,blink:t<blinkUntil,paused:paused,dreaming:dreaming,think:_think,orbit:_oa,looking:_looking,gx:gx2/3,gy:gy2/2,touchT:_lt?_lt.t:0,shake:shakeCur,talking:Date.now()<speakingUntil,glow:col}); } }   /* 1109 (review D-02): the full-screen wake screen (window._wakeGateUp) covers this canvas, so the copy to the screen is skipped behind it. Everything above still runs every frame (easing, blink, stars, sparks, the dream handoff, the paint into px) and scheduleFace is untouched: no timer, nothing paused. The Wake tap copies px across itself (see wgWake), so the canvas holds the newest frame the moment the screen goes, in low power too. */
 var _msCtx=null, _voiceToasted=false;                                                    // meSpeak's private-ctx handle + once-per-return "tap to wake my voice" latch
 function _speakCtx(){ try{ if(!_msCtx&&typeof meSpeak!=="undefined"&&meSpeak.getAudioAnalyser){ var a=meSpeak.getAudioAnalyser(); _msCtx=a&&a.context||null; if(_msCtx) _msCtx.__gbAn=a; } }catch(e){} return _msCtx; }   // the analyser is the ONLY exposed handle to meSpeak's internal AudioContext — unlockAudio() throws arg-less and is once-latched, useless after boot
 /* 12-14 MOUTH (Brit 12-14, "option A", relayed by the UX review chat): a mouth of short vertical bars in his eye colour,
@@ -15205,7 +15218,7 @@ function gbDreamPrint(){ try{
 function gbDreamCall(sys,msgs,slug,maxTok){
   if(_gbCannedGo&&_gbCanned){ var c=_gbCanned; _gbCannedGo=false; _gbCanned=null; return Promise.resolve(c.raw); }
   if(_gbPackGo){ _gbPackGo=false; var P=_gbPersona(), e=new Error("dream handed to the box"); e.gbPacked=true;
-    try{ var msg=JSON.stringify({op:"later",persona:P,print:gbDreamPrint(),
+    try{ var msg=JSON.stringify({op:"later",persona:P,print:gbDreamPrint(),pw:typeof PW==="number"?PW:0,ph:typeof PH==="number"?PH:0,
         body:_mkBody(slug,maxTok,[{role:"system",content:sys}].concat(msgs))});
       // keepalive lets the call outlive a closing page, but browsers allow 64 KiB of such bodies
       // in flight in all (the diary's hide beacon among them); one it refuses goes plain, which
@@ -15240,7 +15253,7 @@ function gbBoxDreamOpen(){
   fetch(GB_DREAM_LATER_PATH,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({op:"open",persona:P})})
     .then(function(r){ return r.status===200?r.json():null; })
     .then(function(j){ if(j&&typeof j.raw==="string"&&j.raw&&typeof j.print==="string"){
-      _gbCanned={raw:j.raw,print:j.print}; logEv("dream_box",{n:j.raw.length}); } })
+      _gbCanned={raw:j.raw,print:j.print,pic:typeof j.pic==="string"?j.pic:"",shape:j.shape||null}; logEv("dream_box",{n:j.raw.length}); } })
     .catch(function(){}).then(function(){ clearTimeout(hold); if(mine===_gbAskN) _gbBoxAsk=false; });
 }
 function gbCannedDream(){
@@ -15327,7 +15340,7 @@ function dream(force){
   var _dreamLang=_replyLanguage()||vtLang();
   var _dmo=brainOverride(orCfg.dream,true), _du0=(typeof _dreamUsd==="number")?_dreamUsd:0;   // 0914 F-75: the dream event names its brain and its cost (delta of the dream meter); the dispatch line below is left byte-identical (harnesses execute it verbatim)
   /*FLEX-TICKS{*/var _fxD=(typeof _flexArm==="function"&&!_gbPackGo&&!_gbCannedGo)?_flexArm("dream",_dmo,force||_retry):null;   /* 1109: null = today's dream call, exactly; the moon button's dream and every plain retry are never armed *//*}FLEX-TICKS*/
-  /*DREAM-STAGE{*/var _dPic=0; try{ _dPic=(typeof _dsPic==="function"&&_dsPic())?1:0; window.DREAM_PICTURE_ON=_dPic; }catch(_dpe){}   /* 12-01: this dream will be painted (_dsPic): prompts.js asks it for "picture" in place of the 14 fixed scene words. Set right before the call, so every attempt (a plain retry too) asks as its phone is now *//*}DREAM-STAGE*/
+  /*DREAM-STAGE{*/var _dPic=0; try{ _dPic=(typeof _dsPic==="function"&&_dsPic())?1:0; window.DREAM_PICTURE_ON=_dPic; }catch(_dpe){} var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false; try{ if(window.__gbBox&&_dPic&&!_gbPackGo&&!_gbCannedGo&&typeof window.gbBoxDreamWarm==="function") window.gbBoxDreamWarm(); }catch(_gbw){}   /* 12-01: this dream will be painted (_dsPic): prompts.js asks it for "picture" in place of the 14 fixed scene words. Set right before the call, so every attempt (a plain retry too) asks as its phone is now *//*}DREAM-STAGE*/
   gbDreamCall(buildDreamSystem(DREAM_SYS,_live,_convLang),[{role:"user",content:user}],brainOverride(orCfg.dream,true),1000,90000/*FLEX-TICKS{*/,undefined,undefined,undefined,typeof _fxD!=="undefined"?_fxD:undefined/*}FLEX-TICKS*/).then(function(raw){   // [credit screen] free mode dreams free too; an explicit dial pick leaves dreams on the big brain   // 620→700: the evidence citations + bond_line ride in the same JSON
     if(_dgen!==_flightGen) return;                        // the watchdog gave up on this dream; a late answer must NOT write identity behind the creature's back
     inFlight=false; dreaming=false; _flightT=0; _skyHue=_preSky; $("say").classList.remove("thinking"); $("brainTxt").textContent="awake";   // hand the sky back to whatever held it before the dream
@@ -15346,14 +15359,14 @@ function dream(force){
       if(!/[.!?…]["»]?\s*$/.test(_dr)){ var _c1=lastSentenceEnd(_dr); _dr=_c1>0?_dr.slice(0,_c1).trim():""; }
       if(!/[.!?…]["»]?\s*$/.test(_wk)){ var _c2=lastSentenceEnd(_wk); _wk=_c2>0?_wk.slice(0,_c2).trim():""; } } }catch(_te){}
     var wl=(_dr&&_wk)?(_dr+" … "+_wk):(_wk||_dr||"…I feel a little more me.");
-    if(o){ try{ _live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} }   /* 0929 (Brit: "it would be nice to read 'last dream' though in my thoughts"): WHEN it last dreamed and WHAT it said on waking, for My thoughts' "last dream" card. In scratch, so the save just below keeps it across a reload and the soul file carries it; no prompt reads it (buildSystem and the dream read scratch field by field), and it is never the diary, which both prompts read. o only: a dream whose answer did not parse changed nothing. The stand-in line ("…I feel a little more me.") is not its words, so it is not kept. */ /*DREAM-LESSONS{*/try{ if(o) _dreamLessonsPut(o,_lsId,_lsW,_lsOld); }catch(_ls2){}/*}DREAM-LESSONS*/
+    if(o){ try{ _live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} } try{ if(_gbBoxLand&&_gbBoxLand.pic&&o) gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t); }catch(_gbl){}   /* 0929 (Brit: "it would be nice to read 'last dream' though in my thoughts"): WHEN it last dreamed and WHAT it said on waking, for My thoughts' "last dream" card. In scratch, so the save just below keeps it across a reload and the soul file carries it; no prompt reads it (buildSystem and the dream read scratch field by field), and it is never the diary, which both prompts read. o only: a dream whose answer did not parse changed nothing. The stand-in line ("…I feel a little more me.") is not its words, so it is not kept. */ /*DREAM-LESSONS{*/try{ if(o) _dreamLessonsPut(o,_lsId,_lsW,_lsOld); }catch(_ls2){}/*}DREAM-LESSONS*/
     callsSinceDream=0; lastDreamT=Date.now(); dreamFails=0; lastActT=Date.now(); _live.scratch.csd=0; _live.scratch.pt=Math.max(0,(+_live.scratch.pt||0)-_dreamPt0); _live.scratch.dreamAt=Date.now(); _live.scratch.dp=0; try{ var _dL=(_live.log||[]), _dLast=_dL.length?_dL[_dL.length-1]:null; _live.scratch.dreamLogT=_dLast?_dLast.t:0; _live.scratch.dreamLogH=_dLast?h8(String(_dLast.txt||"")):""; try{ delete _live.scratch.dreamLogN; }catch(_dn){} _dreamSkipLogged=false; }catch(e){} saveSoul(_live); renderLive(); renderIdentity(); doBurst("dream");   // [P5] dream landed → reset cooldown + failure count; second bloom marks the wake
     try{ flushLog(false,"dream"); }catch(_e){}   // ARCHIVE (0721): reason:"dream" → /api/journal writes an immutable sessions-archive/ copy (post-dream identity peek included) — v3 dreams finally reach the sweep-exempt lane like v2's
     try{ soulSnap3("dream"); }catch(_e){}   // SOUL HISTORY (0721): the dream just rewrote identity — snapshot the new self (deduped)
     var _sc=(o&&(typeof o.scene==="string"||Array.isArray(o.scene)))?String(Array.isArray(o.scene)?o.scene.filter(function(x){return typeof x==="string";}).join(" "):o.scene).toLowerCase().split(/[^a-z]+/).filter(function(w){return ["stars","moon","sun","cloud","trees","hills","water","rain","path","flowers","bird","heart","home","friend"].indexOf(w)>=0;}).slice(0,4):[];   // STORYBOOK: the dream's own picture-words. 12-06: a string or a list (models, gemini-3.8-flash included, often send ["moon","path"], and a string-only read drew nothing but the violet wash); list entries that are strings are joined with a space, anything else is ignored, then the same 14-word filter and 4-word cap
-    /*DREAM-STAGE{*/try{ if(typeof _dPic!=="undefined"&&_dPic&&o&&(typeof o.picture==="string"||Array.isArray(o.pictures))) _sc=String(Array.isArray(o.pictures)?o.pictures.join(" "):o.picture).toLowerCase().split(/[^a-z]+/).filter(function(w){return ["stars","moon","sun","cloud","trees","hills","water","rain","path","flowers","bird","heart","home","friend"].indexOf(w)>=0;}).slice(0,4); }catch(_sce){}   /* 12-01: a painted dream says what to paint, not 2-4 fixed words: its storybook (no picture yet, or none) draws the fixed words the same filter finds in the picture text; none = today's violet wash. A reply with no picture field keeps its scene words. 12-02 DREAM BEATS: its "pictures" (one per sentence), all of them, the same way *//*}DREAM-STAGE*/
+    /*DREAM-STAGE{*/try{ if(typeof _dPic!=="undefined"&&_dPic&&o&&(typeof o.picture==="string"||Array.isArray(o.pictures))) _sc=(window.__gbBox?_sc:[]).concat(String(Array.isArray(o.pictures)?o.pictures.join(" "):o.picture).toLowerCase().split(/[^a-z]+/).filter(function(w){return ["stars","moon","sun","cloud","trees","hills","water","rain","path","flowers","bird","heart","home","friend"].indexOf(w)>=0;})).filter(function(w,i,a){return a.indexOf(w)===i;}).slice(0,4); }catch(_sce){}   /* 12-01: a painted dream says what to paint, not 2-4 fixed words: its storybook (no picture yet, or none) draws the fixed words the same filter finds in the picture text; none = today's violet wash. A reply with no picture field keeps its scene words. 12-02 DREAM BEATS: its "pictures" (one per sentence), all of them, the same way *//*}DREAM-STAGE*/
     dreamMotifs=_sc; dreamSceneT0=0; if(_sc.length) dreamScene=true;   // set BEFORE the wake line speaks so the scene draws during the narration; empty scene → today's violet wash
-    if(pendingUser){ _voiceNote("dream_yielded_to_user"); } else if(typeof woke!=="undefined"&&!woke){ $("say").textContent=wl; } else if(!paused){ /*DREAM-STAGE{*/if(!(typeof _dsL!=="undefined"&&_dsL&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang))){ /*}DREAM-STAGE*/$("say").textContent=wl; speak(wl,"calm",_dreamLang);/*DREAM-STAGE{*/ }/*}DREAM-STAGE*/ } else _pendDreamWake={t:wl,lang:_dreamLang}; drainUser();   // paused (e.g. brain panel open mid-dream) → the wake line is PARKED and the unpause delivers it (K3 0727 F7); never silently dropped
+    if(pendingUser){ _voiceNote("dream_yielded_to_user"); } else if(typeof woke!=="undefined"&&!woke){ $("say").textContent=wl; } else if(!paused){ /*DREAM-STAGE{*/if(!(typeof _dsL!=="undefined"&&_dsL&&!_gbBoxLand&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang))){ /*}DREAM-STAGE*/$("say").textContent=wl; speak(wl,"calm",_dreamLang);/*DREAM-STAGE{*/ }/*}DREAM-STAGE*/ } else _pendDreamWake={t:wl,lang:_dreamLang}; drainUser();   // paused (e.g. brain panel open mid-dream) → the wake line is PARKED and the unpause delivers it (K3 0727 F7); never silently dropped
   }).catch(function(e){ if(_dgen!==_flightGen) return; if(e&&e.gbPacked){ gbPackUnwind(_preSky); return; }
     inFlight=false; dreaming=false; _flightT=0; dreamScene=false; _skyHue=_preSky; $("say").classList.remove("thinking"); $("brainTxt").textContent="awake";   // dreamScene cleared too — a failed dream never leaves the storybook frozen
     try{ $("dreamCap").style.display="none"; }catch(_e){}   // [0726 item 4] failed dream → caption off (the plain-retry below re-shows it)
@@ -17215,7 +17228,7 @@ var BRAIN_KEYS=["pb2_soul","pb2_identity","pb2_scratch","pb2_log","pb2_goals","p
 var BRAIN_BAK="gb_brain_bak", BRAIN_GEN="gb_vm_gen", BRAIN_DROP="gb_brain_drop", BRAIN_BAK_MS=7*86400000;
 function brainBak(){ try{ var b=JSON.parse(localStorage.getItem(BRAIN_BAK)||"null");
   return (b&&typeof b==="object"&&b.v===1&&typeof b.t==="number"&&isFinite(b.t)&&b.keys&&typeof b.keys==="object")?b:null; }catch(e){ return null; } }
-function brainUndoable(){ var b=brainBak(); return !!b&&Date.now()-b.t<BRAIN_BAK_MS; }
+function brainUndoable(){ if(window.__gbBox) return typeof window.gbBoxUndoable==="function"&&window.gbBoxUndoable()===true; var b=brainBak(); return !!b&&Date.now()-b.t<BRAIN_BAK_MS; }
 function _brainNs(){ try{ return (typeof vmNs==="function")?String(vmNs()||""):""; }catch(e){ return ""; } }
 function _brainPut(k,v){ var gone=(v===null||v===undefined);   // write (or remove) one key and read it back: true only when it stuck
   try{ if(gone) localStorage.removeItem(k); else localStorage.setItem(k,v); var r=localStorage.getItem(k); return gone?(r===null||r===undefined):r===v; }catch(e){ return false; } }
@@ -17228,6 +17241,7 @@ function brainFresh(old,now){ var f=freshSoul(), o=(old&&typeof old==="object")?
   f.goals.replyLanguage=g.replyLanguage; f.goals.inputLanguage=g.inputLanguage;   // the person's own choices (normalizeSoul cleans them)
   f.brainAt=now; soulEnsureTag(f); return normalizeSoul(f); }                     // a new creature tag: a new creature
 function brainReset(){
+  if(window.__gbBox){ if(!_live||!soulOwned()) return _brainNo("reset","owner"); return typeof window.gbBoxBrain==="function"&&window.gbBoxBrain("reset")===true||_brainNo("reset","box"); }
   if(!_live||!soulOwned()) return _brainNo("reset","owner");
   var stored=readStoredSoul(); if(!stored||typeof stored!=="object"||Array.isArray(stored)) return _brainNo("reset","soul");
   var now=Date.now(), keys={}, n=0, i, k, v, gen0=null, bak0=null;
@@ -17260,6 +17274,7 @@ function brainReset(){
   try{ logEv("brain_reset",{act:"reset",ok:1,keys:n,rules:Array.isArray(sc.rules)?sc.rules.length:0,lines:Array.isArray(stored.log)?stored.log.length:0,again:prev?1:0}); }catch(e){}
   return true; }
 function brainUndo(){
+  if(window.__gbBox){ if(!_live||!soulOwned()) return _brainNo("undo","owner"); return typeof window.gbBoxBrain==="function"&&window.gbBoxBrain("undo")===true||_brainNo("undo","box"); }
   if(!_live||!soulOwned()) return _brainNo("undo","owner");
   var b=brainBak(), now=Date.now(); if(!b||!(now-b.t<BRAIN_BAK_MS)) return _brainNo("undo","gone");
   var cur=readStoredSoul(), cur0=null, ns1=_brainNs(), raw=b.keys.pb2_soul, old=null, ok=false, i, k;
@@ -17281,7 +17296,7 @@ function brainReload(){ try{ soulWriterRelease(); }catch(e){} _soulHeld=true; if
   try{ flushLog(true); }catch(e){} try{ location.reload(); }catch(e){} }
 /* boot: a copy past its 7 days goes on its own clock, whatever the picture store does (its pictures join the drops);
    then each listed drop is tried, and leaves the list only when it finished (never the namespace in use) */
-function brainBakSweep(){ var raw=null, dr=null; try{ raw=localStorage.getItem(BRAIN_BAK); dr=localStorage.getItem(BRAIN_DROP); }catch(e){ return; } if(raw==null&&dr==null) return;
+function brainBakSweep(){ if(window.__gbBox) return; var raw=null, dr=null; try{ raw=localStorage.getItem(BRAIN_BAK); dr=localStorage.getItem(BRAIN_DROP); }catch(e){ return; } if(raw==null&&dr==null) return;
   var b=brainBak(); if(raw!=null&&!(b&&Date.now()-b.t<BRAIN_BAK_MS)){ _brainPut(BRAIN_BAK,null); try{ logEv("brain_reset",{act:"expire",ok:1}); }catch(e){}
     if(b&&b.ns!==_brainNs()) _brainDropSet(b.ns,true); }
   var a=_brainDrops(); if(!a.length){ if(dr!=null) _brainPut(BRAIN_DROP,null); return; }
@@ -18634,7 +18649,7 @@ function wRow(id,ic,tint,title,sub){ var open=(W.open===id);
    it (W.rs) and says what happens; tap two, on the red button, does it. "undo reset" shows while the copy is kept. */
 function brainResetHTML(){ var un=false; try{ un=(typeof window.brainUndoable==="function")&&window.brainUndoable()===true; }catch(e){ un=false; }
   var h='<div class="gbkWopts"><button type="button" class="gbkWbtn" id="gbkReset">reset his brain</button>'+(un?'<button type="button" class="gbkWbtn" id="gbkUndo">undo reset</button>':'')+'</div>';
-  var arm=(W.rs==="reset")?["he forgets everything and wakes up new. your credits, robot and settings stay. you can undo this for 7 days.","gbkResetGo","yes, start fresh"]
+  var arm=(W.rs==="reset")?["he forgets everything and wakes up new. your credits, robot and settings stay. you can undo this for "+(window.__gbBox?"10 minutes":"7 days")+".","gbkResetGo","yes, start fresh"]
     :(W.rs==="undo"&&un)?["his old brain comes back. what he learned since the reset is lost.","gbkUndoGo","yes, undo it"]:null;
   if(arm) h+='<div class="gbkWnote" style="border-left:3px solid #FFB24D;padding-left:10px;color:#E8F6FF">'+arm[0]+'</div>'+
     (W.note===W.rs?'<div class="gbkWnote" style="border-left:3px solid #FFB24D;padding-left:10px;color:#F0B35D">couldn\'t do that, try again</div>':'')+
@@ -18855,7 +18870,7 @@ window.gbkSoulDl=function(){ try{ var lv=window._live; if(!lv||typeof download!=
    he painted it; a tall one is cropped to 220 px. W.dp says whether it was drawn (the panel_open row). */
 function dreamPicHTML(lv){ try{ var ld=(lv&&lv.scratch&&typeof lv.scratch.lastDream==="object")?lv.scratch.lastDream:null, p=null;
   if(!ld||typeof ld.t!=="number"||!(ld.t>0)) return "";
-  try{ p=JSON.parse(localStorage.getItem("gb_dreampic")||"null"); }catch(e){ p=null; }
+  try{ p=window.__gbBox?(window.__gbDreamPic||null):JSON.parse(localStorage.getItem("gb_dreampic")||"null"); }catch(e){ p=null; }
   if(!p||typeof p!=="object"||p.ld!==ld.t||typeof p.src!=="string"||p.src.length>200000||!/^data:image\/png;base64,[A-Za-z0-9+\/]+={0,2}$/.test(p.src)) return "";
   W.dp=1;
   return '<img id="gbkDreamPic" src="'+p.src+'" alt="" style="display:block;width:100%;max-height:220px;object-fit:cover;image-rendering:pixelated;margin-top:8px;border:1px solid rgba(120,160,200,.22)">';
@@ -19100,7 +19115,7 @@ function roomHTML(){ var h="";
     /* moveDoor() removed 0908: it printed a fabricated code and its steps were data-inert. The
        real move lives in the host's mind pane, behind its own confirmation, and the credits room
        hands off to it. */
-    (window.__gbBox?"":brainResetHTML())+   // 1117: reset his brain, and its undo
+    brainResetHTML()+   // 1117: reset his brain, and its undo
     '</div>'; }
   h+=moveMeRow();
   h+=lowPowerRow();h+=travelRow();h+=faceMirrorRow();h+=simMatchRow();

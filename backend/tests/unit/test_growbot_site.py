@@ -169,7 +169,8 @@ def test_the_pixel_eyes_give_way_only_while_the_new_face_is_on() -> None:
     assert "var _gbF=window.gbFace&&window.gbFace.on()?window.gbFace:null;" in creature
     assert "if(!_gbF) for(side=-1;side<=1;side+=2)" in creature
     assert "if(dreaming&&!_gbF){" in creature
-    assert "if(_gbF) _gbF.draw(cx,W,H,{" in creature
+    # Not on a frame the dream stage painted (apply.py DREAM_ART_PATCHES).
+    assert "if(_gbF&&!_gbDsP) _gbF.draw(cx,W,H,{" in creature
     face = (_SITE / "growbot-face.js").read_text(encoding="utf-8")
     assert re.search(r'var DEFAULT = "(ostrich|robot|lantern|ember)";', face)
     assert 'face !== "pixel" && !broken' in face
@@ -748,6 +749,88 @@ def test_the_off_box_check_catches_a_literal_wherever_it_hides() -> None:
     assert not any("/ok" in lit or '""' in lit for lit in got)
 
 
+def test_the_brain_reset_and_its_undo_go_through_the_box() -> None:
+    """Upstream keeps the undo copy on the phone and moves a picture namespace the box never
+    does. On the box each of the three is growbot-box.js's, checked before upstream's own path,
+    and the boot sweep of phone-kept copies never runs."""
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    for fn, call in (
+        ("brainReset", 'window.gbBoxBrain("reset")===true'),
+        ("brainUndo", 'window.gbBoxBrain("undo")===true'),
+        ("brainUndoable", "window.gbBoxUndoable()===true"),
+    ):
+        start = page.index(f"function {fn}(){{")
+        body = page[start : page.index("\n}", start)]
+        assert body.index("if(window.__gbBox)") < body.index(call) < body.index("var ")
+    assert "function brainBakSweep(){ if(window.__gbBox) return;" in page
+    assert 'you can undo this for "+(window.__gbBox?"10 minutes":"7 days")+"."' in page
+    shim = (_SITE / "growbot-box.js").read_text(encoding="utf-8")
+    assert "JSON.stringify({ op: op, persona: loaded, base: meta().version })" in shim
+    assert "held = true;\n    clearTimeout(timer);" in shim
+    assert "if (inflight) return false;" in shim
+    assert "put(KEY, JSON.stringify(r.json.soul));" in shim
+
+
+def test_dream_pictures_are_painted_on_the_box() -> None:
+    """Upstream's stage asks growbot.dev on the user's credits; on the box it asks the box
+    whenever the box paints and the creature's row is On, keeps the picture with the persona,
+    and a "not now" from the box never trips upstream's breaker."""
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    for fn in ("_dsDev", "_dsPixShow", "_dsPic"):
+        start = page.index(f"function {fn}(){{ try{{ ")
+        assert page[start : start + 60].count("if(window.__gbBox) return ") == 1, fn
+    assert 'localStorage.getItem("gb_dreampix")!=="0")?"box":""' in page
+    assert "var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false;" in page
+    assert page.index("var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false;") < page.index(
+        "gbDreamCall(", page.index("var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false;")
+    )
+    assert "&&!_gbBoxLand&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang)" in page
+    assert "window.gbBoxKeepDreamPic(ld.t,src)" in page
+    # The box's picture still passes upstream's own whole-URL check before it becomes HTML.
+    guard = page.index("p=window.__gbBox?(window.__gbDreamPic||null)")
+    end = page.index('<img id="gbkDreamPic"', guard)
+    assert (
+        r"!/^data:image\/png;base64,[A-Za-z0-9+\/]+={0,2}$/.test(p.src)) return" in page[guard:end]
+    )
+    assert "if(_gbF&&!_gbDsP) _gbF.draw(" in page
+    stage = (_SITE / "v3" / "dream-stage.js").read_text(encoding="utf-8")
+    assert "} else if (rec.hs === 503) {\n      } else if (why === 'cut'" in stage
+    prompts = (_SITE / "v3" / "prompts.js").read_text(encoding="utf-8")
+    assert 'DREAM_SCENE_FIELD + "," + DREAM_PICTURE_FIELD' in prompts
+    shim = (_SITE / "growbot-box.js").read_text(encoding="utf-8")
+    for fn in ("gbBoxKeepDreamPic", "gbBoxDreamWarm"):
+        assert f"window.{fn} = function" in shim, fn
+    assert 'put("gb_dafleet", "1")' in shim and "dreamPic(pulled.json.picture);" in shim
+
+
+def test_a_dream_the_box_dreamt_lands_with_the_boxs_picture() -> None:
+    """U3: the hand-over names the page's pixel buffer, the open's picture and shape ride with
+    the canned answer, and the landing finishes the picture with the stage's own steps from
+    the very module the loader imported, then keeps it with the dream it just wrote."""
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert 'print:gbDreamPrint(),pw:typeof PW==="number"?PW:0,ph:typeof PH==="number"?PH:0,' in page
+    assert 'pic:typeof j.pic==="string"?j.pic:"",shape:j.shape||null' in page
+    assert "var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false;" in page
+    assert page.count('import(window._dsMod="/v3/dream-stage.js?v=') == 1
+    start = page.index("function gbBoxLandPic(c,ldt){")
+    body = page[start : page.index("function _dsKeep(d){", start)]
+    for step in (
+        "m.rasterizeGridStrip(",
+        "m.rasterizeStrip(",
+        "m.quantizeDreamStrip(",
+        "DREAM_PIC_MAX",
+    ):
+        assert step in body, step
+    assert "window.gbBoxKeepDreamPic(ldt,src)" in body
+    landed = page.index("gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t)")
+    assert page.rindex("_live.scratch.lastDream={t:Date.now()", 0, landed) > landed - 200
+    stage = (_SITE / "v3" / "dream-stage.js").read_text(encoding="utf-8")
+    for name in ("rasterizeGridStrip", "rasterizeStrip", "quantizeDreamStrip"):
+        assert f"export async function {name}(" in stage or f"export function {name}(" in stage
+    for name in ("DREAM_GRID", "DREAM_BEAT_PAL"):
+        assert f"export const {name} = " in stage
+
+
 def test_the_store_help_and_attribution_rows_are_gone() -> None:
     """Upstream's ways off the box that carry no URL of their own once patched: the pack
     checkout, the kit sheet, the help sheet's move, Discord and email rows, the ad tag."""
@@ -757,8 +840,7 @@ def test_the_store_help_and_attribution_rows_are_gone() -> None:
     for gone in ('id="gbHelpMove"', 'id="gbHelpMore"', 'id="gbHelpMail"', "growbot.dev tabs"):
         assert gone not in page, gone
     assert '<script src="/gb-attr.js">' not in page and not (_SITE / "gb-attr.js").exists()
-    # Upstream's brain reset needs a namespace move the box never makes; it waits for the box's.
-    assert '(window.__gbBox?"":brainResetHTML())+' in page
+    assert "    brainResetHTML()+   // 1117" in page
     assert '<a class="gb-entry-brand" aria-label="Growbot">' in page
     assert 'class="gb-entry-about"' not in page
     tester = (_SITE / "tester" / "index.html").read_text(encoding="utf-8")
@@ -862,7 +944,9 @@ def test_the_creature_page_starts_on_the_boxs_soul() -> None:
     # names it for the box to check too.
     assert "m.persona === persona" in sync
     soul_only = sync[: sync.index("/* A persona's settings live on the box too")]
-    assert soul_only.count("JSON.stringify({ persona: ") == 2
+    # The two soul pushes, and the dream picture kept with the persona.
+    assert soul_only.count("JSON.stringify({ persona: ") == 3
+    assert "JSON.stringify({ persona: loaded, ld: ld, png: src })" in soul_only
     # The phone's own (G2) creature is set aside while a persona has the key.
     assert 'OWN = "gb_phone_soul"' in sync and "put(OWN, mine)" in sync
 

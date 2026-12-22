@@ -1,6 +1,6 @@
 """A chat's own retention, and the owner's Never for past-chat search.
 
-docs/plans/CHAT_PANEL_TABS_PLAN.md W2. The chat panel's Settings tab sets both.
+docs/archive/CHAT_PANEL_TABS_PLAN.md W2. The chat panel's Settings tab sets both.
 
 - `retention_days`: how long after its last message the chat is kept. NULL is forever, which is
   what every chat that exists gets, so this migration archives or deletes nothing: only a policy

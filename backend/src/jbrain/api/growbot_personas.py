@@ -24,6 +24,7 @@ version, so the phone holding it reloads instead of overwriting it.
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any, cast
 
@@ -37,6 +38,8 @@ from jbrain.db.session import SessionContext
 from jbrain.growbot import memories, prefs, souls
 from jbrain.growbot.personas import (
     NAME_MAX,
+    PHONE_RESET,
+    PHONE_UNDO,
     VOICE_RE,
     Checkpoint,
     Face,
@@ -730,6 +733,11 @@ class PushIn(PhoneIn):
     soul: Any = None
 
 
+class DreamPicOut(BaseModel):
+    ld: int
+    png: str
+
+
 class PulledOut(BaseModel):
     version: int
     soul: dict[str, Any]
@@ -740,6 +748,9 @@ class PulledOut(BaseModel):
     explore: bool
     # Whether this phone may use the owner's notes (the box checks again on every call).
     brain: bool = False
+    # The newest dream picture and the dream it belongs to (`scratch.lastDream.t`), for the
+    # "My thoughts" card, which upstream reads from the phone's own storage.
+    picture: DreamPicOut | None = None
 
 
 class PushedOut(BaseModel):
@@ -778,6 +789,11 @@ async def pull_soul(request: Request, body: PhoneIn) -> PulledOut:
         voice=got.voice,
         explore=got.explore,
         brain=got.brain,
+        picture=(
+            DreamPicOut(ld=got.dream_pic_ld, png=got.dream_pic)
+            if got.dream_pic is not None and got.dream_pic_ld is not None
+            else None
+        ),
     )
 
 
@@ -837,6 +853,96 @@ async def push_soul(request: Request, body: PushIn) -> PushedOut:
     if isinstance(result, str):
         raise HTTPException(status_code=409, detail=result)
     return PushedOut(version=result)
+
+
+# How long the phone's own undo of its reset lasts (plan U1, the ledger's "reset his brain").
+# PHONE_RESET's why marks the checkpoint as one a phone may undo; the owner's are never.
+PHONE_UNDO_S = 600
+
+
+class ResetIn(PhoneIn):
+    op: str = ""
+    # The version the page holds: an owner's edit since wins, as it does over a push.
+    base: int = Field(ge=0)
+    # For an undo: the checkpoint this phone's own reset returned, which the sidecar kept.
+    checkpoint: str = ""
+
+
+class ResetOut(BaseModel):
+    version: int
+    # The soul now on the box, which the page writes where its other tabs read it: upstream's
+    # `brainAt` guard reloads one still running the brain it had.
+    soul: dict[str, Any]
+    checkpoint: str
+    # Seconds left of the undo, counted from the checkpoint as the undo's own check is.
+    undo_s: int
+
+
+def _same_uuid(a: str, b: str) -> bool:
+    try:
+        return uuid.UUID(a) == uuid.UUID(b)
+    except ValueError:
+        return False
+
+
+@internal_router.post("/soul/reset")
+async def phone_reset(request: Request, body: ResetIn) -> ResetOut:
+    """The creature's own "reset his brain", and its undo. Only the phone holding the persona,
+    only from the version it holds (409 `newer` otherwise), and an undo only of a phone reset of
+    this persona from the last PHONE_UNDO_S seconds (404 `gone` otherwise, the same as a
+    checkpoint that is not there). Each write checkpoints first, as every owner write does, in
+    the phone's own bucket (personas.PHONE_KEEP)."""
+    if not _phone_ok(body):
+        raise HTTPException(status_code=401, detail="unauthorized")
+    if body.op not in ("reset", "undo"):
+        raise HTTPException(status_code=400, detail="reset or undo")
+    repo = _repo(request)
+    got = await repo.pull(_SYSTEM_OWNER, body.persona, body.phone)
+    if isinstance(got, str):
+        raise _away(got)
+    if got.version != body.base:
+        raise HTTPException(status_code=409, detail="newer")
+    mems: MemoriesDo
+    if body.op == "reset":
+        p = await repo.get_persona(_SYSTEM_OWNER, body.persona)
+        if p is None:
+            raise _away("gone")
+        now_ms = int(datetime.now(UTC).timestamp() * 1000)
+        soul, before = souls.reborn(got.soul, p.name, now_ms), PHONE_RESET
+        mems = "clear"
+    else:
+        cp = await repo.get_checkpoint(_SYSTEM_OWNER, body.checkpoint)
+        age = (datetime.now(UTC) - cp.created_at).total_seconds() if cp is not None else None
+        if (
+            cp is None
+            or age is None
+            or not _same_uuid(cp.persona_id, body.persona)
+            or not cp.auto
+            or cp.why != PHONE_RESET[1]
+            or cp.soul is None
+            or not 0 <= age <= PHONE_UNDO_S
+        ):
+            raise _away("gone")
+        soul, before = cp.soul, PHONE_UNDO
+        mems = ("from", cp.id)
+    done = await repo.write_soul(
+        _SYSTEM_OWNER, body.persona, soul, before=before, expect=got.version, memories=mems
+    )
+    if done is None:
+        raise _away("gone")
+    if done == "stale":
+        raise HTTPException(status_code=409, detail="newer")
+    persona, made = done
+    left = 0
+    if body.op == "reset" and made is not None:
+        age = (datetime.now(UTC) - made.created_at).total_seconds()
+        left = max(0, int(PHONE_UNDO_S - age))
+    return ResetOut(
+        version=persona.version,
+        soul=soul,
+        checkpoint=made.id if left and made is not None else "",
+        undo_s=left,
+    )
 
 
 @internal_router.get("/body/{code}")

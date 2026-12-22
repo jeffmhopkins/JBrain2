@@ -24,6 +24,7 @@ from jbrain.agent.brainevents import (
 from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
 from jbrain.agent.casttools import build_cast_handlers, cast_artifacts
+from jbrain.agent.chat_media import ChatMediaReaper
 from jbrain.agent.chat_relays import ChatRelays
 from jbrain.agent.chat_reread import ChatRereads
 from jbrain.agent.chat_retention import chat_retention_loop
@@ -57,6 +58,7 @@ from jbrain.agent.jmolt_night import (
 )
 from jbrain.agent.jmolt_sweep import JmoltSweep, run_jmolt_sweep_loop
 from jbrain.agent.jstreamtools import build_jstream_handlers
+from jbrain.agent.kept_artifacts import KeptArtifactRepo
 from jbrain.agent.loop import ToolHandler
 from jbrain.agent.media_results import MediaResults
 from jbrain.agent.memory import MemoryRepo, MemoryService
@@ -120,6 +122,7 @@ from jbrain.api import (
     chat_share,
     debug,
     debug_cast,
+    debug_chat_relays,
     debug_expiry,
     debug_image,
     debug_jlaunch,
@@ -138,6 +141,7 @@ from jbrain.api import (
     growbot_brain,
     growbot_brainlog,
     growbot_calls,
+    growbot_dream_art,
     growbot_flash,
     growbot_llm,
     growbot_personas,
@@ -216,6 +220,7 @@ from jbrain.api import gmail_settings as gmail_settings_api
 from jbrain.api import image_settings as image_settings_api
 from jbrain.api import jcontrol as jcontrol_api
 from jbrain.api import jpanel as jpanel_api
+from jbrain.api import kept as kept_api
 from jbrain.api import lists as lists_api
 from jbrain.api import llm_settings as llm_settings_api
 from jbrain.api import minecraft as minecraft_api
@@ -277,6 +282,7 @@ from jbrain.gmail.triage import TRIAGE_INBOX_SPEC
 from jbrain.growbot.body import SqlBodyRepo
 from jbrain.growbot.bodytests import SqlBodyTests
 from jbrain.growbot.calls import SqlCallLog
+from jbrain.growbot.dream_art import DreamArt
 from jbrain.growbot.journal import SqlJournal
 from jbrain.growbot.personas import SqlPersonaRepo
 from jbrain.growbot.policies import SqlPolicyRepo
@@ -284,6 +290,10 @@ from jbrain.growbot.repo import SqlGrowbotRepo
 from jbrain.growbot.upstream import MAX_COMPARE_BYTES as GROWBOT_COMPARE_MAX_BYTES
 from jbrain.growbot.upstream import NOTIFY_KIND as GROWBOT_UPSTREAM_NOTIFY_KIND
 from jbrain.growbot.upstream import UpstreamWatch, read_pin, run_upstream_loop
+from jbrain.growbot.upstream_site import FILE_DEADLINE_S as GROWBOT_SITE_FILE_DEADLINE_S
+from jbrain.growbot.upstream_site import MAX_FILE_BYTES as GROWBOT_SITE_MAX_BYTES
+from jbrain.growbot.upstream_site import SITE_BASE as GROWBOT_SITE_BASE
+from jbrain.growbot.upstream_site import SiteUnreadable, read_site_pin
 from jbrain.host_settings import kernel_has_eviction_fixes
 from jbrain.htmlrender import HtmlRenderClient
 from jbrain.image_gen import catalog as image_catalog
@@ -412,6 +422,7 @@ from jbrain.web import (
     WeatherClient,
     WeatherHistoryClient,
     WebFetcher,
+    WebFetchError,
     WikidataClient,
 )
 from jbrain.web.github import GitHubReader
@@ -599,6 +610,30 @@ def _growbot_compare_fetch(fetcher: WebFetcher) -> Callable[[str], Awaitable[byt
     async def fetch(url: str) -> bytes:
         _, body = await fetcher.fetch_bytes(url, max_bytes=GROWBOT_COMPARE_MAX_BYTES)
         return body
+
+    return fetch
+
+
+def _growbot_site_fetch(fetcher: WebFetcher) -> Callable[[str], Awaitable[bytes | None]]:
+    """growbot.dev's raw bytes for the U5 read, None for a file it doesn't serve (404). Never
+    `fetch`, whose reader fallback is a cloud service. A redirect off growbot.dev, or a body
+    cut by the cap, is unreadable rather than hashed as the site's file."""
+
+    async def fetch(url: str) -> bytes | None:
+        try:
+            async with asyncio.timeout(GROWBOT_SITE_FILE_DEADLINE_S):
+                got = await fetcher.fetch_file(
+                    url, max_bytes=GROWBOT_SITE_MAX_BYTES, page_bytes=GROWBOT_SITE_MAX_BYTES
+                )
+        except WebFetchError as exc:
+            if exc.status == 404:
+                return None
+            raise
+        if not got.final_url.startswith(f"{GROWBOT_SITE_BASE}/"):
+            raise SiteUnreadable("growbot.dev sent the box somewhere else")
+        if got.truncated:
+            raise SiteUnreadable("a growbot.dev file is far bigger than the app's")
+        return got.body
 
     return fetch
 
@@ -1405,6 +1440,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.image_render = None
             app.state.beside_gufo = None
             app.state.lyric_checker = None
+        # The creature's dream pictures paint through the render core, or not at all.
+        app.state.growbot_dream_art = DreamArt(app.state.image_render)
         # analyze_image needs the vision router and the attachment store, NOT ComfyUI, so
         # it is wired unconditionally (generate/edit join it below on the ComfyUI gate):
         # every box with a vision route can analyze an attached image, and the chat
@@ -2012,6 +2049,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             frozenset(spec.name for spec in ACTION_SPECS),
         )
         app.state.agent_transcript = AgentTranscript(maker, app.state.turn_attachments)
+        # The Kept shelf: a kept artifact is copied out before its chat is deleted.
+        app.state.kept_artifacts = KeptArtifactRepo(
+            maker,
+            app.state.agent_sessions,
+            app.state.artifact_labels,
+            app.state.agent_transcript,
+            app.state.turn_attachments,
+        )
+
+        # A deleted chat's pictures, tracks and videos go with it unless something keeps them.
+        async def _stop_render(video_id: uuid.UUID) -> None:
+            service = getattr(app.state, "video_render", None)
+            if service is not None:
+                await service.cancel(video_id)
+
+        app.state.chat_media = ChatMediaReaper(maker, app.state.blob_store, _stop_render)
         # Tasks: saved prompts that spawn an agent session on a schedule or on demand.
         # The runner reuses the same session/run/transcript stack /chat does, headless;
         # the scheduler loop (below) is the web-process driver (that's where the agent
@@ -2326,7 +2379,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # A chat's own retention (the chat panel's Settings): archive or delete the chats whose
         # time ran out.
         chat_retention_task = asyncio.create_task(
-            chat_retention_loop(app.state.agent_sessions, SYSTEM_CTX)
+            chat_retention_loop(
+                app.state.agent_sessions,
+                SYSTEM_CTX,
+                getattr(app.state, "kept_artifacts", None),
+                getattr(app.state, "chat_media", None),
+            )
         )
         # The tool-use review (docs/reference/TOOL_USE_REVIEW.md) runs as workflow actions in
         # the worker; the web process keeps its repo for the debug reads and announces each
@@ -2354,6 +2412,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             pin=lambda: read_pin(settings.growbot_patches_dir),
             fetch_feed=web_fetcher.fetch_feed,
             fetch_json=_growbot_compare_fetch(web_fetcher),
+            site_pin=lambda: read_site_pin(settings.growbot_patches_dir),
+            fetch_site=_growbot_site_fetch(web_fetcher),
             load=lambda: settings_store.get(SYSTEM_CTX, GROWBOT_UPSTREAM_KEY, None),
             save=lambda record: settings_store.upsert(SYSTEM_CTX, GROWBOT_UPSTREAM_KEY, record),
             notify=lambda title, body: _notify_heard(
@@ -2614,6 +2674,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(debug_jlaunch.router, prefix="/api")
         app.include_router(debug_toolreview.router, prefix="/api")
         app.include_router(debug_cast.router, prefix="/api")
+        app.include_router(debug_chat_relays.router, prefix="/api")
         app.include_router(home_network.debug_router, prefix="/api")
         app.include_router(jcontrol_api.debug_router, prefix="/api")
         app.include_router(cast_notices.debug_router, prefix="/api")
@@ -2629,6 +2690,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(growbot_calls.debug_router, prefix="/api")
         app.include_router(growbot_brainlog.debug_router, prefix="/api")
         app.include_router(growbot_bodytests.debug_router, prefix="/api")
+        app.include_router(growbot_dream_art.debug_router, prefix="/api")
         app.include_router(drills_api.debug_router, prefix="/api")
         app.include_router(rpg_games_api.debug_router, prefix="/api")
         app.include_router(rpg_pictures_api.debug_router, prefix="/api")
@@ -2769,6 +2831,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(growbot_body.internal_router, prefix="/internal")
     app.include_router(growbot_policies.internal_router, prefix="/internal")
     app.include_router(growbot_personas.internal_router, prefix="/internal")
+    app.include_router(growbot_dream_art.internal_router, prefix="/internal")
     app.include_router(growbot_brain.internal_router, prefix="/internal")
     app.include_router(growbot_llm.router, prefix="/internal")
     app.include_router(growbot_calls.internal_router, prefix="/internal")
@@ -2795,6 +2858,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sessions.router, prefix="/api")
     app.include_router(chat_search_api.sessions_router, prefix="/api")
     app.include_router(chat_search_api.router, prefix="/api")
+    app.include_router(kept_api.router, prefix="/api")
     app.include_router(chat_relays_api.router, prefix="/api")
     app.include_router(settings_api.router, prefix="/api")
     app.include_router(gmail_settings_api.router, prefix="/api")

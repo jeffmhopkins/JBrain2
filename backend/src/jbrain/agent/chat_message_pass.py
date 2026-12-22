@@ -24,10 +24,12 @@ class ChatMessagePass:
     # A turn spoken at the desk panel, which can't tell who is talking, always shows the card.
     card_only: bool = False
     sends: int = 0
+    # The turn read something another chat sent: it may not message one now (one hop).
+    closed: bool = False
 
     @property
     def spent(self) -> bool:
-        return self.sends >= MAX_SENDS_PER_TURN
+        return self.closed or self.sends >= MAX_SENDS_PER_TURN
 
 
 _VERB = r"(?:ask|tell|message|msg|text|ping|send|forward)"
@@ -50,6 +52,18 @@ _HAVE = re.compile(
     rf"\bhave\s+(?:that\s+{_WORDS}{{0,6}}?|(?:the|my)\s+{_WORDS}{{1,6}}?){_CHAT}",
     re.IGNORECASE,
 )
+# "let the other chat know", "get that chat to redo it": only with the chat named and the ask
+# that follows, never "let the conversation continue" or "get a chat going".
+_LET_GET = re.compile(
+    rf"\b(?:let\s+{_DET}\s+{_WORDS}{{0,6}}?{_CHAT}\s+know"
+    rf"|get\s+{_DET}\s+{_WORDS}{{0,6}}?{_CHAT}\s+to)\b",
+    re.IGNORECASE,
+)
+# "have the chat from yesterday redo it": "the chat" then a word that places it.
+_HAVE_THE = re.compile(
+    rf"\bhave\s+(?:the|my)\s+{_CHAT}\s+(?:from|where|that)\b",
+    re.IGNORECASE,
+)
 # "ask in that chat", "send it to the other chat", "pass this along to that conversation".
 _TO = re.compile(
     rf"\b(?:{_VERB}|pass|hand|give)\b[^.?!\n]{{0,60}}?\b(?:to|in|into)\s+"
@@ -65,7 +79,7 @@ def _asks(text: str) -> bool:
     if len(text) > 2 * _READ:
         text = f"{text[:_READ]}\n{text[-_READ:]}"
     said = re.sub(r"[ \t]+", " ", text.replace("\u2019", "'"))
-    for pattern in (_ADDRESSED, _HAVE, _TO):
+    for pattern in (_ADDRESSED, _HAVE, _HAVE_THE, _LET_GET, _TO):
         for m in pattern.finditer(said):
             if _HERE.search(m.group(0)):
                 continue

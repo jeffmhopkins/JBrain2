@@ -4,6 +4,7 @@
 
 import type { ReactNode } from "react";
 import { CheckIcon, ClockIcon } from "../components/icons";
+import { RelayReadNote } from "./ChatMessage";
 import type { MidTurnNote } from "./transcript";
 
 function clock(ms: number): string {
@@ -11,28 +12,32 @@ function clock(ms: number): string {
 }
 
 export function MidTurnNotes({ notes }: { notes: readonly MidTurnNote[] }): ReactNode {
-  return notes.map((n) => (
-    <div
-      key={n.id}
-      className={`bubble me midturn${n.readAt === undefined ? " waiting" : ""}`}
-      data-note={n.id}
-    >
-      {n.text}
-      <output className="midturn-state">
-        {n.readAt === undefined ? (
-          <>
-            <ClockIcon size={13} />
-            <span>Sent · jerv reads it after this step</span>
-          </>
-        ) : (
-          <>
-            <CheckIcon size={13} />
-            <span>Read by jerv · {clock(n.readAt)}</span>
-          </>
-        )}
-      </output>
-    </div>
-  ));
+  return notes.map((n) =>
+    n.relay ? (
+      <RelayReadNote key={n.id} note={n.relay} text={n.text} />
+    ) : (
+      <div
+        key={n.id}
+        className={`bubble me midturn${n.readAt === undefined ? " waiting" : ""}`}
+        data-note={n.id}
+      >
+        {n.text}
+        <output className="midturn-state">
+          {n.readAt === undefined ? (
+            <>
+              <ClockIcon size={13} />
+              <span>Sent · jerv reads it after this step</span>
+            </>
+          ) : (
+            <>
+              <CheckIcon size={13} />
+              <span>Read by jerv · {clock(n.readAt)}</span>
+            </>
+          )}
+        </output>
+      </div>
+    ),
+  );
 }
 
 /** The line under a message that was sent mid-turn but reached jerv after that turn ended. */

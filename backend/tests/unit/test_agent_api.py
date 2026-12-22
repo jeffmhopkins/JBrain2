@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from jbrain import model_calls
 from jbrain.agent import history_replay
 from jbrain.agent.attachments import AttachmentInfo
+from jbrain.agent.chat_media import MediaPlan
 from jbrain.agent.clock import _CLOCK_FRAME
 from jbrain.agent.compact_override import CompactOverride
 from jbrain.agent.contracts import EntityRef, NoteSource, ProposalRef, ToolSpec, ViewPayload
@@ -392,6 +393,9 @@ def client(
         app.state.agent_transcript = transcript
         app.state.turn_attachments = chat_attachments
         app.state.blob_store = chat_blobs
+        # No Kept shelf unless a test brings one (test_kept_api): Delete skips the save.
+        app.state.kept_artifacts = None
+        app.state.chat_media = None
         app.state.agent_registry = ToolRegistry([])  # no tools: the model answers directly
         app.state.settings_store = FakeSettingsStore()  # /chat reads owner_timezone
         app.state.llm_router = stream_router(
@@ -2849,6 +2853,39 @@ def test_delete_session(
     resp = client.delete("/api/sessions/sess-1")
     assert resp.status_code == 204
     assert client.get("/api/sessions").json() == []
+
+
+class _FakeMedia:
+    """Records the delete's media plan and when it was applied."""
+
+    def __init__(self, sessions_store: FakeAgentSessions) -> None:
+        self._store = sessions_store
+        self.applied: list[tuple[str, bool]] = []
+
+    async def plan(self, ctx: object, sid: str) -> MediaPlan:
+        return MediaPlan(
+            rows={"generated_images": [("i1", []), ("i2", [])], "generated_music": [("m", [])]},
+            kept=1,
+        )
+
+    async def apply(self, ctx: object, plan: MediaPlan, cancel: object = None) -> int:
+        # Applied only once the chat is gone, so a failed delete takes nothing.
+        self.applied.append((str(plan.count("generated_images")), "sess-1" in self._store._by_id))
+        return 3
+
+
+def test_delete_preview_counts_and_the_delete_takes_the_media_after_the_chat(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    media = _FakeMedia(sessions_store)
+    client.app.state.chat_media = media  # type: ignore[attr-defined]
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    got = client.get("/api/sessions/sess-1/delete-preview").json()
+    assert got == {"kept": 1, "images": 2, "tracks": 1, "videos": 0}
+    assert client.get("/api/sessions/nope/delete-preview").status_code == 404
+    assert client.delete("/api/sessions/sess-1").status_code == 204
+    assert media.applied == [("2", False)]
 
 
 def test_rename_and_delete_require_owner(client: TestClient) -> None:

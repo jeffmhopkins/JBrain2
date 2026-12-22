@@ -239,10 +239,53 @@ DREAM_PATH = "/api/box/dream"
 DREAM_LATER_S = 3600.0
 # The dream's whole request (its system text, the visit, the diary): far under this.
 MAX_DREAM_BODY = 256 * 1024
+# A dream picture (docs/plans/GROWBOT_UPSTREAM_CATCHUP_PLAN.md U2): upstream's stage asks
+# growbot.dev; on the box the api paints it with the box's own image model. The stage's request
+# is its storybook script (a few short lines), far under this.
+DREAM_ART_PATH = "/api/dream-art"
+MAX_DREAM_ART_BODY = 16 * 1024
+# The newest dream's picture, kept with the persona: a small PNG data URL and the JSON around it.
+DREAM_PIC_PATH = "/api/box/dreampic"
+MAX_DREAM_PIC_BODY = 72 * 1024
+DREAM_PIC_MAX = 65536
+DREAM_PIC_URL_RE = re.compile(r"data:image/png;base64,[A-Za-z0-9+/]+={0,2}")
+# The whole paint, from the request's arrival: under the stage's own 30 s fuse, so the answer it
+# gets is the box's word (busy, slow), never its own abort. The api holds it to the same.
+DREAM_ART_BUDGET_S = 28.0
+# A paint needs at least this long (the api's own PAINT_MIN_S).
+DREAM_ART_PAINT_MIN_S = 4.0
+DREAM_ART_BEATS = 4
+DREAM_ART_BEAT = 120
+DREAM_ART_LINES = 4
+DREAM_ART_LINE = 400
+DREAM_ART_SCENE = 120
+# A dream the box dreamt after a visit is painted by the box too (plan U3), with nobody waiting
+# on a stage: cold (an hour past keep-warm), so with the api's longer deadline for it.
+DREAM_ART_LATER_BUDGET_S = 90.0
+# An open while that paint runs waits this long for it, then takes the words alone.
+DREAM_PIC_WAIT_S = 15.0
+# The stage's own sizes (dream-stage.js pickArtAspect, BEAT_SCREEN, V_OVERSCAN), for the shape
+# of a painting the page never asked for: the box picks it as the stage would.
+DREAM_ART_ASPECTS = (
+    ("21:9", 21 / 9),
+    ("16:9", 16 / 9),
+    ("3:2", 3 / 2),
+    ("4:3", 4 / 3),
+    ("1:1", 1.0),
+    ("3:4", 3 / 4),
+    ("2:3", 2 / 3),
+    ("9:16", 9 / 16),
+)
+# Whether the box paints, asked of the api this often at most (every page boot asks /api/config).
+DREAM_ART_STATE_S = 60.0
 # The page's own fuse on a dream is 90 s; an open waits for one already under way this long.
 DREAM_WAIT_S = 120.0
 # One waiting dream per persona; a box holds a handful of personas.
 DREAMS_MAX = 64
+# A phone's own brain reset, kept here so its undo names only the checkpoint that reset made:
+# per phone, {persona, checkpoint, until}; the box's own clock bounds it too (PHONE_UNDO_S).
+RESETS_MAX = 64
+RESET_SLACK_S = 5
 MAX_MEMORY_BODY = 2_500_000
 MEMORY_ID_RE = re.compile(r"r[0-9a-f]{1,32}")
 # The creature's diary (upstream's brain log): a snapshot is at most 70 KB on the page
@@ -815,6 +858,100 @@ async def read_head(reader: asyncio.StreamReader) -> Request:
     )
 
 
+def _clip(v: Any, n: int) -> str:
+    return v[:n] if isinstance(v, str) else ""
+
+
+def _art_ask(msg: dict[str, Any]) -> dict[str, Any]:
+    """The words of the stage's picture request, and nothing else of it: the beats (or the one
+    picture), the narration lines, the scene's words and the aspect ratio. Clipped to what the
+    api takes, so an over-long ask is painted short rather than refused."""
+    script = msg.get("script")
+    script = script if isinstance(script, dict) else {}
+    panels = script.get("panels")
+    panels = panels if isinstance(panels, list) else []
+    lines = [_clip(p.get("narration"), DREAM_ART_LINE) for p in panels if isinstance(p, dict)]
+    scene = script.get("scene")
+    if isinstance(scene, list):
+        scene = " ".join(w for w in scene if isinstance(w, str))
+    beats = msg.get("beats")
+    beats = beats if isinstance(beats, list) else []
+    out: dict[str, Any] = {
+        "beats": [_clip(b, DREAM_ART_BEAT) for b in beats if isinstance(b, str)][:DREAM_ART_BEATS],
+        "picture": _clip(msg.get("picture"), DREAM_ART_BEAT),
+        "narration": [x for x in lines if x][:DREAM_ART_LINES],
+        "scene": _clip(scene, DREAM_ART_SCENE),
+    }
+    ratio = msg.get("aspectRatio")
+    if isinstance(ratio, str) and re.fullmatch(r"\d{1,2}:\d{1,2}", ratio):
+        out["aspect"] = ratio
+    return out
+
+
+def pick_art_aspect(n: int, pw: int, ph: int) -> str:
+    """dream-stage.js pickArtAspect: the listed aspect nearest n sentences of about a screen."""
+    target = max(1, n) * pw * 1.15 / (ph + 2 * 3)
+    return min(DREAM_ART_ASPECTS, key=lambda a: abs(math.log(a[1] / target)))[0]
+
+
+def _dream_json(raw: str) -> dict[str, Any] | None:
+    """The dream's answer as the page reads it: its JSON object, fenced or not."""
+    start, end = raw.find("{"), raw.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        got = json.loads(raw[start : end + 1])
+    except ValueError:
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def later_ask(raw: str, pw: int, ph: int) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """What to paint for a dream the box dreamt, and its shape, or None for a dream that named
+    no pictures (the painter was off at hand-over, or a saved custom template). The stage's
+    rule, from the pictures alone (the box can't split sentences as the page does): 3 or 4 make
+    a grid, a cell each; fewer, the first is one picture."""
+    o = _dream_json(raw)
+    pics = o.get("pictures") if o else None
+    if not isinstance(pics, list):
+        return None
+    beats = [p.strip()[:DREAM_ART_BEAT] for p in pics if isinstance(p, str) and p.strip()]
+    if not beats or o is None:
+        return None
+    say, scene = o.get("dream_say"), o.get("scene")
+    if isinstance(scene, list):
+        scene = " ".join(w for w in scene if isinstance(w, str))
+    ask: dict[str, Any] = {
+        "narration": [say.strip()[:DREAM_ART_LINE]] if isinstance(say, str) and say.strip() else [],
+        "scene": _clip(scene, DREAM_ART_SCENE).replace(",", " "),
+    }
+    n = min(len(beats), 6)
+    if n >= 3:
+        ask["beats"] = beats[:DREAM_ART_BEATS]
+        shape = {"grid": True, "n": len(ask["beats"]), "aspect": "9:16"}
+    else:
+        ask["picture"] = beats[0]
+        shape = {"grid": False, "n": n, "aspect": pick_art_aspect(n, pw, ph)}
+    ask["aspect"] = shape["aspect"]
+    return ask, shape
+
+
+def _art_refusal(up: Upstream) -> tuple[int, dict[str, str]]:
+    """The api's refusal, as the stage's `{error}`: 503 only for "not now" (busy, no_room,
+    off), which the stage's breaker lets pass; a slow paint is 504, anything else broken."""
+    if up.why == "timeout" or up.status == 504:
+        return 504, {"error": "slow"}
+    try:
+        detail = json.loads(up.body).get("detail")
+    except (ValueError, AttributeError):
+        detail = None
+    if up.status == 503 and not up.why and detail in ("busy", "no_room", "off"):
+        return 503, {"error": detail}
+    if up.status in (404, 409):
+        return up.status, {"error": "gone" if up.status == 404 else "moved"}
+    return 500, {"error": "broken"}
+
+
 def body_limit(req: Request) -> int:
     # A pushed soul is capped near the api's own cap, so an oversized one is refused before
     # its upload instead of after 16 MiB of it.
@@ -826,6 +963,10 @@ def body_limit(req: Request) -> int:
         return MAX_PREFS_BODY
     if req.path == DREAM_PATH:
         return MAX_DREAM_BODY
+    if req.path == DREAM_ART_PATH:
+        return MAX_DREAM_ART_BODY
+    if req.path == DREAM_PIC_PATH:
+        return MAX_DREAM_PIC_BODY
     if req.path == BODYTEST_PATH:
         return MAX_BODYTEST_BODY
     return MAX_BODY
@@ -1214,6 +1355,13 @@ class _Later:
     state: str = "waiting"
     raw: str = ""
     task: asyncio.Task[None] | None = None
+    # The page's pixel buffer, which the box paints this dream's picture for (U3), and the
+    # picture with its shape once painted.
+    pw: int = 0
+    ph: int = 0
+    pic: str = ""
+    shape: dict[str, Any] | None = None
+    paint: asyncio.Task[None] | None = None
 
 
 def _reply_text(up: Upstream) -> str:
@@ -1265,8 +1413,18 @@ class GrowBot:
         self._wears: dict[tuple[str, str, str], tuple[float, bool]] = {}
         # Apart from the soul sync, so a slow api answering these polls never holds a soul.
         self._cal_pool: Executor = ThreadPoolExecutor(SOUL_WORKERS, "growbot-cal")
+        # One paint at a time (the box paints one at a time anyway); apart from the soul sync,
+        # so a paint's half a minute never holds a page's pull.
+        self._paint_pool: Executor = ThreadPoolExecutor(1, "growbot-paint")
+        # The box's own paints (U3), apart, so a 90 s one never queues a phone's past its stage.
+        self._box_paint_pool: Executor = ThreadPoolExecutor(1, "growbot-box-paint")
+        self._art_on = False
+        # Paints running or queued: past one of each, a phone's paint is "not now" at once.
+        self._painting = 0
+        self._art_at = -math.inf
         self._act_rid = ACT_RID_BASE
         self._dreams: dict[str, _Later] = {}
+        self._resets: dict[str, tuple[str, str, float]] = {}
         self.did = hashlib.sha256(b"growbot-on-the-box").hexdigest()[:16]
 
     # -- outbound ---------------------------------------------------------------
@@ -1891,6 +2049,10 @@ class GrowBot:
             return await self.brain_route(req)
         if req.path == DREAM_PATH:
             return await self.dream_route(req)
+        if req.path == DREAM_ART_PATH:
+            return await self.dream_art_route(req)
+        if req.path == DREAM_PIC_PATH:
+            return await self.dream_pic_route(req)
         if name in ("journal", "episodes") and req.method == "DELETE":
             # The app's erase flow reads a JSON answer; there is nothing here to erase.
             return json_response(200, {"ok": True})
@@ -1902,7 +2064,7 @@ class GrowBot:
             # Upstream's server-side telemetry and cloud stores: answered, kept nowhere.
             return Response(204)
         if name == "config":
-            return await self.config_route()
+            return await self.config_route(req)
         if name == "models":
             return await self.models_route()
         if name == "device":
@@ -2090,6 +2252,8 @@ class GrowBot:
             payload: dict[str, Any] = who
         elif req.method == "POST" and not state:
             msg = _parse(req.body)
+            if msg is not None and "op" in msg:
+                return await self._soul_reset(claims.persona, claims.phone, msg)
             base = msg.get("base") if msg else None
             if msg is None or isinstance(base, bool) or not isinstance(base, int):
                 return json_response(400, {"error": "a soul and the version it came from"})
@@ -2109,8 +2273,70 @@ class GrowBot:
                 return json_response(503, {"error": "the box is busy"}, headers)
             # The page keeps which persona its unsent writes belong to, so a phone that was
             # given another persona never pushes the old one's soul into the new one.
-            return json_response(200, {**got, "persona": claims.persona}, headers)
+            pull = req.method == "GET" and not state
+            extra: dict[str, Any] = (
+                {"undo_s": self._undo_left(claims.phone, claims.persona)} if pull else {}
+            )
+            if req.method == "GET" and state:
+                extra["da"] = 1 if await self._art(claims) else 0
+            return json_response(200, {**got, **extra, "persona": claims.persona}, headers)
         if up.status in (400, 404, 409, 413):
+            try:
+                detail = json.loads(up.body).get("detail")
+            except (ValueError, AttributeError):
+                detail = None
+            why = detail if isinstance(detail, str) else "refused"
+            return json_response(up.status, {"error": why[:200]}, headers)
+        return json_response(503, {"error": "the box is busy"}, headers)
+
+    def _undo_left(self, phone: str, persona: str) -> int:
+        kept = self._resets.get(phone)
+        if kept is None or kept[0] != persona:
+            return 0
+        left = kept[2] - time.monotonic()
+        if left <= 0:
+            self._resets.pop(phone, None)
+            return 0
+        return math.ceil(left)
+
+    async def _soul_reset(self, persona: str, phone: str, msg: dict[str, Any]) -> Response:
+        """`POST {op: "reset", persona}`: upstream's "reset his brain", on the box. The api
+        checkpoints the soul and visual memories, then writes the newborn; this keeps the
+        checkpoint's id for this phone alone. `POST {op: "undo", persona}` restores that one
+        checkpoint, once, while this phone still holds the persona and within its time. The
+        page never names a checkpoint, so it can restore no other."""
+        headers = [("Cache-Control", "no-store")]
+        op = msg.get("op")
+        if op not in ("reset", "undo"):
+            return json_response(400, {"error": "reset or undo"}, headers)
+        base = msg.get("base")
+        if isinstance(base, bool) or not isinstance(base, int):
+            return json_response(400, {"error": "the version it came from"}, headers)
+        if msg.get("persona") != persona:
+            return json_response(409, {"error": "other"}, headers)
+        payload: dict[str, Any] = {"persona": persona, "phone": phone, "op": op, "base": base}
+        if op == "undo":
+            if not self._undo_left(phone, persona):
+                return json_response(404, {"error": "gone"}, headers)
+            # Spent before the call: an undo that fails is not tried twice on one checkpoint.
+            payload["checkpoint"] = self._resets.pop(phone)[1]
+        up = await self._call(
+            self._api_post, "/internal/growbot/soul/reset", payload, pool=self._soul_pool
+        )
+        got = _parse(up.body) if up.status == 200 else None
+        if got is not None:
+            cid, undo_s = got.get("checkpoint"), got.get("undo_s")
+            if op == "reset" and isinstance(cid, str) and cid and isinstance(undo_s, int):
+                if phone not in self._resets and len(self._resets) >= RESETS_MAX:
+                    self._resets.pop(next(iter(self._resets)))
+                # Ended a little before the api's, which counts from its checkpoint: the page
+                # never offers an undo the api would refuse after the slot is spent.
+                self._resets[phone] = (persona, cid, time.monotonic() + undo_s - RESET_SLACK_S)
+            out = {"version": got.get("version"), "undo_s": self._undo_left(phone, persona)}
+            if isinstance(got.get("soul"), dict):
+                out["soul"] = got["soul"]
+            return json_response(200, out, headers)
+        if up.status in (400, 404, 409):
             try:
                 detail = json.loads(up.body).get("detail")
             except (ValueError, AttributeError):
@@ -2310,6 +2536,9 @@ class GrowBot:
         if len(self._dreams) >= DREAMS_MAX:
             return json_response(503, {"error": "the box is busy"}, headers)
         later = _Later(mark, body, phone)
+        pw, ph = msg.get("pw"), msg.get("ph")
+        if isinstance(pw, int) and isinstance(ph, int) and 16 <= pw <= 512 and 16 <= ph <= 2048:
+            later.pw, later.ph = pw, ph
         later.task = asyncio.create_task(self._dream_later(persona, later))
         self._dreams[persona] = later
         return json_response(200, {"ok": True}, headers)
@@ -2318,6 +2547,8 @@ class GrowBot:
         old = self._dreams.pop(persona, None)
         if old is not None and old.task is not None and old.state == "waiting":
             old.task.cancel()
+        if old is not None and old.paint is not None:
+            old.paint.cancel()
 
     async def _dream_open(self, persona: str, phone: str) -> dict[str, object]:
         later = self._dreams.get(persona)
@@ -2327,6 +2558,7 @@ class GrowBot:
             # Planted by a phone that has since handed the persona over: its soul moved on.
             self._dream_drop(persona)
             return {"ok": True}
+        opened = time.monotonic()
         if later.state == "dreaming" and later.task is not None:
             # A phone opening as the box dreams waits for it, rather than dreaming twice.
             with contextlib.suppress(asyncio.TimeoutError, asyncio.CancelledError):
@@ -2336,8 +2568,59 @@ class GrowBot:
         if later.state != "ready":
             self._dream_drop(persona)
             return {"ok": True}
-        del self._dreams[persona]
-        return {"ok": True, "raw": later.raw, "print": later.mark}
+        if later.paint is not None and not later.paint.done():
+            # The words are never lost to a slow paint: past this, they land unpainted.
+            wait = min(DREAM_WAIT_S - (time.monotonic() - opened), DREAM_PIC_WAIT_S)
+            with contextlib.suppress(asyncio.TimeoutError, asyncio.CancelledError):
+                await asyncio.wait_for(asyncio.shield(later.paint), max(0.0, wait))
+        if self._dreams.get(persona) is not later:
+            return {"ok": True}
+        self._dream_drop(persona)
+        out: dict[str, object] = {"ok": True, "raw": later.raw, "print": later.mark}
+        if later.pic and later.shape is not None:
+            out["pic"], out["shape"] = later.pic, later.shape
+        return out
+
+    async def _dream_paint(self, persona: str, later: _Later) -> None:
+        """The picture for a dream the box dreamt, painted as soon as its words are in and kept
+        beside them for the open that lands it. The api checks the planting phone still holds
+        the persona; any refusal leaves the dream unpainted."""
+        try:
+            await self._dream_paint_once(persona, later)
+        except Exception as exc:  # noqa: BLE001 - a failed paint lands the dream unpainted
+            _warn_once("dream-paint", f"a dream's picture failed: {exc!r}"[:200])
+
+    async def _dream_paint_once(self, persona: str, later: _Later) -> None:
+        got = later_ask(later.raw, later.pw, later.ph)
+        if got is None or not await self._art_on_for(persona, later.phone):
+            return
+        ask, shape = got
+        payload = {
+            "persona": persona,
+            "phone": later.phone,
+            "op": "paint",
+            "later": True,
+            "budget_s": DREAM_ART_LATER_BUDGET_S,
+            **ask,
+        }
+        up = await self._call(
+            self._api_post,
+            "/internal/growbot/dream-art",
+            payload,
+            DREAM_ART_LATER_BUDGET_S + 5.0,
+            pool=self._box_paint_pool,
+        )
+        msg = _parse(up.body) if up.status == 200 else None
+        url = msg.get("dataUrl") if msg else None
+        if isinstance(url, str) and DREAM_PIC_URL_RE.fullmatch(url):
+            later.pic, later.shape = url, shape
+        elif up.status != 503 or up.why:
+            # The api's own "not now" is quiet; a paint that outran its call (a cold load past
+            # the deadline, which U4 measures) is said.
+            _warn_once("dream-paint", f"a dream's picture failed ({up.status} {up.why})")
+
+    async def _art_on_for(self, persona: str, phone: str) -> bool:
+        return await self._art(Claims("", persona, phone))
 
     async def _dream_later(self, persona: str, later: _Later) -> None:
         await asyncio.sleep(DREAM_LATER_S)
@@ -2370,6 +2653,8 @@ class GrowBot:
             later.body = {}
             if raw and self._dreams.get(persona) is later:
                 later.raw, later.state = raw, "ready"
+                if later.pw:
+                    later.paint = asyncio.create_task(self._dream_paint(persona, later))
             elif self._dreams.get(persona) is later:
                 del self._dreams[persona]
 
@@ -2387,9 +2672,14 @@ class GrowBot:
             "totalPurchased": 0,
         }
 
-    async def config_route(self) -> Response:
+    async def config_route(self, req: Request) -> Response:
         models = await self._call(self.models)
         pick = self.default_model(models)
+        # `da`: the box paints dream pictures, for a creature whose persona lives on the box (a
+        # G2 session keeps its own and gets none). `gu`: no growbot.dev, so nothing to update
+        # from. Upstream reads both only from a config with `updatedAt`.
+        claims = self._claims(req)
+        da = 1 if claims is not None and claims.persona and await self._art(claims) else 0
         return json_response(
             200,
             {
@@ -2399,8 +2689,123 @@ class GrowBot:
                 "fallback": pick,
                 "wall": "",
                 "raw": 0,
+                "da": da,
+                "gu": 0,
+                "updatedAt": int(time.time() * 1000),
             },
+            [("Cache-Control", "no-store")],
         )
+
+    async def _art(self, claims: Claims) -> bool:
+        """Whether the box paints: the api's word, kept a minute for the whole box (it is the
+        box's, not the persona's; the api only asks that a phone names itself). A failed ask
+        keeps the last."""
+        now = time.monotonic()
+        if now - self._art_at < DREAM_ART_STATE_S:
+            return self._art_on
+        self._art_at = now
+        up = await self._call(
+            self._api_post,
+            "/internal/growbot/dream-art/state",
+            {"persona": claims.persona, "phone": claims.phone},
+            5.0,
+            pool=self._cal_pool,
+        )
+        got = _parse(up.body) if up.status == 200 else None
+        if isinstance(got, dict) and isinstance(got.get("on"), bool):
+            self._art_on = got["on"]
+        return self._art_on
+
+    async def dream_art_route(self, req: Request) -> Response:
+        """`POST`: the dream stage's picture request, painted by the box (plan U2). The stage
+        sends its storybook script and the beats (or one picture) to paint; this sends the api
+        only those words, clipped, and the persona and phone it signed. `{op: "warm"}` (from
+        growbot-box.js) loads the painter while a dream is being written. The stage reads
+        `{error}` on a refusal: 503 busy, no_room or off is "not now", which its breaker does
+        not count (apply.py DREAM_ART_PATCHES)."""
+        start = time.monotonic()
+        headers = [("Cache-Control", "no-store")]
+        if req.method != "POST":
+            return json_response(405, {"error": "method not allowed"}, headers)
+        claims = self._claims(req)
+        if claims is None or not claims.persona:
+            return json_response(503, {"error": "off"}, headers)
+        msg = _parse(req.body)
+        if msg is None:
+            return json_response(400, {"error": "json"}, headers)
+        who = {"persona": claims.persona, "phone": claims.phone}
+        if msg.get("op") == "warm":
+            up = await self._call(
+                self._api_post,
+                "/internal/growbot/dream-art",
+                {**who, "op": "warm"},
+                5.0,
+                pool=self._cal_pool,
+            )
+            code = 202 if up.status == 202 else 503
+            return json_response(code, {"warm": code == 202}, headers)
+        payload = {**who, "op": "paint", **_art_ask(msg)}
+        # The box paints one at a time: a queue past one only spends the stage's wait.
+        if self._painting >= 2:
+            return json_response(503, {"error": "busy"}, headers)
+        self._painting += 1
+        try:
+            up = await self._call(self._paint, payload, start, pool=self._paint_pool)
+        finally:
+            self._painting -= 1
+        if up.status == 200:
+            got = _parse(up.body)
+            url = got.get("dataUrl") if got else None
+            if isinstance(url, str) and url.startswith("data:image/png;base64,"):
+                return json_response(200, got, headers)
+            return json_response(500, {"error": "broken"}, headers)
+        return json_response(*_art_refusal(up), headers)
+
+    def _paint(self, payload: dict[str, Any], start: float) -> Upstream:
+        # The budget is what is left of the stage's wait once this worker takes the call, so a
+        # paint queued behind another never asks the api for time the stage won't give it.
+        left = DREAM_ART_BUDGET_S - (time.monotonic() - start)
+        # Too little left to paint in: the wait was another paint's, which is "not now" (the
+        # stage's breaker skips it), never this painter being slow.
+        if left < DREAM_ART_PAINT_MIN_S:
+            return Upstream(503, b'{"detail":"busy"}', "application/json")
+        payload = {**payload, "budget_s": round(left, 2)}
+        return self._api_post("/internal/growbot/dream-art", payload, left + 5.0)
+
+    async def dream_pic_route(self, req: Request) -> Response:
+        """The newest dream's picture, kept with the persona on the box: `GET` reads it (`{ld,
+        png}`, nulls for none), `POST {persona, ld, png}` keeps a newly painted one. 204 for a
+        G2 session, which keeps its own on the phone."""
+        headers = [("Cache-Control", "no-store")]
+        claims = self._claims(req)
+        if claims is None or not claims.persona:
+            return Response(204, headers=headers)
+        who = {"persona": claims.persona, "phone": claims.phone}
+        if req.method == "GET":
+            path, payload = "/internal/growbot/dreampic/get", who
+        elif req.method == "POST":
+            msg = _parse(req.body)
+            ld, png = (msg.get("ld"), msg.get("png")) if msg else (None, None)
+            if (
+                isinstance(ld, bool)
+                or not isinstance(ld, int)
+                or not isinstance(png, str)
+                or len(png) > DREAM_PIC_MAX
+            ):
+                return json_response(400, {"error": "a picture and the dream it is of"}, headers)
+            if msg is None or msg.get("persona") != claims.persona:
+                return json_response(409, {"error": "other"}, headers)
+            path, payload = "/internal/growbot/dreampic", {**who, "ld": ld, "png": png}
+        else:
+            return json_response(405, {"error": "method not allowed"}, headers)
+        up = await self._call(self._api_post, path, payload, pool=self._soul_pool)
+        if up.status == 200:
+            got = _parse(up.body)
+            if got is not None:
+                return json_response(200, got, headers)
+        if up.status in (400, 404, 409):
+            return json_response(up.status, {"error": "refused"}, headers)
+        return json_response(503, {"error": "the box is busy"}, headers)
 
     async def models_route(self) -> Response:
         models = await self._call(self.models)

@@ -87,6 +87,9 @@ class _YesPersonaRepo:
     async def phone_patch_prefs(self, ctx: object, pid: str, phone: str, patch: object) -> int:
         return 1
 
+    async def dream_pic(self, ctx: object, pid: str, phone: str) -> None:
+        return None
+
     async def brain_ok(self, ctx: object, pid: str, phone: str) -> bool:
         # Past the token, the brain gate still refuses every phone the owner did not choose.
         return False
@@ -106,6 +109,23 @@ GROWBOT_ROUTES: list[tuple[str, str, dict[str, object] | None, int]] = [
         "/internal/growbot/soul/push",
         {"persona": _PID, "phone": _PHONE, "base": 1, "soul": {"soul_format": 3}},
         200,
+    ),
+    ("POST", "/internal/growbot/dream-art/state", {"persona": _PID, "phone": _PHONE}, 200),
+    # Nothing to paint is refused by the route itself, before any render.
+    ("POST", "/internal/growbot/dream-art", {"persona": _PID, "phone": _PHONE}, 400),
+    (
+        "POST",
+        "/internal/growbot/dreampic",
+        {"persona": _PID, "phone": _PHONE, "ld": 1, "png": "x"},
+        400,
+    ),
+    ("POST", "/internal/growbot/dreampic/get", {"persona": _PID, "phone": _PHONE}, 200),
+    # A reset that names no op is refused by the route itself, before any write.
+    (
+        "POST",
+        "/internal/growbot/soul/reset",
+        {"persona": _PID, "phone": _PHONE, "op": "x", "base": 1},
+        400,
     ),
     ("GET", "/internal/growbot/body/gb-x", None, 200),
     ("GET", "/internal/growbot/robots/gb-x/cal", None, 200),

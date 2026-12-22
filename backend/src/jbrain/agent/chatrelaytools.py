@@ -32,6 +32,10 @@ HELPERS_FIRST = (
     " wait_subagents first, then call message_chat again."
 )
 SPENT = f"Not sent: a reply sends at most {MAX_SENDS_PER_TURN} messages to other chats."
+READ_ONE = (
+    "Not sent: this turn read a message or a reply from another chat, so it can't message one"
+    " (one hop). Tell the owner, and he can ask in his next message."
+)
 ASKED = (
     "The owner is being shown your message on a card, to send or not. Your turn ends here. Once"
     " sent, the card follows it; there is nothing to wait for."
@@ -62,6 +66,8 @@ def build_chat_message_handlers(maker: async_sessionmaker[AsyncSession]) -> dict
         granted, here = ctx.chat_message, ctx.agent_session_id
         if granted is None or here is None or ctx.depth != 0:
             return ToolOutput(NO_PASS, failed=True)
+        if granted.closed:
+            return ToolOutput(READ_ONE, failed=True)
         if granted.spent:
             return ToolOutput(SPENT, failed=True)
         there = str(arguments.get("chat") or "").strip()

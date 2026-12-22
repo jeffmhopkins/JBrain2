@@ -1,6 +1,6 @@
 # GrowBot upstream catch-up and dream pictures
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1🟡 U2◻️ U3◻️ U4◻️ U5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1✅ U2✅ U3✅ U4🟡 U5✅
 
 The owner asked on 2026-12-21: *"maybe it's time to look at the grow page again. Like the actual
 official web page web app. Because I think they added a thing to allow dreams to have images"*,
@@ -196,10 +196,14 @@ Where the build departs from the text above, and why:
   tall moved to 40/140, which is the owner's upright rest itself, so the default rest is now
   `STAND_TALL` and `gb_rest_stand = tall` keeps the old 50/130 stance. `gb_explore` and
   `gb_resttall` go with their fences.
-- **Brain reset hidden on the box.** Upstream's reset forgets pictures by moving `gb_vm_gen`,
-  which our namespace never does, so on the box it only refused. The row is hidden behind
-  `__gbBox` and `gb_vm_gen` is dropped at load; the box-checkpoint reset and its 10-minute undo
-  land in their own PR, the last of U1's ledger.
+- **Brain reset through the box, its undo kept by the sidecar.** Upstream's reset forgets
+  pictures by moving `gb_vm_gen`, which our namespace never does, so `gb_vm_gen` is dropped at
+  load and the re-pin hid the row; its own PR brought it back as the ledger's box call. One
+  change from the ledger: the sidecar, not the page, keeps the reset's checkpoint id, for that
+  phone alone, so the page can name no checkpoint at all, and the pull's `undo_s` keeps the Undo
+  across a reload for the rest of its ten minutes. The undo has no `checkpoint` field from the
+  page, and the phone's reset checkpoints are pruned in their own bucket (`PHONE_KEEP`), not
+  against the owner's `AUTO_KEEP`. The dream picture's part waits for U2.
 - **Two state lines out of the system text.** Upstream's eye-pick line and learned-facts recall
   joined the cached system message; both move into the turn's own message.
 - **Upstream removed `looksLikeMeta`**, so our tightening of it is gone with it; the barge-in
@@ -224,8 +228,8 @@ Where the build departs from the text above, and why:
     fleet-armed load unless `gu` is `1`, and on a URL-armed load when `gu` is `0`. `gu: 0` turns it off even for a phone armed by the `?getupauto=1`
     URL switch. `gu` is sent as `0`, on purpose. Our patches keep upstream's
     automatic get-ups off, and only the Body tab's Get up runs (`gbBoxGetupOn`), while `gu: 1`
-    would arm the fleet get-up on every phone. Tests assert that `gu` is present whenever
-    `updatedAt` is, and that the Body tab's Get up still works with `_guOff` true.
+    would arm the fleet get-up on every phone. A sidecar test asserts that `gu` is present whenever
+    `updatedAt` is.
   - `da` is the painter state, and `0` for a session with no persona (a G2 phone), so those
     phones never load the stage. It's never the persona's pref. The stage has to load
     for the Settings row to show, so a `da` that followed `gb_dreampix` would hide the row the
@@ -378,6 +382,54 @@ check, the three request shapes, the aspect map, the prompt builder (kid and gro
 and waiting on it, the busy and no-room answers against `FakeImageGen`, and the `dream_pic`
 columns' delete, reset and duplicate behaviour.
 
+**As built, the box's half (U2a, 2026-12-22).**
+- The render core gained `warm(model)` and `render_generate(steps=…, lock_wait_s=…)`. Past the
+  wait it raises `RenderBusyError`. At 0 it never waits, and it counts a queued waiter as busy
+  too.
+- A paint's lock wait ends `PAINT_MIN_S` before its budget does, so a core that never frees
+  answers `busy` (not counted) rather than `slow` (counted). After waiting on its warm, a paint
+  checks again whether something else took the core.
+- The api limits each creature, whatever its page does: a paint every `PAINT_EVERY_S`, at most
+  `PAINTS_PER_DAY`, and a warm every `WARM_EVERY_S`. Past a limit it answers 503 `busy`.
+- A kept picture must be a whole PNG data URL (the route and the column's CHECK both match it
+  end to end), because the page builds its `<img>` as HTML. Its dream time may be at most a day
+  ahead.
+- The painter is `growbot/dream_art.py` (`DreamArt`, `build_prompt`, `core_aspect`). The routes are
+  `api/growbot_dream_art.py`: `dream-art/state`, `dream-art` (paint or `op: warm`), `dreampic`
+  and `dreampic/get`.
+- The `growbot_dream_pic` migration adds `dream_pic` / `dream_pic_ld`, with a CHECK that holds the column to a PNG
+  data URL of at most 64 KB that names its dream.
+- The soul pull carries the picture as `picture: {ld, png}`.
+- Like the soul routes, the api checks again on every paint and picture that the phone holds the
+  persona, and doesn't rely on the sidecar's check alone.
+- Every reset that clears memories (the owner's, the phone's) clears the picture. An undo or
+  restore brings back no old one.
+- A picture for an older dream than the kept one is answered `kept: false` and changes nothing.
+- Kid talk is every creature whose `gb_talk` isn't `grownup`, as upstream's own `gbTalkGrown`
+  reads it.
+
+**As built, the page's half (U2b, 2026-12-22).**
+- The page patches are `apply.py` `DREAM_ART_PATCHES`; `growbot-box.js` writes `gb_dafleet`
+  from the persona state's `da`, fills `window.__gbDreamPic`, and adds `gbBoxKeepDreamPic` and
+  `gbBoxDreamWarm` (which reads `gb_dpmiss` for today's limits itself).
+- The sidecar forwards only the stage's words (beats, picture, narration, scene, aspect), so no
+  header or other field of the stage's request reaches the api. It doesn't ask `soul/state` first:
+  the api checks the holder on every paint (U2a), and the sidecar passes its 409 `moved` and 404
+  `gone` on.
+- One paint executor so far, of one worker. U3 adds the box's own beside it. The budget is taken
+  when that worker picks the call up. A paint left with too little to paint in, or arriving with
+  one paint running and another queued, is 503 `busy` (another dream's wait, not a slow painter).
+- The painter state the sidecar asks names the asking phone, as every internal growbot route
+  wants, though its answer is the box's and is kept a minute for every phone.
+- A 503 counts toward neither of the breaker's limits, cut or missed.
+- The Dave sim's box paints only when a run sets `paints`, since a staged dream changes how the
+  landing plays and the stock runs are timed on the plain one. `paint_refusal` and
+  `paint_delay_s` give a refusal or a slow painter on cue.
+- Checked in headless Chromium against the sim's box (no body): the page loaded the stage from the
+  box's `da`, warmed the painter as the dream call went out, asked for the told dream's pictures
+  and kept the picture on the box. The exit's sim scenarios, which need the sim body, are run with
+  U4 on the box.
+
 ### U3 — Pictures for the dreams the box dreams
 
 Since 2026-11-14 a visit the page left undreamed is dreamed by the box an hour later
@@ -427,6 +479,29 @@ for. Unit tests cover the paint after the box's call, an open during the paint (
 in time, without the picture), a failed paint (the answer still lands), and a persona moved
 since the hand-over (nothing is kept).
 
+**As built (2026-12-22).**
+- The hand-over carries `pw`/`ph`; without them, as from a page before this, the box paints
+  nothing. The box paints only an answer that names `pictures`, so a dream handed over while the
+  painter was off, or from a saved custom template, lands unpainted.
+- The shape follows the stage's rule from the pictures alone: 3 or 4 make a grid with a cell
+  each, and fewer make one picture of the first at `pickArtAspect(n)` (ported to `serve.py`),
+  with n the number of pictures, since the dream asks for one per sentence.
+- The box's paint is `{later: true}`: the api takes a budget up to `BUDGET_LATER_MAX_S` (90 s)
+  and a lock wait up to 30 s only with it, and refuses a phone's paint past 28 s. It runs on its
+  own executor and counts against the creature's paint limits like any other.
+- A new hand-over, or an open that lands the dream, drops the paint: one still queued never
+  starts, but one already painting runs on to its end (the sidecar's calls are blocking), and
+  its picture is thrown away. Meanwhile a phone's paint is answered `busy`. U4 measures how
+  often an open outwaits the 15 s.
+- The landing (`gbBoxLandPic`, apply.py) imports the stage by the URL its loader recorded
+  (`window._dsMod`), so a page whose stage never loaded keeps no picture. The Dave sim's box
+  emulates the hand-over only when a run sets `hands_over`, so stock runs make no dream call
+  they didn't plan.
+- Checked in headless Chromium against the sim's box (no body): a hidden page handed its dream
+  over with its buffer size, the next open landed it with the box's picture and kept the
+  quantized picture on the box, and no live painting was asked for. The sleep-screen-up case
+  and the sim-body exit runs are U4's, on the box.
+
 ### U4 — Measure and tune on the box
 
 The debug API gets `POST /api/debug/growbot/dream-art` (debug token), which paints a fixed
@@ -443,6 +518,11 @@ keep-warm timer still unloads it. The owner then tries one dream per talk mode w
 and the results go into `growbot/README.md`.
 
 Exit: the measured numbers are recorded in `growbot/README.md`, and `DS_WAIT_MS` and the resolution are set from them.
+
+**As built so far (2026-12-22).** The probe route is in: `POST /api/debug/growbot/dream-art`
+(`DEBUG_ACCESS.md`) paints the fixed dream at `tiny` or `small` and answers a cold and a warm
+paint's seconds and the picture. The measuring, the tuning it decides and the owner's talk-mode
+tries run on the box and wait for a debug token.
 
 ### U5 — Watch growbot.dev, not just GitHub
 
@@ -462,6 +542,24 @@ owner turns it on from the Body tab's upstream card if they want it.
 
 Exit: a stubbed changed `next.html` raises exactly one notification, and an unchanged one raises
 none. The tests use recorded bytes and no network.
+
+**As built (2026-12-22).**
+- The read is `jbrain/growbot/upstream_site.py`, run by the same `UpstreamWatch` on the same
+  cadence, apart from the GitHub check: a failure of either leaves the other's answer standing,
+  and a failed read keeps the last good list with its error.
+- What the box never takes rides in the pin as `live.not_taken` (written by `live.py refresh`,
+  checked against `apply.py` `EXCLUDED` and `NOT_TAKEN` by a test), so the api never loads
+  `apply.py`. A test also holds the api's reference patterns to `live.py`'s.
+- A GitHub file the site doesn't serve (the repo's README) is not news. Only a live-pinned file
+  can be `gone`.
+- The notification names the set by a digest of each file's path, change and served hash, so
+  a file that moves again is told again.
+- Turning it off forgets the list, so the card never shows a stale one.
+- Site text is untrusted, so the read is bounded: reference patterns are linear (a static import
+  is matched at its `from "x"`, here and in `live.py`), only hashes are kept, a file is capped at
+  6 MB and 30 s and a cut one is refused, the whole read gives up after 180 s, and a redirect off
+  `https://growbot.dev/` makes the read unreadable rather than hashing another host's bytes.
+- The debug probe refuses blank beats (422) instead of painting nothing.
 
 ### Sequencing
 

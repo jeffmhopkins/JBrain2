@@ -1,6 +1,6 @@
 # Jerv asks another chat — one chat sends a past chat a message, and the reply comes back
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** X1✅ X2◻️ X3◻️ X4◻️ X5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** X1✅ X2✅ X3✅ X4◻️ X5◻️
 
 The owner asked on 2026-12-21, right after past-chat search found the chat that made the Dec 20
 Starship launch card: "can you ask that chat to build me a new card for the launch? And then it
@@ -267,8 +267,8 @@ by-id resolver and never parsed out of the message's text.
 | Wave | What lands |
 |---|---|
 | **X1** | Tables, RLS and isolation tests; the eligibility rule; Gate 1's pattern; `message_chat`; the approval card and answer route; delivery to an **idle** chat as a `relay` turn, with the violet bubble. A busy target waits: the message stays `sent` and starts its turn once that chat's reply ends. Take back while it waits. Built: see "X1 as built" below. |
-| **X2** | Delivery at the next tool step for a busy chat; the settle fallback; the reply back as a `relay_reply` turn; the live card's steps; Take back. |
-| **X3** | The **Other chats** group on both sides, **Ask this chat** on the inline link, the debug route. |
+| **X2** | Delivery at the next tool step for a busy chat; the settle fallback; the reply back as a `relay_reply` turn; the live card's steps; Take back. Built: see "X2 as built" below. |
+| **X3** | The **Other chats** group on both sides, **Ask this chat** on the inline link, the debug route. Built: see "X3 as built" below. |
 | **X4** | `ask_back` questions and the one-hop trigger's full test matrix. |
 | **X5** | Linked artifacts (§5a): `chat_relay_items`, the resolver checks for every by-id reader, Read only and Can edit with the revise path per kind, thumbnails and the mode toggle on the card, ↙ tags on the shelf. Until X5, a reply names what was made as links to the other chat. |
 
@@ -311,6 +311,65 @@ Where X1 differs from the design above, the code is the record and these are the
   from or to it. "Another chat" is among what a share would show for a chat that holds a
   message from another (read off its own turns, so it outlives the sending chat) and for one whose
   `message_chat` card names another.
+
+### X2 as built (2026-12-22)
+
+- **Files.** Migration `0344_chat_relay_replies` (the reply columns and a trigger that names
+  every move), `agent/relay_notes.py` (the shape a live turn reads), `RelayInbox` and the reply
+  turn in `agent/relay_turns.py`, and the `relay_take` hook on `AgentLoop.run_stream`.
+- **Mid-reply.** The owner's `/chat` turn in a jerv root chat gets a `relay_take`. At each tool
+  round that another round follows (the owner-note rule), it claims what came in for this chat
+  (a message sent to it, or the reply to one it sent; at most three a step) for its own run, and
+  the notes ride the newest result as data under their own header (`FEED_TAG
+  source="another-chat"` or `"another-chat-reply"`, defanged), never the owner's marker. The
+  step keeps them on `owner_notes` with a `relay` field, so the app draws them as the other
+  chat's bubble where they were read. Once a turn has read one, its `chat_message` pass is
+  closed for the rest of the turn (`READ_ONE`). Plan steps, reminders and relay turns get no
+  `relay_take`; a message for a chat busy with one of those waits for it to end.
+- **The settle fallback is the runner.** Nothing is pushed at a turn's end: a message left `sent`
+  is started by the next tick once the chat is free, and a claimed message whose run has ended
+  is closed by `ChatRelays.finish` on the next tick, however that run ran. The run's last
+  assistant text is the reply (`reply_state = 'due'`); a run that errored or said nothing fails
+  the message; a claim whose run never opened goes back to `sent` (it is read again, not lost).
+- **The reply back** is the same two ways: a `relay_reply` turn in the asking chat when it is
+  idle (framed as the other chat's answer, unreviewed, data), or at the asking chat's next tool
+  step when it is busy. The reply is checked against the rule again when it is read.
+- **The trigger names every move** (Low 2 of the X1 review): `waiting → replaced | declined |
+  sent (card)`, `sent → read | taken_back | failed`, `read → sent | done | failed`, a reply
+  `due → read → done`, and a message never changes its two chats.
+- **The card** follows the other chat's tool steps (`GET /api/chat-relays/{id}` reads them off
+  the reading run's `run_steps`), then shows its reply and whether the reply has come back.
+- **Gate 1** also opens on "let the other chat know", "get that chat to" and "have the chat
+  from yesterday" (Low 1).
+- **From the X2 review.** Tool output can't write a relay note's header or its feed source
+  (`relay_notes.defang_relay_header`, beside the owner-marker defang), and neither can a reply.
+  A reply is kept only while the two chats pass the rule, and a refused one is off the card. A
+  stranded claim the rule now refuses fails rather than stalling every chat's tick, and one
+  claim that breaks mid-step can't hide another already claimed. A reply on its way, a
+  `relay_reply` turn and a message read mid-reply all hold or warn a public link like a
+  message does, and the trigger's hop rule counts a reply being read.
+- **Accepted for now.** When the owner's own turn reads a message mid-reply, its final answer
+  (to him, in that chat) is the reply, since both chats already pass the general-and-searchable
+  rule; X3's reply tool can narrow it. A turn that sent first under a standing OK may still read
+  a message later in the same turn (one hop holds per message, not per turn).
+
+### X3 as built (2026-12-22)
+
+- **Other chats** is a group in the Sub agents tab (option A), below the sub agents, with the
+  tab's count including it. It reads `GET /api/chat-relays?chat=<id>` (every message the chat
+  sent or was sent, newest first, a replaced card left out) when the panel opens, when a turn
+  starts or ends, and every 5 s while one is on its way: ↗ for a chat this one asked, ↙ for one that asked it, the words, the day and the state
+  (Needs your OK, Sent, Working, Answered, Failed…). A tap opens that chat. The plan's
+  `/api/sessions/{id}/relays` became a query on the relays route, so every relay read stays in
+  one owner-only router.
+- **Ask this chat** is on the inline chat link's long-press (or right-click) menu, beside Open,
+  and as a button beside each chat on a results card. Neither sends: each puts `Ask that chat
+  ("<title>") to ` in the composer (`openChat.askThisChat`), which Gate 1's pattern matches
+  whatever the title's length, so the owner's own words are still what lets jerv draft it. It
+  is never offered for the chat that is open.
+- **The debug route** is `GET /api/debug/chat-relays[?state=&limit=]` (`api/debug_chat_relays.py`,
+  `runbooks/DEBUG_ACCESS.md`): every chat's messages with their states and runs, words and
+  reply clipped.
 
 Each wave is a PR with its tests (real Postgres, LLM faked), the security paths (both gates, the
 eligibility rule, public-link refusal, the hop rule, the voice of the delivered note) at 100%.

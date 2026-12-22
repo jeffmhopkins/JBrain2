@@ -45,6 +45,7 @@ import type {
   ImageSettings,
   JpanelMessage,
   JpanelThread,
+  KeptArtifact,
   KvPoolSlot,
   LlmProviderId,
   LlmSettings,
@@ -98,6 +99,84 @@ const PRINCIPAL: Principal = {
 };
 
 // Per-chat artifact labels (name, note, Final / Source), keyed by session then artifact key.
+// The Kept shelf: what was tagged Keep in chats since deleted (CHAT_PANEL_TABS_PLAN W3).
+const mockKept: KeptArtifact[] = [
+  {
+    id: "kept-1",
+    key: "img:mock-gallery-3",
+    kind: "image",
+    title: "Storm map over the coast",
+    name: "Storm map",
+    note: "",
+    role: "final",
+    chat_title: "Hurricane prep plan",
+    view: {
+      view: "generated_image",
+      surface: "inline",
+      refs: [],
+      data: {
+        image_id: "mock-gallery-3",
+        prompt: "Storm map over the coast",
+        width: 1024,
+        height: 1024,
+      },
+    },
+    has_file: false,
+    filename: "",
+    media_type: "",
+    size_bytes: 0,
+    kept_at: "2026-12-21T15:00:00Z",
+  },
+  {
+    id: "kept-2",
+    key: "doc:Go-bag checklist",
+    kind: "document",
+    title: "Go-bag checklist",
+    name: "",
+    note: "Final version for the hall closet.",
+    role: "",
+    chat_title: "Hurricane prep plan",
+    view: {
+      view: "markdown_document",
+      surface: "inline",
+      refs: [],
+      data: {
+        title: "Go-bag checklist",
+        markdown: "# Go-bag checklist\n\n- Water, 3 days\n- Cat carrier and food\n- Vet records",
+      },
+    },
+    has_file: false,
+    filename: "",
+    media_type: "",
+    size_bytes: 0,
+    kept_at: "2026-12-21T15:00:00Z",
+  },
+  {
+    id: "kept-3",
+    key: "report:Evacuation routes:4200",
+    kind: "report",
+    title: "Evacuation routes from Raleigh",
+    name: "",
+    note: "",
+    role: "",
+    chat_title: "Storm routes",
+    view: {
+      view: "deep_research_report",
+      surface: "inline",
+      refs: [],
+      data: {
+        question: "Evacuation routes from Raleigh",
+        report_md: "## Routes\n\nI-40 west first.",
+      },
+    },
+    has_file: false,
+    filename: "",
+    media_type: "",
+    size_bytes: 0,
+    kept_at: "2026-12-20T12:00:00Z",
+  },
+];
+
 const mockArtifactLabels: Record<string, Record<string, ArtifactLabel>> = {};
 // Per-chat pending reminders, seeded relative to the first read so the strip has a countdown.
 const mockReminders: Record<string, ChatReminder[]> = {};
@@ -424,6 +503,8 @@ interface MockGbPersona extends GrowbotPersona {
 let mockGbVmSeq = 0;
 /** The official repo as the box last found it: two commits past the served copy, with new
  *  walks and spins. `?growbot-upstream=current` shows an up-to-date box. */
+let mockGbSiteOn = false;
+
 function mockGbUpstream() {
   const current =
     new URLSearchParams(globalThis.location?.search ?? "").get("growbot-upstream") === "current";
@@ -463,6 +544,15 @@ function mockGbUpstream() {
       : `https://github.com/britcruise9/GrowBot/compare/${pin.slice(0, 12)}...${head.slice(0, 12)}`,
     checked_at: new Date(Date.now() - 12 * 60_000).toISOString(),
     error: "",
+    site_on: mockGbSiteOn,
+    site_checked_at: mockGbSiteOn ? new Date(Date.now() - 12 * 60_000).toISOString() : null,
+    site_files: mockGbSiteOn
+      ? [
+          { path: "v3/next.html", change: "changed", sha256: "1".repeat(64) },
+          { path: "v3/dream-stage.js", change: "changed", sha256: "2".repeat(64) },
+        ]
+      : null,
+    site_error: "",
   };
 }
 
@@ -996,6 +1086,11 @@ async function mockGrowbot(
     });
   }
   if (path === "/api/growbot/upstream" || path === "/api/growbot/upstream/check") {
+    return json(mockGbUpstream());
+  }
+  if (path === "/api/growbot/upstream/site" && method === "POST") {
+    const { on } = JSON.parse(String(init?.body ?? "{}")) as { on?: boolean };
+    mockGbSiteOn = on === true;
     return json(mockGbUpstream());
   }
   if (path === "/api/growbot/robots" && method === "GET") return json(robots());
@@ -6651,6 +6746,16 @@ export const mockFetch: typeof fetch = async (input, init) => {
         : null,
     );
   }
+  if (path === "/api/kept" && method === "GET") return json(mockKept);
+  if (/^\/api\/sessions\/[^/]+\/delete-preview$/.test(path) && method === "GET")
+    return json({ kept: 1, images: 3, tracks: 1, videos: 0 });
+  const keptOne = path.match(/^\/api\/kept\/([^/]+)$/);
+  if (keptOne && method === "DELETE") {
+    const i = mockKept.findIndex((k) => k.id === decodeURIComponent(keptOne[1] ?? ""));
+    if (i < 0) return json({ detail: "not on the Kept shelf" }, 404);
+    mockKept.splice(i, 1);
+    return new Response(null, { status: 204 });
+  }
   const labelsPath = path.match(/^\/api\/sessions\/([^/]+)\/artifact-labels$/);
   if (labelsPath) {
     const sid = decodeURIComponent(labelsPath[1] ?? "");
@@ -6674,9 +6779,10 @@ export const mockFetch: typeof fetch = async (input, init) => {
         note: change.note ?? cur.note,
         role: change.source_for ? "source" : (change.role ?? cur.role),
         source_for: change.source_for ?? cur.source_for,
+        kept: change.kept ?? cur.kept ?? false,
       };
       if (next.role !== "source") next.source_for = "";
-      if (next.name || next.note || next.role) shelf[change.key] = next;
+      if (next.name || next.note || next.role || next.kept) shelf[change.key] = next;
       else delete shelf[change.key];
       return json(next);
     }

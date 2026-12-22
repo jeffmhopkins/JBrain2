@@ -531,6 +531,7 @@ export function HomeScreen({
         <PastChatsContext.Provider value={pastChats.shown ? pastChats : null}>
           <FullBrainSurface
             fb={fb}
+            onAskChat={setPendingDraft}
             onOpenNote={onOpenNoteById}
             onOpenEntity={onOpenEntity}
             // Enacting a correction creates a note out of band; refresh the stream

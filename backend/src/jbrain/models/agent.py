@@ -317,8 +317,35 @@ class ArtifactLabel(Base):
     note: Mapped[str] = mapped_column(Text, default="", server_default="")
     role: Mapped[str] = mapped_column(Text, default="", server_default="")
     source_for: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # The owner's Keep tag (migration 0343): saved to the Kept shelf when the chat is deleted.
+    kept: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class KeptArtifact(Base):
+    """A kept artifact whose chat was deleted (migration 0343): the card it was shown with, its
+    label, the chat's title, and for a file the blob it points at. No link to the chat."""
+
+    __tablename__ = "kept_artifacts"
+    __table_args__ = {"schema": "app"}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"))
+    artifact_key: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text, default="", server_default="")
+    name: Mapped[str] = mapped_column(Text, default="", server_default="")
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    role: Mapped[str] = mapped_column(Text, default="", server_default="")
+    chat_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    chat_title: Mapped[str] = mapped_column(Text, default="", server_default="")
+    view: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    sha256: Mapped[str | None] = mapped_column(Text, nullable=True)
+    filename: Mapped[str] = mapped_column(Text, default="", server_default="")
+    media_type: Mapped[str] = mapped_column(Text, default="", server_default="")
+    size_bytes: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    kept_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class ChatReminder(Base):

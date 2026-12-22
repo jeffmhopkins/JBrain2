@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
 import { RelayBubble } from "./ChatMessage";
 import { TurnDivider } from "./FullBrainSurface";
+import { MidTurnNotes } from "./MidTurnNotes";
 import { OpenChatContext } from "./openChat";
 import { SHARE_WITHHELD_VIEWS } from "./shareMode";
 import type { ChatRelay, ViewPayload } from "./types";
@@ -150,5 +151,64 @@ describe("the message in the chat it went to", () => {
     render(<RelayBubble marker={{ relay: { ...marker.relay, sent_by: "grant" } }} />);
     expect(screen.getByText(/not reviewed/)).toBeTruthy();
     expect(screen.getByText("Pre-trade search").tagName).toBe("SPAN");
+  });
+});
+
+describe("the way back", () => {
+  it("follows the other chat's steps, then shows its reply", async () => {
+    let held: ChatRelay = { ...RELAY, answer: "once", sent_by: "card", state: "read" };
+    held = { ...held, steps: [{ name: "web_search", ok: true }] };
+    const read = vi.spyOn(api, "chatRelay").mockImplementation(async () => held);
+    render(<ToolView payload={payload({ state: "sent", sent_by: "card" })} />);
+    expect(await screen.findByText("Working")).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Its steps so far" }).textContent).toBeTruthy();
+    held = { ...held, state: "done", reply: "Made the card.", reply_state: "due" };
+    await waitFor(() => expect(screen.getByText("Made the card.")).toBeTruthy(), {
+      timeout: 5000,
+    });
+    expect(screen.getByText(/comes back to this chat next/)).toBeTruthy();
+    expect(read).toHaveBeenCalled();
+  });
+
+  it("draws a reply that started a turn as the other chat's", () => {
+    render(
+      <TurnDivider
+        marker={{
+          relay_reply: {
+            id: "r1",
+            from: { id: "s2", title: "Launch card" },
+            words: "Make a fresh launch card.",
+            reply: "Made it.",
+          },
+        }}
+      />,
+    );
+    expect(screen.getByText(/Reply from/)).toBeTruthy();
+    expect(screen.getByText("Made it.")).toBeTruthy();
+    expect(screen.getByText(/You had asked/)).toBeTruthy();
+  });
+
+  it("draws a message read mid-reply as the other chat's, never the owner's", () => {
+    const { container } = render(
+      <MidTurnNotes
+        notes={[
+          {
+            id: "relay:r1:message",
+            text: "Make a fresh launch card.",
+            sentAt: 1,
+            readAt: 2,
+            relay: {
+              kind: "message",
+              id: "r1",
+              from: { id: "s1", title: "Pre-trade search" },
+              sent_by: "grant",
+            },
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText(/Read at this step/)).toBeTruthy();
+    expect(screen.getByText(/not reviewed/)).toBeTruthy();
+    expect(container.querySelector(".bubble.me")).toBeNull();
   });
 });

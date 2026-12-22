@@ -29,6 +29,46 @@ function swipeOpen(): void {
 }
 
 describe("SessionsPanel", () => {
+  it("opens the Kept shelf from the top of the list once anything is kept", async () => {
+    vi.spyOn(api, "keptArtifacts").mockResolvedValue([
+      {
+        id: "k1",
+        key: "doc:Go-bag",
+        kind: "document",
+        title: "Go-bag",
+        name: "",
+        note: "",
+        role: "",
+        chat_title: "Storm prep",
+        view: null,
+        has_file: true,
+        filename: "go-bag.txt",
+        media_type: "text/plain",
+        size_bytes: 3,
+        kept_at: "2026-12-21T12:00:00Z",
+      },
+    ]);
+    render(
+      <SessionsPanel
+        sessions={[session({})]}
+        onOpen={vi.fn()}
+        onCreate={vi.fn()}
+        onClose={vi.fn()}
+        onRename={vi.fn()}
+        onDelete={vi.fn()}
+        onArchive={vi.fn()}
+        onUnarchive={vi.fn()}
+        onRescope={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Kept\s*1/ }));
+    expect(screen.getByRole("region", { name: "Kept" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Go-bag · from Storm prep" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back to chats" }));
+    expect(await screen.findByText("Health wiki cleanup")).toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+
   it("lists chats with their read-scope as a tinted dot (calm domain labels)", () => {
     render(
       <SessionsPanel
