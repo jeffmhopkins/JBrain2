@@ -9,7 +9,10 @@ and only a checkpoint taken before that reply saves reading the whole chat again
 holds those checkpoints, at the size the owner picked, and patch 0011's `cache_ram: false` keeps
 every other call out of it. The owner's rule (2026-12-22): the chat replied in last always has
 its checkpoint, other chats keep theirs while they fit beside it, latest reply first, and nothing
-without an owner's reply (scheduled tasks, helpers, one-offs, primes, relays) takes any room.
+without an owner's reply (scheduled tasks, helpers, one-offs, primes, relays) takes any room. The
+GrowBot creature's conversation counts as one of the owner's chats (owner, the same day): its page
+sends a read-ahead and then the turn, which part only at the last message, so without the
+checkpoint there Gufo read all of it again for every call, about 11 s.
 
 The disk tier holds prefixes, as the pooled engine's prefix store did, and not conversations, so a
 request writes its checkpoints to disk only inside `priming()`: the keeper's persona primes, whose
@@ -51,6 +54,10 @@ def owner_replied(chat_id: str) -> None:
     """Note that the owner just wrote in a chat, which puts it first for a checkpoint."""
     ref = f"chat:{chat_id}"
     _replied[ref] = _replied.pop(ref, 0)
+    _trim()
+
+
+def _trim() -> None:
     while len(_replied) > _REPLIED_MAX:
         del _replied[next(iter(_replied))]
 
@@ -68,8 +75,44 @@ def keeps_checkpoint(served_model: str) -> bool:
     the owner replied in last, or one they replied in that fits beside every chat replied in
     since. The last one is never refused on an estimate: Gufo refuses what it cannot hold."""
     chat = _own_chat(model_calls.current())
+    return chat is not None and _fits(chat, served_model)
+
+
+def creature_turn(persona_id: str | None, *, spoken: bool) -> None:
+    """Note a live turn of the creature's. Only `spoken`, the read-ahead its page sends while
+    somebody talks to it, counts as a reply and puts it first, so its idle beats never push
+    ahead of the chat the owner is in."""
+    ref = _creature(persona_id)
+    size = _replied.pop(ref, 0) if spoken else _replied.get(ref, 0)
+    if spoken or ref in _replied:
+        _replied[ref] = size
+    else:
+        # Behind every chat already replied in, until somebody speaks to it.
+        others = dict(_replied)
+        _replied.clear()
+        _replied.update({ref: 0, **others})
+    _trim()
+
+
+def keeps_creature(served_model: str, persona_id: str | None) -> bool:
+    """`keeps_checkpoint` for a turn of the creature's, whose lane is not the router's."""
+    ref = _creature(persona_id)
+    return ref in _replied and _fits(ref, served_model)
+
+
+def note_creature_size(persona_id: str | None, input_tokens: int | None) -> None:
+    ref = _creature(persona_id)
+    if input_tokens and ref in _replied:
+        _replied[ref] = input_tokens
+
+
+def _creature(persona_id: str | None) -> str:
+    return f"creature:{persona_id or ''}"
+
+
+def _fits(chat: str, served_model: str) -> bool:
     model = local_catalog.get_by_served(served_model)
-    if chat is None or model is None or model.pins_slots:
+    if model is None or model.pins_slots:
         return False
     gb = local_catalog.served_cache_ram_gb(model)
     if not gb:
