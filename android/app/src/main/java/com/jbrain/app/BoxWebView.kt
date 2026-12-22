@@ -53,8 +53,9 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             mediaPlaybackRequiresUserGesture = false
-            // Tells the page its back key is this app's (frontend/src/useBackGesture.ts).
-            userAgentString = "$userAgentString JBrainOwner/2"
+            // Tells the page its back key is this app's (frontend/src/useBackGesture.ts), and which
+            // version to offer an update to (DevicesSettings.tsx).
+            userAgentString = "$userAgentString JBrainOwner/${BuildConfig.VERSION_CODE}"
         }
         web.webViewClient = Client()
         web.webChromeClient = Chrome()

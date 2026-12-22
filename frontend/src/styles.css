@@ -11367,7 +11367,8 @@ button.small {
 }
 .md-linkpop-url {
   flex: 0 1 auto;
-  min-height: 2.9em;
+  /* One line at least when the room is short; a short address keeps its own height. */
+  min-height: 1.45em;
   max-height: 33vh;
   margin: 6px 0 12px;
   overflow-y: auto;

@@ -2,6 +2,7 @@
 confirming it by its words, the bound session a confirmed phone mints, and the owner's list
 of phones with rename and revoke (docs/plans/OWNER_TUNNEL_PLAN.md §3.4)."""
 
+import asyncio
 import hmac
 import io
 import ipaddress
@@ -26,7 +27,7 @@ from jbrain.auth.service import BOUND_SESSION_IDLE, PrincipalInfo
 from jbrain.config import Settings
 from jbrain.db.session import SessionContext
 from jbrain.locations.ratelimit import TokenBucket
-from jbrain.owner_tunnel import enrollment, keys
+from jbrain.owner_tunnel import app_release, enrollment, keys
 from jbrain.owner_tunnel.devices import AlreadyEnrolled, OwnerDeviceInfo, OwnerDeviceRepo
 from jbrain.owner_tunnel.enrollment import EnrollmentWindow
 from jbrain.owner_tunnel.guard import STATE_KEY, kick_device
@@ -159,6 +160,33 @@ async def list_devices(
 ) -> list[DeviceOut]:
     needs_key = _phone(request) is None
     return [DeviceOut.of(d, needs_key=needs_key) for d in await devices.list_all(_ctx(owner))]
+
+
+class AppOut(BaseModel):
+    version: int
+    size: int
+
+
+@router.get("/app")
+async def app_offered(_owner: OwnerDep, settings: SettingsDep) -> AppOut | None:
+    """The Android app this box has signed, or null before an update has made one."""
+    release = app_release.current(_key_files(settings))
+    return AppOut(version=release.version, size=release.size) if release else None
+
+
+@router.get("/app/jbrain.apk")
+async def app_download(_owner: OwnerDep, settings: SettingsDep) -> Response:
+    found = await asyncio.to_thread(app_release.signed_apk, _key_files(settings))
+    if found is None:
+        raise HTTPException(404, "this box has no app to hand out yet")
+    return Response(
+        found[1],
+        media_type="application/vnd.android.package-archive",
+        headers={
+            "Content-Disposition": 'attachment; filename="jbrain.apk"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.patch("/{device_id}", status_code=204)
