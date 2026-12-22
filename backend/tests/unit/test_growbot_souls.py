@@ -376,3 +376,31 @@ def test_forget_history_keeps_who_whose_and_how_and_drops_what_happened() -> Non
     # A creature never named in conversation takes the persona's name; a soul with none, none.
     assert souls.forgotten({"meta": {}}, "Pip")["goals"] == {"selfName": "Pip"}
     assert souls.forgotten({}, "")["identity"] == ""
+
+
+def test_a_reborn_soul_keeps_what_it_came_with_and_nothing_it_learned() -> None:
+    old = {
+        "soul_format": 3,
+        "bornAt": 123,
+        "creatureTag": "old-tag",
+        "identity": "I am Sprout, and I have learned a great many things.",
+        "scratch": ["a thing I noticed"],
+        "log": [{"t": 1, "text": "a day"}],
+        "goals": {"selfName": "Sprouty", "replyLanguage": "fr", "inputLanguage": "fr", "n": 3},
+        "persona": {"constitution": "Be kind."},
+        "body": {"stance": "low", "kept": ["a dreamt move"]},
+        "meta": {"name": "Old name", "author": "Jeff", "kind": "template"},
+    }
+    got = souls.reborn(copy.deepcopy(old), "Sprout", 99)
+    assert got["persona"] == {"constitution": "Be kind."}
+    assert got["body"] == {"stance": "low"}
+    assert got["meta"]["name"] == "Sprout" and got["meta"]["author"] == "Jeff"
+    assert got["goals"] == {"replyLanguage": "fr", "inputLanguage": "fr"}
+    assert got["brainAt"] == 99 and got["bornAt"] == 0
+    for learned in ("identity", "scratch", "log", "creatureTag"):
+        assert learned not in got
+
+
+def test_a_reborn_soul_from_nothing_is_a_fresh_one() -> None:
+    got = souls.reborn({"goals": {"replyLanguage": 7}}, "Bolt", 5)
+    assert got == {**souls.fresh("Bolt"), "brainAt": 5}

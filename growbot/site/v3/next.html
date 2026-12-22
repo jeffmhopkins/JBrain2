@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><script src="/growbot-box.js?v=68b158737322"></script><script src="/growbot-face.js?v=7e7411d0426e"></script><script src="/growbot-status.js?v=cdb91f8cbf85"></script><script src="/growbot-eyes.js?v=de5a948ed530"></script><script src="/growbot-talklog.js?v=a5b74514ee91"></script><script src="/growbot-vision.js?v=065e966e3518"></script><script src="/growbot-grid.js?v=73fa8d8f8b5f"></script><script src="/growbot-pano.js?v=139904412435"></script><script src="/growbot-looks.js?v=1fdb1b15ec15"></script><script src="/growbot-map.js?v=a59cbabf6b98"></script><link rel="manifest" href="/manifest.webmanifest">
+<!doctype html><html lang="en"><head><script src="/growbot-box.js?v=dc28ee0fb561"></script><script src="/growbot-face.js?v=7e7411d0426e"></script><script src="/growbot-status.js?v=cdb91f8cbf85"></script><script src="/growbot-eyes.js?v=de5a948ed530"></script><script src="/growbot-talklog.js?v=a5b74514ee91"></script><script src="/growbot-vision.js?v=065e966e3518"></script><script src="/growbot-grid.js?v=73fa8d8f8b5f"></script><script src="/growbot-pano.js?v=139904412435"></script><script src="/growbot-looks.js?v=1fdb1b15ec15"></script><script src="/growbot-map.js?v=a59cbabf6b98"></script><link rel="manifest" href="/manifest.webmanifest">
 <meta charset="utf-8"/>
 <script>/* 0924 JS_ERR (logging audit #6): this page had no global error handler and most of its catch blocks are empty, so a crash in the face/walk/motion loops left no trace. FIRST script, so it also sees errors thrown while the page loads. It only QUEUES {k:"err"|"rej", m: message capped at 120 chars, src: the script's file name (never its query string), line, col}, at most 5 per distinct message and 30 per load. A rejection that is not an Error logs its TYPE only, never its value. The main script drains the queue into logEv("js_err") (which redacts every string) and then logs directly through window.__jsErrSink. Never throws. */
 (function(){ var q=[], per={}, tot=0; window.__jsErrQ=q;
@@ -17215,7 +17215,7 @@ var BRAIN_KEYS=["pb2_soul","pb2_identity","pb2_scratch","pb2_log","pb2_goals","p
 var BRAIN_BAK="gb_brain_bak", BRAIN_GEN="gb_vm_gen", BRAIN_DROP="gb_brain_drop", BRAIN_BAK_MS=7*86400000;
 function brainBak(){ try{ var b=JSON.parse(localStorage.getItem(BRAIN_BAK)||"null");
   return (b&&typeof b==="object"&&b.v===1&&typeof b.t==="number"&&isFinite(b.t)&&b.keys&&typeof b.keys==="object")?b:null; }catch(e){ return null; } }
-function brainUndoable(){ var b=brainBak(); return !!b&&Date.now()-b.t<BRAIN_BAK_MS; }
+function brainUndoable(){ if(window.__gbBox) return typeof window.gbBoxUndoable==="function"&&window.gbBoxUndoable()===true; var b=brainBak(); return !!b&&Date.now()-b.t<BRAIN_BAK_MS; }
 function _brainNs(){ try{ return (typeof vmNs==="function")?String(vmNs()||""):""; }catch(e){ return ""; } }
 function _brainPut(k,v){ var gone=(v===null||v===undefined);   // write (or remove) one key and read it back: true only when it stuck
   try{ if(gone) localStorage.removeItem(k); else localStorage.setItem(k,v); var r=localStorage.getItem(k); return gone?(r===null||r===undefined):r===v; }catch(e){ return false; } }
@@ -17228,6 +17228,7 @@ function brainFresh(old,now){ var f=freshSoul(), o=(old&&typeof old==="object")?
   f.goals.replyLanguage=g.replyLanguage; f.goals.inputLanguage=g.inputLanguage;   // the person's own choices (normalizeSoul cleans them)
   f.brainAt=now; soulEnsureTag(f); return normalizeSoul(f); }                     // a new creature tag: a new creature
 function brainReset(){
+  if(window.__gbBox){ if(!_live||!soulOwned()) return _brainNo("reset","owner"); return typeof window.gbBoxBrain==="function"&&window.gbBoxBrain("reset")===true||_brainNo("reset","box"); }
   if(!_live||!soulOwned()) return _brainNo("reset","owner");
   var stored=readStoredSoul(); if(!stored||typeof stored!=="object"||Array.isArray(stored)) return _brainNo("reset","soul");
   var now=Date.now(), keys={}, n=0, i, k, v, gen0=null, bak0=null;
@@ -17260,6 +17261,7 @@ function brainReset(){
   try{ logEv("brain_reset",{act:"reset",ok:1,keys:n,rules:Array.isArray(sc.rules)?sc.rules.length:0,lines:Array.isArray(stored.log)?stored.log.length:0,again:prev?1:0}); }catch(e){}
   return true; }
 function brainUndo(){
+  if(window.__gbBox){ if(!_live||!soulOwned()) return _brainNo("undo","owner"); return typeof window.gbBoxBrain==="function"&&window.gbBoxBrain("undo")===true||_brainNo("undo","box"); }
   if(!_live||!soulOwned()) return _brainNo("undo","owner");
   var b=brainBak(), now=Date.now(); if(!b||!(now-b.t<BRAIN_BAK_MS)) return _brainNo("undo","gone");
   var cur=readStoredSoul(), cur0=null, ns1=_brainNs(), raw=b.keys.pb2_soul, old=null, ok=false, i, k;
@@ -17281,7 +17283,7 @@ function brainReload(){ try{ soulWriterRelease(); }catch(e){} _soulHeld=true; if
   try{ flushLog(true); }catch(e){} try{ location.reload(); }catch(e){} }
 /* boot: a copy past its 7 days goes on its own clock, whatever the picture store does (its pictures join the drops);
    then each listed drop is tried, and leaves the list only when it finished (never the namespace in use) */
-function brainBakSweep(){ var raw=null, dr=null; try{ raw=localStorage.getItem(BRAIN_BAK); dr=localStorage.getItem(BRAIN_DROP); }catch(e){ return; } if(raw==null&&dr==null) return;
+function brainBakSweep(){ if(window.__gbBox) return; var raw=null, dr=null; try{ raw=localStorage.getItem(BRAIN_BAK); dr=localStorage.getItem(BRAIN_DROP); }catch(e){ return; } if(raw==null&&dr==null) return;
   var b=brainBak(); if(raw!=null&&!(b&&Date.now()-b.t<BRAIN_BAK_MS)){ _brainPut(BRAIN_BAK,null); try{ logEv("brain_reset",{act:"expire",ok:1}); }catch(e){}
     if(b&&b.ns!==_brainNs()) _brainDropSet(b.ns,true); }
   var a=_brainDrops(); if(!a.length){ if(dr!=null) _brainPut(BRAIN_DROP,null); return; }
@@ -18634,7 +18636,7 @@ function wRow(id,ic,tint,title,sub){ var open=(W.open===id);
    it (W.rs) and says what happens; tap two, on the red button, does it. "undo reset" shows while the copy is kept. */
 function brainResetHTML(){ var un=false; try{ un=(typeof window.brainUndoable==="function")&&window.brainUndoable()===true; }catch(e){ un=false; }
   var h='<div class="gbkWopts"><button type="button" class="gbkWbtn" id="gbkReset">reset his brain</button>'+(un?'<button type="button" class="gbkWbtn" id="gbkUndo">undo reset</button>':'')+'</div>';
-  var arm=(W.rs==="reset")?["he forgets everything and wakes up new. your credits, robot and settings stay. you can undo this for 7 days.","gbkResetGo","yes, start fresh"]
+  var arm=(W.rs==="reset")?["he forgets everything and wakes up new. your credits, robot and settings stay. you can undo this for "+(window.__gbBox?"10 minutes":"7 days")+".","gbkResetGo","yes, start fresh"]
     :(W.rs==="undo"&&un)?["his old brain comes back. what he learned since the reset is lost.","gbkUndoGo","yes, undo it"]:null;
   if(arm) h+='<div class="gbkWnote" style="border-left:3px solid #FFB24D;padding-left:10px;color:#E8F6FF">'+arm[0]+'</div>'+
     (W.note===W.rs?'<div class="gbkWnote" style="border-left:3px solid #FFB24D;padding-left:10px;color:#F0B35D">couldn\'t do that, try again</div>':'')+
@@ -19100,7 +19102,7 @@ function roomHTML(){ var h="";
     /* moveDoor() removed 0908: it printed a fabricated code and its steps were data-inert. The
        real move lives in the host's mind pane, behind its own confirmation, and the credits room
        hands off to it. */
-    (window.__gbBox?"":brainResetHTML())+   // 1117: reset his brain, and its undo
+    brainResetHTML()+   // 1117: reset his brain, and its undo
     '</div>'; }
   h+=moveMeRow();
   h+=lowPowerRow();h+=travelRow();h+=faceMirrorRow();h+=simMatchRow();

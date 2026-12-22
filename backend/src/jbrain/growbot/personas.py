@@ -39,6 +39,12 @@ CHECKPOINT_NAME_MAX = 80
 # Automatic checkpoints (before an edit, restore, reset, import) are pruned past this many per
 # persona, oldest first; the ones the owner named are kept until the persona goes.
 AUTO_KEEP = 20
+# The phone's own "reset his brain" and its undo checkpoint too (api/growbot_personas.py), but in
+# a bucket of their own: a page that resets over and over prunes only its own resets, never the
+# owner's history and the pictures it keeps.
+PHONE_RESET = ("Before a reset on his phone", "made before a reset on his phone")
+PHONE_UNDO = ("Before undoing a reset", "made before a reset was undone on his phone")
+PHONE_KEEP = 5
 PHONE_LABEL_MAX = 40
 _SYSTEM_OWNER = SessionContext(principal_kind="owner")
 # Below this much free space the box keeps no new picture.
@@ -511,14 +517,21 @@ class SqlPersonaRepo:
         if row is None:
             return None
         if auto:
+            phone = why in (PHONE_RESET[1], PHONE_UNDO[1])
             pruned = await session.execute(
                 text(
                     "DELETE FROM app.growbot_checkpoints WHERE id IN ("
                     " SELECT id FROM app.growbot_checkpoints"
-                    " WHERE persona_id = :p AND auto"
+                    " WHERE persona_id = :p AND auto AND (why IN (:r, :u)) = :phone"
                     " ORDER BY created_at DESC, id OFFSET :keep) RETURNING memories"
                 ),
-                {"p": pid, "keep": AUTO_KEEP},
+                {
+                    "p": pid,
+                    "r": PHONE_RESET[1],
+                    "u": PHONE_UNDO[1],
+                    "phone": phone,
+                    "keep": PHONE_KEEP if phone else AUTO_KEEP,
+                },
             )
             for gone in pruned:
                 freed |= _kept_shas(gone.memories)
