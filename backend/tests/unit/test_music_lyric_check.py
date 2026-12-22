@@ -13,6 +13,7 @@ import pytest
 from fastapi import HTTPException
 
 from jbrain.agent import musicmaketools
+from jbrain.agent.crew import HelperCrew
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.musicmaketools import build_music_make_handlers, lyrics_report
 from jbrain.api import music_render
@@ -331,10 +332,12 @@ async def test_a_second_start_joins_the_running_check() -> None:
 # ---------- jerv's track_lyrics ----------
 
 
-def _ctx() -> ToolContext:
+def _ctx(crew: HelperCrew | None = None) -> ToolContext:
     return cast(
         ToolContext,
-        SimpleNamespace(session=CTX, emit_progress=None, tree=None, depth=0, agent_session_id=None),
+        SimpleNamespace(
+            session=CTX, emit_progress=None, tree=None, depth=0, agent_session_id=None, crew=crew
+        ),
     )
 
 
@@ -380,6 +383,22 @@ async def test_track_lyrics_asks_again_when_the_check_outlasts_its_wait(
     assert "Call track_lyrics again shortly" in out
     whisper.gate.set()
     await checker.wait(str(SOURCE), 5)
+
+
+async def test_track_lyrics_lets_an_owner_note_through_the_wait() -> None:
+    """The check runs on; jerv stops holding the turn for it the moment the owner writes."""
+    whisper = _Whisper()
+    whisper.gate = asyncio.Event()
+    checker, repo = _checker({str(SOURCE): _sung_row()}, whisper)
+    crew = HelperCrew()
+    asked = asyncio.ensure_future(_tool(checker, repo)({"music_id": str(SOURCE)}, _ctx(crew)))
+    await asyncio.sleep(0.01)
+    crew.stir.set()
+    out = await asyncio.wait_for(asked, timeout=1)
+    assert "Call track_lyrics again shortly" in out
+    assert checker.running(str(SOURCE))
+    whisper.gate.set()
+    assert await checker.wait(str(SOURCE), 5)
 
 
 @pytest.mark.parametrize(
@@ -491,6 +510,7 @@ async def test_generate_music_waits_for_the_check_and_names_the_skipped_lines() 
             tree=None,
             depth=0,
             agent_session_id=None,
+            crew=None,
         ),
     )
     out = await _generate(row, checker, repo)({"prompt": "folk, male vocal", "lyrics": SONG}, ctx)
