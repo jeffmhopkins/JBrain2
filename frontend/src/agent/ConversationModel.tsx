@@ -1,31 +1,27 @@
-// The agent-model sheet (long-press a conversation tab in the omnibox): pick the
-// model this conversation's agent runs on, for THIS conversation only, plus — for a
-// reasoning route — how hard it thinks. Lists the on-box models currently loaded (the
-// quick, no-cold-load picks) plus an "Automatic" row that clears back to the resolved
-// default. The model and the reasoning level are INDEPENDENT per-conversation picks:
-// either can be set without the other, so the owner can dial reasoning on the default
-// route (Automatic) without also pinning a model. Both ride every turn of the open chat
-// (useFullBrain's per-session overrides) and clear on reload — they never change the
-// global task routing in Settings.
+// The chat's model and reasoning level, in its panel's Settings tab (long-pressing the omnibox's
+// Research / Full Brain tab opens it there; the bottom sheet that held these is gone, owner
+// 2026-12-22). Lists the on-box models currently loaded (the quick, no-cold-load picks) plus an
+// "Automatic" row that clears back to the resolved default. The model and the reasoning level are
+// INDEPENDENT per-conversation picks: either can be set without the other, so the owner can dial
+// reasoning on the default route (Automatic) without also pinning a model. Both ride every turn of
+// the open chat (useFullBrain's per-session overrides) and clear on reload — they never change
+// the global task routing in Settings.
 
-import { useEffect, useState } from "react";
-import type { ModelPick } from "../agent/useFullBrain";
+import { type ReactNode, useEffect, useState } from "react";
 import type { ReasoningEffort } from "../api/client";
 import { api } from "../api/client";
-import { Sheet } from "./Sheet";
+import type { ModelPick } from "./useFullBrain";
 
-interface AgentModelSheetProps {
+interface Props {
   /** The open chat's current model pick, or null when it runs on the default route. */
   model: ModelPick | null;
   /** The open chat's current reasoning override, or null when it runs at the route's
    * own effort (shown as the "(default)"-marked pill). */
   effort: ReasoningEffort | null;
-  /** Apply a model pick (or null to clear back to Automatic); the sheet closes after. */
+  /** Apply a model pick, or null to clear back to Automatic. */
   onChooseModel: (pick: ModelPick | null) => void;
-  /** Apply a reasoning level (or null to clear back to the route's default). The sheet
-   * stays open — model-then-level and level-then-model both land in one visit. */
+  /** Apply a reasoning level, or null to clear back to the route's default. */
   onChooseEffort: (effort: ReasoningEffort | null) => void;
-  onClose: () => void;
 }
 
 interface Row {
@@ -50,13 +46,12 @@ const EFFORT_LABEL: Record<ReasoningEffort, string> = {
 // snapshot) is preferred, so the marked pill reflects what a turn ACTUALLY runs at.
 const FALLBACK_DEFAULT: ReasoningEffort = "medium";
 
-export function AgentModelSheet({
+export function ConversationModel({
   model,
   effort,
   onChooseModel,
   onChooseEffort,
-  onClose,
-}: AgentModelSheetProps) {
+}: Props): ReactNode {
   // null = still loading; [] = loaded but nothing resident.
   const [rows, setRows] = useState<Row[] | null>(null);
   // agent.turn's effective effort from Settings — what a default-route turn ACTUALLY
@@ -127,14 +122,8 @@ export function AgentModelSheet({
     if (kept != null && !offered.includes(kept)) offered.push(kept);
   }
 
-  function pickModel(next: ModelPick | null) {
-    onChooseModel(next);
-    onClose();
-  }
-
-  // Pills set the level WITHOUT closing (so model-then-level and level-then-model both
-  // land in one visit), and independently of the model pick — so a default-route
-  // conversation can carry a reasoning level with no model change. Tapping the
+  // A level is set independently of the model pick — so a default-route conversation can
+  // carry a reasoning level with no model change. Tapping the
   // "(default)"-marked pill clears the override (null), so the route's own effort keeps
   // applying (and keeps tracking Settings).
   function armEffort(level: ReasoningEffort) {
@@ -142,19 +131,19 @@ export function AgentModelSheet({
   }
 
   return (
-    <Sheet title="Conversation model" onClose={onClose}>
-      <p className="model-sheet-note">
-        Pick the model this conversation runs on. It applies to this conversation only.
-      </p>
-      <div className="domain-rows" aria-label="Agent model">
+    <>
+      <p className="cp-sec">Model</p>
+      <div className="cp-group cp-model" aria-label="Agent model">
         <button
           type="button"
           aria-pressed={model === null}
-          className={`domain-row${model === null ? " domain-row-on" : ""}`}
-          onClick={() => pickModel(null)}
+          className="cp-row"
+          onClick={() => onChooseModel(null)}
         >
-          <span className="model-row-name">Automatic</span>
-          <span className="model-row-meta">default route</span>
+          <span className="cp-meta">
+            <b>Automatic</b>
+            <small>default route</small>
+          </span>
           {model === null && (
             <span className="model-row-check" aria-hidden="true">
               ✓
@@ -168,11 +157,13 @@ export function AgentModelSheet({
               key={row.id}
               type="button"
               aria-pressed={on}
-              className={`domain-row${on ? " domain-row-on" : ""}`}
-              onClick={() => pickModel({ id: row.id, label: row.label })}
+              className="cp-row"
+              onClick={() => onChooseModel({ id: row.id, label: row.label })}
             >
-              <span className="model-row-name">{row.label}</span>
-              <span className="model-row-meta">{row.loaded ? "loaded" : "not loaded"}</span>
+              <span className="cp-meta">
+                <b>{row.label}</b>
+                <small>{row.loaded ? "loaded" : "not loaded"}</small>
+              </span>
               {on && (
                 <span className="model-row-check" aria-hidden="true">
                   ✓
@@ -181,10 +172,15 @@ export function AgentModelSheet({
             </button>
           );
         })}
+        {rows !== null && withSelected.length === 0 && (
+          <p className="cp-note">
+            No models loaded. Load one from Settings to run this chat on it.
+          </p>
+        )}
       </div>
       {showEfforts && (
         <>
-          <p className="model-sheet-subhead">Reasoning</p>
+          <p className="cp-sec">Reasoning</p>
           <div className="seg-row model-effort-row" aria-label="Reasoning level">
             {offered.map((e) => {
               const on = (effort ?? defaultLevel) === e;
@@ -202,17 +198,12 @@ export function AgentModelSheet({
               );
             })}
           </div>
-          <p className="model-sheet-note model-effort-note">
-            How hard a reasoning model thinks for this conversation. Applies whether or not a model
-            is pinned; models without a reasoning control ignore it.
+          <p className="cp-note">
+            How hard a reasoning model thinks in this chat. Applies whether or not a model is
+            pinned; models without a reasoning control ignore it.
           </p>
         </>
       )}
-      {rows !== null && withSelected.length === 0 && !showEfforts && (
-        <p className="model-sheet-empty">
-          No models loaded. Load one from Settings to run this conversation on it.
-        </p>
-      )}
-    </Sheet>
+    </>
   );
 }

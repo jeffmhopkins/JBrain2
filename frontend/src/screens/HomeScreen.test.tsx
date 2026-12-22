@@ -25,7 +25,7 @@ vi.mock("../api/client", async (importOriginal) => {
       // The composer's plan pop-up resolves the open chat's plan from here.
       getActivePlan: vi.fn(async () => null),
       brainTts: vi.fn(async () => new Blob(["wav"], { type: "audio/wav" })),
-      // The agent-model sheet (omnibox long-press) reads the on-box models from here.
+      // The chat panel's Model rows (the omnibox long-press opens them) read the on-box models here.
       getLlmSettings: vi.fn(async () => ({
         local_models: [{ id: "gpt-oss-120b", label: "GPT-OSS 120B", loaded: true }],
       })),
@@ -318,7 +318,7 @@ describe("HomeScreen mode scoping", () => {
     );
   });
 
-  it("long-pressing a conversation tab picks the model for that conversation", async () => {
+  it("long-pressing a conversation tab opens the chat's settings to pick its model", async () => {
     const deps = fbDeps();
     render(
       <HomeScreen
@@ -336,17 +336,21 @@ describe("HomeScreen mode scoping", () => {
     await waitFor(() =>
       expect(document.querySelector(".session-title")?.textContent).toBe("Recap"),
     );
-    // Right-click (desktop long-press analog) the tab → the model sheet opens.
+    // Right-click (desktop long-press analog) the tab → the chat panel opens on Settings,
+    // not a sheet of its own.
     fireEvent.contextMenu(screen.getByRole("tab", { name: "Brain" }));
     await waitFor(() =>
-      expect(screen.getByRole("dialog", { name: "Conversation model" })).toBeInTheDocument(),
+      expect(screen.getByRole("tab", { name: "Settings" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      ),
     );
-    // Pick the loaded model → the sheet closes and the composer shows the pick.
+    expect(screen.queryByRole("dialog", { name: "Conversation model" })).not.toBeInTheDocument();
+    // Pick the loaded model there → the composer shows the pick.
     fireEvent.click(await screen.findByText("GPT-OSS 120B"));
     await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Conversation model" })).not.toBeInTheDocument(),
+      expect(document.querySelector(".model-pill")?.textContent).toContain("GPT-OSS 120B"),
     );
-    expect(document.querySelector(".model-pill")?.textContent).toContain("GPT-OSS 120B");
   });
 
   it("renames the Research tab to Teacher while a Teacher chat is open", async () => {

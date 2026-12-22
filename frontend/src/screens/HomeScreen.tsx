@@ -17,7 +17,6 @@ import { useNoteSession } from "../agent/useNoteSession";
 import { sealedLength, useReadAloud } from "../agent/useReadAloud";
 import { usePlanState } from "../agent/views/registry";
 import type { NoteThreadOut } from "../api/client";
-import { AgentModelSheet } from "../components/AgentModelSheet";
 import { Omnibox } from "../components/Omnibox";
 import { SdrRadiosSheet } from "../components/SdrRadiosSheet";
 import { Stream } from "../components/Stream";
@@ -146,9 +145,6 @@ export function HomeScreen({
   const [pendingAppt, setPendingAppt] = useState<AppointmentRef | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // The agent-model sheet (omnibox long-press on a conversation tab): pick the model
-  // the open conversation runs on, for that conversation only.
-  const [modelSheet, setModelSheet] = useState(false);
   // The plan popover (omnibox plan-pill tap): the in-work plan's live status, kept out of
   // the chat transcript so it doesn't crowd other tool views.
   const [planSheet, setPlanSheet] = useState(false);
@@ -740,7 +736,7 @@ export function HomeScreen({
         // Long-press a conversation tab → pick the model this chat runs on (that
         // conversation only). Only offered on a conversation surface; the chip in the
         // foot shows the active pick.
-        onLongPressTab={conversational ? () => setModelSheet(true) : undefined}
+        onLongPressTab={conversational ? fb.openChatSettings : undefined}
         // The chip names the pick and, when chosen, how hard it thinks — either can
         // stand alone (a reasoning level on the default route shows with no model).
         modelLabel={
@@ -774,15 +770,6 @@ export function HomeScreen({
             onOpenRadio();
           }}
           onClose={() => setSdrSheet(false)}
-        />
-      )}
-      {modelSheet && conversational && (
-        <AgentModelSheet
-          model={fb.modelOverride}
-          effort={fb.effortOverride}
-          onChooseModel={fb.setModelOverride}
-          onChooseEffort={fb.setEffortOverride}
-          onClose={() => setModelSheet(false)}
         />
       )}
       {planSheet && pillStatus && <PlanSheet st={planSt} onClose={() => setPlanSheet(false)} />}
