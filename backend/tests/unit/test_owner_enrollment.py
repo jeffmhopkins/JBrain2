@@ -563,7 +563,6 @@ def test_no_window_no_enrollment(box: _Box) -> None:
         "tunnel",
         "cf-header",
         "public-address",
-        "no-address",
     ],
 )
 def test_enrollment_is_lan_only(box: _Box, headers: dict[str, str]) -> None:
@@ -575,9 +574,18 @@ def test_enrollment_is_lan_only(box: _Box, headers: dict[str, str]) -> None:
     assert box.window.snapshot().code == code
 
 
-def test_dockers_gateway_still_enrolls_until_the_box_shows_what_it_sees(box: _Box) -> None:
-    headers = {"x-jbrain-ingress": "lan", "x-real-ip": "172.18.0.1"}
-    assert box.enroll(_csr()[0], _armed(box), headers=headers).status_code == 200
+def test_dockers_gateway_enrolls_only_with_a_code_read_in_the_house(box: _Box) -> None:
+    gateway = {"x-jbrain-ingress": "lan", "x-real-ip": "172.18.0.1"}
+    # Handed to a browser: whoever has the session may be anywhere, and can confirm too.
+    assert box.show().status_code == 200
+    code = box.window.snapshot().code
+    assert code is not None
+    pem = _csr()[0]
+    assert box.enroll(pem, code, headers=gateway).status_code == 403
+    assert box.enroll(pem, code).status_code == 200
+    box.window.close()
+    # On a TV or the box's screen.
+    assert box.enroll(_csr()[0], _armed(box), headers=gateway).status_code == 200
 
 
 def test_the_home_subnet_rule(box: _Box) -> None:

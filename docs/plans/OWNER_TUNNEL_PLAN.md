@@ -244,23 +244,19 @@ The proof is the owner's confirm, not the code. The enrollment secret is never d
 data (an early draft keyed it on `hash_key(owner_key)`, which debug `/sql` can read), and the
 owner key is never typed into the app.
 
-**The enroll route is also LAN-only**, as defense in depth: the `lan` ingress marker,
-`X-Real-IP` not the `cloudflared` container, and inside the owner's home subnet (a Settings
-value, LAN-only to change; until it is set there is no address rule beyond the first two but that it is private). The address is logged
-(`owner_enroll.from`), to settle the gateway question below.
-Never "a private address": the docker networks are RFC 1918 too, and jcode and pysandbox
-containers run arbitrary code. `Cf-Connecting-IP`, `X-Forwarded-For` and `Host` are never
-consulted. Limits, recorded: in direct mode (no tunnel) the LAN site is reachable from the
-internet by SNI, so the subnet rule is the whole network check there. The docker gateway is
-not refused yet: if Caddy sees LAN clients as the gateway (docker's userland proxy), refusing
-it would refuse the owner's own phone. What the live box's Caddy sees is owed to the first
-real enrollment (wave D), which the debug API can read back; until then the gateway passes. If
-it is the gateway, the network rule stays as it is (fixing it needs host networking, a shell
-step) and enrollment rests on the QR alone, which is still the real proof. Importing a backup
-and changing the home subnet have no such proof behind them, so those two do refuse the gateway
-and every address on the box's container networks (`client_ip.from_home`), and Data → Restore shows the address the box
-saw. The tunnel must keep that true: a phone away from home never reaches Caddy with a
-private address of its own choosing.
+**The enroll route is also LAN-only**: the `lan` ingress marker, a private address that is not the
+`cloudflared` container's, nothing carrying Cloudflare's header, and inside the owner's home subnet
+where that setting is set (changed only from home). Since a session alone confirms, this is what
+keeps a phone away from home out. The one address that proves nothing is docker's gateway, which
+Caddy sees when docker relayed the connection (over IPv6, or from the box itself). It enrolls only
+with a code read off a TV or the box's screen, never one handed to a browser, whose holder may be
+anywhere (`_from_home_network`). What the live box sees for a phone at home is logged at each
+enrollment (`owner_enroll.from`): once that is its own address, refuse the gateway outright. In
+direct mode (no tunnel), set the home subnet: a router may put its own address on what it forwards.
+
+Importing a backup and changing the home subnet or public address refuse the gateway already
+(`client_ip.from_home`), and Data → Restore shows the address the box saw. The tunnel must keep that
+true: a phone away from home never reaches Caddy with a private address of its own choosing.
 
 ### 3.6 The Android app
 

@@ -64,7 +64,9 @@ any owner session can fetch it.
    - **Confirm takes the owner's session, and no owner key** (owner, 2026-12-22). It used to ask for the key typed
      again, unless it came from a paired phone. The key is shown once and not kept, so the first phone could never be
      confirmed. What is left against a stolen session: the phone has to enroll from the home network, and the owner sees
-     every phone in the list and can revoke it. Accepted: a stolen session plus a device on the home network can add a
+     every phone in the list and can revoke it. A code shown in the PWA rather than on a TV is
+     good only from an address that is certainly home (`_from_home_network`), so a stolen session away from home cannot
+     use one. Accepted: a stolen session plus a device on the home network can add a
      phone, which outlives the session until it is revoked.
    - **More words, and waiting phones lapse.** Five words were 40 bits, sized for a two-minute race at the monitor. With
      the code easier to read, an attacker could swap in a phone whose key was ground to show the same words. So: six

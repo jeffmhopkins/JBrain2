@@ -226,8 +226,8 @@ async def confirm_device(
     read off a screen, so a phone that scanned it has not yet shown the owner was there.
 
     The owner's session is enough, from anywhere (owner, 2026-12-22): the owner key is shown once
-    and not kept, so asking for it here locked the owner out of the first phone. The phone itself
-    can only have enrolled from the home network."""
+    and not kept, so asking for it here locked the owner out of the first phone. What keeps a
+    phone away from home out is `_from_home_network`, when it enrolled."""
     if not await devices.confirm(_ctx(owner), device_id):
         raise HTTPException(status_code=404, detail="no phone waiting")
     window.settle(_canonical(device_id))
@@ -257,9 +257,9 @@ async def show_code(
     settings: SettingsDep,
 ) -> ShowOut:
     """Open the window and show its code on a TV, or hand it back for the PWA to draw (owner,
-    2026-12-22). Any owner session may, from any site: the code is no secret, since enrolling
-    takes the home network and getting in takes `confirm_device`. Never over a phone just
-    added, whose words would be lost before the owner compares them."""
+    2026-12-22). Any owner session may, from any site, and may also confirm: so a code handed
+    back is good only from an address that is certainly home (`_from_home_network`). Never over
+    a phone just added, whose words would be lost before the owner compares them."""
     if window.in_use():
         raise HTTPException(
             status_code=409, detail="A phone was just added. Confirm it or turn it away first."
@@ -274,6 +274,7 @@ async def show_code(
         raise HTTPException(status_code=503, detail=f"No code to show: {problem}.")
     if body.tv_id is None:
         tv.take_down_soon()
+        window.hand_out()
         response.headers["Cache-Control"] = "no-store"
         return ShowOut(expires_at=expires_at, qr_svg=_qr_svg(payload))
     try:
@@ -321,24 +322,25 @@ async def _home_subnet(request: Request) -> str:
     return value if isinstance(value, str) else ""
 
 
-async def _from_home_network(request: Request) -> bool:
-    """The LAN site, not by way of the tunnel, from a private address, and inside the home subnet
-    when one is set. With the code open to any owner session and that session enough to confirm,
-    this is what keeps a phone away from home out.
-
-    Looser than `client_ip.from_home` by one address: docker's gateway, which hides where a
-    connection began, passes until it is known what this box sees for a phone at home. Refusing
-    it unseen could leave the owner unable to pair at all, so it is logged."""
+async def _from_home_network(request: Request, code_handed_out: bool) -> bool:
+    """`client_ip.from_home`, but for docker's gateway, which hides where a connection began. It
+    is refused only when the code went to a browser: then a stolen session alone, away from home,
+    would hold the code and the word that lets the phone in, with this the one thing left. A code
+    on a TV has to be read in the house. Refusing the gateway outright could leave the owner
+    unable to pair at all, until the log shows what this box sees for a phone at home."""
+    subnet = await _home_subnet(request)
+    home = client_ip.from_home(request, subnet)
+    address = client_ip.client_ip(request)
+    log.info("owner_enroll.from", address=address, home=home)
     if client_ip.ingress(request) != "lan" or client_ip.via_tunnel(request):
         return False
-    subnet = await _home_subnet(request)
+    if home or code_handed_out or "cf-connecting-ip" in request.headers:
+        return home
     try:
-        address = ipaddress.ip_address(client_ip.client_ip(request) or "")
-        ok = address.is_private and (not subnet or address in ipaddress.ip_network(subnet))
+        seen = ipaddress.ip_address(address or "")
+        return seen.is_private and (not subnet or seen in ipaddress.ip_network(subnet))
     except ValueError:
         return False
-    log.info("owner_enroll.from", address=str(address), home=client_ip.from_home(request, subnet))
-    return ok and "cf-connecting-ip" not in request.headers
 
 
 class EnrollIn(BaseModel):
@@ -374,7 +376,7 @@ async def enroll(
     limiter = cast(TokenBucket, request.app.state.owner_enroll_rate_limiter)
     if not limiter.allow(client_ip.client_ip(request) or "unknown"):
         raise HTTPException(status_code=429, detail="rate limited")
-    if not await _from_home_network(request):
+    if not await _from_home_network(request, window.handed_out):
         raise HTTPException(status_code=403, detail="enrollment is open only on the home network")
     label = _label(body.label)
     csr_pem = body.csr.encode()
@@ -438,7 +440,7 @@ def _require_home(request: Request) -> None:
 
 
 class SubnetIO(BaseModel):
-    # A CIDR such as 192.168.1.0/24; empty for no address rule.
+    # A CIDR such as 192.168.1.0/24; empty for any private address.
     subnet: str = Field(max_length=64)
 
 
