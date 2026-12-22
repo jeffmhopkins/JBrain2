@@ -51,8 +51,16 @@ class FakeSessions:
         self.created: list[dict] = []
         self.touched: list[str] = []
 
-    async def create(self, ctx, *, domain_scopes, subject_ids=(), title="", agent="curator"):  # type: ignore[no-untyped-def]
-        self.created.append({"scopes": tuple(domain_scopes), "title": title, "agent": agent})
+    async def create(self, ctx, *, domain_scopes, title, agent, origin, searchable):  # type: ignore[no-untyped-def]
+        self.created.append(
+            {
+                "scopes": tuple(domain_scopes),
+                "title": title,
+                "agent": agent,
+                "origin": origin,
+                "searchable": searchable,
+            }
+        )
         return AgentSessionInfo(
             id="sess-1",
             title=title,
@@ -189,6 +197,13 @@ async def test_jerv_runs_with_empty_read_scopes() -> None:
     await runner.run(OWNER, _task(agent="jerv", domain_scopes=("health",)), trigger="schedule")
     assert executor.calls[0]["scopes"] == ()
     assert sessions.created[0]["scopes"] == ()
+
+
+@pytest.mark.asyncio
+async def test_a_runs_chat_is_marked_as_a_tasks_and_open_to_later_chats() -> None:
+    sessions = FakeSessions()
+    await _runner(sessions=sessions).run(OWNER, _task(agent="jerv"), trigger="schedule")
+    assert (sessions.created[0]["origin"], sessions.created[0]["searchable"]) == ("task", True)
 
 
 @pytest.mark.asyncio

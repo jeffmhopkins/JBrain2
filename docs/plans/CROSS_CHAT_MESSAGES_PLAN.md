@@ -55,8 +55,8 @@ the asking chat pays to re-learn all of it.
 
 The same eligibility as search, both ways, so nothing crosses a firewall:
 
-- Both chats are jerv root chats (`agent = 'jerv'`, `depth = 0`, no parent), with an `origin` of `pwa` or
-  `panel`, scopes within `{general}` and no subject (`session.search_eligible`).
+- Both chats are jerv root chats (`agent = 'jerv'`, `depth = 0`, no parent), with an `origin` of `pwa`,
+  `panel` or `task` (a scheduled task's chat, since migration 0346), scopes within `{general}` and no subject (`session.search_eligible`).
 - Both chats are `searchable` (*Future chats can search this one*). A chat the owner barred from
   search is barred from messages too, either way: a chat once scoped past `general` is closed to
   search for good, so what it read must not be written into a chat search can find (review of

@@ -25,7 +25,7 @@ from jbrain.agent.contracts import ChatEvent, UsageEvent
 from jbrain.agent.loop import AgentLoop, AgentResult, guardrails_for_effort
 from jbrain.agent.readtools import canvas_hidden_tools, compose_hidden_tools
 from jbrain.agent.runlog import AgentRunLog, StepTally
-from jbrain.agent.session import AgentSessionRepo, read_context
+from jbrain.agent.session import TASK_ORIGIN, AgentSessionRepo, read_context
 from jbrain.agent.slot_usage import SlotFill, SlotUsageTally
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.agent.transcript_accumulator import TranscriptAccumulator
@@ -302,6 +302,10 @@ class TaskRunner:
             domain_scopes=list(read_scopes),
             title=task.name or "Task",
             agent=task.agent,
+            origin=TASK_ORIGIN,
+            # Later chats may find it, as they may one he started; the repo keeps it off for a
+            # persona or a scope that is never searchable.
+            searchable=True,
         )
         run_id = await self._runlog.start(
             owner_ctx, session_id=session.id, prompt_version=profile.version

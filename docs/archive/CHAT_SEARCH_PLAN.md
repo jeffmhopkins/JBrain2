@@ -41,7 +41,7 @@ copies the old thread's value.
 | Archived | Same as before it was archived |
 | Deleted | Gone: its turns cascade away, so there is nothing to find |
 | The chat doing the asking | No, it already has itself |
-| A scheduled task's run | No |
+| A scheduled task's chat | Yes, unless barred, and it may ask too (since migration 0346, owner 2026-12-22; it shipped as No, so what follows names two origins) |
 | Debug, tool-review report, helper, note and in-game chats | No |
 | Full Brain, Archivist, Teacher and every other persona | Never, and the switch is not shown |
 

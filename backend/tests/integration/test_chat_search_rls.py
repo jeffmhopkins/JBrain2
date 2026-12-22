@@ -28,6 +28,7 @@ from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, chat_search_context, scoped_session
+from jbrain.tasks.repo import TaskRepo, TaskRunRepo
 from tests.conftest import docker_available
 from tests.integration.test_rls import OWNER, database_url  # noqa: F401
 
@@ -147,13 +148,17 @@ async def test_only_the_owners_searchable_jerv_chats_are_readable(
     here = await _chat(maker, owner, "asking", "search my past chats")
     app = await _chat(maker, owner, "porch", "sage gray")
     panel = await _chat(maker, owner, "panel", "sage", force={"origin": "panel"})
+    task = await _chat(maker, owner, "News", "sage", force={"origin": "task"})
     archived = await _chat(maker, owner, "old", "sage", force={"status": "archived"})
     bare = await _chat(maker, owner, "no scopes", "sage", force={"domain_scopes": []})
     out = {
         "barred": {"searchable": False},
-        # A task's run, a game chat and a note conversation all leave `origin` empty.
-        "task run": {"origin": None},
+        # A game chat and a note conversation leave `origin` empty.
+        "game or note": {"origin": None},
         "debug": {"origin": "debug"},
+        "tool review": {"origin": "tool_review"},
+        "task as full brain": {"origin": "task", "agent": "curator"},
+        "task read wider": {"origin": "task", "domain_scopes": ["general", "health"]},
         "full brain": {"agent": "curator"},
         "archivist": {"agent": "archivist"},
         "teacher": {"agent": "teacher"},
@@ -166,7 +171,7 @@ async def test_only_the_owners_searchable_jerv_chats_are_readable(
     for title, force in out.items():
         await _chat(maker, owner, title, "sage", force=force)
     ask = await _ask(maker, owner, here)
-    assert await _seen(maker, ask) == {app, panel, archived, bare}
+    assert await _seen(maker, ask) == {app, panel, task, archived, bare}
 
 
 async def test_the_app_and_the_database_agree_on_who_is_eligible(
@@ -176,6 +181,7 @@ async def test_the_app_and_the_database_agree_on_who_is_eligible(
     forces: list[dict[str, object]] = [
         {},
         {"origin": "panel"},
+        {"origin": "task"},
         {"origin": None},
         {"origin": "debug"},
         {"agent": "curator"},
@@ -331,13 +337,16 @@ async def test_one_ask_waits_at_a_time(maker: async_sessionmaker, owner: Session
         await _ask(maker, owner, here, None)
 
 
-async def test_only_a_jerv_chat_the_owner_started_may_ask(
+async def test_only_a_jerv_chat_the_owner_or_his_task_started_may_ask(
     maker: async_sessionmaker, owner: SessionContext
 ) -> None:
     refused: list[dict[str, object]] = [
         {"agent": "curator"},
         {"origin": None},
         {"origin": "debug"},
+        {"origin": "tool_review"},
+        {"origin": "task", "agent": "curator"},
+        {"origin": "task", "past_chats_never": True},
         {"depth": 1},
     ]
     for force in refused:
@@ -346,6 +355,7 @@ async def test_only_a_jerv_chat_the_owner_started_may_ask(
             await _ask(maker, owner, chat)
     # Being barred or reading wider than general stops a chat being found, not asking.
     allowed: list[dict[str, object]] = [
+        {"origin": "task"},
         {"searchable": False},
         {"domain_scopes": ["general", "location"]},
     ]
@@ -410,9 +420,9 @@ async def test_any_error_in_the_index_trigger_leaves_the_turn_unindexed(
         assert (await s.execute(text("SELECT content, search_tsv FROM t"))).one() == ("porch", None)
 
 
-def _migration():  # type: ignore[no-untyped-def]
-    path = Path(__file__).parents[2] / "migrations/versions/0337_chat_search.py"
-    spec = importlib.util.spec_from_file_location("m0338", path)
+def _migration(name: str = "0337_chat_search"):  # type: ignore[no-untyped-def]
+    path = Path(__file__).parents[2] / f"migrations/versions/{name}.py"
+    spec = importlib.util.spec_from_file_location(f"m{name}", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -455,6 +465,68 @@ async def test_the_backfill_opens_the_chats_he_started_and_no_other(
     assert await backfilled({"a": 1}) == set()
     assert await backfilled([once_wide, 7]) == set()
     assert await backfilled(["x"] * 20_000) == set()
+
+
+async def test_the_task_backfill_opens_the_chats_his_tasks_started(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    async def run_of(**force: object) -> str:
+        chat = await _chat(
+            maker, owner, "News", "x", force={"origin": None, "searchable": False, **force}
+        )
+        task = await TaskRepo(maker).create(
+            owner,
+            name="News",
+            prompt="news",
+            agent=str(force.get("agent", "jerv")),
+            domain_scopes=[],
+            schedule_kind="on_demand",
+            schedule_freq=None,
+            schedule_days=[],
+            schedule_time=None,
+            run_at=None,
+            timezone="UTC",
+            now=datetime.now(UTC),
+        )
+        await TaskRunRepo(maker).start(
+            owner,
+            task_id=task.id,
+            principal_id=owner.principal_id,
+            session_id=chat,
+            run_id=None,
+            trigger="schedule",
+        )
+        return chat
+
+    news = await run_of()
+    once_wide = await run_of()
+    wide = await run_of(domain_scopes=["general", "health"])
+    brain = await run_of(agent="curator")
+    game = await _chat(maker, owner, "game", "x", force={"origin": None, "searchable": False})
+    barred = await _chat(maker, owner, "barred", "x", force={"searchable": False})
+    async with scoped_session(maker, owner) as s:
+        await s.execute(
+            text(
+                "INSERT INTO app.settings (key, value) VALUES"
+                " ('llm_kv_conversation_excluded_sessions', CAST(:v AS jsonb))"
+                " ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
+            ),
+            {"v": json.dumps([once_wide])},
+        )
+        migration = _migration("0346_task_chats_searchable")
+        await s.execute(text(migration.BACKFILL_ORIGIN))
+        await s.execute(text(migration.BACKFILL_SEARCHABLE))
+        rows = await s.execute(text("SELECT id::text, origin, searchable FROM app.agent_sessions"))
+        after = {r.id: (r.origin, r.searchable) for r in rows}
+    assert after == {
+        news: ("task", True),
+        once_wide: ("task", False),
+        wide: ("task", False),
+        brain: ("task", False),
+        game: (None, False),
+        # His switch on a chat he started himself is not touched.
+        barred: ("pwa", False),
+    }
 
 
 # ---- search and read -----------------------------------------------------------------------

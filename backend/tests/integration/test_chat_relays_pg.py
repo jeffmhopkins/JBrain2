@@ -96,6 +96,8 @@ REFUSED: list[tuple[str, dict[str, object]]] = [
     ("either", {"agent": "curator"}),
     ("either", {"origin": None}),
     ("either", {"origin": "debug"}),
+    ("either", {"origin": "task", "searchable": False}),
+    ("either", {"origin": "task", "agent": "curator"}),
     ("either", {"depth": 1}),
     ("either", {"domain_scopes": ["general", "health"]}),
     ("either", {"subject_ids": [SUBJECT]}),
@@ -118,6 +120,18 @@ async def test_only_two_of_the_owners_general_jerv_chats_may_talk(
         assert not await relays.pair_ok(owner, here, there)
         with pytest.raises(Refused, match="can't message each other"):
             await relays.draft(owner, here, there, "make a card")
+
+
+@pytest.mark.parametrize("side", ["from", "to"])
+async def test_a_chat_his_scheduled_task_started_may_talk_both_ways(
+    maker: async_sessionmaker, owner: SessionContext, side: str
+) -> None:
+    here = await _chat(maker, owner, "asking")
+    there = await _chat(maker, owner, "News")
+    await _force(maker, owner, here if side == "from" else there, origin="task")
+    relays = ChatRelays(maker)
+    assert await relays.pair_ok(owner, here, there)
+    await relays.draft(owner, here, there, "how was the video made?")
 
 
 async def test_a_card_sends_on_allow_and_the_rule_is_checked_again(
