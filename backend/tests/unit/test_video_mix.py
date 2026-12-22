@@ -516,3 +516,13 @@ async def test_a_video_without_sound_measures_as_none(tmp_path: Path) -> None:
     code, _, _ = await run_media_proc(make, timeout_s=60)
     assert code == 0
     assert await mix.measure_file(clip) is None
+
+
+def test_a_bed_loud_from_its_first_frame_is_held_down_from_it() -> None:
+    out, _ = mix_page(_page(BED), {"assets/m.wav": _flat(TARGET_LUFS + 12, 40)})
+    # Gained down to the target statically, so the lane has nothing to ride: flat all through.
+    assert _attr(_tag(out, "track"), "data-automation") is None
+    short = np.full(400, TARGET_LUFS + 12)
+    out, _ = mix_page(_page(BED), {"assets/m.wav": _loud(TARGET_LUFS, short)})
+    points = _lane(out)
+    assert _gain_at(points, 0) == pytest.approx(_gain_at(points, 20), abs=0.6)

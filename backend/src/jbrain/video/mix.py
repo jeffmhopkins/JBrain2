@@ -93,8 +93,9 @@ _MEASURE_TIMEOUT_S = 180.0
 MAX_MEASURE_S = 1800.0
 # ffmpeg's integrated reading when nothing passed its gate (under 400 ms, or near silence).
 _UNGATED_LUFS = -70.0
-# A gain never lifts a file's true peak past the ceiling by more than this: the limiter can
-# catch a few dB, not a quiet but spiky file pushed 12 dB into it.
+# The static gain never lifts a file's true peak past the ceiling by more than this: the
+# limiter can catch a few dB, not a quiet but spiky file pushed 12 dB into it. A page's own
+# trim and a ride's lift come on top, and the master limiter is what holds those.
 PEAK_HEADROOM_DB = 6.0
 _CACHE_MAX = 64
 
@@ -211,7 +212,7 @@ async def measure_file(path: Path) -> Loudness | None:
     except (OSError, TimeoutError) as exc:
         raise LoudnessError(f"ffmpeg did not finish: {type(exc).__name__}") from None
     text = err.decode("utf-8", "replace")
-    if "does not contain any stream" in text:  # a video with no sound
+    if code != 0 and "does not contain any stream" in text:  # a video with no sound
         return None
     if code != 0:
         raise LoudnessError(f"ffmpeg could not read the audio: {text.strip()[-200:]}")
@@ -391,7 +392,8 @@ def ride_db(loud: Loudness, static: float, target: float, times: np.ndarray) -> 
     if len(gain) > 10:
         # Each side of the curve eased toward its 1 s average, so one loud frame makes a
         # shallow dip, not a full cut, and one quiet frame no full lift.
-        avg = np.convolve(gain, np.ones(10) / 10, mode="same")
+        # Edge-padded, so a bed loud from its first frame is held from its first frame.
+        avg = np.convolve(np.pad(gain, (5, 4), mode="edge"), np.ones(10) / 10, mode="valid")
         gain = np.where(gain < 0, np.maximum(gain, avg), np.minimum(gain, avg))
     return _slew(gain, RIDE_FALL_DB_S, RIDE_RISE_DB_S)
 
