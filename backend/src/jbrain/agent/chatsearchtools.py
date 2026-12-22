@@ -6,11 +6,15 @@ it is answering. With an "asked" pass the call raises the pop-up and ends the tu
 approval started, or under Allow for rest of conversation, it searches, pinned to the stored ask:
 the database decides which chats that ask may read. Anything else gets no search.
 
+Searching and reading draw nothing for the owner, who sees the answer; `show` draws the few chats
+jerv picks (owner, 2026-12-21).
+
 An old chat can quote a web page, so what it finds is framed as data.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -29,8 +33,8 @@ from jbrain.models.note_conversation import AWAITING_OWNER
 ASK_VIEW = "past_chats_ask"
 RESULTS_VIEW = "past_chats_results"
 _MAX_WORDS_CHARS = 300
-# A results row shows one line of the chat.
-_CARD_CHARS = 160
+_LINK_SAFE = str.maketrans({"[": "(", "]": ")", "*": " ", "|": "/", "†": " ", "`": "'"})
+_CHAT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 
 NO_PASS = (
     "Not searched: only the owner can start this, by asking in the message you are answering. If"
@@ -83,6 +87,13 @@ def _who(role: str) -> str:
     return "Owner" if role == "user" else "You"
 
 
+def _link(session_id: str, title: str) -> str:
+    """The chat as the link jerv copies into its answer, which the app opens on a tap. Characters
+    that would end the link early, or the bold or table cell around it, are swapped out."""
+    name = " ".join(title.translate(_LINK_SAFE).split())
+    return f"[{name or 'Untitled chat'}](chat:{session_id})"
+
+
 def build_chat_search_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, ToolHandler]:
     asks = ChatSearchAsks(maker)
 
@@ -100,7 +111,8 @@ def build_chat_search_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[
             before = _day(arguments.get("before"), zone, end=True)
         except (ValueError, OverflowError):
             return ToolOutput("`after` and `before` are dates like 2026-11-30.", failed=True)
-        reading = arguments.get("action") == "read"
+        action = arguments.get("action")
+        reading = action in ("read", "show")
         if not reading and not words and after is None and before is None:
             return ToolOutput(
                 "search needs `words`, or a date in `after` or `before`.", failed=True
@@ -116,13 +128,16 @@ def build_chat_search_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[
 
         if granted.ask_id is None:
             return ToolOutput(NO_PASS, failed=True)
-        if granted.calls_left is not None:
+        # Showing looks at nothing new, so it is free, even once the searches are used up.
+        if granted.calls_left is not None and action != "show":
             if granted.calls_left <= 0:
                 return ToolOutput(SPENT, failed=True)
             granted.calls_left -= 1
         allowed = await asks.allowed_now(ctx.session, chat, granted.ask_id)
         if allowed != "yes":
             return ToolOutput(LINKED if allowed == "linked" else ENDED, failed=True)
+        if action == "show":
+            return await _show(granted.ask_id, arguments)
         if reading:
             return await _read(granted.ask_id, arguments, zone)
         return await _search(granted.ask_id, words, after, before, zone)
@@ -160,32 +175,20 @@ def build_chat_search_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[
             return ToolOutput(
                 "No past chat holds any of that. Try other words the owner might have used, or a"
                 " range of dates. A chat the owner barred from search is never listed.",
-                view=_results(words, []),
                 result_brief="nothing found",
             )
         lines = [] if found.all_words else ["No chat holds all of those words. These hold some:"]
         for hit in found.hits:
             lines.append(
-                f'\nchat {hit.session_id} "{hit.title}", {hit.at.astimezone(zone):%Y-%m-%d}'
+                f"\n{_link(hit.session_id, hit.title)}, {hit.at.astimezone(zone):%Y-%m-%d}"
             )
             lines += [f"  turn {s.seq}, {_who(s.role)}: {s.text}" for s in hit.snippets]
         count = len(found.hits)
         return ToolOutput(
             _framed("\n".join(lines).strip())
             + "\nTo see more of one, call action=read with its chat id and `around` a turn number."
-            " Name the chats you use by title.",
-            view=_results(
-                words,
-                [
-                    {
-                        "id": h.session_id,
-                        "title": h.title,
-                        "at": h.at.isoformat(),
-                        "text": h.snippets[0].text[:_CARD_CHARS] if h.snippets else "",
-                    }
-                    for h in found.hits
-                ],
-            ),
+            " The owner sees none of this list. When you name a chat, copy its [title](chat:id)"
+            " link: a tap opens it.",
             result_brief=f"{count} chat{'' if count == 1 else 's'}",
         )
 
@@ -199,7 +202,7 @@ def build_chat_search_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[
             page = await chat_search.read(
                 maker,
                 ask_id,
-                str(arguments.get("chat") or ""),
+                str(arguments.get("chat") or "").removeprefix("chat:"),
                 around=int(around) if around is not None else None,
                 start=begin,
             )
@@ -213,7 +216,7 @@ def build_chat_search_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[
             return ToolOutput(
                 "No chat by that id can be read. Use the id a search listed.", failed=True
             )
-        lines = [f'chat {page.session_id} "{page.title}"']
+        lines = [_link(page.session_id, page.title)]
         for t in page.turns:
             at = t.at.astimezone(zone)
             part = " (continued)" if t.offset else ""
@@ -224,17 +227,33 @@ def build_chat_search_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[
         if page.next_start is not None:
             seq, offset = page.next_start
             more.append(f'The chat goes on: read again with from="{seq}:{offset}".')
-        dated = page.turns[-1].at.isoformat() if page.turns else None
         return ToolOutput(
             _framed("\n".join(lines)) + "".join(f"\n{m}" for m in more),
-            view=_results(
-                "", [{"id": page.session_id, "title": page.title, "at": dated}], read=True
-            ),
             result_brief=page.title,
         )
 
+    async def _show(ask_id: str, arguments: Mapping[str, Any]) -> str:
+        # The ids are matched in whatever came, a list or one string of them.
+        ids = _CHAT_ID.findall(str(arguments.get("chats") or arguments.get("chat") or ""))
+        chats = await chat_search.show(maker, ask_id, ids) if ids else []
+        if not chats:
+            return ToolOutput(
+                "Nothing shown: give `chats`, the ids of chats a search listed.", failed=True
+            )
+        rows = [
+            {
+                "id": c.session_id,
+                "title": c.title,
+                "at": c.at.isoformat(),
+                "text": c.snippets[0].text if c.snippets else "",
+            }
+            for c in chats
+        ]
+        count = f"{len(rows)} chat{'' if len(rows) == 1 else 's'}"
+        return ToolOutput(
+            f"The owner sees {count} on a card here, and a tap opens one. Don't list them again.",
+            view=ViewPayload(view=RESULTS_VIEW, data={"chats": rows, "shown": True}),
+            result_brief=f"showed {count}",
+        )
+
     return {SEARCH_CHATS: search_chats}
-
-
-def _results(words: str, chats: list[dict[str, Any]], *, read: bool = False) -> ViewPayload:
-    return ViewPayload(view=RESULTS_VIEW, data={"words": words, "chats": chats, "read": read})

@@ -38,6 +38,7 @@ import { useStreamFade } from "../streamFade";
 import { YouTubeCard } from "./YouTubeCard";
 import { CodeBlock } from "./codeBlock";
 import { type FenceLang, fenceLang } from "./codeLang";
+import { OpenChatContext, settleChatLink } from "./openChat";
 import type { ViewPayload } from "./types";
 import { BARE_URL_SRC, type YouTubeRef, trimUrl, youtubeRefs } from "./youtube";
 
@@ -709,9 +710,40 @@ function WebCite({ n, url, title }: { n: number; url: string; title: string }): 
   );
 }
 
+/** A past chat jerv names (owner, 2026-12-21: "some kind of like inline component for linking to
+ * a previous chat"). Where that chat can't open, a share page or one since deleted, just its title. */
+function ChatLink({ id, title }: { id: string; title: string }): ReactNode {
+  const nav = useContext(OpenChatContext);
+  if (!nav?.has(id)) return title;
+  return (
+    // A link, not a button: a button can't wrap with the line, and titles are long.
+    <a
+      className="md-chat"
+      href={`#chat-${id}`}
+      onClick={(e) => {
+        e.preventDefault();
+        nav.open(id);
+      }}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M20 15a2 2 0 0 1-2 2H9l-5 4V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z" />
+      </svg>
+      {title}
+    </a>
+  );
+}
+
 function inlineRun(text: string, key: string, ctx: Ctx): ReactNode[] {
   const out: ReactNode[] = [];
-  let rest = text;
+  let rest = ctx.streaming ? settleChatLink(text) : text;
   let n = 0;
   while (rest.length > 0) {
     const m = INLINE.exec(rest);
@@ -823,7 +855,9 @@ function inlineRun(text: string, key: string, ctx: Ctx): ReactNode[] {
     } else {
       const lm = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(tok);
       const href = safeHref(lm?.[2]);
-      if (lm?.[1] && href) {
+      if (lm?.[1] && lm[2]?.startsWith("chat:")) {
+        out.push(<ChatLink key={k} id={lm[2].slice(5).trim()} title={lm[1]} />);
+      } else if (lm?.[1] && href) {
         out.push(<ExtLink key={k} href={href} label={lm[1]} />, hostChip(ctx, href, lm[1], k));
       } else {
         // Not a safe link — render the label text rather than a dead/unsafe href.
