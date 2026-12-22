@@ -692,6 +692,22 @@ def test_a_store_restore_checks_every_file_before_changing_anything() -> None:
     assert check < stop, "the store must be checked before the stack is touched"
 
 
+def test_a_key_archive_cut_inside_its_last_file_is_refused(tmp_path: Path) -> None:
+    text = (DEPLOY / "restore.sh").read_text()
+    match = re.search(r"^KEYS_CHECK='.*?^'\n", text, re.S | re.M)
+    assert match, "restore.sh lost its key archive check"
+    assert text.index('sh -c "$KEYS_CHECK"') < text.index("docker compose stop api")
+    keys = _owner_keys(tmp_path) / "keys"
+    whole, cut = tmp_path / "whole.tar", tmp_path / "cut.tar"
+    subprocess.run(["tar", "cf", whole, "-C", keys, "owner-ca.key"], check=True)
+    cut.write_bytes(whole.read_bytes()[:515])
+    check = ["bash", "-c", f'{match.group(0)}sh -c "$KEYS_CHECK" -- "$1"', "--"]
+    ok = subprocess.run([*check, whole], env=ENV, capture_output=True, check=True)
+    assert ok.stdout == b"owner-ca.key\n"
+    bad = subprocess.run([*check, cut], env=ENV, capture_output=True, check=False)
+    assert bad.returncode != 0 and bad.stdout == b""
+
+
 def test_restore_reads_the_whole_archive_before_changing_anything() -> None:
     text = (DEPLOY / "restore.sh").read_text()
     verify = text.index("tar tzf")

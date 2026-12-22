@@ -1,6 +1,6 @@
 # Local-network access (sign in when the internet is down)
 
-> **Status:** Living · **Last verified:** 2026-12-06
+> **Status:** Living · **Last verified:** 2026-12-22
 
 The Cloudflare Tunnel (`docs/runbooks/CLOUDFLARE_TUNNEL.md`) is how you reach JBrain from
 *outside* your house. But it depends on the internet: a power blip that takes the

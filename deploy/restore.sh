@@ -101,6 +101,14 @@ chown "$(stat -c %u:%g "$1/owner-ca.key")" "$1" "$2"
 '
 # --- end keys restore ---
 
+# Names the files in $1, having read every byte: busybox's `tar t` skips over the last
+# file's contents, so an archive cut short there would still list whole.
+KEYS_CHECK='
+set -eu
+tar xOf "$1" > /dev/null
+tar tf "$1"
+'
+
 KEYS=""
 [ -f "backups/owner-keys-$STAMP.tar" ] && KEYS="owner-keys-$STAMP.tar"
 
@@ -131,7 +139,8 @@ if [ -n "$BLOBS" ]; then
 fi
 
 if [ -n "$KEYS" ]; then
-  names="$(docker run --rm -v /opt/jbrain2/backups:/in:ro alpine tar tf "/in/$KEYS" | sort | tr '\n' ' ')" || names=""
+  names="$(docker run --rm -v /opt/jbrain2/backups:/in:ro alpine \
+    sh -c "$KEYS_CHECK" -- "/in/$KEYS" | sort | tr '\n' ' ')" || names=""
   if [ "$names" != "enroll-ca.crt enroll-ca.key owner-ca.crt owner-ca.key " ]; then
     echo "error: $KEYS is damaged — restore aborted, nothing changed" >&2
     exit 1
@@ -182,6 +191,5 @@ if [ -n "$KEYS" ]; then
 fi
 
 echo "restore complete: $STAMP"
-if [ -n "$KEYS" ]; then
-  echo "a phone revoked since this backup works again: check Settings -> Devices"
-fi
+# Revoking is a row in the database, so this holds with or without a key archive.
+echo "a phone revoked since this backup works again: check Settings -> Devices"

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Nightly backup: schema+data dump plus the attachments, copied differentially into a shared
 # `blobstore/` with one manifest per backup (see BLOBSTORE_SYNC). The update's own backup is
-# the dump alone (BACKUP_DB_ONLY=1, sidecar "db-only"), unless the newest manifest is stale.
+# the dump and the pairing keys (BACKUP_DB_ONLY=1, sidecar "db-only"), unless the newest manifest is stale.
 # Restore with restore.sh (jbrain restore <stamp>) — drilled end-to-end; keep
 # both sides in step when adding volumes or moving data outside Postgres.
 #
