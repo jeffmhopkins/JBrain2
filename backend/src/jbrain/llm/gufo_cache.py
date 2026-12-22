@@ -18,6 +18,11 @@ The disk tier holds prefixes, as the pooled engine's prefix store did, and not c
 request writes its checkpoints to disk only inside `priming()`: the keeper's persona primes, whose
 whole prompt is a persona's prefix. Every other request says `cache_persist: false`.
 
+An engine restart (every update) empties both the sessions and the RAM cache, so the keeper reads
+those chats again while the box is idle (`rereading`), latest reply first and only those that fit.
+It gives way as soon as the owner sends anything: `owner_waiting` and `owner_request` cancel it,
+and Gufo keeps what it had read, so the chat's next turn goes on from there.
+
 When a request needs room, Gufo reclaims idle sessions' state. Patch 0010's
 `cache_sacrificial: true` marks a session to go first, so automated work (scheduled tasks,
 background jobs and their sub-agents, the keeper's own primes) gives up its state before a chat
@@ -31,9 +36,10 @@ something, so the keeper's background primes wait for a quiet engine.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextvars import ContextVar
 from typing import Any
 
@@ -41,12 +47,19 @@ from jbrain import model_calls
 from jbrain.llm import local_catalog
 
 _priming: ContextVar[bool] = ContextVar("jbrain_llm_gufo_priming", default=False)
+_rereading: ContextVar[bool] = ContextVar("jbrain_llm_gufo_rereading", default=False)
+# The keeper's re-read of a chat in flight, for the owner's next request to cancel.
+_reread_task: asyncio.Task[Any] | None = None
+# When the owner last sent anything, on whichever model (monotonic).
+_waiting_at = float("-inf")
 # served model -> monotonic time of the latest request the owner is waiting on.
 _owner_at: dict[str, float] = {}
 # Chats the owner has replied in, the latest reply last, each with its prompt's size at its last
-# call (0 until it has had one). This process's alone: an api restart comes with an engine restart
-# in every update, and a chat is back in it at the owner's next reply.
+# call (0 until it has had one). After an api restart the keeper fills it from the stored chats
+# (`remember_chats`).
 _replied: dict[str, int] = {}
+# When the owner last replied in each of them to this process (monotonic).
+_replied_at: dict[str, float] = {}
 _REPLIED_MAX = 64
 
 
@@ -54,12 +67,31 @@ def owner_replied(chat_id: str) -> None:
     """Note that the owner just wrote in a chat, which puts it first for a checkpoint."""
     ref = f"chat:{chat_id}"
     _replied[ref] = _replied.pop(ref, 0)
+    _replied_at[ref] = time.monotonic()
     _trim()
+
+
+def remember_chats(chats: Sequence[tuple[str, int]]) -> None:
+    """Put stored chats, (id, size) with the latest reply first, behind every one already replied
+    in: what this process knows is newer."""
+    older = {f"chat:{chat_id}": size for chat_id, size in reversed(chats)}
+    known = dict(_replied)
+    _replied.clear()
+    _replied.update({ref: size for ref, size in older.items() if ref not in known})
+    _replied.update(known)
+    _trim()
+
+
+def replied_since(chat_id: str, at: float) -> bool:
+    """Whether the owner has replied in a chat after `at` (monotonic): its own turn read it."""
+    return _replied_at.get(f"chat:{chat_id}", float("-inf")) > at
 
 
 def _trim() -> None:
     while len(_replied) > _REPLIED_MAX:
-        del _replied[next(iter(_replied))]
+        ref = next(iter(_replied))
+        del _replied[ref]
+        _replied_at.pop(ref, None)
 
 
 def _own_chat(about: model_calls.About) -> str | None:
@@ -76,6 +108,12 @@ def keeps_checkpoint(served_model: str) -> bool:
     since. The last one is never refused on an estimate: Gufo refuses what it cannot hold."""
     chat = _own_chat(model_calls.current())
     return chat is not None and _fits(chat, served_model)
+
+
+def chat_fits(chat_id: str, served_model: str) -> bool:
+    """`keeps_checkpoint` for a chat named rather than running."""
+    ref = f"chat:{chat_id}"
+    return ref in _replied and _fits(ref, served_model)
 
 
 def creature_turn(persona_id: str | None, *, spoken: bool) -> None:
@@ -148,6 +186,49 @@ def priming() -> Iterator[None]:
         _priming.reset(token)
 
 
+@contextlib.contextmanager
+def rereading() -> Iterator[None]:
+    """Around the keeper's re-read of a chat: the chat's checkpoint and session, but not a request
+    the owner is waiting on."""
+    token = _rereading.set(True)
+    try:
+        yield
+    finally:
+        _rereading.reset(token)
+
+
+def reread_running(task: asyncio.Task[Any] | None) -> None:
+    global _reread_task
+    _reread_task = task
+
+
+def is_rereading() -> bool:
+    return _rereading.get()
+
+
+def owner_waiting() -> None:
+    """The owner has just sent something: stop a re-read in flight, so it gives up the GPU, and the
+    session it holds, before the owner's own request reaches the engine."""
+    global _waiting_at
+    _waiting_at = time.monotonic()
+    stop_reread()
+
+
+def _current_task() -> asyncio.Task[Any] | None:
+    try:
+        return asyncio.current_task()
+    except RuntimeError:  # called outside a loop
+        return None
+
+
+def stop_reread() -> None:
+    """End a re-read in flight, for the owner or for whatever is about to take the model down.
+    Never from inside the re-read itself: a load it set off may have to abort by unloading, which
+    a cancel would cut short."""
+    if _reread_task is not None and _reread_task is not _current_task():
+        _reread_task.cancel()
+
+
 def sacrificial(about: model_calls.About) -> bool:
     """Whether a call made under `about` may lose its session state before any other: anything
     but a chat, a game or a Coder session the owner works in. A call under no scope is
@@ -160,6 +241,7 @@ def sacrificial(about: model_calls.About) -> bool:
 def owner_request(served_model: str) -> None:
     """Note a request someone is waiting on: a chat's, or a relay's (Coder, an external
     client), whose session sits idle between its tool rounds just as a chat's does."""
+    owner_waiting()
     _owner_at[served_model] = time.monotonic()
 
 
@@ -171,6 +253,11 @@ def owner_quiet_s(served_model: str) -> float:
     return float("inf") if at is None else time.monotonic() - at
 
 
+def owner_idle_s(served_model: str) -> float:
+    """`owner_quiet_s`, counting a message whose turn has not reached the engine yet."""
+    return min(owner_quiet_s(served_model), time.monotonic() - _waiting_at)
+
+
 def apply(payload: dict[str, Any], *, keep_ram: bool = False) -> None:
     """Put this call's cache policy on a request bound for a self-caching (Gufo) model.
     `keep_ram` is `keeps_checkpoint`'s answer for an agent turn."""
@@ -180,5 +267,5 @@ def apply(payload: dict[str, Any], *, keep_ram: bool = False) -> None:
     payload["cache_ram"] = keep_ram
     if sacrificial(model_calls.current()):
         payload["cache_sacrificial"] = True
-    else:
+    elif not _rereading.get():
         owner_request(str(payload.get("model", "")))

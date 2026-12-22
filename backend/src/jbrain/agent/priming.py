@@ -19,7 +19,7 @@ JSON the gateway warm-up path (`local_gateway`) sends.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from typing import Any, Protocol
 
 from jbrain.agent.agents import (
@@ -103,11 +103,14 @@ async def prime_inputs(
     registry: ToolRegistry,
     served_model: str | None = None,
     agent: str = JERV,
+    *,
+    on_request: Collection[str] = (),
 ) -> tuple[str, list[LlmTool], frozenset[str]]:
     """`agent`'s prime prefix: (system prompt, tool objects, hidden set). Mirrors
     `api.agent`'s turn assembly for a persona that reads no knowledge base: an empty read
     scope and the tools of a turn the owner typed (`agent_for_owner_reply`), which is the turn
-    a new chat opens with. A prompt that needs runtime text is `PersonaPrompt`'s."""
+    a new chat opens with. A prompt that needs runtime text is `PersonaPrompt`'s. `on_request` is
+    what a chat already under way was offered besides."""
     profile = agent_for_owner_reply(agent)
     # crop_regions is model-gated (readtools.canvas_hidden_for_model), and this prefix
     # must match the turn's tool block exactly or the KV prefix it primed is useless from
@@ -128,7 +131,7 @@ async def prime_inputs(
     )
     hidden = (
         canvas_hidden_for_model(served_model, profile.tools or frozenset())
-        | ON_REQUEST
+        | (ON_REQUEST - frozenset(on_request))
         | video_hidden(watches_video)
         | vision_hidden(sees_images)
     )

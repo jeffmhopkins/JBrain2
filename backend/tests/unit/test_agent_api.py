@@ -5,8 +5,8 @@ serialize as `data:`-framed SSE and that the run log is opened and closed."""
 import asyncio
 import contextlib
 import json
-from collections.abc import Iterator
-from dataclasses import replace
+from collections.abc import Iterator, Sequence
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any, cast
@@ -46,6 +46,7 @@ from jbrain.llm import (
     LlmUsage,
     TextChunk,
     ToolCall,
+    gufo_cache,
     local_catalog,
 )
 from jbrain.llm.kv_pool_guard import KvPoolBusyError
@@ -181,6 +182,10 @@ class FakeRunLog:
         self.started: list[tuple[str, str]] = []
         self.steps: list[tuple[str, str]] = []
         self.finished: list[dict] = []
+        self.stamps: list[dict] = []
+
+    async def stamp(self, ctx, run_id, call_stamp):  # type: ignore[no-untyped-def]
+        self.stamps.append(call_stamp)
 
     async def start(self, ctx, *, session_id, prompt_version):  # type: ignore[no-untyped-def]
         self.started.append((session_id, prompt_version))
@@ -5531,6 +5536,85 @@ def test_presence_and_resume_are_sent_but_never_recorded_or_replayed(
     assert replayed.index("[APPROVED PLAN]") < next(
         i for i, t in enumerate(replayed) if "where am I?" in t
     )
+
+
+@pytest.mark.parametrize("message", ["count to four", "start jstream and count to four"])
+def test_a_chat_is_read_again_exactly_as_its_last_request(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+    monkeypatch: pytest.MonkeyPatch,
+    message: str,
+) -> None:
+    """The keeper's re-read after an engine restart (`agent/chat_reread.py`) only helps if it is
+    byte for byte what /chat sent, tools and effort included: the next message then extends it.
+    /chat also has to stop a re-read in flight before its own setup."""
+    from jbrain.agent.chat_reread import ChatRereads
+    from jbrain.agent.continuation import InChatSteps
+
+    login(client, repo)
+    _jerv_session(sessions_store)
+    state = client.app.state  # type: ignore[attr-defined]
+    fake = FakeLlmClient(
+        turns=[
+            LlmTurn("", (ToolCall("c1", "nope", {}),), "tool_use", LlmUsage(5, 1), reasoning="hm"),
+            LlmTurn("1, 2, 3, 4", (), "end_turn", LlmUsage(5, 1), reasoning="easy"),
+            LlmTurn("5", (), "end_turn", LlmUsage(5, 1)),
+        ]
+    )
+    served = local_catalog.GUFO_QWEN4_ID
+    state.llm_router = LlmRouter(
+        {"local": fake}, {"agent.turn": ("local", served)}, pinned=frozenset({"agent.turn"})
+    )
+    runlog = FakeRunLog()
+    state.agent_runlog = runlog
+    stopped: list[bool] = []
+    monkeypatch.setattr(gufo_cache, "owner_waiting", lambda: stopped.append(True))
+    body = {"session_id": "sess-j", "message": message, "reasoning_effort": "high"}
+    client.post("/api/chat", json=body)
+    assert stopped
+    transcript.turns["sess-j"] = _stored(transcript.recorded[-1], 1)
+
+    class Rereads(ChatRereads):
+        async def _stamp(self, ctx, chat_id):  # type: ignore[no-untyped-def]
+            return runlog.stamps[-1]
+
+    class Steps(InChatSteps):
+        async def may_search_chats(self, owner_ctx, sid):  # type: ignore[no-untyped-def]
+            return False
+
+    async def owner_id() -> str:
+        return "owner-1"
+
+    none = cast(Any, None)
+    rereads = Rereads(
+        maker=none,
+        registry=state.agent_registry,
+        steps=Steps(
+            maker=none,
+            router=state.llm_router,
+            sessions=sessions_store,  # type: ignore[arg-type]
+            transcript=transcript,  # type: ignore[arg-type]
+            blobs=state.blob_store,
+        ),
+        owner_id=owner_id,
+    )
+    prompt = asyncio.run(rereads.prompt("sess-j", served))
+    assert prompt is not None
+    last = fake.stream_calls[-1]
+    assert (prompt.system, list(prompt.tools)) == (last["system"], list(last["tools"]))
+
+    def plain(messages: Sequence[Any]) -> list[Any]:
+        return [(type(m).__name__, json.dumps(asdict(m))) for m in messages]
+
+    assert plain(prompt.messages) == plain(last["messages"])
+    assert prompt.effort == last["reasoning_effort"] == "high"
+
+    client.post("/api/chat", json={**body, "message": "and one more"})
+    following = plain(fake.stream_calls[-1]["messages"])
+    assert following[: len(prompt.messages)] == plain(prompt.messages)
+    assert len(following) > len(prompt.messages)
 
 
 def test_a_long_plan_block_is_sent_but_not_recorded(

@@ -46,7 +46,7 @@ from typing import Any, Protocol
 import structlog
 
 from jbrain import box_events
-from jbrain.llm import drain, local_catalog
+from jbrain.llm import drain, gufo_cache, local_catalog
 from jbrain.llm import engine as engines
 
 log = structlog.get_logger()
@@ -874,6 +874,7 @@ class EngineSwitcher:
         await deps.store.set_llm_local_admission(deps.ctx, row)
         self._admission_closed = True
         drain.invalidate_cached()
+        gufo_cache.stop_reread()
         await self._sleep(self.timings.gate_wait_s)
         deadline = self._clock() + self.timings.drain_s
         while not self._cancel_requested:
