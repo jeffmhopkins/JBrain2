@@ -1744,7 +1744,8 @@ def served_cache_ram_gb(model: LocalModel, saved: Mapping[str, int] | None = Non
 
 
 # Beside its rows, a checkpoint copies ~60 MB of recurrent state whole (873 MB measured at 63,572
-# tokens of q8 K/V). Gufo keeps ~11% of the budget for its records.
+# tokens of q8 K/V). Gufo keeps ~11% of the budget for its records. Patch 0012 is what makes the
+# rest usable at q8: before it, a third of each page group was stranded and 10 GiB held ~500k.
 _CHECKPOINT_FIXED_BYTES = 60_000_000
 _CHECKPOINT_BUDGET_SHARE = 0.89
 

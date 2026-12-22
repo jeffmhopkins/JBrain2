@@ -15,6 +15,7 @@
 #   0009  a Qwen call's list or object argument streams as it is written, not whole at its close
 #   0010  cache_sacrificial: automated sessions give up their idle K/V before a person's chat
 #   0011  cache_ram: automated requests leave the RAM cache's checkpoints to a person's chats
+#   0012  q8 checkpoints fill their memory's pages; a full cache keeps a chat's deepest one
 #
 # Unlike apply-llama-patches.sh these are whole-file git patches, not anchors: they touch
 # C++ and HIP across a dozen files, and `git apply` refuses any hunk that no longer matches,
