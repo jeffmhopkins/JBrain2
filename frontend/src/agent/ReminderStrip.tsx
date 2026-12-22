@@ -66,19 +66,25 @@ const RING_MIN_DEG = 30;
 /** The notch each reminder cuts in the ring, in degrees: about 4 px on the 46 px bell. */
 const RING_GAP_DEG = 12;
 
-/** Where each reminder falls on the tucked ring, in degrees clockwise from 12 o'clock (now) to
- *  the last one, which closes the circle there (owner 2026-12-22: "like the timeline view when
- *  expanded … little gaps in the timer border"). Null below two reminders still to come: one
- *  reminder keeps the ring that fills toward it. */
-export function ringStops(items: readonly ChatReminder[], now: number): number[] | null {
+/** The tucked ring's layout, in degrees clockwise from 12 o'clock: a notch where each reminder
+ *  still to come goes off (the last closing the circle at 12), and how far time has got. The
+ *  ring runs from when they were set, so the amber creeps round and meets the next notch as it
+ *  goes off (owner 2026-12-22, mock `docs/mocks/timer-bars/ring-progress.html`: "the bright
+ *  color versus a gray color should indicate what the current progress is to that first
+ *  time"). Null once none is still to come. */
+export function ringStops(
+  items: readonly ChatReminder[],
+  now: number,
+): { stops: number[]; now: number } | null {
   // One already going off is the bell's to show (it rings), not an arc's.
   const ahead = items.filter((r) => Date.parse(r.fire_at) > now);
-  const span = timelineSpan(ahead, now);
-  if (!span || ahead.length < 2) return null;
+  if (ahead.length === 0) return null;
+  const end = Math.max(...ahead.map((r) => Date.parse(r.fire_at)));
+  const start = Math.min(now, ...ahead.map((r) => (r.created_at ? Date.parse(r.created_at) : now)));
+  const at = (ms: number) => ((ms - start) / (end - start)) * 360;
+  const real = ahead.map((r) => at(Date.parse(r.fire_at)));
+  const deg = [...real];
   const min = Math.min(RING_MIN_DEG, 360 / (ahead.length + 1));
-  const deg = ahead.map(
-    (r) => (Math.max(0, Date.parse(r.fire_at) - span.start) / (span.end - span.start)) * 360,
-  );
   // Forward, so the next one's arc and every bunched one stay visible; then back from 12
   // o'clock, so the last one still lands there.
   let prev = 0;
@@ -91,35 +97,48 @@ export function ringStops(items: readonly ChatReminder[], now: number): number[]
     after = n === deg.length - 1 ? 360 : Math.min(deg[n] ?? 0, after - min);
     deg[n] = after;
   }
-  return deg;
+  // Time sits between the start and the next notch, so it is scaled into that arc as pushed
+  // apart: the amber still meets the notch exactly when the reminder goes off.
+  const next = deg[0] ?? 360;
+  const realNext = real[0] ?? 360;
+  return { stops: deg, now: realNext > 0 ? (at(now) / realNext) * next : next };
 }
 
-/** The tucked bell's ring. With several reminders it is the timeline bent round: an arc from
- *  now to each, a notch where each goes off, the arc to the next one amber; with one it fills
- *  as that one nears. */
-function Ring({ frac, stops }: { frac: number; stops: number[] | null }): ReactNode {
+/** The tucked bell's ring: a notch per reminder still to come, amber up to where time has got
+ *  and gray beyond; full amber once every one has gone off. */
+function Ring({ layout }: { layout: { stops: number[]; now: number } | null }): ReactNode {
   const size = 46;
   const stroke = 3.5;
   const r = (size - stroke) / 2 - 1;
   const c = 2 * Math.PI * r;
   const mid = size / 2;
-  const arc = (from: number, to: number, next: boolean, key: number) => {
-    const a = from + RING_GAP_DEG / 2;
-    const len = Math.max(0, to - RING_GAP_DEG / 2 - a);
+  const arc = (from: number, to: number, cls: string, key: string) => (
+    <circle
+      key={key}
+      cx={mid}
+      cy={mid}
+      r={r}
+      className={cls}
+      strokeWidth={stroke}
+      fill="none"
+      strokeDasharray={`${((c * Math.max(0, to - from)) / 360).toFixed(1)} ${c.toFixed(1)}`}
+      transform={`rotate(${(from - 90).toFixed(1)} ${mid} ${mid})`}
+    />
+  );
+  if (!layout) {
     return (
-      <circle
-        key={key}
-        cx={mid}
-        cy={mid}
-        r={r}
-        className={next ? "rem-ring-fill" : "rem-ring-later"}
-        strokeWidth={stroke}
-        fill="none"
-        strokeDasharray={`${((c * len) / 360).toFixed(1)} ${c.toFixed(1)}`}
-        transform={`rotate(${(a - 90).toFixed(1)} ${mid} ${mid})`}
-      />
+      <svg
+        className="rem-ring"
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        aria-hidden="true"
+      >
+        {arc(0, 360, "rem-ring-fill", "all")}
+      </svg>
     );
-  };
+  }
+  const { stops, now } = layout;
   return (
     <svg
       className="rem-ring"
@@ -128,31 +147,15 @@ function Ring({ frac, stops }: { frac: number; stops: number[] | null }): ReactN
       viewBox={`0 0 ${size} ${size}`}
       aria-hidden="true"
     >
-      {stops ? (
-        stops.map((to, n) => arc(n === 0 ? 0 : (stops[n - 1] ?? 0), to, n === 0, n))
-      ) : (
-        <>
-          <circle
-            cx={mid}
-            cy={mid}
-            r={r}
-            className="rem-ring-track"
-            strokeWidth={stroke}
-            fill="none"
-          />
-          <circle
-            cx={mid}
-            cy={mid}
-            r={r}
-            className="rem-ring-fill"
-            strokeWidth={stroke}
-            fill="none"
-            strokeLinecap="round"
-            strokeDasharray={`${(c * frac).toFixed(1)} ${c.toFixed(1)}`}
-            transform={`rotate(-90 ${mid} ${mid})`}
-          />
-        </>
-      )}
+      {stops.map((to, n) => {
+        const lo = (n === 0 ? 0 : (stops[n - 1] ?? 0)) + RING_GAP_DEG / 2;
+        const hi = to - RING_GAP_DEG / 2;
+        const split = Math.min(hi, Math.max(lo, now));
+        return [
+          arc(lo, split, "rem-ring-fill", `f${n}`),
+          arc(split, hi, "rem-ring-later", `l${n}`),
+        ];
+      })}
     </svg>
   );
 }
@@ -196,14 +199,6 @@ export function repeatLine(r: ChatReminder): string | null {
           : `every ${h} h`
         : `every ${m} min`;
   return `${every} · ${r.repeat_index + 1} of ${r.repeat_count}`;
-}
-
-/** How far along a reminder is, 0 to 1, from when it was set to when it goes off. */
-export function progress(r: ChatReminder, now: number): number {
-  const end = Date.parse(r.fire_at);
-  const start = r.created_at ? Date.parse(r.created_at) : end;
-  if (end <= start) return now >= end ? 1 : 0;
-  return Math.min(1, Math.max(0, (now - start) / (end - start)));
 }
 
 /** The countdown cut down for a row's chip: *21m*, *1h 51m*, *3d*, and m:ss inside ten minutes. */
@@ -383,7 +378,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
         aria-label={`Show reminders: ${items.length} set, ${left}`}
         onClick={() => tuck(false)}
       >
-        <Ring frac={progress(soonest, now)} stops={ringStops(items, now)} />
+        <Ring layout={ringStops(items, now)} />
         <span className={`rem-bell${due(soonest) ? " ringing" : ""}`}>
           <ClockIcon size={18} />
         </span>

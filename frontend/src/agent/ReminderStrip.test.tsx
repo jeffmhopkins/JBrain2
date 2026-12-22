@@ -4,7 +4,6 @@ import { ApiError, type ChatReminder, api } from "../api/client";
 import {
   ReminderStrip,
   countdown,
-  progress,
   readTucked,
   repeatLine,
   ringStops,
@@ -47,12 +46,6 @@ describe("the reminder strip", () => {
     expect(countdown(at(2 * 3600 + 5 * 60), NOW)).toBe("2 h 5 min");
     expect(countdown(at(3 * 86400), NOW)).toBe("3 days");
     expect(countdown(at(30 * 3600), NOW)).toBe("1 day");
-  });
-
-  it("measures how far along a reminder is from when it was set", () => {
-    expect(progress(oven, NOW)).toBeCloseTo(35 / 120);
-    expect(progress(oven, NOW + 200_000)).toBe(1);
-    expect(progress({ ...oven, created_at: null }, NOW)).toBe(0);
   });
 
   it("says how a repeating reminder repeats, and nothing for a one-off", () => {
@@ -191,50 +184,49 @@ describe("the reminder strip", () => {
     expect(timelineSpan([], NOW)).toBeNull();
   });
 
-  it("bends the timeline round the tucked ring, a notch per reminder", () => {
-    const later = (id: string, min: number) => ({ ...laundry, id, fire_at: at(min * 60) });
-    // Jeff's chat: one in 29 min, three bunched 13 to 16 hours out.
-    const stops = ringStops(
-      [
-        later("a", 29),
-        later("b", 13 * 60 + 14),
-        later("c", 15 * 60 + 14),
-        later("d", 16 * 60 + 14),
-      ],
-      NOW,
-    );
-    expect(stops).toHaveLength(4);
-    const [a = 0, b = 0, c = 0, d = 0] = stops ?? [];
+  it("lays the tucked ring out from when the reminders were set, a notch per reminder", () => {
+    const later = (id: string, min: number) => ({
+      ...laundry,
+      id,
+      fire_at: at(min * 60),
+      created_at: at(-6 * 3600),
+    });
+    // Jeff's chat: one in 29 min, three bunched 13 to 16 hours out, all set 6 h ago.
+    const four = [
+      later("a", 29),
+      later("b", 13 * 60 + 14),
+      later("c", 15 * 60 + 14),
+      later("d", 16 * 60 + 14),
+    ];
+    const ring = ringStops(four, NOW);
+    const [a = 0, b = 0, c = 0, d = 0] = ring?.stops ?? [];
     // The last closes the circle at 12 o'clock, and every arc is wide enough to see.
     expect(d).toBe(360);
     expect(a).toBeGreaterThanOrEqual(30);
     expect(b - a).toBeGreaterThanOrEqual(30);
     expect(c - b).toBeGreaterThanOrEqual(30);
     expect(d - c).toBeGreaterThanOrEqual(30);
-    // Spacing stays true where it can: the far three sit in the ring's last quarter.
-    expect(b).toBeGreaterThan(270);
-    // One reminder keeps the ring that fills toward it.
-    expect(ringStops([oven], NOW)).toBeNull();
+    // Time has come 6 h of the 6 h 29 min to the first: the amber is that far to its notch.
+    expect((ring?.now ?? 0) / a).toBeCloseTo(360 / 389, 2);
+    // Just set, no amber; at the first one's time, the amber meets its notch.
+    expect(ringStops(four, NOW - 6 * 3600_000)?.now).toBe(0);
+    expect(ringStops(four, NOW + 29 * 60_000 - 1)?.now).toBeCloseTo(a, 1);
     // Two due together still get an arc each.
-    expect(ringStops([later("a", 10), later("b", 60), later("c", 60)], NOW)).toEqual([
+    expect(ringStops([later("a", 10), later("b", 60), later("c", 60)], NOW)?.stops).toEqual([
       expect.any(Number),
       330,
       360,
     ]);
-    // One already going off leaves a single reminder still to come: the filling ring.
-    expect(ringStops([{ ...oven, fire_at: at(-5) }, laundry], NOW)).toBeNull();
-  });
-
-  it("a lone tucked reminder's ring fills as it nears", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW });
-    localStorage.clear();
-    vi.spyOn(api, "listReminders").mockResolvedValue([oven]);
-    render(<ReminderStrip sessionId="s1" refreshKey="0" />);
-    const bell = await screen.findByRole("button", { name: /^Show reminders: 1 set/ });
-    // 35 s of its 120 s.
-    const fill = bell.querySelector(".rem-ring-fill");
-    const [on, all] = (fill?.getAttribute("stroke-dasharray") ?? "").split(" ").map(Number);
-    expect((on ?? 0) / (all ?? 1)).toBeCloseTo(35 / 120, 2);
+    // Once the first has gone off its notch goes, and the amber keeps on toward the next.
+    const after = ringStops(four.slice(1), NOW + 60 * 60_000);
+    expect(after?.stops).toHaveLength(3);
+    expect(after?.now ?? 0).toBeGreaterThan(0);
+    // A lone reminder is one notch at 12 o'clock with the amber filling toward it (35 s of 120).
+    const lone = ringStops([oven], NOW);
+    expect(lone?.stops).toEqual([360]);
+    expect((lone?.now ?? 0) / 360).toBeCloseTo(35 / 120, 2);
+    // Nothing still to come: no layout, the ring is full.
+    expect(ringStops([{ ...oven, fire_at: at(-5) }], NOW)).toBeNull();
   });
 
   it("draws one shared timeline on the head and a time-left chip per row", async () => {
@@ -311,11 +303,9 @@ describe("the reminder strip", () => {
       const bell = screen.getByRole("button", { name: /^Show reminders: 2 set, next in 1:2\d$/ });
       expect(screen.queryByRole("region")).not.toBeInTheDocument();
       expect(bell.textContent).toContain("2");
-      // Two reminders: the ring is cut into an amber arc to the oven and a quieter one to the
-      // laundry, with a notch at each.
-      expect(bell.querySelectorAll(".rem-ring-fill")).toHaveLength(1);
-      expect(bell.querySelectorAll(".rem-ring-later")).toHaveLength(1);
-      expect(bell.querySelector(".rem-ring-track")).toBeNull();
+      // Two reminders, two arcs, each split into time gone by (amber) and still to come (gray).
+      expect(bell.querySelectorAll(".rem-ring-fill")).toHaveLength(2);
+      expect(bell.querySelectorAll(".rem-ring-later")).toHaveLength(2);
       expect(readTucked("s1")).toBe(true);
       // A chat the owner never expanded starts tucked.
       expect(readTucked("s2")).toBe(true);

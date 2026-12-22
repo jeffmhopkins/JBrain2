@@ -10854,16 +10854,13 @@ button.small {
   width: 100%;
   height: 100%;
 }
-.fb-shell .rem-ring-track {
-  stroke: var(--border);
-}
 .fb-shell .rem-ring-fill {
   stroke: var(--warn);
   transition: stroke-dasharray 1s linear;
 }
-/* The ring's arcs past the next reminder: still amber, but quieter than the one counting down. */
+/* The ring's time still to come, gray against the amber of time gone by. */
 .fb-shell .rem-ring-later {
-  stroke: color-mix(in srgb, var(--warn) 30%, var(--border));
+  stroke: color-mix(in srgb, var(--text-3) 40%, var(--border));
 }
 .fb-shell .rem-tuck .rem-bell {
   color: var(--warn-text);
