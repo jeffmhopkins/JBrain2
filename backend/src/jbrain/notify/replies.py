@@ -49,7 +49,25 @@ _NOT_OWNER_ORIGINS: Final = frozenset({TASK_ORIGIN, "tool_review", "debug", "pan
 # How a turn ends when it didn't fail, as `app.runs.stop_reason` records it; anything else
 # (error, budget, context_overflow, stranded, …) is a failure. `stopped` is the owner's own
 # Stop and `deferred` a normal hand-off, so neither is news.
-_FINISHED: Final = frozenset({None, "", "end_turn", "done", "stopped", "deferred", "tool_use"})
+# A turn that halts to ask the owner or wait for an approval isn't a failure either.
+_FINISHED: Final = frozenset(
+    {
+        None,
+        "",
+        "end_turn",
+        "done",
+        "stopped",
+        "deferred",
+        "tool_use",
+        "awaiting_owner",
+        "awaiting_approval",
+        "resumed",
+        "cancelled",
+        "canceled",
+    }
+)
+# A turn that ends waiting on the owner (a question, an approval) goes to Needs you.
+_WAITING: Final = frozenset({"awaiting_owner", "awaiting_approval"})
 # Placeholder answers that only say a card was placed; the card is not news by itself.
 _PLACEHOLDERS: Final = frozenset({EDIT_PLACED})
 
@@ -140,17 +158,20 @@ def reply_notification(
         return None
     title = end.title or _UNNAMED
     failed = end.stop_reason not in _FINISHED
+    waiting = end.stop_reason in _WAITING
     body = _opening(end.answer)
     if failed and not body:
         body = f"jerv stopped: {end.stop_reason}"
+    if waiting and not body:
+        body = "jerv is waiting for you"
     if not body:
         return None
     return Notification(
-        kind=NOTIFY_KIND,
+        kind="needs_you" if waiting else NOTIFY_KIND,
         title=title,
         body=body,
         ref=session_id,
-        channel="replies",
+        channel="needs_you" if waiting else "replies",
         open=f"chat:{session_id}",
         collapse=f"reply:{session_id}",
         private=not SENSITIVE_SCOPES.isdisjoint(end.scopes),

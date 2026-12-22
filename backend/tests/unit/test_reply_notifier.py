@@ -90,7 +90,10 @@ def test_other_real_failures_say_so(reason: str) -> None:
     assert note is not None and note.body == f"jerv stopped: {reason}"
 
 
-@pytest.mark.parametrize("reason", ["stopped", "deferred", "done", None])
+@pytest.mark.parametrize(
+    "reason",
+    ["stopped", "deferred", "done", None, "resumed"],
+)
 def test_an_empty_turn_that_did_not_fail_stays_quiet(reason: str | None) -> None:
     assert reply_notification(SID, replace(END, answer="", stop_reason=reason), now=NOW) is None
 
@@ -144,3 +147,11 @@ async def test_a_failed_read_loses_one_ping_not_the_loop(monkeypatch: pytest.Mon
         SessionContext(principal_id="p", principal_kind="owner"), RunEvent("p", SID, "r", "ended")
     )
     assert q.empty()
+
+
+@pytest.mark.parametrize("reason", ["awaiting_owner", "awaiting_approval"])
+def test_a_turn_waiting_on_you_goes_to_needs_you(reason: str) -> None:
+    note = reply_notification(SID, replace(END, stop_reason=reason), now=NOW)
+    assert note is not None and (note.kind, note.channel) == ("needs_you", "needs_you")
+    blank = reply_notification(SID, replace(END, answer="", stop_reason=reason), now=NOW)
+    assert blank is not None and blank.body == "jerv is waiting for you"

@@ -27,7 +27,9 @@ notifications proposal".
 - **N2 (channels and replies) ✅** Each event carries `channel`, `open` (`<screen>[:<id>]`, what a
   tap hands the PWA), `collapse` and `private` (`notify/channels.py` fills them from the kind when a
   publisher doesn't). `notify/replies.py` listens for turn ends on the run bus and pings for a
-  chat with an owner message in it, skipping desk panel chats and reminder turns; a chat that
+  chat with an owner message in it, skipping desk panel, task, tool-review and debug chats and
+  reminder turns; a turn that ends waiting on the owner (a question, an approval) goes to Needs
+  you instead; a chat that
   reads a firewalled domain is `private`. The outbox decides that for every event whose tap opens
   a chat (the chat or a parent reads a firewalled domain, names a subject, or has turns that read
   one, mail included; an unreadable chat counts). A private event's body is never stored: the
@@ -54,7 +56,7 @@ notifications proposal".
 | Channel | Raised by | Shows |
 | --- | --- | --- |
 | `alarms` | The phone itself (N5) | Full screen, loops until stopped or 10 min, through Do Not Disturb |
-| `needs_you` | jmolt alerts; jerv waiting on the owner (N4) | Heads-up, stays |
+| `needs_you` | jmolt alerts; a turn waiting on the owner (N2); refused radio commands | Heads-up, stays |
 | `camera` | `camera_motion` | Heads-up, the snapshot |
 | `replies` | `reply` (N2) | Heads-up, grouped per chat, inline reply |
 | `reminders` | `reminder` | Heads-up, one chime |
