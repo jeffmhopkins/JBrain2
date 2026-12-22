@@ -120,7 +120,7 @@ const USAGE = {
 // A stateful stub: GET serves the fixture, PUT applies each task patch the way
 // the backend does (a reasoning-capable provider keeps reasoning, others null it)
 // and echoes it back.
-function stubLlmFetch(seed?: LlmSettings) {
+function stubLlmFetch(seed?: LlmSettings, image?: ImageSettings) {
   const state = seed ?? initialSettings();
   const puts: { tasks: Record<string, { provider: string; reasoning_effort?: string }> }[] = [];
   const jcodePuts: string[] = [];
@@ -187,7 +187,7 @@ function stubLlmFetch(seed?: LlmSettings) {
     // these LLM-focused tests don't error on a path they don't care about.
     if (path === "/api/settings/image") {
       return new Response(
-        JSON.stringify({ enabled: false, reachable: false, models: [], memory: null }),
+        JSON.stringify(image ?? { enabled: false, reachable: false, models: [], memory: null }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }
@@ -421,6 +421,47 @@ describe("LLMSettingsScreen", () => {
     // Cache comes OUT of system, it is not added on top: 76 - 64 - 30 clamps to 0, so the
     // system key disappears rather than the bar over-filling past `used`.
     expect(screen.queryByText(/system \d+ GB/)).not.toBeInTheDocument();
+    // And the model's 64 GB estimate is cut to the 46 GB `used` really leaves it.
+    const labels = [...document.querySelectorAll(".llm-mem-label")].map((e) => e.textContent);
+    expect(labels).toContain("GPT-OSS 46G");
+  });
+
+  it("never draws more than the box holds: segments add up to measured used", async () => {
+    // The owner's screenshot, 2026-12-22: 75 GB used, 8 GB cache, and the GPU holding 49 GB
+    // in all. The bar drew Qwen4 at its 63 GB catalog estimate and FLUX.2 at 49 GB — ComfyUI's
+    // device-wide reading, which is mostly Qwen4 itself — 120 GB of segments against 75 used.
+    const s = initialSettings();
+    s.local_hosting_enabled = true;
+    s.host_memory = { total_gb: 121, used_gb: 75, cache_gb: 8, gpu_used_gb: 49 };
+    s.local_models = [
+      lm({
+        id: "qwen4-35b-a3b-q8e-gufo",
+        label: "Qwen4 35B-A3B Q8 engram",
+        enabled: true,
+        loaded: true,
+        size_gb: 40,
+        disk_gb: 40,
+        resident_weights_gb: 40,
+        kv_gb: 23,
+      }),
+    ];
+    stubLlmFetch(s, {
+      enabled: true,
+      reachable: true,
+      models: [],
+      // Device-wide: 121 - 72 = 49 GB, the same GPU total the box measured. Its own pool: 6 GB.
+      memory: { total_gb: 121, free_gb: 72, process_gb: 6 },
+    });
+    render(<LLMSettingsScreen />);
+    expect(await screen.findByText("75 GB used")).toBeInTheDocument();
+    const labels = [...document.querySelectorAll(".llm-mem-label")].map((e) => e.textContent);
+    // Qwen4 gets what the GPU holds less ComfyUI's own pool (49 - 6), not its 63 GB estimate.
+    expect(labels).toContain("Qwen4 43G");
+    expect(labels).toContain("Image 6G");
+    // The rest of used is system: 75 - 8 - 43 - 6 = 18.
+    expect(screen.getByText(/system 18 GB/)).toBeInTheDocument();
+    // The model row agrees with the bar.
+    expect(screen.queryByText(/63 GB resident/)).not.toBeInTheDocument();
   });
 
   it("keeps the old undifferentiated system segment when cache is unavailable", async () => {
@@ -1207,7 +1248,8 @@ describe("LLMSettingsScreen", () => {
           note: "",
         },
       ],
-      memory: { total_gb: 128, free_gb: 96 }, // 32 GB resident → a bar segment
+      // 32 GB in ComfyUI's own pool → a bar segment. `total - free` is device-wide and larger.
+      memory: { total_gb: 128, free_gb: 60, process_gb: 32 },
     };
     const calls: string[] = [];
     const resp = (o: unknown, status = 200) =>
@@ -1222,7 +1264,7 @@ describe("LLMSettingsScreen", () => {
         if (path === "/api/settings/image" && method === "GET") return resp(img);
         if (path === "/api/settings/image/free" && method === "POST") {
           calls.push("free");
-          img.memory = { total_gb: 128, free_gb: 128 };
+          img.memory = { total_gb: 128, free_gb: 128, process_gb: 0 };
           return resp(img);
         }
         if (path === "/api/settings/image/service/stop" && method === "POST") {
@@ -1238,7 +1280,7 @@ describe("LLMSettingsScreen", () => {
     );
     render(<LLMSettingsScreen />);
 
-    // The always-visible shared meter carries an image segment (128 - 96 = 32 GB),
+    // The always-visible shared meter carries an image segment (ComfyUI's own 32 GB pool),
     // and the Image section's meta reads "running" — before opening the section.
     const imgToggle = await screen.findByRole("button", { name: /Image models/i });
     expect(imgToggle).toHaveTextContent("running");

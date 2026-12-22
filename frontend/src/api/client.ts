@@ -2543,8 +2543,15 @@ export interface LlmSettings {
   /** Live unified-memory gauge for the drawer meter; null when hosting is off / off-Linux. */
   /** `cache_gb` is page cache, which `used_gb` INCLUDES — broken out so the meter can name it
    *  rather than folding it into the system segment (with `--no-mmap` it is mostly a second
-   *  copy of model weights). Null when /proc/meminfo can't be read. */
-  host_memory: { total_gb: number; used_gb: number; cache_gb?: number | null } | null;
+   *  copy of model weights). Null when /proc/meminfo can't be read. `gpu_used_gb` is what the
+   *  iGPU holds (GTT + VRAM, device-wide, measured), also INSIDE `used_gb`; null when the
+   *  supervisor can't be read. */
+  host_memory: {
+    total_gb: number;
+    used_gb: number;
+    cache_gb?: number | null;
+    gpu_used_gb?: number | null;
+  } | null;
   /** Why llama-swap is serving flags that no longer match the saved settings, or null when it
    *  is up to date. The re-stamp happens once, right before a load, and is best-effort — so
    *  without surfacing this a failed write leaves a model quietly running at a window the
@@ -2679,7 +2686,10 @@ export interface ImageSettings {
   reachable: boolean;
   models: ImageModelInfo[];
   /** Real VRAM total/free from ComfyUI; null when unreachable or unreported. */
-  memory: { total_gb: number; free_gb: number } | null;
+  /** `total_gb - free_gb` is DEVICE-WIDE (ComfyUI asks the driver, which counts the LLM
+   *  engine's models too); `process_gb` is ComfyUI's own reserved pool, the only figure that is
+   *  the image service's share. */
+  memory: { total_gb: number; free_gb: number; process_gb?: number | null } | null;
 }
 
 /** One attendee on an appointment — name plus optional iCalendar params. */

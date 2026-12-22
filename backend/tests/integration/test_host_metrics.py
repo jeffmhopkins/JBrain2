@@ -361,3 +361,29 @@ async def test_an_hour_from_days_ago_reads_a_tier_that_still_holds_it(
         maker, OWNER, since=now - timedelta(days=5), until=now - timedelta(days=5, hours=-1)
     )
     assert found["resolution"] == "minute"
+
+
+async def test_history_counts_page_cache_as_used_like_every_other_meter(
+    maker: async_sessionmaker,
+) -> None:
+    """The graph's "used" is the residency floor's (`host_metrics.read_memory_gb`): total minus
+    MemFree minus reclaimable slab. It read `MemAvailable` once, which on this box calls the page
+    cache free, so the history sat ~the cache below the LLM settings meter at the same instant.
+    Raw and both rollup tiers agree."""
+    now = datetime.now(tz=UTC)
+    old = (now - timedelta(days=4)).replace(second=0, microsecond=0)
+    for at in (now - timedelta(minutes=1), old):
+        await ops_metrics.store_sample(
+            maker, OWNER, {**_sample(), **_LIVELOCK}, rates=_RATES, captured_at=at
+        )
+    await ops_metrics.rollup(maker, OWNER, window=timedelta(days=10), now=now)
+    # 128 - (8 free + 1 reclaimable slab) = 119 GiB, where MemAvailable would say 64.
+    want = 119 << 30
+    raw = await ops_metrics.history(
+        maker, OWNER, since=now - timedelta(hours=1), until=now + timedelta(minutes=1)
+    )
+    assert raw["resolution"] == "raw"
+    assert raw["points"][-1]["mem_used_bytes"] == want
+    minute = await ops_metrics.history(maker, OWNER, since=now - timedelta(days=5), until=now)
+    assert minute["resolution"] == "minute"
+    assert any(p["mem_used_bytes"] == want for p in minute["points"])

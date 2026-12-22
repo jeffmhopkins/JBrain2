@@ -1840,3 +1840,41 @@ def test_a_vision_task_with_no_pick_follows_a_chat_model_that_sees() -> None:
     assert tasks["wiki.rewrite"]["provider"] == "qwen3.8-flash-next-gufo"
     assert tasks["vision.ocr"]["provider"] == "qwen3.8-flash-next-gufo"
     assert tasks["vision.ocr"]["effective_spec"] == "local:qwen3.8-flash-next-gufo"
+
+
+class _GpuGateway:
+    """Just the probe seam `_host_memory` reads off the real gateway."""
+
+    def __init__(self, sample: gpu_guard.GpuMem | None, *, boom: bool = False) -> None:
+        self._sample, self._boom = sample, boom
+        self.gpu_probe = self
+
+    async def sample(self) -> gpu_guard.GpuMem | None:
+        if self._boom:
+            raise RuntimeError("supervisor down")
+        return self._sample
+
+
+async def test_host_memory_carries_what_the_gpu_holds(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The meter caps resident models' catalog estimates at this, so it must be the device-wide
+    # measurement (GTT + VRAM), the same pool the load guard budgets against.
+    monkeypatch.setattr(llm_settings, "read_memory_gb", lambda: (121.0, 75.0))
+    monkeypatch.setattr(llm_settings, "read_page_cache_gb", lambda: 8.0)
+    gw = _GpuGateway(
+        gpu_guard.GpuMem(
+            gtt_used_gb=47.25, gtt_total_gb=120.0, vram_used_gb=1.75, vram_total_gb=4.0
+        )
+    )
+    mem = await llm_settings._host_memory(_local_settings(), gw)  # type: ignore[arg-type]
+    assert mem is not None
+    assert (mem.total_gb, mem.used_gb, mem.cache_gb, mem.gpu_used_gb) == (121.0, 75.0, 8.0, 49.0)
+
+
+async def test_host_memory_still_reports_when_the_gpu_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(llm_settings, "read_memory_gb", lambda: (121.0, 75.0))
+    monkeypatch.setattr(llm_settings, "read_page_cache_gb", lambda: 8.0)
+    for gw in (_GpuGateway(None), _GpuGateway(None, boom=True), object()):
+        mem = await llm_settings._host_memory(_local_settings(), gw)  # type: ignore[arg-type]
+        assert mem is not None and mem.used_gb == 75.0 and mem.gpu_used_gb is None
