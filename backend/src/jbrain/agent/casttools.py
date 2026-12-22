@@ -430,8 +430,11 @@ async def _play(
     sound: bytes | None,
     film: bytes | None,
     replace: bool = False,
+    hold_s: int | None = None,
 ) -> CastView:
-    made = await (K.video(film) if film is not None else K.still_with_sound(frame, sound or b""))
+    made = await (
+        K.video(film) if film is not None else K.still_with_sound(frame, sound or b"", hold_s)
+    )
     if len(made.data) > MEDIA_MAX_BYTES:
         raise K.ClipError(f"it comes to {len(made.data) // 2**20} MB, over the TVs' 512 MB")
     return await casts.play(
@@ -689,6 +692,9 @@ def build_cast_handlers(
         seconds = _seconds(arguments.get("seconds"))
         if isinstance(seconds, str):
             return seconds
+        # A picture under speech or a track stays up for `seconds` when it is given, not just
+        # while the sound runs; a video plays as it is.
+        hold = seconds if arguments.get("seconds") is not None and film is None else None
         if say:
             if speak is None:
                 return "Not cast: the box can't speak right now. Cast it without `say`."
@@ -714,6 +720,7 @@ def build_cast_handlers(
             runs = await K.duration(film if film is not None else sound or b"")
             if runs is None:
                 return "Not cast: that sound or video can't be read."
+            runs = max(runs, hold or 0)
         try:
             row = await persist_chat_image(
                 maker,
@@ -733,7 +740,7 @@ def build_cast_handlers(
                 if runs is None:
                     view = await _send(casts, tv_id, title, body, frame, seconds, top, replace)
                 else:
-                    view = await _play(casts, tv_id, title, frame, sound, film, replace)
+                    view = await _play(casts, tv_id, title, frame, sound, film, replace, hold)
             except K.ClipError as exc:
                 return _clip_words(exc)
             except CastRefused as exc:
@@ -779,6 +786,7 @@ def build_cast_handlers(
                 "video": artifact if film is not None else "",
                 "say": say,
                 "runs_s": round(runs) if runs is not None else None,
+                "hold_s": hold if runs is not None else None,
                 # In place of what the box has up there; the sidecar checks it is still ours.
                 "replace": replace,
             },
@@ -825,8 +833,18 @@ def cast_executor(
             await _enact_youtube(tv_id, title, frame, video_id, p.get("seconds"), replace)
             return
         if sound_ref or video_ref or say:
+            hold = _seconds(p.get("hold_s")) if p.get("hold_s") is not None else None
             await _enact_clip(
-                ctx, proposal, tv_id, title, frame, sound_ref, video_ref, say, replace
+                ctx,
+                proposal,
+                tv_id,
+                title,
+                frame,
+                sound_ref,
+                video_ref,
+                say,
+                replace,
+                hold if isinstance(hold, int) and not video_ref else None,
             )
             return
         try:
@@ -883,6 +901,7 @@ def cast_executor(
         video_ref: str,
         say: str,
         replace: bool,
+        hold: int | None,
     ) -> None:
         sound: bytes | None = None
         film: bytes | None = None
@@ -913,7 +932,7 @@ def cast_executor(
                 raise LeafRefused(f"{ref} is not the {kind} the card named")
             film, sound = (data, None) if video_ref else (None, data)
         try:
-            view = await _play(casts, tv_id, title, frame, sound, film, replace)
+            view = await _play(casts, tv_id, title, frame, sound, film, replace, hold)
         except K.ClipError as exc:
             raise LeafRefused(f"the clip couldn't be made ({exc})") from None
         except CastRefused as exc:

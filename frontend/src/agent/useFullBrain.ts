@@ -41,7 +41,10 @@ const LATE_TITLE_MS = 6000;
 
 export type Panel = "none" | "sessions" | "artifacts";
 
-/** A per-conversation agent-model pick (the omnibox long-press sheet): the local
+/** The tabs of a chat's left-swipe panel (`ChatPanel`), which the "artifacts" panel shows. */
+export type ChatPanelTab = "artifacts" | "settings" | "subagents";
+
+/** A per-conversation agent-model pick (the chat panel's Settings tab): the local
  * catalog `id` the turn runs on plus its `label` for the composer indicator. The
  * reasoning level is a SEPARATE per-conversation override (`effortOverride`), not a
  * field here — so it can be set on the default route (Automatic) with no model change,
@@ -511,6 +514,13 @@ export interface FullBrain {
   reloadSessions: () => void;
   panel: Panel;
   setPanel: (p: Panel) => void;
+  /** The chat panel's open tab. Artifacts for any chat it was not set on, so opening another
+   * chat's panel starts on its shelf. */
+  chatTab: ChatPanelTab;
+  setChatTab: (tab: ChatPanelTab) => void;
+  /** Open the chat panel on its Settings tab, where the model and reasoning picks live (the
+   * omnibox's long-press on a conversation tab). */
+  openChatSettings: () => void;
   openProposal: string | null;
   setOpenProposal: (id: string | null) => void;
   messages: TranscriptMessage[];
@@ -576,8 +586,8 @@ export interface FullBrain {
   refusal: string | null;
   /** The composer took it. */
   consumeRestoredText: () => void;
-  /** The active conversation's per-conversation agent-model pick (the omnibox
-   * long-press sheet), or null when the turn runs on the resolved default. Turn-local:
+  /** The active conversation's per-conversation agent-model pick (its panel's
+   * Settings tab), or null when the turn runs on the resolved default. Turn-local:
    * kept per session in memory, rides every send of that chat, and clears on reload. */
   modelOverride: ModelPick | null;
   /** Set (or clear, with null) the active chat's agent-model pick. A no-op when no
@@ -679,6 +689,11 @@ export function useFullBrain(
   // open the latest chat, so the requested session isn't clobbered before it loads.
   const pendingOpenRef = useRef<string | null>(null);
   const [panel, setPanel] = useState<Panel>("none");
+  // Held with the chat it was set on, so the tab never carries over to another chat's panel.
+  const [chatTabOf, setChatTabOf] = useState<{ id: string | null; tab: ChatPanelTab }>({
+    id: null,
+    tab: "artifacts",
+  });
   const [openProposal, setOpenProposal] = useState<string | null>(null);
   // Live transcript keyed by session id, so an in-flight turn streams into ITS
   // session's buffer even while another chat is on screen — switching away and back
@@ -721,7 +736,7 @@ export function useFullBrain(
   // vision is confirmed and never flashes a broken state on first paint.
   const [supportsVision, setSupportsVision] = useState(false);
   const [canAnalyzeImages, setCanAnalyzeImages] = useState(false);
-  // Per-conversation agent-model picks (the omnibox long-press sheet), keyed by
+  // Per-conversation agent-model picks (the chat panel's Settings tab), keyed by
   // session id: the chosen local model rides every send of that chat and is dropped
   // for the rest. In-memory only — "this conversation only" for this app session; a
   // reload reverts to the resolved default.
@@ -2056,6 +2071,15 @@ export function useFullBrain(
   const headline = chatHeadline(usage, slots.interactive, restored, grown) ?? freshSeed;
   const displayUsage: ContextUsage | null = headline ? { ...headline, slots } : null;
 
+  const chatTab = chatTabOf.id === activeId ? chatTabOf.tab : "artifacts";
+  const setChatTab = useCallback((tab: ChatPanelTab) => {
+    setChatTabOf({ id: activeRef.current?.id ?? null, tab });
+  }, []);
+  const openChatSettings = useCallback(() => {
+    setChatTab("settings");
+    setPanel("artifacts");
+  }, [setChatTab]);
+
   // The active chat's model pick (or null for the default route); scoped to the open
   // session so switching chats shows each one's own pick.
   const modelOverride = activeId !== null ? (modelOverrides[activeId] ?? null) : null;
@@ -2117,6 +2141,9 @@ export function useFullBrain(
     reloadSessions,
     panel,
     setPanel,
+    chatTab,
+    setChatTab,
+    openChatSettings,
     openProposal,
     setOpenProposal,
     messages,

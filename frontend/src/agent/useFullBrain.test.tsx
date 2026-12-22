@@ -131,6 +131,20 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     expect(result.current.messages.at(-1)?.text).toContain("here's your cat");
   });
 
+  it("opens the chat panel on Settings, and another chat's panel back on Artifacts", async () => {
+    const { result } = renderHook(() => useFullBrain("fullbrain", deps()));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    expect(result.current.chatTab).toBe("artifacts");
+
+    act(() => result.current.openChatSettings());
+    expect(result.current.panel).toBe("artifacts");
+    expect(result.current.chatTab).toBe("settings");
+
+    act(() => result.current.open(session({ id: "B", title: "B" })));
+    await waitFor(() => expect(result.current.active?.id).toBe("B"));
+    expect(result.current.chatTab).toBe("artifacts");
+  });
+
   it("exposes activeTurns — rendering while an image tool runs, cleared when idle", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => {

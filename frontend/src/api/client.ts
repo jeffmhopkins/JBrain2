@@ -2297,7 +2297,7 @@ export interface LocalModelInfo {
   loaded: boolean;
   supports_vision: boolean;
   supports_tools: boolean;
-  /** Honors a reasoning level — the agent-model sheet shows its per-conversation
+  /** Honors a reasoning level — the chat panel's Settings shows its per-conversation
    * effort control only for these (mirrors the provider-level flag). */
   supports_reasoning: boolean;
   tiers: string[];

@@ -101,6 +101,18 @@ def test_a_still_is_held_for_as_long_as_its_sound() -> None:
     assert asyncio.run(K.duration(made.data)) == pytest.approx(2.0, abs=0.3)
 
 
+def test_a_still_is_held_past_its_sound_for_the_hold_given() -> None:
+    made = asyncio.run(K.still_with_sound(_png(), _wav(1.0), hold_s=3))
+    _check(made.data)
+    assert made.seconds == pytest.approx(3.0)
+    assert asyncio.run(K.duration(made.data)) == pytest.approx(3.0, abs=0.3)
+
+
+def test_a_hold_shorter_than_the_sound_never_cuts_it() -> None:
+    made = asyncio.run(K.still_with_sound(_png(), _wav(2.0), hold_s=1))
+    assert made.seconds == pytest.approx(2.0, abs=0.1)
+
+
 def test_a_silent_video_gets_a_silent_track() -> None:
     made = asyncio.run(K.video(_silent_video(2)))
     _check(made.data)
