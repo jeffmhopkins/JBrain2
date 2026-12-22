@@ -228,6 +228,12 @@ class ModelNotInstalledError(Exception):
     """The model's weight files are not on this box. The message says how to get them."""
 
 
+class RenderBusyError(Exception):
+    """Another render held the lock past what this one was willing to wait (`lock_wait_s`): a
+    caller with a deadline of its own (a creature's dream picture) answers "not now" rather
+    than queueing behind a song."""
+
+
 class NoRoomError(Exception):
     """The render would not fit beside what is resident, or memory fell to the floor mid-render
     and the watchdog stopped it. The message carries the numbers, because "not enough memory"
@@ -578,22 +584,28 @@ class ImageRenderService:
         seed: object = None,
         model: str | None = None,
         on_progress: OnProgress | None = None,
+        steps: int | None = None,
+        lock_wait_s: float | None = None,
     ) -> tuple[bytes, GenSpec, RenderStats]:
         """The render without the store: the debug probe measures through this, so what it
         measures is exactly what the owner's renders do. `model` is a generate catalog id;
-        blank is the standard 4B."""
+        blank is the standard 4B. `steps` overrides the catalog's (a warm-up's single step);
+        `lock_wait_s` bounds the wait for another render's lock (RenderBusyError past it, at
+        once for 0), for a caller that would rather answer "not now" than queue."""
         entry = self.image_model("generate", model)
         width, height = self._resolve_dims(aspect, resolution)
+        if steps is not None and not 1 <= steps <= entry.steps:
+            raise RenderValidationError(f"steps must be between 1 and {entry.steps}.")
         spec = GenSpec(
             prompt=prompt,
             width=width,
             height=height,
-            steps=entry.steps,
+            steps=entry.steps if steps is None else steps,
             seed=_resolve_seed(seed),
             model=entry.id,
         )
         detail = f"{width}×{height}, {spec.steps} steps"
-        async with self._budgeted(entry, detail) as stats:
+        async with self._budgeted(entry, detail, lock_wait_s=lock_wait_s) as stats:
             png = await self._imagegen.generate(spec, on_progress)
         return png, spec, stats
 
@@ -1066,12 +1078,17 @@ class ImageRenderService:
 
     @contextlib.asynccontextmanager
     async def _budgeted(
-        self, model: ImageModel, detail: str, *, extra_gb: float = 0.0
+        self,
+        model: ImageModel,
+        detail: str,
+        *,
+        extra_gb: float = 0.0,
+        lock_wait_s: float | None = None,
     ) -> AsyncIterator[RenderStats]:
         """Admit one render against free memory, watch it, and schedule the unload after.
         `extra_gb` is what this render needs beyond the model's own `coload_gb`: a track's
         length cost (`length_gb`)."""
-        async with self._lock:
+        async with self._locked(lock_wait_s):
             self._cancel_idle()
             released = False
             if self._warm is not None and self._warm.base_files() != model.base_files():
@@ -1143,6 +1160,48 @@ class ImageRenderService:
                     warm=self._warm is not None,
                     page_cache_dropped_gb=round(stats.page_cache_dropped_gb, 1),
                 )
+
+    @contextlib.asynccontextmanager
+    async def _locked(self, wait_s: float | None) -> AsyncIterator[None]:
+        if wait_s is None:
+            async with self._lock:
+                yield
+            return
+        if wait_s <= 0:
+            # Between a release and the woken waiter running, the lock reads free but an
+            # acquire would queue behind that waiter's whole render: a waiter is busy too.
+            waiters = getattr(self._lock, "_waiters", None) or ()
+            if self._lock.locked() or any(not w.cancelled() for w in waiters):
+                raise RenderBusyError("The box is rendering something else.")
+            await self._lock.acquire()
+        else:
+            try:
+                await asyncio.wait_for(self._lock.acquire(), timeout=wait_s)
+            except TimeoutError:
+                raise RenderBusyError("The box is rendering something else.") from None
+        try:
+            yield
+        finally:
+            self._lock.release()
+
+    async def warm(self, model: str | None = None) -> bool:
+        """Load `model` (a generate catalog id; blank is the standard 4B) with one throwaway
+        1-step tiny render, through the same admission as any render, so it refuses when there
+        is no room and never touches the language model, and leave it on the owner's keep-warm
+        timer: a creature's dream asks for its picture a minute later, and the load is most of
+        a cold paint. Never waits for the lock (RenderBusyError). False, doing nothing, when the
+        owner keeps nothing warm: the model would be freed at once and the paint pay two loads."""
+        if await self._keep_warm_s() == 0:
+            return False
+        await self.render_generate(
+            prompt="a small blue dot",
+            aspect="square",
+            resolution="tiny",
+            model=model,
+            steps=1,
+            lock_wait_s=0,
+        )
+        return True
 
     async def _settle(
         self,

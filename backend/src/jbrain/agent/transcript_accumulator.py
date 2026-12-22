@@ -254,7 +254,9 @@ class TranscriptAccumulator:
             # so a reopened chat shows each where it landed.
             step = self._steps.get(event.tool_call_id)
             if step is not None:
-                step.setdefault("owner_notes", []).extend(n.model_dump() for n in event.notes)
+                step.setdefault("owner_notes", []).extend(
+                    n.model_dump(exclude_none=True) for n in event.notes
+                )
         elif event.type in SUBAGENT_EVENTS:
             self._subagent(event)
         elif event.type == "done":

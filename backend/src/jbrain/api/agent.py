@@ -96,6 +96,8 @@ from jbrain.agent.readtools import (
     canvas_hidden_tools,
     compose_hidden_tools,
 )
+from jbrain.agent.relay_notes import RelayTake
+from jbrain.agent.relay_turns import RelayInbox
 from jbrain.agent.remindertools import owner_turn
 from jbrain.agent.rpgtools import traveller_rules_prompt
 from jbrain.agent.run_bus import RunBus, announce
@@ -1308,6 +1310,17 @@ async def _coder_chat(
     )
 
 
+def _relay_take(
+    request: Request, owner_ctx: SessionContext, session: AgentSessionInfo, run_id: str
+) -> RelayTake | None:
+    """This turn's reader of messages and replies from other chats; none for a chat that can
+    never get one (the database decides the rest)."""
+    runner = getattr(request.app.state, "relay_runner", None)
+    if runner is None or session.agent != "jerv" or session.depth != 0:
+        return None
+    return RelayInbox(runner.relays, owner_ctx, session.id, run_id).take
+
+
 @router.post("/chat")
 async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> StreamingResponse:
     owner_ctx = ctx_for(principal)
@@ -2132,6 +2145,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             on_calls=acc.open_round,
             on_crew=lambda crew: setattr(live, "crew", crew),
             owner_notes=live.owner_notes,
+            # What another chat sends this one mid-reply rides in at its next tool step too
+            # (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md X2).
+            relay_take=_relay_take(request, owner_ctx, session, run_id),
             # Earlier turns' stored results, so the URL provenance gate still knows the sites
             # a compacted turn found (its replay carries only a stub).
             seen_seed=[t for e in replayed or () for t in e.provenance],
