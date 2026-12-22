@@ -172,15 +172,16 @@ def _own_networks(path: str = "/proc/net/route") -> list[ipaddress.IPv4Network]:
 
 
 def from_home(conn: HTTPConnection, subnet: str = "") -> bool:
-    """Whether a request came over the home network, as far as the box can tell, for what must never be done from
-    the internet even with the owner's session. Every doubt is a no.
+    """Whether a request came over the home network, as far as the box can tell, for what must
+    never be done from the internet even with the owner's session. Every doubt is a no.
 
     The LAN and owner sites only: the public one is Cloudflare's. Then the address Caddy saw has
     to be private and on none of the box's container networks. That rules out cloudflared
     whatever its address, a sandbox, and docker's gateway, which is what Caddy sees when docker
     relayed the connection (over IPv6, or from a tunnel aimed at the box's own port) and says
-    nothing of where it began. Two things still look like home: a router that forwards the port and
-    puts its own address on what it forwards, and a host-network container. `subnet`, the owner's home subnet setting, narrows it further."""
+    nothing of where it began. Two things still look like home: a router that forwards the port
+    and puts its own address on what it forwards, and a host-network container. `subnet`, the
+    owner's home subnet setting, narrows it further."""
     if ingress(conn) not in ("lan", "owner-tunnel") or "cf-connecting-ip" in conn.headers:
         return False
     ours = _own_networks()

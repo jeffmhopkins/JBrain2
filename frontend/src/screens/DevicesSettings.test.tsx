@@ -101,7 +101,7 @@ function fakeBox(opts: Opts = {}) {
     }
     if (path === "/api/owner-devices/enroll/subnet") {
       if (method === "PUT") {
-        if (opts.subnetStatus === 403) return json({ detail: "change this" }, 403);
+        if (opts.subnetStatus === 403) return json({ detail: "The box saw 172.18.0.1." }, 403);
         if (opts.subnetStatus === 422) return json({ detail: "not a subnet" }, 422);
         return json({ subnet: body.subnet });
       }
@@ -109,7 +109,7 @@ function fakeBox(opts: Opts = {}) {
     }
     if (path === "/api/owner-devices/public-url") {
       if (method === "PUT") {
-        if (opts.urlStatus === 403) return json({ detail: "change this" }, 403);
+        if (opts.urlStatus === 403) return json({ detail: "The box saw 172.18.0.1." }, 403);
         return json({ url: body.url, env_url: "" });
       }
       return json(opts.publicUrl ?? { url: "", env_url: "https://env.example.net" });
@@ -393,13 +393,13 @@ describe("DevicesSettings", () => {
     expect(publicOrigin()).toBe("https://brain.example.com");
   });
 
-  it("says to change the public address from home on a 403", async () => {
+  it("shows the box's reason when the public address is changed from elsewhere", async () => {
     fakeBox({ urlStatus: 403 });
     render(<DevicesSettings />);
     const input = await screen.findByLabelText("Public address");
     const card = input.closest("section") as HTMLElement;
     fireEvent.click(within(card).getByRole("button", { name: "Save" }));
-    expect(await within(card).findByText("Change this from the home network.")).toBeInTheDocument();
+    expect(await within(card).findByText("The box saw 172.18.0.1.")).toBeInTheDocument();
     expect(publicOrigin()).toBe(window.location.origin);
   });
 
@@ -424,7 +424,7 @@ describe("DevicesSettings", () => {
     input = await screen.findByLabelText("Home subnet");
     card = input.closest("section") as HTMLElement;
     fireEvent.click(within(card).getByRole("button", { name: "Save" }));
-    expect(await within(card).findByText("Change this from the home network.")).toBeInTheDocument();
+    expect(await within(card).findByText("The box saw 172.18.0.1.")).toBeInTheDocument();
     second.unmount();
 
     fakeBox({ subnetStatus: 422 });

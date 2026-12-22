@@ -444,6 +444,14 @@ async def enroll(
     )
 
 
+def _require_home(request: Request) -> None:
+    if not client_ip.from_home(request):
+        seen = client_ip.client_ip(request)
+        raise HTTPException(
+            403, f"Change this from the home network, or in the app there. The box saw {seen}."
+        )
+
+
 class SubnetIO(BaseModel):
     # A CIDR such as 192.168.1.0/24; empty for no address rule.
     subnet: str = Field(max_length=64)
@@ -458,9 +466,7 @@ async def get_enroll_subnet(request: Request, _owner: OwnerDep) -> SubnetIO:
 async def set_enroll_subnet(request: Request, body: SubnetIO, owner: OwnerDep) -> SubnetIO:
     """Home only: from anywhere else, a stolen owner session could widen it to the internet. The
     subnet already set is not asked for, so a wrong one can be put right."""
-    if not client_ip.from_home(request):
-        seen = client_ip.client_ip(request)
-        raise HTTPException(403, f"change this from the home network (this came from {seen})")
+    _require_home(request)
     value = body.subnet.strip()
     if value:
         try:
@@ -488,10 +494,9 @@ async def get_public_url(request: Request, _owner: OwnerDep, settings: SettingsD
 async def set_public_url(
     request: Request, body: PublicUrlIO, owner: OwnerDep, settings: SettingsDep
 ) -> PublicUrlIO:
-    """LAN only, like the subnet: a stolen session that could repoint it would aim handed-off
+    """Home only, like the subnet: a stolen session that could repoint it would aim handed-off
     debug tokens and share links at a host of its choosing."""
-    if client_ip.ingress(request) != "lan" or client_ip.via_tunnel(request):
-        raise HTTPException(status_code=403, detail="change this from the home network")
+    _require_home(request)
     try:
         value = public_base.normalize(body.url)
     except ValueError as exc:

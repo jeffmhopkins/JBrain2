@@ -70,11 +70,10 @@ export function seenText(iso: string, now: number): string {
   return new Date(iso).toLocaleString();
 }
 
-// The two home-network-only saves answer the same way: a 403 is where the owner is, not what
-// they typed, so it says where to go; a 422 is the box's own words about the value.
+// The two home-network-only saves answer the same way, in the box's own words: a 403 is where
+// the owner is and the address it saw, a 422 the value.
 function saveError(e: unknown): string {
-  if (e instanceof ApiError && e.status === 403) return "Change this from the home network.";
-  if (e instanceof ApiError && e.status === 422) return e.message;
+  if (e instanceof ApiError && (e.status === 403 || e.status === 422)) return e.message;
   return "Could not save.";
 }
 
