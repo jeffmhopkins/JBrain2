@@ -1,4 +1,4 @@
-"""The owner tunnel's phones: enrolling one by QR on the box's screen (§3.5), the owner
+"""The owner tunnel's phones: enrolling one by QR (§3.5), shown from Settings, the owner
 confirming it by its words, the bound session a confirmed phone mints, and the owner's list
 of phones with rename and revoke (docs/plans/OWNER_TUNNEL_PLAN.md §3.4)."""
 
@@ -30,6 +30,7 @@ from jbrain.owner_tunnel import enrollment, keys
 from jbrain.owner_tunnel.devices import AlreadyEnrolled, OwnerDeviceInfo, OwnerDeviceRepo
 from jbrain.owner_tunnel.enrollment import EnrollmentWindow
 from jbrain.owner_tunnel.guard import STATE_KEY, kick_device
+from jbrain.owner_tunnel.pairing_tv import PairingTv, TvRefused
 from jbrain.settings_store import OWNER_ENROLL_SUBNET_KEY, SqlSettingsStore
 from jbrain.storage import FsOwnerKeyFiles
 
@@ -55,6 +56,10 @@ def get_enrollment_window(request: Request) -> EnrollmentWindow:
 
 
 EnrollmentWindowDep = Annotated[EnrollmentWindow, Depends(get_enrollment_window)]
+
+
+def _pairing_tv(request: Request) -> PairingTv:
+    return cast(PairingTv, request.app.state.pairing_tv)
 
 
 def _store(request: Request) -> SqlSettingsStore:
@@ -87,6 +92,8 @@ class DeviceOut(BaseModel):
     last_ingress: str | None
     revoked: bool
     confirmed: bool
+    # Waited past CONFIRM_WITHIN: it can no longer be let in, only scanned again.
+    lapsed: bool
     # The key as words, to compare with the phone's own before confirming it.
     words: list[str]
     # Whether confirming it from here takes the owner key (`confirm_device`).
@@ -102,7 +109,8 @@ class DeviceOut(BaseModel):
             last_ingress=d.last_ingress,
             revoked=d.revoked_at is not None,
             confirmed=d.confirmed,
-            words=list(enrollment.fingerprint(d.key_hash)),
+            lapsed=d.lapsed,
+            words=list(enrollment.fingerprint(d.key_hash, d.id)),
             needs_key=needs_key and not d.confirmed and d.revoked_at is None,
         )
 
@@ -172,10 +180,15 @@ def _canonical(device_id: str) -> str:
 
 @router.post("/{device_id}/revoke", status_code=204)
 async def revoke_device(
-    device_id: str, request: Request, owner: OwnerDep, devices: OwnerDeviceRepoDep
+    device_id: str,
+    request: Request,
+    owner: OwnerDep,
+    devices: OwnerDeviceRepoDep,
+    window: EnrollmentWindowDep,
 ) -> None:
     if not await devices.revoke(_ctx(owner), device_id):
         raise HTTPException(status_code=404, detail="no such device")
+    window.settle(_canonical(device_id))
     # Everything the phone has open ends now rather than at the next tick: its owner-site
     # requests and streams (kick_device), and sockets holding its sessions (kick).
     kick_device(request.app, _canonical(device_id))
@@ -189,6 +202,7 @@ async def confirm_device(
     owner: OwnerDep,
     devices: OwnerDeviceRepoDep,
     repo: AuthRepoDep,
+    window: EnrollmentWindowDep,
     body: ConfirmIn | None = None,
 ) -> None:
     """The owner's word that a new phone is theirs, after its words matched: the code can be
@@ -207,28 +221,90 @@ async def confirm_device(
             raise HTTPException(status_code=403, detail="that isn't your owner key")
     if not await devices.confirm(_ctx(owner), device_id):
         raise HTTPException(status_code=404, detail="no phone waiting")
+    window.settle(_canonical(device_id))
 
 
 # --- enrollment (§3.5) -------------------------------------------------------------------
 
 
-class ArmOut(BaseModel):
+class ShowIn(BaseModel):
+    # A TV from `GET /cast/tvs`; none shows the code in the PWA itself.
+    tv_id: str | None = Field(default=None, pattern=r"^[0-9a-f-]{36}$")
+
+
+class ShowOut(BaseModel):
     expires_at: datetime
+    # Only when no TV was picked.
+    qr_svg: str | None = None
 
 
-@router.post("/enroll/arm")
-async def arm_enrollment(_owner: OwnerDep, window: EnrollmentWindowDep) -> ArmOut:
-    """Open the window for the box's screen to show a QR. Reveals nothing, so it answers on
-    any site. This is the only way to arm (owner decision): the box's screen can close or
-    reject, never arm, since other host-network containers can reach it too. Never over a
-    phone just added: a stolen session could wipe its words before the owner compares, so
-    they stay until the window lapses or R at the box rejects the phone."""
+@router.post("/enroll/show")
+async def show_code(
+    body: ShowIn,
+    request: Request,
+    response: Response,
+    _owner: OwnerDep,
+    window: EnrollmentWindowDep,
+    settings: SettingsDep,
+) -> ShowOut:
+    """Open the window and show its code on a TV, or hand it back for the PWA to draw (owner,
+    2026-12-22). Any owner session may, from any site: the code is no secret, since enrolling
+    takes the home network and getting in takes `confirm_device`. Never over a phone just
+    added, whose words would be lost before the owner compares them."""
     if window.in_use():
         raise HTTPException(
-            status_code=409, detail="a phone was just added; compare its words at the box first"
+            status_code=409, detail="A phone was just added. Confirm it or turn it away first."
         )
-    # (The box's close cannot clear those words either; they stay until the window lapses.)
-    return ArmOut(expires_at=window.arm())
+    expires_at = window.arm()
+    code = window.snapshot().code
+    assert code is not None  # armed above, with no await since
+    tv = _pairing_tv(request)
+    payload, problem = await _qr(request, settings, code)
+    if payload is None:
+        window.withdraw(code)
+        raise HTTPException(status_code=503, detail=f"No code to show: {problem}.")
+    if body.tv_id is None:
+        tv.take_down_soon()
+        response.headers["Cache-Control"] = "no-store"
+        return ShowOut(expires_at=expires_at, qr_svg=_qr_svg(payload))
+    try:
+        await tv.show(
+            body.tv_id,
+            payload,
+            int(enrollment.WINDOW.total_seconds()),
+            live=lambda: window.snapshot().code == code,
+        )
+    except TvRefused as exc:
+        window.withdraw(code)
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return ShowOut(expires_at=expires_at)
+
+
+class ShowingOut(BaseModel):
+    # None when no code is up.
+    expires_at: datetime | None = None
+    tv_id: str | None = None
+
+
+@router.get("/enroll/show")
+async def code_showing(
+    request: Request, _owner: OwnerDep, window: EnrollmentWindowDep
+) -> ShowingOut:
+    """Whether a code is up, so the page still offers Stop after being left. Never the code.
+    One just scanned counts until its phone is on the list, for the page to find it there."""
+    snap = window.snapshot()
+    if snap.state != "armed":
+        return ShowingOut()
+    return ShowingOut(expires_at=snap.expires_at, tv_id=_pairing_tv(request).tv_id)
+
+
+@router.post("/enroll/stop", status_code=204)
+async def stop_showing(request: Request, _owner: OwnerDep, window: EnrollmentWindowDep) -> None:
+    """Take the code down and end it. A phone just added keeps its window: its words are what
+    the owner is about to compare."""
+    if not window.in_use():
+        window.close()
+    _pairing_tv(request).take_down_soon()
 
 
 async def _home_subnet(request: Request) -> str:
@@ -266,6 +342,8 @@ class EnrollOut(BaseModel):
     enroll_ca: str
     words: list[str]
     mac: str
+    # base64url of the owner CA's signature over `enrollment.box_statement`
+    sig: str
 
 
 @router.post("/enroll")
@@ -295,7 +373,13 @@ async def enroll(
     claim = window.claim(lambda c: hmac.compare_digest(enrollment.app_mac(c, csr_pem), tag))
     if claim is None:
         raise HTTPException(status_code=403, detail="no open enrollment matches")
+    # The code is spent now, whether or not the rest works.
+    _pairing_tv(request).take_down_soon()
     try:
+        # The QR as this box draws it, to sign: the app checks it against the one it scanned.
+        qr, problem = await _qr(request, settings, claim.code)
+        if qr is None:
+            raise HTTPException(status_code=503, detail=f"cannot enroll: {problem}")
         issued = keys.issue_device(_key_files(settings), csr)
         device = await devices.create(label, issued.key_hash, issued.public_key_der)
     except keys.KeysNotReady as exc:
@@ -307,17 +391,20 @@ async def enroll(
     except BaseException:
         window.abandon(claim)
         raise
-    words = enrollment.fingerprint(issued.key_hash)
+    words = enrollment.fingerprint(issued.key_hash, device.id)
     window.record(claim, enrollment.Enrolled(device.id, words))
-    # The words are not covered: the app reads them off its own key, never this reply.
-    mac = enrollment.box_mac(
-        claim.code,
-        tag,
+    # The words are not covered: the app makes them from its own key and the device id, which
+    # is, never from this reply.
+    covered = (
         device.id.encode(),
         issued.cert_pem,
         issued.owner_ca_pem,
         issued.enroll_ca_pem,
     )
+    mac = enrollment.box_mac(claim.code, tag, *covered)
+    # Anyone who drew the QR can make that MAC; only this box can sign.
+    statement = enrollment.box_statement(qr, tag, *covered)
+    sig = keys.sign_as_owner_ca(_key_files(settings), statement)
     return EnrollOut(
         device_id=device.id,
         cert=issued.cert_pem.decode(),
@@ -325,6 +412,7 @@ async def enroll(
         enroll_ca=issued.enroll_ca_pem.decode(),
         words=list(words),
         mac=enrollment.b64url(mac),
+        sig=enrollment.b64url(sig),
     )
 
 
@@ -407,52 +495,58 @@ def _qr_svg(payload: str) -> str:
     return out.getvalue().decode()
 
 
-@internal_router.get("")
-async def screen(request: Request, window: EnrollmentWindowDep, settings: SettingsDep) -> ScreenOut:
-    snap = window.snapshot()
-    words = list(snap.enrolled.words) if snap.enrolled else None
-    if snap.code is None:
-        return ScreenOut(state=snap.state, expires_at=snap.expires_at, words=words)
+async def _qr(
+    request: Request, settings: Settings, code: bytes
+) -> tuple[str, None] | tuple[None, str]:
+    """What the QR holds, or why there can be none."""
     lan_url = settings.lan_addr.strip().rstrip("/")
     lan_root = endpoint_api._lan_ca()
     if not lan_url or not lan_root:
         # The phone enrolls over the LAN site and validates it by the QR's root pin, so
         # without both there is nothing safe to put in the QR.
-        return ScreenOut(
-            state=snap.state, expires_at=snap.expires_at, problem="this box has no LAN site"
-        )
+        return None, "this box has no LAN site"
     try:
         owner_pin = keys.spki_pin(keys.owner_ca_cert(_key_files(settings)))
     except keys.KeysNotReady:
-        return ScreenOut(
-            state=snap.state, expires_at=snap.expires_at, problem="the box's keys are not made yet"
-        )
+        return None, "the box's keys are not made yet"
     try:
         lan_pin = keys.spki_pin(x509.load_pem_x509_certificate(lan_root.encode()))
     except ValueError:
-        return ScreenOut(
-            state=snap.state,
-            expires_at=snap.expires_at,
-            problem="the LAN site's certificate cannot be read",
-        )
+        return None, "the LAN site's certificate cannot be read"
     payload = enrollment.qr_payload(
-        snap.code,
+        code,
         owner_ca_pin=owner_pin,
         lan_url=lan_url,
         lan_root_pin=lan_pin,
         public_url=await public_base.resolve(_store(request), settings),
     )
-    return ScreenOut(state=snap.state, expires_at=snap.expires_at, qr_svg=_qr_svg(payload))
+    return payload, None
+
+
+@internal_router.get("")
+async def screen(request: Request, window: EnrollmentWindowDep, settings: SettingsDep) -> ScreenOut:
+    snap = window.snapshot()
+    if snap.code is None:
+        words = list(snap.enrolled.words) if snap.enrolled else None
+        return ScreenOut(state=snap.state, expires_at=snap.expires_at, words=words)
+    payload, problem = await _qr(request, settings, snap.code)
+    return ScreenOut(
+        state=snap.state,
+        expires_at=snap.expires_at,
+        qr_svg=_qr_svg(payload) if payload is not None else None,
+        problem=problem,
+    )
 
 
 @internal_router.post("/close", status_code=204)
-async def close_from_the_box(window: EnrollmentWindowDep) -> None:
+async def close_from_the_box(request: Request, window: EnrollmentWindowDep) -> None:
     """Never over a phone just added: whatever reaches the box's screen (the host-network
     containers share its loopback) could otherwise enroll with a stolen code and wipe its own
     words before the owner sees them. Those stay until the window lapses or R rejects."""
     if window.snapshot().state == "enrolled":
         raise HTTPException(status_code=409, detail="compare the words; R removes the phone")
     window.close()
+    _pairing_tv(request).take_down_soon()
 
 
 @internal_router.post("/reject", status_code=204)

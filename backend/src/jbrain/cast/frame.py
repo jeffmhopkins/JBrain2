@@ -22,6 +22,7 @@ import io
 from typing import Literal
 
 import pymupdf
+import segno
 from PIL import Image, ImageOps
 
 W, H = 1920, 1080
@@ -71,6 +72,35 @@ def render(title: str, body: str = "", picture: bytes | None = None, *, meta: st
             assert photo is not None
             page.insert_image(pymupdf.Rect(0, 0, W, H), stream=_contain(photo, W, H))
             _caption(page, font, title, meta)
+        return page.get_pixmap(alpha=False).tobytes("png")
+    finally:
+        doc.close()
+
+
+def pairing(payload: str) -> bytes:
+    """The owner-phone pairing QR, as big as the screen lets it be, with what to do beside it."""
+    qr = segno.make(payload, error="m")
+    # Whole pixels per module, or the camera meets blurred edges.
+    scale = (H - 2 * 90) // qr.symbol_size(border=4)[0]
+    code = io.BytesIO()
+    qr.save(code, kind="png", scale=scale, border=4, dark="#000", light="#fff")
+    side = qr.symbol_size(scale=scale, border=4)[0]
+    top = (H - side) // 2
+    doc = pymupdf.open()
+    try:
+        page = doc.new_page(width=W, height=H)
+        page.insert_font(fontname=_FONT, fontbuffer=pymupdf.Font("cjk").buffer)
+        _fill(page, pymupdf.Rect(0, 0, W, H), _SHEET)
+        page.insert_image(pymupdf.Rect(90, top, 90 + side, top + side), stream=code.getvalue())
+        _words(
+            page,
+            pymupdf.Font("cjk"),
+            "Pair a phone",
+            "Scan this with the JBrain app, on the home Wi-Fi.",
+            "",
+            left=90 + side + 90,
+            right=W - 90,
+        )
         return page.get_pixmap(alpha=False).tobytes("png")
     finally:
         doc.close()

@@ -573,7 +573,7 @@ def test_the_owner_confirms_a_phone_and_it_gets_in(
     owner_key = _as_owner(client, repo)
     (listed,) = client.get("/api/owner-devices").json()
     assert listed["confirmed"] is False
-    assert listed["words"] == list(enrollment.fingerprint(PHONE))
+    assert listed["words"] == list(enrollment.fingerprint(PHONE, did))
     assert listed["needs_key"] is True
     key = {"owner_key": owner_key}
     assert client.post(f"/api/owner-devices/{did}/confirm", json=key).status_code == 204

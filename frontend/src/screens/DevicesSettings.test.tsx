@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OwnerDevice } from "../api/client";
+import type { CastTv, OwnerDevice } from "../api/client";
 import { publicOrigin, setPublicOrigin } from "../publicOrigin";
 import { DevicesSettings, POLL_MS, seenText } from "./DevicesSettings";
 
@@ -25,6 +25,7 @@ function phone(over: Partial<OwnerDevice>): OwnerDevice {
     last_ingress: null,
     revoked: false,
     confirmed: true,
+    lapsed: false,
     words: ["amber", "harbor", "willow"],
     needs_key: false,
     ...over,
@@ -39,9 +40,27 @@ const PENDING = phone({
   needs_key: true,
 });
 
+function tv(id: string, name: string, castable = true): CastTv {
+  return {
+    id,
+    name,
+    model: null,
+    state: castable ? "idle" : "busy",
+    why: castable ? "" : "Netflix · playing",
+    castable,
+    reading: { app_id: null, display_name: null, connected: true },
+  };
+}
+
+const SHOW = "Show the code for 5 minutes";
+
 interface Opts {
   devices?: OwnerDevice[];
   armStatus?: number;
+  stopStatus?: number;
+  /** The TV a code is already up on when the page opens. */
+  upOn?: string | undefined;
+  tvs?: CastTv[];
   urlStatus?: number;
   subnetStatus?: number;
   confirmStatus?: number;
@@ -60,11 +79,23 @@ function fakeBox(opts: Opts = {}) {
       state.lists += 1;
       return json(state.devices);
     }
-    if (path === "/api/owner-devices/enroll/arm") {
-      if (opts.armStatus === 409) {
-        return json({ detail: "a phone was just added; compare its words at the box first" }, 409);
-      }
-      return json({ expires_at: new Date(Date.now() + 120_000).toISOString() });
+    if (path === "/api/cast/tvs") return json({ tvs: opts.tvs ?? [] });
+    if (path === "/api/owner-devices/enroll/show" && method === "GET") {
+      const up = opts.upOn !== undefined;
+      return json({
+        expires_at: up ? new Date(Date.now() + 200_000).toISOString() : null,
+        tv_id: opts.upOn ?? null,
+      });
+    }
+    if (path === "/api/owner-devices/enroll/show") {
+      if (opts.armStatus === 409) return json({ detail: "That TV is in use: Netflix." }, 409);
+      return json({
+        expires_at: new Date(Date.now() + 300_000).toISOString(),
+        qr_svg: body.tv_id ? null : "<svg/>",
+      });
+    }
+    if (path === "/api/owner-devices/enroll/stop") {
+      return new Response(null, { status: opts.stopStatus ?? 204 });
     }
     if (path === "/api/owner-devices/enroll/subnet") {
       if (method === "PUT") {
@@ -193,23 +224,96 @@ describe("DevicesSettings", () => {
     expect(await screen.findByText("Revoked: Pixel 9 Pro")).toBeInTheDocument();
   });
 
-  it("counts down once armed, and Cancel returns the card to idle", async () => {
-    fakeBox();
+  it("shows the code here when there is no TV, and Stop takes it down", async () => {
+    const { calls } = fakeBox();
     render(<DevicesSettings />);
-    fireEvent.click(await screen.findByRole("button", { name: "Show the code on the box" }));
-    expect(await screen.findByText("Scan the QR on the box's screen")).toBeInTheDocument();
-    expect(screen.getByLabelText(/^1(19|20) seconds left$/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.getByRole("button", { name: "Show the code on the box" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: SHOW }));
+    expect(await screen.findByRole("img", { name: "Pairing code" })).toHaveAttribute(
+      "src",
+      expect.stringContaining("data:image/svg+xml"),
+    );
+    expect(screen.getByLabelText(/^(299|300) seconds left$/)).toBeInTheDocument();
+    expect(calls).toContainEqual({
+      method: "POST",
+      path: "/api/owner-devices/enroll/show",
+      body: { tv_id: null },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Stop showing it" }));
+    expect(await screen.findByRole("button", { name: SHOW })).toBeInTheDocument();
+    expect(calls.some((c) => c.path === "/api/owner-devices/enroll/stop")).toBe(true);
   });
 
-  it("shows the box's 409 detail when arming is refused", async () => {
+  it("keeps Stop within reach when the box didn't hear it", async () => {
+    fakeBox({ stopStatus: 502 });
+    render(<DevicesSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: SHOW }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop showing it" }));
+    expect(await screen.findByText("Could not reach the box to take it down.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Stop showing it" })).toBeInTheDocument();
+  });
+
+  it("offers the TVs, skips one in use, and names the one showing the code", async () => {
+    const { calls } = fakeBox({ tvs: [tv("t1", "Office TV", false), tv("t2", "Living Room TV")] });
+    render(<DevicesSettings />);
+    // The first TV that would take it is picked, not the first in the list.
+    const living = await screen.findByRole("button", { name: "Living Room TV" });
+    expect(living).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /Office TV · Netflix/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "This screen" }));
+    expect(living).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(living);
+    fireEvent.click(screen.getByRole("button", { name: SHOW }));
+    // The place can't change under a cast on its way.
+    expect(living).toBeDisabled();
+    expect(await screen.findByText("The code is on Living Room TV")).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: "Pairing code" })).toBeNull();
+    expect(calls).toContainEqual(expect.objectContaining({ body: { tv_id: "t2" } }));
+  });
+
+  it("still offers Stop for a code left up, even with an earlier phone waiting", async () => {
+    const { calls } = fakeBox({
+      upOn: "t2",
+      tvs: [tv("t2", "Living Room TV", false)],
+      devices: [PENDING],
+    });
+    render(<DevicesSettings />);
+    expect(await screen.findByText("The code is on Living Room TV")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stop showing it" }));
+    expect(await screen.findByRole("button", { name: SHOW })).toBeInTheDocument();
+    expect(calls.some((c) => c.path === "/api/owner-devices/enroll/stop")).toBe(true);
+  });
+
+  it("drops a code it found up once the box says it has ended", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const opts: Opts = { upOn: "t2", tvs: [tv("t2", "Living Room TV", false)] };
+    const { state } = fakeBox(opts);
+    render(<DevicesSettings />);
+    expect(await screen.findByText("The code is on Living Room TV")).toBeInTheDocument();
+    const lists = state.lists;
+    opts.upOn = undefined;
+    await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
+    expect(screen.getByRole("button", { name: SHOW })).toBeInTheDocument();
+    // Its poll, then once more now the code has ended: a phone that scanned it is there.
+    expect(state.lists).toBe(lists + 2);
+  });
+
+  it("says why when the box won't show the code", async () => {
     fakeBox({ armStatus: 409 });
     render(<DevicesSettings />);
-    fireEvent.click(await screen.findByRole("button", { name: "Show the code on the box" }));
-    expect(
-      await screen.findByText("a phone was just added; compare its words at the box first"),
-    ).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: SHOW }));
+    expect(await screen.findByText("That TV is in use: Netflix.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: SHOW })).toBeEnabled();
+  });
+
+  it("drops a phone nobody confirmed in time from the banners, and can remove it", async () => {
+    const { calls } = fakeBox({ devices: [{ ...PENDING, lapsed: true }] });
+    render(<DevicesSettings />);
+    const lapsed = await screen.findByRole("list", { name: "Not confirmed in time" });
+    expect(screen.queryByRole("region", { name: "Pixel 9 Pro wants in" })).toBeNull();
+    fireEvent.click(within(lapsed).getByRole("button", { name: "Remove" }));
+    expect(await screen.findByText("Revoked: Pixel 9 Pro")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Not confirmed in time" })).toBeNull();
+    expect(calls.some((c) => c.path === "/api/owner-devices/p2/revoke")).toBe(true);
   });
 
   it("lists confirmed phones with last-seen, and says None yet when there are none", async () => {
@@ -357,14 +461,14 @@ describe("DevicesSettings", () => {
     render(<DevicesSettings />);
     await flush();
     expect(state.lists).toBe(1);
-    fireEvent.click(screen.getByRole("button", { name: "Show the code on the box" }));
+    fireEvent.click(screen.getByRole("button", { name: SHOW }));
     await flush();
-    expect(screen.getByText("Scan the QR on the box's screen")).toBeInTheDocument();
+    expect(screen.getByText("Scan it with the new app")).toBeInTheDocument();
     state.devices = [{ ...PENDING }];
     await act(async () => vi.advanceTimersByTimeAsync(POLL_MS));
     expect(state.lists).toBe(2);
     expect(screen.getByRole("region", { name: "Pixel 9 Pro wants in" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Show the code on the box" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: SHOW })).toBeInTheDocument();
   });
 
   it("does not poll when nothing is waiting", async () => {

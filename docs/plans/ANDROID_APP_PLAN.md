@@ -48,13 +48,13 @@ makes every phone re-enroll and makes a build that carries the old CA useless, s
 ## Design changes from OWNER_TUNNEL_PLAN
 1. **New app, not a flavor.** New module and application id `com.jbrain.app`. Move over, with their tests, only
    `SamplingPolicy`, `FixGate`, `FixQueue` (with the `LocationReport` it stores), `NavigationPolicy`.
-2. **Pairing code from Settings.** Settings → Devices → Add a phone: pick a TV or this screen, then *Show the code for 5
+2. **Pairing code from Settings. Built.** Settings → Devices → Add a phone: pick a TV or this screen, then *Show the code for 5
    minutes*. No agent tool is involved, so no model sees any of it. For a TV the api renders the QR frame in memory and
    casts it, never through the notice path (`cast.service` stores its frame as a blob and a record). The code goes down
    when it is spent, the window closes or the owner taps Stop. Never write the frame or payload to blobs, notices or
    logs. Keep the TV gate (never over a show). The box monitor's QR stays as it is.
    - **Threat model.** Section 3.5 of the tunnel plan shows the QR only on the box's loopback, so seeing it takes the
-     monitor. Once this lands, any owner session can read it, and on the
+     monitor. Now any owner session can read it, and on the
      public address Cloudflare could too. A TV frame crosses the LAN over plain HTTP, its address can be read from the
      TV's media status by other LAN devices, and the cast sidecar holds the code, which `wall-enroll` was kept apart to avoid. Treat the code
      as no secret: enrolling still takes the home network, and getting in takes the confirm below. The owner chose this
@@ -65,13 +65,19 @@ makes every phone re-enroll and makes a build that carries the old CA useless, s
      outlive the stolen session. A LAN-only rule does not help, since that device is on the LAN. So confirm must come
      from an already confirmed phone, or carry the owner key typed again (the first phone always needs this; never
      stored). Built before the code leaves the monitor.
-   - **More words, and waiting phones lapse.** Five words are 40 bits, sized for a two-minute race at the monitor. With
-     the code easier to read, an attacker could swap in a phone whose key was ground to show the same words. Six
-     words, and a phone not confirmed in 15 minutes is refused. Both land with the new places to show the code.
+   - **More words, and waiting phones lapse.** Five words were 40 bits, sized for a two-minute race at the monitor. With
+     the code easier to read, an attacker could swap in a phone whose key was ground to show the same words. So: six
+     words, made from the key and the box's random id for that enrollment (`enrollment.fingerprint`), so no key can be
+     prepared to match. The app makes its words the same way and never shows any the box sent. A phone not confirmed in 15 minutes never gets in.
    - **The phone checks the box.** A LAN attacker can cast a fake QR. The app refuses a QR whose owner-CA hash is not
-     the one baked into the build, before it makes a key or sends anything.
+     the one baked into the build, before it makes a key or sends anything. That hash is public, so a fake QR can copy it
+     and point the phone at a fake box, which would then search for a device id that makes the phone show the words of a
+     phone the attacker enrolled. So the enroll reply carries `sig`, the owner CA key's signature over
+     `enrollment.box_statement` (the QR's text, the phone's own MAC, the id, the certificates). **The app must verify it
+     with the baked-in CA before it shows words or keeps anything**, putting in the text it scanned and the MAC it made
+     itself, and stop if it fails. That also vouches for the QR's addresses. It makes a new key for every scan.
    - **Take-down withdraws the code.** Stopping the frame also closes the enrollment window (unless a phone was just
-     added, as today), and the cast sidecar gets a way to drop a frame: now its URL outlives a stop.
+     added, as today), and the cast sidecar drops the frame, whose URL used to outlive a stop.
    - **Clock.** The window goes from 2 minutes to 5, from the tap; a TV can take several seconds to wake.
 3. **Direct at home.** Publish :8443 on the LAN, as :8444 is, so the app's CONNECT proxy opens plain TCP to it and
    the WebView's TLS ends at Caddy with no gateway hop. mTLS remains the gate. The PROXY-protocol wrapper must accept
