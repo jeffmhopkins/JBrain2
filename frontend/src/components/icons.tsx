@@ -1004,3 +1004,25 @@ export const ShareIcon = (p: IconProps) => (
     <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
   </Icon>
 );
+
+// A webcam on its stand: the Cameras launcher tile (docs/plans/LAN_CAMERAS_PLAN.md W3c).
+export const WebcamIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="12" cy="10" r="7" />
+    <circle cx="12" cy="10" r="2.5" />
+    <path d="M12 17v4M8 21h8" />
+  </Icon>
+);
+
+// Four arrows out from the middle: aim a camera.
+export const MoveIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20" />
+  </Icon>
+);
+
+export const HomeIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H4a1 1 0 0 1-1-1z" />
+  </Icon>
+);

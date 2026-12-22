@@ -809,6 +809,23 @@ async def test_a_call_carries_the_opening_lines_of_what_it_was_asked(writes: Wri
     assert bare["preview"] == ""
 
 
+async def test_a_call_names_the_turn_that_made_it_and_the_card_it_lists_on(
+    writes: Writes,
+) -> None:
+    """Owner, 2026-12-22: fifty-nine unrelated debug calls read as one "assistant turn". A
+    call carries its turn's run, so the page keys a card per turn, a lone assistant call per
+    call, and still groups the rest by what they are."""
+    with model_calls.about(kind="Chat", turn="run-1"):
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+            pass
+    await _drain()
+    (row,) = (p for sql, p in writes if "INSERT" in sql)
+    assert row["turn"] == "run-1"
+    assert model_calls._card("run-1", "assistant", "c1") == "turn:run-1"  # noqa: SLF001
+    assert model_calls._card("", "assistant", "c1") == "call:c1"  # noqa: SLF001
+    assert model_calls._card("", "creature", "c1") == ""  # noqa: SLF001
+
+
 def test_a_preview_is_clipped_like_every_other_field() -> None:
     assert len(model_calls.preview_of("x" * 5000)) == model_calls._TEXT_MAX  # noqa: SLF001
     assert model_calls.preview_of(" \n\n ") == ""

@@ -1,6 +1,6 @@
 # LAN cameras: jerv looks through and steers the house's pan/tilt cameras
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** W1✅ W2◻️ W3a✅ W3b◻️ W3c◻️ W3d◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** W1✅ W2◻️ W3a✅ W3b◻️ W3c🟡(the wall built; motion screens wait on W3b) W3d◻️
 
 The owner ordered two Wyze Cam Pan v3 cameras to flash with
 [Thingino](https://github.com/themactep/thingino-firmware), an open firmware that talks
@@ -78,8 +78,7 @@ switch the driver to ONVIF PTZ instead.
 
 ### W3a — the PWA's camera API, saved views and the activity log (backend) ✅
 
-Owner-only `/api/cameras` (`api/cameras.py`), no GUI yet (the screens wait for the owner's
-pick of `docs/mocks/camera-screens/`):
+Owner-only `/api/cameras` (`api/cameras.py`), the API the W3c screens use:
 
 - `GET /cameras`: every camera, online or not, with pan/tilt, the view it sits at and its
   watch view. A short login and two motor reads each (3 s cap), run at once and reused for
@@ -108,9 +107,36 @@ carry no chat stamp, so nothing reaps them yet), a `(created_at, id)` cursor for
 paging, and refusing `save_view` with `watch=true` from a scheduled task's session once
 zones hang off the watch view.
 
-### W3c — the camera screens in the PWA ◻️
+### W3c — the camera screens in the PWA 🟡
 
-Waits for the owner's pick of the mocks in `docs/mocks/camera-screens/`.
+The owner picked mock A, **Camera wall** (`docs/mocks/camera-screens/a-camera-wall.html`;
+two cameras, always). Built against W3a's API and a fake one in `npm run dev:mock`:
+
+- A **Cameras** launcher tile beside Cast and Home network, its line how many cameras answer
+  and when jerv (or a task) last looked (*2 · jerv 4m ago*); read once per launcher open,
+  since each status read logs in to every camera.
+- `CamerasScreen.tsx` (rules in `cameras.ts`): **Cameras | Activity** tabs and a refresh-all
+  button. The wall is a card per camera: its latest still with an age badge and pan/tilt,
+  the name with an online dot, the newest thing done with it, and **Look again**, **Aim**
+  and **Cast**. Stills refresh every 15 s while the wall is on screen (not under the Aim
+  sheet, not on Activity, not backgrounded). An empty or unreadable list says so and links
+  to Settings → Devices → Cameras, which the link opens on Devices.
+- **Aim** is a bottom sheet: the still every 3 s while open, Pan and Tilt bars with an amber
+  tick where the last move started, a nudge pad with Home in the middle, a 3 / 10 / 25 %
+  step, Look again, Cast still, and saved views: tap to go, *+ Save here*, and Edit for
+  rename, delete (a second tap) and the watch-view mark. A refused move says why.
+- **Cast** reuses the Cast screen's TV list and words: the still goes as `picture_b64` with
+  *Porch · 14:32* as its title (the box's *picture* layout), to the TVs that would take it,
+  for 15 s, 30 s or 1 min. No backend change.
+- **Activity** is the log newest first by day, filterable by camera and by who (jerv / Tasks
+  / You); a row shows the look's still, and opens jerv's chat (a task's run is a chat too),
+  else the Tasks screen. The owner's own moves open nothing.
+
+Still to come, with W3b's backend: the motion screens (zones, events, alerts, detection
+settings) from `motion-*.html`, which were drawn over direction B and need fitting to the
+wall. Their events join Activity as a third kind of row with an
+Events chip (the hook is marked in `CamerasScreen.tsx`). Not built from mock A: a chat's
+camera still card gaining *Open in Cameras*.
 
 ### W3d — live view and casting ◻️
 

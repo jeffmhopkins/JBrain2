@@ -59,7 +59,7 @@ export function callTitle(c: Named): string {
 }
 
 /** Where it came from: the chat, campaign, repo or job, else a creature's name. */
-function callWhere(c: { subject: string; who: string; kind: string }): string {
+export function callWhere(c: { subject: string; who: string; kind: string }): string {
   if (c.subject !== "") return c.subject;
   return c.kind !== "" ? c.who : "";
 }
@@ -293,7 +293,9 @@ export function CallRow({
 }
 
 function sameGroup(g: ModelCallGroup, c: ModelCall): boolean {
+  if (g.card !== "") return g.card === c.card;
   return (
+    c.card === "" &&
     g.activity === c.activity &&
     g.kind === c.kind &&
     g.subject === c.subject &&
@@ -305,29 +307,42 @@ function sameGroup(g: ModelCallGroup, c: ModelCall): boolean {
   );
 }
 
-/** One thing across the window: a chat, a campaign, a creature, a job kind. Taps open its
- *  newest calls in place. */
+/** One card on the list: a turn, a lone call, or a thing's calls (a chat's naming, a
+ *  creature's thinks). A turn opens its peek; a lone call its own page; a group its newest
+ *  calls in place. */
 function GroupRow({
   group,
   calls,
   now,
   onOpen,
+  onOpenTurn,
 }: {
   group: ModelCallGroup;
   calls: ModelCall[];
   now: number;
   onOpen: (call: ModelCall) => void;
+  onOpenTurn: (turn: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const where = callWhere(group);
   const mine = open ? calls.filter((c) => sameGroup(group, c)) : [];
+  const single = group.card.startsWith("call:");
+  // A lone call older than the newest rows can't open its page from here, and it has no
+  // calls to unfold, so its card only reads.
+  const lone = single ? calls.find((c) => c.id === group.card.slice(5)) : undefined;
+  const tap = (): void => {
+    if (group.turn !== "") onOpenTurn(group.turn);
+    else if (lone !== undefined) onOpen(lone);
+    else if (!single) setOpen((v) => !v);
+  };
+  const expands = group.turn === "" && !single;
   return (
     <>
       <button
         type="button"
         className="vc-call compact"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
+        aria-expanded={expands ? open : undefined}
+        onClick={tap}
       >
         <Stripe activity={group.activity} />
         <span className="vc-body">
@@ -335,6 +350,7 @@ function GroupRow({
             <span className="t">{callTitle(group)}</span>
             <Via via={group.via} />
             {!group.local && <span className="kind">cloud</span>}
+            {group.running > 0 && <i className="vitals-dot run" />}
             <span className="el dim">
               {formatDuration(group.busy_ms)}
               {group.last_ms !== null && ` · ${ago(group.last_ms, now)}`}
@@ -363,6 +379,7 @@ function GroupRow({
             <span>{group.model}</span>
           </span>
         </span>
+        {!expands && (group.turn !== "" || lone !== undefined) && <ChevronRightIcon size={16} />}
       </button>
       {open && (
         // Indented under its group so the opened calls read as its children, not as more
@@ -398,14 +415,79 @@ function More({
   );
 }
 
-/** Running calls first (what the GPU is doing this second), then one row per thing across
- *  the window, then, on request, the newest calls one by one. */
+/** Lone calls that ran back to back looking alike (a debug run's eval cases) fold under the
+ *  first as "N more like this", so separate cards never flood the list (owner, 2026-12-22). */
+export type CardRun = { lead: ModelCallGroup; rest: ModelCallGroup[] };
+
+const RUN_FOLD_AT = 3;
+
+export function foldRuns(groups: ModelCallGroup[]): CardRun[] {
+  const out: CardRun[] = [];
+  for (const g of groups) {
+    const last = out[out.length - 1];
+    const alike =
+      last !== undefined &&
+      g.card.startsWith("call:") &&
+      last.lead.card.startsWith("call:") &&
+      g.running === 0 &&
+      callTitle(g) === callTitle(last.lead) &&
+      g.via === last.lead.via;
+    if (alike) last.rest.push(g);
+    else out.push({ lead: g, rest: [] });
+  }
+  // A short run reads fine as it is; only a long one folds.
+  return out.flatMap((r) =>
+    r.rest.length + 1 >= RUN_FOLD_AT
+      ? [r]
+      : [r.lead, ...r.rest].map((lead) => ({ lead, rest: [] })),
+  );
+}
+
+function groupKey(g: ModelCallGroup): string {
+  return g.card !== ""
+    ? g.card
+    : JSON.stringify([g.activity, g.kind, g.subject, g.caller, g.who, g.label, g.model, g.via]);
+}
+
+type Tab = "turns" | "calls" | "slow";
+
+/** A slow call's row: what it was, and a bar for its decode speed against the fastest
+ *  listed, so the slow ones read at a glance. */
+function SlowRow({
+  call,
+  top,
+  onOpen,
+}: {
+  call: ModelCall;
+  top: number;
+  onOpen: (call: ModelCall) => void;
+}) {
+  const tps = call.decode_tps ?? 0;
+  const share = top > 0 ? tps / top : 0;
+  const tone = share < 0.5 ? "bad" : share < 0.8 ? "warn" : "ok";
+  const what = call.preview !== "" ? call.preview.split("\n")[0] : callWhere(call);
+  return (
+    <button type="button" className="vc-slow" onClick={() => onOpen(call)}>
+      <span className="vc-slow-name">
+        <span className="t">{callTitle(call)}</span>
+        {what !== "" && <span className="vc-slow-what">{what}</span>}
+      </span>
+      <span className={`vc-slow-bar ${tone}`} style={{ width: `${Math.max(6, share * 72)}px` }} />
+      <span className="vc-slow-tps">{formatRate(call.decode_tps)}</span>
+    </button>
+  );
+}
+
+/** Running calls first (what the GPU is doing this second), then the window's calls under
+ *  one tab row (owner's pick D of docs/mocks/vitals-turns/, 2026-12-22): Turns, a card per
+ *  turn or thing; Calls, each call newest first; Slowest, the range's slowest by decode. */
 export function CallsSection({
   calls,
   slowest,
   rangeLabel,
   now,
   onOpen,
+  onOpenTurn,
 }: {
   calls: ModelCalls | null;
   /** The range's slowest on-box calls by decode speed, slowest first. */
@@ -413,16 +495,35 @@ export function CallsSection({
   rangeLabel: string;
   now: number;
   onOpen: (call: ModelCall) => void;
+  onOpenTurn: (turn: string) => void;
 }) {
   const [all, setAll] = useState(false);
-  const [each, setEach] = useState(false);
-  const [slow, setSlow] = useState(false);
+  const [tab, setTab] = useState<Tab>("turns");
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set());
+  const [help, setHelp] = useState(false);
   if (calls === null) return <p className="vitals-quiet">reading the model calls…</p>;
   const total = calls.groups.reduce((n, g) => n + g.calls, 0);
   const groups = [...calls.groups].sort(
     (a, b) => b.running - a.running || (b.last_ms ?? 0) - (a.last_ms ?? 0),
   );
-  const shown = all ? groups : groups.slice(0, ROW_CAP);
+  const runs = foldRuns(groups);
+  const shown = all ? runs : runs.slice(0, ROW_CAP);
+  const top = Math.max(0, ...slowest.map((c) => c.decode_tps ?? 0));
+  const tabs: { key: Tab; label: string }[] = [
+    { key: "turns", label: `Turns ${formatCount(groups.length)}` },
+    { key: "calls", label: `Calls ${formatCount(total)}` },
+    { key: "slow", label: "Slowest" },
+  ];
+  const card = (g: ModelCallGroup) => (
+    <GroupRow
+      key={groupKey(g)}
+      group={g}
+      calls={calls.calls}
+      now={now}
+      onOpen={onOpen}
+      onOpenTurn={onOpenTurn}
+    />
+  );
   return (
     <>
       {calls.running.length > 0 && (
@@ -432,75 +533,131 @@ export function CallsSection({
           </div>
           <section className="vc-list">
             {calls.running.map((c) => (
-              <RunningCall key={c.id} call={c} now={now} onOpen={onOpen} />
+              <RunningCall
+                key={c.id}
+                call={c}
+                now={now}
+                onOpen={(call) => (call.turn !== "" ? onOpenTurn(call.turn) : onOpen(call))}
+              />
             ))}
           </section>
         </>
       )}
       <div className="vitals-sec-head">
         Model calls, last {rangeLabel} <span className="count">{formatCount(total)}</span>
+        <button
+          type="button"
+          className="vc-info"
+          aria-label="What these numbers mean"
+          aria-expanded={help}
+          onClick={() => setHelp((v) => !v)}
+        >
+          i
+        </button>
       </div>
+      {help && (
+        <p className="vitals-note">
+          Every call to a model, whoever made it. Prefill is the prompt read fresh (not from cache);
+          decode is the answer written. Cloud calls are listed but use no GPU.
+        </p>
+      )}
       {groups.length === 0 ? (
         <p className="vitals-quiet">No model calls in the last {rangeLabel}.</p>
       ) : (
-        <section className="vc-list">
-          {shown.map((g) => (
-            <GroupRow
-              key={JSON.stringify([
-                g.activity,
-                g.kind,
-                g.subject,
-                g.caller,
-                g.who,
-                g.label,
-                g.model,
-                g.via,
-              ])}
-              group={g}
-              calls={calls.calls}
-              now={now}
-              onOpen={onOpen}
-            />
-          ))}
-          {groups.length > ROW_CAP && (
-            <More
-              hidden={groups.length - shown.length}
-              total={groups.length}
-              open={all}
-              onToggle={() => setAll((v) => !v)}
-            />
-          )}
-          <button
-            type="button"
-            className="vitals-more"
-            aria-expanded={each}
-            onClick={() => setEach((v) => !v)}
+        <>
+          <div className="vc-tabs" role="tablist" aria-label="Model calls">
+            {tabs.map((t, i) => (
+              <button
+                key={t.key}
+                id={`vc-tab-${t.key}`}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.key}
+                aria-controls="vc-tabpanel"
+                tabIndex={tab === t.key ? 0 : -1}
+                className={tab === t.key ? "on" : ""}
+                onClick={() => setTab(t.key)}
+                onKeyDown={(e) => {
+                  // The tab pattern: arrows move along the row, one stop in the tab order.
+                  const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+                  if (step === 0) return;
+                  e.preventDefault();
+                  const next = tabs[(i + step + tabs.length) % tabs.length];
+                  if (next === undefined) return;
+                  setTab(next.key);
+                  document.getElementById(`vc-tab-${next.key}`)?.focus();
+                }}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <section
+            className="vc-list"
+            id="vc-tabpanel"
+            role="tabpanel"
+            aria-labelledby={`vc-tab-${tab}`}
           >
-            <span>{each ? "Hide each call" : "Show each call"}</span>
-            <span className="hint">
-              {calls.calls.length < total ? `newest ${calls.calls.length}` : `${total}`}
-            </span>
-          </button>
-          {each &&
-            calls.calls.map((c) => <CallRow key={c.id} call={c} now={now} onOpen={onOpen} />)}
-          {slowest.length > 0 && (
-            <button
-              type="button"
-              className="vitals-more"
-              aria-expanded={slow}
-              onClick={() => setSlow((v) => !v)}
-            >
-              <span>{slow ? "Hide the slowest calls" : "Show the slowest calls"}</span>
-              <span className="hint">by decode speed</span>
-            </button>
-          )}
-          {slow && slowest.map((c) => <CallRow key={c.id} call={c} now={now} onOpen={onOpen} />)}
-        </section>
+            {tab === "turns" && (
+              <>
+                {shown.map((r) => {
+                  const key = groupKey(r.lead);
+                  const open = unfolded.has(key);
+                  return (
+                    <div key={key} className="vc-run">
+                      {card(r.lead)}
+                      {r.rest.length > 0 && !open && (
+                        <button
+                          type="button"
+                          className="vitals-more vc-fold"
+                          onClick={() => setUnfolded((prev) => new Set(prev).add(key))}
+                        >
+                          <span>
+                            {r.rest.length} more like this <Via via={r.lead.via} />
+                          </span>
+                          <span className="hint">each 1 call</span>
+                        </button>
+                      )}
+                      {open && r.rest.map(card)}
+                    </div>
+                  );
+                })}
+                {runs.length > ROW_CAP && (
+                  <More
+                    hidden={runs.length - shown.length}
+                    total={runs.length}
+                    open={all}
+                    onToggle={() => setAll((v) => !v)}
+                  />
+                )}
+              </>
+            )}
+            {tab === "calls" && (
+              <>
+                {calls.calls.map((c) => (
+                  <CallRow key={c.id} call={c} now={now} onOpen={onOpen} />
+                ))}
+                {calls.calls.length < total && (
+                  <p className="vc-empty">
+                    The newest {calls.calls.length} of {formatCount(total)}.
+                  </p>
+                )}
+              </>
+            )}
+            {tab === "slow" &&
+              (slowest.length === 0 ? (
+                <p className="vitals-quiet">No on-box call in the last {rangeLabel} was timed.</p>
+              ) : (
+                <>
+                  <p className="vc-empty">By decode speed, slowest first.</p>
+                  {slowest.map((c) => (
+                    <SlowRow key={c.id} call={c} top={top} onOpen={onOpen} />
+                  ))}
+                </>
+              ))}
+          </section>
+        </>
       )}
-      <p className="vitals-note">
-        Every call to a model, whoever made it. Prefill is the prompt read fresh (not from cache);
-        decode is the answer written. Cloud calls are listed but use no GPU.
-      </p>
     </>
   );
 }

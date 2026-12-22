@@ -44413,3 +44413,218 @@ span.cm-link {
   background: var(--steel);
   color: #0e0f11;
 }
+
+/* Box vitals, pick D: the tab row over the call list, the (i) behind the footnote, the
+   slowest calls as bars, and a run of alike lone calls folded under its first. */
+.vc-info {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 4px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--text-3);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  letter-spacing: 0;
+  padding: 0;
+}
+
+.vc-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  margin: 0 0 10px;
+  border-radius: var(--r-seg);
+  background: var(--surface-2);
+}
+
+.vc-tabs button {
+  flex: 1;
+  min-height: 36px;
+  border: 0;
+  border-radius: calc(var(--r-seg) - 3px);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+
+.vc-tabs button.on {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.vc-run {
+  display: contents;
+}
+
+.vc-fold .kind.via {
+  margin-left: 6px;
+}
+
+.vc-slow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+
+.vc-slow-name {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-secondary);
+}
+
+.vc-slow-what {
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.vc-slow-bar {
+  flex: none;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ok);
+}
+
+.vc-slow-bar.warn {
+  background: var(--warn);
+}
+
+.vc-slow-bar.bad {
+  background: var(--danger);
+}
+
+.vc-slow-tps {
+  flex: none;
+  width: 64px;
+  text-align: right;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+}
+
+/* A turn's peek (pick A): what was asked, each call's thinking and tools, the answer. */
+.vtp-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+
+.vtp-ask {
+  margin: 0 0 10px auto;
+  max-width: 85%;
+  width: fit-content;
+  padding: 8px 12px;
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  font-size: var(--fs-body);
+  line-height: 1.4;
+  white-space: pre-line;
+}
+
+.vtp-mark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 6px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--fs-micro);
+}
+
+.vtp-mark::before,
+.vtp-mark::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.vtp-think {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  width: 100%;
+  margin: 4px 0;
+  padding: 2px 0 2px 10px;
+  border: 0;
+  border-left: 2px solid var(--text-3);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  font-style: italic;
+  line-height: 1.45;
+  text-align: left;
+  white-space: pre-line;
+}
+
+.vtp-think.open {
+  display: block;
+}
+
+.vtp-said {
+  margin: 6px 0;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.vtp-tool {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--bg);
+  font-size: var(--fs-secondary);
+}
+
+.vtp-tool.bad {
+  border-color: var(--danger);
+}
+
+.vtp-tool-head {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.vtp-arg {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.vtp-ms {
+  margin-left: auto;
+  flex: none;
+  color: var(--text-3);
+}
+
+.vtp-result {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}

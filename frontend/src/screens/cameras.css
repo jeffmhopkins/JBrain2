@@ -1,0 +1,671 @@
+/* Cameras — the camera wall (CamerasScreen.tsx; mock docs/mocks/camera-screens/a-camera-wall.html).
+   Steel, like Cast: the owner's own controls. jerv's rows are violet, a task's amber, the
+   owner's steel, as the chat colors them. A picture is near-black in both themes: it is a
+   camera's frame, not a themed surface. */
+
+.cam-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+.cam-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cam-head > .cam-seg {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+}
+.cam-seg-n {
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  font-weight: 400;
+}
+.cam-ibtn {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  background: transparent;
+  border: none;
+  border-radius: var(--r-input);
+}
+.cam-ibtn:disabled {
+  opacity: 0.4;
+}
+.cam-ibtn.danger {
+  color: var(--danger-text);
+  background: var(--rose-tint);
+}
+
+.cam-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  overflow: hidden;
+}
+.cam-grow {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.cam-mono {
+  font-family: var(--font-mono);
+}
+.cam-muted {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.cam-faint {
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+.cam-warn {
+  color: var(--warn-text);
+}
+.cam-empty {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  text-align: center;
+  padding: 24px 12px;
+  margin: 0;
+}
+.cam-sec {
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-3);
+  margin: 4px 2px 6px;
+}
+.cam-label {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+
+/* a still: 16:9, badges over it */
+.cam-pic {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: var(--media-bg);
+  overflow: hidden;
+}
+.cam-pic img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cam-pic.stale img {
+  filter: saturate(0.6) brightness(0.8);
+}
+.cam-pic-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--media-faint);
+  font-size: var(--fs-secondary);
+}
+.cam-badge {
+  position: absolute;
+  border-radius: var(--r-pill);
+  padding: 2px 8px;
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  white-space: nowrap;
+  background: var(--media-chip);
+  color: var(--media-chip-text);
+}
+.cam-badge.tr {
+  right: 8px;
+  top: 8px;
+}
+.cam-badge.bl {
+  left: 8px;
+  bottom: 8px;
+}
+
+.cam-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 6px 10px 14px;
+}
+.cam-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-title);
+  font-weight: 500;
+}
+.cam-sub {
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cam-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+}
+.cam-dot.ok {
+  background: var(--green);
+}
+.cam-dot.off {
+  background: var(--text-3);
+}
+
+.cam-settings-link {
+  align-self: center;
+  background: none;
+  border: none;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  padding: 8px 12px;
+  min-height: 44px;
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+}
+.cam-none {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 16px 12px;
+  text-align: center;
+  color: var(--text-2);
+}
+.cam-none-t {
+  color: var(--text);
+  font-size: var(--fs-body);
+  font-weight: 500;
+}
+.cam-banner {
+  border-radius: var(--r-card);
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+}
+.cam-banner.bad {
+  background: var(--rose-tint);
+}
+.cam-banner-t {
+  font-weight: 500;
+  font-size: var(--fs-body);
+}
+.cam-banner p {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+
+/* buttons */
+.cam-btn {
+  min-height: 44px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  padding: 0 14px;
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--text);
+}
+.cam-btn:disabled {
+  color: var(--text-3);
+}
+.cam-btn.pri {
+  background: var(--steel-tint);
+  border-color: var(--steel);
+  color: var(--steel-text);
+}
+.cam-btn.ghost {
+  background: transparent;
+}
+.cam-btn.block {
+  width: 100%;
+}
+.cam-text-btn {
+  background: none;
+  border: none;
+  color: var(--steel-text);
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  min-height: 36px;
+  padding: 0 4px;
+}
+
+/* chips: the activity filter and the saved views */
+.cam-chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: none;
+}
+.cam-chips.wrap {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+.cam-chip {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-secondary);
+  white-space: nowrap;
+  flex: none;
+}
+.cam-chip.on {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  border-color: color-mix(in srgb, var(--steel) 45%, transparent);
+  font-weight: 500;
+}
+.cam-chip.add {
+  border-style: dashed;
+  color: var(--text-3);
+}
+.cam-chip-mark {
+  display: inline-flex;
+  color: var(--warn-text);
+}
+
+/* activity */
+.cam-day {
+  display: flex;
+  flex-direction: column;
+}
+.cam-list {
+  display: flex;
+  flex-direction: column;
+}
+.cam-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 8px 9px 12px;
+  text-align: left;
+  background: none;
+  border: none;
+  color: inherit;
+  width: 100%;
+  min-height: 64px;
+  border-radius: 0;
+}
+.cam-row + .cam-row {
+  border-top: 1px solid var(--border);
+}
+.cam-thumb {
+  width: 84px;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--media-bg);
+  flex: none;
+  border: 1px solid var(--border);
+}
+.cam-thumb.none {
+  background: transparent;
+  border-style: dashed;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+}
+.cam-row-t {
+  font-size: var(--fs-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cam-row-t b {
+  font-weight: 600;
+}
+.cam-row-t.bad b {
+  color: var(--danger-text);
+}
+.cam-row-s {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  margin-top: 3px;
+  min-width: 0;
+}
+.cam-ell {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.cam-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.cam-who.jerv {
+  color: var(--violet-text);
+}
+.cam-who.you {
+  color: var(--steel-text);
+}
+.cam-who.task {
+  color: var(--warn-text);
+}
+.cam-chev {
+  color: var(--text-3);
+  display: inline-flex;
+  flex: none;
+}
+
+/* the Aim sheet */
+.cam-aim {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cam-aim .cam-pic {
+  border-radius: var(--r-card);
+  border: 1px solid var(--border);
+}
+.cam-aim-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -6px 0 0;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+.cam-axes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cam-axis-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cam-axis-l {
+  width: 32px;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.cam-axis-v {
+  width: 28px;
+  text-align: right;
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.cam-axis {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  position: relative;
+}
+.cam-axis i {
+  position: absolute;
+  top: -3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--steel);
+  transform: translateX(-50%);
+  box-shadow: 0 0 0 3px var(--surface);
+  transition: left 300ms ease-out;
+}
+.cam-axis em {
+  position: absolute;
+  top: -2px;
+  width: 2px;
+  height: 10px;
+  background: var(--amber);
+  transform: translateX(-50%);
+}
+.cam-aim-row {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+.cam-dpad {
+  position: relative;
+  width: 156px;
+  height: 156px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  flex: none;
+}
+.cam-dpad button {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: none;
+  color: var(--text);
+}
+.cam-dpad button:disabled {
+  color: var(--text-3);
+}
+.cam-dpad .a {
+  width: 50px;
+  height: 50px;
+}
+.cam-dpad .u {
+  left: 52px;
+  top: 2px;
+}
+.cam-dpad .d {
+  left: 52px;
+  bottom: 2px;
+}
+.cam-dpad .l {
+  left: 2px;
+  top: 52px;
+}
+.cam-dpad .r {
+  right: 2px;
+  top: 52px;
+}
+.cam-dpad .h {
+  left: 50%;
+  top: 50%;
+  width: 54px;
+  height: 54px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+}
+.cam-aim-side {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cam-steps {
+  display: flex;
+  gap: 3px;
+  margin: 0;
+  min-width: 0;
+  border: none;
+  background: var(--surface-2);
+  border-radius: var(--r-seg);
+  padding: 3px;
+}
+.cam-steps button {
+  flex: 1;
+  min-height: 40px;
+  border: none;
+  background: transparent;
+  border-radius: 11px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+}
+.cam-steps button.on {
+  background: var(--steel-tint);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--steel);
+}
+.cam-refusal {
+  margin: 0;
+  font-size: var(--fs-secondary);
+}
+.cam-views {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cam-views-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cam-view-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 6px 6px 12px;
+}
+.cam-view-row + .cam-view-row {
+  border-top: 1px solid var(--border);
+}
+.cam-view-name {
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+}
+.cam-watch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+}
+.cam-watch.on {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+  border-color: transparent;
+}
+.cam-view-form {
+  display: flex;
+  gap: 6px;
+}
+.cam-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  padding: 0 12px;
+  font-size: var(--fs-body);
+}
+
+/* the Cast sheet */
+.cam-cast {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cam-tv {
+  border-radius: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  min-height: 56px;
+  background: none;
+  border: none;
+  color: inherit;
+  text-align: left;
+  width: 100%;
+}
+.cam-tv + .cam-tv {
+  border-top: 1px solid var(--border);
+}
+.cam-tv-name {
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+}
+.cam-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1.5px solid var(--border);
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.cam-check.on {
+  background: var(--steel);
+  border-color: var(--steel);
+  color: var(--bg);
+}
+.cam-tag {
+  border-radius: var(--r-pill);
+  padding: 2px 8px;
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  white-space: nowrap;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.cam-tag.ready {
+  background: var(--green-tint);
+  color: var(--ok-text);
+}
+.cam-tag.busy {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+
+.cam-notice {
+  position: fixed;
+  left: 50%;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: calc(100% - 32px);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  padding: 10px 16px;
+  font-size: var(--fs-secondary);
+  box-shadow: var(--shadow-card);
+  z-index: 60;
+}

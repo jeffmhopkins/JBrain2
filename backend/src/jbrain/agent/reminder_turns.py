@@ -290,6 +290,7 @@ class ReminderRunner:
                     kind="Chat",
                     ref=f"chat:{sid}",
                     purpose="A reminder you set went off",
+                    turn=run_id,
                 ):
                     turn_task = asyncio.ensure_future(
                         self.executor.run_turn(

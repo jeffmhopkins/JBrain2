@@ -479,6 +479,7 @@ class TaskRunner:
                 subject=task.name,
                 ref=f"task:{task.id}",
                 purpose=_TRIGGER_PURPOSE.get(trigger, "Running the task"),
+                turn=run_id,
             ):
                 turn = asyncio.ensure_future(
                     self._executor.run_turn(

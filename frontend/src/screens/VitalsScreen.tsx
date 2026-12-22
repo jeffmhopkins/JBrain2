@@ -50,6 +50,7 @@ import {
   formatRate,
 } from "./vitalsCalls";
 import { type SpeedLine, buildSpeedLines, speedDuring } from "./vitalsSpeedLines";
+import { TurnPeek } from "./vitalsTurnPeek";
 import {
   type GraphWindow,
   type Grid,
@@ -159,6 +160,8 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
   // The open call is kept as last seen, so it stays readable after it leaves the newest
   // rows; while it is still in a poll, the poll's copy (live speeds) wins.
   const [openCall, setOpenCall] = useState<ModelCall | null>(null);
+  // The turn whose peek is open over the list (a run id), or null.
+  const [peekTurn, setPeekTurn] = useState<string | null>(null);
   // `call:<id>` is a call's page; `call:<id>|<run>` is a turn opened from that page, so the
   // back gesture climbs to the call before level 1 (App strips the last part).
   const [callPart, turnFromCall] = selectedTurnId?.startsWith(CALL_PREFIX)
@@ -207,11 +210,23 @@ export function VitalsScreen({ selectedTurnId, onSelectTurn }: VitalsScreenProps
           rangeLabel={range.key}
           now={now}
           onOpen={open}
+          onOpenTurn={setPeekTurn}
         />
         <BoxEvents events={events} range={momentLabel} />
         <Roster roster={roster} range={momentLabel} onSelect={onSelectTurn} />
+        <div className="vitals-sec-head">Diagnostics</div>
         <StreamHealth />
       </main>
+      {peekTurn !== null && (
+        <TurnPeek
+          turn={peekTurn}
+          onClose={() => setPeekTurn(null)}
+          onOpenCall={(call) => {
+            setPeekTurn(null);
+            open(call);
+          }}
+        />
+      )}
       {shownCall !== null && (
         <CallDetail
           call={shownCall}
@@ -944,7 +959,7 @@ function StreamHealth() {
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
-        <span>{open ? "Hide" : "Show"} stream health</span>
+        <span>Stream health</span>
         <span className="vitals-prompt-meta">
           {blind ? "no frames" : `${String(snapshot.frames)} frames`}
         </span>
