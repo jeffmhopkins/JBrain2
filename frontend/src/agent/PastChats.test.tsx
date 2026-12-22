@@ -4,9 +4,9 @@ import { ApiError, api } from "../api/client";
 import type { NoteActions } from "../notes/useNoteActions";
 import type { NotesController } from "../notes/useNotes";
 import { HomeScreen } from "../screens/HomeScreen";
-import { SearchableSwitch, dropUnshownChats, latestAsk } from "./PastChats";
+import { PastChatsFound, SearchableSwitch, dropUnshownChats, latestAsk } from "./PastChats";
 import { Markdown } from "./markdown";
-import { OpenChatContext, withoutChatLinks } from "./openChat";
+import { OpenChatContext, askThisChat, withoutChatLinks } from "./openChat";
 import { ShareModeContext } from "./shareMode";
 import { speakable } from "./speakable";
 import { stepLabel } from "./toolSummary";
@@ -504,6 +504,90 @@ describe("a past chat jerv names in its reply", () => {
     );
     fireEvent.click(screen.getByRole("link", { name: "Porch paint" }));
     expect(chats.open).toHaveBeenCalledWith("s2");
+  });
+
+  it("offers Ask this chat on a long-press, which only seeds the composer", () => {
+    vi.useFakeTimers();
+    const chats = { ...nav(), ask: vi.fn() };
+    render(
+      <OpenChatContext.Provider value={chats}>
+        <Markdown text={said} />
+      </OpenChatContext.Provider>,
+    );
+    const link = screen.getByRole("link", { name: "Porch paint" });
+    fireEvent.pointerDown(link);
+    act(() => vi.advanceTimersByTime(600));
+    fireEvent.pointerUp(link);
+    // The press that opened the menu is not also a tap.
+    fireEvent.click(link);
+    expect(chats.open).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("menuitem", { name: "↗ Ask this chat" }));
+    expect(chats.ask).toHaveBeenCalledWith("s2");
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.contextMenu(link);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open" }));
+    expect(chats.open).toHaveBeenCalledWith("s2");
+    vi.useRealTimers();
+  });
+
+  it("offers Ask this chat beside a found chat that can open", () => {
+    const chats = { open: vi.fn(), has: (id: string) => id === "s2", ask: vi.fn() };
+    const data = {
+      chats: [
+        { id: "s2", title: "Porch paint", at: null, text: "" },
+        { id: "gone", title: "Old", at: null, text: "" },
+      ],
+    };
+    render(
+      <OpenChatContext.Provider value={chats}>
+        <PastChatsFound data={data} refs={[]} />
+      </OpenChatContext.Provider>,
+    );
+    expect(screen.getAllByRole("button", { name: /^Ask / })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Ask Porch paint" }));
+    expect(chats.ask).toHaveBeenCalledWith("s2");
+    expect(chats.open).not.toHaveBeenCalled();
+  });
+
+  it("lets the next tap through after a hold with no click, and closes on Escape or a tap away", () => {
+    vi.useFakeTimers();
+    const chats = { ...nav(), ask: vi.fn() };
+    render(
+      <OpenChatContext.Provider value={chats}>
+        <Markdown text={said} />
+      </OpenChatContext.Provider>,
+    );
+    const link = screen.getByRole("link", { name: "Porch paint" });
+    // A phone's long-press: the hold, then a cancel and no click.
+    fireEvent.pointerDown(link);
+    act(() => vi.advanceTimersByTime(600));
+    fireEvent.pointerCancel(link);
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.pointerDown(link);
+    fireEvent.pointerUp(link);
+    fireEvent.click(link);
+    expect(chats.open).toHaveBeenCalledWith("s2");
+    fireEvent.contextMenu(link);
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("never offers to ask the chat it is in", () => {
+    render(
+      <OpenChatContext.Provider value={{ ...nav(), ask: vi.fn(), here: "s2" }}>
+        <Markdown text={said} />
+      </OpenChatContext.Provider>,
+    );
+    fireEvent.contextMenu(screen.getByRole("link", { name: "Porch paint" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("puts the words that open a message in the composer", () => {
+    expect(askThisChat("Launch card")).toBe("Ask that chat (“Launch card”) to ");
+    expect(askThisChat(" ")).toBe("Ask that chat (“Untitled chat”) to ");
   });
 
   it("is only its title once that chat is gone, and on a share page", () => {

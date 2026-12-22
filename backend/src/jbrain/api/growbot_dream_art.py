@@ -18,7 +18,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from jbrain.api.growbot_personas import PhoneIn, _away, _phone_ok, _repo
 from jbrain.api.internal_auth import require_growbot
@@ -70,8 +70,17 @@ class PaintIn(PhoneIn):
     aspect: Annotated[str, Field(max_length=16)] = "1:1"
     # What is left of the stage's 30 s when the sidecar sent this (it counts its own queue).
     budget_s: float = Field(
-        default=dream_art.BUDGET_MAX_S, ge=0, le=dream_art.BUDGET_MAX_S, allow_inf_nan=False
+        default=dream_art.BUDGET_MAX_S, ge=0, le=dream_art.BUDGET_LATER_MAX_S, allow_inf_nan=False
     )
+    # The box's own paint of a dream it dreamt after a visit (plan U3): a longer deadline, which
+    # a phone's paint, with a stage waiting on it, never gets.
+    later: bool = False
+
+    @model_validator(mode="after")
+    def _budget(self) -> PaintIn:
+        if not self.later and self.budget_s > dream_art.BUDGET_MAX_S:
+            raise ValueError("a phone's paint has the stage's deadline")
+        return self
 
 
 class PaintOut(BaseModel):
@@ -114,7 +123,9 @@ async def dream_art_paint(request: Request, body: PaintIn) -> PaintOut | JSONRes
     # Upstream's own switch (prompts.js gbTalkGrown): anything but "grownup" is kid talk.
     kid = shown.get("gb_talk") != "grownup"
     try:
-        png = await painter.paint(ask, face=held.face, kid=kid, budget_s=body.budget_s)
+        png = await painter.paint(
+            ask, face=held.face, kid=kid, budget_s=body.budget_s, later=body.later
+        )
     except Refused as exc:
         raise HTTPException(status_code=_STATUS[exc.why], detail=exc.why) from None
     return PaintOut(dataUrl=dream_art.data_url(png), model=GEN_MODEL, usage={"cost": 0})

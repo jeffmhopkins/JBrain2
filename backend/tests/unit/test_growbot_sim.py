@@ -172,6 +172,29 @@ def test_the_fake_box_paints_only_when_a_run_asks() -> None:
     assert got.status == 503 and json.loads(got.body) == {"error": "busy"}
 
 
+def test_the_fake_box_lands_a_handed_over_dream_with_its_picture() -> None:
+    async def dreamt(req: dict[str, Any]) -> str:
+        return '{"dream_say": "I flew."}'
+
+    opened = json.dumps({"op": "open", "persona": simbox.PERSONA}).encode()
+    later = {"op": "later", "persona": simbox.PERSONA, "print": "h1", "body": {"messages": []}}
+    stock = simbox.FakeBox(model=_never, soul={"name": "Dave"})
+    _run(stock.handle("POST", "/api/box/dream", json.dumps(later).encode()))
+    assert json.loads(_run(stock.handle("POST", "/api/box/dream", opened)).body) == {"ok": True}
+    fb = simbox.FakeBox(model=dreamt, soul={"name": "Dave"}, paints=True, hands_over=True)
+    assert json.loads(_run(fb.handle("POST", "/api/box/dream", opened)).body) == {"ok": True}
+    assert _run(fb.handle("POST", "/api/box/dream", json.dumps(later).encode())).status == 200
+    got = json.loads(_run(fb.handle("POST", "/api/box/dream", opened)).body)
+    assert got["raw"] == '{"dream_say": "I flew."}' and got["print"] == "h1"
+    assert got["pic"] == simbox.DREAM_PNG and got["shape"]["grid"] is False
+    # Landed once; and with the painter off, the words alone.
+    assert json.loads(_run(fb.handle("POST", "/api/box/dream", opened)).body) == {"ok": True}
+    fb.paints = False
+    _run(fb.handle("POST", "/api/box/dream", json.dumps(later).encode()))
+    assert "pic" not in json.loads(_run(fb.handle("POST", "/api/box/dream", opened)).body)
+    assert _run(simbox.FakeBox(model=dreamt).handle("POST", "/api/box/dream", opened)).status == 204
+
+
 def test_prefs_set_and_drop() -> None:
     fb = simbox.FakeBox(model=_never, soul={}, prefs={"a": "1", "b": "2"})
     body = json.dumps({"set": {"c": "3"}, "drop": ["a"]}).encode()

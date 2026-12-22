@@ -603,6 +603,7 @@ export interface ChatRelay {
   reply_state?: "due" | "read" | "done" | "failed" | null;
   /** The other chat's tool steps on it so far. */
   steps?: { name: string; ok: boolean }[];
+  asked_at?: string | null;
 }
 
 /** A session's still-running detached turn, looked up after a full PWA reload

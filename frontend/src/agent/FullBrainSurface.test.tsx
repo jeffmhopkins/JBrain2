@@ -16,6 +16,7 @@ import { type ToolStep, stepLabel, toolStep } from "./toolSummary";
 import type {
   AgentSession,
   ChatEvent,
+  ChatRelay,
   ChatRequest,
   ProposalDetail,
   SessionPolicy,
@@ -4214,6 +4215,52 @@ describe("FullBrainSurface", () => {
     fireEvent.click(within(panel).getByRole("button", { name: /Poster page/ }));
     expect(await screen.findByText("child here")).toBeInTheDocument();
     expect(document.querySelector(".panel.right.open")).not.toBeInTheDocument();
+  });
+
+  it("lists the other chats this one asked and was asked by, under Sub agents", async () => {
+    const relay = (over: Partial<ChatRelay>): ChatRelay => ({
+      id: "r1",
+      from_chat: { id: "s1", title: "Pre-trade search" },
+      to: { id: "s2", title: "Launch card" },
+      words: "build a new card for the launch",
+      answer: "once",
+      sent_by: "card",
+      state: "read",
+      asked_at: "2026-12-22T15:58:00Z",
+      ...over,
+    });
+    const listed = vi.spyOn(api, "chatRelays").mockResolvedValue([
+      relay({}),
+      relay({
+        id: "r2",
+        from_chat: { id: "s3", title: "Hurricane prep" },
+        to: { id: "s1", title: "Pre-trade search" },
+        words: "what were the launch dates?",
+        state: "done",
+      }),
+    ]);
+    const listSessions = vi.fn(async () => [
+      session({ id: "s1", title: "Pre-trade search" }),
+      session({ id: "s2", title: "Launch card" }),
+      session({ id: "s3", title: "Hurricane prep" }),
+    ]);
+    const getTranscript = vi.fn(
+      async (id: string): Promise<TranscriptTurn[]> => [
+        { role: "assistant", content: id === "s1" ? "Asked it." : "card chat", tools: [] },
+      ],
+    );
+    render(<Harness d={deps({ listSessions, getTranscript })} />);
+    await screen.findByText("Asked it.");
+    fireEvent.click(screen.getByText("open-artifacts"));
+    const panel = document.querySelector(".panel.right") as HTMLElement;
+    expect(await within(panel).findByRole("tab", { name: "Sub agents, 2" })).toBeInTheDocument();
+    expect(listed).toHaveBeenCalledWith("s1");
+    fireEvent.click(within(panel).getByRole("tab", { name: /Sub agents/ }));
+    expect(within(panel).getByText("Other chats")).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Asked by Hurricane prep: Answered" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Asked Launch card: Working" }));
+    expect(await screen.findByText("card chat")).toBeInTheDocument();
+    vi.restoreAllMocks();
   });
 
   it("says what moves to Kept and what goes with the chat as Delete arms", async () => {

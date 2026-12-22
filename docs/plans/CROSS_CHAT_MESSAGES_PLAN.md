@@ -1,6 +1,6 @@
 # Jerv asks another chat — one chat sends a past chat a message, and the reply comes back
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** X1✅ X2✅ X3◻️ X4◻️ X5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** X1✅ X2✅ X3✅ X4◻️ X5◻️
 
 The owner asked on 2026-12-21, right after past-chat search found the chat that made the Dec 20
 Starship launch card: "can you ask that chat to build me a new card for the launch? And then it
@@ -268,7 +268,7 @@ by-id resolver and never parsed out of the message's text.
 |---|---|
 | **X1** | Tables, RLS and isolation tests; the eligibility rule; Gate 1's pattern; `message_chat`; the approval card and answer route; delivery to an **idle** chat as a `relay` turn, with the violet bubble. A busy target waits: the message stays `sent` and starts its turn once that chat's reply ends. Take back while it waits. Built: see "X1 as built" below. |
 | **X2** | Delivery at the next tool step for a busy chat; the settle fallback; the reply back as a `relay_reply` turn; the live card's steps; Take back. Built: see "X2 as built" below. |
-| **X3** | The **Other chats** group on both sides, **Ask this chat** on the inline link, the debug route. |
+| **X3** | The **Other chats** group on both sides, **Ask this chat** on the inline link, the debug route. Built: see "X3 as built" below. |
 | **X4** | `ask_back` questions and the one-hop trigger's full test matrix. |
 | **X5** | Linked artifacts (§5a): `chat_relay_items`, the resolver checks for every by-id reader, Read only and Can edit with the revise path per kind, thumbnails and the mode toggle on the card, ↙ tags on the shelf. Until X5, a reply names what was made as links to the other chat. |
 
@@ -352,6 +352,24 @@ Where X1 differs from the design above, the code is the record and these are the
   (to him, in that chat) is the reply, since both chats already pass the general-and-searchable
   rule; X3's reply tool can narrow it. A turn that sent first under a standing OK may still read
   a message later in the same turn (one hop holds per message, not per turn).
+
+### X3 as built (2026-12-22)
+
+- **Other chats** is a group in the Sub agents tab (option A), below the sub agents, with the
+  tab's count including it. It reads `GET /api/chat-relays?chat=<id>` (every message the chat
+  sent or was sent, newest first, a replaced card left out) when the panel opens, when a turn
+  starts or ends, and every 5 s while one is on its way: ↗ for a chat this one asked, ↙ for one that asked it, the words, the day and the state
+  (Needs your OK, Sent, Working, Answered, Failed…). A tap opens that chat. The plan's
+  `/api/sessions/{id}/relays` became a query on the relays route, so every relay read stays in
+  one owner-only router.
+- **Ask this chat** is on the inline chat link's long-press (or right-click) menu, beside Open,
+  and as a button beside each chat on a results card. Neither sends: each puts `Ask that chat
+  ("<title>") to ` in the composer (`openChat.askThisChat`), which Gate 1's pattern matches
+  whatever the title's length, so the owner's own words are still what lets jerv draft it. It
+  is never offered for the chat that is open.
+- **The debug route** is `GET /api/debug/chat-relays[?state=&limit=]` (`api/debug_chat_relays.py`,
+  `runbooks/DEBUG_ACCESS.md`): every chat's messages with their states and runs, words and
+  reply clipped.
 
 Each wave is a PR with its tests (real Postgres, LLM faked), the security paths (both gates, the
 eligibility rule, public-link refusal, the hop rule, the voice of the delivered note) at 100%.
