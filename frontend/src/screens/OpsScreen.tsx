@@ -406,7 +406,10 @@ function UpdateControl() {
   const shownLog = useTailWindow(streamed);
   // Still live while the last read's lines are being let out after the run has ended.
   const logLive = phase.step === "running" || streamed.length < joined.length;
-  useStreamFade(logRef, logLive, streamed, {
+  // The fade and its runway stay on once a run has ended, so the last words let out still fade
+  // and the box's foot does not step as the runway goes.
+  const logShown = phase.step === "running" || phase.step === "done";
+  useStreamFade(logRef, logShown, streamed, {
     total: streamed.length,
     fadeExisting: false,
     fadeMs: TOOL_FADE_MS,
@@ -498,12 +501,7 @@ function UpdateControl() {
       {/* One element for both views, so reopening mid-update or finishing keeps the
           follow position instead of remounting at the top. */}
       {(phase.step === "running" || phase.step === "done") && (
-        <pre
-          className="ops-update-log"
-          ref={logRef}
-          onScroll={onLogScroll}
-          data-stream-runway={logLive ? "" : undefined}
-        >
+        <pre className="ops-update-log" ref={logRef} onScroll={onLogScroll} data-stream-runway="">
           {shownLog}
         </pre>
       )}

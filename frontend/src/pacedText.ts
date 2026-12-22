@@ -69,7 +69,8 @@ export function usePacedText(target: string, spanMs: number): string {
     const tick = (now: number) => {
       const p = pace.current;
       const end = prev.current.length;
-      p.shown = Math.min(end, p.shown + p.rate * (now - last));
+      // A frame's stamp can predate the effect's own clock read.
+      p.shown = Math.min(end, p.shown + p.rate * Math.max(0, now - last));
       last = now;
       const done = p.shown >= end;
       if (done || now - committed >= STEP_MS) {
