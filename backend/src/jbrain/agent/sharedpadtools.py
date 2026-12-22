@@ -508,7 +508,8 @@ class SharedPadTools:
             )
         now = await self._repo.text(db, pad.id)
         assert now is not None
-        if (bad := _fence_refusal(content, now.body)) is not None:
+        old_text = "\n".join([now.body, *(t.body for _, t in sources)])
+        if (bad := _fence_refusal(content, old_text)) is not None:
             return bad
         version = await self._repo.write(
             db,

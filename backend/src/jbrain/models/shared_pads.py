@@ -344,6 +344,7 @@ class SharedPadRepo:
         outside: bool = False,
         sources: list[tuple[str, Marks]] | None = None,
         marks: Marks | None = None,
+        kept: str = "",
     ) -> int:
         """One change as one new version, under the pad's row lock. `expect` is the version the
         writer last read: a pad another writer changed since is refused, not overwritten. A
@@ -352,7 +353,8 @@ class SharedPadRepo:
 
         The version's marks follow its lines from the text it replaces (and from `sources`, the
         other pads a merge folds in); `outside` says the writer's chat has read outside text, so
-        each line it adds is marked. `marks` sets them outright, for a restore or a Clear mark."""
+        each line it adds is marked. `marks` sets them outright, for a restore or a Clear mark.
+        `kept` is earlier text a restore brings back, whose old fence lines it may bring too."""
         now = (
             await db.execute(
                 text(
@@ -366,7 +368,10 @@ class SharedPadRepo:
             raise SharedPadNotFound("No such pad.")
         # Stored text never holds a break but a newline, whoever writes it (pad_marks).
         text_now: str = now.body if body is None else pad_marks.one_line_breaks(body)
-        check_body(text_now, before=now.body)
+        # A fence line already in a kept version is the owner's from before S2 (no writer can
+        # add one since), so text brought back from a kept version may carry it again.
+        old_text = [now.body, kept, *(t for t, _ in sources or [])]
+        check_body(text_now, before="\n".join(old_text))
         if expect is not None and now.version != expect:
             raise SharedPadError(
                 f"The pad changed since version {expect}; it is at version {now.version}."
@@ -513,6 +518,7 @@ class SharedPadRepo:
             kind="restore",
             note=f"restored v{version}",
             marks=old.marks,
+            kept=old.body,
         )
 
     async def undo(

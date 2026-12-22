@@ -570,3 +570,17 @@ async def test_a_pad_holding_an_old_fence_line_still_takes_edits(
             await repo.write(s, pad, "b\n:::\n:::\n", writer=OWNER)
     top = await tools["shared_pads"]({"action": "top", "pad": "Legacy", "lines": 2}, ctx)
     assert "undo" not in str(top)
+
+
+async def test_an_old_fence_line_edited_out_comes_back_with_undo_or_restore(
+    maker: async_sessionmaker, owner: SessionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pad_marks, "fence_line", lambda text, before="": None)
+    pad = await _pad(maker, owner, "Legacy", "a\n:::\n")
+    monkeypatch.undo()
+    async with scoped_session(maker, owner_pad_context(owner)) as s:
+        assert await repo.write(s, pad, "a\n", writer=OWNER) == 2
+        assert await repo.undo(s, pad, 2, writer=OWNER) == 3
+        assert await repo.write(s, pad, "a\n", writer=OWNER) == 4
+        assert await repo.restore(s, pad, 1, writer=OWNER) == 5
+        assert (await repo.text(s, pad) or pytest.fail()).body == "a\n:::\n"
