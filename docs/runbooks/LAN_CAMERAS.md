@@ -36,6 +36,14 @@ owner's pick of the mocks.
 scheduled task, or you), where it pointed before and after, and the still it took. A still
 you only look at in the PWA is not logged; a move you make there is.
 
+**On a TV, live.** In **Cameras**, tap a camera's Cast button: it opens on **Live**. Pick
+the TVs and how long (1 min to *Until I stop*, which ends after 2 hours) and Cast. The TV
+runs a few seconds behind the door, so talk through your phone, not the TV. While it plays,
+the camera's card says **LIVE ON TV** with **+5 min** and **Stop**, and the Cast screen's Sent
+list has it. Or ask jerv: "someone's at the front door, put the porch camera on the big TV";
+it asks on the usual cast card unless that TV is already allowed for the chat. A TV already
+playing something is never covered: it is skipped and the reply says so.
+
 ## When it doesn't work
 
 - **"No cameras are set up yet"**: add one as above.
@@ -46,5 +54,11 @@ you only look at in the PWA is not logged; a move you make there is.
 - **Moves go the wrong way, or the position reads oddly**: the driver was written before a
   real Pan v3 was tried (plan wave W2). Tell jerv's builder what happened; the fix is one
   file, `backend/src/jbrain/cameras/thingino.py`.
+
+- **A live cast says it went up but the TV shows a spinner or an error**: the TV fetches the
+  stream from the box's `cast` sidecar, which relays it from the camera restream (`camaudio`).
+  If that isn't running yet, or hasn't put the camera's stream up, the TV gets nothing to
+  play. Try a Look first; then ask a session with the debug console to read the `cast` and
+  `camaudio` logs.
 
 The password is kept on the box and never shown again, not even to the debug console.

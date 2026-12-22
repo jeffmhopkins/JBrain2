@@ -6,12 +6,16 @@
 // Every still is a login and a snapshot on the camera, so stills refresh only while they are
 // on screen: the wall's slowly, the Aim sheet's quickly (and the wall's pause under it).
 // Motion (zones, events, alerts) comes in W3b/W3d; its events join the Activity tab.
+//
+// Cast puts a camera live on a TV (W3d, mock docs/mocks/camera-screens/live-cast.html) or casts
+// its still; a camera live on a TV says so on its card, with +5 min and Stop.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   type CameraActivity,
   type CameraDirection,
+  type CameraLiveCast,
   type CameraStatus,
   type CameraView,
   type CastTv,
@@ -22,6 +26,8 @@ import {
   AIM_REFRESH_MS,
   type ActivityFilter,
   CAST_SECONDS,
+  LIVE_MORE_S,
+  LIVE_SECONDS,
   NO_FILTER,
   STEPS,
   STEP_DEFAULT,
@@ -35,6 +41,8 @@ import {
   cardLine,
   clock,
   filterActivity,
+  liveLine,
+  liveSecondsLabel,
   opensTo,
   stillAge,
   whoLabel,
@@ -167,6 +175,8 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
   const [filter, setFilter] = useState<ActivityFilter>(NO_FILTER);
   const [aimId, setAimId] = useState<string | null>(null);
   const [castId, setCastId] = useState<string | null>(null);
+  const [castMode, setCastMode] = useState<CastMode>("live");
+  const [live, setLive] = useState<CameraLiveCast[]>([]);
   const [notice, setNotice] = useState("");
   const foreground = useForeground();
   const now = useNow();
@@ -196,10 +206,19 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
     }
   }, []);
 
+  const loadLive = useCallback(async () => {
+    try {
+      setLive(await api.cameraLiveCasts());
+    } catch {
+      // The badge is a nicety: an old box without the route, or a blip, shows nothing live.
+    }
+  }, []);
+
   useEffect(() => {
     void loadCameras();
     void loadActivity();
-  }, [loadCameras, loadActivity]);
+    void loadLive();
+  }, [loadCameras, loadActivity, loadLive]);
 
   useEffect(() => {
     if (!notice) return;
@@ -217,9 +236,38 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
     for (const id of list) void refresh(id);
     const t = window.setInterval(() => {
       for (const id of list) void refresh(id);
+      void loadLive();
     }, WALL_REFRESH_MS);
     return () => window.clearInterval(t);
-  }, [wallLive, ids, refresh]);
+  }, [wallLive, ids, refresh, loadLive]);
+
+  // A live cast whose time is up drops off its card without waiting for the next read.
+  useEffect(() => {
+    if (live.some((l) => Date.parse(l.until) <= now)) {
+      setLive((ls) => ls.filter((l) => Date.parse(l.until) > now));
+    }
+  }, [live, now]);
+
+  async function moreLive(l: CameraLiveCast) {
+    try {
+      const out = await api.extendCameraLive(l.notice_id, LIVE_MORE_S);
+      setNotice(out.live ? "5 more minutes" : "The TV moved on; nothing was added.");
+    } catch (e) {
+      setNotice(`Couldn't add time: ${errorText(e)}`);
+    }
+    void loadLive();
+  }
+
+  async function stopLive(l: CameraLiveCast) {
+    setLive((ls) => ls.filter((x) => x.notice_id !== l.notice_id));
+    try {
+      await api.stopCameraLive(l.notice_id);
+      setNotice(`${l.camera_name} is off the TV`);
+    } catch (e) {
+      setNotice(`Couldn't stop it: ${errorText(e)}`);
+      void loadLive();
+    }
+  }
 
   async function refreshAll() {
     await loadCameras(true);
@@ -300,7 +348,13 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
           now={now}
           onLook={(id) => void refresh(id)}
           onAim={setAimId}
-          onCast={setCastId}
+          onCast={(id) => {
+            setCastMode("live");
+            setCastId(id);
+          }}
+          live={live}
+          onMoreLive={(l) => void moreLive(l)}
+          onStopLive={(l) => void stopLive(l)}
           onOpenSettings={onOpenSettings}
         />
       ) : (
@@ -341,19 +395,22 @@ export function CamerasScreen({ onOpenSession, onOpenTasks, onOpenSettings }: Ca
           onCast={() => {
             // Aim closes first: two sheets open at once would both take the one Escape.
             setAimId(null);
+            setCastMode("still");
             setCastId(aimCam.id);
           }}
           onNotice={setNotice}
           onClose={() => setAimId(null)}
         />
       )}
-      {castCam && stills[castCam.id] && (
-        <CastStillSheet
+      {castCam && (
+        <CastSheet
           camera={castCam}
-          still={stills[castCam.id] as Still}
+          still={stills[castCam.id] ?? null}
+          initialMode={castMode}
           onDone={(words) => {
             setCastId(null);
             if (words) setNotice(words);
+            void loadLive();
           }}
         />
       )}
@@ -376,12 +433,14 @@ function Picture({
   failed,
   topRight,
   bottomLeft,
+  topLeft,
   label,
 }: {
   still: Still | null;
   failed: string | null;
   topRight?: string | null;
   bottomLeft?: string | null;
+  topLeft?: string | null;
   label: string;
 }) {
   return (
@@ -394,6 +453,7 @@ function Picture({
           <span>{failed ? "No picture" : "Looking…"}</span>
         </div>
       )}
+      {topLeft && <span className="cam-badge tl live">{topLeft}</span>}
       {topRight && <span className="cam-badge tr">{topRight}</span>}
       {bottomLeft && <span className="cam-badge bl cam-mono">{bottomLeft}</span>}
     </div>
@@ -416,6 +476,9 @@ function Wall({
   onLook,
   onAim,
   onCast,
+  live,
+  onMoreLive,
+  onStopLive,
   onOpenSettings,
 }: {
   cameras: CameraStatus[] | null;
@@ -428,6 +491,9 @@ function Wall({
   onLook: (id: string) => void;
   onAim: (id: string) => void;
   onCast: (id: string) => void;
+  live: CameraLiveCast[];
+  onMoreLive: (l: CameraLiveCast) => void;
+  onStopLive: (l: CameraLiveCast) => void;
   onOpenSettings: () => void;
 }) {
   const settings = (
@@ -461,6 +527,7 @@ function Wall({
         const still = stills[c.id] ?? null;
         const why = failed[c.id] ?? null;
         const line = cardLine(activity, c.id);
+        const onTv = live.find((l) => l.camera_id === c.id) ?? null;
         return (
           <section key={c.id} className="cam-card" aria-label={c.name}>
             <Picture
@@ -469,6 +536,7 @@ function Wall({
               label={`${c.name}, latest still`}
               topRight={loading.has(c.id) && !still ? null : still ? stillAge(still.at, now) : null}
               bottomLeft={posLabel(c)}
+              topLeft={onTv ? "LIVE ON TV" : null}
             />
             <div className="cam-card-foot">
               <div className="cam-grow">
@@ -476,39 +544,58 @@ function Wall({
                   {c.name} <Dot online={c.online && !why} />
                 </div>
                 <div className="cam-sub">
-                  {!c.online || why ? (
+                  {onTv ? (
+                    liveLine(onTv, now)
+                  ) : !c.online || why ? (
                     <span className="cam-warn">Not answering · {why || c.detail}</span>
                   ) : (
                     (line ?? (c.view ? `At ${c.view}` : "\u00a0"))
                   )}
                 </div>
               </div>
-              <button
-                type="button"
-                className="cam-ibtn"
-                aria-label={`Look again through ${c.name}`}
-                disabled={loading.has(c.id)}
-                onClick={() => onLook(c.id)}
-              >
-                <RefreshIcon size={20} />
-              </button>
-              <button
-                type="button"
-                className="cam-ibtn"
-                aria-label={`Aim ${c.name}`}
-                onClick={() => onAim(c.id)}
-              >
-                <MoveIcon size={20} />
-              </button>
-              <button
-                type="button"
-                className="cam-ibtn"
-                aria-label={`Cast ${c.name}'s still`}
-                disabled={!still}
-                onClick={() => onCast(c.id)}
-              >
-                <CastIcon size={20} />
-              </button>
+              {onTv ? (
+                <>
+                  <button type="button" className="cam-btn" onClick={() => onMoreLive(onTv)}>
+                    +5 min
+                  </button>
+                  <button
+                    type="button"
+                    className="cam-btn"
+                    aria-label={`Stop ${c.name} on the TV`}
+                    onClick={() => onStopLive(onTv)}
+                  >
+                    Stop
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="cam-ibtn"
+                    aria-label={`Look again through ${c.name}`}
+                    disabled={loading.has(c.id)}
+                    onClick={() => onLook(c.id)}
+                  >
+                    <RefreshIcon size={20} />
+                  </button>
+                  <button
+                    type="button"
+                    className="cam-ibtn"
+                    aria-label={`Aim ${c.name}`}
+                    onClick={() => onAim(c.id)}
+                  >
+                    <MoveIcon size={20} />
+                  </button>
+                  <button
+                    type="button"
+                    className="cam-ibtn"
+                    aria-label={`Cast ${c.name}`}
+                    onClick={() => onCast(c.id)}
+                  >
+                    <CastIcon size={20} />
+                  </button>
+                </>
+              )}
             </div>
           </section>
         );
@@ -1115,17 +1202,34 @@ const CAST_REFUSALS: Record<string, string> = {
   picture_too_big: "That still is too big to send.",
 };
 
-/** The Cast screen's TV pick for one still: the box draws it whole with the camera's name
- *  under it (its "picture" layout) and re-checks each TV as it casts, as Cast does. */
-function CastStillSheet({
+/** A live cast's words for the notice line: where it went live, or why it went nowhere. */
+function liveWords(out: { tvs: { name: string; outcome: string; why: string }[] }): string {
+  const up = out.tvs.filter((t) => t.outcome === "shown" || t.outcome === "woke");
+  if (up.length === 1) return `Live on ${up[0]?.name}`;
+  if (up.length > 1) return `Live on ${up.length} TVs`;
+  const first = out.tvs[0];
+  return first ? `${first.name} didn't take it: ${first.why || first.outcome}` : "Not cast";
+}
+
+type CastMode = "live" | "still";
+
+/** The Cast screen's TV pick for one camera: live (the box relays the camera's own stream to
+ *  each TV, a few seconds behind) or its still (drawn whole with the camera's name under it,
+ *  the box's "picture" layout). Either way the box re-checks each TV as it casts, as Cast
+ *  does. */
+function CastSheet({
   camera,
   still,
+  initialMode,
   onDone,
 }: {
   camera: CameraStatus;
-  still: Still;
+  still: Still | null;
+  initialMode: CastMode;
   onDone: (words: string | null) => void;
 }) {
+  const [mode, setMode] = useState<CastMode>(initialMode);
+  const [liveSeconds, setLiveSeconds] = useState<number>(300);
   const [tvs, setTvs] = useState<CastTv[] | null>(null);
   const [tvError, setTvError] = useState<string | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -1162,6 +1266,15 @@ function CastStillSheet({
     setSending(true);
     setProblem(null);
     try {
+      if (mode === "live") {
+        const out = await api.castCameraLive(camera.id, {
+          tv_ids: targets.map((t) => t.id),
+          seconds: liveSeconds,
+        });
+        onDone(liveWords(out));
+        return;
+      }
+      if (!still) return;
       const out = await api.castSend({
         tv_ids: targets.map((t) => t.id),
         title: `${camera.name} · ${clock(new Date(still.at).toISOString())}`,
@@ -1182,16 +1295,37 @@ function CastStillSheet({
     }
   }
 
+  const verb = mode === "live" ? "Cast live to" : "Cast to";
   const goLabel =
     targets.length === 1
-      ? `Cast to ${targets[0]?.name}`
+      ? `${verb} ${targets[0]?.name}`
       : targets.length > 1
-        ? `Cast to ${targets.length} TVs`
+        ? `${verb} ${targets.length} TVs`
         : "Pick a TV";
 
   return (
-    <Sheet title="Cast this still" onClose={() => onDone(null)}>
+    <Sheet title={`Cast ${camera.name}`} onClose={() => onDone(null)}>
       <div className="cam-cast">
+        <fieldset className="cam-steps" aria-label="What to cast">
+          <button
+            type="button"
+            aria-pressed={mode === "live"}
+            className={mode === "live" ? "on" : ""}
+            onClick={() => setMode("live")}
+          >
+            <span className="cam-live-dot" aria-hidden="true" />
+            Live
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === "still"}
+            className={mode === "still" ? "on" : ""}
+            disabled={!still}
+            onClick={() => setMode("still")}
+          >
+            Still
+          </button>
+        </fieldset>
         {tvs === null ? (
           <p className="cam-faint">Finding the TVs…</p>
         ) : tvs.length === 0 ? (
@@ -1229,19 +1363,40 @@ function CastStillSheet({
             })}
           </div>
         )}
-        <fieldset className="cam-steps" aria-label="On screen for">
-          {CAST_SECONDS.map((s) => (
-            <button
-              key={s}
-              type="button"
-              aria-pressed={seconds === s}
-              className={seconds === s ? "on" : ""}
-              onClick={() => setSeconds(s)}
-            >
-              {secondsLabel(s)}
-            </button>
-          ))}
-        </fieldset>
+        {mode === "live" ? (
+          <>
+            <fieldset className="cam-steps" aria-label="Live for">
+              {LIVE_SECONDS.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  aria-pressed={liveSeconds === s}
+                  className={liveSeconds === s ? "on" : ""}
+                  onClick={() => setLiveSeconds(s)}
+                >
+                  {liveSecondsLabel(s)}
+                </button>
+              ))}
+            </fieldset>
+            <p className="cam-faint">
+              The TV runs a few seconds behind the camera. Sound comes too if the camera has it.
+            </p>
+          </>
+        ) : (
+          <fieldset className="cam-steps" aria-label="On screen for">
+            {CAST_SECONDS.map((s) => (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={seconds === s}
+                className={seconds === s ? "on" : ""}
+                onClick={() => setSeconds(s)}
+              >
+                {secondsLabel(s)}
+              </button>
+            ))}
+          </fieldset>
+        )}
         {problem && <p className="cam-warn">{problem}</p>}
         <button
           type="button"

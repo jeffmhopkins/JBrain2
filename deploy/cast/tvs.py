@@ -42,6 +42,7 @@ from pychromecast.socket_client import (
 )
 
 import gate
+import live
 
 TEST_TITLE = "jbrain cast test"
 #: How often a YouTube cast is looked at, so a video that ended is quit then rather
@@ -279,6 +280,22 @@ class Fleet:
             tv.cc.media_controller.play_media(url, mime, title=title)
 
         out = self._play(tv, seconds, "notice", start, url, APP_MEDIA_RECEIVER, replace)
+        return {"id": key, **out}
+
+    def live(
+        self, key: str, url: str, seconds: int, title: str, replace: bool | str = False
+    ) -> dict[str, Any]:
+        """A camera's live picture (live.py) in the Default Media Receiver, as a LIVE
+        stream so the player keeps to the live edge, under the same gate as a notice."""
+        seconds = gate.clamp_live_seconds(seconds)
+        tv = self._get(key)
+
+        def start() -> None:
+            tv.cc.media_controller.play_media(
+                url, live.CONTENT_TYPE, title=title, stream_type="LIVE"
+            )
+
+        out = self._play(tv, seconds, "live", start, url, APP_MEDIA_RECEIVER, replace)
         return {"id": key, **out}
 
     def youtube(

@@ -11,6 +11,10 @@ which the api posts here as a PNG or a JPEG (`POST /tvs/<id>/cast`, plan K1,
 `docs/plans/JPANEL_CAST_PLAN.md`). A notice with sound or motion comes as an MP4 instead
 (`POST /tvs/<id>/play`, the clip itself as the body, K3): it is written to disk as it arrives
 and served under a one-time `/media/<nonce>.mp4` with byte ranges, for as long as it plays.
+A camera's live picture is relayed rather than stored (`POST /tvs/<id>/live`, the stream's
+name alone, `docs/plans/LAN_CAMERAS_PLAN.md` W3d): the camera restream's HLS (go2rtc, on the
+host's loopback, Basic auth from `camaudio_secrets`) is offered under a one-time
+`/live/<nonce>/` and relayed segment by segment while the cast lasts.
 A YouTube video is the one cast the box does not serve (`POST /tvs/<id>/youtube`, the video's
 id alone): the TV's own YouTube app plays it, live streams included, launched through
 PyChromecast's `YouTubeController` and YouTube's lounge API, so this sidecar reaches youtube.com.
@@ -27,6 +31,7 @@ let past the busy gate only while the screen still shows our own cast, and takes
 | `frame.py` | The 1920×1080 test card, drawn with the stdlib. |
 | `tvs.py` | The only module that imports PyChromecast: discovery, connections, readings, the test cast, a notice's cast, a YouTube video in the TV's app, and its stop. |
 | `media.py` | A clip on disk by nonce, its upload written in chunks (the container has 128 MB), and the byte ranges the TV's player asks for. |
+| `live.py` | A camera's live HLS on offer by nonce, the go2rtc leaves it relays, and the relay itself (capped, no proxy, no redirects). |
 | `server.py` | The HTTP surface, bearer-gated except `/healthz` and the one-time `/frame/<nonce>.png` and `/media/<nonce>.mp4`. |
 
 **Host network**, like `minecraft`: mDNS never reaches a bridge network, and a TV fetches the

@@ -2344,11 +2344,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # and `show` (the frame stays out of the chat unless asked). v5: `youtube`, a video
         # played in the TV's own YouTube app. v6: a picture under `say` stays up for
         # `seconds`, and a picture with its own words in it goes alone. v7: the picture is up
-        # 5 s before `say` starts.
+        # 5 s before `say` starts. v8: `camera`, a house camera live on the TV.
         "cast_to_tv.tool": (
             "cast_to_tv",
-            7,
-            "edb9da3de468daa4a75239ca8350f0a2ef1b8257f12a8a4fe60d9956d36ced77",
+            8,
+            "2cac36ae44fd0bc8c9fe2965e930a2c547a139dcd240a0c7141c0219b4ad0234",
         ),
         "mc_server_status.tool": (
             "mc_server_status",

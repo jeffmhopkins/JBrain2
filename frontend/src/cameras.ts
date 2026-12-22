@@ -181,3 +181,26 @@ export function blobBase64(blob: Blob): Promise<string> {
 
 /** How long a cast still stays on the TV: the mock's three picks. */
 export const CAST_SECONDS = [15, 30, 60] as const;
+
+/** How long a camera stays live on the TV (LAN_CAMERAS_PLAN.md W3d); the last is "until I
+ *  stop", bounded box-side at two hours. */
+export const LIVE_SECONDS = [60, 300, 900, 7200] as const;
+export const LIVE_UNTIL_STOP = 7200;
+/** +5 min on a live cast. */
+export const LIVE_MORE_S = 300;
+
+export function liveSecondsLabel(s: number): string {
+  return s >= LIVE_UNTIL_STOP ? "Until I stop" : `${Math.round(s / 60)} min`;
+}
+
+/** A live cast's line on its camera card: where it is up and the time left. */
+export function liveLine(live: { until: string; tvs: { name: string }[] }, now: number): string {
+  const where = live.tvs.length === 1 ? `On ${live.tvs[0]?.name}` : `On ${live.tvs.length} TVs`;
+  const left = Math.max(0, Math.round((Date.parse(live.until) - now) / 1000));
+  const m = Math.floor(left / 60);
+  const span =
+    m >= 60
+      ? `${Math.floor(m / 60)} h ${m % 60} min left`
+      : `${m}:${String(left % 60).padStart(2, "0")} left`;
+  return `${where} · ${span}`;
+}
