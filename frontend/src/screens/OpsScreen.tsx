@@ -699,7 +699,7 @@ function VitalsCard({
             )}
           </span>
         </div>
-        <div className="ops-vital">
+        <div className="ops-vital ops-vital-wide">
           <span className="ops-vk">Memory</span>
           <span className="ops-vital-v">
             {pct(memUsed, metrics.mem_total_bytes)}%{" "}

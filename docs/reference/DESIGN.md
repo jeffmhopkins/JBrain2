@@ -1145,8 +1145,8 @@ replaces the 2026-era stack of collapsible cards, mock
 worth of scrolling). The same pattern as the Settings grid:
 
 - **Always open, in this order**: the **vitals** card (CPU, GPU, disk, power, memory —
-  current value plus meter, an odd last tile spanning the row, so memory, the one that matters
-  most, gets the full width; CPU is whole-box busy % of
+  current value plus meter; memory, the one that matters most, always spans the last row, and
+  with CPU unreported power spans the row above it rather than leave a hole; CPU is whole-box busy % of
   every thread, shown only when the supervisor reports it; the footer carries the load
   average worded as threads running or waiting, never a percentage, plus uptime and
   Refresh); a **problem banner** that
