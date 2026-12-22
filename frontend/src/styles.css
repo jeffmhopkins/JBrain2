@@ -2724,6 +2724,14 @@ fieldset.settings-field > legend {
   gap: 12px;
   margin: 12px 0;
 }
+
+/* Settings → Devices → Cameras: the Test button's still, at the card's width. */
+.settings-camera-still {
+  display: block;
+  max-width: 100%;
+  margin-top: 8px;
+  border-radius: var(--r-input);
+}
 .settings-switch {
   position: relative;
   width: 46px;

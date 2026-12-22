@@ -295,6 +295,10 @@ ENDPOINT_WIFI_KEY = "endpoint_wifi"
 # control power, so the row is a credential.
 JSTREAM_PAIRING_KEY = "jstream_pairing"
 
+# The owner's LAN cameras (jbrain.cameras.config): a list of {id, name, host, user, password}.
+# The passwords log in to each camera's web UI, so the row is a credential.
+CAMERAS_KEY = "cameras"
+
 # Every row whose value is a credential. Migration 0242's restrictive policy hides these
 # rows from any READ-ONLY transaction — the debug SQL console's — and its integration test
 # walks this set, so a secret added here without the policy learning it fails CI. The Gmail
@@ -311,6 +315,7 @@ SECRET_SETTING_KEYS = frozenset(
         ENDPOINT_WIFI_KEY,
         GMAIL_OAUTH_STATE_KEY,
         JSTREAM_PAIRING_KEY,
+        CAMERAS_KEY,
     }
 )
 MOLTBOOK_DISCLOSURE_KEY = "moltbook_disclosure"

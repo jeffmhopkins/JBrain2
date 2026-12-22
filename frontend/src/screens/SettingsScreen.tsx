@@ -36,6 +36,7 @@ import { isLocationCaptureEnabled, setLocationCaptureEnabled } from "../location
 import { publicOrigin } from "../publicOrigin";
 import { type ThemePref, getThemePref, setThemePref } from "../theme";
 import { voiceLabel } from "../voices";
+import { CameraSettings } from "./CameraSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { ReadTextScreen } from "./ReadTextScreen";
 
@@ -2013,6 +2014,7 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
                 </div>
               </section>
               <DevicesSettings />
+              <CameraSettings />
             </>
           )}
           {category === "updates" && (

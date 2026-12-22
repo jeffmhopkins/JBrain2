@@ -165,6 +165,10 @@ OPTIONAL_VIDEO_WATCH_TOOL = frozenset({"watch_video"})
 # jerv's single-frame grab (VIDEO_IMAGE_TOOLS_PLAN.md), dropped from the registry when
 # ffmpeg is absent (the URL path also needs yt-dlp, which degrades cleanly at call time).
 OPTIONAL_GRAB_TOOL = frozenset({"grab_frame"})
+# jerv's LAN cameras (agent/cameratools.py), wired in main.py; a registry built without them
+# (tests, the worker) drops the sidecars. With no camera set up they stay offered and say
+# where to add one, since the list is read from settings at call time.
+OPTIONAL_CAMERA_TOOLS = frozenset({"camera_look", "camera_move"})
 # jerv's web-image fetch (VIDEO_IMAGE_TOOLS_PLAN.md) and `save_file`, which keeps a web
 # picture or file in the chat's Artifacts, dropped when the web fetcher is unconfigured.
 OPTIONAL_FETCH_IMAGE_TOOL = frozenset({"fetch_image", "save_file"})
@@ -1257,6 +1261,7 @@ def build_registry(
     video_handlers: dict[str, ToolHandler] | None = None,
     stream_handlers: dict[str, ToolHandler] | None = None,
     grab_handlers: dict[str, ToolHandler] | None = None,
+    camera_handlers: dict[str, ToolHandler] | None = None,
     fetch_image_handlers: dict[str, ToolHandler] | None = None,
     compare_handlers: dict[str, ToolHandler] | None = None,
     ocr_handlers: dict[str, ToolHandler] | None = None,
@@ -1352,6 +1357,9 @@ def build_registry(
             # available; otherwise its sidecar is dropped below. A grabbed still becomes a
             # first-class chat image analyze_image/compare_images can read by id.
             **(grab_handlers or {}),
+            # jerv's LAN cameras (`web`-gated, on-box): a still from, or a move of, one of the
+            # owner's pan/tilt cameras on the house network (docs/plans/LAN_CAMERAS_PLAN.md).
+            **(camera_handlers or {}),
             # jerv's web-image fetch (`web`-gated): fetch a web image's bytes through the
             # SSRF-guarded fetcher and persist it as a chat image — web_fetch is text-only,
             # so this is jerv's only way to actually see a picture on the web.
@@ -1515,6 +1523,7 @@ def build_registry(
             | OPTIONAL_VIDEO_WATCH_TOOL
             | OPTIONAL_STREAM_TOOL
             | OPTIONAL_GRAB_TOOL
+            | OPTIONAL_CAMERA_TOOLS
             | OPTIONAL_FETCH_IMAGE_TOOL
             | OPTIONAL_COMPARE_TOOL
             | OPTIONAL_OCR_TOOL

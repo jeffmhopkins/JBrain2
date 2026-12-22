@@ -169,6 +169,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "panel_notify",
             # A picture on one of the house's TVs, on the owner's card (agent/casttools.py).
             "cast_to_tv",
+            "camera_look",
+            "camera_move",
             "plan",
             "update_task",
             "save_report",
