@@ -6,9 +6,8 @@
 #           dir is mounted at its real host path so compose's relative binds resolve.
 #   SSH   — `jbrain update` runs this directly with JBRAIN_HOST_UPDATE=1.
 #
-# It is one file because it was two, and they drifted. The host copy never rebuilt the
-# gateway on the floating llama.cpp tag and never loaded a model to smoke-test it; the
-# containerized copy never re-applied the OOM hardening. So the PWA path did the
+# It is one file because it was two, and they drifted. The host copy skipped steps the
+# containerized one ran; the containerized copy never re-applied the OOM hardening. So the PWA path did the
 # memory-heavy thing WITHOUT the protection against exactly that — and hard-locked the
 # box (see the gateway-stop note below, which had already recorded this failure once).
 # Whatever is decided about an update is now decided once.
@@ -23,14 +22,12 @@
 # the same time as everything else, so it isn't:
 #
 #   1. backup, source refresh, .env backfills      — stack up, cheap
-#   2. heal a stale quiesce, sweep renamed-service orphans, empty and REMOVE the gateway
+#   2. heal a stale quiesce, sweep renamed-service orphans, empty and REMOVE the engine
+#      (and whatever the retired engines left behind)
 #   3. QUIESCE: stop everything but the control plane (db/api/supervisor/proxy/cloudflared)
-#   4. reclaim hardening, image build              — quiesced
-#   5. pause the api too, rebuild the gateway, drop caches, smoke test, empty it again
-#      — the smoke test loads the SMALLEST installed model (~1 GB) and probes that same
-#      model, so this phase no longer allocates tens of gigabytes at all
-#   6. migrate, recreate the stack, restore everything the quiesce stopped
-#   7. model syncs, gateway restart, prune         — stack up
+#   4. reclaim hardening, image build, the Gufo image when a Gufo model is installed — quiesced
+#   5. migrate, recreate the stack, restore everything the quiesce stopped
+#   6. model syncs, engine restart, prune          — stack up
 #
 # The single rule behind it: never allocate tens of gigabytes while also recreating a
 # dozen containers.
@@ -48,27 +45,25 @@ HOST_UPDATE="${JBRAIN_HOST_UPDATE:-}"
 # httpx timeouts, but they cannot help when the process never starts, and a task stuck in
 # an uninterruptible wait does not honor them either. The bound has to be outside.
 #
-# The smoke test genuinely can be slow — a cold load reads tens of GB — so it gets a
-# generous ceiling. The toggle read is one small query and should answer in seconds.
-SMOKE_TIMEOUT_S=600
+# The toggle read is one small query and should answer in seconds.
 TOGGLE_TIMEOUT_S=120
 # The model release gets its OWN ceiling, not the toggle's. `local-llm-unload` walks the
 # resident models SEQUENTIALLY, and each unload now waits up to 30 s on the client (llama-swap
 # grants its child a 10 s graceful stop, so 3 s used to abandon a stop that was still working).
 # Four resident models therefore reach 120 s exactly — the toggle ceiling — and being killed
-# there is the worst outcome available: `release_models` swallows the failure, the update
+# there is the worst outcome available: the release swallows the failure, the update
 # force-recreates the gateway with tens of GB still pinned, and that is the reclaim storm this
 # whole step exists to prevent. Sized for a pathological release instead, since the cost of
 # being generous is a slow update and the cost of being tight is a hard-locked host.
 UNLOAD_TIMEOUT_S=300
-# The floating gateway rebuild pulls a multi-GB base image on a rolling tag. Generous, but
-# not unbounded: it runs with the stack quiesced, so a stall here is a stall of the box.
+# The Gufo image build (a Nix build, mostly from the binary cache). Generous, but not
+# unbounded: it runs with the stack quiesced, so a stall here is a stall of the box.
 PULL_TIMEOUT_S=1800
 # How long a failed image build waits before its one retry: long enough for a mirror sync
 # to land, short next to the build itself.
 BUILD_RETRY_WAIT_S=90
 # The base-image refresh rebuilds our images from fresh bases (no layer cache survives a
-# new base), so it gets more room than one gateway pull.
+# new base), so it gets more room than the engine build.
 BASE_REFRESH_TIMEOUT_S=5400
 # The ComfyUI image's runtime build (Dockerfile.comfyui): a ~600 MB SDK download and a short
 # compile, with the stack quiesced. Its 22 GB base is pulled before the quiesce, unbounded.
@@ -299,18 +294,6 @@ drop_page_cache() {
   return 0
 }
 
-# Ask the gateway to release every model it holds, and say so if it wouldn't.
-#
-# A controlled unload, never a container kill: killing it makes the KERNEL reclaim tens of
-# gigabytes of GTT-pinned pages all at once, which is the allocation storm this whole
-# script exists to avoid. Bounded, because an unreachable gateway must not wedge the
-# update.
-release_models() {
-  run_bounded "$UNLOAD_TIMEOUT_S" docker compose run --rm --no-deps -T api \
-    python -m jbrain.cli local-llm-unload \
-    || echo "[update] unload skipped (gateway unreachable?)"
-}
-
 # --- quiescing the stack for the memory-heavy phase --------------------------
 #
 # The update used to build images, recreate a dozen containers and load a model with the
@@ -421,22 +404,6 @@ unquiesce_stack() {
   rm -f "$QUIESCE_STATE"
 }
 
-# Stop the api for the model-load window only.
-#
-# The api is deliberately kept up through the build so the PWA can stream this log — but it
-# runs the keep-warm prime (jbrain.llm.warm_keeper), which retries every 5s and loads the
-# CHAT model the instant the gateway answers. On this box that is ~60 GB, allocated in the
-# middle of an update, by a process nobody asked to do it. The smoke test itself no longer
-# loads anything that big, so the prime is now the LARGEST allocation the phase could make —
-# which is exactly why it still has to be stopped. Appended to QUIESCED so the ordinary
-# restore path and the EXIT trap both cover it.
-pause_api() {
-  echo "[update] pausing api for the model load (its keep-warm prime would race it)"
-  docker compose stop -t 30 api >/dev/null 2>&1 || echo "[update] could not pause api"
-  QUIESCED="$QUIESCED api"
-  printf '%s\n' $QUIESCED > "$QUIESCE_STATE" 2>/dev/null || true
-}
-
 # An update that dies mid-phase must not leave the box permanently half-stopped. This trap
 # is the only thing between a killed updater and a box silently missing its worker,
 # embedder and speech services until somebody notices. It cannot cover every death —
@@ -458,8 +425,8 @@ on_signal() {
 # all: the quiesce restore above brings back every other service, never the engine, and the
 # supervisor's /start cannot start a container that no longer exists. 2026-12-16: an Ubuntu
 # mirror mid-sync failed the tts-stt build, and the box came back with Engine "not up" until
-# the next update. The engine images are untouched by the main build, so the engine the owner
-# selected is recreated from them. Set once the engines are removed; cleared when the normal
+# the next update. The engine image is untouched by the main build, so Gufo is recreated
+# from it. Set once the engines are removed; cleared when the normal
 # path restarts one, which makes this a no-op on success.
 ENGINE_REMOVED=""
 restore_removed_engine() {
@@ -467,7 +434,7 @@ restore_removed_engine() {
   ENGINE_REMOVED=""
   echo "[update] the update stopped before the local engine came back — restarting it"
   drop_page_cache || true
-  local_engine_start "$(local_engine_read)" "$(local_engine_ready)" \
+  local_engine_start "$(local_engine_ready)" \
     || echo "[update] WARNING: the local engine did not restart — run Ops → Update again"
 }
 
@@ -525,7 +492,7 @@ done
 cp src/deploy/db-init/01-app-role.sh db-init/
 chmod +x jbrain backup.sh restore.sh db-init/01-app-role.sh
 # Re-derive the profile set from the compose file just copied in: the set read near the top
-# came from the PREVIOUS file, so a profile this release adds (flash-next, the first time)
+# came from the PREVIOUS file, so a profile this release adds (gufo, the first time)
 # would be missing from every quiesce/restore below.
 ALL_PROFILES="$(docker compose config --profiles 2>/dev/null \
   | sed 's/^/--profile /' | tr '\n' ' ')"
@@ -565,7 +532,7 @@ if grep -q '^JCODE_ENABLED=true' .env; then
     printf 'JCODE_TOKEN=%s\n' "$(head -c 32 /dev/urandom | sha256sum | cut -d' ' -f1)" >> .env
   fi
   grep -q '^JCODE_URL=' .env || printf 'JCODE_URL=%s\n' 'http://jcode:9100' >> .env
-  grep -q '^JCODE_MODEL=' .env || printf 'JCODE_MODEL=%s\n' 'qwen3.5-4b' >> .env
+  grep -q '^JCODE_MODEL=' .env || printf 'JCODE_MODEL=%s\n' 'qwen4-35b-a3b-q8e-gufo' >> .env
   fi
 
 # Software-defined radio (sdr): opt-in and profile-gated, but enabled by DETECTING THE
@@ -654,8 +621,8 @@ fi
 # by the `docker compose build` below. It is driven entirely by the Settings toggle
 # (brain_read_aloud) at runtime — no env var, no host download, no provisioning step.
 
-# Free the on-box LLM gateway's memory BEFORE the rebuild + recreate. The gateway
-# keeps its resident model set (~91 GB on the Strix Halo box) pinned in unified
+# Free the on-box LLM engine's memory BEFORE the rebuild + recreate. The engine
+# keeps its resident model set (tens of GB on the Strix Halo box) pinned in unified
 # memory, and it is profile-gated — the plain `up -d` below never recreates it, so
 # without this it sits at full memory through the whole update. Recreating every
 # other container on top of that once spiked allocation into a kernel reclaim
@@ -664,13 +631,14 @@ fi
 # brought back deliberately, once, further down. Gated on hosting being enabled so a
 # stock cloud stack is untouched; best-effort so a stop hiccup never fails the update.
 #
-# "The gateway" is WHICHEVER ENGINE is up: the standard `local-llm`, the Flash-Next container
-# (docs/plans/FLASH_NEXT_ENGINE_PLAN.md §4d) or the Gufo one (GUFO_ENGINE_PLAN.md). All answer at
-# the `local-llm` network alias, so the unload below reaches the live one, and all are removed: a ~83 GiB Flash-Next
-# left up through the build is this same freeze, from the engine the old code never named.
+# "The gateway" is Gufo, the only engine, answering at the `local-llm` network alias. On the
+# first update after the standard and Pooled engines were retired, one of THOSE can still be
+# the engine that is up: the unload below reaches it through the same alias, and
+# local_engine_retire then removes it by its compose labels, since the compose file no longer
+# names it.
 LOCAL_LLM_RUNNING=""
-# The one-engine helpers (local_engine_start and friends) — shared with the model sync so
-# "start one engine, stop the other" is decided in exactly one place.
+# The engine helpers (local_engine_start and friends) — shared with the model sync so how the
+# engine starts and stops is decided in exactly one place.
 . src/deploy/local-engine.sh
 # Bounded the same way as this script's other one-offs: the helpers run with the stack
 # quiesced, where an unbounded `compose run` hangs the whole update.
@@ -699,8 +667,8 @@ if grep -q '^LOCAL_LLM_ENABLED=true' .env; then
   #    mid-update, reloading the weights we just released into the middle of the churn.
   #    Removing it means nothing restarts the gateway by accident: it has to be recreated
   #    deliberately, which this script does once, at the end.
-  echo "[update] stopping and removing the on-box engines (local-llm, flash-next, gufo)"
-  docker compose --profile local-llm --profile flash-next --profile gufo rm -sf local-llm flash-next gufo || true
+  echo "[update] stopping and removing the on-box engine (gufo)"
+  docker compose --profile gufo rm -sf gufo || true
   ENGINE_REMOVED=1
 
   # 3. Do not proceed while it is still winding down. Allocating on top of a gateway that
@@ -709,7 +677,7 @@ if grep -q '^LOCAL_LLM_ENABLED=true' .env; then
   #    update must not hang forever on a wedged container.
   _waited=0
   while [ "$_waited" -lt 60 ]; do
-    if [ -z "$(docker compose --profile local-llm --profile flash-next --profile gufo ps -q local-llm flash-next gufo 2>/dev/null)" ]; then
+    if [ -z "$(docker compose --profile gufo ps -q gufo 2>/dev/null)" ]; then
       break
     fi
     sleep 2
@@ -719,6 +687,12 @@ if grep -q '^LOCAL_LLM_ENABLED=true' .env; then
     || echo "[update] WARNING: gateway still present after ${_waited}s — continuing anyway"
   echo "[update] gateway down after ${_waited}s; memory released"
 fi
+
+# The retired engines (standard `local-llm`, Pooled `flash-next`): their containers, images and
+# config file, on every update whether or not hosting is on, so a box that ever ran one is
+# cleaned without a terminal. After the unload above, so a retired engine still serving has
+# already released its models. A no-op, and cheap, once they are gone.
+local_engine_retire
 
 # Nothing may restart the gateway between here and the deliberate restart at the end.
 # local-models-sync.sh brings it up itself when the roster changed, which lands squarely in
@@ -870,14 +844,14 @@ fi
 # the owner does not have (CLAUDE.md #10). So the update itself rebuilds on fresh bases
 # once a week, not every run: a full re-pull is slow, and a registry outage should cost
 # one skipped refresh, not a deploy. The off switch is the owner's PWA setting (Settings →
-# Updates), read through the api image like the gateway auto-update toggle below.
+# Updates), read through the api image.
 #
 # Only OUR images are rebuilt; image-only services (db, cloudflared, the embedder, …) are
 # not pulled here — a floating tag moving under them has no smoke test and no rollback, so
 # they move when the repo pins a new version. `tts-stt` is left out too: its base is
 # llama-swap's floating `:vulkan` tag, i.e. a new whisper/llama.cpp stack with nothing to
-# vet it. The gateways (`local-llm`, `flash-next`) are not in these profiles and keep
-# their own pinned/floating logic below.
+# vet it. The engine (`gufo`) is not in these profiles: its bases are pinned by digest, and
+# local_engine_select builds it below.
 BASE_REFRESH_STATE=".jbrain-base-refresh"
 BASE_REFRESH_DAYS=7
 
@@ -958,193 +932,22 @@ if grep -q '^COMFYUI_ENABLED=true' .env; then
   fi
 fi
 
-# DEFAULT-ON: track the newest llama.cpp on the gateway so a freshly-released model's
-# architecture is supported WITHOUT any manual step — the owner drives this box from the
-# PWA with no terminal (CLAUDE.md #10), so "edit .env / re-run a command" is not a path
-# they have. Every update rebuilds the gateway on the FLOATING base tag (default kyuz0
-# :vulkan-radv, which tracks llama.cpp master; override with LOCAL_LLM_BASE_FLOATING, e.g.
-# a rocm-* tag) with --pull, then smoke-tests it (jbrain.cli local-llm-smoketest: load a
-# model + a gpt-oss tool probe). If the new build can't load a model or breaks tool calls,
-# roll BACK to the pinned, known-good LOCAL_LLM_BASE so a bad upstream build never leaves
-# the box unable to serve — the rollback net is what makes tracking master safe by default.
-# Opt OUT with LOCAL_LLM_AUTO_UPDATE=false to freeze the reproducible pinned digest (see
-# docs/runbooks/STRIX_HALO_SETUP.md, "Reproducibility / trust"). Gated on LOCAL_LLM_RUNNING
-# (so LOCAL_LLM_ENABLED=true), and best-effort: every branch is guarded so a hiccup never
-# aborts the update (set -e).
-# The owner's PWA toggle (Settings), read through the api image. `.env` still wins when it
-# says false, so an existing opt-out keeps working; otherwise the stored setting decides.
-# This is the CLAUDE.md #10 fix for this switch: it governs whether an update loads a model
-# into the GPU at all, and it used to be reachable only by editing .env on the host.
+# ---- the engine image -------------------------------------------------------------------
 #
-# This block runs while the stack is QUIESCED and before the recreate, not after it as it
-# once did. The smoke test itself is now cheap — it loads the smallest installed model and
-# runs the tool probe against that same model, rather than loading gpt-oss (~59 GB) for the
-# probe, because THAT load is what the kernel traces caught freezing the host. Doing it here
-# anyway is the belt to that braces: the gateway rebuild still pulls and writes multi-GB
-# layers, and the keep-warm prime would still load a big model the moment the gateway
-# answers (which is what pause_api below is for).
-AUTO_UPDATE_ON=1
-if grep -q '^LOCAL_LLM_AUTO_UPDATE=false' .env; then
-  AUTO_UPDATE_ON=''
-elif ! run_bounded "$TOGGLE_TIMEOUT_S" docker compose run --rm --no-deps -T api \
-    python -m jbrain.cli local-llm-auto-update; then
-  echo "[update] gateway auto-update is OFF (Settings) — keeping the pinned base, no model load"
-  AUTO_UPDATE_ON=''
-fi
-
-# The Fast-Qwen-loads patch toggle (Settings), read through the api image like the flag
-# above. It compiles a patched llama-server (Dockerfile.local-llm's PATCH_RESTORE_CHECKPOINT
-# build arg, LLAMA_CPP_COMMIT from source) into the gateway image, which the qwen3.8
-# MTP-hybrid disk restore depends on. It is a SECOND reason to rebuild the gateway,
-# independent of tracking the newest llama.cpp: an owner who turns the patch on while
-# auto-update is OFF still expects the next Update to build it, so rebuild-needed is
-# auto-update OR patch. The exported var is what compose reads for the build arg
-# (${LOCAL_LLM_PATCH_RESTORE_CHECKPOINT:-0}); the export is authoritative (a shell env var
-# beats a `.env` line in compose), so the PWA setting — not a stray `.env` value — decides.
-PATCH_ON=''
-if run_bounded "$TOGGLE_TIMEOUT_S" docker compose run --rm --no-deps -T api \
-    python -m jbrain.cli local-llm-patch-restore-checkpoint; then
-  PATCH_ON=1
-  export LOCAL_LLM_PATCH_RESTORE_CHECKPOINT=1
-  echo "[update] Fast-Qwen-loads patch is ON (Settings) — building the patched llama-server"
-else
-  export LOCAL_LLM_PATCH_RESTORE_CHECKPOINT=0
-fi
-
-# ---- which engine this update brings back (FLASH_NEXT_ENGINE_PLAN §4d) ----------------
-#
-# The owner's engine setting, read through the api image like the toggles above (never an
-# `.env` flag — they have no shell to set one). Read AFTER the build, so the api image that
-# answers is the one that knows the subcommand; an older image, a DB blip or a timeout all
-# parse as `standard`, the engine every box has.
-#
-# local_engine_select (deploy/local-engine.sh) decides it, and is the ONE place the
-# Flash-Next and Gufo images are built — bounded, here in the quiesced window, and each only when
-# one of its models is installed or queued. It sets SELECTED_ENGINE (the owner's setting), ENGINE
-# (that, or `standard` when an alternative is selected but not ready — logged), FLASH_NEXT_READY
-# and GUFO_READY.
-ENGINE=standard
-SELECTED_ENGINE=standard
+# local_engine_select (deploy/local-engine.sh) is the ONE place the Gufo image is built —
+# bounded, here in the quiesced window, and only when a Gufo model is installed or queued. Run
+# AFTER the build, so the api image that answers the catalog reads is the new one. It sets
+# GUFO_READY, and logs plainly when Gufo is not installed (nothing local will start).
 if [ -n "$LOCAL_LLM_RUNNING" ]; then
   local_engine_select
 fi
 
-# The standard gateway is rebuilt and smoke-tested only while it is the engine that will
-# serve. The smoke test has to START it, and starting `local-llm` with an alternative selected
-# is exactly the two-engines state §4d forbids on every path — so with one selected the
-# standard image is left as it is, last vetted, ready for a switch back.
-if [ -n "$LOCAL_LLM_RUNNING" ] && [ "$ENGINE" != standard ] \
-    && { [ -n "$AUTO_UPDATE_ON" ] || [ -n "$PATCH_ON" ]; }; then
-  echo "[update] $(local_engine_label "$ENGINE") is the selected engine — not rebuilding or smoke-testing the standard gateway this update"
-fi
-
-if [ -n "$LOCAL_LLM_RUNNING" ] && [ "$ENGINE" = standard ] \
-    && { [ -n "$AUTO_UPDATE_ON" ] || [ -n "$PATCH_ON" ]; }; then
-  # AUTO_UPDATE_ON tracks the newest llama.cpp (FLOATING base, --pull). With auto-update OFF
-  # but the patch ON we still rebuild — but on the PINNED base and with no --pull, because
-  # "auto-update off" means freeze the reproducible digest; only the patch build arg changes.
-  if [ -n "$AUTO_UPDATE_ON" ]; then
-    FLOATING="$(sed -n 's/^LOCAL_LLM_BASE_FLOATING=//p' .env | tail -n1)"
-    [ -n "$FLOATING" ] || FLOATING="docker.io/kyuz0/amd-strix-halo-toolboxes:vulkan-radv"
-    echo "[update] LOCAL_LLM_AUTO_UPDATE: rebuilding gateway on newest llama.cpp ($FLOATING)"
-  else
-    echo "[update] rebuilding gateway on the pinned base for the Fast-Qwen-loads patch"
-  fi
-  # The image id BEFORE the rebuild. The smoke test exists to catch a bad UPSTREAM build,
-  # so when the rebuild produces the identical image there is nothing new to vet — and the
-  # test is not free: it loads a model into the iGPU, which is tens of GB of disk read and
-  # minutes of the box's attention, on every routine update that changed nothing. Skipping
-  # the unchanged case is what stops a no-op update from pinning the GPU. (A patch toggle
-  # flips the build arg, so the image id changes and the smoke test correctly runs.)
-  BEFORE_IMG="$(docker image inspect -f '{{.Id}}' jbrain2-local-llm:local 2>/dev/null || true)"
-  # Everything from here until the unload can allocate tens of GB, so the api's keep-warm
-  # prime must not be running alongside it.
-  pause_api
-  # Bounded like every other one-off: this can be a multi-GB registry pull on a rolling tag,
-  # and an update that hangs here hangs with the stack quiesced. The build sub-shell branches
-  # on auto-update (floating + --pull) vs patch-only (pinned base), and both inherit the
-  # exported LOCAL_LLM_PATCH_RESTORE_CHECKPOINT for the build arg.
-  if { if [ -n "$AUTO_UPDATE_ON" ]; then
-         run_bounded "$PULL_TIMEOUT_S" env LOCAL_LLM_BASE="$FLOATING" \
-           docker compose --profile local-llm build --pull local-llm
-       else
-         run_bounded "$PULL_TIMEOUT_S" docker compose --profile local-llm build local-llm
-       fi; } \
-      && docker compose --profile local-llm up -d local-llm; then
-    AFTER_IMG="$(docker image inspect -f '{{.Id}}' jbrain2-local-llm:local 2>/dev/null || true)"
-    if [ -n "$BEFORE_IMG" ] && [ "$BEFORE_IMG" = "$AFTER_IMG" ]; then
-      echo "[update] gateway image unchanged — skipping the smoke test (nothing new to vet)"
-    # Immediately before the load, and after the build that dirtied the cache — the smoke
-    # test refuses a load it cannot afford (jbrain.llm.smoketest.LOAD_HEADROOM_GB), and it
-    # reads MemAvailable to decide. That number counts reclaimable page cache as free, so
-    # without this it would be measuring optimism rather than memory.
-    elif drop_page_cache && run_bounded "$SMOKE_TIMEOUT_S" docker compose run --rm --no-deps -T api \
-        python -m jbrain.cli local-llm-smoketest; then
-      echo "[update] gateway smoke test passed on the newest llama.cpp"
-    else
-      SMOKE_FAILED=1
-    fi
-  else
-    SMOKE_FAILED=1
-  fi
-  if [ -n "${SMOKE_FAILED:-}" ]; then
-    SMOKE_VERDICT="the gateway did not pass its smoke test — it was rolled back to its pinned base"
-    echo "[update] WARNING: $SMOKE_VERDICT"
-    # A failed PATCHED build turns its OWN toggle back off: the patch is what dirtied the
-    # image (the patched llama-server could not load a model), so leaving the setting on would
-    # rebuild the same broken engine on every future Update and keep KvPrefixStore writing
-    # inert restores. Clearing it here — and dropping the build arg for the rollback rebuild
-    # below — puts the box back on the stock binary, off. The API GET then reflects OFF, so the
-    # PWA toggle shows what actually happened. Best-effort: a DB hiccup here must not abort the
-    # rollback (set -e is on), so the setter's failure is tolerated.
-    if [ -n "$PATCH_ON" ]; then
-      export LOCAL_LLM_PATCH_RESTORE_CHECKPOINT=0
-      run_bounded "$TOGGLE_TIMEOUT_S" docker compose run --rm --no-deps -T api \
-        python -m jbrain.cli set-local-llm-patch-restore-checkpoint off \
-        || echo "[update] WARNING: could not clear the Fast-Qwen-loads patch setting"
-    fi
-    # EMPTY IT FIRST. A smoke test fails at the tool probe with BOTH models loaded, and a
-    # timeout leaves a load still running — so at this point the gateway can be holding
-    # ~90 GB. `up -d` on a changed image force-recreates it, and with no stop_grace_period
-    # that is SIGKILL in 10s: the kernel then reclaims all of it at once, while the rebuild
-    # below is allocating. That is verbatim the collision this script forbids everywhere
-    # else, and it sat on the one branch nobody exercises.
-    release_models
-    # No LOCAL_LLM_BASE override and no --pull: rebuild against the reproducible pinned
-    # digest (compose default or the operator's .env value) from cached layers. The patch
-    # build arg was cleared above when a patched build was the thing that failed.
-    docker compose --profile local-llm build local-llm \
-      && docker compose --profile local-llm up -d local-llm \
-      || echo "[update] WARNING: gateway rollback rebuild failed — check 'jbrain logs local-llm'"
-  fi
-fi
-
-# Release whatever is loaded before the stack comes back. The smoke test's own model is
-# small now, but this also catches anything the gateway picked up on its own, and the rule
-# stands either way: recreating a dozen containers on top of pinned unified memory is the
-# same collision the pre-build unload exists to prevent, arriving from the other end. The
-# gateway keeps running, holding nothing — it reloads on demand.
-# Gated on the same rebuild-needed condition (auto-update OR patch): only those branches
-# start the gateway above (it is still removed otherwise), so without a start this would
-# spend a compose run on an unreachable target and log a reassuring line about memory it
-# never freed.
-if [ -n "$LOCAL_LLM_RUNNING" ] && [ "$ENGINE" = standard ] \
-    && { [ -n "$AUTO_UPDATE_ON" ] || [ -n "$PATCH_ON" ]; }; then
-  release_models
-  echo "[update] gateway emptied before the recreate ($(mem_available_gb) GB available)"
-fi
 
 # Migrations run as late as possible — immediately before the recreate that brings up the
-# code they are for. They used to sit above the gateway work, which meant the still-running
-# OLD-image api served the owner's PWA against a migrated schema for the whole gateway
-# rebuild and smoke test. That was defensible when the window was seconds; it is not now
-# that the window includes an unconditional multi-GB base-image pull on a rolling tag.
-#
-# What kept them up there was the Settings read below running on the new image: it would
-# now see a pre-migration schema. That read is explicitly schema-tolerant — an unreachable
-# or unreadable DB returns "auto-update ON" by design (jbrain.cli._print_auto_update),
-# because failing closed would freeze the gateway on an old base on any DB hiccup. So it
-# degrades to the default, and the live api is the larger half of the trade.
+# code they are for, so the still-running OLD-image api never serves the owner's PWA against
+# a migrated schema for the length of the builds above. The reads the new image makes before
+# this (the base-refresh toggle, the engine's catalog and queue reads) are schema-tolerant and
+# degrade to their defaults.
 echo "[update] running migrations"
 docker compose run --rm migrate
 
@@ -1196,32 +999,24 @@ sh src/deploy/coder-runtime.sh || echo "[update] coder runtime step skipped (wil
 # as the Coder step; it reports each layer and exits 0.
 sh src/deploy/recovery-watchdog.sh || echo "[update] self-recovery step skipped (will retry next update)"
 
-# Bring the LLM gateway back up now the churn is over (it loads models on demand).
-# Only when it was up before this update: the model sync above restarts it when the
-# roster CHANGED, but the common no-op sync ("no models to sync") exits before its
-# own `up -d`, so without this an enabled gateway would stay stopped after every
-# routine update. Idempotent — with the sync's own start, and with the auto-update
-# block's, which already brought it back inside the quiesced window; best-effort. This
-# is the ONLY thing that restarts it when auto-update is off and nothing rebuilt it.
+# Bring the engine back up now the churn is over (it loads models on demand). Only when
+# hosting is on: the model sync above leaves it down during an update
+# (JBRAIN_SKIP_GATEWAY_START), so this is the ONE place an update restarts it.
 #
-# Exactly ONE engine comes back: the selected one, with the other created STOPPED so the
-# supervisor's /start can switch to it later (local_engine_start). Installed-ness is re-read
-# here because the model sync above may just have installed or removed an alternative engine's
-# model (Flash-Next, Gufo), and one counts only with an image to run. The OWNER'S selection is passed, not this update's
-# working engine: a Flash-Next whose weights only landed in the sync above starts now, not
-# one update later (local_engine_start falls back on its own if it cannot).
+# Readiness is re-read here because the model sync above may just have installed or removed
+# the Gufo model, and Gufo counts only with an image to run: weights that only landed in the
+# sync start now, not one update later. No Gufo model, no engine — local_engine_start says so.
 #
-# The cache drop comes first, for BOTH engines: a build or pull above can leave tens of GB
-# of page cache, and the api's load guard counts cache as used — so without it a Flash-Next
-# that needs ~88 GB is refused ("only 84 GB safely available") with 109 GB really free, and
-# stays refused, since nothing on an idle box reclaims that cache. Only the standard path's
-# smoke test dropped it before (2026-10-04: Flash-Next never came back after an update).
+# The cache drop comes first: a build above can leave tens of GB of page cache, and the api's
+# load guard counts cache as used — so without it a model that needs ~88 GB is refused ("only
+# 84 GB safely available") with 109 GB really free, and stays refused, since nothing on an idle
+# box reclaims that cache (2026-10-04).
 if [ -n "$LOCAL_LLM_RUNNING" ]; then
   _ready_final="$(local_engine_ready)"
   drop_page_cache
-  echo "[update] restarting the local engine ($SELECTED_ENGINE selected)"
+  echo "[update] restarting the local engine"
   ENGINE_REMOVED=""
-  local_engine_start "$SELECTED_ENGINE" "$_ready_final" || true
+  local_engine_start "$_ready_final" || true
 fi
 
 # On-box image generation: sync its models with the catalog — prune what the catalog retired,
@@ -1247,8 +1042,8 @@ sh src/deploy/gufo-music-service.sh \
 # "update failed" with a fully-updated stack.
 docker image prune -f || true
 # The build cache keeps what was used in the last two weeks, up to 80 GB. Capped at 10 GB it
-# evicted the Flash-Next llama.cpp compile and Gufo's Nix build every time, so each update
-# recompiled them from scratch with nothing changed (3+ minutes, measured 2026-12-21).
+# evicted Gufo's Nix build every time, so each update rebuilt it from scratch with nothing
+# changed (3+ minutes, measured 2026-12-21).
 docker builder prune -f --filter until=336h >/dev/null 2>&1 || true
 docker builder prune -f --keep-storage 80GB >/dev/null 2>&1 || true
 echo "[update] complete"

@@ -12,7 +12,7 @@
 # The same v0.43.0 digest the gufo-probe service runs. A new digest is a reviewed PR, never a tag.
 ARG GUFO_MUSIC_RUNTIME_IMAGE=ghcr.io/gufo-org/toolboxes/gufo-runtime@sha256:c4595aabf4e4222b0daa2966e851ef05612c3bc3704e12569fb838c4ae34cf6d
 
-# llama-swap at the engines' commit (Dockerfile.local-llm says why a commit and not a tag), so
+# llama-swap at the Gufo engine's commit (Dockerfile.gufo says why a commit and not a tag), so
 # the api's unload call meets one gateway contract everywhere.
 FROM golang:1.23-bookworm AS swap
 ENV GOTOOLCHAIN=auto

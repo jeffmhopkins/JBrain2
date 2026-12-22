@@ -26,6 +26,8 @@ from jbrain.llm.types import LlmTool, LlmTurn, LlmUsage, UserMessage
 from jbrain.llm.warm_keeper import WarmKeeper
 from jbrain.settings_store import RENDER_HOLD_NAME
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 _DEFAULT = object()  # "argument not given", distinct from an explicit None
 
 

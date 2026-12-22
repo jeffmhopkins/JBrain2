@@ -42,6 +42,8 @@ from tests.unit.browse_fakes import (
 )
 from tests.unit.streamed import whole_answer
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 _ACTIONS_DIR = Path(browse.__file__).parent / "browse_actions"
 
 

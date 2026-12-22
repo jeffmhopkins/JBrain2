@@ -27,6 +27,8 @@ from jbrain.stream import ResolvedStream, StreamSample
 from jbrain.transcribe import Transcript, Word
 from tests.unit.fakes import FakeSlotPlacer
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 FLASH = ("local", "qwen3.8-flash-next")
 SESSION = "11111111-1111-1111-1111-111111111111"
 ATT = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"

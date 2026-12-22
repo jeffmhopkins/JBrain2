@@ -22,6 +22,8 @@ from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, UserMessage
 from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, PROBE_ROLE, WARM_ROLE, SlotRole
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 SRC = Path(__file__).resolve().parents[2] / "src" / "jbrain"
 FN = "qwen3.8-flash-next"
 STANDARD = "gpt-oss-120b"

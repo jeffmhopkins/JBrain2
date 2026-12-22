@@ -16,6 +16,8 @@ from jbrain.llm.local_gateway import LocalGatewayClient, LocalGatewayError
 from jbrain.llm.slot_map import SlotView
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, KvPool, SlotCapError, SlotRole
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 # The guard's arithmetic is pinned to a fixed 1M pool so these numbers don't move when the
 # shipped pool is resized.
 POOL = dataclasses.replace(FLASH_NEXT_POOL, n_ctx=1_048_576)

@@ -424,7 +424,7 @@ describe("Omnibox", () => {
 
   it("opens the Context sheet when the meter is tapped", async () => {
     const load = vi.spyOn(api, "sessionContext").mockResolvedValue({
-      model: { label: "Qwen4", engine: "Pooled", reasoning_effort: "high" },
+      model: { label: "Qwen4", engine: "Gufo", reasoning_effort: "high" },
       pool: null,
       disk: null,
     });

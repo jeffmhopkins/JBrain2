@@ -1,0 +1,247 @@
+"""Gufo is the only on-box engine (owner, 2026-12-21): the standard gateway and the Pooled
+(Flash-Next) engine are retired. What every surface relies on — the engine names, the stored
+settings, the catalog cut, the switch's refusal and the engine card's report."""
+
+import dataclasses
+import runpy
+import sys
+from typing import Any
+
+import pytest
+
+from jbrain.config import JCODE_DEFAULT_MODEL
+from jbrain.llm import engine as engines
+from jbrain.llm import local_catalog
+from jbrain.llm.engine_switch import EngineSwitcher, SwitchRefused
+from tests.unit.fakes import FakeSettingsStore
+from tests.unit.test_engine_switch import _FAST, _deps, _Sup
+from tests.unit.test_llm_settings_api import _authed_client, _settings
+
+RETIRED = ("qwen3.5-0.8b", "qwen3.5-4b", "qwen3.8-flash-next", "qwen4-35b-a3b")
+GUFO_Q4, BASE = local_catalog.GUFO_QWEN4_ID, "qwen4-35b-a3b-q8e"
+
+
+# --- the engine names ------------------------------------------------------------------------
+
+
+def test_gufo_is_the_only_selectable_engine_and_the_default() -> None:
+    assert frozenset({engines.GUFO}) == engines.SELECTABLE
+    assert engines.GUFO == engines.DEFAULT_ENGINE
+
+
+@pytest.mark.parametrize("value", ["standard", "flash-next", "gpt-9", None, 3, "gufo"])
+def test_any_stored_engine_reads_as_gufo(value: object) -> None:
+    assert engines.selectable(value) == engines.GUFO
+
+
+def test_the_retired_names_still_parse_for_entries_that_carry_them() -> None:
+    # q8e keeps `engine="flash-next"`; reading it as Gufo would serve a weights base.
+    assert engines.parse("flash-next") == engines.FLASH_NEXT
+    assert engines.parse("standard") == engines.STANDARD
+
+
+async def test_the_active_engine_cache_reads_a_retired_engine_as_gufo() -> None:
+    async def _stale() -> object:
+        return "standard"
+
+    assert await engines.ActiveEngine(_stale).get() == engines.GUFO
+
+
+async def test_the_settings_store_reads_and_writes_gufo_only() -> None:
+    store = FakeSettingsStore()
+    assert await store.llm_local_engine(None) == engines.GUFO
+    assert await store.set_llm_local_engine(None, "standard") == engines.GUFO
+    assert await store.set_llm_local_engine_effective(None, "flash-next") == engines.GUFO
+    store.values["llm_local_engine_effective"] = "standard"
+    assert await store.llm_local_engine_effective(None) == engines.GUFO
+
+
+# --- the catalog cut -------------------------------------------------------------------------
+
+
+def test_the_retired_models_are_out_of_the_catalog_and_pruned() -> None:
+    ids = {m.id for m in local_catalog.CATALOG}
+    for model_id in RETIRED:
+        assert model_id not in ids
+        assert model_id in local_catalog.retired_ids()
+        assert local_catalog.live_pick(model_id) == ""
+
+
+def test_q8e_is_a_hidden_base_kept_with_the_gufo_qwen4() -> None:
+    base = local_catalog.get(BASE)
+    assert base is not None
+    # An engine that never runs, so every engine-filtered reader skips it ...
+    assert base.engine == engines.FLASH_NEXT and not local_catalog.listed(base)
+    assert base not in local_catalog.engine_models(engines.GUFO)
+    assert "Gufo" in base.label
+    # ... and it still installs and stays with the entry that reads it.
+    gufo = local_catalog.get(GUFO_Q4)
+    assert gufo is not None and gufo.weights_from == BASE
+    assert local_catalog.with_bases([GUFO_Q4]) == [BASE, GUFO_Q4]
+    assert local_catalog.linked_bases([GUFO_Q4]) == {BASE}
+    assert BASE not in local_catalog.retired_ids()
+
+
+@pytest.mark.parametrize(
+    ("readers", "orphaned"),
+    [
+        ([], (BASE,)),
+        ([BASE], (BASE,)),
+        ([local_catalog.GUFO_QWEN4_Q8_ID, local_catalog.GUFO_FLASH_NEXT_ID], (BASE,)),
+        ([GUFO_Q4], ()),
+        ([BASE, GUFO_Q4], ()),
+    ],
+    ids=["nothing", "base-alone", "other-gufo-models", "reader", "reader-and-base"],
+)
+def test_a_hidden_base_with_no_reader_is_orphaned(
+    readers: list[str], orphaned: tuple[str, ...]
+) -> None:
+    # A box that ran q8e as the Pooled model and never installed the Gufo Qwen4 holds ~44 GiB
+    # that nothing serves and the PWA does not list; the sync retires it.
+    assert local_catalog.orphaned_bases(readers) == orphaned
+
+
+def test_a_listed_base_is_never_orphaned() -> None:
+    # The Gufo Flash-Next Q4 is read by its q8e overlay but is a model of its own.
+    assert local_catalog.GUFO_FLASH_NEXT_ID not in local_catalog.orphaned_bases([])
+
+
+# runpy re-runs a module already imported, which it warns about.
+@pytest.mark.filterwarnings("ignore::RuntimeWarning")
+def test_the_orphaned_bases_cli_prints_one_line(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # deploy/local-models-sync.sh reads the prefixed line, space-separated.
+    for args, want in (([], BASE), ([GUFO_Q4], "")):
+        monkeypatch.setattr(sys, "argv", ["local_catalog", "--orphaned-bases", *args])
+        runpy.run_module("jbrain.llm.local_catalog", run_name="__main__")
+        assert capsys.readouterr().out == f"orphaned-bases:{want}\n"
+
+
+def test_every_other_entry_is_a_listed_gufo_model() -> None:
+    for m in local_catalog.CATALOG:
+        if m.id != BASE:
+            assert m.engine == engines.GUFO and local_catalog.listed(m), m.id
+
+
+def test_the_derived_entries_still_copy_the_retired_templates() -> None:
+    # The Gufo Flash-Next build takes its sampling from the Pooled Flash-Next entry and q8e its
+    # serving fields from it, though neither template is in the catalog any more.
+    flash = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
+    assert flash is not None
+    assert flash.sampling == local_catalog._FLASH_NEXT_TEMPLATE.sampling  # noqa: SLF001
+    base = local_catalog.get(BASE)
+    assert base is not None
+    template = dataclasses.asdict(local_catalog._FLASH_NEXT_TEMPLATE)  # noqa: SLF001
+    assert dataclasses.asdict(base)["extra_server_args"] == template["extra_server_args"]
+
+
+def test_code_mode_defaults_to_the_gufo_qwen4() -> None:
+    model = local_catalog.get(JCODE_DEFAULT_MODEL)
+    assert model is not None and model.engine == engines.GUFO and model.supports_tools
+    assert JCODE_DEFAULT_MODEL not in local_catalog.retired_ids()
+
+
+# --- the on-box models list and its install / uninstall --------------------------------------
+
+
+def test_the_models_list_leaves_the_hidden_base_out() -> None:
+    c, _ = _authed_client(_settings(local_llm_enabled=True, local_models=[BASE, GUFO_Q4]))
+    ids = [m["id"] for m in c.get("/api/settings/llm").json()["local_models"]]
+    assert BASE not in ids and GUFO_Q4 in ids
+    assert all(i not in ids for i in RETIRED)
+
+
+def test_the_hidden_base_cannot_be_installed_on_its_own() -> None:
+    c, store = _authed_client(_settings(local_llm_enabled=True, local_models=[]))
+    resp = c.post(f"/api/settings/llm/local-models/{BASE}/install")
+    assert resp.status_code == 409 and GUFO_Q4 in resp.json()["detail"]
+    assert store.values.get("llm_local_provision_requested", []) == []
+
+
+def test_uninstalling_the_gufo_qwen4_takes_its_hidden_base_with_it() -> None:
+    c, store = _authed_client(_settings(local_llm_enabled=True, local_models=[BASE, GUFO_Q4]))
+    assert c.post(f"/api/settings/llm/local-models/{GUFO_Q4}/uninstall").status_code == 200
+    assert store.values["llm_local_remove_requested"] == [GUFO_Q4, BASE]
+    # Cancelling the removal keeps the base as well.
+    c.delete(f"/api/settings/llm/local-models/{GUFO_Q4}/uninstall")
+    assert store.values["llm_local_remove_requested"] == []
+
+
+def test_the_hidden_base_stays_while_another_entry_reads_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sibling = dataclasses.replace(
+        local_catalog._BY_ID[GUFO_Q4],  # noqa: SLF001
+        id="qwen4-sibling-gufo",
+        served_model="qwen4-sibling-gufo",
+    )
+    catalog = (*local_catalog.CATALOG, sibling)
+    monkeypatch.setattr(local_catalog, "CATALOG", catalog)
+    monkeypatch.setattr(local_catalog, "_BY_ID", {m.id: m for m in catalog})
+    c, store = _authed_client(
+        _settings(local_llm_enabled=True, local_models=[BASE, GUFO_Q4, sibling.id])
+    )
+    assert c.post(f"/api/settings/llm/local-models/{GUFO_Q4}/uninstall").status_code == 200
+    assert store.values["llm_local_remove_requested"] == [GUFO_Q4]
+
+
+def test_a_base_with_nothing_installed_is_not_queued() -> None:
+    # The Gufo entry's weights linger with the base already gone: nothing to queue for it.
+    c, store = _authed_client(_settings(local_llm_enabled=True, local_models=[GUFO_Q4]))
+    assert c.post(f"/api/settings/llm/local-models/{GUFO_Q4}/uninstall").status_code == 200
+    assert store.values["llm_local_remove_requested"] == [GUFO_Q4]
+
+
+# --- the switch and the engine card ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("target", [engines.STANDARD, engines.FLASH_NEXT])
+async def test_the_switch_refuses_a_retired_engine(target: engines.Engine) -> None:
+    sup = _Sup({"gufo": "running", "local-llm": "exited", "flash-next": "exited"})
+    store = FakeSettingsStore()
+    with pytest.raises(SwitchRefused) as exc:
+        await EngineSwitcher(_FAST).begin(
+            _deps(sup, None, store, local_models=[BASE, GUFO_Q4]), target, source="owner"
+        )
+    assert exc.value.status == 409 and "retired" in exc.value.detail
+    assert sup.events == [] and "llm_local_engine_switch" not in store.values
+
+
+async def test_a_failed_switch_never_puts_a_retired_engine_back() -> None:
+    # A stale standard container found up is stopped for Gufo; when Gufo then cannot start, the
+    # switch ends with no engine up rather than restarting the retired one.
+    sup = _Sup({"local-llm": "running", "gufo": "exited"})
+    sup.start_crash.add("gufo")
+    store = FakeSettingsStore()
+    sw = EngineSwitcher(_FAST)
+    await sw.begin(
+        _deps(sup, None, store, local_models=[BASE, GUFO_Q4]), engines.GUFO, source="owner"
+    )
+    await sw.wait()
+    assert "start local-llm" not in sup.events
+    assert sup.events[0] == "stop local-llm"
+    assert store.values["llm_local_engine_effective"] == engines.GUFO
+
+
+def test_the_engine_card_reports_gufo_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    from jbrain.api import engine as engine_api
+
+    async def _states(self: Any) -> dict[str, str]:
+        return {"local-llm": "running", "flash-next": "exited", "gufo": "running"}
+
+    async def _oneshot(self: Any) -> None:
+        return None
+
+    monkeypatch.setattr(engine_api.HttpSupervisor, "states", _states)
+    monkeypatch.setattr(engine_api.HttpSupervisor, "oneshot", _oneshot)
+    c, _ = _authed_client(_settings(local_llm_enabled=True, local_models=[BASE, GUFO_Q4]))
+    body = c.get("/api/settings/llm/engine").json()
+    assert set(body["services"]) == {"gufo"} and set(body["installed"]) == {"gufo"}
+    assert body["running"] == ["gufo"] and body["consistent"] is True
+    assert body["installed"]["gufo"] is True
+    assert body["flash_model"] is None and body["flash_models"] == []
+    assert body["desired"] == body["effective"] == "gufo"
+    assert [m["id"] for m in body["gufo_models"]] == [
+        m.id for m in local_catalog.engine_models(engines.GUFO)
+    ]

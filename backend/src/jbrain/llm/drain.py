@@ -1,6 +1,6 @@
 """Local admission, closed across processes while the on-box engine switches.
 
-The engine switch (docs/plans/FLASH_NEXT_ENGINE_PLAN.md F3a) must not stop an engine under a
+The engine switch (docs/archive/FLASH_NEXT_ENGINE_PLAN.md F3a) must not stop an engine under a
 call that is still generating, nor let a new call load a model into the engine it is about to
 stop. `admission.py` is load arithmetic and the ledger tracks load charges, so neither can say
 "nothing new may start". This is that gate: one settings-store row both processes read (the

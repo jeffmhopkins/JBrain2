@@ -21,6 +21,8 @@ from tests.unit.fakes import FakeLocalGateway
 from tests.unit.test_flash_model_select import _on_disk
 from tests.unit.test_llm_settings_api import _authed_client, _settings
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 Q4 = "qwen4-35b-a3b"
 THREE_M = 3_145_728
 TWO_M = 2_097_152

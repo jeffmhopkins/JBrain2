@@ -1,4 +1,4 @@
-"""Flash-Next F3a (docs/plans/FLASH_NEXT_ENGINE_PLAN.md): the owner engine switch and its ONE
+"""Flash-Next F3a (docs/archive/FLASH_NEXT_ENGINE_PLAN.md): the owner engine switch and its ONE
 orchestration (jbrain.llm.engine_switch), the cross-process drain (jbrain.llm.drain), the
 nightly guard, and the remap — every `local:*` route onto Flash-Next while it serves, and a
 Flash-Next pick back to the task default while Standard serves — at every entry point. The
@@ -56,7 +56,7 @@ from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 from tests.unit.streamed import whole_answer
 from tests.unit.test_debug_flash_next import _Gateway, _Supervisor
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 FN = "qwen3.8-flash-next"
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
@@ -966,11 +966,8 @@ def test_a_switch_onto_gufo_needs_its_container_and_weights_then_runs(
 def test_owner_switch_end_to_end(owner_box: tuple[TestClient, Any]) -> None:
     client, app = owner_box
     before = client.get("/api/settings/llm/engine").json()
-    assert before["effective"] == "standard" and before["installed"] == {
-        "standard": True,
-        "flash-next": True,
-        "gufo": False,
-    }
+    # The engine card reports Gufo alone, whatever the switch machinery is tested against.
+    assert before["effective"] == "standard" and before["installed"] == {"gufo": False}
     assert before["switch"] is None and before["admission"]["closed"] is False
     assert before["memory"]["gtt_used_gb"] is None and before["guard"] is None
 
@@ -978,7 +975,6 @@ def test_owner_switch_end_to_end(owner_box: tuple[TestClient, Any]) -> None:
     assert resp.status_code == 202 and resp.json()["source"] == "owner"
     body = _poll(client, resp.json()["id"])
     assert body["switch"]["stage"] == "done" and body["effective"] == "flash-next"
-    assert body["running"] == ["flash-next"] and body["consistent"] is True
     assert app.state.supervisor_client.violations == []
 
 

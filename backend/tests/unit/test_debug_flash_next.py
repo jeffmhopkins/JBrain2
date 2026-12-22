@@ -1,7 +1,7 @@
-"""The Flash-Next debug tooling (docs/plans/FLASH_NEXT_ENGINE_PLAN.md §5): the debug engine
+"""The Flash-Next debug tooling (docs/archive/FLASH_NEXT_ENGINE_PLAN.md §5): the debug engine
 switch (since F3a a thin wrapper over the owner switch's ONE orchestration — drain, one-engine
 stop/start, smoke, rollback) and its one-engine guarantee, the engine-aware log reads, the
-slot save/restore probe, and the allowlisted perplexity one-shot. The supervisor, the gateway
+slot save/restore probe, and the retired perplexity one-shot's absence. The supervisor, the gateway
 and llama-server's upstream are all faked; nothing here touches docker or a model."""
 
 import asyncio
@@ -21,13 +21,13 @@ from jbrain.api import debug
 from jbrain.api import engine as engine_api
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
-from jbrain.llm import local_catalog, slot_probe
+from jbrain.llm import slot_probe
 from jbrain.llm.engine_switch import EngineSwitcher, Timings
 from jbrain.llm.local_gateway import LocalGatewayError
 from jbrain.main import create_app
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
 _UP = {"running", "restarting", "paused", "removing"}
@@ -70,10 +70,6 @@ class _Supervisor:
         self.start_404: set[str] = set()
         # Services whose /stop is accepted but never takes effect.
         self.stuck: set[str] = set()
-        self.perplexity_state = "none"
-        self.perplexity_tail = ""
-        self.perplexity_posts: list[dict] = []
-        self.perplexity_answer = 202
         self.gufo_posts: list[dict] = []
         self.gufo_answer = 202
         self.gufo_tail = ""
@@ -90,11 +86,7 @@ class _Supervisor:
         if url == "/oneshot":
             if self.no_oneshot_route:
                 return _Resp(404)
-            running = "perplexity" if self.perplexity_state == "running" else self.oneshot
-            return _Resp(200, {"running": running})
-        if url == "/perplexity/status":
-            body = {"state": self.perplexity_state, "exit_code": None}
-            return _Resp(200, {**body, "log_tail": self.perplexity_tail})
+            return _Resp(200, {"running": self.oneshot})
         if url == "/gufo-probe/status":
             if self.gufo_answer == 404:
                 return _Resp(404)
@@ -123,13 +115,6 @@ class _Supervisor:
             elif service not in self.stuck:
                 self.states[service] = "exited"
             return _Resp(202, {"service": service})
-        if url == "/perplexity":
-            self.perplexity_posts.append(body)
-            self.events.append("perplexity")
-            if self.perplexity_answer == 202:
-                self.perplexity_state = "running"
-                return _Resp(202, {"oneshot": "jbrain-perplexity-1"})
-            return _Resp(self.perplexity_answer)
         if url == "/gufo-probe":
             self.gufo_posts.append(body)
             self.events.append("gufo-probe")
@@ -231,8 +216,6 @@ def _switch(
         ("GET", "/api/debug/llm/engine", None),
         ("POST", "/api/debug/llm/engine", {"engine": "flash-next"}),
         ("POST", "/api/debug/llm/slot-probe", {"synth_tokens": 64}),
-        ("POST", "/api/debug/llm/perplexity", {}),
-        ("GET", "/api/debug/llm/perplexity/status", None),
     ],
 )
 def test_every_new_route_requires_the_debug_token(
@@ -244,29 +227,9 @@ def test_every_new_route_requires_the_debug_token(
         assert resp.status_code == 401
     # Nothing reached the supervisor or the gateway on the way to the refusal.
     assert state.supervisor_client.events == []
-    assert state.supervisor_client.perplexity_posts == []
 
 
 # --- engine read + switch ---------------------------------------------------------------
-
-
-def test_engine_read_reports_both_services(box: tuple[TestClient, str, Any]) -> None:
-    client, key, _ = box
-    body = client.get("/api/debug/llm/engine", headers=_auth(key)).json()
-    assert body["desired"] == "standard" and body["effective"] == "standard"
-    assert body["services"]["standard"] == {"service": "local-llm", "state": "running"}
-    assert body["services"]["flash-next"] == {"service": "flash-next", "state": "exited"}
-    assert body["running"] == ["standard"] and body["consistent"] is True
-    assert body["perplexity_running"] is False
-
-
-def test_engine_read_marks_an_unprovisioned_service_missing(
-    box: tuple[TestClient, str, Any],
-) -> None:
-    client, key, state = box
-    del state.supervisor_client.states["flash-next"]
-    body = client.get("/api/debug/llm/engine", headers=_auth(key)).json()
-    assert body["services"]["flash-next"]["state"] == "missing"
 
 
 def test_switch_orders_drain_unload_stop_wait_start_smoke_persist(
@@ -296,10 +259,6 @@ def test_switch_orders_drain_unload_stop_wait_start_smoke_persist(
     assert state.settings_store.values["llm_local_engine_effective"] == "flash-next"
     # Admission was closed for the switch and is open again.
     assert state.settings_store.values["llm_local_admission"] == {"closed": False}
-    body = client.get("/api/debug/llm/engine", headers=_auth(key)).json()
-    assert body["desired"] == "flash-next" and body["effective"] == "flash-next"
-    assert body["running"] == ["flash-next"] and body["consistent"] is True
-    assert body["switching"] is False and body["admission"]["closed"] is False
 
 
 def test_switch_back_to_standard_is_symmetric(box: tuple[TestClient, str, Any]) -> None:
@@ -335,8 +294,6 @@ def test_switch_stops_both_others_when_the_box_is_already_inconsistent(
     assert final is not None and final["stage"] == "done"
     assert "stop flash-next" in sup.events
     assert "start local-llm" not in sup.events  # already the target and up
-    body = client.get("/api/debug/llm/engine", headers=_auth(key)).json()
-    assert body["running"] == ["standard"]
 
 
 def test_switch_to_the_engine_already_up_is_a_noop(box: tuple[TestClient, str, Any]) -> None:
@@ -422,18 +379,6 @@ def test_switch_rolls_back_when_the_target_never_reports_running(
     assert "did not report running" in final["reason"]
     assert sup.events[-2:] == ["stop flash-next", "start local-llm"]
     assert "llm_local_engine" not in state.settings_store.values
-
-
-def test_switch_refuses_while_a_perplexity_run_owns_the_box(
-    box: tuple[TestClient, str, Any],
-) -> None:
-    client, key, state = box
-    state.supervisor_client.perplexity_state = "running"
-
-    resp, _ = _switch(client, key, "flash-next")
-
-    assert resp.status_code == 409
-    assert state.supervisor_client.events == []
 
 
 def test_switch_aborts_before_stopping_anything_if_unload_fails(
@@ -821,110 +766,19 @@ def test_diff_with_nothing_shared_has_no_number() -> None:
 # --- perplexity one-shot ----------------------------------------------------------------
 
 
-@pytest.fixture
-def flash_next_catalog(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
-    """A Flash-Next catalog entry (T1 lands the real one) with its shards on disk under
-    the box's models dir — the path the route must resolve without hardcoding a name."""
-    entry = dataclasses.replace(
-        local_catalog.CATALOG[0],
-        id="qwen3.8-flash-next",
-        engine="flash-next",
-        gguf_include="*UD-IQ4_XS*.gguf",
-    )
-    monkeypatch.setattr(local_catalog, "CATALOG", (*local_catalog.CATALOG, entry))
-    quant = tmp_path / "qwen3.8-flash-next" / "UD-IQ4_XS"
-    quant.mkdir(parents=True)
-    for i in (1, 2):
-        (quant / f"Qwen3.8-Flash-Next-UD-IQ4_XS-0000{i}-of-00002.gguf").write_bytes(b"")
-    return "/models/qwen3.8-flash-next/UD-IQ4_XS/Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00002.gguf"
-
-
-def test_perplexity_resolves_the_catalog_path_and_unloads_first(
-    box: tuple[TestClient, str, Any], flash_next_catalog: str
-) -> None:
-    client, key, state = box
-    sup = state.supervisor_client
-
-    resp = client.post("/api/debug/llm/perplexity", json={"chunks": 50}, headers=_auth(key))
-
-    assert resp.status_code == 202, resp.text
-    assert sup.perplexity_posts == [{"model_path": flash_next_catalog, "chunks": 50}]
-    assert sup.events == ["unload gpt-oss-120b", "perplexity"]
-    assert resp.json()["model_path"] == flash_next_catalog
-
-
 @pytest.mark.parametrize(
-    "body",
-    [
-        {"chunks": 0},
-        {"chunks": 201},
-        {"chunks": 10, "args": ["-ngl", "0"]},
-        {"model_path": "/etc/passwd"},
-        {"extra_args": "--override-kv x"},
-    ],
+    ("method", "path"),
+    [("POST", "/api/debug/llm/perplexity"), ("GET", "/api/debug/llm/perplexity/status")],
 )
-def test_perplexity_takes_no_free_form_input(
-    box: tuple[TestClient, str, Any], flash_next_catalog: str, body: dict
+def test_the_perplexity_job_is_gone_with_the_pooled_engine(
+    box: tuple[TestClient, str, Any], method: str, path: str
 ) -> None:
+    # It served from the retired flash-next container (owner, 2026-12-21, Gufo-only), and the
+    # supervisor no longer has the job, so neither its run nor its status is a route.
     client, key, state = box
-    resp = client.post("/api/debug/llm/perplexity", json=body, headers=_auth(key))
-    assert resp.status_code == 422
-    assert state.supervisor_client.perplexity_posts == []
-    assert state.local_gateway.unloaded == []
-
-
-def test_perplexity_without_a_catalog_entry_or_weights_is_409(
-    box: tuple[TestClient, str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    client, key, state = box
-    monkeypatch.setattr(
-        local_catalog,
-        "CATALOG",
-        tuple(m for m in local_catalog.CATALOG if m.engine == "standard"),
-    )
-    resp = client.post("/api/debug/llm/perplexity", json={}, headers=_auth(key))
-    assert resp.status_code == 409 and "no Flash-Next model" in resp.json()["detail"]
-
-    entry = dataclasses.replace(local_catalog.CATALOG[0], id="fn", engine="flash-next")
-    monkeypatch.setattr(local_catalog, "CATALOG", (entry,))
-    resp = client.post("/api/debug/llm/perplexity", json={}, headers=_auth(key))
-    assert resp.status_code == 409 and "install them in the PWA" in resp.json()["detail"]
-    assert state.supervisor_client.perplexity_posts == []
-
-
-@pytest.mark.parametrize(
-    ("answer", "words"), [(404, "not provisioned"), (409, "one-shot"), (400, "refused")]
-)
-def test_perplexity_maps_supervisor_refusals(
-    box: tuple[TestClient, str, Any], flash_next_catalog: str, answer: int, words: str
-) -> None:
-    client, key, state = box
-    state.supervisor_client.perplexity_answer = answer
-    resp = client.post("/api/debug/llm/perplexity", json={}, headers=_auth(key))
-    assert resp.status_code == 409 and words in resp.json()["detail"]
-
-
-def test_perplexity_refuses_a_second_run(
-    box: tuple[TestClient, str, Any], flash_next_catalog: str
-) -> None:
-    client, key, state = box
-    state.supervisor_client.perplexity_state = "running"
-    resp = client.post("/api/debug/llm/perplexity", json={}, headers=_auth(key))
-    assert resp.status_code == 409
-    assert state.local_gateway.unloaded == []
-
-
-def test_perplexity_status_parses_the_final_estimate(box: tuple[TestClient, str, Any]) -> None:
-    client, key, state = box
-    sup = state.supervisor_client
-    sup.perplexity_state = "exited"
-    body = client.get("/api/debug/llm/perplexity/status", headers=_auth(key)).json()
-    assert body["ppl"] is None
-
-    sup.perplexity_tail = "[1]5.1,[2]5.3\nFinal estimate: PPL = 5.8123 +/- 0.04117\n"
-    body = client.get("/api/debug/llm/perplexity/status", headers=_auth(key)).json()
-    assert body["ppl"] == 5.8123 and body["ppl_error"] == 0.04117
-    assert body["state"] == "exited"
+    resp = client.request(method, path, json={} if method == "POST" else None, headers=_auth(key))
+    assert resp.status_code in (404, 405)
+    assert state.supervisor_client.events == []
 
 
 # --- Gufo probe one-shot (GUFO_ENGINE_PLAN G0) -------------------------------------------
@@ -1034,30 +888,22 @@ def test_gufo_probe_status_against_an_older_supervisor_is_409(
 # --- edges ------------------------------------------------------------------------------
 
 
-def test_a_supervisor_without_the_perplexity_job_reads_as_not_running(
-    box: tuple[TestClient, str, Any], monkeypatch: pytest.MonkeyPatch
+def test_a_supervisor_without_the_oneshot_route_reads_as_nothing_in_flight(
+    box: tuple[TestClient, str, Any],
 ) -> None:
     client, key, state = box
-    sup = state.supervisor_client
-    real_get = sup.get
-
-    async def older(url: str, params: dict | None = None, headers: dict | None = None):
-        if url == "/perplexity/status":
-            return _Resp(404)
-        return await real_get(url, params=params, headers=headers)
-
-    monkeypatch.setattr(sup, "get", older)
-    sup.no_oneshot_route = True
+    state.supervisor_client.no_oneshot_route = True
     body = client.get("/api/debug/llm/engine", headers=_auth(key)).json()
+    assert body["oneshot"] is None
     assert body["perplexity_running"] is False
 
 
-def test_perplexity_running_comes_from_the_one_oneshot_read(
+def test_the_engine_read_never_asks_for_the_retired_perplexity_job(
     box: tuple[TestClient, str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, key, state = box
     sup = state.supervisor_client
-    sup.perplexity_state = "running"
+    sup.oneshot = "update"
     real_get = sup.get
     reads: list[str] = []
 
@@ -1067,8 +913,9 @@ def test_perplexity_running_comes_from_the_one_oneshot_read(
 
     monkeypatch.setattr(sup, "get", counting)
     body = client.get("/api/debug/llm/engine", headers=_auth(key)).json()
-    assert body["perplexity_running"] is True and body["oneshot"] == "perplexity"
-    assert "/perplexity/status" not in reads
+    # The field stays for clients that read it, and is always false.
+    assert body["perplexity_running"] is False and body["oneshot"] == "update"
+    assert not any(url.startswith("/perplexity") for url in reads)
 
 
 def test_a_supervisor_error_on_stop_fails_the_switch_and_nothing_starts(
@@ -1156,16 +1003,12 @@ def test_switch_refuses_while_any_oneshot_runs(box: tuple[TestClient, str, Any])
     assert state.local_gateway.unloaded == []
 
 
-def test_switch_against_an_older_supervisor_still_sees_a_perplexity_run(
+def test_switch_against_an_older_supervisor_goes_ahead(
     box: tuple[TestClient, str, Any],
 ) -> None:
+    # No /oneshot route reads as nothing in flight; there is no second read to fall back on.
     client, key, state = box
-    sup = state.supervisor_client
-    sup.no_oneshot_route = True
-    sup.perplexity_state = "running"
-    resp, _ = _switch(client, key, "flash-next")
-    assert resp.status_code == 409
-    sup.perplexity_state = "exited"
+    state.supervisor_client.no_oneshot_route = True
     resp, final = _switch(client, key, "flash-next")
     assert resp.status_code == 202 and final is not None and final["stage"] == "done"
 
@@ -1197,23 +1040,10 @@ def test_a_crash_looping_engine_is_stopped_before_the_other_starts(
     client, key, state = box
     sup = state.supervisor_client
     sup.states.update({"local-llm": "exited", "flash-next": "restarting"})
-    body = client.get("/api/debug/llm/engine", headers=_auth(key)).json()
-    assert body["running"] == ["flash-next"]
     _, final = _switch(client, key, "standard")
     assert final is not None and final["stage"] == "done"
     assert sup.events.index("stop flash-next") < sup.events.index("start local-llm")
     assert sup.violations == []
-
-
-def test_engine_read_reports_a_fallback(box: tuple[TestClient, str, Any]) -> None:
-    """Flash-Next wanted, the deploy fell back to standard: the read says both, and is
-    consistent against what actually serves."""
-    client, key, state = box
-    state.settings_store.values["llm_local_engine"] = "flash-next"
-    state.settings_store.values["llm_local_engine_effective"] = "standard"
-    body = client.get("/api/debug/llm/engine", headers=_auth(key)).json()
-    assert body["desired"] == "flash-next" and body["effective"] == "standard"
-    assert body["running"] == ["standard"] and body["consistent"] is True
 
 
 def test_logs_follow_the_effective_engine_not_the_desired_one(
@@ -1363,17 +1193,6 @@ def test_restore_effective_is_unknown_without_timings() -> None:
     assert slot_probe.restore_effective(bare, bare) is None
 
 
-def test_perplexity_checks_for_a_oneshot_before_unloading(
-    box: tuple[TestClient, str, Any], flash_next_catalog: str
-) -> None:
-    client, key, state = box
-    state.supervisor_client.oneshot = "update"
-    resp = client.post("/api/debug/llm/perplexity", json={}, headers=_auth(key))
-    assert resp.status_code == 409 and "update" in resp.json()["detail"]
-    assert state.local_gateway.unloaded == []
-    assert state.supervisor_client.perplexity_posts == []
-
-
 def test_debug_engine_affecting_routes_refuse_while_a_switch_runs(
     box: tuple[TestClient, str, Any],
 ) -> None:
@@ -1385,14 +1204,12 @@ def test_debug_engine_affecting_routes_refuse_while_a_switch_runs(
             ("/api/debug/update", None),
             ("/api/debug/backup", None),
             ("/api/debug/refresh?service=api", None),
-            ("/api/debug/llm/perplexity", {}),
         ):
             resp = client.post(path, json=body, headers=_auth(key))
             assert resp.status_code == 409, (path, resp.text)
             assert "engine switch is in progress" in resp.json()["detail"]
     finally:
         switcher._lock.release()
-    assert state.supervisor_client.perplexity_posts == []
 
 
 def test_debug_cancel_is_409_outside_draining(box: tuple[TestClient, str, Any]) -> None:

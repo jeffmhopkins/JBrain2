@@ -19,7 +19,7 @@ from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotRole
 from tests.unit.fakes import FakeLocalGateway
 from tests.unit.test_llm_settings_api import _authed_client, _settings
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 FLASH_ID = "qwen3.8-flash-next"
 ONE_M = 1_048_576
@@ -337,7 +337,7 @@ def test_an_unreadable_loaded_list_restores_the_previous_size() -> None:
     assert gw.unloaded == []
 
 
-# --- the update smoketest ------------------------------------------------------------------
+# --- the served pool readback --------------------------------------------------------------
 
 
 def test_the_rendered_config_reports_the_served_pool(tmp_path: Path) -> None:
@@ -357,14 +357,3 @@ def test_the_rendered_config_reports_the_served_pool(tmp_path: Path) -> None:
         FLASH_ID: (262_144, 11)
     }
     assert llama_swap_config.served_pool_cells_from_config(str(tmp_path / "nope")) == {}
-
-
-def test_the_smoketest_gates_a_pooled_model_at_its_served_pool() -> None:
-    from jbrain.llm import smoketest
-
-    m = _flash()
-    default = smoketest._resident_cost_gb(m)
-    assert smoketest._resident_cost_gb(m, {FLASH_ID: ONE_M}) == pytest.approx(
-        default + 14.0, abs=0.05
-    )
-    assert smoketest._resident_cost_gb(m, {"other": ONE_M}) == default

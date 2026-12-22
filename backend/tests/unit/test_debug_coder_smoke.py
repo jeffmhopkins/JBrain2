@@ -23,6 +23,8 @@ from jbrain.llm.admission import Phase
 from jbrain.llm.residency import ResidencyError
 from tests.unit.test_debug_api import _auth, _state, debug_client  # noqa: F401 - fixture
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 MODEL = "qwen3.8-flash-next"
 SID = "abcdefghijk"
 FINAL = {

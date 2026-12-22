@@ -33,7 +33,7 @@ from jbrain.llm import local_catalog, prefill
 from jbrain.storage import FsInternalSecrets
 from tests.unit.test_growbot_llm import _COMPLETIONS, _IMAGE, _VL, _chat, _Gateway, _Residency
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 _PERSONA = "0b7c2f4e-1a2b-4c3d-8e9f-0a1b2c3d4e5f"
 DEBUG = PrincipalInfo(id="cap1", kind="capability_token", label="token")

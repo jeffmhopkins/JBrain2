@@ -19,6 +19,9 @@ from jbrain.llm.router import JCODE_EXECUTOR_TASK
 
 _AUTH = {"Authorization": "Bearer sk-test"}
 _RETIRED = "qwen3-coder-next"
+# The shipped default and another live Gufo coder.
+_DEFAULT = local_catalog.GUFO_QWEN4_ID
+_OTHER = local_catalog.GUFO_QWEN4_Q8_ID
 
 
 class _Store:
@@ -47,28 +50,28 @@ def test_the_retired_coder_is_in_the_retired_list() -> None:
 
 
 async def test_a_retired_stored_pick_falls_through_to_the_configured_model() -> None:
-    req = _request(_Store(model=_RETIRED), model="qwen3.5-0.8b", planner="")
-    assert await jcode._resolve_model(req, "o") == "qwen3.5-0.8b"
+    req = _request(_Store(model=_RETIRED), model=_OTHER, planner="")
+    assert await jcode._resolve_model(req, "o") == _OTHER
 
 
 async def test_a_retired_pick_and_env_fall_back_to_the_shipped_default() -> None:
     req = _request(_Store(model=_RETIRED), model="gpt-oss-120b", planner="")
-    assert await jcode._resolve_model(req, "o") == "qwen3.5-4b"
+    assert await jcode._resolve_model(req, "o") == _DEFAULT
 
 
 async def test_a_live_stored_pick_still_wins() -> None:
-    req = _request(_Store(model="qwen3.5-0.8b"), model="qwen3.5-4b", planner="")
-    assert await jcode._resolve_model(req, "o") == "qwen3.5-0.8b"
+    req = _request(_Store(model=_OTHER), model=_DEFAULT, planner="")
+    assert await jcode._resolve_model(req, "o") == _OTHER
 
 
 async def test_a_retired_planner_means_the_executor_plans() -> None:
-    req = _request(_Store(planner=_RETIRED), model="qwen3.5-4b", planner="gpt-oss-120b")
+    req = _request(_Store(planner=_RETIRED), model=_DEFAULT, planner="gpt-oss-120b")
     assert await jcode._resolve_planner_model(req, "o") == ""
 
 
 async def test_a_retired_stored_planner_falls_through_to_the_configured_one() -> None:
-    req = _request(_Store(planner=_RETIRED), model="qwen3.5-4b", planner="qwen3.5-0.8b")
-    assert await jcode._resolve_planner_model(req, "o") == "qwen3.5-0.8b"
+    req = _request(_Store(planner=_RETIRED), model=_DEFAULT, planner=_OTHER)
+    assert await jcode._resolve_planner_model(req, "o") == _OTHER
 
 
 def _proxy(engine_name: str, monkeypatch: pytest.MonkeyPatch, sent: dict) -> FastAPI:
@@ -77,7 +80,7 @@ def _proxy(engine_name: str, monkeypatch: pytest.MonkeyPatch, sent: dict) -> Fas
     app.state.settings = SimpleNamespace(
         jcode_gateway_token="sk-test",
         local_llm_enabled=True,
-        local_models=["qwen3.8-flash-next", "qwen3.5-4b", "qwen3.5-0.8b"],
+        local_models=[_DEFAULT, _OTHER],
         local_llm_url="http://gw:8080/v1",
         jcode_model=_RETIRED,
     )
@@ -115,32 +118,23 @@ def _proxy(engine_name: str, monkeypatch: pytest.MonkeyPatch, sent: dict) -> Fas
     return app
 
 
-@pytest.mark.parametrize(
-    ("engine_name", "served"),
-    [("flash-next", None), ("standard", "qwen3.5-0.8b")],
-)
 def test_a_session_still_naming_the_retired_coder_is_served_not_refused(
-    engine_name: str, served: str | None, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sent: dict = {}
     body = {"model": _RETIRED, "messages": [{"role": "user", "content": "hi"}]}
-    r = TestClient(_proxy(engine_name, monkeypatch, sent)).post(
+    r = TestClient(_proxy(engine.GUFO, monkeypatch, sent)).post(
         "/api/jcode/llm/v1/chat/completions", json=body, headers=_AUTH
     )
     assert r.status_code == 200, r.text
-    model = sent["payload"]["model"]
-    if served is None:
-        # Flash: every local call goes to the engine's one model, whichever flash build that is.
-        assert local_catalog.engine_of(model) == engine.FLASH_NEXT
-    else:
-        # Standard: the configured model is retired too, so the first offered coder runs it.
-        assert model == served
+    # Every local call goes to the one model Gufo serves.
+    assert local_catalog.engine_of(sent["payload"]["model"]) == engine.GUFO
 
 
 def test_the_external_endpoint_pins_the_shipped_coder_not_a_retired_one() -> None:
     # A retired JCODE_MODEL would 503 every external call ("coder not loaded") forever.
-    assert external_llm._coder(SimpleNamespace(jcode_model=_RETIRED)) == "qwen3.5-4b"
-    assert external_llm._coder(SimpleNamespace(jcode_model="qwen3.5-0.8b")) == "qwen3.5-0.8b"
+    assert external_llm._coder(SimpleNamespace(jcode_model=_RETIRED)) == _DEFAULT
+    assert external_llm._coder(SimpleNamespace(jcode_model=_OTHER)) == _OTHER
 
 
 async def test_a_retired_executor_pick_does_not_make_the_executor_read_as_the_planner() -> None:
@@ -148,7 +142,15 @@ async def test_a_retired_executor_pick_does_not_make_the_executor_read_as_the_pl
     # so every request is the executor's, not the planner's level.
     state = SimpleNamespace(
         settings=SimpleNamespace(jcode_model=_RETIRED, jcode_planner_model=""),
-        settings_store=_Store(model=_RETIRED, planner="qwen3.5-4b"),
+        settings_store=_Store(model=_RETIRED, planner=_DEFAULT),
     )
     req = cast("Request", SimpleNamespace(app=SimpleNamespace(state=state)))
-    assert await jcode_llm._role_task(req, "qwen3.5-4b") == JCODE_EXECUTOR_TASK
+    assert await jcode_llm._role_task(req, _DEFAULT) == JCODE_EXECUTOR_TASK
+
+
+async def test_the_old_shipped_default_falls_through_to_gufo_s_qwen4() -> None:
+    # qwen3.5-4b was the shipped default until the Gufo-only cut (owner, 2026-12-21), so a box's
+    # `.env` and stored picks may still name it.
+    req = _request(_Store(model="qwen3.5-4b"), model="qwen3.5-4b", planner="qwen3.5-4b")
+    assert await jcode._resolve_model(req, "o") == _DEFAULT
+    assert await jcode._resolve_planner_model(req, "o") == ""

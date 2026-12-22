@@ -17,15 +17,12 @@ from tests.conftest import AUTH, FakeGateway
 SWITCH = "a1b2c3d4e5f6"
 
 
-def _engines(
-    gateway: FakeGateway, standard: str = "exited", flash: str = "exited"
-) -> None:
-    for service, state in (("local-llm", standard), ("flash-next", flash)):
-        gateway.containers.append(
-            ContainerInfo(
-                service=service, state=state, health=None, started_at=None, image="i"
-            )
+def _engines(gateway: FakeGateway, gufo: str = "exited") -> None:
+    gateway.containers.append(
+        ContainerInfo(
+            service="gufo", state=gufo, health=None, started_at=None, image="i"
         )
+    )
 
 
 def _hold(client: TestClient, switch_id: str = SWITCH, ttl: float = 60.0) -> int:
@@ -45,28 +42,29 @@ def test_hold_routes_need_the_token(client: TestClient) -> None:
 def test_a_held_switch_refuses_every_other_engine_start(
     client: TestClient, gateway: FakeGateway
 ) -> None:
-    _engines(gateway, standard="running")
+    _engines(gateway, gufo="running")
     assert _hold(client) == 200
     assert client.get("/engine-switch", headers=AUTH).json()["held"] is True
 
-    resp = client.post("/start", json={"service": "flash-next"}, headers=AUTH)
+    resp = client.post("/restart", json={"service": "gufo"}, headers=AUTH)
     assert resp.status_code == 409 and "engine switch" in resp.json()["detail"]
-    resp = client.post("/restart", json={"service": "local-llm"}, headers=AUTH)
-    assert resp.status_code == 409
     resp = client.post("/restart", json={"service": "all"}, headers=AUTH)
-    assert resp.status_code == 202 and "local-llm" not in resp.json()["restarting"]
-    assert gateway.started == [] and "local-llm" not in gateway.restarted
+    assert resp.status_code == 202 and "gufo" not in resp.json()["restarting"]
+    assert "gufo" not in gateway.restarted
 
-    # The switch's own start, carrying its id, passes once the other engine is down (the
-    # one-engine guard still applies to it).
+    # Stopped (the switch's own stop), a start without the id is refused and the
+    # switch's own start, carrying it, passes.
     gateway.containers = [
-        replace(c, state="exited") if c.service == "local-llm" else c
+        replace(c, state="exited") if c.service == "gufo" else c
         for c in gateway.containers
     ]
+    resp = client.post("/start", json={"service": "gufo"}, headers=AUTH)
+    assert resp.status_code == 409 and "engine switch" in resp.json()["detail"]
+    assert gateway.started == []
     resp = client.post(
-        "/start", json={"service": "flash-next", "switch_id": SWITCH}, headers=AUTH
+        "/start", json={"service": "gufo", "switch_id": SWITCH}, headers=AUTH
     )
-    assert resp.status_code == 202 and gateway.started == ["flash-next"]
+    assert resp.status_code == 202 and gateway.started == ["gufo"]
 
 
 @pytest.mark.parametrize(
@@ -120,14 +118,12 @@ def test_the_hold_lapses_at_its_deadline(
     monkeypatch.setattr(app_module.time, "monotonic", lambda: now["t"])
     assert _hold(client, ttl=30.0) == 200
     assert (
-        client.post("/start", json={"service": "local-llm"}, headers=AUTH).status_code
-        == 409
+        client.post("/start", json={"service": "gufo"}, headers=AUTH).status_code == 409
     )
     now["t"] += 31.0
     assert client.get("/engine-switch", headers=AUTH).json()["held"] is False
     assert (
-        client.post("/start", json={"service": "local-llm"}, headers=AUTH).status_code
-        == 202
+        client.post("/start", json={"service": "gufo"}, headers=AUTH).status_code == 202
     )
 
 

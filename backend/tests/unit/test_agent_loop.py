@@ -81,6 +81,8 @@ from jbrain.llm.errors import LlmToolArgumentsError
 from jbrain.llm.slot_roles import SlotRole, video_tokens_charge
 from jbrain.models.note_conversation import state_for_stop
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 OWNER = SessionContext(principal_kind="owner")
 
 

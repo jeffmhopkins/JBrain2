@@ -47,22 +47,24 @@ describe("engine state helpers", () => {
     expect(isTerminal("draining")).toBe(false);
   });
 
-  it("dates Flash-Next's tenure only from a finished switch to it", () => {
+  it("dates Gufo's tenure only from a finished switch to it", () => {
     expect(activeSince(engineState())).toBeNull();
     const done = switchStatus({ stage: "done", ended_at: "2026-10-02T00:24:00Z" });
-    expect(activeSince(engineState({ effective: "flash-next", switch: done }))).not.toBeNull();
-    expect(activeSince(engineState({ effective: "standard", switch: done }))).toBeNull();
+    expect(activeSince(engineState({ switch: done }))).not.toBeNull();
+    // A record from before the other engines retired, naming one of them, dates nothing.
+    const legacy = switchStatus({ ...done, target: "standard" as unknown as "gufo" });
+    expect(activeSince(engineState({ switch: legacy }))).toBeNull();
     // The server's own `effective_since` wins when present.
-    expect(
-      activeSince(engineState({ effective: "standard", effective_since: "2026-10-02T07:05:00Z" })),
-    ).toBe(hhmm("2026-10-02T07:05:00Z"));
+    expect(activeSince(engineState({ effective_since: "2026-10-02T07:05:00Z" }))).toBe(
+      hhmm("2026-10-02T07:05:00Z"),
+    );
   });
 
   it("labels the five forward steps", () => {
-    expect(switchSteps("standard", "flash-next", null).map((s) => s.label)).toEqual([
+    expect(switchSteps(null).map((s) => s.label)).toEqual([
       "Drain local calls",
-      "Stop Standard",
-      "Start Pooled",
+      "Stop Gufo",
+      "Start Gufo",
       "Load the test model",
       "Smoke test",
     ]);
@@ -78,20 +80,20 @@ describe("engine store polling", () => {
   });
 
   it("polls on mount and keeps the last state when a read fails", async () => {
-    const fetchMock = vi.fn(async () => json(engineState({ desired: "flash-next" })));
+    const fetchMock = vi.fn(async () => json(engineState({ decode_tps: 12.5 })));
     vi.stubGlobal("fetch", fetchMock);
     const { result } = renderHook(() => {
       useEnginePolling();
       return useEngineSnapshot();
     });
-    await waitFor(() => expect(result.current.state?.desired).toBe("flash-next"));
+    await waitFor(() => expect(result.current.state?.decode_tps).toBe(12.5));
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => json({ detail: "supervisor unreachable" }, 502)),
     );
     await refreshEngine();
     await waitFor(() => expect(result.current.error).toBe("supervisor unreachable"));
-    expect(result.current.state?.desired).toBe("flash-next");
+    expect(result.current.state?.decode_tps).toBe(12.5);
   });
 
   it("does not poll when disabled", async () => {
@@ -108,7 +110,7 @@ describe("engine client", () => {
     const fetchMock = vi.fn<typeof fetch>(async () => json(engineState()));
     vi.stubGlobal("fetch", fetchMock);
     const state = await api.getEngineState();
-    expect(state.effective).toBe("standard");
+    expect(state.effective).toBe("gufo");
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/settings/llm/engine");
   });
 
@@ -117,12 +119,12 @@ describe("engine client", () => {
       json(switchStatus({ stage: "draining" }), 202),
     );
     vi.stubGlobal("fetch", fetchMock);
-    const status = await api.switchEngine("flash-next", true);
+    const status = await api.switchEngine("gufo", true);
     expect(status.stage).toBe("draining");
     const [path, init] = fetchMock.mock.calls[0] ?? [];
     expect(path).toBe("/api/settings/llm/engine");
     expect(init?.method).toBe("POST");
-    expect(JSON.parse(String(init?.body))).toEqual({ engine: "flash-next", force: true });
+    expect(JSON.parse(String(init?.body))).toEqual({ engine: "gufo", force: true });
   });
 
   it("cancel POSTs the one route and reads a 404 as unsupported", async () => {
@@ -151,12 +153,12 @@ describe("engine client", () => {
       json({ detail: "an engine switch is already in progress" }, 409),
     );
     vi.stubGlobal("fetch", fetchMock);
-    const err = await api.switchEngine("standard").catch((e: unknown) => e);
+    const err = await api.switchEngine("gufo").catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect((err as ApiError).status).toBe(409);
     expect((err as ApiError).message).toBe("an engine switch is already in progress");
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
-      engine: "standard",
+      engine: "gufo",
       force: false,
     });
   });
@@ -222,7 +224,7 @@ describe("engine store cadence", () => {
     }
     expect(ctl.calls).toBe(2 + gaps.length);
     // The last reading is kept, flagged stale.
-    expect(peekEngineSnapshot().state?.effective).toBe("standard");
+    expect(peekEngineSnapshot().state?.effective).toBe("gufo");
     expect(peekEngineSnapshot().error).toBe("bad gateway");
     ctl.reply = () => json(engineState());
     await vi.advanceTimersByTimeAsync(30000);

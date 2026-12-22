@@ -1,20 +1,20 @@
-// The Pooled engine's model picker (binding mock: docs/mocks/flash-model/a-model-row-sheet.html),
-// now shown inside the engine Sheet under the Pooled engine's radio
-// (docs/mocks/engine-three/c-engine-sheet.html). The engine serves ONE model at a time, each on
-// its own slot count; this picks which, and the shared KV pool size kept per model.
+// Gufo's model picker inside the engine Sheet (binding mocks: docs/mocks/flash-model/
+// a-model-row-sheet.html, docs/mocks/engine-three/c-engine-sheet.html). Gufo serves ONE model at
+// a time, each on its own session count; this picks which, and the shared K/V pool size kept
+// per model.
 
-import type { FlashModel } from "../api/client";
+import type { GufoModel } from "../api/client";
 
-/** "Qwen4 35B-A3B · vision + reasoning (Pooled engine)" → "Qwen4 35B-A3B". */
+/** "Qwen4 35B-A3B · vision + reasoning (Gufo engine)" → "Qwen4 35B-A3B". */
 export function shortModelLabel(label: string): string {
   return label.split(" · ")[0] ?? label;
 }
 
-/** A Pooled-engine model's name in notices and logs: its short label, plus what sets the build apart
+/** A Gufo model's name in notices and logs: its short label, plus what sets the build apart
  *  ("+ Q8 engram" in its quant) so two builds of one model never read the same. The id itself
- *  when it is not a known Pooled-engine model. */
-export function flashModelName(
-  models: readonly FlashModel[] | undefined,
+ *  when it is not a known Gufo model. */
+export function gufoModelName(
+  models: readonly GufoModel[] | undefined,
   id: string | null | undefined,
 ): string | null {
   const m = models?.find((x) => x.id === id);
@@ -30,9 +30,9 @@ export function poolLabel(cells: number): string {
     : `${Math.round(cells / 1024)}k`;
 }
 
-/** The Pooled engine's installed models as radios, each with its own pool buttons. Controlled:
- *  the engine Sheet holds the pick and the per-model pools. */
-export function FlashModelOptions({
+/** Gufo's models as radios, each installed one with its own pool buttons. Controlled: the
+ *  engine Sheet holds the pick and the per-model pools. */
+export function GufoModelOptions({
   models,
   selected,
   serving,
@@ -40,18 +40,17 @@ export function FlashModelOptions({
   pools,
   onPick,
   onPool,
-  name = "flash-model",
+  name = "gufo-model",
 }: {
-  models: FlashModel[];
-  /** The model the Pooled engine is set to serve, and the one it serves now (null while the
-   *  Pooled engine is not the one up). */
+  models: GufoModel[];
+  /** The model Gufo is set to serve, and the one it serves now (null while Gufo is not up). */
   selected: string | null;
   serving: string | null;
   picked: string | null;
   pools: Record<string, number>;
   onPick: (id: string) => void;
   onPool: (id: string, cells: number) => void;
-  /** The radio group's name; each engine's list needs its own. */
+  /** The radio group's name. */
   name?: string;
 }) {
   return (
