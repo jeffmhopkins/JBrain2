@@ -30,6 +30,7 @@ import {
 } from "../api/client";
 import { type PlotLine, type StackedColumn, StackedGpuPlot } from "../components/StackedGpuPlot";
 import { ChevronLeftIcon, ChevronRightIcon } from "../components/icons";
+import { type PlotView, clampView } from "../components/plotView";
 import {
   type VitalsSample,
   perSecond,
@@ -340,6 +341,13 @@ function VitalsPlot({
   const now = Date.now();
   const offset = vitalsClockOffset();
   const { columns, startMs, stepMs } = buildColumns(range, samples, wide, attribution, now, offset);
+  const [zoom, setZoom] = useState<Zoom | null>(null);
+  const view = clampView(
+    zoomView(zoom, range.key, startMs, stepMs, columns.length),
+    columns.length,
+  );
+  const onView = (v: PlotView | null): void =>
+    setZoom(v === null ? null : toZoom(v, range.key, startMs, stepMs, columns.length));
   const readings = columns.filter((c) => c.gpu !== null);
   const avg =
     readings.length === 0 ? null : readings.reduce((x, c) => x + (c.gpu ?? 0), 0) / readings.length;
@@ -468,13 +476,31 @@ function VitalsPlot({
           renderTip={tip}
           label={`GPU busy over the last ${range.key}, colored by the feature using it`}
           lines={lines}
+          view={view}
+          onView={onView}
         />
       ) : (
         <p className="vitals-quiet">no readings for this window yet</p>
       )}
       <div className={`vitals-axis${hasLines && readings.length > 0 ? " with-chips" : ""}`}>
-        <span>−{range.key}</span>
-        <span>now</span>
+        {view === null ? (
+          <>
+            <span>−{range.key}</span>
+            <span>now</span>
+          </>
+        ) : (
+          <>
+            <span>{clock(startMs + view.from * stepMs + offset, withDay)}</span>
+            <button type="button" className="vitals-zoom-reset" onClick={() => setZoom(null)}>
+              Show all {range.key}
+            </button>
+            <span>
+              {view.to >= columns.length - 0.01
+                ? "now"
+                : clock(startMs + view.to * stepMs + offset, withDay)}
+            </span>
+          </>
+        )}
       </div>
       <Legend calls={calls} />
       {lead !== null && (
@@ -498,7 +524,10 @@ function VitalsPlot({
             type="button"
             className={r.key === range.key ? "on" : ""}
             aria-pressed={r.key === range.key}
-            onClick={() => onRange(r.key)}
+            onClick={() => {
+              setZoom(null);
+              onRange(r.key);
+            }}
           >
             {r.key}
           </button>
@@ -517,13 +546,54 @@ function VitalsPlot({
         {range.live
           ? "One-second samples. "
           : "The box's history, averaged per column; the dotted line is each column's peak. "}
-        Colors split the reading by how long each feature held a model or a render; gray is GPU work
-        none accounts for, like a model loading.
+        Pinch to zoom in, then drag to move along the range; double-tap for all of it. Colors split
+        the reading by how long each feature held a model or a render; gray is GPU work none
+        accounts for, like a model loading.
         {lead !== null &&
           " The lines are the speed of prefill (reading the prompt, drawn while a call reads) and decode (writing the answer, drawn while it writes), each on its own scale and each the model's whole speed, calls running at once added together; on 15m and 1h prefill is the box's own meter, every model it is reading for; on a wide range a column averages both phases of many calls. A chip is the newest, dashed while a call writes. The row holds the range's medians."}
       </p>
     </section>
   );
+}
+
+/** A zoomed window held on the box's clock, not in columns: the grid slides a column each
+ *  step, and a window held in columns would slide with it. One that reaches now (`live`)
+ *  keeps reaching it, its width fixed, so a zoom on the newest minutes stays on them.
+ *  Tagged with its range too, so a read for the old range is never drawn on the new one. */
+export interface Zoom {
+  range: string;
+  fromMs: number;
+  toMs: number;
+  live: boolean;
+}
+
+export function toZoom(
+  v: PlotView,
+  range: string,
+  startMs: number,
+  stepMs: number,
+  n: number,
+): Zoom {
+  return {
+    range,
+    fromMs: startMs + v.from * stepMs,
+    toMs: startMs + v.to * stepMs,
+    live: v.to >= n - 0.01,
+  };
+}
+
+export function zoomView(
+  zoom: Zoom | null,
+  range: string,
+  startMs: number,
+  stepMs: number,
+  n: number,
+): PlotView | null {
+  if (zoom === null || zoom.range !== range) return null;
+  const span = (zoom.toMs - zoom.fromMs) / stepMs;
+  if (zoom.live) return { from: n - span, to: n };
+  const from = (zoom.fromMs - startMs) / stepMs;
+  return { from, to: from + span };
 }
 
 function plotLine(line: SpeedLine): Pick<PlotLine, "d" | "live" | "chip" | "chipY"> {
