@@ -815,6 +815,29 @@ describe("ArtifactsPanel", () => {
       await waitFor(() => expect(screen.getAllByText("Fox hero").length).toBeGreaterThan(0));
     });
 
+    it("tags an artifact Keep apart from Final, and marks its tile Kept", async () => {
+      vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+      const set = vi.spyOn(api, "setArtifactLabel").mockImplementation(async (_sid, c) => ({
+        name: "",
+        note: "",
+        role: "",
+        source_for: "",
+        ...c,
+      }));
+      render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
+      fireEvent.click(await screen.findByRole("button", { name: /^a fox · / }));
+      fireEvent.click(screen.getByRole("button", { name: "📌 Keep" }));
+      expect(set).toHaveBeenLastCalledWith("s1", { key: "img:g1", kept: true });
+      const keptBtn = await screen.findByRole("button", { name: "📌 Kept" });
+      expect(keptBtn).toHaveAttribute("aria-pressed", "true");
+      // Final stays its own tag.
+      expect(screen.getByRole("button", { name: "☆ Final" })).toBeInTheDocument();
+      // The shelf's tile under the viewer wears the tag too.
+      await waitFor(() =>
+        expect(document.querySelector(".art-tile-kept")?.textContent).toBe("📌 Kept"),
+      );
+    });
+
     it("links a source to the chat's final, and lists it under the final", async () => {
       const final = "report:Why foxes?:21";
       vi.spyOn(api, "listArtifactLabels").mockResolvedValue([

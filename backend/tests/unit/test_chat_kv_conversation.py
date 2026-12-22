@@ -79,6 +79,7 @@ def box(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestC
         repo = FakeAuthRepo()
         app.state.auth_repo = repo
         app.state.agent_sessions = FakeAgentSessions()
+        app.state.kept_artifacts = None
         app.state.agent_runlog = FakeRunLog()
         app.state.agent_transcript = _Transcript()
         app.state.turn_attachments = FakeChatAttachments()

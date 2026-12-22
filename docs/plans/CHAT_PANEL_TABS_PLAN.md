@@ -1,6 +1,6 @@
 # A chat's panel, tabbed: Artifacts, Settings, Sub agents
 
-> **Status:** In progress · **Last verified:** 2026-12-22 — W1 and W2 built (the tabs, Settings, Sub agents, the inline past-chats approval, retention and *Never*); W3 is the Keep tag · **Waves:** W1✅ W2✅ W3◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 — W1, W2 and W3a built (the tabs, Settings, Sub agents, the inline past-chats approval, retention and *Never*, the Keep tag and the Kept shelf); W3b deletes the media a deleted chat made · **Waves:** W1✅ W2✅ W3a✅ W3b◻️
 
 Jeff (2026-12-21): "I don't like the search button. I think I want the swipe left artifact screen
 to actually be tabbed: artifacts, chat settings, (maybe something else). In chat settings we can
@@ -55,10 +55,41 @@ read keys on.
   waiting, a one-reply Allow mid-search) in the same write under the chat's lock, `may_ask` reads it, and the database's
   `chat_search_ask_check` refuses a new ask in a Never chat whatever the app does.
 
-### W3 — the Keep tag ◻️
+### W3 — the Keep tag and the Kept shelf
 
 Jeff (2026-12-22): deleting a chat deletes its artifacts, ★ Finals included, and a separate tag
 saves one past its chat. He picked **Keep** (a pin icon, shown as *Kept*). Separate from ★ Final,
 so an artifact can carry either or both; only the owner adds or removes it; a kept artifact moves
 to the library when its chat is deleted, by hand or by the sweep; the delete prompt says how many
-artifacts are being kept.
+artifacts are being kept. The library is **one Kept shelf** at the top of the Chats list (the
+coordinator's pick of the two offered, 2026-12-22, easy to move later).
+
+#### W3a — the tag and the shelf ✅
+
+- **The tag:** `artifact_labels.kept` (migration 0341), set by **📌 Keep** in the label bar
+  beside ☆ Final / ◇ Source, wherever the bar shows (viewer, card, long-press menu). A kept tile
+  wears a teal *📌 Kept* chip. Only the owner's label route writes it; jerv's `name_artifact` has
+  no such field. A narration can't take it yet: its lines play from the chat's manifest, which
+  goes with the chat.
+- **The store:** `app.kept_artifacts`, standing alone with no tie to the chat or to where the
+  shelf is drawn: the card the chat showed (`view`), the label, the chat's title, and for an
+  upload or a saved file its blob (registered in `blob_refs`). Stamped with the chat's domain, so
+  the `has_domain_scope` firewall holds (`tests/integration/test_kept_artifacts_rls.py`).
+- **Saving:** `KeptArtifactRepo.save_from_chat` runs before the chat is deleted, in the Delete
+  route and in the retention sweep (which takes the copy off again if the chat was kept in the
+  meantime). A copy that fails raises, so nothing kept is deleted unsaved. A crew member's kept
+  work is found in its transcript.
+- **The shelf:** *📌 Kept · N* under ＋ New chat once anything is kept (`agent/KeptShelf.tsx`),
+  tiles labelled with the chat they came from; a tap opens the card (a document whole) or the
+  file, with a two-tap *Remove from Kept*. Routes: `GET /api/kept`, `GET /api/kept/{id}/file`,
+  `DELETE /api/kept/{id}`, owner only.
+- **The delete prompt:** the Settings tab's *Tap again to delete* says how many kept artifacts
+  move to Kept, or suggests tagging one first.
+
+#### W3b — a deleted chat's media goes with it ◻️
+
+Documents, reports, plans and uploads already go with their chat. Pictures, tracks and videos it
+made have rows of their own (`generated_images`, `generated_music`, `generated_videos`) that
+outlive it, and show in the Image gallery and Videos. W3b deletes the ones the chat made when the
+chat goes, unless kept, filed in the Music library, or shown in another chat, through
+`blob_refs` before any blob is unlinked.

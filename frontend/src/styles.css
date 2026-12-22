@@ -19223,6 +19223,14 @@ button.small {
   color: #0e0f11;
   font-weight: 600;
 }
+/* Keep: saved to the Kept shelf when the chat goes. Teal, apart from Final's amber and
+   Source's violet, since it says where a thing lives, not what it is. */
+.art-label .art-label-pill.art-label-kept {
+  border-color: var(--teal);
+  background: color-mix(in srgb, var(--teal) 18%, transparent);
+  color: var(--text);
+  font-weight: 600;
+}
 .art-label .art-label-pill.art-label-source {
   border-color: var(--violet);
   background: var(--violet);
@@ -43469,4 +43477,96 @@ button.lyc-pill {
 }
 .fb-shell .cp-delete.armed {
   background: var(--danger-tint);
+}
+
+/* The Kept tag on a shelf tile: a teal chip at the picture's bottom-left, or above a card's
+   kind line (CHAT_PANEL_TABS_PLAN W3). */
+.fb-shell .art-tile-kept {
+  position: absolute;
+  left: calc(5px * var(--font-scale));
+  top: calc(5px * var(--font-scale));
+  padding: calc(2px * var(--font-scale)) calc(6px * var(--font-scale));
+  border-radius: calc(999px * var(--font-scale));
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  border: 1px solid var(--teal);
+  color: var(--text);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  pointer-events: none;
+}
+.fb-shell .art-tile-kept-card {
+  top: auto;
+  bottom: calc(28px * var(--font-scale));
+}
+
+/* The Kept shelf's entry at the top of Chats, and the shelf itself. */
+.fb-shell .row.kept-row {
+  flex-direction: row;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  color: var(--text);
+}
+.fb-shell .row.kept-row .seg-n {
+  margin-left: auto;
+}
+.fb-shell .kept-body {
+  padding: calc(10px * var(--font-scale));
+}
+.fb-shell .kept-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(150px * var(--font-scale)), 1fr));
+  gap: calc(8px * var(--font-scale));
+}
+.fb-shell .kept-tile {
+  position: relative;
+  min-height: calc(150px * var(--font-scale));
+  padding: 0;
+  overflow: hidden;
+}
+.fb-shell .kept-tile .art-card {
+  height: 100%;
+  padding-bottom: calc(30px * var(--font-scale));
+}
+.fb-shell .kept-pic {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: calc(150px * var(--font-scale));
+  object-fit: cover;
+}
+.fb-shell .kept-from {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: calc(12px * var(--font-scale)) calc(8px * var(--font-scale))
+    calc(5px * var(--font-scale));
+  background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 88%, transparent));
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* On a glyph card the chat's name sits under the kind line rather than over it. */
+.fb-shell .kept-from-card {
+  background: none;
+  padding-top: 0;
+}
+.fb-shell .kept-meta {
+  margin: 0 0 calc(10px * var(--font-scale));
+  color: var(--text-2);
+  font-size: calc(13px * var(--font-scale));
+}
+.fb-shell .kept-full {
+  display: block;
+  max-width: 100%;
+  border-radius: calc(10px * var(--font-scale));
+}
+.fb-shell .cp-delete-note {
+  margin: calc(8px * var(--font-scale)) calc(4px * var(--font-scale)) 0;
+  color: var(--text-2);
+  font-size: calc(13px * var(--font-scale));
+  text-align: right;
 }

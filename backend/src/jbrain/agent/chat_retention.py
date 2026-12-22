@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable
 
 import structlog
 
+from jbrain.agent.kept_artifacts import KeptArtifactRepo
 from jbrain.agent.session import AgentSessionRepo
 from jbrain.db.session import SessionContext
 
@@ -31,14 +32,24 @@ async def sweep_chat_retention(
     repo: AgentSessionRepo,
     ctx: SessionContext,
     forget: Callable[[str], Awaitable[None]] | None = None,
+    kept: KeptArtifactRepo | None = None,
 ) -> tuple[int, int]:
     """Archive or delete every chat past its retention. Returns `(archived, deleted)`. One chat
-    that fails is logged and the rest still go."""
+    that fails is logged and the rest still go. A chat to delete has its kept artifacts saved
+    to the Kept shelf first, as the Delete route does, and a delete that didn't happen (he kept
+    the chat meanwhile) takes them off again."""
     archived = deleted = 0
     for session_id, action in await repo.lapsed(ctx):
         try:
+            saved = (
+                await kept.save_from_chat(ctx, session_id)
+                if kept is not None and action == "delete"
+                else []
+            )
             # Checked again as it acts: the owner may have kept it since the read.
             done = await repo.apply_lapsed(ctx, session_id)
+            if saved and done != "delete" and kept is not None:
+                await kept.remove(ctx, saved)
             if done == "delete":
                 deleted += 1
                 if forget is not None:
@@ -56,13 +67,14 @@ async def chat_retention_loop(
     repo: AgentSessionRepo,
     ctx: SessionContext,
     forget: Callable[[str], Awaitable[None]] | None = None,
+    kept: KeptArtifactRepo | None = None,
     *,
     interval_seconds: int = SWEEP_INTERVAL_SECONDS,
 ) -> None:
     """Sweep forever. A failed pass is logged and the loop goes on; cancellation stops it."""
     while True:
         try:
-            await sweep_chat_retention(repo, ctx, forget)
+            await sweep_chat_retention(repo, ctx, forget, kept)
         except Exception:
             log.exception("chat_retention.sweep_failed")
         await asyncio.sleep(interval_seconds)

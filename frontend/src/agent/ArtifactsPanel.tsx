@@ -216,7 +216,13 @@ export function canLabel(key: string): boolean {
 }
 
 function emptyLabel(key: string): ArtifactLabel {
-  return { key, name: "", note: "", role: "", source_for: "" };
+  return { key, name: "", note: "", role: "", source_for: "", kept: false };
+}
+
+/** Whether the box can keep this past its chat: a narration plays from its chat's manifest,
+ * which goes with the chat (`kept_artifacts.can_keep`). */
+export function canKeep(key: string): boolean {
+  return !key.startsWith("narr:");
 }
 
 /** A change as the box applies it (`ArtifactLabelRepo.set`), so the shelf shows at once what
@@ -298,7 +304,7 @@ function useLabels(
           if (seq.current[key] !== n) return;
           setLabels((cur) => {
             const next = { ...cur };
-            if (saved.name || saved.note || saved.role) next[key] = saved;
+            if (saved.name || saved.note || saved.role || saved.kept) next[key] = saved;
             else delete next[key];
             return next;
           });
@@ -477,6 +483,7 @@ export function ArtifactsPanel({
             <ArtifactLabelBar
               tone="panel"
               bare
+              keepable={canKeep(menu.key)}
               title={menu.title}
               label={labels[menu.key]}
               finals={finalsBut(menu.key)}
@@ -521,6 +528,7 @@ export function ArtifactsPanel({
                       // One bar per still: a half-typed name never carries to the next.
                       key={item.key}
                       tone="viewer"
+                      keepable={canKeep(item.key)}
                       title={item.title}
                       label={labels[item.key]}
                       finals={finalsBut(item.key)}
@@ -619,6 +627,7 @@ export function ArtifactsPanel({
           {labelled && canLabel(open.key) && (
             <ArtifactLabelBar
               tone="panel"
+              keepable={canKeep(open.key)}
               title={open.title}
               label={labels[open.key]}
               finals={finalsBut(open.key)}
@@ -1007,6 +1016,11 @@ function ArtifactTile({
       {mark?.role === "source" && (
         <span className={`art-tile-star art-tile-source${where}`} aria-hidden="true">
           ◆
+        </span>
+      )}
+      {mark?.kept && (
+        <span className={`art-tile-kept${src && !thumb ? "" : " art-tile-kept-card"}`}>
+          📌 Kept
         </span>
       )}
     </>

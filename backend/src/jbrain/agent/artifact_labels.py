@@ -123,6 +123,9 @@ class Label:
     note: str
     role: str = ""  # '' (a draft) | final | source
     source_for: str = ""  # a source's final, by key
+    # The owner's Keep tag: saved to the Kept shelf when the chat is deleted. Only the owner's
+    # own route sets it; `name_artifact` can't, so jerv never decides what outlives a chat.
+    kept: bool = False
 
     @property
     def final(self) -> bool:
@@ -430,7 +433,7 @@ class ArtifactLabelRepo:
                 .scalars()
                 .all()
             )
-        return [Label(r.artifact_key, r.name, r.note, r.role, r.source_for) for r in rows]
+        return [Label(r.artifact_key, r.name, r.note, r.role, r.source_for, r.kept) for r in rows]
 
     async def set(
         self,
@@ -443,6 +446,7 @@ class ArtifactLabelRepo:
         note: str | None = None,
         role: str | None = None,
         source_for: str | None = None,
+        kept: bool | None = None,
     ) -> Label | None:
         """Change the fields given (None leaves one as it is) and return the label, or None
         once it holds nothing. A create that loses a race to another (the panel and jerv on
@@ -459,6 +463,7 @@ class ArtifactLabelRepo:
                     note=note,
                     role=role,
                     source_for=source_for,
+                    kept=kept,
                 )
             except IntegrityError as exc:
                 if attempt:
@@ -476,8 +481,9 @@ class ArtifactLabelRepo:
         note: str | None = None,
         role: str | None = None,
         source_for: str | None = None,
+        kept: bool | None = None,
     ) -> Label | None:
-        """A label cleared of name, note and role is deleted, so an unlabelled artifact
+        """A label cleared of name, note, role and Keep is deleted, so an unlabelled artifact
         never keeps an empty row. A link to a final makes a source, and only a source keeps
         one: marking it final or a draft drops the link. RLS-scoped: a chat that can't write
         `domain_code` has its insert refused by the WITH CHECK clause (raises)."""
@@ -507,7 +513,9 @@ class ArtifactLabelRepo:
                 row.source_for = source_for[:MAX_KEY]
             if row.role != SOURCE:
                 row.source_for = ""
-            if not (row.name or row.note or row.role):
+            if kept is not None:
+                row.kept = kept
+            if not (row.name or row.note or row.role or row.kept):
                 if not is_new:
                     await session.execute(delete(ArtifactLabel).where(ArtifactLabel.id == row.id))
                 return None
@@ -521,6 +529,7 @@ class ArtifactLabelRepo:
                 row.note or "",
                 row.role or "",
                 row.source_for or "",
+                bool(row.kept),
             )
 
 
