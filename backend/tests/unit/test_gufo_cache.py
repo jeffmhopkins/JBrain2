@@ -4,6 +4,8 @@ primed prefixes, and in its sessions the owner's chats ahead of automated work (
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 from collections.abc import Iterator
 from typing import Any
@@ -13,6 +15,8 @@ import pytest
 
 from jbrain import model_calls
 from jbrain.llm import LlmRouter, UserMessage, gufo_cache, local_catalog, openai_compat
+from jbrain.llm.errors import LlmError
+from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.llm.openai_slot_fit import strip_client_overrides
 from tests.unit.streamed import whole_answer
 
@@ -237,3 +241,83 @@ def test_a_relayed_client_cannot_ask_for_the_ram_cache() -> None:
     payload: dict[str, Any] = {"model": GUFO, "cache_ram": True}
     strip_client_overrides(payload)
     assert payload["cache_ram"] is False
+
+
+async def test_a_reread_keeps_the_chats_checkpoint_without_counting_as_the_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("_replied", "_replied_at", "_owner_at"):
+        monkeypatch.setattr(gufo_cache, name, {})
+    gufo_cache.remember_chats([("1", 100)])
+    sent: list[dict[str, Any]] = []
+    with (
+        gufo_cache.rereading(),
+        model_calls.about(activity=model_calls.CHAT, kind="Chat", ref="chat:1"),
+    ):
+        await _turn(_router(sent, GUFO))
+    (body,) = sent
+    assert body["cache_ram"] is True
+    assert body["cache_persist"] is False
+    assert "cache_sacrificial" not in body
+    assert gufo_cache.owner_quiet_s(GUFO) == float("inf")
+
+
+def test_stored_chats_go_behind_the_ones_replied_in_since(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("_replied", "_replied_at"):
+        monkeypatch.setattr(gufo_cache, name, {})
+    gufo_cache.owner_replied("now")
+    gufo_cache.remember_chats([("newer", 5), ("now", 7), ("older", 9)])
+    assert list(gufo_cache._replied) == ["chat:older", "chat:newer", "chat:now"]  # noqa: SLF001
+    assert gufo_cache.replied_since("now", 0.0)
+    assert not gufo_cache.replied_since("newer", 0.0)
+
+
+@pytest.mark.parametrize(("rereading", "asks"), [(True, 1), (False, 3)])
+async def test_a_cut_reread_is_not_asked_again(rereading: bool, asks: int) -> None:
+    """Its engine went, for a render as a rule; the gateway would load it back beside that."""
+    sent: list[int] = []
+
+    def cut(_req: httpx.Request) -> httpx.Response:
+        sent.append(1)
+        return httpx.Response(200, text="", headers={"content-type": "text/event-stream"})
+
+    client = openai_compat.OpenAiCompatClient(
+        "http://local-llm:8080/v1", "", provider="local", transport=httpx.MockTransport(cut)
+    )
+    router = LlmRouter({"local": client}, {"agent.turn": ("local", GUFO)})
+    with gufo_cache.rereading() if rereading else contextlib.nullcontext(), pytest.raises(LlmError):
+        await _turn(router)
+    assert len(sent) == asks
+
+
+async def test_an_unload_stops_a_reread() -> None:
+    task = asyncio.create_task(asyncio.sleep(60))
+    gufo_cache.reread_running(task)
+    gateway = LocalGatewayClient(
+        "http://local-llm:8080", transport=httpx.MockTransport(lambda _r: httpx.Response(200))
+    )
+    try:
+        await gateway.unload(GUFO)
+        await asyncio.wait({task}, timeout=1)
+    finally:
+        gufo_cache.reread_running(None)
+    assert task.cancelled()
+
+
+async def test_a_rereads_own_unload_is_not_cut_short() -> None:
+    """A load it sets off aborts by unloading when memory runs short; that must go out."""
+    sent: list[str] = []
+
+    async def handle(req: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0)
+        sent.append(req.url.path)
+        return httpx.Response(200)
+
+    gateway = LocalGatewayClient("http://local-llm:8080", transport=httpx.MockTransport(handle))
+    task = asyncio.create_task(gateway.unload(GUFO))
+    gufo_cache.reread_running(task)
+    try:
+        await task
+    finally:
+        gufo_cache.reread_running(None)
+    assert any("unload" in path for path in sent)

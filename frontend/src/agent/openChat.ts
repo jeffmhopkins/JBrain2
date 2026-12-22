@@ -1,0 +1,20 @@
+// Opening another chat from inside a reply: a chat jerv links by name, or a row of a results card.
+
+import { createContext } from "react";
+
+/** How a chat opens, and whether it still can. Absent where the transcript is read-only. */
+export interface OpenChat {
+  open: (id: string) => void;
+  has: (id: string) => boolean;
+}
+export const OpenChatContext = createContext<OpenChat | null>(null);
+
+/** jerv's link to a past chat, `[title](chat:id)`; `chatsearchtools` hands it over ready-made. */
+const CHAT_LINKS = /\[([^[\]\n]+)\]\(chat:[^)\n]*\)/g;
+const OPEN_CHAT_LINK = /\[([^[\]\n]+)\]\((?:c|ch|cha|chat|chat:[^)\n]*)?$/;
+
+/** The words of a reply with its chat links down to their titles: outside the app the id is noise. */
+export const withoutChatLinks = (text: string): string => text.replace(CHAT_LINKS, "$1");
+
+/** A chat link still being written, shown as its title: the id would flash by as text. */
+export const settleChatLink = (text: string): string => text.replace(OPEN_CHAT_LINK, "$1");

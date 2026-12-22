@@ -12014,6 +12014,21 @@ button.small {
 :is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-entity:hover {
   background: var(--surface-2);
 }
+/* a past chat jerv names, tapped to open it: the entity link's quiet underline, with a chat glyph */
+.fb-shell .md-chat {
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--text-3);
+  text-underline-offset: 3px;
+}
+.fb-shell .md-chat svg {
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.25em;
+  vertical-align: -0.1em;
+  color: var(--text-2);
+}
 /* a tappable [^n] source citation superscript */
 :is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-cite {
   vertical-align: super;
@@ -43278,7 +43293,7 @@ button.lyc-pill {
 }
 .pc-hits-h {
   margin: 0;
-  padding: 10px 12px 6px;
+  padding: 0 0 8px;
   font-size: var(--fs-secondary);
   color: var(--text-2);
 }
@@ -43288,13 +43303,16 @@ button.lyc-pill {
   align-items: center;
   gap: 10px;
   min-height: 52px;
-  padding: 8px 12px;
+  padding: 8px 0;
   background: none;
   border: 0;
   border-top: 1px solid var(--border);
   border-radius: 0;
   text-align: left;
   color: var(--text-3);
+}
+.pc-hit:last-child {
+  padding-bottom: 0;
 }
 .pc-hit-m {
   flex: 1;

@@ -19,7 +19,8 @@ faked in the browser, and S3 is built from the plan.
 - **The same sheet, opened from the pill** (`allowed.png`, `barred-sheet.png`): the grant with
   **Stop**, or how to ask. The switch *Future chats can search this one* is there only where the
   server says `search_eligible`.
-- **The results card** (`answer.png`): each row opens that chat as a normal chat.
+- **The results card** (`answer.png`): each row opens that chat as a normal chat. Since 2026-12-21 it shows
+  only when jerv picks chats to show, with each chat's first message under its title.
 - **Chats** (`chats.png`, `scope.png`): a crossed magnifier marks a barred chat, only
   where it is `search_eligible`. The swipe rail is unchanged; the sheet its *scope* button opens gains the switch, which saves at once, where the
   chat is `search_eligible`.

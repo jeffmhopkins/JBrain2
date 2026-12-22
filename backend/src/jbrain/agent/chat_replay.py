@@ -79,6 +79,7 @@ async def replayed_history(
     override: CompactOverride | None = None,
     can_see_images: bool = False,
     can_see_video: bool = False,
+    may_compact: bool = True,
 ) -> tuple[list[history_replay.Entry], bool] | None:
     """The transcript-built history, with the replay boundary moved (and stored) first so
     every render after this one agrees on it, and whether this render moved it. None when
@@ -87,7 +88,8 @@ async def replayed_history(
     compacts against `context_window`, the turn's slot cap; `pending_chars` is the turn's own new
     text, which the stored rows do not hold yet; `compact_now` is the owner's Compact now;
     `override` the owner's own levels; `can_see_images` and `can_see_video` whether the turn model
-    is shown the pictures and clips earlier results returned."""
+    is shown the pictures and clips earlier results returned. `may_compact` off gives None for a
+    chat due for compaction: only a turn may move the boundary."""
     try:
         turns = await transcript.load(ctx, session_id, with_wire=True)
         floor = await sessions.replay_floor(ctx, session_id)
@@ -100,6 +102,8 @@ async def replayed_history(
             compact_now=compact_now,
             override=override,
         )
+        if moved != floor and not may_compact:
+            return None
         if moved != floor:
             await sessions.advance_replay_floor(ctx, session_id, moved)
             log.info("agent.replay_floor_advanced", session=session_id, floor=moved)

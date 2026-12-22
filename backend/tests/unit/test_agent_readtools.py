@@ -2062,11 +2062,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "a2426628e5ed4d4b15b5997773c933337d137536bf72def767105d324c57eb39",
         ),
         # The owner's past chats, only when he asks and allows it on a card
-        # (agent/chatsearchtools.py, docs/archive/CHAT_SEARCH_PLAN.md S2).
+        # (agent/chatsearchtools.py, docs/archive/CHAT_SEARCH_PLAN.md S2). v2: names each chat as
+        # a link, and action="show" draws the ones it picks, where every search drew its list.
         "search_chats.tool": (
             "search_chats",
-            1,
-            "061c97bb188c5a307aa52517bd35f6d63c2db8920cf257f42289a799ce97fade",
+            2,
+            "1241e182d8ff4f5ac99a8c62f13a50bf388bc3f2ba064d39601474b344fb9735",
         ),
         # v6: a `recommended` candidate, marked on the card (JERV_PLANS_AND_TASKS_PLAN.md).
         # v7: `candidates` is a list, one entry per option — a comma string split
@@ -2298,11 +2299,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # A picture on one of the house's TVs, on the owner's card (agent/casttools.py).
         # v2: a track, an announcement or a video too (K3). v3: status and stop. v4: update,
-        # and `show` (the frame stays out of the chat unless asked).
+        # and `show` (the frame stays out of the chat unless asked). v5: `youtube`, a video
+        # played in the TV's own YouTube app.
         "cast_to_tv.tool": (
             "cast_to_tv",
-            4,
-            "210078d77c2e3e11cd971392ca6c3ab9907fb5fc139875ea07e3a111027dfc42",
+            5,
+            "8c7a5a9f78e52bbd72335f963572c0ed628531a6c6e813ab356e0c58b7c36a41",
         ),
         "mc_server_status.tool": (
             "mc_server_status",
