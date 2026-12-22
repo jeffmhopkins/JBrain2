@@ -1952,7 +1952,7 @@ function OnBoxModelsCard({
   onImgTab: (tab: ImgTab) => void;
   hostingEnabled: boolean;
   models: LocalModelInfo[];
-  hostMemory: { total_gb: number; used_gb: number; cache_gb?: number | null } | null;
+  hostMemory: LlmSettings["host_memory"];
   gatewayConfigError: string | null;
   freeRam: { fraction: number; default: number; override: number | null };
   onSetFreeRam: (fraction: number | null) => void;
@@ -2002,23 +2002,26 @@ function OnBoxModelsCard({
   // as installs, so a pending uninstall surfaces the download bar too (otherwise a
   // queued removal would have no in-app control to apply it).
   const removing = hostingEnabled ? models.filter((m) => m.enabled && m.remove_queued) : [];
-  // Resident footprint = weights + KV for everything actually loaded.
-  const residentGb = loaded.reduce((sum, m) => sum + residentGbOf(m), 0);
+  // The catalog's estimate (weights + KV) for everything actually loaded. An ESTIMATE: the
+  // bar caps it at what the box really holds below, and only the projection uses it raw.
+  const residentEstGb = loaded.reduce((sum, m) => sum + residentGbOf(m), 0);
   const stagedGb = stagedProjected !== null ? residentGbOf(stagedProjected) : 0;
 
-  // The image service's live VRAM draw shares the meter. ComfyUI has no per-model
-  // "loaded" flag, so a non-trivial VRAM draw stands in for "a model is resident".
+  // The image service's own pool shares the meter. ComfyUI has no per-model "loaded" flag, so
+  // a non-trivial pool stands in for "a model is resident". Never `total - free`: ComfyUI reads
+  // free memory device-wide, so that figure includes the LLM's models and drew them twice.
   const imgMem = image?.memory ?? null;
-  const imgUsedGb = imgMem ? Math.max(imgMem.total_gb - imgMem.free_gb, 0) : 0;
-  const imgActive = (image?.reachable ?? false) && imgUsedGb > IMG_ACTIVE_GB;
+  const imgReportedGb = image?.reachable ? (imgMem?.process_gb ?? 0) : 0;
   const imgName =
     (image?.models?.find((m) => m.enabled) ?? image?.models?.[0])?.label.split(" ")[0] ?? "Image";
 
   // Real system memory pressure the residency floor is enforced against (/proc/meminfo used,
-  // reclaimable cache excluded) — what the evictor actually sees. The bar MUST show it: the
+  // page cache INCLUDED) — what the evictor actually sees, and the same "used" Ops shows. The bar MUST show it: the
   // per-model segments alone omit the OS + the other on-box containers (postgres/api/worker/
   // embed…), so without this the bar looks half-empty while a load still evicts.
   const usedGb = hostMemory?.used_gb ?? null;
+  // A zero reading (the probe mid-load, no amdgpu) is "unknown", not "the GPU is empty".
+  const gpuGb = hostMemory?.gpu_used_gb ? hostMemory.gpu_used_gb : null;
   // The used memory the per-model + image segments don't account for: OS + other containers,
   // plus any drift between catalog footprints and real RSS. Drawn as its own segment so the
   // bar fills to the SAME `used` the floor budgets against — a staged eviction then lines up
@@ -2030,6 +2033,22 @@ function OnBoxModelsCard({
   // segment labeled OS/database/services grew by tens of GB whenever a model loaded and the
   // operator had no way to see why from the meter.
   const cacheGb = Math.min(hostMemory?.cache_gb ?? 0, usedGb ?? 0);
+  // Every segment is cut from MEASURED memory, so the bar always adds up to `used`. The models
+  // and the image service share what the GPU really holds (GTT + VRAM); when that can't be read,
+  // what `used` leaves after the cache. A catalog estimate larger than that room is scaled down
+  // to it: the bar once drew a 63 GB estimate beside a 49 GB device-wide image figure and an
+  // 8 GB cache, 120 GB of segments against 75 GB used.
+  const roomGb = Math.max((usedGb ?? Number.POSITIVE_INFINITY) - cacheGb, 0);
+  const deviceGb = Math.min(gpuGb ?? Number.POSITIVE_INFINITY, roomGb);
+  const imgUsedGb = Math.min(imgReportedGb, deviceGb);
+  const imgActive = imgUsedGb > IMG_ACTIVE_GB;
+  const llmRoomGb = Math.max(deviceGb - imgUsedGb, 0);
+  const llmScale = residentEstGb > llmRoomGb ? llmRoomGb / residentEstGb : 1;
+  const residentGb = residentEstGb * llmScale;
+  // True when a resident model's bar figure is NOT its catalog estimate.
+  const capped = llmScale < 1;
+  const cappedBy = gpuGb !== null ? "what the GPU holds" : "measured used memory";
+  const shownGbOf = (m: LocalModelInfo) => residentGbOf(m) * llmScale;
   const systemGb = usedGb !== null ? Math.max(usedGb - residentGb - imgUsedGb - cacheGb, 0) : 0;
   // Honest "used" for the caption: measured used when we have it, else what we can see.
   const shownUsedGb = usedGb ?? residentGb + imgUsedGb;
@@ -2056,7 +2075,7 @@ function OnBoxModelsCard({
   // estimate (resident + staged − evicted).
   const victimGb = (plan?.victims ?? []).reduce((sum, v) => sum + v.gb, 0);
   const projectedGb =
-    plan?.measured === true ? plan.projected_gb : residentGb + stagedGb - victimGb;
+    plan?.measured === true ? plan.projected_gb : residentEstGb + stagedGb - victimGb;
   const over = plan?.over ?? false;
   const meterShown = total > 0 && (onBar.length > 0 || imgActive);
 
@@ -2138,26 +2157,31 @@ function OnBoxModelsCard({
               )}
               {onBar.map((m, i) => {
                 const weights = weightsGbOf(m);
-                const res = weights + m.kv_gb;
+                const est = weights + m.kv_gb;
                 const isStaged = stagedProjected !== null && m.id === stagedProjected.id;
                 const isVictim = victimIds.has(m.id);
+                // A staged model isn't loaded yet, so its segment is the projection, uncapped.
+                const res = isStaged ? est : shownGbOf(m);
+                const cost = `${weights} GB weights + ${m.kv_gb} GB KV`;
                 return (
                   <div
                     key={m.id}
                     className={`llm-mem-seg${isStaged ? " staged" : ""}${isVictim ? " evicting" : ""}`}
                     style={{ width: `${(res / total) * 100}%` }}
-                    title={`${m.label} — ${weights} GB weights + ${m.kv_gb} GB KV${
-                      isStaged ? " (staged)" : isVictim ? " (would be evicted)" : ""
-                    }`}
+                    title={`${m.label} — ${
+                      !isStaged && capped
+                        ? `${Math.round(res)} GB, capped at ${cappedBy} (catalog estimate ${Math.round(est)} GB: ${cost})`
+                        : cost
+                    }${isStaged ? " (staged)" : isVictim ? " (would be evicted)" : ""}`}
                   >
                     <div
                       className="llm-mem-w"
-                      style={{ width: `${(weights / res) * 100}%`, background: slotGradient(i) }}
+                      style={{ width: `${(weights / est) * 100}%`, background: slotGradient(i) }}
                     />
                     <div
                       className="llm-mem-c"
                       style={{
-                        width: `${(m.kv_gb / res) * 100}%`,
+                        width: `${(m.kv_gb / est) * 100}%`,
                         background: slotGradient(i, 18),
                       }}
                     />
@@ -2171,7 +2195,7 @@ function OnBoxModelsCard({
                 <div
                   className="llm-mem-seg llm-mem-img"
                   style={{ width: `${(imgUsedGb / total) * 100}%` }}
-                  title={`ComfyUI image — ${Math.round(imgUsedGb)} GB resident`}
+                  title={`ComfyUI image — ${Math.round(imgUsedGb)} GB in its own GPU pool`}
                 >
                   <div className="llm-mem-w" style={{ width: "100%", background: IMG_GRADIENT }} />
                   <span className="llm-mem-label">
@@ -2324,6 +2348,7 @@ function OnBoxModelsCard({
                     isVictim={victimIds.has(m.id)}
                     previewing={stagedId !== null}
                     plan={stagedId === m.id ? plan : null}
+                    residentGb={m.loaded ? shownGbOf(m) : null}
                     onUnload={onUnload}
                     onStage={onStage}
                     onLoad={onLoad}
@@ -2432,6 +2457,7 @@ function LlmModelRow({
   isVictim,
   previewing,
   plan,
+  residentGb,
   onUnload,
   onStage,
   onLoad,
@@ -2451,6 +2477,9 @@ function LlmModelRow({
   previewing: boolean;
   // The dry-run plan for THIS row when it's the staged one (null otherwise).
   plan: LoadPlan | null;
+  // What the memory bar shows this resident model holding (its estimate, capped at what the box
+  // really holds), so the row and the bar never disagree. Null when it isn't loaded.
+  residentGb: number | null;
   onUnload: (id: string) => void;
   onStage: (id: string) => void;
   onLoad: (id: string) => void;
@@ -2507,7 +2536,7 @@ function LlmModelRow({
           {m.label}
           <span className="llm-local-meta">
             {m.quant} · {sizeText}
-            {m.loaded ? ` · ${Math.round(residentGbOf(m))} GB resident` : ""}
+            {m.loaded && residentGb !== null ? ` · ${Math.round(residentGb)} GB resident` : ""}
           </span>
         </div>
         <div className="llm-local-topright">

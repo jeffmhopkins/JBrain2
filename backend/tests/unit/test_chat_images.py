@@ -128,7 +128,7 @@ def test_an_id_may_be_shortened_to_its_first_group(given: str, expected: str | N
     assert id_prefix(given) == expected
 
 
-# --- a child's reach (docs/plans/BUILDER_AGENTS_PLAN.md §4.3) -------------------------------
+# --- a child's reach (docs/archive/BUILDER_AGENTS_PLAN.md §4.3) -------------------------------
 
 _CHAT = "11111111-2222-4333-8444-555555555555"
 _IMG = "0f0e0d0c-0b0a-4909-8807-060504030201"

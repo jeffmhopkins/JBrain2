@@ -427,7 +427,7 @@ def test_tools_whose_name_is_a_pad_file_are_never_expanded() -> None:
 
 def test_a_crew_note_passes_a_reference_as_written() -> None:
     """A note between the crew is never swapped for a file's text, where it would read as
-    instructions (docs/plans/BUILDER_AGENTS_PLAN.md §4.2)."""
+    instructions (docs/archive/BUILDER_AGENTS_PLAN.md §4.2)."""
 
     async def tool(arguments: dict, ctx: ToolContext) -> dict:
         return arguments

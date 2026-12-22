@@ -56,12 +56,14 @@ function fmtBytes(n: number): string {
   return `${(n / 1024).toFixed(0)} KB`;
 }
 
-/** Split system memory the way `free`/`htop` do: reclaimable page cache is
- * AVAILABLE, not used. `used` is only the non-reclaimable occupancy (process RSS +
- * iGPU device memory + kernel/slab); `cache` is reclaimable (freed the instant
- * something needs it); `free` is untouched. So a box that has merely cached model
- * files from disk reads as nearly empty, not ~13% "used". Falls back to the
- * kernel's MemAvailable when the supervisor doesn't report the breakdown. */
+/** Split system memory the way the residency floor counts it (`host_metrics.read_memory_gb`):
+ * page cache is USED. `free` is only MemFree plus reclaimable slab; `cache` (page cache +
+ * buffers) is a named part of `used`, not of `free`. That is the one definition every memory
+ * number in the app uses, so this tile, the history graph and the LLM settings meter agree.
+ * It is not `free`/`htop`'s: on this box the cache is mostly a second copy of model weights,
+ * and reclaiming it with the iGPU's GTT pinned is what livelocks the host, so calling it
+ * available once read ~8 GB emptier here than the meter that decides whether a model loads.
+ * Falls back to the kernel's MemAvailable when the supervisor doesn't report the breakdown. */
 function memParts(m: OpsMetrics): {
   total: number;
   used: number;
@@ -70,13 +72,13 @@ function memParts(m: OpsMetrics): {
 } {
   const total = m.mem_total_bytes;
   const mb = m.mem_breakdown;
-  if (!mb) {
+  if (!mb || mb.MemFree === undefined) {
     const used = Math.max(0, total - m.mem_available_bytes);
     return { total, used, cache: 0, free: Math.max(0, m.mem_available_bytes) };
   }
-  const cache = (mb.Cached ?? 0) + (mb.Buffers ?? 0);
-  const free = mb.MemFree ?? Math.max(0, total - m.mem_available_bytes);
-  const used = Math.max(0, total - free - cache);
+  const free = Math.min(total, mb.MemFree + (mb.SReclaimable ?? 0));
+  const used = Math.max(0, total - free);
+  const cache = Math.min((mb.Cached ?? 0) + (mb.Buffers ?? 0), used);
   return { total, used, cache, free };
 }
 
@@ -551,8 +553,8 @@ function VitalsCard({
       </section>
     );
   }
-  // Reclaimable cache counts as available, so the meter reflects real occupancy.
-  const memUsed = memParts(metrics).used;
+  // Page cache counts as used, exactly as the LLM settings meter counts it.
+  const { used: memUsed, cache: memCache } = memParts(metrics);
   const diskUsed = metrics.disk_total_bytes - metrics.disk_free_bytes;
   const pct = (used: number, total: number) => (total > 0 ? Math.round((used / total) * 100) : 0);
   return (
@@ -606,6 +608,7 @@ function VitalsCard({
             {pct(memUsed, metrics.mem_total_bytes)}%{" "}
             <small>
               {fmtBytes(memUsed)} / {fmtBytes(metrics.mem_total_bytes)}
+              {memCache > 0 ? ` · ${fmtBytes(memCache)} cache` : ""}
             </small>
           </span>
           <Meter used={memUsed} total={metrics.mem_total_bytes} />
@@ -1257,9 +1260,7 @@ function MemoryCard({
     );
   }
 
-  // `free`/`htop` view: reclaimable cache is AVAILABLE, so `used` is only the
-  // non-reclaimable occupancy — process RSS + iGPU device memory + kernel/slab.
-  // Cache and free are both available; cache just happens to hold model files.
+  // `used` includes the page cache (see memParts), so cache is a slice of used here.
   const { total, used, cache, free } = memParts(metrics);
   const pct = total > 0 ? Math.round((used / total) * 100) : 0;
   // Per-process when the supervisor offers it; else fall back to per-container.
@@ -1277,13 +1278,17 @@ function MemoryCard({
         }));
   const accounted = items.reduce((s, p) => s + p.rss_bytes, 0);
 
-  // Split `used` for the bar/donut: process RSS + iGPU (GTT/VRAM, no per-process
-  // RSS) + the kernel/slab remainder. These three sum to `used`.
-  const gpu = metrics.gpu_mem
-    ? metrics.gpu_mem.gtt_used_bytes + metrics.gpu_mem.vram_used_bytes
-    : 0;
-  const apps = Math.min(accounted, used);
-  const kernel = Math.max(0, used - apps - gpu);
+  // Split `used` for the bar/donut: page cache + iGPU (GTT/VRAM, no per-process RSS) +
+  // process RSS + the kernel remainder, which sum to `used`. Cache and iGPU are measured
+  // pools and go first; RSS goes last and is scaled into what is left, because it counts
+  // file-mapped pages that are also page cache, and summing both ran the bar past `used`.
+  const gpu = Math.min(
+    metrics.gpu_mem ? metrics.gpu_mem.gtt_used_bytes + metrics.gpu_mem.vram_used_bytes : 0,
+    used - cache,
+  );
+  const apps = Math.min(accounted, used - cache - gpu);
+  const appScale = accounted > 0 ? apps / accounted : 0;
+  const kernel = Math.max(0, used - apps - gpu - cache);
 
   const byRss = [...items].sort((a, b) => b.rss_bytes - a.rss_bytes);
   const rows =
@@ -1296,7 +1301,10 @@ function MemoryCard({
   // cumulative dash offsets: process groups, then iGPU, kernel, and cache slices.
   const groupTotals = new Map<string, number>();
   for (const p of items)
-    groupTotals.set(memGroup(p.service), (groupTotals.get(memGroup(p.service)) ?? 0) + p.rss_bytes);
+    groupTotals.set(
+      memGroup(p.service),
+      (groupTotals.get(memGroup(p.service)) ?? 0) + p.rss_bytes * appScale,
+    );
   if (gpu > 0) groupTotals.set("gpu", gpu);
   if (kernel > 0) groupTotals.set("kernel", kernel);
   if (cache > 0) groupTotals.set("cache", cache);
@@ -1321,7 +1329,7 @@ function MemoryCard({
           <span
             key={`${p.service}-${i}`}
             className={`ops-mem-seg g-${memGroup(p.service)}`}
-            style={{ width: `${(p.rss_bytes / total) * 100}%` }}
+            style={{ width: `${((p.rss_bytes * appScale) / total) * 100}%` }}
             title={`${procLabel(p).name} · ${fmtBytes(p.rss_bytes)}`}
           />
         ))}
@@ -1340,7 +1348,7 @@ function MemoryCard({
         <span
           className="ops-mem-seg g-cache"
           style={{ width: `${(cache / total) * 100}%` }}
-          title={`cache ${fmtBytes(cache)} — reclaimable (freed on demand)`}
+          title={`page cache ${fmtBytes(cache)} — counted as used: on this box reclaiming it under GPU pressure is what freezes the host`}
         />
       </div>
 
@@ -1470,20 +1478,22 @@ function MemoryCard({
             <b>{fmtBytes(gpu)}</b> iGPU
           </>
         )}
-        {" · "}
-        <b>{fmtBytes(kernel)}</b> kernel){" · "}
-        <b>{fmtBytes(cache + free)}</b> available
         {cache > 0 && (
           <>
-            {" "}
-            (<b>{fmtBytes(cache)}</b> reclaimable cache)
+            {" · "}
+            <b>{fmtBytes(cache)}</b> page cache
           </>
         )}
+        {" · "}
+        <b>{fmtBytes(kernel)}</b> kernel){" · "}
+        <b>{fmtBytes(free)}</b> free
       </p>
       <p className="ops-mem-note">
-        Reclaimable <b>cache</b> (model files read from disk) counts as available — it&apos;s freed
-        the instant anything needs the RAM. <b>iGPU</b> memory holding loaded model weights is real
-        usage but has no per-process RSS, so it shows as its own slice, not in the rows above.
+        <b>Page cache</b> counts as used, the same way the LLM settings meter and the model-load
+        floor count it: on this box it is mostly a second copy of model weights, and reclaiming it
+        while the iGPU holds its memory is what freezes the host. <b>iGPU</b> memory holding loaded
+        model weights is real usage but has no per-process RSS, so it shows as its own slice, not in
+        the rows above.
       </p>
     </section>
   );

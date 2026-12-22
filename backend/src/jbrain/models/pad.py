@@ -37,7 +37,7 @@ MAX_CHAT_HISTORY_BYTES = 24_000_000
 # (`audio/<name>.wav`) and artifacts (`artifacts/<name>`) in, and the desk's own prefix: never a
 # file's name.
 RESERVED = frozenset({"versions", "audio", "artifacts", "desk"})
-# The desk (docs/plans/BUILDER_AGENTS_PLAN.md §4.2): the files jerv and its helpers pass between
+# The desk (docs/archive/BUILDER_AGENTS_PLAN.md §4.2): the files jerv and its helpers pass between
 # them, kept in the root chat's pad under one prefix. The only folder a name may have.
 DESK = "desk/"
 # A plain file name, or a desk file's: what the `pad:<name>` reference reads unambiguously.

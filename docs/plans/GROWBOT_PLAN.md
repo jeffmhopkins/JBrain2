@@ -568,7 +568,10 @@ there, and the follow-up is told to say only the part that was asked. Both follo
 like a notes search's (a web page's words are anyone's; where the owner is stays out of the
 soul), and since a web page can now reach it, a quiet turn also keeps no standing rule, reflex,
 mood, goal or identity proposal (security review, 2026-12-22). A persona may search the web 20 times in ten minutes and 300 a day. Both are in the call
-log as kind `brain`, model `web` or `where`. Not yet: drive times (the box has no router) and the
+log as kind `brain`, model `web` or `where`. He says a short "let me look that up" line as he asks; a find
+still out after 3 s gets one more ("Hmm, still looking.", varied), said only while nothing else is
+talking and nobody has spoken again (owner, 2026-12-22: *"does he say something like 'let me
+look that up... hmm...' or does it just wait?"*). Not yet: drive times (the box has no router) and the
 robot phone's own GPS.
 
 **Its name.** Upstream's seed says "I am Sprout" and the creature's own name (`goals.selfName`) is set only when its person confirms one, so a persona named Dave woke up as Sprout. A box creature born fresh (a new, reset or seeded persona) now starts out with its persona's name; one already awake keeps its own, which the owner edits under Soul as "Calls itself" (`NAME_PATCHES`, owner 2026-11-12).

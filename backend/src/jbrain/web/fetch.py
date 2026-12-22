@@ -181,6 +181,21 @@ BROWSER_HEADERS = {
     "Accept-Encoding": "gzip, deflate",
 }
 
+# What a browser sends for an <img>, less the formats fetch_image can't keep (AVIF, SVG): a
+# CDN that reads `Accept` would otherwise answer with one of those, and some hosts refuse an
+# image request that asks for a web page first.
+IMAGE_HEADERS = {
+    **BROWSER_HEADERS,
+    "Accept": "image/webp,image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.5",
+    "Sec-Fetch-Dest": "image",
+    "Sec-Fetch-Mode": "no-cors",
+    "Sec-Fetch-Site": "cross-site",
+}
+
+# A web page answering an image request is read only this far: enough for its <head>, where
+# the preview picture is named, without pulling megabytes of script to refuse it.
+_IMAGE_PAGE_BYTES = 1_000_000
+
 
 @dataclass(frozen=True)
 class FetchedFile:
@@ -1277,22 +1292,38 @@ class WebFetcher:
         return thin
 
     async def fetch_bytes(
-        self, url: str, *, max_bytes: int = _MAX_IMAGE_BYTES
+        self,
+        url: str,
+        *,
+        max_bytes: int = _MAX_IMAGE_BYTES,
+        as_image: bool = False,
+        referer: str = "",
     ) -> tuple[str, bytes]:
         """Fetch a URL's RAW bytes (a binary resource — an image) following redirects
-        through the SAME per-hop SSRF guard as `fetch` (`_get_following_safe_redirects`:
+        through the SAME per-hop SSRF guard as `fetch` (`_send_following_safe_redirects`:
         httpx auto-redirect is off, every hop's host is re-checked), capped at `max_bytes`.
+        With `as_image`, asks as a browser asks for an <img> and reads a web page answer only
+        to `_IMAGE_PAGE_BYTES`; `referer` is the page the resource was found on, if any. Other
+        callers (the GitHub reader's repo page, a JSON fetch) keep the page headers and cap.
         Returns (content_type, body); does NOT interpret the body — the caller validates it
         is really an image. Raises `WebFetchError` on a bad scheme/host/hop or an
         unreachable/errored response. No reader fallback (that endpoint returns markdown,
         not image bytes)."""
+        headers = dict(IMAGE_HEADERS if as_image else BROWSER_HEADERS)
+        if referer:
+            headers["Referer"] = referer
         try:
             async with httpx.AsyncClient(
                 timeout=_TIMEOUT, transport=self._direct_transport(), follow_redirects=False
             ) as client:
-                resp = await self._get_following_safe_redirects(client, url)
+                resp = await self._send_following_safe_redirects(
+                    client, "GET", url, headers=headers
+                )
                 content_type = resp.headers.get("content-type", "")
-                body, _ = await _read_capped(resp, max_bytes=max_bytes)
+                cap = max_bytes
+                if as_image and "html" in content_type.lower():
+                    cap = min(cap, _IMAGE_PAGE_BYTES)
+                body, _ = await _read_capped(resp, max_bytes=cap)
         except httpx.HTTPError as exc:
             status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
             log.warning("web.fetch_bytes_failed", error=repr(exc), status=status)
@@ -1911,7 +1942,7 @@ class WebFetcher:
     async def _get_following_safe_redirects(
         self, client: httpx.AsyncClient, url: str
     ) -> httpx.Response:
-        """GET `url` through the per-hop SSRF guard — the plain-fetch and image-byte path."""
+        """GET `url` through the per-hop SSRF guard — the plain-fetch and file path."""
         return await self._send_following_safe_redirects(
             client, "GET", url, headers=BROWSER_HEADERS
         )
