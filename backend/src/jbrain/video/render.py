@@ -486,6 +486,10 @@ class _Live:
     done: asyncio.Event
     ctx: SessionContext
     notify: bool
+    # The chat that started it, so that chat's `wait` ends when the render does.
+    chat: uuid.UUID | None = None
+    # How it ended, once `done` is set: True made, False failed or stopped.
+    ok: bool | None = None
     html_sha256: str = ""
     manifest: dict[str, Any] | None = field(default=None, repr=False)
     fps: int = 30
@@ -576,6 +580,11 @@ class VideoRenderService:
         if live is None:
             return None
         return {"queued": live.queued, "job_id": live.job_id, "notify": live.notify}
+
+    def ended(self, video_id: uuid.UUID) -> asyncio.Event | None:
+        """Set once the render stops running here; None when it is not running here."""
+        live = self._live.get(video_id)
+        return live.done if live is not None else None
 
     def strip(self, video_id: uuid.UUID) -> RenderStrip | None:
         """The live card's frame rate and filmstrip, while this process is following the
@@ -760,6 +769,7 @@ class VideoRenderService:
             done=asyncio.Event(),
             ctx=ctx,
             notify=notify,
+            chat=agent_session_id,
             html_sha256=html_sha256,
             manifest=manifest,
             fps=fps,
@@ -783,6 +793,10 @@ class VideoRenderService:
             live.notify = True
             return False
         return True
+
+    def running_for(self, chat: uuid.UUID) -> list[tuple[uuid.UUID, _Live]]:
+        """The renders `chat` started that are still going here, for its `wait` to end on."""
+        return [(k, v) for k, v in self._live.items() if v.chat == chat and not v.done.is_set()]
 
     async def cancel(self, video_id: uuid.UUID) -> None:
         """Stop a render this process runs (its row is being deleted): nothing more is stored
@@ -1117,6 +1131,7 @@ class VideoRenderService:
         await self._ended(video_id, live, ok=False)
 
     async def _ended(self, video_id: uuid.UUID, live: _Live, *, ok: bool) -> None:
+        live.ok = ok
         live.done.set()
         self._live.pop(video_id, None)
         if live.strip_task is not None:
@@ -1200,6 +1215,7 @@ class VideoRenderService:
                 done=asyncio.Event(),
                 ctx=ctx,
                 notify=row.agent_session_id not in crew,
+                chat=row.agent_session_id,
                 job_id=None,
                 queued=False,
                 fps=row.fps or 30,
