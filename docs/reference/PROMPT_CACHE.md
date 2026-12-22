@@ -58,6 +58,13 @@ set up the way the owner asked on 2026-12-21 (`llm/gufo_cache.py`):
   step or a reminder inside a chat the owner replied in counts as that chat. The replies are
   remembered in the api process, so after a restart a chat is back in at its next reply. A chat's
   own checkpoints share their rows, and its superseded ones leave before another chat's newest.
+  The GrowBot creature's conversation counts as one of these chats (owner, 2026-12-22): the read-ahead
+  its page sends while someone talks to it is its reply, and `api/growbot_llm.py` sets the field itself
+  (`gufo_cache.keeps_creature`), over what a relay gets. His own remarks, and the one-token seal after
+  every reply, never move him ahead of a chat. A replay of a logged turn and a dream the sidecar runs
+  keep none. By its template's rules Gufo marks no boundary at the end of the history for the seal, so
+  a read-ahead is expected to resume from an earlier checkpoint and re-read the last exchange; not yet
+  measured on the box.
   From 2026-12-21 to 22 the cache was off, its 16 GiB given to the pool, and every such Stop read
   the whole chat again. (Flash-Next on Gufo keeps its small fixed RAM cache and has no disk tier.)
 - **A disk tier for prefixes only** (`--cache-disk`, 32 GiB, on the `gufo_cache` volume). Every

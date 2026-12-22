@@ -1,6 +1,6 @@
 # GrowBot on the box — a LAN-only brain for the desk robot
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** G1✅ G2✅ (built; first real flash pending) G3◻️ G4✅ (G4a✅ G4b✅ G4c✅ G4d✅) G5◻️ · personas stand apart from the robot body (owner, 2026-11-10)
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** G1✅ G2✅ (built; first real flash pending) G3◻️ G4✅ (G4a✅ G4b✅ G4c✅ G4d✅) G5◻️ · personas stand apart from the robot body (owner, 2026-11-10)
 
 The owner's ask (2026-11-10): *"I want to run it similar to my local jpanel and jwall … I
 want everything in this repo under a sub dir"*, after *"I don't want to send data beyond my
@@ -445,6 +445,11 @@ past sessions are never searched, only what was logged, filed or dreamed from th
 turn, only on a turn that answers someone, never from the follow-up, at most one per 15 s; if the
 person speaks meanwhile or the creature cannot think, the find
 rides their turn (`RECALL_PATCHES`). While it searches, its line only says it is thinking back, never an answer or "I don't know": a reply with a search opens with `recall` (not first in the schema: a visual memory action owns that key), the streamed voice holds a say behind one, and the page swaps any say that is not purely thinking back for a stock line (field, 2026-11-13); and what it found stays in front of it for the next 90 s of its person's turns, since its answer is often talked over and a re-ask must not meet "I don't remember" (found on the box, 2026-11-12).
+
+**He keeps his place in the conversation (owner, 2026-12-22).** On Gufo his calls reused nothing
+and read about 28,000 tokens each, 11 s. His conversation now counts as one of the owner's chats
+for Gufo's memory checkpoints (`docs/reference/PROMPT_CACHE.md`), so a turn resumes from the
+read-ahead sent while the person was talking.
 
 **He speaks while he is still writing (owner, 2026-12-21).** Upstream's get-up ability
 (`GETUP_AUTO`) holds every word until the reply has landed and its move was admitted, so he

@@ -49,7 +49,7 @@ from jbrain.growbot import prefix
 from jbrain.growbot.calls import CallLog, CallRecord, ReplyCollector, is_cold, redact_images
 from jbrain.growbot.prefix import RESTORE_AFTER_QUIET_S
 from jbrain.llm import engine as engines
-from jbrain.llm import gpu_guard, local_catalog
+from jbrain.llm import gpu_guard, gufo_cache, local_catalog
 from jbrain.llm.kv_pool_guard import KvPoolBusyError
 from jbrain.llm.openai_compat import apply_local_reasoning
 from jbrain.llm.openai_slot_fit import (
@@ -254,6 +254,14 @@ def _unsafe_part(messages: list[Any]) -> str | None:
     return None
 
 
+def _reads_ahead(messages: list[Any]) -> bool:
+    """Whether a warm-up is the read-ahead sent while somebody talks, whose turn state comes as a
+    user message before the placeholder. The page's seal carries the same header but follows
+    every reply, his own remarks' included, and ends on the history's last answer."""
+    before = messages[-2] if len(messages) > 1 else None
+    return isinstance(before, dict) and before.get("role") == "user"
+
+
 def _whole_prompt(collector: ReplyCollector, rec: CallRecord) -> int | None:
     """The tokens the slot holds before the answer. The page streams without asking for usage,
     so `rec.prompt_tokens` is llama-server's `prompt_n`, only what this turn evaluated (a few
@@ -451,6 +459,8 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
         if not pooled:
             return _openai_error(409, "a warm-up needs a pooled engine", "warmup_unpooled")
         rec.request["warmup"] = True
+    # A dream the sidecar runs for him later is a prompt of its own, not his conversation.
+    chatting = not replay and request.headers.get("x-growbot-dream") != "1"
     system = system_text(payload["messages"])
     rec.timings["system_chars"], rec.timings["system_hash"] = system_fingerprint(
         payload["messages"]
@@ -527,6 +537,13 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
                     state.growbot_prefix_unused = (model, level)
                 # Judged on the model actually sent, after admission, as jcode's proxy does.
                 _apply_level(payload, level, model)
+                # Last, over the fit's refusal for every relay, and never from the page's body.
+                if chatting and not local_catalog.pins_slots(model):
+                    gufo_cache.creature_turn(
+                        rec.persona_id, spoken=warmup and _reads_ahead(payload["messages"])
+                    )
+                    gufo_cache.note_creature_size(rec.persona_id, prompt_tokens)
+                    payload["cache_ram"] = gufo_cache.keeps_creature(model, rec.persona_id)
                 async with (
                     pinned_request(
                         pool_guard,
@@ -605,13 +622,16 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
             if "first_byte_ms" in rec.timings:
                 store = getattr(state, "kv_prefix", None)
                 keep = rec.ok and to_disk and not replay
+                whole = _whole_prompt(collector, rec)
+                if chatting:
+                    gufo_cache.note_creature_size(rec.persona_id, whole)
                 prefix.note_turn(
                     store,
                     rec.model,
                     system,
                     level,
                     ok=keep,
-                    prompt_tokens=_whole_prompt(collector, rec),
+                    prompt_tokens=whole,
                     completion_tokens=rec.completion_tokens,
                     cached_tokens=rec.cached_tokens,
                     seq=conv_seq,

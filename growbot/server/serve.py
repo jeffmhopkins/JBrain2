@@ -2351,6 +2351,7 @@ class GrowBot:
                 head = {
                     "Content-Type": "application/json",
                     "X-Growbot-Persona": persona,
+                    "X-Growbot-Dream": "1",
                     **self._auth(),
                 }
                 up = await self._call(
