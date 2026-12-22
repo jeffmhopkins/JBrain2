@@ -31521,6 +31521,11 @@ button.task-band:active {
   overflow: visible;
 }
 
+/* Zoomed, the columns either side of the window are off the plot, not spilled past it. */
+.stacked-plot.zoomed svg {
+  overflow: hidden;
+}
+
 .stacked-plot .rest {
   fill: var(--text-3);
   fill-opacity: 0.35;
@@ -32451,6 +32456,15 @@ button.task-band:active {
   font-size: var(--fs-micro);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
+}
+
+.vitals-zoom-reset {
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
 }
 
 .vitals-axis.with-chips {
