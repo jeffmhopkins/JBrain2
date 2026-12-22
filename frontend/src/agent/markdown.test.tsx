@@ -94,9 +94,8 @@ describe("Markdown", () => {
         <Markdown text="go https://my-box@evil.example/x" />
       </LinkHostContext.Provider>,
     );
-    // The short form is the real host, so it needs no chip beside it.
     expect(container.querySelector(".md-link-short")?.textContent).toBe("evil.example/…");
-    expect(container.querySelector(".md-link-host")).toBeNull();
+    expect(container.querySelector(".md-link-host")?.textContent).toBe("evil.example");
   });
 
   it("never links a non-web scheme, whatever its case or padding", () => {

@@ -31,7 +31,7 @@ import {
   useState,
 } from "react";
 import { faviconUrl } from "../api/client";
-import { PlaceIcon } from "../components/icons";
+import { LinkIcon, PlaceIcon } from "../components/icons";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
 import { useStreamFade } from "../streamFade";
@@ -624,8 +624,8 @@ export function shortLink(href: string): string {
  * address, beside the label when it has one), the second follows it. A one-tap link sent the
  * owner off the chat on a stray touch while scrolling, and a raw address took three lines of
  * the reply; the short form fixes both, and the expanded form is the honest preview. A span
- * rather than a `<button>`, so a long label wraps with its sentence and a link in a task
- * title (itself inside a toggle button) is not a button nested in a button. */
+ * rather than a `<button>`, so a long label wraps with its sentence. Bold with a link icon,
+ * not link-blue (owner 2026-12-22), so it reads as a link to open rather than one to follow. */
 function ExtLink({ href, label }: { href: string; label?: string | undefined }): ReactNode {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLAnchorElement>(null);
@@ -655,6 +655,9 @@ function ExtLink({ href, label }: { href: string; label?: string | undefined }):
         }}
       >
         {label ?? shortLink(href)}
+        <span className="md-link-icon">
+          <LinkIcon size={14} />
+        </span>
       </span>
     );
   }
@@ -812,8 +815,7 @@ function inlineRun(text: string, key: string, ctx: Ctx): ReactNode[] {
     } else if (/^https?:\/\//.test(tok)) {
       const href = safeHref(tok);
       if (href) {
-        // No host chip: the short form already is the host the URL really goes to.
-        out.push(<ExtLink key={k} href={href} />);
+        out.push(<ExtLink key={k} href={href} />, hostChip(ctx, href, tok, k));
       } else {
         out.push(tok);
       }

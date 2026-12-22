@@ -1673,14 +1673,14 @@ model markup, like every other view.
 **A link in a reply takes two taps.** A web link the PWA renders as markdown (a bare URL, a
 fullwidth-bracketed one, or a `[label](url)`) shows short at first: its label, or for a bare
 address its host with `/…` when it goes deeper (`shortLink`, so a three-line address reads as
-`space.com/…`). That first tap opens nothing; it expands the link in place to the whole
+`space.com/…`, port kept). That first tap opens nothing; it expands the link in place to the whole
 address (beside the label when there is one), and tapping that follows it (`ExtLink` in
 `agent/markdown.tsx`; owner 2026-12-22: "links need to be a shortened version first … Once
 clicked, they expand to their full version"). A web citation chip (`[^n]` with a web source)
-still opens on one tap, since its favicon and number already are the short form. A bare
-URL takes no host chip on an untrusted surface, since its short form already is the host it
-goes to (port kept); the short form is a `span role="button"` so a long label wraps with its
-sentence and a link in a plan task's toggle head neither nests a button nor toggles the row.
+still opens on one tap, since its favicon and number already are the short form. The short
+form is bold with a link icon after it, not link-blue (owner 2026-12-22), and a `span
+role="button"` so a long label wraps with its sentence; its tap never toggles a row it sits
+in (a plan task's head). An untrusted surface still names the host beside it.
 
 **The chat's YouTube link cards — a second bounded exception to #9.** A reply that links a
 YouTube video (`watch?v=`, `youtu.be/`, `/shorts/`, `/live/`, `/embed/`; bare or as a

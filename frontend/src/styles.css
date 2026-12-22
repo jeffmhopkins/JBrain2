@@ -11509,13 +11509,23 @@ button.small {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-/* A link before its first tap (ExtLink): a span acting as a button, so it wraps with the
-   prose. Unscoped, since replies also render on screens outside the chat (a note, intake). */
+/* A link before its first tap (ExtLink): bold text and a link icon, a span acting as a
+   button so it wraps with the prose. Unscoped, since replies also render outside the chat
+   (a note, intake). */
 .md-link-short {
-  color: var(--steel);
-  text-decoration: underline dotted;
-  text-underline-offset: 2px;
+  font-weight: 600;
   cursor: pointer;
+}
+.md-link-icon {
+  display: inline-block;
+  margin-left: 0.2em;
+  color: var(--text-2);
+  vertical-align: -0.1em;
+  white-space: nowrap;
+}
+.md-link-icon svg {
+  width: 0.9em;
+  height: 0.9em;
 }
 /* After it: the whole address, broken anywhere so a long one wraps instead of overflowing. */
 .md-link-full {
