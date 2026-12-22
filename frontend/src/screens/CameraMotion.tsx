@@ -34,6 +34,8 @@ import {
   CLASS_LABEL,
   CLASS_PLURAL,
   DWELL_CHOICES,
+  MAX_ZONE_NAME,
+  MAX_ZONE_POINTS,
   type Pt,
   QUIET_MODES,
   REPEAT_CHOICES,
@@ -56,6 +58,7 @@ import {
   svgPoints,
   timeSpan,
   todayCounts,
+  todayIn,
   watchRule,
   whoHears,
   zoneAround,
@@ -209,6 +212,19 @@ function toggled<T>(list: readonly T[], item: T): T[] {
 
 // --- the picture with zones, dots and a box drawn over it
 
+/** The frame's shape, taken from the still once it loads. Zones, boxes and taps are percent
+ *  of the picture, so the frame must be the picture: a 4:3 or portrait still in the 16:9
+ *  default would be cropped and every tap would land off its spot. */
+function useStillShape(): [React.CSSProperties | undefined, (e: React.SyntheticEvent) => void] {
+  const [ratio, setRatio] = useState<string | null>(null);
+  const onLoad = useCallback((e: React.SyntheticEvent) => {
+    const img = e.currentTarget as HTMLImageElement;
+    if (img.naturalWidth && img.naturalHeight)
+      setRatio(`${img.naturalWidth} / ${img.naturalHeight}`);
+  }, []);
+  return [ratio ? { aspectRatio: ratio } : undefined, onLoad];
+}
+
 function ZoneShapes({ zones, highlight }: { zones: readonly CameraZone[]; highlight?: string }) {
   return (
     <>
@@ -286,19 +302,34 @@ export function DetectionPage({
   const [today, setToday] = useState<TodayCounts | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [token, setToken] = useState<MotionWebhookToken | null>(null);
-  const [arming, setArming] = useState<"clear" | "hook" | null>(null);
+  const [arming, setArming] = useState<"clear" | "hook" | "unhook" | null>(null);
   const [busy, setBusy] = useState(false);
+  // What the box last confirmed, what is shown now (read by the slider's timer and by saves,
+  // which may fire after the render that set them), and the numbers that order the saves:
+  // only the newest one's answer is shown, and the newest success is the confirmed state.
   const saved = useRef<DetectionSettings | null>(null);
+  const shown = useRef<DetectionSettings | null>(null);
+  const saveSeq = useRef(0);
+  const confirmedSeq = useRef(0);
   const slider = useRef<number | undefined>(undefined);
+  const pendingSlide = useRef<{ camera: string; sensitivity: number } | null>(null);
+  const flushSlideRef = useRef<() => void>(() => {});
   const id = camera.id;
+
+  const show = useCallback((next: DetectionSettings | null) => {
+    shown.current = next;
+    setSettings(next);
+  }, []);
 
   useEffect(() => {
     let live = true;
+    show(null);
+    saved.current = null;
     api
       .motionSettings(id)
       .then((out) => {
         if (!live) return;
-        setSettings(out.settings);
+        show(out.settings);
         saved.current = out.settings;
         setHasHook(out.has_webhook);
       })
@@ -313,34 +344,60 @@ export function DetectionPage({
       .catch(() => {});
     return () => {
       live = false;
-      window.clearTimeout(slider.current);
+      // A slider still settling is saved, not lost, when the page closes or the camera
+      // changes; anything still in flight for this camera is no longer shown.
+      flushSlideRef.current();
+      saveSeq.current += 1;
     };
-  }, [id]);
+  }, [id, show]);
 
-  async function save(next: DetectionSettings) {
-    setSettings(next);
+  /** Saves `next` and says whether the box took it. A later save's answer wins over an
+   *  earlier one's, and a refusal falls back to what the box last confirmed. */
+  async function save(next: DetectionSettings, cam: string = id): Promise<boolean> {
+    saveSeq.current += 1;
+    const n = saveSeq.current;
+    show(next);
     try {
-      const out = await api.saveMotionSettings(id, next);
-      saved.current = out.settings;
-      setSettings(out.settings);
-      onSettings(out.settings);
+      const out = await api.saveMotionSettings(cam, next);
+      if (n > confirmedSeq.current) {
+        confirmedSeq.current = n;
+        saved.current = out.settings;
+      }
+      if (n === saveSeq.current) {
+        show(out.settings);
+        onSettings(out.settings);
+      }
+      return true;
     } catch (e) {
-      setSettings(saved.current);
-      onNotice(`Couldn't save: ${errorText(e)}`);
+      if (n === saveSeq.current) {
+        show(saved.current);
+        onNotice(`Couldn't save: ${errorText(e)}`);
+      }
+      return false;
     }
   }
 
   function patch(p: Partial<DetectionSettings>) {
-    if (settings) void save({ ...settings, ...p });
+    if (shown.current) void save({ ...shown.current, ...p });
   }
 
-  // The slider saves once it settles, not on every step of a drag.
-  function slide(sensitivity: number) {
-    if (!settings) return;
-    const next = { ...settings, sensitivity };
-    setSettings(next);
+  // The slider saves once it settles, not on every step of a drag, and then only its own
+  // value on top of whatever is shown by then: other changes may have landed meanwhile.
+  function flushSlide() {
     window.clearTimeout(slider.current);
-    slider.current = window.setTimeout(() => void save(next), 600);
+    const pending = pendingSlide.current;
+    pendingSlide.current = null;
+    if (!pending || !shown.current) return;
+    void save({ ...shown.current, sensitivity: pending.sensitivity }, pending.camera);
+  }
+  flushSlideRef.current = flushSlide;
+
+  function slide(sensitivity: number) {
+    if (!shown.current) return;
+    show({ ...shown.current, sensitivity });
+    pendingSlide.current = { camera: id, sensitivity };
+    window.clearTimeout(slider.current);
+    slider.current = window.setTimeout(flushSlide, 600);
   }
 
   async function mint() {
@@ -372,10 +429,11 @@ export function DetectionPage({
   }
 
   async function offAndClear() {
-    if (!settings) return;
+    if (!shown.current) return;
     setBusy(true);
     try {
-      await save({ ...settings, enabled: false });
+      // Today's events are kept unless detection is really off: save says why it isn't.
+      if (!(await save({ ...shown.current, enabled: false }))) return;
       const n = await api.clearMotionToday(id);
       setToday({ motion: 0, dropped: 0, logged: 0, notify: 0, woke: 0 });
       onNotice(`Detection off · cleared ${n} event${n === 1 ? "" : "s"} from today`);
@@ -686,11 +744,11 @@ export function DetectionPage({
               {hasHook && (
                 <button
                   type="button"
-                  className="cam-btn ghost"
+                  className={`cam-btn ghost${arming === "unhook" ? " mo-danger armed" : ""}`}
                   disabled={busy}
-                  onClick={() => void clearHook()}
+                  onClick={() => (arming === "unhook" ? void clearHook() : setArming("unhook"))}
                 >
-                  Clear
+                  {arming === "unhook" ? "Tap again: the camera's alarm stops" : "Clear"}
                 </button>
               )}
             </div>
@@ -763,6 +821,7 @@ export function ZoneEditor({
   const [saving, setSaving] = useState(false);
   const [going, setGoing] = useState(false);
   const pic = useRef<HTMLDivElement>(null);
+  const [frame, onStill] = useStillShape();
   const dragFrom = useRef<Pt | null>(null);
   // The still is read once on open (Look again reads it again); the parent's arrow is new
   // each render, so the open reads it through a ref.
@@ -783,14 +842,19 @@ export function ZoneEditor({
     void load();
     look.current();
     let live = true;
-    api
-      .motionEvents({ cameraId: id, limit: 200 })
-      .then((rows) => {
+    // "Today" is the owner's day, the one the counts API counts in, which it names; this
+    // device's own zone stands in only when the counts can't be read.
+    const ownerZone = api
+      .motionCounts({ cameraId: id, days: 1 })
+      .then((c) => c.timezone)
+      .catch(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    Promise.all([api.motionEvents({ cameraId: id, limit: 200 }), ownerZone])
+      .then(([rows, zone]) => {
         if (!live) return;
-        const today = dayLabel(new Date().toISOString());
+        const now = Date.now();
         setDots(
           rows
-            .filter((e) => e.box && dayLabel(e.created_at) === today)
+            .filter((e) => e.box && todayIn(e.created_at, zone, now))
             .map((e) => footOf(e.box as NonNullable<MotionEvent["box"]>)),
         );
       })
@@ -813,6 +877,11 @@ export function ZoneEditor({
     return rect ? pctOf(e.clientX, e.clientY, rect) : null;
   }
 
+  function aspectNow(): number {
+    const rect = pic.current?.getBoundingClientRect();
+    return rect?.width && rect.height ? rect.width / rect.height : 16 / 9;
+  }
+
   function down(e: PointerEvent) {
     if (draft.closed || !atWatch) return;
     const p = pointAt(e);
@@ -823,10 +892,12 @@ export function ZoneEditor({
       (e.target as Element).setPointerCapture?.(e.pointerId);
       return;
     }
-    if (draft.points.length >= 3 && closesAt(p, draft.points[0])) {
+    if (draft.points.length >= 3 && closesAt(p, draft.points[0], aspectNow())) {
       setDraft({ points: draft.points, closed: true });
       return;
     }
+    // The box takes no more corners than this; past it only the close is left.
+    if (draft.points.length >= MAX_ZONE_POINTS) return;
     setDraft({ points: [...draft.points, p], closed: false });
   }
 
@@ -844,6 +915,14 @@ export function ZoneEditor({
     const p = pointAt(e);
     const points = p ? boxFrom(from, p) : draft.points;
     setDraft(hasArea(points) ? { points, closed: true } : { points: [], closed: false });
+  }
+
+  // A drag the browser takes away (a scroll, a system gesture) or loses capture of ends with
+  // no pointerup: drop the half-dragged box, or the next tap would carry on from it.
+  function cancelDrag() {
+    if (!dragFrom.current) return;
+    dragFrom.current = null;
+    setDraft({ points: [], closed: false });
   }
 
   function undo() {
@@ -916,9 +995,14 @@ export function ZoneEditor({
               {going ? "Going…" : `Go to ${camera.watch_view} to draw`}
             </button>
           )}
-          <div className="cam-pic mo-draw" ref={pic}>
+          <div className="cam-pic mo-draw" ref={pic} style={frame}>
             {stillUrl ? (
-              <img src={stillUrl} alt={`${camera.name}, the watch view`} draggable={false} />
+              <img
+                src={stillUrl}
+                alt={`${camera.name}, the watch view`}
+                draggable={false}
+                onLoad={onStill}
+              />
             ) : (
               <div className="cam-pic-empty">Looking…</div>
             )}
@@ -931,6 +1015,8 @@ export function ZoneEditor({
               onPointerDown={down}
               onPointerMove={move}
               onPointerUp={up}
+              onPointerCancel={cancelDrag}
+              onLostPointerCapture={cancelDrag}
             >
               <Hatch />
               <ZoneShapes zones={list} />
@@ -970,7 +1056,11 @@ export function ZoneEditor({
             </svg>
             <ZoneNames zones={list} />
             {shape === "poly" && draft.points.length >= 3 && !draft.closed && (
-              <span className="cam-badge tr">Tap the first dot to close</span>
+              <span className="cam-badge tr">
+                {draft.points.length >= MAX_ZONE_POINTS
+                  ? `${MAX_ZONE_POINTS} corners is the most a zone keeps: tap the first dot to close`
+                  : "Tap the first dot to close"}
+              </span>
             )}
           </div>
           <div className="mo-tools" hidden={!atWatch}>
@@ -1035,7 +1125,7 @@ export function ZoneEditor({
                 aria-label="Zone name"
                 placeholder={kind === "watch" ? "Name it: Path & gate" : "Name it: Street"}
                 value={name}
-                maxLength={128}
+                maxLength={MAX_ZONE_NAME}
                 onChange={(e) => setName(e.target.value)}
               />
               {kind === "ignore" && (
@@ -1222,7 +1312,7 @@ export function ZoneRulesSheet({
           <input
             className="cam-input"
             value={name}
-            maxLength={128}
+            maxLength={MAX_ZONE_NAME}
             onChange={(e) => setName(e.target.value)}
           />
         </label>
@@ -1552,12 +1642,14 @@ export function DroppedSheet({
 /** The still with what was seen boxed and the zone it hit drawn under it. */
 function EventStill({ e, zone }: { e: MotionEvent; zone: CameraZone | null }) {
   const [broken, setBroken] = useState(false);
+  const [frame, onStill] = useStillShape();
   return (
-    <div className="cam-pic mo-event-pic">
+    <div className="cam-pic mo-event-pic" style={broken ? undefined : frame}>
       {e.image_id && !broken ? (
         <img
           src={generatedImageUrl(e.image_id)}
           alt={`${e.camera_name} at ${clock(e.created_at)}`}
+          onLoad={onStill}
           onError={() => setBroken(true)}
         />
       ) : (
@@ -1619,6 +1711,7 @@ export function EventPage({
   useEffect(() => {
     let live = true;
     setEvent(null);
+    setZones(null);
     setProblem(null);
     api
       .motionEvent(eventId)

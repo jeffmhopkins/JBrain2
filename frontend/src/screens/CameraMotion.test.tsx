@@ -190,6 +190,120 @@ describe("the detection settings page", () => {
     );
   });
 
+  it("saves only the settled sensitivity on top of changes made while it settled", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    detection();
+    const slider = await screen.findByRole("slider", { name: "Sensitivity" });
+    fireEvent.change(slider, { target: { value: "70" } });
+    fireEvent.click(screen.getByRole("switch", { name: "Keep stills of dropped motion" }));
+    await flush();
+    await act(async () => {
+      vi.advanceTimersByTime(700);
+    });
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenLastCalledWith("porch", {
+      ...SETTINGS,
+      sensitivity: 70,
+      keep_dropped_stills: false,
+    });
+  });
+
+  it("saves a slider still settling when the page closes", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { unmount } = render(
+      <DetectionPage
+        camera={PORCH}
+        onBack={vi.fn()}
+        onZones={vi.fn()}
+        onNotice={vi.fn()}
+        onSettings={vi.fn()}
+      />,
+    );
+    fireEvent.change(await screen.findByRole("slider", { name: "Sensitivity" }), {
+      target: { value: "30" },
+    });
+    unmount();
+    expect(api.saveMotionSettings).toHaveBeenCalledWith("porch", { ...SETTINGS, sensitivity: 30 });
+  });
+
+  it("shows the newest save's answer when an older one lands after it", async () => {
+    const answers: ((s: DetectionSettings) => void)[] = [];
+    vi.mocked(api.saveMotionSettings).mockImplementation(
+      (_id, s) =>
+        new Promise((done) => {
+          answers.push(() => done({ camera_id: "porch", settings: s, has_webhook: false }));
+        }),
+    );
+    const { onSettings } = detection();
+    const keep = await screen.findByRole("switch", { name: "Keep stills of dropped motion" });
+    fireEvent.click(keep);
+    fireEvent.click(screen.getByRole("switch", { name: "Detection" }));
+    answers[1]?.(SETTINGS);
+    await flush();
+    answers[0]?.(SETTINGS);
+    await flush();
+    // The first save's answer (detection still on) must not undo the second's.
+    expect(screen.getByRole("switch", { name: "Detection" }).getAttribute("aria-checked")).toBe(
+      "false",
+    );
+    expect(onSettings).toHaveBeenCalledTimes(1);
+    expect(onSettings).toHaveBeenLastCalledWith({
+      ...SETTINGS,
+      enabled: false,
+      keep_dropped_stills: false,
+    });
+  });
+
+  it("falls back to what the box last confirmed when the newest save is refused", async () => {
+    const answers: { ok: (s: DetectionSettings) => void; no: (e: Error) => void }[] = [];
+    vi.mocked(api.saveMotionSettings).mockImplementation(
+      (_id, s) =>
+        new Promise((ok, no) => {
+          answers.push({
+            ok: () => ok({ camera_id: "porch", settings: s, has_webhook: false }),
+            no,
+          });
+        }),
+    );
+    const { onNotice } = detection();
+    const keep = await screen.findByRole("switch", { name: "Keep stills of dropped motion" });
+    fireEvent.click(keep);
+    fireEvent.click(screen.getByRole("switch", { name: "Detection" }));
+    answers[0]?.ok(SETTINGS);
+    await flush();
+    // The older save landed, so the newer one shows until its own answer.
+    expect(screen.getByRole("switch", { name: "Detection" }).getAttribute("aria-checked")).toBe(
+      "false",
+    );
+    answers[1]?.no(new Error("down"));
+    await flush();
+    expect(onNotice).toHaveBeenCalledWith("Couldn't save: down");
+    expect(screen.getByRole("switch", { name: "Detection" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(
+      screen
+        .getByRole("switch", { name: "Keep stills of dropped motion" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+  });
+
+  it("keeps today's events when detection can't be turned off", async () => {
+    vi.mocked(api.saveMotionSettings).mockRejectedValueOnce(new Error("down"));
+    vi.spyOn(api, "clearMotionToday").mockResolvedValue(3);
+    const { onNotice } = detection();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Turn off and clear today's events" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Tap again to turn off and clear" }));
+    await flush();
+    expect(onNotice).toHaveBeenCalledWith("Couldn't save: down");
+    expect(api.clearMotionToday).not.toHaveBeenCalled();
+    expect(screen.getByRole("switch", { name: "Detection" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+  });
+
   it("shows a minted webhook token once, with a copy button", async () => {
     vi.spyOn(api, "mintMotionWebhook").mockResolvedValue({
       token: "tok-123",
@@ -223,6 +337,8 @@ describe("the detection settings page", () => {
     await flush();
     expect(api.mintMotionWebhook).toHaveBeenCalledWith("porch");
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(api.clearMotionWebhook).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Tap again: the camera's alarm stops" }));
     await flush();
     expect(api.clearMotionWebhook).toHaveBeenCalledWith("porch");
     expect(screen.getByText("No token")).toBeTruthy();
@@ -372,6 +488,49 @@ describe("the zone editor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Go to Gate to draw" }));
     await flush();
     expect(onGoWatch).toHaveBeenCalled();
+  });
+
+  it("drops a box drag the browser cancels, so the next drag starts fresh", async () => {
+    editor();
+    await screen.findByRole("button", { name: /Path & gate/ });
+    fireEvent.click(screen.getByRole("button", { name: "Box" }));
+    const svg = sizePicture();
+    fireEvent.pointerDown(svg, { clientX: 0, clientY: 40, pointerId: 1 });
+    fireEvent.pointerMove(svg, { clientX: 100, clientY: 50, pointerId: 1 });
+    fireEvent.pointerCancel(svg, { pointerId: 1 });
+    expect(svg.getAttribute("aria-label")).toBe("Zones");
+    // A move after the cancel draws nothing: the drag is over.
+    fireEvent.pointerMove(svg, { clientX: 150, clientY: 80, pointerId: 1 });
+    expect(svg.getAttribute("aria-label")).toBe("Zones");
+    fireEvent.pointerDown(svg, { clientX: 20, clientY: 20, pointerId: 2 });
+    fireEvent.lostPointerCapture(svg, { pointerId: 2 });
+    expect(svg.getAttribute("aria-label")).toBe("Zones");
+  });
+
+  it("stops adding corners at the most a zone keeps, and says so", async () => {
+    editor();
+    await screen.findByRole("button", { name: /Path & gate/ });
+    const svg = sizePicture();
+    for (let i = 0; i < 34; i++) tap(svg, 40 + i * 4, 30 + (i % 2) * 40);
+    expect(svg.getAttribute("aria-label")).toBe("Drawing, 32 corners");
+    expect(screen.getByText(/32 corners is the most a zone keeps/)).toBeTruthy();
+    tap(svg, 40, 30);
+    expect(screen.getByLabelText("Zone name").getAttribute("maxlength")).toBe("80");
+  });
+
+  it("counts today's motion in the owner's time zone", async () => {
+    // 23:30 on 1 June in New York, already 2 June in UTC.
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: Date.parse("2026-06-02T03:30:00Z") });
+    vi.mocked(api.motionCounts).mockResolvedValue({ timezone: "America/New_York", days: [] });
+    // 16:00 on 1 June in New York (today there, not in UTC), and the day before.
+    vi.mocked(api.motionEvents).mockResolvedValue([
+      ev({ id: "a", created_at: "2026-06-01T20:00:00Z" }),
+      ev({ id: "b", created_at: "2026-05-31T20:00:00Z" }),
+    ]);
+    editor();
+    await screen.findByRole("button", { name: /Path & gate/ });
+    await flush();
+    expect(screen.getByText("Today's motion · 1")).toBeTruthy();
   });
 
   it("asks for a watch view when the camera has none", async () => {
@@ -535,6 +694,29 @@ describe("the event a motion alert opens", () => {
     for (const r of screen.getAllByRole("radio"))
       expect((r as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/Nothing here fits this one/)).toBeTruthy();
+  });
+
+  it("forgets the last event's zones when it opens another", async () => {
+    vi.spyOn(api, "motionEvent").mockImplementation(async (id) =>
+      id === "e1" ? ev() : ev({ id: "e2", camera_id: "yard", camera_name: "Yard" }),
+    );
+    const props = {
+      onBack: vi.fn(),
+      onOpenSession: vi.fn(),
+      onAim: vi.fn(),
+      onZones: vi.fn(),
+      onNotice: vi.fn(),
+    };
+    const { rerender } = render(<EventPage eventId="e1" {...props} />);
+    await screen.findByText("Person 91%");
+    await flush();
+    expect(document.querySelector(".mo-zone.hi")).toBeTruthy();
+    // The yard's zones never arrive; the porch's zone of the same id must not stand in.
+    vi.mocked(api.cameraZones).mockReturnValue(new Promise(() => {}));
+    rerender(<EventPage eventId="e2" {...props} />);
+    await screen.findByText(/Yard ·/);
+    await flush();
+    expect(document.querySelector(".mo-zone.hi")).toBeNull();
   });
 
   it("says an event that aged out is gone", async () => {

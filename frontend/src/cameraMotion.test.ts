@@ -10,6 +10,7 @@ import {
   backLine,
   boxFrom,
   buildFeed,
+  byTime,
   closesAt,
   dayKeyIn,
   dropReasons,
@@ -237,6 +238,16 @@ describe("the Activity feed", () => {
     expect(feedFloor(a, false, e, false)).toBeNull();
     expect(feedFloor([], true, [], true)).toBeNull();
   });
+
+  it("orders times as instants, not as text", () => {
+    // The same instant written with an offset and without fraction digits sorts wrong as text.
+    const a = [act({ created_at: "2026-06-01T12:00:00+02:00" })];
+    const e = [ev({ created_at: "2026-06-01T11:00:00.5Z" })];
+    expect(feedFloor(a, true, e, true)).toBe("2026-06-01T11:00:00.5Z");
+    const feed = buildFeed(a, [ev({ id: "w", created_at: "2026-06-01T10:30:00Z" })], NOW);
+    expect(feed.flatMap((g) => g.items.map((i) => i.kind))).toEqual(["event", "activity"]);
+    expect(byTime("2026-06-01T12:00:00+02:00", "2026-06-01T10:30:00Z")).toBeLessThan(0);
+  });
 });
 
 describe("zones on the picture", () => {
@@ -270,6 +281,9 @@ describe("zones on the picture", () => {
     expect(closesAt([46, 69], [45, 63])).toBe(true);
     expect(closesAt([55, 63], [45, 63])).toBe(false);
     expect(closesAt([45, 63], undefined)).toBe(false);
+    // On a square picture the target is as tall as it is wide in percent too.
+    expect(closesAt([45, 68], [45, 63], 1)).toBe(false);
+    expect(closesAt([45, 66], [45, 63], 1)).toBe(true);
   });
 
   it("refuses a shape with no area", () => {
@@ -301,6 +315,7 @@ describe("zones on the picture", () => {
     expect(zoneSummary(zone({ kind: "ignore", rule: { classes: null } }))).toBe(
       "Ignore · everything",
     );
+    expect(zoneSummary(zone({ kind: "ignore", rule: { classes: [] } }))).toBe("Ignore · nothing");
     expect(zoneSummary(zone({ kind: "ignore", rule: { classes: ["vehicle", "animal"] } }))).toBe(
       "Ignore · vehicle, animal",
     );
@@ -357,6 +372,12 @@ describe("notifications", () => {
     expect(notificationTarget("camera_alert", "s1")).toEqual({ session: "s1" });
     expect(notificationTarget("reminder", "s1")).toBeNull();
     expect(notificationTarget("camera_motion", "")).toBeNull();
+    expect(notificationTarget("camera_motion", "0b6c1f0e-2a4d-4f7e-9c11-3d5e7a9b1c2d")).toEqual({
+      event: "0b6c1f0e-2a4d-4f7e-9c11-3d5e7a9b1c2d",
+    });
+    expect(notificationTarget("camera_motion", "../settings")).toBeNull();
+    expect(notificationTarget("camera_alert", "a".repeat(65))).toBeNull();
+    expect(notificationTarget("camera_alert", "s 1")).toBeNull();
   });
 
   it("read a tap handed over as the page's address", () => {

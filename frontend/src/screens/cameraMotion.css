@@ -232,6 +232,14 @@ button.mo-row > svg:last-child {
   border-radius: var(--r-card);
   border: 1px solid var(--border);
 }
+/* Zones, boxes and taps are percent of the picture, so the still fills the frame exactly: the
+   frame takes the still's own shape once it loads, and fill (not cover) keeps the two one
+   space even before then. */
+.cam-pic.mo-draw img,
+.cam-pic.mo-event-pic img,
+.mo-thumb img {
+  object-fit: fill;
+}
 .mo-draw img {
   user-select: none;
   -webkit-user-drag: none;

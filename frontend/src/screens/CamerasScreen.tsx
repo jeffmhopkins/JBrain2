@@ -28,7 +28,7 @@ import {
   api,
   generatedImageThumbUrl,
 } from "../api/client";
-import { backLine, buildFeed, feedFloor, notWatching, todayCounts } from "../cameraMotion";
+import { backLine, buildFeed, byTime, feedFloor, notWatching, todayCounts } from "../cameraMotion";
 import {
   AIM_REFRESH_MS,
   type ActivityFilter,
@@ -374,13 +374,15 @@ export function CamerasScreen({
     const floor = feedFloor(activity ?? [], more, events, eventsMore);
     const gen = activityGen.current;
     try {
-      if (more && last && (!eventsMore || !lastEvent || last.created_at >= (floor ?? ""))) {
+      // Times compare as instants: their text needn't sort (offsets, fraction digits).
+      const reaches = (at: string) => floor === null || byTime(at, floor) >= 0;
+      if (more && last && (!eventsMore || !lastEvent || reaches(last.created_at))) {
         const rows = await api.cameraActivity({ before: last.created_at, limit: ACTIVITY_PAGE });
         if (gen !== activityGen.current) return;
         setActivity((a) => [...(a ?? []), ...rows]);
         setMore(rows.length === ACTIVITY_PAGE);
       }
-      if (eventsMore && lastEvent && lastEvent.created_at >= (floor ?? "")) {
+      if (eventsMore && lastEvent && reaches(lastEvent.created_at)) {
         const rows = await api.motionEvents({
           before: lastEvent.created_at,
           beforeId: lastEvent.id,
@@ -903,7 +905,7 @@ function ActivityTab({
   const withEvents = filter.who === null || filter.who === "events";
   const floor = feedFloor(rows ?? [], more, events, eventsMore);
   const kept = <T extends { created_at: string }>(list: readonly T[]) =>
-    floor === null ? list : list.filter((r) => r.created_at >= floor);
+    floor === null ? list : list.filter((r) => byTime(r.created_at, floor) >= 0);
   const shownRows = kept(filterActivity(rows ?? [], filter));
   const shownEvents = withEvents
     ? kept(events.filter((e) => filter.camera === null || e.camera_id === filter.camera))

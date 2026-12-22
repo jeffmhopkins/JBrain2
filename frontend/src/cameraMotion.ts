@@ -154,6 +154,12 @@ export function dayKeyIn(timezone: string, now: number = Date.now()): string {
   }
 }
 
+/** Whether a time falls on today in `timezone`, the owner's day the counts API counts in. */
+export function todayIn(iso: string, timezone: string, now: number = Date.now()): boolean {
+  const at = Date.parse(iso);
+  return !Number.isNaN(at) && dayKeyIn(timezone, at) === dayKeyIn(timezone, now);
+}
+
 export interface TodayCounts {
   motion: number;
   dropped: number;
@@ -243,7 +249,7 @@ export function buildFeed(
   const flat: FeedItem[] = [
     ...activity.map((a) => ({ kind: "activity" as const, at: a.created_at, key: `a-${a.id}`, a })),
     ...events.map((e) => ({ kind: "event" as const, at: e.created_at, key: `e-${e.id}`, e })),
-  ].sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0));
+  ].sort((x, y) => byTime(y.at, x.at));
   const out: { day: string; items: FeedItem[] }[] = [];
   for (const item of flat) {
     const day = dayLabel(item.at, now);
@@ -264,6 +270,12 @@ export function buildFeed(
   return out;
 }
 
+/** Two of the API's times in order, as instants: a page's times needn't share one offset or
+ *  one count of fraction digits, so their text doesn't sort. Unreadable ones sort first. */
+export function byTime(a: string, b: string): number {
+  return (Date.parse(a) || 0) - (Date.parse(b) || 0);
+}
+
 /** The oldest time both lists cover: past it, the list with more to page could still hold
  *  rows that belong between the shown ones, so nothing older than it is shown yet. */
 export function feedFloor(
@@ -278,7 +290,7 @@ export function feedFloor(
   if (activityMore && lastA) ends.push(lastA.created_at);
   if (eventsMore && lastE) ends.push(lastE.created_at);
   if (ends.length === 0) return null;
-  return ends.sort()[ends.length - 1] ?? null;
+  return ends.sort(byTime)[ends.length - 1] ?? null;
 }
 
 // --- zones and the picture
@@ -321,11 +333,18 @@ export function zoneAround(box: MotionBox, pad = 4): Pt[] {
   );
 }
 
-/** Whether a tap lands on the first corner, which closes the shape. In percent of each axis,
- *  so it is a little wider than tall on a 16:9 picture. */
-export function closesAt(p: Pt, first: Pt | undefined, tol = 4): boolean {
+/** The most corners a zone keeps: the API's MAX_ZONE_POINTS (cameras/motion_rules.py). */
+export const MAX_ZONE_POINTS = 32;
+
+/** The longest zone name the API takes: its MAX_NAME_CHARS * 2 (api/camera_motion.py). */
+export const MAX_ZONE_NAME = 80;
+
+/** Whether a tap lands on the first corner, which closes the shape. Points are percent of
+ *  each axis, so the height's tolerance is scaled by the picture's width over its height to
+ *  make the target as tall as it is wide on screen. */
+export function closesAt(p: Pt, first: Pt | undefined, aspect = 16 / 9, tol = 4): boolean {
   if (!first) return false;
-  return Math.abs(p[0] - first[0]) <= tol && Math.abs(p[1] - first[1]) <= tol * (16 / 9);
+  return Math.abs(p[0] - first[0]) <= tol && Math.abs(p[1] - first[1]) <= tol * aspect;
 }
 
 /** Whether a drawn shape has any area: the box refuses a zone without it. */
@@ -365,8 +384,10 @@ export function zoneSummary(z: CameraZone): string {
     bits.push(ACTION_SHORT[w.action]);
     return bits.join(" · ");
   }
+  // null is everything; an empty list (the API allows one) drops nothing at all.
   const classes = (z.rule as IgnoreRule).classes;
-  if (!classes || classes.length === 0) return "Ignore · everything";
+  if (classes === null || classes === undefined) return "Ignore · everything";
+  if (classes.length === 0) return "Ignore · nothing";
   return `Ignore · ${classes.map((c) => classLabel(c).toLowerCase()).join(", ")}`;
 }
 
@@ -429,12 +450,15 @@ declare global {
   }
 }
 
+const NOTIFICATION_REF = /^[A-Za-z0-9_-]{1,64}$/;
+
 export type NotificationTarget = { event: string } | { session: string };
 
 /** Where a tapped notification goes: a motion alert to its event, a woken jerv's line to its
  *  Camera alerts chat. Other kinds keep opening the app as they did. */
 export function notificationTarget(kind: string, ref: string): NotificationTarget | null {
-  if (!ref) return null;
+  // A ref is an id the box made (a uuid or a short token); anything else is not ours to open.
+  if (!NOTIFICATION_REF.test(ref)) return null;
   if (kind === "camera_motion") return { event: ref };
   if (kind === "camera_alert") return { session: ref };
   return null;

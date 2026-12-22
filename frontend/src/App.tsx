@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { type Principal, type SearchResult, api, setUnauthorizedHandler } from "./api/client";
 import { closeTopModalLayer, useModalLayerCount } from "./backLayers";
-import { notificationFromUrl, notificationTarget } from "./cameraMotion";
+import { notificationTarget } from "./cameraMotion";
 import { type CardNav, climb, openFrom, pickTile } from "./cardNav";
 import { EditLayer } from "./components/EditLayer";
 import { Launcher, type LauncherTarget } from "./components/Launcher";
@@ -14,6 +14,7 @@ import { type MapIntent, setMapOpener } from "./minecraftMapNav";
 import { setSongOpener } from "./musicSongNav";
 import { useNoteActions } from "./notes/useNoteActions";
 import { type StreamAttachment, type StreamItem, useNotes } from "./notes/useNotes";
+import { useNotificationLinks } from "./notificationLinks";
 import { SEND_PATH } from "./panelNotice";
 import { loadPublicOrigin } from "./publicOrigin";
 import { AutomationsScreen } from "./screens/AutomationsScreen";
@@ -308,19 +309,7 @@ export function App() {
     }
     return true;
   };
-  const signedIn = session.status === "in";
-  useEffect(() => {
-    if (!signedIn) return;
-    const link = notificationFromUrl(window.location.search);
-    if (link) {
-      window.history.replaceState(window.history.state, "", window.location.pathname);
-      openNotification.current(link.kind, link.ref);
-    }
-    window.__jbrainNotification = (kind, ref) => openNotification.current(kind, ref);
-    return () => {
-      window.__jbrainNotification = undefined;
-    };
-  }, [signedIn]);
+  useNotificationLinks(session.status === "in", openNotification);
 
   // The public address share links start with; owner-only, so a member session skips it.
   const isOwner = session.status === "in" && session.principal.kind === "owner";
