@@ -1697,13 +1697,20 @@ export function OpsScreen({
     return () => clearInterval(id);
   }, [foreground, loadMc, refreshKey]);
 
+  // Every metrics read takes a number and only the newest may land, so a slow background read
+  // can't paint over the fresher one Refresh (or a later tick) already showed.
+  const metricsSeq = useRef(0);
+  const metricsArmed = useRef(false);
+
   const refresh = useCallback(async () => {
     setBusy(true);
     setError(null);
     setRefreshKey((k) => k + 1);
     try {
       setContainers((await api.opsStatus()).containers);
-      setMetrics(await api.opsMetrics());
+      const n = ++metricsSeq.current;
+      const m = await api.opsMetrics();
+      if (n === metricsSeq.current) setMetrics(m);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -1717,22 +1724,30 @@ export function OpsScreen({
 
   // A quiet re-read of the metrics alone: no busy button, no refresh of everything else, and an
   // error stays silent because the next tick (or Refresh) tries again. Only while the numbers
-  // are on screen — the grid or the Memory page, with the app in the foreground.
+  // are on screen — the grid or the Memory page, with the app in the foreground. The next read
+  // is scheduled when one lands, so a slow box never has reads stacked up behind each other;
+  // coming back to the numbers reads at once (the mount's read is Refresh's).
   const metricsVisible = !showRuns && (page === null || page === "memory");
   useEffect(() => {
     if (!foreground || !metricsVisible) return;
-    let cancelled = false;
-    const id = setInterval(() => {
-      api
-        .opsMetrics()
-        .then((m) => {
-          if (!cancelled) setMetrics(m);
-        })
-        .catch(() => {});
-    }, VITALS_POLL_MS);
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async () => {
+      const n = ++metricsSeq.current;
+      try {
+        const m = await api.opsMetrics();
+        if (!stopped && n === metricsSeq.current) setMetrics(m);
+      } catch {
+        // Quiet by design; see above.
+      }
+      if (!stopped) timer = setTimeout(() => void read(), VITALS_POLL_MS);
+    };
+    if (metricsArmed.current) void read();
+    else timer = setTimeout(() => void read(), VITALS_POLL_MS);
+    metricsArmed.current = true;
     return () => {
-      cancelled = true;
-      clearInterval(id);
+      stopped = true;
+      clearTimeout(timer);
     };
   }, [foreground, metricsVisible]);
 

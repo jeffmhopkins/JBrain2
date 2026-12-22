@@ -528,15 +528,16 @@ describe("OpsScreen", () => {
       gpu = 77;
       await act(() => vi.advanceTimersByTimeAsync(VITALS_POLL_MS));
       await waitFor(() => expect(vitals).toHaveTextContent("77%"));
-      // Quiet: the Refresh button never flips to busy for a background read.
-      expect(screen.getAllByRole("button", { name: "Refresh" }).length).toBeGreaterThan(0);
 
       // A backgrounded app reads nothing.
       setVisibility("hidden");
       const hidden = reads;
       await act(() => vi.advanceTimersByTimeAsync(VITALS_POLL_MS * 3));
       expect(reads).toBe(hidden);
+      // Back in front, it reads at once rather than a beat later.
+      gpu = 12;
       setVisibility("visible");
+      await waitFor(() => expect(vitals).toHaveTextContent("12%"));
 
       // Nor does a page that doesn't show the numbers.
       await openTile("Storage");
@@ -545,6 +546,8 @@ describe("OpsScreen", () => {
       expect(reads).toBe(onPage);
     } finally {
       setVisibility("visible");
+      // Drop the override so jsdom's own getter is back for later tests.
+      Reflect.deleteProperty(document, "visibilityState");
       vi.useRealTimers();
     }
   });
