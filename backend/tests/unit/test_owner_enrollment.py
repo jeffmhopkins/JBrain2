@@ -1007,6 +1007,17 @@ def test_the_subnet_is_set_from_the_lan_only(box: _Box) -> None:
     tunnel = {**owner, "x-jbrain-ingress": "lan", "x-real-ip": TUNNEL}
     resp = box.client.put("/api/owner-devices/enroll/subnet", json={"subnet": ""}, headers=tunnel)
     assert resp.status_code == 403
+    gateway = {**tunnel, "x-real-ip": "172.18.0.1"}
+    resp = box.client.put("/api/owner-devices/enroll/subnet", json={"subnet": ""}, headers=gateway)
+    assert resp.status_code == 403 and "172.18.0.1" in resp.json()["detail"]
+    # A wrong one, which leaves this phone out, can still be put right from home.
+    for subnet in ("10.9.0.0/24", "192.168.1.0/24"):
+        put = box.client.put(
+            "/api/owner-devices/enroll/subnet",
+            json={"subnet": subnet},
+            headers={**owner, **_LAN},
+        )
+        assert put.json() == {"subnet": subnet}
     bad = box.client.put(
         "/api/owner-devices/enroll/subnet", json={"subnet": "nope"}, headers={**owner, **_LAN}
     )

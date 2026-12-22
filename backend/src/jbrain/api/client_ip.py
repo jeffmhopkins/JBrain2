@@ -94,11 +94,20 @@ async def refresh_forever() -> None:
 
 
 @contextlib.contextmanager
-def pinned(*, proxy: tuple[str, ...] = (), tunnel: tuple[str, ...] = ()) -> Iterator[None]:
+def pinned(
+    *,
+    proxy: tuple[str, ...] = (),
+    tunnel: tuple[str, ...] = (),
+    networks: tuple[str, ...] = ("172.18.0.0/16",),
+) -> Iterator[None]:
     """Fix the service addresses for a test, ignoring whatever the lifespan resolves."""
     global _pinned
     prev = _pinned
-    _pinned = {PROXY_SERVICE: frozenset(proxy), TUNNEL_SERVICE: frozenset(tunnel)}
+    _pinned = {
+        PROXY_SERVICE: frozenset(proxy),
+        TUNNEL_SERVICE: frozenset(tunnel),
+        "networks": frozenset(networks),
+    }
     try:
         yield
     finally:
@@ -142,6 +151,45 @@ def ingress(conn: HTTPConnection) -> str | None:
         return None
     value = conn.headers.get("x-jbrain-ingress", "")
     return value if value in INGRESSES else None
+
+
+def _own_networks(path: str = "/proc/net/route") -> list[ipaddress.IPv4Network]:
+    """The container networks the api is on, from the kernel's routes. They include `edge`, the
+    only one the proxy and cloudflared are on, so its gateway and every container are in them."""
+    if _pinned is not None:
+        return [ipaddress.IPv4Network(n) for n in _pinned.get("networks", ())]
+    found = []
+    try:
+        with open(path) as routes:
+            for line in routes.readlines()[1:]:
+                fields = line.split()
+                net, mask = (bytes.fromhex(fields[i])[::-1] for i in (1, 7))
+                if any(mask):
+                    found.append(ipaddress.IPv4Network((net, str(ipaddress.IPv4Address(mask)))))
+    except (OSError, ValueError, IndexError):
+        return []
+    return found
+
+
+def from_home(conn: HTTPConnection, subnet: str = "") -> bool:
+    """Whether a request came over the home network, as far as the box can tell, for what must never be done from
+    the internet even with the owner's session. Every doubt is a no.
+
+    The LAN and owner sites only: the public one is Cloudflare's. Then the address Caddy saw has
+    to be private and on none of the box's container networks. That rules out cloudflared
+    whatever its address, a sandbox, and docker's gateway, which is what Caddy sees when docker
+    relayed the connection (over IPv6, or from a tunnel aimed at the box's own port) and says
+    nothing of where it began. Two things still look like home: a router that forwards the port and
+    puts its own address on what it forwards, and a host-network container. `subnet`, the owner's home subnet setting, narrows it further."""
+    if ingress(conn) not in ("lan", "owner-tunnel") or "cf-connecting-ip" in conn.headers:
+        return False
+    ours = _own_networks()
+    try:
+        address = ipaddress.ip_address(_norm(conn.headers.get("x-real-ip", "")) or "")
+        home = address.is_private and (not subnet or address in ipaddress.ip_network(subnet))
+    except ValueError:
+        return False
+    return bool(ours) and home and not any(address in network for network in ours)
 
 
 def device_key(conn: HTTPConnection) -> str | None:

@@ -456,9 +456,11 @@ async def get_enroll_subnet(request: Request, _owner: OwnerDep) -> SubnetIO:
 
 @router.put("/enroll/subnet")
 async def set_enroll_subnet(request: Request, body: SubnetIO, owner: OwnerDep) -> SubnetIO:
-    """LAN only: from anywhere else, a stolen owner session could widen it to the internet."""
-    if client_ip.ingress(request) != "lan" or client_ip.via_tunnel(request):
-        raise HTTPException(status_code=403, detail="change this from the home network")
+    """Home only: from anywhere else, a stolen owner session could widen it to the internet. The
+    subnet already set is not asked for, so a wrong one can be put right."""
+    if not client_ip.from_home(request):
+        seen = client_ip.client_ip(request)
+        raise HTTPException(403, f"change this from the home network (this came from {seen})")
     value = body.subnet.strip()
     if value:
         try:
