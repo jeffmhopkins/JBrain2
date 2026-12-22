@@ -13,15 +13,15 @@ has neither. The panel's Recent list names its origins, so task chats stay out o
 **The backfill** marks the chats of the runs `task_runs` still names, and opens the ones 0338
 would have opened. A run whose task was deleted has no row left to tell it by, and stays out.
 
-Revision ID: 0346
-Revises: 0345
+Revision ID: 0347
+Revises: 0346
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0346"
-down_revision = "0345"
+revision = "0347"
+down_revision = "0346"
 branch_labels = None
 depends_on = None
 

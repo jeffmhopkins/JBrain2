@@ -32,7 +32,7 @@ from jbrain.models.proposals import Proposal
 _PREVIEW_LEN = 140  # the resume hint on a chat card; longer is clamped in the UI too
 
 
-# The makers whose chats are the owner's to talk in, as the database lists them (migration 0346):
+# The makers whose chats are the owner's to talk in, as the database lists them (migration 0347):
 # the app, the desk panel, and a scheduled task, whose chat he replies in like any other.
 TASK_ORIGIN = "task"
 OWNER_ORIGINS = ("pwa", "panel", TASK_ORIGIN)
@@ -49,7 +49,7 @@ def search_eligible(
 ) -> bool:
     """Whether a chat may be found by a later one at all, switch aside: a jerv chat the owner or
     his scheduled task started, reading nothing past `general`. The database decides (the
-    `agent_sessions_chat_search` policy, migration 0346); this is the same rule for
+    `agent_sessions_chat_search` policy, migration 0347); this is the same rule for
     what the app shows and accepts, and a test holds the two together."""
     return (
         agent == "jerv"

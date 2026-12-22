@@ -513,7 +513,7 @@ async def test_the_task_backfill_opens_the_chats_his_tasks_started(
             ),
             {"v": json.dumps([once_wide])},
         )
-        migration = _migration("0346_task_chats_searchable")
+        migration = _migration("0347_task_chats_searchable")
         await s.execute(text(migration.BACKFILL_ORIGIN))
         await s.execute(text(migration.BACKFILL_SEARCHABLE))
         rows = await s.execute(text("SELECT id::text, origin, searchable FROM app.agent_sessions"))
