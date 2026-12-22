@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 
 import pytest
 
@@ -233,4 +234,26 @@ async def test_a_free_is_never_passed_by_a_render_for_the_warm_weights() -> None
     tasks += await _queue(gate, "song")
     order = await _order(gate, tasks, ["picture", "free", "song2"])
     assert order == ["picture", "free", "song2"]
+    gate.release()
+
+
+async def test_a_waiter_is_told_in_its_own_context_whoever_moves_the_line() -> None:
+    whose: contextvars.ContextVar[str] = contextvars.ContextVar("whose", default="holder")
+    seen: list[str] = []
+    gate = RenderGate()
+    await gate.acquire("a")
+
+    async def wait_as(name: str) -> None:
+        whose.set(name)
+        await gate.acquire(name, on_queue=lambda _n, _h: seen.append(whose.get()))
+
+    first = asyncio.create_task(wait_as("first"))
+    await asyncio.sleep(0)
+    second = asyncio.create_task(wait_as("second"))
+    await asyncio.sleep(0)
+    gate.release()
+    await first
+    assert seen == ["first", "second", "second"]
+    gate.release()
+    await second
     gate.release()

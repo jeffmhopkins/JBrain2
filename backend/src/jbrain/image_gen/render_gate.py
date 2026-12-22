@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 from collections.abc import AsyncIterator, Callable, Hashable
 from dataclasses import dataclass, field
 
@@ -42,6 +43,9 @@ class _Ticket:
     granted: asyncio.Future[None] = field(repr=False)
     passed: int = 0
     told: tuple[int, str] | None = None
+    # The waiter's own context: a later place is told from whichever task released or left,
+    # and a listener that reports to the waiter's card must reach that card, not theirs.
+    context: contextvars.Context = field(default_factory=contextvars.copy_context, repr=False)
 
 
 class RenderGate:
@@ -171,4 +175,4 @@ class RenderGate:
             return
         ticket.told = place
         with contextlib.suppress(Exception):
-            ticket.on_queue(*place)
+            ticket.context.run(ticket.on_queue, *place)
