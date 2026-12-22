@@ -549,7 +549,10 @@ class ComfyUiImageGen:
                 node = data.get("node")
                 total = int(data.get("max") or 0)
                 value = int(data.get("value") or 0)
-                if samplers and node is not None and str(node) not in samplers:
+                foreign = samplers and node is not None and str(node) not in samplers
+                # An older build names no node: while a pre-step stage runs (the planner), its
+                # ticks are that stage's, or they would read as sampler steps.
+                if foreign or (node is None and doing in (_PLANNING, _READING)):
                     if doing:
                         stage.report(doing, done=value, total=total, before_start=_before(doing))
                     continue
@@ -563,7 +566,10 @@ class ComfyUiImageGen:
             elif mtype == "executing" and data.get("node") is None:
                 return  # our prompt finished executing
             elif mtype == "executing":
-                doing = _node_stage(classes.get(str(data.get("node")), ""))
+                node_id = str(data.get("node"))
+                # The sampler moves its model onto the GPU before its first step, which can
+                # take a while cold: say so, or the planner's full bar sits there looking stuck.
+                doing = _LOADING if node_id in samplers else _node_stage(classes.get(node_id, ""))
                 if doing:
                     stage.report(doing, before_start=_before(doing))
 

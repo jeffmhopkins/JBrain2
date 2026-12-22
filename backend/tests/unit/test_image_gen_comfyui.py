@@ -446,10 +446,46 @@ async def test_drive_ws_tells_the_stage_what_runs_before_and_after_the_steps() -
         ("Loading the model", 0, 0, True),
         ("Planning the track", 0, 0, True),
         ("Planning the track", 824, 2400, True),
+        ("Loading the model", 0, 0, True),
         ("Decoding", 0, 0, False),
         ("Decoding", 10, 40, False),
         ("Saving", 0, 0, False),
     ]
+
+
+async def test_drive_ws_keeps_an_unnamed_planner_tick_off_the_steps() -> None:
+    # An older build sends progress with no node: during the planner it is the planner's.
+    class Sink:
+        started = False
+
+        def __init__(self) -> None:
+            self.seen: list[tuple[str, int, int]] = []
+
+        def stage(self, label: str, done: int, total: int, *, before_start: bool) -> None:
+            self.seen.append((label, done, total))
+
+        def load(self, loaded_gb: float, of_gb: float) -> None:
+            pass
+
+    frames: list[str | bytes] = [
+        json.dumps({"type": "executing", "data": {"node": "5", "prompt_id": PID}}),
+        json.dumps({"type": "progress", "data": {"value": 824, "max": 2400, "prompt_id": PID}}),
+        json.dumps({"type": "executing", "data": {"node": "8", "prompt_id": PID}}),
+        json.dumps({"type": "progress", "data": {"value": 1, "max": 8, "prompt_id": PID}}),
+        _executing_null(),
+    ]
+    ticks: list[tuple[int, int]] = []
+    sink = Sink()
+    with stage.reporting(sink):
+        await _bare()._drive_ws(
+            _FakeWs(frames),
+            PID,
+            lambda s, t, p: ticks.append((s, t)),
+            samplers=frozenset({"8"}),
+            classes={"5": "TextEncodeAceStepAudio1.5", "8": "KSampler"},
+        )
+    assert ticks == [(1, 8)]
+    assert ("Planning the track", 824, 2400) in sink.seen
 
 
 async def test_drive_ws_raises_interrupted_on_stop() -> None:
