@@ -10,15 +10,15 @@ the partial index. The peek also reads a finished turn's transcript by its run, 
 `agent_turns` had indexed only by session, so that read gets an index too. The column rides
 the owner-only row, so the FORCE RLS on `model_calls` governs it.
 
-Revision ID: 0355
-Revises: 0354
+Revision ID: 0356
+Revises: 0355
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0355"
-down_revision = "0354"
+revision = "0356"
+down_revision = "0355"
 branch_labels = None
 depends_on = None
 
