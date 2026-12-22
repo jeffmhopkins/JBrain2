@@ -42,8 +42,6 @@ from jbrain.agent import chat_replay, desktoptools, history_replay, jcontroltool
 from jbrain.agent.agents import agent_for
 from jbrain.agent.attachments import attachment_scopes
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
-from jbrain.agent.chat_search_asks import ChatSearchAsks
-from jbrain.agent.chat_search_pass import mentions_past_chats
 from jbrain.agent.clock import now_block
 from jbrain.agent.contracts import HistoryCompactedEvent
 from jbrain.agent.history_replay import transcript_sites
@@ -214,24 +212,12 @@ class InChatSteps:
             # Before the prompt is built, which may compact the chat: a step that then kept
             # its brief would have compacted it for nothing (`names_on_request_tool`).
             turns = await self.transcript.load(owner_ctx, sid)
-            if await self._offers_on_request(
-                owner_ctx, sid, [t.content for t in turns if t.role == "user"]
-            ):
+            if names_on_request_tool([t.content for t in turns if t.role == "user"]):
                 return False
         except Exception:  # noqa: BLE001 - unsure keeps the brief, which always works
             log.warning("plan.in_chat_unresolved", session_id=sid, exc_info=True)
             return False
         return True
-
-    async def _offers_on_request(
-        self, owner_ctx: SessionContext, sid: str, owner_texts: list[str]
-    ) -> bool:
-        """`names_on_request_tool`, or a chat allowed to search past chats, which /chat offers
-        the search whatever its messages say."""
-        return names_on_request_tool(owner_texts) or await self.may_search_chats(owner_ctx, sid)
-
-    async def may_search_chats(self, owner_ctx: SessionContext, sid: str) -> bool:
-        return await ChatSearchAsks(self.maker).grant(owner_ctx, sid) is not None
 
     async def _chat_ran_on(
         self, owner_ctx: SessionContext, sid: str, provider: str, model: str, effort: str | None
@@ -279,9 +265,7 @@ class InChatSteps:
             entries, compacted, window, can_see_images = replay
             # `applies` checked the stored words; the replay's spelling of them is what /chat
             # reads.
-            if await self._offers_on_request(
-                owner_ctx, sid, [e.text for e in entries if e.role == "user"]
-            ):
+            if names_on_request_tool([e.text for e in entries if e.role == "user"]):
                 return None
             anchored = await self._carried(owner_ctx, sid, entries, window, can_see_images)
         except Exception:  # noqa: BLE001 - the brief always works
@@ -894,7 +878,7 @@ def _clip(text: str, limit: int) -> str:
 
 
 def names_on_request_tool(owner_texts: list[str]) -> bool:
-    """Whether the owner named JStream, JControl, Jerv's desktop or his past chats in this chat,
+    """Whether the owner named JStream, JControl or Jerv's desktop in this chat,
     which /chat then offers. A step keeps its brief there: its tools would not be the chat's, and an
     unattended step must never be offered them (JStream's confirm waits for a later turn,
     which a step would be)."""
@@ -902,7 +886,6 @@ def names_on_request_tool(owner_texts: list[str]) -> bool:
         bool(jstreamtools.reveal_for(owner_texts))
         or jcontroltools.mentions_jcontrol(owner_texts)
         or desktoptools.mentions_desktop(owner_texts)
-        or mentions_past_chats(owner_texts)
     )
 
 

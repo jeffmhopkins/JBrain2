@@ -247,6 +247,19 @@ class ChatSearchAsks:
                 )
             ).scalar_one_or_none()
 
+    async def declined(self, ctx: SessionContext, session_id: str) -> bool:
+        """Whether the owner's last answer in this chat was Don't allow."""
+        async with scoped_session(self._maker, ctx) as s:
+            last = await s.execute(
+                text(
+                    "SELECT answer FROM app.chat_search_asks"
+                    " WHERE session_id = CAST(:sid AS uuid) AND answer IS NOT NULL"
+                    " ORDER BY answered_at DESC LIMIT 1"
+                ),
+                {"sid": session_id},
+            )
+            return last.scalar_one_or_none() == "no"
+
     async def grant_task(
         self, ctx: SessionContext, session_id: str, run_id: str, words: str
     ) -> str | None:

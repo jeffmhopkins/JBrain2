@@ -270,11 +270,13 @@ export function HomeScreen({
   const panelOpen = fb.panel !== "none";
   // A helper's chat opened from its lane sits above the chat it came from, so back climbs
   // to that parent before anything beneath (owner 2026-12-19).
-  // Only while a conversation tab shows the child chat itself (fb.parentChat is set only
+  // A chat opened from a link in another does the same (owner 2026-12-22).
+  // Only while a conversation tab shows that chat itself (fb.backChat is set only
   // then): a capture or note screen keeps the chat state, so back must not switch it unseen.
   const childOpen = convMode !== null && fb.parentChat !== null;
+  const canGoBack = convMode !== null && fb.backChat !== null;
   const homeDepth =
-    (panelOpen ? 1 : 0) + (proposalOpen ? 1 : 0) + (childOpen ? 1 : 0) + (entryOpen ? 1 : 0);
+    (panelOpen ? 1 : 0) + (proposalOpen ? 1 : 0) + (canGoBack ? 1 : 0) + (entryOpen ? 1 : 0);
   useRegisterHomeBack(homeDepth, () => {
     if (proposalOpen) {
       fb.setOpenProposal(null);
@@ -284,7 +286,7 @@ export function HomeScreen({
       fb.setPanel("none");
       return true;
     }
-    if (childOpen) return fb.backToParent();
+    if (canGoBack) return fb.backToParent();
     // Deepest of the home surface's own layers: an open note conversation climbs back
     // to the notes list, the same thing the top-left arrow does.
     if (entryOpen) {

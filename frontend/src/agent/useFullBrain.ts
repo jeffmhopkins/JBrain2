@@ -500,6 +500,12 @@ export function historyContent(m: TranscriptMessage): string {
     : m.text;
 }
 
+interface TrailStep {
+  parent: string;
+  child: string;
+  linked: boolean;
+}
+
 export interface FullBrain {
   active: AgentSession | null;
   /** The sessions shown for the current tab — filtered to that mode's agents
@@ -629,9 +635,14 @@ export interface FullBrain {
   /** Open a helper's (or any spawned child's) own chat from inside this one, remembering
    * this chat so back returns to it. */
   openChild: (id: string) => void;
-  /** The chat a child chat was opened from, while one is open; back returns there. */
+  /** Open another chat from inside this one (a link jerv wrote, a row of the chat panel): a
+   * chat of its own, not a child, but back returns here just the same. */
+  openLinked: (id: string) => void;
+  /** The chat a child chat was opened from, while one is open. */
   parentChat: string | null;
-  /** Return from a child chat to the chat it was opened from. False when none is open. */
+  /** The chat back returns to: a child chat's parent, or the chat a linked one was opened from. */
+  backChat: string | null;
+  /** Return to `backChat`. False when there is none. */
   backToParent: () => boolean;
   /** Re-read the active chat's stored transcript now — for a surface that learns from
    * somewhere else that a turn it could not watch has landed. */
@@ -765,9 +776,9 @@ export function useFullBrain(
   }, [activeId]);
   // The visible transcript: the active chat's buffer (empty until loaded). A stable
   // empty array keeps the reference steady across renders when there's nothing to show.
-  // Child chats opened from inside a chat, oldest parent first; `expectTrailRef` is the
-  // chat a trail move is opening, so any other open (the picker, a new chat) drops the trail.
-  const [chatTrail, setChatTrail] = useState<readonly { parent: string; child: string }[]>([]);
+  // Chats opened from inside a chat, oldest first; `linked` marks one that is no child of it.
+  // `expectTrailRef` is the chat a trail move is opening, so any other open (the picker, a new chat) drops the trail.
+  const [chatTrail, setChatTrail] = useState<readonly TrailStep[]>([]);
   const expectTrailRef = useRef<string | null>(null);
   useEffect(() => {
     if (activeId === null || activeId === expectTrailRef.current) return;
@@ -776,7 +787,8 @@ export function useFullBrain(
   }, [activeId]);
   // Only while the trail's child is the chat open: any other view keeps no back step.
   const trailTop = chatTrail.at(-1);
-  const parentChat = trailTop && trailTop.child === activeId ? trailTop.parent : null;
+  const backChat = trailTop && trailTop.child === activeId ? trailTop.parent : null;
+  const parentChat = trailTop?.linked ? null : backChat;
   const busy = activeId !== null && liveTurnIds.includes(activeId);
   // A helper still WORKING draws its chat from the parent's fan child (live, see
   // helperChat.ts): nothing of it is stored until it settles. Once it settles, its own
@@ -1898,17 +1910,17 @@ export function useFullBrain(
       .catch(() => {});
   }
 
-  function openChild(id: string): void {
+  function openFromHere(id: string, linked: boolean): void {
     const from = activeRef.current?.id;
     if (from !== undefined && from !== id) {
       expectTrailRef.current = id;
-      setChatTrail((t) => [...t, { parent: from, child: id }]);
+      setChatTrail((t) => [...t, { parent: from, child: id, linked }]);
     }
     requestOpen(id);
   }
 
   function backToParent(): boolean {
-    const parent = parentChat;
+    const parent = backChat;
     if (parent === null) return false;
     expectTrailRef.current = parent;
     setChatTrail((t) => t.slice(0, -1));
@@ -2192,8 +2204,10 @@ export function useFullBrain(
     startFresh,
     open,
     requestOpen,
-    openChild,
+    openChild: (id) => openFromHere(id, false),
+    openLinked: (id) => openFromHere(id, true),
     parentChat,
+    backChat,
     backToParent,
     reloadTranscript,
     close,

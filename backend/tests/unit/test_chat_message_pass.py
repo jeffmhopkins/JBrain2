@@ -21,6 +21,8 @@ ASKS = [
     "let the other chat know the time moved",
     "get that chat to redo the card",
     "have the chat from yesterday redo it",
+    "Are you able to message that session, and tell it to send you one reference image?",
+    "reach out to the pig video session",
 ]
 
 DOES_NOT = [

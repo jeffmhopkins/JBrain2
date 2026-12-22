@@ -1,6 +1,6 @@
 ---
 name: search_chats
-version: 2
+version: 3
 permission: web
 params:
   type: object
@@ -42,8 +42,9 @@ examples:
   - {action: read, chat: "7f0c2a4e-1b7d-4b52-9a55-0d6f3a1c9b20", around: 6}
   - {action: show, chats: ["7f0c2a4e-1b7d-4b52-9a55-0d6f3a1c9b20"]}
 ---
-Look in the owner's earlier chats with you, when the owner asks you to in the message you are
-answering.
+Look in the owner's earlier chats with you, when the message you are answering wants something
+from one, in any words: "search my past chats", "find the one where we made a video", "what did the
+last news session say". Never on your own idea; offer it instead.
 
 The first call asks the owner for permission on a card and ends your turn, so make it the last
 thing you do: no need to ask in words as well. If the owner allows it you are called again; make

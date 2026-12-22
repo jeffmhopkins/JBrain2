@@ -605,7 +605,7 @@ export function useOpenChat(fb: FullBrain, onAsk?: (draft: string) => void): Ope
   return useMemo(
     () => ({
       ...(here ? { here } : {}),
-      open: (id) => now.current.requestOpen(id),
+      open: (id) => now.current.openLinked(id),
       has: (id) => sessions.some((s) => s.id === id),
       ...(onAsk
         ? {

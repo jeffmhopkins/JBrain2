@@ -167,6 +167,10 @@ class _Asks:
         self.claimable: Any = None
         self.claims: list[str] = []
         self.ended: list[str] = []
+        self.no = False
+
+    async def declined(self, _ctx: object, _sid: str) -> bool:
+        return self.no
 
     async def grant(self, _ctx: object, _sid: str) -> str | None:
         return self.granted
@@ -286,13 +290,43 @@ def test_asking_in_this_message_lets_jerv_ask(chat: _Chat) -> None:
     assert chat.searching == [False]
 
 
-def test_a_chat_that_never_asks_is_offered_what_it_is_today(chat: _Chat) -> None:
-    assert chat.send("what color is sage") == {"web_search"}
-    assert chat.seen == []
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Are you able to search for my latest news session?",
+        "Can you find the last active session besides this one?",
+        "Can you search previous sessions",
+        "Can you find one where I was making a kids video",
+        "yes",
+    ],
+)
+def test_jerv_may_ask_however_he_puts_it(chat: _Chat, said: str) -> None:
+    # Each was refused or denied on 2026-12-22; whether he wants an old chat is jerv's to judge.
+    assert "search_chats" in chat.send(said)
+    assert chat.seen == [ChatSearchPass("asked")]
 
 
-def test_an_old_ask_offers_the_tool_but_gives_no_pass(chat: _Chat) -> None:
-    assert "search_chats" in chat.send("thanks", history="search my past chats for paint")
+def test_every_turn_is_offered_the_same_tools(chat: _Chat) -> None:
+    # One that began without them went on denying them, and the prompt cache wants one list.
+    assert chat.send("hello") == chat.send("search my past chats") == {"web_search", "search_chats"}
+
+
+def test_after_a_no_only_naming_past_chats_asks_again(chat: _Chat) -> None:
+    chat.asks.no = True
+    chat.send("find the one with the video")
+    assert chat.seen == [None]
+    chat.send("ok, search my past chats")
+    assert chat.seen[-1] == ChatSearchPass("asked")
+
+
+def test_an_answer_that_cant_be_read_is_taken_as_a_no(
+    chat: _Chat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*_a: object) -> bool:
+        raise RuntimeError("no database")
+
+    monkeypatch.setattr(chat.asks, "declined", broken)
+    chat.send("find the one with the video")
     assert chat.seen == [None]
 
 
@@ -302,8 +336,8 @@ def test_an_old_ask_offers_the_tool_but_gives_no_pass(chat: _Chat) -> None:
 )
 def test_text_the_server_wrote_never_asks(chat: _Chat, body: dict[str, Any]) -> None:
     chat.asks.granted = "a1"
-    assert "search_chats" not in chat.send("search my past chats", **body)
-    assert chat.seen == []
+    chat.send("search my past chats", **body)
+    assert chat.seen == [None]
 
 
 def test_his_words_in_a_chat_his_task_started_get_a_pass(chat: _Chat) -> None:
@@ -335,7 +369,7 @@ def test_no_other_chat_gets_a_pass(chat: _Chat, who: dict[str, Any]) -> None:
         assert "search_chats" not in offered
 
 
-def test_only_words_the_owner_typed_into_an_answer_count(
+def test_after_a_no_only_words_he_typed_into_an_answer_count(
     chat: _Chat, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     question = AskedQuestion(
@@ -348,6 +382,7 @@ def test_only_words_the_owner_typed_into_an_answer_count(
     async def rendered(*_a: object, answers: list[tuple[str, str]], **_kw: object) -> str:
         return f"Q: Search my past chats?\nA: {answers[0][1]}"
 
+    chat.asks.no = True
     monkeypatch.setattr(agent_api, "chat_questions", questions)
     monkeypatch.setattr(agent_api, "chat_answers_text", rendered)
     chat.send("", answers=[{"question_id": "q", "answer": "Search my past chats"}])
@@ -369,14 +404,12 @@ def test_a_grant_lets_later_messages_search_until_stop(chat: _Chat) -> None:
     assert chat.searching == [True, True]
     chat.asks.granted = None
     chat.send("and the door?")
-    assert len(chat.seen) == 2
+    assert chat.seen[-1] == ChatSearchPass("asked")
 
 
 def test_a_turn_spoken_at_the_panel_always_asks(chat: _Chat) -> None:
     chat.asks.granted = "a1"
     chat.send("and the trim?", spoken=True)
-    assert chat.seen == []
-    chat.send("search my past chats for trim", spoken=True)
     assert chat.seen == [ChatSearchPass("asked")]
 
 
@@ -427,12 +460,13 @@ def test_an_answers_reply_does_that_and_nothing_else(
     # A plan the owner stopped while the pop-up waited stays stopped.
     assert plan_resets == []
     if answer == "no":
-        assert "search_chats" not in offered and chat.seen == []
+        assert chat.seen == [None]
         assert "chose not to" in sent
         assert chat.asks.ended == []
         # Nor does the next, unrelated message ask again.
+        chat.asks.no = True
         chat.send("what about the trim?", history=before)
-        assert chat.seen == [None]
+        assert chat.seen == [None, None]
         return
     assert "search_chats" in offered and "allowed you" in sent
     calls = MAX_CALLS_ONCE if answer == "once" else None
@@ -442,7 +476,7 @@ def test_an_answers_reply_does_that_and_nothing_else(
     assert recorded["run_id"] == chat.asks.claims[0]
     assert chat.asks.ended == ["a1"]
     chat.send("thanks")
-    assert len(chat.seen) == 1 and plan_resets == ["p"]
+    assert chat.seen[1:] == [ChatSearchPass("asked")] and plan_resets == ["p"]
 
 
 def test_a_refused_turn_spends_no_approval(chat: _Chat) -> None:
@@ -480,7 +514,7 @@ def test_a_reply_that_fails_to_start_frees_the_chat_and_the_card(
     assert api._out(request, ask).state == "unfinished"
     # The next message is an ordinary turn that starts, and is not that reply.
     chat.send("thanks")
-    assert chat.seen == []
+    assert chat.seen == [ChatSearchPass("asked")]
     assert api._out(request, ask).state == "unfinished"
 
 
@@ -532,7 +566,6 @@ async def test_a_message_mid_turn_may_ask(said: str, by_note: bool, granted: boo
 
     async def search_chats(_args: dict, ctx: ToolContext) -> ToolOutput:
         seen.append(ctx.chat_search)
-        assert "search_chats" in ctx.agent_tools
         return ToolOutput("asked", halt=AWAITING_OWNER, hold_round=True)
 
     router, fake = stream_router_with(
@@ -549,10 +582,7 @@ async def test_a_message_mid_turn_may_ask(said: str, by_note: bool, granted: boo
         session=OWNER, scopes=(), conversation=[UserMessage(text="go")], owner_notes=inbox
     ):
         pass
-    offered = [{t.name for t in c["tools"]} for c in fake.stream_calls]
-    assert "search_chats" not in offered[0]
-    assert ("search_chats" in offered[1]) is granted
-    assert seen == ([ChatSearchPass("asked")] if granted else [])
+    assert seen == [ChatSearchPass("asked") if granted else None]
 
 
 # --- the desk panel ---------------------------------------------------------------------

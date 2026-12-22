@@ -20,8 +20,8 @@ from typing import Any, Protocol
 
 import structlog
 
-from jbrain.agent.chat_message_pass import ASK_BACK, MESSAGE_CHAT, AskBackPass, ChatMessagePass
-from jbrain.agent.chat_search_pass import SEARCH_CHATS, ChatSearchPass, mentions_past_chats
+from jbrain.agent.chat_message_pass import ASK_BACK, AskBackPass, ChatMessagePass
+from jbrain.agent.chat_search_pass import ChatSearchPass, mentions_past_chats
 from jbrain.agent.contracts import (
     ChatEvent,
     DoneEvent,
@@ -1143,18 +1143,14 @@ class AgentLoop:
         self._owner_words = tuple(texts)
 
     def allow_chat_search(self, granted: ChatSearchPass | None, *, by_note: bool = False) -> None:
-        """This turn's pass for `search_chats`, which any pass also offers. `by_note`: a message
+        """This turn's pass for `search_chats`. `by_note`: a message
         the owner sends while the turn runs may ask for past chats too."""
         self._chat_search = granted
         self._notes_may_ask = by_note
-        if granted is not None:
-            self._revealed |= {SEARCH_CHATS}
 
     def allow_chat_message(self, granted: ChatMessagePass | None) -> None:
-        """This turn's pass for `message_chat`, which a pass also offers."""
+        """This turn's pass for `message_chat`."""
         self._chat_message = granted
-        if granted is not None:
-            self._revealed |= {MESSAGE_CHAT}
 
     def allow_ask_back(self, granted: AskBackPass | None) -> None:
         """This turn's pass for `ask_back`, which a pass also offers."""
@@ -1880,14 +1876,11 @@ class AgentLoop:
         )
 
         async def hear(notes: Sequence[OwnerNote]) -> None:
-            nonlocal tool_ctx, tools, allowed
+            nonlocal tool_ctx
             if not self._asked_by_note(notes, tool_ctx):
                 return
             self.allow_chat_search(ChatSearchPass("asked"), by_note=True)
-            hidden = await self._hidden()
-            tools = self._registry.schemas_for(scopes, tools_allow, extra_tools, hidden)
-            allowed = self._registry.allowed_names(scopes, tools_allow, extra_tools, hidden)
-            tool_ctx = replace(tool_ctx, chat_search=self._chat_search, agent_tools=allowed)
+            tool_ctx = replace(tool_ctx, chat_search=self._chat_search)
 
         cost = 0
         consecutive_errors = 0

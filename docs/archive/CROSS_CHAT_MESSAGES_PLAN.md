@@ -95,6 +95,9 @@ to the rule, its trigger and their tests, not to the routes.
 
 ## 4. The gates
 
+⟲ Since 2026-12-22 any message the owner sends lets jerv draft a message, always on its card;
+the pattern below only decides whether a standing OK may skip the card.
+
 **Gate 1, the owner's words in this message.** As with search, the `/chat` route alone decides
 that a turn may draft a message, from the text the owner sent: a pattern for "ask / tell /
 message / send … that chat / the other chat / the <title> chat", with a table test of matches and

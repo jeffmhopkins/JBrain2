@@ -1,8 +1,8 @@
 """jerv's `search_chats` tool: the owner's past chats, only when he asks and says yes
 (docs/archive/CHAT_SEARCH_PLAN.md).
 
-What a call may do comes from `ToolContext.chat_search`, which only `/chat` sets, from the message
-it is answering. With an "asked" pass the call raises the pop-up and ends the turn. In the reply an
+What a call may do comes from `ToolContext.chat_search`, which only `/chat` sets, on a message the
+owner sent. With an "asked" pass the call raises the pop-up and ends the turn. In the reply an
 approval started, or under Allow for rest of conversation, it searches, pinned to the stored ask:
 the database decides which chats that ask may read. Anything else gets no search.
 
@@ -37,8 +37,8 @@ _LINK_SAFE = str.maketrans({"[": "(", "]": ")", "*": " ", "|": "/", "†": " ", 
 _CHAT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 
 NO_PASS = (
-    "Not searched: only the owner can start this, by asking in the message you are answering. If"
-    ' an old chat would help, say so and tell the owner to say "search my past chats".'
+    "Not searched: the owner can't be asked in this turn, or said no in this chat. If an old chat"
+    ' would help, tell the owner to say "search my past chats".'
 )
 WAITING = (
     "Not searched: a question about past chats is already waiting in this chat for the owner's"
