@@ -2289,6 +2289,16 @@ def test_nothing_still_provisions_or_launches_whisper() -> None:
     assert "WHISPER_" not in compose and "whisper-models" not in compose
 
 
+def test_tts_stt_health_is_its_own_server_not_the_base_images_llama_swap() -> None:
+    """2026-12-22: once whisper's llama-swap stopped running, the base image's own
+    HEALTHCHECK (curl :8080) failed, and Ops showed "tts-stt down" while it served."""
+    tts = yaml.safe_load(COMPOSE.read_text())["services"]["tts-stt"]
+    test = tts["healthcheck"]["test"]
+    assert "http://localhost:8801/healthz" in test
+    assert not any(":8080" in part for part in test)
+    assert '"/healthz"' in (DEPLOY / "tts-stt" / "tts_server.py").read_text()
+
+
 # --- the on-box engine: Gufo, the only one (deploy/local-engine.sh) -----------------
 #
 # The standard `local-llm` gateway and the Pooled `flash-next` engine are retired. Every

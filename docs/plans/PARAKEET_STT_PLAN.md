@@ -137,6 +137,9 @@ default from P1 until 2026-12-22 and "proved itself". The planned measurements w
 - Host: `scripts/whisper-setup.sh`, `deploy/whisper-config.sh` and `jbrain enable-whisper` are
   deleted. Every update removes `whisper-models/` (~1.6 GB) and the `WHISPER_*` lines in `.env`,
   so the owner's box is cleaned by Ops → Update with no terminal.
+- tts-stt carries its own compose `healthcheck` (`:8801/healthz`). The base image's inherited
+  one curls llama-swap on :8080, which stopped running with whisper, so the first box to update
+  showed "tts-stt down" in Ops while it served normally.
 - One new failure mode: Parakeet's weight bake is non-fatal, so a build that could not fetch
   them leaves transcription switched on (it follows `brain_tts_url`) with every call a 503.
   Audio jobs then fail and retry on the queue's backoff instead of reading "not configured";

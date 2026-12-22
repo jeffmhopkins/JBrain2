@@ -834,6 +834,14 @@ services:
     # overrides the base image's llama-swap entrypoint; blank CMD so Docker can't re-append it.
     entrypoint: ["/bin/sh", "/tts/entrypoint.sh"]
     command: []
+    # The base image's own HEALTHCHECK probes llama-swap on :8080, which no longer runs here, so
+    # without this the container reads unhealthy (Ops: "tts-stt down") while serving fine.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8801/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     volumes:
       - ./src/deploy/tts-stt:/tts:ro
     networks: [internal, growbot_lane]
