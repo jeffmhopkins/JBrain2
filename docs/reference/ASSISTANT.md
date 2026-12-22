@@ -1678,8 +1678,9 @@ address its host with `/…` when it goes deeper (`shortLink`, port kept, so a t
 address reads as `space.com/…`), bold and underlined in the prose's own color with a link
 icon after it. The first tap opens nothing: it opens a popover under the link (over it when
 the room below is short) naming the site, the label if any, and the whole address, which
-scrolls only past a third of the screen, with **Open** (the only real link) and **Copy**. A
-tap elsewhere, a scroll, Escape or a second tap on the link closes it (`ExtLink` in
+scrolls only past a third of the screen, with **Open** (the only real link) and **Copy**. It
+follows its link as the chat scrolls; a tap elsewhere, Escape, the link leaving view or a
+second tap on the link closes it (`ExtLink` in
 `agent/markdown.tsx`; owner 2026-12-22: "links need to be a shortened version first … Once
 clicked, they expand to their full version", then design D of the four mocked, "make sure the
 whole URL stays visible unless actually super long"). The popover is portaled to the body,

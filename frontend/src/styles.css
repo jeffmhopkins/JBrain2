@@ -11317,7 +11317,10 @@ button.small {
   border-radius: var(--r-card);
   background: var(--surface-2);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
-  overflow-y: auto;
+  /* A column, so when the room is short only the address shrinks and scrolls; the box itself
+     never clips, which would cut off its caret. */
+  display: flex;
+  flex-direction: column;
   color: var(--text);
   font-size: var(--fs-chat);
   line-height: 1.4;
@@ -11367,6 +11370,8 @@ button.small {
   font-size: var(--fs-secondary);
 }
 .md-linkpop-url {
+  flex: 0 1 auto;
+  min-height: 2.9em;
   max-height: 33vh;
   margin: 6px 0 12px;
   overflow-y: auto;

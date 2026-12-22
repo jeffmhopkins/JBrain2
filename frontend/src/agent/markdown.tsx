@@ -680,10 +680,10 @@ function ExtLink({ href, label }: { href: string; label?: string | undefined }):
       const t = e.target as Node;
       if (!pop.current?.contains(t) && !short.current?.contains(t)) close(false);
     };
-    // The chat scrolls itself while a reply streams, so a scroll moves the box with its link
-    // rather than closing it; only a link scrolled out of view closes it. One inside the box
-    // (a very long address) is the owner reading it.
-    const scrolled = (e: Event): void => {
+    // The chat scrolls itself while a reply streams, and a phone's toolbar resizes the view as
+    // it scrolls, so either moves the box with its link rather than closing it; only a link
+    // gone from view closes it. A scroll inside the box (a very long address) is the reading.
+    const follow = (e: Event): void => {
       if (pop.current?.contains(e.target as Node) || !short.current) return;
       const r = short.current.getBoundingClientRect();
       if (r.bottom < 0 || r.top > window.innerHeight) close(false);
@@ -695,16 +695,15 @@ function ExtLink({ href, label }: { href: string; label?: string | undefined }):
       e.stopPropagation();
       close(true);
     };
-    const resized = (): void => close(false);
     document.addEventListener("pointerdown", outside, true);
-    document.addEventListener("scroll", scrolled, true);
+    document.addEventListener("scroll", follow, true);
     document.addEventListener("keydown", key, true);
-    window.addEventListener("resize", resized);
+    window.addEventListener("resize", follow);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
-      document.removeEventListener("scroll", scrolled, true);
+      document.removeEventListener("scroll", follow, true);
       document.removeEventListener("keydown", key, true);
-      window.removeEventListener("resize", resized);
+      window.removeEventListener("resize", follow);
     };
   }, [open, close]);
   const toggle = (e: SyntheticEvent): void => {
