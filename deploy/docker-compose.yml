@@ -39,9 +39,12 @@ services:
       - "443:443"
       - "443:443/udp"
       # The GrowBot site (proxy-lan-conf.sh): its own origin for an app whose root-absolute
-      # paths collide with the PWA's. Only rendered while JBRAIN_LAN_ADDR is set. 8443, the
-      # owner site, stays unpublished.
+      # paths collide with the PWA's. Only rendered while JBRAIN_LAN_ADDR is set.
       - "8444:8444"
+      # The owner site, for the owner's paired phones on the home network
+      # (docs/plans/ANDROID_APP_PLAN.md item 3). Its gate is the client certificate, not
+      # the network: no request reaches the site without a paired phone's key.
+      - "8443:8443"
     environment:
       # Direct mode: the bare domain (Caddy fetches Let's Encrypt). Tunnel mode:
       # http://<domain> (plain HTTP behind Cloudflare). Defaults to JBRAIN_DOMAIN
@@ -66,7 +69,7 @@ services:
       - caddy_config:/config
       # The owner site's TLS files, written by the api's owner-keys one-shot. Read-only:
       # the CA private keys are in `owner_keys`, which this container never mounts.
-      # The site listens on :8443, published nowhere; mTLS is its gate.
+      # The site listens on :8443; mTLS is its gate.
       - owner_site:/etc/caddy/owner-tls:ro
     networks: [edge]
     depends_on: [api]

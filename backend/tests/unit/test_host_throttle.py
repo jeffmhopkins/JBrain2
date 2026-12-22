@@ -29,7 +29,7 @@ class ThrottlingFetcher:
             f"that URL could not be fetched right now (HTTP {self.status})", status=self.status
         )
 
-    async def fetch_bytes(self, url: str) -> tuple[str, bytes]:
+    async def fetch_bytes(self, url: str, **_kw: object) -> tuple[str, bytes]:
         self._fail(url)
         return "", b""
 
@@ -110,3 +110,12 @@ def test_a_junk_url_is_never_benched() -> None:
     assert host_throttle.refusal("not a url", ctx) is None
     msg = host_throttle.failure("http://[bad", WebFetchError("x", status=429), ctx)
     assert msg.startswith("That site is rate-limiting") and not ctx.throttled_hosts
+
+
+async def test_both_tools_fetch_an_instagram_post_as_its_picture() -> None:
+    post = "https://www.instagram.com/p/DhQN_swFOLw/"
+    fetcher = ThrottlingFetcher(500)
+    await _fetch_image(fetcher)({"url": post}, _ctx())
+    await _save_file(fetcher)({"url": post}, _ctx())
+    media = "https://www.instagram.com/p/DhQN_swFOLw/media/?size=l"
+    assert fetcher.calls == [media, media]

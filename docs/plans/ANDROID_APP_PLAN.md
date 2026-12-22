@@ -31,9 +31,9 @@ enrollment) it builds on. Waves E and F stay there. Direction boards: `../mocks/
 - Stored family location history is kept unless the owner asks to erase it.
 
 ## What already exists on the box
-Wave A of the tunnel plan: its code is merged, but the wave stays open there because backup and restore do
-not yet carry the two key volumes (`backup.sh`, `restore.sh`, `export-inner.sh`, `import-inner.sh`). Losing them
-makes every phone re-enroll and makes a build that carries the old CA useless, so **wave H closes that first**.
+Wave A of the tunnel plan, with both CAs in the box backup and restore since wave H (2026-12-22): losing them makes
+every phone re-enroll and makes a build that carries the old CA useless. The downloadable export leaves them out, since
+any owner session can fetch it.
 
 - Owner CA, enrollment CA, P-384 keys (`owner_tunnel/keys.py`); the mTLS owner site on Caddy :8443
   (`deploy/proxy-owner-conf.sh`), private origin `owner.jbrain.home.arpa`.
@@ -48,13 +48,13 @@ makes every phone re-enroll and makes a build that carries the old CA useless, s
 ## Design changes from OWNER_TUNNEL_PLAN
 1. **New app, not a flavor.** New module and application id `com.jbrain.app`. Move over, with their tests, only
    `SamplingPolicy`, `FixGate`, `FixQueue` (with the `LocationReport` it stores), `NavigationPolicy`.
-2. **Pairing code from Settings.** Settings → Devices → Add a phone: pick a TV or this screen, then *Show the code for 5
+2. **Pairing code from Settings. Built.** Settings → Devices → Add a phone: pick a TV or this screen, then *Show the code for 5
    minutes*. No agent tool is involved, so no model sees any of it. For a TV the api renders the QR frame in memory and
    casts it, never through the notice path (`cast.service` stores its frame as a blob and a record). The code goes down
    when it is spent, the window closes or the owner taps Stop. Never write the frame or payload to blobs, notices or
    logs. Keep the TV gate (never over a show). The box monitor's QR stays as it is.
    - **Threat model.** Section 3.5 of the tunnel plan shows the QR only on the box's loopback, so seeing it takes the
-     monitor. Once this lands, any owner session can read it, and on the
+     monitor. Now any owner session can read it, and on the
      public address Cloudflare could too. A TV frame crosses the LAN over plain HTTP, its address can be read from the
      TV's media status by other LAN devices, and the cast sidecar holds the code, which `wall-enroll` was kept apart to avoid. Treat the code
      as no secret: enrolling still takes the home network, and getting in takes the confirm below. The owner chose this
@@ -65,21 +65,25 @@ makes every phone re-enroll and makes a build that carries the old CA useless, s
      outlive the stolen session. A LAN-only rule does not help, since that device is on the LAN. So confirm must come
      from an already confirmed phone, or carry the owner key typed again (the first phone always needs this; never
      stored). Built before the code leaves the monitor.
-   - **More words, and waiting phones lapse.** Five words are 40 bits, sized for a two-minute race at the monitor. With
-     the code easier to read, an attacker could swap in a phone whose key was ground to show the same words. Six
-     words, and a phone not confirmed in 15 minutes is refused. Both land with the new places to show the code.
+   - **More words, and waiting phones lapse.** Five words were 40 bits, sized for a two-minute race at the monitor. With
+     the code easier to read, an attacker could swap in a phone whose key was ground to show the same words. So: six
+     words, made from the key and the box's random id for that enrollment (`enrollment.fingerprint`), so no key can be
+     prepared to match. The app makes its words the same way and never shows any the box sent. A phone not confirmed in 15 minutes never gets in.
    - **The phone checks the box.** A LAN attacker can cast a fake QR. The app refuses a QR whose owner-CA hash is not
-     the one baked into the build, before it makes a key or sends anything.
+     the one baked into the build, before it makes a key or sends anything. That hash is public, so a fake QR can copy it
+     and point the phone at a fake box, which would then search for a device id that makes the phone show the words of a
+     phone the attacker enrolled. So the enroll reply carries `sig`, the owner CA key's signature over
+     `enrollment.box_statement` (the QR's text, the phone's own MAC, the id, the certificates). **The app must verify it
+     with the baked-in CA before it shows words or keeps anything**, putting in the text it scanned and the MAC it made
+     itself, and stop if it fails. That also vouches for the QR's addresses. It makes a new key for every scan.
    - **Take-down withdraws the code.** Stopping the frame also closes the enrollment window (unless a phone was just
-     added, as today), and the cast sidecar gets a way to drop a frame: now its URL outlives a stop.
+     added, as today), and the cast sidecar drops the frame, whose URL used to outlive a stop.
    - **Clock.** The window goes from 2 minutes to 5, from the tap; a TV can take several seconds to wake.
-3. **Direct at home.** Publish :8443 on the LAN, as :8444 is, so the app's CONNECT proxy opens plain TCP to it and
+3. **Direct at home. Box side built.** :8443 is published on the LAN, as :8444 is, so the app's CONNECT proxy opens plain TCP to it and
    the WebView's TLS ends at Caddy with no gateway hop. mTLS remains the gate. The PROXY-protocol wrapper must accept
    that header from the api only, and nothing enforces that yet: the `edge` network has no fixed addresses, and allowing
-   its whole range would let LAN clients that appear as the docker gateway forge an address. So wave H publishes 8443
-   **without** PROXY protocol, and wave T gives the gateway its own unpublished listener. Update in the same PR what
-   pins or assumes 8443 unpublished: `test_owner_site.py`, `test_lan_proxy.py`, the Coder sandbox isolation probes
-   (`deploy/coder/coder_smoke.py`, `supervisor/.../coder_host.py`), `LOCAL_ACCESS.md`, `GROWBOT_PLAN.md`. Security review.
+   its whole range would let LAN clients that appear as the docker gateway forge an address. So 8443 is published
+   **without** PROXY protocol, and wave T gives the gateway its own unpublished listener.
 4. **Path choice** in the app's proxy, per connection: on Wi-Fi or Ethernet try home first (jbrain.local, then the
    last address that worked) with a short head start, then the tunnel. The owner-CA pin rejects any other host at that
    address. Re-decide on every network change. Same origin on both paths, so cookies and storage carry over.

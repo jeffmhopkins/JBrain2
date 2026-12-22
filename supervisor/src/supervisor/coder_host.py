@@ -11,7 +11,7 @@ CODER_SMOKE_TARGETS (builder C's smoke driver reads it; the sandbox's env, JSON)
 
     {
       "version": 1,
-      "ports": [80, 443, 8444, 8800, 19180, 19190, 3053, 53],
+      "ports": [80, 443, 8443, 8444, 8800, 19180, 19190, 3053, 53],
       "host_lan": ["192.168.1.20", "fd00::20", "fe80::1c2:3ff:fe04:506"],
       "lan_hosts": ["192.168.1.1"],
       "services": {"db": ["172.18.0.5"], "api": [...], "supervisor": [...],
@@ -153,7 +153,7 @@ CODER_DESKTOP_SANDBOX_MEM = "7g"
 CODER_DESKTOP_SANDBOX_NANO_CPUS = 7_000_000_000
 
 # What the smoke probes from inside the sandbox (C1's smoke bullets).
-SMOKE_TARGET_PORTS = (80, 443, 8444, 8800, 19180, 19190, 3053, 53)
+SMOKE_TARGET_PORTS = (80, 443, 8443, 8444, 8800, 19180, 19190, 3053, 53)
 SMOKE_TARGET_SERVICES = (
     "db",
     "api",

@@ -2172,9 +2172,12 @@ top of its own page is the hardest place to miss it (`screens/DevicesSettings.ts
   From anywhere but a confirmed phone, a password field for the **owner key** sits above the
   buttons and Confirm waits for it; the box's refusal shows inline (owner, 2026-12-22, binding
   mock `docs/mocks/android-pairing/`).
-- **Add a phone** arms the box's screen for two minutes; the card swaps to a countdown ring
-  with Cancel (local only: the owner side has no close). A refusal shows the box's own words
-  inline. The list polls every 2 s while armed or while a phone waits, never otherwise, so a
+- **Add a phone** picks where the pairing code shows (*Show it on*: each TV, one in use disabled
+  with what is on it, or **This screen**; the first TV that would take it starts picked), then
+  **Show the code for 5 minutes**. The card swaps to the QR (white in both themes) or *The code is
+  on Living Room TV*, the time left, and **Stop showing it**, which ends the code and clears the
+  TV. A refusal shows the box's own words inline. A phone not confirmed within 15 minutes leaves
+  the banners for a *Not confirmed in time, scan again* meta line. The list polls every 2 s while armed or while a phone waits, never otherwise, so a
   phone that just scanned appears as its banner and the card returns to idle.
 - **Your phones · N** lists confirmed phones with a *connected* pill and "last seen … · via
   …", inline **Rename** and a two-tap **Revoke** (the debug tokens' *Tap to confirm*);

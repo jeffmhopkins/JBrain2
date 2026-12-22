@@ -278,6 +278,16 @@ def owner_ca_cert(files: OwnerKeyFiles, now: dt.datetime | None = None) -> x509.
     return ca.cert
 
 
+def sign_as_owner_ca(files: OwnerKeyFiles, message: bytes, now: dt.datetime | None = None) -> bytes:
+    """An ECDSA/SHA-384 signature (DER) the app checks with its baked-in owner CA. `message`
+    must start with a label of its own: this key also signs certificates, and a label's first
+    byte is what keeps one from ever being taken for the other."""
+    ca = _load_ca(files, "owner-ca", now or dt.datetime.now(dt.UTC))
+    if ca is None:
+        raise KeysNotReady("owner CA")
+    return ca.key.sign(message, ec.ECDSA(_HASH()))
+
+
 def issue_device(
     files: OwnerKeyFiles, csr: x509.CertificateSigningRequest, now: dt.datetime | None = None
 ) -> IssuedDevice:

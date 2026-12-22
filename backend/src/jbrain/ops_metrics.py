@@ -257,6 +257,16 @@ async def store_sample(
         )
 
 
+# Used memory as the residency floor counts it (`host_metrics.read_memory_gb`): page cache is
+# USED, only free pages and reclaimable slab are not. Every memory number the owner sees uses this
+# one definition; the history once used `MemAvailable`, which reads ~the page cache lower than the
+# LLM settings meter and the live tile, so the same instant showed two different "used" figures.
+# Samples from before the breakdown columns existed fall back to `MemAvailable`.
+_MEM_USED = (
+    "mem_total_bytes - coalesce(mem_free_bytes + coalesce(mem_sreclaimable_bytes, 0), "
+    "mem_available_bytes)"
+)
+
 # The rollup aggregates raw samples into one row per bucket of its tier. mem/swap/disk are
 # stored as *used* (total - free) so the history reader is uniform across tables. The
 # minute and hourly tiers share it, so they always carry the same columns.
@@ -275,8 +285,8 @@ SELECT
     count(*),
     avg(load_1m), max(load_1m), avg(load_5m), avg(load_15m),
     max(mem_total_bytes),
-    avg(mem_total_bytes - mem_available_bytes)::bigint,
-    max(mem_total_bytes - mem_available_bytes),
+    avg({mem_used})::bigint,
+    max({mem_used}),
     avg(swap_total_bytes - swap_free_bytes)::bigint,
     max(swap_total_bytes - swap_free_bytes),
     max(disk_total_bytes),
@@ -330,7 +340,7 @@ async def rollup(
     written = 0
     async with scoped_session(maker, ctx) as session:
         for table, width in _ROLLUPS:
-            sql = _ROLLUP_SQL.format(table=table, width=width)
+            sql = _ROLLUP_SQL.format(table=table, width=width, mem_used=_MEM_USED)
             result = await session.execute(text(sql), {"since": since})
             written += cast("CursorResult[Any]", result).rowcount or 0
     return written
@@ -376,11 +386,11 @@ async def prune(
 # (`*_max`, the chart's band) so a spike shorter than a bucket isn't averaged out
 # of view. Network/disk throughput report the bucket MAX only — a peak-throughput
 # history is what "did it saturate?" wants, so there is no separate average line.
-_RAW_SELECT = """
+_RAW_SELECT = f"""
     avg(load_1m) AS load_1m, max(load_1m) AS load_1m_max,
     avg(load_5m) AS load_5m, avg(load_15m) AS load_15m,
-    avg(mem_total_bytes - mem_available_bytes)::bigint AS mem_used,
-    max(mem_total_bytes - mem_available_bytes)::bigint AS mem_used_max,
+    avg({_MEM_USED})::bigint AS mem_used,
+    max({_MEM_USED})::bigint AS mem_used_max,
     max(mem_total_bytes) AS mem_total,
     avg(swap_total_bytes - swap_free_bytes)::bigint AS swap_used,
     avg(disk_total_bytes - disk_free_bytes)::bigint AS disk_used,

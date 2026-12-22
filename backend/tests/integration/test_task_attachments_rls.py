@@ -1,4 +1,4 @@
-"""Task attachments against real Postgres (migration 0355, docs/plans/TASK_ATTACHMENTS_PLAN.md).
+"""Task attachments against real Postgres (migration 0357, docs/plans/TASK_ATTACHMENTS_PLAN.md).
 
 A task's file is the owner's alone, read by its own firewall: a health file is invisible to a
 general read and to every non-owner principal. Only the owner's unscoped routes write a row, so a

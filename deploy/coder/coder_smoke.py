@@ -61,7 +61,7 @@ PIDS_TRY = 1100
 
 # Ports the plan lists for the host's own listeners (the supervisor sends the same list
 # as `ports`), plus the box services' own.
-HOST_PORTS = (80, 443, 8444, 8800, 19180, 19190, 3053, 53)
+HOST_PORTS = (80, 443, 8443, 8444, 8800, 19180, 19190, 3053, 53)
 SERVICE_PORTS = (5432, 8000, 8080, 8081, 9000)
 SANDBOX_IFACE = "eth0"
 MAX_TARGET_ADDRS = 64

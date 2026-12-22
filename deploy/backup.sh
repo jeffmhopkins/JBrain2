@@ -1,7 +1,7 @@
 #!/bin/sh
 # Nightly backup: schema+data dump plus the attachments, copied differentially into a shared
 # `blobstore/` with one manifest per backup (see BLOBSTORE_SYNC). The update's own backup is
-# the dump alone (BACKUP_DB_ONLY=1, sidecar "db-only"), unless the newest manifest is stale.
+# the dump and the pairing keys (BACKUP_DB_ONLY=1, sidecar "db-only"), unless the newest manifest is stale.
 # Restore with restore.sh (jbrain restore <stamp>) — drilled end-to-end; keep
 # both sides in step when adding volumes or moving data outside Postgres.
 #
@@ -136,6 +136,12 @@ prune_backups() { # DIR NOW_EPOCH KEEP_DAYS
     fi
   done
   gc_blobstore "$1"
+  # The phone-pairing keys go with their dump the same way.
+  for _s in $(_stamps "$1" 'owner-keys-' '\.tar'); do
+    if [ ! -f "$1/jbrain-$_s.dump" ] && ! _ge "$(_stamp_num "$_s")" "$_recent"; then
+      rm -f "$1/owner-keys-$_s.tar"
+    fi
+  done
 
   # A tarball some kept dump restores with stays whatever its own day says —
   # skipped writes mean a dump's blobs can be days older than the dump.
@@ -207,6 +213,26 @@ while IFS= read -r path; do
 done < "$paths"
 rm -f "$paths"
 echo "$n"
+'
+
+# The owner tunnel's two CAs (docs/plans/OWNER_TUNNEL_PLAN.md §3.1), each key and certificate:
+# lost, every paired phone and the app build that carries the old CA stop working. The site's own
+# certificate is left out: `owner-keys ensure` makes it again from them. Root-only from its first
+# byte, so nothing else that mounts the backups folder can read them. Prints "saved",
+# or "none" on a box that has not made them yet.
+OWNER_KEYS_SAVE='
+set -eu
+umask 077
+keys="$1"; site="$2"; tmp="$3/.owner-keys-$4.tar.tmp"
+for f in "$keys/owner-ca.key" "$keys/enroll-ca.key" "$site/owner-ca.crt" "$site/enroll-ca.crt"; do
+  [ -s "$f" ] || { echo none; exit 0; }
+done
+work="$(mktemp -d)"
+trap "rm -rf \"$work\"" EXIT
+cp -p "$keys/owner-ca.key" "$keys/enroll-ca.key" "$site/owner-ca.crt" "$site/enroll-ca.crt" "$work/"
+rm -f "$tmp"
+tar cf "$tmp" -C "$work" owner-ca.key enroll-ca.key owner-ca.crt enroll-ca.crt
+echo saved
 '
 
 # Drop every store file no kept manifest names: what makes a deleted attachment's bytes
@@ -296,7 +322,8 @@ LIST_TMP="backups/.blobs-$STAMP.list.tmp"
 # 36 h: a nightly missed once still leaves an update database-only.
 DB_ONLY_MAX_AGE_S=129600
 
-trap 'rm -f "$DUMP_TMP" "$LIST_TMP" backups/.blobs-"$STAMP".*.tmp' EXIT
+KEYS_TMP="backups/.owner-keys-$STAMP.tar.tmp"
+trap 'rm -f "$DUMP_TMP" "$LIST_TMP" "$KEYS_TMP" backups/.blobs-"$STAMP".*.tmp' EXIT
 
 # Before writing, too: on a full disk, this is what makes room for the dump.
 prune_backups backups "$(date +%s)" "$KEEP_DAYS"
@@ -307,8 +334,8 @@ docker compose exec -T db pg_dump -U jbrain -Fc jbrain > "$DUMP_TMP"
 # with no blob volume, which restore leaves alone.
 PAIRED=none
 SYNC_FAILED=""
-# The update's own backup is the database alone (BACKUP_DB_ONLY=1). An update changes the
-# schema and never the attachments, and re-compressing every attachment cost 11-15 minutes
+# The update's own backup is the database and the pairing keys (BACKUP_DB_ONLY=1). An update
+# changes the schema and never the attachments, and re-compressing every attachment cost 11-15 minutes
 # of each update (measured 2026-12-21); the nightly backup still archives them. "db-only"
 # is no stamp, so restore leaves the live volume as it is, which for undoing an update is
 # the point.
@@ -332,6 +359,20 @@ elif docker volume inspect jbrain_blobs >/dev/null 2>&1; then
   fi
 fi
 
+# In every backup, an update's too: a few KB, and an update may be what replaces them. A failure
+# never costs the dump, but the run then fails as a failed attachment sync does.
+KEYS_FAILED=""
+if docker volume inspect jbrain_owner_keys >/dev/null 2>&1; then
+  if KEYS_OUT="$(docker run --rm -v jbrain_owner_keys:/keys:ro -v jbrain_owner_site:/site:ro \
+    -v "$PWD/backups:/out" alpine sh -c "$OWNER_KEYS_SAVE" -- /keys /site /out "$STAMP")"; then
+    [ "$KEYS_OUT" != saved ] || mv "$KEYS_TMP" "backups/owner-keys-$STAMP.tar"
+    echo "phone-pairing keys: $KEYS_OUT"
+  else
+    echo "warning: backing up the phone-pairing keys failed" >&2
+    [ "${BACKUP_DB_ONLY:-}" = 1 ] || KEYS_FAILED=1
+  fi
+fi
+
 # Sidecar first, then the dump: a dump never exists without its pairing.
 printf '%s\n' "$PAIRED" > "backups/jbrain-$STAMP.blobs"
 mv "$DUMP_TMP" "backups/jbrain-$STAMP.dump"
@@ -340,3 +381,4 @@ prune_backups backups "$(date +%s)" "$KEEP_DAYS"
 
 echo "backup complete: $STAMP (blobs: $PAIRED)"
 [ -z "$SYNC_FAILED" ] || { echo "error: attachments were not backed up" >&2; exit 1; }
+[ -z "$KEYS_FAILED" ] || { echo "error: phone-pairing keys were not backed up" >&2; exit 1; }

@@ -1759,17 +1759,19 @@ def test_sidecars_pinned_to_their_versions() -> None:
             1,
             "8b029116af2b8655c5804c61cc5c9f6090725cf149c07536389c7fe42e851c47",
         ),
+        # v2 (W3a): saved views — `view` goes to one by name, `save_view` names where it points.
         "camera_move.tool": (
             "camera_move",
-            1,
-            "44768d40190d11fb1912ff93151d4ca45392d2f331d43c648e5eb8b8937a3daf",
+            2,
+            "5646b75a980443d090a65fb030684eef20a137bcfba111e9800936910a534702",
         ),
         # v3 points at save_file for a picture or file kept for the work; v4 at image_search,
-        # and off a host that answers 429.
+        # and off a host that answers 429. v5: an Instagram link or a page with a preview
+        # picture works, and a site that refuses sends jerv to another site.
         "fetch_image.tool": (
             "fetch_image",
-            4,
-            "c4d3f6b7452b8659b4f37042c4ae52fd540f7f3dc469f20b56f811cdb8f23fd0",
+            5,
+            "cf4c24b955c5a47479842a804348e7609cfcf6ca9c1f11ad2c812b8772ef92cc",
         ),
         # Keep a web picture or file in the chat's Artifacts, or list a page's pictures.
         # v3: `show` keeps a save on the shelf with no chat card.

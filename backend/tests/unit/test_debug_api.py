@@ -7,11 +7,13 @@ import asyncio
 import io
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 import httpx
 import pytest
+from cryptography import x509
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -25,6 +27,8 @@ from jbrain.llm.errors import LlmError
 from jbrain.llm.local_catalog import GUFO_FLASH_NEXT_ID
 from jbrain.llm.types import LlmResult, LlmTurn, LlmUsage, ToolCall, ToolResultMessage
 from jbrain.main import create_app
+from jbrain.owner_tunnel import keys as owner_keys
+from jbrain.storage import FsOwnerKeyFiles
 from jbrain.web.fetch import WebFetcher
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 
@@ -462,6 +466,23 @@ def test_version_defaults_to_unknown_on_an_unstamped_build(
 def test_version_requires_a_valid_bearer(debug_client: tuple[TestClient, str]) -> None:
     client, _ = debug_client
     assert client.get("/api/debug/version").status_code == 401
+
+
+def test_owner_ca_is_the_public_certificate_and_its_pin(tmp_path: Path) -> None:
+    files = FsOwnerKeyFiles(tmp_path / "keys", tmp_path / "site")
+    dirs = {"owner_keys_dir": str(tmp_path / "keys"), "owner_site_dir": str(tmp_path / "site")}
+    app, repo = create_app(_settings(**dirs)), FakeAuthRepo()
+    with TestClient(app) as client:
+        app.state.auth_repo = repo
+        key, _ = asyncio.run(auth_service.mint_capability(repo, "claude", ttl_hours=24))
+        assert client.get("/api/debug/owner-ca").status_code == 401
+        assert client.get("/api/debug/owner-ca", headers=_auth(key)).status_code == 503
+        owner_keys.ensure(files)
+        body = client.get("/api/debug/owner-ca", headers=_auth(key)).json()
+    cert = owner_keys.owner_ca_cert(files)
+    assert x509.load_pem_x509_certificate(body["pem"].encode()) == cert
+    assert body["pin"] == owner_keys.spki_pin(cert)
+    assert set(body) == {"pem", "pin"} and "PRIVATE" not in body["pem"]
 
 
 def test_version_history_requires_a_valid_bearer(debug_client: tuple[TestClient, str]) -> None:

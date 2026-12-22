@@ -311,7 +311,7 @@ restarted every minute.
 
 Deployments build from source: `jbrain update` (SSH) and the **Ops screen's
 one-tap "Update"** both run backup → git pull → image rebuild →
-Alembic migrations → restart. The update's backup is the database alone (sidecar `db-only`): an
+Alembic migrations → restart. The update's backup is the database and the phone-pairing keys (sidecar `db-only`): an
 update never touches the attachments, which the nightly backup archives, so a restore of it
 leaves the live attachments as they are. It backs them up itself when the newest attachment
 backup is over 36 hours old, and retention never lets a `db-only` dump stand in for its day's

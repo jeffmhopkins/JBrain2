@@ -122,3 +122,12 @@ def test_a_frame_that_is_not_a_picture_is_refused() -> None:
     with pytest.raises(F.FrameError):
         F.take(b"nope")
     assert F.mime_of(F.render("t")) == "image/png"
+
+
+def test_the_pairing_code_fills_the_height_in_whole_pixels() -> None:
+    img = Image.open(io.BytesIO(F.pairing("x" * 240))).convert("L")
+    assert img.size == (1920, 1080)
+    # A blurred module edge would leave grays inside the code.
+    code = img.crop((200, 200, 800, 800))
+    assert {v for _, v in code.getcolors(256) or []} == {0, 255}
+    assert img.getpixel((95, 540)) == 255

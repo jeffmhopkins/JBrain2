@@ -1,9 +1,9 @@
 # Owner tunnel — the Android app reaches the box end to end, Cloudflare carries only ciphertext (proposed)
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** S0✅ A◻️ E◻️ F◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** S0✅ A✅ E◻️ F◻️
 
 **2026-12-22: waves B, C and D moved to `ANDROID_APP_PLAN.md`.** The app is a new one rather than a
-flavor of the old, pairing codes may be shown on a TV, and `:8443` is to be published on the LAN for
+flavor of the old, pairing codes may be shown on a TV, and `:8443` is published on the LAN for
 a direct connection at home. Where §2, §3.2, §3.5, §3.6, §4 or §5 say otherwise, that plan wins.
 
 **Scheduled 2026-10-17 (owner: "Go").** Revised after a four-lens review (§9). S0 passed on the
@@ -88,7 +88,8 @@ and remote are one code path, and owner access keeps working when the internet i
   CSRs). The owner-site key and both CA *certificates* live in an api-writable volume the proxy
   mounts read-only. The internet-facing Caddy never sees a CA private key. Precedent:
   `internal_secrets` (api writes through the storage abstraction, consumers mount read-only).
-- **Backups and restore:** both CAs are in the box backup. A box restored without them has new
+- **Backups and restore:** both CAs are in the box backup (`owner-keys-<stamp>.tar`), and not in the
+  downloadable export, which any owner session can fetch. A box restored without them has new
   CAs: every phone re-enrolls at the screen and the app build carrying the old owner CA is
   replaced (§3.6).
 - **Curves: P-384 and SHA-384 throughout** (owner decision, 2026-12-06, after the NSA's
@@ -112,8 +113,8 @@ new owner keys restarts the proxy so Caddy reads them. The site speaks TLS 1.3 w
 x25519mlkem768` alone, so a client without hybrid post-quantum key exchange is refused, not
 downgraded (WebView has offered it since Chromium 131; Python on OpenSSL 3.5 does too).
 
-- **mTLS is the gate, not the network.** `:8443` is not published to the host, but cloudflared,
-  the api and the proxy share the `edge` network, and a stolen tunnel token's remote config
+- **mTLS is the gate, not the network.** `:8443` is published on the LAN (2026-12-22);
+  cloudflared, the api and the proxy share the `edge` network, and a stolen tunnel token's remote config
   could point at `https://proxy:8443`. Without a client cert from the enrollment CA nothing gets
   past the handshake.
 - **Ingress marker set on every site, never stripped.** `header_up` only lives inside
@@ -131,9 +132,9 @@ downgraded (WebView has offered it since Chromium 131; Python on OpenSSL 3.5 doe
   `api/client_ip.py` applies to `X-Real-IP`).
 - **Real client address:** every tunneled request reaches Caddy from the api's gateway, so
   `X-Real-IP` would be the api for all of them and every per-client limit one bucket. The
-  gateway writes a PROXY-protocol v2 header with the outer `client_ip()`, and the `:8443`
-  server accepts it from the api only (`listener_wrappers { proxy_protocol { allow <api> } tls
-  }`).
+  gateway writes a PROXY-protocol v2 header with the outer `client_ip()`, to a listener of its
+  own that is not published. Never to `:8443`, which is on the LAN, where any device could
+  forge one (`ANDROID_APP_PLAN.md`, item 3).
 - CI renders the full Caddyfile from each entrypoint script and runs `caddy validate`, and a
   test against real Caddy (a testcontainer beside Postgres) proves a client-sent
   `X-JBrain-Ingress`/`X-JBrain-Device` never reaches the api on any site.
@@ -149,7 +150,7 @@ ending TLS in the api would mean in-process TLS, re-dispatch and static serving 
   unknown caller is closed before any byte is pumped, so the internet cannot use the box as a
   relay. This is not a confidentiality boundary: after a genuine device authenticates,
   Cloudflare could inject bytes into the stream, which only reach `:8443`'s TLS handshake.
-- **Byte pump** to `proxy:8443`, one WebSocket per proxied connection (HTTP/2 keeps them few),
+- **Byte pump** to the gateway's own listener on the proxy, one WebSocket per proxied connection (HTTP/2 keeps them few),
   awaiting drain in both directions, keepalive pings well under Cloudflare's ~100 s WebSocket
   idle cutoff, bounded per device.
 - **Revocation kicks live tunnels at once** through an in-process registry like
@@ -181,11 +182,11 @@ ending TLS in the api would mean in-process TLS, re-dispatch and static serving 
 
 ### 3.5 Enrollment by QR code on the box's own screen
 
-There is no laptop or browser path (owner decision): the box's own monitor, already driven by
-the wall kiosk (`deploy/wall/`), is the only place a QR is ever shown.
+As first built, the box's own monitor, driven by the wall kiosk (`deploy/wall/`), was the only
+place a QR was shown. Since 2026-12-22 it is also shown on a TV or in the PWA (below).
 
-1. The owner taps **Add a phone** (Settings → Devices in the PWA or app). That only *arms*
-   enrollment for ~2 minutes and reveals nothing, so it can be pressed from anywhere. Nothing
+1. The owner taps **Show the code** (Settings → Devices in the PWA or app), which *arms*
+   enrollment for five minutes. Nothing
    at the box arms it (owner decision, 2026-10-18): the box's loopback screen is also reachable
    from the host-network containers (cast, minecraft), so arming stays behind the owner's
    session, and the box's keys only close the window or reject a phone.
@@ -202,15 +203,24 @@ the wall kiosk (`deploy/wall/`), is the only place a QR is ever shown.
    hash. The request carries `HMAC(code, "app→box" ‖ CSR)`. The box consumes the code (a
    synchronous check-and-mark in the api's one process, so two requests cannot both spend
    it), signs the CSR, and answers with the cert and `HMAC(code, "box→app" ‖ app's MAC ‖
-   device id ‖ issued cert ‖ CA certs)`; the app pins nothing until that verifies. Direction
-   labels stop a reflected MAC. A failure after the code is spent closes the window, so the
+   device id ‖ issued cert ‖ CA certs)`, and with `sig`, the owner CA key's signature over
+   `enrollment.box_statement`: the QR's text, the app's MAC, and everything the box's MAC covers.
+   **The MAC proves nothing about the box**, since anyone who read or drew the QR can make it. The
+   app rebuilds the statement from the QR it scanned and the MAC it sent, checks `sig` with the
+   owner CA baked into the build (never the one in the reply), and shows, pins or keeps nothing
+   until that verifies. Direction labels stop a reflected MAC. A failure after the code is spent closes the window, so the
    screen asks for a new one. The route is rate limited per client address.
 4. The monitor and the app both show the new device's fingerprint as a short word string; the
    owner checks they match. A mismatch revokes the device on the spot. The app derives its
-   words from its own key, never from the reply. The words stay up for a full window after the
+   words from its own key and its device id, which `sig` covers, never from words in the reply. The words stay up for a full window after the
    phone enrolls, and an owner session cannot re-arm over them, so a stolen one cannot wipe
    them before they are compared, and the box refuses to close them either (only R, which
    rejects the phone, or the window lapsing clears them).
+
+**The window is opened from Settings → Devices** (`POST /api/owner-devices/enroll/show`, owner,
+2026-12-22): five minutes, the QR on a chosen TV (`owner_tunnel/pairing_tv.py`) or in the PWA, and
+on the monitor as before. The words are six, and a phone not confirmed within 15 minutes never
+gets in. Why the code need not be secret: `ANDROID_APP_PLAN.md` item 2.
 
 **A new phone works only once the owner confirms it** (A5a): the device row starts pending
 (`confirmed_at` null), the device guard refuses it with "waiting for the owner to confirm this
@@ -231,7 +241,7 @@ The `wall-enroll` token lives alone in the `enroll_secrets` volume, which only t
 wall mount: the `internal_secrets` tokens are also readable by the cast sidecar and mosquitto,
 and the screen hands out the code.
 
-Physical presence at the box is the proof. The enrollment secret is never derived from stored
+The proof is the owner's confirm, not the code. The enrollment secret is never derived from stored
 data (an early draft keyed it on `hash_key(owner_key)`, which debug `/sql` can read), and the
 owner key is never typed into the app.
 
@@ -345,9 +355,9 @@ cookie).
   fails on a cert-error origin, so it is dropped. Not covered by the APK, and moved into B: the
   Cloudflare WebSocket pump, HTTP/2 over CONNECT, reconnect on network change, `jbrain.local`
   validation by the LAN-root hash, and whether Caddy sees real LAN addresses.
-- **A — box: keys, owner site, devices, enrollment. ◻️** §3.1 one-shot key generation and the
+- **A — box: keys, owner site, devices, enrollment. ✅** §3.1 one-shot key generation and the
   two volumes; §3.2 snippet argument on every site, the `:8443` site rendered only when its
-  files exist, PROXY protocol, `caddy validate` in CI and the real-Caddy header test;
+  files exist, `caddy validate` in CI and the real-Caddy header test;
   `owner_devices` + RLS isolation test; the §3.5 arm route, the wall's loopback QR view, the
   enroll route and the home-subnet setting; device- and user-bound sessions in the repo lookup;
   Settings → Devices; the public-base-URL setting and the link builders that use it. Security
@@ -380,8 +390,8 @@ cookie).
   URL ✅** (`jbrain/public_base.py`: the owner's setting at `/api/owner-devices/public-url`,
   changed from home only and checked to be an https origin, with `JBRAIN_PUBLIC_BASE_URL` the
   fallback; the Gmail redirect, debug-token payload, external-LLM URL, JShare links and the
-  QR use it, and the PWA's share builders use `publicOrigin()`). Still owed from
-  §3.1: the two key volumes in the box backup and restore.
+  QR use it, and the PWA's share builders use `publicOrigin()`). The box backup and restore
+  carry both CAs (§3.1), which closes the wave.
 - **B — box: the tunnel gateway (moved to `ANDROID_APP_PLAN.md`).** §3.3 with nonce auth, drain and keepalive, the kick
   registry, limits, debug-API counters, a throughput check. Tests with a fake device key
   against real Caddy.

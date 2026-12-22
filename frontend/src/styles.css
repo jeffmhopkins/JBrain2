@@ -2962,17 +2962,31 @@ a.devices-primary {
   text-align: center;
   padding: 8px 0;
 }
-.devices-ring {
-  width: 88px;
-  height: 88px;
-  border-radius: 50%;
+/* White in both themes: a camera needs the contrast, and the code is drawn black. */
+.devices-qr {
+  width: min(100%, 280px);
+  background: #fff;
+  border-radius: var(--r-input);
   margin: 0 auto 10px;
+  display: block;
+}
+.devices-places {
+  border: 0;
+  margin: 10px 0 12px;
+  padding: 0;
   display: grid;
-  place-items: center;
-  font-family: var(--font-mono);
-  font-size: var(--fs-screen);
-  color: var(--steel-text);
-  border: 3px solid var(--steel-tint);
+  gap: 6px;
+}
+.devices-places > legend {
+  padding: 0 0 6px;
+}
+.devices-places > button {
+  min-height: 44px;
+  text-align: left;
+}
+.devices-places > button[aria-pressed="true"] {
+  background: var(--steel-tint);
+  border-color: var(--steel);
 }
 .devices-armed-title {
   font-weight: 600;

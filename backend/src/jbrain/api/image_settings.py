@@ -81,12 +81,14 @@ class ImageModelInfo(BaseModel):
 
 
 class ImageMemory(BaseModel):
-    """Real VRAM/unified-memory gauge straight from ComfyUI's /system_stats — the
-    true headroom for loading an image model beside a local LLM. None when the
-    service is unreachable or didn't report it."""
+    """Real VRAM/unified-memory gauge straight from ComfyUI's /system_stats. None when the
+    service is unreachable or didn't report it. `total_gb - free_gb` is DEVICE-WIDE (it
+    includes the LLM engine's models), so only `process_gb` may be drawn as the image
+    service's own share."""
 
     total_gb: float
     free_gb: float
+    process_gb: float | None = None
 
 
 class ImageSettingsOut(BaseModel):
@@ -137,7 +139,11 @@ async def _snapshot(
     status = await gateway.status() if (gateway and _enabled(settings)) else None
     off = await _models_off(request)
     memory = (
-        ImageMemory(total_gb=status.vram_total_gb, free_gb=status.vram_free_gb)
+        ImageMemory(
+            total_gb=status.vram_total_gb,
+            free_gb=status.vram_free_gb,
+            process_gb=status.process_gb,
+        )
         if status and status.vram_total_gb is not None and status.vram_free_gb is not None
         else None
     )
