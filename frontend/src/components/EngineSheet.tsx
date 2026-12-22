@@ -63,7 +63,8 @@ export function loadGb(m: FlashModel, pool: number, kv: string | null): number |
   return pool === m.pool_cells && kv === (m.kv_type ?? null) ? m.load_gb : null;
 }
 
-/** `loadGb` plus the memory kept for chat checkpoints: system RAM, never GTT. */
+/** `loadGb` plus the system memory the engine's prompt cache takes at `ram`, or at its fixed size
+ * where the model has no choice of one. */
 export function memoryGb(
   m: FlashModel,
   pool: number,
@@ -71,7 +72,12 @@ export function memoryGb(
   ram: number | null,
 ): number | null {
   const gb = loadGb(m, pool, kv);
-  return gb === null ? null : gb + (ram ?? 0);
+  if (gb === null) return null;
+  const cache =
+    ram === null
+      ? (m.cache_host_gb ?? 0)
+      : (m.cache_ram_choices?.find((c) => c.gb === ram)?.host_gb ?? ram);
+  return gb + cache;
 }
 
 export function gbText(gb: number | null): string {

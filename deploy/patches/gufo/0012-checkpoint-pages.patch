@@ -16,14 +16,14 @@ alone, the deepest of them now stays, so a cancelled reply re-reads only the row
 past it.
 ---
  .../qwen4exp_engine/continuation_layout.cpp   | 18 ++++++-
- src/runtime/cache/retention.cpp               | 16 +++++++
+ src/runtime/cache/retention.cpp               | 18 ++++++-
  src/runtime/cache/retention.hpp               |  4 ++
  src/runtime/hip/component_cache_resources.cpp |  3 ++
- src/serving/text/component_text_cache.cpp     | 23 ++++++++-
- .../qwen4exp/continuation_layout_test.cpp     | 26 ++++++++++
+ src/serving/text/component_text_cache.cpp     | 26 ++++++++-
+ .../qwen4exp/continuation_layout_test.cpp     | 26 +++++++++
  tests/runtime/cache/retention_test.cpp        | 18 +++++++
- .../text/component_text_cache_test.cpp        | 47 +++++++++++++++++++
- 8 files changed, 153 insertions(+), 2 deletions(-)
+ .../text/component_text_cache_test.cpp        | 54 +++++++++++++++++++
+ 8 files changed, 164 insertions(+), 3 deletions(-)
 
 diff --git a/src/families/qwen/qwen4exp_engine/continuation_layout.cpp b/src/families/qwen/qwen4exp_engine/continuation_layout.cpp
 index 4a3c0ed6..a548560c 100644
@@ -55,7 +55,7 @@ index 4a3c0ed6..a548560c 100644
    if (budget <= header)
      return {};
 diff --git a/src/runtime/cache/retention.cpp b/src/runtime/cache/retention.cpp
-index 72842638..fe8fbbdf 100644
+index 72842638..a1116aad 100644
 --- a/src/runtime/cache/retention.cpp
 +++ b/src/runtime/cache/retention.cpp
 @@ -554,7 +554,23 @@ std::size_t RetentionPolicy::Victim(const RetentionRequest& r,
@@ -82,6 +82,15 @@ index 72842638..fe8fbbdf 100644
      // Byte admission for an edit boundary must not starve behind last copies
      // of older families. A short resumed tail may also replace other
      // conversations' covered history to retain its complete retry state;
+@@ -695,7 +711,7 @@ std::size_t RetentionPolicy::Victim(const RetentionRequest& r,
+     if (superseded != limit_)
+       return superseded;
+   }
+-  if (target == limit_ && replaces_source)
++  if (target == limit_ && replaces_source && source != deepest)
+     return source;
+   // preserve_source protects byte admission while capture is incomplete. At
+   // full-record publication, advance a redundant source before another
 diff --git a/src/runtime/cache/retention.hpp b/src/runtime/cache/retention.hpp
 index 4c7591d6..2101ac21 100644
 --- a/src/runtime/cache/retention.hpp
@@ -113,7 +122,7 @@ index 1458fd92..3ba63208 100644
        limited->charged = true;
      const bool lends = lendable != nullptr;
 diff --git a/src/serving/text/component_text_cache.cpp b/src/serving/text/component_text_cache.cpp
-index 6319c5e0..ce5f3b34 100644
+index 6319c5e0..cf3007a1 100644
 --- a/src/serving/text/component_text_cache.cpp
 +++ b/src/serving/text/component_text_cache.cpp
 @@ -3643,7 +3643,7 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
@@ -125,7 +134,7 @@ index 6319c5e0..ce5f3b34 100644
    // Logs why the capture was refused and returns the exception to throw.
    // `requested` is what `site` asked for: the payload for RAM, the metadata
    // or staged bytes for the disk-only path.
-@@ -3688,7 +3688,28 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
+@@ -3688,7 +3688,31 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
        throw;
      }
    }
@@ -142,8 +151,11 @@ index 6319c5e0..ce5f3b34 100644
 +    const auto& resources = *cache.resources;
 +    if (!resources.backing_capacity_bytes || !resources.committed_backing_bytes)
 +      return false;
-+    const auto capacity = resources.backing_capacity_bytes();
++    // Uncommitted backing is no room while a host or heap reserve refuses it.
++    const bool grows = !resources.backing_limit || !resources.backing_limit();
 +    const auto committed = resources.committed_backing_bytes();
++    const auto capacity =
++        grows ? resources.backing_capacity_bytes() : committed;
 +    const auto room = capacity - std::min(capacity, committed) +
 +                      cache.ledger.Snapshot().bytes[static_cast<std::size_t>(
 +                          cache::ResourceCategory::kBackingFree)];
@@ -231,19 +243,20 @@ index 1d481617..829a42cc 100644
    DiskCaptureKeepsPrefixesWithoutDiskCopy();
  }
 diff --git a/tests/serving/text/component_text_cache_test.cpp b/tests/serving/text/component_text_cache_test.cpp
-index 8ce41c0f..3f6b17c7 100644
+index 8ce41c0f..e55949c7 100644
 --- a/tests/serving/text/component_text_cache_test.cpp
 +++ b/tests/serving/text/component_text_cache_test.cpp
-@@ -2044,6 +2044,52 @@ void DeclinedDiskCaptureTakesOnlyCoveredCheckpoints() {
+@@ -2044,6 +2044,58 @@ void DeclinedDiskCaptureTakesOnlyCoveredCheckpoints() {
      next->Invalidate();
    }
  }
-+void OversizedCaptureKeepsTheConversationsCheckpoint() {
++void OversizedCaptureKeepsTheConversationsCheckpoint(bool limited) {
 +  // A conversation that outgrew the RAM budget keeps the checkpoint it has
 +  // when a deeper one is refused, so a cancelled reply re-reads only the rows
-+  // past it.
++  // past it. The budget is spent, or (`limited`) the host refuses the rest.
 +  struct FullRunner final : Runner {
 +    std::size_t limit{std::numeric_limits<std::size_t>::max()};
++    bool limited{};
 +    std::unique_ptr<ComponentCacheResources> CreateComponentCacheResources(
 +        cache::ResourceLedger& ledger, std::size_t ram) const override {
 +      auto resources = Runner::CreateComponentCacheResources(ledger, ram);
@@ -253,13 +266,18 @@ index 8ce41c0f..3f6b17c7 100644
 +          throw cache::ResourceExhausted();
 +        return allocate(request);
 +      };
-+      // Committed to its capacity, with nothing free.
-+      resources->backing_capacity_bytes = [] { return std::size_t{1} << 20; };
++      resources->backing_capacity_bytes = [this] {
++        return std::size_t{1} << (limited ? 30 : 20);
++      };
++      resources->backing_limit = [this]() -> const char* {
++        return limited ? "host_reserve" : nullptr;
++      };
 +      resources->committed_backing_bytes = [] { return std::size_t{1} << 20; };
 +      return resources;
 +    }
 +  };
 +  auto runner = std::make_shared<FullRunner>();
++  runner->limited = limited;
 +  ComponentTextCache cache(runner, 2, 1 << 22, std::nullopt);
 +  const auto prompt = [&](const std::vector<TextRunnerToken>& tokens) {
 +    auto lease = cache.Acquire(tokens, {}, {}, true, 0, true, false);
@@ -287,11 +305,12 @@ index 8ce41c0f..3f6b17c7 100644
  void DeclinedRequestsLeaveRamCheckpointsAlone() {
    // A request with `keep_ram` false retains nothing in RAM, so however many
    // run, a conversation's checkpoint outlives them and serves the message
-@@ -8853,6 +8899,7 @@ int main() {
+@@ -8853,6 +8905,8 @@ int main() {
    ColdAssignmentKeepsLiveFrontiers();
    ColdAssignmentTakesSacrificialSessionsFirst();
    DeclinedRequestsLeaveRamCheckpointsAlone();
-+  OversizedCaptureKeepsTheConversationsCheckpoint();
++  OversizedCaptureKeepsTheConversationsCheckpoint(false);
++  OversizedCaptureKeepsTheConversationsCheckpoint(true);
    DeclinedDiskCaptureTakesOnlyCoveredCheckpoints();
    ColdSideRequestsKeepPreservedDeepFrontier();
    ReuseAndBranches();

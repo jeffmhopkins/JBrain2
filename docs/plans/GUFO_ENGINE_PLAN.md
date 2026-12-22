@@ -646,7 +646,8 @@ for the chats the owner replied in, latest first: patch 0011's `cache_ram: false
 other call out. That night a Stop in a 567k-token chat still read 503k again: patch 0004's q8
 rows left 29% of the cache's 64 KiB pages empty, so 10 GiB refused the chat past 422k and
 evicted what it had of it. Patch 0012 sizes the pages to the rows, which makes the lengths the
-Engine page offers true, and keeps a chat's deepest checkpoint when a deeper one cannot fit. The
+Engine page offers true, and keeps a chat's deepest checkpoint when a deeper one is well past
+fitting. The
 page counts the size in the box's memory: it is host RAM (11 GB resident with GTT unchanged),
 not GTT. The keeper
 primes every persona's prefix to the disk tier once per api start, once the owner has been

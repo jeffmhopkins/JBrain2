@@ -45,7 +45,7 @@ set up the way the owner asked on 2026-12-21 (`llm/gufo_cache.py`):
   twin): off, 5, 10 (the default) or 16 GiB, which hold a chat of about 350k, 700k or 1.15M tokens
   at the q8 K/V types and little over half that at f16 (a token's K/V row plus ~60 MB, with Gufo
   giving checkpoints ~89% of the budget: `local_catalog.checkpoint_tokens`). It is booked on top of the load, and a change reloads the
-  model. A larger chat gets no checkpoint.
+  model. A larger chat gets none past that length.
   **Who gets one:** the chat the owner replied in last, always; other chats they replied in while
   they fit beside it, latest reply first; nothing else (`gufo_cache.keeps_checkpoint`, sized by the
   router's estimate as a call starts, since a stopped call never reports its prompt). A chat that
