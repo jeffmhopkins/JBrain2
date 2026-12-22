@@ -18,7 +18,7 @@ import contextlib
 import json
 import time
 import uuid
-from collections.abc import AsyncGenerator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
 from typing import Annotated, Any, Generic, Literal, TypeVar, cast
@@ -956,6 +956,7 @@ def _call_stamp(
     context_window: int,
     can_see_images: bool,
     user_message: str,
+    on_request: Collection[str] | None,
 ) -> dict[str, Any]:
     """What this turn was asked to do, for the vitals detail surface (migration 0166).
 
@@ -974,6 +975,10 @@ def _call_stamp(
         # None is the registry WILDCARD ("every in-scope knowledge tool"), not an empty
         # allowlist — flattening the two would tell the owner a jerv turn holds no tools.
         "tools": sorted(profile.tools) if profile.tools is not None else None,
+        # The on-request tools it was offered, for the re-read after an engine restart
+        # (`agent/chat_reread.py`). None on a turn the owner did not write: the next one of his
+        # may be offered others.
+        "on_request": sorted(on_request) if on_request is not None else None,
         "user_message": user_message[:_STAMP_MESSAGE_MAX],
         "user_message_truncated": len(user_message) > _STAMP_MESSAGE_MAX,
     }
@@ -1340,6 +1345,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # over (below); a marker a failed setup leaks ages out via continuation.TURN_STARTING_TTL_S.
     turn_started = time.monotonic()
     request.app.state.turn_starting[str(session.id)] = turn_started
+    # Here rather than at the engine: the setup below gives a background re-read time to let go.
+    gufo_cache.owner_waiting()
 
     # What this turn may do about the owner's past chats. An approval is claimed only here, past
     # the guards, so a refused turn spends none; the pass itself is worked out from what the owner
@@ -1663,25 +1670,6 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         "agent.turn", spec_override=model_override
     )
     loop.see_tool_videos(model_sees_video, stills=model_watches_video and not model_sees_video)
-    # Record WHAT this turn was asked to do, now that the route is resolved — the run
-    # row was opened before any of it was known. This is the provenance the vitals
-    # detail surface reads to answer "which model is answering, set up how". Wrapped
-    # because it is display-only: a failed stamp must never cost the owner their turn.
-    try:
-        await runlog.stamp(
-            owner_ctx,
-            run_id,
-            _call_stamp(
-                profile=profile,
-                spec=await router.effective_spec("agent.turn", spec_override=model_override),
-                effort=effort,
-                context_window=context_window,
-                can_see_images=can_see_images,
-                user_message=body.message,
-            ),
-        )
-    except Exception:  # noqa: BLE001
-        log.warning("agent.call_stamp_failed", run_id=run_id)
     # A short clip jerv's own model can watch rides the conversation like an image
     # (NATIVE_VIDEO_PLAN §5); every clip in view at once shares one token budget, this turn's
     # first. Anything over it stays a reference analyze_video reads in its own call.
@@ -1744,6 +1732,26 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # confirm takes any later turn it is offered in for the owner's yes, and this is not one.
     loop.allow_chat_search(past_chats, by_note=past_chats_on)
     loop.allow_chat_message(chat_message)
+    # Record WHAT this turn was asked to do, now that the route and the tools it is offered are
+    # resolved — the run row was opened before any of it was known. This is the provenance the
+    # vitals detail surface reads to answer "which model is answering, set up how". Wrapped
+    # because nothing in the turn depends on it: a failed stamp must never cost the owner it.
+    try:
+        await runlog.stamp(
+            owner_ctx,
+            run_id,
+            _call_stamp(
+                profile=profile,
+                spec=await router.effective_spec("agent.turn", spec_override=model_override),
+                effort=effort,
+                context_window=context_window,
+                can_see_images=can_see_images,
+                user_message=body.message,
+                on_request=loop.revealed if owner_spoke(request, body, session) else None,
+            ),
+        )
+    except Exception:  # noqa: BLE001
+        log.warning("agent.call_stamp_failed", run_id=run_id)
     content = await build_attachment_content(
         get_turn_attachments(request),
         get_blob_store(request),

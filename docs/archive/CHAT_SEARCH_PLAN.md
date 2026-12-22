@@ -112,7 +112,7 @@ offered before. JStream's confirm counts any later run as the owner's yes and re
 server-made turns never being offered it, so an Allow must not become that yes. The cost is a
 re-read of the chat on that one reply. The turn after **Don't allow** is offered none of them.
 
-`continuation._names_on_request_tool` learns the phrases, and its callers count a live grant the
+`continuation.names_on_request_tool` learns the phrases, and its callers count a live grant the
 same way, so a plan step in such a chat keeps its brief. A message sent *while jerv is replying*
 that asks reaches jerv at once, as any does (it may also say "stop that"). If the running turn is
 itself `owner_spoke`, reading that note gives it an `asked` pass and `search_chats` for its next
