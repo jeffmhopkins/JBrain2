@@ -58,7 +58,7 @@ import {
 import { INLINE_KINDS, InlineProposal } from "./InlineProposal";
 import { LateNoteLine, MidTurnNotes } from "./MidTurnNotes";
 import { MUSIC_TOOL_NAMES, MusicComposeStatus } from "./MusicComposeStatus";
-import { OpenChatContext, foldPastChats, useOpenChat } from "./PastChats";
+import { dropUnshownChats, useOpenChat } from "./PastChats";
 import { ProposalTree } from "./ProposalTree";
 import { QuestionBlock } from "./QuestionBlock";
 import { ReminderStrip, clock } from "./ReminderStrip";
@@ -93,6 +93,7 @@ import {
   stripModelCitations,
 } from "./markdown";
 import { REREAD_MARK, REREAD_TURN, noteDomain, unframeNote } from "./noteFrame";
+import { OpenChatContext, withoutChatLinks } from "./openChat";
 import { ShareModeContext } from "./shareMode";
 import {
   type AgentStatus,
@@ -1635,7 +1636,7 @@ function Bubble({
   // `subagent_synthesis` view takes over on settle (and on reopen). Suppress the view
   // only while the live fan is actually showing, so the two never stack — then let the
   // view through once the fan stands down.
-  const viewsToRender = foldPastChats(message.views)
+  const viewsToRender = dropUnshownChats(message.views)
     .filter((v) => !(liveFanActive && v.view === "subagent_synthesis"))
     // A step view renders in its own step, never here — see STEP_VIEWS.
     .filter((v) => !STEP_VIEWS.has(v.view))
@@ -2754,7 +2755,7 @@ function CopyButton({ text, compact }: { text: string; compact?: boolean }): Rea
       className={`fb-act-copy${compact ? " compact" : ""}${copied ? " done" : ""}`}
       aria-label={copied ? "Copied" : "Copy response"}
       onClick={() => {
-        void navigator.clipboard?.writeText(text);
+        void navigator.clipboard?.writeText(withoutChatLinks(text));
         setCopied(true);
         clearTimeout(timer.current ?? undefined);
         timer.current = setTimeout(() => setCopied(false), 1500);

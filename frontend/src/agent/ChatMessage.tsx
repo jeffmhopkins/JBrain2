@@ -5,7 +5,7 @@
 
 import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api/client";
-import { OpenChatContext } from "./PastChats";
+import { OpenChatContext } from "./openChat";
 import type { ChatRelay, ChatRelayAnswer, ChatRelayState, RelayCameIn } from "./types";
 import type { ViewProps } from "./views/registry";
 

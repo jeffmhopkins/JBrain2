@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, api } from "../api/client";
 import { RelayBubble } from "./ChatMessage";
 import { TurnDivider } from "./FullBrainSurface";
-import { OpenChatContext } from "./PastChats";
+import { OpenChatContext } from "./openChat";
 import { SHARE_WITHHELD_VIEWS } from "./shareMode";
 import type { ChatRelay, ViewPayload } from "./types";
 import { ToolView } from "./views/registry";

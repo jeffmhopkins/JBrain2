@@ -566,14 +566,17 @@ export function allStepLabels(): string[] {
     stepLabel("lookup_medication"),
     "Updated the plan",
     ASKED_FIRST,
+    SHOWED_CHATS,
   ];
 }
 
 // `chatsearchtools` answers a call that only raised the pop-up with this: nothing was looked at.
 const ASKED_FIRST = "Asked to look in past chats";
+const SHOWED_CHATS = "Showed past chats";
 
 export function stepLabel(name: string, result?: string): string {
   if (name === "search_chats" && result === "asked you") return ASKED_FIRST;
+  if (name === "search_chats" && result?.startsWith("showed ")) return SHOWED_CHATS;
   if (name === "message_chat" && result === "asked you") return "Drafted a message to another chat";
   if (STEP_LABELS[name]) return STEP_LABELS[name];
   if (isCoderTool(name)) return coderLabel(name);
