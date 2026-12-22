@@ -8,25 +8,11 @@ import pytest
 from jbrain.agent import context_view, slot_usage
 from jbrain.agent.contracts import SubagentUsageEvent, UsageEvent
 from jbrain.agent.session import AgentSessionInfo
-from jbrain.llm import engine as engines
-from jbrain.llm import kv_conversation, local_catalog
+from jbrain.llm import local_catalog
 from jbrain.llm.slot_roles import QWEN4_POOL
 
-pytestmark = pytest.mark.usefixtures("legacy_engines")
-
 NOW = datetime(2026, 12, 5, tzinfo=UTC)
-SERVED = "qwen4-35b-a3b-q8e"
-
-
-class FakeStore:
-    """The disk store's per-slot rows, as `KvPrefixStore.slot_rows` gives them."""
-
-    def __init__(self, rows: list[dict[str, object]], idle_timeout_s: float = 12 * 3600) -> None:
-        self.rows = rows
-        self.idle_timeout_s = idle_timeout_s
-
-    def slot_rows(self, served: str) -> list[dict[str, object]]:
-        return self.rows
+SERVED = "qwen4-35b-a3b-q8e-gufo"
 
 
 def _slots(held: dict[int, int], busy: int | None = None) -> Any:
@@ -44,250 +30,25 @@ def _clear_holders(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(slot_usage, "_holders", {})
 
 
-async def test_pool_view_marks_the_slots_holding_this_chat() -> None:
-    # A conversation slot is this chat's when its key is. A warm slot is never this chat's,
-    # even when this chat's turn was the role's last (jerv's warm slot holds the bare prefix
-    # for the NEXT chat). An emptied slot holds nobody's chat.
-    slot_usage.note_holder("scheduled", "sess-1")
-    slot_usage.note_holder("interactive", "sess-1")
-    disk = {"kind": "saved", "at": 1000.0, "tokens": 411_000}
-    rows = [
-        {"slot": 0, "state": "warm", "role": "interactive", "key": None, "last_used": 5.0},
-        {
-            "slot": 1,
-            "state": "conversation",
-            "role": "interactive",
-            "key": "sess-1",
-            "last_used": 30.0,
-        },
-        {
-            "slot": 2,
-            "state": "conversation",
-            "role": "research",
-            "key": "sess-2",
-            "last_used": 20.0,
-        },
-        {
-            "slot": 3,
-            "state": "warm",
-            "role": "scheduled",
-            "key": None,
-            "last_used": 10.0,
-            "disk": disk,
-        },
-        {"slot": 4, "state": "conversation", "role": "jcode", "key": "sess-1", "last_used": 1.0},
-    ]
-    held = {0: 44_000, 1: 188_000, 2: 479_000, 3: 421_000}
-    out = await context_view.pool_view(
-        "sess-1",
-        SERVED,
-        QWEN4_POOL,
-        _slots(held, busy=2),
-        FakeStore(rows),  # type: ignore[arg-type]
-    )
+async def test_pool_view_reads_each_slots_fill_off_the_engine() -> None:
+    out = await context_view.pool_view(SERVED, QWEN4_POOL, _slots({0: 44_000, 2: 479_000}, busy=2))
     by_slot = {r.slot: r for r in out.slots}
     assert out.n_ctx == QWEN4_POOL.n_ctx
     assert len(out.slots) == QWEN4_POOL.n_slots
-    assert {i for i, r in by_slot.items() if r.mine} == {1}
-    assert by_slot[1].holds == "recent_conversation" and by_slot[1].owner == "this chat"
-    assert by_slot[2].holds == "older_conversation" and by_slot[2].owner == "another chat"
-    assert by_slot[2].busy and by_slot[2].used == 479_000 and by_slot[2].role == "research"
-    assert by_slot[0].holds == "warm_prefix" and not by_slot[0].mine, "jerv's warm slot"
-    assert by_slot[0].owner is None and not by_slot[3].mine
-    assert by_slot[3].disk is not None and by_slot[3].disk.kind == "saved"
-    assert not by_slot[4].mine, "an emptied slot holds nobody's chat"
-    assert by_slot[5].state == "free" and by_slot[5].role == "free" and by_slot[5].holds is None
-    assert by_slot[5].cap == QWEN4_POOL.max_cap
+    assert by_slot[2].busy and by_slot[2].used == 479_000
+    assert by_slot[0].used == 44_000 and not by_slot[0].busy
+    assert by_slot[1].used == 0 and by_slot[1].cap == QWEN4_POOL.max_cap
+    # Gufo's sessions float: the sheet must not read the slots as a chat's own.
+    assert not out.pins_slots
 
 
 async def test_pool_view_survives_an_unreadable_slots_read() -> None:
     async def down(served: str) -> list[dict[str, Any]]:
         raise RuntimeError("engine down")
 
-    out = await context_view.pool_view("sess-1", SERVED, QWEN4_POOL, down, None)
+    out = await context_view.pool_view(SERVED, QWEN4_POOL, down)
     assert len(out.slots) == QWEN4_POOL.n_slots
     assert all(r.used is None and not r.busy for r in out.slots)
-
-
-async def test_pool_view_carries_the_idle_timeout_the_clock_and_each_chats_title() -> None:
-    # The sheet counts an idle conversation's time left from these: the timeout as applied
-    # now, and the server's clock, which `last_used` is on.
-    rows = [
-        {"slot": 0, "state": "warm", "role": "interactive", "key": None, "last_used": 5.0},
-        {"slot": 1, "state": "conversation", "role": "interactive", "key": "sess-1"},
-        {"slot": 2, "state": "conversation", "role": "interactive", "key": "sess-2"},
-        {"slot": 3, "state": "conversation", "role": "research", "key": "not-a-chat"},
-    ]
-    asked: list[list[str]] = []
-
-    async def titles_of(keys: list[str]) -> dict[str, str]:
-        asked.append(sorted(keys))
-        known = {"sess-1": "Slot plans", "sess-2": "Garden layout"}
-        return {k: known[k] for k in keys if k in known}
-
-    before = time.time()
-    out = await context_view.pool_view(
-        "sess-1",
-        SERVED,
-        QWEN4_POOL,
-        _slots({1: 10, 2: 10, 3: 10}),
-        FakeStore(rows, idle_timeout_s=6 * 3600),  # type: ignore[arg-type]
-        titles_of,
-    )
-    assert out.idle_timeout_s == 6 * 3600
-    assert before <= out.now <= time.time()
-    by_slot = {r.slot: r for r in out.slots}
-    assert by_slot[1].title == "Slot plans" and by_slot[2].title == "Garden layout"
-    assert by_slot[3].title is None, "an unreadable key falls back to the role's label"
-    assert by_slot[0].title is None, "a warm slot is nobody's chat"
-    assert asked == [["not-a-chat", "sess-1", "sess-2"]], "every key in one read"
-
-
-async def test_pool_view_titles_fall_back_when_the_read_fails() -> None:
-    rows = [{"slot": 1, "state": "conversation", "role": "interactive", "key": "sess-1"}]
-
-    async def down(keys: list[str]) -> dict[str, str]:
-        raise RuntimeError("db down")
-
-    out = await context_view.pool_view(
-        "sess-1",
-        SERVED,
-        QWEN4_POOL,
-        _slots({1: 10}),
-        FakeStore(rows),  # type: ignore[arg-type]
-        down,
-    )
-    assert out.slots[1].title is None and out.slots[1].owner == "this chat"
-
-
-async def test_pool_view_counts_a_claimed_or_tended_conversation_as_busy() -> None:
-    # The server never releases a conversation slot a call claims or a tender is working on,
-    # though llama-server may not be decoding in it: the queue must not offer it as idle.
-    rows = [
-        {"slot": 0, "state": "conversation", "role": "interactive", "key": "a", "claimed": True},
-        {"slot": 1, "state": "conversation", "role": "interactive", "key": "b", "tending": True},
-        {"slot": 2, "state": "conversation", "role": "interactive", "key": "c"},
-        {"slot": 3, "state": "warm", "role": "interactive", "key": None, "claimed": True},
-    ]
-    out = await context_view.pool_view(
-        "sess-1",
-        SERVED,
-        QWEN4_POOL,
-        _slots({0: 10, 1: 10, 2: 10, 3: 10}),
-        FakeStore(rows),  # type: ignore[arg-type]
-    )
-    by_slot = {r.slot: r for r in out.slots}
-    assert by_slot[0].busy and by_slot[1].busy
-    assert not by_slot[2].busy, "an unclaimed, untended conversation is idle"
-    assert not by_slot[3].busy, "a warm slot's claim is not the queue's business"
-
-
-async def test_pool_view_without_a_store_has_no_timeout() -> None:
-    out = await context_view.pool_view("sess-1", SERVED, QWEN4_POOL, _slots({}), None)
-    assert out.idle_timeout_s is None and all(r.title is None for r in out.slots)
-    assert out.pins_slots
-
-
-async def test_pool_view_says_when_the_engine_places_no_slot_for_a_chat() -> None:
-    # Gufo's sessions float: the sheet must not read its empty slot map as "0 of this chat".
-    gufo = local_catalog.engine_models(engines.GUFO)[0]
-    assert gufo.kv_pool is not None
-    out = await context_view.pool_view(
-        "sess-1", gufo.served_model, gufo.kv_pool, _slots({0: 4096}), None
-    )
-    assert not out.pins_slots
-
-
-def _info(sid: str, title: str, turns: int) -> AgentSessionInfo:
-    return AgentSessionInfo(
-        sid, title, "active", ("general",), (), NOW, NOW, agent="jerv", turn_count=turns
-    )
-
-
-def test_disk_view_names_files_by_their_chat_and_role() -> None:
-    listing = {
-        "total_bytes": 9_000,
-        "budget_bytes": 40_000,
-        "files": [
-            {
-                "kind": "conversation",
-                "key": kv_conversation.key_hash("sess-1"),
-                "bytes": 5_000,
-                "tokens": 152_000,
-                "saved_at": 2000.0,
-                "mtime": 2000.0,
-            },
-            {
-                "kind": "conversation",
-                "key": kv_conversation.key_hash("gone"),
-                "bytes": 1_000,
-                "tokens": 9_000,
-                "saved_at": 3000.0,
-                "mtime": 3000.0,
-            },
-            {
-                "kind": "conversation",
-                "key": kv_conversation.key_hash("sess-2"),
-                "bytes": 2_000,
-                "tokens": 40_000,
-                "saved_at": 1000.0,
-                "mtime": 1000.0,
-            },
-            {
-                "kind": "prefix",
-                "model": "qwen4-35b-a3b-q8e",
-                "engine": "flash-next",
-                "role": "scheduled",
-                "bytes": 1_000,
-                "tokens": 31_000,
-                "mtime": 500.0,
-                "checkpoints": True,
-                "slot": 2,
-                "tools": 12,
-                "system_head": "You run the owner's plans.",
-                "system_chars": 18_000,
-            },
-            {
-                "kind": "prefix",
-                "model": "gpt-oss-120b",
-                "engine": "standard",
-                "retired": True,
-                "role": None,
-                "bytes": 1_000,
-                "tokens": None,
-                "mtime": 600.0,
-            },
-        ],
-        "by_engine": {"standard": 1_000, "flash-next": 8_000},
-        "conversations_enabled": False,
-    }
-    out = context_view.disk_view(
-        "sess-1",
-        listing,
-        [_info("sess-1", "Saturday", 14), _info("sess-2", "", 3)],
-        QWEN4_POOL,
-        "flash-next",
-    )
-    assert [c.title for c in out.conversations] == [
-        "Other conversation",
-        "Saturday",
-        "Untitled chat",
-    ]
-    mine = out.conversations[1]
-    assert mine.mine and mine.turns == 14 and mine.agent == "jerv" and mine.tokens == 152_000
-    assert [p.label for p in out.prefixes] == ["Prompt prefix", "Scheduled tasks prefix"]
-    assert out.total_bytes == 9_000 and out.budget_bytes == 40_000
-    # The budget holds per engine: this chat's engine leads, each against its own allowance.
-    assert [(e.engine, e.bytes, e.current) for e in out.engines] == [
-        ("Pooled", 8_000, True),
-        ("Standard", 1_000, False),
-    ]
-    assert out.conversations_enabled is False
-    retired, scheduled = out.prefixes
-    assert retired.retired and retired.model == "gpt-oss-120b" and retired.engine == "Standard"
-    assert scheduled.slot == 2 and scheduled.tools == 12 and scheduled.checkpoints
-    assert scheduled.system_head == "You run the owner's plans."
-    assert scheduled.model == local_catalog.get("qwen4-35b-a3b-q8e").label  # type: ignore[union-attr]
 
 
 def test_a_tally_with_a_session_notes_it_as_each_slots_holder() -> None:
@@ -446,14 +207,6 @@ async def test_add_floating_fills_what_it_can_read() -> None:
     # Qwen4 on Gufo keeps one long chat's checkpoint in RAM, and its disk tier on.
     assert fresh.engine_cache.ram_bytes == int(entry.cache_ram_gb * 1024**3) > 0
     assert fresh.engine_cache.disk_tier is True
-
-
-def test_disk_view_says_when_this_chats_engine_saves_nothing_to_the_ssd() -> None:
-    listing: dict[str, Any] = {"files": [], "budget_bytes": 1, "by_engine": {"flash-next": 5}}
-    on_gufo = context_view.disk_view("s", listing, [], None, engines.GUFO)
-    assert on_gufo.engine_disk_tier is False
-    assert context_view.disk_view("s", listing, [], None, engines.FLASH_NEXT).engine_disk_tier
-    assert context_view.disk_view("s", listing, [], None).engine_disk_tier
 
 
 async def test_add_floating_goes_without_a_part_that_is_slow(

@@ -45,13 +45,9 @@ async def test_one_failing_chat_does_not_stop_the_rest_and_a_kept_one_is_not_cou
         [("a", "archive"), ("b", "delete"), ("c", "delete"), ("d", "delete")], broken="b"
     )
     repo.kept.add("d")
-    forgot: list[str] = []
 
-    async def forget(sid: str) -> None:
-        forgot.append(sid)
-
-    assert await sweep_chat_retention(repo, CTX, forget) == (1, 1)  # type: ignore[arg-type]
-    assert (repo.archived, repo.deleted, forgot) == (["a"], ["c"], ["c"])
+    assert await sweep_chat_retention(repo, CTX) == (1, 1)  # type: ignore[arg-type]
+    assert (repo.archived, repo.deleted) == (["a"], ["c"])
 
 
 async def test_the_loop_outlives_a_failed_pass(monkeypatch: pytest.MonkeyPatch) -> None:

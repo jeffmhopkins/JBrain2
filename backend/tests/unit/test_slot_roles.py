@@ -56,21 +56,6 @@ def test_eviction_ranks_free_small_first_and_jerv_last() -> None:
     assert [r.role for r in ranked[-2:]] == [SlotRole.GROWBOT, SlotRole.INTERACTIVE]
 
 
-def test_an_exact_pin_names_the_role_and_only_pins_when_asked() -> None:
-    assert slot_roles.exact_pin(SlotRole.INTERACTIVE, None) == {"slot_role": SlotRole.INTERACTIVE}
-    assert slot_roles.exact_pin(SlotRole.INTERACTIVE, 7) == {
-        "slot_role": SlotRole.INTERACTIVE,
-        "exact_slot": 7,
-    }
-
-
-def test_the_conversation_pin_carries_the_routing_key_beside_the_disk_key() -> None:
-    assert slot_roles.conversation_pin(None) == {}
-    assert slot_roles.conversation_pin("c", "s") == {"conversation_key": "c", "chat_key": "s"}
-    # A firewalled chat has no disk key but is still routed by its chat.
-    assert slot_roles.conversation_pin(None, "s") == {"chat_key": "s"}
-
-
 def test_browse_has_its_own_role_with_the_ingest_cap() -> None:
     browse = FLASH_NEXT_POOL.reservation(SlotRole.BROWSE)
     assert browse.cap_tokens == FLASH_NEXT_POOL.cap(SlotRole.INGEST) == 131_072
@@ -188,13 +173,6 @@ def test_growbot_is_a_stable_role_with_twice_the_pet_cap() -> None:
     assert growbot.cap_tokens == 2 * FLASH_NEXT_POOL.cap(SlotRole.PET)
     assert slot_roles.GROWBOT_ROLE is SlotRole.GROWBOT
     assert SlotRole.GROWBOT not in slot_roles.TASK_ROLES.values()
-
-
-def test_layout_matches_only_the_pools_own_slot_count() -> None:
-    assert slot_roles.layout_matches(FLASH_NEXT_POOL, [{}] * 11)
-    # A server on another layout (the twenty that would not load) is no match.
-    assert not slot_roles.layout_matches(FLASH_NEXT_POOL, [{}] * 20)
-    assert not slot_roles.layout_matches(FLASH_NEXT_POOL, [])
 
 
 def test_tool_call_chars_reads_a_dict_and_its_json_string_alike() -> None:

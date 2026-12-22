@@ -91,7 +91,7 @@ class KvPool:
     # Larger `-np` counts an operator may serve without a release, to measure what loads on the
     # box (owner, 2026-12-07: "try multiple kvs and slots"). Only ABOVE `n_slots`: the router
     # places in `0..n_slots-1` whatever is served, so a larger live count leaves the extra slots
-    # idle and never wraps a pinned id, while a smaller one would (`layout_matches`). A measured
+    # idle and never wraps a pinned id, while a smaller one would. A measured
     # count is adopted by raising `n_slots` in code, which puts every slot to work.
     slot_choices: tuple[int, ...] = ()
 
@@ -366,48 +366,6 @@ def slot_pin(role: SlotRole | None) -> SlotPin:
     """The `slot_role` keyword for a router call, or none when no role is named — so a caller
     that names none (and a test fake without the keyword) sees the call exactly as before."""
     return {"slot_role": role} if role is not None else {}
-
-
-class ExactPin(TypedDict, total=False):
-    slot_role: SlotRole
-    exact_slot: int
-
-
-def exact_pin(role: SlotRole, slot: int | None) -> ExactPin:
-    """The keywords that pin a router call to one chosen slot instead of placing it — the
-    keeper priming a slot it claimed itself. Without a slot only the role is named, so a router
-    fake without the keyword sees the old call."""
-    pin: ExactPin = {"slot_role": role}
-    if slot is not None:
-        pin["exact_slot"] = slot
-    return pin
-
-
-class ConversationPin(TypedDict, total=False):
-    conversation_key: str
-    chat_key: str
-
-
-def conversation_pin(key: str | None, chat_key: str | None = None) -> ConversationPin:
-    """The conversation keywords for a router turn. `conversation_key` names the chat whose
-    state the disk store may save and restore (FLASH_NEXT F4c) — only a chat that cannot hold
-    firewalled data has one. `chat_key` names EVERY chat, for placement alone: the slot map
-    keeps the slot holding its live cache for it. It never leaves RAM. Each is absent when
-    there is none, for the same reason as `slot_pin`."""
-    pin: ConversationPin = {}
-    if key:
-        pin["conversation_key"] = key
-    if chat_key:
-        pin["chat_key"] = chat_key
-    return pin
-
-
-def layout_matches(pool: KvPool, slots: Sequence[object]) -> bool:
-    """Whether a live `/slots` read is this pool's layout. A server still on a pre-pool config
-    (fewer slots, until the next re-stamp) WRAPS an `id_slot` past its count onto some other
-    slot with no error, so nothing is pinned unless this holds. A trial count above the pool's
-    (`KvPool.slot_choices`) matches too: every id placed is below it, so none can wrap."""
-    return len(slots) == pool.n_slots or len(slots) in pool.slot_choices
 
 
 class SlotCapError(LlmContextOverflowError):

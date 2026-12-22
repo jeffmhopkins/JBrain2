@@ -1,41 +1,29 @@
-"""Slot pinning and caps for raw OpenAI-shape requests that bypass the router.
+"""Caps and Gufo's shape for raw OpenAI-shape requests that bypass the router.
 
 The proxies that forward a client's own chat-completions body to the gateway (the jcode
-sandbox proxy, the external remote-coder proxy) cannot go through `LlmRouter`, so on a pooled
-model they hold the body to its role's cap and have the slot map place it here instead
-(FLASH_NEXT_ENGINE_PLAN §4a, WARM_SLOT_POOL_PLAN).
-The client never chooses: any slot, parallel-choice or generation-length field it sent is
-dropped first, or one request could land in jerv's slot or grow past its cap.
+sandbox proxy, the external remote-coder proxy, GrowBot's) cannot go through `LlmRouter`, so
+they hold the body to its role's cap here instead. The client never chooses: any slot,
+parallel-choice or generation-length field it sent is dropped first, or one request could grow
+past its cap.
 """
 
 from __future__ import annotations
 
 import base64
 import binascii
-import contextlib
 import json
 import math
-from collections.abc import AsyncIterator
-from typing import TYPE_CHECKING, Any, Final
-
-import structlog
+from typing import Any, Final
 
 from jbrain.llm import gufo_cache, local_catalog, slot_roles
-from jbrain.llm.kv_pool_guard import DEFAULT_WAIT_S, KvPoolBusyError
 from jbrain.llm.slot_roles import SlotCapError, SlotRole
 
-if TYPE_CHECKING:
-    from jbrain.llm.kv_pool_guard import KvPoolGuard
-    from jbrain.llm.slot_map import SlotPlacer
-
-log = structlog.get_logger()
-
-# llama-server fields that choose a slot, bypass `max_tokens`, or ask for parallel choices
+# Fields a client may send that choose a slot, bypass `max_tokens`, or ask for parallel choices
 # (each choice multiplies what one request holds in the slot past the cap it is fitted to).
 _CLIENT_OVERRIDES: Final = ("id_slot", "slot_id", "n_predict", "n", "n_cmpl")
 
-# The budget filled in when a client names none. Charged in full against the pool by the
-# guard, so the slot's whole remaining cap would reserve far more than a coding turn writes.
+# The budget filled in when a client names none, well under the slot's whole remaining cap,
+# which is far more than a coding turn writes.
 DEFAULT_OUTPUT_TOKENS: Final = 32_768
 
 
@@ -46,8 +34,7 @@ _GUFO_SPECULATION_PREFIXES: Final = ("speculative", "draft", "n_draft")
 def strip_client_overrides(payload: dict[str, Any]) -> None:
     for key in _CLIENT_OVERRIDES:
         payload.pop(key, None)
-    if not local_catalog.pins_slots(str(payload.get("model", ""))):
-        _shape_for_gufo(payload)
+    _shape_for_gufo(payload)
 
 
 def _shape_for_gufo(payload: dict[str, Any]) -> None:
@@ -251,8 +238,8 @@ def fit_openai_request(
     served: str, payload: dict[str, Any], role: SlotRole, *, image_floor: int | None = None
 ) -> int:
     """Strip the client's slot overrides, then hold a pooled model's request to `role`'s cap,
-    rewriting its output budget in `payload`. Returns the prompt estimate for `pinned_request`
-    (0 for a model without a pool). Raises `SlotCapError` when the prompt cannot fit."""
+    rewriting its output budget in `payload`. Returns the prompt estimate (0 for a model without
+    a pool). Raises `SlotCapError` when the prompt cannot fit."""
     strip_client_overrides(payload)
     pool = local_catalog.pool_of(served)
     if pool is None:
@@ -285,66 +272,9 @@ def context_length_exceeded(exc: SlotCapError) -> dict[str, Any]:
     }
 
 
-def pool_busy(exc: KvPoolBusyError) -> dict[str, Any]:
-    """OpenAI's error body for a call the shared KV pool cannot hold yet: a server-side,
-    retryable condition, not the client's fault."""
-    return {"error": {"message": str(exc), "type": "server_error", "code": "kv_pool_busy"}}
-
-
 def error_bytes(body: dict[str, Any], *, stream: bool) -> bytes:
     """An error for a relay whose 200 headers are already sent: on a stream, the one SSE
     `data:` frame OpenAI clients read as an error, then `[DONE]`; otherwise the bare JSON body.
     Either way the client sees why, instead of a cut stream or an empty 200."""
     data = json.dumps(body)
     return f"data: {data}\n\ndata: [DONE]\n\n".encode() if stream else data.encode()
-
-
-@contextlib.asynccontextmanager
-async def pinned_request(
-    guard: KvPoolGuard | None,
-    model: str,
-    payload: dict[str, Any],
-    prompt_tokens: int,
-    role: SlotRole,
-    *,
-    placer: SlotPlacer | None = None,
-    key: str | None = None,
-) -> AsyncIterator[int | None]:
-    """Place a fitted request in a slot (the slot map, through `placer`: the api's disk store)
-    and pin it there for as long as the caller streams it, yielding the slot; unpinned it lands
-    wherever llama-server picks and may evict a warm prefix. A no-op off a pool, and unpinned
-    with no placer or one that fails. Every slot busy past the wait raises `KvPoolBusyError`."""
-    pool = local_catalog.slot_pool_of(model)
-    if pool is None:
-        yield None
-        return
-    slot: int | None = None
-    if placer is not None:
-        try:
-            slot = await placer.place(model, role, key, wait_s=DEFAULT_WAIT_S)
-        except KvPoolBusyError:
-            raise
-        except Exception:  # noqa: BLE001 — placement is a cache choice, never a failed call
-            log.warning("llm.slot_place_failed", model=model, exc_info=True)
-    try:
-        if guard is None:
-            if slot is not None:
-                payload["id_slot"] = slot
-            yield slot
-            return
-        async with guard.placed(
-            model,
-            pool,
-            role,
-            slot=slot,
-            prompt_tokens=prompt_tokens,
-            max_tokens=int(payload.get("max_tokens") or 0),
-        ) as placement:
-            _set_budget(payload, placement.max_tokens)
-            if placement.slot is not None:
-                payload["id_slot"] = placement.slot
-            yield placement.slot
-    finally:
-        if placer is not None and slot is not None:
-            with contextlib.suppress(Exception):
-                await placer.release(model, slot)

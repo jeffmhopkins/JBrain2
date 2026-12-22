@@ -28,10 +28,6 @@ from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, chat_search_context, scoped_session
-from jbrain.settings_store import (
-    LLM_KV_CONVERSATION_EXCLUDED_KEY,
-    LLM_KV_CONVERSATION_EXCLUDED_MAX,
-)
 from tests.conftest import docker_available
 from tests.integration.test_rls import OWNER, database_url  # noqa: F401
 
@@ -434,7 +430,8 @@ async def test_the_backfill_opens_the_chats_he_started_and_no_other(
     await _chat(maker, owner, "brain", "x", force={"agent": "curator"})
     await _chat(maker, owner, "subject", "x", force={"subject_ids": [uuid.UUID(SUBJECT)]})
     await _chat(maker, owner, "helper", "x", force={"parent_session_id": uuid.UUID(app)})
-    key = LLM_KV_CONVERSATION_EXCLUDED_KEY
+    # The list 0337 read; the store that wrote it is gone, so the migration's own spelling.
+    key = "llm_kv_conversation_excluded_sessions"
 
     async def backfilled(excluded: object) -> set[str]:
         async with scoped_session(maker, owner) as s:
@@ -457,7 +454,7 @@ async def test_the_backfill_opens_the_chats_he_started_and_no_other(
     # A list that can't be trusted reads as every chat on it, as `settings_store` has it.
     assert await backfilled({"a": 1}) == set()
     assert await backfilled([once_wide, 7]) == set()
-    assert await backfilled(["x"] * LLM_KV_CONVERSATION_EXCLUDED_MAX) == set()
+    assert await backfilled(["x"] * 20_000) == set()
 
 
 # ---- search and read -----------------------------------------------------------------------

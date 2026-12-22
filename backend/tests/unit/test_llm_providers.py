@@ -12,6 +12,7 @@ from jbrain.llm import (
     LlmBadResponseError,
     LlmImage,
     LlmTool,
+    LlmUsage,
     OpenAiCompatClient,
     ToolCall,
     ToolResult,
@@ -516,3 +517,12 @@ async def test_an_error_that_only_quotes_the_old_wording_is_not_a_refusal(
         await client.complete(model=gufo, system="s", user_text="u", videos=[clip])
     assert not isinstance(raised.value, LlmVideoRefusedError)
     assert local_catalog.supports_video(gufo)
+
+
+def test_the_servers_cached_prompt_tokens_reach_the_turns_usage() -> None:
+    from jbrain.llm.openai_compat import _cached_tokens
+
+    assert _cached_tokens({"prompt_tokens": 9, "prompt_tokens_details": {"cached_tokens": 7}}) == 7
+    assert _cached_tokens({"prompt_tokens": 9}) == 0
+    assert _cached_tokens({"prompt_tokens_details": {"cached_tokens": "x"}}) == 0
+    assert LlmUsage(1, 2).cached_tokens == 0

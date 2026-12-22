@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict
 
 from jbrain import box_events, queue
 from jbrain.agent.agents import AGENTS
-from jbrain.agent.priming import jerv_prime_inputs, jerv_prime_spec
+from jbrain.agent.priming import jerv_prime_spec
 from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.api.deps import OwnerDep, PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import ctx_for
@@ -40,10 +40,8 @@ from jbrain.llm import (
     slot_roles,
 )
 from jbrain.llm import engine as engines
-from jbrain.llm import kv_prefix as kv_prefix_mod
 from jbrain.llm import router as llm_router
 from jbrain.llm.errors import LlmError
-from jbrain.llm.kv_prefix import KvPrefixStore
 from jbrain.llm.launch_flags import _FLASH_ATTENTION_OFF
 
 # Re-exported (callers and tests read it here); it lives beside the validator now.
@@ -75,13 +73,8 @@ from jbrain.llm.router import (
     _split_spec,
     task_tier,
 )
-from jbrain.llm.types import LlmTool
 from jbrain.settings_store import (
     JCODE_PLANNER_SAME,
-    LLM_KV_PREFIX_BUDGET_GB_MAX,
-    LLM_KV_PREFIX_BUDGET_GB_MIN,
-    LLM_SLOT_IDLE_TIMEOUT_MIN_MAX,
-    LLM_SLOT_IDLE_TIMEOUT_MIN_MIN,
     LLM_TASK_OVERRIDES_KEY,
     SqlSettingsStore,
 )
@@ -326,28 +319,13 @@ class KvPoolSlotOut(BaseModel):
     overflow: str | None = None
     # The chat pair is retired (folded into the slot map); always false, kept for older clients.
     chat_pair: bool = False
-    # "warm_prefix" while the role holds a warm slot, as this api process knows it; else null.
+    # Gufo keeps no warm slot and places no call, so these three are always null, null and 0;
+    # kept for older clients.
     holds: str | None = None
     # The role keeps a warm bare copy of its one prefix in some slot.
     stable_prefix: bool = False
-    # The slot holding its warm prefix now, or null.
     warm_slot: int | None = None
-    # How many slots the role occupies now (its warm slot and its conversations).
     slots_held: int = 0
-
-
-class KvPoolLiveSlotOut(BaseModel):
-    """One of the pool's slots as the api's slot map knows it now."""
-
-    slot: int
-    # "free", "warm" or "conversation".
-    state: str
-    role: str | None = None
-    cap: int
-    # Wall-clock seconds of its last use, or null when unused since the api started.
-    last_used: float | None = None
-    # A call is placed there now.
-    claimed: bool = False
 
 
 class KvPoolOut(BaseModel):
@@ -356,19 +334,15 @@ class KvPoolOut(BaseModel):
 
     n_ctx: int
     slots: list[KvPoolSlotOut]
-    # llama-server's `-np`: slots float among the roles above.
+    # Gufo's sessions: they float among the roles above.
     n_slots: int = 0
-    live: list[KvPoolLiveSlotOut] = []
+    # No slot map places calls on Gufo, so this is always empty; kept for older clients.
+    live: list[dict[str, object]] = []
 
 
-def _kv_pool_out(
-    pool: slot_roles.KvPool | None, served_model: str | None = None
-) -> KvPoolOut | None:
+def _kv_pool_out(pool: slot_roles.KvPool | None) -> KvPoolOut | None:
     if pool is None:
         return None
-    rows = [] if served_model is None else kv_prefix_mod.process_slot_rows(served_model)
-    roles = [r.get("role") for r in rows]
-    warm = {r.get("role"): r.get("slot") for r in rows if r.get("state") == "warm"}
     return KvPoolOut(
         n_ctx=pool.n_ctx,
         n_slots=pool.n_slots,
@@ -378,37 +352,11 @@ def _kv_pool_out(
                 role=r.role.value,
                 label=r.label,
                 cap=r.cap_tokens,
-                holds="warm_prefix" if r.role.value in warm else None,
                 stable_prefix=r.stable_prefix,
-                warm_slot=_int_or_none(warm.get(r.role.value)),
-                slots_held=roles.count(r.role.value),
             )
             for i, r in enumerate(pool.reservations)
         ],
-        live=[
-            KvPoolLiveSlotOut(
-                slot=int(cast(int, r["slot"])),
-                state=str(r["state"]),
-                role=_str_or_none(r.get("role")),
-                cap=int(cast(int, r["cap"])),
-                last_used=_float_or_none(r.get("last_used")),
-                claimed=bool(r.get("claimed")),
-            )
-            for r in rows
-        ],
     )
-
-
-def _int_or_none(value: object) -> int | None:
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-
-def _str_or_none(value: object) -> str | None:
-    return value if isinstance(value, str) else None
-
-
-def _float_or_none(value: object) -> float | None:
-    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 class LocalModelInfo(BaseModel):
@@ -1099,7 +1047,7 @@ def _local_model_info(
         slots_drop_disk_cache=bool(m.recurrent and m.is_mtp_speculative),
         parallel_slots_max=slots_max(m),
         default_slots=m.default_slots,
-        kv_pool=_kv_pool_out(pool, m.served_model),
+        kv_pool=_kv_pool_out(pool),
         engine=m.engine,
         loadable_now=blocked is None,
         blocked_reason=blocked,
@@ -1686,7 +1634,6 @@ async def load_local_model(
         residency=residency,
         registry=registry,
         settings_store=store,
-        kv_prefix=getattr(request.app.state, "kv_prefix", None),
         ctx=ctx_for(principal),
     )
 
@@ -2686,72 +2633,35 @@ async def _admit_or_409(residency: ResidencyCoordinator | None, served_model: st
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-async def _warm_identity(
+async def _warm_effort(
     served_model: str,
     *,
     settings_store: SqlSettingsStore | None,
-    kv_prefix: "KvPrefixStore | None",
-    registry: ToolRegistry | None,
-) -> tuple[
-    str | None,
-    "Callable[[], Awaitable[object]] | None",
-    "Callable[[int], Awaitable[object]] | None",
-]:
-    """(warm_reasoning_effort, before_warm, after_warm) for a gateway load's warm-up.
-
-    The effort is part of the RENDERED prompt (the template writes it into the leading
-    tokens), so the warm must carry exactly what a routed agent.turn would — else it primes
-    a prefix no turn ever sends, at full prefill cost (observed live 2026-08-23). The
-    before_warm hook restores the saved KV slot ahead of the warm, turning that prefill
-    into a cache hit; on a single-slot server the order is what stops the warm from
-    clobbering the restored cache. The after_warm hook saves the just-warmed slot to disk
-    — the load-time twin of the keeper's save-after-prime, and the only save moment a
-    NON-agent model (e.g. a picker-loaded qwen, whose ~170 s warm this repays exactly
-    once per fingerprint) ever gets; when the file already exists it is an LRU touch, not
-    a rewrite. All hooks are best-effort and None-tolerant."""
+) -> str | None:
+    """The reasoning effort a gateway load's warm-up carries. It is part of the RENDERED
+    prompt (the template writes it into the leading tokens), so the warm must carry exactly
+    what a routed agent.turn would — else it primes a prefix no turn ever sends, at full
+    prefill cost (observed live 2026-08-23)."""
     stored: str | None = None
     engine_level: str | None = None
     if settings_store is not None:
         with contextlib.suppress(Exception):
             entry = (await settings_store.llm_task_overrides(queue.SYSTEM_CTX)).get(
-                kv_prefix_mod.AGENT_TURN_TASK
+                llm_router.AGENT_TURN_TASK
             ) or {}
             stored = entry.get("reasoning_effort")
-        # The level a routed turn would carry on this model's engine, so a Flash-Next warm
-        # renders the same leading tokens as the turn it warms for.
-        engine = local_catalog.engine_of(served_model)
-        if engine != engines.STANDARD:
-            with contextlib.suppress(Exception):
-                efforts = await settings_store.llm_engine_efforts(queue.SYSTEM_CTX)
-                engine_level, _scope = efforts.resolve(
-                    engine,
-                    kv_prefix_mod.AGENT_TURN_TASK,
-                    task_tier(kv_prefix_mod.AGENT_TURN_TASK),
-                )
-    effort = llm_router.warm_reasoning_effort(
-        kv_prefix_mod.AGENT_TURN_TASK, served_model, stored, engine_level
+        # The level a routed turn would carry on this model's engine, so the warm renders the
+        # same leading tokens as the turn it warms for.
+        with contextlib.suppress(Exception):
+            efforts = await settings_store.llm_engine_efforts(queue.SYSTEM_CTX)
+            engine_level, _scope = efforts.resolve(
+                local_catalog.engine_of(served_model),
+                llm_router.AGENT_TURN_TASK,
+                task_tier(llm_router.AGENT_TURN_TASK),
+            )
+    return llm_router.warm_reasoning_effort(
+        llm_router.AGENT_TURN_TASK, served_model, stored, engine_level
     )
-    before_warm: Callable[[], Awaitable[object]] | None = None
-    after_warm: Callable[[int], Awaitable[object]] | None = None
-    if kv_prefix is not None and registry is not None:
-        store = kv_prefix
-        reg = registry
-
-        async def _restore() -> object:
-            p_system, p_tools, _hidden = await jerv_prime_inputs(reg, served_model)
-            return await store.restore_if_lost(
-                served_model, p_system, p_tools, reasoning_effort=effort
-            )
-
-        async def _save(prompt_tokens: int) -> object:
-            p_system, p_tools, _hidden = await jerv_prime_inputs(reg, served_model)
-            return await store.save_after_prime(
-                served_model, p_system, p_tools, prompt_tokens, reasoning_effort=effort
-            )
-
-        before_warm = _restore
-        after_warm = _save
-    return effort, before_warm, after_warm
 
 
 async def gateway_load(
@@ -2762,7 +2672,6 @@ async def gateway_load(
     residency: ResidencyCoordinator | None,
     registry: ToolRegistry | None = None,
     settings_store: SqlSettingsStore | None = None,
-    kv_prefix: "KvPrefixStore | None" = None,
     ctx: SessionContext | None = None,
 ) -> LoadedModelsOut:
     """Warm one provisioned model into the gateway. Shared by the owner screen and
@@ -2794,12 +2703,7 @@ async def gateway_load(
         # here — a prefix primed with a different tool block than the turn will send is
         # worse than no prime, since the reuse misses from the tools block onward.
         warm_system, warm_tools = await jerv_prime_spec(registry, model.served_model)
-    effort, before_warm, after_warm = await _warm_identity(
-        model.served_model,
-        settings_store=settings_store,
-        kv_prefix=kv_prefix,
-        registry=registry,
-    )
+    effort = await _warm_effort(model.served_model, settings_store=settings_store)
     try:
         with box_events.because("you loaded it"):
             await gateway.load(
@@ -2807,8 +2711,6 @@ async def gateway_load(
                 warm_system=warm_system,
                 warm_tools=warm_tools,
                 warm_reasoning_effort=effort,
-                before_warm=before_warm,
-                after_warm=after_warm,
             )
     except gpu_guard.GpuBudgetError as exc:
         # 409, not an uncaught 500. A device refusal is the same class of answer as the
@@ -2959,168 +2861,6 @@ async def set_auto_restore_value(
     return {"auto_restore": enabled, "applies": "on the next turn"}
 
 
-async def kv_prefix_state(
-    settings: Settings,
-    gateway: LocalGatewayClient,
-    *,
-    kv_prefix: "KvPrefixStore | None",
-    registry: ToolRegistry | None = None,
-    settings_store: SqlSettingsStore | None = None,
-) -> dict[str, object]:
-    """The whole prompt-cache state, for the owner debug console — the answer to "is the KV
-    cache actually working?", which no surface on this box could previously give.
-
-    Three things it reports that nothing else does. The COUNTERS separate a healthy quiet
-    store from one that has not worked since boot: both emit no rows anywhere else, because
-    only the two success paths ever wrote a box event. The per-model STATE resolves the
-    fingerprint a turn would look for against the file actually on disk, so an identity drift
-    (a tool-set flap, an effort change, a reinstalled model renumbering `--port`) reads as
-    `cold_no_file` with the drifted component named rather than as an unexplained slow turn.
-    And `reuse` carries llama-server's own cumulative prompt-cache counters, which are the
-    authoritative signal — the per-slot `n_prompt_tokens_cache` in `/slots` is zeroed on
-    release and reads 0 whether reuse was total or nonexistent.
-
-    Every probe is best-effort: a model that will not answer reports its error and the rest of
-    the read still lands. Nothing here loads, evicts or mutates anything."""
-    if kv_prefix is None:
-        raise HTTPException(status_code=409, detail="the prompt-cache store is not wired")
-    probes: list[tuple[str, str, Sequence[LlmTool], str | None]] = []
-    efforts: dict[str, str | None] = {}
-    if registry is not None:
-        for model_id in sorted(settings.local_models):
-            model = local_catalog.get(model_id)
-            if model is None:
-                continue
-            served = model.served_model
-            # The identity is resolved through the SAME helper the keeper's and the load's
-            # saves use, so this read cannot disagree with them about which file a turn
-            # would want — two implementations of one identity is the bug class this
-            # instrument exists to catch, and it must not introduce a third.
-            effort, _before, _after = await _warm_identity(
-                served,
-                settings_store=settings_store,
-                kv_prefix=kv_prefix,
-                registry=registry,
-            )
-            efforts[served] = effort
-            with contextlib.suppress(Exception):
-                p_system, p_tools, _hidden = await jerv_prime_inputs(registry, served)
-                probes.append((served, p_system, p_tools, effort))
-    state = await kv_prefix.snapshot(probes)
-    # llama-server's own reuse counters, per resident model. Cumulative since the server
-    # started: a rate near 0 on a box that has been answering turns means the prefix is not
-    # being reused at all, whatever this store reports about its files.
-    reuse: dict[str, object] = {}
-    for served in sorted({p[0] for p in probes}):
-        try:
-            text = await gateway.metrics(served)
-        except Exception as exc:  # noqa: BLE001 — one unreadable model must not fail the read
-            reuse[served] = {"error": str(exc)}
-            continue
-        counters = parse_spec_counters(text)
-        reuse[served] = {
-            k: counters[k]
-            for k in ("prompt_tokens_cached_total", "prompt_tokens_total", "cache_hit_rate")
-            if k in counters
-        }
-    state["reuse"] = reuse
-    state["resolved_effort"] = efforts
-    return state
-
-
-async def kv_prefix_clear(
-    settings: Settings,
-    *,
-    kv_prefix: "KvPrefixStore | None",
-    model_id: str | None = None,
-) -> dict[str, object]:
-    """Delete the prompt cache's files — all of them, or one model's.
-
-    The no-terminal twin of `rm -rf .kvslots` (CLAUDE.md #10), and it exists for exactly the
-    reason `drop-page-cache` does: reclaiming this space was host shell, which the owner
-    running this box remotely does not have. Measured on the box at 94% of the budget with no
-    way to act on it.
-
-    Safe at any time. A deleted file costs at most one re-prefill — the behavior without this
-    store at all — and the next prime writes it back. It never touches a resident slot, so a
-    conversation in flight keeps its KV."""
-    if kv_prefix is None:
-        raise HTTPException(status_code=409, detail="the prompt-cache store is not wired")
-    served: str | None = None
-    if model_id is not None:
-        served = _require_provisioned(settings, model_id).served_model
-    return await kv_prefix.clear(served)
-
-
-async def set_kv_prefix_budget(
-    store: SqlSettingsStore,
-    ctx: SessionContext,
-    *,
-    gb: int,
-    kv_prefix: "KvPrefixStore | None" = None,
-) -> dict[str, object]:
-    """Set the prompt cache's disk allowance, in GiB — stored, and applied to the live store
-    when one is wired (the next save prunes to it). Bounded here rather than in the store
-    because this number bounds a delete loop: the floor is one file's worth (a ~1.1 GB slot
-    file plus its sidecar), below which the store would evict everything it just saved."""
-    if not LLM_KV_PREFIX_BUDGET_GB_MIN <= gb <= LLM_KV_PREFIX_BUDGET_GB_MAX:
-        raise HTTPException(
-            status_code=422,
-            detail=f"budget must be {LLM_KV_PREFIX_BUDGET_GB_MIN}..{LLM_KV_PREFIX_BUDGET_GB_MAX}"
-            " GiB",
-        )
-    await store.set_llm_kv_prefix_budget_gb(ctx, gb)
-    if kv_prefix is None:
-        return {"budget_gb": gb, "applies": "on the next api restart"}
-    kv_prefix.configure(max_store_bytes=gb * 1024**3)
-    return {"budget_gb": gb, "applies": "now (the next save prunes to it)"}
-
-
-async def set_kv_conversation_cache(
-    store: SqlSettingsStore,
-    ctx: SessionContext,
-    *,
-    enabled: bool,
-    kv_prefix: "KvPrefixStore | None" = None,
-) -> dict[str, object]:
-    """Turn conversation files on or off (FLASH_NEXT_ENGINE_PLAN F4c) — stored and applied
-    live. Off stops new saves and restores and deletes every conversation file."""
-    await store.set_llm_kv_conversation_cache(ctx, enabled)
-    removed = 0
-    if kv_prefix is not None:
-        kv_prefix.configure(conversations=enabled)
-        if not enabled:
-            removed = await kv_prefix.clear_conversations()
-    return {
-        "conversation_cache": enabled,
-        "files_removed": removed,
-        "applies": "now" if kv_prefix else "on restart",
-    }
-
-
-async def set_slot_idle_timeout(
-    store: SqlSettingsStore,
-    ctx: SessionContext,
-    *,
-    minutes: int,
-    kv_prefix: "KvPrefixStore | None" = None,
-) -> dict[str, object]:
-    """Set the pooled engine's conversation-slot idle timeout (WARM_SLOT_POOL_PLAN §2), in
-    minutes — stored, and applied to the live store when one is wired (its keeper's next
-    settled tick frees what is past it)."""
-    if not LLM_SLOT_IDLE_TIMEOUT_MIN_MIN <= minutes <= LLM_SLOT_IDLE_TIMEOUT_MIN_MAX:
-        raise HTTPException(
-            status_code=422,
-            detail=f"timeout must be {LLM_SLOT_IDLE_TIMEOUT_MIN_MIN}.."
-            f"{LLM_SLOT_IDLE_TIMEOUT_MIN_MAX} minutes",
-        )
-    await store.set_llm_slot_idle_timeout_min(ctx, minutes)
-    if kv_prefix is None:
-        return {"idle_timeout_min": minutes, "applies": "on the next api restart"}
-    kv_prefix.configure(idle_timeout_s=minutes * 60.0)
-    return {"idle_timeout_min": minutes, "applies": "now (the keeper's next tick)"}
-
-
 async def gateway_prime(
     model_id: str,
     settings: Settings,
@@ -3129,7 +2869,6 @@ async def gateway_prime(
     residency: ResidencyCoordinator | None,
     registry: ToolRegistry | None = None,
     settings_store: SqlSettingsStore | None = None,
-    kv_prefix: "KvPrefixStore | None" = None,
     ctx: SessionContext | None = None,
 ) -> dict[str, object]:
     """Prime one model with the real jerv prefix and TIME it — the measurement instrument for
@@ -3146,12 +2885,7 @@ async def gateway_prime(
     warm_tools: list[dict[str, object]] | None = None
     if registry is not None:
         warm_system, warm_tools = await jerv_prime_spec(registry, model.served_model)
-    effort, before_warm, after_warm = await _warm_identity(
-        model.served_model,
-        settings_store=settings_store,
-        kv_prefix=kv_prefix,
-        registry=registry,
-    )
+    effort = await _warm_effort(model.served_model, settings_store=settings_store)
     # Whether the model is ALREADY resident decides what the baseline means, and it has to be
     # asked before the load, which is the thing that changes it.
     try:
@@ -3166,8 +2900,6 @@ async def gateway_prime(
             warm_system=warm_system,
             warm_tools=warm_tools,
             warm_reasoning_effort=effort,
-            before_warm=before_warm,
-            after_warm=after_warm,
         )
     except gpu_guard.GpuBudgetError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc

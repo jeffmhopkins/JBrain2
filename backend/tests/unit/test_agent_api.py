@@ -49,7 +49,6 @@ from jbrain.llm import (
     gufo_cache,
     local_catalog,
 )
-from jbrain.llm.kv_pool_guard import KvPoolBusyError
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.main import create_app
 from jbrain.settings_store import CoderSettings
@@ -2034,34 +2033,6 @@ def test_chat_model_failure_emits_error_done_and_marks_run_failed(
     assert sse_events(resp.text)[-1] == {"type": "done", "stop_reason": "error"}
     assert runlog.finished[-1]["status"] == "error"
     assert runlog.finished[-1]["stop_reason"] == "error"
-
-
-class PoolBusyStreamClient:
-    """A client whose call cannot be placed: busy slots hold the shared KV pool."""
-
-    async def converse_stream(self, **_kw):  # type: ignore[no-untyped-def]
-        raise KvPoolBusyError("the interactive slot needs ~60000 cells")
-        yield  # unreachable; makes this an async generator
-
-
-def test_chat_on_a_busy_kv_pool_ends_with_its_own_stop_reason(
-    client: TestClient,
-    repo: FakeAuthRepo,
-    sessions_store: FakeAgentSessions,
-    runlog: FakeRunLog,
-) -> None:
-    """A pool held by background slots is not "something went wrong": the PWA says the
-    model's memory is busy, so the owner knows to just send it again."""
-    login(client, repo)
-    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
-    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
-        {"local": cast(LlmClient, PoolBusyStreamClient())}, {"agent.turn": ("local", "test-model")}
-    )
-    resp = client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"})
-    assert resp.status_code == 200
-    assert sse_events(resp.text)[-1] == {"type": "done", "stop_reason": "kv_pool_busy"}
-    assert runlog.finished[-1]["status"] == "error"
-    assert runlog.finished[-1]["stop_reason"] == "kv_pool_busy"
 
 
 def test_chat_turn_wall_clock_force_ends_a_runaway_turn(
@@ -5782,23 +5753,6 @@ async def test_replayed_media_stays_under_the_engines_request_size_in_steps(
     assert kept == ["abcd", "cde", "cdef", "efg"]
 
 
-async def test_presence_and_the_disk_conversation_cache_never_meet() -> None:
-    # Presence is injected only into a session holding `location`; such a session never gets
-    # a conversation file (and a re-scope away from it is excluded for good, api/sessions).
-    from jbrain.api.agent import _presence_block
-    from jbrain.llm import kv_conversation
-
-    without = AgentSessionInfo("s", "", "active", ("general",), (), NOW, NOW, agent="jerv")
-    assert await _presence_block(None, None, without) == ""  # type: ignore[arg-type]
-    assert not kv_conversation.cache_allowed(
-        reads_knowledge_base=False,
-        persona_tools=frozenset({"web_search"}),
-        domain_scopes=("general", "location"),
-        subject_ids=(),
-        tools_ran=(),
-    )
-
-
 def test_session_live_run_carries_the_owner_s_question(
     client: TestClient, repo: FakeAuthRepo
 ) -> None:
@@ -5819,10 +5773,10 @@ class _ContextSettings(FakeSettingsStore):
     """The three reads the Context sheet makes: the chat's route, the engine, the pool size."""
 
     async def llm_task_overrides(self, ctx):  # type: ignore[no-untyped-def]
-        return {"agent.turn": {"spec": "local:qwen4-35b-a3b"}}
+        return {"agent.turn": {"spec": "local:qwen4-35b-a3b-q8e-gufo"}}
 
     async def llm_local_engine_effective(self, ctx):  # type: ignore[no-untyped-def]
-        return "flash-next"
+        return "gufo"
 
     async def llm_local_context_windows(self, ctx):  # type: ignore[no-untyped-def]
         return {}
@@ -5832,52 +5786,15 @@ class _ContextGateway:
     async def slots(self, served):  # type: ignore[no-untyped-def]
         return [{"id": 0, "n_prompt_tokens": 188_000, "is_processing": False}]
 
-
-class _ContextStore:
-    idle_timeout_s = 12 * 3600.0
-
-    def slot_rows(self, served):  # type: ignore[no-untyped-def]
-        return [
-            {
-                "slot": 0,
-                "state": "conversation",
-                "role": "interactive",
-                "key": "sess-1",
-                "last_used": 1.0,
-                "disk": None,
-            }
-        ]
-
-    def last_disk_events(self, served):  # type: ignore[no-untyped-def]
-        return {}
-
-    async def disk_listing(self):  # type: ignore[no-untyped-def]
-        from jbrain.llm import kv_conversation
-
-        return {
-            "total_bytes": 10,
-            "budget_bytes": 100,
-            "files": [
-                {
-                    "kind": "conversation",
-                    "key": kv_conversation.key_hash("sess-1"),
-                    "bytes": 10,
-                    "tokens": 5,
-                    "saved_at": 1.0,
-                    "mtime": 1.0,
-                }
-            ],
-        }
+    async def metrics(self, served):  # type: ignore[no-untyped-def]
+        return ""
 
 
-def test_session_context_reads_the_model_pool_and_disk(
+def test_session_context_reads_the_model_and_its_pool(
     client: TestClient,
     repo: FakeAuthRepo,
     sessions_store: FakeAgentSessions,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from jbrain.llm import kv_prefix
-
     login(client, repo)
     sessions_store.add(
         AgentSessionInfo("sess-1", "Hello", "active", ("general",), (), NOW, NOW, agent="jerv")
@@ -5885,18 +5802,11 @@ def test_session_context_reads_the_model_pool_and_disk(
     app = client.app
     app.state.settings_store = _ContextSettings()  # type: ignore[attr-defined]
     app.state.local_gateway = _ContextGateway()  # type: ignore[attr-defined]
-    monkeypatch.setattr(kv_prefix, "_process_store", _ContextStore())
     body = client.get("/api/sessions/sess-1/context").json()
-    assert body["model"]["engine"] == "Pooled"
-    # The pool is whichever model the pooled engine serves now (the pick is remapped onto it).
-    served = local_catalog.remap_for_engine("qwen4-35b-a3b", "flash-next")
-    pool = local_catalog.pool_of(served or "")
+    assert body["model"]["engine"] == "Gufo"
+    pool = local_catalog.pool_of("qwen4-35b-a3b-q8e-gufo")
     assert pool is not None and body["pool"]["n_ctx"] == pool.n_ctx
-    chat = body["pool"]["slots"][0]
-    assert chat["role"] == "interactive" and chat["used"] == 188_000 and chat["mine"] is True
-    assert chat["title"] == "Hello" and body["pool"]["idle_timeout_s"] == 12 * 3600
-    assert body["disk"]["conversations"][0]["title"] == "Hello"
-    assert body["disk"]["conversations"][0]["mine"] is True
+    assert body["pool"]["slots"][0]["used"] == 188_000
     # Compaction levels against the chat slot's cap; a chat with no recorded fill reads 0.
     cap = pool.cap(SlotRole.INTERACTIVE)
     levels = history_replay.compact_levels(cap)
@@ -5913,56 +5823,10 @@ def test_session_context_reads_the_model_pool_and_disk(
         "max_level": int(cap * history_replay.OVERRIDE_MAX_FRACTION),
     }
     # The owner's own levels, set from the sheet, are the ones it shows.
-    app.state.settings_store.values["llm_compact_suggest_tokens"] = 160 * 1024  # type: ignore[attr-defined]
-    mine = client.get("/api/sessions/sess-1/context?disk=false").json()["compaction"]
-    assert mine["suggest"] == 160 * 1024 and mine["suggest_custom"] is True
+    app.state.settings_store.values["llm_compact_suggest_tokens"] = 256 * 1024  # type: ignore[attr-defined]
+    mine = client.get("/api/sessions/sess-1/context").json()["compaction"]
+    assert mine["suggest"] == 256 * 1024 and mine["suggest_custom"] is True
     assert mine["suggest_default"] == levels.suggest and mine["force"] == levels.force
-    # The Live tab's poll skips the SSD walk behind the Disk tab, not the slots' titles.
-    live_only = client.get("/api/sessions/sess-1/context?disk=false").json()
-    assert live_only["disk"] is None and live_only["pool"]["slots"][0]["mine"] is True
-    assert live_only["pool"]["slots"][0]["title"] == "Hello"
-
-
-class _TwoChatStore(_ContextStore):
-    def slot_rows(self, served):  # type: ignore[no-untyped-def]
-        return [
-            {"slot": i, "state": "conversation", "role": "interactive", "key": key}
-            for i, key in enumerate(["sess-1", "sess-2", "sess-3", "not-a-chat"])
-        ]
-
-
-def test_session_context_reads_every_slots_title_in_one_query(
-    client: TestClient,
-    repo: FakeAuthRepo,
-    sessions_store: FakeAgentSessions,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # The sheet polls every few seconds: one scoped read for all the slots' titles, not a
-    # read per slot.
-    from jbrain.llm import kv_prefix
-
-    login(client, repo)
-    for sid, title in (("sess-1", "Hello"), ("sess-2", "Garden"), ("sess-3", "Taxes")):
-        sessions_store.add(
-            AgentSessionInfo(sid, title, "active", ("general",), (), NOW, NOW, agent="jerv")
-        )
-    gets: list[str] = []
-    real_get = sessions_store.get
-
-    async def counting_get(ctx, session_id):  # type: ignore[no-untyped-def]
-        gets.append(session_id)
-        return await real_get(ctx, session_id)
-
-    monkeypatch.setattr(sessions_store, "get", counting_get)
-    app = client.app
-    app.state.settings_store = _ContextSettings()  # type: ignore[attr-defined]
-    app.state.local_gateway = _ContextGateway()  # type: ignore[attr-defined]
-    monkeypatch.setattr(kv_prefix, "_process_store", _TwoChatStore())
-    body = client.get("/api/sessions/sess-1/context?disk=false").json()
-    titles = [s["title"] for s in body["pool"]["slots"][:4]]
-    assert titles == ["Hello", "Garden", "Taxes", None]
-    assert gets == ["sess-1"], "only the open chat's own read"
-    assert sessions_store.title_reads == [["not-a-chat", "sess-2", "sess-3"]]  # type: ignore[attr-defined]
 
 
 class _SmallLocalSettings(_ContextSettings):
@@ -5984,17 +5848,14 @@ def test_session_context_compaction_follows_the_route(
     sessions_store: FakeAgentSessions,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from jbrain.llm import kv_prefix
-
     login(client, repo)
     sessions_store.add(
         AgentSessionInfo("sess-1", "Hello", "active", ("general",), (), NOW, NOW, agent="jerv")
     )
-    monkeypatch.setattr(kv_prefix, "_process_store", _ContextStore())
     app = client.app
     # A local model without a pool reads its saved window, as the router does.
     app.state.settings_store = _SmallLocalSettings()  # type: ignore[attr-defined]
-    body = client.get("/api/sessions/sess-1/context?disk=false").json()
+    body = client.get("/api/sessions/sess-1/context").json()
     assert body["pool"] is None
     assert body["compaction"]["window"] == 200_000
 
@@ -6031,7 +5892,6 @@ def test_session_context_lists_every_stream_on_gufo(
     # lists the streams from the box's record of its model calls: this chat, the helpers it
     # started, and everything else, with Gufo's own pool and cache gauges.
     from jbrain import model_calls
-    from jbrain.llm import kv_prefix
 
     login(client, repo)
     sessions_store.add(
@@ -6058,7 +5918,6 @@ def test_session_context_lists_every_stream_on_gufo(
         ]  # fmt: skip
 
     monkeypatch.setattr(model_calls, "streams", streams)
-    monkeypatch.setattr(kv_prefix, "_process_store", _ContextStore())
     app = client.app
     app.state.settings_store = _GufoSettings()  # type: ignore[attr-defined]
     app.state.local_gateway = _GufoGateway()  # type: ignore[attr-defined]
@@ -6075,8 +5934,6 @@ def test_session_context_lists_every_stream_on_gufo(
     # RAM holds one long chat's checkpoint and the disk tier the primed prefixes.
     assert cache["reused_tokens"] == 96 and cache["disk_tier"] is True
     assert cache["ram_bytes"] and cache["ram_bytes"] > 0
-    # Nothing on the SSD is Gufo's: every file is another engine's.
-    assert body["disk"]["engine_disk_tier"] is False
 
 
 def test_session_context_is_owner_only_and_404s_an_unknown_chat(
@@ -6103,14 +5960,11 @@ def test_session_context_leaves_the_live_parts_null_when_nothing_is_wired(
     sessions_store: FakeAgentSessions,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # No engine route or disk store: the sheet still opens, with no rows.
-    from jbrain.llm import kv_prefix
-
-    monkeypatch.setattr(kv_prefix, "_process_store", None)
+    # No engine route: the sheet still opens, with no rows.
     login(client, repo)
     sessions_store.add(AgentSessionInfo("sess-1", "Hello", "active", ("general",), (), NOW, NOW))
     body = client.get("/api/sessions/sess-1/context").json()
-    assert body["pool"] is None and body["disk"] is None
+    assert body["pool"] is None
 
 
 def test_session_live_run_carries_a_plan_steps_place(

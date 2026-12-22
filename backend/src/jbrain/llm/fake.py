@@ -57,7 +57,6 @@ class FakeLlmClient:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         reasoning_effort: str | None = None,
         sampling: Sampling | None = None,
-        id_slot: int | None = None,
     ) -> LlmResult:
         self.calls.append(
             {
@@ -70,7 +69,6 @@ class FakeLlmClient:
                 "max_tokens": max_tokens,
                 "reasoning_effort": reasoning_effort,
                 "sampling": sampling,
-                "id_slot": id_slot,
             }
         )
         text = self._responses[min(len(self.calls) - 1, len(self._responses) - 1)]
@@ -87,7 +85,6 @@ class FakeLlmClient:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         reasoning_effort: str | None = None,
         sampling: Sampling | None = None,
-        id_slot: int | None = None,
         replay_reasoning: bool = False,
         keep_ram: bool = False,
     ) -> LlmTurn:
@@ -100,7 +97,6 @@ class FakeLlmClient:
                 "max_tokens": max_tokens,
                 "reasoning_effort": reasoning_effort,
                 "sampling": sampling,
-                "id_slot": id_slot,
                 "replay_reasoning": replay_reasoning,
                 "keep_ram": keep_ram,
             }
@@ -121,7 +117,6 @@ class FakeLlmClient:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         reasoning_effort: str | None = None,
         sampling: Sampling | None = None,
-        id_slot: int | None = None,
         replay_reasoning: bool = False,
         keep_ram: bool = False,
     ) -> AsyncIterator[StreamPart]:
@@ -134,7 +129,6 @@ class FakeLlmClient:
                 "max_tokens": max_tokens,
                 "reasoning_effort": reasoning_effort,
                 "sampling": sampling,
-                "id_slot": id_slot,
                 "replay_reasoning": replay_reasoning,
                 "keep_ram": keep_ram,
             }

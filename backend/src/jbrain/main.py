@@ -313,8 +313,6 @@ from jbrain.lists.repo import SqlListsRepo
 from jbrain.llm import build_router, drain, engine_switch, gpu_guard
 from jbrain.llm import engine as engine_mod
 from jbrain.llm.engine_effort import EngineEffortCache
-from jbrain.llm.kv_pool_guard import KvPoolGuard
-from jbrain.llm.kv_prefix import KvPrefixStore, set_process_store
 from jbrain.llm.ledger import ReservationLedger
 from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.llm.prefill_meter import PrefillMeter
@@ -324,7 +322,6 @@ from jbrain.llm.residency import (
     pg_box_lock,
     pg_box_try_lock,
 )
-from jbrain.llm.slot_probe import AutoGateProbe
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.warm_keeper import WarmKeeper
 from jbrain.locations import SqlLocationRepo
@@ -369,9 +366,6 @@ from jbrain.search.repo import SqlSearchRepo
 from jbrain.search.service import SearchService
 from jbrain.settings_store import (
     JERV_DESKTOP_SID_KEY,
-    LLM_KV_CONVERSATION_CACHE_DEFAULT,
-    LLM_KV_PREFIX_BUDGET_GB_DEFAULT,
-    LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT,
     CoderSettings,
     SqlSettingsStore,
 )
@@ -486,23 +480,14 @@ API_ACTION_SPECS = (
 
 
 def _prefix_lost_notifier(app: FastAPI) -> Callable[[str], None]:
-    """Bridge residency → WarmKeeper AND the KV prefix store without an import cycle or a
-    construction-order constraint: residency reports a served name whose primed KV it just
-    dropped, the keeper forgets its memo so the next tick re-primes on the eager cadence,
-    and the store forgets that it restored into a slot that no longer exists.
-
-    Both listeners are required. The keeper's memo governs whether a re-prime happens; the
-    store's `_restored_unused` governs whether the restore that would make that re-prime
-    cheap is even attempted. Telling only the keeper — which is what this did — left the
-    store refusing to restore a perfectly good file, so the re-prime paid the full prefill."""
+    """Bridge residency → WarmKeeper without an import cycle or a construction-order
+    constraint: residency reports a served name whose primed KV it just dropped, and the
+    keeper forgets its memo so the next tick re-primes on the eager cadence."""
 
     def notify(served_model: str) -> None:
         keeper = getattr(app.state, "warm_keeper", None)
         if keeper is not None:
             keeper.note_prefix_lost(served_model)
-        store = getattr(app.state, "kv_prefix", None)
-        if store is not None:
-            store.note_prefix_lost(served_model)
 
     return notify
 
@@ -893,14 +878,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.prefill_meter = PrefillMeter(
             app.state.local_gateway.running_states, app.state.local_gateway.slots_if_ready
         )
-        # One per process: the router and the jcode proxy both pin slots on a pooled model, so
-        # they must share its lock and its record of calls placed but not yet running.
-        app.state.kv_pool_guard = KvPoolGuard(
-            app.state.local_gateway.slots,
-            app.state.local_gateway.erase_slot,
-            # A pooled model's saved pool size rides in the window overrides.
-            windows_loader=lambda: settings_store.llm_local_context_windows(SYSTEM_CTX),
-        )
         # The box's sole model evictor/restorer: ensure_room frees the fewest models to hold
         # the free-RAM floor before each local load (passed to build_router below as its
         # residency, so every local completion admits through this same instance),
@@ -909,8 +886,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # transient displacement (image render, code session) removed at end of turn instead of
         # cold-loading it. Inert with local hosting off.
         #
-        # The active on-box engine, one TTL-cached read shared by residency's admission gate,
-        # the kv-prefix store and the jcode proxy so they agree on which gateway is running,
+        # The active on-box engine, one TTL-cached read shared by residency's admission gate
+        # and the jcode proxy so they agree on which gateway is running,
         # and a live switch (the F2 debug route, the F3 switch) is seen without a restart.
         app.state.active_engine = engine_mod.ActiveEngine(
             lambda: settings_store.llm_local_engine_effective(SYSTEM_CTX)
@@ -987,44 +964,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # land in app.llm_usage like the worker's do. The overrides loader reads
         # the live per-task routing/reasoning settings (SYSTEM_CTX owner session)
         # on each call so the settings screen takes effect without a restart.
-        # Read the Fast-Qwen-loads patch setting ONCE here: it gates whether the qwen3.8
-        # MTP-hybrids are admitted to the kv-prefix disk layer, and its true source of truth is
-        # the running llama-server build, which only changes on the gateway rebuild that also
-        # recreates this container — so a startup read is re-taken exactly when it can change.
-        # Best-effort: a DB hiccup degrades to OFF (the conservative, stock-engine behavior).
-        kv_patch_active = False
-        with suppress(Exception):
-            kv_patch_active = await settings_store.local_llm_patch_restore_checkpoint(SYSTEM_CTX)
-        # The disk allowance, read the same way and for the same reason: it was a module
-        # constant the owner could not reach, on a box whose store runs near it.
-        kv_budget_gb = LLM_KV_PREFIX_BUDGET_GB_DEFAULT
-        with suppress(Exception):
-            kv_budget_gb = await settings_store.llm_kv_prefix_budget_gb(SYSTEM_CTX)
-        # The conversation cache toggle (FLASH_NEXT F4c); a hiccup keeps its default.
-        kv_conversations = LLM_KV_CONVERSATION_CACHE_DEFAULT
-        with suppress(Exception):
-            kv_conversations = await settings_store.llm_kv_conversation_cache(SYSTEM_CTX)
-        # The conversation-slot idle timeout (WARM_SLOT_POOL_PLAN §2); a hiccup keeps its
-        # default.
-        slot_idle_min = LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT
-        with suppress(Exception):
-            slot_idle_min = await settings_store.llm_slot_idle_timeout_min(SYSTEM_CTX)
-        app.state.kv_prefix = KvPrefixStore(
-            app.state.local_gateway,
-            settings.local_models_dir,
-            patch_active=kv_patch_active,
-            max_store_bytes=kv_budget_gb * 1024**3,
-            # Which engine's config launch lines are fingerprinted from, re-read per call.
-            engine=app.state.active_engine,
-            conversations=kv_conversations,
-            # Restores into a pool are fitted under the same guard every pinned call uses.
-            pool_guard=getattr(app.state, "kv_pool_guard", None),
-        )
-        app.state.kv_prefix.configure(idle_timeout_s=slot_idle_min * 60.0)
-        # The settings read shows what each slot holds off this store, and the gateway's
-        # direct requests (probes, manual primes) are pinned where its slot map says.
-        set_process_store(app.state.kv_prefix)
-        app.state.local_gateway.set_slot_picker(app.state.kv_prefix.peek_slot)
         app.state.llm_router = build_router(
             settings,
             recorder=SqlUsageRecorder(maker),
@@ -1038,13 +977,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # Turns on the prefill diagnostic: on a local turn slow to say anything, this
             # reads `/slots` off the SAME gateway the coordinator drives.
             slots_probe=app.state.local_gateway.slots,
-            # Frees a pooled model's idle slots in our eviction order before a call would
-            # overrun the shared KV pool; the jcode proxy pins through the same instance.
-            pool_guard=app.state.kv_pool_guard,
-            # The disk layer for the agent-turn prefix: restores jerv's saved prompt cache
-            # in ~2 s where a turn (or the keeper's prime) would otherwise pay a ~60 s
-            # prefill. Shares the models volume with the weights (jbrain.llm.kv_prefix).
-            kv_prefix=app.state.kv_prefix,
             # The engine remap (plan §4c) and the switch's drain, read through the same
             # instances the coordinator above uses.
             engine_loader=app.state.active_engine.get,
@@ -2392,16 +2324,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             jpanel_retention_loop(maker, app.state.blob_store, SYSTEM_CTX)
         )
         # A chat's own retention (the chat panel's Settings): archive or delete the chats whose
-        # time ran out, forgetting a deleted one's SSD prompt cache as the Delete route does.
-
-        async def _forget_chat_cache(session_id: str) -> None:
-            store = getattr(app.state, "kv_prefix", None)
-            if store is not None:
-                with suppress(Exception):
-                    await store.forget_conversation(session_id)
-
+        # time ran out.
         chat_retention_task = asyncio.create_task(
-            chat_retention_loop(app.state.agent_sessions, SYSTEM_CTX, _forget_chat_cache)
+            chat_retention_loop(app.state.agent_sessions, SYSTEM_CTX)
         )
         # The tool-use review (docs/reference/TOOL_USE_REVIEW.md) runs as workflow actions in
         # the worker; the web process keeps its repo for the debug reads and announces each
@@ -2473,24 +2398,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             registry=app.state.agent_registry,
             router=app.state.llm_router,
             hold_loader=lambda: settings_store.box_hold_names(SYSTEM_CTX),
-            # The same operator switch the coordinator reads. The keeper is the OTHER auto-load
-            # path on this box, and without this it reloaded the primary model every 5s no
-            # matter what the setting said — so turning auto-reload off stopped restores while
-            # a 68 GiB model kept coming straight back, which is not what the switch claims.
-            auto_restore_loader=lambda: settings_store.llm_local_auto_restore(SYSTEM_CTX),
-            # Restore-before-prime and save-after-prime: the same store the router uses
-            # inline, so a boot re-prime is ~1 s off a saved slot instead of a ~60 s prefill.
-            kv_prefix=app.state.kv_prefix,
-            # Each image update resets the restore gate; the keeper re-runs its probe.
-            gate_probe=(
-                None
-                if app.state.kv_prefix is None
-                else AutoGateProbe(
-                    gateway=app.state.local_gateway,
-                    store=app.state.kv_prefix,
-                    models_dir=settings.local_models_dir,
-                )
-            ),
             # The Traveller rules persona is primed with its rulebook, as its chats send it.
             persona_prompt=persona_prompts(
                 router=app.state.llm_router,
@@ -2527,8 +2434,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         coder_web = getattr(app.state, "coder_web", None)
         if coder_web is not None:
             await coder_web.fetcher.aclose()
-        # The settings read stops reading this app's slot map once it is torn down.
-        set_process_store(None)
         # Nor does transcription keep reading this app's settings store.
         install_stt_route(None)
         # Finalize a recording that is still running, before anything else is torn down.

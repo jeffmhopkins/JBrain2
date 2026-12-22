@@ -280,14 +280,10 @@ async def test_the_load_warm_identity_resolves_agent_turns_flash_next_level() ->
     store = FakeSettingsStore()
     store.values["llm_task_overrides"] = {"agent.turn": {"reasoning_effort": "high"}}
     store.engine_effort_rows[(FLASH, "tier", "medium")] = "low"
-    effort, _, _ = await llm_settings._warm_identity(
-        FN, settings_store=cast(Any, store), kv_prefix=None, registry=None
-    )
+    effort = await llm_settings._warm_effort(FN, settings_store=cast(Any, store))
     assert effort == "low"
     # A Standard model's warm never sees the Flash-Next rows.
-    effort, _, _ = await llm_settings._warm_identity(
-        "gpt-oss-120b", settings_store=cast(Any, store), kv_prefix=None, registry=None
-    )
+    effort = await llm_settings._warm_effort("gpt-oss-120b", settings_store=cast(Any, store))
     assert effort == "high"
 
 

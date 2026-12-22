@@ -862,29 +862,9 @@ class FakeSettingsStore:
     async def brain_answer_robot(self, ctx: object) -> bool:
         return self.values.get("brain_answer_robot", False) is True
 
-    async def local_llm_auto_update(self, ctx: object) -> bool:
-        # Default ON; only an explicit false turns it off (mirrors the SQL store).
-        return self.values.get("local_llm_auto_update", True) is not False
-
     async def base_image_refresh(self, ctx: object) -> bool:
         # Default ON; only an explicit false turns it off (mirrors the SQL store).
         return self.values.get("base_image_refresh", True) is not False
-
-    async def local_llm_patch_restore_checkpoint(self, ctx: object) -> bool:
-        # Default OFF; only an explicit true turns it on (mirrors the SQL store).
-        return self.values.get("local_llm_patch_restore_checkpoint", False) is True
-
-    async def llm_kv_prefix_budget_gb(self, ctx: object) -> int:
-        stored = self.values.get("llm_kv_prefix_budget_gb", 100)
-        return stored if isinstance(stored, int) and 1 <= stored <= 500 else 100
-
-    async def set_llm_kv_prefix_budget_gb(self, ctx: object, gb: int) -> int:
-        self.values["llm_kv_prefix_budget_gb"] = gb
-        return gb
-
-    async def llm_kv_conversation_cache(self, ctx: object) -> bool:
-        # Default ON when unset; anything but a real True reads as off (mirrors the SQL store).
-        return self.values.get("llm_kv_conversation_cache", True) is True
 
     async def image_keep_warm_s(self, ctx: object) -> int:
         # The real bounds check, run over this fake's `get`.
@@ -908,14 +888,6 @@ class FakeSettingsStore:
         self.values["gen_models_off"] = sorted(now)
         return frozenset(now)
 
-    async def llm_slot_idle_timeout_min(self, ctx: object) -> int:
-        stored = self.values.get("llm_slot_idle_timeout_min", 720)
-        return stored if isinstance(stored, int) and 360 <= stored <= 1440 else 720
-
-    async def set_llm_slot_idle_timeout_min(self, ctx: object, minutes: int) -> int:
-        self.values["llm_slot_idle_timeout_min"] = minutes
-        return minutes
-
     async def llm_compact_override(self, ctx: object) -> CompactOverride:
         def level(key: str) -> int | None:
             v = self.values.get(key)
@@ -928,21 +900,6 @@ class FakeSettingsStore:
 
     async def set_llm_compact_level(self, ctx: object, key: str, tokens: int) -> None:
         self.values[key] = tokens
-
-    async def llm_kv_conversation_excluded(self, ctx: object) -> frozenset[str]:
-        stored = self.values.get("llm_kv_conversation_excluded_sessions", [])
-        return frozenset(stored) if isinstance(stored, list) else frozenset({"*"})
-
-    async def exclude_llm_kv_conversation(self, ctx: object, session_id: str) -> None:
-        stored = self.values.get("llm_kv_conversation_excluded_sessions", [])
-        if not isinstance(stored, list):
-            return  # already reads as everything excluded; never narrowed (mirrors the SQL)
-        if session_id not in stored:
-            self.values["llm_kv_conversation_excluded_sessions"] = [*stored, session_id]
-
-    async def set_llm_kv_conversation_cache(self, ctx: object, on: bool) -> bool:
-        self.values["llm_kv_conversation_cache"] = on
-        return on
 
     async def pronunciation_lexicon(self, ctx: object) -> dict[str, str]:
         raw = self.values.get("pronunciation_lexicon", {})
@@ -1400,15 +1357,8 @@ class FakeLocalGateway:
         warm_system: str | None = None,
         warm_tools: list[dict[str, object]] | None = None,
         warm_reasoning_effort: str | None = None,
-        before_warm=None,
-        after_warm=None,
     ) -> None:
         from jbrain.llm.local_gateway import LocalGatewayError
-
-        # Mirror the real gateway: the restore hook runs ahead of the warm, best-effort.
-        if before_warm is not None:
-            with contextlib.suppress(Exception):
-                await before_warm()
 
         if self.fail_load:
             raise LocalGatewayError("simulated gateway failure")
@@ -1416,10 +1366,6 @@ class FakeLocalGateway:
         self.warmed_system.append(warm_system)
         self.warmed_tools.append(warm_tools)
         self._running.add(served_model)
-        # And the save hook runs after a successful warm, with the warm's prompt size.
-        if after_warm is not None:
-            with contextlib.suppress(Exception):
-                await after_warm(self.warm_prompt_tokens)
 
     async def tail_logs(self) -> str:
         from jbrain.llm.local_gateway import LocalGatewayError
@@ -1491,22 +1437,3 @@ class FakeComfyUiGateway:
         if self.fail_free:
             raise ComfyUiGatewayError("simulated gateway failure")
         self.frees.append((unload_models, free_memory))
-
-
-@dataclass
-class FakeSlotPlacer:
-    """A `SlotPlacer` that hands out one fixed slot and records every place and release, so a
-    test can assert which role and key a call was placed as without a slot map."""
-
-    slot: int | None = 3
-    placed: list[tuple[str, object, str | None]] = field(default_factory=list)
-    released: list[tuple[str, int]] = field(default_factory=list)
-
-    async def place(
-        self, served_model: str, role: object, key: str | None, *, wait_s: float
-    ) -> int | None:
-        self.placed.append((served_model, role, key))
-        return self.slot
-
-    async def release(self, served_model: str, slot: int) -> None:
-        self.released.append((served_model, slot))

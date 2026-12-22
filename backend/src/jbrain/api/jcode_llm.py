@@ -48,13 +48,10 @@ from jbrain.llm.code_proxy import apply_level as _apply_level
 from jbrain.llm.code_proxy import engine_efforts as _engine_efforts
 from jbrain.llm.code_proxy import engine_level as _engine_level
 from jbrain.llm.engine_effort import EngineEfforts
-from jbrain.llm.kv_pool_guard import KvPoolBusyError
 from jbrain.llm.openai_slot_fit import (
     context_length_exceeded,
     error_bytes,
     fit_openai_request,
-    pinned_request,
-    pool_busy,
 )
 from jbrain.llm.residency import ResidencyError
 from jbrain.llm.router import JCODE_EXECUTOR_TASK, JCODE_PLANNER_TASK
@@ -235,10 +232,9 @@ async def chat_completions(request: Request) -> Response:
     # Before the swap lock: a request too long for its slot must not wait behind another
     # model's turn just to be refused.
     try:
-        prompt_tokens = fit_openai_request(served, payload, JCODE_ROLE)
+        fit_openai_request(served, payload, JCODE_ROLE)
     except SlotCapError as exc:
         return JSONResponse(status_code=400, content=context_length_exceeded(exc))
-    pool_guard = getattr(request.app.state, "kv_pool_guard", None)
 
     residency = getattr(request.app.state, "residency", None)
     # One model loading/serving at a time on the box: hold the swap lock across BOTH the
@@ -254,12 +250,11 @@ async def chat_completions(request: Request) -> Response:
     stream = bool(payload.get("stream"))
 
     async def relay() -> AsyncIterator[bytes]:
-        nonlocal prompt_tokens
         guard = swap_lock if swap_lock is not None else contextlib.nullcontext()
-        # The guard's placement and a remap's re-fit run under the swap lock, after the 200
-        # headers are out (placing before them would hold the lock for a response that may
-        # never be iterated). So their refusals are written into the body as OpenAI errors —
-        # a client that sees a cut stream or an empty 200 retries blind.
+        # A remap's re-fit runs under the swap lock, after the 200 headers are out (taking the
+        # lock before them would hold it for a response that may never be iterated). So its
+        # refusal is written into the body as an OpenAI error — a client that sees a cut stream
+        # or an empty 200 retries blind.
         try:
             async with guard:
                 # Evict-to-budget for the chosen model BEFORE the gateway loads it on the
@@ -288,7 +283,7 @@ async def chat_completions(request: Request) -> Response:
                     payload["model"] = admitted
                     # The engine switched under the request: the cap checked above was the
                     # other model's.
-                    prompt_tokens = fit_openai_request(admitted, payload, JCODE_ROLE)
+                    fit_openai_request(admitted, payload, JCODE_ROLE)
                 # Judged on the model actually sent, after admission, like the router's.
                 level = _engine_level(efforts, task, str(payload["model"]))
                 if level is not None:
@@ -296,14 +291,6 @@ async def chat_completions(request: Request) -> Response:
                 # Stream the gateway's response back verbatim (SSE or whole JSON). The
                 # gateway is unauthenticated on the internal network — no upstream credential.
                 async with (
-                    pinned_request(
-                        pool_guard,
-                        str(payload["model"]),
-                        payload,
-                        prompt_tokens,
-                        JCODE_ROLE,
-                        placer=getattr(request.app.state, "kv_prefix", None),
-                    ),
                     model_calls.track(
                         model_calls.CODE,
                         "planning" if task == JCODE_PLANNER_TASK else "coding",
@@ -325,9 +312,6 @@ async def chat_completions(request: Request) -> Response:
         except SlotCapError as exc:
             log.warning("jcode-llm request too long for its slot: %s", exc)
             yield error_bytes(context_length_exceeded(exc), stream=stream)
-        except KvPoolBusyError as exc:
-            log.warning("jcode-llm request deferred, KV pool busy: %s", exc)
-            yield error_bytes(pool_busy(exc), stream=stream)
         finally:
             await client.aclose()
 

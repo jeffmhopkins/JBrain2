@@ -25,7 +25,6 @@ from jbrain.llm.errors import LlmTransientError
 from jbrain.media import NativeClip, SampledFrame, TranscodeError
 from jbrain.stream import ResolvedStream, StreamSample
 from jbrain.transcribe import Transcript, Word
-from tests.unit.fakes import FakeSlotPlacer
 
 pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
@@ -101,7 +100,6 @@ def _router(
     *,
     video_spec: tuple[str, str] = FLASH,
     engine: str | None = None,
-    placer: FakeSlotPlacer | None = None,
 ) -> tuple[LlmRouter, FakeLlmClient]:
     captions = FakeLlmClient(["a caption"])
 
@@ -112,7 +110,6 @@ def _router(
         {"local": cast("LlmClient", _CaptionSplit(local, captions))},
         {"agent.vision": ("local", CAPTION_MODEL), "video.summarize": video_spec},
         engine_loader=_engine if engine else None,
-        slot_placer=placer,
     )
     return router, captions
 
@@ -235,8 +232,7 @@ def test_a_minute_fits_the_native_slot_with_room_to_answer() -> None:
 
 async def test_short_clip_is_watched_natively() -> None:
     local = FakeLlmClient(["You hold up 4, 7 and 2."])
-    placer = FakeSlotPlacer()
-    router, captions = _router(local, placer=placer)
+    router, captions = _router(local)
     blobs = FakeBlobs()
 
     result = await _run(router, blobs, _clipper(12.0), transcribe=FakeTranscribe(), keep_clip=True)
@@ -248,8 +244,6 @@ async def test_short_clip_is_watched_natively() -> None:
     assert isinstance(video, LlmVideo)
     assert video.media_type == media.NATIVE_VIDEO_MEDIA_TYPE and video.seconds == 12.0
     assert call["system"] == NATIVE_SYSTEM
-    assert call["id_slot"] == 3
-    assert placer.placed[0][1] is slot_roles.NATIVE_VIDEO_ROLE and placer.released
     assert "[00:01] (said) “Here numbers.”" in call["user_text"]
     assert call["user_text"].endswith(f"Request: {SUMMARY_REQUEST}")
     a = result.analysis

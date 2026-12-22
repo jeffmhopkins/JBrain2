@@ -694,7 +694,7 @@ async def test_a_local_call_reads_its_prompt_off_the_engine_as_it_begins_answeri
     async def settle() -> None:
         return None
 
-    reader = router_mod._prompt_reader(probe, "qwen", 2, call)
+    reader = router_mod._prompt_reader(probe, "qwen", call)
     assert reader is not None
     live = router_mod._Live(call, settle, lambda: None, reader)
     await live.part(TextChunk(text="Hello"))
@@ -709,11 +709,11 @@ async def test_a_local_call_reads_its_prompt_off_the_engine_as_it_begins_answeri
         raise RuntimeError("gateway gone")
 
     quiet: dict[str, Any] = {}
-    reader = router_mod._prompt_reader(broken, "qwen", None, model_calls.Call(quiet))
+    reader = router_mod._prompt_reader(broken, "qwen", model_calls.Call(quiet))
     assert reader is not None
     await reader()
     assert "seen_input" not in quiet
-    assert router_mod._prompt_reader(None, "cloud", None, call) is None
+    assert router_mod._prompt_reader(None, "cloud", call) is None
 
 
 async def test_a_running_call_writes_the_newest_of_what_it_is_writing(
