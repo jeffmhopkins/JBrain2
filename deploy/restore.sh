@@ -29,6 +29,11 @@ if [ ! -f "$DUMP" ]; then
   exit 1
 fi
 
+# The same lock as backup.sh: a nightly pruning the store mid-restore, or syncing a volume
+# that is half rebuilt, would leave either one broken.
+exec 9>backups/.backup.lock
+flock -n 9 || { echo "waiting for the backup that is running…"; flock 9; }
+
 # --- pick the blob archive (tested by supervisor/tests/test_backup_retention.py) ---
 # backup.sh skips the blob tarball when the volume is unchanged, so a dump's blobs are
 # not always its own stamp's. It records the pairing in jbrain-<stamp>.blobs, and that
@@ -61,7 +66,8 @@ fi
 # --- store restore ---
 # Rebuild the volume at $1 from the store at $2, as manifest $3 lists it. cp -p keeps each
 # file's owner, but the shard directories are made here as root; the api runs as appuser and
-# writes each upload's temp file inside its shard, so they go back to the volume root's owner.
+# writes each upload's temp file inside its shard, so they, and the root, take the owner of
+# the restored files (a fresh volume's root is root's own, not the api's).
 STORE_RESTORE='
 set -eu
 find "$1" -mindepth 1 -delete
@@ -69,7 +75,8 @@ while read -r _size _mtime path; do
   mkdir -p "$(dirname "$1/$path")"
   cp -p "$2/$path" "$1/$path"
 done < "$3"
-find "$1" -mindepth 1 -type d -exec chown "$(stat -c %u:%g "$1")" {} +
+owner="$(find "$1" -type f | head -n 1 | xargs -r stat -c %u:%g)"
+[ -z "$owner" ] || find "$1" -type d -exec chown "$owner" {} +
 '
 # --- end store restore ---
 

@@ -321,10 +321,14 @@ def test_a_failed_dump_leaves_no_final_named_file(tmp_path: Path) -> None:
     assert _temps(backups) == []
 
 
-def test_a_failed_sync_keeps_the_dump_alone(tmp_path: Path) -> None:
+@pytest.mark.parametrize("db_only", ["", "1"])
+def test_a_failed_sync_keeps_the_dump_alone(tmp_path: Path, db_only: str) -> None:
     vol = _volume(tmp_path, {"ab/cd/abcd1": "one"})
-    run = _backup(tmp_path, FAKE_VOLUME=str(vol), FAKE_SYNC_FAIL="1")
-    assert run.returncode == 0, run.stderr
+    run = _backup(
+        tmp_path, FAKE_VOLUME=str(vol), FAKE_SYNC_FAIL="1", BACKUP_DB_ONLY=db_only
+    )
+    # Only an update carries on: reset and import wipe the volume next.
+    assert (run.returncode == 0) == (db_only == "1"), run.stderr
     backups = tmp_path / "backups"
     (dump,) = _names(backups, "jbrain-", ".dump")
     # No manifest names a failed sync, and restore leaves the volume alone for db-only.
@@ -332,6 +336,16 @@ def test_a_failed_sync_keeps_the_dump_alone(tmp_path: Path) -> None:
     assert _names(backups, "blobs-", ".list") == set()
     assert "attachment backup failed" in run.stderr
     assert _temps(backups) == []
+
+
+def test_a_changed_file_is_copied_again(tmp_path: Path) -> None:
+    vol = _volume(tmp_path, {"ab/cd/abcd1": "one"})
+    assert _backup(tmp_path, FAKE_VOLUME=str(vol)).returncode == 0
+    time.sleep(1.1)
+    _volume(tmp_path, {"ab/cd/abcd1": "one, longer"})
+    run = _backup(tmp_path, FAKE_VOLUME=str(vol))
+    assert "1 new or changed files copied" in run.stdout
+    assert _store(tmp_path / "backups") == {"ab/cd/abcd1": "one, longer"}
 
 
 def test_an_upload_still_in_its_temp_file_is_not_backed_up(tmp_path: Path) -> None:
@@ -353,10 +367,18 @@ def test_the_store_keeps_what_an_unfinished_sync_has_copied(tmp_path: Path) -> N
     (tmp_path / f"blobs-{dump}.list").write_text("1 1 ./ab/old\n")
     # Another backup's sync is mid-copy: its path list is whole, its manifest not yet.
     (tmp_path / ".blobs-20991231-000000.paths.tmp").write_text("./ab/new\n./ab/next\n")
+    # And one that has finished copying but not yet named its manifest.
+    (store / "done").write_text("done")
+    (tmp_path / ".blobs-20991231-000001.list.tmp").write_text("4 1 ./ab/done\n")
 
     _prune(tmp_path)
 
-    assert sorted(p.name for p in store.iterdir()) == ["new", "next.part", "old"]
+    assert sorted(p.name for p in store.iterdir()) == [
+        "done",
+        "new",
+        "next.part",
+        "old",
+    ]
 
 
 def test_a_second_backup_waits_for_the_first(tmp_path: Path) -> None:

@@ -440,26 +440,28 @@ transitions emit workflow events).
   manifest of exactly what the volume held (`<size> <mtime> <path>` per line); the
   sidecar says `store:<stamp>`. A nightly full tarball of every attachment kept fourteen
   copies of a growing video library (249 GB, 2026-12-21). An **update's** backup is the
-  dump alone (`db-only`, which restore treats like `none`) unless the newest manifest is
-  over 36 h old. The first store backup copies every attachment once (~40 GB, uncompressed)
-  while the old tarballs age out. Uploads still under their `.tmp` names are skipped, and a
-  failed attachment sync keeps the dump as `db-only` rather than lose it. One backup runs
-  at a time (`flock backups/.backup.lock`), so a nightly and an update never prune each
-  other's copies. Stamps are **UTC** (`date -u`), whichever of the host cron or the UTC
-  updater container wrote them. **A backup is all or nothing**: dump and manifest are
-  written as dot-prefixed `.tmp` files and renamed only once their step succeeded (stale
-  `.tmp`s are cleared after a day), so a failed pg_dump never lands as a 0-byte "newest"
-  backup. **Retention is by stamp**, run before writing (so a full disk recovers) and
-  after: every backup from the last 48 h, then the newest per calendar day back 14 days
-  (`KEEP_DAYS`), the rest deleted with their sidecars and manifests; a `db-only` dump
-  never takes its day's slot. Store files no kept manifest names are then deleted, which
-  is how a deleted attachment leaves the backups. `restore.sh <stamp>` checks every file
-  the manifest names is in the store at its size before touching anything, then rebuilds
-  the volume from it, its shard directories owned like the volume root so uploads keep
-  working; with `none`, `db-only` or a missing manifest it leaves the volume
-  as-is rather than wipe it. Dumps from before the store pair with a full
-  `blobs-<stamp>.tar.gz`, which restore still extracts and pruning keeps while a kept
-  dump needs it.
+  dump alone (`db-only`, which restore treats like `none`) unless the newest attachment
+  backup (manifest or old tarball) is over 36 h old. The first store backup copies every
+  attachment once (~40 GB, uncompressed) while the old tarballs age out. Uploads still
+  under their `.tmp` names are skipped, and a failed attachment sync keeps the dump as
+  `db-only` rather than lose it, and fails the backup (so reset and import stop before
+  wiping the volume) except for an update's. One backup or restore runs at a time
+  (`flock backups/.backup.lock`; a second one waits and says so), so none prunes
+  another's copies. Stamps are **UTC** (`date -u`), whichever of the host cron or the
+  UTC updater container wrote them. **Nothing is final-named until it is whole**: dump
+  and manifest are written as dot-prefixed `.tmp` files and renamed only once their step
+  succeeded (stale `.tmp`s and store `.part`s are cleared after a day), so a failed
+  pg_dump never lands as a 0-byte "newest" backup. **Retention is by stamp**, run before
+  writing (so a full disk recovers) and after: every backup from the last 48 h, then the
+  newest per calendar day back 14 days (`KEEP_DAYS`), the rest deleted with their
+  sidecars and manifests; a `db-only` dump never takes its day's slot. Store files no
+  kept manifest names are then deleted, which is how a deleted attachment leaves the
+  backups. `restore.sh <stamp>` checks every file the manifest names is in the store at
+  its size before touching anything, then rebuilds the volume from it, its shard
+  directories owned like the restored files so uploads keep working; with `none`,
+  `db-only` or a missing manifest it leaves the volume as-is rather than wipe it. Dumps
+  from before the store pair with a full `blobs-<stamp>.tar.gz`, which restore still
+  extracts and pruning keeps while a kept dump needs it.
 - **Supervisor + Ops screen** — per-container health, restart, live log tails,
   and the update / export / import flows (a detached one-shot updater container
   that survives the stack restarting beneath it). See `../runbooks/OPERATIONS.md` and the

@@ -177,9 +177,13 @@ paths="$out/.blobs-$stamp.paths.tmp"
 cd "$src"
 # The api writes an upload under a .tmp name and renames it into place: not an attachment yet.
 # A find error must fail the backup: a short list would restore as a short volume.
-find . -type f ! -name "*.tmp" > "$paths.raw"
-LC_ALL=C sort "$paths.raw" > "$paths"
-rm -f "$paths.raw"
+find . -type f ! -name "*.tmp" > "$out/.blobs-$stamp.raw.tmp"
+LC_ALL=C sort "$out/.blobs-$stamp.raw.tmp" > "$out/.blobs-$stamp.sorting.tmp"
+mv "$out/.blobs-$stamp.sorting.tmp" "$paths"
+rm -f "$out/.blobs-$stamp.raw.tmp"
+# Root-only: the copies keep the volume owner (uid 1000, an account on the host).
+mkdir -p "$out/blobstore"
+chmod 700 "$out/blobstore"
 : > "$list"
 n=0
 while IFS= read -r path; do
@@ -198,7 +202,8 @@ while IFS= read -r path; do
     mv "$dst.part" "$dst"
     n=$((n + 1))
   fi
-  echo "$(stat -c "%s %Y" "$dst") $path" >> "$list"
+  got="$(stat -c "%s %Y" "$dst")"
+  echo "$got $path" >> "$list"
 done < "$paths"
 rm -f "$paths"
 echo "$n"
@@ -227,6 +232,8 @@ gc_blobstore() { # DIR
     echo "warning: blobstore not pruned (could not read it or its manifests)" >&2
     return 0
   fi
+  # A copy a killed sync left behind; under the lock, nothing is still writing it.
+  find "$1/blobstore" -type f -name '*.part' -mtime +0 -exec rm -f {} + || true
   _gone=0
   while IFS= read -r _p; do
     rm -f "$1/blobstore/$_p"
@@ -242,9 +249,14 @@ _gc_names() { # DIR
     [ -f "$_m" ] || continue
     cat "$_m" || [ ! -e "$_m" ] || return 1
   done
-  for _m in "$1"/.blobs-*.list.tmp "$1"/blobs-*.list; do
+  for _m in "$1"/.blobs-*.list.tmp; do
     [ -f "$_m" ] || continue
     sed 's/^[0-9]* [0-9]* //' "$_m" || [ ! -e "$_m" ] || return 1
+  done
+  # Globbed only now: a manifest renamed since the loop above is still read.
+  for _m in "$1"/blobs-*.list; do
+    [ -f "$_m" ] || continue
+    sed 's/^[0-9]* [0-9]* //' "$_m" || return 1
   done
 }
 
@@ -265,22 +277,25 @@ if [ "${BACKUP_LIB_ONLY:-}" = 1 ]; then
 fi
 
 cd "${JBRAIN_DIR:-/opt/jbrain2}"
+mkdir -p backups
+
+# One backup at a time: the nightly cron, an update, an import and a reset can all start one,
+# and pruning in one would race another's copy; restore.sh takes it too. flock is util-linux
+# on the host and busybox in the docker:cli container (no -w there); the same file through
+# the bind mount is the same lock. Taken before the stamp, so a run that waited is stamped
+# when it really ran.
+if command -v flock >/dev/null 2>&1; then
+  exec 9>backups/.backup.lock
+  flock -n 9 || { echo "waiting for the backup already running…"; flock 9; }
+fi
+
 STAMP="$(date -u +%Y%m%d-%H%M%S)"
 DUMP_TMP="backups/.jbrain-$STAMP.dump.tmp"
 LIST_TMP="backups/.blobs-$STAMP.list.tmp"
 # 36 h: a nightly missed once still leaves an update database-only.
 DB_ONLY_MAX_AGE_S=129600
 
-mkdir -p backups
-trap 'rm -f "$DUMP_TMP" "$LIST_TMP" "backups/.blobs-$STAMP.paths.tmp"' EXIT
-
-# One backup at a time: the nightly cron, an update, an import and a reset can all start one,
-# and pruning in one would race another's copy. flock is util-linux on the host and busybox
-# in the docker:cli container; the same file through the bind mount is the same lock.
-if command -v flock >/dev/null 2>&1; then
-  exec 9>backups/.backup.lock
-  flock 9
-fi
+trap 'rm -f "$DUMP_TMP" "$LIST_TMP" backups/.blobs-"$STAMP".*.tmp' EXIT
 
 # Before writing, too: on a full disk, this is what makes room for the dump.
 prune_backups backups "$(date +%s)" "$KEEP_DAYS"
@@ -290,6 +305,7 @@ docker compose exec -T db pg_dump -U jbrain -Fc jbrain > "$DUMP_TMP"
 # Blob volume lands in Phase 1; archive it once it exists. "none" records a dump
 # with no blob volume, which restore leaves alone.
 PAIRED=none
+SYNC_FAILED=""
 # The update's own backup is the database alone (BACKUP_DB_ONLY=1). An update changes the
 # schema and never the attachments, and re-compressing every attachment cost 11-15 minutes
 # of each update (measured 2026-12-21); the nightly backup still archives them. "db-only"
@@ -306,10 +322,12 @@ elif docker volume inspect jbrain_blobs >/dev/null 2>&1; then
     echo "blobs: $COPIED new or changed files copied to blobstore"
     PAIRED="store:$STAMP"
   else
-    # The dump is still good, and the update leaning on this backup needs it; the next
-    # nightly retries the attachments.
+    # The dump is still good, so it is kept (db-only, which retention lets go). An update's
+    # backup carries on: it never touches the attachments. Anything else fails: reset and
+    # import go on to wipe the volume, and the nightly must not read as green.
     echo "warning: attachment backup failed — keeping the database dump alone" >&2
     PAIRED=db-only
+    [ "${BACKUP_DB_ONLY:-}" = 1 ] || SYNC_FAILED=1
   fi
 fi
 
@@ -320,3 +338,4 @@ mv "$DUMP_TMP" "backups/jbrain-$STAMP.dump"
 prune_backups backups "$(date +%s)" "$KEEP_DAYS"
 
 echo "backup complete: $STAMP (blobs: $PAIRED)"
+[ -z "$SYNC_FAILED" ] || { echo "error: attachments were not backed up" >&2; exit 1; }
