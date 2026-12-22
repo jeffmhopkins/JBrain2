@@ -124,12 +124,14 @@ STRIP_WIDTH = 384
 STRIP_QUALITY = 70
 # The snapshot call holds the packed project in the api until it answers (seconds, at most the
 # sidecar's 240 s) and unpacks a second copy on the sidecar's scratch disk; past this a strip
-# is not worth that, and the render goes on without one. 64 MB left a long video bare: eleven
-# minutes of music and narration with a picture per card and its depth map pass it easily.
-STRIP_MAX_PROJECT_BYTES = 256 * 1024 * 1024
+# is not worth that, and the render goes on without one. 64 MB left a long video bare (the
+# 11-minute briefing of 2026-12-22, with 39 narration WAVs, a track and a picture per card,
+# never asked for a still); one render holds the renderer at a time, so this is one copy.
+STRIP_MAX_PROJECT_BYTES = 512 * 1024 * 1024
 # A strip refused for a busy check slot (409) is asked again this often for as long as the
 # render runs: a check_video that overlapped the render's start cost its card every picture.
-# Any other failure is tried STRIP_TRIES times in all, each a fresh snapshot call.
+# An unreachable sidecar or a 5xx is tried STRIP_TRIES times in all; a timeout (504) is final,
+# since the same page beside the same render would only keep a Chrome busy that long again.
 STRIP_RETRY_S = 10.0
 STRIP_TRIES = 3
 
@@ -883,6 +885,7 @@ class VideoRenderService:
         if len(project) > STRIP_MAX_PROJECT_BYTES:
             log.info("video.strip_skipped", error="project too large", size=len(project))
             return
+        log.info("video.strip_asked", size=len(project))
         failures = 0
         while True:
             try:
@@ -893,7 +896,7 @@ class VideoRenderService:
             except VideoRenderError as exc:
                 if exc.status != 409:
                     failures += 1
-                    final = exc.status is not None and exc.status < 500
+                    final = exc.status is not None and (exc.status < 500 or exc.status == 504)
                     if final or failures >= STRIP_TRIES:
                         log.info("video.strip_skipped", error=str(exc), tries=failures)
                         return
