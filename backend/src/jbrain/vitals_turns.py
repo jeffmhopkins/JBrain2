@@ -165,13 +165,24 @@ async def peek(
             return None
         rows = [model_calls.call_out(r) for r in calls]
         first = rows[0]
-        chat = live_session or _chat_of(first["ref"])
-        walled = bool(chat) and await _firewalled(session, chat)
-        stored: list[Any] = []
         try:
             run_id = uuid.UUID(turn)
         except ValueError:
             run_id = None
+        # Every chat the turn could have spoken for: its live handle's, its calls' ref, and
+        # the session its transcript is filed under (a task's ref names the task, not it).
+        chats = {str(c) for c in (live_session, _chat_of(first["ref"])) if c}
+        if run_id is not None:
+            filed = (
+                await session.execute(
+                    text("SELECT session_id FROM app.agent_turns WHERE run_id = :run LIMIT 1"),
+                    {"run": run_id},
+                )
+            ).scalar_one_or_none()
+            if filed is not None:
+                chats.add(str(filed))
+        walled = await _firewalled(session, chats)
+        stored: list[Any] = []
         if run_id is not None and live_acc is None and not walled:
             stored = list(
                 (
@@ -192,7 +203,9 @@ async def peek(
     if walled:
         # Host telemetry holds no domain data (the preview's rule, api/agent.py): a chat that
         # reads a firewalled domain shows its calls' numbers and nothing it said or read.
-        return _peek_out(turn, first, rows, running, "", [], None, None, "calls")
+        # Each call's own words go too: a running call's newest output and its preview.
+        bare = [{**r, "live_text": None, "preview": ""} for r in rows]
+        return _peek_out(turn, bare[0], bare, running, "", [], None, None, "calls")
     asked = live_question
     rounds: list[dict[str, Any]] = []
     answer: dict[str, str] | None = None
@@ -214,22 +227,40 @@ def _chat_of(ref: str) -> str:
     return rest if kind == "chat" else ""
 
 
-async def _firewalled(session: AsyncSession, chat: str) -> bool:
-    """Whether the chat reads a firewalled domain (every chat reads `general`).
+async def _firewalled(session: AsyncSession, chats: set[str]) -> bool:
+    """Whether any of `chats`, or a chat above it, reads a firewalled domain.
 
-    A chat that can't be read here (an id that isn't a uuid, a row gone) holds nothing to
-    show either way, so it isn't walled.
+    Every chat reads `general`, so only the firewalled scopes count. A helper's own session
+    reads nothing firewalled, but its brief was written by its parent, which may have, so
+    the parents up to the root count too. Fails closed: a chat named but not found here (a
+    bad id, a row gone) is walled.
     """
-    try:
-        chat_id = uuid.UUID(chat)
-    except ValueError:
+    if not chats:
         return False
-    scopes = (
+    try:
+        ids = [uuid.UUID(c) for c in chats]
+    except ValueError:
+        return True
+    found = (
         await session.execute(
-            text("SELECT domain_scopes FROM app.agent_sessions WHERE id = :id"), {"id": chat_id}
+            text(
+                """
+                WITH RECURSIVE chain AS (
+                    SELECT id, parent_session_id, domain_scopes
+                    FROM app.agent_sessions WHERE id = ANY(:ids)
+                    UNION
+                    SELECT s.id, s.parent_session_id, s.domain_scopes
+                    FROM app.agent_sessions s JOIN chain c ON s.id = c.parent_session_id
+                )
+                SELECT id, domain_scopes FROM chain
+                """
+            ),
+            {"ids": ids},
         )
-    ).scalar_one_or_none()
-    return not SENSITIVE_SCOPES.isdisjoint(scopes or ())
+    ).all()
+    if not set(ids) <= {r.id for r in found}:
+        return True
+    return any(not SENSITIVE_SCOPES.isdisjoint(r.domain_scopes or ()) for r in found)
 
 
 def _ms_at(moment: datetime) -> int:

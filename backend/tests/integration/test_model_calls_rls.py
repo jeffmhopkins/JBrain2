@@ -261,10 +261,20 @@ async def test_a_turns_peek_lists_its_calls_and_the_newest_words(
     assert await vitals_turns.peek(wired, OWNER, "run-none") is None
 
 
-async def _chat_turn(wired: async_sessionmaker, scopes: str) -> tuple[str, str]:
-    """A chat reading `scopes` with one settled turn on record: its session and run ids."""
+async def _chat_turn(
+    wired: async_sessionmaker,
+    scopes: str,
+    *,
+    ref: str | None = None,
+    parent_scopes: str | None = None,
+) -> tuple[str, str]:
+    """A chat reading `scopes` with one settled turn on record: its session and run ids.
+
+    `ref` stands in for the calls' own (a task names itself, not its session);
+    `parent_scopes` makes the chat a helper of a parent reading those.
+    """
     owner = await owner_ctx(wired)
-    chat, run = str(uuid.uuid4()), str(uuid.uuid4())
+    chat, run, parent = str(uuid.uuid4()), str(uuid.uuid4()), None
     wire = {
         "v": 1,
         "rounds": [
@@ -278,12 +288,29 @@ async def _chat_turn(wired: async_sessionmaker, scopes: str) -> tuple[str, str]:
     }
     steps = [{"id": "c1", "name": "route_time", "result_brief": "24 min", "ok": True}]
     async with scoped_session(wired, owner) as s:
+        if parent_scopes is not None:
+            parent = str(uuid.uuid4())
+            await s.execute(
+                text(
+                    "INSERT INTO app.agent_sessions (id, principal_id, agent, domain_scopes)"
+                    " VALUES (CAST(:id AS uuid), :pid, 'jerv', CAST(:scopes AS text[]))"
+                ),
+                {"id": parent, "pid": owner.principal_id, "scopes": parent_scopes},
+            )
         await s.execute(
             text(
-                "INSERT INTO app.agent_sessions (id, principal_id, agent, domain_scopes)"
-                " VALUES (CAST(:id AS uuid), :pid, 'jerv', CAST(:scopes AS text[]))"
+                "INSERT INTO app.agent_sessions"
+                " (id, principal_id, agent, domain_scopes, parent_session_id, depth)"
+                " VALUES (CAST(:id AS uuid), :pid, 'jerv', CAST(:scopes AS text[]),"
+                " CAST(:parent AS uuid), :depth)"
             ),
-            {"id": chat, "pid": owner.principal_id, "scopes": scopes},
+            {
+                "id": chat,
+                "pid": owner.principal_id,
+                "scopes": scopes,
+                "parent": parent,
+                "depth": 0 if parent is None else 1,
+            },
         )
         await s.execute(
             text(
@@ -309,7 +336,7 @@ async def _chat_turn(wired: async_sessionmaker, scopes: str) -> tuple[str, str]:
             ),
             {"sid": chat, "run": run, "tools": json.dumps(steps), "wire": json.dumps(wire)},
         )
-    with model_calls.about(kind="Chat", ref=f"chat:{chat}", turn=run):
+    with model_calls.about(kind="Chat", ref=ref or f"chat:{chat}", turn=run, preview="Labs?"):
         async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
             pass
     await _settled()
@@ -349,7 +376,37 @@ async def test_a_firewalled_chats_peek_is_its_calls_alone(wired: async_sessionma
         [],
         None,
     )
-    assert len(found["calls"]) == 1
+    (call,) = found["calls"]
+    assert (call["preview"], call["live_text"]) == ("", None)
+
+
+@pytest.mark.parametrize(
+    ("scopes", "ref", "parent_scopes"),
+    [
+        # A task's calls name the task; its transcript's session is what it read.
+        ("{general,finance}", "task:7", None),
+        # A helper reads nothing firewalled, but its parent wrote its brief.
+        ("{}", None, "{general,location}"),
+    ],
+    ids=["task", "helper"],
+)
+async def test_a_turn_firewalled_by_its_filed_or_parent_chat_peeks_as_calls(
+    wired: async_sessionmaker, scopes: str, ref: str | None, parent_scopes: str | None
+) -> None:
+    _, run = await _chat_turn(wired, scopes, ref=ref, parent_scopes=parent_scopes)
+    found = await vitals_turns.peek(wired, OWNER, run)
+    assert found is not None
+    assert (found["asked"], found["source"], found["rounds"]) == ("", "calls", [])
+
+
+async def test_a_turn_naming_a_chat_that_is_gone_fails_closed(wired: async_sessionmaker) -> None:
+    with model_calls.about(kind="Chat", ref=f"chat:{uuid.uuid4()}", turn="run-gone", preview="x"):
+        async with model_calls.track(model_calls.ASSISTANT, "assistant turn", model="m"):
+            pass
+    await _settled()
+    found = await vitals_turns.peek(wired, OWNER, "run-gone")
+    assert found is not None
+    assert (found["asked"], found["calls"][0]["preview"]) == ("", "")
 
 
 async def test_non_owner_sees_nothing_and_cannot_write(wired: async_sessionmaker) -> None:

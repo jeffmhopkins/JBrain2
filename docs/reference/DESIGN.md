@@ -592,7 +592,8 @@ fast it read and wrote.
   runs the newest words, read live every two seconds; under them the turn's calls, each
   opening its own page. A chat that reads health, finance or location peeks as its calls'
   numbers alone, and shows no first lines on its card, since host telemetry holds no
-  domain data. **The bottom is one tab row, Turns · Calls · Slowest** [decided,
+  domain data; that holds for a task reading one, a helper whose parent does, and a chat
+  that can't be found. **The bottom is one tab row, Turns · Calls · Slowest** [decided,
   owner 2026-12-22, pick D]: Turns is the cards, Calls each call newest first, Slowest the
   calls by decode speed with a bar against the fastest; *Stream health* sits under a
   *Diagnostics* heading below, and the list's footnote is behind an (i) by its heading.
