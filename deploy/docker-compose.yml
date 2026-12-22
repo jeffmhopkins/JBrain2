@@ -121,7 +121,7 @@ services:
       # (/api/brain/tts, /api/brain/voices) and the tts_debug flag push target it.
       JBRAIN_BRAIN_TTS_URL: ${BRAIN_TTS_URL:-http://tts-stt:8801}
       # Self-hosted local models — OFF unless the operator opted in at install.
-      # When enabled, points at the local-llm gateway (below) and lists the
+      # When enabled, points at the engine's `local-llm` alias (the gufo service) and lists the
       # provisioned catalog ids the settings screen may route to.
       JBRAIN_LOCAL_LLM_ENABLED: ${LOCAL_LLM_ENABLED:-false}
       JBRAIN_LOCAL_LLM_URL: ${LOCAL_LLM_URL:-http://local-llm:8080/v1}
@@ -536,141 +536,13 @@ services:
     # the api and the voice and nothing else (no db, supervisor, or model gateway).
     networks: [edge, growbot_lane]
 
-  # OPT-IN local model gateway: llama-swap fronting llama.cpp (Vulkan) so several
-  # GGUF models share one OpenAI-compatible endpoint, loaded/swapped on demand.
-  # Guarded by the `local-llm` compose profile so it NEVER starts on a stock
-  # deploy — `jbrain enable-local-models` (scripts/local-llm-setup.sh) provisions
-  # weights + config and flips the profile on. Vulkan needs only /dev/dri (not
-  # /dev/kfd); weights and the generated config bind-mount from the host.
-  local-llm:
-    logging: *logbound
-    profiles: [local-llm]
-    image: jbrain2-local-llm:local
-    build:
-      context: ./src
-      dockerfile: deploy/Dockerfile.local-llm
-      args:
-        # Selectable gfx1151 base (default Vulkan/RADV), now PINNED by digest instead of the
-        # floating `:vulkan-radv` tag: the tag tracked llama.cpp master, so `llama-server`
-        # silently rode a moving build and a gpt-oss tool-call grammar regression crept in
-        # (tool-carrying turns crash the upstream). Pinning makes the build reproducible and
-        # stops future silent regressions. Bump this digest deliberately to move llama.cpp,
-        # and re-verify tool calling on gpt-oss after. rocm users pin their own variant's
-        # digest via LOCAL_LLM_BASE in .env. Current pin (2026-08-25): the
-        # `vulkan-radv_20260825T203415` build, bundling llama.cpp master of that date
-        # (~d222767; auto-detected at build). Live re-verification is pending the next
-        # deploy (update smoke test) — keep it in lockstep with Dockerfile.local-llm's.
-        LOCAL_LLM_BASE: ${LOCAL_LLM_BASE:-docker.io/kyuz0/amd-strix-halo-toolboxes@sha256:cea7c7e723b8feed67c5a4f4094652f4a0c63207be60584d8088eb5c6e62ef92}
-        # OPT-IN patched llama-server (default 0 = stock base binary, zero build change).
-        # Driven by the PWA "Fast Qwen loads" toggle via update-inner.sh, which exports
-        # LOCAL_LLM_PATCH_RESTORE_CHECKPOINT for this build arg; the builder applies the
-        # reuse-on-restore checkpoint seed (qwen fast-load fix, deploy/patches/) at the
-        # commit the base image's own llama-server reports — read at build time, so it
-        # tracks LOCAL_LLM_BASE (pinned or auto-updated) with nothing to keep in lockstep.
-        # LLAMA_CPP_COMMIT is empty (= auto-detect) unless LOCAL_LLM_LLAMA_COMMIT is set
-        # in .env as a deliberate override for an exotic base variant. A value here once
-        # silently overrode a corrected Dockerfile default, and any static commit breaks
-        # against the auto-updated (floating) base — both 2026-08-24 smoke failures. An
-        # unparseable version now fails the build fast instead of guessing; the update
-        # flow's smoke-test rolls back on failure and turns the toggle back off.
-        PATCH_RESTORE_CHECKPOINT: ${LOCAL_LLM_PATCH_RESTORE_CHECKPOINT:-0}
-        LLAMA_CPP_COMMIT: ${LOCAL_LLM_LLAMA_COMMIT:-}
-    restart: unless-stopped
-    # Read the config from the /models mount — no separate single-file bind mount
-    # (a missing file would make Docker create a directory and wedge the gateway).
-    # --watch-config hot-reloads the file when the API re-stamps it after a
-    # context-window edit (the new -c applies on the model's next load).
-    command:
-      ["llama-swap", "--listen", ":8080", "--config", "/models/llama-swap.yaml", "--watch-config"]
-    devices:
-      - /dev/dri:/dev/dri
-    # seccomp=unconfined is what the kyuz0 toolbox guide runs for the Vulkan path
-    # too (not only ROCm) — it lists it as required for gfx1151 stability. The
-    # ROCm base additionally needs `- /dev/kfd:/dev/kfd` here.
-    security_opt:
-      - seccomp=unconfined
-    # The container must join the HOST's video/render group GIDs to open
-    # /dev/dri/renderD128 — group *names* rarely line up across host/container.
-    # The setup script writes the numeric host GIDs; names are the fallback.
-    group_add:
-      - "${VIDEO_GID:-video}"
-      - "${RENDER_GID:-render}"
-    volumes:
-      - ./local-models:/models:ro
-      # The ONE writable carve-out in the otherwise read-only weights mount: llama-server
-      # saves/restores KV-slot files here (jbrain.llm.kv_prefix, --slot-save-path). A nested
-      # bind overlays rw on exactly this subtree, so the server still cannot touch a weight
-      # file. Verified the hard way on 2026-08-23: without it the first live save failed
-      # `Read-only file system` and the whole disk layer was silently inert. The api holds
-      # the tree to its 25 GiB budget through its own rw mount (line above, service `api`);
-      # docker creates the host dir on first up.
-      - ./local-models/.kvslots:/models/.kvslots
-    # `internal` only: the coding sandbox reaches its models through the api's residency-aware
-    # jcode proxy, never this gateway directly — a session talking to llama-swap could load a
-    # cold model outside the residency budget (a host freeze) or erase another caller's slots.
-    networks: [internal]
-
-  # OPT-IN second engine: Qwen3.8-Flash-Next behind its own llama-swap
-  # (docs/plans/FLASH_NEXT_ENGINE_PLAN.md). The ALTERNATIVE to `local-llm`, never its
-  # companion: both up at once is ~170 GiB on a 128 GB box, a freeze. So it lives under its
-  # own profile, which no plain `up -d` starts, and only the engine-aware start paths
-  # (deploy/local-engine.sh, called by the update and the model sync; the api's jcode
-  # power-on) bring it up — after stopping `local-llm`. When installed but not selected, the
-  # update leaves it CREATED and stopped so the supervisor's /start can switch to it later.
-  #
-  # Everything but the image and the config file mirrors `local-llm` on purpose: the same
-  # devices, groups, read-only weights with the one rw `.kvslots` carve-out, and the same
-  # network — under the network alias `local-llm`, so every client (the api, the worker)
-  # reaches whichever engine is up at the name it already uses. That alias is safe ONLY because the
-  # two never run together (§4d); the api opens a fresh client per call, so nothing pins the
-  # old address across a switch.
-  flash-next:
-    logging: *logbound
-    profiles: [flash-next]
-    image: jbrain2-flash-next:local
-    build:
-      context: ./src
-      dockerfile: deploy/Dockerfile.flash-next
-      args:
-        # Same pinned gfx1151 base as local-llm (keep the two in lockstep); llama.cpp itself
-        # is built from a pinned commit inside the Dockerfile, so the base only supplies the
-        # Vulkan toolchain and runtime.
-        FLASH_NEXT_BASE: ${FLASH_NEXT_BASE:-docker.io/kyuz0/amd-strix-halo-toolboxes@sha256:cea7c7e723b8feed67c5a4f4094652f4a0c63207be60584d8088eb5c6e62ef92}
-        # The checkpoint-sidecar patch, ON since F4 re-validated its anchors on this pin.
-        PATCH_RESTORE_CHECKPOINT: ${FLASH_NEXT_PATCH_RESTORE_CHECKPOINT:-1}
-    restart: unless-stopped
-    # Its OWN config file (jbrain.llm.engine.CONFIG_FILE), so the standard gateway never
-    # renders a model its llama.cpp cannot load, and this one never renders gpt-oss.
-    command:
-      [
-        "llama-swap",
-        "--listen",
-        ":8080",
-        "--config",
-        "/models/llama-swap.flash-next.yaml",
-        "--watch-config",
-      ]
-    devices:
-      - /dev/dri:/dev/dri
-    security_opt:
-      - seccomp=unconfined
-    group_add:
-      - "${VIDEO_GID:-video}"
-      - "${RENDER_GID:-render}"
-    volumes:
-      - ./local-models:/models:ro
-      - ./local-models/.kvslots:/models/.kvslots
-    networks:
-      internal:
-        aliases: [local-llm]
-
-  # OPT-IN third engine: Gufo (a ROCm engine for Strix Halo, patched for the shared K/V pool,
-  # the Q8_0 engram table and a q8_0 K/V cache) serving Qwen4-35B-A3B behind its own llama-swap
-  # (docs/plans/GUFO_ENGINE_PLAN.md). Like `flash-next`, the ALTERNATIVE to `local-llm`, never a
-  # companion: its own profile, started only by the engine-aware paths (deploy/local-engine.sh)
-  # after the other engines are stopped, and answering at the `local-llm` alias for the same
-  # reason. The image is built from source by deploy/Dockerfile.gufo and runs as its own uid
-  # 10001. ROCm needs /dev/kfd as well as /dev/dri, unlimited locked memory and seccomp off;
+  # OPT-IN on-box LLM engine, the only one: Gufo (a ROCm engine for Strix Halo, patched for the
+  # shared K/V pool, the Q8_0 engram table and a q8_0 K/V cache) serving Qwen4-35B-A3B behind
+  # llama-swap (docs/plans/GUFO_ENGINE_PLAN.md). Its own profile, so no plain `up -d` starts it:
+  # only deploy/local-engine.sh does, once a Gufo model is installed. It answers at the network
+  # alias `local-llm`, the hostname every client (the api's JBRAIN_LOCAL_LLM_URL, the worker)
+  # already uses. The image is built from source by deploy/Dockerfile.gufo and runs as its own
+  # uid 10001. ROCm needs /dev/kfd as well as /dev/dri, unlimited locked memory and seccomp off;
   # every capability is dropped, privilege gain is off and the root is read-only. The weights
   # mount read-only; Gufo keeps no slot files, so it has no `.kvslots` carve-out.
   gufo:
@@ -932,31 +804,6 @@ services:
     ulimits:
       memlock: -1
     network_mode: none
-
-  # llama.cpp from the flash-next image, run once by G1's probe so llama.cpp's own q8_0-vs-F16
-  # agreement can be set beside Gufo's. Only on the probe's internal network (not `internal`,
-  # which has a route out), locked down like the services above, the weights read-only and no
-  # `.kvslots`. Never built here: the probe skips it when the flash-next image is absent.
-  gufo-probe-llama:
-    logging: *logbound
-    profiles: [gufo-probe]
-    image: jbrain2-flash-next:local
-    pull_policy: never
-    devices:
-      - /dev/dri:/dev/dri
-    security_opt:
-      - seccomp=unconfined
-      - no-new-privileges:true
-    cap_drop: [ALL]
-    read_only: true
-    tmpfs:
-      - /tmp:size=1g
-    group_add:
-      - "${VIDEO_GID:-video}"
-      - "${RENDER_GID:-render}"
-    volumes:
-      - ./local-models:/models:ro
-    networks: [gufo_probe]
 
   # The probe's HTTP side (supervisor/src/supervisor/gufo_probe.py), from the supervisor's own
   # image so the probe pulls nothing more: header reads of the weights, then the request
@@ -1850,8 +1697,8 @@ networks:
   # `jcode` network is left as an orphan on boxes that had it; nothing joins it.
   jcode_fenced:
     internal: true
-  # EGRESS-FREE by declaration: only the Gufo probe's servers (stock, patched, and G1's
-  # llama.cpp) and its client join it (GUFO_ENGINE_PLAN G0, G1).
+  # EGRESS-FREE by declaration: only the Gufo probe's servers (stock and patched) and its
+  # client join it (GUFO_ENGINE_PLAN G0, G1).
   gufo_probe:
     internal: true
   # Isolates the job launcher: only `jlaunch` + `api` join it, so a job's arbitrary code

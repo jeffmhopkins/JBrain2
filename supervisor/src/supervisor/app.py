@@ -76,7 +76,7 @@ from supervisor.disk_cleanup import (
 from supervisor.disk_usage import DiskReport, DiskUsage
 from supervisor.gateway import (
     ENGINE_SERVICES,
-    FLASH_NEXT_SERVICE,
+    RETIRED_ENGINE_SERVICES,
     ContainerInfo,
     DockerGateway,
     UnknownServiceError,
@@ -164,14 +164,14 @@ class ContainerStatus(BaseModel):
 
 class StatusResponse(BaseModel):
     containers: list[ContainerStatus]
-    # `docker compose run` containers (an update's `run api`, the perplexity run). They
+    # `docker compose run` containers (an update's `run api`, the Gufo probe's). They
     # carry their service's label, so they are listed apart rather than in
     # `containers`, where one would read as the service itself.
     oneoffs: list[ContainerStatus] = []
 
 
 class OneshotRunningResponse(BaseModel):
-    # The kind in flight ("update", "refresh", "perplexity", ...), or None.
+    # The kind in flight ("update", "refresh", "gufo-probe", ...), or None.
     running: str | None
 
 
@@ -604,26 +604,6 @@ class ImageProvisionRequest(BaseModel):
     remove: bool = False
 
 
-# Bounds on the perplexity job's one numeric knob. 200 chunks of 512 tokens is ~100k
-# tokens — enough for a stable estimate to compare against a published reference, and a
-# ceiling so a token cannot park a ~60 GiB process on the box for hours.
-PERPLEXITY_CHUNKS_MAX = 200
-
-
-class PerplexityRequest(BaseModel):
-    """Everything a caller may say about the perplexity job — and it is not much.
-
-    `model_path` is resolved by the api from the catalog (it owns the models mount and
-    the shard naming); here it must be a .gguf under /models with plain path segments,
-    so it can never name a file outside the weights tree or carry a flag.
-    extra="forbid": an unexpected field is a 422, not a silently ignored argument."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    model_path: str
-    chunks: int | None = Field(default=None, ge=1, le=PERPLEXITY_CHUNKS_MAX)
-
-
 class GufoProbeRequest(BaseModel):
     """GUFO_ENGINE_PLAN G0 and G1. The job is fixed (deploy/gufo-probe-inner.sh); a
     caller says only whether to keep the ~12 GB of scratch weights it fetched, for a
@@ -636,14 +616,6 @@ class GufoProbeRequest(BaseModel):
     keep_scratch: bool = False
     stage: Literal["g0", "g1", "p4"] = "g0"
 
-
-# /models/<catalog id>/[<quant dir>/]<file>.gguf — every segment starts alphanumeric, so
-# none can be `..` or begin with `-`.
-PERPLEXITY_MODEL_RE = re.compile(
-    r"^/models/[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
-    r"(?:/[A-Za-z0-9][A-Za-z0-9._-]{0,127})?"
-    r"/[A-Za-z0-9][A-Za-z0-9._-]{0,191}\.gguf$"
-)
 
 # Import archives are api-named uploads; anything else is rejected before the
 # name reaches a shell command line.
@@ -758,9 +730,9 @@ def create_app(
         # touch the engines does not have to know every one-shot kind there is.
         return OneshotRunningResponse(running=gateway.running_oneshot())
 
-    # Guard + start is check-then-act: two concurrent starts of the two engines could
-    # each see the other down and both start (§4d's freeze). FastAPI runs these sync
-    # routes on a threadpool, so a plain lock serializes every engine start/restart.
+    # Guard + start is check-then-act: two concurrent engine starts (or a start beside
+    # a one-shot's) could each see the box free and both go (a freeze). FastAPI runs
+    # these sync routes on a threadpool, so a plain lock serializes every start/restart.
     engine_lock = threading.Lock()
 
     # The api's engine switch (FLASH_NEXT_ENGINE_PLAN F3a) holds this for its whole
@@ -837,13 +809,24 @@ def create_app(
                 remaining_s=max(0.0, remaining) if held else 0.0,
             )
 
-    def _engine_refusal(service: str, switch_id: str | None = None) -> str | None:
-        """Why `service` (an engine) must not be started now, or None. One engine at a
-        time (FLASH_NEXT_ENGINE_PLAN §4d), enforced HERE because every caller that
-        starts an engine - the debug switch, the Ops toggle and Restart, jcode's power
-        on - comes through this app, and the two engines together freeze the box.
+    def _refuse_retired(service: str) -> None:
+        # The standard and Pooled engines are retired: Gufo is the only on-box engine. A
+        # box can still carry one's container until its next update removes it, and no
+        # route starts, restarts or rebuilds it - that would put it back beside Gufo.
+        if service in RETIRED_ENGINE_SERVICES:
+            raise HTTPException(
+                status_code=404,
+                detail=f"{service} is a retired engine; Gufo is the only on-box "
+                "engine, and Ops -> Update removes what is left of this one",
+            )
 
-        ANY one-shot refuses, not only perplexity: an update/refresh/rebuild/provision
+    def _engine_refusal(service: str, switch_id: str | None = None) -> str | None:
+        """Why `service` (an engine) must not be started now, or None. Enforced HERE
+        because every caller that starts an engine - the debug switch, the Ops toggle
+        and Restart, jcode's power on - comes through this app. A retired engine a box
+        still runs refuses it: the two together freeze the box.
+
+        ANY one-shot refuses: an update/refresh/rebuild/provision
         is itself starting and stopping engines (or compiling one) with docker
         directly, and a start from here would race it. A held engine switch refuses
         every start but its own."""
@@ -854,8 +837,8 @@ def create_app(
         if busy is not None:
             return f"a {busy} one-shot is running; start {service} once it has finished"
         for c in gateway.list_containers():
-            other = c.service in ENGINE_SERVICES and c.service != service
-            if other and engine_up(c.state):
+            engine = c.service in (*ENGINE_SERVICES, *RETIRED_ENGINE_SERVICES)
+            if engine and c.service != service and engine_up(c.state):
                 return f"{c.service} is {c.state}; stop it before {service}"
         return None
 
@@ -866,11 +849,11 @@ def create_app(
 
     @authed.post("/restart", status_code=202)
     def restart(body: RestartRequest, background: BackgroundTasks) -> RestartResponse:
-        # `docker restart` of a STOPPED container starts it. The engine that is not
-        # selected is deliberately created-and-stopped (§4d), so a plain restart of it
-        # - Ops "Restart all" included - would put both engines up. A stopped engine
-        # is therefore never restarted (409 alone, skipped in `all`), and a running
-        # one passes the same guard /start does.
+        # `docker restart` of a STOPPED container starts it, and a stopped engine was
+        # stopped for a reason (a model switch, an owner's Stop, a held-box job), so a
+        # plain restart of it - Ops "Restart all" included - is never one: 409 alone,
+        # skipped in `all`. A running one passes the same guard /start does. A retired
+        # engine is never restarted at all.
         known = {c.service for c in gateway.list_containers()}
 
         if body.service == "all":
@@ -879,6 +862,8 @@ def create_app(
             with engine_lock:
                 states = {c.service: c.state for c in gateway.list_containers()}
                 for service in peers:
+                    if service in RETIRED_ENGINE_SERVICES:
+                        continue
                     if service in ENGINE_SERVICES and (
                         not engine_up(states.get(service, ""))
                         or _engine_refusal(service) is not None
@@ -893,6 +878,7 @@ def create_app(
                 order.append(settings.self_service)
             return RestartResponse(restarting=order)
 
+        _refuse_retired(body.service)
         if body.service not in known:
             raise UnknownServiceError(body.service)
         if body.service == settings.self_service:
@@ -937,6 +923,7 @@ def create_app(
     def start_service(body: ServiceRequest) -> ServiceActionResponse:
         # Toggle an existing-but-stopped service on (the comfyui profile service).
         # An unknown/never-created service raises UnknownServiceError -> 404.
+        _refuse_retired(body.service)
         if body.service in ENGINE_SERVICES:
             with engine_lock:
                 _guard_engine_start(body.service, body.switch_id)
@@ -1265,6 +1252,7 @@ def create_app(
         # button, applying a code/Dockerfile change already on the box without a full
         # update. Validate against the live service set so only a real compose service
         # reaches the shell-quoted command; shares the one-shot mutual-exclusion guard.
+        _refuse_retired(body.service)
         if body.service not in {c.service for c in gateway.list_containers()}:
             raise UnknownServiceError(body.service)
         with engine_lock:
@@ -1292,6 +1280,7 @@ def create_app(
         # box and ten minutes. Takes NO ref (it resets to the tracked upstream), so a
         # token cannot choose the code it deploys, only ask for merged `main`. Same
         # live-service validation and one-shot mutual exclusion as rebuild.
+        _refuse_retired(body.service)
         if body.service not in {c.service for c in gateway.list_containers()}:
             raise UnknownServiceError(body.service)
         with engine_lock:
@@ -1312,32 +1301,10 @@ def create_app(
             state=status.state, exit_code=status.exit_code, log_tail=status.log_tail
         )
 
-    @authed.post("/perplexity", status_code=202)
-    def start_perplexity(body: PerplexityRequest) -> OneshotStartResponse:
-        # WikiText-2 perplexity inside the flash-next image (FLASH_NEXT_ENGINE_PLAN F2,
-        # check 6) — a FIXED job: the binary, text file and flags are constants in the
-        # gateway; the request picks only a validated model path and a bounded count.
-        # The service must exist (it is the image the job runs), so a box that never
-        # provisioned Flash-Next 404s instead of compose building one on the spot.
-        if not PERPLEXITY_MODEL_RE.fullmatch(body.model_path):
-            raise HTTPException(status_code=400, detail="bad model path")
-        if FLASH_NEXT_SERVICE not in {c.service for c in gateway.list_containers()}:
-            raise UnknownServiceError(FLASH_NEXT_SERVICE)
-        with engine_lock:
-            _refuse_while_switching()
-            try:
-                return OneshotStartResponse(
-                    oneshot=gateway.start_perplexity(body.model_path, body.chunks)
-                )
-            except UpdateInProgressError:
-                raise HTTPException(
-                    status_code=409, detail="another one-shot is running"
-                ) from None
-
     @authed.post("/gufo-probe", status_code=202)
     def start_gufo_probe(body: GufoProbeRequest) -> OneshotStartResponse:
-        # Stock Gufo measured on the box (GUFO_ENGINE_PLAN G0): it stops the engine like
-        # the perplexity job, pulls the digest-pinned `gufo-probe` image, and puts the
+        # Stock Gufo measured on the box (GUFO_ENGINE_PLAN G0): it stops the engine,
+        # pulls the digest-pinned `gufo-probe` image, and puts the
         # engine back on exit. Nothing in the request reaches the script but one bit.
         with engine_lock:
             _refuse_while_switching()
@@ -1355,15 +1322,6 @@ def create_app(
         tail: Annotated[int, Query(ge=1)] = 400,
     ) -> UpdateStatusResponse:
         status = gateway.oneshot_status("gufo-probe", min(tail, MAX_LOG_TAIL))
-        return UpdateStatusResponse(
-            state=status.state, exit_code=status.exit_code, log_tail=status.log_tail
-        )
-
-    @authed.get("/perplexity/status")
-    def perplexity_status(
-        tail: Annotated[int, Query(ge=1)] = 80,
-    ) -> UpdateStatusResponse:
-        status = gateway.oneshot_status("perplexity", min(tail, MAX_LOG_TAIL))
         return UpdateStatusResponse(
             state=status.state, exit_code=status.exit_code, log_tail=status.log_tail
         )

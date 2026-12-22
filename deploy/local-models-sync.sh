@@ -14,9 +14,7 @@
 # Then: downloads any missing weights, re-stamps llama-swap.yaml, rewrites only
 # LOCAL_MODELS in .env (every other line — the GPU GIDs, the gateway URL — is
 # preserved, which is WHY this does not re-run the host setup script in the
-# bash-less, GPU-less updater), restarts the gateway + api, points agent.turn at
-# the just-installed model so it becomes the box's active chat model (step 7d), and
-# clears the queue.
+# bash-less, GPU-less updater), restarts the gateway + api, and clears the queue.
 #
 # Idempotent: an unchanged set re-runs as a cheap no-op (huggingface skips files
 # already present). Best-effort by contract — callers tolerate a non-zero exit so
@@ -75,8 +73,8 @@ write_declined() {
 [ -f .env ] || { say "no .env — skipping model sync"; exit 0; }
 grep -q '^LOCAL_LLM_ENABLED=true' .env || { say "hosting off — skipping model sync"; exit 0; }
 
-# The one-engine helpers: which engine to start, and stopping the other first
-# (docs/plans/FLASH_NEXT_ENGINE_PLAN.md §4d). Shared with update-inner.sh.
+# The engine helpers: starting Gufo, and clearing what the retired engines left. Shared with
+# update-inner.sh.
 . src/deploy/local-engine.sh
 
 # Catalog reads run in the api image (pure Python; --no-deps skips the database).
@@ -107,7 +105,10 @@ retired="$(catalog -c "from jbrain.llm import local_catalog; print('\n'.join(loc
 retire_present=''
 for rid in $retired; do
   [ -n "$rid" ] || continue
-  if printf '%s\n' "$current" | grep -qxF "$rid" || ls "$PWD"/local-models/"$rid"/*.gguf >/dev/null 2>&1; then
+  # On disk counts at any depth a download lays out: a quant folder (`<id>/UD-Q4_K_XL/`) or a
+  # linked entry's `mmproj/` holds its .gguf a level or two down, not beside the id.
+  if printf '%s\n' "$current" | grep -qxF "$rid" \
+      || find "$PWD/local-models/$rid" -maxdepth 3 -name '*.gguf' 2>/dev/null | grep -q .; then
     retire_present="${retire_present} ${rid}"
   fi
 done
@@ -215,10 +216,10 @@ incomplete_ids() {
 # Best-effort: a refusal is logged and the head on disk keeps serving.
 graft_mtp() {
   case "$manifest" in *'"mtp_graft_from": "'[0-9a-f]*) ;; *) return 0 ;; esac
-  # By label, not `compose ps`: the engines sit behind profiles, which `ps` may not see. One
-  # query per service, because docker ANDs label filters. Gufo maps q8e's shard 1 through its
-  # link, so it counts too.
-  for svc in local-llm flash-next gufo; do
+  # By label, not `compose ps`: the engine sits behind a profile, which `ps` may not see, and
+  # a retired engine left on the box has no compose service at all. One query per service,
+  # because docker ANDs label filters. Gufo maps q8e's shard 1 through its link.
+  for svc in gufo local-llm flash-next; do
     if [ -n "$(docker ps -q --filter "label=com.docker.compose.service=$svc" 2>/dev/null)" ]; then
       say "$svc is running — MTP graft deferred to the next update"
       return 0
@@ -244,10 +245,9 @@ fi
 
 say "syncing models: ${ids:-<none>}"
 
-# Whether the final roster holds a Flash-Next model: yes / no / unknown (a failed catalog
-# read). Its config is rendered on yes and deleted only on a definite no.
-fn_answer="$(local_engine_flash_next_answer "$ids")"
-gufo_answer="$(local_engine_answer gufo "$ids")"
+# Whether the final roster holds a Gufo model: yes / no / unknown (a failed catalog read).
+# Its config is rendered on yes and deleted only on a definite no.
+gufo_answer="$(local_engine_answer "$ids")"
 
 if [ -n "$ids" ]; then
   # 4. Download ONLY the models whose required weights are incomplete. `hf download` re-hashes
@@ -334,16 +334,8 @@ print(int(sum(m.get("own_size_gb") or m.get("size_gb") or 0 for m in json.load(s
   docker compose run --rm --no-deps -T --user 0 \
     -e MANIFEST="$manifest" \
     api python -m jbrain.llm.llama_swap_config /data/local-models
-  # 5b. Flash-Next renders its OWN config (llama-swap.flash-next.yaml, jbrain.llm.engine), from
-  #    the same manifest filtered to its engine — so each gateway only ever lists models its
-  #    llama.cpp can load. Only when a Flash-Next model is in the roster: a box that never
-  #    installs it never gets the file.
-  if [ "$fn_answer" = yes ]; then
-    docker compose run --rm --no-deps -T --user 0 \
-      -e MANIFEST="$manifest" \
-      api python -m jbrain.llm.llama_swap_config --engine flash-next /data/local-models
-  fi
-  # 5b'. Gufo likewise renders its own (llama-swap.gufo.yaml), only with a Gufo model installed.
+  # 5b. Gufo renders its OWN config (llama-swap.gufo.yaml, jbrain.llm.engine), from the same
+  #    manifest filtered to its engine, only with a Gufo model installed.
   if [ "$gufo_answer" = yes ]; then
     docker compose run --rm --no-deps -T --user 0 \
       -e MANIFEST="$manifest" \
@@ -356,12 +348,8 @@ else
   say "no models remain enabled — clearing local roster"
 fi
 
-# 5c. The last Flash-Next model is gone: drop its config too, so nothing (a stale container,
-#    a future switch) can start a gateway that lists weights no longer on disk.
-if [ "$fn_answer" = no ] && [ -f "$PWD/local-models/llama-swap.flash-next.yaml" ]; then
-  say "no Pooled-engine model remains — removing llama-swap.flash-next.yaml"
-  rm -f -- "$PWD/local-models/llama-swap.flash-next.yaml"
-fi
+# 5c. The last Gufo model is gone: drop its config too, so nothing (a stale container) can
+#    start a gateway that lists weights no longer on disk.
 if [ "$gufo_answer" = no ] && [ -f "$PWD/local-models/llama-swap.gufo.yaml" ]; then
   say "no Gufo-engine model remains — removing llama-swap.gufo.yaml"
   rm -f -- "$PWD/local-models/llama-swap.gufo.yaml"
@@ -392,15 +380,14 @@ echo "LOCAL_MODELS=$json" >> .env
 #    JBRAIN_SKIP_GATEWAY_START it restarts the gateway itself, once, after the churn — so
 #    skipping here loses nothing and the api restart still happens below.
 #
-#    Outside an update, exactly ONE engine is started — the selected one — after stopping the
-#    other (local_engine_start, §4d). This used to be `--profile local-llm up -d`, which would
-#    have started the standard gateway beside a running Flash-Next: both engines at once.
+#    Outside an update, Gufo is started through local_engine_start, which starts nothing (and
+#    says so) when no Gufo model or image is there.
 if [ -n "${JBRAIN_SKIP_GATEWAY_START:-}" ]; then
   say "update in progress — leaving the gateway down; it is restarted after the rebuild"
   docker compose up -d api
 else
   docker compose up -d
-  local_engine_start "$(local_engine_read)" "$(local_engine_ready)"
+  local_engine_start "$(local_engine_ready)"
 fi
 
 # 7b. Prune the weights for uninstalled models (DESTRUCTIVE — see prune-local-weights.sh
@@ -435,31 +422,6 @@ for cache in "$PWD"/local-models/*/.cache "$PWD"/local-models/*/mmproj/.cache; d
   say "clearing partials: ${cache_abs#"$PWD"/local-models/}"
   rm -rf -- "$cache_abs" || true
 done
-
-# 7d. Make the just-installed model the box's ACTIVE chat model (owner decision): re-point
-#    agent.turn to the model the operator queued this update, so the WarmKeeper keeps THAT
-#    model hot instead of the standing default (which otherwise leaves whatever the post-update
-#    smoke-test probe loaded, e.g. gpt-oss-120b, resident). Only when a model was actually
-#    INSTALLED this run — a routine/no-op update or a pure uninstall leaves routing untouched.
-#    The install queue keeps insertion order, so `tail -n1` is the most-recently-added model;
-#    it is confirmed to be in the FINAL served roster ($ids) so a same-update install+uninstall
-#    can't activate a model that isn't served. Runs BEFORE the queue is cleared below (it reads
-#    the queue captured at step 1). Best-effort: a failed activation only leaves routing as-is.
-activate="$(printf '%s\n' "$requested" | grep -v '^[[:space:]]*$' | tail -n1 || true)"
-case " $ids " in *" $activate "*) : ;; *) activate='' ;; esac
-# Not a model of another engine: agent.turn would then name a model the serving gateway does
-# not list. Flash-Next is reached through the engine switch (and its remap), not by becoming
-# the standard engine's chat model.
-for _alt in $LOCAL_ENGINE_ALTERNATIVES; do
-  if [ -n "$activate" ] && local_engine_any "$_alt" "$activate"; then
-    say "installed $activate — it serves through the $(local_engine_label "$_alt") engine, so the active chat model is left as it is"
-    activate=''
-  fi
-done
-if [ -n "$activate" ]; then
-  say "activating just-installed model as the active chat model (agent.turn): $activate"
-  docker compose run --rm -T api python -m jbrain.cli local-activate "$activate" || true
-fi
 
 # 8. Clear the queues — everything requested is now provisioned and enabled, and every
 #    uninstall has been applied, so both must stop showing as queued. Best-effort: a

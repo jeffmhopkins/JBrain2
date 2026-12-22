@@ -15,7 +15,7 @@ CODER_SMOKE_TARGETS (builder C's smoke driver reads it; the sandbox's env, JSON)
       "host_lan": ["192.168.1.20", "fd00::20", "fe80::1c2:3ff:fe04:506"],
       "lan_hosts": ["192.168.1.1"],
       "services": {"db": ["172.18.0.5"], "api": [...], "supervisor": [...],
-                   "local-llm": [...], "flash-next": [...], "gufo": [...],
+                   "gufo": [...],
                    "embed": [...], "worker": [...]},
       "coder_core": {"bridge": "10.230.0.1", "egress": "10.230.0.2",
                      "api": "10.230.0.3", "gateway": "10.230.0.33"},
@@ -52,8 +52,8 @@ if TYPE_CHECKING:
 SID_RE = re.compile(r"[a-z0-9]{11}")
 # 32 random bytes, url-safe base64 without padding.
 SECRET_RE = re.compile(r"[A-Za-z0-9_-]{43}")
-# Catalog ids look like `qwen3.8-flash-next`; the api has already checked the name is on
-# the proxy's list, this only keeps anything else out of the sandbox's environment.
+# Catalog ids look like `qwen4-35b-a3b-q8e-gufo`; the api has already checked the name
+# is on the proxy's list, this only keeps anything else out of the sandbox's env.
 MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 # The window OpenCode is told it has (CODER_CONTEXT): the api sends the jcode slot's
 # cap. The default is what the config held before the api sent one; the most, a 1M slot.
@@ -158,8 +158,6 @@ SMOKE_TARGET_SERVICES = (
     "db",
     "api",
     "supervisor",
-    "local-llm",
-    "flash-next",
     "gufo",
     "embed",
     "worker",

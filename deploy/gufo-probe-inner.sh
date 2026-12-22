@@ -43,7 +43,6 @@ SERVE=jbrain-gufo-probe-serve
 RUN=jbrain-gufo-probe-run
 DL=jbrain-gufo-probe-download
 CLIENT=jbrain-gufo-probe-client
-LLAMA=jbrain-gufo-probe-llama
 GPUTESTS=jbrain-gufo-probe-gputests
 # G1's weight-digest cache, so a second start of the patched image can skip the full hash.
 CACHE_VOLUME="${COMPOSE_PROJECT_NAME:-jbrain}_gufo_probe_cache"
@@ -77,7 +76,7 @@ gpu_mem() {
 }
 
 cleanup() {
-  docker rm -f "$SERVE" "$RUN" "$DL" "$CLIENT" "$LLAMA" "$GPUTESTS" >/dev/null 2>&1 || true
+  docker rm -f "$SERVE" "$RUN" "$DL" "$CLIENT" "$GPUTESTS" >/dev/null 2>&1 || true
   docker volume rm "$CACHE_VOLUME" >/dev/null 2>&1 || true
   if [ "$KEEP" = 1 ]; then
     log "keeping $SCRATCH for a rerun"
@@ -87,7 +86,7 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
-docker rm -f "$SERVE" "$RUN" "$DL" "$CLIENT" "$LLAMA" "$GPUTESTS" >/dev/null 2>&1 || true
+docker rm -f "$SERVE" "$RUN" "$DL" "$CLIENT" "$GPUTESTS" >/dev/null 2>&1 || true
 
 if [ ! -f "$MODELS/$Q8E/$QUANT/$S1" ]; then
   log "$Q8E is not installed; install it from the PWA first"

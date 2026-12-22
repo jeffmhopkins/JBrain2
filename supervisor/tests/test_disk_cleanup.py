@@ -256,9 +256,10 @@ def test_the_real_compose_file_and_dockerfiles_parse_and_name_the_stack() -> Non
     repos = compose_image_repos(compose, {})
     assert repos is not None
     assert {"jbrain2-api", "jbrain2-supervisor", "timescale/timescaledb-ha"} <= repos
-    # Build bases reach the protected set through compose args.
-    assert "kyuz0/amd-strix-halo-toolboxes" in repos
+    # Build bases reach the protected set through compose args. The retired engines'
+    # toolbox base no longer does, so a cleanup may reclaim it.
     assert "ghcr.io/mostlygeek/llama-swap" in repos
+    assert "kyuz0/amd-strix-halo-toolboxes" not in repos
     names = image_variables(compose)
     assert "APP_DB_PASSWORD" not in names and "SUPERVISOR_TOKEN" not in names
     dockerfiles = "\n".join(
