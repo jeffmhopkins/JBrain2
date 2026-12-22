@@ -37,7 +37,7 @@ the asking chat pays to re-learn all of it.
    chat …". Jerv drafts the message and shows it on an approval card in the chat: the target
    chat as a link, the exact text (editable), *It can read this message, not the rest of this
    chat*, any artifacts going with it as thumbnails, each marked **Read only** or **Can edit**
-   (the owner can flip it or drop one), and **Allow once**, **Allow for rest of chat**,
+   as jerv set it in the call (the owner can flip it or drop one, but only has to approve), and **Allow once**, **Allow for rest of chat**,
    **Cancel**.
 2. Sent, the card becomes a live card: the other chat's steps as they happen, **Open that chat**,
    **Show message**. This chat stays free to talk to.
@@ -187,8 +187,13 @@ it, with its provenance, and the other chat gets a **link**: a grant by artifact
 shape of the builder plan's `handover` (`plans/BUILDER_AGENTS_PLAN.md` §4.3), consulted by every
 by-id resolver and never parsed out of the message's text.
 
-- **Going out:** `message_chat(to, text, items=[{key, mode}])`. The card shows each item, so
-  the owner approves the files with the words, and only items on the approved row cross. Only
+- **Going out:** `message_chat(to, text, items=[{key, mode, why}])`. Jerv picks the files and
+  sets each one's mode in the call, with a few words on why (*the card needs editing; the photo
+  is only a reference*), so the card arrives filled in and the owner only taps Allow (owner,
+  2026-12-21: "all I have to do is approve"). Flipping a mode or dropping a file on the card is
+  there but never needed. The prompt tells jerv to pick Read only unless the other chat has to
+  change the file itself. The card shows each item, so the owner approves the files with the
+  words, and only items on the approved row cross. Only
   the sending chat's own items can go (made there, by jerv or by one of its own builders, or
   uploaded there), never one it was itself lent, so an item takes one hop like a message does.
   For the same reason a lent item can't be handed to the receiving chat's own helpers or
@@ -274,6 +279,6 @@ eligibility rule, public-link refusal, the hop rule, the voice of the delivered 
 - Grants are per pair of chats, not "any chat from this one".
 - Results stay on the shelf of the chat that made them, linked from the asker's (owner,
   2026-12-21: links, not copies).
-- Going out, items default to Read only; coming back, what was made for the asker is Can edit
+- Going out, jerv sets each item's mode in the call, Read only when it names none; coming back, what was made for the asker is Can edit
   where its kind keeps versions.
 - General-scope chats only, both sides, until the owner asks for more.
