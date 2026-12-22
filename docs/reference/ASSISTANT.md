@@ -1678,7 +1678,7 @@ address (beside the label when there is one), and tapping that follows it (`ExtL
 `agent/markdown.tsx`; owner 2026-12-22: "links need to be a shortened version first … Once
 clicked, they expand to their full version"). A web citation chip (`[^n]` with a web source)
 still opens on one tap, since its favicon and number already are the short form. The short
-form is bold with a link icon after it, not link-blue (owner 2026-12-22), and a `span
+form is bold and underlined with a link icon after it, not link-blue (owner 2026-12-22), and a `span
 role="button"` so a long label wraps with its sentence; its tap never toggles a row it sits
 in (a plan task's head). An untrusted surface still names the host beside it.
 

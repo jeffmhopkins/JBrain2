@@ -11509,11 +11509,13 @@ button.small {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-/* A link before its first tap (ExtLink): bold text and a link icon, a span acting as a
+/* A link before its first tap (ExtLink): bold, underlined text and a link icon, a span acting as a
    button so it wraps with the prose. Unscoped, since replies also render outside the chat
    (a note, intake). */
 .md-link-short {
   font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
   cursor: pointer;
 }
 .md-link-icon {

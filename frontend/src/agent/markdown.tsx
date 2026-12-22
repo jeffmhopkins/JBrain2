@@ -624,8 +624,9 @@ export function shortLink(href: string): string {
  * address, beside the label when it has one), the second follows it. A one-tap link sent the
  * owner off the chat on a stray touch while scrolling, and a raw address took three lines of
  * the reply; the short form fixes both, and the expanded form is the honest preview. A span
- * rather than a `<button>`, so a long label wraps with its sentence. Bold with a link icon,
- * not link-blue (owner 2026-12-22), so it reads as a link to open rather than one to follow. */
+ * rather than a `<button>`, so a long label wraps with its sentence. Bold and underlined with
+ * a link icon, not link-blue (owner 2026-12-22), so it reads as a link to open rather than
+ * one to follow. */
 function ExtLink({ href, label }: { href: string; label?: string | undefined }): ReactNode {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLAnchorElement>(null);
