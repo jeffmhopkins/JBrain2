@@ -8,7 +8,7 @@ sidecars (docs/archive/ASSISTANT_PLAN.md P4.4c).
 """
 
 import re
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -41,7 +41,7 @@ from jbrain.agent.asktools import build_ask_owner_handlers
 from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.casttools import OPTIONAL_CAST_TOOL
-from jbrain.agent.clock import build_clock_handlers
+from jbrain.agent.clock import Watch, build_clock_handlers
 from jbrain.agent.connectortools import build_connector_handlers
 from jbrain.agent.contracts import EntityRef, NoteSource
 from jbrain.agent.doctools import build_document_handlers
@@ -1264,6 +1264,7 @@ def build_registry(
     research_report_handlers: dict[str, ToolHandler] | None = None,
     moltbook_handlers: dict[str, ToolHandler] | None = None,
     moltbook_write_handlers: dict[str, ToolHandler] | None = None,
+    wait_watches: Sequence[Watch] = (),
 ) -> ToolRegistry:
     """The agent's tool registry: every shipped sidecar bound to its handler — the
     read tools, the Tier-A memory tools, the list tools (which write the owner's
@@ -1288,7 +1289,7 @@ def build_registry(
             ),
             # A clock read — no owner data, no domain — so every agent that holds it
             # (the curator by default; jerv by allowlist) can ground time-relative talk.
-            **build_clock_handlers(),
+            **build_clock_handlers(wait_watches),
             # `calculate`: exact arithmetic, no owner data, no domain — the mechanical
             # backstop for number-invention (JERV_CONTEXT_BUDGET_PLAN.md §5's named
             # exception to the no-code-execution refusal; it evaluates a closed expression

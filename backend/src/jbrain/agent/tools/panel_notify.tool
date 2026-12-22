@@ -1,6 +1,6 @@
 ---
 name: panel_notify
-version: 2
+version: 3
 permission: web
 params:
   type: object
@@ -21,7 +21,10 @@ params:
       description: Wait for the tap and return it (only with choices). Default true when there are choices.
     wait_s:
       type: integer
-      description: How long to wait for the answer, 5-240 seconds (default 90). Past it you get the state so far; the panel keeps the question for 15 minutes.
+      description: How long to wait for the answer, 5-240 seconds (default 90). Past it you get the state so far; the panel keeps the question for 15 minutes. The wait ends early when the owner writes to you in the chat.
+    notice_id:
+      type: string
+      description: Wait again for the answer to a question you already put up from this chat (the notice id a result gave), instead of sending a new one. Only wait_s goes with it.
     say:
       type: string
       description: Optional words to speak aloud as it appears, in the owner's read-aloud voice — eight seconds at most (about 20 words).
@@ -37,7 +40,7 @@ params:
     hide_after_s:
       type: integer
       description: Hide it by itself this many seconds after it shows (3-600), or 0 to keep it until tapped. Omitted, a plain notice hides after 20 seconds and a question stays until answered.
-  required: [title]
+  required: []
 ---
 Put a notice on the owner's desk panel — the small screen on his desk — and, with
 choices, ask him a question there and get his tap back. Use it when he asks you to

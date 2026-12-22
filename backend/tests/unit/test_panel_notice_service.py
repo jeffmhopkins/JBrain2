@@ -8,6 +8,7 @@ stand-in service.
 
 from __future__ import annotations
 
+import dataclasses
 import shutil
 from typing import Any, cast
 
@@ -15,6 +16,7 @@ import httpx
 import pytest
 
 from jbrain.agent import paneltools
+from jbrain.agent.crew import HelperCrew
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.db.session import SessionContext
 from jbrain.jpanel import notice as N
@@ -306,3 +308,32 @@ async def test_a_picture_is_resolved_from_the_chat(monkeypatch: pytest.MonkeyPat
     both = await tool(fake)({"title": "Look", "image_id": "a", "attachment_id": "b"}, CTX)
     assert both == "Give image_id or attachment_id, not both."
     assert calls == [("good", ""), ("bad", "")]
+
+
+async def test_an_owner_note_in_the_chat_ends_the_wait_for_a_panel_answer() -> None:
+    """He may answer in the chat instead of at the panel: his note ends the wait at once."""
+    crew = HelperCrew()
+    crew.stir.set()
+    fake = FakeNotices()
+    out = await tool(fake)(
+        {"title": "Run it?", "choices": ["Yes"]}, dataclasses.replace(CTX, crew=crew)
+    )
+    assert out.startswith("Stopped waiting for his answer") and "notice_id n-1" in out
+    assert isinstance(out, ToolOutput) and out.result_brief == "news came in"
+
+
+async def test_a_question_cut_short_is_waited_on_again_by_its_notice_id() -> None:
+    crew = HelperCrew()
+    crew.stir.set()
+    fake = FakeNotices()
+    handler = tool(fake)
+    await handler({"title": "Run it?", "choices": ["Yes"]}, dataclasses.replace(CTX, crew=crew))
+    again = await handler({"notice_id": "n-1", "wait_s": 60}, CTX)
+    assert isinstance(again, ToolOutput) and again.startswith("He answered on")
+    assert again.result_brief == "Yes"
+    assert len(fake.sent) == 1 and fake.waited[-1] == 60
+    other_chat = dataclasses.replace(CTX, agent_session_id="s-2")
+    refused = await handler({"notice_id": "n-1"}, other_chat)
+    assert refused.startswith("notice_id must be a question panel_notify put up from this chat")
+    assert (await handler({"notice_id": "nope"}, CTX)).startswith("notice_id must be")
+    assert (await handler({}, CTX)).startswith("Give a title")

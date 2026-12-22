@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-21 (`stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-21 (the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -321,7 +321,13 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    then stops; a project over 64 MB, or a snapshot that fails or finds no
    spare check slot on the sidecar, renders with a plain bar.
 3. **`check_video`**: stores a free-form page as a draft and answers with its `draft_id`, the
-   lint findings, and 3–8 snapshot stills at chosen times. The stills go to the model as
+   lint findings, and 3–8 snapshot stills at chosen times. The sidecar's `/lint` runs
+   `hyperframes lint`, then `hyperframes check` (contrast and craft off, one sample) for one
+   load in Chrome; a script that throws there joins the lint report as a `page_error` error.
+   Only that code joins: check's other errors are its own stops (budget, media copies), not
+   the page's. Static lint
+   alone passed an 11-minute briefing whose script threw on its second card (`#cd12.97` is
+   not a valid selector), so every fade after it never played; snapshots looked fine. The stills go to the model as
    pictures on a seeing model, or are described on a text-only one. An edit is
    `{draft_id, find, replace}` (one or more pairs), so a fix never regenerates the page.
    Recipe output can be turned into a draft too, so a recipe video can be hand-tuned.

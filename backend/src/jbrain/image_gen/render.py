@@ -84,14 +84,9 @@ EDIT_MODEL = "flux2-klein-4b-edit"
 # The high-def klein, a per-render switch like ACE-Step XL (owner, 2026-12-15).
 GEN_HD_MODEL = "flux2-klein-9b"
 EDIT_HD_MODEL = "flux2-klein-9b-edit"
-# The HD klein with its NSFW LoRA: the owner's Image screen only (catalog `launcher_only`).
-GEN_NSFW_MODEL = "flux2-klein-9b-nsfw"
-# Its edit: the owner's route gives it only the box's own renders, never an upload or a
-# reference (`api/images_render.py`), since an uploaded photo is often a real person.
-EDIT_NSFW_MODEL = "flux2-klein-9b-nsfw-edit"
 # The image models a request may name, per graph; blank is the standard 4B.
-GEN_MODELS: frozenset[str] = frozenset({GEN_MODEL, GEN_HD_MODEL, GEN_NSFW_MODEL})
-EDIT_MODELS: frozenset[str] = frozenset({EDIT_MODEL, EDIT_HD_MODEL, EDIT_NSFW_MODEL})
+GEN_MODELS: frozenset[str] = frozenset({GEN_MODEL, GEN_HD_MODEL})
+EDIT_MODELS: frozenset[str] = frozenset({EDIT_MODEL, EDIT_HD_MODEL})
 MUSIC_MODEL = "ace-step-1.5-turbo"
 MUSIC_XL_MODEL = "ace-step-1.5-xl-turbo"
 # The ACE-Step models a request may name; blank is the first of them that is switched on.
@@ -733,8 +728,7 @@ class ImageRenderService:
         length the model chooses, and the admission is sized for its longest song.
 
         A `probe_only` model (YuE2 until it is measured) renders only for a caller that says
-        `allow_probe_only`: the debug probe. The API's own launcher-only check is a route check,
-        so the core keeps this one itself."""
+        `allow_probe_only`: the debug probe, so the core keeps this check itself."""
         if self._gufo_music is None:
             raise RenderValidationError("YuE2's music service isn't set up on this box.")
         if not prompt.strip():

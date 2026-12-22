@@ -4481,11 +4481,12 @@ export interface GenerateImageRequest {
  * XL (owner, 2026-12-15). Generate and edit are separate catalog rows over the same weights. */
 export const IMAGE_HD_MODEL_ID = "flux2-klein-9b";
 export const IMAGE_HD_EDIT_MODEL_ID = "flux2-klein-9b-edit";
-/** The HD klein with its adult-nudity LoRA: the Image screen's NSFW switch, never offered to
- * jerv (owner, 2026-12-15). */
-export const IMAGE_NSFW_MODEL_ID = "flux2-klein-9b-nsfw";
-/** Its edit: only on a render the box generated, never an upload or a reference. */
-export const IMAGE_NSFW_EDIT_MODEL_ID = "flux2-klein-9b-nsfw-edit";
+/** Models retired from the catalog whose renders stay owner-only: the server hides them from
+ * jerv and refuses them as an edit's source (catalog.py `RETIRED_HIDDEN_IDS`). */
+export const IMAGE_RETIRED_MODEL_IDS: ReadonlySet<string> = new Set([
+  "flux2-klein-9b-nsfw",
+  "flux2-klein-9b-nsfw-edit",
+]);
 
 /** The edit form's config. The source is a prior render (by id) or an uploaded
  * file (passed alongside, not on this object); aspect is inherited from the
