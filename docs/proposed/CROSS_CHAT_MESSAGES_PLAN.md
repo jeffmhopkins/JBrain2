@@ -1,6 +1,6 @@
 # Jerv asks another chat — one chat sends a past chat a message, and the reply comes back
 
-> **Status:** Proposed · **Last verified:** 2026-12-22 · **Waves:** X1◻️ X2◻️ X3◻️ X4◻️
+> **Status:** Proposed · **Last verified:** 2026-12-22 · **Waves:** X1◻️ X2◻️ X3◻️ X4◻️ X5◻️
 
 The owner asked on 2026-12-21, right after past-chat search found the chat that made the Dec 20
 Starship launch card: "can you ask that chat to build me a new card for the launch? And then it
@@ -17,6 +17,9 @@ Mocks: `../mocks/cross-chat/`. The owner then decided:
 - **A busy chat reads the message at its next tool step**, "the same way when I send a message
   while it's working" (`agent/owner_notes.py`). If no tool step comes before its reply ends, the
   message starts the chat's next turn.
+- **Artifacts pass as links, each read-only or editable** (2026-12-21): "a symbolic link. But
+  maybe when an agent sends that link, it can send it as read or as editable. I can see
+  sometimes where an agent wants to pass information but not provide an editable artifact" (§5a).
 
 Paths below are relative to `docs/`; code paths are relative to `backend/src/jbrain/`.
 
@@ -33,7 +36,9 @@ the asking chat pays to re-learn all of it.
 1. He asks in his own words: "ask that chat to …", "tell the launch card chat …", "send that
    chat …". Jerv drafts the message and shows it on an approval card in the chat: the target
    chat as a link, the exact text (editable), *It can read this message, not the rest of this
-   chat*, and **Allow once**, **Allow for rest of chat**, **Cancel**.
+   chat*, any artifacts going with it as thumbnails, each marked **Read only** or **Can edit**
+   as jerv set it in the call (the owner can flip it or drop one, but only has to approve), and **Allow once**, **Allow for rest of chat**,
+   **Cancel**.
 2. Sent, the card becomes a live card: the other chat's steps as they happen, **Open that chat**,
    **Show message**. This chat stays free to talk to.
 3. The reply comes back as its own card (what the other chat said and made, with **Open card**
@@ -169,12 +174,63 @@ delivered the same two ways (idle: a new turn; busy: at its next tool step). Jer
 there. The reply is the other chat's words, never the owner's, on both paths: it carries the same
 non-owner header, `defang_owner_marker` runs over it (it may quote a web page), and replay renders
 stored `relay` and `relay_reply` turns as information, never as `user` rows in the owner's
-voice. The artifacts stay where they were made; the asking chat's shelf shows them as references
-(the builder desk's handoff shape, `plans/BUILDER_AGENTS_PLAN.md` §4.3), not copies. A reading
+voice. What the reading turn made rides back as links (§5a). A reading
 turn that fails or says nothing marks the row `failed`, and the card says so with **Open that
 chat**.
 
 **Take back** is offered while the row is `sent` and not yet `read`.
+
+## 5a. Passing artifacts
+
+An artifact never moves or copies between chats. It stays on the shelf of the chat that made
+it, with its provenance, and the other chat gets a **link**: a grant by artifact key, in the
+shape of the builder plan's `handover` (`plans/BUILDER_AGENTS_PLAN.md` §4.3), consulted by every
+by-id resolver and never parsed out of the message's text.
+
+- **Going out:** `message_chat(to, text, items=[{key, mode, why}])`. Jerv picks the files and
+  sets each one's mode in the call, with a few words on why (*the card needs editing; the photo
+  is only a reference*), so the card arrives filled in and the owner only taps Allow (owner,
+  2026-12-21: "all I have to do is approve"). Flipping a mode or dropping a file on the card is
+  there but never needed. The prompt tells jerv to pick Read only unless the other chat has to
+  change the file itself. The card shows each item, so the owner approves the files with the
+  words, and only items on the approved row cross. Only
+  the sending chat's own items can go (made there, by jerv or by one of its own builders, or
+  uploaded there), never one it was itself lent, so an item takes one hop like a message does.
+  For the same reason a lent item can't be handed to the receiving chat's own helpers or
+  builders (`handover`, `desk_share`); they work from what jerv there makes of it. Under a grant (no card), items may go only
+  as **Read only**, and the receipt lists them. An **upload** of the owner's always needs a card:
+  a send under a grant that lists one stops for the card like a first send does.
+- **Coming back:** what the reading turn made (it or its builders) is linked back to the asking
+  chat as **Can edit** (it was made for that chat), or Read only for a kind that doesn't keep
+  versions yet. The other chat may also hand back an earlier artifact it made
+  itself with `reply_items=[key]`, Read only, listed on the reply card; never an upload and never
+  an item it was lent.
+- **Read only:** the chat can view it, quote it and build from it. Anything it makes from it is
+  a new artifact of its own, as a builder's version of a library song is; the original never
+  changes.
+- **Can edit:** the chat may also write a new version of the original, and the maker's shelf
+  shows it as *edited by <chat>*. An edit never destroys: today a canvas scene is overwritten in
+  place (`tool_artifacts.remember`, and its ops include `delete` and `clear`) and a newer
+  `write_document` replaces the older, so X5 first keeps the prior version for each kind it
+  offers. Until a kind keeps versions, it can only go Read only, and the card says so.
+- **What a link governs.** Library items (images, music, videos) already resolve by id for any
+  of the owner's root jerv chats (`get_by_prefix`, owner-only RLS); the builder plan narrows
+  that for children only (§4.3), and this plan does not change it for root chats. A link is what
+  makes a **chat-scoped** item (a canvas page, a document, a saved file, an upload) readable from
+  another chat, and it is the only way any item becomes editable from another chat.
+- **Unlink.** Stop ends a grant's future sends; it does not take back what was lent. Each linked
+  tile, and the relay's row in Other chats, has **Unlink**, which ends that link for good. A link
+  whose chats fail §3 (a link minted, a re-scope) is not ended but stops resolving at once, by the
+  per-read check below, and resolves again only if both chats pass again, the same rule as the
+  message itself.
+- **On the shelf:** a linked item shows on the receiving chat's shelf with a ↙ *from <chat>*
+  tag and its mode, and a tap opens the original. Deleting the maker chat, or the original,
+  leaves a "no longer available" tile, never a dangling read.
+- **Tables:** `app.chat_relay_items` (`relay_id`, `artifact_key`, `direction` out | back,
+  `mode` read | edit), owner-only RLS with its isolation test and the jmolt deny. Every by-id
+  resolver admits a key from another chat only through a row here whose relay was approved and
+  whose two chats still pass §3, re-checked at each read, so a chat moved out of `general`
+  stops resolving what it was lent. A share visitor's context never resolves a linked item.
 
 ## 6. One hop, and questions back
 
@@ -210,8 +266,9 @@ chat**.
 |---|---|
 | **X1** | Tables, RLS and isolation tests; the eligibility rule; Gate 1's pattern; `message_chat`; the approval card and answer route; delivery to an **idle** chat as a `relay` turn, with the violet bubble. A busy target is refused for now ("that chat is busy, try again when it's done"). |
 | **X2** | Delivery at the next tool step for a busy chat; the settle fallback; the reply back as a `relay_reply` turn; the live card's steps; Take back. |
-| **X3** | The **Other chats** group on both sides, the asking shelf's artifact references, **Ask this chat** on the inline link, the debug route. |
+| **X3** | The **Other chats** group on both sides, **Ask this chat** on the inline link, the debug route. |
 | **X4** | `ask_back` questions and the one-hop trigger's full test matrix. |
+| **X5** | Linked artifacts (§5a): `chat_relay_items`, the resolver checks for every by-id reader, Read only and Can edit with the revise path per kind, thumbnails and the mode toggle on the card, ↙ tags on the shelf. Until X5, a reply names what was made as links to the other chat. |
 
 Each wave is a PR with its tests (real Postgres, LLM faked), the security paths (both gates, the
 eligibility rule, public-link refusal, the hop rule, the voice of the delivered note) at 100%.
@@ -220,5 +277,8 @@ eligibility rule, public-link refusal, the hop rule, the voice of the delivered 
 
 - The other chat sees only the approved message, not a summary of the asking chat.
 - Grants are per pair of chats, not "any chat from this one".
-- Results stay on the shelf of the chat that made them, referenced from the asker's.
+- Results stay on the shelf of the chat that made them, linked from the asker's (owner,
+  2026-12-21: links, not copies).
+- Going out, jerv sets each item's mode in the call, Read only when it names none; coming back, what was made for the asker is Can edit
+  where its kind keeps versions.
 - General-scope chats only, both sides, until the owner asks for more.
