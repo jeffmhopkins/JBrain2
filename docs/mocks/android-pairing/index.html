@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en" data-theme="dark"><head><meta charset="utf-8">
 <title>Pairing the new app, three ways</title>
-<meta name="claude:search" content="Clickable mockup of pairing a phone with a home server: a code on a TV, a phone app that scans it, and a chat where the owner confirms five words. Three versions of the app's screens to compare, plus the screens for a wrong code, an expired code and a server that can't be reached.">
+<meta name="claude:search" content="Clickable mockup of pairing a phone with a home server: a code on a TV, a phone app that scans it, and a settings page that shows the code and where the owner confirms five words. Three versions of the app's screens to compare, plus the screens for a wrong code, an expired code and a server that can't be reached.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
 :root{color-scheme:dark;--bg:#0e0f11;--surface:#17181b;--surface-2:#1e2024;--border:#26282c;--text:#e6e7e9;--text-2:#9a9da3;--text-3:#7b7e85;
@@ -48,6 +48,7 @@ h1{font-size:26px;line-height:1.15;margin:0 0 6px}header p{margin:0;color:var(--
 .ck .ok .d{background:var(--green);border-color:var(--green);color:#0e0f11}.ck .now .d{border-color:var(--amber)}.ck li:not(.ok):not(.now){color:var(--text-3)}
 .me{align-self:flex-end;background:var(--surface-2);border-radius:16px;padding:9px 13px;max-width:85%}.j{max-width:92%}
 input{width:100%;font-size:16px;background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:11px 12px;margin-top:8px}
+.pl{display:grid;gap:6px;margin-bottom:12px}.pl button{min-height:44px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2);text-align:left;padding:8px 14px}.pl [aria-pressed=true]{border-color:var(--steel);background:var(--steel-tint)}.here{background:#fff;border-radius:10px;line-height:0;margin:10px auto;max-width:230px}.here svg{width:100%;height:auto}
 .warn{border-color:rgba(201,163,106,.45)}.sp{flex:1}
 .try{max-width:1180px;margin:0 auto;padding:0 16px 40px}.try h2{font-size:18px;margin:8px 0}
 .try div{display:flex;flex-wrap:wrap;gap:8px}.try button{background:var(--surface);border:1px solid var(--border);border-radius:99px;min-height:44px;padding:8px 16px}
@@ -58,13 +59,13 @@ input{width:100%;font-size:16px;background:var(--surface-2);border:1px solid var
 .stage[data-t=app] #chatc,.stage[data-t=chat] #appc{display:none}.phone{height:600px}.pick button span{display:none}.pick button{min-height:48px;text-align:center}.tv{border-width:4px}}
 </style></head><body>
 <header><h1>Pairing the new app, three ways</h1>
-<p>Everything here works. Start in the chat, scan the TV with the app, then confirm the phone.</p>
+<p>Everything here works. Start in Settings, show the code for 5 minutes, scan it with the app, then confirm the phone.</p>
 <div class="pick" id="pick"></div><p id="about"></p></header>
 <div class="stage" id="stage" data-t="chat">
-<div><p class="cap"><span>Living Room TV</span><span id="clock"></span></p><div id="tv"></div></div>
-<div class="tabs" id="tabs"><button id="t-chat" data-t="chat">Chat with jerv</button><button id="t-app" data-t="app">New app</button></div>
+<div><p class="cap"><span id="tvn"></span><span id="clock"></span></p><div id="tv"></div></div>
+<div class="tabs" id="tabs"><button id="t-chat" data-t="chat">Settings</button><button id="t-app" data-t="app">New app</button></div>
 <div id="appc"><p class="cap"><span>The new app</span></p><div class="phone" id="app"></div></div>
-<div id="chatc"><p class="cap"><span>jerv, in your browser</span></p><div class="phone" id="chat"></div></div>
+<div id="chatc"><p class="cap"><span>Settings → Devices, in the PWA</span></p><div class="phone" id="chat"></div></div>
 </div>
 <div class="try"><h2>See the other screens</h2><div>
 <button data-s="wrong">A code that isn't from your box</button><button data-s="late">The code ran out</button><button data-s="lost">Can't reach your box</button><button data-s="reset">Start over</button></div></div>
@@ -73,15 +74,15 @@ const QR=`<svg viewBox="0 0 33 33" class="segno"><path class="qrline" stroke="#0
 const V={a:["Camera first","The app opens on the camera. Everything else slides up over it. Fewest taps."],
 b:["Step by step","One thing per screen: get ready, scan, check the words. Says why it asks for each permission."],
 c:["One page","A small camera on top and a checklist under it that ticks itself off, so you always see how far along you are."]};
-let v="a",s,left,timer;const $=i=>document.getElementById(i);
+let v="a",s=null,left,timer;const $=i=>document.getElementById(i);
 const words=c=>`<div class="words ${c||""}">${W.map(w=>`<span>${w}</span>`).join("")}</div>`;
 const btn=(a,t,c="")=>`<button class="btn ${c}" data-a="${a}">${t}</button>`;
-function reset(){clearInterval(timer);s={tv:0,app:"start",chat:"idle",err:"",asked:0};left=120}
-const cam=h=>`<button class="cam" data-a="scan" style="height:${h}" aria-label="Scan the code">${s.tv?`<div class="tgt"><div>${QR}</div></div><span class="tap">Tap to scan</span>`:`<span class="off">Point at the code on your TV</span>`}<span class="fr"></span></button>`;
-const E={wrong:["That code isn't from your box","Nothing was sent. Ask jerv to show the code again, and scan that one."],late:["That code ran out","Codes last two minutes. Ask jerv for a new one."]};
+function reset(){clearInterval(timer);s={tv:0,app:"start",chat:"idle",err:"",asked:0,where:s&&s.where||"Living Room TV"};left=300}
+const cam=h=>`<button class="cam" data-a="scan" style="height:${h}" aria-label="Scan the code">${s.tv?`<div class="tgt"><div>${QR}</div></div><span class="tap">Tap to scan</span>`:`<span class="off">Point at the code</span>`}<span class="fr"></span></button>`;
+const E={wrong:["That code isn't from your box","Nothing was sent. Show a new code from Settings → Devices, and scan that one."],late:["That code ran out","Codes last five minutes. Show a new one from Settings → Devices."]};
 const err=()=>s.err?`<div class="card warn"><h3>${E[s.err][0]}</h3><p class="m">${E[s.err][1]}</p></div>`:"";
-const hint=`No code yet? Ask jerv: "show the pairing code on the living room TV".`;
-const wait="Check that jerv shows the same five words, then tap Confirm there. They also stay in a notification while you switch.";
+const hint=`No code yet? In JBrain, open Settings → Devices and tap Show the code.`;
+const wait="Check that Settings → Devices shows the same five words, then tap Confirm there. They also stay in a notification while you switch.";
 const done=`<div class="nav">jerv</div><div class="scr"><div class="card"><h3>This phone is paired</h3><p class="m">Direct connection, home network</p></div><div class="j">Pixel 10 Pro is in. What's next?</div><div class="sp"></div><div class="card m">Message jerv</div></div>`;
 const lost=()=>{const t=["Can't reach your box","It isn't answering at home or through the tunnel. This phone is still paired."];
 return v==="a"?`<div class="scr" style="justify-content:flex-end;padding-bottom:26px"><p class="big">${t[0]}</p><p class="m">${t[1]}</p>${btn("retry","Try again")}${btn("wifi","Open Wi-Fi settings","q")}</div>`
@@ -91,36 +92,34 @@ function app(){
 if(s.app==="lost")return lost();if(s.app==="done")return done;
 const w=s.app==="words";
 if(v==="a")return w?`<div class="cam" style="height:32%"></div><div class="sheet" style="flex:1"><h3>Do these match?</h3><p class="m">${wait}</p>${words("big")}<p class="m">Waiting for you to confirm…</p></div>`
-:`${cam("70%")}<div class="sheet" style="flex:1">${s.err?`<h3>${E[s.err][0]}</h3><p class="m">${E[s.err][1]}</p>`:`<h3>Scan the code on your TV</h3><p class="m">${hint}</p>`}</div>`;
+:`${cam("70%")}<div class="sheet" style="flex:1">${s.err?`<h3>${E[s.err][0]}</h3><p class="m">${E[s.err][1]}</p>`:`<h3>Scan the pairing code</h3><p class="m">${hint}</p>`}</div>`;
 if(v==="b"){const n=w?3:s.app==="start"?1:2,d=`<div class="dots">${[1,2,3].map(i=>`<i class="${i<=n?"on":""}"></i>`).join("")}</div>`;
-return n===1?`<div class="nav">Set up</div>${d}<div class="scr"><p class="big">Pair with your box</p><p class="m">Stay on the home Wi-Fi for this.</p><div class="card"><h3>Ask jerv for the code</h3><p class="m">Say "show the pairing code on the living room TV".</p></div><div class="card"><h3>Android will ask for two things</h3><p class="m">Camera, to read the code. Nearby devices, to talk to your box directly at home.</p></div><div class="sp"></div>${btn("next","The code is on my TV")}</div>`
+return n===1?`<div class="nav">Set up</div>${d}<div class="scr"><p class="big">Pair with your box</p><p class="m">Stay on the home Wi-Fi for this.</p><div class="card"><h3>Show the code</h3><p class="m">In JBrain, open Settings → Devices and tap Show the code.</p></div><div class="card"><h3>Android will ask for two things</h3><p class="m">Camera, to read the code. Nearby devices, to talk to your box directly at home.</p></div><div class="sp"></div>${btn("next","The code is showing")}</div>`
 :n===2?`<div class="nav">Scan the code</div>${d}<div class="scr">${err()}<div style="border-radius:18px;overflow:hidden">${cam("330px")}</div><p class="m">${hint}</p><div class="sp"></div>${btn("back","Back","q")}</div>`
-:`<div class="nav">Check the words</div>${d}<div class="scr"><p class="big">Do these match what jerv shows?</p>${words("big")}<div class="sp"></div><div class="card"><p class="m">${wait}</p></div></div>`}
-const st=w?3:0,L=[["Read the code from the TV",hint],["Check it is your box","The code must match the box this app was built for."],["Add this phone",""],["You confirm the words",wait]];
+:`<div class="nav">Check the words</div>${d}<div class="scr"><p class="big">Do these match Settings?</p>${words("big")}<div class="sp"></div><div class="card"><p class="m">${wait}</p></div></div>`}
+const st=w?3:0,L=[["Read the code",hint],["Check it is your box","The code must match the box this app was built for."],["Add this phone",""],["You confirm the words",wait]];
 return `<div class="nav">Pair with your box</div><div class="scr">${err()}${w?"":`<div style="border-radius:18px;overflow:hidden;flex:none">${cam("230px")}</div>`}<ul class="ck card">${L.map((l,i)=>`<li class="${i<st?"ok":i===st?"now":""}"><span class="d">${i<st?"✓":""}</span><span>${l[0]}${i===st?`${i===3?words():""}<p class="m">${l[1]}</p>`:""}</span></li>`).join("")}</ul></div>`}
+const PL=["Living Room TV","Office TV","This screen"];
 function chat(){let o="";
-if(s.asked)o+=`<div class="me">Show the pairing code on the living room TV</div>`;
-if(s.chat==="showing")o+=`<div class="j">It's on the Living Room TV. Scan it with the new app.</div><div class="card"><h3>Code on Living Room TV</h3><p class="m" id="left"></p><div style="margin-top:10px">${btn("down","Take it down","q")}</div></div>`;
-if(s.chat==="gone")o+=`<div class="j">The code is off the TV and no longer works.</div>`;
-if(s.chat==="ask")o+=`<div class="card warn"><h3>Pixel 10 Pro wants in</h3><p class="m">It can't reach your box until you confirm. Do these match the phone?</p>${words()}<label class="m" for="key">First phone, so type your owner key. Later ones can be confirmed from this phone.</label><input id="key" type="password" autocomplete="off" placeholder="Anything works in this mockup"><div class="two">${btn("ok","Confirm","go")}${btn("no","Not mine","no")}</div></div>`;
-if(s.chat==="yes")o+=`<div class="card"><h3>Pixel 10 Pro is paired</h3><p class="m">See your phones in Settings → Devices.</p></div>`;
-if(s.chat==="nope")o+=`<div class="card"><h3>Phone turned away</h3><p class="m">It was never let in. Ask again for a new code.</p></div>`;
-const can=!["showing","ask"].includes(s.chat);
-return `<div class="nav">jerv</div><div class="scr">${o}<div class="sp"></div>${can?btn("ask",s.asked?"Ask for a new code":"Show the pairing code on the living room TV"):""}<div class="card m">Message jerv</div></div>`}
-function tick(){const t=`${left/60|0}:${String(left%60).padStart(2,"0")} left`;$("clock").textContent=s.tv?t:"";if($("left"))$("left").textContent=t}
+if(s.chat==="ask")o+=`<div class="card warn"><h3>Pixel 10 Pro wants in</h3><p class="m">It can't reach your box until you confirm. Do these match the phone?</p>${words()}<label class="m" for="key">Type your owner key to let it in. Once a phone is paired, you can confirm the next one from it.</label><input id="key" type="password" autocomplete="off" placeholder="Anything works in this mockup"><div class="two">${btn("ok","Confirm","go")}${btn("no","Not mine","no")}</div></div>`;
+if(s.chat==="showing")o+=`<div class="card"><h3>Scan it with the new app</h3>${s.where==="This screen"?`<div class="here">${QR}</div>`:`<p class="m">The code is on ${s.where}.</p>`}<p class="m" id="left"></p><div style="margin-top:10px">${btn("down","Stop showing it","q")}</div></div>`;
+else if(s.chat!=="ask")o+=`<div class="card"><h3>Add a phone</h3><p class="m">${s.chat==="gone"?"The last code is gone and no longer works.":s.chat==="nope"?"That phone was never let in.":"Show a code, then scan it with the JBrain app on your home Wi-Fi."}</p><p class="m" style="margin:12px 0 6px">Show it on</p><div class="pl">${PL.map((x,i)=>`<button id="pl${i}" data-w="${x}" aria-pressed="${x===s.where}">${x}</button>`).join("")}</div>${btn("ask","Show the code for 5 minutes")}</div>`;
+o+=`<div class="card"><h3>Your phones</h3>${s.chat==="yes"?'<p>Pixel 10 Pro</p><p class="m">last seen just now, at home</p>':'<p class="m">None yet.</p>'}</div>`;
+return `<div class="nav">‹ Devices</div><div class="scr">${o}</div>`}
+function tick(){const t=`${left/60|0}:${String(left%60).padStart(2,"0")} left`;$("clock").textContent=s.tv&&s.where!=="This screen"?t:"";if($("left"))$("left").textContent=t}
 function draw(){
 $("pick").innerHTML=Object.entries(V).map(([k,x])=>`<button id="v-${k}" data-v="${k}" aria-pressed="${k===v}"><b>${k.toUpperCase()}. ${x[0]}</b><span>${{a:"Fewest taps",b:"Most explained",c:"Everything in view"}[k]}</span></button>`).join("");
 $("about").textContent=V[v][1];
-$("tv").innerHTML=s.tv?`<div class="tv"><div class="q">${QR}</div><div><h2>Pair a phone</h2><p>Scan this with the JBrain app, on the home Wi-Fi.</p></div></div>`:`<div class="tv off"><p>${s.chat==="ask"||s.chat==="yes"?"Code used, screen cleared":"Nothing playing"}</p></div>`;
+$("tvn").textContent=s.where==="This screen"?"Living Room TV":s.where;$("tv").innerHTML=s.tv&&s.where!=="This screen"?`<div class="tv"><div class="q">${QR}</div><div><h2>Pair a phone</h2><p>Scan this with the JBrain app, on the home Wi-Fi.</p></div></div>`:`<div class="tv off"><p>${s.chat==="ask"||s.chat==="yes"?"Code used, screen cleared":s.tv?"The code is on the Settings screen":"Nothing playing"}</p></div>`;
 $("app").innerHTML=app();$("chat").innerHTML=chat();const t=$("stage").dataset.t;
 $("t-app").setAttribute("aria-pressed",t==="app");$("t-chat").setAttribute("aria-pressed",t==="chat");
 $("t-app").className=t==="chat"&&(s.tv||s.app==="done")?"dot":"";$("t-chat").className=t==="app"&&s.chat==="ask"?"dot":"";tick()}
 function down(c){s.tv=0;s.chat=c;clearInterval(timer)}
-const A={ask(){s.asked=1;s.tv=1;s.chat="showing";s.err="";if(s.app!=="scan")s.app="start";left=120;clearInterval(timer);timer=setInterval(()=>{if(--left<=0){down("gone");s.err="late";if(v==="b")s.app="scan";draw()}else tick()},1000)},
+const A={ask(){s.asked=1;s.tv=1;s.chat="showing";s.err="";if(s.app!=="scan")s.app="start";left=300;clearInterval(timer);timer=setInterval(()=>{if(--left<=0){down("gone");s.err="late";if(v==="b")s.app="scan";draw()}else tick()},1000)},
 down(){down("gone")},next(){s.app="scan"},back(){s.app="start"},scan(){if(!s.tv)return;down("ask");s.err="";s.app="words"},
 ok(){if(!$("key").value){$("key").focus();$("key").placeholder="Type your owner key first";return 1}s.chat="yes";s.app="done"},no(){s.chat="nope";s.app="start"},retry(){reset();s.app="done";s.chat="yes";s.asked=1},wifi(){return 1}};
 const S={wrong(){reset();s.app="scan";s.err="wrong"},late(){reset();s.app="scan";s.asked=1;s.chat="gone";s.err="late"},lost(){reset();s.app="lost";s.asked=1;s.chat="yes"},reset};
 document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const d=b.dataset;
-if(d.v)v=d.v;else if(d.t)$("stage").dataset.t=d.t;else if(d.s){S[d.s]();$("stage").dataset.t=d.s==="reset"?"chat":"app";$("stage").scrollIntoView({block:"nearest"})}else if(d.a){if(A[d.a]())return}else return;draw()});
+if(d.v)v=d.v;else if(d.w)s.where=d.w;else if(d.t)$("stage").dataset.t=d.t;else if(d.s){S[d.s]();$("stage").dataset.t=d.s==="reset"?"chat":"app";$("stage").scrollIntoView({block:"nearest"})}else if(d.a){if(A[d.a]())return}else return;draw()});
 reset();draw()}
 </script></body></html>

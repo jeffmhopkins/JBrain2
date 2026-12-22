@@ -1,16 +1,16 @@
-# New Android app: the PWA in a phone shell, paired from a TV, direct at home (scheduled)
+# New Android app: the PWA in a phone shell, paired by a scanned code, direct at home (scheduled)
 
 > **Status:** Scheduled · **Last verified:** 2026-12-22 · **Waves:** H◻️ T◻️ N◻️ L◻️
 
 The owner, 2026-12-22: delete the current Android app and build a new one that embeds the PWA;
-ask Jerv to show a pairing code on the TV and scan it; a direct connection on the home network, a
+show a pairing code and scan it; a direct connection on the home network, a
 tunnel through the internet away from it; notifications and better location control. This plan
 replaces waves B, C and D of `OWNER_TUNNEL_PLAN.md`, whose wave A (keys, owner site, devices,
 enrollment) it builds on. Waves E and F stay there. Direction boards: `../mocks/android-app/`.
 
 ## Waves
 
-- **H (home) ◻️** The new app with the PWA embedded, TV pairing, the direct connection at home,
+- **H (home) ◻️** The new app with the PWA embedded, pairing by code, the direct connection at home,
   signed installs and updates from the box. The old app's code and the family map are deleted.
 - **T (tunnel) ◻️** The gateway of `OWNER_TUNNEL_PLAN.md` §3.3, automatic switching between paths,
   and a throughput check on large uploads.
@@ -22,6 +22,8 @@ enrollment) it builds on. Waves E and F stay there. Direction boards: `../mocks/
 ## Owner decisions (2026-12-22)
 
 - Start wave H.
+- Pairing starts from **Settings → Devices in the PWA, not from jerv**: a control shows the code for 5 minutes, on a
+  TV he picks or on that screen, and he scans it with the app.
 - Pairing screens: **A, camera first** (`../mocks/android-pairing/`).
 - Notifications use the app's own connection. No Google wake-up; raise it again only if a week of
   real use shows a battery or delay problem.
@@ -46,26 +48,26 @@ makes every phone re-enroll and makes a build that carries the old CA useless, s
 ## Design changes from OWNER_TUNNEL_PLAN
 1. **New app, not a flavor.** New module and application id `com.jbrain.app`. Move over, with their tests, only
    `SamplingPolicy`, `FixGate`, `FixQueue` (with the `LocationReport` it stores), `NavigationPolicy`.
-2. **Pairing code on a TV.** New jerv tool (not `cast_to_tv`, which stores the frame as a chat image and a notice).
-   It arms the window, renders the QR frame in memory, casts it, and takes it down when the code is spent, the
-   window closes or the owner taps. Never write the frame or payload to chat, blobs, notices or logs; the model sees
-   only the TV name and expiry. Keep the TV gate (never over a show). Owner-driven live chats only: not tasks, helpers
-   or sub-agents; rate limited. The tool cannot confirm.
+2. **Pairing code from Settings.** Settings → Devices → Add a phone: pick a TV or this screen, then *Show the code for 5
+   minutes*. No agent tool is involved, so no model sees any of it. For a TV the api renders the QR frame in memory and
+   casts it, never through the notice path (`cast.service` stores its frame as a blob and a record). The code goes down
+   when it is spent, the window closes or the owner taps Stop. Never write the frame or payload to blobs, notices or
+   logs. Keep the TV gate (never over a show). The box monitor's QR stays as it is.
    - **Threat model.** Section 3.5 of the tunnel plan shows the QR only on the box's loopback, so seeing it takes the
-     monitor. A TV frame crosses the LAN over plain HTTP, its address can be read from the TV's media status by other
+     monitor. Now any owner session can read it, and on the public address Cloudflare could too. A TV frame crosses the LAN over plain HTTP, its address can be read from the TV's media status by other
      LAN devices, and the cast sidecar holds the code, which `wall-enroll` was kept apart to avoid. Treat the code
-     as readable by anything on the LAN. The owner chose this on 2026-12-22.
+     as no secret: enrolling still takes the home network, and getting in takes the confirm below. The owner chose this
+     on 2026-12-22.
    - **Confirm needs more than a session ✅.** Any owner session could confirm, from any site. A stolen session plus
      one device on the LAN could arm, read the code off the frame, enroll and confirm itself, and that phone would
      outlive the stolen session. A LAN-only rule does not help, since that device is on the LAN. So confirm must come
      from an already confirmed phone, or carry the owner key typed again (the first phone always needs this; rate
-     limited, never stored). Built before the TV tool.
+     limited, never stored). Built before the code leaves the monitor.
    - **The phone checks the box.** A LAN attacker can cast a fake QR. The app refuses a QR whose owner-CA hash is not
      the one baked into the build, before it makes a key or sends anything.
    - **Take-down withdraws the code.** Stopping the frame also closes the enrollment window (unless a phone was just
      added, as today), and the cast sidecar gets a way to drop a frame: now its URL outlives a stop.
-   - **Clock.** The window is a fixed 2 minutes from arming. Starting it when the TV reports the frame up needs a new
-     step in the window code, with a short cap on the wait.
+   - **Clock.** The window goes from 2 minutes to 5, from the tap; a TV can take several seconds to wake.
 3. **Direct at home.** Publish :8443 on the LAN, as :8444 is, so the app's CONNECT proxy opens plain TCP to it and
    the WebView's TLS ends at Caddy with no gateway hop. mTLS remains the gate. The PROXY-protocol wrapper must accept
    that header from the api only, and nothing enforces that yet: the `edge` network has no fixed addresses, and allowing
