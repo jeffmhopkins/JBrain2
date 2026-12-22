@@ -29,6 +29,7 @@ from jbrain import box_events, model_calls, ops_metrics, vitals_turns
 from jbrain.agent.prompt_capture import prompt_for
 from jbrain.agent.runlog import RunLogReader
 from jbrain.agent.transcript_store import AgentTranscript
+from jbrain.api import client_ip
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.engine import refuse_while_switching
 from jbrain.api.settings import get_settings_store
@@ -38,6 +39,7 @@ from jbrain.db.stats import database_stats
 from jbrain.gpu_health import huge_free_gib, kfd_processes
 from jbrain.host_settings import check_host_settings as host_settings_check
 from jbrain.llm.engine import SERVICE as _ENGINE_SERVICE
+from jbrain.settings_store import OWNER_ENROLL_SUBNET_KEY, SqlSettingsStore
 from jbrain.storage import BackupShelf, BlobStore
 from jbrain.tasks.schedule import FREQS
 from jbrain.usage import usage_summary
@@ -1712,7 +1714,31 @@ async def download_export(name: str, request: Request) -> FileResponse:
     return FileResponse(path, media_type="application/x-tar", filename=name)
 
 
-@router.post("/import/upload", status_code=201)
+async def _import_allowed(request: Request) -> bool:
+    """An import replaces every credential and note, so the owner's session is not enough from
+    the internet: it has to come over the home network."""
+    store = cast(SqlSettingsStore, request.app.state.settings_store)
+    subnet = await store.get(SessionContext(principal_kind="owner"), OWNER_ENROLL_SUBNET_KEY, "")
+    return client_ip.from_home(request, subnet if isinstance(subnet, str) else "")
+
+
+async def _require_home(request: Request) -> None:
+    if not await _import_allowed(request):
+        raise HTTPException(403, "a backup can only be restored from the home network")
+
+
+@router.get("/import/allowed")
+async def import_allowed(request: Request, settings: SettingsDep) -> dict[str, object]:
+    """Asked before a file is picked, so a large upload isn't sent only to be refused."""
+    return {
+        "allowed": await _import_allowed(request),
+        "home_url": settings.lan_addr.strip(),
+        # Shown with a refusal, which is otherwise hard to explain to someone who is at home.
+        "seen_as": client_ip.client_ip(request) or "",
+    }
+
+
+@router.post("/import/upload", status_code=201, dependencies=[Depends(_require_home)])
 async def upload_import(request: Request, file: UploadFile) -> dict[str, str]:
     async def chunks() -> AsyncIterator[bytes]:
         while data := await file.read(1 << 20):
@@ -1726,7 +1752,7 @@ class ImportStartRequest(BaseModel):
     archive: str
 
 
-@router.post("/import/start", status_code=202)
+@router.post("/import/start", status_code=202, dependencies=[Depends(_require_home)])
 async def start_import(
     body: ImportStartRequest, request: Request, settings: SettingsDep
 ) -> dict[str, object]:

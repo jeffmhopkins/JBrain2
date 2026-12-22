@@ -8757,6 +8757,9 @@ export const mockFetch: typeof fetch = async (input, init) => {
   if (path.startsWith("/api/ops/export/file/")) {
     return new Response(new Blob(["mock export archive"]), { status: 200 });
   }
+  if (path === "/api/ops/import/allowed") {
+    return json({ allowed: true, home_url: "https://jbrain.local", seen_as: "192.168.1.20" });
+  }
   if (path === "/api/ops/import/upload" && init?.method === "POST") {
     return json({ archive: "import-20260610-134500.jbrain.tar" }, 201);
   }

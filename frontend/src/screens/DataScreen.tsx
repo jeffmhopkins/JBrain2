@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type ExportStatus,
+  type ImportAllowed,
   type OpsMetrics,
   type UpdateStatus,
   api,
@@ -373,6 +374,21 @@ function RestorePanel({
   onDisarm: (p: Extract<ImportPhase, { step: "picked" }>) => void;
   onConfirm: (file: File) => void;
 }) {
+  // Only a clear no blocks the button: the box refuses for itself, whatever this says.
+  const [refused, setRefused] = useState<ImportAllowed | null>(null);
+  useEffect(() => {
+    let stale = false;
+    api
+      .opsImportAllowed()
+      .then((r) => {
+        if (!stale && !r.allowed) setRefused(r);
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, []);
+
   return (
     <section>
       <TaskLead
@@ -407,7 +423,21 @@ function RestorePanel({
         }}
       />
 
-      {phase.step === "idle" && (
+      {phase.step === "idle" && refused !== null && (
+        <p className="data-note">
+          Restoring works only over your home network, and the box can't tell that you're on it.
+          {refused.home_url && (
+            <>
+              {" "}
+              At home, use the Android app, or open{" "}
+              <a href={refused.home_url}>{refused.home_url.replace(/^https?:\/\//, "")}</a>.
+            </>
+          )}
+          {refused.seen_as &&
+            ` It sees you as ${refused.seen_as}. If you are at home, this browser may have connected over IPv6, which hides that, or the home subnet in Settings → Devices may be wrong.`}
+        </p>
+      )}
+      {phase.step === "idle" && refused === null && (
         <button type="button" className="data-btn data-btn-sec" onClick={onPick}>
           Choose a backup file…
         </button>

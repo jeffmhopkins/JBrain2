@@ -256,7 +256,11 @@ not refused yet: if Caddy sees LAN clients as the gateway (docker's userland pro
 it would refuse the owner's own phone. What the live box's Caddy sees is owed to the first
 real enrollment (wave D), which the debug API can read back; until then the gateway passes. If
 it is the gateway, the network rule stays as it is (fixing it needs host networking, a shell
-step) and enrollment rests on the QR alone, which is still the real proof.
+step) and enrollment rests on the QR alone, which is still the real proof. Importing a backup
+and changing the home subnet have no such proof behind them, so those two do refuse the gateway
+and every address on the box's container networks (`client_ip.from_home`), and Data → Restore shows the address the box
+saw. The tunnel must keep that true: a phone away from home never reaches Caddy with a
+private address of its own choosing.
 
 ### 3.6 The Android app
 
