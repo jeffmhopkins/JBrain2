@@ -14,6 +14,8 @@ import type {
   AgentSession,
   ChatAttachment,
   ChatEvent,
+  ChatRelay,
+  ChatRelayAnswer,
   ChatRequest,
   Decision,
   EnactResult,
@@ -2113,8 +2115,10 @@ export interface PublicUrlSetting {
 
 // ----- The on-box engine switch (GET/POST /api/settings/llm/engine) -----
 
-/** The three on-box LLM engines — exactly one runs at a time. */
-export type EngineId = "standard" | "flash-next" | "gufo";
+/** The on-box LLM engine. Gufo is the only one since the Standard and Pooled engines were
+ * retired; the wire keeps the engine fields so a switch record from before the retirement
+ * still parses, and the PWA reads any other value through `engineLabel`. */
+export type EngineId = "gufo";
 
 /** Where a switch is. Walks draining → stopping → starting → loading → smoke, then ends at
  * `done`, `rolled_back` (the previous engine was put back) or `failed` (it could not be). */
@@ -2155,8 +2159,8 @@ export interface EngineSwitchStatus {
   model: string | null;
   smoke: EngineSmokeResult[];
   notes: string[];
-  /** A Pooled-engine model change: the model asked for and the one it replaces. Absent from a
-   * server that predates model selection; null on a plain engine switch. */
+  /** A model change on Gufo: the model asked for and the one it replaces. Absent from a
+   * server that predates model selection; null on a plain restart. */
   flash_model?: string | null | undefined;
   flash_model_previous?: string | null | undefined;
   /** Set on a `failed` switch that left NO local engine running (neither the target nor the
@@ -2164,8 +2168,8 @@ export interface EngineSwitchStatus {
   no_engine_up?: boolean | undefined;
 }
 
-/** One model the Pooled engine can serve (Flash-Next, Qwen4 35B-A3B). */
-export interface FlashModel {
+/** One model Gufo can serve (Qwen4 35B-A3B, Qwen3.8 Flash-Next). */
+export interface GufoModel {
   id: string;
   label: string;
   quant: string;
@@ -2209,9 +2213,10 @@ export interface EngineState {
   consistent: boolean;
   /** Whether each engine has weights installed to serve. */
   installed: Record<EngineId, boolean>;
-  /** The supervisor one-shot in flight (update, perplexity, …) — a switch waits for it. */
+  /** The supervisor one-shot in flight (update, refresh, …) — a switch waits for it. */
   oneshot: string | null;
-  perplexity_running: boolean;
+  /** Always false since the perplexity job retired with the Pooled engine; still sent. */
+  perplexity_running?: boolean | undefined;
   /** A switch is running in the api right now. */
   switching: boolean;
   /** Local admission: closed while a switch (or a debug job) holds the engine. `until` is
@@ -2230,21 +2235,17 @@ export interface EngineState {
   guard: string | null;
   /** The in-flight switch, else the last one. */
   switch: EngineSwitchStatus | null;
-  /** Why the last start fell back to the other engine (desired ≠ effective), when known.
-   * Absent from a server that predates it. */
+  /** Why the last start fell back (desired ≠ effective), when known — never set since Gufo is
+   * the only engine. Absent from a server that predates it. */
   fallback_reason?: string | null | undefined;
   /** When the effective engine started serving (ISO), when known. */
   effective_since?: string | null | undefined;
   /** The serving engine's last decode rate (tok/s), null while none serves. */
   decode_tps?: number | null | undefined;
-  /** The model the Pooled engine serves, and every model it can. Absent from a server that
-   * predates model selection. */
-  flash_model?: string | null | undefined;
-  flash_models?: FlashModel[] | undefined;
   /** The model the Gufo engine serves (its selection, else its first installed one), and every
    * model it can. Absent from a server that predates them. */
   gufo_model?: string | null | undefined;
-  gufo_models?: FlashModel[] | undefined;
+  gufo_models?: GufoModel[] | undefined;
 }
 
 /** The server has no cancel route for an engine switch (it predates it). */
@@ -2286,7 +2287,7 @@ export interface LlmTask {
    * older server. */
   effective_spec?: string | undefined;
   /** True when the active engine remaps this pick, with the owner's sentence for it
-   * ("→ Pooled (engine active)"). */
+   * ("→ Gufo (engine active)"). */
   remapped?: boolean | undefined;
   remap_note?: string | null | undefined;
 }
@@ -2377,13 +2378,11 @@ export interface LocalModelInfo {
   /** The catalog's own floor, so the drawer can mark it "(default)" and persist null for it
    * instead of a redundant override row. */
   image_min_tokens_default: number | null;
-  /** Which on-box engine serves this model ("standard" | "flash-next" | "gufo"). Absent from an
-   * older server — read as standard. */
+  /** Which on-box engine serves this model ("gufo"). Absent from an older server. */
   engine?: string | undefined;
   /** Whether Stage/Load can work RIGHT NOW, and if not the sentence saying why — the same
-   * text the load route's 409 carries ("Runs on the Flash-Next engine — switch engines to
-   * load it"), so the control is disabled with a reason instead of failing. Absent from an
-   * older server — read as loadable. */
+   * text the load route's 409 carries, so the control is disabled with a reason instead of
+   * failing. Absent from an older server — read as loadable. */
   loadable_now?: boolean | undefined;
   blocked_reason?: string | null | undefined;
   /** The engine's one shared KV pool and its role-pinned slots, for a model served that way
@@ -2658,9 +2657,8 @@ export interface LlmSettings {
   local_llm_timeout_s?: number | null;
   /** Code mode's model selector. Always present; `enabled` gates the card. */
   jcode: JcodeModelInfo;
-  /** The owner's reasoning levels per engine (today only "flash-next"), kept apart from the
-   * Standard picks above. Absent from an older server, and empty for an engine with no
-   * levels to offer. */
+  /** The owner's reasoning levels per engine (only "gufo"), kept apart from the per-task
+   * picks above. Absent from an older server, and empty for an engine with no levels to offer. */
   engine_efforts?: Record<string, EngineEffortInfo> | undefined;
 }
 
@@ -7897,8 +7895,7 @@ export const api = {
    * with the reason as the ApiError message — while a switch or one-shot runs, inside the
    * nightly window without `force`, or when the target isn't installed. */
   async switchEngine(engine: EngineId, force = false, model?: string): Promise<EngineSwitchStatus> {
-    // `model` changes the Pooled or Gufo engine's model (the same switch: drain, load, smoke,
-    // roll back).
+    // `model` changes Gufo's model (the switch's drain, load, smoke and roll back).
     const body = model === undefined ? { engine, force } : { engine, force, model };
     const response = await request("/api/settings/llm/engine", jsonInit("POST", body));
     return (await response.json()) as EngineSwitchStatus;
@@ -9846,6 +9843,28 @@ export const api = {
   async answerPastChatAsk(id: string, answer: PastChatAnswer): Promise<PastChatAsk> {
     const path = `/api/chat-search/asks/${encodeURIComponent(id)}/answer`;
     return (await request(path, jsonInit("POST", { answer }))).json();
+  },
+
+  async chatRelay(id: string): Promise<ChatRelay> {
+    return (await request(`/api/chat-relays/${encodeURIComponent(id)}`)).json();
+  },
+
+  /** The owner's answer on a message's card, with his edit of its words if he made one. */
+  async answerChatRelay(id: string, answer: ChatRelayAnswer, words?: string): Promise<ChatRelay> {
+    const path = `/api/chat-relays/${encodeURIComponent(id)}/answer`;
+    const body = words === undefined ? { answer } : { answer, words };
+    return (await request(path, jsonInit("POST", body))).json();
+  },
+
+  async takeBackChatRelay(id: string): Promise<ChatRelay> {
+    const path = `/api/chat-relays/${encodeURIComponent(id)}/take-back`;
+    return (await request(path, { method: "POST" })).json();
+  },
+
+  /** Stop: end Allow for rest of chat between these two chats. */
+  async stopChatRelays(fromSessionId: string, toSessionId: string): Promise<void> {
+    const body = { from_session_id: fromSessionId, to_session_id: toSessionId };
+    await request("/api/chat-relays/grants/stop", jsonInit("POST", body));
   },
 
   /** Stop: end this chat's Allow for rest of conversation. */

@@ -14,7 +14,7 @@ import type {
 } from "../api/client";
 import { fmtTokens } from "../components/KvPoolSheet";
 import { resetEngineStore, setEngineState } from "../engineState";
-import { LLMSettingsScreen, LLM_OPEN_KEY, pooledModelName } from "./LLMSettingsScreen";
+import { LLMSettingsScreen, LLM_OPEN_KEY, engineModelName } from "./LLMSettingsScreen";
 
 // Build a LocalModelInfo with sensible defaults; tests override what they assert on.
 function lm(over: Partial<LocalModelInfo> & Pick<LocalModelInfo, "id" | "label">): LocalModelInfo {
@@ -2578,9 +2578,8 @@ describe("KV pool view (Flash-Next F3b, GUI gate C)", () => {
     resetEngineStore();
   });
 
-  // Only `effective` is read by the pool view.
-  const serving = (effective: "standard" | "flash-next") =>
-    setEngineState({ effective } as EngineState);
+  // Only `effective` is read; the legacy ids stand for an engine that is not the model's.
+  const serving = (effective: string) => setEngineState({ effective } as unknown as EngineState);
 
   const POOL = {
     n_ctx: 1048576,
@@ -2918,7 +2917,7 @@ describe("KV pool view (Flash-Next F3b, GUI gate C)", () => {
   });
 });
 
-describe("Flash-Next reasoning card (GUI gate B)", () => {
+describe("Gufo reasoning card (GUI gate B)", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -2951,10 +2950,10 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     reasoning_effort: "high",
     effective_spec: active ? FLASH : "local:gpt-oss-120b",
     remapped: active,
-    remap_note: active ? "→ Flash-Next (engine active)" : null,
+    remap_note: active ? "→ Gufo (engine active)" : null,
   });
 
-  // Flash-Next serving: four local tasks remapped onto it, one stale off-menu pick left where it
+  // Gufo serving: four local tasks remapped onto it, one stale off-menu pick left where it
   // is, and
   // Vision OCR already set to None. JPet's reply sits in the server's Low tier but in the tier
   // cards' synthesized Other group, as on a real box.
@@ -2974,8 +2973,8 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
       localPick("pet.turn", "JPet — reply", active),
     ];
     seed.engine_efforts = {
-      "flash-next": {
-        label: "Flash-Next",
+      gufo: {
+        label: "Gufo",
         model_label: "Qwen3.8 Flash-Next",
         active,
         levels: ["none", "low", "medium", "high"],
@@ -2998,7 +2997,7 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
   }
 
   function fxInfo(seed: LlmSettings): EngineEffortInfo {
-    const info = seed.engine_efforts?.["flash-next"];
+    const info = seed.engine_efforts?.gufo;
     if (!info) throw new Error("no fixture");
     return info;
   }
@@ -3017,7 +3016,7 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
   // Default falls back to its tier's level when one is set), echoing the whole snapshot.
   function stubFx(seed: LlmSettings, opts: StubOpts = {}) {
     const writes: { method: string; path: string; body: unknown }[] = [];
-    const info = seed.engine_efforts?.["flash-next"];
+    const info = seed.engine_efforts?.gufo;
     const ok = (body: unknown) =>
       new Response(typeof body === "string" ? body : JSON.stringify(body), {
         status: 200,
@@ -3034,7 +3033,7 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
           if (gate) await gate;
           return ok(now);
         }
-        if (path === "/api/settings/llm/engine-replay/flash-next" && info) {
+        if (path === "/api/settings/llm/engine-replay/gufo" && info) {
           const body = JSON.parse(String(init?.body)) as { on: boolean };
           writes.push({ method, path, body });
           if (opts.refuse)
@@ -3045,7 +3044,7 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
           info.replay_reasoning = body.on;
           return ok(seed);
         }
-        const m = path.match(/^\/api\/settings\/llm\/engine-effort\/flash-next(?:\/(\w+)\/(.+))?$/);
+        const m = path.match(/^\/api\/settings\/llm\/engine-effort\/gufo(?:\/(\w+)\/(.+))?$/);
         if (m && info) {
           const body = init?.body ? (JSON.parse(String(init.body)) as unknown) : null;
           writes.push({ method, path, body });
@@ -3095,9 +3094,9 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     return { promise, release };
   }
 
-  const card = () => screen.findByRole("region", { name: "Flash-Next reasoning" });
+  const card = () => screen.findByRole("region", { name: "Gufo reasoning" });
   const fxRow = (fx: HTMLElement, tier: string) =>
-    fx.querySelector(`#fx-flash-next-${tier}`) as HTMLElement;
+    fx.querySelector(`#fx-gufo-${tier}`) as HTMLElement;
   const selectedText = (el: HTMLElement) =>
     (el as HTMLSelectElement).selectedOptions[0]?.textContent ?? "";
 
@@ -3111,30 +3110,28 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     stubFx(fxSeed());
     render(<LLMSettingsScreen />);
     const fx = await card();
-    const head = within(fx).getByRole("button", { name: "Flash-Next reasoning In use" });
+    const head = within(fx).getByRole("button", { name: "Gufo reasoning In use" });
     expect(head).toHaveAttribute("aria-expanded", "true");
     expect(head).toHaveAccessibleDescription(/the model is fixed/);
-    expect(selectedText(within(fx).getByLabelText("High reasoning on Flash-Next"))).toBe(
+    expect(selectedText(within(fx).getByLabelText("High reasoning on Gufo"))).toBe(
       "Default · High",
     );
     // One set level is counted, and the task row says it overrides its default.
     expect(within(fx).getByText("1 level set · everything else Default")).toBeInTheDocument();
 
     fireEvent.click(within(fx).getByRole("button", { name: /Medium reasoning/ }));
-    const agent = within(fx).getByLabelText("Agent turn on Flash-Next");
+    const agent = within(fx).getByLabelText("Agent turn on Gufo");
     expect(selectedText(agent)).toBe("Default · Medium");
-    expect(within(fx).getByText("Medium · from the Standard pick")).toBeInTheDocument();
+    expect(within(fx).getByText("Medium · from the routing pick")).toBeInTheDocument();
 
     fireEvent.click(within(fx).getByRole("button", { name: /^Vision/ }));
-    expect(within(fx).getByLabelText("Vision OCR on Flash-Next")).toHaveValue("none");
+    expect(within(fx).getByLabelText("Vision OCR on Gufo")).toHaveValue("none");
     expect(within(fx).getByText("Set · None")).toBeInTheDocument();
     expect(within(fx).getByText(/default would be the model's own/)).toBeInTheDocument();
 
     // The server's tier decides the row: JPet is in Low here, and no Other row is left over.
     fireEvent.click(within(fx).getByRole("button", { name: /Low reasoning/ }));
-    expect(
-      within(fxRow(fx, "low")).getByLabelText("JPet — reply on Flash-Next"),
-    ).toBeInTheDocument();
+    expect(within(fxRow(fx, "low")).getByLabelText("JPet — reply on Gufo")).toBeInTheDocument();
     expect(fxRow(fx, "other")).toBeNull();
   });
 
@@ -3142,10 +3139,10 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     const seed = fxSeed();
     seed.local_models = [
       ...seed.local_models,
-      lm({ id: "qwen3.8-flash-next", label: "Qwen3.8 Flash-Next", engine: "flash-next" }),
-      lm({ id: "qwen4-35b-a3b", label: "Qwen4 35B-A3B", engine: "flash-next" }),
+      lm({ id: "qwen3.8-flash-next", label: "Qwen3.8 Flash-Next", engine: "gufo" }),
+      lm({ id: "qwen4-35b-a3b", label: "Qwen4 35B-A3B", engine: "gufo" }),
     ];
-    fxInfo(seed).model_label = "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Pooled engine)";
+    fxInfo(seed).model_label = "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)";
     fxInfo(seed).replay_reasoning = true;
     fxInfo(seed).replay_supported = true;
     stubFx(seed);
@@ -3158,7 +3155,7 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     expect(fx).not.toHaveTextContent("Qwen3.8 Flash-Next");
   });
 
-  it("says the pooled model when an older server names none", async () => {
+  it("says the engine's model when an older server names none", async () => {
     const seed = fxSeed();
     fxInfo(seed).model_label = undefined;
     fxInfo(seed).replay_reasoning = true;
@@ -3166,8 +3163,8 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     stubFx(seed);
     render(<LLMSettingsScreen />);
     const fx = await card();
-    expect(fx).toHaveTextContent("every local task runs on the pooled model");
-    expect(fx).toHaveTextContent("The pooled model sees its own reasoning from earlier steps.");
+    expect(fx).toHaveTextContent("every local task runs on the engine's model");
+    expect(fx).toHaveTextContent("The engine's model sees its own reasoning from earlier steps.");
   });
 
   it("turns Keep earlier thinking off and back on from the card", async () => {
@@ -3187,8 +3184,8 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle).toHaveAttribute("aria-checked", "true"));
     expect(writes).toEqual([
-      { method: "PUT", path: "/api/settings/llm/engine-replay/flash-next", body: { on: false } },
-      { method: "PUT", path: "/api/settings/llm/engine-replay/flash-next", body: { on: true } },
+      { method: "PUT", path: "/api/settings/llm/engine-replay/gufo", body: { on: false } },
+      { method: "PUT", path: "/api/settings/llm/engine-replay/gufo", body: { on: true } },
     ]);
   });
 
@@ -3227,7 +3224,7 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     stubFx(fxSeed());
     render(<LLMSettingsScreen />);
     const fx = await openTier(/Medium reasoning/);
-    expect(within(fx).queryByLabelText("Intake materialize on Flash-Next")).toBeNull();
+    expect(within(fx).queryByLabelText("Intake materialize on Gufo")).toBeNull();
     // The tier counts only the task that moves.
     expect(within(fxRow(fx, "medium")).getByText("1 task")).toBeInTheDocument();
   });
@@ -3239,7 +3236,7 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     stubFx(seed);
     render(<LLMSettingsScreen />);
     const fx = await card();
-    const high = within(fx).getByLabelText("High reasoning on Flash-Next");
+    const high = within(fx).getByLabelText("High reasoning on Gufo");
     expect(selectedText(high)).toBe("Default · per task");
     fireEvent.change(high, { target: { value: "none" } });
     await waitFor(() => expect(high).toHaveValue("none"));
@@ -3252,18 +3249,18 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     const writes = stubFx(fxSeed());
     render(<LLMSettingsScreen />);
     const fx = await openTier(/Medium reasoning/);
-    fireEvent.change(within(fx).getByLabelText("Agent turn on Flash-Next"), {
+    fireEvent.change(within(fx).getByLabelText("Agent turn on Gufo"), {
       target: { value: "high" },
     });
     await waitFor(() => expect(within(fx).getByText("Set · High")).toBeInTheDocument());
     expect(writes).toEqual([
       {
         method: "PUT",
-        path: "/api/settings/llm/engine-effort/flash-next/task/agent.turn",
+        path: "/api/settings/llm/engine-effort/gufo/task/agent.turn",
         body: { effort: "high" },
       },
     ]);
-    expect(within(fx).getByLabelText("Agent turn on Flash-Next")).toHaveValue("high");
+    expect(within(fx).getByLabelText("Agent turn on Gufo")).toHaveValue("high");
   });
 
   it("locks a row's select while its write is out", async () => {
@@ -3271,31 +3268,31 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     stubFx(fxSeed(), { writeGate: gate.promise });
     render(<LLMSettingsScreen />);
     const fx = await card();
-    const high = within(fx).getByLabelText("High reasoning on Flash-Next");
+    const high = within(fx).getByLabelText("High reasoning on Gufo");
     fireEvent.change(high, { target: { value: "low" } });
     await waitFor(() => expect(high).toBeDisabled());
     // Other rows stay usable.
-    expect(within(fx).getByLabelText("Low reasoning on Flash-Next")).toBeEnabled();
+    expect(within(fx).getByLabelText("Low reasoning on Gufo")).toBeEnabled();
     gate.release();
     await waitFor(() => expect(high).toBeEnabled());
     expect(high).toHaveValue("low");
   });
 
-  it("takes only the levels from a write's snapshot, not the Standard picks in it", async () => {
+  it("takes only the levels from a write's snapshot, not the routing picks in it", async () => {
     const seed = fxSeed();
     stubFx(seed);
     render(<LLMSettingsScreen />);
     const fx = await openTier(/Medium reasoning/);
-    // The server's copy of a pick moves on (as a Standard edit still in flight would see it);
+    // The server's copy of a pick moves on (as a routing edit still in flight would see it);
     // the engine write's echo must not drag the screen's picks along with it.
     seed.tasks = seed.tasks.map((t) => (t.id === "agent.turn" ? { ...t, label: "Renamed" } : t));
-    fireEvent.change(within(fx).getByLabelText("High reasoning on Flash-Next"), {
+    fireEvent.change(within(fx).getByLabelText("High reasoning on Gufo"), {
       target: { value: "low" },
     });
     await waitFor(() =>
-      expect(within(fx).getByLabelText("High reasoning on Flash-Next")).toHaveValue("low"),
+      expect(within(fx).getByLabelText("High reasoning on Gufo")).toHaveValue("low"),
     );
-    expect(within(fx).getByLabelText("Agent turn on Flash-Next")).toBeInTheDocument();
+    expect(within(fx).getByLabelText("Agent turn on Gufo")).toBeInTheDocument();
     expect(screen.queryByText("Renamed")).toBeNull();
   });
 
@@ -3305,13 +3302,13 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     stubFx(seed);
     render(<LLMSettingsScreen />);
     const fx = await openTier(/^Vision/);
-    const ocr = within(fx).getByLabelText("Vision OCR on Flash-Next");
+    const ocr = within(fx).getByLabelText("Vision OCR on Gufo");
     expect(within(ocr).getByRole("option", { name: /^Default/ })).toHaveTextContent(
       "Default · High (model)",
     );
     expect(within(fx).getByText(/default would be High \(the model's own\)/)).toBeInTheDocument();
     // The tier's Default names it too, since its only task sends no level.
-    expect(selectedText(within(fx).getByLabelText("Vision on Flash-Next"))).toBe(
+    expect(selectedText(within(fx).getByLabelText("Vision on Gufo"))).toBe(
       "Default · High (model)",
     );
     fireEvent.change(ocr, { target: { value: "default" } });
@@ -3325,21 +3322,21 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     const writes = stubFx(fxSeed());
     render(<LLMSettingsScreen />);
     const fx = await openTier(/^Vision/);
-    fireEvent.change(within(fx).getByLabelText("Vision OCR on Flash-Next"), {
+    fireEvent.change(within(fx).getByLabelText("Vision OCR on Gufo"), {
       target: { value: "default" },
     });
     await waitFor(() =>
-      expect(within(fx).getByLabelText("Vision OCR on Flash-Next")).toHaveValue("default"),
+      expect(within(fx).getByLabelText("Vision OCR on Gufo")).toHaveValue("default"),
     );
     expect(writes).toEqual([
       {
         method: "DELETE",
-        path: "/api/settings/llm/engine-effort/flash-next/task/vision.ocr",
+        path: "/api/settings/llm/engine-effort/gufo/task/vision.ocr",
         body: null,
       },
     ]);
     expect(within(fx).getByText("The model's own default — no level sent")).toBeInTheDocument();
-    expect(selectedText(within(fx).getByLabelText("Vision OCR on Flash-Next"))).toBe(
+    expect(selectedText(within(fx).getByLabelText("Vision OCR on Gufo"))).toBe(
       "Default · model's own",
     );
   });
@@ -3348,19 +3345,19 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     const writes = stubFx(fxSeed());
     render(<LLMSettingsScreen />);
     const fx = await openTier(/High reasoning/);
-    fireEvent.change(within(fx).getByLabelText("High reasoning on Flash-Next"), {
+    fireEvent.change(within(fx).getByLabelText("High reasoning on Gufo"), {
       target: { value: "medium" },
     });
     await waitFor(() => expect(within(fx).getByText("Medium · from the tier")).toBeInTheDocument());
-    expect(selectedText(within(fx).getByLabelText("Fact adjudicate on Flash-Next"))).toBe(
+    expect(selectedText(within(fx).getByLabelText("Fact adjudicate on Gufo"))).toBe(
       "Default · Medium",
     );
     expect(writes[0]).toEqual({
       method: "PUT",
-      path: "/api/settings/llm/engine-effort/flash-next/tier/high",
+      path: "/api/settings/llm/engine-effort/gufo/tier/high",
       body: { effort: "medium" },
     });
-    expect(within(fx).getByLabelText("High reasoning on Flash-Next")).toHaveValue("medium");
+    expect(within(fx).getByLabelText("High reasoning on Gufo")).toHaveValue("medium");
   });
 
   it("resets a tier's task overrides in one batch write", async () => {
@@ -3372,34 +3369,34 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     const fx = await openTier(/^Vision/);
     fireEvent.click(within(fx).getByRole("button", { name: "Reset to tier" }));
     await waitFor(() =>
-      expect(within(fx).getByLabelText("Vision OCR on Flash-Next")).toHaveValue("default"),
+      expect(within(fx).getByLabelText("Vision OCR on Gufo")).toHaveValue("default"),
     );
     expect(writes).toEqual([
       {
         method: "PUT",
-        path: "/api/settings/llm/engine-effort/flash-next",
+        path: "/api/settings/llm/engine-effort/gufo",
         body: { tasks: { "vision.ocr": null } },
       },
     ]);
   });
 
-  it("starts collapsed, as next time it serves, while Standard serves", async () => {
+  it("starts collapsed, as next time it serves, while Gufo is down", async () => {
     stubFx(fxSeed(false));
     render(<LLMSettingsScreen />);
     const fx = await card();
     const head = within(fx).getByRole("button", {
-      name: "Flash-Next reasoning Next time it serves",
+      name: "Gufo reasoning Next time it serves",
     });
     expect(head).toHaveAttribute("aria-expanded", "false");
     expect(head).not.toHaveAttribute("aria-controls");
-    expect(within(fx).queryByLabelText("High reasoning on Flash-Next")).toBeNull();
+    expect(within(fx).queryByLabelText("High reasoning on Gufo")).toBeNull();
     fireEvent.click(head);
-    expect(head).toHaveAttribute("aria-controls", "fx-flash-next-body");
-    expect(within(fx).getByText(/Flash-Next isn't serving/)).toBeInTheDocument();
+    expect(head).toHaveAttribute("aria-controls", "fx-gufo-body");
+    expect(within(fx).getByText(/Gufo isn't serving/)).toBeInTheDocument();
     // The levels can be set ahead of a switch; the cloud task is still read off its route.
     fireEvent.click(within(fx).getByRole("button", { name: /Medium reasoning/ }));
-    expect(within(fx).getByLabelText("Agent turn on Flash-Next")).toBeInTheDocument();
-    expect(within(fx).queryByLabelText("Intake materialize on Flash-Next")).toBeNull();
+    expect(within(fx).getByLabelText("Agent turn on Gufo")).toBeInTheDocument();
+    expect(within(fx).queryByLabelText("Intake materialize on Gufo")).toBeNull();
   });
 
   it("reads a task with no route reported as local only when its pick is local", async () => {
@@ -3409,23 +3406,23 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     stubFx(seed);
     render(<LLMSettingsScreen />);
     const fx = await card();
-    fireEvent.click(within(fx).getByRole("button", { name: /Flash-Next reasoning/ }));
+    fireEvent.click(within(fx).getByRole("button", { name: /Gufo reasoning/ }));
     fireEvent.click(within(fx).getByRole("button", { name: /Medium reasoning/ }));
-    expect(within(fx).getByLabelText("Agent turn on Flash-Next")).toBeInTheDocument();
-    expect(within(fx).queryByLabelText("Intake materialize on Flash-Next")).toBeNull();
+    expect(within(fx).getByLabelText("Agent turn on Gufo")).toBeInTheDocument();
+    expect(within(fx).queryByLabelText("Intake materialize on Gufo")).toBeNull();
   });
 
   it("shows the server's refusal under the row", async () => {
-    stubFx(fxSeed(), { refuse: "Flash-Next takes none, low, medium, high; not 'max'" });
+    stubFx(fxSeed(), { refuse: "Gufo takes none, low, medium, high; not 'max'" });
     render(<LLMSettingsScreen />);
     const fx = await card();
-    fireEvent.change(within(fx).getByLabelText("High reasoning on Flash-Next"), {
+    fireEvent.change(within(fx).getByLabelText("High reasoning on Gufo"), {
       target: { value: "high" },
     });
     expect(await within(fx).findByRole("alert")).toHaveTextContent(
-      "Flash-Next takes none, low, medium, high; not 'max'",
+      "Gufo takes none, low, medium, high; not 'max'",
     );
-    expect(within(fx).getByLabelText("High reasoning on Flash-Next")).toHaveValue("default");
+    expect(within(fx).getByLabelText("High reasoning on Gufo")).toHaveValue("default");
   });
 
   it("keeps a refused task's error in view by opening its tier", async () => {
@@ -3433,17 +3430,17 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     stubFx(fxSeed(), { refuse: "not now", writeGate: gate.promise });
     render(<LLMSettingsScreen />);
     const fx = await openTier(/Medium reasoning/);
-    fireEvent.change(within(fx).getByLabelText("Agent turn on Flash-Next"), {
+    fireEvent.change(within(fx).getByLabelText("Agent turn on Gufo"), {
       target: { value: "low" },
     });
     // Folded away while the write is out, the tier opens again to show why it failed.
     fireEvent.click(within(fx).getByRole("button", { name: /Medium reasoning/ }));
-    expect(within(fx).queryByLabelText("Agent turn on Flash-Next")).toBeNull();
+    expect(within(fx).queryByLabelText("Agent turn on Gufo")).toBeNull();
     gate.release();
     expect(await within(fxRow(fx, "medium")).findByRole("alert")).toHaveTextContent("not now");
   });
 
-  it("says Flash-Next stays loaded when auto-restore is off", async () => {
+  it("says the engine's model stays loaded when auto-restore is off", async () => {
     const seed = fxSeed(true);
     seed.local_hosting_enabled = true;
     seed.auto_restore = false;
@@ -3451,19 +3448,19 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     render(<LLMSettingsScreen />);
     expect(
       await screen.findByText(
-        "off — the Pooled engine's model still stays loaded (the only model on its engine)",
+        "off — the engine's model still stays loaded (the only model on its engine)",
       ),
     ).toBeInTheDocument();
   });
 
-  it("hides the Standard routing cards while Flash-Next serves", async () => {
+  it("hides the routing cards while Gufo serves", async () => {
     stubFx(fxSeed(true));
     render(<LLMSettingsScreen />);
     await card();
     expect(screen.queryAllByText("Per-task overrides")).toHaveLength(0);
   });
 
-  it("shows the Standard routing cards while Standard serves", async () => {
+  it("shows the routing cards while Gufo is down", async () => {
     stubFx(fxSeed(false));
     render(<LLMSettingsScreen />);
     await card();
@@ -3475,19 +3472,17 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
     const { engine_efforts: _, ...seed } = fxSeed();
     stubFx(seed);
     render(<LLMSettingsScreen />);
-    expect((await screen.findAllByText(/→ Flash-Next \(engine active\)/)).length).toBeGreaterThan(
-      0,
-    );
-    expect(screen.queryByRole("region", { name: "Flash-Next reasoning" })).toBeNull();
+    expect((await screen.findAllByText(/→ Gufo \(engine active\)/)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("region", { name: "Gufo reasoning" })).toBeNull();
   });
 
-  describe("code mode on Flash-Next", () => {
+  describe("code mode on Gufo", () => {
     // Code mode on, its two roles in the server's "code" tier, and Flash-Next installed so the
     // Code mode card can name the model it runs on.
     function codeSeed(active: boolean, enabled = true): LlmSettings {
       const seed = fxSeed(active);
       seed.local_models = [
-        lm({ id: "qwen3.8-flash-next", label: "Qwen3.8 Flash-Next", engine: "flash-next" }),
+        lm({ id: "qwen3.8-flash-next", label: "Qwen3.8 Flash-Next", engine: "gufo" }),
       ];
       seed.jcode = {
         enabled,
@@ -3522,29 +3517,27 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
       expect(row).toHaveClass("llm-jcode");
       expect(within(row).getByText("2 tasks · 1 set")).toBeInTheDocument();
       fireEvent.click(within(row).getByRole("button", { name: /Code mode/ }));
-      expect(within(row).getByLabelText("Code mode — executor on Flash-Next")).toHaveValue(
-        "default",
-      );
-      expect(within(row).getByLabelText("Code mode — planner on Flash-Next")).toHaveValue("high");
+      expect(within(row).getByLabelText("Code mode — executor on Gufo")).toHaveValue("default");
+      expect(within(row).getByLabelText("Code mode — planner on Gufo")).toHaveValue("high");
       // No level forwards grok's own, so the row does not claim the model's default.
       expect(within(row).getByText("Grok's own level — none set here")).toBeInTheDocument();
       // The rows read in the server's order: the code tier after the others.
       const ids = Array.from(fx.querySelectorAll(".llm-fxt")).map((el) => el.id);
-      expect(ids.at(-1)).toBe("fx-flash-next-code");
+      expect(ids.at(-1)).toBe("fx-gufo-code");
     });
 
     it("sets a role's level through the task route", async () => {
       const writes = stubFx(codeSeed(true));
       render(<LLMSettingsScreen />);
       const fx = await openTier(/^Code mode/);
-      fireEvent.change(within(fx).getByLabelText("Code mode — executor on Flash-Next"), {
+      fireEvent.change(within(fx).getByLabelText("Code mode — executor on Gufo"), {
         target: { value: "low" },
       });
       await waitFor(() =>
         expect(writes).toEqual([
           {
             method: "PUT",
-            path: "/api/settings/llm/engine-effort/flash-next/task/jcode.executor",
+            path: "/api/settings/llm/engine-effort/gufo/task/jcode.executor",
             body: { effort: "low" },
           },
         ]),
@@ -3564,18 +3557,16 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
       expect(within(codeCard).queryByLabelText("Code mode executor model")).toBeNull();
       expect(within(codeCard).queryByLabelText("Code mode planner model")).toBeNull();
       expect(codeCard).toHaveTextContent(
-        "Runs on Qwen3.8 Flash-Next while Flash-Next serves — set its reasoning in Flash-Next reasoning ↑",
+        "Runs on Qwen3.8 Flash-Next while Gufo serves — set its reasoning in Gufo reasoning ↑",
       );
       // The card is collapsed by the owner; the link opens it and the Code mode row.
       const fx = await card();
-      fireEvent.click(within(fx).getByRole("button", { name: "Flash-Next reasoning In use" }));
-      expect(within(fx).queryByLabelText("Code mode — executor on Flash-Next")).toBeNull();
+      fireEvent.click(within(fx).getByRole("button", { name: "Gufo reasoning In use" }));
+      expect(within(fx).queryByLabelText("Code mode — executor on Gufo")).toBeNull();
       fireEvent.click(
-        within(codeCard).getByRole("button", { name: "Set code mode reasoning on Flash-Next" }),
+        within(codeCard).getByRole("button", { name: "Set code mode reasoning on Gufo" }),
       );
-      expect(
-        await within(fx).findByLabelText("Code mode — executor on Flash-Next"),
-      ).toBeInTheDocument();
+      expect(await within(fx).findByLabelText("Code mode — executor on Gufo")).toBeInTheDocument();
       await waitFor(() => expect(scrolled).toHaveBeenCalled());
       expect(fxRow(fx, "code")).toHaveClass("llm-fx-flash");
     });
@@ -3589,7 +3580,7 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
       expect(codeCard).not.toHaveTextContent(/Runs on/);
       // Code mode always runs on-box, so its levels can be set ahead of a switch.
       const fx = await card();
-      fireEvent.click(within(fx).getByRole("button", { name: /Flash-Next reasoning/ }));
+      fireEvent.click(within(fx).getByRole("button", { name: /Gufo reasoning/ }));
       expect(fxRow(fx, "code")).not.toBeNull();
     });
 
@@ -3629,7 +3620,7 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
       info.tasks = info.tasks.map((t) => ({ ...t, applies: t.id !== "intake.materialize" }));
       tick();
       expect(await within(fx).findByText("In use")).toBeInTheDocument();
-      expect(within(fx).getByLabelText("High reasoning on Flash-Next")).toBeInTheDocument();
+      expect(within(fx).getByLabelText("High reasoning on Gufo")).toBeInTheDocument();
     });
 
     it("merges levels changed elsewhere", async () => {
@@ -3641,7 +3632,7 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
       fxInfo(seed).tiers[0] = { ...(fxInfo(seed).tiers[0] as EngineEffortTier), level: "low" };
       tick();
       await waitFor(() =>
-        expect(within(fx).getByLabelText("High reasoning on Flash-Next")).toHaveValue("low"),
+        expect(within(fx).getByLabelText("High reasoning on Gufo")).toHaveValue("low"),
       );
     });
 
@@ -3657,7 +3648,7 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
       });
       render(<LLMSettingsScreen />);
       const fx = await openTier(/Medium reasoning/);
-      const agent = within(fx).getByLabelText("Agent turn on Flash-Next");
+      const agent = within(fx).getByLabelText("Agent turn on Gufo");
       fireEvent.change(agent, { target: { value: "high" } });
       await waitFor(() => expect(agent).toBeDisabled());
       // The poll reads the box BEFORE the write is applied there…
@@ -3678,14 +3669,14 @@ describe("Flash-Next reasoning card (GUI gate B)", () => {
   });
 });
 
-describe("pooledModelName", () => {
+describe("engineModelName", () => {
   it("drops the capability tail and keeps what tells builds apart", () => {
-    expect(pooledModelName("Qwen3.8 Flash-Next · vision + reasoning (Pooled engine)")).toBe(
+    expect(engineModelName("Qwen3.8 Flash-Next · vision + reasoning (Gufo engine)")).toBe(
       "Qwen3.8 Flash-Next",
     );
-    expect(pooledModelName("Qwen4 35B-A3B · Q8 engram · vision + reasoning (Pooled engine)")).toBe(
+    expect(engineModelName("Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)")).toBe(
       "Qwen4 35B-A3B Q8 engram",
     );
-    expect(pooledModelName("Some Model")).toBe("Some Model");
+    expect(engineModelName("Some Model")).toBe("Some Model");
   });
 });

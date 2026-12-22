@@ -34,6 +34,8 @@ from jbrain.llm import (
 )
 from jbrain.llm.openai_compat import OpenAiCompatClient
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 FLASH = "qwen3.8-flash-next"
 OWNER = SessionContext(principal_kind="owner")
 

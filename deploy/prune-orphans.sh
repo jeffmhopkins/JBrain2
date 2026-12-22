@@ -9,7 +9,7 @@
 # clears it, since Compose only manages services still declared in the file.
 #
 # We deliberately avoid `docker compose down --remove-orphans`: the update paths
-# that call this run without the profile-gated services active (tunnel, local-llm,
+# that call this run without the profile-gated services active (tunnel, gufo,
 # comfyui, jcode, tools, mqtt), so `--remove-orphans` would reap those running
 # containers as "orphans" too. Instead we compute the set of services the file
 # defines under ANY profile and remove only project-labeled containers whose

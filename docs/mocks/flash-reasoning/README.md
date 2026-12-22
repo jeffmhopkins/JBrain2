@@ -7,7 +7,7 @@
 > tier cards untouched and keeps the Flash-Next levels editable while Standard serves (they
 > apply next time Flash-Next is on). The reasoning goes into `docs/reference/DESIGN.md` with
 > the frontend. Behaviour source: the owner's request of 2026-10-03, on top of the engine remap in
-`docs/plans/FLASH_NEXT_ENGINE_PLAN.md` §4c.
+`docs/archive/FLASH_NEXT_ENGINE_PLAN.md` §4c.
 
 Three interactive mocks of the per-task routing tiers in **LLM settings**. While the
 **Flash-Next** engine serves, every local task is remapped onto Qwen3.8 Flash-Next. That

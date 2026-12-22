@@ -26,6 +26,8 @@ from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotRole
 from jbrain.main import create_app
 from tests.unit.fakes import FakeLocalGateway, FakeSettingsStore
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 FLASH = "qwen3.8-flash-next"
 
 

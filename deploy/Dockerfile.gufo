@@ -18,8 +18,10 @@ ARG GUFO_NIX_IMAGE=docker.io/nixos/nix@sha256:c6d705b3a31501522d4492c4c136d78561
 # needs a shell and certificates (debian bookworm-slim, 2026-12-17).
 ARG GUFO_RUNTIME_IMAGE=docker.io/library/debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 
-# llama-swap at the same commit as the other two engines (v250; Dockerfile.local-llm says why a
-# commit and not a tag), so the api's admin client has one gateway contract on every engine.
+# llama-swap pinned by commit (v250), never a tag a release could move under the box. v250 has
+# the fixes for a stalled llama-server while llama-swap's web UI is open (#875) and a request
+# that hangs when it arrives during a model stop (#946), which the residency evictor does
+# all the time. gufo-music runs the same commit, so the api's admin client meets one contract.
 FROM golang:1.23-bookworm AS swap
 ENV GOTOOLCHAIN=auto
 ARG LLAMA_SWAP_VERSION=60226b63776efac11e15828abe0bb302ec259699

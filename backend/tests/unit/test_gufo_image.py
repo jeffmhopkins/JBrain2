@@ -139,12 +139,6 @@ def test_base_images_are_pinned_by_digest() -> None:
         assert re.fullmatch(r"\S+@sha256:[0-9a-f]{64}", _arg(arg)), arg
 
 
-def test_the_gateway_is_the_other_engines_gateway() -> None:
-    assert _arg("LLAMA_SWAP_VERSION") == _arg(
-        "LLAMA_SWAP_VERSION", _DEPLOY / "Dockerfile.local-llm"
-    )
-
-
 def test_the_binary_cache_is_gufos_own_and_checked_against_the_flake() -> None:
     """Trusting a binary cache is the one trust decision the Nix build adds (§2). The cache and
     key are constants, never build args: they are written into nix.conf, where an arg carrying

@@ -311,7 +311,7 @@ def test_the_sync_defers_while_any_engine_runs() -> None:
     body = text[
         text.index("graft_mtp() {") : text.index("docker run --rm --name jbrain-mtp")
     ]
-    assert "for svc in local-llm flash-next gufo; do" in body
+    assert "for svc in gufo local-llm flash-next; do" in body
     assert body.count("--filter") == 1 and "return 0" in body
 
 

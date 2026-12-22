@@ -9,9 +9,9 @@
 #     table through --ngram-table) equals the stock build's on fixed prompts that run past
 #     several pooled-key blocks, resume from a cache restore and include an image;
 #   - a second start reuses the weight-digest cache;
-#   - P4: q8_0 greedy agreement with F16 on the same prompts, beside llama.cpp's own q8_0-vs-F16
-#     agreement measured here, then the same for the other q8 types (patch 0005: q8_fit, q8_mix,
-#     q8_mix_fit); prefill and decode at 32k against F16, per type;
+#   - P4: q8_0 greedy agreement with F16 on the same prompts, then the same for the other q8
+#     types (patch 0005: q8_fit, q8_mix, q8_mix_fit); prefill and decode at 32k against F16, per
+#     type;
 #   - the 2M x 14 x 1M load with the projector and the Q8 engram, its pool, and needles at
 #     128k, 512k and 1M; an image against a pool full of idle cached conversations;
 #   - last, the throwaway every-extension build.
@@ -26,11 +26,6 @@ STOCK_MODEL="/models/$SCRATCH_NAME/$QUANT/$S1"
 SHARD2_TABLE="/models/$SCRATCH_NAME/$QUANT/$S2"
 MMPROJ_PATH="/models/$SCRATCH_NAME/mmproj/$MMPROJ"
 Q8_ENGRAM="/models/${ENGRAM#"$MODELS"/}"
-# The plain model llama.cpp measures its own q8_0 agreement on: its shard 2 carries the
-# IQ4_NL table, which stays on the CPU (the tensor exceeds Vulkan's 4 GiB binding limit).
-LLAMA_MODEL="/models/$PLAIN/$QUANT/$S1"
-LLAMA_IMAGE=jbrain2-flash-next:local
-LLAMA_BINARY=/opt/llama.cpp/bin/llama-server
 # Small serves for the token checks: two sessions, a 128k window, a pool that holds both.
 SMALL="--sessions 2 --context 131072"
 SMALL_POOL="--shared-state-tokens 262144"
@@ -233,7 +228,7 @@ if [ "$STAGE" = g1 ]; then
     "/models/$SCRATCH_NAME/greedy-patched-f16.log" equal_stock_patched || g1_fail "stock and patched differ"
 fi
 
-# --- P4: q8_0 against F16 on the same image, and llama.cpp's own q8_0 for scale -------------
+# --- P4: q8_0 against F16 on the same image ------------------------------------------------
 
 if serve_up gufo-probe-patched --model "$STOCK_MODEL" --ngram-table "$SHARD2_TABLE" \
     --mmproj "$MMPROJ_PATH" --served-model-name probe $SMALL $SMALL_POOL --kv-type q8_0 \
@@ -245,41 +240,6 @@ fi
 stop_serve
 client compare "/models/$SCRATCH_NAME/greedy-patched-f16.log" \
   "/models/$SCRATCH_NAME/greedy-patched-q8.log" agree_gufo_q8 || true
-
-llama_up() {
-  docker rm -f "$LLAMA" >/dev/null 2>&1 || true
-  [ "$(left)" -gt 2400 ] || return 1
-  compose run -d --no-deps --name "$LLAMA" --entrypoint "$LLAMA_BINARY" gufo-probe-llama \
-    -m "$LLAMA_MODEL" --jinja -ngl 999 -ot per_layer_token_embd=CPU -c 131072 -np 1 -fa on \
-    -ctk "$1" -ctv "$1" --host 0.0.0.0 --port 8080 >/dev/null || return 1
-  _waited=0
-  while [ "$_waited" -lt "$LOAD_WAIT_S" ]; do
-    [ "$(docker inspect -f '{{.State.Running}}' "$LLAMA" 2>/dev/null)" = "true" ] || break
-    client ready "http://$LLAMA:8080" >/dev/null 2>&1 && return 0
-    sleep 10
-    _waited=$((_waited + 10))
-  done
-  docker logs --tail 40 "$LLAMA" 2>&1 | quote
-  return 1
-}
-if [ ! -f "$MODELS/$PLAIN/$QUANT/$S1" ]; then
-  result agree_llama_q8 '{"error":"the plain qwen4-35b-a3b model is not installed"}'
-elif ! docker image inspect "$LLAMA_IMAGE" >/dev/null 2>&1; then
-  result agree_llama_q8 '{"error":"the flash-next image is not built"}'
-else
-  for kv in f16 q8_0; do
-    if llama_up "$kv"; then
-      client_timed greedy "http://$LLAMA:8080" "llama-$kv" --many > "$SCRATCH/greedy-llama-$kv.log" 2>&1 \
-        || true
-      cat "$SCRATCH/greedy-llama-$kv.log"
-    else
-      log "llama.cpp did not serve with $kv"
-    fi
-    docker rm -f "$LLAMA" >/dev/null 2>&1 || true
-  done
-  client compare "/models/$SCRATCH_NAME/greedy-llama-f16.log" \
-    "/models/$SCRATCH_NAME/greedy-llama-q8_0.log" agree_llama_q8 || true
-fi
 
 # --- P4 speed at 32k ---------------------------------------------------------------------------
 
@@ -297,8 +257,8 @@ for kv in f16 q8_0; do
   result "bench_$kv" "{\"pp_32k\":${pp:-null},\"tg_32k\":${tg:-null}}" | tee -a "$SCRATCH/bench.log"
 done
 
-# P4's judged exit: q8_0 agrees with F16 at least as well as llama.cpp's q8_0 does, and is
-# within 10% of F16 at 32k. The pool's 15% check needs G0's F16 rate and is read by hand.
+# P4's judged exit: q8_0's agreement with F16 is measured, and q8_0 is within 10% of F16 at
+# 32k. The pool's 15% check needs G0's F16 rate and is read by hand.
 client verdict "/models/$SCRATCH_NAME" || g1_fail "P4's agreement or speed"
 
 # The other q8 types against the same F16 answers, after the judged checks so that a type

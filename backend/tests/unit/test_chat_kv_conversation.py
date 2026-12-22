@@ -40,6 +40,8 @@ from tests.unit.test_agent_api import (
 )
 from tests.unit.test_kv_prefix_roles import BUILD, FLASH, LINE, FakeGateway, _slots
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 
 class _Transcript(FakeTranscript):
     """The fake plus the tool history the privacy check reads."""

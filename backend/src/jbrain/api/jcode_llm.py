@@ -173,48 +173,10 @@ async def _role_task(request: Request, requested: str) -> str:
     return JCODE_EXECUTOR_TASK
 
 
-# Short, unique `/model` handles for the sandbox's grok CLI, keyed by served name. grok's
-# config block key — what `/model`, `[models] default`, and `[subagents.models]` reference —
-# becomes the alias; the block's `model =` stays the real served name the proxy validates
-# and forwards. A served name with no entry keeps itself as the handle (no collision).
-_ALIASES: dict[str, str] = {
-    "qwen3.5-0.8b": "qwen-tiny",
-    "qwen3.5-4b": "qwen-4b",
-}
-
-
-def _alias(served: str) -> str:
-    return _ALIASES.get(served, served)
-
-
 def _window(model: local_catalog.LocalModel) -> int:
     # On a pooled model grok must budget against the jcode slot's cap, not the model's window:
     # past the cap the proxy refuses the request.
     return model.kv_pool.cap(JCODE_ROLE) if model.kv_pool is not None else model.context_window
-
-
-async def _standard_handles(request: Request) -> str:
-    """While an engine with a sole model serves, a block per installed Standard coder that runs
-    on that model, so the grok config keeps the session's executor and planner names.
-
-    A session's executor and planner are Standard served names (fixed at create). Without
-    their blocks a config rendered under Flash-Next has no block for its default and drops the
-    `plan` pin — and with one name for both roles, the proxy cannot tell a planner request
-    from an executor one to give each its own level. Each block names the sole model and its
-    window; the proxy remaps the request onto it (`_served_on_engine`)."""
-    sole = local_catalog.sole_model(await _engine(request))
-    if sole is None:
-        return ""
-    settings = request.app.state.settings
-    standard = local_catalog.jcode_models(
-        getattr(settings, "local_llm_enabled", False),
-        getattr(settings, "local_models", []),
-        engines.STANDARD,
-    )
-    return "".join(
-        f"{_alias(m.served_model)}|{m.served_model}|{sole.label}|{_window(sole)}\n"
-        for m in standard
-    )
 
 
 @router.get("/jcode/llm/v1/models")
@@ -228,10 +190,12 @@ async def list_models(request: Request) -> Response:
     _authorize(request)
     models = await _models(request)
     if request.query_params.get("format") == "lines":
+        # The handle (`alias`) is the served name: the short handles were for the retired
+        # standard engine's small Qwens, and a Gufo name collides with nothing.
         body = "".join(
-            f"{_alias(m.served_model)}|{m.served_model}|{m.label}|{_window(m)}\n" for m in models
+            f"{m.served_model}|{m.served_model}|{m.label}|{_window(m)}\n" for m in models
         )
-        return Response(content=body + await _standard_handles(request), media_type="text/plain")
+        return Response(content=body, media_type="text/plain")
     data = [
         {"id": m.served_model, "object": "model", "created": 0, "owned_by": "jbrain"}
         for m in models
@@ -266,13 +230,8 @@ async def chat_completions(request: Request) -> Response:
     if served not in {m.served_model for m in models}:
         raise HTTPException(status_code=400, detail=f"unknown or unavailable model: {served!r}")
     payload["model"] = served
-    # Read only when a non-Standard model is in play, so a Standard request costs nothing new
-    # and is forwarded exactly as before.
-    efforts: EngineEfforts | None = None
-    task = JCODE_EXECUTOR_TASK
-    if local_catalog.engine_of(served) != engines.STANDARD:
-        efforts = await _engine_efforts(request)
-        task = await _role_task(request, requested)
+    efforts: EngineEfforts | None = await _engine_efforts(request)
+    task = await _role_task(request, requested)
     # Before the swap lock: a request too long for its slot must not wait behind another
     # model's turn just to be refused.
     try:

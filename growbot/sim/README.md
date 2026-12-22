@@ -1,6 +1,6 @@
 # The Dave simulator
 
-> **Status:** Living · **Last verified:** 2026-11-19
+> **Status:** Living · **Last verified:** 2026-12-22
 
 Runs Dave's whole loop with no robot and no phone: the real creature page
 (`growbot/site/v3/next.html`) in headless Chromium, its legs and phone sensors played by
@@ -23,6 +23,11 @@ tracking lost once he moves, a fall he doesn't notice.
 | Camera | The sim body's front camera (360x480, 75° tall), with a face on a person who can move |
 | Motion sensors | The sim body's IMU, in `devicemotion` / `deviceorientation` form |
 | Everything else on the box | `dave_sim/box.py`, in memory |
+
+Nothing may leave the box: a catch-all route refuses and logs every request the box's own
+route doesn't answer, sockets, navigations and popups off its origin are logged too, and each
+run ends with a "nothing left the box" check that fails on any of them (no cloud, ever,
+`GROWBOT_UPSTREAM_CATCHUP_PLAN.md` section 3.1).
 
 The page is served as written except for one patch: the face detector runs on MediaPipe's
 CPU path, because headless Chromium's software GL takes ~250 ms a frame and the tracker

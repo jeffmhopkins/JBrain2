@@ -42,6 +42,7 @@ import { TimeSeriesPlot } from "../../components/TimeSeriesPlot";
 import { VideoAnalysis, type VideoFrame } from "../../components/VideoAnalysis";
 import { bucketWidth, serverMetricSeries } from "../../components/serverMetricSeries";
 import { safeHref } from "../../safeHref";
+import { ChatMessageCard } from "../ChatMessage";
 import { CoderAskCard } from "../CoderAskCard";
 import { DeepestRunCard } from "../DeepResearchProgress";
 import { PastChatsAsk, PastChatsFound } from "../PastChats";
@@ -4615,6 +4616,7 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   plan_card: PlanCard,
   // Jerv's ask to search past chats: its approval, inline where it asked (PastChats.tsx).
   past_chats_ask: PastChatsAsk,
+  chat_message: ChatMessageCard,
   past_chats_results: PastChatsFound,
   image_set: ImageSet,
   code_run: CodeRun,

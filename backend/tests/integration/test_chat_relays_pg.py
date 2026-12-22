@@ -1,0 +1,445 @@
+"""Migration 0342 against real Postgres: which two chats may message each other is the
+database's decision (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md X1).
+
+Every row of the plan's "Which chats can be messaged" list is proved by forcing one column of one
+chat and watching the trigger refuse, at the draft and again at delivery. So are the one-hop rule,
+the owner-only tables and the jmolt deny.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
+
+from jbrain.agent import chat_shares
+from jbrain.agent.chat_relays import ChatRelays, Refused
+from jbrain.agent.relay_turns import relay_marker
+from jbrain.agent.session import AgentSessionRepo
+from jbrain.agent.transcript_store import AgentTranscript
+from jbrain.auth import service
+from jbrain.auth.repo import SqlAuthRepo
+from jbrain.db.session import SessionContext, scoped_session
+from tests.conftest import docker_available
+from tests.integration.test_rls import OWNER, database_url  # noqa: F401
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not docker_available(), reason="requires a Docker daemon"),
+]
+
+SUBJECT = "00000000-0000-0000-0000-0000000000aa"
+
+
+@pytest.fixture
+async def maker(database_url: str) -> AsyncIterator[async_sessionmaker]:  # noqa: F811
+    engine: AsyncEngine = create_async_engine(database_url, poolclass=NullPool)
+    yield async_sessionmaker(engine, expire_on_commit=False)
+    await engine.dispose()
+
+
+@pytest.fixture
+async def owner(maker: async_sessionmaker) -> SessionContext:
+    await service.rotate_owner_key(SqlAuthRepo(maker))
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(text("DELETE FROM app.agent_sessions"))
+        pid = (
+            await s.execute(
+                text(
+                    "SELECT id FROM app.principals WHERE kind = 'owner'"
+                    " ORDER BY created_at DESC LIMIT 1"
+                )
+            )
+        ).scalar_one()
+    return SessionContext(principal_id=str(pid), principal_kind="owner")
+
+
+async def _chat(
+    maker: async_sessionmaker, owner: SessionContext, title: str, **force: object
+) -> str:
+    made = await AgentSessionRepo(maker).create(
+        owner, domain_scopes=["general"], title=title, agent="jerv", origin="pwa", searchable=True
+    )
+    await _force(maker, owner, made.id, **force)
+    return made.id
+
+
+async def _force(
+    maker: async_sessionmaker, owner: SessionContext, chat: str, **force: object
+) -> None:
+    for column, value in force.items():
+        async with scoped_session(maker, owner) as s:
+            await s.execute(
+                text(f"UPDATE app.agent_sessions SET {column} = :v WHERE id = CAST(:id AS uuid)"),
+                {"v": value, "id": chat},
+            )
+
+
+async def _link(maker: async_sessionmaker, owner: SessionContext, chat: str) -> None:
+    made = await chat_shares.mint_share(maker, owner, chat)
+    assert made is not None
+
+
+REFUSED: list[tuple[str, dict[str, object]]] = [
+    ("either", {"agent": "curator"}),
+    ("either", {"origin": None}),
+    ("either", {"origin": "debug"}),
+    ("either", {"depth": 1}),
+    ("either", {"domain_scopes": ["general", "health"]}),
+    ("either", {"subject_ids": [SUBJECT]}),
+    # Closed to search on either side: a chat once scoped past general stays closed for good, so
+    # what it read must not be written into one that search can find.
+    ("either", {"searchable": False}),
+]
+
+
+@pytest.mark.parametrize(("side", "force"), REFUSED)
+async def test_only_two_of_the_owners_general_jerv_chats_may_talk(
+    maker: async_sessionmaker, owner: SessionContext, side: str, force: dict[str, object]
+) -> None:
+    relays = ChatRelays(maker)
+    sides = ("from", "to") if side == "either" else (side,)
+    for which in sides:
+        here = await _chat(maker, owner, "asking")
+        there = await _chat(maker, owner, "asked")
+        await _force(maker, owner, here if which == "from" else there, **force)
+        assert not await relays.pair_ok(owner, here, there)
+        with pytest.raises(Refused, match="can't message each other"):
+            await relays.draft(owner, here, there, "make a card")
+
+
+async def test_a_card_sends_on_allow_and_the_rule_is_checked_again(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    relay = await relays.draft(owner, here, there, "make a card")
+    await _force(maker, owner, there, searchable=False)
+    with pytest.raises(Refused):
+        await relays.answer(owner, relay.id, "once")
+    await _force(maker, owner, there, searchable=True)
+    sent = await relays.answer(owner, relay.id, "once", words="  make a better card ")
+    assert sent is not None
+    assert (sent.state, sent.sent_by, sent.words) == ("sent", "card", "make a better card")
+    # The same answer again succeeds; another doesn't.
+    assert (await relays.answer(owner, relay.id, "once")) is not None
+    with pytest.raises(Refused, match="already answered"):
+        await relays.answer(owner, relay.id, "no")
+    # A re-scope while it waits stops delivery: it fails, and nothing is read.
+    await _force(maker, owner, there, domain_scopes=["general", "finance"])
+    assert not await relays.claim(owner, relay.id, str(uuid.uuid4()))
+    failed = await relays.get(owner, relay.id)
+    assert failed is not None and failed.state == "failed"
+
+
+async def test_delivery_is_claimed_once(maker: async_sessionmaker, owner: SessionContext) -> None:
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    relay = await relays.draft(owner, here, there, "make a card")
+    await relays.answer(owner, relay.id, "once")
+    assert [r.id for r in await relays.due(owner)] == [relay.id]
+    assert await relays.claim(owner, relay.id, str(uuid.uuid4()))
+    assert not await relays.claim(owner, relay.id, str(uuid.uuid4()))
+    assert await relays.due(owner) == []
+    with pytest.raises(Refused, match="already read"):
+        await relays.take_back(owner, relay.id)
+    await relays.settle(owner, relay.id, ok=True)
+    done = await relays.get(owner, relay.id)
+    assert done is not None and done.state == "done"
+
+
+async def test_declined_and_taken_back_are_never_delivered(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    first = await relays.draft(owner, here, there, "one")
+    declined = await relays.answer(owner, first.id, "no")
+    assert declined is not None and declined.state == "declined" and declined.sent_by is None
+    second = await relays.draft(owner, here, there, "two")
+    await relays.answer(owner, second.id, "once")
+    taken = await relays.take_back(owner, second.id)
+    assert taken is not None and taken.state == "taken_back"
+    assert await relays.due(owner) == []
+    assert not await relays.claim(owner, second.id, str(uuid.uuid4()))
+
+
+async def test_a_new_card_replaces_the_one_still_waiting(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    old = await relays.draft(owner, here, there, "one")
+    await relays.draft(owner, here, there, "two")
+    replaced = await relays.get(owner, old.id)
+    assert replaced is not None and replaced.state == "replaced"
+    with pytest.raises(Refused, match="replaced"):
+        await relays.answer(owner, old.id, "once")
+
+
+async def test_allow_for_rest_of_chat_is_one_pair_and_ends_for_good(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays = ChatRelays(maker)
+    here, there, third = [await _chat(maker, owner, n) for n in ("a", "b", "c")]
+    relay = await relays.draft(owner, here, there, "one")
+    await relays.answer(owner, relay.id, "chat")
+    assert await relays.granted(owner, here, there)
+    assert not await relays.granted(owner, here, third)
+    assert not await relays.granted(owner, there, here)
+    await relays.settle(owner, (await relays.due(owner))[0].id, ok=True, from_state="sent")
+    sent = await relays.send_granted(owner, here, there, "two")
+    assert (sent.state, sent.sent_by) == ("sent", "grant")
+    with pytest.raises(Refused, match="needs a card"):
+        await relays.send_granted(owner, here, third, "three")
+    # A re-scope ends the grant then and there, and putting the scope back does not revive it,
+    # even when nothing asked in between.
+    for change, undo in [
+        ({"domain_scopes": ["general", "location"]}, {"domain_scopes": ["general"]}),
+        ({"searchable": False}, {"searchable": True}),
+        ({"subject_ids": [SUBJECT]}, {"subject_ids": []}),
+    ]:
+        await relays.answer(owner, (await relays.draft(owner, here, there, "again")).id, "chat")
+        await relays.settle(owner, (await relays.due(owner))[0].id, ok=True, from_state="sent")
+        await _force(maker, owner, there, **change)
+        await _force(maker, owner, there, **undo)
+        assert not await relays.granted(owner, here, there)
+        with pytest.raises(Refused, match="needs a card"):
+            await relays.send_granted(owner, here, there, "unasked")
+
+
+async def test_stop_ends_the_grant(maker: async_sessionmaker, owner: SessionContext) -> None:
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    await relays.answer(owner, (await relays.draft(owner, here, there, "one")).id, "chat")
+    await relays.stop(owner, here, there)
+    assert not await relays.granted(owner, here, there)
+
+
+async def test_a_public_link_ends_grants_and_bars_the_pair(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    relay = await relays.draft(owner, here, there, "one")
+    await relays.answer(owner, relay.id, "chat")
+    await relays.settle(owner, relay.id, ok=True, from_state="sent")
+    await _link(maker, owner, there)
+    async with scoped_session(maker, owner) as s:
+        live = await s.execute(
+            text("SELECT count(*) FROM app.chat_relay_grants WHERE ended_at IS NULL")
+        )
+        assert live.scalar_one() == 0
+    with pytest.raises(Refused):
+        await relays.draft(owner, here, there, "two")
+
+
+async def test_no_link_while_a_message_is_on_its_way(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    await relays.answer(owner, (await relays.draft(owner, here, there, "one")).id, "once")
+    for chat in (here, there):
+        with pytest.raises(chat_shares.StillSearching):
+            await chat_shares.mint_share(maker, owner, chat)
+
+
+async def test_a_chat_that_got_a_message_says_so_before_a_link(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    relay = await relays.draft(owner, here, there, "one")
+    await relays.answer(owner, relay.id, "once")
+    await relays.claim(owner, relay.id, str(uuid.uuid4()))
+    # A turn that failed part-way still stored the message with what it said.
+    await AgentTranscript(maker).record_answer(
+        owner,
+        session_id=there,
+        run_id=None,
+        assistant_text="half a card",
+        tools=[],
+        continuation=relay_marker(relay),
+    )
+    await relays.settle(owner, relay.id, ok=False)
+    assert await chat_shares.share_sensitivity(maker, owner, there) == [chat_shares.OTHER_CHAT]
+    # The sender's card names the other chat and holds the words.
+    await AgentTranscript(maker).record_answer(
+        owner,
+        session_id=here,
+        run_id=None,
+        assistant_text="asked it",
+        tools=[{"name": "message_chat", "ok": True, "summary": "asked"}],
+    )
+    assert await chat_shares.share_sensitivity(maker, owner, here) == [chat_shares.OTHER_CHAT]
+    # Deleting the chat that sent it takes the row, not the message in this chat's turns.
+    async with scoped_session(maker, owner) as s:
+        await s.execute(
+            text("DELETE FROM app.agent_sessions WHERE id = CAST(:id AS uuid)"), {"id": here}
+        )
+    assert await chat_shares.share_sensitivity(maker, owner, there) == [chat_shares.OTHER_CHAT]
+
+
+async def test_one_hop(maker: async_sessionmaker, owner: SessionContext) -> None:
+    relays = ChatRelays(maker)
+    a, b, c = [await _chat(maker, owner, n) for n in ("a", "b", "c")]
+    await relays.answer(owner, (await relays.draft(owner, a, b, "one")).id, "once")
+    # The asked chat may not pass it on, nor message back, while it is live.
+    with pytest.raises(Refused, match="answering another chat"):
+        await relays.draft(owner, b, c, "pass it on")
+    with pytest.raises(Refused, match="answering another chat"):
+        await relays.draft(owner, b, a, "back at you")
+    # The asking chat may still ask a third.
+    assert (await relays.draft(owner, a, c, "another")).state == "waiting"
+    relay = (await relays.due(owner))[0]
+    await relays.claim(owner, relay.id, str(uuid.uuid4()))
+    await relays.settle(owner, relay.id, ok=True)
+    assert (await relays.draft(owner, b, c, "now it may")).state == "waiting"
+
+
+async def test_a_card_answered_after_its_chat_was_asked_is_refused(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays = ChatRelays(maker)
+    a, b, c = [await _chat(maker, owner, n) for n in ("a", "b", "c")]
+    waiting = await relays.draft(owner, b, c, "drafted while free")
+    back = await relays.draft(owner, c, a, "the reverse pair, drafted first")
+    await relays.answer(owner, (await relays.draft(owner, a, b, "one")).id, "once")
+    with pytest.raises(Refused, match="answering another chat"):
+        await relays.answer(owner, waiting.id, "once")
+    # c→a waits while a→b is live: a's own message does not bar c.
+    assert (await relays.answer(owner, back.id, "once")) is not None
+
+
+async def test_the_database_wants_a_card_or_a_live_grant(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    granted = (
+        "INSERT INTO app.chat_relays (from_session_id, to_session_id, words, answer,"
+        " answered_at, sent_by, state) VALUES (CAST(:f AS uuid), CAST(:t AS uuid), 'x', 'chat',"
+        " now(), :by, 'sent')"
+    )
+    for by in ("grant", "card"):
+        with pytest.raises(DBAPIError, match="standing OK|its card"):
+            async with scoped_session(maker, owner) as s:
+                await s.execute(text(granted), {"f": here, "t": there, "by": by})
+    relays = ChatRelays(maker)
+    relay = await relays.draft(owner, here, there, "one")
+    with pytest.raises(DBAPIError, match="its card"):
+        async with scoped_session(maker, owner) as s:
+            await s.execute(
+                text(
+                    "UPDATE app.chat_relays SET state = 'sent', answer = 'once',"
+                    " answered_at = now(), sent_by = 'grant' WHERE id = CAST(:id AS uuid)"
+                ),
+                {"id": relay.id},
+            )
+    # A grant ended after send_granted read it still stops the insert.
+    await relays.answer(owner, relay.id, "chat")
+    await relays.settle(owner, relay.id, ok=True, from_state="sent")
+    await relays.stop(owner, here, there)
+    with pytest.raises(Refused, match="needs a card"):
+        await relays._insert(owner, here, there, "late", sent=True)
+
+
+async def test_a_message_cut_off_mid_read_fails_and_frees_its_chats(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    relay = await relays.draft(owner, here, there, "one")
+    await relays.answer(owner, relay.id, "once")
+    run = str(uuid.uuid4())
+    assert await relays.claim(owner, relay.id, run)
+    # Held by this process: left alone.
+    assert await relays.reap(owner, keep={relay.id}) == 0
+    # Its run never opened, or was closed as stranded: it failed.
+    assert await relays.reap(owner) == 1
+    failed = await relays.get(owner, relay.id)
+    assert failed is not None and failed.state == "failed"
+    await _link(maker, owner, here)
+
+
+async def test_a_message_handed_back_after_the_rule_broke_fails(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    relay = await relays.draft(owner, here, there, "one")
+    await relays.answer(owner, relay.id, "once")
+    assert await relays.claim(owner, relay.id, str(uuid.uuid4()))
+    await _force(maker, owner, there, searchable=False)
+    await relays.release(owner, relay.id)
+    failed = await relays.get(owner, relay.id)
+    assert failed is not None and failed.state == "failed"
+
+
+async def test_one_card_waits_at_a_time(maker: async_sessionmaker, owner: SessionContext) -> None:
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    insert = (
+        "INSERT INTO app.chat_relays (from_session_id, to_session_id, words)"
+        " VALUES (CAST(:f AS uuid), CAST(:t AS uuid), 'x')"
+    )
+    async with scoped_session(maker, owner) as s:
+        await s.execute(text(insert), {"f": here, "t": there})
+    with pytest.raises(DBAPIError, match="chat_relays_waiting_idx"):
+        async with scoped_session(maker, owner) as s:
+            await s.execute(text(insert), {"f": here, "t": there})
+
+
+async def test_a_sent_row_must_carry_its_answer(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    with pytest.raises(DBAPIError, match="check|its card"):
+        async with scoped_session(maker, owner) as s:
+            await s.execute(
+                text(
+                    "INSERT INTO app.chat_relays (from_session_id, to_session_id, words, state)"
+                    " VALUES (CAST(:f AS uuid), CAST(:t AS uuid), 'x', 'sent')"
+                ),
+                {"f": here, "t": there},
+            )
+
+
+@pytest.mark.parametrize("table", ["chat_relays", "chat_relay_grants"])
+async def test_only_the_owner_sees_either_table(
+    maker: async_sessionmaker, owner: SessionContext, table: str
+) -> None:
+    relays = ChatRelays(maker)
+    here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    await relays.answer(owner, (await relays.draft(owner, here, there, "one")).id, "chat")
+    jmolt = SessionContext(
+        principal_id=owner.principal_id, principal_kind="owner", auth_context="jmolt"
+    )
+    stranger = SessionContext(principal_id=str(uuid.uuid4()), principal_kind="device_key")
+    for ctx in (jmolt, stranger):
+        async with scoped_session(maker, ctx) as s:
+            assert (await s.execute(text(f"SELECT 1 FROM app.{table}"))).all() == []
+            changed = await s.execute(text(f"DELETE FROM app.{table} RETURNING 1"))
+            assert changed.all() == []
+            moved = await s.execute(
+                text(f"UPDATE app.{table} SET from_session_id = from_session_id RETURNING 1")
+            )
+            assert moved.all() == []
+        with pytest.raises(DBAPIError, match="row-level security|may not message"):
+            async with scoped_session(maker, ctx) as s:
+                await s.execute(
+                    text(
+                        f"INSERT INTO app.{table} (from_session_id, to_session_id)"
+                        " VALUES (CAST(:f AS uuid), CAST(:t AS uuid))"
+                        if table == "chat_relay_grants"
+                        else f"INSERT INTO app.{table} (from_session_id, to_session_id, words)"
+                        " VALUES (CAST(:f AS uuid), CAST(:t AS uuid), 'x')"
+                    ),
+                    {"f": there, "t": here},
+                )
+    async with scoped_session(maker, owner) as s:
+        assert len((await s.execute(text(f"SELECT 1 FROM app.{table}"))).all()) == 1

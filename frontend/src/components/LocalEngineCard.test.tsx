@@ -13,7 +13,7 @@ import {
   setEngineState,
 } from "../engineState";
 import { LocalEngineSection, engineGlance } from "./LocalEngineCard";
-import { Q8E, engineState, switchStatus } from "./engineFixtures";
+import { GUFO, engineState, switchStatus } from "./engineFixtures";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -47,14 +47,26 @@ function stubEngine(initial: EngineState) {
 
 const armedNow = () => peekEngineSnapshot().armed;
 
-// The box the owner actually runs: Flash-Next chosen, and (in these fixtures) a start that fell
-// back to Standard — the case the page's one action exists for.
-const fellBack = (over: Partial<EngineState> = {}) =>
+// A switch that left nothing up: the case the page's one Start exists for.
+const noEngine = (over: Partial<EngineState> = {}) =>
   engineState({
-    desired: "flash-next",
-    fallback_reason: "weights incomplete — 71 of 95 GB",
+    running: [],
+    consistent: false,
+    services: { gufo: { service: "gufo", state: "exited" } },
+    switch: switchStatus({
+      stage: "failed",
+      no_engine_up: true,
+      reason: "gufo did not report running; the previous model could NOT be put back",
+    }),
     ...over,
   });
+
+/** Tap the no-engine notice's Start and return the confirm it arms. */
+async function armStart() {
+  const alert = await screen.findByRole("alert");
+  fireEvent.click(within(alert).getByRole("button", { name: "Start Gufo" }));
+  return screen.getByRole("region", { name: "Confirm engine start" });
+}
 
 beforeEach(() => resetEngineStore());
 afterEach(() => {
@@ -64,55 +76,38 @@ afterEach(() => {
 
 describe("LocalEngineSection", () => {
   it("shows the readouts, with an em dash for anything not reported, and one Change", async () => {
-    stubEngine(engineState());
+    stubEngine(engineState({ gufo_models: undefined, gufo_model: undefined }));
     render(<LocalEngineSection />);
-    expect(await screen.findByText("Standard serving")).toBeInTheDocument();
-    // The engine is picked in the Sheet behind the Engine row's Change, never on the page.
+    expect(await screen.findByText("Gufo serving")).toBeInTheDocument();
+    // What Gufo serves is picked in the Sheet behind the Engine row's Change, never on the page.
     expect(screen.getByRole("button", { name: "Change" })).toBeEnabled();
-    expect(screen.queryByRole("radiogroup", { name: "Local engine" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Pooled/ })).toBeNull();
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByText(/Standard|Pooled/)).toBeNull();
     expect(screen.getByText("81.9 GB")).toBeInTheDocument();
     expect(screen.getByText(/host free 26\.3 GB/)).toBeInTheDocument();
     // No tok/s from the api and no switch yet → dashes, never a fabricated number.
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("No switch recorded yet.")).toBeInTheDocument();
+    expect(screen.getByText("No change recorded yet.")).toBeInTheDocument();
   });
 
-  it("shows a fallback with the reason, and Retry goes through the confirm to the chosen engine", async () => {
-    const ctl = stubEngine(fellBack());
+  it("reads a legacy engine id from an old switch record as sent, never blank", async () => {
+    const sw = switchStatus({
+      stage: "done",
+      // Written before the other engines retired: the wire may still carry one.
+      previous: "standard" as unknown as "gufo",
+      ended_at: "2026-10-02T09:44:00Z",
+      stages: [{ stage: "draining", at: "2026-10-02T09:41:05Z" }],
+    });
+    stubEngine(engineState({ switch: sw }));
     render(<LocalEngineSection />);
-    expect(await screen.findAllByText(/Pooled selected · Standard serving/)).not.toHaveLength(0);
-    expect(screen.getAllByText(/weights incomplete — 71 of 95 GB/).length).toBeGreaterThan(0);
-    // Keeping the fallback engine is not offered: the chosen engine is the only way forward.
-    expect(screen.queryByRole("button", { name: /Keep Standard|Switch to Standard/ })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
-    const confirm = screen.getByRole("region", { name: "Confirm engine switch" });
-    expect(within(confirm).getByText("Start Pooled?")).toBeInTheDocument();
-    expect(confirm).toHaveTextContent(/Local AI pauses/);
-    expect(confirm).toHaveTextContent(/rolls back to Standard on its own/);
-    expect(ctl.posts).toEqual([]);
-
-    ctl.current = fellBack({ switching: true, switch: switchStatus({ stage: "draining" }) });
-    fireEvent.click(within(confirm).getByRole("button", { name: "Start Pooled" }));
-    await waitFor(() => expect(ctl.posts).toEqual([{ engine: "flash-next", force: false }]));
-    expect(await screen.findByText(/Step 1 of 5 · Drain local calls/)).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Confirm engine switch" })).toBeNull();
+    expect(await screen.findByText("Gufo · Qwen4 35B-A3B · 2M · q8_0")).toBeInTheDocument();
+    expect(screen.getByText(/switch → Gufo \(owner\)/)).toBeInTheDocument();
   });
 
-  it("Cancel disarms without sending anything", async () => {
-    const ctl = stubEngine(fellBack());
-    render(<LocalEngineSection />);
-    fireEvent.click(await screen.findByRole("button", { name: "Retry now" }));
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("region", { name: "Confirm engine switch" })).toBeNull();
-    expect(ctl.posts).toEqual([]);
-  });
-
-  it("shows phased progress with timestamps during a switch", async () => {
+  it("shows phased progress with timestamps while Gufo restarts", async () => {
     const sw = switchStatus({
       stage: "smoke",
-      model: "qwen3.8-flash-next",
+      model: GUFO.id,
       stages: [
         { stage: "draining", at: "2026-10-02T09:41:05Z" },
         { stage: "stopping", at: "2026-10-02T09:41:14Z" },
@@ -121,87 +116,75 @@ describe("LocalEngineSection", () => {
         { stage: "smoke", at: "2026-10-02T09:42:30Z" },
       ],
       smoke: [{ probe: "text", ok: true, detail: "ok" }],
-      notes: ["drain timed out after 60 s with gpt-oss-120b still busy; proceeding"],
+      notes: ["drain timed out after 60 s with a research run still busy; proceeding"],
     });
     stubEngine(engineState({ switching: true, switch: sw }));
     render(<LocalEngineSection />);
     expect(await screen.findByText(/Step 5 of 5 · Smoke test/)).toBeInTheDocument();
-    expect(screen.getByText("Load qwen3.8-flash-next")).toBeInTheDocument();
+    expect(screen.getByText("Load Qwen4 35B-A3B")).toBeInTheDocument();
+    expect(screen.getByText("Starting Gufo")).toBeInTheDocument();
     const stamp = hhmmss("2026-10-02T09:41:14Z") ?? "";
     expect(screen.getAllByText(stamp).length).toBeGreaterThan(0);
     expect(screen.getByText(/drain timed out after 60 s/)).toBeInTheDocument();
   });
 
-  it("names the engine and model in the log, never their ids", async () => {
+  it("names the engine in the log, never its id", async () => {
     const sw = switchStatus({
       stage: "done",
-      target: "flash-next",
       source: "debug",
       ended_at: "2026-10-02T09:44:00Z",
       stages: [{ stage: "draining", at: "2026-10-02T09:41:05Z" }],
     });
     stubEngine(engineState({ switch: sw }));
     render(<LocalEngineSection />);
-    expect(await screen.findByText(/switch → Pooled \(debug\)/)).toBeInTheDocument();
-    expect(screen.queryByText(/flash-next/)).toBeNull();
+    expect(await screen.findByText(/switch → Gufo \(debug\)/)).toBeInTheDocument();
   });
 
   it("names the build a model change switched to in the log", async () => {
+    const q8e = { ...GUFO, quant: "UD-Q4_K_XL + Q8 engram" };
     const sw = switchStatus({
       stage: "done",
-      previous: "flash-next",
-      flash_model: Q8E.id,
-      flash_model_previous: "qwen4-35b-a3b",
+      flash_model: q8e.id,
+      flash_model_previous: "qwen3.8-flash-next-gufo",
       ended_at: "2026-10-02T09:44:00Z",
       stages: [{ stage: "draining", at: "2026-10-02T09:41:05Z" }],
     });
-    stubEngine(engineState({ switch: sw, flash_models: [Q8E] }));
+    stubEngine(engineState({ switch: sw, gufo_models: [q8e] }));
     render(<LocalEngineSection />);
     expect(
       await screen.findByText(/switch → Qwen4 35B-A3B Q8 engram \(owner\)/),
     ).toBeInTheDocument();
   });
 
-  it("after a rollback shows the reason, Try again and Dismiss", async () => {
+  it("after a rolled-back model change shows the reason and Dismiss", async () => {
     const sw = switchStatus({
       stage: "rolled_back",
-      reason: "smoke test failed: image probe: empty reply; standard was put back",
+      flash_model: "qwen3.8-flash-next-gufo",
+      flash_model_previous: GUFO.id,
+      reason: "smoke test failed: image probe: empty reply; the previous model was put back",
       ended_at: "2026-10-02T09:44:00Z",
       smoke: [
         { probe: "text", ok: true, detail: "ok" },
         { probe: "image", ok: false, detail: "empty reply" },
       ],
     });
-    stubEngine(fellBack({ fallback_reason: null, switch: sw }));
+    stubEngine(engineState({ switch: sw }));
     render(<LocalEngineSection />);
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(/rolled back/);
+    expect(alert).toHaveTextContent(
+      /Loading qwen3\.8-flash-next-gufo failed — rolled back; Qwen4 35B-A3B is serving again/,
+    );
     expect(alert).toHaveTextContent(/Reason: smoke test failed: image probe/);
     expect(screen.getByText("failed")).toBeInTheDocument(); // last smoke
-    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
-    expect(screen.getByText("Start Pooled?")).toBeInTheDocument();
+    expect(within(alert).queryByRole("button", { name: /Try again|Switch/ })).toBeNull();
     fireEvent.click(within(alert).getByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(screen.queryByText(/Reason: smoke test failed/)).toBeNull());
-  });
-
-  it("offers no Try again for a failed switch away from the chosen engine", async () => {
-    stubEngine(
-      engineState({
-        switch: switchStatus({ stage: "rolled_back", target: "flash-next", reason: "boom" }),
-      }),
-    );
-    render(<LocalEngineSection />);
-    const alert = await screen.findByRole("alert");
-    expect(within(alert).queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("names a failed (not rolled back) switch as such", async () => {
     stubEngine(
       engineState({
-        switch: switchStatus({
-          stage: "failed",
-          reason: "flash-next could not be confirmed stopped",
-        }),
+        switch: switchStatus({ stage: "failed", reason: "gufo could not be confirmed stopped" }),
       }),
     );
     render(<LocalEngineSection />);
@@ -210,68 +193,77 @@ describe("LocalEngineSection", () => {
     expect(alert).toHaveTextContent(/could not be confirmed stopped/);
   });
 
-  it("holds Retry while a one-shot runs", async () => {
-    stubEngine(fellBack({ oneshot: "perplexity", perplexity_running: true }));
+  it("says prominently when no local engine is up, and starts Gufo through the confirm", async () => {
+    const ctl = stubEngine(noEngine());
     render(<LocalEngineSection />);
-    expect(await screen.findByRole("button", { name: "Retry now" })).toBeDisabled();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/No local engine is up — gufo did not report running/);
+    const confirm = await armStart();
+    expect(within(confirm).getByText("Start Gufo?")).toBeInTheDocument();
+    expect(confirm).toHaveTextContent(/Local AI pauses/);
+    expect(ctl.posts).toEqual([]);
+    ctl.current = noEngine({ switching: true, switch: switchStatus({ stage: "draining" }) });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Start Gufo" }));
+    await waitFor(() => expect(ctl.posts).toEqual([{ engine: "gufo", force: false }]));
+    expect(await screen.findByText(/Step 1 of 5 · Drain local calls/)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Confirm engine start" })).toBeNull();
+  });
+
+  it("Cancel disarms without sending anything", async () => {
+    const ctl = stubEngine(noEngine());
+    render(<LocalEngineSection />);
+    const confirm = await armStart();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("region", { name: "Confirm engine start" })).toBeNull();
+    expect(ctl.posts).toEqual([]);
+  });
+
+  it("offers no Start when Gufo cannot start", async () => {
+    stubEngine(noEngine({ installed: { gufo: false } }));
+    render(<LocalEngineSection />);
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).queryByRole("button")).toBeNull();
   });
 
   it("behind a guard, force needs a separate acknowledgment", async () => {
-    const ctl = stubEngine(fellBack({ guard: "inside the nightly window (02:00–05:00)" }));
+    const ctl = stubEngine(noEngine({ guard: "inside the nightly window (02:00–05:00)" }));
     render(<LocalEngineSection />);
-    fireEvent.click(await screen.findByRole("button", { name: "Retry now" }));
-    const confirm = screen.getByRole("region", { name: "Confirm engine switch" });
+    const confirm = await armStart();
     expect(confirm).toHaveTextContent(/Not now: inside the nightly window/);
-    const anyway = within(confirm).getByRole("button", { name: "Start Pooled anyway" });
+    const anyway = within(confirm).getByRole("button", { name: "Start Gufo anyway" });
     expect(anyway).toBeDisabled();
     fireEvent.click(anyway);
     expect(ctl.posts).toEqual([]);
     fireEvent.click(within(confirm).getByRole("checkbox", { name: /I understand/ }));
     expect(anyway).toBeEnabled();
     fireEvent.click(anyway);
-    await waitFor(() => expect(ctl.posts).toEqual([{ engine: "flash-next", force: true }]));
+    await waitFor(() => expect(ctl.posts).toEqual([{ engine: "gufo", force: true }]));
   });
 
   it("a guard appearing under an armed confirm disables the button, never sends force", async () => {
-    const ctl = stubEngine(fellBack());
+    const ctl = stubEngine(noEngine());
     render(<LocalEngineSection />);
-    fireEvent.click(await screen.findByRole("button", { name: "Retry now" }));
-    const button = within(screen.getByRole("region", { name: "Confirm engine switch" })).getByRole(
-      "button",
-      { name: "Start Pooled" },
-    );
+    const confirm = await armStart();
+    const button = within(confirm).getByRole("button", { name: "Start Gufo" });
     // The next poll brings a guard while the finger is on its way to the button.
-    act(() => setEngineState(fellBack({ guard: "a workflow run is executing" })));
+    act(() => setEngineState(noEngine({ guard: "a workflow run is executing" })));
     // Same element, now disabled and relabeled — a tap lands on nothing.
     expect(button).toBeDisabled();
-    expect(button).toHaveTextContent("Start Pooled anyway");
+    expect(button).toHaveTextContent("Start Gufo anyway");
     fireEvent.click(button);
     expect(ctl.posts).toEqual([]);
     // An acknowledgment belongs to one guard text: a new reason needs a new tick.
     fireEvent.click(screen.getByRole("checkbox", { name: /I understand/ }));
     expect(button).toBeEnabled();
-    act(() => setEngineState(fellBack({ guard: "inside the nightly window" })));
+    act(() => setEngineState(noEngine({ guard: "inside the nightly window" })));
     expect(button).toBeDisabled();
   });
 
-  it("drops an armed confirm when the serving engine changes under it", async () => {
-    stubEngine(fellBack());
-    render(<LocalEngineSection />);
-    fireEvent.click(await screen.findByRole("button", { name: "Retry now" }));
-    expect(screen.getByRole("region", { name: "Confirm engine switch" })).toBeInTheDocument();
-    act(() =>
-      setEngineState(
-        engineState({ desired: "flash-next", effective: "flash-next", running: ["flash-next"] }),
-      ),
-    );
-    expect(screen.queryByRole("region", { name: "Confirm engine switch" })).toBeNull();
-  });
-
   it("sends one POST however fast Start is tapped", async () => {
-    const ctl = stubEngine(fellBack());
+    const ctl = stubEngine(noEngine());
     render(<LocalEngineSection />);
-    fireEvent.click(await screen.findByRole("button", { name: "Retry now" }));
-    const button = screen.getByRole("button", { name: "Start Pooled" });
+    const confirm = await armStart();
+    const button = within(confirm).getByRole("button", { name: "Start Gufo" });
     fireEvent.click(button);
     fireEvent.click(button);
     await waitFor(() => expect(ctl.posts).toHaveLength(1));
@@ -280,7 +272,7 @@ describe("LocalEngineSection", () => {
   it("makes only the step headline live", async () => {
     stubEngine(engineState({ switching: true, switch: switchStatus({ stage: "stopping" }) }));
     const { container } = render(<LocalEngineSection />);
-    const headline = await screen.findByText(/Step 2 of 5 · Stop Standard/);
+    const headline = await screen.findByText(/Step 2 of 5 · Stop Gufo/);
     expect(headline.tagName).toBe("OUTPUT");
     expect(container.querySelector("[aria-live]")).toBeNull();
   });
@@ -325,7 +317,7 @@ describe("LocalEngineSection", () => {
     const cancelled = switchStatus({
       id: "sw-c",
       stage: "cancelled",
-      reason: "canceled while draining — nothing was stopped; standard serves",
+      reason: "canceled while draining — nothing was stopped; gufo serves",
       ended_at: "2026-10-02T09:41:20Z",
     });
     const cancel = vi.fn(async () => {
@@ -341,7 +333,7 @@ describe("LocalEngineSection", () => {
     render(<LocalEngineSection />);
     fireEvent.click(await screen.findByRole("button", { name: /nothing has stopped yet/ }));
     await waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText(/Switch canceled — Standard still serving/)).toBeInTheDocument();
+    expect(await screen.findByText(/Change canceled — Gufo still serving/)).toBeInTheDocument();
     // Neutral: no alert, no progress.
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(/Step \d of 5/)).toBeNull();
@@ -367,44 +359,6 @@ describe("LocalEngineSection", () => {
     expect(screen.getByRole("button", { name: /nothing has stopped yet/ })).toBeInTheDocument();
   });
 
-  const noEngine = (over: Partial<EngineState> = {}) =>
-    engineState({
-      desired: "flash-next",
-      running: [],
-      consistent: false,
-      services: {
-        standard: { service: "local-llm", state: "exited" },
-        "flash-next": { service: "flash-next", state: "exited" },
-        gufo: { service: "gufo", state: "missing" },
-      },
-      switch: switchStatus({
-        stage: "failed",
-        no_engine_up: true,
-        reason: "flash-next did not report running; standard could NOT be put back",
-      }),
-      ...over,
-    });
-
-  it("says prominently when no local engine is up, and offers to start the chosen one", async () => {
-    const ctl = stubEngine(noEngine());
-    render(<LocalEngineSection />);
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(/No local engine is up — flash-next did not report running/);
-    expect(within(alert).queryByRole("button", { name: "Start Standard" })).toBeNull();
-    fireEvent.click(within(alert).getByRole("button", { name: "Start Pooled" }));
-    const confirm = screen.getByRole("region", { name: "Confirm engine switch" });
-    expect(within(confirm).getByText("Start Pooled?")).toBeInTheDocument();
-    fireEvent.click(within(confirm).getByRole("button", { name: "Start Pooled" }));
-    await waitFor(() => expect(ctl.posts).toEqual([{ engine: "flash-next", force: false }]));
-  });
-
-  it("offers no Start when the chosen engine cannot start", async () => {
-    stubEngine(noEngine({ installed: { standard: true, "flash-next": false, gufo: false } }));
-    render(<LocalEngineSection />);
-    const alert = await screen.findByRole("alert");
-    expect(within(alert).queryByRole("button")).toBeNull();
-  });
-
   it("shows a decode rate only when the server reports one", async () => {
     stubEngine(engineState({ decode_tps: 38.24 }));
     render(<LocalEngineSection />);
@@ -412,9 +366,9 @@ describe("LocalEngineSection", () => {
   });
 
   it("says when it can't reach the engine, keeping the last reading", async () => {
-    const ctl = stubEngine(engineState());
+    const ctl = stubEngine(engineState({ gufo_models: undefined, gufo_model: undefined }));
     render(<LocalEngineSection />);
-    await screen.findByText("Standard serving");
+    await screen.findByText("Gufo serving");
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => json({ detail: "supervisor unreachable" }, 502)),
@@ -423,32 +377,32 @@ describe("LocalEngineSection", () => {
       await refreshEngine();
     });
     expect(screen.getByText(/Can't reach the engine · last read \d\d:\d\d/)).toBeInTheDocument();
-    expect(screen.getByText("Standard serving")).toBeInTheDocument();
+    expect(screen.getByText("Gufo serving")).toBeInTheDocument();
     expect(ctl.posts).toEqual([]);
   });
 
   it("surfaces a refused POST's detail", async () => {
-    const ctl = stubEngine(fellBack());
+    const ctl = stubEngine(noEngine());
     ctl.postReply = () =>
-      json(
-        { detail: "a supervisor one-shot (update) is running; switch once it has finished" },
-        409,
-      );
+      json({ detail: "a supervisor one-shot (update) is running; try once it has finished" }, 409);
     render(<LocalEngineSection />);
-    fireEvent.click(await screen.findByRole("button", { name: "Retry now" }));
-    fireEvent.click(screen.getByRole("button", { name: "Start Pooled" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/one-shot \(update\) is running/);
+    const confirm = await armStart();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Start Gufo" }));
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByRole("alert")
+          .some((a) => /one-shot \(update\) is running/.test(a.textContent ?? "")),
+      ).toBe(true),
+    );
   });
 
-  it("announces a switch it watched finish", async () => {
-    const ctl = stubEngine(fellBack());
+  it("announces a start it watched finish", async () => {
+    const ctl = stubEngine(noEngine());
     ctl.postReply = () => json(switchStatus({ id: "sw-9", stage: "draining" }), 202);
     render(<LocalEngineSection />);
-    fireEvent.click(await screen.findByRole("button", { name: "Retry now" }));
+    const confirm = await armStart();
     ctl.current = engineState({
-      desired: "flash-next",
-      effective: "flash-next",
-      running: ["flash-next"],
       switch: switchStatus({
         id: "sw-9",
         stage: "done",
@@ -456,22 +410,22 @@ describe("LocalEngineSection", () => {
         smoke: [{ probe: "text", ok: true, detail: "ok" }],
       }),
     });
-    fireEvent.click(screen.getByRole("button", { name: "Start Pooled" }));
-    expect(await screen.findByText(/Pooled is serving/)).toBeInTheDocument();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Start Gufo" }));
+    expect(await screen.findByText(/Gufo is serving/)).toBeInTheDocument();
     expect(screen.getByText(/smoke test passed/)).toBeInTheDocument();
   });
 
   it("keeps a confirm armed from elsewhere through a StrictMode remount, and drops it on leaving", async () => {
-    stubEngine(fellBack());
-    armEngineSwitch("flash-next");
+    stubEngine(noEngine());
+    armEngineSwitch("gufo");
     const { unmount } = render(
       <StrictMode>
         <LocalEngineSection />
       </StrictMode>,
     );
-    expect(await screen.findByText("Start Pooled?")).toBeInTheDocument();
+    expect(await screen.findByText("Start Gufo?")).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 10));
-    expect(screen.getByText("Start Pooled?")).toBeInTheDocument();
+    expect(screen.getByText("Start Gufo?")).toBeInTheDocument();
     // Leaving the page drops it.
     unmount();
     await waitFor(() => expect(armedNow()).toBeNull());
@@ -491,27 +445,17 @@ describe("engineGlance", () => {
   const none = new Set<string>();
 
   it("names the serving engine when all is well", () => {
-    expect(
-      engineGlance(
-        engineState({ desired: "flash-next", effective: "flash-next", running: ["flash-next"] }),
-        null,
-        none,
-      ),
-    ).toEqual({ word: "Pooled", tone: "" });
+    expect(engineGlance(engineState(), null, none)).toEqual({ word: "Gufo", tone: "" });
   });
 
-  it("flags a switch, a fallback, a failure and no engine", () => {
+  it("flags a change, a failure and no engine", () => {
     expect(
       engineGlance(engineState({ switching: true, switch: switchStatus() }), null, none),
-    ).toEqual({ word: "switching", tone: "warn" });
-    expect(engineGlance(fellBack(), null, none)).toEqual({
-      word: "Standard (fallback)",
-      tone: "warn",
-    });
+    ).toEqual({ word: "changing", tone: "warn" });
     const failed = engineState({ switch: switchStatus({ id: "sw-f", stage: "rolled_back" }) });
     expect(engineGlance(failed, null, none)).toEqual({ word: "start failed", tone: "bad" });
     // Dismissed is dismissed on the tile too.
-    expect(engineGlance(failed, null, new Set(["sw-f"]))).toEqual({ word: "Standard", tone: "" });
+    expect(engineGlance(failed, null, new Set(["sw-f"]))).toEqual({ word: "Gufo", tone: "" });
     expect(
       engineGlance(
         engineState({ running: [], switch: switchStatus({ stage: "failed", no_engine_up: true }) }),
@@ -520,7 +464,7 @@ describe("engineGlance", () => {
       ),
     ).toEqual({ word: "no engine up", tone: "bad" });
     expect(engineGlance(engineState({ consistent: false }), null, none)).toEqual({
-      word: "Standard · not up",
+      word: "Gufo · not up",
       tone: "warn",
     });
   });

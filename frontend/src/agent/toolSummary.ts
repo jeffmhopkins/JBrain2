@@ -107,6 +107,7 @@ const STEP_LABELS: Record<string, string> = {
   jcontrol: "Used a PC",
   desktop: "Used its browser",
   search_chats: "Looked in past chats",
+  message_chat: "Messaged another chat",
   news: "Checked the news",
   news_search: "Searched the news",
   news_feed: "Read a news feed",
@@ -576,6 +577,7 @@ const SHOWED_CHATS = "Showed past chats";
 export function stepLabel(name: string, result?: string): string {
   if (name === "search_chats" && result === "asked you") return ASKED_FIRST;
   if (name === "search_chats" && result?.startsWith("showed ")) return SHOWED_CHATS;
+  if (name === "message_chat" && result === "asked you") return "Drafted a message to another chat";
   if (STEP_LABELS[name]) return STEP_LABELS[name];
   if (isCoderTool(name)) return coderLabel(name);
   if (name.startsWith("lookup_")) return `Checked ${name.slice(7).replace(/_/g, " ")}`;
@@ -602,6 +604,7 @@ const INLINE_ARGS: Record<string, readonly string[]> = {
   // Jerv's own browser: the page it opened, else what it did.
   desktop: ["url", "do", "keys"],
   search_chats: ["words", "after", "before"],
+  message_chat: ["message"],
   news: ["query", "category"],
   news_search: ["query"],
   // A helper's crew talk: who it went to, then what was said.

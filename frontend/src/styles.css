@@ -35931,7 +35931,7 @@ button.wf-sigpill {
    Binding mock: docs/mocks/engine-switch/a-segmented-toggle.html. */
 
 /* Global engine banner — DESIGN.md "Status banner": a full-width strip under the top bar.
-   Steel = Flash-Next serving (a mode, not a problem); amber = something holds the engine;
+   Steel = an engine mode (not a problem); amber = something holds the engine;
    rose = a switch rolled back. */
 .engine-banners {
   display: flex;
@@ -36190,6 +36190,15 @@ button.wf-sigpill {
   margin: 4px 0 0;
 }
 
+/* Gufo's own settings sit at the Sheet's edge: there is no engine radio to indent under. */
+.eng-list > .eng-more {
+  margin-left: 0;
+}
+
+.eng-list > .fmodel-list {
+  margin: 0;
+}
+
 .eng-more .fmodel-pool {
   margin: 0;
   flex-wrap: wrap;
@@ -36266,7 +36275,7 @@ button.wf-sigpill {
   background: var(--amber);
 }
 
-/* The Pooled engine's model sheet (docs/mocks/flash-model/a-model-row-sheet.html). */
+/* Gufo's model list in the engine Sheet (docs/mocks/flash-model/a-model-row-sheet.html). */
 .fmodel-list {
   display: flex;
   flex-direction: column;
@@ -36594,7 +36603,7 @@ button.wf-sigpill {
   accent-color: var(--rose);
 }
 
-/* LLM settings: the per-engine reasoning card (Flash-Next reasoning, GUI gate B — binding mock
+/* LLM settings: the per-engine reasoning card (Gufo reasoning, GUI gate B — binding mock
    docs/mocks/flash-reasoning/b-flash-card.html). A tier-card twin with a steel rail; its rows
    carry reasoning selects only, since the engine's model is fixed. */
 .llm-fxcard {
@@ -43587,4 +43596,110 @@ button.lyc-pill {
   color: var(--text-2);
   font-size: calc(13px * var(--font-scale));
   text-align: right;
+}
+
+/* Messages between the owner's chats (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md, mocks in
+   docs/mocks/cross-chat/). Violet marks anything that crosses between chats. */
+.cm-ic {
+  background: var(--violet-tint);
+  color: var(--violet);
+}
+.cm-card .plan-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cm-to {
+  font-size: var(--fs-secondary);
+  font-weight: 400;
+  color: var(--text-2);
+}
+.cm-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--violet);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--violet) 40%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+span.cm-link {
+  cursor: default;
+  text-decoration: none;
+}
+.cm-quote {
+  position: relative;
+  margin: 0 0 8px;
+  padding: 8px 52px 8px 11px;
+  border-left: 2px solid var(--violet);
+  border-radius: 0 var(--r-input) var(--r-input) 0;
+  background: var(--surface-2);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cm-edit-btn {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 44px;
+  min-height: 36px;
+  border: 0;
+  background: none;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.cm-edit {
+  width: 100%;
+  min-height: 96px;
+  margin: 0 0 8px;
+  padding: 8px 11px;
+  border: 1px solid var(--violet);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  font: inherit;
+  color: var(--text);
+  resize: vertical;
+}
+.pc-acts .cm-approve {
+  background: var(--violet);
+  border-color: var(--violet);
+  color: var(--bg);
+}
+.cm-row {
+  flex-direction: row;
+  justify-content: flex-end;
+}
+.cm-receipt .cm-ic {
+  background: var(--violet-tint);
+  color: var(--violet);
+}
+.fb-shell .cm-incoming {
+  margin: calc(10px * var(--font-scale)) 0 calc(12px * var(--font-scale));
+  padding: calc(10px * var(--font-scale)) calc(13px * var(--font-scale));
+  border: 1px solid color-mix(in srgb, var(--violet) 35%, transparent);
+  border-radius: var(--r-card);
+  background: var(--violet-tint);
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.fb-shell .cm-incoming-h {
+  display: flex;
+  align-items: center;
+  gap: calc(6px * var(--font-scale));
+  margin-bottom: calc(6px * var(--font-scale));
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  color: var(--violet);
+}
+.fb-shell .cm-incoming-f {
+  margin-top: calc(8px * var(--font-scale));
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  white-space: normal;
 }

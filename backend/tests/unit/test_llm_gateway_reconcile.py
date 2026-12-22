@@ -18,7 +18,7 @@ from jbrain.db.session import SessionContext
 from jbrain.llm import llama_swap_config
 from jbrain.llm.local_gateway import LocalGatewayError
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 CTX = SessionContext(principal_kind="owner")
 
@@ -88,7 +88,12 @@ async def test_reconcile_rewrites_a_base_stamped_config_and_evicts_the_resident_
     assert "-c 131072" in (tmp_path / "llama-swap.yaml").read_text()  # gpt-oss base window
     gw = _FakeGateway({"gpt-oss-120b"})  # loaded at the (wrong) base -c
     changed = await reconcile_gateway_config(
-        str(tmp_path), manifest, windows={"gpt-oss-120b": 65536}, slots={}, gateway=gw
+        str(tmp_path),
+        manifest,
+        windows={"gpt-oss-120b": 65536},
+        slots={},
+        gateway=gw,
+        engine="standard",
     )
     assert changed is True
     # The saved override is now stamped, and the resident model was evicted so it reloads at it.
@@ -121,6 +126,7 @@ async def test_reconcile_preserves_an_operator_flag_and_image_floor(tmp_path: Pa
         gateway=gw,
         extra_args=extra,
         image_min_tokens=floors,
+        engine="standard",
     )
     text = (tmp_path / "llama-swap.yaml").read_text()
     assert "--ctx-checkpoints 8" in text
@@ -146,6 +152,7 @@ async def test_reconcile_restores_a_flag_a_deploy_stamped_away(tmp_path: Path) -
         gateway=gw,
         extra_args={"gpt-oss-120b": ["--ctx-checkpoints", "8"]},
         image_min_tokens={"qwen3-vl-30b": 4096},
+        engine="standard",
     )
     assert changed is True
     text = (tmp_path / "llama-swap.yaml").read_text()
@@ -159,7 +166,7 @@ async def test_reconcile_is_a_noop_when_the_config_already_matches(tmp_path: Pat
     llama_swap_config.write(str(tmp_path), manifest, windows=windows)  # already correct
     gw = _FakeGateway({"gpt-oss-120b"})
     changed = await reconcile_gateway_config(
-        str(tmp_path), manifest, windows=windows, slots={}, gateway=gw
+        str(tmp_path), manifest, windows=windows, slots={}, gateway=gw, engine="standard"
     )
     # No rewrite, and crucially NO eviction — a plain restart keeps its warm model resident.
     assert changed is False
@@ -170,7 +177,12 @@ async def test_reconcile_writes_when_no_config_exists_yet(tmp_path: Path) -> Non
     _lay_down(tmp_path)
     gw = _FakeGateway(set())  # fresh post-deploy boot: gateway is empty
     changed = await reconcile_gateway_config(
-        str(tmp_path), _manifest(), windows={"gpt-oss-120b": 65536}, slots={}, gateway=gw
+        str(tmp_path),
+        _manifest(),
+        windows={"gpt-oss-120b": 65536},
+        slots={},
+        gateway=gw,
+        engine="standard",
     )
     assert changed is True
     assert "-c 65536" in (tmp_path / "llama-swap.yaml").read_text()
@@ -183,7 +195,12 @@ async def test_reconcile_survives_a_down_gateway_still_rewriting_the_config(tmp_
     llama_swap_config.write(str(tmp_path), manifest)  # base
     gw = _FakeGateway({"gpt-oss-120b"}, running_raises=True)
     changed = await reconcile_gateway_config(
-        str(tmp_path), manifest, windows={"gpt-oss-120b": 65536}, slots={}, gateway=gw
+        str(tmp_path),
+        manifest,
+        windows={"gpt-oss-120b": 65536},
+        slots={},
+        gateway=gw,
+        engine="standard",
     )
     # The config is corrected regardless; a down gateway just means the stale process lingers
     # until it's next swapped (no eviction was possible).
@@ -197,7 +214,7 @@ async def test_reconcile_is_best_effort_when_weights_are_missing(tmp_path: Path)
     # raising into boot (a partial/absent weights dir must not wedge startup).
     gw = _FakeGateway(set())
     changed = await reconcile_gateway_config(
-        str(tmp_path), _manifest(), windows={}, slots={}, gateway=gw
+        str(tmp_path), _manifest(), windows={}, slots={}, gateway=gw, engine="standard"
     )
     assert changed is False
     assert not (tmp_path / "llama-swap.yaml").exists()

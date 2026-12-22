@@ -1,6 +1,6 @@
 # Flash engine: Qwen4-35B-A3B as a second model, and MTP speculation
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** Q1🟡 Q1b✅ Q2🟡 Q3🟡 Q4🟡
+> **Status:** Superseded 2026-12 · **Superseded-by:** `../plans/GUFO_ONLY_ENGINE_PLAN.md` — the owner retired every on-box engine but Gufo (2026-12-21); this engine and its llama.cpp builds were deleted, open waves dropped. Prior status: In progress · Waves Q1🟡 Q1b✅ Q2🟡 Q3🟡 Q4🟡
 
 Scheduled by the owner on 2026-12-05 ("do the modifications so we can try the qwen4 model and
 profile against flash"), with one constraint: **the slots stay exactly as they are** — Qwen4

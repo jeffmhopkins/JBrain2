@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type EngineSnapshot, resetEngineStore, setEngineState } from "../engineState";
 import { EngineBanner, engineBanners } from "./EngineBanner";
-import { Q8E, engineState, switchStatus } from "./engineFixtures";
+import { GUFO, engineState, switchStatus } from "./engineFixtures";
 
 function snap(over: Partial<EngineSnapshot> = {}): EngineSnapshot {
   return {
@@ -16,10 +16,7 @@ function snap(over: Partial<EngineSnapshot> = {}): EngineSnapshot {
   };
 }
 
-const flashOn = engineState({
-  desired: "flash-next",
-  effective: "flash-next",
-  running: ["flash-next"],
+const gufoOn = engineState({
   switch: switchStatus({ stage: "done", ended_at: "2026-10-02T00:24:00Z" }),
 });
 
@@ -27,16 +24,16 @@ beforeEach(() => resetEngineStore());
 afterEach(() => resetEngineStore());
 
 describe("engineBanners", () => {
-  it("is silent on Standard with nothing running", () => {
+  it("is silent with nothing running", () => {
     expect(engineBanners(snap())).toEqual([]);
     expect(engineBanners(snap({ state: null }))).toEqual([]);
   });
 
-  it("is silent while Flash-Next serves normally", () => {
-    expect(engineBanners(snap({ state: flashOn }))).toEqual([]);
+  it("is silent while Gufo serves normally", () => {
+    expect(engineBanners(snap({ state: gufoOn }))).toEqual([]);
   });
 
-  it("is amber and live while a switch runs", () => {
+  it("is amber and live while Gufo restarts", () => {
     const [b] = engineBanners(
       snap({
         state: engineState({ switching: true, switch: switchStatus({ stage: "stopping" }) }),
@@ -44,23 +41,33 @@ describe("engineBanners", () => {
     );
     expect(b?.tone).toBe("amber");
     expect(b?.live).toBe(true);
-    expect(b?.title).toBe("Switching to Pooled");
-    expect(b?.detail).toMatch(/stop standard · local AI paused/);
+    expect(b?.title).toBe("Starting Gufo");
+    expect(b?.detail).toMatch(/stop gufo · local AI paused/);
+    expect(b?.title).not.toMatch(/Switch|Pooled|Standard/);
   });
 
   it("names the build it is loading, not its id", () => {
-    const sw = switchStatus({ stage: "loading", model: Q8E.id });
-    const state = engineState({ switching: true, switch: sw, flash_models: [Q8E] });
+    const q8e = { ...GUFO, quant: "UD-Q4_K_XL + Q8 engram" };
+    const sw = switchStatus({ stage: "loading", model: q8e.id });
+    const state = engineState({ switching: true, switch: sw, gufo_models: [q8e] });
     const [b] = engineBanners(snap({ state }));
+    expect(b?.title).toBe("Loading Qwen4 35B-A3B Q8 engram");
     expect(b?.detail).toBe("load qwen4 35b-a3b q8 engram · local AI paused");
   });
 
   it("is rose after a rollback until that switch is dismissed", () => {
-    const state = engineState({ switch: switchStatus({ id: "sw-7", stage: "rolled_back" }) });
+    const sw = switchStatus({
+      id: "sw-7",
+      stage: "rolled_back",
+      model: "qwen3.8-flash-next-gufo",
+      flash_model: "qwen3.8-flash-next-gufo",
+      flash_model_previous: GUFO.id,
+    });
+    const state = engineState({ switch: sw });
     const [b] = engineBanners(snap({ state }));
     expect(b?.tone).toBe("rose");
-    expect(b?.title).toBe("Switch to Pooled failed");
-    expect(b?.detail).toBe("rolled back to Standard");
+    expect(b?.title).toBe("Loading qwen3.8-flash-next-gufo failed");
+    expect(b?.detail).toBe("rolled back to Qwen4 35B-A3B");
     expect(b?.dismiss).toBeDefined();
     expect(engineBanners(snap({ state, dismissed: new Set(["sw-7"]) }))).toEqual([]);
   });
@@ -86,20 +93,10 @@ describe("engineBanners", () => {
     expect(b?.dismiss).toBeUndefined();
     // The flag outlives the outage on the switch record; what runs now decides.
     const [after] = engineBanners(snap({ state: engineState({ switch: sw }) }));
-    expect(after?.title).toBe("Engine switch failed");
+    expect(after?.title).toBe("Starting Gufo failed");
   });
 
-  it("is amber for a fallback (desired ≠ effective)", () => {
-    const [b] = engineBanners(snap({ state: engineState({ desired: "flash-next" }) }));
-    expect(b?.tone).toBe("amber");
-    expect(b?.detail).toBe("Standard serving (fallback)");
-  });
-
-  it("adds an amber strip for a perplexity job or a debug hold", () => {
-    const perplexity = engineBanners(
-      snap({ state: engineState({ perplexity_running: true, oneshot: "perplexity" }) }),
-    );
-    expect(perplexity.map((b) => b.title)).toEqual(["Perplexity test running"]);
+  it("adds an amber strip for a debug hold", () => {
     const held = engineBanners(
       snap({
         state: engineState({
@@ -108,10 +105,18 @@ describe("engineBanners", () => {
       }),
     );
     expect(held.map((b) => [b.tone, b.detail])).toEqual([["amber", "debug: tool-probe sweep"]]);
-    // Shows on its own while Flash-Next serves normally (that state has no strip).
+    // Shows on its own while Gufo serves normally (that state has no strip).
     expect(
-      engineBanners(snap({ state: { ...flashOn, perplexity_running: true } })).map((b) => b.tone),
+      engineBanners(
+        snap({
+          state: { ...gufoOn, admission: { closed: true, reason: "debug: hold", until: null } },
+        }),
+      ).map((b) => b.tone),
     ).toEqual(["amber"]);
+    // The retired perplexity job draws nothing, whatever an older server still sends.
+    expect(
+      engineBanners(snap({ state: { ...gufoOn, perplexity_running: true } })).map((b) => b.title),
+    ).toEqual([]);
   });
 });
 
@@ -126,8 +131,8 @@ describe("EngineBanner", () => {
     act(() =>
       setEngineState(engineState({ switch: switchStatus({ id: "sw-8", stage: "rolled_back" }) })),
     );
-    expect(screen.getByText("Switch to Pooled failed")).toBeInTheDocument();
+    expect(screen.getByText("Starting Gufo failed")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-    expect(screen.queryByText("Switch to Pooled failed")).toBeNull();
+    expect(screen.queryByText("Starting Gufo failed")).toBeNull();
   });
 });

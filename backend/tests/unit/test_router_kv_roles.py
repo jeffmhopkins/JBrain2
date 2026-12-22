@@ -16,6 +16,8 @@ from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, UserMessage,
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import LlmTool
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 FLASH = "qwen3.8-flash-next"
 STANDARD = "gpt-oss-120b"
 

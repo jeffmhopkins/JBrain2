@@ -1,0 +1,101 @@
+"""jerv's `message_chat` tool: a message to another of the owner's chats, only when he asks and
+says yes (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md).
+
+What a call may do comes from `ToolContext.chat_message`, which only `/chat` sets, from the
+message the owner sent. With a pass, the call shows the owner the message on a card and ends the
+turn; under the pair's Allow for rest of chat it sends at once, with no card. Which two chats may
+talk is the database's rule (`chat_relays`), and a refusal there is the answer here too.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from jbrain.agent.chat_message_pass import MAX_SENDS_PER_TURN, MESSAGE_CHAT
+from jbrain.agent.chat_relays import MAX_WORDS, ChatRelays, Refused, Relay
+from jbrain.agent.contracts import ViewPayload
+from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.db.session import SessionContext
+from jbrain.models.note_conversation import AWAITING_OWNER
+
+VIEW = "chat_message"
+
+NO_PASS = (
+    "Not sent: only the owner can start this, by asking in the message you are answering. If"
+    ' another chat could do this better, say so, and tell the owner to say "ask that chat".'
+)
+HELPERS_FIRST = (
+    "Not asked yet: asking ends your turn, which would stop your helpers. Collect them all with"
+    " wait_subagents first, then call message_chat again."
+)
+SPENT = f"Not sent: a reply sends at most {MAX_SENDS_PER_TURN} messages to other chats."
+ASKED = (
+    "The owner is being shown your message on a card, to send or not. Your turn ends here. Once"
+    " sent, the card follows it; there is nothing to wait for."
+)
+SENT = (
+    "Sent, under the owner's standing OK for that chat. It starts on it as soon as it is free;"
+    " its reply shows in that chat. Tell the owner, in a line, that you asked it."
+)
+
+
+def view(relay: Relay) -> ViewPayload:
+    return ViewPayload(
+        view=VIEW,
+        data={
+            "relay_id": relay.id,
+            "to": {"id": relay.to_session_id, "title": relay.to_title},
+            "words": relay.words,
+            "state": relay.state,
+            "sent_by": relay.sent_by,
+        },
+    )
+
+
+def build_chat_message_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[str, ToolHandler]:
+    relays = ChatRelays(maker)
+
+    async def message_chat(arguments: Mapping[str, Any], ctx: ToolContext) -> str:
+        granted, here = ctx.chat_message, ctx.agent_session_id
+        if granted is None or here is None or ctx.depth != 0:
+            return ToolOutput(NO_PASS, failed=True)
+        if granted.spent:
+            return ToolOutput(SPENT, failed=True)
+        there = str(arguments.get("chat") or "").strip()
+        words = str(arguments.get("message") or "").strip()
+        if not there or there == here:
+            return ToolOutput(
+                "`chat` is the id of another chat, from a search_chats result.", failed=True
+            )
+        if not words or len(words) > MAX_WORDS:
+            return ToolOutput(f"`message` is 1 to {MAX_WORDS} characters.", failed=True)
+        owner = _owner(ctx)
+        try:
+            if not granted.card_only and await relays.granted(owner, here, there):
+                relay = await relays.send_granted(owner, here, there, words)
+                granted.sends += 1
+                return ToolOutput(SENT, view=view(relay), result_brief=f"asked {relay.to_title}")
+            if ctx.crew is not None and ctx.crew.uncollected():
+                return ToolOutput(HELPERS_FIRST, failed=True)
+            relay = await relays.draft(owner, here, there, words)
+        except Refused as exc:
+            return ToolOutput(f"Not sent: {exc}. Tell the owner why.", failed=True)
+        granted.sends += 1
+        return ToolOutput(
+            ASKED,
+            halt=AWAITING_OWNER,
+            hold_round=True,
+            view=view(relay),
+            result_brief="asked you",
+        )
+
+    return {MESSAGE_CHAT: message_chat}
+
+
+def _owner(ctx: ToolContext) -> SessionContext:
+    """The owner, unscoped: the rows are owner-only, and the database rule, not this turn's read
+    scopes, decides which chats may talk."""
+    return SessionContext(principal_id=ctx.session.principal_id, principal_kind="owner")

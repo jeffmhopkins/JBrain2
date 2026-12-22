@@ -1,8 +1,10 @@
 """The local engine switch — ONE orchestration behind the owner route and the debug route.
 
-docs/plans/FLASH_NEXT_ENGINE_PLAN.md F3a. Standard (`local-llm`) or Flash-Next (`flash-next`),
-never both up (§4d: their footprints together freeze a 128 GB box). The order is fixed and
-every step is checked before the next:
+docs/archive/FLASH_NEXT_ENGINE_PLAN.md F3a. Gufo is the only engine a switch may start (owner,
+2026-12-21: the standard gateway and the Pooled engine are retired), so in practice this
+changes Gufo's model, pool or K/V type, and stops any retired engine's container still found
+up — never two engines up (§4d: their footprints together freeze a 128 GB box). The order is
+fixed and every step is checked before the next:
 
   draining  close local admission across the api and the worker (jbrain.llm.drain), then wait
             for in-flight local calls to finish — bounded, then proceed
@@ -330,8 +332,8 @@ class EngineSwitcher:
         if target not in engines.SELECTABLE:
             raise SwitchRefused(
                 409,
-                f"the {engines.LABEL[target]} engine is not ready to switch to yet — its "
-                "service and slot handling are still being built. Nothing was changed.",
+                f"the {engines.LABEL[target]} engine is retired — Gufo is the only engine. "
+                "Nothing was changed.",
             )
         if model is not None:
             chosen = local_catalog.engine_model(target, model)
@@ -561,9 +563,11 @@ class EngineSwitcher:
             )
         others: list[engines.Engine] = [e for e in up if e != target]
         # Put back ONE engine on failure — the effective one if it was up, else the first that
-        # was. Restoring two would recreate the very state this exists to prevent.
+        # was. Restoring two would recreate the very state this exists to prevent. Never a
+        # retired engine (owner, 2026-12-21): a stale one found up is stopped, not put back.
+        restorable: list[engines.Engine] = [e for e in others if e in engines.SELECTABLE]
         restore: engines.Engine | None = (
-            previous if previous in others else (others[0] if others else None)
+            previous if previous in restorable else (restorable[0] if restorable else None)
         )
         for engine in others:
             other = engines.SERVICE[engine]

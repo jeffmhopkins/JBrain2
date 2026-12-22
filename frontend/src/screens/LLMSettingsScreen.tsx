@@ -723,7 +723,7 @@ export function LLMSettingsScreen() {
   }
 
   // Every engine-level write returns the whole snapshot, but only its levels are taken: the
-  // rest may predate a Standard edit still in flight. The select shows what the server stored,
+  // rest may predate a routing edit still in flight. The select shows what the server stored,
   // never a guess, and a refusal (422) shows its detail under the row — with `reveal` naming
   // the tier row to open so a task's error is not left folded away.
   function writeEngineEffort(
@@ -799,8 +799,8 @@ export function LLMSettingsScreen() {
   }
 
   const engineEfforts = Object.entries(settings.engine_efforts ?? {});
-  // While another engine serves every local task, the Standard routing cards only describe a
-  // gateway that is stopped; its reasoning card is the one that applies (owner, 2026-10-03).
+  // While Gufo serves every local task, the routing cards only describe picks it does not read;
+  // its reasoning card is the one that applies (owner, 2026-10-03).
   const flashServing = engineEfforts.some(([, info]) => info.active);
   // Code mode runs on that engine's model too, so its card names it instead of offering picks
   // (owner, 2026-10-04) — only when the engine card has the Code mode row to link to.
@@ -884,7 +884,7 @@ export function LLMSettingsScreen() {
           info={info}
           tasks={settings.tasks}
           codeEnabled={settings.jcode.enabled}
-          modelLabel={info.model_label ? pooledModelName(info.model_label) : null}
+          modelLabel={info.model_label ? engineModelName(info.model_label) : null}
           isLocalProvider={isLocalProvider}
           open={fxOpen[engine] ?? info.active}
           onToggle={() =>
@@ -1080,8 +1080,8 @@ export function LLMSettingsScreen() {
             servingFx
               ? {
                   model: servingFx[1].model_label
-                    ? pooledModelName(servingFx[1].model_label)
-                    : POOLED_MODEL,
+                    ? engineModelName(servingFx[1].model_label)
+                    : ENGINE_MODEL,
                   engine: servingFx[1].label,
                   onGo: () => goToFxTier(servingFx[0], CODE_TIER),
                 }
@@ -1095,16 +1095,16 @@ export function LLMSettingsScreen() {
   );
 }
 
-// ---- Per-engine reasoning (the Pooled reasoning card, GUI gate B) ----
+// ---- Per-engine reasoning (Gufo's reasoning card, GUI gate B) ----
 
 // Said where the server names no model (an older server): the engine serves one of several
 // catalog entries, so no single name can be assumed.
-const POOLED_MODEL = "the pooled model";
+const ENGINE_MODEL = "the engine's model";
 
-// A catalog label in a sentence: "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Pooled engine)"
+// A catalog label in a sentence: "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)"
 // reads "Qwen4 35B-A3B Q8 engram". The last part is the capability/engine tail, which the card's
 // own title already says; a middle part tells two builds of one model apart, so it stays.
-export function pooledModelName(label: string): string {
+export function engineModelName(label: string): string {
   const parts = label.split(" · ");
   return (parts.length > 1 ? parts.slice(0, -1) : parts).join(" ");
 }
@@ -1167,7 +1167,7 @@ interface FxTierRow {
   accent: GroupDef["accent"] | "jcode";
   /** undefined for the Other row, which has no tier level to set. */
   level: ReasoningEffort | null | undefined;
-  /** The tier's bucket default — the Standard level a task with no stored effort runs at. */
+  /** The tier's bucket default — the routing level a task with no stored effort runs at. */
   standard: ReasoningEffort | null;
   local: EngineEffortTask[];
 }
@@ -1208,7 +1208,7 @@ function fxTierRows(
   return rows.filter((r) => r.local.length > 0);
 }
 
-// What a tier's Default means: with no tier level each task keeps today's Standard level, so
+// What a tier's Default means: with no tier level each task keeps its routing pick's level, so
 // name it when they agree. With a tier level set the tasks' own levels are not on the wire, so
 // name the tier's bucket default — the level its tasks are sent unless set individually.
 function tierDefaultName(row: FxTierRow, modelDefault: ReasoningEffort | null): string {
@@ -1265,7 +1265,7 @@ function FxError({ text }: { text: string | undefined }) {
   );
 }
 
-// One card per engine with levels of its own (today only Flash-Next), above the tier cards,
+// One card per engine with levels of its own (only Gufo), above the tier cards,
 // which stay exactly as they are. The engine's model is fixed, so the card holds reasoning
 // selects only: one per tier, and one per task once a tier is opened. Always present — open
 // and "In use" while the engine serves, collapsed and "Next time it serves" otherwise — so the
@@ -1323,8 +1323,8 @@ function EngineEffortCard({
   const replayKey = fxRowKey(engine, "replay", "on");
   const replayOn = info.replay_reasoning ?? true;
   const replaySupported = info.replay_supported ?? false;
-  const modelName = modelLabel ?? POOLED_MODEL;
-  const subject = modelLabel ?? "The pooled model";
+  const modelName = modelLabel ?? ENGINE_MODEL;
+  const subject = modelLabel ?? "The engine's model";
   const replayHint = !replaySupported
     ? `${subject}'s template can't be shown its earlier thinking, so this changes nothing.`
     : replayOn
@@ -1359,12 +1359,12 @@ function EngineEffortCard({
         </span>
         <span className="llm-group-desc llm-fxc-desc" id={ids.desc}>
           While {info.label} serves, every local task runs on <b>{modelName}</b> — the model is
-          fixed, so only the reasoning level is set here. Kept apart from your Standard picks.
+          fixed, so only the reasoning level is set here. Kept apart from your routing picks.
         </span>
         <span className="llm-fxc-sum">
           {setCount > 0
             ? `${setCount} level${setCount > 1 ? "s" : ""} set · everything else Default`
-            : "All Default — the Standard pick's level carries over"}
+            : "All Default — the routing pick's level carries over"}
           <span className={`llm-exp-caret${open ? " llm-exp-open" : ""}`} aria-hidden="true">
             ›
           </span>
@@ -1375,7 +1375,7 @@ function EngineEffortCard({
           {!info.active && (
             <p className="llm-fx-notice">
               {info.label} isn't serving. These levels are kept and apply the next time it does —
-              your Standard picks below are what runs now.
+              your routing picks below are what runs now.
             </p>
           )}
           {/* An older server sends no toggle; it always replayed where the template allowed. */}
@@ -1465,7 +1465,7 @@ function EngineEffortCard({
                             : `${LEVEL_NAME[t.fallback]} · ${
                                 t.fallback_source === "tier"
                                   ? "from the tier"
-                                  : "from the Standard pick"
+                                  : "from the routing pick"
                               }`;
                       return (
                         <div key={t.id} className="llm-fxk-wrap">
@@ -1572,7 +1572,8 @@ function JcodeModelCard({
         {servingOn ? (
           <p className="llm-group-desc">
             The jcode coding agent — the executor writes code, the planner drives grok’s{" "}
-            <code>plan</code> subagent. Your picks are kept for when Standard serves again.
+            <code>plan</code> subagent. Your picks are kept, but don't apply while{" "}
+            {servingOn.engine} serves.
           </p>
         ) : (
           <p className="llm-group-desc">
@@ -1919,7 +1920,7 @@ function AutoRestoreControl({
         {enabled
           ? "displaced models come back when a turn ends"
           : keptLoaded
-            ? "off — the Pooled engine's model still stays loaded (the only model on its engine)"
+            ? "off — the engine's model still stays loaded (the only model on its engine)"
             : "off — models load only when a turn needs one"}
       </span>
     </div>
@@ -1991,7 +1992,7 @@ function OnBoxModelsCard({
   autoRestore: boolean;
   onSetAutoRestore: (enabled: boolean) => void;
   autoRestoreBusy: boolean;
-  // An engine with a single model (Flash-Next) serves: the box keeps it loaded regardless.
+  // An engine with a single model (Gufo) serves: the box keeps it loaded regardless.
   soleEngineServing: boolean;
   image: ImageSettings | null;
   busy: Set<string>;

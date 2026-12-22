@@ -56,8 +56,8 @@ async def resolve_model(deps: SmokeDeps, requested: str | None) -> str:
     """The active pooled engine's model; a named one must be that model (one at a time)."""
     active = await deps.engine()
     sole = local_catalog.sole_model(active)
-    if active == engines.STANDARD or sole is None:
-        raise SmokeRefused(409, "Coder needs a pooled engine; the Standard engine is serving")
+    if active not in engines.SELECTABLE or sole is None:
+        raise SmokeRefused(409, "Coder needs the Gufo engine and its model; neither is serving")
     if requested is not None and requested != sole.served_model:
         raise SmokeRefused(409, f"the pooled engine serves {sole.served_model}, not {requested!r}")
     return sole.served_model

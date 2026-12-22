@@ -495,9 +495,15 @@ async def test_a_yue2_restarted_after_the_floor_stop_is_unloaded_by_the_settle(
     yue2 = catalog.get(YUE2)
     assert yue2 is not None
     room = _FLOOR_GB + yue2.coload_gb + yue2.coload_gb_per_min * 6 + 1
-    svc, _, _, _ = _service(
-        tmp_path, gufo=gufo, memory=memory, read_memory=_free(room, room, _FLOOR_GB - 1)
-    )
+    readings = _free(room, room, _FLOOR_GB - 1)
+
+    def read() -> tuple[float, float] | None:
+        # The floor only once the song is running: on a loaded runner the watchdog's ticks
+        # could otherwise breach before generate began, and a stop before the song starts
+        # has no poll in flight to restart YuE2.
+        return readings() if gufo.started.is_set() else (_TOTAL_GB, _TOTAL_GB - room)
+
+    svc, _, _, _ = _service(tmp_path, gufo=gufo, memory=memory, read_memory=read)
     with pytest.raises(NoRoomError):
         await svc.render_gufo_music(prompt="p", allow_probe_only=True)
     assert not memory.running and memory.unloads == 2

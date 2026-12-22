@@ -189,6 +189,9 @@ def test_read_pin_drops_a_git_suffix(tmp_path: Path) -> None:
         ("app/policies/spin-v4-0911.json", True),
         ("app/policy_85mm.json", True),
         ("policy/forward/forward_85mm.json", True),
+        ("policies/forward-no-gyro.json", True),
+        ("policies/index.json", False),
+        ("policies/README.md", False),
         ("app/growbot_policy.js", False),
         ("app/policy-residual.mjs", False),
         ("app/v3/policy_x.json", False),
@@ -459,6 +462,7 @@ def test_routes_need_the_owner_or_a_debug_token(method: str, path: str) -> None:
 def test_short_names_keep_where_a_contributor_export_lives() -> None:
     assert upstream._short("app/policies/diy-v1/walk_fwd.json") == "diy-v1/walk_fwd.json"
     assert upstream._short("app/policy_85mm.json") == "policy_85mm.json"
+    assert upstream._short("policies/forward-no-gyro.json") == "forward-no-gyro.json"
     assert upstream._short("policy/forward/forward_85mm.json") == "policy/forward/forward_85mm.json"
 
 

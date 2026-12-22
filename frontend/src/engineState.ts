@@ -18,11 +18,13 @@ import {
 } from "./api/client";
 import { isForeground, onForegroundSignals } from "./visibility";
 
-export const ENGINE_LABEL: Record<EngineId, string> = {
-  standard: "Standard",
-  "flash-next": "Pooled",
-  gufo: "Gufo",
-};
+export const ENGINE_LABEL: Record<EngineId, string> = { gufo: "Gufo" };
+
+/** An engine id from the wire, named. Gufo is the only engine, but a switch record written
+ *  before the others were retired still names one of them: shown as sent, never as blank. */
+export function engineLabel(id: string): string {
+  return ENGINE_LABEL[id as EngineId] ?? id;
+}
 
 const TERMINAL = new Set<EngineSwitchStage>(["done", "rolled_back", "failed", "cancelled"]);
 
@@ -59,8 +61,7 @@ export interface EngineSnapshot {
   error: string | null;
   /** Epoch ms of the last successful read, so a stale state can say how stale it is. */
   lastOk: number | null;
-  /** The engine the owner asked to switch to from elsewhere (the banner's "Switch back"),
-   *  which the Ops card picks up as an armed confirm. */
+  /** The engine the owner asked to (re)start, which the Ops card shows as an armed confirm. */
   armed: EngineId | null;
   /** Switch ids whose rollback/failure the owner dismissed. */
   dismissed: ReadonlySet<string>;
@@ -204,10 +205,10 @@ export function armEngineSwitch(engine: EngineId | null): void {
 
 let disarmTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** The card's mount/unmount pair for the armed confirm: an armed switch belongs to one visit
+/** The card's mount/unmount pair for the armed confirm: an armed restart belongs to one visit
  *  to Ops, so leaving drops it — but deferred a tick, because StrictMode unmounts and
- *  remounts every effect once in dev, and a synchronous clear there would eat the arm the
- *  banner's "Switch back" just set. */
+ *  remounts every effect once in dev, and a synchronous clear there would eat an arm set
+ *  just before the remount. */
 export function holdEngineArm(): () => void {
   if (disarmTimer !== null) clearTimeout(disarmTimer);
   disarmTimer = null;
@@ -233,7 +234,7 @@ export function dismissEngineSwitch(id: string): void {
 export interface EngineNavigator {
   /** Open the Ops screen (where the Engine page lives). */
   ops: () => void;
-  /** Open LLM settings' On-box models, where Flash-Next's weights are installed. */
+  /** Open LLM settings' On-box models, where Gufo's models are installed. */
   models: () => void;
 }
 
@@ -245,8 +246,7 @@ export function setEngineNavigator(nav: EngineNavigator | null): void {
   navigator_ = nav;
 }
 
-export function openEngineCard(arm?: EngineId): void {
-  if (arm !== undefined) armEngineSwitch(arm);
+export function openEngineCard(): void {
   set({ focus: true });
   navigator_?.ops();
 }
@@ -303,22 +303,19 @@ export function hhmmss(iso: string | null | undefined): string | null {
   return `${base}:${String(new Date(iso).getSeconds()).padStart(2, "0")}`;
 }
 
-/** The forward steps of a switch, in order, with the owner's label for each. */
-export function switchSteps(
-  from: EngineId,
-  to: EngineId,
-  model: string | null,
-): { stage: EngineSwitchStage; label: string }[] {
+/** The forward steps of a model change or restart on Gufo, in order, with the owner's label
+ *  for each. */
+export function switchSteps(model: string | null): { stage: EngineSwitchStage; label: string }[] {
   return [
     { stage: "draining", label: "Drain local calls" },
-    { stage: "stopping", label: `Stop ${ENGINE_LABEL[from]}` },
-    { stage: "starting", label: `Start ${ENGINE_LABEL[to]}` },
+    { stage: "stopping", label: "Stop Gufo" },
+    { stage: "starting", label: "Start Gufo" },
     { stage: "loading", label: model ? `Load ${model}` : "Load the test model" },
     { stage: "smoke", label: "Smoke test" },
   ];
 }
 
-/** When Flash-Next became the serving engine, if the last switch says so. */
+/** When Gufo started serving, if the server or the last switch says so. */
 export function activeSince(state: EngineState): string | null {
   // The server's own record wins when it has one; the last switch is the fallback.
   if (state.effective_since) return hhmm(state.effective_since);

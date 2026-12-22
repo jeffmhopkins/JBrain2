@@ -149,8 +149,8 @@ describe("AgentModelSheet", () => {
     expect(onChooseEffort).toHaveBeenLastCalledWith(null);
   });
 
-  describe("while Flash-Next serves", () => {
-    function flashSettings(effective: string | null, applies = true, modelDefault?: string) {
+  describe("while Gufo serves", () => {
+    function gufoSettings(effective: string | null, applies = true, modelDefault?: string) {
       return {
         local_models: [
           { id: "gpt-oss-120b", label: "GPT-OSS 120B", loaded: true, supports_reasoning: true },
@@ -158,8 +158,8 @@ describe("AgentModelSheet", () => {
         tasks: [{ id: "agent.turn", reasoning_effort: "medium" }],
         reasoning_default: "low",
         engine_efforts: {
-          "flash-next": {
-            label: "Pooled",
+          gufo: {
+            label: "Gufo",
             active: true,
             levels: ["none", "low", "medium", "high"],
             ...(modelDefault === undefined ? {} : { model_default: modelDefault }),
@@ -195,35 +195,35 @@ describe("AgentModelSheet", () => {
       return screen.getByRole("button", { name: /\(default\)/ });
     }
 
-    it("marks the engine's level for agent.turn, not the Standard effort", async () => {
-      expect(await markedPill(flashSettings("low"))).toHaveTextContent("Low");
+    it("marks the engine's level for agent.turn, not the routing pick's effort", async () => {
+      expect(await markedPill(gufoSettings("low"))).toHaveTextContent("Low");
     });
 
     it("marks the model's own default when the engine sends no level", async () => {
-      expect(await markedPill(flashSettings(null, true, "high"))).toHaveTextContent("High");
+      expect(await markedPill(gufoSettings(null, true, "high"))).toHaveTextContent("High");
     });
 
-    it("keeps the Standard effort when agent.turn stays on a cloud model", async () => {
-      expect(await markedPill(flashSettings("low", false, "high"))).toHaveTextContent("Medium");
+    it("keeps the routing pick's effort when agent.turn stays on a cloud model", async () => {
+      expect(await markedPill(gufoSettings("low", false, "high"))).toHaveTextContent("Medium");
     });
 
     it("offers only the levels the engine's model honors", async () => {
-      const settings = flashSettings(null, true, "medium");
-      settings.engine_efforts["flash-next"].levels = ["none", "low", "medium"];
+      const settings = gufoSettings(null, true, "medium");
+      settings.engine_efforts.gufo.levels = ["none", "low", "medium"];
       await markedPill(settings);
       expect(screen.queryByRole("button", { name: "High" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Low" })).toBeInTheDocument();
     });
 
     it("still marks a stored default the model no longer offers", async () => {
-      const settings = flashSettings("high", true, "medium");
-      settings.engine_efforts["flash-next"].levels = ["none", "low", "medium"];
+      const settings = gufoSettings("high", true, "medium");
+      settings.engine_efforts.gufo.levels = ["none", "low", "medium"];
       expect(await markedPill(settings)).toHaveTextContent("High");
     });
 
     it("keeps a picked level the model no longer offers, so it can be cleared", async () => {
-      const settings = flashSettings(null, true, "medium");
-      settings.engine_efforts["flash-next"].levels = ["none", "low", "medium"];
+      const settings = gufoSettings(null, true, "medium");
+      settings.engine_efforts.gufo.levels = ["none", "low", "medium"];
       vi.mocked(api.getLlmSettings).mockResolvedValueOnce(settings as never);
       render(
         <AgentModelSheet

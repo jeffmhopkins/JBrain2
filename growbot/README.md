@@ -1,6 +1,6 @@
 # growbot — the desk robot's brain on the box
 
-> **Status:** Living · **Last verified:** 2026-12-21 — his clips follow the Settings speech-to-text choice (Parakeet, with whisper as the fallback)
+> **Status:** Living · **Last verified:** 2026-12-22 — re-pinned to growbot.dev's 2026-12-21 files (the live layer), nothing points off the box
 
 The GrowBot (growbot.dev) is a Raspberry Pi Pico 2 W robot whose "creature" is a web app on a
 phone. Stock, it thinks, hears, speaks and relays its leg commands through upstream's cloud.
@@ -42,14 +42,60 @@ over the UF2 and the five files a flash copies. It builds in a staging
 directory, so a patch that stops matching fails with its name and leaves the committed tree
 alone.
 
-To move to a new upstream: change the pin in `upstream.json`, run `./sync.sh`, and review the
-diff in its own PR.
+### The live layer
+
+growbot.dev runs ahead of GitHub, and the site is what the owner asked for, so the pin has two
+parts (`GROWBOT_UPSTREAM_CATCHUP_PLAN.md` U1). `commit` is the GitHub commit, which brings the
+firmware, the policies and every app file the site hasn't changed. `live` names the files
+growbot.dev serves newer than that commit, `{base, taken, files: [{path, sha256}]}`, and their
+bytes are committed in `patches/live/`: `sync.sh` lays them over the GitHub checkout after
+checking each one's SHA-256, so a rebuild never depends on what growbot.dev serves today. A
+changed commit fails the lay until `--refresh-live` re-takes the live files against it.
+`github_files` is the SHA-256 of every app path at the GitHub commit, which the lay checks the
+checkout against and the box's watcher can compare with later.
+
+Only `./sync.sh --refresh-live`, run in a catch-up PR, fetches from growbot.dev
+(`patches/live.py refresh`). It fetches every app path in the pinned tree plus every
+same-origin script, `import`, worker and injected `.src` the served `v3/next.html` and its
+modules reference (a path answered with an HTML page instead of the file counts as not served),
+pins each file whose bytes differ from GitHub's, and fails on a pinned file no longer served.
+Files the build excludes, and two the site serves that we never take (meSpeak, Vercel's
+insights), are skipped. The site's bytes are under the same licence as the GitHub repo
+(PolyForm Noncommercial 1.0.0, confirmed with upstream's author on 2026-12-21).
+
+Three of upstream's switch families are cut out with their `/*NAME{*/ … /*}NAME*/` fences
+before any patch runs (`STRIPPED_FENCES` in `apply.py`), which upstream itself defines as the
+page with the switch off, byte for byte:
+
+| Family | Why |
+| --- | --- |
+| `EXPLORE` | Upstream's explore X1–X8 duplicate ours (`GROWBOT_EXPLORE_PLAN.md`), which the box's explore pref decides. |
+| `RESTTALL` | His rest is the owner's (`gb_rest_stand`, `REST_STAND_PATCHES`). Upstream's stand tall is now 40/140, the owner's upright rest itself, and `tall` keeps the 50/130 stance he rested in before. |
+| `STT-OR` | OpenRouter's paid transcribers and the Groq park reroute. The box transcribes. |
+
+No cloud, ever: the CSP stops a fetch but not a link, so every way off the box upstream's pages
+offer (the store's checkout and kit sheet, the help sheet's growbot.dev, Discord and email rows,
+the brand's growbot.dev link, the cloud watch link, the own-key row's OpenRouter link, the
+local-brain row's `https://` builder, the ad-attribution tag) is patched out at its source
+(`NO_CLOUD_PATCHES`). `test_growbot_site.py` reads every built text file but the vendored
+bundles for a scheme or `mailto:` literal and for a navigation to one, against an exact
+allowlist (the SVG namespace, the relay's `wss://`/`ws://`, the robot's setup address), and the
+Dave sim's run fails on any request, socket, navigation or popup that leaves the box.
+
+Upstream's brain reset (Settings, soul) keeps its undo copy on the phone and forgets his
+pictures by moving their namespace, which the box's own namespace never does, so it is hidden
+on the box until it goes through a box checkpoint.
+
+To move to a new upstream: change the pin in `upstream.json` (and run `./sync.sh
+--refresh-live` to take the site's newer files), run `./sync.sh`, and review the diff in its own
+PR.
 
 The box watches for that moment itself (`backend/src/jbrain/growbot/upstream.py`). Every 12
 hours the api reads upstream's commits Atom feed through the shared SSRF-guarded fetcher. When
 `main` has moved off the pin, one unauthenticated GitHub `compare` call lists the changed files;
 a compare already answered for that pin and head is never asked again. The policy files (JSON
-under `app/policies/`, `app/policy*.json` and `policy/`) are kept in the `growbot_upstream`
+under `app/policies/`, `app/policy*.json`, the root `policies/` but its `index.json`, and
+`policy/`) are kept in the `growbot_upstream`
 setting. The owner gets one notification per new upstream head that brings any, and the PWA's
 Body tab shows them on its *Walks and spins* card with *Check now* (at most once a minute).
 `GET`/`POST /api/debug/growbot/upstream[/check]` read and run the same check with a debug
@@ -531,10 +577,14 @@ its games guide, volume and speech speed, which camera it looks through (`gb_eye
 talks (`gb_talk`: kid, or grown-up), low power,
 visual memory on or off, *keep tracking me* per robot, whether it keeps a brain log and its
 diary id, and every remembered `?flag` (`getup`, `ftdial`, `fishwa`, `asfix`,
-`judge0`, `bodysnd`, `listen`, `stt`, `rest`, `legslew`). The list is `KEYS` and `PREFIXES` in
-`growbot-box.js`; the box keeps them in `growbot_personas.prefs` and bounds only their shape
-(64 keys, 16 KB each, 64 KB in all). What stays on the phone is about the phone, or a secret: its tilt
-calibration (`gb_up_vec`), the consent it gave, upstream's tokens and keys (a fish.audio key in
+`judge0`, `bodysnd`, `listen`, `stt`, `rest`, `legslew`), and since the 2026-12-21 re-pin
+upstream's newer switches (barge-in, body voice, dream pictures, eye pick, his pixel face's
+style in `gb_face_style`, which upstream calls `gb_face` but `growbot-face.js` reads as the face's
+name, music, non-stop talk, his own moves, solo, voice control, the walk steer, and others). The
+list is `KEYS` (a test holds it to 64) and `PREFIXES` in `growbot-box.js`; the box keeps
+them in `growbot_personas.prefs` and bounds only their shape (128 keys, prefixes counted per key,
+16 KB each, 64 KB in all). What stays on the phone is about the phone, or a secret: its tilt
+calibration (`gb_up_vec`), its USB mic choice (`gb_mic_raw`), crash and reload-loop marks, the consent it gave, upstream's tokens and keys (a fish.audio key in
 `pb2_voicetest` among them), robots' Wi-Fi passwords (`gb_travel_cards_v1`), the open tab, the
 sync's own bookkeeping, and the diary's rolling window (its rows are on the box already). A
 duplicate copies the settings but not the diary id, so the two keep separate diaries.

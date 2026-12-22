@@ -15,10 +15,10 @@ set -eu
 
 SERVICE="${1:?rebuild: missing service name}"
 
-# An on-box LLM engine is never `up -d`'d here: naming a profiled service enables its profile,
-# so that would START it — beside the other engine if that one serves (FLASH_NEXT_ENGINE_PLAN
-# §4d, a freeze) — after a llama.cpp compile on a serving box. local_engine_rebuild builds it
-# with no engine running, recreates it stopped, and brings back only the engine that was up.
+# The on-box LLM engine is never `up -d`'d here: naming a profiled service enables its profile,
+# so that would START it, after a long build on a serving box. local_engine_rebuild builds it
+# with the engine released, recreates it stopped, and starts it again only if it was up. The
+# retired engines have no service left to build.
 case "$SERVICE" in
   # ComfyUI's image compiles its ROCm runtime with every core, and `up -d` would start it even
   # if the owner switched it off: only the update builds it, quiesced, and keeps it off.
@@ -26,11 +26,15 @@ case "$SERVICE" in
     echo "[rebuild] comfyui is built by Ops → Update (a quiesced build that keeps its on/off state)"
     exit 1
     ;;
-  local-llm|flash-next|gufo)
+  local-llm|flash-next)
+    echo "[rebuild] $SERVICE is a retired engine — Gufo is the only on-box engine, and Ops → Update removes what is left of this one"
+    exit 1
+    ;;
+  gufo)
     . src/deploy/local-engine.sh
-    echo "[rebuild] $SERVICE is an on-box engine: quiesced build, one engine back after"
+    echo "[rebuild] $SERVICE is the on-box engine: quiesced build, started again if it was up"
     rc=0
-    local_engine_rebuild "$SERVICE" || rc=$?
+    local_engine_rebuild || rc=$?
     echo "[rebuild] $SERVICE: done (exit $rc)"
     exit "$rc"
     ;;

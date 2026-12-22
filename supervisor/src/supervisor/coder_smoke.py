@@ -1,7 +1,7 @@
 """The Coder on-box smoke (CODER_SESSIONS_PLAN C1): one sandbox, its gateway, its
 network and its disk, built the way C2's sessions will be, run once, read back, removed.
 
-A detached one-shot like the perplexity job: `start()` returns once all four are up (the
+A detached one-shot like the Gufo probe: `start()` returns once all four are up (the
 api's job then polls `status()`), and a background thread waits for the sandbox, reads
 its report and the egress log for its gateway, and tears everything down. The api's
 DELETE is the idempotent backstop, and the startup sweep the backstop for a supervisor

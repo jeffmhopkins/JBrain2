@@ -191,7 +191,16 @@ def test_the_model_release_ceiling_accommodates_the_client_unload_timeout() -> N
 
     ceiling = re.search(r"^UNLOAD_TIMEOUT_S=(\d+)", update, re.MULTILINE)
     assert ceiling, "release_models has no dedicated ceiling — it is back on the toggle's"
-    assert 'run_bounded "$UNLOAD_TIMEOUT_S"' in update, "release_models is not using it"
+    # The release runs in the shared engine helpers, which the update hands this ceiling.
+    assert 'LOCAL_ENGINE_UNLOAD_RUNNER="run_bounded $UNLOAD_TIMEOUT_S"' in update, (
+        "the release is not using it"
+    )
+    helpers = (_DEPLOY / "local-engine.sh").read_text()
+    assert re.search(
+        r"\$LOCAL_ENGINE_UNLOAD_RUNNER docker compose run [^\n]*\\\n\s*python -m jbrain\.cli "
+        r"local-llm-unload",
+        helpers,
+    ), "local-llm-unload is not run under the release's ceiling"
 
     models_covered = int(ceiling.group(1)) / float(per_model.group(1))
     assert models_covered >= 8, (

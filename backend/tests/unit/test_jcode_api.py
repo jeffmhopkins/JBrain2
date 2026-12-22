@@ -14,7 +14,9 @@ from fastapi.testclient import TestClient
 from jbrain.api import jcode
 from jbrain.api.deps import current_principal
 from jbrain.auth.service import PrincipalInfo
+from jbrain.config import JCODE_DEFAULT_MODEL
 from jbrain.jcode import FakeJcodeClient, JcodeError
+from jbrain.llm import local_catalog
 
 OWNER = PrincipalInfo(id="owner1", kind="owner", label="owner")
 NON_OWNER = PrincipalInfo(id="cap1", kind="capability_token", label="token")
@@ -269,8 +271,8 @@ def _power_app(
     app.state.settings = SimpleNamespace(
         local_llm_enabled=local_llm_enabled,
         supervisor_token="tok",
-        jcode_model="qwen3.5-4b",
-        jcode_planner_model="qwen3.5-0.8b",
+        jcode_model=JCODE_DEFAULT_MODEL,
+        jcode_planner_model=local_catalog.GUFO_QWEN4_Q8_ID,
     )
     app.state.settings_store = store if store is not None else _FakeStore()
     app.state.supervisor_client = supervisor
@@ -281,7 +283,7 @@ def _power_app(
 
 
 def test_power_status_reports_on_when_all_services_running() -> None:
-    sup = _FakeSupervisor({"local-llm": "running", "jcode": "running"})
+    sup = _FakeSupervisor({"gufo": "running", "jcode": "running"})
     client = TestClient(_power_app(OWNER, sup))
     body = client.get("/api/jcode/power").json()
     assert body["on"] is True
@@ -292,7 +294,7 @@ def test_power_status_reports_on_when_all_services_running() -> None:
 
 
 def test_power_status_off_when_a_service_is_down() -> None:
-    sup = _FakeSupervisor({"local-llm": "running", "jcode": "exited"})
+    sup = _FakeSupervisor({"gufo": "running", "jcode": "exited"})
     body = TestClient(_power_app(OWNER, sup)).get("/api/jcode/power").json()
     assert body["on"] is False
     assert body["provisioned"] is True
@@ -310,69 +312,61 @@ def test_power_status_counts_live_sessions() -> None:
 
     fake = FakeJcodeClient()
     asyncio.run(fake.create_session("r", "main", ""))  # a ready (live) session
-    sup = _FakeSupervisor({"local-llm": "running", "jcode": "running"})
+    sup = _FakeSupervisor({"gufo": "running", "jcode": "running"})
     body = TestClient(_power_app(OWNER, sup, jcode_client=fake)).get("/api/jcode/power").json()
     assert body["live_sessions"] == 1
 
 
 def test_power_on_starts_services_in_order() -> None:
-    sup = _FakeSupervisor({"local-llm": "exited", "jcode": "exited"})
+    sup = _FakeSupervisor({"gufo": "exited", "jcode": "exited"})
     client = TestClient(_power_app(OWNER, sup))
     body = client.post("/api/jcode/power", json={"on": True}).json()
     # Gateway first, then the control server.
-    assert sup.calls == [("start", "local-llm"), ("start", "jcode")]
+    assert sup.calls == [("start", "gufo"), ("start", "jcode")]
     assert body["on"] is True
 
 
-def test_power_on_starts_the_selected_engine_when_neither_runs() -> None:
-    # Flash-Next selected, no engine up: starting `local-llm` too would put both engines up
-    # at once — on a 128 GB box that is a freeze (FLASH_NEXT_ENGINE_PLAN §4d).
-    sup = _FakeSupervisor({"flash-next": "exited", "local-llm": "exited", "jcode": "exited"})
-    app = _power_app(OWNER, sup, store=_FakeStore("flash-next"))
+@pytest.mark.parametrize("stored", ["standard", "flash-next", "gufo"])
+def test_power_on_starts_gufo_whatever_engine_is_stored(stored: str) -> None:
+    # Gufo is the only engine left (owner, 2026-12-21): a stored retired engine starts nothing
+    # of its own.
+    sup = _FakeSupervisor(
+        {"flash-next": "exited", "local-llm": "exited", "gufo": "exited", "jcode": "exited"}
+    )
+    app = _power_app(OWNER, sup, store=_FakeStore(stored))
     TestClient(app).post("/api/jcode/power", json={"on": True})
-    assert sup.calls == [("start", "flash-next"), ("start", "jcode")]
+    assert sup.calls == [("start", "gufo"), ("start", "jcode")]
 
 
-def test_power_on_uses_the_running_engine_even_when_another_is_selected() -> None:
-    # The deploy fell back to standard (Flash-Next could not start) and the setting still
-    # says flash-next: starting the selected one now would be both engines up.
-    sup = _FakeSupervisor({"flash-next": "exited", "local-llm": "running", "jcode": "exited"})
-    app = _power_app(OWNER, sup, store=_FakeStore("flash-next"))
-    TestClient(app).post("/api/jcode/power", json={"on": True})
-    assert sup.calls == [("start", "local-llm"), ("start", "jcode")]
-    assert ("start", "flash-next") not in sup.calls
+@pytest.mark.parametrize("stale", ["local-llm", "flash-next"])
+def test_power_on_neither_starts_nor_joins_a_retired_engine_still_up(stale: str) -> None:
+    # Gufo beside it would be two engines up, a freeze on this box (FLASH_NEXT_ENGINE_PLAN §4d).
+    sup = _FakeSupervisor({stale: "running", "gufo": "exited", "jcode": "exited"})
+    TestClient(_power_app(OWNER, sup)).post("/api/jcode/power", json={"on": True})
+    assert sup.calls == [("start", "jcode")]
 
 
-def test_power_on_keeps_a_running_flash_next_when_standard_is_selected() -> None:
-    sup = _FakeSupervisor({"flash-next": "running", "local-llm": "exited", "jcode": "exited"})
-    app = _power_app(OWNER, sup, store=_FakeStore("standard"))
-    TestClient(app).post("/api/jcode/power", json={"on": True})
-    assert sup.calls == [("start", "flash-next"), ("start", "jcode")]
-
-
-def test_power_on_falls_back_to_the_standard_gateway_when_the_engine_is_unreadable() -> None:
-    # A settings hiccup must not leave code mode with no gateway: the standard one is the
-    # engine every box has.
-    sup = _FakeSupervisor({"local-llm": "exited", "jcode": "exited"})
+def test_power_on_starts_gufo_when_the_engine_is_unreadable() -> None:
+    sup = _FakeSupervisor({"gufo": "exited", "jcode": "exited"})
     app = _power_app(OWNER, sup, store=_FakeStore(engine_error=True))
     TestClient(app).post("/api/jcode/power", json={"on": True})
-    assert sup.calls == [("start", "local-llm"), ("start", "jcode")]
+    assert sup.calls == [("start", "gufo"), ("start", "jcode")]
 
 
 def test_power_off_stops_only_jcode_services_in_reverse_order() -> None:
-    sup = _FakeSupervisor({"local-llm": "running", "jcode": "running"})
+    sup = _FakeSupervisor({"gufo": "running", "jcode": "running"})
     client = TestClient(_power_app(OWNER, sup))
     body = client.post("/api/jcode/power", json={"on": False}).json()
     # Only the jcode-only services stop (control server first); the shared local-llm gateway
     # is left running so chat/vision keep working.
     assert sup.calls == [("stop", "jcode")]
-    assert ("stop", "local-llm") not in sup.calls
+    assert ("stop", "gufo") not in sup.calls
     assert body["on"] is False
 
 
 # The served name the coder resolves to — the resident set is compared against it to decide
 # whether a running turn would be disrupted by swapping in the coder.
-_CODER_SERVED = jcode._served_model("qwen3.5-4b")
+_CODER_SERVED = jcode._served_model(JCODE_DEFAULT_MODEL)
 
 
 def _turn_app(
@@ -406,7 +400,7 @@ def _turn_app(
 def test_power_status_flags_active_turn_when_reasoning_model_resident(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sup = _FakeSupervisor({"local-llm": "running", "jcode": "running"})
+    sup = _FakeSupervisor({"gufo": "running", "jcode": "running"})
     app = _turn_app(
         sup, resident={"gpt-oss-120b"}, running=["deep_research"], monkeypatch=monkeypatch
     )
@@ -419,7 +413,7 @@ def test_power_status_flags_active_turn_when_reasoning_model_resident(
 def test_power_status_no_active_turn_when_only_coder_resident(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sup = _FakeSupervisor({"local-llm": "running", "jcode": "running"})
+    sup = _FakeSupervisor({"gufo": "running", "jcode": "running"})
     # A job is running, but nothing non-coder is resident → warming the coder disrupts nothing.
     app = _turn_app(
         sup, resident={_CODER_SERVED}, running=["deep_research"], monkeypatch=monkeypatch
@@ -430,14 +424,14 @@ def test_power_status_no_active_turn_when_only_coder_resident(
 
 
 def test_power_status_no_active_turn_when_queue_idle(monkeypatch: pytest.MonkeyPatch) -> None:
-    sup = _FakeSupervisor({"local-llm": "running", "jcode": "running"})
+    sup = _FakeSupervisor({"gufo": "running", "jcode": "running"})
     app = _turn_app(sup, resident={"gpt-oss-120b"}, running=[], monkeypatch=monkeypatch)
     body = TestClient(app).get("/api/jcode/power").json()
     assert body["active_turn"] is False
 
 
 def test_power_on_cancels_the_disruptive_active_turn(monkeypatch: pytest.MonkeyPatch) -> None:
-    sup = _FakeSupervisor({"local-llm": "exited", "jcode": "exited"})
+    sup = _FakeSupervisor({"gufo": "exited", "jcode": "exited"})
     cancels: list[str] = []
     app = _turn_app(
         sup,
@@ -452,7 +446,7 @@ def test_power_on_cancels_the_disruptive_active_turn(monkeypatch: pytest.MonkeyP
 
 
 def test_power_on_does_not_cancel_a_non_disruptive_turn(monkeypatch: pytest.MonkeyPatch) -> None:
-    sup = _FakeSupervisor({"local-llm": "exited", "jcode": "exited"})
+    sup = _FakeSupervisor({"gufo": "exited", "jcode": "exited"})
     cancels: list[str] = []
     # A job runs on the separate embed/TEI service — nothing reasoning-resident, so the coder
     # swap wouldn't touch it and it must be left to finish.
@@ -466,21 +460,21 @@ def test_power_on_does_not_cancel_a_non_disruptive_turn(monkeypatch: pytest.Monk
 def test_power_off_unloads_coder_and_rewarms_general_without_stopping_gateway() -> None:
     # The decoupled OFF path: instead of stopping local-llm, free the coder by unloading it
     # from the still-running gateway and re-warm the general hot set (gpt-oss-120b + vision).
-    sup = _FakeSupervisor({"local-llm": "running", "jcode": "running"})
-    gw = _FakeGateway(running={"qwen3.5-4b"})
+    sup = _FakeSupervisor({"gufo": "running", "jcode": "running"})
+    gw = _FakeGateway(running={JCODE_DEFAULT_MODEL})
     res = _FakeResidency()
     client = TestClient(_power_app(OWNER, sup, local_llm_enabled=True, gateway=gw, residency=res))
     client.post("/api/jcode/power", json={"on": False})
-    assert gw.unloaded == ["qwen3.5-4b"]  # the configured coder's served name
+    assert gw.unloaded == [JCODE_DEFAULT_MODEL]  # the configured coder's served name
     assert res.restores == 1  # general hot set re-warmed so chat/agent is ready
-    assert ("stop", "local-llm") not in sup.calls  # gateway never stopped
+    assert ("stop", "gufo") not in sup.calls  # gateway never stopped
 
 
 def test_power_off_skips_model_housekeeping_when_local_hosting_off() -> None:
     # A cloud-only box has no coder to unload: OFF just stops the jcode services and never
     # touches a gateway (there isn't one to hit).
     sup = _FakeSupervisor({"jcode": "running"})
-    gw = _FakeGateway(running={"qwen3.5-4b"})
+    gw = _FakeGateway(running={JCODE_DEFAULT_MODEL})
     res = _FakeResidency()
     client = TestClient(_power_app(OWNER, sup, local_llm_enabled=False, gateway=gw, residency=res))
     client.post("/api/jcode/power", json={"on": False})
@@ -491,14 +485,14 @@ def test_power_off_skips_model_housekeeping_when_local_hosting_off() -> None:
 def test_power_on_skips_unprovisioned_service() -> None:
     # A box without the jcode profile (only the coder gateway): starting the missing
     # services 404s and is skipped, not fatal.
-    sup = _FakeSupervisor({"local-llm": "exited"}, start_404=("jcode",))
+    sup = _FakeSupervisor({"gufo": "exited"}, start_404=("jcode",))
     client = TestClient(_power_app(OWNER, sup))
     assert client.post("/api/jcode/power", json={"on": True}).status_code == 200
-    assert ("start", "local-llm") in sup.calls
+    assert ("start", "gufo") in sup.calls
 
 
 def test_power_is_owner_gated() -> None:
-    sup = _FakeSupervisor({"local-llm": "running"})
+    sup = _FakeSupervisor({"gufo": "running"})
     client = TestClient(_power_app(NON_OWNER, sup))
     assert client.get("/api/jcode/power").status_code == 403
     assert client.post("/api/jcode/power", json={"on": True}).status_code == 403

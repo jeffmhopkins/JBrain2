@@ -317,14 +317,14 @@ class ArtifactLabel(Base):
     note: Mapped[str] = mapped_column(Text, default="", server_default="")
     role: Mapped[str] = mapped_column(Text, default="", server_default="")
     source_for: Mapped[str] = mapped_column(Text, default="", server_default="")
-    # The owner's Keep tag (migration 0342): saved to the Kept shelf when the chat is deleted.
+    # The owner's Keep tag (migration 0343): saved to the Kept shelf when the chat is deleted.
     kept: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class KeptArtifact(Base):
-    """A kept artifact whose chat was deleted (migration 0342): the card it was shown with, its
+    """A kept artifact whose chat was deleted (migration 0343): the card it was shown with, its
     label, the chat's title, and for a file the blob it points at. No link to the chat."""
 
     __tablename__ = "kept_artifacts"

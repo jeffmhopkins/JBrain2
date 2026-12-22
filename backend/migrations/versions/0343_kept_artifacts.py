@@ -17,15 +17,15 @@ its chat. Only the owner sets it.
 medical file out of medical. The standard `has_domain_scope` policy covers it. One copy per
 (chat, key): a delete retried after a failure saves nothing twice.
 
-Revision ID: 0342
-Revises: 0341
+Revision ID: 0343
+Revises: 0342
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0342"
-down_revision = "0341"
+revision = "0343"
+down_revision = "0342"
 branch_labels = None
 depends_on = None
 

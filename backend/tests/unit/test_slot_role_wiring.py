@@ -22,6 +22,8 @@ from jbrain.llm import FakeLlmClient, LlmRouter, LlmTurn, LlmUsage, UserMessage
 from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, PROBE_ROLE, WARM_ROLE, SlotRole
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 SRC = Path(__file__).resolve().parents[2] / "src" / "jbrain"
 FN = "qwen3.8-flash-next"
 STANDARD = "gpt-oss-120b"
@@ -39,7 +41,8 @@ AGENT_LOOP_ROLES = {
 # background turn names its own.
 EXECUTOR_ROLES = {
     # The fourth is the reminder runner's: a reminder's turn is background work, like a plan step.
-    "main.py": [None, None, None, None, "SlotRole.WORKSHOP"],
+    # One more is the cross-chat relay runner's, background work the same way.
+    "main.py": [None, None, None, None, None, "SlotRole.WORKSHOP"],
     "analysis/converse.py": ["SlotRole.WORKSHOP", "SlotRole.WORKSHOP"],
     # A crisis drill is a headless background run like a task; named so the slot is a choice.
     "drill/runner.py": ["SlotRole.SCHEDULED"],

@@ -7,7 +7,6 @@ The supervisor and the gateway are faked; nothing touches docker or a model."""
 from __future__ import annotations
 
 import dataclasses
-import subprocess
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -19,10 +18,11 @@ from jbrain.llm import engine as engines
 from jbrain.llm import llama_swap_config, local_catalog, slot_roles
 from jbrain.llm.engine_switch import EngineSwitcher, SwitchRefused
 from jbrain.llm.slot_roles import SlotRole
-from jbrain.llm.smoketest import run_smoketest
 from tests.unit import test_engine_switch
 from tests.unit.fakes import FakeLocalGateway, FakeSettingsStore
 from tests.unit.test_engine_switch import _FAST, _deps, _run, _Sup
+
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 FN = "qwen3.8-flash-next"
 Q4 = "qwen4-35b-a3b"
@@ -252,32 +252,6 @@ def test_an_uninstalled_selection_serves_the_first_installed_flash_model(tmp_pat
     assert list(yaml.safe_load(text)["models"]) == [Q4]
 
 
-# --- the smoke test after an update -----------------------------------------------------------
-
-
-class _SmokeGw:
-    def __init__(self) -> None:
-        self.loaded: list[str] = []
-
-    async def running(self) -> set[str]:
-        return set()
-
-    async def load(self, served_model: str) -> None:
-        self.loaded.append(served_model)
-
-    async def tool_probe(self, served_model: str) -> None:
-        return None
-
-
-@pytest.mark.asyncio
-async def test_the_update_smoke_loads_the_served_model_not_the_smallest(tmp_path: Path) -> None:
-    gw = _SmokeGw()
-    meminfo = tmp_path / "meminfo"
-    meminfo.write_text("MemAvailable:   200000000 kB\n")
-    await run_smoketest(_BOTH, gw, meminfo_path=meminfo, engine=engines.FLASH_NEXT, served_ids={FN})
-    assert gw.loaded and set(gw.loaded) == {FN}
-
-
 # --- the model change -------------------------------------------------------------------------
 
 
@@ -395,32 +369,6 @@ async def test_the_same_model_on_the_running_engine_is_a_no_op() -> None:
     assert status["stage"] == "done" and gw.unloaded == [] and gw.loaded == []
 
 
-# --- the llama.cpp patches at the new pin -----------------------------------------------------
-
-_PATCHES = _REPO / "deploy" / "apply-llama-patches.sh"
-_NATIVE_SERVER = """#include <fstream>
-static void save_slot_checkpoints(server_slot & slot, const std::string & filepath) {}
-void handle_save() {
-                    res->is_save  = true;
-}
-"""
-
-
-def test_native_checkpoints_get_only_the_marker_once(tmp_path: Path) -> None:
-    """At 4066b9d upstream persists checkpoints in the slot file (#26004); the patch then only
-    writes the `.ckpt` marker the api's kv_prefix gate looks for, and a re-run is a no-op."""
-    server = tmp_path / "tools" / "server" / "server-context.cpp"
-    server.parent.mkdir(parents=True)
-    server.write_text(_NATIVE_SERVER)
-    subprocess.run(["bash", str(_PATCHES), str(tmp_path)], check=True, capture_output=True)
-    once = server.read_text()
-    assert once.count("JBrain patch: native checkpoint marker") == 1
-    assert "JBrain patch: persist context checkpoints" not in once
-    assert '".ckpt"' in once
-    subprocess.run(["bash", str(_PATCHES), str(tmp_path)], check=True, capture_output=True)
-    assert server.read_text() == once
-
-
 def test_only_the_selected_flash_model_is_loadable() -> None:
     fn, q4 = local_catalog.get(FN), local_catalog.get(Q4)
     assert fn is not None and q4 is not None
@@ -430,25 +378,6 @@ def test_only_the_selected_flash_model_is_loadable() -> None:
     assert local_catalog.load_blocked_reason(q4, engines.FLASH_NEXT) is None
     assert "serving Qwen4" in str(local_catalog.load_blocked_reason(fn, engines.FLASH_NEXT))
     assert "switch engines" in str(local_catalog.load_blocked_reason(q4, engines.STANDARD))
-
-
-def test_the_engine_read_lists_the_flash_models_and_refuses_an_uninstalled_one(
-    owner_box: tuple[Any, Any],
-) -> None:
-    client, _app = owner_box
-    body = client.get("/api/settings/llm/engine").json()
-    assert body["flash_model"] == FN
-    rows = {m["id"]: m for m in body["flash_models"]}
-    assert list(rows) == [FN, Q4, Q4E]
-    assert rows[FN]["installed"] is True and rows[Q4]["installed"] is False
-    assert rows[Q4]["pool_choices"] == [2097152]
-    assert rows[Q4]["n_slots"] == 14 and rows[FN]["n_slots"] == 11
-    assert rows[Q4]["pool_cells"] == 2097152
-    assert rows[Q4]["supports_vision"] is True
-    # The display quant, so the page can tell the two Qwen4 builds apart.
-    assert rows[Q4]["quant"] == "UD-Q4_K_XL" and rows[Q4E]["quant"] == "UD-Q4_K_XL + Q8 engram"
-    resp = client.post("/api/settings/llm/engine", json={"engine": "flash-next", "model": Q4})
-    assert resp.status_code == 409 and "not installed" in resp.json()["detail"]
 
 
 def test_the_engine_read_prices_every_gufo_pool_and_kv_type(owner_box: tuple[Any, Any]) -> None:
@@ -495,10 +424,8 @@ def test_the_engine_read_prices_every_gufo_pool_and_kv_type(owner_box: tuple[Any
         assert row["pool_choices"] == [262144, 393216, 524288]
         assert [c["kv_type"] for c in row["load_choices"]] == [None] * 3
     assert rows[local_catalog.GUFO_FLASH_NEXT_Q8E_ID]["quant"].endswith("Q8 engram")
-    # A fixed-type Pooled model prices each pool once, with no type.
-    fn = next(m for m in body["flash_models"] if m["id"] == FN)
-    assert fn["kv_types"] == [] and fn["kv_type"] is None
-    assert [c["kv_type"] for c in fn["load_choices"]] == [None] * len(fn["pool_choices"])
+    # The retired Pooled engine is reported empty.
+    assert body["flash_model"] is None and body["flash_models"] == []
 
 
 def test_an_uninstalled_selection_routes_where_the_config_points(tmp_path: Path) -> None:

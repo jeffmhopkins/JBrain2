@@ -35,7 +35,7 @@ from jbrain.llm.types import (
 )
 from tests.unit.streamed import whole_answer
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 
 def _inert_residency() -> LocalAdmitter:

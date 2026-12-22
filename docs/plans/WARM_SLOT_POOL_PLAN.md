@@ -30,7 +30,7 @@ over a shared set of 20 slots.
   (`local_catalog`), which the Coder sandboxes' 16 GB budget (`CODER_SESSIONS_PLAN.md` §3)
   shares. Admission is on the device figure, which does not move.
 - **More slots are not more speed.** Turns decoding together share the GPU, and speculation
-  (`FLASH_ENGINE_QWEN4_MTP_PLAN.md` Q4) accepts fewer drafts as sequences rise. The point of
+  (`../archive/FLASH_ENGINE_QWEN4_MTP_PLAN.md` Q4) accepts fewer drafts as sequences rise. The point of
   20 slots is that more conversations stay warm, not that more run at once.
 
 **On the box, 2026-12-07: 20 slots do not load on Qwen4** (superseded by the measurements below: Qwen4 serves 14). The first update to serve `-np 20`

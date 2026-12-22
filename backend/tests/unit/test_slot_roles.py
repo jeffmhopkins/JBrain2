@@ -21,6 +21,8 @@ from jbrain.llm.types import (
     replayed_steps,
 )
 
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+
 
 def test_flash_next_pool_shape() -> None:
     assert FLASH_NEXT_POOL.n_ctx == 524_288

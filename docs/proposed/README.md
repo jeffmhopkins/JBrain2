@@ -15,13 +15,6 @@ given a roadmap slot in `../ROADMAP.md`, and promoted out of this folder.
 
 ## Contents
 
-- `CROSS_CHAT_MESSAGES_PLAN.md` — **jerv asks another chat.** "Can you ask that chat to build me
-  a new card for the launch?": jerv drafts a message to a past chat, the owner OKs it (Allow once
-  or Allow for rest of chat, per pair of chats), the other chat does the work in its own context
-  (at its next tool step if it is mid-reply) and the reply comes back. One hop only; general-scope,
-  searchable chats with no public link on either side. Shown in the Sub agents tab's "Other chats"
-  group. Mocks: `../mocks/cross-chat/` (owner picked panel option A).
-
 - `GMAIL_MCP_MIGRATION_PLAN.md` — **contingency only:** what to do if Google ever forces AI
   agents onto its Workspace MCP servers instead of the Gmail REST API (Google's Oct 2026
   `is_agentic` OAuth-client change). Gmail stays on REST by owner decision. The plan swaps
@@ -123,5 +116,5 @@ is in progress (W1 landed).
 `../plans/` on 2026-10-10 when M0a (the debug-driven server rig, on by default) was built.
 `SDR_RADIO_PLAN.md` was scoped with the owner (seven decisions, a closed GUI gate for the omnibox
 tuner), promoted to `../plans/`, and is in progress (S0a — the debug USB probe — landed).)_
-`FLASH_ENGINE_QWEN4_MTP_PLAN.md` was scheduled by the owner on 2026-12-05 and promoted to
-`../plans/` (In progress — Q1 built).
+`../archive/FLASH_ENGINE_QWEN4_MTP_PLAN.md` was scheduled by the owner on 2026-12-05 and promoted to
+`../plans/`; superseded by `../plans/GUFO_ONLY_ENGINE_PLAN.md` on 2026-12-22 and archived.

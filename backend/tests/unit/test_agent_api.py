@@ -55,7 +55,7 @@ from jbrain.main import create_app
 from jbrain.settings_store import CoderSettings
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
 
-pytestmark = pytest.mark.usefixtures("legacy_models")
+pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 NOW = datetime(2026, 6, 12, tzinfo=UTC)
 

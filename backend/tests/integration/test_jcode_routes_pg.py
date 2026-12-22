@@ -19,9 +19,10 @@ from jbrain.api.deps import current_principal
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.auth.service import PrincipalInfo
-from jbrain.config import Settings
+from jbrain.config import JCODE_DEFAULT_MODEL, Settings
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.jcode import FakeJcodeClient
+from jbrain.llm import local_catalog
 from jbrain.settings_store import SqlSettingsStore
 from tests.conftest import docker_available
 from tests.integration.test_rls import database_url  # noqa: F401
@@ -62,6 +63,10 @@ async def _owner_id(maker: async_sessionmaker) -> str:
             await session.execute(text("SELECT id FROM app.principals WHERE kind = 'owner'"))
         ).scalar()
     return str(pid)
+
+
+# A second live code-mode model, for the tests that pick one other than the default.
+_OTHER = local_catalog.GUFO_QWEN4_Q8_ID
 
 
 def _app(maker: async_sessionmaker, owner_id: str) -> FastAPI:
@@ -194,7 +199,7 @@ async def test_create_does_not_warm_and_warm_endpoint_swaps(
     owner_id = await _owner_id(maker)
     app = _app(maker, owner_id)
     app.state.settings = Settings(secure_cookies=False, local_llm_enabled=True)
-    gw = _FakeGateway(resident={"qwen3.5-0.8b"})
+    gw = _FakeGateway(resident={_OTHER})
     app.state.local_gateway = gw
     transport = ASGITransport(app=app)
 
@@ -206,20 +211,20 @@ async def test_create_does_not_warm_and_warm_endpoint_swaps(
         assert gw.unloaded == [] and gw.loaded == []  # no surprise swap on create
 
         status = (await client.get("/api/jcode/model")).json()
-        assert status["model"] == "qwen3.5-4b"
+        assert status["model"] == JCODE_DEFAULT_MODEL
         assert status["loaded"] is False
-        assert status["resident"] == ["qwen3.5-0.8b"]  # names what a swap would evict
+        assert status["resident"] == [_OTHER]  # names what a swap would evict
 
         assert (await client.post("/api/jcode/model/warm")).status_code == 200
         # Both halves matter. `warming is False` alone would pass at t=0, before the task
         # has even started; `gw.loaded` alone would pass while the done-callback is still
         # pending. Together they mean the task ran AND settled.
         await _until(
-            lambda: _both(gw.loaded == ["qwen3.5-4b"], _model_is(client, "warming", False)),
+            lambda: _both(gw.loaded == [JCODE_DEFAULT_MODEL], _model_is(client, "warming", False)),
             what="the background warm task to run and settle",
         )
-        assert gw.unloaded == ["qwen3.5-0.8b"]  # the other model was evicted
-        assert gw.loaded == ["qwen3.5-4b"]  # the coder was warmed
+        assert gw.unloaded == [_OTHER]  # the other model was evicted
+        assert gw.loaded == [JCODE_DEFAULT_MODEL]  # the coder was warmed
 
         done = (await client.get("/api/jcode/model")).json()
         assert done["loaded"] is True
@@ -335,7 +340,7 @@ async def test_warm_is_a_noop_when_the_coder_is_already_resident(
     owner_id = await _owner_id(maker)
     app = _app(maker, owner_id)
     app.state.settings = Settings(secure_cookies=False, local_llm_enabled=True)
-    gw = _FakeGateway(resident={"qwen3.5-4b"})
+    gw = _FakeGateway(resident={JCODE_DEFAULT_MODEL})
     app.state.local_gateway = gw
     transport = ASGITransport(app=app)
 
@@ -350,8 +355,8 @@ async def test_warm_is_a_noop_when_the_coder_is_already_resident(
 
         status = (await client.get("/api/jcode/model")).json()
         assert status["loaded"] is True
-        # The served context window is reported so the screen can show it ("32k").
-        assert status["context_window"] == 32768
+        # The served context window is reported so the screen can show it.
+        assert status["context_window"] == local_catalog.get(JCODE_DEFAULT_MODEL).context_window  # type: ignore[union-attr]
 
 
 async def test_create_forwards_the_selected_model(maker: async_sessionmaker) -> None:
@@ -364,16 +369,16 @@ async def test_create_forwards_the_selected_model(maker: async_sessionmaker) -> 
 
     async with AsyncClient(transport=transport, base_url="http://t") as client:
         await client.post("/api/jcode/sessions", json={"repo": "r"})
-        assert fake.created_models == ["qwen3.5-4b"]  # the config default
+        assert fake.created_models == [JCODE_DEFAULT_MODEL]  # the config default
 
         ctx = SessionContext(principal_id=owner_id, principal_kind="owner")
-        await SqlSettingsStore(maker).set_jcode_model(ctx, "qwen3.5-0.8b")
+        await SqlSettingsStore(maker).set_jcode_model(ctx, _OTHER)
         await client.post("/api/jcode/sessions", json={"repo": "r2"})
-        assert fake.created_models[-1] == "qwen3.5-0.8b"
+        assert fake.created_models[-1] == _OTHER
 
 
 async def test_create_forwards_the_planner_selection(maker: async_sessionmaker) -> None:
-    # The planner half: no stored selection → the config split default (qwen3.5-4b) is
+    # The planner half: no stored selection → the config split default (Gufo's Qwen4) is
     # forwarded as the planner. Picking "same" collapses to single-model (empty planner);
     # picking a specific installed model forwards its served name.
     owner_id = await _owner_id(maker)
@@ -385,7 +390,7 @@ async def test_create_forwards_the_planner_selection(maker: async_sessionmaker) 
 
     async with AsyncClient(transport=transport, base_url="http://t") as client:
         await client.post("/api/jcode/sessions", json={"repo": "r"})
-        assert fake.created_planners == ["qwen3.5-4b"]  # the config split default
+        assert fake.created_planners == [JCODE_DEFAULT_MODEL]  # the config split default
 
         # "same" → single-model: no separate planner pin reaches the sandbox.
         await store.set_jcode_planner_model(ctx, "same")
@@ -393,6 +398,6 @@ async def test_create_forwards_the_planner_selection(maker: async_sessionmaker) 
         assert fake.created_planners[-1] == ""
 
         # A specific planner id forwards its served name.
-        await store.set_jcode_planner_model(ctx, "qwen3.5-0.8b")
+        await store.set_jcode_planner_model(ctx, _OTHER)
         await client.post("/api/jcode/sessions", json={"repo": "r3"})
-        assert fake.created_planners[-1] == "qwen3.5-0.8b"
+        assert fake.created_planners[-1] == _OTHER

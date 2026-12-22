@@ -505,7 +505,7 @@ class LocalModelInfo(BaseModel):
     # Which on-box engine serves this model (jbrain.llm.engine). A model of the engine that is
     # not running cannot be loaded or picked; the drawer still lists it so its weights can be
     # installed and removed from the PWA (FLASH_NEXT_ENGINE_PLAN §5).
-    engine: str = engines.STANDARD
+    engine: str = engines.DEFAULT_ENGINE
     # Whether the Load button can work RIGHT NOW, and if not, the sentence saying why — the
     # same text the load route's 409 carries ("Runs on the Flash-Next engine — switch engines
     # to load it"), so the button is disabled with a reason instead of failing silently.
@@ -670,7 +670,7 @@ class LlmSettingsOut(BaseModel):
     # that in or out before spending a day on the gateway.
     local_llm_timeout_s: float | None = None
     # Per-engine reasoning levels, keyed by engine id — only engines whose sole model takes a
-    # level (today just "flash-next"). Set with PUT/DELETE /settings/llm/engine-effort/….
+    # level (today just "gufo"). Set with PUT/DELETE /settings/llm/engine-effort/….
     engine_efforts: dict[str, EngineEffortOut] = {}
 
 
@@ -710,7 +710,7 @@ def _effective(
     settings: Settings,
     task: str,
     overrides: dict[str, dict[str, str]],
-    engine: engines.Engine = engines.STANDARD,
+    engine: engines.Engine = engines.DEFAULT_ENGINE,
 ) -> TaskInfo:
     """The EFFECTIVE provider/effort for a task after merging stored overrides
     over the task default — the same precedence the router applies — plus the model it
@@ -826,6 +826,7 @@ async def _snapshot(
                 switching=switching,
             )
             for m in local_catalog.CATALOG
+            if local_catalog.listed(m)
         ],
         host_memory=_host_memory(settings),
         gateway_config_error=gateway_config_error(),
@@ -1038,7 +1039,7 @@ def _local_model_info(
     requested: bool,
     removing: bool,
     *,
-    engine: engines.Engine = engines.STANDARD,
+    engine: engines.Engine = engines.DEFAULT_ENGINE,
     switching: bool = False,
 ) -> LocalModelInfo:
     enabled = settings.local_llm_enabled and m.id in settings.local_models
@@ -1137,6 +1138,12 @@ def _require_installable(settings: Settings, model_id: str) -> local_catalog.Loc
         raise HTTPException(status_code=404, detail=f"unknown model: {model_id}")
     if model_id in settings.local_models:
         raise HTTPException(status_code=409, detail=f"already provisioned: {model_id}")
+    if not local_catalog.listed(model):
+        users = ", ".join(m.id for m in local_catalog.CATALOG if m.weights_from == model_id)
+        raise HTTPException(
+            status_code=409,
+            detail=f"{model_id} is a weights base, installed with {users or 'nothing'}",
+        )
     return model
 
 
@@ -1450,7 +1457,7 @@ async def reconcile_gateway_config(
     gateway: LocalGateway,
     extra_args: Mapping[str, Sequence[str]] | None = None,
     image_min_tokens: Mapping[str, int] | None = None,
-    engine: engines.Engine = engines.STANDARD,
+    engine: engines.Engine = engines.DEFAULT_ENGINE,
     flash_model: str | None = None,
     gufo_model: str | None = None,
 ) -> bool:
@@ -2370,7 +2377,7 @@ async def queue_uninstall_value(
     gateway: LocalGatewayClient,
 ) -> LlmSettingsOut:
     """The body of `queue_local_uninstall`, shared by the owner screen and the debug console."""
-    _require_uninstallable(settings, model_id)
+    model = _require_uninstallable(settings, model_id)
     removing = await store.llm_local_remove_requested(ctx)
     # The sync keeps a base while an entry that serves its files stays (`with_bases`), so an
     # uninstall here would be accepted and then silently undone. Refuse it up front instead,
@@ -2388,14 +2395,41 @@ async def queue_uninstall_value(
             status_code=409,
             detail=f"{', '.join(users)} serves files from {model_id}; uninstall it first",
         )
-    if model_id not in removing:
-        removing.append(model_id)
+    queued = [model_id, *_freed_hidden_base(settings, model, requested, removing)]
+    if any(q not in removing for q in queued):
+        removing.extend(q for q in queued if q not in removing)
         await store.set_llm_local_remove_requested(ctx, removing)
     # Disjoint-set guard: an id can't be queued for both install and uninstall, or
     # the sync's set algebra is ambiguous. Strip it from the install queue here.
-    if model_id in requested:
-        await store.set_llm_local_provision_requested(ctx, [r for r in requested if r != model_id])
+    if any(q in requested for q in queued):
+        await store.set_llm_local_provision_requested(
+            ctx, [r for r in requested if r not in queued]
+        )
     return await _snapshot(settings, store, ctx, gateway)
+
+
+def _freed_hidden_base(
+    settings: Settings,
+    model: local_catalog.LocalModel,
+    requested: Sequence[str],
+    removing: Sequence[str],
+) -> list[str]:
+    """`model`'s weights base when the owner never sees it (`local_catalog.listed`) and no other
+    entry that stays reads it — removed with `model`, since the list offers no way to remove it
+    on its own and its weights would otherwise stay on the box for good."""
+    base = local_catalog.get(model.weights_from) if model.weights_from else None
+    if base is None or local_catalog.listed(base):
+        return []
+    if base.id not in settings.local_models and _disk_gb(settings, base.id) is None:
+        return []
+    still_read = any(
+        m.weights_from == base.id
+        and m.id != model.id
+        and (m.id in settings.local_models or m.id in requested)
+        and m.id not in removing
+        for m in local_catalog.CATALOG
+    )
+    return [] if still_read else [base.id]
 
 
 @router.delete("/settings/llm/local-models/{model_id}/uninstall")
@@ -2510,8 +2544,8 @@ def validate_engine_efforts(
     """The rows `body` would write on `engine`, or a 422 for the first bad entry: an engine
     without levels, an unknown tier or task (or the hidden title task, which follows the chat
     model), or a level the engine's model does not honor. Writes nothing."""
-    if engine not in engines.ENGINES:
-        raise HTTPException(status_code=422, detail=f"unknown engine: {engine}")
+    if engine not in engines.SELECTABLE:
+        raise HTTPException(status_code=422, detail=f"unknown or retired engine: {engine}")
     target = cast(engines.Engine, engine)
     levels = engine_effort.levels_for(target)
     if not levels:
@@ -2564,8 +2598,8 @@ class EngineReplayIn(BaseModel):
 def validate_engine_replay(engine: str) -> engines.Engine:
     """`engine`, or a 422 for one the reasoning card does not show (unknown, or no sole model
     that reasons). Writes nothing."""
-    if engine not in engines.ENGINES:
-        raise HTTPException(status_code=422, detail=f"unknown engine: {engine}")
+    if engine not in engines.SELECTABLE:
+        raise HTTPException(status_code=422, detail=f"unknown or retired engine: {engine}")
     target = cast(engines.Engine, engine)
     if not engine_effort.levels_for(target):
         raise HTTPException(
