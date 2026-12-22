@@ -510,7 +510,7 @@ describe("Omnibox", () => {
     expect(screen.queryByText(/Reading/)).not.toBeInTheDocument();
     expect(document.querySelector<HTMLElement>(".ctx-fill-read")?.style.width).toBe("35%");
 
-    // The Pooled engine has no counts: the box's own fraction, alone.
+    // A read the engine sends no counts for: the box's own fraction, alone.
     rerender(box({ ...read, prompt_tokens: null, cached_tokens: null, read_tokens: null }));
     expect(screen.getByText("90%")).toBeInTheDocument();
 
