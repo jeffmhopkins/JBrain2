@@ -365,7 +365,7 @@ async def test_retention_sweeps_by_each_cameras_settings(
         CameraActivityRepo(maker),
     )
     short, unknown = _cam(), _cam()
-    await settings.put(owner, short, DetectionSettings(retention_days=1, history_days=2))
+    await settings.put(owner, short, DetectionSettings(retention_days=2, history_days=2))
 
     old_event = await events.record(owner, _event(short, "logged"))
     fresh_event = await events.record(owner, _event(short, "logged"))
