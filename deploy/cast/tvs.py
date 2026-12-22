@@ -10,7 +10,9 @@ somebody next asks.
 A cast — the test card, or a notice's frame — plays one still image on the Default
 Media Receiver (no registered app, no HTTPS origin) and quits it after a while, but only
 if that same cast is still what the TV is showing, so a child who picked up the remote
-mid-notice is never interrupted by the quit.
+mid-notice is never interrupted by the quit. A YouTube video is the one cast that is not
+ours to serve: the TV's own YouTube app plays it (live streams included), started through
+YouTube's lounge API, and the same "only if it is still ours" rule holds for its quit.
 """
 
 from __future__ import annotations
@@ -25,9 +27,10 @@ from typing import Any
 
 import pychromecast
 import zeroconf
-from pychromecast.config import APP_MEDIA_RECEIVER
+from pychromecast.config import APP_MEDIA_RECEIVER, APP_YOUTUBE
 from pychromecast.controllers.media import MediaStatus, MediaStatusListener
 from pychromecast.controllers.receiver import CastStatus, CastStatusListener
+from pychromecast.controllers.youtube import YouTubeController
 from pychromecast.dial import get_cast_type
 from pychromecast.discovery import CastBrowser, SimpleCastListener
 from pychromecast.socket_client import (
@@ -48,9 +51,10 @@ class Tv:
     connected: bool = False
     found_at: float = field(default_factory=time.time)
     last_test_at: float | None = None
-    #: The cast this box last put up and the frame URL it played, until it is quit or
-    #: taken down: the only one a quit may end.
-    casting: tuple[str, str] | None = None
+    #: The cast this box last put up, the content it played (a frame or clip URL, or a
+    #: YouTube video id) and the app that plays it, until it is quit or taken down: the
+    #: only one a quit may end.
+    casting: tuple[str, str, str] | None = None
 
 
 def local_address_for(host: str) -> str:
@@ -215,7 +219,12 @@ class Fleet:
         says no."""
         tv = self._get(key)
         tv.last_test_at = time.time()
-        out = self._play(tv, url, gate.clamp_seconds(seconds), TEST_TITLE, "test")
+
+        def start() -> None:
+            tv.cc.media_controller.play_media(url, "image/png", title=TEST_TITLE)
+
+        seconds = gate.clamp_seconds(seconds)
+        out = self._play(tv, seconds, "test", start, url, APP_MEDIA_RECEIVER)
         out.pop("cast_id")
         return {"id": key, **out}
 
@@ -235,7 +244,31 @@ class Fleet:
         it for `stop`."""
         clamp = gate.clamp_media_seconds if long else gate.clamp_notice_seconds
         seconds = clamp(seconds)
-        out = self._play(self._get(key), url, seconds, title, "notice", mime, replace)
+        tv = self._get(key)
+
+        def start() -> None:
+            tv.cc.media_controller.play_media(url, mime, title=title)
+
+        out = self._play(tv, seconds, "notice", start, url, APP_MEDIA_RECEIVER, replace)
+        return {"id": key, **out}
+
+    def youtube(
+        self, key: str, video_id: str, seconds: int, replace: bool = False
+    ) -> dict[str, Any]:
+        """A YouTube video (live or not) in the TV's own YouTube app, under the same
+        gate. Blocking for a few seconds: the app is launched and handed the video
+        through YouTube's lounge API, which needs the box online."""
+        tv = self._get(key)
+
+        def start() -> None:
+            # A fresh controller per cast: the lounge session it binds is tied to the
+            # app instance that answered, and the app may have been closed since.
+            yt = YouTubeController()
+            tv.cc.register_handler(yt)
+            yt.play_video(video_id)
+
+        seconds = gate.clamp_youtube_seconds(seconds)
+        out = self._play(tv, seconds, "youtube", start, video_id, APP_YOUTUBE, replace)
         return {"id": key, **out}
 
     def stop(self, key: str, cast_id: str) -> bool:
@@ -245,11 +278,11 @@ class Fleet:
     def _play(
         self,
         tv: Tv,
-        url: str,
         seconds: int,
-        title: str,
         kind: str,
-        mime: str = "image/png",
+        start: Callable[[], None],
+        content: str,
+        app_id: str,
         replace: bool = False,
     ) -> dict[str, Any]:
         before = reading(tv)
@@ -269,11 +302,19 @@ class Fleet:
             f"{kind}_cast",
             state_before=state,
             seconds=seconds,
-            url=url,
+            url=content,
             cast_id=cast_id,
         )
-        tv.casting = (cast_id, url)
-        tv.cc.media_controller.play_media(url, mime, title=title)
+        tv.casting = (cast_id, content, app_id)
+        try:
+            start()
+        except Exception as exc:
+            # Nothing new went up (a YouTube launch that timed out, the box offline for
+            # the lounge API): what was ours before still is, and only that.
+            if tv.casting is not None and tv.casting[0] == cast_id:
+                tv.casting = casting
+            tv.history.note(f"{kind}_failed", error=f"{type(exc).__name__}: {exc}")
+            raise
         threading.Thread(
             target=self._end,
             args=(tv, seconds, cast_id, kind, state),
@@ -302,19 +343,17 @@ class Fleet:
 
     def _ours_on_screen(self, tv: Tv) -> bool:
         # The app id alone is not enough: a photo cast from a phone uses the same
-        # Default Media Receiver. Only our own URL, still playing, is ours.
-        if tv.casting is None or reading(tv).app_id != APP_MEDIA_RECEIVER:
+        # Default Media Receiver, and anybody's phone can cast to YouTube. Only our own
+        # content, still playing in the app we started, is ours.
+        casting = tv.casting
+        if casting is None or reading(tv).app_id != casting[2]:
             return False
-        return tv.cc.media_controller.status.content_id == tv.casting[1]
+        return tv.cc.media_controller.status.content_id == casting[1]
 
     def _quit_if_ours(self, tv: Tv, cast_id: str, kind: str, **extra: Any) -> bool:
-        # The app id alone is not enough: a photo cast from a phone uses the same
-        # Default Media Receiver. Only our own frame URL, still playing, is ours.
         if tv.casting is None or tv.casting[0] != cast_id:
             return False
-        if reading(tv).app_id != APP_MEDIA_RECEIVER:
-            return False
-        if tv.cc.media_controller.status.content_id != tv.casting[1]:
+        if not self._ours_on_screen(tv):
             return False
         tv.casting = None
         tv.cc.quit_app()

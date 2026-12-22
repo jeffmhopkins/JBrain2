@@ -35,6 +35,10 @@ MIN_TEST_S, MAX_TEST_S = 5, 120
 MAX_NOTICE_S = 300
 #: A clip plays as long as it runs, up to half an hour (K3).
 MAX_MEDIA_S = 1800
+#: A YouTube video plays in the TV's own YouTube app, live streams included, so it has no
+#: length the box knows. This is only the ceiling on how long the box will later quit it
+#: (if it is still our video on the screen): a launch's coverage runs for hours.
+MAX_YOUTUBE_S = 12 * 3600
 
 #: pychromecast's cast_type for a device with a screen. "audio" is a speaker, and
 #: "group" a speaker group, which can look idle while a member is busy: neither is ever
@@ -56,6 +60,10 @@ def clamp_notice_seconds(seconds: int) -> int:
 
 def clamp_media_seconds(seconds: int) -> int:
     return max(MIN_TEST_S, min(MAX_MEDIA_S, seconds))
+
+
+def clamp_youtube_seconds(seconds: int) -> int:
+    return max(MIN_TEST_S, min(MAX_YOUTUBE_S, seconds))
 
 
 @dataclass(frozen=True)

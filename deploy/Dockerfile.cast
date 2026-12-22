@@ -6,9 +6,10 @@
 # supervisor's dev extra tests against.
 #
 # HOST NETWORK (compose): mDNS discovery and a card the TVs fetch from the box's LAN
-# address both need it. NOT egress-free, then — but it fetches nothing itself, holds no
-# owner data, and runs unprivileged as uid 1000, the api's uid, so it can read the
-# 0600 `cast.token` the api mints into the shared secrets volume.
+# address both need it. NOT egress-free, then — its one outbound call is YouTube's lounge
+# API, to hand a TV's YouTube app the video id it plays (tvs.py). It holds no owner
+# data, and runs unprivileged as uid 1000, the api's uid, so it can read the 0600
+# `cast.token` the api mints into the shared secrets volume.
 FROM python:3.12-slim
 
 RUN pip install --no-cache-dir "PyChromecast==14.0.10" \

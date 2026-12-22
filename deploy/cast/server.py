@@ -26,6 +26,9 @@ long as its cast. A clip is the same, at `/media/<nonce>.mp4`, with byte ranges.
                                       a clip with sound or motion, the MP4 itself as
                                       the body (media.py), on disk until its cast is
                                       over; 202 carries the `cast_id`
+    POST /tvs/<id>/youtube {"video_id", "seconds"[, "replace": true]}
+                                      a YouTube video, live or not, in the TV's own
+                                      YouTube app (tvs.py); 202 carries the `cast_id`
     POST /tvs/<id>/stop {"cast_id"}   take that cast down now, if still ours
     GET  /mdns/jstream                every JStream announcing itself on the LAN
                                       (mdns.py): name, address, port
@@ -60,7 +63,9 @@ CAST_MAX_BODY = 8 * 1024 * 1024
 #: A card outlives its test by this much, for a TV that fetches late or twice.
 FRAME_GRACE_S = 60
 
-_TV = re.compile(r"^/tvs/([0-9a-f-]{36})(/history|/test|/cast|/stop)?$")
+_TV = re.compile(r"^/tvs/([0-9a-f-]{36})(/history|/test|/cast|/youtube|/stop)?$")
+#: YouTube's own id alphabet and length: the id is all the lounge API is ever sent.
+_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 _PLAY = re.compile(r"^/tvs/([0-9a-f-]{36})/play$")
 _MEDIA = re.compile(r"^/media/([0-9a-f]{32})\.mp4$")
 _FRAME = re.compile(r"^/frame/([0-9a-f]{32})\.(?:png|jpg)$")
@@ -81,6 +86,9 @@ class FleetLike(Protocol):
         mime: str = "image/png",
         long: bool = False,
         replace: bool = False,
+    ) -> dict[str, Any]: ...
+    def youtube(
+        self, key: str, video_id: str, seconds: int, replace: bool = False
     ) -> dict[str, Any]: ...
     def stop(self, key: str, cast_id: str) -> bool: ...
 
@@ -216,6 +224,27 @@ def route(
                 )
             except gate.Refused as exc:
                 return _refused(exc)
+        if method == "POST" and leaf == "/youtube":
+            try:
+                req = json.loads(body or b"{}")
+                video_id = str(req["video_id"])
+                seconds = int(req.get("seconds", gate.MAX_YOUTUBE_S))
+                replace = req.get("replace") is True
+            except (ValueError, TypeError, KeyError, AttributeError):
+                return _json(400, {"error": 'body must be {"video_id", "seconds"}'})
+            if not _VIDEO_ID.fullmatch(video_id):
+                return _json(400, {"error": "video_id is not a YouTube video id"})
+            try:
+                return _json(202, fleet.youtube(key, video_id, seconds, replace=replace))
+            except gate.Refused as exc:
+                return _refused(exc)
+            except KeyError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - the launch's failure is the reply
+                return _json(
+                    502,
+                    {"error": f"the TV's YouTube app didn't take it ({exc})"[:300]},
+                )
         if method == "POST" and leaf == "/stop":
             try:
                 cast_id = str(json.loads(body or b"{}")["cast_id"])

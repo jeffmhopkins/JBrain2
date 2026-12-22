@@ -46,6 +46,13 @@ CLIP_SECONDS_MAX = 1800
 CLIP_TAIL_S = 10
 #: A clip of hundreds of megabytes crosses to the sidecar in one request.
 CLIP_UPLOAD_TIMEOUT_S = 180.0
+#: A YouTube video plays in the TV's own app, so the box can't know how long it runs; this is
+#: only when the box quits it if our video is still on (deploy/cast/gate.py MAX_YOUTUBE_S,
+#: migration 0340). A launch's coverage runs for hours.
+YOUTUBE_SECONDS_MAX = 12 * 3600
+#: The sidecar launches the TV's YouTube app and hands it the video over YouTube's lounge API
+#: before it answers, and an off TV first has to wake.
+YOUTUBE_TIMEOUT_S = 60.0
 #: How the top line of the frame names a sender (the mock: "Dad · via jbrain").
 SENDER_LABELS = {"owner": "Dad", "jerv": "Jerv", "ops": "Ops", "debug": "jbrain test"}
 
@@ -178,6 +185,41 @@ class CastService:
             lambda tv, name: self._play_one(tv, name, clip, seconds, title, replace),
         )
 
+    async def youtube(
+        self,
+        *,
+        sender: str,
+        title: str,
+        poster: bytes,
+        video_id: str,
+        seconds: int,
+        tv_ids: list[str],
+        replace: bool = False,
+    ) -> CastView:
+        """A YouTube video, live or not, in each TV's own YouTube app: `poster` is the still the
+        record and the Sent list show for it, and `seconds` when the box quits it if it is
+        still our video on the screen."""
+        title = title.strip()
+        if not title or len(title.encode()) > TITLE_MAX:
+            raise CastRefused("bad_field", field="title", want="1-120 bytes")
+        if not tv_ids:
+            raise CastRefused("no_tvs")
+        seconds = max(SECONDS_MIN, min(YOUTUBE_SECONDS_MAX, seconds))
+        await self.sweep()
+        try:
+            png = await asyncio.to_thread(F.take, poster)
+        except F.FrameError:
+            raise CastRefused("bad_picture", status=415) from None
+        return await self._deliver(
+            sender,
+            title,
+            "",
+            png,
+            seconds,
+            tv_ids,
+            lambda tv, name: self._youtube_one(tv, name, video_id, seconds, replace),
+        )
+
     async def _deliver(
         self,
         sender: str,
@@ -292,6 +334,22 @@ class CastService:
                 },
                 content=clip,
                 timeout_s=CLIP_UPLOAD_TIMEOUT_S,
+            ),
+        )
+
+    async def _youtube_one(
+        self, tv_id: str, name: str | None, video_id: str, seconds: int, replace: bool
+    ) -> TvOutcome:
+        if name is None:
+            return TvOutcome(tv_id, "TV", "skipped", "not on the network")
+        return await self._outcome(
+            tv_id,
+            name,
+            self._sidecar.call(
+                "POST",
+                f"/tvs/{tv_id}/youtube",
+                json={"video_id": video_id, "seconds": seconds, "replace": replace},
+                timeout_s=YOUTUBE_TIMEOUT_S,
             ),
         )
 

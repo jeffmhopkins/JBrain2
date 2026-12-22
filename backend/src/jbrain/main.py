@@ -1916,6 +1916,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # read-aloud voice (JPANEL_CAST_PLAN.md K3).
             fetch=cast_artifacts(app.state),
             speak=app.state.panel_notices.voice_wav,
+            # A YouTube link's card: its title and thumbnail, from the chat cards' fetcher.
+            youtube=app.state.youtube_card_fetcher,
         )
         app.state.agent_registry = build_registry(
             app.state.search_service,
