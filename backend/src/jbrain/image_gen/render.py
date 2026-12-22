@@ -46,7 +46,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain import box_events
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.host_metrics import read_memory_gb
-from jbrain.image_gen import catalog, weights
+from jbrain.image_gen import catalog, stage, weights
 from jbrain.image_gen.catalog import ImageModel
 from jbrain.image_gen.comfyui import (
     EditSpec,
@@ -355,8 +355,15 @@ def _music_spec(
     )
 
 
+def _name(model: ImageModel) -> str:
+    return model.label.split(" · ")[0]
+
+
 def _queued(ahead: int, holder: str) -> None:
     log.info("image_gen.render_queued", ahead=ahead, holder=holder)
+    # A holder with no label is a free (Settings, the idle unload, a lend back).
+    behind = holder or "a memory free"
+    stage.report(f"Queued behind {behind}, {ahead} ahead", before_start=True)
 
 
 def _free_gb(read_memory: MemoryReader) -> float | None:
@@ -1107,6 +1114,7 @@ class ImageRenderService:
                 # this render needs none of its weights, so freeing it costs this render
                 # nothing and only means a reload later. It is ComfyUI's own model; the
                 # language model is never touched here.
+                stage.report(f"Freeing {_name(self._warm)} to make room", before_start=True)
                 await _to_completion(self._release(None, restart=True))
                 await self._await_freed(model, extra_gb)
                 released = True
@@ -1114,6 +1122,7 @@ class ImageRenderService:
                 # A YuE2 left up by a failed unload (or from before a restart) is no warm model
                 # here, and an image admitted beside it would share the box with it.
                 await _to_completion(self._release_gufo())
+            cold = not self._warm_for(model)
             try:
                 stats = await self._admit(model, extra_gb, released=released)
             except BaseException:
@@ -1123,7 +1132,11 @@ class ImageRenderService:
                 raise
             started = time.monotonic()
             breached = asyncio.Event()
-            watcher = asyncio.create_task(self._watch(model, stats, breached))
+            stage.report(
+                f"Loading {_name(model)}" if cold else f"Starting {_name(model)}",
+                before_start=True,
+            )
+            watcher = asyncio.create_task(self._watch(model, stats, breached, cold=cold))
             succeeded = False
             if model.backend == GUFO_BACKEND and self._gufo_music is not None:
                 self._gufo_maybe_loaded = True
@@ -1177,7 +1190,7 @@ class ImageRenderService:
         self, wait_s: float | None, model: ImageModel | None = None
     ) -> AsyncIterator[None]:
         key = model.base_files() if model is not None else None
-        label = model.label.split(" · ")[0] if model is not None else ""
+        label = _name(model) if model is not None else ""
         try:
             await self._lock.acquire(key, label=label, wait_s=wait_s, on_queue=_queued)
         except GateBusyError:
@@ -1426,6 +1439,7 @@ class ImageRenderService:
             # It was 8 GB beside Gufo when a picture was refused (2026-12-19). Free it and read
             # again before refusing; it is never the language model.
             before = free
+            stage.report("Freeing memory ComfyUI still holds", before_start=True)
             await _to_completion(self._release(None, restart=True))
             await self._await_freed(model, extra_gb)
             free = _free_gb(self._read_memory)
@@ -1501,9 +1515,17 @@ class ImageRenderService:
         base = max(model.coload_gb - model.vram_gb, _WARM_MIN_GB) if warm else model.coload_gb
         return base + extra_gb
 
-    async def _watch(self, model: ImageModel, stats: RenderStats, breached: asyncio.Event) -> None:
+    async def _watch(
+        self,
+        model: ImageModel,
+        stats: RenderStats,
+        breached: asyncio.Event,
+        *,
+        cold: bool = False,
+    ) -> None:
         """Sample free memory, shed the weights' page-cache copy, and stop the render at the
-        floor, through its own backend. Runs until cancelled; an interrupt is sent once."""
+        floor, through its own backend. Runs until cancelled; an interrupt is sent once. On a
+        cold load, what free memory has fallen by is how much of the weights are in so far."""
         while True:
             await self._sleep(self._watch_interval)
             await self._drop_cache(stats)
@@ -1512,6 +1534,9 @@ class ImageRenderService:
                 continue
             stats.samples.append(free)
             stats.min_free_gb = min(stats.min_free_gb, free)
+            if cold:
+                loaded = min(max(stats.free_before_gb - free, 0.0), model.vram_gb)
+                stage.report_load(round(loaded, 1), model.vram_gb)
             if free < self._floor_gb and not breached.is_set():
                 breached.set()
                 log.warning("image_gen.render_floor_breached", free_gb=free, floor=self._floor_gb)
@@ -1592,6 +1617,7 @@ class ImageRenderService:
                 return
             held = reading
         log.warning("image_gen.comfyui_restarting", held_gb=round(held, 1))
+        stage.report("Restarting ComfyUI to free memory", before_start=True)
         try:
             ready = await self._comfyui_process.restart()
         except Exception:  # noqa: BLE001 — the free already ran; admission reads what is left

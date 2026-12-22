@@ -17,6 +17,7 @@ import pytest
 from jbrain.agent.imagemaketools import MAX_REFERENCES, build_image_make_handlers
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.db.session import SessionContext
+from jbrain.image_gen import stage
 from jbrain.image_gen.comfyui import ImageGenError, ImageGenInterrupted
 from jbrain.image_gen.render import ModelNotInstalledError, NoRoomError, RenderValidationError
 
@@ -501,3 +502,47 @@ async def test_a_builders_edit_source_resolves_within_its_crew(monkeypatch) -> N
     await edit({"prompt": "a hat", "resolution": "small", "source_image_id": SRC}, _ctx(depth=1))
     assert seen[0] is None
     assert seen[1] is not None and seen[1].chat is None  # no crew link: reaches nothing
+
+
+class _StagedRender(_Render):
+    """A render core that says what it does before the first step, and once after it."""
+
+    async def _run(self, kind: str, kw: dict) -> _Row:
+        stage.report("Queued behind ACE-Step 1.5, 1 ahead", before_start=True)
+        stage.report_load(6.2, 16.0)
+        row = await super()._run(kind, kw)
+        stage.report("Loading late", before_start=True)
+        stage.report_load(9.0, 16.0)
+        return row
+
+
+@pytest.mark.asyncio
+async def test_what_the_render_core_does_before_the_first_step_reaches_the_live_card(
+    monkeypatch,
+) -> None:
+    seen: list[tuple] = []
+    generate, edit, _ = _build(monkeypatch, _StagedRender(), images={"img-1": b"png"})
+    await generate(
+        {"prompt": "x", "resolution": "tiny"}, _ctx(emit_progress=lambda *a: seen.append(a))
+    )
+    assert [s[3] for s in seen] == [
+        "Queued behind ACE-Step 1.5, 1 ahead",
+        "Loading the model: 6.2 of 16 GB",
+        None,
+    ]
+    seen.clear()
+    monkeypatch.setattr("jbrain.agent.imagemaketools._not_editable", lambda _b: None)
+    await edit(
+        {"prompt": "x", "resolution": "tiny", "source_image_id": "img-1"},
+        _ctx(emit_progress=lambda *a: seen.append(a)),
+    )
+    assert [s[3] for s in seen][:2] == [
+        "Queued behind ACE-Step 1.5, 1 ahead",
+        "Loading the model: 6.2 of 16 GB",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_render_without_a_stream_reports_to_no_card(monkeypatch) -> None:
+    generate, _, _ = _build(monkeypatch, _StagedRender())
+    await generate({"prompt": "x", "resolution": "tiny"}, _ctx())
