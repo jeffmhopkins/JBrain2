@@ -9,8 +9,8 @@ outside any creature's limits and answers its timings, to measure the painter on
 Each internal route is the sidecar's (`require_growbot`) and names the phone and persona from the
 phone's session; each one but the painter's on/off answers only the phone holding that persona,
 as the soul routes do.
-A paint's refusals are codes the page's breaker reads: 503 `busy`, `no_room` or `off` is an
-honest "not now" it does not count; 504 `slow` and 500 `broken` are failures it does.
+A paint's refusals are codes the page's breaker reads: 503 `busy`, `no_room`, `off` or `cold`
+is an honest "not now" it does not count; 504 `slow` and 500 `broken` are failures it does.
 """
 
 from __future__ import annotations

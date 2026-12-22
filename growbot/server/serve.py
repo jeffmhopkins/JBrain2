@@ -2615,9 +2615,9 @@ class GrowBot:
         url = msg.get("dataUrl") if msg else None
         if isinstance(url, str) and DREAM_PIC_URL_RE.fullmatch(url):
             later.pic, later.shape = url, shape
-        elif up.status != 503 or up.why or (msg is None and b'"cold"' in up.body):
-            # The api's own "not now" is quiet; a paint that outran its call, or a load that
-            # outran even the 90 s a dream nobody is watching gets ("cold"), is said.
+        elif up.status != 503 or up.why or b'"cold"' in up.body:
+            # The api's own "not now" is quiet; a paint that outran its call, or one that started
+            # cold and outran even the 90 s a dream nobody is watching gets, is said.
             _warn_once("dream-paint", f"a dream's picture failed ({up.status} {up.why})")
 
     async def _art_on_for(self, persona: str, phone: str) -> bool:
