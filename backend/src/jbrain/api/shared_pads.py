@@ -3,7 +3,7 @@ Shared pads switch and per-pad modes (docs/plans/SHARED_PADS_PLAN.md S1, the bin
 `docs/mocks/shared-pads/`).
 
 Owner-only. Every route runs under `owner_pad_context`, the one context that reaches every pad
-(migration 0355); the routes decide nothing about who may see what.
+(migration 0356); the routes decide nothing about who may see what.
 """
 
 from __future__ import annotations

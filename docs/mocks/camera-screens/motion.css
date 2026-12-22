@@ -1,0 +1,53 @@
+/* Mock chrome for the motion screens, over tokens.css + cameras.css. No new colors: watch
+   zones are steel, ignore zones are neutral hatching, a detection is amber. */
+.pic svg.zones { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.zl { position: absolute; font-size: 10px; line-height: 15px; padding: 0 6px; border-radius: 999px; background: rgba(14,15,17,.78); white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.zl.w { color: var(--steel-text); } .zl.i { color: var(--text-2); } .zl.new { color: var(--text); border: 1px dashed var(--steel); }
+.hd { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--bg); border: 2px solid var(--steel); }
+.hd.first { width: 20px; height: 20px; margin: -10px 0 0 -10px; box-shadow: 0 0 0 4px rgba(127,167,201,.3); }
+.hd.i { border-color: var(--text-2); border-radius: 3px; }
+.det { position: absolute; border: 2px solid var(--amber); border-radius: 4px; box-shadow: 0 0 0 1px rgba(14,15,17,.5); }
+.det b { position: absolute; left: -2px; bottom: 100%; margin-bottom: 3px; font-size: 10px; line-height: 15px; font-weight: 600; padding: 0 6px; border-radius: 6px; background: var(--amber); color: var(--bg); white-space: nowrap; }
+.mdot { position: absolute; width: 7px; height: 7px; margin: -3px; border-radius: 50%; background: var(--amber); opacity: .7; }
+.mdot.g { background: var(--text-2); opacity: .55; }
+
+.tog { width: 42px; height: 26px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); position: relative; flex: none; }
+.tog::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--text-3); }
+.tog.on { background: var(--steel-tint); border-color: var(--steel); }
+.tog.on::after { left: 19px; background: var(--steel); }
+.srow { display: flex; align-items: center; gap: 10px; padding: 10px 14px; min-height: 50px; }
+.srow + .srow { border-top: 1px solid var(--border); }
+.radio { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--border); flex: none; display: grid; place-items: center; }
+.radio.on { border-color: var(--steel); }
+.radio.on::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--steel); }
+.sw { width: 14px; height: 14px; border-radius: 3px; flex: none; }
+.sw.w { background: rgba(127,167,201,.55); border: 1.5px solid var(--steel); }
+.sw.i { border: 1.5px dashed var(--text-2); background: repeating-linear-gradient(45deg, rgba(154,157,163,.4) 0 2px, transparent 2px 5px); }
+.banner { background: var(--amber-tint); border: 1px solid color-mix(in srgb, var(--amber) 40%, transparent); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.field { border: 1px solid var(--border); background: var(--surface-2); border-radius: var(--r-input); min-height: 40px; display: flex; align-items: center; padding: 0 12px; font-size: var(--fs-secondary); gap: 8px; }
+.lbl { font-size: var(--fs-micro); color: var(--text-3); margin-bottom: -6px; }
+.funnel { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; }
+.funnel > div { padding: 2px 8px; border-left: 1px solid var(--border); }
+.funnel > div:first-child { border-left: 0; padding-left: 0; }
+.funnel b { display: block; font-size: var(--fs-title); font-weight: 600; font-family: var(--font-mono); }
+.day { display: flex; align-items: flex-end; gap: 2px; height: 30px; }
+.day i { flex: 1; background: var(--surface-2); border-radius: 2px 2px 0 0; min-height: 2px; position: relative; }
+.day i.w::after { content: ""; position: absolute; left: 50%; top: -7px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--violet); }
+.bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--text-3); border-radius: 3px; }
+.erow { display: flex; gap: 10px; align-items: center; padding: 9px 12px; }
+.erow + .erow { border-top: 1px solid var(--border); }
+.ethumb { width: 84px; aspect-ratio: 16/9; border-radius: 8px; background: #000 center / cover; flex: none; border: 1px solid var(--border); position: relative; overflow: hidden; }
+.ethumb .det { border-width: 1.5px; border-radius: 2px; }
+
+/* the phone's lock screen */
+.lock { position: absolute; inset: 0; background: radial-gradient(120% 70% at 30% 10%, #22303c, #0b0d10 70%); }
+.ltime { text-align: center; font-size: 64px; font-weight: 300; letter-spacing: -1px; margin-top: 70px; color: #e8eaed; }
+.ldate { text-align: center; color: #b9bdc4; font-size: 14px; margin-top: -4px; }
+.ncard { background: rgba(38,41,46,.92); border-radius: 22px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; color: #e8eaed; }
+.ncard .app { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #b9bdc4; }
+.ncard .appic { width: 18px; height: 18px; border-radius: 5px; background: var(--steel); color: var(--bg); display: grid; place-items: center; font-size: 10px; font-weight: 700; }
+.ncard .t { font-size: 13.5px; font-weight: 600; }
+.ncard .b { font-size: 12.5px; color: #c9ccd1; line-height: 1.4; }
+.ncard .acts { display: flex; gap: 18px; font-size: 12.5px; font-weight: 600; color: var(--steel); padding: 2px 2px 0; }
+.ncard .big { aspect-ratio: 16/9; border-radius: 12px; background: #000 center / cover; position: relative; overflow: hidden; }

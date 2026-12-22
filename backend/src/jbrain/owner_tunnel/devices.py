@@ -8,7 +8,7 @@ owner confirms it (§3.5); migration 0253 lets nothing but an owner session do t
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from sqlalchemy import func, or_, select, text, update
@@ -21,6 +21,9 @@ from jbrain.models import DeviceSession, OwnerDevice
 _LOGIN = SessionContext(auth_context="login")
 # A phone's last-seen time is stamped at most this often, not on every asset request.
 _TOUCH_EVERY = timedelta(minutes=1)
+#: A phone nobody confirmed in this long never gets in; scan again. A phone that
+#: waited longer is one the owner has likely forgotten showing a code to.
+CONFIRM_WITHIN = timedelta(minutes=15)
 
 
 @dataclass(frozen=True)
@@ -37,6 +40,11 @@ class OwnerDeviceInfo:
     @property
     def confirmed(self) -> bool:
         return self.confirmed_at is not None
+
+    @property
+    def lapsed(self) -> bool:
+        """Enrolled but not confirmed in time."""
+        return not self.confirmed and self.enrolled_at <= datetime.now(UTC) - CONFIRM_WITHIN
 
 
 class AlreadyEnrolled(Exception):
@@ -61,7 +69,8 @@ class OwnerDeviceRepo(Protocol):
         ...
 
     async def confirm(self, ctx: SessionContext, device_id: str) -> bool:
-        """Let a pending phone in. False if there was no unrevoked, pending phone to confirm."""
+        """Let a pending phone in. False if there was no unrevoked, pending phone to confirm,
+        or it waited past `CONFIRM_WITHIN`."""
         ...
 
 
@@ -177,6 +186,7 @@ class SqlOwnerDeviceRepo:
                     OwnerDevice.id == did,
                     OwnerDevice.revoked_at.is_(None),
                     OwnerDevice.confirmed_at.is_(None),
+                    OwnerDevice.enrolled_at > func.now() - CONFIRM_WITHIN,
                 )
                 .values(confirmed_at=text("now()"))
             )

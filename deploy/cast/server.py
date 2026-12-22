@@ -68,6 +68,7 @@ _TV = re.compile(r"^/tvs/([0-9a-f-]{36})(/history|/test|/cast|/youtube|/stop)?$"
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 _PLAY = re.compile(r"^/tvs/([0-9a-f-]{36})/play$")
 _MEDIA = re.compile(r"^/media/([0-9a-f]{32})\.mp4$")
+_CAST_ID = re.compile(r"[0-9a-f]{32}")
 _FRAME = re.compile(r"^/frame/([0-9a-f]{32})\.(?:png|jpg)$")
 
 
@@ -85,7 +86,7 @@ class FleetLike(Protocol):
         title: str,
         mime: str = "image/png",
         long: bool = False,
-        replace: bool = False,
+        replace: bool | str = False,
     ) -> dict[str, Any]: ...
     def youtube(
         self, key: str, video_id: str, seconds: int, replace: bool = False
@@ -102,6 +103,7 @@ class Frames:
         self._lock = threading.Lock()
         self._live: dict[str, tuple[bytes, float]] = {}
         self._card: bytes | None = None
+        self._casts: dict[str, str] = {}
 
     def offer(self, ttl_s: float, png: bytes | None = None) -> str:
         nonce = secrets.token_hex(16)
@@ -112,8 +114,20 @@ class Frames:
                 png = self._card
             now = self._now()
             self._live = {k: v for k, v in self._live.items() if v[1] > now}
+            self._casts = {c: n for c, n in self._casts.items() if n in self._live}
             self._live[nonce] = (png, now + ttl_s)
         return nonce
+
+    def bind(self, cast_id: str, url: str) -> None:
+        """Which cast the frame at `url` belongs to, so stopping that one drops it."""
+        m = _FRAME.match(urlparse(url).path)
+        if m:
+            with self._lock:
+                self._casts[cast_id] = m.group(1)
+
+    def drop(self, cast_id: str) -> None:
+        with self._lock:
+            self._live.pop(self._casts.pop(cast_id, ""), None)
 
     def get(self, nonce: str) -> bytes | None:
         with self._lock:
@@ -208,7 +222,10 @@ def route(
                 image = base64.b64decode(str(raw), validate=True)
                 seconds = gate.clamp_notice_seconds(int(req.get("seconds", 30)))
                 title = str(req.get("title") or "jbrain")[:80]
-                replace = req.get("replace") is True
+                # True replaces whatever the box has up; a cast's id, only that one.
+                asked = req.get("replace")
+                named = isinstance(asked, str) and _CAST_ID.fullmatch(asked)
+                replace = asked if named else asked is True
             except (ValueError, TypeError, KeyError, binascii.Error):
                 return _json(
                     400, {"error": 'body must be {"image_b64", "seconds", "title"}'}
@@ -218,12 +235,11 @@ def route(
                 return _json(400, {"error": "image_b64 is not a PNG or a JPEG"})
             url_out = _frame_url(frames, fleet, key, seconds, image, address_for, port)
             try:
-                return _json(
-                    202,
-                    fleet.cast(key, url_out, seconds, title, mime, replace=replace),
-                )
+                out = fleet.cast(key, url_out, seconds, title, mime, replace=replace)
             except gate.Refused as exc:
                 return _refused(exc)
+            frames.bind(str(out["cast_id"]), url_out)
+            return _json(202, out)
         if method == "POST" and leaf == "/youtube":
             try:
                 req = json.loads(body or b"{}")
@@ -251,6 +267,9 @@ def route(
                 cast_id = str(json.loads(body or b"{}")["cast_id"])
             except (ValueError, TypeError, KeyError):
                 return _json(400, {"error": 'body must be {"cast_id"}'})
+            # Dropped even when the TV has moved on: the owner asked for it gone, and a
+            # pairing code's frame must not outlive that (OWNER_TUNNEL_PLAN.md §3.5).
+            frames.drop(cast_id)
             return _json(200, {"id": key, "stopped": fleet.stop(key, cast_id)})
     except KeyError:
         return _json(404, {"error": f"no TV {key}"})

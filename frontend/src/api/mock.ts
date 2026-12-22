@@ -4994,7 +4994,9 @@ const MOCK_OWNER_DEVICES: OwnerDevice[] = [
     last_ingress: "tunnel",
     revoked: false,
     confirmed: true,
-    words: ["amber", "harbor", "willow", "orbit", "cinder"],
+    lapsed: false,
+    words: ["amber", "harbor", "willow", "orbit", "cinder", "pine"],
+    needs_key: false,
   },
   {
     id: "od-pixel6",
@@ -5004,10 +5006,15 @@ const MOCK_OWNER_DEVICES: OwnerDevice[] = [
     last_ingress: "lan",
     revoked: true,
     confirmed: true,
-    words: ["tundra", "pepper", "socket", "meadow", "glint"],
+    lapsed: false,
+    words: ["tundra", "pepper", "socket", "meadow", "glint", "otter"],
+    needs_key: false,
   },
 ];
 let mockOwnerArmedUntil = 0;
+// Not a readable code: three finder squares, enough to see where the real one goes.
+const MOCK_PAIRING_QR =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 25 25"><path fill="#fff" d="M0 0h25v25H0z"/><path fill="none" stroke="#000" d="M2.5 2.5h6v6h-6zM16.5 2.5h6v6h-6zM2.5 16.5h6v6h-6zM12 11.5h9M11 14.5h7M12 18.5h9"/></svg>';
 let mockOwnerSubnet = "192.168.1.0/24";
 let mockPublicUrl = "";
 const MOCK_ENV_PUBLIC_URL = "https://brain.example.net";
@@ -9179,12 +9186,15 @@ export const mockFetch: typeof fetch = async (input, init) => {
 
   // --- Owner phones (Settings → Devices) ---
   if (path === "/api/owner-devices" && method === "GET") return json(MOCK_OWNER_DEVICES);
-  if (path === "/api/owner-devices/enroll/arm" && method === "POST") {
+  if (path === "/api/owner-devices/enroll/show" && method === "POST") {
     const waiting = MOCK_OWNER_DEVICES.some((d) => !d.confirmed && !d.revoked);
     if (waiting) {
-      return json({ detail: "a phone was just added; compare its words at the box first" }, 409);
+      return json({ detail: "A phone was just added. Confirm it or turn it away first." }, 409);
     }
-    mockOwnerArmedUntil = Date.now() + 120_000;
+    const { tv_id } = JSON.parse(String(init?.body ?? "{}")) as { tv_id: string | null };
+    const tv = MOCK_CAST_TVS.find((t) => t.id === tv_id);
+    if (tv && !tv.castable) return json({ detail: `That TV is in use: ${tv.why}.` }, 409);
+    mockOwnerArmedUntil = Date.now() + 300_000;
     setTimeout(() => {
       if (Date.now() > mockOwnerArmedUntil) return;
       mockOwnerArmedUntil = 0;
@@ -9196,10 +9206,26 @@ export const mockFetch: typeof fetch = async (input, init) => {
         last_ingress: "lan",
         revoked: false,
         confirmed: false,
-        words: ["ember", "falcon", "river", "lantern", "quartz"],
+        lapsed: false,
+        words: ["ember", "falcon", "river", "lantern", "quartz", "maple"],
+        needs_key: true,
       });
     }, 5_000);
-    return json({ expires_at: new Date(mockOwnerArmedUntil).toISOString() });
+    return json({
+      expires_at: new Date(mockOwnerArmedUntil).toISOString(),
+      qr_svg: tv ? null : MOCK_PAIRING_QR,
+    });
+  }
+  if (path === "/api/owner-devices/enroll/show" && method === "GET") {
+    const up = Date.now() < mockOwnerArmedUntil;
+    return json({
+      expires_at: up ? new Date(mockOwnerArmedUntil).toISOString() : null,
+      tv_id: null,
+    });
+  }
+  if (path === "/api/owner-devices/enroll/stop" && method === "POST") {
+    mockOwnerArmedUntil = 0;
+    return new Response(null, { status: 204 });
   }
   if (path === "/api/owner-devices/enroll/subnet") {
     if (method === "PUT") {
@@ -9229,8 +9255,14 @@ export const mockFetch: typeof fetch = async (input, init) => {
       (d) => d.id === decodeURIComponent(ownerDevice[1] ?? ""),
     );
     if (!target) return json({ detail: "no such device" }, 404);
-    if (ownerDevice[2] === "/confirm" && method === "POST") target.confirmed = true;
-    else if (ownerDevice[2] === "/revoke" && method === "POST") target.revoked = true;
+    if (ownerDevice[2] === "/confirm" && method === "POST") {
+      const { owner_key } = JSON.parse(String(init?.body ?? "{}")) as { owner_key?: string };
+      if (target.needs_key && !owner_key) {
+        return json({ detail: "type your owner key to add this phone" }, 403);
+      }
+      target.confirmed = true;
+      target.needs_key = false;
+    } else if (ownerDevice[2] === "/revoke" && method === "POST") target.revoked = true;
     else if (!ownerDevice[2] && method === "PATCH") {
       target.label = (JSON.parse(String(init?.body ?? "{}")) as { label: string }).label.trim();
     } else return json({ detail: `mock: no route for ${method} ${path}` }, 405);

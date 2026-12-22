@@ -1,10 +1,11 @@
 // Settings → Devices: the owner's phones (OWNER_TUNNEL_PLAN §3.5, wave A5b; binding mock
 // docs/mocks/owner-devices/b-devices-page.html). A phone that scanned the box's QR is a banner
-// at the top, because confirming it is the security step: the box's screen is readable from
-// its host network, so only the owner comparing the words proves the phone is theirs.
+// at the top, because confirming it is the security step: the code can be read off a TV or a
+// screen, so only the owner comparing the words proves the phone is theirs. The code is shown
+// from here (binding mock docs/mocks/android-pairing/, owner 2026-12-22).
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, type OwnerDevice, type PublicUrlSetting, api } from "../api/client";
+import { ApiError, type CastTv, type OwnerDevice, type PublicUrlSetting, api } from "../api/client";
 import { CERT_URL } from "../growbot";
 import { setPublicOrigin } from "../publicOrigin";
 
@@ -29,11 +30,99 @@ function saveError(e: unknown): string {
   return "Could not save.";
 }
 
+/** A phone waiting to be let in. It holds its own key, error and busy state: with two phones
+ *  waiting, one of them may be a stranger's, and a key typed for one must not arm the other. */
+function WaitingPhone({
+  device: d,
+  onConfirmed,
+  onReject,
+}: {
+  device: OwnerDevice;
+  onConfirmed: () => void;
+  onReject: () => void;
+}) {
+  const [ownerKey, setOwnerKey] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  function confirm() {
+    setError(null);
+    setBusy(true);
+    void api
+      .confirmOwnerDevice(d.id, d.needs_key ? ownerKey.trim() : "")
+      .then(onConfirmed)
+      .catch((e) => {
+        setBusy(false);
+        setError(
+          e instanceof ApiError && e.status === 403
+            ? e.message
+            : "That didn't go through. Try again.",
+        );
+      });
+  }
+
+  return (
+    <section className="devices-banner" aria-label={`${d.label} wants in`}>
+      <span className="devices-banner-ic" aria-hidden="true">
+        !
+      </span>
+      <div className="devices-banner-body">
+        <h2 className="devices-banner-title">{d.label} wants in</h2>
+        <p className="settings-meta">
+          It can't reach your box until you confirm. Check these match the phone:
+        </p>
+        <ul className="devices-words" aria-label="Words">
+          {d.words.map((w, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the words can repeat; order is the identity.
+            <li key={i}>{w}</li>
+          ))}
+        </ul>
+        {d.needs_key && (
+          <label className="devices-key">
+            <span className="settings-meta">
+              Type your owner key to let it in. Once a phone is paired, you can confirm the next one
+              from it.
+            </span>
+            <input
+              type="password"
+              autoComplete="off"
+              maxLength={1024}
+              value={ownerKey}
+              onChange={(e) => setOwnerKey(e.currentTarget.value)}
+            />
+          </label>
+        )}
+        {error && <p className="settings-meta settings-error">{error}</p>}
+        <div className="devices-actions">
+          <button
+            type="button"
+            className="devices-go"
+            disabled={busy || (d.needs_key && ownerKey.trim() === "")}
+            onClick={confirm}
+          >
+            Confirm
+          </button>
+          <button type="button" className="btn-destructive" onClick={onReject}>
+            Not mine
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function DevicesSettings() {
   const [devices, setDevices] = useState<OwnerDevice[] | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [armedUntil, setArmedUntil] = useState<number | null>(null);
   const [armError, setArmError] = useState<string | null>(null);
+  const [tvs, setTvs] = useState<CastTv[]>([]);
+  // null is this screen; undefined, until the owner picks, is the first TV that would take it.
+  const [picked, setPicked] = useState<string | null | undefined>(undefined);
+  const [showing, setShowing] = useState(false);
+  const [qr, setQr] = useState<string | null>(null);
+  // The TV it is on; null is a screen, which after a reload is one we no longer have.
+  const [shownOn, setShownOn] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
@@ -44,6 +133,9 @@ export function DevicesSettings() {
   const [subnetMsg, setSubnetMsg] = useState<{ text: string; error: boolean } | null>(null);
   // Pending phones already there when the window opened, so only a new one ends the countdown.
   const pendingAtArm = useRef<Set<string>>(new Set());
+  // The code on the card was up before this page opened, so only the box knows when it ends.
+  const [found, setFound] = useState(false);
+  const ownShow = useRef(false);
   const mounted = useRef(true);
 
   const load = useCallback(() => {
@@ -57,9 +149,36 @@ export function DevicesSettings() {
       });
   }, []);
 
+  // A code may still be up from before this page was left, and Stop must stay within reach.
+  const askShowing = useCallback(
+    (again: boolean) => {
+      void api
+        .pairingCodeShowing()
+        .then((r) => {
+          // This page's own Show, tapped meanwhile, knows better.
+          if (!mounted.current || ownShow.current) return;
+          setFound(r.expires_at !== null);
+          // Ended, perhaps by a scan: the phone is on the list by now, and nothing else asks.
+          if (again && r.expires_at === null) load();
+          setShownOn(r.tv_id);
+          setNow(Date.now());
+          setArmedUntil(r.expires_at === null ? null : new Date(r.expires_at).getTime());
+        })
+        .catch(() => {});
+    },
+    [load],
+  );
+
   useEffect(() => {
     mounted.current = true;
     load();
+    askShowing(false);
+    void api
+      .castTvs()
+      .then((r) => {
+        if (mounted.current) setTvs(r.tvs);
+      })
+      .catch(() => {});
     void api
       .publicUrl()
       .then((s) => {
@@ -77,12 +196,14 @@ export function DevicesSettings() {
     return () => {
       mounted.current = false;
     };
-  }, [load]);
+  }, [load, askShowing]);
 
   const list = devices ?? [];
-  const pending = list.filter((d) => !d.confirmed && !d.revoked);
+  const pending = list.filter((d) => !d.confirmed && !d.revoked && !d.lapsed);
   const active = list.filter((d) => d.confirmed && !d.revoked);
   const revoked = list.filter((d) => d.revoked);
+  const lapsed = list.filter((d) => d.lapsed && !d.revoked);
+  const place = picked === undefined ? (tvs.find((t) => t.castable)?.id ?? null) : picked;
   const armed = armedUntil !== null;
   const polling = armed || pending.length > 0;
 
@@ -91,6 +212,14 @@ export function DevicesSettings() {
     const timer = window.setInterval(load, POLL_MS);
     return () => window.clearInterval(timer);
   }, [polling, load]);
+
+  // A found code can end without this page hearing: refused by a TV, scanned, or stopped at
+  // the box. So the box is asked until it says there is none.
+  useEffect(() => {
+    if (!found) return;
+    const timer = window.setInterval(() => askShowing(true), POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [found, askShowing]);
 
   useEffect(() => {
     if (armedUntil === null) return;
@@ -104,25 +233,46 @@ export function DevicesSettings() {
 
   // A phone that scanned has used the window, so the card goes back to idle and the banner
   // above takes over.
-  const scanned = armed && pending.some((d) => !pendingAtArm.current.has(d.id));
+  const scanned = armed && !found && pending.some((d) => !pendingAtArm.current.has(d.id));
   useEffect(() => {
     if (scanned) setArmedUntil(null);
   }, [scanned]);
 
-  function arm() {
+  function show() {
     setArmError(null);
+    setShowing(true);
+    ownShow.current = true;
+    setFound(false);
     void api
-      .armOwnerEnroll()
+      .showPairingCode(place)
       .then((r) => {
         pendingAtArm.current = new Set(pending.map((d) => d.id));
+        setQr(r.qr_svg);
+        setShownOn(place);
         setNow(Date.now());
         setArmedUntil(new Date(r.expires_at).getTime());
       })
       .catch((e) => {
         setArmError(
-          e instanceof ApiError && e.status === 409 ? e.message : "Could not reach the box.",
+          e instanceof ApiError && (e.status === 409 || e.status === 503)
+            ? e.message
+            : "Could not reach the box.",
         );
-      });
+      })
+      .finally(() => setShowing(false));
+  }
+
+  function stop() {
+    setArmError(null);
+    // The card stays until the box has ended the code, or a failed Stop could not be retried.
+    void api
+      .stopPairingCode()
+      .then(() => {
+        ownShow.current = true;
+        setFound(false);
+        setArmedUntil(null);
+      })
+      .catch(() => setArmError("Could not reach the box to take it down."));
   }
 
   function act(call: Promise<void>) {
@@ -171,67 +321,72 @@ export function DevicesSettings() {
   return (
     <>
       {pending.map((d) => (
-        <section key={d.id} className="devices-banner" aria-label={`${d.label} wants in`}>
-          <span className="devices-banner-ic" aria-hidden="true">
-            !
-          </span>
-          <div className="devices-banner-body">
-            <h2 className="devices-banner-title">{d.label} wants in</h2>
-            <p className="settings-meta">
-              It can't reach your box until you confirm. Check these match the phone:
-            </p>
-            <ul className="devices-words" aria-label="Words">
-              {d.words.map((w, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: the words can repeat; order is the identity.
-                <li key={i}>{w}</li>
-              ))}
-            </ul>
-            <div className="devices-actions">
-              <button
-                type="button"
-                className="devices-go"
-                onClick={() => act(api.confirmOwnerDevice(d.id))}
-              >
-                Confirm
-              </button>
-              <button
-                type="button"
-                className="btn-destructive"
-                onClick={() => act(api.revokeOwnerDevice(d.id))}
-              >
-                Not mine
-              </button>
-            </div>
-          </div>
-        </section>
+        <WaitingPhone
+          key={d.id}
+          device={d}
+          onConfirmed={load}
+          onReject={() => act(api.revokeOwnerDevice(d.id))}
+        />
       ))}
       {actionError && <p className="settings-meta settings-error">{actionError}</p>}
 
       <section className="settings-card">
         {armed ? (
           <div className="devices-armed">
-            <div className="devices-ring" aria-label={`${secondsLeft} seconds left`}>
-              {secondsLeft}
-            </div>
-            <p className="devices-armed-title">Scan the QR on the box's screen</p>
-            <p className="settings-meta">With the JBrain owner app, from the home network.</p>
-            <button type="button" onClick={() => setArmedUntil(null)}>
-              Cancel
+            {qr ? (
+              <img
+                className="devices-qr"
+                alt="Pairing code"
+                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr)}`}
+              />
+            ) : null}
+            <p className="devices-armed-title">
+              {qr
+                ? "Scan it with the new app"
+                : shownOn
+                  ? `The code is on ${tvs.find((t) => t.id === shownOn)?.name ?? "the TV"}`
+                  : "A code is up"}
+            </p>
+            <p className="settings-meta">
+              On your home Wi-Fi.{" "}
+              <span aria-label={`${secondsLeft} seconds left`}>
+                {Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, "0")} left
+              </span>
+            </p>
+            <button type="button" className="devices-msg" onClick={stop}>
+              Stop showing it
             </button>
           </div>
         ) : (
           <>
             <h2 className="settings-label">Add a phone</h2>
             <p className="settings-meta">
-              The box's screen shows a code for two minutes. Stand in front of it with the phone, on
-              the home network.
+              Show a code, then scan it with the JBrain app on your home Wi-Fi.
             </p>
-            <button type="button" className="devices-primary" onClick={arm}>
-              Show the code on the box
+            <fieldset className="devices-places" disabled={showing}>
+              <legend className="settings-meta">Show it on</legend>
+              {tvs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={place === t.id}
+                  disabled={!t.castable}
+                  onClick={() => setPicked(t.id)}
+                >
+                  {t.name}
+                  {!t.castable && <span className="settings-meta"> · {t.why || "in use"}</span>}
+                </button>
+              ))}
+              <button type="button" aria-pressed={place === null} onClick={() => setPicked(null)}>
+                This screen
+              </button>
+            </fieldset>
+            <button type="button" className="devices-primary" disabled={showing} onClick={show}>
+              {showing ? "Showing it…" : "Show the code for 5 minutes"}
             </button>
-            {armError && <p className="settings-meta settings-error devices-msg">{armError}</p>}
           </>
         )}
+        {armError && <p className="settings-meta settings-error devices-msg">{armError}</p>}
       </section>
 
       <section className="settings-card">
@@ -300,6 +455,23 @@ export function DevicesSettings() {
                     </div>
                   </>
                 )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {lapsed.length > 0 && (
+          <ul className="devices-list" aria-label="Not confirmed in time">
+            {lapsed.map((d) => (
+              <li key={d.id} className="devices-row">
+                <div className="devices-row-main">
+                  <div className="devices-name">{d.label}</div>
+                  <p className="settings-meta">Not confirmed in time. Scan again to add it.</p>
+                </div>
+                <div className="devices-row-actions">
+                  <button type="button" onClick={() => act(api.revokeOwnerDevice(d.id))}>
+                    Remove
+                  </button>
+                </div>
               </li>
             ))}
           </ul>

@@ -2124,7 +2124,11 @@ export interface OwnerDevice {
   last_ingress: string | null;
   revoked: boolean;
   confirmed: boolean;
+  /** Waited too long to be confirmed: it can only be scanned again. */
+  lapsed: boolean;
   words: string[];
+  /** Confirming it from here takes the owner key; from a confirmed phone it does not. */
+  needs_key: boolean;
 }
 
 /** The address share links start with; `env_url` is the box's setup default under it. */
@@ -2547,8 +2551,15 @@ export interface LlmSettings {
   /** Live unified-memory gauge for the drawer meter; null when hosting is off / off-Linux. */
   /** `cache_gb` is page cache, which `used_gb` INCLUDES — broken out so the meter can name it
    *  rather than folding it into the system segment (with `--no-mmap` it is mostly a second
-   *  copy of model weights). Null when /proc/meminfo can't be read. */
-  host_memory: { total_gb: number; used_gb: number; cache_gb?: number | null } | null;
+   *  copy of model weights). Null when /proc/meminfo can't be read. `gpu_used_gb` is what the
+   *  iGPU holds (GTT + VRAM, device-wide, measured); its GTT part is inside `used_gb`. Null when the
+   *  supervisor can't be read. */
+  host_memory: {
+    total_gb: number;
+    used_gb: number;
+    cache_gb?: number | null;
+    gpu_used_gb?: number | null;
+  } | null;
   /** Why llama-swap is serving flags that no longer match the saved settings, or null when it
    *  is up to date. The re-stamp happens once, right before a load, and is best-effort — so
    *  without surfacing this a failed write leaves a model quietly running at a window the
@@ -2683,7 +2694,10 @@ export interface ImageSettings {
   reachable: boolean;
   models: ImageModelInfo[];
   /** Real VRAM total/free from ComfyUI; null when unreachable or unreported. */
-  memory: { total_gb: number; free_gb: number } | null;
+  /** `total_gb - free_gb` is DEVICE-WIDE (ComfyUI asks the driver, which counts the LLM
+   *  engine's models too); `process_gb` is ComfyUI's own reserved pool, the only figure that is
+   *  the image service's share. */
+  memory: { total_gb: number; free_gb: number; process_gb?: number | null } | null;
 }
 
 /** One attendee on an appointment — name plus optional iCalendar params. */
@@ -8159,8 +8173,11 @@ export const api = {
     return (await response.json()) as OwnerDevice[];
   },
 
-  async confirmOwnerDevice(id: string): Promise<void> {
-    await request(`/api/owner-devices/${encodeURIComponent(id)}/confirm`, { method: "POST" });
+  async confirmOwnerDevice(id: string, ownerKey: string): Promise<void> {
+    await request(
+      `/api/owner-devices/${encodeURIComponent(id)}/confirm`,
+      jsonInit("POST", { owner_key: ownerKey }),
+    );
   },
 
   async revokeOwnerDevice(id: string): Promise<void> {
@@ -8171,9 +8188,25 @@ export const api = {
     await request(`/api/owner-devices/${encodeURIComponent(id)}`, jsonInit("PATCH", { label }));
   },
 
-  async armOwnerEnroll(): Promise<{ expires_at: string }> {
-    const response = await request("/api/owner-devices/enroll/arm", { method: "POST" });
-    return (await response.json()) as { expires_at: string };
+  /** Show the pairing code on a TV, or with none get it back as an SVG to draw here. */
+  async showPairingCode(
+    tvId: string | null,
+  ): Promise<{ expires_at: string; qr_svg: string | null }> {
+    const response = await request(
+      "/api/owner-devices/enroll/show",
+      jsonInit("POST", { tv_id: tvId }),
+    );
+    return (await response.json()) as { expires_at: string; qr_svg: string | null };
+  },
+
+  /** Whether a code is up, and on which TV; never the code. */
+  async pairingCodeShowing(): Promise<{ expires_at: string | null; tv_id: string | null }> {
+    const response = await request("/api/owner-devices/enroll/show");
+    return (await response.json()) as { expires_at: string | null; tv_id: string | null };
+  },
+
+  async stopPairingCode(): Promise<void> {
+    await request("/api/owner-devices/enroll/stop", { method: "POST" });
   },
 
   async ownerEnrollSubnet(): Promise<{ subnet: string }> {
@@ -9952,6 +9985,12 @@ export const api = {
   async stopChatRelays(fromSessionId: string, toSessionId: string): Promise<void> {
     const body = { from_session_id: fromSessionId, to_session_id: toSessionId };
     await request("/api/chat-relays/grants/stop", jsonInit("POST", body));
+  },
+
+  /** Always allow: this chat's Allow for rest of conversation, given from its Settings. */
+  async allowPastChats(sessionId: string): Promise<void> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/chat-search-grant`;
+    await request(path, { method: "PUT" });
   },
 
   /** Stop: end this chat's Allow for rest of conversation. */

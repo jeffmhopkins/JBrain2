@@ -191,7 +191,7 @@ chat**.
 
 An artifact never moves or copies between chats. It stays on the shelf of the chat that made
 it, with its provenance, and the other chat gets a **link**: a grant by artifact key, in the
-shape of the builder plan's `handover` (`plans/BUILDER_AGENTS_PLAN.md` §4.3), consulted by every
+shape of the builder plan's `handover` (`archive/BUILDER_AGENTS_PLAN.md` §4.3), consulted by every
 by-id resolver and never parsed out of the message's text.
 
 - **Going out:** `message_chat(to, text, items=[{key, mode, why}])`. Jerv picks the files and

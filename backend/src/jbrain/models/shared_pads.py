@@ -1,4 +1,4 @@
-"""Shared pads (migration 0355): named text pads outside any one chat.
+"""Shared pads (migration 0356): named text pads outside any one chat.
 
 docs/plans/SHARED_PADS_PLAN.md. Jerv keeps notes here that outlast a chat (owner 2026-12-22:
 "serves as memory for all the sessions"); a chat reaches only the pads the owner gives it, and
@@ -28,7 +28,7 @@ from jbrain.db.session import SessionContext
 MAX_PADS = 12
 MAX_PAD_BYTES = 64_000
 # Each pad keeps its newest 50 versions, none older than 90 days but the newest: the trim is
-# the versions table's own trigger (migration 0355), past what a caller may delete.
+# the versions table's own trigger (migration 0356), past what a caller may delete.
 MAX_VERSIONS = 50
 KEEP_DAYS = 90
 # A deleted pad waits this long for the owner to bring it back.

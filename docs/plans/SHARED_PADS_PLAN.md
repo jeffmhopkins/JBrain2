@@ -1,6 +1,6 @@
 # Shared pads: notes that outlast a chat, for the chats the owner allows
 
-> **Status:** In progress · **Last verified:** 2026-12-22 — S1 built (migration `0355_shared_pads`, `models/shared_pads.py`, `api/shared_pads.py`); task pads stored from S1 (owner 2026-12-22) · **Waves:** S1✅ S2◻️ S3◻️ S4◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 — S1 built (migration `0356_shared_pads`, `models/shared_pads.py`, `api/shared_pads.py`); task pads stored from S1 (owner 2026-12-22) · **Waves:** S1✅ S2◻️ S3◻️ S4◻️
 
 Jeff (2026-12-22): "cross session artifact shelf … accessed by any session if it's allowed,
 serves as memory for all the sessions … maybe only as a pad though? Or multiple named pads …

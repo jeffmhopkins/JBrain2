@@ -477,9 +477,9 @@ describe("OpsScreen", () => {
 
     const vitals = await screen.findByRole("region", { name: "Vitals" });
     await waitFor(() => expect(vitals).toHaveTextContent("41%"));
-    // used = total - free - cache = 121 - 22 - 61 = 38 GB (~31%): reclaimable cache is
-    // available, not used.
-    expect(vitals).toHaveTextContent(/31%\s*38\.0 GB \/ 121\.0 GB/);
+    // used = total - MemFree = 121 - 22 = 99 GB (~82%): page cache counts as used, the same
+    // definition the LLM settings meter uses, and it is named beside the figure.
+    expect(vitals).toHaveTextContent(/82%\s*99\.0 GB \/ 121\.0 GB · 61\.0 GB cache/);
     expect(vitals).toHaveTextContent("28.5");
     expect(vitals).toHaveTextContent("load 0.55 · 0.64 · 0.62 · up 5h 40m");
     // An older supervisor sends no CPU reading: no CPU tile, rather than a 0%.
@@ -790,13 +790,14 @@ describe("OpsScreen", () => {
     );
   });
 
-  it("the Memory page splits used from reclaimable cache", async () => {
+  it("the Memory page counts page cache inside used, as a named slice", async () => {
     serve();
     render(<OpsScreen />);
-    expect(await screen.findByRole("button", { name: /^Memory: 31% used/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Memory: 82% used/ })).toBeInTheDocument();
     await openTile("Memory");
-    expect(await screen.findByText(/reclaimable cache/)).toBeInTheDocument();
-    expect(screen.getAllByText(/available/).length).toBeGreaterThan(0);
+    expect(await screen.findByText(/page cache/, { selector: "p" })).toHaveTextContent(
+      /99\.0 GB used.*61\.0 GB page cache.*22\.0 GB free/,
+    );
     // An engine process is named by its own binary, with its model's folder beside it.
     expect(screen.getAllByText("gufo · qwen4-35b-a3b-q8e").length).toBeGreaterThan(0);
     expect(screen.queryByText("llama-server")).toBeNull();

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { type ModelLoad, api } from "../api/client";
+import { ApiError, type ModelLoad, api } from "../api/client";
 import { deleteNote } from "./ChatPanel";
 import {
   AgentStatusLine,
@@ -4481,6 +4481,69 @@ describe("FullBrainSurface", () => {
     expect(within(panel).queryByText(/Never\. Jerv won’t ask/)).toBeNull();
   });
 
+  it("Always allow grants the search from Settings, and Ask each time takes it back", async () => {
+    let row = session({ id: "s1", title: "Plan", could_search_chats: true });
+    const allow = vi.spyOn(api, "allowPastChats").mockImplementation(async () => {
+      row = { ...row, past_chats_allowed: true };
+    });
+    const stop = vi.spyOn(api, "stopPastChats").mockImplementation(async () => {
+      row = { ...row, past_chats_allowed: false };
+    });
+    onTestFinished(() => {
+      allow.mockRestore();
+      stop.mockRestore();
+    });
+    const listSessions = vi.fn(async () => [row]);
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [{ role: "assistant", content: "Done.", tools: [] }],
+    );
+    render(<Harness d={deps({ listSessions, getTranscript, setSessionPolicy: vi.fn() })} />);
+    await screen.findByText("Done.");
+    fireEvent.click(screen.getByText("open-artifacts"));
+    const panel = document.querySelector(".panel.right") as HTMLElement;
+    fireEvent.click(within(panel).getByRole("tab", { name: "Settings" }));
+    const pick = within(panel).getByRole("group", { name: "Jerv searching your past chats" });
+    fireEvent.click(within(pick).getByRole("button", { name: "Always allow" }));
+    await waitFor(() =>
+      expect(within(pick).getByRole("button", { name: "Always allow" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+    expect(allow).toHaveBeenCalledWith("s1");
+    fireEvent.click(within(pick).getByRole("button", { name: "Ask each time" }));
+    await waitFor(() =>
+      expect(within(pick).getByRole("button", { name: "Ask each time" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+    expect(stop).toHaveBeenCalledWith("s1");
+  });
+
+  it("says why Always allow was refused", async () => {
+    const allow = vi
+      .spyOn(api, "allowPastChats")
+      .mockRejectedValue(new ApiError(409, "this chat has a public link; turn it off first"));
+    onTestFinished(() => allow.mockRestore());
+    const row = session({ id: "s1", title: "Plan", could_search_chats: true });
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [{ role: "assistant", content: "Done.", tools: [] }],
+    );
+    render(
+      <Harness
+        d={deps({ listSessions: async () => [row], getTranscript, setSessionPolicy: vi.fn() })}
+      />,
+    );
+    await screen.findByText("Done.");
+    fireEvent.click(screen.getByText("open-artifacts"));
+    const panel = document.querySelector(".panel.right") as HTMLElement;
+    fireEvent.click(within(panel).getByRole("tab", { name: "Settings" }));
+    const pick = within(panel).getByRole("group", { name: "Jerv searching your past chats" });
+    fireEvent.click(within(pick).getByRole("button", { name: "Always allow" }));
+    expect(await within(panel).findByText(/public link; turn it off/)).toBeInTheDocument();
+  });
+
   it("keeps the typed turn out of the transcript when an attachment upload fails", async () => {
     const chat = vi.fn(noChat);
     const uploadChatAttachment = vi.fn(async () => {
@@ -4540,6 +4603,25 @@ describe("FullBrainSurface", () => {
     // ...but the carried-forward floor stays pinned to the turn's FIRST step's prompt
     // (1000), so the meter can shade it apart from the later tool growth.
     expect(screen.getByTestId("usage-base").textContent).toBe("1000");
+  });
+
+  it("reads the Memory card from the composer meter, in its units", async () => {
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "usage", input_tokens: 75_000, output_tokens: 0, context_window: 1_048_576 };
+      yield { type: "text_delta", text: "Done." };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    // The stored fill is a turn behind the live one; the card follows the meter, not it.
+    const row = session({ id: "s1", context_tokens: 9000, context_window: 1_048_576 });
+    render(<Harness d={deps({ listSessions: vi.fn(async () => [row]), chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "go" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    await waitFor(() => expect(screen.getByTestId("usage").textContent).toBe("75000/1048576"));
+    fireEvent.click(screen.getByText("open-artifacts"));
+    const panel = document.querySelector(".panel.right") as HTMLElement;
+    fireEvent.click(within(panel).getByRole("tab", { name: "Settings" }));
+    expect(within(panel).getByText("73k of 1M · 7%")).toBeInTheDocument();
   });
 
   it("clears the context meter when the open chat changes", async () => {

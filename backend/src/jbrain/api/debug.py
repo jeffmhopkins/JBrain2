@@ -1850,9 +1850,12 @@ async def _run_tool_eval(
             raise tool_selection.CutOff
         return [(c.name, c.arguments) for c in turn.tool_calls], turn.usage.input_tokens
 
-    results = await tool_selection.run_cases(
-        converse, system=system, tools=tools, cases=cases, repeats=body.repeats
-    )
+    # Without its own name each probe reads on Box vitals as a chat turn, and seventy of them
+    # back to back read as one turn stuck in a loop.
+    with model_calls.about(activity=model_calls.JOBS, kind="Tool eval"):
+        results = await tool_selection.run_cases(
+            converse, system=system, tools=tools, cases=cases, repeats=body.repeats
+        )
     tokens = [t for r in results for t in r.input_tokens]
     return ToolEvalOut(
         mode=body.mode,

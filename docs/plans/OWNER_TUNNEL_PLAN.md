@@ -181,11 +181,11 @@ ending TLS in the api would mean in-process TLS, re-dispatch and static serving 
 
 ### 3.5 Enrollment by QR code on the box's own screen
 
-There is no laptop or browser path (owner decision): the box's own monitor, already driven by
-the wall kiosk (`deploy/wall/`), is the only place a QR is ever shown.
+As first built, the box's own monitor, driven by the wall kiosk (`deploy/wall/`), was the only
+place a QR was shown. Since 2026-12-22 it is also shown on a TV or in the PWA (below).
 
-1. The owner taps **Add a phone** (Settings → Devices in the PWA or app). That only *arms*
-   enrollment for ~2 minutes and reveals nothing, so it can be pressed from anywhere. Nothing
+1. The owner taps **Show the code** (Settings → Devices in the PWA or app), which *arms*
+   enrollment for five minutes. Nothing
    at the box arms it (owner decision, 2026-10-18): the box's loopback screen is also reachable
    from the host-network containers (cast, minecraft), so arming stays behind the owner's
    session, and the box's keys only close the window or reject a phone.
@@ -202,34 +202,45 @@ the wall kiosk (`deploy/wall/`), is the only place a QR is ever shown.
    hash. The request carries `HMAC(code, "app→box" ‖ CSR)`. The box consumes the code (a
    synchronous check-and-mark in the api's one process, so two requests cannot both spend
    it), signs the CSR, and answers with the cert and `HMAC(code, "box→app" ‖ app's MAC ‖
-   device id ‖ issued cert ‖ CA certs)`; the app pins nothing until that verifies. Direction
-   labels stop a reflected MAC. A failure after the code is spent closes the window, so the
+   device id ‖ issued cert ‖ CA certs)`, and with `sig`, the owner CA key's signature over
+   `enrollment.box_statement`: the QR's text, the app's MAC, and everything the box's MAC covers.
+   **The MAC proves nothing about the box**, since anyone who read or drew the QR can make it. The
+   app rebuilds the statement from the QR it scanned and the MAC it sent, checks `sig` with the
+   owner CA baked into the build (never the one in the reply), and shows, pins or keeps nothing
+   until that verifies. Direction labels stop a reflected MAC. A failure after the code is spent closes the window, so the
    screen asks for a new one. The route is rate limited per client address.
 4. The monitor and the app both show the new device's fingerprint as a short word string; the
    owner checks they match. A mismatch revokes the device on the spot. The app derives its
-   words from its own key, never from the reply. The words stay up for a full window after the
+   words from its own key and its device id, which `sig` covers, never from words in the reply. The words stay up for a full window after the
    phone enrolls, and an owner session cannot re-arm over them, so a stolen one cannot wipe
    them before they are compared, and the box refuses to close them either (only R, which
    rejects the phone, or the window lapsing clears them).
+
+**The window is opened from Settings → Devices** (`POST /api/owner-devices/enroll/show`, owner,
+2026-12-22): five minutes, the QR on a chosen TV (`owner_tunnel/pairing_tv.py`) or in the PWA, and
+on the monitor as before. The words are six, and a phone not confirmed within 15 minutes never
+gets in. Why the code need not be secret: `ANDROID_APP_PLAN.md` item 2.
 
 **A new phone works only once the owner confirms it** (A5a): the device row starts pending
 (`confirmed_at` null), the device guard refuses it with "waiting for the owner to confirm this
 phone", the session mint refuses it, and a session bound to it does not authenticate. The
 owner confirms with `POST /api/owner-devices/{id}/confirm` after the list's `words` match the
-phone. The `login` context enrollment runs under may write the table, so a trigger (migration
+phone. Confirming takes an already confirmed phone, or the owner key typed again: a session alone
+could be stolen, and its phone would outlive it (`ANDROID_APP_PLAN.md`).
+The `login` context enrollment runs under may write the table, so a trigger (migration
 0253) holds it to the seen-stamp columns, lets only an owner session set `confirmed_at`, once
 and never at insert, and lets no one un-revoke a phone.
 Settings → Devices (A5b) shows the words beside a Confirm button. The box's screen is reachable by everything
 in the host network namespace (cast, minecraft, any host process), which can read a QR while a
 window is open and win the race to it, so the screen alone is not proof of presence; an owner
-confirmation from their own session is. The box also refuses to close over a phone just
+confirmation, with the owner key or from a paired phone, is. The box also refuses to close over a phone just
 added, so its words cannot be hidden.
 
 The `wall-enroll` token lives alone in the `enroll_secrets` volume, which only the api and the
 wall mount: the `internal_secrets` tokens are also readable by the cast sidecar and mosquitto,
 and the screen hands out the code.
 
-Physical presence at the box is the proof. The enrollment secret is never derived from stored
+The proof is the owner's confirm, not the code. The enrollment secret is never derived from stored
 data (an early draft keyed it on `hash_key(owner_key)`, which debug `/sql` can read), and the
 owner key is never typed into the app.
 
@@ -304,7 +315,7 @@ are not wiped by the signing switch below. Built on `OwnerActivity`, `OwnerWebVi
 | Cloudflare or a Cloudflare-account attacker reads or alters owner traffic | Yes | No: ciphertext only |
 | Edge-injected JS in the owner app / a tampered PWA update | Yes | No: assets arrive over the box-CA channel |
 | Stolen `CLOUDFLARE_TUNNEL_TOKEN` or repointed tunnel ingress (to `proxy:8443`, `proxy:443` by SNI, or `api:8000`) | Owner phishing and traffic | Ciphertext; mTLS and the LAN rules hold. Pointing at `api:8000` skips Caddy's `/api/jcode/llm` 404 and body caps, as it would today |
-| Leaked owner key used from outside | Full access | Nothing from outside: login is LAN-browser only and enrollment needs the box's screen, or a TV on the home LAN plus the key typed at confirm, which this attacker has (`ANDROID_APP_PLAN.md`) |
+| Leaked owner key used from outside | Full access | Nothing from outside: login is LAN-browser only and enrollment needs the home network, plus a code (the box's screen, and once wave H lands a TV or the PWA) and the key typed at confirm, which this attacker has (`ANDROID_APP_PLAN.md`) |
 | Stolen owner session cookie | Full access for up to a year | Useless off the enrolled device |
 | Debug grant seen in transit | Owner-grade bearer until expiry | After Wave E, the agent's own key never leaves it; nothing replayable crosses Cloudflare |
 | Stolen unlocked phone | n/a | Keystore user-auth gate and 30-day sessions; revoke from a second device or at the box |

@@ -296,6 +296,25 @@ async def test_a_phone_starts_pending_and_the_owner_confirms_it_once(
     assert confirmed is not None and confirmed.confirmed
 
 
+async def test_a_phone_left_unconfirmed_too_long_never_gets_in(
+    maker: async_sessionmaker, phone: str
+) -> None:
+    phones = SqlOwnerDeviceRepo(maker)
+    device = await phones.create("Late", phone, b"late")
+    async with scoped_session(maker, OWNER) as s:
+        await s.execute(
+            text(
+                "UPDATE app.owner_devices SET enrolled_at = now() - interval '16 minutes'"
+                " WHERE id = CAST(:id AS uuid)"
+            ),
+            {"id": device.id},
+        )
+        await s.commit()
+    (listed,) = [d for d in await phones.list_all(OWNER) if d.id == device.id]
+    assert listed.lapsed and not device.lapsed
+    assert not await phones.confirm(OWNER, device.id)
+
+
 async def test_the_login_context_cannot_confirm_a_phone(
     maker: async_sessionmaker, phone: str
 ) -> None:

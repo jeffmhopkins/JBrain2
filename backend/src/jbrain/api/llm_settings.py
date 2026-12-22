@@ -536,6 +536,12 @@ class HostMemory(BaseModel):
     # gpt-oss-120b load), so that segment grew for a reason its own label denied. None when it
     # can't be read; the meter then falls back to the old undifferentiated segment.
     cache_gb: float | None = None
+    # What the iGPU holds right now (GTT + VRAM, device-wide, measured). The GTT part is inside
+    # `used_gb`; a VRAM carve-out sits outside MemTotal, which is why the meter caps this at
+    # used. The meter caps the resident models' catalog estimates at this so the bar can
+    # never claim more than the box really holds: a 63 GB estimate drawn beside a GPU holding
+    # 49 GB is how the bar once added up to 120 GB against 75 GB used. None when unmeasurable.
+    gpu_used_gb: float | None = None
 
 
 class FreeRamInfo(BaseModel):
@@ -771,7 +777,7 @@ async def _snapshot(
             for m in local_catalog.CATALOG
             if local_catalog.listed(m)
         ],
-        host_memory=_host_memory(settings),
+        host_memory=await _host_memory(settings, gateway),
         gateway_config_error=gateway_config_error(),
         free_ram=FreeRamInfo(
             fraction=free_ram_override
@@ -936,7 +942,7 @@ def _download_gb(settings: Settings, model_id: str) -> float | None:
     return local_weights.dir_size_gb(settings.local_models_dir, model_id)
 
 
-def _host_memory(settings: Settings) -> HostMemory | None:
+async def _host_memory(settings: Settings, gateway: LocalGatewayClient) -> HostMemory | None:
     """Live unified-memory reading — only when hosting is on (it drives the drawer
     meter); None off-Linux or when /proc/meminfo can't be read."""
     if not settings.local_llm_enabled:
@@ -945,7 +951,16 @@ def _host_memory(settings: Settings) -> HostMemory | None:
     if mem is None:
         return None
     total, used = mem
-    return HostMemory(total_gb=total, used_gb=used, cache_gb=read_page_cache_gb())
+    gpu: float | None = None
+    probe = getattr(gateway, "gpu_probe", None)
+    if probe is not None:
+        try:
+            sample = await probe.sample()
+        except Exception:  # noqa: BLE001 — a gauge, never a failure
+            sample = None
+        if sample is not None:
+            gpu = round(sample.device_used_gb, 1)
+    return HostMemory(total_gb=total, used_gb=used, cache_gb=read_page_cache_gb(), gpu_used_gb=gpu)
 
 
 SWITCHING_REASON = "The local engine is switching — load it once the switch finishes"

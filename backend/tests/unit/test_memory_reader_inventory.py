@@ -52,8 +52,10 @@ _APPROVED: dict[str, set[str]] = {
     "llm/ledger.py": {"read_memory_gb", "sample"},
     # DISPLAY ONLY — the settings screen's memory meter. It decides nothing, and it is in this
     # list rather than exempt from it because "it only displays" is how a reader stops being
-    # only a display.
-    "api/llm_settings.py": {"read_memory_gb", "read_page_cache_gb"},
+    # only a display. The device `sample` is the same probe the load guard budgets with, read so
+    # the meter can cap a resident model's catalog estimate at what the GPU really holds; the
+    # meter's segments must add up to measured used, and decide nothing.
+    "api/llm_settings.py": {"read_memory_gb", "read_page_cache_gb", "sample"},
     # The engine card's memory gauge (display), and the engine switch's settle-wait after it
     # stops an engine — which only DELAYS the next start until device memory stops falling. It
     # admits and budgets nothing: the target's load still passes the ledger and the device

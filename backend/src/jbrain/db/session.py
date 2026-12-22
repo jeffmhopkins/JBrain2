@@ -30,7 +30,7 @@ class SessionContext:
     # cannot read finance even though it keeps owner identity for owner-only
     # tables. Off by default — the worker and ordinary owner sessions see all.
     owner_scoped: bool = False
-    # Who is asking, for the shared pads (migration 0355), which every agent context reaches as
+    # Who is asking, for the shared pads (migration 0356), which every agent context reaches as
     # the owner: `owner` on the owner's own pad routes, `jerv` with its chat's id on a Jerv turn.
     # Left empty, as every other context leaves them, no shared pad is reachable at all.
     agent_role: str = ""
