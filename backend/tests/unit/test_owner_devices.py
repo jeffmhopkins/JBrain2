@@ -24,7 +24,7 @@ from jbrain.auth import service as auth_service
 from jbrain.config import Settings
 from jbrain.db.session import SessionContext
 from jbrain.main import create_app
-from jbrain.owner_tunnel import app_release, enrollment
+from jbrain.owner_tunnel import app_release, enrollment, keys
 from jbrain.owner_tunnel.devices import AlreadyEnrolled, OwnerDeviceInfo
 from jbrain.owner_tunnel.guard import OwnerDeviceGuard, kick_device
 from jbrain.storage import FsOwnerKeyFiles
@@ -744,7 +744,9 @@ def test_the_app_is_offered_to_the_owner_alone(
     assert client.get("/api/owner-devices/app/jbrain.apk").status_code == 404
 
     files = FsOwnerKeyFiles(settings.owner_keys_dir, settings.owner_site_dir)
-    release = app_release.AppRelease(7, hashlib.sha256(b"apk").hexdigest(), 3, "s", "u")
+    keys.ensure(files)
+    signer = keys.cert_sha256(keys.app_signer(files)[1])
+    release = app_release.AppRelease(7, hashlib.sha256(b"apk").hexdigest(), 3, signer, "u")
     files.write("app.apk", b"apk")
     files.write("app.json", json.dumps(dataclasses.asdict(release)).encode())
     assert client.get("/api/owner-devices/app").json() == {"version": 7, "size": 3}

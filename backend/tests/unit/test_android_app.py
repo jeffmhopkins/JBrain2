@@ -167,7 +167,10 @@ def test_sync_signs_again_after_a_new_key_or_a_half_written_app(files: FsOwnerKe
     keys.ensure(files)
     app_release.sync(files, GitHub(7).client())
     files.write("app-signer.key", b"gone")
+    assert app_release.current(files) is None
     keys.ensure(files)
+    # The old key's build is not handed out while GitHub can't be reached for a new one.
+    assert app_release.current(files) is None and app_release.signed_apk(files) is None
     assert app_release.sync(files, GitHub(7).client()) == "signed version 7"
     files.write("app.apk", b"half")
     assert app_release.signed_apk(files) is None
@@ -185,9 +188,9 @@ def test_sync_refuses_what_does_not_match(
     with pytest.raises(app_release.ReleaseRefused, match="does not match"):
         app_release.sync(files, halfway.client())
     odd = GitHub()
-    odd.meta = b"<html>"
-    with pytest.raises(app_release.ReleaseRefused, match="does not read"):
-        app_release.sync(files, odd.client())
+    for odd.meta in (b"<html>", b'{"version": Infinity, "sha256": ""}'):
+        with pytest.raises(app_release.ReleaseRefused, match="does not read"):
+            app_release.sync(files, odd.client())
     with pytest.raises(app_release.ReleaseRefused, match="end record"):
         app_release.sync(files, GitHub(data=b"not a zip, long enough to hold one").client())
     monkeypatch.setattr(app_release, "MAX_APK", 10)

@@ -129,6 +129,11 @@ jobs:
             && [ "$(jq -r .sha256 have/jbrain-unsigned.json)" = "$(sha256sum have/jbrain-unsigned.apk | cut -d' ' -f1)" ]
           then
             echo "The app itself did not change."
+          elif [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ -f have/jbrain-unsigned.json ] \
+            && [ "$(jq -r .version have/jbrain-unsigned.json)" -gt "$GITHUB_RUN_NUMBER" ]
+          then
+            # An old run started again. Running the workflow by hand gets past a wrong number.
+            echo "A newer build is already out."
           else
             # The description last, so the box never reads a new one beside an old build. A
             # replaced file is gone until the new one is up, hence the second try.

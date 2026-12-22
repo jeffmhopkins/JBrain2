@@ -274,8 +274,8 @@ def _owner_keys_ensure() -> int:
     try:
         with httpx.Client(timeout=30) as client:
             print(f"[android-app] {app_release.sync(files, client)}")
-    except (app_release.ReleaseRefused, httpx.HTTPError, OSError) as exc:
-        print(f"[android-app] kept what there was: {exc}")
+    except Exception as exc:  # noqa: BLE001 - a failure here must not hide the keys made above
+        print(f"[android-app] kept what there was: {exc!r}")
     return 0
 
 

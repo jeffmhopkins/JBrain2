@@ -35,13 +35,17 @@ class ReleaseRefused(Exception):
 
 
 def current(files: OwnerKeyFiles) -> AppRelease | None:
+    """What this box offers, or None. A build signed by a key since replaced (a restored backup) is
+    not offered: a phone that took it could never take the next one."""
     data = files.read("app.json")
     if data is None:
         return None
     try:
-        return AppRelease(**json.loads(data))
-    except (ValueError, TypeError):
+        release = AppRelease(**json.loads(data))
+        signer = keys.cert_sha256(keys.app_signer(files)[1])
+    except (ValueError, TypeError, keys.KeysNotReady):
         return None
+    return release if release.signer == signer else None
 
 
 def signed_apk(files: OwnerKeyFiles) -> tuple[AppRelease, bytes] | None:
@@ -76,10 +80,10 @@ def sync(files: OwnerKeyFiles, client: httpx.Client) -> str:
     try:
         meta = json.loads(_fetch(client, "jbrain-unsigned.json", 4096))
         version, sha256 = int(meta["version"]), str(meta["sha256"])
-    except (ValueError, KeyError, TypeError) as exc:
+    except (ValueError, KeyError, TypeError, OverflowError) as exc:
         raise ReleaseRefused("the build's description does not read") from exc
     have = signed_apk(files)
-    if have is not None and (have[0].signer, have[0].unsigned) == (signer, sha256):
+    if have is not None and have[0].unsigned == sha256:
         return f"version {have[0].version} is current"
     data = _fetch(client, "jbrain-unsigned.apk", MAX_APK)
     # Its description is uploaded last, so a release caught halfway does not match it.
