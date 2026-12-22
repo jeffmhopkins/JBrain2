@@ -1,14 +1,18 @@
 # The jerv prompt cache
 
-> **Status:** Living · **Last verified:** 2026-12-22 — **Gufo is the only on-box engine** (`../plans/GUFO_ONLY_ENGINE_PLAN.md`): the sections on the pooled engine (slots, slot files, the restore gate, Flash-Next's and the standard engine's disk prefixes) describe retired engines whose code W2 of that plan deletes; Gufo's own caches are what serve. Prior: on Gufo the keeper reads the chats the owner replied in last again after an engine restart, while the box is idle (`warm_keeper._reread_chats`). Prior: on Gufo a RAM cache of a size the owner picks (10 GiB by default) holds a checkpoint for the chats they replied in last, and for nothing else (patch 0011's `cache_ram`), so a Stop mid-answer has a point to go back to; a stopped turn and a watched clip now replay exactly (§"A follow-up is an exact extension"). Prior: on Gufo the disk tier holds the keeper's primed prefixes only, and the owner's chats keep their sessions ahead of automated work (patch 0010's `cache_sacrificial`). Prior: each call on Gufo keeps Gufo's own cache verdict (`model_calls.cache_trace`: hit or miss, why, how far the prompt matched), read turn by turn from `GET /api/debug/llm/cache-trace`, and `GET /api/debug/llm/gufo-cache-log` parses Gufo's checkpoint log lines. Prior: on Gufo the keeper resends jerv's prime every ten idle minutes, since Gufo's own cache drops it. Prior: the Context sheet on Gufo reads Gufo's own pool and cache gauges and every stream from the model-call record, and its prefix cache measured 96.5% reuse. Prior: on Gufo a plan step in a chat with the owner's photo or clip runs inside the chat too, the pictures anchored at their turns by the same build /chat uses, so the follow-up after the plan extends the steps instead of reading them fresh. Prior: `watch_video` is primed for a model that watches a span as pictures (a Gufo model whose engine refused a clip), as its turns offer it. Prior: on Gufo a plan step runs inside its chat (the chat's own replayed prompt, its blocks after it, recorded exactly), so the owner's next message extends the steps instead of reading their work fresh: four steps on their own brief had left ~70k tokens the chat had never read, 35 s before the follow-up's first token. Prior: none of the three layers apply on the Gufo engine, which keeps its own RAM prefix cache and takes no slot pins (`../plans/GUFO_ENGINE_PLAN.md` G2). Prior: the plan block carries only the newest notes that fit its 8,000-character record cap, so a plan chat's turns are recorded (unless the task list alone is past the cap): its notes had outgrown the cap, so every answer to a question card re-read the turn that asked it. Prior: the approved-plan block is recorded with its turn and replayed in place: a long plan turn's follow-up had re-read the whole chat from zero (176k tokens) because the dropped block diverged before the slot's oldest checkpoint. Prior: the prime hides `watch_video` (`toolregistry.VIDEO_ONLY`) on a model without video, as every turn does, and a plan step offers it exactly when /chat would: since the video tools landed, every turn on Qwen4 sent one tool fewer than the primed prefix, so each new chat and each plan step re-read the whole ~50k prefix (`identity_drift`, `changed: ["tools"]`, 23 times in an evening). Prior: a picture a tool showed the model (a generated image, `check_video`'s stills, a JControl screenshot) is kept by digest and shown again on the next turn, so a follow-up extends the prompt instead of re-reading from that turn's first picture. Prior: the RPG table's GM and seat calls extend a kept chat instead of rebuilding one message, so they reuse their whole last prompt. Prior: earlier images and clips no longer age out of a time window; they stay until a context-scaled cap, cut in chunks. Prior: every chat persona's prefix is saved unless named as an exception, any prefix agent turns read cold twice is learned, primed and saved, and the disk budget defaults to 100 GiB. Prior: the Traveller rules persona's prefix, rulebook included, is primed and saved like the archivist's, so a new rules chat restores it instead of re-reading the book. Prior: an on-request tool (`jcontrol`, `jstream`) a chat reveals is appended after every other tool, so a chat that names JControl extends the warm prefix instead of re-reading all of it. Prior: the owner sets the compaction levels from the Context sheet, whose prompt fill now moves live. Prior: a picture a tool returns rides its turn only, so the next turn re-reads from its first one. Prior: compaction suggests, then forces, at per-window levels. Prior: slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
+> **Status:** Living · **Last verified:** 2026-12-22 — **The slot-file store is deleted** (`../plans/GUFO_ONLY_ENGINE_PLAN.md` W2): `kv_prefix`, `kv_conversation`, `kv_pool_guard`, `slot_map`, `slot_broker`, `slot_probe` and `pin_audit` are gone with their debug routes and the owner's *Keep chats on disk* and *Prompt cache disk* settings; the intro, §"Operating it", §"Known gaps" and §"Where the code is" now describe Gufo alone, and the slot-file sections are kept as history. Prior: **Gufo is the only on-box engine** (`../plans/GUFO_ONLY_ENGINE_PLAN.md`): the sections on the pooled engine (slots, slot files, the restore gate, Flash-Next's and the standard engine's disk prefixes) describe retired engines whose code W2 of that plan deletes; Gufo's own caches are what serve. Prior: on Gufo the keeper reads the chats the owner replied in last again after an engine restart, while the box is idle (`warm_keeper._reread_chats`). Prior: on Gufo a RAM cache of a size the owner picks (10 GiB by default) holds a checkpoint for the chats they replied in last, and for nothing else (patch 0011's `cache_ram`), so a Stop mid-answer has a point to go back to; a stopped turn and a watched clip now replay exactly (§"A follow-up is an exact extension"). Prior: on Gufo the disk tier holds the keeper's primed prefixes only, and the owner's chats keep their sessions ahead of automated work (patch 0010's `cache_sacrificial`). Prior: each call on Gufo keeps Gufo's own cache verdict (`model_calls.cache_trace`: hit or miss, why, how far the prompt matched), read turn by turn from `GET /api/debug/llm/cache-trace`, and `GET /api/debug/llm/gufo-cache-log` parses Gufo's checkpoint log lines. Prior: on Gufo the keeper resends jerv's prime every ten idle minutes, since Gufo's own cache drops it. Prior: the Context sheet on Gufo reads Gufo's own pool and cache gauges and every stream from the model-call record, and its prefix cache measured 96.5% reuse. Prior: on Gufo a plan step in a chat with the owner's photo or clip runs inside the chat too, the pictures anchored at their turns by the same build /chat uses, so the follow-up after the plan extends the steps instead of reading them fresh. Prior: `watch_video` is primed for a model that watches a span as pictures (a Gufo model whose engine refused a clip), as its turns offer it. Prior: on Gufo a plan step runs inside its chat (the chat's own replayed prompt, its blocks after it, recorded exactly), so the owner's next message extends the steps instead of reading their work fresh: four steps on their own brief had left ~70k tokens the chat had never read, 35 s before the follow-up's first token. Prior: none of the three layers apply on the Gufo engine, which keeps its own RAM prefix cache and takes no slot pins (`../plans/GUFO_ENGINE_PLAN.md` G2). Prior: the plan block carries only the newest notes that fit its 8,000-character record cap, so a plan chat's turns are recorded (unless the task list alone is past the cap): its notes had outgrown the cap, so every answer to a question card re-read the turn that asked it. Prior: the approved-plan block is recorded with its turn and replayed in place: a long plan turn's follow-up had re-read the whole chat from zero (176k tokens) because the dropped block diverged before the slot's oldest checkpoint. Prior: the prime hides `watch_video` (`toolregistry.VIDEO_ONLY`) on a model without video, as every turn does, and a plan step offers it exactly when /chat would: since the video tools landed, every turn on Qwen4 sent one tool fewer than the primed prefix, so each new chat and each plan step re-read the whole ~50k prefix (`identity_drift`, `changed: ["tools"]`, 23 times in an evening). Prior: a picture a tool showed the model (a generated image, `check_video`'s stills, a JControl screenshot) is kept by digest and shown again on the next turn, so a follow-up extends the prompt instead of re-reading from that turn's first picture. Prior: the RPG table's GM and seat calls extend a kept chat instead of rebuilding one message, so they reuse their whole last prompt. Prior: earlier images and clips no longer age out of a time window; they stay until a context-scaled cap, cut in chunks. Prior: every chat persona's prefix is saved unless named as an exception, any prefix agent turns read cold twice is learned, primed and saved, and the disk budget defaults to 100 GiB. Prior: the Traveller rules persona's prefix, rulebook included, is primed and saved like the archivist's, so a new rules chat restores it instead of re-reading the book. Prior: an on-request tool (`jcontrol`, `jstream`) a chat reveals is appended after every other tool, so a chat that names JControl extends the warm prefix instead of re-reading all of it. Prior: the owner sets the compaction levels from the Context sheet, whose prompt fill now moves live. Prior: a picture a tool returns rides its turn only, so the next turn re-reads from its first one. Prior: compaction suggests, then forces, at per-window levels. Prior: slot claims carry ids (a worker's renewed while its call runs), a tended slot yields to its returning conversation, and the worker's guard refreshes its view before each erase (S1a review). Prior: twenty floating slots and the slot map (warm slot pool S1a) replace the role-pinned slots and the chat pair
 
 How the interactive agent's ~30k-token prefix is kept ready, what it costs when it is not,
 and — the part that did not exist until 2026-09-18 — how to tell which of those is happening.
 
-The design narrative and both post-mortems live in `backend/src/jbrain/llm/kv_prefix.py`'s
-module docstring, which is the authority on WHY each rule is shaped the way it is. This doc
-is the map: the three layers, the identity that ties them together, the operator surface, and
-the numbers measured on the box.
+Gufo is the only on-box engine (`../plans/GUFO_ONLY_ENGINE_PLAN.md`), and Gufo's own caches
+hold the prefix: its RAM prefix cache, its disk tier for the keeper's primed prefixes, and the
+`cache_ram` checkpoints for the chats the owner replied in last. The warm keeper primes,
+re-primes and re-reads; the exact-extension rule (§"A follow-up is an exact extension") is what
+lets each turn reuse the last. The sections from §"Three layers" through §"On the pooled engine",
+and §"What it is worth", are the history of the llama.cpp slot-file store (`kv_prefix`,
+`kv_conversation`, `slot_probe`, the slot map and broker), which W2 of that plan deleted; they
+are kept for their measurements and post-mortems, and the code they name is gone.
 
 ## The problem
 
@@ -689,76 +693,35 @@ The often-repeated "~60 s prefill" is the low end of that range, not its center.
 
 ## Operating it, with no terminal
 
-The owner's two knobs are in the PWA, Ops → Server update: **Keep chats on disk** (the
-conversation cache) and **Prompt cache disk** (the budget). Both apply at once, and neither
-reaches Gufo.
+The owner's knob is in the PWA, Ops → Engine: the memory Gufo keeps for chat checkpoints
+(`cache_ram`, `PUT /api/debug/llm/local-models/{id}/cache-ram` from the console). Everything
+else is the owner debug API (`runbooks/DEBUG_ACCESS.md` has the full reference):
 
-Everything else is the owner debug API (`runbooks/DEBUG_ACCESS.md` has the full reference):
-
-- `GET /api/debug/llm/kv-prefix` — **the question "is it working?"**. Counters for every
-  outcome since the api started, a hit/miss `summary`, per-model state (`file_present`,
-  `restored_unused`, `cold_no_file`, `no_disk_layer`, `ineligible`) resolved against what is
-  actually on disk, per-role rows and conversation state on Flash-Next, disk usage against the
-  budget, and llama-server's own reuse ratio.
+- `GET /api/debug/llm/cache-trace` — **the question "is it working?"**: every settled on-box
+  call, grouped by stream, with its prompt, cached and fresh tokens and Gufo's own cache verdict
+  (hit or miss, why, how far the prompt matched).
+- `GET /api/debug/llm/gufo-cache-log` — Gufo's `[cache]` log lines, parsed: which tier served
+  each acquire (`live`, `ram`, `disk`, `none`) and why a checkpoint was evicted.
 - `POST /api/debug/llm/local-models/{id}/prime` — run the real prime and time it. `reuse_rate`
-  near 1.0 proves a restore landed; `elapsed_ms` alone only implies it.
-- `DELETE /api/debug/llm/kv-prefix` — clear the store, or one model's files.
-- `PUT /api/debug/llm/kv-prefix/budget?gb=N` — the disk allowance, 2..500 GiB, live.
-- `PUT /api/debug/llm/kv-prefix/conversations?enabled=` — the conversation cache, live.
-- `POST /api/debug/llm/slot-probe` — save a slot, restore it into another, compare next-token
-  probabilities within a tolerance (0.01 by default — in probability, because a
-  same-slot re-read already moves deep-tail logprobs by over a nat); `passed` and `sidecar`
-  are Flash-Next's F4 gate. The keeper runs it after an update on its own (above); run it by
-  hand when `gate_auto_probe_failed` shows up three times.
+  near 1.0 proves the prefix was reused; `elapsed_ms` alone only implies it.
 
-A miss writes no vitals row: most were the keeper skipping a slot in use, shown as a red
-"missed" every five minutes while nothing was wrong (owner, 2026-10-08). The debug read is
-where misses show.
-
-**Read the counters before believing anything else.** This feature shipped inert twice — once
-on a read-only mount, once on a flag/eligibility split — and both times the reason it survived
-was that a healthy store and a dead one produced identical output: no rows at all.
+The slot-file routes (`/llm/kv-prefix`, `/llm/slot-probe`, `/llm/slot-pin-leaks`) and the owner's
+*Keep chats on disk* and *Prompt cache disk* settings went with that store (404).
 
 ## Known gaps
 
-Carried deliberately out of the 2026-09 hardening (`../archive/PROMPT_CACHE_HARDENING_PLAN.md`
-has each one's full reasoning). None is silent any more — the counters and the state read will
-show you when one bites.
-
-- **The chat template's CONTENT and the llama-server build are not in the fingerprint.** Ship
-  an edited `.jinja` under an unchanged path, or repin the engine, and a stale file still
-  matches. Fail-soft — a wrong restore trips the `n_restored` check and the file is deleted —
-  except on the FIRST restore after a boot, which adopts whatever count comes back with no
-  comparison, and that is exactly when a stale file is most likely. Neither input is reachable
-  from a synchronous hash: the template lives on the gateway container, the build only over
-  HTTP.
-- **A per-conversation model or effort pick has no save path.** The fingerprint moves with it
-  (correctly), but only the keeper and the load-time warm ever save, and both use the STORED
-  effort. So a conversation pinned to a non-default effort re-prefills every turn, forever.
 - **Residency evicts biggest-first**, and the interactive model is usually the biggest — so it
-  is the first victim, including mid-turn when a vision tool needs room. Protecting it means
-  refusing loads that fit today: a budget policy decision, not a cache fix.
-- **`n_keep` is 0 and context shift is unconfigured.** Measured, not assumed. If shift ever
-  engages on an overrun, nothing pins the prefix head — and the slot still reports a large
-  `n_prompt_tokens` afterwards, so the restore gate would read "something prefix-sized is
-  cached" and decline. Silent and self-concealing if it ever fires.
-- **There is no slot pinning on the standard engine.** A second slot buys one dissimilar
-  request of headroom, not immunity; see `llm/llama_swap_config.py`'s `-np` comment for what
-  llama.cpp actually does. Flash-Next pins every call to its role's slot.
-- **Conversation restores are unmeasured on the box** until F4's on-box sitting: whether the
-  previous answer's re-render leaves a checkpoint close enough to the divergence to be worth
-  the restore is a measurement, not a guarantee.
+  is the first victim when a vision tool or a render needs room. Protecting it means refusing
+  loads that fit today: a budget policy decision, not a cache fix.
 
 ## Where the code is
 
 | | |
 |---|---|
-| `llm/kv_prefix.py` | the disk store: fingerprint, save gate, restore gate, per-role slots, conversations, LRU budget |
-| `llm/kv_conversation.py` | conversation file names, claims, the privacy rule, the restore decision and its judging |
-| `llm/warm_keeper.py` | the keep-warm loop: prime, re-prime, the edge triggers |
-| `llm/slot_probe.py` | the slot save/restore probe, the gate verdict it records, and the keeper's automatic run |
+| `llm/warm_keeper.py` | the keep-warm loop: prime, re-prime, re-reading the last chats after an engine restart |
+| `llm/gufo_cache.py` | which calls Gufo keeps a RAM checkpoint or a disk prefix for |
 | `agent/priming.py` | the prime's (system, tools) — the same call a real turn makes |
 | `agent/history_replay.py`, `agent/transcript_accumulator.py` | the exact replay of earlier turns, and the per-turn record it reads (`agent_turns.wire`) |
-| `llm/llama_swap_config.py` | `--slot-save-path`, `-np`, `--cache-reuse`, `-cram` |
-| `llm/router.py` | restore-before-dispatch, and the post-turn identity note |
-| `api/llm_settings.py`, `api/debug.py` | the operator surface above |
+| `llm/llama_swap_config.py` | Gufo's launch line: the shared pool, `cache_ram`, the disk tier |
+| `model_calls.py` | each call's cache verdict (`cache_trace`) |
+| `api/llm_settings.py`, `api/debug.py` | the operator surface above, and the `[cache]` log parse |

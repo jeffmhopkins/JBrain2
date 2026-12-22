@@ -1,6 +1,6 @@
 # Gufo only: retire the Standard and Pooled engines
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** W1✅ W2◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** W1✅ W2✅ W3◻️
 
 The owner decided on 2026-12-21: "there's no point maintaining the other engines besides
 gufo. Let's go ahead and deprecate those now", and then, of the models: "We should only
@@ -51,7 +51,7 @@ Shipped in the PR that adds this plan.
   removed, along with their Dockerfiles, llama.cpp patches, chat templates, the perplexity job,
   the standard smoke test, auto-update and the patch-restore CLI.
 - `engine.SELECTABLE` holds Gufo alone. A stored engine setting naming a retired engine
-  normalises to `gufo`. The retired names stay in `ENGINES` only so old rows still parse.
+  normalises to `gufo`. The retired names stayed in `ENGINES` so old rows still parsed, until W2.
 - The catalog retires the four models in §2 (`RETIRED_IDS`, pruned on the next update).
   jcode's default model is `qwen4-35b-a3b-q8e-gufo`.
 - Ops → Update removes leftover `local-llm` / `flash-next` containers and images
@@ -71,19 +71,43 @@ Shipped in the PR that adds this plan.
 - Ops → Engine is Gufo-only. Its model choices are `GufoModelOptions.tsx` (formerly
   `FlashModelSheet.tsx`).
 
-### W2 — Delete the remaining llama.cpp-only code ◻️
-Code that W1 left in place because nothing reaches it once Gufo is the only engine:
-- slot pinning, `kv_prefix` slot files, and the warm keeper's slot work;
-- llama-server command rendering in `llama_swap_config`;
-- the Pooled engine's model-selection plumbing;
-- the `legacy_engines` / `legacy_models` test fixtures;
-- earlyoom's `--prefer ^llama-server$`;
-- the `LOCAL_LLM_AUTO_UPDATE` / patch-restore settings keys and their PWA settings;
-- `RECORD_MODEL` in `deploy/coder/record_tools.py`;
-- the retired served names in `CANVAS_MODELS` and grounding;
-- the two-argument `local_engine_start` and the removal in `local_engine_unload_for_update`
-  (once every box has taken one update past W1), and the retired names in the egress
-  proxies' `compose_services`.
+### W2 — Delete the remaining llama.cpp-only code ✅
+Code that W1 left in place because nothing reaches it once Gufo is the only engine. Deleted:
+- slot pinning and the slot-file prompt cache: `kv_prefix`, `kv_conversation`,
+  `kv_pool_guard`, `slot_map`, `slot_broker`, `slot_probe`, `pin_audit`, GrowBot's pinned
+  prefix, and the warm keeper's slot work; the router's `chat_key`, the `kv_pool_busy` stop
+  reason, the `/internal/llm/slots/*` broker routes and the debug routes `/llm/kv-prefix*`,
+  `/llm/slot-pin-leaks` and `/llm/slot-probe`;
+- llama-server command rendering in `llama_swap_config`, which now renders Gufo's config alone
+  (`--engine gufo`), and the GGUF tensor-range reader behind the weights' partial page-cache drop;
+- the Pooled engine's model-selection plumbing (`flash_model`, `flash_models`,
+  `perplexity_running` on the engine state; `EngineModelOut` replaces `FlashModelOut`);
+  `engine.ENGINES` is `("gufo",)`, and any other stored name reads as Gufo;
+- the `legacy_engines` / `legacy_models` test fixtures, the standard engine's golden config and
+  the Flash-Next and Qwen4 trial tests;
+- earlyoom's `--prefer ^llama-server$` (now `^gufo$`), `RECORD_MODEL` in
+  `deploy/coder/record_tools.py`, and the retired served names in `CANVAS_MODELS` and grounding;
+- the settings keys `local_llm_auto_update`, `local_llm_patch_restore_checkpoint`,
+  `llm_kv_prefix_budget_gb`, `llm_kv_conversation_cache`, `llm_slot_idle_timeout_min` and
+  `llm_kv_restore_gate`, and the Context view's slot and disk fields;
+- the model sync's `.kvslots` chown, replaced by `retire_kvslots`, which removes the folder.
+
+Kept, because Gufo reaches it: the `cache_ram: false` opt-out, the warm keeper's re-read and
+persona priming, `gufo_cache`, the RAM cache's choices, Gufo's disk tier, `slot_roles`' role
+caps (`admit`, `cap`, `pool_of`), `RETIRED_IDS` and `orphaned_bases`.
+
+### W3 — Compatibility and dead branches ◻️
+- The two-argument `local_engine_start` and the retired-engine removal in
+  `local_engine_unload_for_update`, once every box has taken one update past W1, and the retired
+  names in the egress proxies' `compose_services`.
+- Branches that only one engine leaves unreachable: `launch_flags`' llama.cpp allowlist and
+  `_refuse_unbudgeted_vision`, the image-min-tokens floor, `slots_drop_disk_cache`, the router's
+  `_local_windows_loader` branch, the prefill `/slots` poller and `slots_probe`, residency's
+  multi-model eviction (Gufo keeps one model resident), GrowBot's unpooled branch, the weights
+  drop's whole-file branch, `engine_efforts`' `engine != active` test, the engine switch's
+  "both engines up" path, `HOLD_RESTORE_LABEL`, the `llamacpp:` metrics reads, the
+  `ctx_checkpoints` and `CACHE_RAM_GB` cost terms, and `fallback_reason` (always null).
+- `ContextPoolOut.pins_slots` (always false), once the PWA stops reading it.
 
 **Exit:** no code path names `local-llm`, `flash-next`, llama-server or a retired model
 except the retirement itself (`RETIRED_IDS`, `local_engine_retire`, the supervisor's refusal),
