@@ -1,6 +1,6 @@
 ---
 name: watch_video
-version: 3
+version: 4
 permission: web
 cost_class: expensive
 # NOTE: no JSON-Schema `enum` below (gpt-oss's grammar path segfaults on one; see

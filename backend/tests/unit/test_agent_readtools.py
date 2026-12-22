@@ -1730,10 +1730,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # Watch a render or an attached video, a span at a time. v3: also as pictures, for a
         # model that sees images but takes no video.
+        # v4: what it shows stays in the chat until its history is compacted.
         "watch_video.tool": (
             "watch_video",
-            3,
-            "c9bd35ad6ec8296323c2487037eb9d4006304ccfcab4596a353e82f5d0a9196b",
+            4,
+            "4d56a4f479615b3a50f77b80cc5c8cf2508e440d71f051295597612ae93842e2",
         ),
         "analyze_stream.tool": (
             "analyze_stream",
