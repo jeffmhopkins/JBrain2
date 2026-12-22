@@ -26,9 +26,10 @@ vi.mock("../api/client", async (importOriginal) => {
       // The composer's plan pop-up resolves the open chat's plan from here.
       getActivePlan: vi.fn(async () => null),
       brainTts: vi.fn(async () => new Blob(["wav"], { type: "audio/wav" })),
-      // The chat panel's Model rows (the omnibox long-press opens them) read the on-box models here.
+      // The chat panel's Reasoning pills (the omnibox long-press opens them) read the route here.
       getLlmSettings: vi.fn(async () => ({
         local_models: [{ id: "gpt-oss-120b", label: "GPT-OSS 120B", loaded: true }],
+        tasks: [{ id: "agent.turn", reasoning_effort: "medium" }],
       })),
     },
   };
@@ -319,7 +320,7 @@ describe("HomeScreen mode scoping", () => {
     );
   });
 
-  it("long-pressing a conversation tab opens the chat's settings to pick its model", async () => {
+  it("long-pressing a conversation tab opens the chat's settings to pick its reasoning", async () => {
     const deps = fbDeps();
     render(
       <HomeScreen
@@ -347,10 +348,11 @@ describe("HomeScreen mode scoping", () => {
       ),
     );
     expect(screen.queryByRole("dialog", { name: "Conversation model" })).not.toBeInTheDocument();
-    // Pick the loaded model there → the composer shows the pick.
-    fireEvent.click(await screen.findByText("GPT-OSS 120B"));
+    // No model list; a level picked there shows in the composer.
+    fireEvent.click(await screen.findByRole("button", { name: "High" }));
+    expect(screen.queryByText("GPT-OSS 120B")).not.toBeInTheDocument();
     await waitFor(() =>
-      expect(document.querySelector(".model-pill")?.textContent).toContain("GPT-OSS 120B"),
+      expect(document.querySelector(".model-pill")?.textContent).toContain("high"),
     );
   });
 

@@ -1,4 +1,4 @@
-"""The kinds of child jerv starts (docs/plans/BUILDER_AGENTS_PLAN.md §4.1): one base role, its
+"""The kinds of child jerv starts (docs/archive/BUILDER_AGENTS_PLAN.md §4.1): one base role, its
 caps, the exact tools it holds under jerv, and the never-list every role is stripped of."""
 
 from jbrain.agent.agents import AGENTS, JERV_TOOLS, SUBAGENT_PERSONAS
