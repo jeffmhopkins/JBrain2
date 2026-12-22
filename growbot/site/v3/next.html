@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><script src="/growbot-box.js?v=d3800053fdfb"></script><script src="/growbot-face.js?v=7e7411d0426e"></script><script src="/growbot-status.js?v=e43cb9b2ea74"></script><script src="/growbot-eyes.js?v=de5a948ed530"></script><script src="/growbot-talklog.js?v=25dee4fdf7b5"></script><script src="/growbot-vision.js?v=065e966e3518"></script><script src="/growbot-grid.js?v=73fa8d8f8b5f"></script><script src="/growbot-pano.js?v=139904412435"></script><script src="/growbot-looks.js?v=1fdb1b15ec15"></script><script src="/growbot-map.js?v=a59cbabf6b98"></script><link rel="manifest" href="/manifest.webmanifest">
+<!doctype html><html lang="en"><head><script src="/growbot-box.js?v=d3800053fdfb"></script><script src="/growbot-face.js?v=7e7411d0426e"></script><script src="/growbot-status.js?v=cdb91f8cbf85"></script><script src="/growbot-eyes.js?v=de5a948ed530"></script><script src="/growbot-talklog.js?v=a5b74514ee91"></script><script src="/growbot-vision.js?v=065e966e3518"></script><script src="/growbot-grid.js?v=73fa8d8f8b5f"></script><script src="/growbot-pano.js?v=139904412435"></script><script src="/growbot-looks.js?v=1fdb1b15ec15"></script><script src="/growbot-map.js?v=a59cbabf6b98"></script><link rel="manifest" href="/manifest.webmanifest">
 <meta charset="utf-8"/>
 <script>/* 0924 JS_ERR (logging audit #6): this page had no global error handler and most of its catch blocks are empty, so a crash in the face/walk/motion loops left no trace. FIRST script, so it also sees errors thrown while the page loads. It only QUEUES {k:"err"|"rej", m: message capped at 120 chars, src: the script's file name (never its query string), line, col}, at most 5 per distinct message and 30 per load. A rejection that is not an Error logs its TYPE only, never its value. The main script drains the queue into logEv("js_err") (which redacts every string) and then logs directly through window.__jsErrSink. Never throws. */
 (function(){ var q=[], per={}, tot=0; window.__jsErrQ=q;
@@ -6585,7 +6585,7 @@ function callModelStream(sys,msgs,slug,maxTok,tmo,onText,Lover){
     bodyObj={model:L.model,max_tokens:maxTok||512,messages:oai}; if(L.json) bodyObj.response_format={type:"json_object"}; if(L.nothink){ if(L.nothink!=="kw") bodyObj.reasoning_effort="none"; bodyObj.chat_template_kwargs={enable_thinking:false}; }
   }else{
     if(pbDevTok) hdr["x-pb-device"]=pbDevTok;
-    var _bk=byoKey(); if(_bk) hdr["x-openrouter-key"]=_bk;                                 // [credit screen] DIY door rides the stream path too (and stamps he.byok on its HTTP errors, see callModel)
+    var _bk=byoKey(); if(_bk) hdr["x-openrouter-key"]=_bk;                                 if(_gbWokeT&&Date.now()-_gbWokeT<GB_WOKE_SPOKEN_MS) hdr["x-gb-woke"]="1";   // [credit screen] DIY door rides the stream path too (and stamps he.byok on its HTTP errors, see callModel)
     bodyObj=_mkBody(slug,maxTok||512,oai);
   }
   return fetch(url,{method:"POST",headers:hdr,
@@ -10986,7 +10986,7 @@ function _runGait(spec,attempt){
     try{ _moveEnd(attempt,"failed","gait did not load"); }catch(_me){} stopMotion(); setErr("gait load failed ("+e.message+") — staying with free moves"); $("brainTxt").textContent="awake"; }); }   // 0929: move_end says it failed (see the spin's catch)
 
 /* ---- THE FAST LOOP (slow table — LLM reasons over full memory, drives legs) ---- */
-var _gbWokeT=0, GB_WOKE_HOLD_MS=30000, GB_OPEN_DREAM_QUIET_MS=180000;
+var _gbWokeT=0, GB_WOKE_SPOKEN_MS=60000, GB_WOKE_HOLD_MS=30000, GB_OPEN_DREAM_QUIET_MS=180000;
 function gbOpenDreamDue(){ return _gbDreamOnOpen&&!_gbBoxAsk&&!_gbCanned&&!window._wakeGateUp&&Date.now()-_gbWokeT>=GB_WOKE_HOLD_MS&&!(typeof _humanT==="number"&&_humanT>0&&Date.now()-_humanT<GB_OPEN_DREAM_QUIET_MS); }
 var _gbWarm=null, _gbWarmBusy=false, _gbWarmT=0, _gbWarmMiss=0, _gbWarmOff=false, GB_WARM_MISS=3, GB_WARM_MAX_MS=20000, GB_WARM_GAP_MS=5000, GB_WARM_VOICE_MS=600, GB_WARM_FUSE_MS=30000, GB_WARM_LOOK_MS=3000;
 /* A reply's move rides its trace too (field, 2026-11-16): replayed as say and emotion alone, a

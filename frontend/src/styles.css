@@ -11091,6 +11091,10 @@ button.small {
   stroke: var(--warn);
   transition: stroke-dasharray 1s linear;
 }
+/* The ring's arcs past the next reminder: still amber, but quieter than the one counting down. */
+.fb-shell .rem-ring-later {
+  stroke: color-mix(in srgb, var(--warn) 30%, var(--border));
+}
 .fb-shell .rem-tuck .rem-bell {
   color: var(--warn-text);
 }
@@ -11508,6 +11512,35 @@ button.small {
   color: var(--steel);
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+/* A link before its first tap (ExtLink): bold, underlined text and a link icon, a span acting as a
+   button so it wraps with the prose. Unscoped, since replies also render outside the chat
+   (a note, intake). */
+.md-link-short {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.md-link-icon {
+  display: inline-block;
+  margin-left: 0.2em;
+  color: var(--text-2);
+  vertical-align: -0.1em;
+  white-space: nowrap;
+}
+.md-link-icon svg {
+  width: 0.9em;
+  height: 0.9em;
+}
+/* After it: the whole address, broken anywhere so a long one wraps instead of overflowing. */
+.md-link-full {
+  overflow-wrap: anywhere;
+}
+.md-link-label + .md-link-full {
+  margin-left: calc(4px * var(--font-scale));
+  font-size: var(--fs-micro);
+  color: var(--text-3);
 }
 /* A YouTube link's card (agent/YouTubeCard.tsx): a 16:9 thumbnail that becomes the player
    on tap, then the title and channel. Unscoped, so it reads the same on every surface that
@@ -36203,6 +36236,11 @@ button.wf-sigpill {
   inset: 0 auto 0 0;
   background: var(--steel);
   transition: width 0.18s ease-out;
+}
+
+/* The checkpoints' share, showing past the load's. */
+.eng-mbar i.ram {
+  background: var(--amber);
 }
 
 /* The Pooled engine's model sheet (docs/mocks/flash-model/a-model-row-sheet.html). */

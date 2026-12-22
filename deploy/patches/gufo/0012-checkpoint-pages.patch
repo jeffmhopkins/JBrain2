@@ -1,0 +1,316 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 03:30:04 +0000
+Subject: [PATCH] fix(cache): fit q8 checkpoints to their backing, and keep the
+ deepest one a full cache has
+
+A q8 K/V chunk of 256 rows is 2.125 of the backing's 64 KiB pages, so each took
+three and a RAM cache held 29% less than its budget: 10 GiB refused a 563k-token
+conversation it should hold. The page now is the next size that a key chunk fills
+(68 KiB for q8); F16 chunks keep 64 KiB.
+
+A capture that did not fit also evicted every shallower checkpoint of its own
+conversation before it was refused, though it shares their rows and removing them
+frees next to nothing. When the backing is short by more than one checkpoint holds
+alone, the deepest of them now stays, so a cancelled reply re-reads only the rows
+past it.
+---
+ .../qwen4exp_engine/continuation_layout.cpp   | 18 ++++++-
+ src/runtime/cache/retention.cpp               | 18 ++++++-
+ src/runtime/cache/retention.hpp               |  4 ++
+ src/runtime/hip/component_cache_resources.cpp |  3 ++
+ src/serving/text/component_text_cache.cpp     | 26 ++++++++-
+ .../qwen4exp/continuation_layout_test.cpp     | 26 +++++++++
+ tests/runtime/cache/retention_test.cpp        | 18 +++++++
+ .../text/component_text_cache_test.cpp        | 54 +++++++++++++++++++
+ 8 files changed, 164 insertions(+), 3 deletions(-)
+
+diff --git a/src/families/qwen/qwen4exp_engine/continuation_layout.cpp b/src/families/qwen/qwen4exp_engine/continuation_layout.cpp
+index 4a3c0ed6..a548560c 100644
+--- a/src/families/qwen/qwen4exp_engine/continuation_layout.cpp
++++ b/src/families/qwen/qwen4exp_engine/continuation_layout.cpp
+@@ -136,7 +136,23 @@ std::vector<ContinuationBackingClass> ContinuationLayout::BackingPlan(
+   // Private frontiers, rows and tails share the same committed pages. Fixed
+   // per-component classes can exhaust private backing while rows remain free.
+   // Contiguous page groups retain one payload owner and charge all slack.
+-  constexpr std::size_t page = 65536, per_block = 1024, header = 4096;
++  constexpr std::size_t base = 65536, per_block = 1024, header = 4096;
++  // Keys and values are nearly all of a checkpoint. F16 chunks fill whole
++  // 64 KiB pages, but a q8 chunk is 2.125 of them and would strand 29% of
++  // the budget, so take the next page size its chunks fill.
++  std::size_t page = base;
++  for (const auto& component : components_) {
++    if (component.part != ContinuationPart::kKey)
++      continue;
++    const auto& d = component.descriptor;
++    const auto chunk = d.row_bytes * d.rows_per_chunk;
++    for (auto size = base; size < 2 * base; size += 4096)
++      if (chunk % size == 0) {
++        page = size;
++        break;
++      }
++    break;
++  }
+   const auto budget = ram > (4ULL << 20) ? (ram - (4ULL << 20)) / 10 * 9 : 0;
+   if (budget <= header)
+     return {};
+diff --git a/src/runtime/cache/retention.cpp b/src/runtime/cache/retention.cpp
+index 72842638..a1116aad 100644
+--- a/src/runtime/cache/retention.cpp
++++ b/src/runtime/cache/retention.cpp
+@@ -554,7 +554,23 @@ std::size_t RetentionPolicy::Victim(const RetentionRequest& r,
+       r.tokens.size() - records_[source].checkpoint->Boundary() <=
+           kRetryFraming &&
+       Prefix(records_[source].checkpoint->Tokens(), r.tokens);
++  std::size_t deepest = limit_;
++  if (r.keeps_deepest_prefix && !record_pressure)
++    for (std::size_t i = 0; i < limit_; ++i) {
++      if (!records_[i].checkpoint)
++        continue;
++      const auto& checkpoint = *records_[i].checkpoint;
++      if (checkpoint.Compatibility() == r.compatibility &&
++          checkpoint.Input() == r.input &&
++          checkpoint.Boundary() < r.tokens.size() &&
++          (deepest == limit_ ||
++           checkpoint.Boundary() > records_[deepest].checkpoint->Boundary()) &&
++          Prefix(checkpoint.Tokens(), r.tokens))
++        deepest = i;
++    }
+   const auto eligible = [&](std::size_t i) {
++    if (i == deepest)
++      return false;
+     // Byte admission for an edit boundary must not starve behind last copies
+     // of older families. A short resumed tail may also replace other
+     // conversations' covered history to retain its complete retry state;
+@@ -695,7 +711,7 @@ std::size_t RetentionPolicy::Victim(const RetentionRequest& r,
+     if (superseded != limit_)
+       return superseded;
+   }
+-  if (target == limit_ && replaces_source)
++  if (target == limit_ && replaces_source && source != deepest)
+     return source;
+   // preserve_source protects byte admission while capture is incomplete. At
+   // full-record publication, advance a redundant source before another
+diff --git a/src/runtime/cache/retention.hpp b/src/runtime/cache/retention.hpp
+index 4c7591d6..2101ac21 100644
+--- a/src/runtime/cache/retention.hpp
++++ b/src/runtime/cache/retention.hpp
+@@ -131,6 +131,10 @@ struct RetentionRequest {
+   // retained one stands in for, or a generated copy never restored, never a
+   // conversation's last prompt boundary.
+   bool covered_only{false};
++  // The capture inherits most of its rows from the deepest record its tokens
++  // extend, so removing that record would free next to nothing, and the
++  // conversation would have no checkpoint if the capture is refused anyway.
++  bool keeps_deepest_prefix{false};
+ };
+ // Caller serializes policy, index and history operations. Ledger and index
+ // outlive this object; sink, if present, does too. Callbacks/sinks cannot
+diff --git a/src/runtime/hip/component_cache_resources.cpp b/src/runtime/hip/component_cache_resources.cpp
+index 1458fd92..3ba63208 100644
+--- a/src/runtime/hip/component_cache_resources.cpp
++++ b/src/runtime/hip/component_cache_resources.cpp
+@@ -149,7 +149,10 @@ CreateHipComponentCacheResources(std::unique_ptr<cache::Adapter> adapter,
+     // Commit segments from state pages that sessions can borrow back, when
+     // the state backend can lend them. The pages are device heap pages, so
+     // the heap reserve applies from the first segment.
++    // The pool lends only whole state pages, so its blocks must divide them.
+     auto lendable = mem::CreateLendableRange(allocation.blocks * block);
++    if (lendable && lendable->page_bytes() % block)
++      lendable.reset();
+     if (lendable)
+       limited->charged = true;
+     const bool lends = lendable != nullptr;
+diff --git a/src/serving/text/component_text_cache.cpp b/src/serving/text/component_text_cache.cpp
+index 6319c5e0..cf3007a1 100644
+--- a/src/serving/text/component_text_cache.cpp
++++ b/src/serving/text/component_text_cache.cpp
+@@ -3643,7 +3643,7 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
+   auto positions =
+       cache.resources->adapter->Positions(request.slot.Execution());
+   const auto bytes = request.entry->history->NewPayloadBytes(positions);
+-  const auto retain = request.Retain(request.capture_tokens, bytes);
++  auto retain = request.Retain(request.capture_tokens, bytes);
+   // Logs why the capture was refused and returns the exception to throw.
+   // `requested` is what `site` asked for: the payload for RAM, the metadata
+   // or staged bytes for the disk-only path.
+@@ -3688,7 +3688,31 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
+       throw;
+     }
+   }
++  // The deepest record this capture extends shares its complete chunks with it,
++  // and holds alone at most its private state and one partial chunk per
++  // component. When the backing is short by more than that, removing it cannot
++  // make the capture fit.
++  const auto components = cache.resources->adapter->Components();
++  auto alone = FixedCheckpointBytes(components);
++  for (const auto& d : components)
++    if (d.kind == cache::ComponentKind::kAppendRows)
++      alone += d.rows_per_chunk * d.row_bytes;
++  const auto keeps_deepest = [&] {
++    const auto& resources = *cache.resources;
++    if (!resources.backing_capacity_bytes || !resources.committed_backing_bytes)
++      return false;
++    // Uncommitted backing is no room while a host or heap reserve refuses it.
++    const bool grows = !resources.backing_limit || !resources.backing_limit();
++    const auto committed = resources.committed_backing_bytes();
++    const auto capacity =
++        grows ? resources.backing_capacity_bytes() : committed;
++    const auto room = capacity - std::min(capacity, committed) +
++                      cache.ledger.Snapshot().bytes[static_cast<std::size_t>(
++                          cache::ResourceCategory::kBackingFree)];
++    return bytes > room + alone;
++  };
+   const auto reclaim = [&] {
++    retain.keeps_deepest_prefix = keeps_deepest();
+     return cache.ReclaimFor(retain) ==
+            ComponentTextCache::Impl::Reclaim::kFreed;
+   };
+diff --git a/tests/families/qwen/qwen4exp/continuation_layout_test.cpp b/tests/families/qwen/qwen4exp/continuation_layout_test.cpp
+index a5fb72cb..db71634f 100644
+--- a/tests/families/qwen/qwen4exp/continuation_layout_test.cpp
++++ b/tests/families/qwen/qwen4exp/continuation_layout_test.cpp
+@@ -193,10 +193,36 @@ void CheckBacking(bool mtp, std::uint32_t context, std::uint32_t concurrency,
+   Reject([&] { (void)layout.BackingPlan(ram, 0); });
+   Reject([&] { (void)layout.BackingPlan(ram, 9); });
+ }
++void CheckQuantizedBacking() {
++  // Pages sized for F16 chunks would strand 29% of the budget under q8 ones.
++  const auto c = ProductionGeometry();
++  const qfn::ContinuationLayout layout(c, true, c.context_length, 8, 0, 1,
++                                       qfn::KvType::kQ8MixFit);
++  const auto plan = layout.BackingPlan(std::size_t{10} << 30, 8);
++  Require(plan.size() == 1 && plan[0].block_bytes % 4096 == 0,
++          "invalid q8 backing class");
++  const auto page = plan[0].block_bytes;
++  // Four chunks of tokens, keys and values, and the one of blocks they pool.
++  std::size_t payload = 0, held = 0;
++  for (const auto& component : layout.Components()) {
++    const auto& d = component.descriptor;
++    if (d.kind == gufo::cache::ComponentKind::kPrivateState)
++      continue;
++    const bool pooled =
++        component.part == qfn::ContinuationPart::kPooledKeys ||
++        component.part == qfn::ContinuationPart::kDraftPooledKeys;
++    const std::size_t chunks = pooled ? 1 : c.compress_ratio;
++    const auto bytes = d.rows_per_chunk * d.row_bytes;
++    payload += chunks * bytes;
++    held += chunks * ((bytes + page - 1) / page) * page;
++  }
++  Require(held * 100 <= payload * 104, "q8 rows strand backing");
++}
+ }  // namespace
+ 
+ int main() {
+   try {
++    CheckQuantizedBacking();
+     Check(false);
+     Check(true);
+     for (const auto mtp : {false, true}) {
+diff --git a/tests/runtime/cache/retention_test.cpp b/tests/runtime/cache/retention_test.cpp
+index 1d481617..829a42cc 100644
+--- a/tests/runtime/cache/retention_test.cpp
++++ b/tests/runtime/cache/retention_test.cpp
+@@ -1705,6 +1705,23 @@ void CoveredOnlyKeepsEveryLastCopy() {
+   r.covered_only = false;
+   assert(f.policy.Reclaim(r));
+ }
++void LargeCaptureKeepsItsDeepestPrefix() {
++  // A capture too large for the budget frees every other record, and leaves
++  // its conversation the deepest boundary it already had.
++  Fixture f;
++  f.Add({1, 2}, RetentionPurpose::kHistory);
++  f.Add({1, 2, 3, 4}, RetentionPurpose::kHistory);
++  f.Add({7, 8, 9});
++  const std::vector<Token> incoming{1, 2, 3, 4, 5, 6, 7, 8};
++  RetentionRequest r{.tokens = incoming, .compatibility = {1}};
++  r.keeps_deepest_prefix = true;
++  while (f.policy.Reclaim(r)) {
++  }
++  assert(f.Cached(incoming) == 4 && f.Cached({7, 8, 9, 10}) == 0);
++  r.keeps_deepest_prefix = false;
++  assert(f.policy.Reclaim(r));
++  assert(f.Cached(incoming) == 0);
++}
+ void DiskCaptureKeepsPrefixesWithoutDiskCopy() {
+   const std::vector<Token> capture{1, 2, 3, 4, 5, 6, 7, 8};
+   // Each run's removals, as positions in the order the records were added.
+@@ -1780,5 +1797,6 @@ int main() {
+   ShortWindowCheckpointsAreCheap();
+   RecordTurnoverAdmitsOptionalCopies();
+   CoveredOnlyKeepsEveryLastCopy();
++  LargeCaptureKeepsItsDeepestPrefix();
+   DiskCaptureKeepsPrefixesWithoutDiskCopy();
+ }
+diff --git a/tests/serving/text/component_text_cache_test.cpp b/tests/serving/text/component_text_cache_test.cpp
+index 8ce41c0f..e55949c7 100644
+--- a/tests/serving/text/component_text_cache_test.cpp
++++ b/tests/serving/text/component_text_cache_test.cpp
+@@ -2044,6 +2044,58 @@ void DeclinedDiskCaptureTakesOnlyCoveredCheckpoints() {
+     next->Invalidate();
+   }
+ }
++void OversizedCaptureKeepsTheConversationsCheckpoint(bool limited) {
++  // A conversation that outgrew the RAM budget keeps the checkpoint it has
++  // when a deeper one is refused, so a cancelled reply re-reads only the rows
++  // past it. The budget is spent, or (`limited`) the host refuses the rest.
++  struct FullRunner final : Runner {
++    std::size_t limit{std::numeric_limits<std::size_t>::max()};
++    bool limited{};
++    std::unique_ptr<ComponentCacheResources> CreateComponentCacheResources(
++        cache::ResourceLedger& ledger, std::size_t ram) const override {
++      auto resources = Runner::CreateComponentCacheResources(ledger, ram);
++      resources->allocate = [this, allocate = std::move(resources->allocate)](
++                                const cache::PayloadRequest& request) {
++        if (request.bytes > limit)
++          throw cache::ResourceExhausted();
++        return allocate(request);
++      };
++      resources->backing_capacity_bytes = [this] {
++        return std::size_t{1} << (limited ? 30 : 20);
++      };
++      resources->backing_limit = [this]() -> const char* {
++        return limited ? "host_reserve" : nullptr;
++      };
++      resources->committed_backing_bytes = [] { return std::size_t{1} << 20; };
++      return resources;
++    }
++  };
++  auto runner = std::make_shared<FullRunner>();
++  runner->limited = limited;
++  ComponentTextCache cache(runner, 2, 1 << 22, std::nullopt);
++  const auto prompt = [&](const std::vector<TextRunnerToken>& tokens) {
++    auto lease = cache.Acquire(tokens, {}, {}, true, 0, true, false);
++    auto& state = dynamic_cast<State&>(lease->state());
++    const auto cached = lease->cached_tokens();
++    const auto rest = std::span(tokens).subspan(cached);
++    runner->adapter->Append(state.slot, rest, rest);
++    try {
++      if (lease->TryReserveSnapshot(lease->CaptureBytes(), tokens.size(), false,
++                                    SnapshotPurpose::kContinuation, tokens))
++        (void)lease->PublishSnapshot(tokens, lease->Capture(), false);
++    } catch (const cache::ResourceExhausted&) {
++    }
++    lease->Invalidate();
++    return cached;
++  };
++  std::vector<TextRunnerToken> chat(72, 7);
++  assert(prompt(chat) == 0);
++  runner->limit = 0;
++  chat.resize(12000, 8);
++  assert(prompt(chat) == 72);
++  chat.push_back(9);
++  assert(prompt(chat) == 72);
++}
+ void DeclinedRequestsLeaveRamCheckpointsAlone() {
+   // A request with `keep_ram` false retains nothing in RAM, so however many
+   // run, a conversation's checkpoint outlives them and serves the message
+@@ -8853,6 +8905,8 @@ int main() {
+   ColdAssignmentKeepsLiveFrontiers();
+   ColdAssignmentTakesSacrificialSessionsFirst();
+   DeclinedRequestsLeaveRamCheckpointsAlone();
++  OversizedCaptureKeepsTheConversationsCheckpoint(false);
++  OversizedCaptureKeepsTheConversationsCheckpoint(true);
+   DeclinedDiskCaptureTakesOnlyCoveredCheckpoints();
+   ColdSideRequestsKeepPreservedDeepFrontier();
+   ReuseAndBranches();
