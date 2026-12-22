@@ -27,7 +27,7 @@ log = structlog.get_logger()
 Answer = Literal["once", "chat", "no", "task"]
 # How long an Allow waits for its reply to start; past it the owner is asked again.
 CLAIM_WITHIN = "10 minutes"
-# How long a task run's own grant lasts from its start; the sessions policy (migration 0349)
+# How long a task run's own grant lasts from its start; the sessions policy (migration 0351)
 # holds the same figure, so it runs out in the database too.
 TASK_WINDOW = "30 minutes"
 

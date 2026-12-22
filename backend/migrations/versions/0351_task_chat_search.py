@@ -6,15 +6,15 @@ the owner tapping Allow. The sessions policy honours it only while it is 30 minu
 younger, so the grant runs out in the database, not only in Python. Who may ask is unchanged
 (`chat_search_ask_check`): a jerv chat the owner or his task started, not marked Never.
 
-Revision ID: 0349
-Revises: 0348
+Revision ID: 0351
+Revises: 0350
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0349"
-down_revision = "0348"
+revision = "0351"
+down_revision = "0350"
 branch_labels = None
 depends_on = None
 

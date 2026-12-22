@@ -123,9 +123,9 @@ def test_every_jerv_tool_is_in_a_group_or_reviewed_as_always_offered() -> None:
 
 
 def test_the_databases_window_is_the_runners() -> None:
-    # The sessions policy (migration 0349) ends a task's past-chat grant on its own clock.
-    path = Path(__file__).parents[2] / "migrations" / "versions" / "0349_task_chat_search.py"
-    spec = importlib.util.spec_from_file_location("m0349", path)
+    # The sessions policy (migration 0351) ends a task's past-chat grant on its own clock.
+    path = Path(__file__).parents[2] / "migrations" / "versions" / "0351_task_chat_search.py"
+    spec = importlib.util.spec_from_file_location("m0351", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
