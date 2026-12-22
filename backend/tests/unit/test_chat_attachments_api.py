@@ -77,6 +77,7 @@ class FakeTurnAttachments:
         media_type: str,
         size_bytes: int,
         domain_code: str,
+        shelved: bool = False,
     ) -> AttachmentInfo:
         info = AttachmentInfo(
             id=str(uuid.uuid4()),
@@ -85,6 +86,8 @@ class FakeTurnAttachments:
             size_bytes=size_bytes,
             sha256=sha256,
             domain_code=domain_code,
+            session_id=session_id,
+            shelved=shelved,
         )
         self.rows[info.id] = info
         self.added.append((session_id, domain_code, tuple(ctx.domain_scopes)))
@@ -92,6 +95,13 @@ class FakeTurnAttachments:
 
     async def get(self, ctx: SessionContext, attachment_id: str) -> AttachmentInfo | None:
         return self.rows.get(attachment_id)
+
+    async def pending_shelf(self, ctx: SessionContext, session_id: str) -> list[AttachmentInfo]:
+        return [
+            a
+            for a in self.rows.values()
+            if a.session_id == session_id and a.shelved and a.turn_id is None
+        ]
 
     async def remove(self, ctx: SessionContext, attachment_id: str) -> str | None:
         return attachment_id if self.rows.pop(attachment_id, None) is not None else None
@@ -104,6 +114,14 @@ class FakeTurnAttachments:
             return None
         members = {f.get("thumb_id") for f in cached.get("frames", []) if isinstance(f, dict)}
         return thumb_id if thumb_id in members else None
+
+
+@pytest.fixture(autouse=True)
+def _no_disk_floor(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A CI runner's disk is no box's: the floor gets its own test.
+    from jbrain.api import chat_attachments
+
+    monkeypatch.setattr(chat_attachments, "SHELF_FREE_FLOOR_BYTES", 0)
 
 
 @pytest.fixture
@@ -377,3 +395,100 @@ def test_domain_for_session_helper() -> None:
     assert domain_for_session(("health",)) == "health"
     assert domain_for_session(()) == "general"
     assert domain_for_session(("a", "b")) == "general"
+
+
+def test_a_shelved_file_is_stored_streamed_and_listed_until_a_turn_holds_it(
+    client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
+) -> None:
+    c, sessions, repo, _ = client
+    sid = sessions.add((), agent="jerv")
+    film = b"\x00\x00\x00\x18ftypmp42" + b"x" * 3_000_000
+    up = c.post(f"/api/sessions/{sid}/shelf", files={"file": ("beach.mp4", film, "video/mp4")})
+    assert up.status_code == 201
+    att = up.json()
+    assert att["shelved"] is True
+    assert att["size_bytes"] == len(film)
+    # Spooled in chunks, but the blob is the whole file.
+    assert c.get(f"/api/chat-attachments/{att['id']}").content == film
+    assert repo.added == [(sid, "general", ("general",))]
+    assert [a["id"] for a in c.get(f"/api/sessions/{sid}/shelf").json()] == [att["id"]]
+    # A plain upload is not on the shelf's pending list: it goes with its message.
+    c.post(f"/api/sessions/{sid}/attachments", files={"file": ("a.png", b"\x89PNG", "image/png")})
+    assert len(c.get(f"/api/sessions/{sid}/shelf").json()) == 1
+
+
+def test_a_shelved_file_over_the_cast_cap_is_refused(
+    client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from jbrain.api import chat_attachments
+
+    monkeypatch.setattr(chat_attachments, "SHELF_MAX_BYTES", 4)
+    monkeypatch.setattr(chat_attachments, "_FORM_SLACK", 0)
+    c, sessions, repo, _ = client
+    sid = sessions.add((), agent="jerv")
+    resp = c.post(f"/api/sessions/{sid}/shelf", files={"file": ("a.mp4", b"12345", "video/mp4")})
+    # Refused on its declared length, before the body is read: nothing reaches the blobs.
+    assert resp.status_code == 413
+    assert repo.added == []
+    assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
+
+
+def test_a_shelved_file_longer_than_it_said_is_refused_and_leaves_no_blob(
+    client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from jbrain.api import chat_attachments
+
+    # The envelope's slack lets a body past the cap through the length check; the copy's own
+    # count still stops it, and the spooled part never becomes a blob.
+    monkeypatch.setattr(chat_attachments, "SHELF_MAX_BYTES", 4)
+    c, sessions, repo, _ = client
+    sid = sessions.add((), agent="jerv")
+    resp = c.post(f"/api/sessions/{sid}/shelf", files={"file": ("a.mp4", b"12345", "video/mp4")})
+    assert resp.status_code == 413
+    assert repo.added == []
+    assert [p for p in tmp_path.rglob("*") if p.is_file()] == []
+
+
+def test_the_shelf_keeps_the_disk_floor_and_a_cap_on_unsent_files(
+    client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.api import chat_attachments
+
+    c, sessions, repo, _ = client
+    sid = sessions.add((), agent="jerv")
+    up = {"file": ("a.mp4", b"1", "video/mp4")}
+    monkeypatch.setattr(chat_attachments, "SHELF_FREE_FLOOR_BYTES", 1 << 62)
+    assert c.post(f"/api/sessions/{sid}/shelf", files=up).status_code == 507
+    monkeypatch.setattr(chat_attachments, "SHELF_FREE_FLOOR_BYTES", 0)
+    monkeypatch.setattr(chat_attachments, "SHELF_MAX_PENDING", 1)
+    assert c.post(f"/api/sessions/{sid}/shelf", files=up).status_code == 201
+    full = c.post(f"/api/sessions/{sid}/shelf", files=up)
+    assert full.status_code == 409 and "send a message" in full.json()["detail"]
+    assert len(repo.added) == 1
+
+
+def test_the_shelf_refuses_what_a_chat_cannot_hold(
+    client: tuple[TestClient, FakeAgentSessions, FakeTurnAttachments, FakeSettingsStore],
+) -> None:
+    c, sessions, repo, _ = client
+    jerv = sessions.add((), agent="jerv")
+    bad = c.post(
+        f"/api/sessions/{jerv}/shelf", files={"file": ("a.exe", b"MZ", "application/x-msdownload")}
+    )
+    assert bad.status_code == 415
+    up = {"file": ("a.mp4", b"1", "video/mp4")}
+    for agent in ("coder", "note_ingest", "builder"):
+        other = sessions.add((), agent=agent)
+        assert c.post(f"/api/sessions/{other}/shelf", files=up).status_code == 409
+    assert c.post(f"/api/sessions/{jerv}/shelf", data={"x": "1"}).status_code in (411, 422)
+    missing = c.post(
+        f"/api/sessions/{uuid.uuid4()}/shelf", files={"file": ("a.mp4", b"1", "video/mp4")}
+    )
+    assert missing.status_code == 404
+    assert c.get(f"/api/sessions/{uuid.uuid4()}/shelf").status_code == 404
+    assert repo.added == []

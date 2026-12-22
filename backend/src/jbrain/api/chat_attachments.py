@@ -8,20 +8,24 @@ a DISTINCT `/chat-attachments` prefix so they never collide with note attachment
 `/attachments/{id}` nor with the `/sessions/{session_id}` param routes.
 """
 
+from collections.abc import AsyncIterator
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
-from jbrain.agent.agents import runs_in_agent_loop
+from jbrain.agent.agents import CREW_ONLY_PERSONAS, runs_in_agent_loop
 from jbrain.agent.attachments import (
     AttachmentInfo,
     TurnAttachmentRepo,
     domain_for_session,
     is_allowed_media_type,
 )
+from jbrain.agent.casttools import MEDIA_MAX_BYTES
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo
+from jbrain.analysis.clarify import NOTE_CONVERSE_AGENT
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import MAX_ATTACHMENT_BYTES, ctx_for
 from jbrain.coder.sessions import UPLOAD_MAX_BYTES
@@ -61,6 +65,32 @@ class AttachmentOut(BaseModel):
     size_bytes: int
     has_extracts: bool = False
     has_description: bool = False
+    shelved: bool = False
+
+
+def _out(att: AttachmentInfo) -> AttachmentOut:
+    return AttachmentOut(
+        id=att.id,
+        filename=att.filename,
+        media_type=att.media_type,
+        size_bytes=att.size_bytes,
+        has_extracts=att.has_extracts,
+        has_description=att.has_description,
+        shelved=att.shelved,
+    )
+
+
+# A shelved file is never decoded for the model, only handed to a tool by key, so it may be as
+# big as the biggest thing a tool takes: a video cast to a TV (casttools.MEDIA_MAX_BYTES).
+SHELF_MAX_BYTES = MEDIA_MAX_BYTES
+# What a multipart envelope adds around the file: boundaries and the part's headers.
+_FORM_SLACK = 64 * 1024
+# A shelf upload leaves at least this much of the blob volume free, since notes, recordings
+# and renders share it.
+SHELF_FREE_FLOOR_BYTES = 2 * 1024 * 1024 * 1024
+# Unsent files a chat may hold at once: each is a line in the next turn.
+SHELF_MAX_PENDING = 30
+_CHUNK = 1024 * 1024
 
 
 # Owner-only, like the sessions router. Two routers in one module: chat uploads hang
@@ -132,14 +162,92 @@ async def upload_chat_attachment(
     att = await store_attachment(
         repo, blobs, owner_ctx, info, data, file.filename or "attachment", media_type
     )
-    return AttachmentOut(
-        id=att.id,
-        filename=att.filename,
-        media_type=att.media_type,
-        size_bytes=att.size_bytes,
-        has_extracts=att.has_extracts,
-        has_description=att.has_description,
-    )
+    return _out(att)
+
+
+@sessions_router.post("/{session_id}/shelf", status_code=201)
+async def shelve_chat_file(
+    session_id: str,
+    request: Request,
+    principal: PrincipalDep,
+    repo: TurnAttachmentsDep,
+    sessions: AgentSessionsDep,
+    blobs: BlobStoreDep,
+) -> AttachmentOut:
+    """Put a file on the chat's Artifacts shelf without sending it. Jerv's next turn is told
+    its key, name, kind and size (`attachment_content.shelf_note`) and nothing more, so a long
+    video costs the conversation one line.
+
+    The body is parsed here rather than by an `UploadFile` parameter, which would spool a body
+    of any size to disk before this could look at it: the declared length is checked first,
+    then counted again as the file is copied into the blob store. The parser still spools the
+    accepted part to a temp file, so a file briefly takes its size twice."""
+    owner_ctx = ctx_for(principal)
+    info = await sessions.get(owner_ctx, session_id)
+    if info is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    # A Coder chat has no shelf; a note's thread files belong to the note; a builder never
+    # takes an owner turn, so a file shelved there would wait forever.
+    if (
+        not runs_in_agent_loop(info.agent)
+        or info.agent == NOTE_CONVERSE_AGENT
+        or info.agent in CREW_ONLY_PERSONAS
+    ):
+        raise HTTPException(status_code=409, detail="this chat has no Artifacts shelf")
+    declared = request.headers.get("content-length")
+    if declared is None or not declared.isdigit():
+        raise HTTPException(status_code=411, detail="a length is required")
+    if int(declared) > SHELF_MAX_BYTES + _FORM_SLACK:
+        raise HTTPException(status_code=413, detail="file too large")
+    if blobs.free_bytes() - int(declared) < SHELF_FREE_FLOOR_BYTES:
+        raise HTTPException(status_code=507, detail="the box is short of disk space")
+    ctx = await repo.session_read_context(owner_ctx, info.id)
+    if ctx is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    if len(await repo.pending_shelf(ctx, info.id)) >= SHELF_MAX_PENDING:
+        raise HTTPException(
+            status_code=409, detail="the shelf holds enough unsent files; send a message first"
+        )
+    async with request.form(max_files=1, max_fields=1) as form:
+        file = form.get("file")
+        if not isinstance(file, StarletteUploadFile):
+            raise HTTPException(status_code=422, detail="no file")
+        media_type = file.content_type or "application/octet-stream"
+        if not is_allowed_media_type(media_type):
+            raise HTTPException(status_code=415, detail=f"unsupported media type: {media_type}")
+        size = 0
+
+        async def chunks() -> AsyncIterator[bytes]:
+            nonlocal size
+            while chunk := await file.read(_CHUNK):
+                size += len(chunk)
+                if size > SHELF_MAX_BYTES:
+                    raise HTTPException(status_code=413, detail="file too large")
+                yield chunk
+
+        digest = await blobs.put_stream(chunks())
+        att = await repo.add(
+            ctx,
+            info.id,
+            sha256=digest,
+            filename=file.filename or "file",
+            media_type=media_type,
+            size_bytes=size,
+            domain_code=domain_for_session(info.domain_scopes),
+            shelved=True,
+        )
+    return _out(att)
+
+
+@sessions_router.get("/{session_id}/shelf")
+async def pending_shelf(
+    session_id: str, principal: PrincipalDep, repo: TurnAttachmentsDep
+) -> list[AttachmentOut]:
+    """The files shelved since the chat's last turn, which no message holds yet."""
+    ctx = await repo.session_read_context(ctx_for(principal), session_id)
+    if ctx is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    return [_out(a) for a in await repo.pending_shelf(ctx, session_id)]
 
 
 @router.get("/{attachment_id}")

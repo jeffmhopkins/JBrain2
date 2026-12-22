@@ -43781,3 +43781,172 @@ span.cm-link {
   background: none;
   color: var(--text-3);
 }
+/* The Artifacts shelf's own uploads (owner 2026-12-22, artifact-upload mock): + Add leads the
+   find row in steel, the Full Brain hue, and a file going up is a tile under a progress bar. */
+.fb-shell .art-find-add {
+  min-height: calc(36px * var(--font-scale));
+  border-color: color-mix(in srgb, var(--steel) 45%, var(--border));
+  background: var(--steel-tint);
+  color: var(--steel-text);
+  font-weight: 600;
+}
+.fb-shell .art-upload {
+  cursor: default;
+}
+.fb-shell .art-upload-face {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  overflow: hidden;
+}
+.fb-shell .art-upload-face img,
+.fb-shell .art-upload-face video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  opacity: 0.55;
+}
+.fb-shell .art-upload-status {
+  position: absolute;
+  left: calc(8px * var(--font-scale));
+  right: calc(8px * var(--font-scale));
+  bottom: calc(14px * var(--font-scale));
+  font-size: calc(11px * var(--font-scale));
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fb-shell .art-upload-bar {
+  position: absolute;
+  left: calc(8px * var(--font-scale));
+  right: calc(8px * var(--font-scale));
+  bottom: calc(7px * var(--font-scale));
+  height: calc(4px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--text) 18%, transparent);
+  overflow: hidden;
+}
+.fb-shell .art-upload-bar i {
+  display: block;
+  height: 100%;
+  background: var(--steel);
+  transition: width 0.2s linear;
+}
+.fb-shell .art-upload-failed {
+  cursor: pointer;
+  border-color: var(--rose);
+}
+.fb-shell .art-upload-failed .art-upload-status {
+  color: var(--danger-text);
+  white-space: normal;
+}
+/* A file the owner put on the Artifacts shelf: the thread's own voice, like a re-read, in a
+   dashed pill (the artifact-upload mock) since it is something he did, not something he said. */
+.fb-shell .fb-shelved {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(4px * var(--font-scale));
+}
+.fb-shell .fb-shelved-line {
+  margin: 0;
+  max-width: 100%;
+  padding: calc(4px * var(--font-scale)) calc(12px * var(--font-scale));
+  border: 1px dashed var(--border);
+  border-radius: var(--r-pill);
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fb-shell .fb-shelved-line b {
+  color: var(--text-2);
+  font-weight: 600;
+}
+/* The composer's send-or-shelve choice for a video, a track or a big file (owner 2026-12-22,
+   the artifact-upload mock's frame 4): the shelf is the default, in steel. */
+.shelve-files {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.shelve-files li {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.shelve-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.shelve-opt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.shelve-opt.on {
+  border-color: var(--steel);
+  background: var(--steel-tint);
+}
+.shelve-radio {
+  appearance: none;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border-radius: var(--r-pill);
+  border: 2px solid var(--text-3);
+}
+.shelve-radio:checked {
+  border: 6px solid var(--steel);
+}
+.shelve-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--fs-body);
+}
+.shelve-text small {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  line-height: 1.4;
+}
+.shelve-btns {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.shelve-btn {
+  flex: 1;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.shelve-btn-go {
+  border-color: var(--steel);
+  background: var(--steel);
+  color: #0e0f11;
+}

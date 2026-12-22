@@ -55,6 +55,35 @@ describe("ArtifactsPanel", () => {
     vi.useRealTimers();
   });
 
+  it("adds a file from + Add: a progress tile, then the owner's file on the shelf", async () => {
+    vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
+    const pending = vi.spyOn(api, "pendingShelf").mockResolvedValue([]);
+    let finish: () => void = () => {};
+    const upload = vi.spyOn(api, "shelveChatFile").mockImplementation(
+      (_sid, file, onProgress) =>
+        new Promise((resolve) => {
+          onProgress(1, 4);
+          finish = () =>
+            resolve({ id: "v9", filename: file.name, media_type: file.type, size_bytes: 4 });
+        }),
+    );
+    render(<ArtifactsPanel messages={[]} sessionId="s1" onClose={vi.fn()} />);
+    expect(screen.getByText(/Add puts a file here without sending it to jerv/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add a file to Artifacts" }));
+    const input = screen.getByTestId("art-add-input");
+    const film = new File(["abcd"], "beach.mp4", { type: "video/mp4" });
+    fireEvent.change(input, { target: { files: [film] } });
+    expect(upload).toHaveBeenCalledWith("s1", film, expect.any(Function));
+    expect(await screen.findByText(/beach\.mp4 · 0\.1 MB of 0\.1 MB/)).toBeInTheDocument();
+    pending.mockResolvedValue([
+      { id: "v9", filename: "beach.mp4", media_type: "video/mp4", size_bytes: 4, shelved: true },
+    ]);
+    await act(async () => finish());
+    const tile = await screen.findByRole("button", { name: /beach\.mp4/ });
+    expect(tile.className).toContain("art-tile-mine");
+    expect(tile.className).not.toContain("art-upload");
+  });
+
   it("says a file jerv saved from the web came from there, not from the owner", () => {
     const saved = [
       {

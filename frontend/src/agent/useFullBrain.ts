@@ -9,6 +9,7 @@ import { freshCoords } from "../location";
 import { isForeground } from "../visibility";
 import { type AskedQuestion, answerList, openAsk, openQuestions, ownerTurnText } from "./asked";
 import { findHelper, helperBrief, helperTranscript } from "./helperChat";
+import { shelfHistorySuffix, takeKnownShelf } from "./shelf";
 import { endTurnRate, recordStreamedText } from "./tokenMeter";
 import {
   type TranscriptMessage,
@@ -470,12 +471,14 @@ export function historyContent(m: TranscriptMessage): string {
     // Change the format there in the same PR, or every follow-up turn silently re-pays
     // the full vision encode (~35 s on the box). Videos are decorated too, under the same
     // marker: a short clip jerv watched inline is anchored at its turn exactly like an image.
+    // A shelved file was never in the conversation; the server leaves it out too.
     const imgs = (m.attachments ?? []).filter(
-      (a) => a.media_type.startsWith("image/") || a.media_type.startsWith("video/"),
+      (a) => !a.shelved && (a.media_type.startsWith("image/") || a.media_type.startsWith("video/")),
     );
-    if (imgs.length === 0) return m.text;
+    const shelf = shelfHistorySuffix(m.attachments ?? []);
+    if (imgs.length === 0) return m.text + shelf;
     const refs = imgs.map((a) => `source_attachment_id=${a.id} (${a.filename})`).join("; ");
-    return `${m.text}\n\n[Images the owner attached this turn — ${refs}]`;
+    return `${m.text}\n\n[Images the owner attached this turn — ${refs}]${shelf}`;
   }
   if (m.role !== "assistant") return m.text;
   const refs = m.views
@@ -1238,6 +1241,10 @@ export function useFullBrain(
       }
     }
     const attachmentIds = attachments.map((a) => a.id);
+    // The server binds what was shelved since the last turn to this one; the bubble shows it
+    // as an "added" line at once, from what the shelf already knows (no wait on the box). One
+    // that landed unseen shows on the next reload.
+    const shelved = opts?.deferredOutcome || chatSearchAsk ? [] : takeKnownShelf(active.id);
     const history = messages.map((m) => ({ role: m.role, content: historyContent(m) }));
     // Snapshot before the optimistic append so a dropped-stream recovery knows how
     // many turns predate this exchange (the recovery loop waits for the transcript to grow).
@@ -1276,7 +1283,10 @@ export function useFullBrain(
         : [
             ...ms,
             {
-              ...userMessage(shownText, attachments),
+              ...userMessage(shownText, [
+                ...attachments,
+                ...shelved.map((a) => ({ ...a, shelved: true })),
+              ]),
               ...(opts?.lateNote ? { lateNote: true } : {}),
             },
             streamingAssistant(sentAt),

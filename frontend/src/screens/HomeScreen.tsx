@@ -4,6 +4,7 @@ import { NoteConversation } from "../agent/NoteConversation";
 import { PastChatsContext, usePastChats } from "../agent/PastChats";
 import { PlanSheet } from "../agent/PlanSheet";
 import { answeredCount } from "../agent/asked";
+import { shelveFiles } from "../agent/shelf";
 import { loadForChat } from "../agent/status";
 import type { AppointmentRef } from "../agent/types";
 import {
@@ -663,6 +664,17 @@ export function HomeScreen({
         contextUsage={conversational && fb.active ? fb.usage : null}
         prefill={conversational && fb.active ? loadForChat(modelLoad, fb.active.id) : null}
         contextSessionId={conversational ? (fb.active?.id ?? null) : null}
+        // A file picked for a chat can go on its Artifacts shelf instead of into the turn: never
+        // in a note's thread, whose files are the note's, nor in a helper's chat, which takes no
+        // owner turn to hand them to.
+        onShelve={
+          conversational && !noteOpen && !childOpen && fb.active
+            ? (
+                (id) => (files: File[]) =>
+                  shelveFiles(id, files)
+              )(fb.active.id)
+            : undefined
+        }
         // The sheet reads the default route's levels, so a chat on a picked model gets no
         // compaction card: its levels, or the cloud path's own budget, would differ.
         compactRequested={fb.compactRequested}

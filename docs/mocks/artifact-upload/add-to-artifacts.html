@@ -1,0 +1,175 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Add to Artifacts</title><link rel="stylesheet" href="tokens.css"><style>
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: #05070a; color: var(--text); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 24px; width: 1760px; }
+.dir { color: #c9ccd1; font-size: 20px; font-weight: 600; margin: 0 0 4px 4px; }
+.dirsub { color: #8a8e96; font-size: 14px; margin: 0 0 18px 4px; max-width: 1700px; }
+.row { display: flex; gap: 26px; align-items: flex-start; }
+.cap { color: #8a8e96; font-size: 13px; margin: 0 0 8px 4px; width: 400px; min-height: 54px; }
+.cap b { color: #c9ccd1; }
+.phone { position: relative; width: 400px; height: 820px; background: var(--bg); border: 1px solid #23262b; border-radius: 28px; overflow: hidden; display: flex; flex-direction: column; }
+.bar { display: flex; align-items: center; gap: 10px; padding: 16px 14px 10px; }
+.back { font-size: 26px; color: var(--text-2); line-height: 1; width: 22px; }
+.ttl { font-size: 18px; font-weight: 600; white-space: nowrap; }
+.sub { color: var(--text-3); font-size: 13px; }
+.tabs { display: flex; margin: 0 12px 12px; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; flex: none; }
+.tab { flex: 1; height: 42px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; color: var(--text-2); font-weight: 500; }
+.tab + .tab { border-left: 1px solid var(--border); }
+.tab.on { color: var(--text); font-weight: 600; background: var(--steel-tint); }
+.tab .n { font-size: 11px; color: var(--text-3); }
+.tab.on .n { color: var(--steel); }
+.body { padding: 0 12px 12px; flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+.search { display: flex; gap: 6px; align-items: center; margin: 0 0 10px; }
+.field { flex: 1; height: 34px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); color: var(--text-3); display: flex; align-items: center; padding: 0 10px; font-size: 13px; }
+.chip { height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.chip.add { color: var(--steel); border-color: color-mix(in srgb, var(--steel) 45%, var(--border)); background: var(--steel-tint); font-weight: 600; }
+.chip.add.hl { outline: 2px solid var(--steel); outline-offset: 2px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.tile { position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface-2); aspect-ratio: 1/1; }
+.tile.wide { grid-column: span 2; aspect-ratio: auto; }
+.g1 { background: linear-gradient(160deg,#d4703f,#3a1a14); }
+.g2 { background: linear-gradient(200deg,#2e5585,#86b3d9 60%,#e9dcc0); }
+.g3 { background: linear-gradient(170deg,#3c7a52,#a6cf9a); }
+.beach { background: linear-gradient(180deg,#7fb6d8 0%,#a9d2e6 45%,#2f7fa6 46%,#3a90b5 62%,#e8d3a2 63%,#d9bf86 100%); }
+.name { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 8px 6px; background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 86%, transparent)); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.len { position: absolute; right: 6px; bottom: 6px; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: rgba(0,0,0,.55); font-weight: 600; }
+.play { position: absolute; left: 50%; top: 45%; transform: translate(-50%,-50%); width: 36px; height: 36px; border-radius: 999px; background: rgba(0,0,0,.5); display: grid; place-items: center; font-size: 14px; }
+.mark { position: absolute; left: 5px; top: 5px; width: 22px; height: 22px; border-radius: 999px; background: rgba(14,15,17,.72); display: grid; place-items: center; font-size: 12px; color: var(--text); }
+.star { position: absolute; right: 5px; top: 5px; width: 22px; height: 22px; border-radius: 999px; display: grid; place-items: center; font-size: 13px; background: var(--amber); color: #0e0f11; }
+.card { display: flex; flex-direction: column; gap: 6px; padding: 10px; }
+.gl { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; font-size: 15px; }
+.gl.audio { background: var(--violet-tint); color: var(--violet); }
+.gl.doc { background: var(--green-tint); color: var(--green); }
+.gl.file { background: var(--amber-tint); color: var(--amber); }
+.ct { flex: 1; font-size: 12px; line-height: 1.35; }
+.ck { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+.prog { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 4px; border-radius: 99px; background: rgba(255,255,255,.18); overflow: hidden; }
+.prog i { display: block; height: 100%; width: 64%; background: var(--steel); }
+.upl { position: absolute; inset: 0; background: rgba(14,15,17,.45); }
+.pct { position: absolute; left: 8px; bottom: 16px; font-size: 12px; font-weight: 600; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); border-radius: 22px 22px 0 0; padding: 10px 16px 22px; }
+.scrim { position: absolute; inset: 0; background: var(--scrim); }
+.grab { width: 40px; height: 4px; border-radius: 9px; background: var(--border); margin: 0 auto 14px; }
+.sh { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+.ss { font-size: 13px; color: var(--text-2); margin: 0 0 14px; line-height: 1.45; }
+.opt { display: flex; gap: 12px; align-items: center; padding: 12px 12px; border: 1px solid var(--border); border-radius: 14px; margin-bottom: 8px; background: var(--surface-2); }
+.opt.on { border-color: var(--steel); background: var(--steel-tint); }
+.opt .gl { flex: none; }
+.ot { flex: 1; font-size: 14px; font-weight: 600; }
+.ot small { display: block; font-weight: 400; color: var(--text-2); font-size: 12px; margin-top: 2px; line-height: 1.4; }
+.radio { width: 20px; height: 20px; border-radius: 99px; border: 2px solid var(--text-3); flex: none; }
+.opt.on .radio { border: 6px solid var(--steel); }
+.btns { display: flex; gap: 8px; margin-top: 8px; }
+.btn { flex: 1; height: 42px; border-radius: 12px; display: grid; place-items: center; font-size: 14px; font-weight: 600; border: 1px solid var(--border); color: var(--text-2); }
+.btn.pri { background: var(--steel); border-color: var(--steel); color: #0e0f11; }
+.chat { flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 4px 4px 0; }
+.msg { align-self: flex-end; max-width: 82%; background: var(--surface-2); border-radius: 16px 16px 4px 16px; padding: 9px 13px; font-size: 14px; }
+.reply { font-size: 14px; line-height: 1.5; }
+.shelfnote { align-self: center; font-size: 12px; color: var(--text-3); display: flex; align-items: center; gap: 8px; padding: 5px 10px 5px 5px; border: 1px dashed var(--border); border-radius: 999px; }
+.shelfnote .th { width: 26px; height: 26px; border-radius: 7px; }
+.shelfnote b { color: var(--text-2); font-weight: 600; }
+.tool { font-size: 12px; color: var(--text-3); display: flex; gap: 6px; align-items: center; }
+.tool code { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-2); }
+.cast { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--surface); }
+.cast .pv { height: 120px; position: relative; }
+.cast .cb { padding: 10px 12px; display: flex; align-items: center; gap: 10px; }
+.cast .cb .ot { font-size: 13px; }
+.dot { width: 8px; height: 8px; border-radius: 99px; background: var(--green); flex: none; }
+.stop { font-size: 12px; color: var(--text-2); border: 1px solid var(--border); border-radius: 999px; padding: 4px 10px; }
+.composer { margin: 8px 0 0; display: flex; align-items: center; gap: 8px; background: var(--surface-composer); border: 1px solid var(--border); border-radius: 18px; padding: 8px 10px; }
+.composer .pl { font-size: 20px; color: var(--text-2); width: 26px; text-align: center; }
+.composer .in { flex: 1; color: var(--text-3); font-size: 14px; }
+.composer .snd { width: 30px; height: 30px; border-radius: 99px; background: var(--surface-2); display: grid; place-items: center; color: var(--text-3); }
+.sees { margin-top: 10px; width: 400px; background: #0b0d10; border: 1px solid #23262b; border-radius: 14px; padding: 10px 12px; }
+.sees p { margin: 0 0 6px; font-size: 12px; color: #8a8e96; }
+.sees pre { margin: 0; font: 11.5px/1.5 var(--font-mono); color: #b9c3cf; white-space: pre-wrap; }
+.attrow { display: flex; gap: 8px; margin: 0 0 6px; }
+.att { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12px; }
+.att .th { width: 30px; height: 30px; border-radius: 8px; }
+</style></head><body>
+<p class="dir">Add a file to Artifacts without handing it to Jerv</p>
+<p class="dirsub">A file you add here sits on the chat's shelf like anything Jerv made. Jerv learns only its name, kind and size (one line), never its pixels or frames, and reaches for it with a tool when you ask, e.g. casting it to a TV. It follows the shelf's rules: it goes when the chat is deleted unless Kept, and another chat can borrow it as a read-only link.</p>
+<div class="row">
+
+<div>
+<p class="cap"><b>1 · Add on the Artifacts tab.</b> A steel <b>＋ Add</b> chip leads the search row. It opens the phone's own picker (photos, videos, files, camera).</p>
+<div class="phone">
+ <div class="bar"><span class="back">‹</span><span class="ttl">Movie night</span><span class="sub">· jerv</span></div>
+ <div class="tabs"><div class="tab on">Artifacts <span class="n">4</span></div><div class="tab">Chat</div><div class="tab">Sub agents</div></div>
+ <div class="body">
+  <div class="search"><span class="chip add hl">＋ Add</span><div class="field">⌕ Search</div><span class="chip">★</span><span class="chip">◆</span></div>
+  <div class="grid">
+   <div class="tile wide g2"><span class="name">Snack poster</span></div>
+   <div class="tile g1"><span class="star">★</span></div>
+   <div class="tile card"><span class="gl audio">♪</span><span class="ct">Intro sting, 8 s</span><span class="ck">Audio</span></div>
+   <div class="tile card"><span class="gl doc">¶</span><span class="ct">Movie shortlist</span><span class="ck">Doc</span></div>
+   <div class="tile g3"></div>
+  </div>
+ </div>
+</div>
+</div>
+
+<div>
+<p class="cap"><b>2 · It uploads in place.</b> The new tile leads the shelf with your person mark and a progress bar. Nothing is said in the chat, and no turn runs.</p>
+<div class="phone">
+ <div class="bar"><span class="back">‹</span><span class="ttl">Movie night</span><span class="sub">· jerv</span></div>
+ <div class="tabs"><div class="tab on">Artifacts <span class="n">5</span></div><div class="tab">Chat</div><div class="tab">Sub agents</div></div>
+ <div class="body">
+  <div class="search"><span class="chip add">＋ Add</span><div class="field">⌕ Search</div><span class="chip">★</span><span class="chip">◆</span></div>
+  <div class="grid">
+   <div class="tile wide beach"><span class="upl"></span><span class="mark">👤</span><span class="pct">beach-day.mp4 · 118 of 182 MB</span><span class="prog"><i></i></span></div>
+   <div class="tile card"><span class="gl audio">♪</span><span class="ct">Intro sting, 8 s</span><span class="ck">Audio</span></div>
+   <div class="tile wide g2"><span class="name">Snack poster</span></div>
+   <div class="tile g1"><span class="star">★</span></div>
+   <div class="tile card"><span class="gl doc">¶</span><span class="ct">Movie shortlist</span><span class="ck">Doc</span></div>
+   <div class="tile g3"></div>
+  </div>
+ </div>
+</div>
+</div>
+
+<div>
+<p class="cap"><b>3 · Ask for it by name.</b> The chat shows a quiet "added" line. Jerv casts it straight from the shelf without watching it.</p>
+<div class="phone">
+ <div class="bar"><span class="back">‹</span><span class="ttl">Movie night</span><span class="sub">· jerv</span></div>
+ <div class="tabs"><div class="tab">Artifacts <span class="n">5</span></div><div class="tab on">Chat</div><div class="tab">Sub agents</div></div>
+ <div class="body">
+  <div class="chat">
+   <div class="reply" style="color:var(--text-2)">…and the shortlist is on the shelf as a doc.</div>
+   <div class="shelfnote"><span class="th beach"></span>You added <b>beach-day.mp4</b> to Artifacts</div>
+   <div class="msg">Cast the beach video to the living room TV</div>
+   <div class="tool">▸ <code>cast_to_tv</code> · living room · beach-day.mp4</div>
+   <div class="cast"><div class="pv beach"><span class="play">▶</span><span class="len">2:14</span></div>
+    <div class="cb"><span class="dot"></span><span class="ot">Playing on Living room TV<small>beach-day.mp4 · 2:14</small></span><span class="stop">Stop</span></div></div>
+   <div class="reply">It's up on the living room TV. Say "stop" and I'll take it down.</div>
+  </div>
+  <div class="composer"><span class="pl">＋</span><span class="in">Message Jerv</span><span class="snd">↑</span></div>
+ </div>
+</div>
+<div class="sees"><p>All Jerv got about the file (instead of its frames):</p><pre>[added to Artifacts: att:3f9c… "beach-day.mp4" · video · 2:14 · 182 MB. Not watched. Use it by this ref; watch it only if asked.]</pre></div>
+</div>
+
+<div>
+<p class="cap"><b>4 · Same choice from the chat's ＋.</b> Picking a big file in the composer asks once: send it with the message, or just put it on the shelf.</p>
+<div class="phone">
+ <div class="bar"><span class="back">‹</span><span class="ttl">Movie night</span><span class="sub">· jerv</span></div>
+ <div class="tabs"><div class="tab">Artifacts <span class="n">4</span></div><div class="tab on">Chat</div><div class="tab">Sub agents</div></div>
+ <div class="body">
+  <div class="chat">
+   <div class="reply" style="color:var(--text-2)">…and the shortlist is on the shelf as a doc.</div>
+  </div>
+  <div class="composer"><span class="pl">＋</span><span class="in">Message Jerv</span><span class="snd">↑</span></div>
+ </div>
+ <div class="scrim"></div>
+ <div class="sheet">
+  <div class="grab"></div>
+  <div class="attrow"><div class="att"><span class="th beach"></span>beach-day.mp4 · 182 MB</div></div>
+  <p class="ss">How should Jerv get this?</p>
+  <div class="opt on"><span class="radio"></span><span class="ot">Just add to Artifacts<small>Jerv sees its name, not its frames. Good for casting, sharing or keeping.</small></span><span class="gl file">▦</span></div>
+  <div class="opt"><span class="radio"></span><span class="ot">Send with my message<small>Jerv watches it this turn. Costs context on a long video.</small></span><span class="gl doc">◉</span></div>
+  <div class="btns"><span class="btn">Cancel</span><span class="btn pri">Add</span></div>
+ </div>
+</div>
+</div>
+
+</div></body></html>

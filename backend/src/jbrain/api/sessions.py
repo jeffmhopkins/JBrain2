@@ -359,6 +359,8 @@ class TurnAttachmentOut(BaseModel):
     filename: str
     media_type: str
     size_bytes: int
+    # Added on the Artifacts shelf, not sent: the chat shows an "added" line, not a chip.
+    shelved: bool = False
 
 
 class TurnOut(BaseModel):
@@ -821,6 +823,7 @@ def turn_out(t: TurnRecord) -> TurnOut:
                 filename=a.filename,
                 media_type=a.media_type,
                 size_bytes=a.size_bytes,
+                shelved=a.shelved,
             )
             for a in t.attachments
         ],
