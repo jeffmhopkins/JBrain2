@@ -150,24 +150,29 @@ export function DevicesSettings() {
   }, []);
 
   // A code may still be up from before this page was left, and Stop must stay within reach.
-  const askShowing = useCallback(() => {
-    void api
-      .pairingCodeShowing()
-      .then((r) => {
-        // This page's own Show, tapped meanwhile, knows better.
-        if (!mounted.current || ownShow.current) return;
-        setFound(r.expires_at !== null);
-        setShownOn(r.tv_id);
-        setNow(Date.now());
-        setArmedUntil(r.expires_at === null ? null : new Date(r.expires_at).getTime());
-      })
-      .catch(() => {});
-  }, []);
+  const askShowing = useCallback(
+    (again: boolean) => {
+      void api
+        .pairingCodeShowing()
+        .then((r) => {
+          // This page's own Show, tapped meanwhile, knows better.
+          if (!mounted.current || ownShow.current) return;
+          setFound(r.expires_at !== null);
+          // Ended, perhaps by a scan: the phone is on the list by now, and nothing else asks.
+          if (again && r.expires_at === null) load();
+          setShownOn(r.tv_id);
+          setNow(Date.now());
+          setArmedUntil(r.expires_at === null ? null : new Date(r.expires_at).getTime());
+        })
+        .catch(() => {});
+    },
+    [load],
+  );
 
   useEffect(() => {
     mounted.current = true;
     load();
-    askShowing();
+    askShowing(false);
     void api
       .castTvs()
       .then((r) => {
@@ -212,7 +217,7 @@ export function DevicesSettings() {
   // the box. So the box is asked until it says there is none.
   useEffect(() => {
     if (!found) return;
-    const timer = window.setInterval(askShowing, POLL_MS);
+    const timer = window.setInterval(() => askShowing(true), POLL_MS);
     return () => window.clearInterval(timer);
   }, [found, askShowing]);
 

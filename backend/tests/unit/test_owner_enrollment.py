@@ -727,7 +727,11 @@ def test_the_page_can_find_a_code_it_left_up(box: _Box) -> None:
     assert showing() == {"expires_at": until, "tv_id": TV}
     box.show()
     assert showing()["tv_id"] is None and showing()["expires_at"]
-    # Spent: the banner takes over from here.
+    # Scanned, its phone not on the list yet: the page must not stop looking.
+    code = _armed(box)
+    assert box.window.claim(lambda c: c == code) is not None
+    assert showing()["expires_at"]
+    # On the list: the banner takes over from here.
     assert box.enroll(_csr()[0], _armed(box)).status_code == 200
     assert showing() == {"expires_at": None, "tv_id": None}
 

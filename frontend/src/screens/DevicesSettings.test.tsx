@@ -286,12 +286,15 @@ describe("DevicesSettings", () => {
   it("drops a code it found up once the box says it has ended", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const opts: Opts = { upOn: "t2", tvs: [tv("t2", "Living Room TV", false)] };
-    fakeBox(opts);
+    const { state } = fakeBox(opts);
     render(<DevicesSettings />);
     expect(await screen.findByText("The code is on Living Room TV")).toBeInTheDocument();
+    const lists = state.lists;
     opts.upOn = undefined;
     await act(() => vi.advanceTimersByTimeAsync(POLL_MS));
     expect(screen.getByRole("button", { name: SHOW })).toBeInTheDocument();
+    // Its poll, then once more now the code has ended: a phone that scanned it is there.
+    expect(state.lists).toBe(lists + 2);
   });
 
   it("says why when the box won't show the code", async () => {

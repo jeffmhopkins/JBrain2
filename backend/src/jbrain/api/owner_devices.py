@@ -290,9 +290,10 @@ class ShowingOut(BaseModel):
 async def code_showing(
     request: Request, _owner: OwnerDep, window: EnrollmentWindowDep
 ) -> ShowingOut:
-    """Whether a code is up, so the page still offers Stop after being left. Never the code."""
+    """Whether a code is up, so the page still offers Stop after being left. Never the code.
+    One just scanned counts until its phone is on the list, for the page to find it there."""
     snap = window.snapshot()
-    if snap.code is None:
+    if snap.state != "armed":
         return ShowingOut()
     return ShowingOut(expires_at=snap.expires_at, tv_id=_pairing_tv(request).tv_id)
 
