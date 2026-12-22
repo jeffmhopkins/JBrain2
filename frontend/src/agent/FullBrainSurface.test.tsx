@@ -8,10 +8,18 @@ import {
   FullBrainSurface,
   renderProgress,
   resolveSelectionClamp,
+  sendWhenFree,
 } from "./FullBrainSurface";
 import type { AgentStatus } from "./status";
 import { type ToolStep, stepLabel, toolStep } from "./toolSummary";
-import type { AgentSession, ChatEvent, ChatRequest, ProposalDetail, TranscriptTurn } from "./types";
+import type {
+  AgentSession,
+  ChatEvent,
+  ChatRequest,
+  ProposalDetail,
+  SessionPolicy,
+  TranscriptTurn,
+} from "./types";
 import { type ConvMode, type FullBrainDeps, useFullBrain } from "./useFullBrain";
 
 function session(over: Partial<AgentSession> = {}): AgentSession {
@@ -1822,6 +1830,51 @@ describe("FullBrainSurface", () => {
     expect(foot?.closest(".bubble.ai.bubble-media")).not.toBeNull();
     expect(screen.getByRole("button", { name: /Worked/ })).toHaveTextContent("1 step");
     expect(screen.getByRole("button", { name: /Thought/ })).toBeInTheDocument();
+  });
+
+  it("draws no empty reply bubble under a background job's card", async () => {
+    // A deferred turn ends on its task_status card with no prose. A check on the staged
+    // proposals that was always true drew an empty bubble beneath every analysis card.
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "tool_call", id: "v1", name: "analyze_stream", arguments: { url: "y" } };
+      yield { type: "tool_result", tool_call_id: "v1", ok: true, summary: "Analyzing" };
+      yield {
+        type: "tool_view",
+        tool_call_id: "v1",
+        view: {
+          view: "task_status",
+          surface: "inline",
+          data: { result_id: "r1", result_view: "video_analysis", title: "Analyzing video" },
+          refs: [],
+        },
+      };
+      yield { type: "done", stop_reason: "deferred" };
+    }
+    const { container } = render(<Harness d={deps({ chat: answer })} />);
+    await waitFor(() => screen.getByLabelText("Conversation"));
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "listen" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    await screen.findByRole("button", { name: /Worked/ });
+    const replies = [...container.querySelectorAll(".bubble.ai")];
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.classList.contains("bubble-media")).toBe(true);
+  });
+
+  it("holds a finished job's follow-up until the chat is free, rather than dropping it", async () => {
+    const waits: number[] = [];
+    const busy = [true, true, false];
+    const send = vi.fn(async () => true);
+    const ok = await sendWhenFree(
+      send,
+      () => busy.shift() ?? false,
+      async (ms) => {
+        waits.push(ms);
+      },
+    );
+    expect(ok).toBe(true);
+    // Sent once, after the owner's turn ended: never probed while busy.
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(waits).toHaveLength(2);
   });
 
   it("carries a prior image's id+seed into the next turn's history", async () => {
@@ -4181,6 +4234,82 @@ describe("FullBrainSurface", () => {
     fireEvent.click(await within(panel).findByRole("button", { name: "Unarchive" }));
     await waitFor(() => expect(unarchiveSession).toHaveBeenCalledWith("s1"));
     expect(await within(panel).findByRole("button", { name: "Archive now" })).toBeInTheDocument();
+  });
+
+  it("sets a chat's retention in Settings, forever by default, and puts it back on a refusal", async () => {
+    // The server's copy: a reload after a save reads back what was stored.
+    let row = session({ id: "s1", title: "Plan", last_active_at: "2026-12-01T12:00:00Z" });
+    const setSessionPolicy = vi.fn(async (_id: string, p: SessionPolicy) => {
+      row = { ...row, ...p };
+    });
+    const listSessions = vi.fn(async () => [row]);
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [{ role: "assistant", content: "Done.", tools: [] }],
+    );
+    render(<Harness d={deps({ listSessions, getTranscript, setSessionPolicy })} />);
+    await screen.findByText("Done.");
+    fireEvent.click(screen.getByText("open-artifacts"));
+    const panel = document.querySelector(".panel.right") as HTMLElement;
+    fireEvent.click(within(panel).getByRole("tab", { name: "Settings" }));
+    const keep = within(panel).getByRole("group", { name: "Keep this chat" });
+    expect(within(keep).getByRole("button", { name: "Forever" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(panel).queryByRole("group", { name: "When it runs out" })).toBeNull();
+
+    fireEvent.click(within(keep).getByRole("button", { name: "30 days" }));
+    await waitFor(() =>
+      expect(setSessionPolicy).toHaveBeenCalledWith("s1", { retention_days: 30 }),
+    );
+    const then = within(panel).getByRole("group", { name: "When it runs out" });
+    expect(within(then).getByRole("button", { name: "Archive it" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(panel).getByText(/^Archives /)).toBeInTheDocument();
+    fireEvent.click(within(then).getByRole("button", { name: "Delete it" }));
+    await waitFor(() =>
+      expect(setSessionPolicy).toHaveBeenCalledWith("s1", { retention_action: "delete" }),
+    );
+    expect(within(panel).getByText(/^Deletes /)).toBeInTheDocument();
+
+    setSessionPolicy.mockRejectedValueOnce(new Error("422"));
+    fireEvent.click(within(keep).getByRole("button", { name: "7 days" }));
+    await waitFor(() =>
+      expect(within(keep).getByRole("button", { name: "30 days" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+  });
+
+  it("offers Never wherever jerv could ask, and lifting it brings the search row back", async () => {
+    // The server's copy: a reload after a save reads back what was stored.
+    let row = session({ id: "s1", title: "Plan", could_search_chats: true });
+    const setSessionPolicy = vi.fn(async (_id: string, p: SessionPolicy) => {
+      row = { ...row, ...p };
+    });
+    const listSessions = vi.fn(async () => [row]);
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [{ role: "assistant", content: "Done.", tools: [] }],
+    );
+    render(<Harness d={deps({ listSessions, getTranscript, setSessionPolicy })} />);
+    await screen.findByText("Done.");
+    fireEvent.click(screen.getByText("open-artifacts"));
+    const panel = document.querySelector(".panel.right") as HTMLElement;
+    fireEvent.click(within(panel).getByRole("tab", { name: "Settings" }));
+    const pick = within(panel).getByRole("group", { name: "Jerv searching your past chats" });
+    fireEvent.click(within(pick).getByRole("button", { name: "Never" }));
+    await waitFor(() =>
+      expect(setSessionPolicy).toHaveBeenCalledWith("s1", { past_chats_never: true }),
+    );
+    expect(within(panel).getByText(/Never\. Jerv won’t ask/)).toBeInTheDocument();
+    fireEvent.click(within(pick).getByRole("button", { name: "Ask each time" }));
+    await waitFor(() =>
+      expect(setSessionPolicy).toHaveBeenCalledWith("s1", { past_chats_never: false }),
+    );
+    expect(within(panel).queryByText(/Never\. Jerv won’t ask/)).toBeNull();
   });
 
   it("keeps the typed turn out of the transcript when an attachment upload fails", async () => {

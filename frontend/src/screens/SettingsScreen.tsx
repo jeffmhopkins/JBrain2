@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type ReadAloudPatch, emitReadAloudSettings } from "../agent/readAloudBus";
+import { RETENTION_DAYS, type RetentionAction } from "../agent/types";
 import type {
   AppSettings,
   BrainTtsHealth,
@@ -148,6 +149,10 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
   const [growbotPriority, setGrowbotPriority] = useState<boolean | null>(null);
   const [browseLoop, setBrowseLoop] = useState<"fast" | "b1" | null>(null);
   const [plansAutoApprove, setPlansAutoApprove] = useState<boolean | null>(null);
+  // New chats' retention; undefined until loaded (null days is forever).
+  const [keepNew, setKeepNew] = useState<
+    { days: number | null; action: RetentionAction } | undefined
+  >(undefined);
   // Read the streamed wall-display turns aloud (on-box TTS). Off by default;
   // null until the server answers. Companion to the stream toggle above.
   const [brainReadAloud, setBrainReadAloud] = useState<boolean | null>(null);
@@ -237,6 +242,10 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
         setGrowbotPriority(s.growbot_priority !== false);
         setBrowseLoop(s.browse_loop ?? "fast");
         setPlansAutoApprove(s.plans_auto_approve === true);
+        setKeepNew({
+          days: s.chat_retention_days ?? null,
+          action: s.chat_retention_action ?? "archive",
+        });
         applyReadAloud(s);
         setLexicon(s.pronunciation_lexicon ?? {});
         if (s.owner_timezone) setTimezone(s.owner_timezone);
@@ -258,6 +267,7 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
           setGrowbotPriority(true);
           setBrowseLoop("fast");
           setPlansAutoApprove(false);
+          setKeepNew({ days: null, action: "archive" });
           setBrainReadAloud(false);
           setBrainAnswerVoice("kokoro-af_heart");
           setBrainEngine("piper");
@@ -639,6 +649,14 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
   function pickBrowseLoop(loop: "fast" | "b1") {
     setBrowseLoop(loop); // optimistic
     void api.updateSettings({ browse_loop: loop }).catch(() => {});
+  }
+
+  function pickKeepNew(next: { days: number | null; action: RetentionAction }) {
+    const before = keepNew;
+    setKeepNew(next); // optimistic
+    void api
+      .updateSettings({ chat_retention_days: next.days, chat_retention_action: next.action })
+      .catch(() => setKeepNew(before));
   }
 
   function pickPlansAutoApprove(on: boolean) {
@@ -1408,6 +1426,49 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
                 )}
               </section>
             </>
+          )}
+          {category === "assistant" && (
+            <section className="settings-card">
+              <h2 className="settings-label">Keep new chats</h2>
+              <p className="settings-meta">
+                how long a new chat is kept after its last message, and what happens then. each chat
+                can change its own in its Settings tab. chats you already have keep theirs. forever
+                by default.
+              </p>
+              <div className="theme-picker" aria-label="Keep new chats">
+                {RETENTION_DAYS.map((d) => (
+                  <button
+                    key={String(d)}
+                    type="button"
+                    aria-pressed={keepNew?.days === d}
+                    className={`seg${keepNew?.days === d ? " seg-on" : ""}`}
+                    disabled={keepNew === undefined}
+                    onClick={() =>
+                      keepNew &&
+                      // Forever forgets a Delete, as the server does.
+                      pickKeepNew({ days: d, action: d === null ? "archive" : keepNew.action })
+                    }
+                  >
+                    {d === null ? "Forever" : d === 365 ? "1 year" : `${d} days`}
+                  </button>
+                ))}
+              </div>
+              {keepNew && keepNew.days !== null && (
+                <div className="theme-picker" aria-label="When a new chat runs out">
+                  {(["archive", "delete"] as const).map((a) => (
+                    <button
+                      key={a}
+                      type="button"
+                      aria-pressed={keepNew.action === a}
+                      className={`seg${keepNew.action === a ? " seg-on" : ""}`}
+                      onClick={() => pickKeepNew({ ...keepNew, action: a })}
+                    >
+                      {a === "archive" ? "Archive it" : "Delete it"}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
           )}
           {category === "assistant" && (
             <section className="settings-card">

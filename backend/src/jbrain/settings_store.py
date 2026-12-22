@@ -383,6 +383,10 @@ GROWBOT_PRIORITY_DEFAULT = True
 # again, so it runs across turns without a tap. Off unless the owner stored an explicit true:
 # the tap is the guard against a web page talking jerv into work, and only they may drop it.
 PLANS_AUTO_APPROVE_KEY = "plans_auto_approve"
+# How long a new chat is kept after its last message, and what then (owner 2026-12-21, the chat
+# panel's Settings tab): {"days": 7 | 30 | 90 | 365 | null, "action": "archive" | "delete"}.
+# Absent or malformed is forever, so nothing goes away unless the owner chose it.
+CHAT_RETENTION_DEFAULT_KEY = "chat_retention_default"
 GROWBOT_AWAKE_UNTIL_KEY = "growbot_awake_until"
 GROWBOT_AWAKE_S = 180.0
 # Whether Jerv may use JControl at all (owner, 2026-12-08: "keep it paired but disable tool
@@ -813,6 +817,17 @@ def _sdr_upconverter_hz(raw: object) -> int:
 def _is_time(value: Any) -> bool:
     # A stored expiry: a number, and not a bool (which is an int to isinstance).
     return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def parse_chat_retention(raw: object) -> tuple[int | None, str]:
+    """The stored new-chat retention as `(days, action)`; anything unrecognised reads as forever,
+    so a bad row can never start deleting chats."""
+    if not isinstance(raw, dict):
+        return (None, "archive")
+    days, action = raw.get("days"), raw.get("action")
+    if isinstance(days, bool) or days not in (7, 30, 90, 365):
+        days = None
+    return (days, action if action in ("archive", "delete") else "archive")
 
 
 class SqlSettingsStore:
@@ -1331,6 +1346,10 @@ class SqlSettingsStore:
         """Whether a talking creature pauses the worker's background model work. On unless
         the owner stored an explicit `false`."""
         return await self.get(ctx, GROWBOT_PRIORITY_KEY, GROWBOT_PRIORITY_DEFAULT) is not False
+
+    async def chat_retention_default(self, ctx: SessionContext) -> tuple[int | None, str]:
+        """New chats' retention: `(days, action)`, `(None, "archive")` for forever."""
+        return parse_chat_retention(await self.get(ctx, CHAT_RETENTION_DEFAULT_KEY, None))
 
     async def plans_auto_approve(self, ctx: SessionContext) -> bool:
         """Whether jerv's plans are approved as they are saved (the owner's Settings toggle)."""
