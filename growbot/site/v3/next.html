@@ -202,7 +202,7 @@
 
 <!-- LOAD ORDER MATTERS: prompts.js before soul.js (S()/buildSystem reference CONSTITUTION/DREAM_SYS). -->
 <script src="/trim-store.js?v=1016"></script>
-<script src="/v3/prompts.js?v=1221-motion-box-lang-eye-talk-recall-sleep-recall3-clock-tools2-quiet-since-travel-follow5-explore-look" onerror="window.__loadErr=(window.__loadErr||'')+'prompts.js '"></script>
+<script src="/v3/prompts.js?v=1221-motion-box-lang-eye-talk-recall-sleep-recall3-clock-tools2-quiet-since-travel-follow5-explore-short-look" onerror="window.__loadErr=(window.__loadErr||'')+'prompts.js '"></script>
 <script src="/v3/expression.js?v=1015-open"></script>
 <script src="/v3/welcome-cue.js?v=1120b"></script>
 <script src="/v3/visual-memory.js?v=1005-mem-box-fixed2"></script>
@@ -876,7 +876,19 @@ function setTravel(on){
   if(TRAVEL){ try{ _camGen++; if(camOn) stopCam(); }catch(e){} }
   else{ try{ if(eyeWantOn&&!camOn&&!captureBlocked()) ensureCam(); }catch(e){} }
   try{logEv("travel_mode",{on:TRAVEL});}catch(e){}
-}/*}TRAVEL*/
+}
+/* He told his person "travel mode off" without sending it (owner's drive, 2026-12-22). When they
+   asked for the switch by name and he answers that it is done, the words are the switch. Both must
+   name the same way, so a question, an explanation or a refusal changes nothing. */
+function gbTravelSaid(o,req){ var t=o.travel, q=String(req&&req.text||""); if(t==="on"||t==="off"||!/\btravel(?:l?ing)? mode\b/i.test(q)) return t;
+  if(!/\b(?:turn|switch|put|go|enter|start|end|stop|exit|leave|disable|enable|set|get)\b|\btravel(?:l?ing)? mode (?:on|off)\b/i.test(q)||/\b(?:should|what|why|how|n['\u2019]t|don['\u2019]t|not|remind|later|tomorrow|after|before|until|when)\b|^\W*(?:is|are|was)\b/i.test(q)) return t;
+  var off=/\b(?:off|out of|end|stop|exit|leave|disable)\b/i.test(q), on=/\b(?:on|into|go to|enter|start|enable)\b/i.test(q);
+  if(off===on) return t;
+  return gbSentences(String(o.say||"")).some(function(x){
+    var m=/\btravel mode(?:['\u2019]s| is)?(?: now| back)? (on|off)\b|\bturn(?:ed|ing) travel mode (?:back )?(on|off)\b|\bturn(?:ed|ing) (on|off) travel mode\b/i.exec(x);
+    if(!m||(m[1]||m[2]||m[3]).toLowerCase()!==(off?"off":"on")||/\?\W*$/.test(x)) return false;
+    return !/\b(?:not|never|already|still|was|if|when|can|could|cannot|should|want)\b|n['\u2019]t\b/i.test(x.slice(0,m.index+m[0].length))&&
+      !/^\W*(?:means?|if|when|would|will)\b/i.test(x.slice(m.index+m[0].length)); })?(off?"off":"on"):t; }/*}TRAVEL*/
 /*FACE-MIRROR{*/var FACE_MIRROR=false;
 try{FACE_MIRROR=localStorage.getItem("gb_face_mirror")==="1";}catch(e){}
 function faceMirrorBox(b){ if(!FACE_MIRROR||!b||!isFinite(b.x)||!(b.width>0)) return b;
@@ -3273,7 +3285,7 @@ function groqTranscribe(blob,type,meta){ meta=meta||_languageRequest(0); var ext
     .then(function(d){ if(_tm)clearTimeout(_tm);   // 0827: the leash is released HERE, once the body is parsed and the call is genuinely done
     if(_groqCool===_gc) _groqCool=0;   // 1114 F3: Groq answered, so the park ends, unless a newer refusal parked it while this call was out
     _sttOvl=Math.max(0,_sttOvl-1); var _sp=meta._earStats||_sttSnap||{};
-    try{ var _sr={ms:Date.now()-_sg0,kb:Math.round(blob.size/1024),tgt:"groq",lane:_sp.lane||_sttLane,mx:Math.round((_sp.mx||0)*1000)/1000,pv:_sp.pv,mean:_sp.mean||0,duty:_sp.duty||0,n:_sp.n||0,pri:STT_GROQ?1:0,ovl:_sttOvl,au:(meta&&meta.auto)?1:0}; try{ _sttConf(d,_sr,_sp); }catch(_c){} logEv("stt",_sr); }catch(e){} if(meta&&meta.gbPiece) meta.gbPiece.got=1; var _g=_sttGate(d); var _gbNz=_g.drop?"":gbNoiseClip((meta&&meta.gbSnap)||_sp,_sr); if(_gbNz){ try{ _listenStash=null; logEv("stt_noise",{w:_gbNz}); if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); }catch(_nz){} _sttPhase("done"); return; } if(_g.drop){ try{ logEv("stt_drop",{p:_g.p,tgt:"groq"}); if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,"",meta); _sttPhase("done"); return; } }catch(_e){} if(_sttLane==="pcm"){ try{ _listenFire(); }catch(_lf){} } _sttPhase("done"); return; } try{ _sttSoft(meta,d); }catch(_bs){} _sttPhase("done"); gbAlsoHeard(d); heardText((d&&d.text||"").trim(),meta,d&&d.language); })
+    try{ var _sr={ms:Date.now()-_sg0,kb:Math.round(blob.size/1024),tgt:"groq",lane:_sp.lane||_sttLane,mx:Math.round((_sp.mx||0)*1000)/1000,pv:_sp.pv,mean:_sp.mean||0,duty:_sp.duty||0,n:_sp.n||0,pri:STT_GROQ?1:0,ovl:_sttOvl,au:(meta&&meta.auto)?1:0}; try{ _sttConf(d,_sr,_sp); }catch(_c){} logEv("stt",_sr); }catch(e){} if(meta&&meta.gbPiece) meta.gbPiece.got=1; var _g=_sttGate(d); var _gbNz=_g.drop?"":gbNoiseClip((meta&&meta.gbSnap)||_sp,_sr,d&&d.text); if(_gbNz){ try{ _listenStash=null; logEv("stt_noise",{w:_gbNz}); if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); }catch(_nz){} _sttPhase("done"); return; } if(_g.drop){ try{ logEv("stt_drop",{p:_g.p,tgt:"groq"}); if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,"",meta); _sttPhase("done"); return; } }catch(_e){} if(_sttLane==="pcm"){ try{ _listenFire(); }catch(_lf){} } _sttPhase("done"); return; } try{ _sttSoft(meta,d); }catch(_bs){} _sttPhase("done"); gbAlsoHeard(d); heardText((d&&d.text||"").trim(),meta,d&&d.language); })
     .catch(function(e){ if(_tm)clearTimeout(_tm); _sttPhase("done"); if(e&&e.q==="daily_limit"){ _sttOvl=Math.max(0,_sttOvl-1); if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); toast("my free ears are used up for today. type to me, or feed me and they come back."); return; }   /* 1113 rereview: this clip is over, so it leaves the in-flight count (it stayed at 1 for the page's life, and the get-up REFLEX reads it as busy) */   /* 0802 (C): quota = an upgrade moment, not an outage */
       if(e&&e.message==="q429") _groqCool=Date.now()+GROQ_PARK_MS; meta._gq=Date.now()-_sg0;   // 1114 F3: a Groq 429 that is not the day allowance parks Groq; gq = the ms this failed Groq trip cost, on the next lane's stt row
          // 0827: groq is primary for this device -> di is the backstop, same one-hop rule as the di lane
@@ -3304,7 +3316,7 @@ function diTranscribe(blob,type,meta){ meta=meta||_languageRequest(0); var ext=t
     .then(function(r){ /* 0827 FAIL-CLOSED (grok found it, measured 5 field cases: successes at 8832ms, 9339, 14276, 35010 and 58142ms — a 58-SECOND transcription is a person who was never answered). clearTimeout used to run HERE, in the HEADERS handler, so the BODY PARSE ran with no leash at all. Worse than the latency: those calls landed in the SUCCESS bucket, so they were invisible in the timeout rate and the instrument was lying about its own worst cases. The timer now stays armed until the parse finishes; an abort mid-parse rejects into the catch below, which is the existing fallback path. */ if(r.status===429){ return r.json().catch(function(){ return {}; }).then(function(j){ var e=new Error("di429"); e.q=(j&&j.error)||"429"; throw e; }); } if(!r.ok) throw new Error("di "+r.status); return r.json(); })
     .then(function(d){ if(_tm)clearTimeout(_tm);   // 0827: the leash is released HERE, once the body is parsed and the call is genuinely done
     _sttOvl=Math.max(0,_sttOvl-1); var _sp=meta._earStats||_sttSnap||{};
-    try{ var _sr={ms:Date.now()-_st0,kb:Math.round(blob.size/1024),tgt:"di",lane:_sp.lane||_sttLane,mx:Math.round((_sp.mx||0)*1000)/1000,pv:_sp.pv,mean:_sp.mean||0,duty:_sp.duty||0,n:_sp.n||0,pri:STT_GROQ?0:1,ovl:_sttOvl,au:(meta&&meta.auto)?1:0,gq:(meta&&typeof meta._gq==="number")?meta._gq:undefined}; try{ _sttConf(d,_sr,_sp); }catch(_c){} logEv("stt",_sr); }catch(e){} if(meta&&meta.gbPiece) meta.gbPiece.got=1; var _g=_sttGate(d); var _gbNz=_g.drop?"":gbNoiseClip((meta&&meta.gbSnap)||_sp,_sr); if(_gbNz){ try{ _listenStash=null; logEv("stt_noise",{w:_gbNz}); if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); }catch(_nz){} _sttPhase("done"); return; } if(_g.drop){ try{ logEv("stt_drop",{p:_g.p,tgt:"di"}); if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,"",meta); _sttPhase("done"); return; } }catch(_e){} if(_sttLane==="pcm"){ try{ _listenFire(); }catch(_lf){} } _sttPhase("done"); return; } try{ _sttSoft(meta,d); }catch(_bs){} _sttPhase("done"); gbAlsoHeard(d); heardText((d&&d.text||"").trim(),meta,d&&d.language); })
+    try{ var _sr={ms:Date.now()-_st0,kb:Math.round(blob.size/1024),tgt:"di",lane:_sp.lane||_sttLane,mx:Math.round((_sp.mx||0)*1000)/1000,pv:_sp.pv,mean:_sp.mean||0,duty:_sp.duty||0,n:_sp.n||0,pri:STT_GROQ?0:1,ovl:_sttOvl,au:(meta&&meta.auto)?1:0,gq:(meta&&typeof meta._gq==="number")?meta._gq:undefined}; try{ _sttConf(d,_sr,_sp); }catch(_c){} logEv("stt",_sr); }catch(e){} if(meta&&meta.gbPiece) meta.gbPiece.got=1; var _g=_sttGate(d); var _gbNz=_g.drop?"":gbNoiseClip((meta&&meta.gbSnap)||_sp,_sr,d&&d.text); if(_gbNz){ try{ _listenStash=null; logEv("stt_noise",{w:_gbNz}); if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); }catch(_nz){} _sttPhase("done"); return; } if(_g.drop){ try{ logEv("stt_drop",{p:_g.p,tgt:"di"}); if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,"",meta); _sttPhase("done"); return; } }catch(_e){} if(_sttLane==="pcm"){ try{ _listenFire(); }catch(_lf){} } _sttPhase("done"); return; } try{ _sttSoft(meta,d); }catch(_bs){} _sttPhase("done"); gbAlsoHeard(d); heardText((d&&d.text||"").trim(),meta,d&&d.language); })
     .catch(function(e){ if(_tm)clearTimeout(_tm); if(e&&e.q==="daily_limit"){ _sttOvl=Math.max(0,_sttOvl-1); if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); _sttPhase("done"); toast("my free ears are used up for today. type to me, or feed me and they come back."); return; }   /* 0802: the allowance is per-device across BOTH engines — falling back to groq would burn a call to hit the same 429 */
       
       _sttOvl=Math.max(0,_sttOvl-1); if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); _sttPhase("done"); toast(window.gbBoxEars?window.gbBoxEars(e):"my ears are down on my end. try again in a moment, or type."); }); }   /* di failed OR timed out -> groq backstop. GUARDED: only the PRIMARY hands off; when groq is primary, di IS the backstop and must TERMINATE here — 0829: it used to terminate SILENTLY (no phase close, no toast), leaving the thinking spinner up and the person unanswered (the :957 phase-leak). */
@@ -8393,11 +8405,11 @@ var GB_NOISE_LP=-1.5, GB_NOISE_LP_DUTY=0.35, GB_NOISE_MX=0.2, GB_NOISE_DUTY=0.25
   GB_SCENE=/^(?:(?:oh|wow|hmm|look|ah),?\s+)?(?:i\s+(?:can\s+|still\s+|just\s+)?(?:see|spot|notice)\s+(?:a|an|the|some|lots?|many|two|three)\b|i(?:'|’)?m\s+(?:seeing|looking|watching)\b|my\s+eyes\b|(?:the|that|this)\s+(?:\w+\s+){0,2}(?:road|dashboard|dash|sky|lights?|street|highway|trees?|windshield|window|glow|scenery)\b|it(?:'|’)?s\s+(?:so\s+|very\s+|still\s+|getting\s+)?(?:dark|bright|night)\b|it\s+is\s+(?:so\s+|very\s+|still\s+|getting\s+)?(?:dark|bright|night)\b)/i,
   _gbSaid=[], _gbCut=false, _gbHuman=false, _gbAskSee=false;
 function gbOptIn(k){ try{ return localStorage.getItem(k)==="1"; }catch(e){ return false; } }
-function gbNoiseClip(sp,row){ try{
+function gbNoiseClip(sp,row,txt){ try{
   if(!sp||sp.lane!=="pcm") return "";
   var lp=row&&row.lp, mx=+sp.mx, du=+sp.duty;
   if(!isFinite(du)) return "";
-  if(isFinite(mx)&&mx>0&&mx<GB_NOISE_MX&&du<GB_NOISE_DUTY) return "quiet";
+  if(isFinite(mx)&&mx>0&&mx<GB_NOISE_MX&&du<GB_NOISE_DUTY&&String(txt||"").trim().split(/\s+/).length<3) return "quiet";
   if(typeof lp==="number"&&isFinite(lp)&&lp<GB_NOISE_LP&&du<GB_NOISE_LP_DUTY) return "lp";
 }catch(e){} return ""; }
 function gbSaidWords(t){ var w=String(t||"").toLowerCase().replace(/['’]/g,"").split(/[^a-z0-9]+/), out={}, n=0;
@@ -8575,28 +8587,40 @@ function speakStream(text,emo,replyLang){ if(window._wakeGateUp||MUTED){_voiceNo
   if(!text) return; var t=speakable(speakSafe(text)); if(!t) return;
   _voiceNote("queued"); _chainQ.push({t:t,emo:emo,lang:typeof replyLang==="string"?replyLang:(_replyLanguage()||vtLang()),cap:Date.now(),vc:arguments[3]}); if(window.gbTalk) gbTalk.queued(_chainQ[_chainQ.length-1]); if(!_chainBusy) _chainNext(); else if(vtEngine==="fish"&&_chainQ.length===1) fishPrefetch(t,emo,arguments[3]); }   // 0902 F-17: the caption for this sentence is written by onSayStream in this same tick — stamp it on the queue item
 var _gbBrainQ=null, _gbBrainHeld=false;
-var GB_MOVE_SAID_RE=/\b(?:go|going|gonna|went|come|coming|came|here i|watch|on it|spun|sat|bent|ran|i(?:['\u2019]m| am) up|on my feet|look(?:ing|ed)? (?:to |the |your )*(?:left|right|up|down|around|over|way)|(?:sway|nodd|ris|rose|circl|revers|lower|tap|tapp|swing|slid|crawl|climb|walk|mov|bounc|roll|pivot|lift|rais|stroll|step|stepp|march|strut|shuffl|scoot|turn|spin|spinn|twirl|rotat|stand|stood|sit|sitt|lie|ly|lay|crouch|squat|stretch|lean|tilt|bow|bend|nod|shak|shimm|wiggl|wobbl|wav|danc|jump|hop|hopp|run|runn|kick|rock|push|head|approach|follow|track|chas|stop|stopp|halt|freez|balanc)(?:e|es|s|ing|y|ed)?|(?:get|getting|got|back|backing|up|down|off|on my) (?:up|down|off|away|over|closer|i|we|way))\b/i;
+var GB_MOVE_VERB="(?:go|going|gonna|went|come|coming|came|spun|sat|bent|ran|up|on my feet|on my way|look(?:ing|ed)? (?:to |the |your )*(?:left|right|up|down|around|over|way)|(?:sway|nodd|ris|rose|circl|revers|lower|tap|tapp|swing|slid|crawl|climb|walk|mov|bounc|roll|pivot|lift|rais|stroll|step|stepp|march|strut|shuffl|scoot|turn|spin|spinn|twirl|rotat|stand|stood|sit|sitt|lie|ly|lay|crouch|squat|stretch|lean|tilt|bow|bend|nod|shak|shimm|wiggl|wobbl|wav|danc|jump|hop|hopp|run|runn|kick|rock|push|head|approach|follow|track|chas|stop|stopp|halt|freez|balanc)(?:e|es|s|ing|y|ed)?|(?:get|getting|got|back|backing) (?:up|down|off|away|over|closer))\\b";
+var GB_MOVE_I_RE=new RegExp("\\b(?:i|i['\u2019]?(?:m|ll|ve)|let(?:['\u2019]s| me| us)|watch me|my (?:legs?|body|head|feet|hips))\\s+"
+  +"(?:(?:am|are|is|will|can|could|have|been|be|do|did|just|now|still|already|gonna|going to|about to|try to|a|an|the|little|here|then|also|even|right|\\w+ly|doing|taking|giving|starting|some)\\s+){0,4}"+GB_MOVE_VERB,"i");
+var GB_MOVE_START_RE=new RegExp("^\\W*(?:(?:okay|ok|sure|alright|all right|yes|yeah|yep|right|now|and|so|then|\\w+ly|(?:doing|taking|giving) \\w+)\\W+)*(?:watch|on it|here (?:i|we)|(?:up|down|off|on|over) (?:i|we)|"+GB_MOVE_VERB+")\\b","i");
+// He says that he himself is moving: "I'm turning", "Backing up now". The truck may move freely.
+function gbClaimsMove(t){ return gbSentences(t).some(function(s){ return GB_MOVE_I_RE.test(s)
+  ||s.split(/[,;:\u2014]/).some(function(c){ return GB_MOVE_START_RE.test(c); }); }); }
 function gbBrainStreams(full){ var q=_gbBrainQ; if(!q||_gbBrainHeld||_gbCut) return false;
   if(document.hidden||q.id!==_brainGetupSeq||q.humanN!==_humanReqN||q.req!==_humanReq||q.hush!==_brainSpeechHush) return false;
   if(typeof _namedAskNow==="function"&&_namedAskNow()){ _gbBrainHeld=true; return false; }
   var s=extractSayPartial(full); if(!s) return false;
   var upto=s.closed?s.value.length:lastSentenceEnd(s.value);
-  if(GB_MOVE_SAID_RE.test(s.value.slice(_streamSpoke.length,upto))){ _gbBrainHeld=true; return false; }
+  if(gbClaimsMove(s.value.slice(_streamSpoke.length,upto))){ _gbBrainHeld=true; return false; }
   return true; }
 /* The landing's words when some were already said: only what is still owed, sentence by sentence
    from the cleaned reply, so a cut-off one never voices its broken tail. A line the page wrote
    itself (a refused move) follows what he said. Returns all he said, for his memory. */
 function gbBrainRest(said,original,emo,lang){
   function flat(t){ return String(t||"").replace(/([.!?\u2026])\s*\u2014\s*/g,"$1 ").replace(/([.!?\u2026]), /g,"$1 ").replace(/\s*\u2014\s*/g,", ").replace(/\s+/g," ").trim(); }
-  var spoke=flat(_streamSpoke), rest=said, all=said, left;
+  var spoke=_streamSaid?flat(_streamSpoke):"", rest=said, all=said, left;
   if(said!==original) all=(spoke+" "+said).trim();
   else { left=spoke; rest=gbSentences(flat(original)).filter(function(x){
     if(left.indexOf(x)===0){ left=left.slice(x.length).trim(); return false; }
     return !left||spoke.indexOf(x)<0; }).join(" "); }
   $("say").textContent=all; lastSpokeT=Date.now();
   if(!rest) return all;
-  if(_yieldNow()){ if(window.gbTalk) gbTalk.held(); return _gbCut?spoke:all; }
-  if(window.gbTalk) gbTalk.upto=all.length; speakStream(rest,emo,lang); if(window.gbTalk) gbTalk.upto=-1;
+  if(_yieldNow()){ if(window.gbTalk) gbTalk.held(); return _gbCut&&_streamSaid?spoke:all; }
+  if(!_streamSaid&&_speechBusy()) silence();
+  // A sentence at a time: one clip of the lot takes seconds to make before he is heard at all. Each
+  // is noted as onSayStream notes one, so talking over him leaves his memory with what was heard.
+  var at=all.length-rest.length; gbSentences(rest).forEach(function(x){ at=Math.max(at,all.indexOf(x,at))+x.length;
+    var b=_bgSnap(); if(window.gbTalk) gbTalk.upto=Math.min(at,all.length); speakStream(x,emo,lang);
+    if(!MUTED){ _streamSaid=true; _streamVoiced=all.slice(0,at); } _bgVoiced(b,all.slice(0,at)); });
+  if(window.gbTalk) gbTalk.upto=-1;
   return all; }
 /* Someone talked over him, or said stop, while he was still writing: the sentences to come stay
    silent too, not only the ones already queued. */
@@ -9444,7 +9468,7 @@ function* _earPrepSteps(u,rate,tailMs,noise,listen){
   return out;
 }
 var _gbEarly=null, _gbHeld=null, GB_EARLY_BACK_MS=250, GB_HELD_QUIET_MS=2500, GB_HELD_MAX_MS=8000,
-  GB_EARLY_DROPS=2, _gbEarlyDrops=0, _gbVoice={start:0,last:0,ms:0,long:false};
+  GB_EARLY_DROPS=2, GB_SHORT_END_MS=1300, _gbEarlyDrops=0, _gbVoice={start:0,last:0,ms:0,long:false};
 var GB_OPEN_END_RE=/\b(?:and|but|or|so|because|cause|if|when|while|then|than|which|who|with|without|to|of|for|from|at|as|like|the|a|an|my|your|his|her|its|our|their|is|are|was|were|am|i|um|uh|er|hmm|maybe)[\s.,!]*$/i;
 function gbSaysDone(t){ t=String(t||"").trim();
   if(t.split(/\s+/).length<3||!/[.!?]["'\u201d\u2019)]*$/.test(t)||/\.\.\.["'\u201d\u2019)]*$/.test(t)) return false;
@@ -9464,7 +9488,7 @@ function gbPeek(u){ if(u.peekT===vadVoiceT||vadVoiceT-vadStartT<300||inFlight) r
    clip is used, so one "stop" is never counted as two. */
 function gbPeekHeard(txt,meta,lang){ var p=meta.gbPiece;
   if(p.wait){ p.then=function(){ gbPeekHeard(txt,meta,lang); }; return; }
-  if(p.no||inFlight||!vadOn||!_pcmLive||_pcmUtt!==p.peek||p.peek.gbId||vadVoiceT!==p.voice) return;
+  if((p.no&&String(txt||"").trim().split(/\s+/).length<4)||inFlight||!vadOn||!_pcmLive||_pcmUtt!==p.peek||p.peek.gbId||vadVoiceT!==p.voice) return;
   if(!String(txt||"").trim()){ if(_gbHeld){ vadCancel(); gbHeldAsk(); } return; }   // what stopped him was only a noise
   if(!gbSaysDone(txt)) return;
   gbEarlyAsk(function(){ vadOn=false; vadHoldUntil=Date.now()+5000;
@@ -9474,7 +9498,11 @@ function gbPeekHeard(txt,meta,lang){ var p=meta.gbPiece;
 function gbEarlyLong(p,g){ var u=_pcmUtt;
   if(inFlight||!vadOn||!_pcmLive||!u||u.gbId!==p.id||p.seq!==g.n-1||vadVoiceT>=u.t0||(vadVoiceT-vadStartT)<300) return false;
   for(var i=0;i<g.n;i++) if(!g.done[i]) return false;
-  if(!gbSaysDone(g.text.filter(function(t){ return t; }).join(" "))) return false;
+  var said=g.text.filter(function(t){ return t; }), gap=Date.now()-vadVoiceT;
+  if(!gbSaysDone(said.join(" "))) return false;
+  // The transcriber ends every piece with a full stop, so a short last one says little.
+  if(said[said.length-1].split(/\s+/).length<4&&gap<GB_SHORT_END_MS){
+    setTimeout(function(){ if(_gbUtts[p.id]===g) gbEarlyLong(p,g); },GB_SHORT_END_MS-gap); return false; }
   gbEarlyAsk(vadStop); return true; }
 /* What a look-up left for the next reply goes into the first request made, so a dropped one hands it
    back (`gbEarlyDrop`). Words asked again because nothing came of a drop (`again`) may be dropped
@@ -9528,6 +9556,8 @@ function gbHeldAsk(){ var h=_gbHeld; _gbHeld=null; if(!h) return;
   pendingUser=pendingUser?h.words+Q_SEP+pendingUser:h.words; gbEarlyAsk(drainUser,true); }
 function gbHeldJoin(t){ var h=_gbHeld; _gbHeld=null; return h&&t?h.words+" "+t:t; }
 var _gbPieceNext=null, _gbUtts={}, _gbDead={}, _gbUttSeq=0, GB_ROLL_MIN_S=4, GB_ROLL_GAP_MS=450, GB_UTT_MAX_MS=120000, GB_PIECE_WAIT_MS=25000, GB_LONG_HOLD_MS=2500;
+// What the transcriber makes of road noise after a sentence.
+var GB_STRAY_RE=/^\W*(?:yeah|uh|um|mm+|hm+)\W*$/i;
 function _gbRollCheck(d,take){ var u=_pcmUtt; if(!_pcmLive||!u) return;
   var full=u.n>=u.buf.length, gap=Date.now()-vadVoiceT;
   if(!full&&!u.gbId&&u.n<GB_ROLL_MIN_S*_pcmRate&&gap>=GB_ROLL_GAP_MS&&gap<_vadHold){ gbPeek(u); return; }
@@ -9547,6 +9577,7 @@ function _gbSend(p,buf,n){
     catch(e){ _gbPieceNext=null; _gbPiece(p,""); } },0); }
 function _gbPiece(p,txt,meta,lang){ if(p.peek){ if(p.got) gbPeekHeard("",{gbPiece:p}); return; } var g=_gbUtts[p.id];
   if(!g){ if(txt&&!_gbDead[p.id]){ try{ logEv("stt_late",{}); }catch(e){} showYouSaid(txt); sendTxtFrom(txt,meta); } return; }
+  if(p.seq&&GB_STRAY_RE.test(txt||"")&&g.text.some(Boolean)) txt="";
   g.text[p.seq]=txt||""; g.done[p.seq]=1; if(meta&&(p.fin||!g.meta)) g.meta=meta; if(lang) g.lang=lang; if(p.fin) g.fin=true;
   var said=g.text.filter(function(t){ return t; }).join(" ");
   if(said&&!g.fin){ if(gbEarlyLong(p,g)) return; try{ showYouSaid(said+" …"); }catch(e){} }
@@ -10296,7 +10327,7 @@ var BARGE_MARK="(you stopped: they talked over you)";   // the turn record's mar
 var _bgEpi=0,_bgCool=0,_bgOn=true,_bgA0=0,_bgR=[],_bgT=[],_bgPre=null,_bgRep=null;   // stretch open; cooldown end; switch; his first audio tick; levels and times kept; the clip's reach-back; the reply now heard
 var _bgUrl=(function(){ var q=null; try{ q=new URLSearchParams(location.search).get("bargein"); }catch(e){}   // ?bargein=0 keeps the kill, ?bargein=1 clears it (the ?fishwa pattern)
   try{ if(q==="0") localStorage.gb_bargein="0"; else if(q==="1") localStorage.removeItem("gb_bargein"); }catch(e){} return q; })();
-function _bgFlag(){ return gbOptIn("gb_bargein"); }   // storage that throws: the URL holds for this load
+function _bgFlag(){ try{ return localStorage.gb_bargein!=="0"; }catch(e){ return _bgUrl!=="0"; } }   // storage that throws: the URL holds for this load
 function _bgAud(){ try{   // the route of his audio REALLY playing now ("" = none)
   if(typeof _fishWaLn!=="undefined"&&_fishWaLn&&_fishWaLn.st===1) return _fishWaLn.arm===1?"wa":"sp";
   if(typeof fishAud!=="undefined"&&fishAud&&!fishAud.paused&&!fishAud.ended) return "fa";
@@ -10332,9 +10363,9 @@ function bargeTick(){ var now=Date.now();
   try{ _bepEnd(now,1); }catch(e){}                                                               // 12-01 barge_ep: a barge ends the stretch (f:1)
   _bgA0=0; _bgR=[]; _bgT=[];                                                                    // the stretch stays open (a ?fishwa tail is not a new one) and his echo starts over
   _bgStop(now,rt,e90); }                                                                       // he stops: see _bgStop
-function _bgStop(now,rt,e90){ var r=_bgRep, wt; gbCutReply();
+function _bgStop(now,rt,e90){ var r=_bgRep, wt;
   try{ if(r&&!r.cut&&r.vg===_voiceGen){ r.cut=1; if(_chainQ.length&&typeof _chainQ[0].s0==="string") r.s=_chainQ[0].s0; } }catch(e){}   // the reply now heard is cut: it keeps only what started playing (a sentence still queued never did)
-  silence();                                                                                   // every engine and queue, as before
+  gbCutReply(); silence();                                                                                   // every engine and queue, as before
   _bgPre=null;
   if(rt==="wa"||rt==="sp"){ wt=now+((typeof FISH_WA_TAIL==="number")?FISH_WA_TAIL:1200); if(wt>speakingUntil) speakingUntil=wt; try{ if(wt>_fishWaTail) _fishWaTail=wt; }catch(e){} }   // the second element may still be playing his tail: the ear door stays shut past it (vadTick opens at +350)
   else if(e90<=BARGE_PRE_ECHO) _bgPre={t:now,f:now-BARGE_WIN,su:speakingUntil};               // his echo is at the floor, so the ring holds the person, not him: the next clip may reach back
@@ -12769,7 +12800,7 @@ function attachMotionListeners(){ if(_motionAttached) return; _motionAttached=tr
         if(!TRAVEL && _jolts.length>=2 && !_rideOn && _mwn-_gbRideEndT>GB_RIDE_LINGER_MS && _mwn-_shakeThinkT>8000 && _calmBefore(_mwn)){ var _jn=_jolts.length; _jolts=[]; _shakeThinkT=_mwn;   // 0706 field: 9×3 ignored medium shakes — 7.5×2 + calm-before still can't fire while walking. !_rideOn (K3 0804): a pothole pair on a smooth road is the ROAD, not a person "deliberately" shaking it — no wrong-attribution think mid-ride
           logEv("shake_wake",{hits:_jn}); /*FLEX-TICKS{*/if(inFlight&&typeof _flexYield==="function") _flexYield("tick","shake");/*}FLEX-TICKS*/think("your body was just shaken deliberately — "+_jn+" strong jolts in under a second (your sensor readout has the numbers)","event"); } } }
     }/*WORLD-EYE{*/try{if(typeof _worldEye!=="undefined"&&_worldEye)_worldGravityAt=ag&&[ag.x,ag.y,ag.z].every(function(v){return typeof v==="number"&&isFinite(v);})?Date.now():0;}catch(_wo){}/*}WORLD-EYE*/ }); }
-var _gbRideEndT=0, GB_RIDE_LINGER_MS=120000, GB_SAID_QUOTE=2, GB_DEPTH_CUE=" If they asked you to do something, do it in this reply with the fields that do it and say in a line what you are doing; never say you are moving unless this reply moves you. Otherwise engage with what they actually said: add your own thought, what you know about it, or an opinion, in two to four sentences; end with a question only if you truly want to know.", GB_ASK_SEE=/\b(?:see|seeing|look|looking|show|camera|view|again|repeat|describe|colou?r|notice|watch|spot|where are we|what(?:'s| is) (?:that|this|it))\b/i;
+var _gbRideEndT=0, GB_RIDE_LINGER_MS=120000, GB_SAID_QUOTE=2, GB_DEPTH_CUE=" If they asked you to do something, do it in this reply with the fields that do it and say in a line what you are doing; never say you are moving unless this reply moves you. Otherwise engage with what they actually said: add your own thought, what you know about it, or an opinion, in one to three short sentences, about 35 words at most unless they ask you to explain or tell a story; end with a question only if you truly want to know.", GB_ASK_SEE=/\b(?:see|seeing|look|looking|show|camera|view|again|repeat|describe|colou?r|notice|watch|spot|where are we|what(?:'s| is) (?:that|this|it))\b/i;
 function gbSayOf(a){ a=String(a||"").trim(); if(a.charAt(0)==="(") return ""; if(a.charAt(0)!=="{") return a;
   try{ var m=JSON.parse(a); return m&&typeof m.say==="string"?m.say.trim():""; }catch(e){ return ""; } }
 function gbDepthCue(extra){ return (extra&&extra.humanReq&&typeof gbTalkGrown==="function"&&gbTalkGrown())?GB_DEPTH_CUE:""; }
@@ -14409,7 +14440,7 @@ function think(event,kind,extra){
     if(_brainOn&&typeof _brainFollowOnly==="function")_brainFollowOnly(o,typeof _hreqAtIssue!=="undefined"?_hreqAtIssue:null);   // 1114 F3: a walk stop answering a turn that was only "stop following me" is no stop for the get-up
     var phoneDir=(MODE==="phone"&&o.walk&&typeof o.walk==="object"&&o.walk.dir)?String(o.walk.dir).toLowerCase():"";   // phone: a spoken movement instruction
     if(!paused){                                                                          // if paused mid-thought, don't talk/move/overwrite the caption — just keep the memory
-      if(typeof o.sky!=="undefined") setSky(o.sky); if(typeof o.coat!=="undefined"&&window.gbFace&&window.gbFace.setColour(o.coat,_hueOf(o.coat))) logEv("coat",{c:window.gbFace.colour()}); if(_hreqAtIssue&&!dreaming&&(o.eye==="front"||o.eye==="back")) gbEyeTo(o.eye==="back"?"environment":"user","self"); if(_hreqAtIssue&&!dreaming&&MODE==="legs"&&o.follow==="me"&&(_mgen===_motionGen||_gbOnlyDone(_mgen,_motionGen))&&!document.hidden&&typeof window.gbFollowMe==="function"){ delete o.walk; delete o.body; delete o.gesture; o._gbFollowed=true; window.gbFollowMe(15,_gbIssT); } if(_hreqAtIssue&&!dreaming&&MODE==="legs"&&!(o.walk&&(o.walk.dir||o.walk.gait||o.walk.secs))&&!o.body&&!o.gesture&&!o.follow&&!o._gbExplored&&GB_CLAIM_RE.test(String(o.say||""))) _gbClaimFix(_mgen,_gbIssT); if(_hreqAtIssue&&!dreaming&&(o.travel==="on"||o.travel==="off")&&(o.travel==="on")!==TRAVEL) setTravel(o.travel==="on");                                        // sky verb: wash the starfield a chosen hue ("" hands the sky back to mood)
+      if(typeof o.sky!=="undefined") setSky(o.sky); if(typeof o.coat!=="undefined"&&window.gbFace&&window.gbFace.setColour(o.coat,_hueOf(o.coat))) logEv("coat",{c:window.gbFace.colour()}); if(_hreqAtIssue&&!dreaming&&(o.eye==="front"||o.eye==="back")) gbEyeTo(o.eye==="back"?"environment":"user","self"); if(_hreqAtIssue&&!dreaming&&MODE==="legs"&&o.follow==="me"&&(_mgen===_motionGen||_gbOnlyDone(_mgen,_motionGen))&&!document.hidden&&typeof window.gbFollowMe==="function"){ delete o.walk; delete o.body; delete o.gesture; o._gbFollowed=true; window.gbFollowMe(15,_gbIssT); } if(_hreqAtIssue&&!dreaming&&MODE==="legs"&&!(o.walk&&(o.walk.dir||o.walk.gait||o.walk.secs))&&!o.body&&!o.gesture&&!o.follow&&!o._gbExplored&&GB_CLAIM_RE.test(String(o.say||""))) _gbClaimFix(_mgen,_gbIssT); o.travel=gbTravelSaid(o,_hreqAtIssue); if(_hreqAtIssue&&!dreaming&&(o.travel==="on"||o.travel==="off")&&(o.travel==="on")!==TRAVEL) setTravel(o.travel==="on");                                        // sky verb: wash the starfield a chosen hue ("" hands the sky back to mood)
       if(typeof _eyePickReply==="function") _eyePickReply(o,kind,_vmTurn);                        // 11-17 EYE PICK: "eye":"front"|"back" switches his camera, only while the toggle is on (see _eyePickReply)
       if(typeof _expressionPendingCancel==="function")_expressionPendingCancel();
       if(typeof _expressionPair==="function")_expressionPair(o);
@@ -14533,7 +14564,7 @@ function think(event,kind,extra){
       // A page-written movement refusal stays visible without cutting an admitted,
       // wordless composed sound. Real model words and imitation keep their own rules.
       var _brainSoundRefusal=said==='I could not start that movement.'&&!_brainOriginalSay&&_replyAudio&&_expressionAudio&&!_expressionAudio.imitation&&!_expressionAudio.cancelled&&!_expressionAudio.ended;
-      if(said&&_streamSaid&&_brainAtIssue.hush===_brainSpeechHush) said=gbBrainRest(said,_brainOriginalSay,o.emotion,_replyLang);
+      if(said&&(_streamSaid||(_gbHuman&&!_replyAudio&&said===_brainOriginalSay))&&_brainAtIssue.hush===_brainSpeechHush) said=gbBrainRest(said,_brainOriginalSay,o.emotion,_replyLang);
       else if(_streamSaid) said=_streamSpoke.trim();
       else if(said&&_brainAtIssue.hush===_brainSpeechHush){ $('say').textContent=said;if(!_brainSoundRefusal&&!_yieldNow())speak(said,o.emotion,_replyLang,undefined,!!_replyAudio);lastSpokeT=Date.now(); } // Natural motion ends do not hush an answer; explicit Stop, pause or hide do.
     }

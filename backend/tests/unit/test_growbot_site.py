@@ -1057,7 +1057,7 @@ def test_the_system_prompt_holds_only_what_stays_put() -> None:
     ].replace("sys+=_gbLive;", "").replace(fixed, "")
     assert (
         '<script src="/v3/prompts.js?v=1221-motion-box-lang-eye-talk-recall-sleep-recall3-clock-'
-        'tools2-quiet-since-travel-follow5-explore-look"' in page
+        'tools2-quiet-since-travel-follow5-explore-short-look"' in page
     )
     shim = (_SITE / "growbot-box.js").read_text(encoding="utf-8")
     assert "window.gbBoxLive = function (msgs, live)" in shim
@@ -1369,9 +1369,35 @@ def test_a_streamed_utterance_is_transcribed_at_each_later_pause_too() -> None:
     """Otherwise a short last sentence after a long one waited out the long hold."""
     got = _early(
         "speak(4500); quiet(500); peeked(0,'It was a long day and'); speak(1200); quiet(500);"
-        "peeked(1,'we went home.'); out({asked:asked,n:stt.length});"
+        "peeked(1,'then we went home.'); out({asked:asked,n:stt.length});"
     )
-    assert got == {"asked": ["It was a long day and we went home."], "n": 2}
+    assert got == {"asked": ["It was a long day and then we went home."], "n": 2}
+
+
+def test_a_short_last_piece_waits_a_little_longer() -> None:
+    """Owner's drive, 2026-12-22: "a little bit kind of" / "Part two." was answered at once, and
+    the rest of the sentence was lost. The transcriber puts a full stop after every piece."""
+    start = (
+        "speak(4500); quiet(500); peeked(0,'She was always a bit'); speak(1200); quiet(500);"
+        "peeked(1,'part two.'); var r={at:asked.length};"
+    )
+    got = _early(start + "quiet(600); r.sooner=asked.length; quiet(400); r.asked=asked; out(r);")
+    assert got == {"at": 0, "sooner": 0, "asked": ["She was always a bit part two."]}
+    got = _early(
+        start + "speak(1500); quiet(500); peeked(2,'in control of it all.'); r.asked=asked; out(r);"
+    )
+    assert got == {"at": 0, "asked": ["She was always a bit part two. in control of it all."]}
+
+
+def test_a_yeah_that_noise_adds_to_a_sentence_is_dropped() -> None:
+    got = _early(
+        "speak(4500); quiet(500); peeked(0,'It was a very long day.'); speak(1200); quiet(500);"
+        "peeked(stt.length-1,'Yeah.'); out({asked:asked});"
+    )
+    assert got["asked"][-1] == "It was a very long day."
+    # On its own it is an answer.
+    got = _early("speak(4500); quiet(500); peeked(0,'Yeah.'); quiet(3000); out({t:_gbUtts[1]});")
+    assert got["t"]["text"] == ["Yeah."]
 
 
 def test_a_peek_answered_after_the_person_went_on_is_ignored() -> None:
@@ -1557,16 +1583,17 @@ def test_a_peek_meets_the_gates_a_closed_clip_does() -> None:
     assert _early("hz=220; speak(1500); quiet(500); out({n:stt.length});") == {"n": 0}
     own = "hz=-1; selfMoveUntil=9000; speak(1500); quiet(500); out({n:stt.length});"
     assert _early(own) == {"n": 0}
-    # The speech judge runs beside the transcription, and both have to agree.
+    # The speech judge runs beside the transcription; four words or more are speech all the same.
     judged = (
-        "_vadSess={}; speak(1500); quiet(500); peeked(0,'How are you today?');"
+        "_vadSess={}; speak(1500); quiet(500); peeked(0,'%s');"
         "var r={wait:asked.length,obs:judges[0].obs,len:judges[0].len}; judges[0].cb({ok:%s});"
         "r.asked=asked.length; r.on=vadOn; out(r);"
     )
-    got = _early(judged % "true")
+    got = _early(judged % ("Are you there?", "true"))
     assert got == {"wait": 0, "obs": 1, "len": 1700, "asked": 1, "on": False}
-    got = _early(judged % "false")
+    got = _early(judged % ("Are you there?", "false"))
     assert got == {"wait": 0, "obs": 1, "len": 1700, "asked": 0, "on": True}
+    assert _early(judged % ("How are you today?", "false"))["asked"] == 1
 
 
 def test_nothing_is_asked_early_while_he_is_already_thinking() -> None:
@@ -2146,14 +2173,16 @@ def test_the_talk_style_shapes_the_prompt() -> None:
     static = body[body.index("var _gbStatic = ") : body.index("buildSystem.live = ")]
     assert 'person + (gbTalkGrown() ? GB_TALK_GROWN_BLOCK : "")' in static
     assert "var diary = soul.log.slice(-5).map(" in body
-    assert '(gbTalkGrown() ? "≤80 words" : "≤18 words")' in prompts
+    cap = "≤35 words, up to 80 only when asked to explain or tell a story"
+    assert f'(gbTalkGrown() ? "{cap}" : "≤18 words")' in prompts
     assert "≤18 words spoken aloud" not in prompts
     assert "try it once; after that, let it go" in prompts
     assert "not every line," not in prompts and "never as a tag on the end of a line" in prompts
     block = json.loads(
         _talk_in_node("grownup", "console.log(JSON.stringify(GB_TALK_GROWN_BLOCK));")
     )
-    assert "80 words" in block and "fact field" in block and "go in depth" in block
+    assert "about 35 words" in block and "80 words" in block
+    assert "fact field" in block and "go in depth" in block
 
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert "var tr=gbTalkTraces(_live.scratch.traces), msgs=[],i;" in page
@@ -4727,12 +4756,16 @@ def test_truck_noise_clips_are_dropped_before_they_reach_the_creature() -> None:
         "gbNoiseClip({lane:p,mx:0.3,duty:0.3},{lp:-3.43}),"
         "gbNoiseClip({lane:'talk',mx:0.075,duty:0.04},{lp:-3}),"
         "gbNoiseClip({lane:'',mx:0.075,duty:0.04},{lp:-3}),"
-        "gbNoiseClip(null,null)]}));"
+        "gbNoiseClip(null,null),"
+        # Three words or more are somebody speaking quietly (owner's drive, 2026-12-22).
+        "gbNoiseClip({lane:p,mx:0.11,duty:0.11},{lp:-0.16},'Yeah.'),"
+        "gbNoiseClip({lane:p,mx:0.11,duty:0.11},{lp:-0.16},'That you have right now.')]}));"
     )
-    assert got["r"] == ["quiet", "quiet", "quiet", "", "", "", "", "lp", "", "", ""]
+    assert got["r"] == ["quiet", "quiet", "quiet", "", "", "", "", "lp", "", "", "", "quiet", ""]
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     wired = (
-        'var _g=_sttGate(d); var _gbNz=_g.drop?"":gbNoiseClip((meta&&meta.gbSnap)||_sp,_sr);'
+        'var _g=_sttGate(d); var _gbNz=_g.drop?"":'
+        "gbNoiseClip((meta&&meta.gbSnap)||_sp,_sr,d&&d.text);"
         ' if(_gbNz){ try{ _listenStash=null; logEv("stt_noise",{w:_gbNz});'
         ' if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); }catch(_nz){}'
         ' _sttPhase("done"); return; }'
@@ -4786,23 +4819,23 @@ def test_a_scene_line_he_already_said_is_not_said_again() -> None:
 
 def test_he_finishes_his_line_unless_tapped() -> None:
     """Owner, 2026-11-13: "I almost prefer it to have him finish his thing before being able to
-    record me". Yield and barge-in are opt-in per phone; a tap while his voice plays stops him and
+    record me". Yield is opt-in per phone, and barge-in was until he
+    missed it (2026-12-22); a tap while his voice plays stops him and
     holds the rest of this reply if it was this reply's voice, except in a tap-counting game where
     taps are answers."""
     got = _quiet_page(
-        "var r=[gbOptIn('gb_yield'),gbOptIn('gb_bargein')];_ls.gb_yield='1';"
+        "var r=[gbOptIn('gb_yield')];_ls.gb_yield='1';"
         "r.push(gbOptIn('gb_yield'));r.push(_gbCut);"
         "console.log(JSON.stringify({r:r}));"
     )
-    assert got["r"] == [False, False, True, False]
+    assert got["r"] == [False, True, False]
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert (
         "  if(_gbCut) return true;\n  if(_yieldSaid) return _yieldSaid===1;\n"
         "  if(!_gbHuman&&vadOn){" in page
     )
     assert '  if(!gbOptIn("gb_yield")) return false;\n' in page
-    assert 'function _bgFlag(){ return gbOptIn("gb_bargein"); }' in page
-    assert 'localStorage.gb_bargein!=="0"' not in page
+    assert 'function _bgFlag(){ try{ return localStorage.gb_bargein!=="0"; }' in page
     assert (
         "    if((_voiceActive||_chainBusy)&&e.isPrimary!==false&&!(typeof tapCountingContext"
         '==="function"&&tapCountingContext())){ try{ logEv("tap_cut",{}); }catch(_tc){}'
@@ -6431,6 +6464,7 @@ def test_he_switches_travel_mode_when_asked() -> None:
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert (
         page.count(
+            " o.travel=gbTravelSaid(o,_hreqAtIssue);"
             ' if(_hreqAtIssue&&!dreaming&&(o.travel==="on"||o.travel==="off")'
             '&&(o.travel==="on")!==TRAVEL) setTravel(o.travel==="on");'
         )
@@ -7338,6 +7372,8 @@ function gbNoRepeat(t){return t;} function _speechBusy(){return false;} function
 var inFlight=true,_gbCut=false; function _yieldNow(){return yields||_gbCut;}
 function _namedAskNow(){return askedUp;}
 function speakStream(t){spoken.push(t);} function gbEarlyBack(){return false;}
+var _streamVoiced='',_voiceActive=false,_sayQ=null,lastSaidT=0,_live={scratch:{}},_chainQ=[];
+var _voiceGen=1,_gbHuman=true;
 """
 
 
@@ -7347,13 +7383,16 @@ def _brain_stream(script: str) -> dict[str, Any]:
     if node is None:
         pytest.skip("node is not installed")
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
-    code = "".join(
+    code = "\n".join(
         page[page.index(a) : page.index(b, page.index(a))]
         for a, b in (
             ("function extractSayPartial(txt){", "/* index just past"),
             ("function lastSentenceEnd(s){", "\nvar "),
             ("function gbSentences(t){", "function gbNoRepeat("),
             ("var _gbBrainQ=null", "var _streamBurst=false;"),
+            ("var BARGE_MARK=", "   //"),
+            ("var _bgEpi=0", "\nvar _bgUrl"),
+            ("function _bgStop(", "function _bgPreMs("),
         )
     )
     begin = "_gbBrainQ={id:7,humanN:3,req:_humanReq,hush:0};"
@@ -7395,7 +7434,8 @@ def test_a_sentence_about_moving_waits_for_the_body() -> None:
     got = _brain_stream(_feed(say))
     assert got["spoken"] == ["Hi there!"]
     got = _brain_stream(_feed(say) + rest % json.dumps(say))
-    assert got["spoken"] == ["Hi there!", "I'm coming to you. Hold on."] and got["caption"] == say
+    assert got["spoken"] == ["Hi there!", "I'm coming to you.", "Hold on."]
+    assert got["caption"] == say
     refused = "I could not start that movement."
     got = _brain_stream(_feed(say) + rest % json.dumps(refused))
     assert got["spoken"] == ["Hi there!", refused]
@@ -7432,6 +7472,10 @@ def test_words_already_said_are_not_said_again_at_the_landing() -> None:
         "Nodding yes!",
         "Rising up!",
         "I'm on my feet!",
+        "Slowly turning left.",
+        "I'm happily turning left.",
+        "Taking a step forward.",
+        "I'm doing a spin.",
     ],
 )
 def test_however_he_puts_it_a_move_is_not_claimed_early(line: str) -> None:
@@ -7441,6 +7485,89 @@ def test_however_he_puts_it_a_move_is_not_claimed_early(line: str) -> None:
 def test_ordinary_talk_is_not_held() -> None:
     say = "Tacos are great. I like the red sauce. What did you have for lunch?"
     assert len(_brain_stream(_feed(say))["spoken"]) == 3
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Yes, I can feel the truck moving.",
+        "I know US-1 runs up the coast, and that stretch is busy.",
+        "Just a wide road stretching ahead with a car turning off.",
+        "I'd go for snook around the mangroves.",
+        "Strip malls have a certain energy, cars circling like sharks.",
+        "I can tell we're moving steadily.",
+    ],
+)
+def test_the_truck_moving_is_not_him_moving(line: str) -> None:
+    """Owner's drive, 2026-12-22: one reply in five waited about five seconds, because any word
+    for a motion held the whole reply until it was one long clip."""
+    assert _brain_stream(_feed(f"{line} Then more."))["spoken"] == [line, "Then more."]
+
+
+def test_a_held_reply_is_still_voiced_a_sentence_at_a_time() -> None:
+    say = "I'm turning left now. Hold on tight. Here we go."
+    landed = json.dumps(say)
+    got = _brain_stream(
+        "var ends=[];window.gbTalk={upto:-1,held(){}};var gbTalk=window.gbTalk,real=speakStream;"
+        "speakStream=function(t){ends.push(gbTalk.upto);real(t);};"
+        + _feed(say)
+        + f"if(spoken.length) throw new Error('early');gbBrainRest({landed},{landed},'happy','en');"
+        "caption.textContent=JSON.stringify([ends,gbTalk.upto]);"
+    )
+    assert got["spoken"] == ["I'm turning left now.", "Hold on tight.", "Here we go."]
+    assert json.loads(got["caption"]) == [[21, 36, 48], -1]
+
+
+def test_a_line_cut_as_a_repeat_is_still_voiced_when_it_is_all_he_said() -> None:
+    """The stream drops a scene line he said lately; the landing keeps it when it is the whole
+    reply, and the words passed over in the stream were never spoken."""
+    say = "I see the dark road and the dashboard glow."
+    landed = json.dumps(say)
+    got = _brain_stream(
+        "gbNoRepeat=function(){return '';};"
+        + _feed(say)
+        + f"if(_streamSaid) throw new Error('said');gbBrainRest({landed},{landed},'happy','en');"
+    )
+    assert got["spoken"] == [say]
+
+
+@pytest.mark.parametrize("say", ["I'm turning left. Hold on. Go!", "Hi. I'm turning left. Go!"])
+def test_talking_over_a_held_reply_leaves_him_with_what_was_heard(say: str) -> None:
+    """The first sentence plays, the rest wait; only the first may stay in his memory, and the
+    reply before this one is left alone."""
+    landed = json.dumps(say)
+    got = _brain_stream(
+        "var BARGE_PRE_ECHO=0.01,speakingUntil=0,before={a:'Earlier.',t:1};"
+        "speakStream=function(t){ spoken.push(t); if(spoken.length>1) _chainQ.push({t:t}); };"
+        "_bgRep={s:'Earlier.',vg:1,cut:0,tr:before};"
+        + _feed(say)
+        + f"var tr={{a:gbBrainRest({landed},{landed},'happy','en'),t:2}};_bgTurn(tr);"
+        "_bgStop(100,'fa',1);caption.textContent=JSON.stringify([before.a,tr.a]);"
+    )
+    first = say[: say.index(".") + 1]
+    assert json.loads(got["caption"]) == [
+        "Earlier.",
+        f"{first} (you stopped: they talked over you)",
+    ]
+
+
+def test_talking_over_him_while_he_still_writes_is_remembered_as_a_cut() -> None:
+    say = "I like tacos. They are great. Do you?"
+    landed = json.dumps(say)
+    got = _brain_stream(
+        "var BARGE_PRE_ECHO=0.01,speakingUntil=0;inFlight=true;"
+        "silence=function(){ _voiceGen++; _chainQ=[]; };"
+        "speakStream=function(t){ spoken.push(t); if(spoken.length>1) _chainQ.push({t:t}); };"
+        + _feed("I like tacos. They are great. Do", "")
+        + "_bgStop(100,'fa',1);"
+        + _feed(say)
+        + f"var tr={{a:gbBrainRest({landed},{landed},'happy','en'),t:2}};_bgTurn(tr);"
+        "caption.textContent=JSON.stringify([tr.a,_bgCut()]);"
+    )
+    assert json.loads(got["caption"]) == [
+        "I like tacos. (you stopped: they talked over you)",
+        True,
+    ]
 
 
 def test_a_cut_off_reply_never_voices_its_broken_tail() -> None:
@@ -7462,7 +7589,7 @@ def test_a_cut_off_reply_never_voices_its_broken_tail() -> None:
 @pytest.mark.parametrize(
     ("say", "spoken"),
     [
-        ("Yes! I'll spin. Yes!", ["Yes!", "I'll spin. Yes!"]),
+        ("Yes! I'll spin. Yes!", ["Yes!", "I'll spin.", "Yes!"]),
         ("Hi! \u2014 I'm coming.", ["Hi!", "I'm coming."]),
     ],
 )
@@ -7504,7 +7631,7 @@ def test_a_reply_talked_over_stays_quiet_to_its_end() -> None:
     assert got["spoken"] == ["Hi there!"] and got["caption"] == say
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert "voiceUnlock(); gbCutReply(); silence(); vadCancel();" in page
-    assert "function _bgStop(now,rt,e90){ var r=_bgRep, wt; gbCutReply();\n" in page
+    assert "\n  gbCutReply(); silence(); " in page
     assert '_fk==="stop")){ _brainSpeechHush++; gbCutReply(); }' in page
 
 
@@ -7555,10 +7682,55 @@ def test_the_brain_stream_is_wired_into_the_turn() -> None:
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert "_gbBrainQ=_hreqAtIssue&&!dreaming?_brainAtIssue:null; _gbBrainHeld=false;\n" in page
     assert (
-        "if(said&&_streamSaid&&_brainAtIssue.hush===_brainSpeechHush)"
+        "if(said&&(_streamSaid||(_gbHuman&&!_replyAudio&&said===_brainOriginalSay))"
+        "&&_brainAtIssue.hush===_brainSpeechHush)"
         " said=gbBrainRest(said,_brainOriginalSay,o.emotion,_replyLang);\n"
         "      else if(_streamSaid) said=_streamSpoke.trim();\n      else if(said&&"
     ) in page
     assert (
         'else if(vtEngine==="fish"&&_chainQ.length===1) fishPrefetch(t,emo,arguments[3]); }' in page
     )
+
+
+def test_saying_travel_mode_is_off_turns_it_off() -> None:
+    """Owner's drive, 2026-12-22: "Travel mode off, eyes should be opening now", with no field."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    at = page.index("function gbTravelSaid(")
+    end = '?(off?"off":"on"):t; }'
+    code = page[at : page.index(end, at) + len(end)]
+    at = page.index("function gbSentences(t){")
+    code += "\n" + page[at : page.index("function gbNoRepeat(", at)]
+    asked = "I'm asking you to turn off travel mode."
+    cases = [
+        ({"say": "Got it. Travel mode off, eyes should be opening now."}, asked, "off"),
+        ({"say": "Okay, turning travel mode on."}, "Go to travel mode please.", "on"),
+        ({"say": "Travel mode is now off."}, asked, "off"),
+        ({"say": "Travel mode off.", "travel": "on"}, asked, "on"),
+        ({"say": "Travel mode off."}, "What a nice day.", None),
+        ({"say": "I can't turn travel mode off."}, asked, None),
+        ({"say": "Is travel mode still on?"}, asked, None),
+        ({"say": "I can see the road."}, asked, None),
+        ({"say": "Turning travel mode off now!"}, "Turn travel mode off", "off"),
+        ({"say": "Travel mode on means my camera is off."}, "What is travel mode?", None),
+        ({"say": "Do you want travel mode on?"}, "Go to travel mode", None),
+        ({"say": "I won't turn travel mode on."}, "Turn on travel mode", None),
+        ({"say": "Travel mode is on."}, asked, None),
+        ({"say": "My eyes are turning on, travel mode is done."}, asked, None),
+        ({"say": "Yes, travel mode is on."}, "Is travel mode on?", None),
+        ({"say": "Travel mode off."}, "Remind me to turn travel mode off tomorrow", None),
+        ({"say": "Travel mode off."}, "Should I turn travel mode off?", None),
+    ]
+    script = code + "".join(
+        f"\nout.push(gbTravelSaid({json.dumps(o)},{json.dumps({'text': q})})||null);"
+        for o, q, _ in cases
+    )
+    run = subprocess.run(
+        [node, "-e", f"var out=[];{script}\nconsole.log(JSON.stringify(out));"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(run.stdout) == [want for *_, want in cases]
