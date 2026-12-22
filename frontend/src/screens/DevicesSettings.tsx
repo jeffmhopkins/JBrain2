@@ -29,6 +29,87 @@ function saveError(e: unknown): string {
   return "Could not save.";
 }
 
+/** A phone waiting to be let in. It holds its own key, error and busy state: with two phones
+ *  waiting, one of them may be a stranger's, and a key typed for one must not arm the other. */
+function WaitingPhone({
+  device: d,
+  onConfirmed,
+  onReject,
+}: {
+  device: OwnerDevice;
+  onConfirmed: () => void;
+  onReject: () => void;
+}) {
+  const [ownerKey, setOwnerKey] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  function confirm() {
+    setError(null);
+    setBusy(true);
+    void api
+      .confirmOwnerDevice(d.id, d.needs_key ? ownerKey.trim() : "")
+      .then(onConfirmed)
+      .catch((e) => {
+        setBusy(false);
+        setError(
+          e instanceof ApiError && e.status === 403
+            ? e.message
+            : "That didn't go through. Try again.",
+        );
+      });
+  }
+
+  return (
+    <section className="devices-banner" aria-label={`${d.label} wants in`}>
+      <span className="devices-banner-ic" aria-hidden="true">
+        !
+      </span>
+      <div className="devices-banner-body">
+        <h2 className="devices-banner-title">{d.label} wants in</h2>
+        <p className="settings-meta">
+          It can't reach your box until you confirm. Check these match the phone:
+        </p>
+        <ul className="devices-words" aria-label="Words">
+          {d.words.map((w, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: the words can repeat; order is the identity.
+            <li key={i}>{w}</li>
+          ))}
+        </ul>
+        {d.needs_key && (
+          <label className="devices-key">
+            <span className="settings-meta">
+              Type your owner key to let it in. Once a phone is paired, you can confirm the next one
+              from it.
+            </span>
+            <input
+              type="password"
+              autoComplete="off"
+              maxLength={1024}
+              value={ownerKey}
+              onChange={(e) => setOwnerKey(e.currentTarget.value)}
+            />
+          </label>
+        )}
+        {error && <p className="settings-meta settings-error">{error}</p>}
+        <div className="devices-actions">
+          <button
+            type="button"
+            className="devices-go"
+            disabled={busy || (d.needs_key && ownerKey.trim() === "")}
+            onClick={confirm}
+          >
+            Confirm
+          </button>
+          <button type="button" className="btn-destructive" onClick={onReject}>
+            Not mine
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function DevicesSettings() {
   const [devices, setDevices] = useState<OwnerDevice[] | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -171,39 +252,12 @@ export function DevicesSettings() {
   return (
     <>
       {pending.map((d) => (
-        <section key={d.id} className="devices-banner" aria-label={`${d.label} wants in`}>
-          <span className="devices-banner-ic" aria-hidden="true">
-            !
-          </span>
-          <div className="devices-banner-body">
-            <h2 className="devices-banner-title">{d.label} wants in</h2>
-            <p className="settings-meta">
-              It can't reach your box until you confirm. Check these match the phone:
-            </p>
-            <ul className="devices-words" aria-label="Words">
-              {d.words.map((w, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: the words can repeat; order is the identity.
-                <li key={i}>{w}</li>
-              ))}
-            </ul>
-            <div className="devices-actions">
-              <button
-                type="button"
-                className="devices-go"
-                onClick={() => act(api.confirmOwnerDevice(d.id))}
-              >
-                Confirm
-              </button>
-              <button
-                type="button"
-                className="btn-destructive"
-                onClick={() => act(api.revokeOwnerDevice(d.id))}
-              >
-                Not mine
-              </button>
-            </div>
-          </div>
-        </section>
+        <WaitingPhone
+          key={d.id}
+          device={d}
+          onConfirmed={load}
+          onReject={() => act(api.revokeOwnerDevice(d.id))}
+        />
       ))}
       {actionError && <p className="settings-meta settings-error">{actionError}</p>}
 

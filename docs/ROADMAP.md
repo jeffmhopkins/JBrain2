@@ -713,7 +713,7 @@ tamper/verify chain, H5 honesty of the owner surfaces, H6 a live-night sign-off.
 notification store the plan depends on moved out as box-wide work of its own.
 
 **Scheduled:** New Android app (build plan: `docs/plans/ANDROID_APP_PLAN.md`, waves H, T, N, L) —
-the PWA in a phone shell, paired from a code on a TV, direct at home and tunneled away, with
+the PWA in a phone shell, paired by scanning a code shown from Settings, direct at home and tunneled away, with
 notifications and location control. It replaces the old app and retires the family map.
 
 **In progress:** Owner tunnel (build plan: `docs/plans/OWNER_TUNNEL_PLAN.md`, waves S0, A, E, F) —

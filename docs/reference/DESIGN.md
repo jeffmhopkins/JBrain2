@@ -2172,6 +2172,9 @@ top of its own page is the hardest place to miss it (`screens/DevicesSettings.ts
 - **A waiting phone is an amber banner** above everything else: "*label* wants in", the
   phone's key as word chips (`--font-mono`, `--ok-text`), **Confirm** (green tint) and
   **Not mine** (`btn-destructive`, revokes it). It can't reach the box until confirmed.
+  From anywhere but a confirmed phone, a password field for the **owner key** sits above the
+  buttons and Confirm waits for it; the box's refusal shows inline (owner, 2026-12-22, binding
+  mock `docs/mocks/android-pairing/`).
 - **Add a phone** arms the box's screen for two minutes; the card swaps to a countdown ring
   with Cancel (local only: the owner side has no close). A refusal shows the box's own words
   inline. The list polls every 2 s while armed or while a phone waits, never otherwise, so a
