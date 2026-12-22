@@ -50,7 +50,9 @@ import {
   planWork,
   shelfMatch,
   withCrew,
+  withShelved,
 } from "./artifacts";
+import { SHELF_ACCEPT, type ShelfUpload, dismissUpload, shelveFiles, useShelf } from "./shelf";
 import type { TranscriptMessage } from "./transcript";
 import type { LinkedItem } from "./types";
 import { fromTurn } from "./useFullBrain";
@@ -472,7 +474,13 @@ export function ArtifactsPanel({
   // The crew's work is read again as the chat moves on: a helper or builder makes things the
   // chat's own transcript doesn't hold.
   const crew = useCrew(sessionId, shown, messages);
-  const everything = useMemo(() => withCrew(collectArtifacts(messages), crew), [messages, crew]);
+  // What the owner shelved since the last turn is here before any message holds it.
+  const shelf = useShelf(sessionId, shown, messages.length);
+  const pickRef = useRef<HTMLInputElement>(null);
+  const everything = useMemo(
+    () => withCrew(withShelved(collectArtifacts(messages), shelf.pending), crew),
+    [messages, crew, shelf.pending],
+  );
   const [labels, labelErrors, setLabel, labelsLoaded] = useLabels(sessionId, messages);
   const [query, setQuery] = useState("");
   // Finals and Sources toggle on their own, so both on shows a chat's finals with their parts.
@@ -793,41 +801,68 @@ export function ArtifactsPanel({
         </div>
       )}
       <div className="panel-body">
-        {everything.length > 0 && labelled && (
+        {labelled && (
           <div className="art-find">
+            {/* A file added here is the chat's, but jerv is only told its name (owner,
+                2026-12-22): a long video to cast costs the conversation one line. */}
+            <button
+              type="button"
+              className="art-find-keep art-find-add"
+              aria-label="Add a file to Artifacts"
+              onClick={() => pickRef.current?.click()}
+            >
+              ＋ Add
+            </button>
             <input
-              className="art-find-in"
-              type="search"
-              value={query}
-              placeholder="Search names, notes, prompts"
-              aria-label="Search artifacts"
-              onChange={(e) => setQuery(e.target.value)}
+              ref={pickRef}
+              type="file"
+              multiple
+              hidden
+              accept={SHELF_ACCEPT}
+              data-testid="art-add-input"
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = "";
+                if (sessionId && files.length) shelveFiles(sessionId, files);
+              }}
             />
-            <button
-              type="button"
-              className={`art-find-keep${roles.includes("final") ? " on" : ""}`}
-              aria-pressed={roles.includes("final")}
-              onClick={() => toggleRole("final")}
-            >
-              ★ Finals
-            </button>
-            <button
-              type="button"
-              className={`art-find-keep art-find-source${roles.includes("source") ? " on" : ""}`}
-              aria-pressed={roles.includes("source")}
-              onClick={() => toggleRole("source")}
-            >
-              ◆ Sources
-            </button>
-            {hasCrew && (
-              <button
-                type="button"
-                className={`art-find-keep art-find-crew${crewOnly ? " on" : ""}`}
-                aria-pressed={crewOnly}
-                onClick={() => setCrewOnly((on) => !on)}
-              >
-                ▣ Crew
-              </button>
+            {everything.length > 0 && (
+              <>
+                <input
+                  className="art-find-in"
+                  type="search"
+                  value={query}
+                  placeholder="Search names, notes, prompts"
+                  aria-label="Search artifacts"
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className={`art-find-keep${roles.includes("final") ? " on" : ""}`}
+                  aria-pressed={roles.includes("final")}
+                  onClick={() => toggleRole("final")}
+                >
+                  ★ Finals
+                </button>
+                <button
+                  type="button"
+                  className={`art-find-keep art-find-source${roles.includes("source") ? " on" : ""}`}
+                  aria-pressed={roles.includes("source")}
+                  onClick={() => toggleRole("source")}
+                >
+                  ◆ Sources
+                </button>
+                {hasCrew && (
+                  <button
+                    type="button"
+                    className={`art-find-keep art-find-crew${crewOnly ? " on" : ""}`}
+                    aria-pressed={crewOnly}
+                    onClick={() => setCrewOnly((on) => !on)}
+                  >
+                    ▣ Crew
+                  </button>
+                )}
+              </>
             )}
           </div>
         )}
@@ -846,16 +881,23 @@ export function ArtifactsPanel({
         )}
         <PadShelf files={padFiles} onOpen={setPadOpen} />
         <LinkedShelf items={linked} onOpenChat={onOpenChat} onUnlink={unlink} />
-        {everything.length === 0 && padFiles.length === 0 && linked.length === 0 && (
-          <div className="panel-empty">
-            Nothing here yet. Images, music, reports, documents, plans and the files you attach in
-            this chat collect here.
-          </div>
-        )}
-        {artifacts.length > 0 && (
+        {everything.length === 0 &&
+          padFiles.length === 0 &&
+          linked.length === 0 &&
+          shelf.uploading.length === 0 && (
+            <div className="panel-empty">
+              Nothing here yet. Images, music, reports, documents, plans and the files you attach in
+              this chat collect here.
+              {labelled && " ＋ Add puts a file here without sending it to jerv."}
+            </div>
+          )}
+        {(artifacts.length > 0 || shelf.uploading.length > 0) && (
           // One shelf in the chat's own order, newest first and read row by row: a track
           // made between two pictures sits between them (owner, 2026-12-15).
           <div className="art-grid">
+            {shelf.uploading.map((u) => (
+              <UploadTile key={u.id} u={u} />
+            ))}
             {artifacts.map((a) => (
               <ArtifactTile
                 key={a.key}
@@ -877,6 +919,54 @@ export function ArtifactsPanel({
       </div>
       {overlays}
     </section>
+  );
+}
+
+/** A file on its way to the shelf: its own picture or a glyph, under a progress bar. A failed
+ * one says why, and a tap clears it. */
+function UploadTile({ u }: { u: ShelfUpload }): ReactNode {
+  const pct = u.total > 0 ? Math.min(100, Math.round((u.sent / u.total) * 100)) : 0;
+  const ratio = u.mediaType.startsWith("video/") ? 16 / 9 : 1;
+  const style = { flexGrow: ratio, flexBasis: `calc(${ratio} * var(--art-row-h) + 2px)` };
+  const mb = (n: number) => `${Math.max(0.1, n / (1024 * 1024)).toFixed(1)} MB`;
+  const status = u.error || `${u.name} · ${mb(u.sent)} of ${mb(u.total)}`;
+  const body = (
+    <>
+      <span className="art-upload-face" style={{ aspectRatio: `${ratio}` }}>
+        {u.preview && u.mediaType.startsWith("image/") ? (
+          <img src={u.preview} alt="" />
+        ) : u.preview && u.mediaType.startsWith("video/") ? (
+          <video src={`${u.preview}#t=0.1`} muted playsInline preload="metadata" />
+        ) : (
+          <span className="art-card-ic">{u.mediaType.startsWith("audio/") ? "♪" : "▦"}</span>
+        )}
+      </span>
+      <span className="art-tile-tag art-tile-mark">
+        <PersonSolidIcon size={12} />
+      </span>
+      <span className="art-upload-status">{status}</span>
+      {!u.error && (
+        <span className="art-upload-bar" aria-hidden="true">
+          <i style={{ width: `${pct}%` }} />
+        </span>
+      )}
+    </>
+  );
+  // Nothing to do with one still going up; a failed one is a button that clears it.
+  return u.error ? (
+    <button
+      type="button"
+      className="art-tile art-tile-mine art-upload art-upload-failed"
+      style={style}
+      aria-label={`${u.name} didn't upload: ${u.error}. Tap to clear.`}
+      onClick={() => dismissUpload(u.id)}
+    >
+      {body}
+    </button>
+  ) : (
+    <output className="art-tile art-tile-mine art-upload" style={style} aria-label={status}>
+      {body}
+    </output>
   );
 }
 
