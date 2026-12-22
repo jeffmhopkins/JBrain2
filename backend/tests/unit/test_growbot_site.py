@@ -780,9 +780,9 @@ def test_dream_pictures_are_painted_on_the_box() -> None:
         start = page.index(f"function {fn}(){{ try{{ ")
         assert page[start : start + 60].count("if(window.__gbBox) return ") == 1, fn
     assert 'localStorage.getItem("gb_dreampix")!=="0")?"box":""' in page
-    assert "var _gbBoxLand=_gbCannedGo;" in page
-    assert page.index("var _gbBoxLand=_gbCannedGo;") < page.index(
-        "gbDreamCall(", page.index("var _gbBoxLand=_gbCannedGo;")
+    assert "var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false;" in page
+    assert page.index("var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false;") < page.index(
+        "gbDreamCall(", page.index("var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false;")
     )
     assert "&&!_gbBoxLand&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang)" in page
     assert "window.gbBoxKeepDreamPic(ld.t,src)" in page
@@ -801,6 +801,34 @@ def test_dream_pictures_are_painted_on_the_box() -> None:
     for fn in ("gbBoxKeepDreamPic", "gbBoxDreamWarm"):
         assert f"window.{fn} = function" in shim, fn
     assert 'put("gb_dafleet", "1")' in shim and "dreamPic(pulled.json.picture);" in shim
+
+
+def test_a_dream_the_box_dreamt_lands_with_the_boxs_picture() -> None:
+    """U3: the hand-over names the page's pixel buffer, the open's picture and shape ride with
+    the canned answer, and the landing finishes the picture with the stage's own steps from
+    the very module the loader imported, then keeps it with the dream it just wrote."""
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert 'print:gbDreamPrint(),pw:typeof PW==="number"?PW:0,ph:typeof PH==="number"?PH:0,' in page
+    assert 'pic:typeof j.pic==="string"?j.pic:"",shape:j.shape||null' in page
+    assert "var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false;" in page
+    assert page.count('import(window._dsMod="/v3/dream-stage.js?v=') == 1
+    start = page.index("function gbBoxLandPic(c,ldt){")
+    body = page[start : page.index("function _dsKeep(d){", start)]
+    for step in (
+        "m.rasterizeGridStrip(",
+        "m.rasterizeStrip(",
+        "m.quantizeDreamStrip(",
+        "DREAM_PIC_MAX",
+    ):
+        assert step in body, step
+    assert "window.gbBoxKeepDreamPic(ldt,src)" in body
+    landed = page.index("gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t)")
+    assert page.rindex("_live.scratch.lastDream={t:Date.now()", 0, landed) > landed - 200
+    stage = (_SITE / "v3" / "dream-stage.js").read_text(encoding="utf-8")
+    for name in ("rasterizeGridStrip", "rasterizeStrip", "quantizeDreamStrip"):
+        assert f"export async function {name}(" in stage or f"export function {name}(" in stage
+    for name in ("DREAM_GRID", "DREAM_BEAT_PAL"):
+        assert f"export const {name} = " in stage
 
 
 def test_the_store_help_and_attribution_rows_are_gone() -> None:

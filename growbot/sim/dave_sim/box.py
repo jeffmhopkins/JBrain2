@@ -144,6 +144,16 @@ class FakeBox:
     # On cue, the painter's answer instead of a picture (say 503 busy), and how long it takes.
     paint_refusal: tuple[int, str] | None = None
     paint_delay_s: float = 0.0
+    # The dream a closed page handed over (serve.py `op: "later"`), dreamt at the next open as
+    # the box would have an hour before; with its picture and shape (U3), none, or a delay on cue.
+    # Off unless a run asks, so a stock run never makes a dream call it didn't plan.
+    hands_over: bool = False
+    handed: dict[str, Any] | None = None
+    later_pic: str | None = DREAM_PNG
+    later_shape: dict[str, Any] = field(
+        default_factory=lambda: {"grid": False, "n": 1, "aspect": "4:3"}
+    )
+    later_delay_s: float = 0.0
     dream_pic: dict[str, Any] = field(default_factory=lambda: {"ld": None, "png": None})
 
     def _t(self) -> float:
@@ -206,7 +216,9 @@ class FakeBox:
             return await self.dream_art(body)
         if name == "box/dreampic":
             return self.dream_pic_route(method, body)
-        if name in ("box/dream", "box/bodytest"):
+        if name == "box/dream":
+            return await self.dream_route(body)
+        if name == "box/bodytest":
             return Reply.json({"ok": True})
         if name == "config":
             return Reply.json(
@@ -289,6 +301,26 @@ class FakeBox:
         if isinstance(ld, int) and (self.dream_pic["ld"] or 0) <= ld:
             self.dream_pic = {"ld": ld, "png": msg.get("png")}
         return Reply.json({"kept": True})
+
+    async def dream_route(self, body: bytes) -> Reply:
+        if self.soul is None:
+            return Reply(204)
+        msg = json.loads(body or b"{}")
+        if not self.hands_over:
+            return Reply.json({"ok": True})
+        if msg.get("op") == "later":
+            self.handed = msg
+            return Reply.json({"ok": True})
+        handed, self.handed = self.handed, None
+        if msg.get("op") != "open" or handed is None or not isinstance(handed.get("body"), dict):
+            return Reply.json({"ok": True})
+        if self.later_delay_s:
+            await asyncio.sleep(self.later_delay_s)
+        raw = await self.model(handed["body"])
+        out: dict[str, Any] = {"ok": True, "raw": raw, "print": handed.get("print", "")}
+        if self.later_pic and self.paints:
+            out["pic"], out["shape"] = self.later_pic, self.later_shape
+        return Reply.json(out)
 
     # ------------------------------------------------------------------ the persona
 

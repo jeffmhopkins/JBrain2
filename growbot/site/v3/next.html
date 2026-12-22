@@ -2756,7 +2756,7 @@ function _bkWakeOnly(){ try{ var a=document.getElementById("wgAdopt"); if(!a||!w
    dream showed a painted frame (12-02), is a house dream asked what to paint (_dsPic). */
 var _dsDa=-1;   // the latest fresh /api/config answer's da: 1, 0, or -1 (none stored, or no answer yet)
 (function(){ var q=null; try{ q=new URLSearchParams(location.search).get("dreamtest"); if(q==="1") localStorage.gb_dreamtest="1"; else if(q==="0") localStorage.removeItem("gb_dreamtest"); if(q!=="1"&&localStorage.gb_dreamtest!=="1"&&localStorage.gb_dafleet!=="1") return; }catch(e){ if(q!=="1") return; }
-  import("/v3/dream-stage.js?v=1202c").then(function(m){ var h=(m&&typeof m.attachDreamHooks==="function")?m.attachDreamHooks():null;
+  import(window._dsMod="/v3/dream-stage.js?v=1202c").then(function(m){ var h=(m&&typeof m.attachDreamHooks==="function")?m.attachDreamHooks():null;
     if(h&&["onDreamPrepare","onDreamLineStart","onDreamEnd","draw"].every(function(k){ return typeof h[k]==="function"; })){ _dsL=h; window.DREAM_DRIFT_ON=1; } }).catch(function(){}); })();   // DREAM_DRIFT_ON: prompts.js asks the dream for drift_say (W5) only while a stage is attached
 function _dsCfgSee(j){ if(!j||typeof j!=="object"||j.fellBack||!j.updatedAt) return;   // no answer (the fallback lineup, or a failed server read: updatedAt 0) changes nothing
   _dsDa=(j.da===0||j.da===1)?j.da:-1;
@@ -2811,6 +2811,18 @@ function _dsEnd(why){ var d=_ds; if(!d) return; _ds=null;   // cleared first: a 
    last dream card shows it (dreamPicHTML) only beside that same dream. One dream_pic row: its size in KB and whether it was
    halved (hf), numbers only. */
 var DREAM_PIC_MAX=60000;
+function gbBoxLandPic(c,ldt){ var s=c&&c.shape, u=window._dsMod;
+  if(!u||!s||typeof c.pic!=="string"||!/^data:image\/png;base64,/.test(c.pic)||!(ldt>0)) return;
+  var g=s.grid===true, n=Math.max(1,Math.min(g?4:6,s.n|0));
+  import(u).then(function(m){ return (g?m.rasterizeGridStrip(c.pic,PW,PH,m.DREAM_GRID,n):m.rasterizeStrip(c.pic,PW,PH,m.DREAM_GRID)).then(function(st){
+    var q=m.quantizeDreamStrip(st,m.DREAM_GRID,g&&m.DREAM_BEAT_PAL===1?n:1).quantized, cv, x, src, hf=0;
+    if(!q||!(q.width>0)||!(q.height>0)||q.width*q.height>2000000) return;
+    cv=document.createElement("canvas"); cv.width=q.width; cv.height=q.height; x=cv.getContext("2d"); x.putImageData(new ImageData(q.rgba,q.width,q.height),0,0);
+    src=cv.toDataURL("image/png");
+    if(src.length>DREAM_PIC_MAX){ var h2=document.createElement("canvas"), x2; h2.width=Math.max(1,Math.round(q.width/2)); h2.height=Math.max(1,Math.round(q.height/2)); x2=h2.getContext("2d"); x2.imageSmoothingEnabled=false; x2.drawImage(cv,0,0,h2.width,h2.height); src=h2.toDataURL("image/png"); hf=1; }
+    if(src.length>DREAM_PIC_MAX||src.indexOf("data:image/png;base64,")!==0) return;
+    window.__gbDreamPic={ld:ldt,src:src}; if(typeof window.gbBoxKeepDreamPic==="function") window.gbBoxKeepDreamPic(ldt,src);
+    try{ logEv("dream_pic",{kb:Math.round(src.length/1024),hf:hf,box:1}); }catch(e){} }); }).catch(function(){}); }
 function _dsKeep(d){ var st=_dsL&&_dsL.stage, sd=st&&st.d, q=sd&&sd.shown&&sd.pano&&sd.pano.quantized, ld=_live&&_live.scratch&&_live.scratch.lastDream, c, x, src, hf=0;
   if(!q||!q.rgba||!(q.width>0)||!(q.height>0)||q.rgba.length!==q.width*q.height*4||q.width*q.height>2000000) return;
   if(!ld||typeof ld.t!=="number"||!(ld.t>0)||ld.t>d.t0||d.t0-ld.t>60000) return;   // this stage's own dream only
@@ -15206,7 +15218,7 @@ function gbDreamPrint(){ try{
 function gbDreamCall(sys,msgs,slug,maxTok){
   if(_gbCannedGo&&_gbCanned){ var c=_gbCanned; _gbCannedGo=false; _gbCanned=null; return Promise.resolve(c.raw); }
   if(_gbPackGo){ _gbPackGo=false; var P=_gbPersona(), e=new Error("dream handed to the box"); e.gbPacked=true;
-    try{ var msg=JSON.stringify({op:"later",persona:P,print:gbDreamPrint(),
+    try{ var msg=JSON.stringify({op:"later",persona:P,print:gbDreamPrint(),pw:typeof PW==="number"?PW:0,ph:typeof PH==="number"?PH:0,
         body:_mkBody(slug,maxTok,[{role:"system",content:sys}].concat(msgs))});
       // keepalive lets the call outlive a closing page, but browsers allow 64 KiB of such bodies
       // in flight in all (the diary's hide beacon among them); one it refuses goes plain, which
@@ -15241,7 +15253,7 @@ function gbBoxDreamOpen(){
   fetch(GB_DREAM_LATER_PATH,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({op:"open",persona:P})})
     .then(function(r){ return r.status===200?r.json():null; })
     .then(function(j){ if(j&&typeof j.raw==="string"&&j.raw&&typeof j.print==="string"){
-      _gbCanned={raw:j.raw,print:j.print}; logEv("dream_box",{n:j.raw.length}); } })
+      _gbCanned={raw:j.raw,print:j.print,pic:typeof j.pic==="string"?j.pic:"",shape:j.shape||null}; logEv("dream_box",{n:j.raw.length}); } })
     .catch(function(){}).then(function(){ clearTimeout(hold); if(mine===_gbAskN) _gbBoxAsk=false; });
 }
 function gbCannedDream(){
@@ -15328,7 +15340,7 @@ function dream(force){
   var _dreamLang=_replyLanguage()||vtLang();
   var _dmo=brainOverride(orCfg.dream,true), _du0=(typeof _dreamUsd==="number")?_dreamUsd:0;   // 0914 F-75: the dream event names its brain and its cost (delta of the dream meter); the dispatch line below is left byte-identical (harnesses execute it verbatim)
   /*FLEX-TICKS{*/var _fxD=(typeof _flexArm==="function"&&!_gbPackGo&&!_gbCannedGo)?_flexArm("dream",_dmo,force||_retry):null;   /* 1109: null = today's dream call, exactly; the moon button's dream and every plain retry are never armed *//*}FLEX-TICKS*/
-  /*DREAM-STAGE{*/var _dPic=0; try{ _dPic=(typeof _dsPic==="function"&&_dsPic())?1:0; window.DREAM_PICTURE_ON=_dPic; }catch(_dpe){} var _gbBoxLand=_gbCannedGo; try{ if(window.__gbBox&&_dPic&&!_gbPackGo&&!_gbCannedGo&&typeof window.gbBoxDreamWarm==="function") window.gbBoxDreamWarm(); }catch(_gbw){}   /* 12-01: this dream will be painted (_dsPic): prompts.js asks it for "picture" in place of the 14 fixed scene words. Set right before the call, so every attempt (a plain retry too) asks as its phone is now *//*}DREAM-STAGE*/
+  /*DREAM-STAGE{*/var _dPic=0; try{ _dPic=(typeof _dsPic==="function"&&_dsPic())?1:0; window.DREAM_PICTURE_ON=_dPic; }catch(_dpe){} var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false; try{ if(window.__gbBox&&_dPic&&!_gbPackGo&&!_gbCannedGo&&typeof window.gbBoxDreamWarm==="function") window.gbBoxDreamWarm(); }catch(_gbw){}   /* 12-01: this dream will be painted (_dsPic): prompts.js asks it for "picture" in place of the 14 fixed scene words. Set right before the call, so every attempt (a plain retry too) asks as its phone is now *//*}DREAM-STAGE*/
   gbDreamCall(buildDreamSystem(DREAM_SYS,_live,_convLang),[{role:"user",content:user}],brainOverride(orCfg.dream,true),1000,90000/*FLEX-TICKS{*/,undefined,undefined,undefined,typeof _fxD!=="undefined"?_fxD:undefined/*}FLEX-TICKS*/).then(function(raw){   // [credit screen] free mode dreams free too; an explicit dial pick leaves dreams on the big brain   // 620→700: the evidence citations + bond_line ride in the same JSON
     if(_dgen!==_flightGen) return;                        // the watchdog gave up on this dream; a late answer must NOT write identity behind the creature's back
     inFlight=false; dreaming=false; _flightT=0; _skyHue=_preSky; $("say").classList.remove("thinking"); $("brainTxt").textContent="awake";   // hand the sky back to whatever held it before the dream
@@ -15347,7 +15359,7 @@ function dream(force){
       if(!/[.!?…]["»]?\s*$/.test(_dr)){ var _c1=lastSentenceEnd(_dr); _dr=_c1>0?_dr.slice(0,_c1).trim():""; }
       if(!/[.!?…]["»]?\s*$/.test(_wk)){ var _c2=lastSentenceEnd(_wk); _wk=_c2>0?_wk.slice(0,_c2).trim():""; } } }catch(_te){}
     var wl=(_dr&&_wk)?(_dr+" … "+_wk):(_wk||_dr||"…I feel a little more me.");
-    if(o){ try{ _live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} }   /* 0929 (Brit: "it would be nice to read 'last dream' though in my thoughts"): WHEN it last dreamed and WHAT it said on waking, for My thoughts' "last dream" card. In scratch, so the save just below keeps it across a reload and the soul file carries it; no prompt reads it (buildSystem and the dream read scratch field by field), and it is never the diary, which both prompts read. o only: a dream whose answer did not parse changed nothing. The stand-in line ("…I feel a little more me.") is not its words, so it is not kept. */ /*DREAM-LESSONS{*/try{ if(o) _dreamLessonsPut(o,_lsId,_lsW,_lsOld); }catch(_ls2){}/*}DREAM-LESSONS*/
+    if(o){ try{ _live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} } try{ if(_gbBoxLand&&_gbBoxLand.pic&&o) gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t); }catch(_gbl){}   /* 0929 (Brit: "it would be nice to read 'last dream' though in my thoughts"): WHEN it last dreamed and WHAT it said on waking, for My thoughts' "last dream" card. In scratch, so the save just below keeps it across a reload and the soul file carries it; no prompt reads it (buildSystem and the dream read scratch field by field), and it is never the diary, which both prompts read. o only: a dream whose answer did not parse changed nothing. The stand-in line ("…I feel a little more me.") is not its words, so it is not kept. */ /*DREAM-LESSONS{*/try{ if(o) _dreamLessonsPut(o,_lsId,_lsW,_lsOld); }catch(_ls2){}/*}DREAM-LESSONS*/
     callsSinceDream=0; lastDreamT=Date.now(); dreamFails=0; lastActT=Date.now(); _live.scratch.csd=0; _live.scratch.pt=Math.max(0,(+_live.scratch.pt||0)-_dreamPt0); _live.scratch.dreamAt=Date.now(); _live.scratch.dp=0; try{ var _dL=(_live.log||[]), _dLast=_dL.length?_dL[_dL.length-1]:null; _live.scratch.dreamLogT=_dLast?_dLast.t:0; _live.scratch.dreamLogH=_dLast?h8(String(_dLast.txt||"")):""; try{ delete _live.scratch.dreamLogN; }catch(_dn){} _dreamSkipLogged=false; }catch(e){} saveSoul(_live); renderLive(); renderIdentity(); doBurst("dream");   // [P5] dream landed → reset cooldown + failure count; second bloom marks the wake
     try{ flushLog(false,"dream"); }catch(_e){}   // ARCHIVE (0721): reason:"dream" → /api/journal writes an immutable sessions-archive/ copy (post-dream identity peek included) — v3 dreams finally reach the sweep-exempt lane like v2's
     try{ soulSnap3("dream"); }catch(_e){}   // SOUL HISTORY (0721): the dream just rewrote identity — snapshot the new self (deduped)
