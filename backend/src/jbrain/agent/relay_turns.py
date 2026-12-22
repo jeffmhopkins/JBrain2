@@ -148,11 +148,14 @@ def links_block(links: Sequence[tuple[Item, str | None]], *, reply: bool) -> str
             if item.key.startswith(("doc:", "report:"))
             else f", key {' '.join(_data(item.key).split())[:TITLE_CHARS]}"
         )
-        lines.append(f"- {_data(item.title)[:TITLE_CHARS]} [{item.kind}{key}]{why}")
+        title = " ".join(_data(item.title).split())[:TITLE_CHARS]
+        lines.append(f"- {title} [{item.kind}{key}]{why}")
         if body and room > 0:
             words = _data(body)[:room]
             room -= len(words)
             lines.append(f"  Its words, as that chat holds them now:\n{words}")
+        elif body:
+            lines.append("  (Its words didn't fit in this message.)")
     return "\n".join(lines)
 
 

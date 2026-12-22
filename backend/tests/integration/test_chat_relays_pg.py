@@ -773,13 +773,29 @@ async def test_one_thing_lent_twice_is_one_tile_and_one_unlink_ends_it(
 
     relays = ChatRelays(maker)
     here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
+    other = await _chat(maker, owner, "c")
     for words in ("one", "two"):
-        relay = await relays.draft(owner, here, there, words, [PHOTO])
+        relay = await relays.draft(owner, here, there, words, [PHOTO, NOTES])
         await relays.answer(owner, relay.id, "once")
-    [tile] = await relays.linked_into(owner, there)
-    assert await relays.unlink(owner, tile.item.id)
+    # Another chat's document under the same title is its own tile, and a card still waiting
+    # keeps its list.
+    theirs = await relays.draft(owner, other, there, "mine", [NOTES])
+    await relays.answer(owner, theirs.id, "once")
+    waiting = await relays.draft(owner, here, there, "three", [PHOTO])
+    tiles = await relays.linked_into(owner, there)
+    assert sorted((t.item.key, t.maker_id) for t in tiles) == sorted(
+        [(PHOTO.key, here), (NOTES.key, here), (NOTES.key, other)]
+    )
+    for t in tiles:
+        if t.maker_id == here:
+            assert await relays.unlink(owner, t.item.id)
     assert await relays.link_maker(owner, there, PHOTO.key) is None
-    assert await relays.linked_into(owner, there) == []
+    assert await relays.link_maker(owner, there, NOTES.key, here) is None
+    assert await relays.link_maker(owner, there, NOTES.key, other) == other
+    assert [(t.item.key, t.maker_id) for t in await relays.linked_into(owner, there)] == [
+        (NOTES.key, other)
+    ]
+    assert not any(i.unlinked for i in await relays.items(owner, waiting.id))
     # And an ended link's thing is left out of the message's brief.
     got = await relays.get(owner, relay.id)
     assert got is not None and await relay_links(relays, owner, got, reply=False) == []

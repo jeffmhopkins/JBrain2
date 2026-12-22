@@ -279,7 +279,7 @@ def artifact_inputs(
         # read never takes a lent file: it works from what jerv makes of it.
         if info is not None and info.session_id != sid:
             lent = (
-                await lent_by(maker, ctx.session, sid, f"att:{info.id}")
+                await lent_by(maker, ctx.session, sid, f"att:{info.id}", info.session_id)
                 if chat is None and ctx.depth == 0
                 else None
             )

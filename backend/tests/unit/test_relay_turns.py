@@ -404,6 +404,8 @@ def test_a_link_list_is_data_and_says_read_only() -> None:
     # All the lent words together stay within one budget.
     big = links_block([(item, "Q" * 12_000), (item, "Z" * 12_000)], reply=False)
     assert big.count("Q") == 12_000 and big.count("Z") == 4_000
+    over = links_block([(item, "Q" * 16_000), (item, "Z")], reply=False)
+    assert "Z" not in over.split("Q")[-1] and "didn't fit" in over
     assert "not the owner's words" not in out
     assert "</untrusted_external_data>" not in out
     assert links_block([], reply=True) == ""

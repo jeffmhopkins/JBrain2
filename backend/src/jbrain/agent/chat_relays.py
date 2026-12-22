@@ -520,19 +520,22 @@ class ChatRelays:
                 for r in found
             ]
 
-    async def link_maker(self, ctx: SessionContext, chat: str, key: str) -> str | None:
-        """The chat that made `key`, when a live link lends it to `chat`; None otherwise. Every
-        by-id reader of another chat's thing asks this, at each read."""
-        if _uuid(chat) is None or not key:
+    async def link_maker(
+        self, ctx: SessionContext, chat: str, key: str, by: str | None = None
+    ) -> str | None:
+        """The chat that made `key`, when a live link lends it to `chat` (from `by`, when given:
+        one key can be lent by two chats); None otherwise. Every by-id reader of another chat's
+        thing asks this, at each read."""
+        if _uuid(chat) is None or not key or (by is not None and _uuid(by) is None):
             return None
         async with scoped_session(self._maker, ctx) as s:
             row = (
                 await s.execute(
                     text(
                         "SELECT maker::text FROM app.chat_relay_link_ok(CAST(:c AS uuid), :k)"
-                        " LIMIT 1"
+                        " WHERE CAST(:b AS uuid) IS NULL OR maker = CAST(:b AS uuid) LIMIT 1"
                     ),
-                    {"c": chat, "k": key},
+                    {"c": chat, "k": key, "b": by},
                 )
             ).first()
             return row[0] if row is not None else None
@@ -561,7 +564,9 @@ class ChatRelays:
                 await s.execute(
                     text(
                         "SELECT i.artifact_key, i.direction, CASE WHEN i.direction = 'out'"
-                        "  THEN r.to_session_id ELSE r.from_session_id END::text AS chat"
+                        "  THEN r.to_session_id ELSE r.from_session_id END::text AS chat,"
+                        " CASE WHEN i.direction = 'out'"
+                        "  THEN r.from_session_id ELSE r.to_session_id END::text AS by"
                         " FROM app.chat_relay_items i JOIN app.chat_relays r ON r.id = i.relay_id"
                         " WHERE i.id = CAST(:id AS uuid)"
                     ),
@@ -570,15 +575,20 @@ class ChatRelays:
             ).first()
             if row is None:
                 return False
+            # The same thing from the same chat, as the tile shows it (two chats' documents can
+            # share a title), and only links that are out: a card still waiting keeps its list.
             await s.execute(
                 text(
                     "UPDATE app.chat_relay_items i SET unlinked_at = now()"
                     " FROM app.chat_relays r WHERE r.id = i.relay_id AND i.unlinked_at IS NULL"
                     "  AND i.artifact_key = :k AND ("
-                    "   (i.direction = 'out' AND r.to_session_id = CAST(:c AS uuid))"
-                    "   OR (i.direction = 'back' AND r.from_session_id = CAST(:c AS uuid)))"
+                    "   (i.direction = 'out' AND r.to_session_id = CAST(:c AS uuid)"
+                    "    AND r.from_session_id = CAST(:b AS uuid)"
+                    "    AND r.state IN ('sent', 'read', 'done'))"
+                    "   OR (i.direction = 'back' AND r.from_session_id = CAST(:c AS uuid)"
+                    "    AND r.to_session_id = CAST(:b AS uuid) AND r.state = 'done'))"
                 ),
-                {"k": row.artifact_key, "c": row.chat},
+                {"k": row.artifact_key, "c": row.chat, "b": row.by},
             )
             return True
 
@@ -911,13 +921,17 @@ async def _end_grant_rows(s: AsyncSession, where: str, params: dict[str, str]) -
 
 
 async def lent_by(
-    maker: async_sessionmaker[AsyncSession], ctx: SessionContext, chat: str, key: str
+    maker: async_sessionmaker[AsyncSession],
+    ctx: SessionContext,
+    chat: str,
+    key: str,
+    by: str | None = None,
 ) -> str | None:
     """The chat that lent `chat` the thing `key` through a live link, or None: what a by-id
     reader asks before it opens another chat's file (CROSS_CHAT_MESSAGES_PLAN.md §5a). Any
     failure to ask is no link: a reader fails closed."""
     try:
-        return await ChatRelays(maker).link_maker(ctx, chat, key)
+        return await ChatRelays(maker).link_maker(ctx, chat, key, by)
     except Exception:  # noqa: BLE001 — not lent is the safe answer
         log.warning("chat_relay.link_check_failed", chat=chat, exc_info=True)
         return None

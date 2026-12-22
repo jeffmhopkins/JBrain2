@@ -412,7 +412,7 @@ Where X1 differs from the design above, the code is the record and these are the
 - **On the shelf**, the receiving chat's Artifacts tab has **Linked from other chats**
   (`GET /api/chat-relays/linked?chat=`): each with ↙ and its maker chat, Read only, a tap opening
   that chat, **Unlink** (`POST /api/chat-relays/items/{id}/unlink`, for good, ending every live
-  link of that thing into the chat), one tile however many messages lent it, and *no longer
+  link of that thing from that chat into this one), one tile however many messages lent it, and *no longer
   available* while the two chats fail the rule.
 
 Each wave is a PR with its tests (real Postgres, LLM faked), the security paths (both gates, the

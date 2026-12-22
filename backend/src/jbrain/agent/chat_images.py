@@ -363,7 +363,7 @@ async def resolve_source(
     # unless that chat lent it to this one with a message (a live link, checked now).
     if info is not None and info.session_id is not None and info.session_id != agent_session_id:
         lent = (
-            await lent_by(maker, session_ctx, agent_session_id, f"att:{info.id}")
+            await lent_by(maker, session_ctx, agent_session_id, f"att:{info.id}", info.session_id)
             if reach is None
             else None
         )
