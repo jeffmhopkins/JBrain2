@@ -3860,11 +3860,18 @@ function setTravel(on){
   else{ try{ if(eyeWantOn&&!camOn&&!captureBlocked()) ensureCam(); }catch(e){} }
   try{logEv("travel_mode",{on:TRAVEL});}catch(e){}
 }
-/* He told his person "travel mode off" without sending it (owner's drive, 2026-12-22). Asked for
-   travel mode by name and answering that it is on or off, the words are the switch. */
-function gbTravelSaid(o,req){ var t=o.travel; if(t==="on"||t==="off"||!req||!/\btravel(?:l?ing)? mode\b/i.test(req.text||"")) return t;
-  var m=/\btravel mode(?:(?:'s| is)?(?: now| back)?) (on|off)\b|\bturn(?:ed|ing) (?:travel mode )?(on|off)(?: travel mode)?\b/i.exec(String(o.say||""));
-  return m&&/\btravel mode\b/i.test(o.say)&&!/\b(?:not|n't|already|still|was|if|when|can|could)\b/i.test(o.say.slice(0,m.index+m[0].length).split(/[.!?]/).pop())?(m[1]||m[2]).toLowerCase():t; }/*}TRAVEL*/"""
+/* He told his person "travel mode off" without sending it (owner's drive, 2026-12-22). When they
+   asked for the switch by name and he answers that it is done, the words are the switch. Both must
+   name the same way, so a question, an explanation or a refusal changes nothing. */
+function gbTravelSaid(o,req){ var t=o.travel, q=String(req&&req.text||""); if(t==="on"||t==="off"||!/\btravel(?:l?ing)? mode\b/i.test(q)) return t;
+  if(!/\b(?:turn|switch|put|go|enter|start|end|stop|exit|leave|disable|enable|set|get)\b|\btravel(?:l?ing)? mode (?:on|off)\b/i.test(q)||/\b(?:should|what|why|how|n['\u2019]t|don['\u2019]t|not)\b/i.test(q)) return t;
+  var off=/\b(?:off|out of|end|stop|exit|leave|disable)\b/i.test(q), on=/\b(?:on|into|go to|enter|start|enable)\b/i.test(q);
+  if(off===on) return t;
+  return gbSentences(String(o.say||"")).some(function(x){
+    var m=/\btravel mode(?:['\u2019]s| is)?(?: now| back)? (on|off)\b|\bturn(?:ed|ing) travel mode (?:back )?(on|off)\b|\bturn(?:ed|ing) (on|off) travel mode\b/i.exec(x);
+    if(!m||(m[1]||m[2]||m[3]).toLowerCase()!==(off?"off":"on")||/\?\W*$/.test(x)) return false;
+    return !/\b(?:not|never|already|still|was|if|when|can|could|cannot|should|want)\b|n['\u2019]t\b/i.test(x.slice(0,m.index+m[0].length))&&
+      !/^\W*(?:means?|if|when|would|will)\b/i.test(x.slice(m.index+m[0].length)); })?(off?"off":"on"):t; }/*}TRAVEL*/"""
 _GB_TRAVEL_ROW_JS = (
     "function travelRow(){var on=!!window.TRAVEL;\n"
     " return '<button type=\"button\" class=\"gbkWrow\" id=\"gbkTravel\" aria-pressed=\"'+on+'\">"
@@ -5172,8 +5179,8 @@ PATCHES += WAKE_GATE_PATCHES
 _GB_BRAIN_STREAM_JS = r"""var _gbBrainQ=null, _gbBrainHeld=false;
 var GB_MOVE_VERB="(?:go|going|gonna|went|come|coming|came|spun|sat|bent|ran|up|on my feet|on my way|look(?:ing|ed)? (?:to |the |your )*(?:left|right|up|down|around|over|way)|(?:sway|nodd|ris|rose|circl|revers|lower|tap|tapp|swing|slid|crawl|climb|walk|mov|bounc|roll|pivot|lift|rais|stroll|step|stepp|march|strut|shuffl|scoot|turn|spin|spinn|twirl|rotat|stand|stood|sit|sitt|lie|ly|lay|crouch|squat|stretch|lean|tilt|bow|bend|nod|shak|shimm|wiggl|wobbl|wav|danc|jump|hop|hopp|run|runn|kick|rock|push|head|approach|follow|track|chas|stop|stopp|halt|freez|balanc)(?:e|es|s|ing|y|ed)?|(?:get|getting|got|back|backing) (?:up|down|off|away|over|closer))\\b";
 var GB_MOVE_I_RE=new RegExp("\\b(?:i|i['\u2019]?(?:m|ll|ve)|let(?:['\u2019]s| me| us)|watch me|my (?:legs?|body|head|feet|hips))\\s+"
-  +"(?:(?:am|are|is|will|can|could|have|been|be|do|did|just|now|still|already|gonna|going to|about to|try to|a|an|the|little|here|then|also|even|right|slowly|gently|gladly|quickly)\\s+){0,4}"+GB_MOVE_VERB,"i");
-var GB_MOVE_START_RE=new RegExp("^\\W*(?:(?:okay|ok|sure|alright|all right|yes|yeah|yep|right|now|and|so|then)\\W+)*(?:watch|on it|here (?:i|we)|(?:up|down|off|on|over) (?:i|we)|"+GB_MOVE_VERB+")\\b","i");
+  +"(?:(?:am|are|is|will|can|could|have|been|be|do|did|just|now|still|already|gonna|going to|about to|try to|a|an|the|little|here|then|also|even|right|\\w+ly|doing|taking|giving|starting|some)\\s+){0,4}"+GB_MOVE_VERB,"i");
+var GB_MOVE_START_RE=new RegExp("^\\W*(?:(?:okay|ok|sure|alright|all right|yes|yeah|yep|right|now|and|so|then|\\w+ly|doing|taking|a|one|some|little)\\W+)*(?:watch|on it|here (?:i|we)|(?:up|down|off|on|over) (?:i|we)|"+GB_MOVE_VERB+")\\b","i");
 // He says that he himself is moving: "I'm turning", "Backing up now". The truck may move freely.
 function gbClaimsMove(t){ return gbSentences(t).some(function(s){ return GB_MOVE_I_RE.test(s)
   ||s.split(/[,;:\u2014]/).some(function(c){ return GB_MOVE_START_RE.test(c); }); }); }
@@ -5189,7 +5196,7 @@ function gbBrainStreams(full){ var q=_gbBrainQ; if(!q||_gbBrainHeld||_gbCut) ret
    itself (a refused move) follows what he said. Returns all he said, for his memory. */
 function gbBrainRest(said,original,emo,lang){
   function flat(t){ return String(t||"").replace(/([.!?\u2026])\s*\u2014\s*/g,"$1 ").replace(/([.!?\u2026]), /g,"$1 ").replace(/\s*\u2014\s*/g,", ").replace(/\s+/g," ").trim(); }
-  var spoke=flat(_streamSpoke), rest=said, all=said, left;
+  var spoke=_streamSaid?flat(_streamSpoke):"", rest=said, all=said, left;
   if(said!==original) all=(spoke+" "+said).trim();
   else { left=spoke; rest=gbSentences(flat(original)).filter(function(x){
     if(left.indexOf(x)===0){ left=left.slice(x.length).trim(); return false; }
@@ -5198,9 +5205,12 @@ function gbBrainRest(said,original,emo,lang){
   if(!rest) return all;
   if(_yieldNow()){ if(window.gbTalk) gbTalk.held(); return _gbCut&&_streamSaid?spoke:all; }
   if(!_streamSaid&&_speechBusy()) silence();
-  // A sentence at a time: one clip of the lot takes seconds to make before he is heard at all.
+  // A sentence at a time: one clip of the lot takes seconds to make before he is heard at all. Each
+  // is noted as onSayStream notes one, so talking over him leaves his memory with what was heard.
   var at=all.length-rest.length; gbSentences(rest).forEach(function(x){ at=Math.max(at,all.indexOf(x,at))+x.length;
-    if(window.gbTalk) gbTalk.upto=Math.min(at,all.length); speakStream(x,emo,lang); }); if(window.gbTalk) gbTalk.upto=-1;
+    var b=_bgSnap(); if(window.gbTalk) gbTalk.upto=Math.min(at,all.length); speakStream(x,emo,lang);
+    if(!MUTED){ _streamSaid=true; _streamVoiced=all.slice(0,at); } _bgVoiced(b,all.slice(0,at)); });
+  if(window.gbTalk) gbTalk.upto=-1;
   return all; }
 /* Someone talked over him, or said stop, while he was still writing: the sentences to come stay
    silent too, not only the ones already queued. */
@@ -5230,7 +5240,7 @@ BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "      if(said&&_brainAtIssue.hush===_brainSpeechHush){ $('say').textContent=said;",
-        "      if(said&&(_streamSaid||(!_replyAudio&&said===_brainOriginalSay))&&_brainAtIssue.hush===_brainSpeechHush)"
+        "      if(said&&(_streamSaid||(_gbHuman&&!_replyAudio&&said===_brainOriginalSay))&&_brainAtIssue.hush===_brainSpeechHush)"
         " said=gbBrainRest(said,_brainOriginalSay,o.emotion,_replyLang);\n"
         # Hushed or out of date by now, but his memory keeps what was heard.
         "      else if(_streamSaid) said=_streamSpoke.trim();\n"

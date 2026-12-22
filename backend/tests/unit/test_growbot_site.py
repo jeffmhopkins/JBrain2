@@ -7263,6 +7263,8 @@ function gbNoRepeat(t){return t;} function _speechBusy(){return false;} function
 var inFlight=true,_gbCut=false; function _yieldNow(){return yields||_gbCut;}
 function _namedAskNow(){return askedUp;}
 function speakStream(t){spoken.push(t);} function gbEarlyBack(){return false;}
+var _streamVoiced='',_voiceActive=false,_sayQ=null,lastSaidT=0,_live={scratch:{}},_chainQ=[];
+var _voiceGen=1,_gbHuman=true;
 """
 
 
@@ -7272,13 +7274,16 @@ def _brain_stream(script: str) -> dict[str, Any]:
     if node is None:
         pytest.skip("node is not installed")
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
-    code = "".join(
+    code = "\n".join(
         page[page.index(a) : page.index(b, page.index(a))]
         for a, b in (
             ("function extractSayPartial(txt){", "/* index just past"),
             ("function lastSentenceEnd(s){", "\nvar "),
             ("function gbSentences(t){", "function gbNoRepeat("),
             ("var _gbBrainQ=null", "var _streamBurst=false;"),
+            ("var BARGE_MARK=", "   //"),
+            ("var _bgEpi=0", "\nvar _bgUrl"),
+            ("function _bgStop(", "function _bgPreMs("),
         )
     )
     begin = "_gbBrainQ={id:7,humanN:3,req:_humanReq,hush:0};"
@@ -7358,6 +7363,10 @@ def test_words_already_said_are_not_said_again_at_the_landing() -> None:
         "Nodding yes!",
         "Rising up!",
         "I'm on my feet!",
+        "Slowly turning left.",
+        "I'm happily turning left.",
+        "Taking a step forward.",
+        "I'm doing a spin.",
     ],
 )
 def test_however_he_puts_it_a_move_is_not_claimed_early(line: str) -> None:
@@ -7398,6 +7407,39 @@ def test_a_held_reply_is_still_voiced_a_sentence_at_a_time() -> None:
     )
     assert got["spoken"] == ["I'm turning left now.", "Hold on tight.", "Here we go."]
     assert json.loads(got["caption"]) == [[21, 36, 48], -1]
+
+
+def test_a_line_cut_as_a_repeat_is_still_voiced_when_it_is_all_he_said() -> None:
+    """The stream drops a scene line he said lately; the landing keeps it when it is the whole
+    reply, and the words passed over in the stream were never spoken."""
+    say = "I see the dark road and the dashboard glow."
+    landed = json.dumps(say)
+    got = _brain_stream(
+        "gbNoRepeat=function(){return '';};"
+        + _feed(say)
+        + f"if(_streamSaid) throw new Error('said');gbBrainRest({landed},{landed},'happy','en');"
+    )
+    assert got["spoken"] == [say]
+
+
+@pytest.mark.parametrize("say", ["I'm turning left. Hold on. Go!", "Hi. I'm turning left. Go!"])
+def test_talking_over_a_held_reply_leaves_him_with_what_was_heard(say: str) -> None:
+    """The first sentence plays, the rest wait; only the first may stay in his memory, and the
+    reply before this one is left alone."""
+    landed = json.dumps(say)
+    got = _brain_stream(
+        "var BARGE_PRE_ECHO=0.01,speakingUntil=0,before={a:'Earlier.',t:1};"
+        "speakStream=function(t){ spoken.push(t); if(spoken.length>1) _chainQ.push({t:t}); };"
+        "_bgRep={s:'Earlier.',vg:1,cut:0,tr:before};"
+        + _feed(say)
+        + f"var tr={{a:gbBrainRest({landed},{landed},'happy','en'),t:2}};_bgTurn(tr);"
+        "_bgStop(100,'fa',1);caption.textContent=JSON.stringify([before.a,tr.a]);"
+    )
+    first = say[: say.index(".") + 1]
+    assert json.loads(got["caption"]) == [
+        "Earlier.",
+        f"{first} (you stopped: they talked over you)",
+    ]
 
 
 def test_a_cut_off_reply_never_voices_its_broken_tail() -> None:
@@ -7512,7 +7554,7 @@ def test_the_brain_stream_is_wired_into_the_turn() -> None:
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert "_gbBrainQ=_hreqAtIssue&&!dreaming?_brainAtIssue:null; _gbBrainHeld=false;\n" in page
     assert (
-        "if(said&&(_streamSaid||(!_replyAudio&&said===_brainOriginalSay))"
+        "if(said&&(_streamSaid||(_gbHuman&&!_replyAudio&&said===_brainOriginalSay))"
         "&&_brainAtIssue.hush===_brainSpeechHush)"
         " said=gbBrainRest(said,_brainOriginalSay,o.emotion,_replyLang);\n"
         "      else if(_streamSaid) said=_streamSpoke.trim();\n      else if(said&&"
@@ -7529,8 +7571,10 @@ def test_saying_travel_mode_is_off_turns_it_off() -> None:
         pytest.skip("node is not installed")
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     at = page.index("function gbTravelSaid(")
-    end = ".toLowerCase():t; }"
+    end = '?(off?"off":"on"):t; }'
     code = page[at : page.index(end, at) + len(end)]
+    at = page.index("function gbSentences(t){")
+    code += "\n" + page[at : page.index("function gbNoRepeat(", at)]
     asked = "I'm asking you to turn off travel mode."
     cases = [
         ({"say": "Got it. Travel mode off, eyes should be opening now."}, asked, "off"),
@@ -7541,6 +7585,13 @@ def test_saying_travel_mode_is_off_turns_it_off() -> None:
         ({"say": "I can't turn travel mode off."}, asked, None),
         ({"say": "Is travel mode still on?"}, asked, None),
         ({"say": "I can see the road."}, asked, None),
+        ({"say": "Turning travel mode off now!"}, "Turn travel mode off", "off"),
+        ({"say": "Travel mode on means my camera is off."}, "What is travel mode?", None),
+        ({"say": "Do you want travel mode on?"}, "Go to travel mode", None),
+        ({"say": "I won't turn travel mode on."}, "Turn on travel mode", None),
+        ({"say": "Travel mode is on."}, asked, None),
+        ({"say": "My eyes are turning on, travel mode is done."}, asked, None),
+        ({"say": "Travel mode off."}, "Should I turn travel mode off?", None),
     ]
     script = code + "".join(
         f"\nout.push(gbTravelSaid({json.dumps(o)},{json.dumps({'text': q})})||null);"
