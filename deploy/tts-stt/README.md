@@ -104,8 +104,10 @@ One always-on container serving the box's **speech I/O**:
   to 16 kHz mono (kept as int16), and recordings over 120 s go through in chunks cut at a quiet
   spot. The model runs one chunk at a time, handed out in arrival order, so a short clip that
   arrives during a long recording runs at the next chunk boundary rather than after the whole
-  recording; a clip waits at most 15 minutes per chunk (`BRAIN_STT_WAIT_S`) before a 503, at most
-  two uploads decode at once, and audio over 3 hours (`BRAIN_STT_MAX_AUDIO_S`) answers 503. Every
+  recording; a clip waits at most 15 minutes per chunk (`BRAIN_STT_WAIT_S`) before a 503. Memory is
+  bounded by decoded length, not upload size: an upload of at most 4 MB takes one of four short
+  slots and decodes at most 20 minutes (longer, it is heard as a long recording), long recordings
+  share two slots, a slot busy for 30 s is a 503, ffmpeg opens only the uploaded file, and audio over 3 hours (`BRAIN_STT_MAX_AUDIO_S`) answers 503. Every
   clip is heard as English, whatever language its caller names. Like `/tts` and `/tag` the route
   has no auth: it is reachable on `internal` and `growbot_lane` only, and the wait, the decode
   limit and the length cap bound what a caller can make it do. It answers OpenAI's verbose_json

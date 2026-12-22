@@ -62,13 +62,20 @@ MAX_AUDIO_S = int(os.environ.get("BRAIN_STT_MAX_AUDIO_S", str(3 * 60 * 60)))
 # does not wait for the whole recording: `_lock` is fair and released between chunks, so it
 # runs at the next chunk boundary (one chunk is ~10 s of CPU).
 WAIT_S = float(os.environ.get("BRAIN_STT_WAIT_S", "900"))
-# Large uploads that may be in flight at once. Each holds its decoded audio in RAM until the
-# clip is done, so this bounds memory, not the model (`_lock` does that).
+# Uploads in flight hold their decoded audio in RAM until the clip is done, so two caps bound
+# memory (the model is `_lock`'s). A long recording takes one of MAX_DECODES. An upload of at
+# most SMALL_UPLOAD_BYTES takes one of MAX_SMALL instead and decodes at most SMALL_AUDIO_S
+# (~38 MB), so two long recordings in flight never make a spoken turn wait for one to finish,
+# which is what the fair `_lock` exists to prevent. A small upload that decodes past that
+# (low-bitrate audio is small for its length) is heard as a long one. Memory is bounded by what
+# the audio decodes to, never by the upload's size, which a crafted file can make tiny.
 MAX_DECODES = 2
-# An upload this small (a few minutes of compressed speech, a minute of WAV) holds little RAM
-# and skips that cap: two long recordings in flight must not make a spoken turn wait for one
-# of them to finish, which is what the fair `_lock` exists to prevent.
+MAX_SMALL = 4
 SMALL_UPLOAD_BYTES = 4 * 1024 * 1024
+SMALL_AUDIO_S = 20 * 60
+# How long an upload waits for one of those slots before it is a 503. Short, because a waiting
+# upload already holds its body in RAM; the queue for the model itself is WAIT_S.
+SLOT_WAIT_S = 30.0
 # A remainder shorter than this joins the chunk before it: a sliver of trailing noise decoded
 # on its own comes back as an invented word ("Uh", "Yeah.").
 MIN_TAIL_S = 5
@@ -93,20 +100,23 @@ def read_vocab(path: Path) -> list[str]:
     return [pieces[i] for i in range(len(pieces))]
 
 
-def decode_audio(raw: bytes) -> Any:
-    """Any container ffmpeg reads, as mono int16 samples at 16 kHz, at most MAX_AUDIO_S + 1 s
-    of it; None when it reads nothing or fails. The upload goes through a temp file because a
-    pipe cannot seek, and an MP4/M4A written with its index at the end (common for phone
-    recordings) does not decode from one."""
+def decode_audio(raw: bytes, max_s: int | None = None) -> Any:
+    """Any container ffmpeg reads, as mono int16 samples at 16 kHz, at most max_s + 1 s of it
+    (MAX_AUDIO_S by default); None when it reads nothing or fails. The upload goes through a
+    temp file because a pipe cannot seek, and an MP4/M4A written with its index at the end
+    (common for phone recordings) does not decode from one."""
     import numpy as np
 
+    limit = MAX_AUDIO_S if max_s is None else max_s
     with tempfile.NamedTemporaryFile(prefix="stt-", suffix=".bin") as src:
         src.write(raw)
         src.flush()
         try:
             proc = subprocess.run(
-                ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", src.name,
-                 "-t", str(MAX_AUDIO_S + 1), "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1",
+                # file only: an uploaded playlist must not make ffmpeg open anything else.
+                ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
+                 "-protocol_whitelist", "file", "-i", src.name, "-t", str(limit + 1),
+                 "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "1",
                  "-ar", str(RATE), "pipe:1"],
                 capture_output=True,
                 timeout=DECODE_TIMEOUT_S,
@@ -349,6 +359,8 @@ class FairLock:
 _model: list[Parakeet | None] = []
 _lock = FairLock()
 _decodes = threading.BoundedSemaphore(MAX_DECODES)
+_small = threading.BoundedSemaphore(MAX_SMALL)
+_TOO_LONG = object()
 _last_used = [0.0]
 _reaper_started = [False]
 
@@ -396,21 +408,31 @@ def _get_model() -> Parakeet | None:
 
 
 def transcribe(raw: bytes, debug: bool = False) -> dict | None:
-    """The upload as verbose_json, or None when the model is not baked or will not load, the
-    model stays busy past WAIT_S, the audio is longer than MAX_AUDIO_S, or it does not decode.
-    Each None is a 503. The model runs one chunk at a time, taken in arrival order, so a short
-    clip slips in between a long recording's chunks."""
-    gated = len(raw) > SMALL_UPLOAD_BYTES
-    if gated and not _decodes.acquire(timeout=WAIT_S):
-        print("[stt] too many large uploads in flight", file=sys.stderr)
+    """The upload as verbose_json, or None when the model is not baked or will not load, no
+    slot or no turn at the model comes free in time, the audio is longer than MAX_AUDIO_S, or it
+    does not decode. Each None is a 503. The model runs one chunk at a time, taken in arrival
+    order, so a short clip slips in between a long recording's chunks."""
+    if len(raw) <= SMALL_UPLOAD_BYTES:
+        body = _transcribe_in(_small, raw, SMALL_AUDIO_S, debug)
+        if body is not _TOO_LONG:
+            return body
+    body = _transcribe_in(_decodes, raw, MAX_AUDIO_S, debug)
+    if body is _TOO_LONG:
+        print(f"[stt] longer than {MAX_AUDIO_S} s", file=sys.stderr)
+        return None
+    return body
+
+
+def _transcribe_in(slots: threading.BoundedSemaphore, raw: bytes, max_s: int, debug: bool) -> Any:
+    if not slots.acquire(timeout=SLOT_WAIT_S):
+        print("[stt] every upload slot is busy", file=sys.stderr)
         return None
     try:
-        samples = decode_audio(raw)
+        samples = decode_audio(raw, max_s)
         if samples is None or len(samples) == 0:
             return None
-        if len(samples) > MAX_AUDIO_S * RATE:
-            print(f"[stt] longer than {MAX_AUDIO_S} s", file=sys.stderr)
-            return None
+        if len(samples) > max_s * RATE:
+            return _TOO_LONG
         started = time.monotonic()
         bounds = chunk_bounds(samples)
         segments = []
@@ -428,8 +450,7 @@ def transcribe(raw: bytes, debug: bool = False) -> dict | None:
             finally:
                 _lock.release()
     finally:
-        if gated:
-            _decodes.release()
+        slots.release()
     body = verbose_json(segments, bounds)
     if debug:
         took = round((time.monotonic() - started) * 1000)

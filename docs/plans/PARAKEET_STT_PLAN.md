@@ -141,8 +141,11 @@ default from P1 until 2026-12-22 and "proved itself". The planned measurements w
   them leaves transcription switched on (it follows `brain_tts_url`) with every call a 503.
   Audio jobs then fail and retry on the queue's backoff instead of reading "not configured";
   `GET /health` on tts-stt says `stt_available: false`, and the next good build fixes it.
-- The server queues fairly per 120 s chunk, and only uploads over 4 MB count against the
-  two-in-flight memory cap, so a spoken turn never waits behind two long recordings.
+- The server queues fairly per 120 s chunk. Memory is bounded by what audio decodes to: an
+  upload of at most 4 MB takes one of four short slots and decodes at most 20 minutes, and
+  anything longer takes one of two long slots, so a spoken turn never waits behind two long
+  recordings and a tiny crafted file cannot decode to hours. A slot that stays busy 30 s is a
+  503; ffmpeg reads only the uploaded file; tts-stt runs under `mem_limit` (8 GB default).
 
 ### R2 — the leftovers ◻️
 
