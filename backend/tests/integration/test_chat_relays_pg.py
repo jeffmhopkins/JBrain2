@@ -1,4 +1,4 @@
-"""Migration 0340 against real Postgres: which two chats may message each other is the
+"""Migration 0342 against real Postgres: which two chats may message each other is the
 database's decision (docs/plans/CROSS_CHAT_MESSAGES_PLAN.md X1).
 
 Every row of the plan's "Which chats can be messaged" list is proved by forcing one column of one

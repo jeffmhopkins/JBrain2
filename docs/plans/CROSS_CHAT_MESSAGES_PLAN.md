@@ -276,7 +276,7 @@ by-id resolver and never parsed out of the message's text.
 
 Where X1 differs from the design above, the code is the record and these are the reasons:
 
-- **Files.** Migration `0340_chat_relays`; `agent/chat_relays.py` (the store), `agent/chat_message_pass.py`
+- **Files.** Migration `0342_chat_relays`; `agent/chat_relays.py` (the store), `agent/chat_message_pass.py`
   (Gate 1), `agent/chatrelaytools.py` and `tools/message_chat.tool`, `agent/relay_turns.py` (the
   runner), `api/chat_relays.py`, and `frontend/src/agent/ChatMessage.tsx` (card and bubble).
 - **The rule lives in a trigger, re-run at every step.** `app.chat_relay_pair_ok` is the

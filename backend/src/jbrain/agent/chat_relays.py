@@ -5,7 +5,7 @@ One row of `app.chat_relays` holds a message, the owner's answer and where its d
 `waiting` on its card, then `sent`, `read` while the other chat's turn runs, and `done` or
 `failed`. A card can also end `replaced`, `declined` or `taken_back`. Written only as the owner.
 
-Which two chats may talk is the database's rule (`app.chat_relay_pair_ok`, migration 0340), run by
+Which two chats may talk is the database's rule (`app.chat_relay_pair_ok`, migration 0342), run by
 a trigger on every insert and every move to `sent` or `read`. Its refusal comes back here as
 `Refused`, so no caller can skip it by checking less.
 """

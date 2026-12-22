@@ -23,15 +23,15 @@ The triggers run as the invoker: only the owner can write these rows (jmolt is r
 owner reads every session. A policy that read sessions from here would recurse into the search
 policy that reads the asks, which is why the rule is a trigger, as `chat_search_ask_check` is.
 
-Revision ID: 0340
-Revises: 0339
+Revision ID: 0342
+Revises: 0341
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0340"
-down_revision = "0339"
+revision = "0342"
+down_revision = "0341"
 branch_labels = None
 depends_on = None
 
