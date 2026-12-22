@@ -89,7 +89,7 @@ than mounting the shared `internal_secrets` volume that holds every caller's tok
 **Its own origin over the box's TLS, with no new name.** The app uses root-absolute paths
 (`/api/…`, `/v3/…`), which collide with the PWA's, and the phone grants camera and mic only to
 a secure page. So `proxy-lan-conf.sh` writes a second site, `https://jbrain.local:8444`, with
-the same `tls internal` CA, and the `proxy` service publishes 8444 (8443 is the unpublished owner mTLS site and stays so). A different port is a
+the same `tls internal` CA, and the `proxy` service publishes 8444 (8443 is the owner mTLS site). A different port is a
 different origin for script and storage, but browsers do not scope cookies by port, so the
 owner's `__Host-` session cookie would still be sent there: the Caddy site strips the incoming
 `Cookie` header down to growbot's own, distinctly named cookie, so the api session never
@@ -669,7 +669,7 @@ is a security-reviewed change. The sidecar stays on the `internal: true` `panel`
 
 - **G1 — the box serves the creature.** No new GUI: the upstream app as it is. `growbot/` with
   `site/` + `firmware/` (built) + `patches/` + `server/` + `sync.sh`; `serve.py` (static, CSP, shim, relay with
-  key check, ticket exchange); the compose service, the `:8444` Caddy site (and a test that 8443 stays unpublished), `growbot_secrets`,
+  key check, ticket exchange); the compose service, the `:8444` Caddy site (and a test that 8443 stays unpublished, until `ANDROID_APP_PLAN.md` published it), `growbot_secrets`,
   `api/growbot_llm.py`, the ticket mint, the `growbot` caller and its `growbot_lane` network. Tests: shim and relay by path,
   the api router and its auth (security paths at 100%), the Caddy site via the existing
   real-Caddy tests, the headless no-egress test. Proven with the stock body firmware hand-edited

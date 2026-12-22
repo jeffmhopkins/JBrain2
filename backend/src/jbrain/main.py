@@ -243,6 +243,7 @@ from jbrain.api import rpg_traveller as rpg_traveller_api
 from jbrain.api import rpg_traveller_creation as rpg_traveller_creation_api
 from jbrain.api import rpg_voice as rpg_voice_api
 from jbrain.api import settings as settings_api
+from jbrain.api import shared_pads as shared_pads_api
 from jbrain.api import (
     tasks as tasks_api,
 )
@@ -2901,6 +2902,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(search.router, prefix="/api")
     app.include_router(session_bridge.router, prefix="/api")
     app.include_router(sessions.router, prefix="/api")
+    app.include_router(shared_pads_api.router, prefix="/api")
     app.include_router(chat_search_api.sessions_router, prefix="/api")
     app.include_router(chat_search_api.router, prefix="/api")
     app.include_router(kept_api.router, prefix="/api")

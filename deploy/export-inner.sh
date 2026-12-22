@@ -4,6 +4,10 @@
 # and a small manifest into one archive the PWA downloads via the api's
 # read-only backups mount. Only the newest export is kept — exports are
 # downloads, not retention (nightly backups handle that).
+#
+# The phone-pairing keys are left out on purpose: any owner session can download this file, and
+# with them a stolen one could pose as the box to its phones for good. An import leaves the
+# box's own keys alone; on a new box the phones pair again.
 set -eu
 
 STAMP="$(date +%Y%m%d-%H%M%S)"

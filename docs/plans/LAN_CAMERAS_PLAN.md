@@ -33,7 +33,7 @@ through them and turn them, built before they arrive. Runbook:
 - **Shared aim.** `jbrain/cameras/aim.py` holds the percent-to-steps mapping, the clamp, and
   each move (`nudge`, `goto`, `view`, `home`, `where`), so a move from jerv and one from the
   PWA land on the same motor step.
-- **Saved views and the activity log** (migration 0355, both owner-only and refused to jmolt).
+- **Saved views and the activity log** (migration 0356, both owner-only and refused to jmolt).
   `app.camera_views` is a name and pan/tilt per camera, at most one of them the camera's
   *watch view* (a partial unique index). `app.camera_activity` is every look and move: the
   camera, who (jerv in a chat, a scheduled task, or the owner in the PWA), the chat and task

@@ -38,4 +38,6 @@ echo "[import] restarting stack"
 docker compose up -d
 
 rm -f "$ARCHIVE"
+# Revoking is a row in the database this just replaced.
+echo "[import] a phone revoked since this export works again: check Settings -> Devices"
 echo "[import] complete"

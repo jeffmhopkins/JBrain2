@@ -1,4 +1,4 @@
-"""Migration 0355 against real Postgres: saved camera views and the camera activity log.
+"""Migration 0356 against real Postgres: saved camera views and the camera activity log.
 
 The mandatory RLS isolation test (CLAUDE.md rule 3): both tables are owner-only, and jmolt,
 which runs as the owner, is refused too. Also what only SQL can prove: one watch view per

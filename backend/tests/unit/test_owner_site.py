@@ -104,7 +104,12 @@ def test_proxy_reads_the_site_volume_only() -> None:
     proxy = yaml.safe_load((_DEPLOY / "docker-compose.yml").read_text())["services"]["proxy"]
     assert "owner_site:/etc/caddy/owner-tls:ro" in proxy["volumes"]
     assert not any(str(v).startswith("owner_keys:") for v in proxy["volumes"])
-    assert all("8443" not in str(p) for p in proxy["ports"])
+    # On the LAN for the paired phones, so any device there reaches this port: accepting a
+    # PROXY header on it would let one forge its address.
+    assert "8443:8443" in proxy["ports"]
+    caddyfile = (_DEPLOY / "Caddyfile").read_text()
+    conf = (_DEPLOY / "proxy-owner-conf.sh").read_text()
+    assert "listener_wrappers" not in caddyfile + conf
     entry = (_DEPLOY / "proxy-entrypoint.sh").read_text()
     assert "proxy-owner-conf.sh /etc/caddy/owner /etc/caddy/owner-tls" in entry
     assert "proxy-owner-conf.sh" in (_DEPLOY / "Dockerfile.proxy").read_text()

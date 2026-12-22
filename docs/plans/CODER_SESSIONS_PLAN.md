@@ -685,7 +685,7 @@ builds?) before anything else is built. No model, no egress, no gateway.
   - `gw` resolves and external names do not;
   - from inside the sandbox nothing answers on `db`, `api`, `supervisor`, the model
     servers, `coder_core` addresses, the network's host-side address, the host's LAN
-    address on 80/443/8444/8800/19180/19190/3053/53 over IPv4 and IPv6 (including
+    address on 80/443/8443/8444/8800/19180/19190/3053/53 over IPv4 and IPv6 (including
     link-local), or a LAN host; the gateway answers only its allowlist, refuses traversal
     attempts, and does not serve `/relay`, `/pty` or `/preview` on its sandbox side;
   - egress works, and `coder-egress`'s log shows only the git host and package registries;
