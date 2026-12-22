@@ -324,17 +324,7 @@ function TaskCard({
         <div className="task-body">
           <div className="task-blab">Prompt</div>
           <div className="task-prompt">{task.prompt}</div>
-          {task.agent === "jerv" &&
-            (task.allowances?.cast_tvs.length ?? 0) > 0 &&
-            !task.allowances?.tools_off.includes("cast") && (
-              <p className="task-allow">
-                Casts to{" "}
-                {task.allowances?.cast_tvs.length === 1
-                  ? "1 TV"
-                  : `${task.allowances?.cast_tvs.length} TVs`}{" "}
-                without asking, for 30 minutes from each run's start.
-              </p>
-            )}
+          {cardAllowance(task) && <p className="task-allow">{cardAllowance(task)}</p>}
           <div className="task-blab">Recent runs → sessions</div>
           {runs === null ? (
             <p className="muted task-norun">Loading runs…</p>
@@ -478,6 +468,7 @@ interface Draft {
   until: string;
   /** What a jerv run may do without a card (tasks/allowances.py on the box). */
   castTvs: string[];
+  searchChats: boolean;
   toolsOff: ToolGroup[];
 }
 
@@ -509,6 +500,7 @@ function draftFrom(task: Task | null): Draft {
       from: "06:00",
       until: "09:00",
       castTvs: [],
+      searchChats: false,
       toolsOff: [],
     };
   }
@@ -537,6 +529,7 @@ function draftFrom(task: Task | null): Draft {
     from: task.command_from ?? "06:00",
     until: task.command_until ?? "09:00",
     castTvs: task.allowances?.cast_tvs ?? [],
+    searchChats: task.allowances?.search_chats ?? false,
     toolsOff: task.allowances?.tools_off ?? [],
   };
 }
@@ -576,8 +569,8 @@ function draftToInput(d: Draft): TaskInput {
     // to the curator and back starts from nothing allowed rather than from a forgotten grant.
     allowances:
       d.agent === "jerv"
-        ? { cast_tvs: d.castTvs, tools_off: d.toolsOff }
-        : { cast_tvs: [], tools_off: [] },
+        ? { cast_tvs: d.castTvs, search_chats: d.searchChats, tools_off: d.toolsOff }
+        : { cast_tvs: [], search_chats: false, tools_off: [] },
   };
   if (d.kind === "repeat") {
     base.schedule_freq = d.freq;
@@ -653,16 +646,35 @@ function scheduleSummary(d: Draft): string {
   return `${commandDaysLabel(d.days)} · ${time}`;
 }
 
+/** The card's one line on what a jerv task may do without asking, or null for nothing. */
+function cardAllowance(task: Task): string | null {
+  const allow = task.allowances;
+  if (task.agent !== "jerv" || !allow) return null;
+  const parts: string[] = [];
+  const n = allow.cast_tvs.length;
+  if (n > 0 && !allow.tools_off.includes("cast"))
+    parts.push(`Casts to ${n === 1 ? "1 TV" : `${n} TVs`}`);
+  if (allow.search_chats && !allow.tools_off.includes("chats")) {
+    parts.push(parts.length ? "searches past chats" : "Searches past chats");
+  }
+  if (!parts.length) return null;
+  return `${parts.join(" and ")} without asking, for 30 minutes from each run's start.`;
+}
+
 function tvName(id: string, tvs: CastTv[] | null): string {
   return tvs?.find((t) => t.id === id)?.name ?? id;
 }
 
 function allowedSummary(d: Draft, tvs: CastTv[] | null): string {
-  if (d.toolsOff.includes("cast")) return "Nothing, casting is off";
   const parts: string[] = [];
   const [only] = d.castTvs;
-  if (d.castTvs.length === 1 && only) parts.push(`Casts to ${tvName(only, tvs)}`);
-  else if (d.castTvs.length > 1) parts.push(`Casts to ${d.castTvs.length} TVs`);
+  if (!d.toolsOff.includes("cast")) {
+    if (d.castTvs.length === 1 && only) parts.push(`Casts to ${tvName(only, tvs)}`);
+    else if (d.castTvs.length > 1) parts.push(`Casts to ${d.castTvs.length} TVs`);
+  }
+  if (d.searchChats && !d.toolsOff.includes("chats")) {
+    parts.push(parts.length ? "searches past chats" : "Searches past chats");
+  }
   return parts.length ? parts.join(", ") : "Nothing, asks first";
 }
 
@@ -727,16 +739,8 @@ function AllowedFields({
     ...draft.castTvs.filter((id) => !known.some((t) => t.id === id)),
   ];
   const castOn = draft.castTvs.length > 0;
-  if (draft.toolsOff.includes("cast")) {
-    return (
-      <div className="ted-sheet">
-        <p className="ted-hint">
-          TV casting is switched off in Tools, so this task can't cast at all. Turn it back on there
-          to pick TVs it may cast to without asking.
-        </p>
-      </div>
-    );
-  }
+  const castOff = draft.toolsOff.includes("cast");
+  const chatsOff = draft.toolsOff.includes("chats");
   function toggleTv(id: string): void {
     set({
       castTvs: draft.castTvs.includes(id)
@@ -746,43 +750,70 @@ function AllowedFields({
   }
   return (
     <div className="ted-sheet">
-      <div className="ted-deliv">
-        <div className="ted-delivrow ted-castrow">
-          <span className="ted-dm">
-            <span className="ted-dt">Cast to these TVs</span>
-            <span className="ted-dd">
-              Pictures, words and YouTube. It still leaves a TV alone if something is already
-              playing on it.
+      {castOff ? (
+        <p className="ted-hint">
+          TV casting is switched off in Tools, so this task can't cast at all. Turn it back on there
+          to pick TVs it may cast to without asking.
+        </p>
+      ) : (
+        <div className="ted-deliv">
+          <div className="ted-delivrow ted-castrow">
+            <span className="ted-dm">
+              <span className="ted-dt">Cast to these TVs</span>
+              <span className="ted-dd">
+                Pictures, words and YouTube. It still leaves a TV alone if something is already
+                playing on it.
+              </span>
             </span>
-          </span>
+          </div>
+          <div className="ted-castpick">
+            {tvs === null ? (
+              <p className="ted-hint">Looking for TVs…</p>
+            ) : ids.length === 0 ? (
+              <p className="ted-hint">No TVs found on the network.</p>
+            ) : (
+              <div className="ted-grid">
+                {ids.map((id) => (
+                  <button
+                    type="button"
+                    key={id}
+                    className={`ted-dom${draft.castTvs.includes(id) ? " on" : ""}`}
+                    aria-pressed={draft.castTvs.includes(id)}
+                    onClick={() => toggleTv(id)}
+                  >
+                    {tvName(id, tvs)}
+                  </button>
+                ))}
+              </div>
+            )}
+            {castOn && (
+              <p className="ted-hint">
+                {draft.castTvs.length === 1 ? "1 TV" : `${draft.castTvs.length} TVs`} picked.
+              </p>
+            )}
+          </div>
         </div>
-        <div className="ted-castpick">
-          {tvs === null ? (
-            <p className="ted-hint">Looking for TVs…</p>
-          ) : ids.length === 0 ? (
-            <p className="ted-hint">No TVs found on the network.</p>
-          ) : (
-            <div className="ted-grid">
-              {ids.map((id) => (
-                <button
-                  type="button"
-                  key={id}
-                  className={`ted-dom${draft.castTvs.includes(id) ? " on" : ""}`}
-                  aria-pressed={draft.castTvs.includes(id)}
-                  onClick={() => toggleTv(id)}
-                >
-                  {tvName(id, tvs)}
-                </button>
-              ))}
-            </div>
-          )}
-          {castOn && (
-            <p className="ted-hint">
-              {draft.castTvs.length === 1 ? "1 TV" : `${draft.castTvs.length} TVs`} picked.
-            </p>
-          )}
+      )}
+      {chatsOff ? (
+        <p className="ted-hint">
+          Past chats are switched off in Tools, so this task can't search them at all.
+        </p>
+      ) : (
+        <div className="ted-deliv">
+          <DeliveryRow
+            title="Search my past chats"
+            desc="Read earlier chats, like yesterday's news brief. Only chats open to search, and only until the run ends."
+            on={draft.searchChats}
+            onToggle={() => set({ searchChats: !draft.searchChats })}
+          />
         </div>
-      </div>
+      )}
+      {draft.searchChats && !chatsOff && !draft.toolsOff.includes("web") && (
+        <p className="ted-hint">
+          This run can read the web too, with no one watching. A page could try to talk it into
+          sending what it found somewhere, so switch Web off in Tools if the task doesn't need it.
+        </p>
+      )}
       <p className="ted-warn ted-window">
         Only in this task's own runs, and only for 30 minutes from when a run starts. After that the
         run's chat asks again, and a scheduled run that starts more than 30 minutes late asks from

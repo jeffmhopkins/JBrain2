@@ -410,7 +410,7 @@ describe("TasksScreen", () => {
     await waitFor(() => expect(replace).toHaveBeenCalled());
     expect(replace.mock.calls[0]?.[1].allowances).toEqual({
       cast_tvs: ["kitchen"],
-
+      search_chats: false,
       tools_off: ["radio"],
     });
   });
@@ -425,11 +425,47 @@ describe("TasksScreen", () => {
     fireEvent.click(screen.getByRole("switch", { name: "TV casting" }));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getByRole("button", { name: /^Without asking/ })).toHaveTextContent(
-      "Nothing, casting is off",
+      "Nothing, asks first",
     );
     openRow("Without asking");
     expect(screen.queryByRole("button", { name: "Kitchen" })).not.toBeInTheDocument();
     expect(screen.getByText(/TV casting is switched off in Tools/)).toBeInTheDocument();
+  });
+
+  it("lets a jerv task search past chats without asking, unless past chats are off", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue(TVS);
+    const replace = vi.spyOn(api, "replaceTask").mockResolvedValue(GROUPED);
+    mount();
+    fireEvent.click(await screen.findByText("Morning brief"));
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    openRow("Without asking");
+    fireEvent.click(screen.getByRole("switch", { name: "Search my past chats" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: /^Without asking/ })).toHaveTextContent(
+      "Searches past chats",
+    );
+    fireEvent.click(screen.getByText("Save changes"));
+    await waitFor(() => expect(replace).toHaveBeenCalled());
+    expect(replace.mock.calls[0]?.[1].allowances?.search_chats).toBe(true);
+  });
+
+  it("hides the past-chats switch when past chats are off in Tools", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue(TVS);
+    const allowed = {
+      ...GROUPED,
+      allowances: { cast_tvs: [], search_chats: true, tools_off: ["chats" as const] },
+    };
+    mount([allowed]);
+    fireEvent.click(await screen.findByText("Morning brief"));
+    // Nothing it can use, so the card claims nothing.
+    expect(screen.queryByText(/past chats without asking/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    expect(screen.getByRole("button", { name: /^Without asking/ })).toHaveTextContent(
+      "Nothing, asks first",
+    );
+    openRow("Without asking");
+    expect(screen.queryByRole("switch", { name: "Search my past chats" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Past chats are switched off in Tools/)).toBeInTheDocument();
   });
 
   it("gives another agent's task no allowance rows and saves none", async () => {
