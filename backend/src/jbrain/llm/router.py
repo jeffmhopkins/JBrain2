@@ -543,12 +543,20 @@ def _reading(messages: Sequence[LlmMessage]) -> str:
     return "what the tool returned" if len(last.results) == 1 else "what the tools returned"
 
 
-def _keep_ram_kw(task: str, provider: str, model: str) -> dict[str, Any]:
+def _keep_ram_kw(
+    task: str, provider: str, model: str, *, chars: int, n_images: int, video_tokens: int
+) -> dict[str, Any]:
     """`keep_ram` for a chat's own turn that may hold a checkpoint in Gufo's RAM cache
     (`gufo_cache.keeps_checkpoint`), and nothing otherwise, so a client without the keyword
-    sees the old call. A one-off made under a chat's scope is another task."""
+    sees the old call. A one-off made under a chat's scope is another task. The chat's size is
+    noted as an estimate before the call, since a stopped one never reports it."""
     if task != kv_prefix_mod.AGENT_TURN_TASK or provider != local_catalog.LOCAL_PROVIDER:
         return {}
+    gufo_cache.note_size(
+        slot_roles.estimate_prompt_tokens(
+            model, chars=chars, n_images=n_images, video_tokens=video_tokens
+        )
+    )
     return {"keep_ram": True} if gufo_cache.keeps_checkpoint(model) else {}
 
 
@@ -2016,7 +2024,14 @@ class LlmRouter:
                     sampling=resolved_sampling,
                     **({} if id_slot is None else {"id_slot": id_slot}),
                     **_replay_kw(replay),
-                    **_keep_ram_kw(task, provider, model),
+                    **_keep_ram_kw(
+                        task,
+                        provider,
+                        model,
+                        chars=chars,
+                        n_images=n_images,
+                        video_tokens=video_tokens,
+                    ),
                 )
             _report(live.call, turn.usage)
             _note_chat_size(task, provider, turn.usage)
@@ -2226,7 +2241,16 @@ class LlmRouter:
             call = live.call
             slot_kw: dict[str, Any] = {} if id_slot is None else {"id_slot": id_slot}
             slot_kw.update(_replay_kw(replay))
-            slot_kw.update(_keep_ram_kw(task, provider, model))
+            slot_kw.update(
+                _keep_ram_kw(
+                    task,
+                    provider,
+                    model,
+                    chars=prompt_chars,
+                    n_images=n_images,
+                    video_tokens=video_tokens,
+                )
+            )
             # Tracked so a truncated stream can be recovered ONLY when nothing visible has
             # been shown yet: re-issuing after answer text has streamed would replay it to
             # the reader. Reasoning chunks don't count — they are a scratch channel the PWA

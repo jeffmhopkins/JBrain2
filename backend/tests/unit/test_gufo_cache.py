@@ -114,6 +114,7 @@ def _fresh_replies() -> Iterator[None]:
     gufo_cache._replied.clear()
     yield
     gufo_cache._replied.clear()
+    local_catalog.set_kv_type_selection({})
     local_catalog.set_cache_ram_selection({})
 
 
@@ -154,7 +155,23 @@ async def test_the_streamed_turn_says_the_same() -> None:
         async for _part in parts:
             pass
     assert sent[0]["cache_ram"] is True
-    assert gufo_cache._replied["chat:a"] == 1  # the call's own prompt size
+    assert gufo_cache._replied["chat:a"] == 1  # the size the call reported
+
+
+@pytest.mark.usefixtures("_fresh_replies")
+async def test_a_stopped_call_still_leaves_the_chats_size() -> None:
+    """A Stop ends a call before it reports its prompt, and a chat counted as empty would let
+    another chat take the room its checkpoint is in."""
+    sent: list[dict[str, Any]] = []
+    router = _router(sent, GUFO)
+    gufo_cache.owner_replied("a")
+    with model_calls.about(activity=model_calls.CHAT, kind="Chat", ref="chat:a"):
+        parts = router.converse_stream(
+            "agent.turn", system="s" * 400_000, messages=[UserMessage(text="hi")]
+        )
+        await anext(parts)
+        await parts.aclose()  # type: ignore[attr-defined]
+    assert gufo_cache._replied["chat:a"] > 50_000
 
 
 def _keeps(chat: str) -> bool:
@@ -177,9 +194,15 @@ def test_the_latest_reply_comes_first_and_others_keep_what_fits_beside_it() -> N
     # A reply moves a chat to the front, and pushes out what no longer fits.
     gufo_cache.owner_replied("old")
     assert _keeps("old") and _keeps("new") and not _keeps("mid")
-    # A chat too long for the whole cache holds nothing, so it takes no room from the others.
+    # The latest is never refused on an estimate; Gufo refuses what it cannot hold, and then it
+    # takes no room from the others.
     _size("old", 900_000)
-    assert not _keeps("old") and _keeps("new") and _keeps("mid")
+    assert _keeps("old") and _keeps("new") and _keeps("mid")
+    # f16 rows are nearly twice as big, so fewer chats fit.
+    _size("old", 80_000)
+    assert _keeps("new")
+    local_catalog.set_kv_type_selection({local_catalog.GUFO_QWEN4_ID: "f16"})
+    assert _keeps("old") and _keeps("new") and not _keeps("mid")
     local_catalog.set_cache_ram_selection({local_catalog.GUFO_QWEN4_ID: 0})
     assert not any(_keeps(c) for c in ("old", "mid", "new"))
 

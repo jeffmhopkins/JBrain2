@@ -707,6 +707,10 @@ class LocalGatewayClient:
         slot = await self.slot_for(served_model, role)
         if slot is not None:
             body["id_slot"] = slot
+        # A warm or a probe is no chat: it takes no room among the chats' checkpoints.
+        model = local_catalog.get_by_served(served_model)
+        if model is not None and model.engine == engines.GUFO:
+            body["cache_ram"] = False
         await pin_audit.check(served_model, payload=body)
 
     async def slots(self, served_model: str) -> list[dict[str, object]]:

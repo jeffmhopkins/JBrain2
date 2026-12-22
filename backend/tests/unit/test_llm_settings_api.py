@@ -1943,16 +1943,10 @@ def test_a_checkpoint_memory_change_that_cannot_unload_is_undone() -> None:
     from jbrain.llm import local_catalog
 
     gufo = "qwen4-35b-a3b-q8e-gufo"
-    gw = FakeLocalGateway(running={gufo})
-    c, store = _authed_client(_gufo_settings(), gw)
-
-    async def refuse(*_a: object, **_k: object) -> None:
-        raise RuntimeError("busy")
-
-    gw.unload = refuse  # type: ignore[method-assign]
+    c, store = _authed_client(_gufo_settings(), FakeLocalGateway(running={gufo}, fail_unload=True))
     try:
         resp = c.put(f"/api/settings/llm/local-models/{gufo}/cache-ram", json={"gb": 16})
-        assert resp.status_code >= 400
+        assert resp.status_code == 502
         assert store.values.get("llm_local_cache_ram", {}) == {}
         assert local_catalog.served_cache_ram_gb(local_catalog.get(gufo)) == 10  # type: ignore[arg-type]
     finally:

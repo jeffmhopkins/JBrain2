@@ -64,13 +64,19 @@ def _own_chat(about: model_calls.About) -> str | None:
 
 
 def keeps_checkpoint(served_model: str) -> bool:
-    """Whether the turn now running may keep its checkpoint in Gufo's RAM cache: it is a chat
-    the owner replied in, and it fits beside every chat replied in since."""
+    """Whether the turn now running may keep its checkpoint in Gufo's RAM cache: it is the chat
+    the owner replied in last, or one they replied in that fits beside every chat replied in
+    since. The last one is never refused on an estimate: Gufo refuses what it cannot hold."""
     chat = _own_chat(model_calls.current())
     model = local_catalog.get_by_served(served_model)
     if chat is None or model is None or model.pins_slots:
         return False
-    room = local_catalog.checkpoint_tokens(local_catalog.served_cache_ram_gb(model))
+    gb = local_catalog.served_cache_ram_gb(model)
+    if not gb:
+        return False
+    if chat == next(reversed(_replied)):
+        return True
+    room = local_catalog.checkpoint_tokens(model, gb)
     for ref in reversed(_replied):
         size = _replied[ref]
         if ref == chat:
@@ -82,7 +88,8 @@ def keeps_checkpoint(served_model: str) -> bool:
 
 
 def note_size(input_tokens: int) -> None:
-    """Remember how long the running turn's chat has become, from a finished call's prompt."""
+    """Remember how long the running turn's chat is: the router's estimate as a call starts,
+    then the prompt size the finished call reported."""
     chat = _own_chat(model_calls.current())
     if chat is not None and input_tokens:
         _replied[chat] = input_tokens

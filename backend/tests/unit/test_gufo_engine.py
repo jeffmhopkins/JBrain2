@@ -420,14 +420,18 @@ def test_the_ram_cache_is_sized_by_the_chat_it_holds() -> None:
     gufo = _gufo()
     assert gufo.cache_ram_choices == (0, 5, 10, 16)
     assert local_catalog.served_cache_ram_gb(gufo) == 10
-    assert local_catalog.checkpoint_tokens(0) == 0
-    assert local_catalog.checkpoint_tokens(5) >= 350_000
-    assert local_catalog.checkpoint_tokens(10) >= 700_000
-    assert local_catalog.checkpoint_tokens(16) >= 1_000_000
+    assert local_catalog.checkpoint_tokens(gufo, 0) == 0
+    assert local_catalog.checkpoint_tokens(gufo, 5) >= 350_000
+    assert local_catalog.checkpoint_tokens(gufo, 10) >= 700_000
+    assert local_catalog.checkpoint_tokens(gufo, 16) >= 1_000_000
+    # f16 rows are nearly twice q8_0's, so the same memory holds a chat about half as long.
+    assert 400_000 <= local_catalog.checkpoint_tokens(gufo, 10, "f16") < 450_000
+    local_catalog.set_kv_type_selection({gufo.id: "f16"})
+    assert local_catalog.checkpoint_tokens(gufo, 10) < 450_000
     # A size the entry does not offer reads as the default; a fixed entry takes no selection.
     assert local_catalog.served_cache_ram_gb(gufo, {gufo.id: 7}) == 10
     flash = local_catalog.get(local_catalog.GUFO_FLASH_NEXT_ID)
-    assert flash is not None
+    assert flash is not None and flash.cache_ram_choices == ()
     assert local_catalog.served_cache_ram_gb(flash, {flash.id: 0}) == flash.cache_ram_gb
 
 

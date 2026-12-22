@@ -43,13 +43,18 @@ set up the way the owner asked on 2026-12-21 (`llm/gufo_cache.py`):
   so the next message restores it and reads only what follows. The owner picks the size in Gufo's
   settings on the engine Sheet (`PUT /settings/llm/local-models/{id}/cache-ram`, and the debug
   twin): off, 5, 10 (the default) or 16 GiB, which hold a chat of about 350k, 700k or 1.15M tokens
-  (~12.8 kB a token plus ~60 MB, with Gufo giving checkpoints ~89% of the budget:
-  `local_catalog.checkpoint_tokens`). It is booked on top of the load, and a change reloads the
+  at the q8 K/V types and little over half that at f16 (a token's K/V row plus ~60 MB, with Gufo
+  giving checkpoints ~89% of the budget: `local_catalog.checkpoint_tokens`). It is booked on top of the load, and a change reloads the
   model. A larger chat gets no checkpoint.
   **Who gets one:** the chat the owner replied in last, always; other chats they replied in while
-  they fit beside it, latest reply first; nothing else (`gufo_cache.keeps_checkpoint`). Every other
-  call (helpers, scheduled tasks, one-offs, primes, relays) says `cache_ram: false`, our patch
-  0011, which keeps its checkpoints out of the RAM cache but leaves its live session warm. A plan
+  they fit beside it, latest reply first; nothing else (`gufo_cache.keeps_checkpoint`, sized by the
+  router's estimate as a call starts, since a stopped call never reports its prompt). A chat that
+  no longer fits stops adding checkpoints, but Gufo drops the ones already held by its own order,
+  least recently used first, so among the others the reply order is best effort. Every other
+  call (helpers, scheduled tasks, one-offs, primes, load warms, relays) says `cache_ram: false`, our patch
+  0011, which keeps its checkpoints out of the RAM cache but leaves its live session warm. (A prime still
+  stages its ~60 MB on the way to disk there; with the cache full it takes only a checkpoint that a
+  newer one of the same chat covers, and otherwise skips its own.) A plan
   step or a reminder inside a chat the owner replied in counts as that chat. The replies are
   remembered in the api process, so after a restart a chat is back in at its next reply. A chat's
   own checkpoints share their rows, and its superseded ones leave before another chat's newest.

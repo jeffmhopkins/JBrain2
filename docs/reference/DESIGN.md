@@ -873,7 +873,7 @@ the engine-switch mock's.
   (*Loads N GB of T GB GTT · L GB left*) and what the other type would cost. Between them a
   **Chat checkpoints** dropdown (owner, 2026-12-22: "drop down menu style") sizes the memory that
   lets a chat stopped mid-answer resume: *Off* | *5 GB · chats to 350K* | *10 GB · chats to 700K*
-  | *16 GB · chats to 1.15M*, in the server's figures, shown only for a model that offers a
+  | *16 GB · chats to 1.15M*, in the server's figures for the picked K/V type, shown only for a model that offers a
   choice, with a line saying it comes on top of the load. With more than one
   Gufo model (`GUFO_ENGINE_PLAN.md` G7, 2026-12-18) Gufo shows the Pooled engine's model list
   instead of its own Pool buttons, each model with its own pool, and the K/V buttons and memory

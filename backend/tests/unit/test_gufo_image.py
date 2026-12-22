@@ -128,6 +128,8 @@ def test_a_request_can_leave_the_ram_cache_alone_and_the_image_tests_it() -> Non
     text = (_PATCHES / "0011-ram-cache-opt-out.patch").read_text()
     assert '"invalid_cache_ram"' in text
     assert "DeclinedRequestsLeaveRamCheckpointsAlone" in text
+    # A prime staged on its way to disk takes no chat's last checkpoint.
+    assert "+    if (r.covered_only && Priority(i, nullptr) > 2)" in text
     tests = (_DEPLOY / "gufo" / "tests.nix").read_text()
     assert '"component_text_cache_test"' in tests and '"chat_request_test"' in tests
 

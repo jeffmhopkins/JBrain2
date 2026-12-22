@@ -283,10 +283,10 @@ describe("the three-engine Sheet", () => {
 
   it("sizes the memory for chat checkpoints from a dropdown, through the confirm", async () => {
     const choices = [
-      { gb: 0, tokens: 0 },
-      { gb: 5, tokens: 350_000 },
-      { gb: 10, tokens: 700_000 },
-      { gb: 16, tokens: 1_150_000 },
+      { gb: 0, tokens: { q8_0: 0, f16: 0 } },
+      { gb: 5, tokens: { q8_0: 350_000, f16: 200000 } },
+      { gb: 10, tokens: { q8_0: 700_000, f16: 400000 } },
+      { gb: 16, tokens: { q8_0: 1_150_000, f16: 650000 } },
     ];
     const model: FlashModel = { ...GUFO, cache_ram_gb: 10, cache_ram_choices: choices };
     const calls = stub(gufoServing({ gufo_models: [model] }));
@@ -299,6 +299,10 @@ describe("the three-engine Sheet", () => {
         .getAllByRole("option")
         .map((o) => o.textContent),
     ).toEqual(["Off", "5 GB · chats to 350K", "10 GB · chats to 700K", "16 GB · chats to 1.15M"]);
+    // The lengths follow the picked K/V type, whose rows are what a checkpoint holds.
+    fireEvent.click(within(sheet).getByRole("button", { name: "f16" }));
+    expect(within(pick).getByText("10 GB · chats to 400K")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: /^q8_0/ }));
     fireEvent.change(pick, { target: { value: "5" } });
     fireEvent.click(within(sheet).getByRole("button", { name: "Continue" }));
     const confirm = await screen.findByRole("region", { name: "Confirm engine change" });

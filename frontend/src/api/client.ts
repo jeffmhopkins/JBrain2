@@ -2156,10 +2156,10 @@ export interface FlashModel {
   /** `load_gb` at every pool size and K/V type it may be set to, priced by the server. */
   load_choices?: { pool_cells: number; kv_type: string | null; load_gb: number }[] | undefined;
   /** Memory kept for chat checkpoints (on top of `load_gb`), and the sizes it may be set to with
-   * the longest chat each fits, 0 GB for off. Null and empty where the size is fixed; absent from
+   * the longest chat each fits per K/V type, 0 GB for off. Null and empty where the size is fixed; absent from
    * an older server. */
   cache_ram_gb?: number | null | undefined;
-  cache_ram_choices?: { gb: number; tokens: number }[] | undefined;
+  cache_ram_choices?: { gb: number; tokens: Record<string, number> }[] | undefined;
 }
 
 export interface EngineState {

@@ -467,12 +467,13 @@ def test_the_engine_read_prices_every_gufo_pool_and_kv_type(owner_box: tuple[Any
     assert gufo["pool_choices"] == [1048576, 1572864, 2097152, 2621440, 3145728]
     assert gufo["kv_type"] == gufo["default_kv_type"] == "q8_0"
     assert gufo["cache_ram_gb"] == 10
-    assert gufo["cache_ram_choices"] == [
-        {"gb": 0, "tokens": 0},
-        {"gb": 5, "tokens": 350_000},
-        {"gb": 10, "tokens": 700_000},
-        {"gb": 16, "tokens": 1_150_000},
+    assert [(c["gb"], c["tokens"]["q8_mix_fit"]) for c in gufo["cache_ram_choices"]] == [
+        (0, 0),
+        (5, 350_000),
+        (10, 700_000),
+        (16, 1_150_000),
     ]
+    assert gufo["cache_ram_choices"][2]["tokens"]["f16"] == 400_000
     assert sorted(gufo["kv_types"]) == ["f16", "q8_0", "q8_fit", "q8_mix", "q8_mix_fit"]
     choices = {(c["pool_cells"], c["kv_type"]): c["load_gb"] for c in gufo["load_choices"]}
     assert len(choices) == 25  # five pools by five K/V types

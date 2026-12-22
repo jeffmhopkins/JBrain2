@@ -61,10 +61,11 @@ class LoadChoiceOut(BaseModel):
 
 
 class CacheRamChoiceOut(BaseModel):
-    """One size the owner may give a model's chat checkpoints, and the longest chat it fits."""
+    """One size the owner may give a model's chat checkpoints, and the longest chat it fits at
+    each K/V type (rounded down, so the page never promises a chat that would not fit)."""
 
     gb: int
-    tokens: int
+    tokens: dict[str, int]
 
 
 class FlashModelOut(BaseModel):
@@ -535,9 +536,12 @@ async def _engine_models(
                     int(local_catalog.served_cache_ram_gb(m)) if m.cache_ram_choices else None
                 ),
                 cache_ram_choices=[
-                    # Rounded down, so the page never promises a chat that would not fit.
                     CacheRamChoiceOut(
-                        gb=gb, tokens=local_catalog.checkpoint_tokens(gb) // 50_000 * 50_000
+                        gb=gb,
+                        tokens={
+                            kv: local_catalog.checkpoint_tokens(m, gb, kv) // 50_000 * 50_000
+                            for kv in m.kv_types
+                        },
                     )
                     for gb in m.cache_ram_choices
                 ],

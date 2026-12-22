@@ -1226,6 +1226,7 @@ _GUFO_FLASH_NEXT = dataclasses.replace(
     default_kv_type="",
     runtime_overhead_gb=_GUFO_FLASH_NEXT_RUNTIME_OVERHEAD_GB,
     cache_ram_gb=_GUFO_FLASH_NEXT_CACHE_RAM_GB,
+    cache_ram_choices=(),
     file_backed_gb=_GUFO_FLASH_NEXT_FILE_BACKED_GB,
     gguf_context_length=slot_roles.FLASH_NEXT_CTX_TRAIN,
 )
@@ -1742,17 +1743,19 @@ def served_cache_ram_gb(model: LocalModel, saved: Mapping[str, int] | None = Non
     return model.cache_ram_gb
 
 
-# What a checkpoint costs at Qwen4's q8 K/V types: 873 MB measured at 63,572 tokens, ~60 MB of it
-# the recurrent state each one copies whole. Gufo keeps ~11% of the budget for its records.
-_CHECKPOINT_ROW_BYTES = 12_800
+# Beside its rows, a checkpoint copies ~60 MB of recurrent state whole (873 MB measured at 63,572
+# tokens of q8 K/V). Gufo keeps ~11% of the budget for its records.
 _CHECKPOINT_FIXED_BYTES = 60_000_000
 _CHECKPOINT_BUDGET_SHARE = 0.89
 
 
-def checkpoint_tokens(gb: float) -> int:
-    """About how long a chat `gb` GiB of RAM cache holds the checkpoint of, in tokens."""
+def checkpoint_tokens(model: LocalModel, gb: float, kv: str | None = None) -> int:
+    """About how long a chat `gb` GiB of RAM cache holds the checkpoint of, in tokens, at the
+    K/V type `model` is served with (or `kv`): a checkpoint holds the session's own rows."""
+    saved = None if kv is None else {model.id: kv}
+    row_bytes = kv_gb_per_128k(model, saved) * 1024**3 / _KV_REFERENCE_TOKENS
     room = gb * 1024**3 * _CHECKPOINT_BUDGET_SHARE - _CHECKPOINT_FIXED_BYTES
-    return max(0, int(room / _CHECKPOINT_ROW_BYTES))
+    return max(0, int(room / row_bytes))
 
 
 def kv_gb_per_128k(model: LocalModel, saved: Mapping[str, str] | None = None) -> float:

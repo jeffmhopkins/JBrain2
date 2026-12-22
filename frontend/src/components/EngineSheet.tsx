@@ -43,13 +43,16 @@ function defaultKv(m: FlashModel): string | null {
   return m.kv_type ?? m.default_kv_type ?? null;
 }
 
-/** "10 GB · chats to 700K", or "Off": one size of the memory kept for chat checkpoints. */
-export function ramLabel(c: { gb: number; tokens: number }): string {
+/** "10 GB · chats to 700K", or "Off": one size of the memory kept for chat checkpoints, at the
+ * picked K/V type. */
+function ramLabel(c: { gb: number; tokens: Record<string, number> }, kv: string | null): string {
   if (c.gb === 0) return "Off";
+  const tokens = c.tokens[kv ?? ""];
+  if (tokens === undefined) return `${c.gb} GB`;
   const size =
-    c.tokens >= 1_000_000
-      ? `${(c.tokens / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M`
-      : `${Math.round(c.tokens / 1000)}K`;
+    tokens >= 1_000_000
+      ? `${(tokens / 1_000_000).toFixed(2).replace(/\.?0+$/, "")}M`
+      : `${Math.round(tokens / 1000)}K`;
   return `${c.gb} GB · chats to ${size}`;
 }
 
@@ -356,7 +359,7 @@ function GufoSettings({
           >
             {m.cache_ram_choices?.map((c) => (
               <option key={c.gb} value={c.gb}>
-                {ramLabel(c)}
+                {ramLabel(c, kv)}
               </option>
             ))}
           </select>
