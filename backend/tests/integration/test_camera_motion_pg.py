@@ -12,10 +12,12 @@ left behind, and a failed unlink retried on the next pass).
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+import sqlalchemy
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -38,7 +40,7 @@ from jbrain.models.images import GeneratedImageRepo
 from jbrain.storage import FsBlobStore
 from tests.conftest import docker_available
 from tests.integration.test_growbot_rls import NON_OWNERS
-from tests.integration.test_rls import database_url  # noqa: F401
+from tests.integration.test_rls import _admin_url, _Cluster, _pg_cluster, database_url  # noqa: F401
 from tests.integration.test_turn_attachments_rls import _owner_principal, maker  # noqa: F401
 
 pytestmark = [
@@ -68,16 +70,35 @@ def _event(cam: str, outcome: str = "dropped", **kw: object) -> NewEvent:
     return NewEvent(camera_id=cam, camera_name="Porch", source="webhook", outcome=outcome, **kw)  # type: ignore[arg-type]
 
 
-async def _age(maker: async_sessionmaker, owner: SessionContext, table: str, ids: list[str],  # noqa: F811
-               days: float) -> None:  # fmt: skip
-    async with scoped_session(maker, owner) as session:
-        await session.execute(
+def _age(admin: sqlalchemy.Engine, table: str, ids: list[str], days: float) -> None:
+    # As the superuser: jbrain_app has no UPDATE on every table (generated_images), and
+    # backdating is test setup, not a path the app takes.
+    with admin.begin() as conn:
+        conn.execute(
             text(
                 f"UPDATE app.{table} SET created_at = now() - make_interval(secs => :s)"
                 " WHERE id = ANY(CAST(:ids AS uuid[]))"
             ),
             {"s": days * 86400, "ids": ids},
         )
+
+
+async def _all_unlinked(
+    events: MotionEventRepo, owner: SessionContext, made: list[tuple[str, str]]
+) -> bool:
+    for event_id, _ in made:
+        row = await events.get(owner, event_id)
+        if row is None or row.image_id is not None:
+            return False
+    return True
+
+
+@pytest.fixture
+def admin(_pg_cluster: _Cluster, database_url: str) -> Iterator[sqlalchemy.Engine]:  # noqa: F811
+    dbname = database_url.rsplit("/", 1)[1]
+    engine = sqlalchemy.create_engine(_admin_url(_pg_cluster, dbname, driver="psycopg"))
+    yield engine
+    engine.dispose()
 
 
 async def _still(
@@ -185,7 +206,10 @@ async def test_zones_belong_to_their_cameras_view(maker: async_sessionmaker) -> 
     assert kept is not None and kept.zone_id is None and kept.zone_name == "Path"
 
 
-async def test_events_page_count_and_queue(maker: async_sessionmaker) -> None:  # noqa: F811
+async def test_events_page_count_and_queue(
+    maker: async_sessionmaker,  # noqa: F811
+    admin: sqlalchemy.Engine,
+) -> None:
     owner = await _owner(maker)
     repo = MotionEventRepo(maker)
     cam = _cam()
@@ -237,7 +261,7 @@ async def test_events_page_count_and_queue(maker: async_sessionmaker) -> None:  
         )
     stale = await repo.record(owner, _event(cam, "wake", alert_state="pending"))
     hushed = await repo.record(owner, _event(cam, "wake", alert_state="pending", quiet=True))
-    await _age(maker, owner, "camera_motion_events", [stale.id, hushed.id], days=1)
+    _age(admin, "camera_motion_events", [stale.id, hushed.id], days=1)
     now = datetime.now(UTC)
     claimed = await repo.claim_wake(owner, now=now)
     assert claimed is not None and claimed.id == b.id and claimed.alert_state == "running"
@@ -329,6 +353,7 @@ async def test_the_camera_log_pages_on_time_and_id_and_takes_the_motion_actor(
 
 
 async def test_retention_sweeps_by_each_cameras_settings(
+    admin: sqlalchemy.Engine,
     maker: async_sessionmaker,  # noqa: F811
     tmp_path: Path,
 ) -> None:
@@ -345,17 +370,17 @@ async def test_retention_sweeps_by_each_cameras_settings(
     old_event = await events.record(owner, _event(short, "logged"))
     fresh_event = await events.record(owner, _event(short, "logged"))
     unknown_event = await events.record(owner, _event(unknown, "logged"))
-    await _age(maker, owner, "camera_motion_events", [old_event.id, unknown_event.id], days=3)
+    _age(admin, "camera_motion_events", [old_event.id, unknown_event.id], days=3)
 
     dropped_still, dropped_sha = await _still(maker, owner, blobs, short, b"dropped-still")
     dropped = await events.record(owner, _event(short, image_id=dropped_still))
-    await _age(maker, owner, "camera_motion_events", [dropped.id], days=0.5)
+    _age(admin, "camera_motion_events", [dropped.id], days=0.5)
     logged_still, _ = await _still(maker, owner, blobs, short, b"logged-still")
     held = await events.record(owner, _event(short, "logged", image_id=logged_still))
-    await _age(maker, owner, "camera_motion_events", [held.id], days=0.5)
+    _age(admin, "camera_motion_events", [held.id], days=0.5)
     old_dropped_still, old_dropped_sha = await _still(maker, owner, blobs, short, b"old-drop")
     old_dropped = await events.record(owner, _event(short, image_id=old_dropped_still))
-    await _age(maker, owner, "camera_motion_events", [old_dropped.id], days=0.5)
+    _age(admin, "camera_motion_events", [old_dropped.id], days=0.5)
     async with scoped_session(maker, owner) as session:
         await session.execute(
             text(
@@ -369,7 +394,7 @@ async def test_retention_sweeps_by_each_cameras_settings(
     kept_look, _ = await _still(maker, owner, blobs, short, b"kept-look")
     new_look, _ = await _still(maker, owner, blobs, short, b"new-look")
     other_look, _ = await _still(maker, owner, blobs, unknown, b"unknown-look")
-    await _age(maker, owner, "generated_images", [old_look, kept_look, other_look], days=5)
+    _age(admin, "generated_images", [old_look, kept_look, other_look], days=5)
     chat = (await AgentSessionRepo(maker).create(owner, domain_scopes=[], title="x")).id
     async with scoped_session(maker, owner) as session:
         await session.execute(
@@ -386,7 +411,7 @@ async def test_retention_sweeps_by_each_cameras_settings(
     new_move = await log.record(
         owner, ActivityEntry(camera_id=short, camera_name="Porch", kind="move", actor="jerv")
     )
-    await _age(maker, owner, "camera_activity", [old_move], days=3)
+    _age(admin, "camera_activity", [old_move], days=3)
 
     counts = await sweep_cameras(maker, blobs, owner, settings)
     assert counts["events"] >= 2 and counts["activity"] >= 1 and counts["stills"] >= 2
@@ -483,6 +508,7 @@ async def test_the_camera_alerts_chat_has_its_own_origin(maker: async_sessionmak
 
 
 async def test_retention_leaves_no_unlinked_still_behind(
+    admin: sqlalchemy.Engine,
     maker: async_sessionmaker,  # noqa: F811
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -498,7 +524,7 @@ async def test_retention_leaves_no_unlinked_still_behind(
     for i in range(2):
         image, _ = await _still(maker, owner, blobs, cam, f"drop-{cam}-{i}".encode())
         event = await events.record(owner, _event(cam, image_id=image))
-        await _age(maker, owner, "camera_motion_events", [event.id], days=2 + i)
+        _age(admin, "camera_motion_events", [event.id], days=2 + i)
         made.append((event.id, image))
     monkeypatch.setattr(retention, "STILLS_PER_PASS", 1)
     for _ in range(10):
@@ -510,12 +536,13 @@ async def test_retention_leaves_no_unlinked_still_behind(
                 # Unlinked means gone in the same pass, never left for its history time.
                 if row.image_id is None:
                     assert await GeneratedImageRepo().get(session, image) is None
-        if all((await events.get(owner, e)).image_id is None for e, _ in made):  # type: ignore[union-attr]
+        if await _all_unlinked(events, owner, made):
             break
-    assert all((await events.get(owner, e)).image_id is None for e, _ in made)  # type: ignore[union-attr]
+    assert await _all_unlinked(events, owner, made)
 
 
 async def test_a_failed_unlink_is_retried_on_the_next_pass(
+    admin: sqlalchemy.Engine,
     maker: async_sessionmaker,  # noqa: F811
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -528,7 +555,7 @@ async def test_a_failed_unlink_is_retried_on_the_next_pass(
     cam = _cam()
     await settings.put(owner, cam, DetectionSettings(history_days=1))
     old, sha = await _still(maker, owner, blobs, cam, f"old-{cam}".encode())
-    await _age(maker, owner, "generated_images", [old], days=3)
+    _age(admin, "generated_images", [old], days=3)
 
     async def broken(*_a: object, **_kw: object) -> list[str]:
         raise OSError("disk went away")
