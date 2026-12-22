@@ -69,11 +69,21 @@ class PadOut(BaseModel):
         )
 
 
+class MarkOut(BaseModel):
+    """A source block: lines `from` to `to` came from a chat that had read outside text."""
+
+    from_line: int = Field(serialization_alias="from")
+    to: int
+    at: str
+
+
 class PadTextOut(BaseModel):
     id: str
     version: int
     content: str
     diff_from: int | None = None
+    # The version's source blocks; none on a diff.
+    marks: list[MarkOut] = Field(default_factory=list)
 
 
 class VersionOut(BaseModel):
@@ -83,6 +93,7 @@ class VersionOut(BaseModel):
     note: str
     size: int
     created_at: datetime
+    marked: bool = False
 
     @classmethod
     def of(cls, v: PadVersion) -> VersionOut:
@@ -114,6 +125,12 @@ class PadChange(BaseModel):
 
 class PadRestore(BaseModel):
     version: int
+
+
+class PadClearMark(BaseModel):
+    # Any line of the marked block to clear.
+    line: int = Field(ge=1)
+    base_version: int
 
 
 class ChatPadOut(BaseModel):
@@ -214,12 +231,16 @@ async def read_pad(
         if pad is None:
             raise HTTPException(status_code=404, detail="no such pad")
         at = pad.version if version is None else version
-        body = await repo.body(db, key, version)
+        found = await repo.text(db, key, at)
         old = await repo.body(db, key, diff) if diff is not None else None
-    if body is None or (diff is not None and old is None):
+    if found is None or (diff is not None and old is None):
         raise HTTPException(status_code=404, detail="no such version")
+    body = found.body
     if old is None or diff is None:
-        return PadTextOut(id=pad_id, version=at, content=body)
+        marks = [
+            MarkOut(from_line=int(m["from"]), to=int(m["to"]), at=str(m["at"])) for m in found.marks
+        ]
+        return PadTextOut(id=pad_id, version=at, content=body, marks=marks)
     changes = await asyncio.to_thread(_diff, old, body, diff, at)
     return PadTextOut(id=pad_id, version=at, content=changes, diff_from=diff)
 
@@ -307,6 +328,23 @@ async def restore_pad(
     async with _db(request, principal) as db:
         try:
             await repo.restore(db, key, body.version, writer=OWNER)
+        except SharedPadError as exc:
+            raise _refused(exc) from exc
+        pad = await repo.get(db, key)
+    assert pad is not None
+    return PadOut.of(pad)
+
+
+@router.post("/shared-pads/{pad_id}/clear-mark")
+async def clear_mark(
+    request: Request, principal: PrincipalDep, pad_id: str, body: PadClearMark
+) -> PadOut:
+    """The owner's Clear mark on one source block, as a new version; Restore brings it back."""
+    key = _key(pad_id, "pad")
+    repo = SharedPadRepo()
+    async with _db(request, principal) as db:
+        try:
+            await repo.clear_mark(db, key, body.line, expect=body.base_version)
         except SharedPadError as exc:
             raise _refused(exc) from exc
         pad = await repo.get(db, key)

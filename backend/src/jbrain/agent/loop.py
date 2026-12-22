@@ -48,6 +48,7 @@ from jbrain.agent.contracts import (
     WebSource,
 )
 from jbrain.agent.crew import WAIT_TOOL, HelperCrew, HelperLink
+from jbrain.agent.outside_text import reads_outside
 from jbrain.agent.owner_notes import OwnerInbox, OwnerNote, defang_owner_marker, note_block
 from jbrain.agent.prompt_capture import record_prompt
 from jbrain.agent.reflexion import (
@@ -69,6 +70,7 @@ from jbrain.agent.relay_notes import RelayTake, defang_relay_header
 from jbrain.agent.retired_tools import refusal as retired_refusal
 from jbrain.agent.runaway_args import TaskListWatch
 from jbrain.agent.script_guard import ScriptGuard, make_repairer
+from jbrain.agent.shared_pad_pass import SharedPadPass
 from jbrain.agent.toolregistry import ON_REQUEST, ToolRegistry, video_hidden, vision_hidden
 from jbrain.agent.transcript_accumulator import RoundRecord
 from jbrain.agent.tree import TreeState
@@ -551,6 +553,9 @@ class ToolContext:
     chat_message: ChatMessagePass | None = None
     # A runner's turn reading a message from another chat may ask the owner about it (X4).
     ask_back: AskBackPass | None = None
+    # What this turn may do with shared pads, and whether its chat has read outside text
+    # (agent/shared_pad_pass.py). None, as every loop but /chat leaves it, is nothing.
+    shared_pads: SharedPadPass | None = None
     depth: int = 0
     agent_tools: frozenset[str] = frozenset()
     tree: TreeState | None = None
@@ -1249,6 +1254,7 @@ class AgentLoop:
         self._chat_search: ChatSearchPass | None = None
         self._chat_message: ChatMessagePass | None = None
         self._ask_back: AskBackPass | None = None
+        self._shared_pads: SharedPadPass | None = None
         self._notes_may_ask = False
 
     def hear_owner(self, texts: Sequence[str]) -> None:
@@ -1264,6 +1270,10 @@ class AgentLoop:
     def allow_chat_message(self, granted: ChatMessagePass | None) -> None:
         """This turn's pass for `message_chat`."""
         self._chat_message = granted
+
+    def allow_shared_pads(self, granted: SharedPadPass | None) -> None:
+        """This turn's pass for shared pads: `shared:` names and `shared_pads`."""
+        self._shared_pads = granted
 
     def allow_ask_back(self, granted: AskBackPass | None) -> None:
         """This turn's pass for `ask_back` and `link_back`, which a pass also offers."""
@@ -1988,6 +1998,7 @@ class AgentLoop:
             chat_search=self._chat_search,
             chat_message=self._chat_message,
             ask_back=self._ask_back,
+            shared_pads=self._shared_pads,
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
             riding_video_tokens=_attached_video_tokens(messages),
             outside_reads=list(outside_seed),
@@ -3126,6 +3137,10 @@ class AgentLoop:
         held: bool = False,
     ) -> _Dispatched:
         d = await self._dispatch_call(call, tool_ctx, allowed, held=held)
+        if tool_ctx.shared_pads is not None and reads_outside(call.name):
+            # Whatever the call brought in is in the chat now, so a shared pad it writes
+            # later, this turn or after, is marked (agent/outside_text.py).
+            await tool_ctx.shared_pads.mark()
         # A page or file can carry the owner-note header word for word. Defanged here, so the
         # model, the step's summary and every replay read the same inert text, and only the
         # loop's own fold (`note_block`) speaks for the owner.

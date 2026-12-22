@@ -859,6 +859,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "pad_write",
         "pad_edit",
         "pad_delete",
+        # Shared pads (agent/sharedpadtools.py): reached only through the turn's pass.
+        "shared_pads",
         "web_search",
         "news",
         "science_search",
@@ -1394,24 +1396,31 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v2: a version reference goes to a tool that builds from your work, not any tool.
         "pad_read.tool": (
             "pad_read",
-            2,
-            "bed6b8f27b80ee17c3d00a8345caaa9e9f7186bca314de69b7471032c7fe26cd",
+            3,
+            "e981a0f8dfba82921a821139dfead85c1b9065c04ef5be50034ba52b7d6f0dc2",
         ),
         # v2: only a tool that builds on the box takes a pad: reference.
         "pad_write.tool": (
             "pad_write",
-            2,
-            "d826a67e0275c322f5736d81610fd1e48df495e092be116348a1af2bba96d108",
+            3,
+            "1b58cfa762e0591eee358af0b0048932dc599e159178d405bbc02ec44875e8c0",
         ),
         "pad_edit.tool": (
             "pad_edit",
+            2,
+            "6aa7a489c0c9fe2219783413cb6d35ec9d5bd5011bc3d2b8999d85ba018992af",
+        ),
+        # pad_read/write/edit/delete v+1: a `shared:<pad>` name works on a shared pad
+        # (docs/plans/SHARED_PADS_PLAN.md S2).
+        "shared_pads.tool": (
+            "shared_pads",
             1,
-            "c5fbec2cbb9a360bb4addc9a31b0a920ccad423ad46677a30f32d7685a5ed007",
+            "40a3199c4480d85cd0e37c5362501e4ac2ae62650a6b0c4a84d82084390e6d6a",
         ),
         "pad_delete.tool": (
             "pad_delete",
-            1,
-            "e691bf4acddf00b74a4eaa1535b4ae53d36dc2a61049cb3cc42b46c2e4017b7b",
+            2,
+            "b133f754db63b4a89670a12716859d4adc788e05e737c11352c250fc10bb3cef",
         ),
         "current_location.tool": (
             "current_location",
@@ -2364,11 +2373,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # and `show` (the frame stays out of the chat unless asked). v5: `youtube`, a video
         # played in the TV's own YouTube app. v6: a picture under `say` stays up for
         # `seconds`, and a picture with its own words in it goes alone. v7: the picture is up
-        # 5 s before `say` starts.
+        # 5 s before `say` starts. v8: `camera`, a house camera live on the TV.
         "cast_to_tv.tool": (
             "cast_to_tv",
-            7,
-            "edb9da3de468daa4a75239ca8350f0a2ef1b8257f12a8a4fe60d9956d36ced77",
+            8,
+            "2cac36ae44fd0bc8c9fe2965e930a2c547a139dcd240a0c7141c0219b4ad0234",
         ),
         "mc_server_status.tool": (
             "mc_server_status",

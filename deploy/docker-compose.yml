@@ -1558,6 +1558,8 @@ services:
     network_mode: host
     environment:
       CAST_PORT: ${CAST_PORT:-19190}
+      # The camera restream (go2rtc) a live cast relays to the TV (deploy/cast/live.py).
+      CAST_LIVE_UPSTREAM: ${CAST_LIVE_UPSTREAM:-http://127.0.0.1:1984}
     volumes:
       - internal_secrets:/run/jbrain-internal:ro
       # go2rtc's API password, for a camera's live view (camaudio's loopback publish).

@@ -116,6 +116,7 @@ STEP_LABELS: dict[str, str] = {
     "pad_write": "Wrote a pad file",
     "pad_edit": "Edited a pad file",
     "pad_delete": "Deleted a pad file",
+    "shared_pads": "Worked on the shared pads",
     "news_briefing": "Wrote the news briefing",
     "read_artifact": "Read an artifact",
     "name_artifact": "Labeled an artifact",

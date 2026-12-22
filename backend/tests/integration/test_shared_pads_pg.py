@@ -342,14 +342,11 @@ async def test_no_chat_deletes_a_row_forges_a_writer_or_mark_or_rewinds_a_pad(
             await s.execute(
                 text("UPDATE app.shared_pads SET version = 1 WHERE id = :p"), {"p": house}
             )
+    # A change that leaves the text alone keeps its marks (migration 0360).
     with pytest.raises(DBAPIError, match="set by the box"):
         async with scoped_session(maker, jerv) as s:
-            await s.execute(
-                text(
-                    "INSERT INTO app.shared_pad_versions (pad_id, version, body, writer, kind,"
-                    " marks) VALUES (:p, 1, 'roof' || chr(10), :w, 'edit', '[{}]')"
-                ),
-                {"p": house, "w": str(chat)},
+            await repo.write(
+                s, house, None, writer=str(chat), kind="rename", name="Roof", marks=[{"x": 1}]
             )
     async with scoped_session(maker, jerv) as s:
         await repo.write(s, house, "roof\ngutters\n", writer=str(chat))

@@ -230,6 +230,11 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "pad_write",
         "pad_edit",
         "pad_delete",
+        # Shared pads (docs/plans/SHARED_PADS_PLAN.md): notes that outlast the chat, reached
+        # through the pad tools as `shared:<pad>`; offered always, and the turn's pass decides
+        # what they may do, since a tool offered only once the owner switches pads on was
+        # denied by the chats that began without it (the lesson of search_chats).
+        "shared_pads",
         # Name, note or mark (final / source) a chat's artifact, and search them by name
         # (migration 0316): a long chat's renders stay findable without hunting for ids.
         "name_artifact",
