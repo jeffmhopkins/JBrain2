@@ -1,6 +1,6 @@
 ---
 name: analyze_stream
-version: 10
+version: 11
 permission: web
 cost_class: expensive
 # NOTE: `mode` and `captions` intentionally carry NO JSON-Schema `enum`. gpt-oss's

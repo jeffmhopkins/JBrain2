@@ -292,6 +292,43 @@ def test_a_long_recording_is_heard_chunk_by_chunk(
     assert len(chunks) > 1 and sum(n for n, _ in chunks) == 7 * rate
 
 
+def test_a_small_clip_is_not_held_behind_two_large_uploads(
+    baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The memory cap covers large uploads only: a spoken turn must not wait for a whole
+    recording to finish, which is what the fair model lock exists to prevent."""
+    monkeypatch.setattr(baked, "decode_audio", lambda raw: np.zeros(160, np.int16))
+    monkeypatch.setattr(baked, "WAIT_S", 0.01)
+    held = [baked._decodes.acquire(timeout=0) for _ in range(baked.MAX_DECODES)]
+    try:
+        assert all(held)
+        assert baked.transcribe(b"clip") is not None
+        assert baked.transcribe(b"x" * (baked.SMALL_UPLOAD_BYTES + 1)) is None
+    finally:
+        for _ in held:
+            baked._decodes.release()
+
+
+def test_int16_audio_reaches_the_preprocessor_as_unit_floats(stt: types.ModuleType) -> None:
+    seen: list[np.ndarray] = []
+
+    class _Stop(Exception):
+        pass
+
+    class _Pre:
+        def run(self, _names: list[str], feeds: dict[str, np.ndarray]) -> None:
+            seen.append(feeds["waveforms"])
+            raise _Stop
+
+    model = object.__new__(stt.Parakeet)
+    model.preprocessor = _Pre()
+    with pytest.raises(_Stop):
+        model.chunk(np.array([-32768, 0, 16384, 32767], np.int16), 0.0)
+    wave = seen[0]
+    assert wave.dtype == np.float32 and wave.shape == (1, 4)
+    assert wave.min() == -1.0 and wave.max() < 1.0 and wave[0, 2] == 0.5
+
+
 def test_audio_over_the_cap_is_refused(
     baked: types.ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:

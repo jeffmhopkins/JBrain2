@@ -725,3 +725,12 @@ def test_the_step_row_brief() -> None:
     done = {"state": "done", "coverage": 0.5, "lines": [{"status": "sung"}, {"status": "skipped"}]}
     assert musicmaketools.lyrics_brief(done) == "50% sung · 1 skipped"
     assert musicmaketools.lyrics_brief({**done, "coverage": 1, "lines": []}) == "100% sung"
+
+
+@pytest.mark.parametrize("language", ["EN", "en-US", " english "])
+async def test_an_english_song_spelled_another_way_is_still_checked(language: str) -> None:
+    row = _row(lyrics=SONG, language=language)
+    whisper = _Whisper(_heard("the kettle sings the morning slow"))
+    checker, _repo = _checker({str(SOURCE): row}, whisper, _Router())
+    await checker.start(CTX, str(SOURCE))
+    assert whisper.calls

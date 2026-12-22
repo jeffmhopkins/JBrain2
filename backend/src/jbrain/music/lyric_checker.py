@@ -129,7 +129,7 @@ class LyricChecker:
         return result
 
     async def _check(self, row: GeneratedMusic, music_id: str) -> dict[str, Any]:
-        if (row.language or "en") != "en":
+        if (row.language or "en").strip().lower().split("-")[0] not in ("en", "english"):
             return lyric_check.failed("The lyric check only hears English lyrics.")
         audio = await self._blobs.get(row.blob_sha256)
         suffix = _SUFFIX.get(row.media_type, "mp3")

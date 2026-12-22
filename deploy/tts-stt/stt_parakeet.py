@@ -62,8 +62,13 @@ MAX_AUDIO_S = int(os.environ.get("BRAIN_STT_MAX_AUDIO_S", str(3 * 60 * 60)))
 # does not wait for the whole recording: `_lock` is fair and released between chunks, so it
 # runs at the next chunk boundary (one chunk is ~10 s of CPU).
 WAIT_S = float(os.environ.get("BRAIN_STT_WAIT_S", "900"))
-# Decodes that may run at once. Each holds its decoded audio in RAM until the clip is done.
+# Large uploads that may be in flight at once. Each holds its decoded audio in RAM until the
+# clip is done, so this bounds memory, not the model (`_lock` does that).
 MAX_DECODES = 2
+# An upload this small (a few minutes of compressed speech, a minute of WAV) holds little RAM
+# and skips that cap: two long recordings in flight must not make a spoken turn wait for one
+# of them to finish, which is what the fair `_lock` exists to prevent.
+SMALL_UPLOAD_BYTES = 4 * 1024 * 1024
 # A remainder shorter than this joins the chunk before it: a sliver of trailing noise decoded
 # on its own comes back as an invented word ("Uh", "Yeah.").
 MIN_TAIL_S = 5
@@ -395,8 +400,9 @@ def transcribe(raw: bytes, debug: bool = False) -> dict | None:
     model stays busy past WAIT_S, the audio is longer than MAX_AUDIO_S, or it does not decode.
     Each None is a 503. The model runs one chunk at a time, taken in arrival order, so a short
     clip slips in between a long recording's chunks."""
-    if not _decodes.acquire(timeout=WAIT_S):
-        print("[stt] too many uploads decoding", file=sys.stderr)
+    gated = len(raw) > SMALL_UPLOAD_BYTES
+    if gated and not _decodes.acquire(timeout=WAIT_S):
+        print("[stt] too many large uploads in flight", file=sys.stderr)
         return None
     try:
         samples = decode_audio(raw)
@@ -422,7 +428,8 @@ def transcribe(raw: bytes, debug: bool = False) -> dict | None:
             finally:
                 _lock.release()
     finally:
-        _decodes.release()
+        if gated:
+            _decodes.release()
     body = verbose_json(segments, bounds)
     if debug:
         took = round((time.monotonic() - started) * 1000)

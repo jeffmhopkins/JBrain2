@@ -15,7 +15,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from jbrain.api import agent as agent_api
@@ -377,7 +377,12 @@ class TestAgentTurnOnTheRoute:
         key = _provision_panel(c)
         TestConverse()._wire(c, monkeypatch)
         self._open(monkeypatch)
-        cast(FastAPI, c.app).state.settings.brain_tts_url = ""
+
+        async def mute(*_: Any, **__: Any) -> bytes:
+            raise HTTPException(status_code=503, detail="speech synthesis not configured")
+
+        # Not by emptying brain_tts_url: the box hears on that same server.
+        monkeypatch.setattr(endpoint_api, "_panel_speech", mute)
         flags, _h, reply, pcm = _jerv_frame(self._post(c, key, self.URL).content)
         assert (flags, reply, pcm) == (0, "Two things.", b"")
 

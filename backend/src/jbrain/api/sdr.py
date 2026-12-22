@@ -1395,32 +1395,26 @@ async def audio(request: Request, settings: SettingsDep, _owner: OwnerDep) -> St
 async def captions(request: Request, settings: SettingsDep, _owner: OwnerDep) -> StreamingResponse:
     """Live captions for whatever the radio is playing, as server-sent events.
 
-    Whisper is not a streaming model — it transcribes a finished clip — so the sidecar
+    Parakeet is not a streaming model — it transcribes a finished clip — so the sidecar
     cuts the live audio into segments on the quiet gaps between transmissions, and each
     one is transcribed and emitted as it lands. Words carry the per-token confidence the
     client already asks for, so the caption tints on the same rose-amber-green scale as
     the transcript viewer.
 
     **Reading and transcribing run apart.** The reader drains the sidecar as fast as it
-    sends; whatever is waiting when whisper comes free is transcribed as ONE merged clip
-    (`Backlog`). Done in step instead, each whisper call stalls the reader, the
+    sends; whatever is waiting when the recognizer comes free is transcribed as ONE merged
+    clip (`Backlog`). Done in step instead, each call stalls the reader, the
     sidecar's queue fills behind it, and the captioner settles permanently a backlog
     behind the live edge — which the client cannot correct for, because a caption that
     arrives after its audio was heard can only be shown late.
 
-    **The model is deliberately NOT freed between segments.** Measured on this box
-    (26 consecutive calls, model resident throughout): a transcription costs ~9.8 s
-    whatever the clip holds. That is INFERENCE, not model loading — an earlier reading
-    of the same flat number blamed load/unload, and the residency rule was written on
-    that mistake. The rule survives being right for a different reason: unloading would
-    add the load back on top of the 9.8 s, and the capture route pays exactly that
-    because it unloads when it finishes. The cost is flat because whisper.cpp pads every
-    clip to a 30 s window, which is also what makes merging a backlog free (`Backlog`).
-    It is why captions are an explicit toggle rather than always-on, too, since a
-    resident whisper shares the GPU with the chat model.
+    The tts-stt server keeps Parakeet loaded while clips keep arriving and unloads it
+    itself once idle, so nothing here loads or frees it. Captions are still an explicit
+    toggle rather than always-on, because each segment is CPU the box shares with
+    read-aloud.
 
     Segments arrive already squelched: the sidecar drops any whose loudest moment never
-    crossed the floor, because whisper answers an empty band with fluent invented
+    crossed the floor, because speech-to-text answers an empty band with fluent invented
     sentences rather than silence."""
     base = _base(settings)
     if not settings.stt_url:
@@ -1428,7 +1422,8 @@ async def captions(request: Request, settings: SettingsDep, _owner: OwnerDep) ->
             status_code=503,
             detail="no speech-to-text on this box, so live captions cannot run",
         )
-    whisper = SttClient(settings.stt_url, timeout=settings.stt_timeout)
+    # Live captions: a stuck clip must not hold the stream for the half-hour batch timeout.
+    whisper = SttClient(settings.stt_url, timeout=min(settings.stt_timeout, 120.0))
 
     async def pump():
         client = httpx.AsyncClient(base_url=base, timeout=None)
@@ -1596,7 +1591,7 @@ def _captions_transcriber(settings: Any) -> SttClient:
             detail="There is no speech-to-text on this box, so captions cannot be "
             "recorded. Record audio instead.",
         )
-    return SttClient(settings.stt_url, timeout=settings.stt_timeout)
+    return SttClient(settings.stt_url, timeout=min(settings.stt_timeout, 120.0))
 
 
 def _refused_recording(refused: RecorderRefused) -> HTTPException:
@@ -1605,7 +1600,7 @@ def _refused_recording(refused: RecorderRefused) -> HTTPException:
     409 is the owner-fixable case and keeps the sidecar's own sentence ("nothing is
     listening"): telling them the box is broken when the fix is to press Listen is the
     failure this mapping exists to avoid. 503 is the recorder's own — a box with no
-    whisper gateway — and travels for the same reason: "captions cannot be recorded
+    speech-to-text — and travels for the same reason: "captions cannot be recorded
     here" is a fact about the box, not a fault in the radio.
     """
     if refused.status in (400, 409, 503):

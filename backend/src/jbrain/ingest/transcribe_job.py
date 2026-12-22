@@ -78,7 +78,7 @@ def transcript_confidence(words: list[dict[str, Any]]) -> float:
 
 KIND_TRANSCRIPT = "transcript"
 
-# The per-attachment size budget's default (config.whisper_max_bytes overrides it);
+# The per-attachment size budget's default (config.stt_max_bytes overrides it);
 # the MAX_OCR_BYTES sibling. Ingest skips enqueueing transcription for larger files
 # — no cache row, so a smaller re-upload transcribes normally.
 DEFAULT_TRANSCRIBE_MAX_BYTES = 100 * 1024 * 1024

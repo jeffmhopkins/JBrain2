@@ -2,7 +2,7 @@
  * microphone. `useDictation` feeds this the mic's samples and acts on what it reports.
  *
  * THE PHONE CUTS THE PHRASES, NOT THE BOX. Each pause ends a phrase, and each phrase goes to
- * the box's own speech-to-text (`POST /api/dictate`, Parakeet or whisper) as one short clip.
+ * the box's own speech-to-text (`POST /api/dictate`, Parakeet) as one short clip.
  * The words land a phrase at a time rather than word by word: the price of never sending the
  * owner's voice off the box, which a browser's built-in recognizer would (Chrome's goes to
  * Google). Cutting here also puts the silence that the spoken commands depend on in the one

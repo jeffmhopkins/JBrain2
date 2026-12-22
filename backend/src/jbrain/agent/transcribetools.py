@@ -1,14 +1,13 @@
 """The `transcribe` agent tool: jerv reads an attached audio OR video file with the
-local whisper model (docs/archive/WHISPER_TRANSCRIPTION_PLAN.md).
+on-box Parakeet model (docs/plans/PARAKEET_STT_PLAN.md), which hears English only.
 
 The audio sibling of `analyze_image`: resolves a chat attachment by id under the
 session's RLS scope (a foreign/out-of-scope id reads as a clean miss, never a
-leak), fetches its bytes, and delegates to the whisper gateway. A video file is
-sent the same way — the gateway's ffmpeg (whisper-server --convert) extracts its
-audio track before transcribing, so no decoding happens here. Wired only when the
-whisper backend is configured; the registry drops the sidecar otherwise (graceful
-degrade, like the image tools). The model is freed after each call
-(load-on-demand / unload-after), best-effort — VRAM hygiene, not correctness.
+leak), fetches its bytes, and posts them to the tts-stt server. A video file is
+sent the same way — that server's ffmpeg extracts its audio track before
+transcribing, so no decoding happens here. Wired only when speech-to-text is
+configured; the registry drops the sidecar otherwise (graceful degrade, like the
+image tools). The server unloads the model itself once it sits idle.
 """
 
 import uuid
@@ -30,7 +29,7 @@ from jbrain.transcribe import TranscribeClient, Transcript
 log = structlog.get_logger()
 
 _NO_AUDIO = "No attached audio or video with that id is in this chat."
-# The chat tool's size ceiling, the ingest budget's sibling (config.whisper_max_bytes,
+# The chat tool's size ceiling, the ingest budget's sibling (config.stt_max_bytes,
 # DEFAULT_TRANSCRIBE_MAX_BYTES): refuse an oversized clip up front rather than block on
 # a multi-minute call that the gateway timeout would kill anyway.
 DEFAULT_TOOL_MAX_BYTES = 100 * 1024 * 1024
