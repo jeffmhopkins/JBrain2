@@ -5288,6 +5288,60 @@ def test_a_follow_up_shows_the_pictures_a_tool_showed_the_last_turn_again(
     assert follow_up["messages"][:n] == last["messages"]
 
 
+def test_a_follow_up_shows_a_watched_clip_again(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+    chat_blobs: FakeChatBlobs,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The News chat (2026-12-21): watch_video's clip rode its own turn only, so the follow-up's
+    # prompt diverged at it and the engine re-read ~518k tokens.
+    import base64
+
+    from jbrain.llm import LlmVideo
+    from jbrain.llm.openai_compat import _openai_messages
+
+    login(client, repo)
+    _jerv_session(sessions_store)
+    clip = LlmVideo("video/mp4", base64.b64encode(b"the clip").decode(), 20.0)
+
+    async def watch(arguments, ctx):  # type: ignore[no-untyped-def]
+        return ToolOutput("watching", videos=(clip,))
+
+    client.app.state.agent_registry = registry_with_tool("watch_video", watch)  # type: ignore[attr-defined]
+    call = ToolCall("c1", "watch_video", {"video_id": "v1"})
+    fake = FakeLlmClient(
+        turns=[
+            LlmTurn("", (call,), "tool_use", LlmUsage(10, 2), reasoning="Look at it."),
+            LlmTurn("Looks right.", (), "end_turn", LlmUsage(20, 3), reasoning="Fine."),
+            LlmTurn("Yes.", (), "end_turn", LlmUsage(30, 3), reasoning="Yes."),
+        ]
+    )
+    router = LlmRouter(
+        {"local": fake},
+        {"agent.turn": ("local", "qwen3.8-flash-next")},
+        pinned=frozenset({"agent.turn"}),
+    )
+
+    async def takes_video(*_args: object, **_kwargs: object) -> bool:
+        return True
+
+    monkeypatch.setattr(router, "supports_video", takes_video)
+    client.app.state.llm_router = router  # type: ignore[attr-defined]
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "watch it"})
+    wire = transcript.recorded[-1]["wire"]
+    (ref,) = wire["videos"]["c1"]
+    assert chat_blobs.data[ref["sha"]] == b"the clip"
+    transcript.turns["sess-j"] = _stored(transcript.recorded[-1], 1)
+    client.post("/api/chat", json={"session_id": "sess-j", "message": "and the ending?"})
+    # As the adapter sends them, so a list and a tuple of the same results are the same prompt.
+    last, follow_up = (_openai_messages("", fake.stream_calls[k]["messages"]) for k in (1, 2))
+    assert any("input_video" in str(m["content"]) for m in last)
+    assert follow_up[: len(last)] == last
+
+
 def test_a_local_turn_sizes_its_compaction_against_its_own_slot(
     client: TestClient,
     repo: FakeAuthRepo,
@@ -5546,14 +5600,28 @@ async def test_a_prose_turns_tool_pictures_are_neither_kept_nor_named() -> None:
 
 
 async def test_a_tool_picture_that_cannot_be_read_replays_without_failing_the_turn() -> None:
-    from jbrain.agent.chat_replay import tool_images
+    from jbrain.agent.chat_replay import tool_media
 
     blobs = FakeChatBlobs()
     blobs.data["a" * 64] = b"kept"
-    found = await tool_images(blobs, {"a" * 64, "b" * 64}, can_see_images=True)  # type: ignore[arg-type]
+    found = await tool_media(blobs, ["a" * 64, "b" * 64])  # type: ignore[arg-type]
     assert found == {"a" * 64: "a2VwdA=="}
-    # A route that cannot see was never shown them.
-    assert await tool_images(blobs, {"a" * 64}, can_see_images=False) == {}  # type: ignore[arg-type]
+
+
+async def test_replayed_media_stays_under_the_engines_request_size_in_steps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.agent import chat_replay
+
+    monkeypatch.setattr(chat_replay, "MAX_REPLAYED_MEDIA_BYTES", 8)
+    blobs = FakeChatBlobs()
+    blobs.data |= {k: b"12" for k in "abcdefg"}
+    # The oldest go in halves, so the cut stays put while the chat grows by the other half.
+    kept = [
+        "".join(await chat_replay.tool_media(blobs, list(reversed("abcdefg"[:n]))))  # type: ignore[arg-type]
+        for n in range(4, 8)
+    ]
+    assert kept == ["abcd", "cde", "cdef", "efg"]
 
 
 async def test_presence_and_the_disk_conversation_cache_never_meet() -> None:

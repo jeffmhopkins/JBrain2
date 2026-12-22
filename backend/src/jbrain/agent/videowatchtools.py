@@ -9,8 +9,9 @@ asked fps, tiles consecutive small frames into one picture (`low` puts 16 in a 4
 engine lands on each one. A whole video at low size is then cheap and a few seconds at full
 size cost what they must; the model is told the arithmetic so it can choose.
 
-The clip rides the call's result (`ToolOutput.videos`) for this turn only, and each call, each
-turn and each chat's hour are bounded. Every failure is a sentence for the model.
+The clip rides the call's result (`ToolOutput.videos`) and stays in the chat's history, because
+dropping it made the next message read the whole chat again. Each call, each turn and each
+chat's hour are bounded. Every failure is a sentence for the model.
 
 A model that sees pictures but whose engine takes no clip (`local_catalog.watches_stills`) gets
 the same pictures as images, from the same ffmpeg chain. Nothing merges two of them there, so
@@ -380,7 +381,7 @@ def build_video_watch_handlers(
             f"Watching {source.label} from {start:g} to {end:g} s of its {duration:g} s, at {fps}"
             f" fps and {size} size, about {tokens} tokens: {shown}."
             f" {timing_note(start, fps, size, tiles, stills=stills)} {sound}"
-            f" {held} in view for the rest of this turn only, so say what you saw in your"
+            f" {held} in view until this chat is compacted, so say what you saw in your"
             f" answer. To look closer, watch a few seconds again at full size or a higher fps (at"
             f" full and 4 fps {fits_seconds(DEFAULT_FPS, 'full', stills=stills):g} s fit one"
             " watch)."
@@ -391,7 +392,7 @@ def build_video_watch_handlers(
                 LlmImage(media_type="image/jpeg", data=base64.b64encode(jpeg).decode("ascii"))
                 for jpeg in pictures
             )
-            return ToolOutput(text, result_brief=brief, images=images, images_this_turn_only=True)
+            return ToolOutput(text, result_brief=brief, images=images)
         video = LlmVideo(
             media_type=media.NATIVE_VIDEO_MEDIA_TYPE,
             data=base64.b64encode(clip_data).decode("ascii"),

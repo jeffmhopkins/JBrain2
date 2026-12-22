@@ -28,30 +28,37 @@ calibrated estimate that drifts, which would move the boundary on its own.
 """
 
 import json
-from collections.abc import Mapping, Sequence
+import math
+from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from typing import Any, Literal
 
 from jbrain.agent.attachment_content import decorated_history_text
 from jbrain.agent.compact_override import CompactOverride
 from jbrain.agent.loop import PROSE_BREAK, TURN_MAX_TOKENS
+from jbrain.agent.transcript_accumulator import INTERRUPTED
 from jbrain.agent.transcript_store import TurnRecord
 from jbrain.agent.url_provenance import SeenSites
 from jbrain.llm import (
     AssistantMessage,
     LlmImage,
     LlmMessage,
+    LlmVideo,
     ToolCall,
     ToolResult,
     ToolResultMessage,
     UserMessage,
 )
+from jbrain.llm.slot_roles import IMAGE_TOKENS_CHARGE, VIDEO_FPS
 
 # Fixed, so the boundary depends on the stored text alone.
 CHARS_PER_TOKEN = 4
 # What a replayed tool picture is counted as, in tokens: a 1024x576 generated image reads as
 # ~600 on Qwen-VL's grid and a 2000 px still ~2,500, under the 4,096 the slot charges at most.
 PICTURE_TOKENS = 2048
+# The least one reads as (a 1024x576 is ~600): the gap up to the router's fixed charge is what
+# the engine's own count may leave out of what the router will book.
+PICTURE_LEAST_TOKENS = 512
 # The owner's budget for replayed results (2026-10-06), and the level a move brings them back to.
 # On the exact path it bounds everything replayed beyond the prose: thinking and each turn's own
 # blocks count against it too, so the chat's growth stays inside the same ceiling.
@@ -189,7 +196,7 @@ def _wire(turn: TurnRecord) -> dict[str, Any] | None:
     rounds = wire.get("rounds")
     if not isinstance(rounds, list):
         return None
-    steps = {str(s.get("id")) for s in turn.tools if _replayable(s)}
+    steps = {str(s.get("id")) for s in turn.tools if _replayable(s)} | _cut(wire)
     for r in rounds:
         if not isinstance(r, dict) or not isinstance(r.get("calls"), list):
             return None
@@ -210,6 +217,12 @@ def _wire(turn: TurnRecord) -> dict[str, Any] | None:
     ):
         return None
     return wire
+
+
+def _cut(wire: dict[str, Any]) -> set[str]:
+    """The calls a Stop kept from ever starting: made by the model, but with no stored step."""
+    cut = wire.get("cut")
+    return {c for c in cut if isinstance(c, str)} if isinstance(cut, list) else set()
 
 
 def _input(wire: dict[str, Any] | None) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
@@ -243,8 +256,7 @@ def _turn_chars(turn: TurnRecord, *, exact: bool = False) -> int:
     # A replayed picture has no characters, but it has tokens: counted at a typical tool
     # picture's size so the boundary moves with them, and the chat's measured ratio is not
     # skewed by tokens no character accounts for.
-    pictures = sum(len(refs) for refs in _image_refs(wire).values())
-    results += pictures * PICTURE_TOKENS * CHARS_PER_TOKEN
+    results += _pictures(turn) * PICTURE_TOKENS * CHARS_PER_TOKEN
     thinking = sum(len(r["reasoning"]) for r in rounds)
     thinking += len(wire["final"]["reasoning"]) if wire.get("final") else 0
     own = _input(wire)
@@ -282,11 +294,12 @@ def _unread_results(turn: TurnRecord) -> int:
     last = rounds[-1] if isinstance(rounds, list) and rounds else None
     called = {c.get("id") for c in last.get("calls", [])} if isinstance(last, dict) else set()
     suffixes = wire.get("suffixes") or {}
-    return sum(
+    text = sum(
         len(str(s.get("summary") or "")) + len(str(suffixes.get(s.get("id"), "")))
         for s in turn.tools
         if s.get("id") in called
     )
+    return text + _pictures(turn, called) * PICTURE_TOKENS * CHARS_PER_TOKEN
 
 
 def _ended_full(turns: Sequence[TurnRecord]) -> bool:
@@ -405,18 +418,26 @@ def _whole_prompt(
     size, ratio = prompt_tokens(
         turns, floor, overhead_tokens=overhead_tokens, pending_chars=pending_chars
     )
-    if size < levels.force and not compact_now and not _ended_full(turns):
+    # The router books each picture and frame pair at its ceiling, not at what it reads as, and
+    # refuses a prompt past the window before sending it. A refused turn stores nothing that
+    # would compact the chat, so the chat compacts here first.
+    booked = sum(_unbooked(t) for t in kept)
+    room = window - OUTPUT_ROOM_TOKENS
+    crowded = booked > 0 and size + booked > room
+    if size < levels.force and not crowded and not compact_now and not _ended_full(turns):
         return floor
-    if compact_now and size <= levels.keep and not _ended_full(turns):
+    if compact_now and size <= levels.keep and not crowded and not _ended_full(turns):
         # Already as small as a compaction would leave it: moving now buys a re-read for nothing.
         return floor
     protected = _protected(kept)
     for turn in kept:
-        if turn.seq >= protected and size <= window - OUTPUT_ROOM_TOKENS:
+        if turn.seq >= protected and size + booked <= room:
             break
         size -= _turn_chars(turn, exact=True) / ratio
+        booked -= _unbooked(turn)
         floor = turn.seq + 1
-        if size <= levels.keep:
+        # Half the window, not just under it: a crowded chat would compact again next turn.
+        if size <= levels.keep and size + booked <= window * KEEP_FRACTION:
             break
     return floor
 
@@ -476,57 +497,126 @@ def _round_text(content: str, at: int, end: int) -> str:
     return text.removeprefix(PROSE_BREAK) if at > 0 else text
 
 
-def _image_refs(wire: dict[str, Any]) -> dict[str, list[tuple[str, str]]]:
-    """Each result's recorded pictures as (media type, digest), by call id; malformed entries
-    are left out, which replays that result without its pictures."""
-    record = wire.get("images")
+def _refs(wire: dict[str, Any], key: str) -> dict[str, list[dict[str, Any]]]:
+    """Each result's recorded `key` ("images" or "videos") by call id; malformed entries are
+    left out, which replays that result without them."""
+    record = wire.get(key)
     if not isinstance(record, dict):
         return {}
-    out: dict[str, list[tuple[str, str]]] = {}
+    out: dict[str, list[dict[str, Any]]] = {}
     for call_id, refs in record.items():
-        if not isinstance(refs, list):
-            continue
-        pairs = [
-            (r["media_type"], r["sha"])
-            for r in refs
-            if isinstance(r, dict) and _str(r.get("media_type")) and _str(r.get("sha"))
-        ]
-        if pairs and len(pairs) == len(refs):
-            out[str(call_id)] = pairs
+        if (
+            isinstance(refs, list)
+            and refs
+            and all(
+                isinstance(r, dict) and _str(r.get("media_type")) and _str(r.get("sha"))
+                for r in refs
+            )
+        ):
+            out[str(call_id)] = refs
     return out
 
 
-def image_digests(turns: Sequence[TurnRecord], floor: int) -> set[str]:
-    """The digests of every tool picture an exact render from `floor` replays, so the caller
-    can read their bytes before `build`."""
-    out: set[str] = set()
-    for turn in turns:
+def _image_refs(wire: dict[str, Any]) -> dict[str, list[tuple[str, str]]]:
+    """Each result's recorded pictures as (media type, digest), by call id."""
+    return {k: [(r["media_type"], r["sha"]) for r in v] for k, v in _refs(wire, "images").items()}
+
+
+def _video_refs(wire: dict[str, Any]) -> dict[str, list[tuple[str, str, float | None]]]:
+    """Each result's recorded clips as (media type, digest, seconds), by call id."""
+
+    def seconds(ref: dict[str, Any]) -> float | None:
+        value = ref.get("seconds")
+        return float(value) if isinstance(value, int | float) else None
+
+    return {
+        k: [(r["media_type"], r["sha"], seconds(r)) for r in v]
+        for k, v in _refs(wire, "videos").items()
+    }
+
+
+def _frame_pairs(seconds: float | None) -> int:
+    """The images a clip costs: the engine samples a frame a second and merges each two."""
+    return math.ceil(((seconds or 0) * VIDEO_FPS + 1) / 2)
+
+
+def media_digests(
+    turns: Sequence[TurnRecord], floor: int, *, images: bool, videos: bool
+) -> list[str]:
+    """The digests of every tool picture and clip an exact render from `floor` replays, newest
+    turn first, so the caller can read their bytes before `build`."""
+    keys = [k for k, wanted in (("images", images), ("videos", videos)) if wanted]
+    out: dict[str, None] = {}
+    for turn in reversed(turns):
         wire = _wire(turn) if turn.seq >= floor else None
-        if wire is not None:
-            out.update(sha for refs in _image_refs(wire).values() for _, sha in refs)
-    return out
+        for key in keys if wire is not None else ():
+            for refs in _refs(wire or {}, key).values():
+                out.update(dict.fromkeys(r["sha"] for r in refs))
+    return list(out)
+
+
+def _pictures(turn: TurnRecord, calls: Set[str] | None = None) -> int:
+    """How many images the turn's replayed tool pictures and clips cost (`calls` only those
+    calls'): a clip costs one per merged pair of frames."""
+    wire = _wire(turn)
+    if wire is None:
+        return 0
+    count = 0
+    for call_id, stills in _image_refs(wire).items():
+        count += len(stills) if calls is None or call_id in calls else 0
+    for call_id, clips in _video_refs(wire).items():
+        count += sum(_frame_pairs(s) for *_, s in clips) if calls is None or call_id in calls else 0
+    return count
+
+
+def _unbooked(turn: TurnRecord) -> int:
+    """What the router may book for the turn's pictures and clips past what the engine counted
+    for them. A clip's frames are cut near 1080p, so a pair reads as `PICTURE_TOKENS`; a picture
+    can be small."""
+    wire = _wire(turn)
+    if wire is None:
+        return 0
+    stills = sum(len(refs) for refs in _image_refs(wire).values())
+    pairs = _pictures(turn) - stills
+    return stills * (IMAGE_TOKENS_CHARGE - PICTURE_LEAST_TOKENS) + pairs * (
+        IMAGE_TOKENS_CHARGE - PICTURE_TOKENS
+    )
 
 
 def _shown(
-    refs: Sequence[tuple[str, str]] | None, images: Mapping[str, str]
+    refs: Sequence[tuple[str, str]] | None, media: Mapping[str, str]
 ) -> tuple[LlmImage, ...]:
     """A result's pictures as the model was shown them, or none when any one is unreadable:
     a partial set is a different prompt anyway, and fewer pictures cost less to re-read."""
-    if not refs or any(sha not in images for _, sha in refs):
+    if not refs or any(sha not in media for _, sha in refs):
         return ()
-    return tuple(LlmImage(media_type=kind, data=images[sha]) for kind, sha in refs)
+    return tuple(LlmImage(media_type=kind, data=media[sha]) for kind, sha in refs)
+
+
+def _played(
+    refs: Sequence[tuple[str, str, float | None]] | None, media: Mapping[str, str]
+) -> tuple[LlmVideo, ...]:
+    """`_shown` for a result's clips."""
+    if not refs or any(sha not in media for _, sha, _ in refs):
+        return ()
+    return tuple(LlmVideo(media_type=kind, data=media[sha], seconds=s) for kind, sha, s in refs)
 
 
 def _exact_messages(
-    turn: TurnRecord, wire: dict[str, Any], images: Mapping[str, str]
+    turn: TurnRecord, wire: dict[str, Any], media: Mapping[str, str]
 ) -> tuple[LlmMessage, ...]:
     """The turn's rounds exactly as the model was sent them, then its final answer. A result
-    that showed the model pictures shows them again (`images`, by digest): without them the
+    that showed the model pictures or a clip shows them again (`media`, by digest): without them the
     next turn's prompt diverged at the first such result, and a hybrid model re-read the chat
     from its start."""
-    steps = {str(s["id"]): s for s in turn.tools if _replayable(s)}
+    # A call a Stop kept from starting has no step, but the engine holds it: it answers as the
+    # one that was cut does.
+    steps: dict[str, dict[str, Any]] = {
+        c: {"ok": False, "summary": INTERRUPTED} for c in _cut(wire)
+    }
+    steps |= {str(s["id"]): s for s in turn.tools if _replayable(s)}
     suffixes = wire.get("suffixes") or {}
-    pictures = _image_refs(wire)
+    pictures, clips = _image_refs(wire), _video_refs(wire)
     out: list[LlmMessage] = []
     for r in wire["rounds"]:
         calls = tuple(
@@ -555,7 +645,10 @@ def _exact_messages(
                         ),
                         is_error=replayed_error(steps[c.id]),
                         images=(
-                            () if c.name in NEVER_REPLAYED else _shown(pictures.get(c.id), images)
+                            () if c.name in NEVER_REPLAYED else _shown(pictures.get(c.id), media)
+                        ),
+                        videos=(
+                            () if c.name in NEVER_REPLAYED else _played(clips.get(c.id), media)
                         ),
                     )
                     for c in calls
@@ -630,14 +723,15 @@ def build(
     floor: int,
     *,
     exact: bool = False,
-    images: Mapping[str, str] | None = None,
+    media: Mapping[str, str] | None = None,
 ) -> list[Entry]:
     """Every earlier turn, oldest first. Results of turns before `floor` are stubbed.
 
     `exact` (a local route) replays each recorded turn at or after `floor` exactly as it was
     sent — its own user-side messages included, on the user turn before it (or on itself when
-    no user turn was stored, the deferred auto-resume), and the pictures its results showed the
-    model, from `images` (base64 by digest, `image_digests`; none for a route that cannot see).
+    no user turn was stored, the deferred auto-resume), and the pictures and clips its results
+    showed the model, from `media` (base64 by digest, `media_digests`; none of a kind the
+    route cannot see).
     Off, every turn replays from its prose."""
     entries: list[Entry] = []
     for index, turn in enumerate(turns):
@@ -664,7 +758,7 @@ def build(
             if wire is None:
                 messages = _assistant_messages(turn, full=turn.seq >= floor)
             else:
-                messages = _exact_messages(turn, wire, images or {})
+                messages = _exact_messages(turn, wire, media or {})
                 own = _input(wire)
                 if own is not None and (
                     index == 0 or turns[index - 1].role != "user" or turn.continuation is not None

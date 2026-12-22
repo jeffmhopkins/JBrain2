@@ -217,6 +217,7 @@ class LoopTurnExecutor:
                 # from these (`continuation.InChatSteps`), so the chat's next turn replays it
                 # exactly.
                 on_round=acc.record_round,
+                on_calls=acc.open_round,
             )
         ) as stream:
             async for event in stream:

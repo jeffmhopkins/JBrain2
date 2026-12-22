@@ -391,8 +391,8 @@ offered `watch_video` while its engine takes no clip: today a Gufo image built b
 0008, once it has refused one. The same ffmpeg chain writes its pictures as JPEG files (`media.watch_stills`) that ride the result as
 `ToolOutput.images`. Nothing merges two pictures the way the engine merges a clip's frame
 pairs, so each is charged as an image: the same budgets hold about half the span (about 60 s
-at low, 15 s at medium, 3.7 s at full, at 4 fps). They are marked `images_this_turn_only`, so
-a later turn's replay shows the result without them, as it does a clip. `analyze_video` is
+at low, 15 s at medium, 3.7 s at full, at 4 fps). A later turn's replay shows them
+again, as it does a clip (`docs/reference/PROMPT_CACHE.md`), until the chat is compacted. `analyze_video` is
 hidden on such a model, as on one that takes video.
 
 ## 6. Storage, the card, and sharing
