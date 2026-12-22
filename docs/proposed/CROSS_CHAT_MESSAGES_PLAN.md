@@ -1,0 +1,175 @@
+# Jerv asks another chat — one chat sends a past chat a message, and the reply comes back
+
+> **Status:** Proposed · **Last verified:** 2026-12-22 · **Waves:** X1◻️ X2◻️ X3◻️ X4◻️
+
+The owner asked on 2026-12-21, right after past-chat search found the chat that made the Dec 20
+Starship launch card: "can you ask that chat to build me a new card for the launch? And then it
+sends that agent a message. And then we can have cross agent communication. It would show up in
+the sub agent tab, but instead of sub agent, it's under a 'other chat' group or something?"
+Mocks: `../mocks/cross-chat/`. The owner then decided:
+
+- **Panel option A.** An "Other chats" group in the Sub agents tab, beside the sub agents.
+- **Every send needs an OK**, with the same two choices past-chat search offers: *Allow once*
+  (this message only; the next one asks again) or *Allow for rest of chat* (later messages to
+  that chat go out without asking, until Stop).
+- **One hop.** The chat that is asked can answer, and ask a question back, but it cannot message a
+  third chat.
+- **A busy chat reads the message at its next tool step**, "the same way when I send a message
+  while it's working" (`agent/owner_notes.py`). If no tool step comes before its reply ends, the
+  message starts the chat's next turn.
+
+Paths below are relative to `docs/`; code paths are relative to `backend/src/jbrain/`.
+
+## 1. Why a message and not a search
+
+`search_chats` (`archive/CHAT_SEARCH_PLAN.md`) reads a past chat's words. It cannot use that
+chat's *context*: the files it made, the choices behind them, the prompt cache that already holds
+it. Asking the Dec 20 chat for a new card gets a card in the same layout from the chat that knows
+the layout, at the cost of its cached prefix and nothing more. A search followed by a rebuild in
+the asking chat pays to re-learn all of it.
+
+## 2. What the owner sees
+
+1. He asks in his own words: "ask that chat to …", "tell the launch card chat …", "send that
+   chat …". Jerv drafts the message and shows it on an approval card in the chat: the target
+   chat as a link, the exact text (editable), *It can read this message, not the rest of this
+   chat*, and **Allow once**, **Allow for rest of chat**, **Cancel**.
+2. Sent, the card becomes a live card: the other chat's steps as they happen, **Open that chat**,
+   **Show message**. This chat stays free to talk to.
+3. The reply comes back as its own card (what the other chat said and made, with **Open card**
+   and **Open that chat**), and jerv sums it up in a short server-started turn.
+4. In the other chat, the request is a violet **From another chat** bubble naming the sending
+   chat and that the owner OK'd it. It is never shown as the owner's message.
+5. If the other chat asks a question back, it shows in the *asking* chat as a question card, and
+   the owner answers there.
+6. Both chats list the exchange in the Sub agents tab's **Other chats** group: ↗ chats this one
+   asked, ↙ chats that asked this one, each with its state and a tap to the message.
+
+## 3. Which chats can be messaged
+
+The same eligibility as search, both ways, so nothing crosses a firewall:
+
+- Both chats are jerv root chats (`agent = 'jerv'`, `depth = 0`, no parent), with an app or panel
+  `origin`, scopes within `{general}` and no subject (`session.search_eligible`).
+- The target is `searchable` (*Future chats can search this one*). A chat the owner barred from
+  search is barred from messages too.
+- Neither chat has a live public link. A link shows every later turn, so the message or the reply
+  would be published. Checked at the ask, the answer and the delivery, under the session row lock
+  `chat_shares.mint_share` already takes; minting a link while a message is in flight is refused
+  the way it is while a search runs.
+- Not itself, and not a chat that is in a relay as the asked side (one hop, §6).
+
+A wider rule (a health chat asking a health chat) is a later decision; the policy is written so
+widening it is a change to the eligibility function and its test, not to the routes.
+
+## 4. The gates
+
+**Gate 1, the owner's words in this message.** As with search, the `/chat` route alone decides
+that a turn may draft a message, from the text the owner sent: a pattern for "ask / tell /
+message / send … that chat / the other chat / the <title> chat", with a table test of matches and
+near-misses. The route hands the tool a `ToolContext.chat_message` pass; the field defaults to
+none, so every other loop fails closed. `message_chat` is an on-request tool
+(`toolregistry.ON_REQUEST`), revealed only by a turn holding a pass, so a chat that never asks
+pays no context for it.
+
+**Gate 2, the approval card.** With the pass, `message_chat(to, text)` records the draft, returns
+the card as its view and ends the turn (`ToolOutput.halt` with `AWAITING_OWNER`, as
+`search_chats` does, with the same "collect your helpers first" rule). Jerv never sends on its own
+idea: one prompt line has it offer ("I could ask that chat") and wait for the owner to say so.
+
+| Answer | What it permits |
+|---|---|
+| **Allow once** | This one message, as shown or as the owner edited it. The next message asks again. |
+| **Allow for rest of chat** | This message, and later ones from this chat **to that same chat**, sent without a card, until Stop. |
+| **Cancel** | Nothing. Jerv carries on without it. |
+
+A grant is per pair (this chat → that chat), so allowing the launch-card chat does not let jerv
+message any other chat unasked. Stop is on the receipt and in the Chat tab beside the search
+grant.
+
+**Where no pass is ever given:** plan steps, reminders, scheduled tasks, helpers and builders,
+debug-console turns, any card's outcome turn, and every turn the relay itself starts (§5, §6).
+
+## 5. Delivery
+
+**Tables** (owner-only RLS, `session_id`s cascade; each gets its isolation test):
+
+- `app.chat_relays`: `id`, `from_session_id`, `to_session_id`, `words` (as approved), `asked_at`,
+  `answer` (null | `once` | `chat` | `no`), `answered_at`, `state` (`waiting` → `sent` → `read`
+  → `replied` | `failed` | `taken_back`), `read_run_id`, `reply_run_id`, `reply_text`, and
+  `parent_relay_id` for a question back (§6).
+- `app.chat_relay_grants`: `from_session_id`, `to_session_id`, `granted_at`, `ended_at`; one live
+  row per pair (partial unique index).
+
+`POST /api/chat-relays/{id}/answer` is the only writer of an answer (one transaction, row locked,
+409 on a replaced or already-answered draft, the same answer twice is a success). `GET` gives the
+cards their state after a reload or on another device.
+
+**Into the other chat.** On an answer that sends:
+
+- **It is idle:** the server starts a turn there, a fourth server-composed shape beside
+  `proposal_outcome`, `deferred_outcome` and `chat_search_ask` (`ChatRequest.chat_relay`):
+  `owner_authored` false, the text written by the server from the stored row, and stored as a
+  `relay` turn the app renders as the violet bubble. It runs headless through the live-turn
+  broker (`agent/live_turn.py`), as a plan continuation does, so opening the chat attaches to it.
+- **It is mid-reply:** the message joins that turn's inbox and rides in on its next tool result,
+  like a message the owner sends mid-reply. But it is **not** the owner's voice, so it cannot use
+  `OwnerInbox` and its `MARKER`: it rides in under its own header, framed as information from
+  another chat, the way helper news is (`loop._helper_inbox_note`), and `defang_owner_marker`
+  runs over it. The row goes `read` with the run that took it. If the turn ends with it unread,
+  the settle path (beside `maybe_schedule_continuation`) starts the idle-case turn instead. It is
+  never delivered twice.
+
+The other chat runs with its own scopes, tools and approvals. Anything there that needs the owner
+(a plan, a send, a purchase) halts to the owner in that chat as usual, and the asking chat's live
+card says "waiting on you in that chat", with a link.
+
+**Back to the asking chat.** When the reading turn ends, its final text and the artifacts it made
+are stored on the row (`replied`), and the asking chat gets a server-started `relay_reply` turn,
+delivered the same two ways (idle: a new turn; busy: at its next tool step). Jerv sums it up
+there. The artifacts stay where they were made; the asking chat's shelf shows them as references
+(the builder desk's handoff shape, `plans/BUILDER_AGENTS_PLAN.md` §4.3), not copies. A reading
+turn that fails or says nothing marks the row `failed`, and the card says so with **Open that
+chat**.
+
+**Take back** is offered while the row is `sent` and not yet `read`.
+
+## 6. One hop, and questions back
+
+- A turn started by, or holding, a relay is offered neither `message_chat` nor any pass, and
+  `chat_relays` refuses a row whose `from_session_id` is the asked side of a live relay (a
+  trigger, since a policy that reads relays from relays would recurse).
+- The asked chat may ask a question back with `ask_back(question, options)`: a row with
+  `parent_relay_id`, shown in the **asking** chat as a question card, answered by the owner there,
+  and delivered back the same way as §5. At most 3 per relay. Answering it is the owner's word,
+  so it needs no second approval.
+
+## 7. The panel and the inline link
+
+- **Other chats** in the Sub agents tab (option A): `GET /api/sessions/{id}/relays` returns both
+  directions, newest first, with state and step progress. Built on the tabbed panel the "Build
+  tabbed artifacts and chat settings" work is landing; X3 waits for it.
+- **The inline past-chat link** (being built with past-chat search's results) gains **Ask this
+  chat** on its card and its long-press. It does not send: it puts "Ask *<chat>* to " into the
+  composer, so the owner's own words are still what opens Gate 1.
+- **Debug API** (`runbooks/DEBUG_ACCESS.md`): read-only `GET /api/debug/chat-relays` with rows and
+  states, so a stuck relay can be diagnosed with no terminal.
+
+## 8. Waves
+
+| Wave | What lands |
+|---|---|
+| **X1** | Tables, RLS and isolation tests; the eligibility rule; Gate 1's pattern; `message_chat`; the approval card and answer route; delivery to an **idle** chat as a `relay` turn, with the violet bubble. A busy target is refused for now ("that chat is busy, try again when it's done"). |
+| **X2** | Delivery at the next tool step for a busy chat; the settle fallback; the reply back as a `relay_reply` turn; the live card's steps; Take back. |
+| **X3** | The **Other chats** group on both sides, the asking shelf's artifact references, **Ask this chat** on the inline link, the debug route. |
+| **X4** | `ask_back` questions and the one-hop trigger's full test matrix. |
+
+Each wave is a PR with its tests (real Postgres, LLM faked), the security paths (both gates, the
+eligibility rule, public-link refusal, the hop rule, the voice of the delivered note) at 100%.
+
+## 9. Decisions taken, easy to change
+
+- The other chat sees only the approved message, not a summary of the asking chat.
+- Grants are per pair of chats, not "any chat from this one".
+- Results stay on the shelf of the chat that made them, referenced from the asker's.
+- General-scope chats only, both sides, until the owner asks for more.
