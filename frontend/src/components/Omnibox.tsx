@@ -24,7 +24,7 @@ import { placePhrase } from "../dictation";
 import { MODES, type Mode, ROWS, type SegState, tapSegment } from "../notes/modes";
 import type { SendInput } from "../notes/useNotes";
 import { useDictation } from "../useDictation";
-import { ContextSheet, fmtCells } from "./ContextSheet";
+import { ContextSheet, fmtContext } from "./ContextSheet";
 import { DictatePill, DictationStrip, useHoldToDictate } from "./DictationStrip";
 import { Sheet } from "./Sheet";
 import {
@@ -840,14 +840,6 @@ export function Omnibox({
   );
 }
 
-// A terse token count for the context meter: "850", "12.3k", "256k", "1M".
-function fmtTokens(n: number): string {
-  if (n < 1000) return String(n);
-  if (n >= 999_500) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-  const k = n / 1000;
-  return `${k < 10 ? k.toFixed(1) : Math.round(k)}k`;
-}
-
 // Amber once the chat is past the level where compacting is suggested, the warning hue
 // once its next turn will compact by itself: on a 1M window those come at 384k and 512k, far
 // below any share of the window that would otherwise look worth a warning. A cloud chat tints
@@ -929,11 +921,7 @@ function ContextMeter({
   }, [open, loadLevels]);
   const level = fillLevel(usage.used, usage.window, override);
   const transient = Math.max(usage.used - usage.base, 0);
-  // A local window is a power of two, and the Context sheet (its levels too) reads it in binary
-  // k: in decimal the meter said 112k where the sheet said 109k for the same prompt. A cloud
-  // window (128,000, a multiple of 1024 too) keeps decimal.
-  const w = usage.window;
-  const fmt = w >= 1024 && (w & (w - 1)) === 0 ? fmtCells : fmtTokens;
+  const fmt = (n: number) => fmtContext(n, usage.window);
   const reading = prefill?.kind === "prefill" ? prefillProgress(prefill) : null;
   if (reading) {
     // The owner's pick C, minus the word: the dotted lane is the new prompt and the fill is how

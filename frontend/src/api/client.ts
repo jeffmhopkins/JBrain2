@@ -9950,6 +9950,12 @@ export const api = {
     await request("/api/chat-relays/grants/stop", jsonInit("POST", body));
   },
 
+  /** Always allow: this chat's Allow for rest of conversation, given from its Settings. */
+  async allowPastChats(sessionId: string): Promise<void> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/chat-search-grant`;
+    await request(path, { method: "PUT" });
+  },
+
   /** Stop: end this chat's Allow for rest of conversation. */
   async stopPastChats(sessionId: string): Promise<void> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/chat-search-grant`;

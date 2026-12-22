@@ -489,6 +489,20 @@ async def test_ask_allow_and_search_through_the_app(
         # Spent or stopped, it may only ask again.
         assert steps()[0]["view"]["view"] == "past_chats_ask"
 
+        # Always allow from Settings: no card, even after a Never, and Stop still ends it.
+        never = client.patch(f"/api/sessions/{here}", json={"past_chats_never": True})
+        assert never.status_code == 204
+        assert client.put(f"/api/sessions/{here}/chat-search-grant").status_code == 204
+        assert client.put(f"/api/sessions/{here}/chat-search-grant").status_code == 204
+        rows = {s["id"]: s for s in client.get("/api/sessions").json()}
+        assert rows[here]["past_chats_allowed"] and not rows[here]["past_chats_never"]
+        model(call, done)
+        send(message="and the gate?")
+        assert f"(chat:{old})" in steps()[0]["summary"]
+        assert client.delete(f"/api/sessions/{here}/chat-search-grant").status_code == 204
+        assert client.put("/api/sessions/nope/chat-search-grant").status_code == 404
+        assert client.put(f"/api/sessions/{RUN}/chat-search-grant").status_code == 404
+
         # What it found makes a link to this chat ask first.
         refused = client.post(f"/api/sessions/{here}/shares")
         assert refused.status_code == 409
@@ -502,6 +516,29 @@ async def test_ask_allow_and_search_through_the_app(
             client.post(f"/api/chat-search/asks/{RUN}/answer", json={"answer": "no"}).status_code
             == 404
         )
+
+
+async def test_always_allow_answers_a_waiting_ask_and_not_under_a_link(
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+) -> None:
+    asks = ChatSearchAsks(maker)
+    here = await _chat(maker, owner, "asking", "hi")
+    waiting = await asks.record(owner, here, "porch")
+    assert await asks.allow(owner, here) == waiting
+    assert await asks.grant(owner, here) == waiting
+    # Given once; a second pick is the same grant.
+    assert await asks.allow(owner, here) == waiting
+    await asks.stop(owner, here)
+    fresh = await asks.allow(owner, here)
+    assert fresh not in (None, waiting) and await asks.grant(owner, here) == fresh
+    await asks.stop(owner, here)
+    assert await asks.allow(owner, RUN) is None
+    linked = await _chat(maker, owner, "linked", "hi")
+    assert await chat_shares.mint_share(maker, owner, linked)
+    with pytest.raises(Refused):
+        await asks.allow(owner, linked)
+    assert await asks.grant(owner, linked) is None
 
 
 async def test_the_last_answer_says_whether_he_declined(

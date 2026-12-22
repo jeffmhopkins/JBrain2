@@ -1,13 +1,14 @@
 // The left-swipe panel of a chat, tabbed (owner 2026-12-21; mock docs/mocks/chat-panel-tabs/):
 // Artifacts is the shelf as it was, Settings gathers what is otherwise scattered over the Chats
-// rail and the composer (name, read scope, public link, model and reasoning, past-chat search,
+// rail and the composer (name, read scope, public link, reasoning, past-chat search,
 // archive, delete), and Sub agents lists the helpers and builders this chat started, and under
 // Other chats the messages it sent other chats (↗) or was sent (↙) (option A,
 // docs/mocks/cross-chat/). Every control here saves at once through the same calls the Chats rail
 // makes, so the two never disagree.
 
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
-import { type DeletePreview, api } from "../api/client";
+import { ApiError, type DeletePreview, api } from "../api/client";
+import { fmtContext } from "../components/ContextSheet";
 import { ArtifactsPanel } from "./ArtifactsPanel";
 import { ChatShareSheet } from "./ChatShareSheet";
 import { ConversationModel } from "./ConversationModel";
@@ -222,6 +223,7 @@ function ChatSettings({
   const [scoping, setScoping] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [searchError, setSearchError] = useState("");
   // How many of its artifacts are tagged Keep, read as Delete arms: they go to the Kept shelf.
   const [keeping, setKeeping] = useState<DeletePreview | null>(null);
   const keepAsk = useRef(0);
@@ -244,8 +246,33 @@ function ChatSettings({
   const setPolicy = fb.setPolicy;
   const days = chat.retention_days ?? null;
   const action = chat.retention_action ?? "archive";
-  const used = chat.context_tokens ?? null;
-  const win = chat.context_window ?? null;
+  const searchPolicy = chat.could_search_chats && setPolicy !== null;
+
+  // Always allow is the grant the card's "Allow for the rest of this chat" gives, so Ask each
+  // time from it is Stop; the server lifts a Never as it grants.
+  async function pickSearch(key: string): Promise<void> {
+    setSearchError("");
+    try {
+      if (key === "never") {
+        setPolicy?.(chat.id, { past_chats_never: true });
+        return;
+      }
+      if (key === "always") {
+        await api.allowPastChats(chat.id);
+      } else if (chat.past_chats_never) {
+        setPolicy?.(chat.id, { past_chats_never: false });
+        return;
+      } else {
+        await api.stopPastChats(chat.id);
+      }
+      fb.reloadSessions();
+    } catch (err) {
+      setSearchError(err instanceof ApiError ? err.message : "Couldn’t reach the box. Try again.");
+    }
+  }
+
+  // The composer meter's own reading, so the two never show different counts.
+  const meter = fb.usage;
   return (
     <div className="panel-body cp-settings">
       <div className="cp-group">
@@ -306,12 +333,7 @@ function ChatSettings({
         </Row>
       </div>
 
-      <ConversationModel
-        model={fb.modelOverride}
-        effort={fb.effortOverride}
-        onChooseModel={fb.setModelOverride}
-        onChooseEffort={fb.setEffortOverride}
-      />
+      <ConversationModel effort={fb.effortOverride} onChooseEffort={fb.setEffortOverride} />
 
       {(chat.search_eligible || pastChats || chat.could_search_chats) && (
         <>
@@ -335,19 +357,21 @@ function ChatSettings({
                 hint="Never. Jerv won’t ask to search them in this chat."
               />
             ) : (
-              pastChats && <PastChatsRow st={pastChats} />
+              pastChats && <PastChatsRow st={pastChats} stoppable={!searchPolicy} />
             )}
-            {chat.could_search_chats && setPolicy && (
+            {searchPolicy && (
               <Choice
                 label="Jerv searching your past chats"
                 options={[
                   { key: "ask", label: "Ask each time" },
+                  { key: "always", label: "Always allow" },
                   { key: "never", label: "Never" },
                 ]}
-                value={chat.past_chats_never ? "never" : "ask"}
-                onPick={(k) => setPolicy(chat.id, { past_chats_never: k === "never" })}
+                value={chat.past_chats_never ? "never" : chat.past_chats_allowed ? "always" : "ask"}
+                onPick={(k) => void pickSearch(k)}
               />
             )}
+            {searchError && <p className="pc-error">{searchError}</p>}
           </div>
         </>
       )}
@@ -398,13 +422,13 @@ function ChatSettings({
         </>
       )}
 
-      {used !== null && win ? (
+      {meter && meter.window > 0 ? (
         <>
           <p className="cp-sec">Memory</p>
           <div className="cp-group">
             <Row
               title="Context"
-              hint={`${fmtTokens(used)} of ${fmtTokens(win)} · ${Math.round((used / win) * 100)}%`}
+              hint={`${fmtContext(meter.used, meter.window)} of ${fmtContext(meter.window, meter.window)} · ${Math.round(Math.min(meter.used / meter.window, 1) * 100)}%`}
             />
           </div>
         </>
@@ -475,15 +499,9 @@ function ChatSettings({
   );
 }
 
-function fmtTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 1)}M`;
-  if (n >= 1000) return `${Math.round(n / 1000)}K`;
-  return String(n);
-}
-
-/** Whether jerv may search past chats here. A grant is only ever given on an ask in the chat,
- * so this shows it and takes it back; it never grants one. */
-function PastChatsRow({ st }: { st: PastChats }): ReactNode {
+/** Whether jerv may search past chats here. Its Stop shows only where the Ask each time /
+ * Always allow / Never choice below can't take the grant back itself. */
+function PastChatsRow({ st, stoppable }: { st: PastChats; stoppable: boolean }): ReactNode {
   const waiting = st.ask?.state === "waiting";
   return (
     <>
@@ -500,9 +518,11 @@ function PastChatsRow({ st }: { st: PastChats }): ReactNode {
         }
       >
         {st.allowed ? (
-          <button type="button" className="plan-mini" disabled={st.busy} onClick={st.stop}>
-            Stop
-          </button>
+          stoppable && (
+            <button type="button" className="plan-mini" disabled={st.busy} onClick={st.stop}>
+              Stop
+            </button>
+          )
         ) : (
           <output className={`plan-chip${waiting ? " flag-not_approved" : ""}`}>
             {st.linked ? "Off" : waiting ? "Needs your OK" : "Asks first"}

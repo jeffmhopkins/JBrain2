@@ -285,6 +285,63 @@ class ChatSearchAsks:
         log.info("chat_search.task_granted", session_id=session_id, ask_id=ask_id)
         return str(ask_id)
 
+    async def allow(self, ctx: SessionContext, session_id: str) -> str | None:
+        """Always allow, picked in the chat's Settings (owner, 2026-12-22): the same Allow for rest
+        of conversation the card gives, without waiting for jerv to ask. It lifts a Never and
+        answers an ask still waiting, so the card and Settings agree. Stop ends it as it ends the
+        card's. None for an unknown chat; `Refused` under a public link. The caller checks the
+        chat is one that could ever ask; the ask trigger holds that too."""
+        async with scoped_session(self._maker, ctx) as s:
+            if not await lock_chat(s, session_id):
+                return None
+            if await _linked(s, session_id):
+                raise Refused("this chat has a public link; turn it off first")
+            await s.execute(
+                text(
+                    "UPDATE app.agent_sessions SET past_chats_never = false"
+                    " WHERE id = CAST(:sid AS uuid)"
+                ),
+                {"sid": session_id},
+            )
+            live = (
+                await s.execute(
+                    text(
+                        "SELECT id::text FROM app.chat_search_asks"
+                        " WHERE session_id = CAST(:sid AS uuid) AND answer = 'chat'"
+                        "   AND ended_at IS NULL LIMIT 1"
+                    ),
+                    {"sid": session_id},
+                )
+            ).scalar_one_or_none()
+            if live is not None:
+                return str(live)
+            waiting = (
+                await s.execute(
+                    text(
+                        "UPDATE app.chat_search_asks SET answer = 'chat', answered_at = now()"
+                        " WHERE session_id = CAST(:sid AS uuid) AND answer IS NULL"
+                        "   AND ended_at IS NULL RETURNING id::text"
+                    ),
+                    {"sid": session_id},
+                )
+            ).scalar_one_or_none()
+            ask_id = (
+                waiting
+                or (
+                    await s.execute(
+                        text(
+                            "INSERT INTO app.chat_search_asks"
+                            " (session_id, words, answer, answered_at)"
+                            " VALUES (CAST(:sid AS uuid), 'your past chats', 'chat', now())"
+                            " RETURNING id::text"
+                        ),
+                        {"sid": session_id},
+                    )
+                ).scalar_one()
+            )
+        log.info("chat_search.always_allowed", session_id=session_id, ask_id=ask_id)
+        return str(ask_id)
+
     async def stop(self, ctx: SessionContext, session_id: str) -> None:
         """End every Allow for rest of conversation in this chat."""
         async with scoped_session(self._maker, ctx) as s:

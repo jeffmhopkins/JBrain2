@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from jbrain.agent.chat_search_asks import Answer, Ask, ChatSearchAsks, Refused, State
 from jbrain.agent.chat_search_pass import MAX_CALLS_ONCE, ChatSearchPass, mentions_past_chats
 from jbrain.agent.continuation import TURN_STARTING_TTL_S
-from jbrain.agent.session import OWNER_ORIGINS, AgentSessionInfo
+from jbrain.agent.session import OWNER_ORIGINS, AgentSessionInfo, AgentSessionRepo
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.db.session import SessionContext
@@ -85,6 +85,29 @@ async def answer_ask(
     if ask is None:
         raise HTTPException(status_code=404, detail="no such question")
     return _out(request, ask)
+
+
+@sessions_router.put("/{session_id}/chat-search-grant", status_code=204)
+async def always_allow_past_chats(
+    request: Request, principal: PrincipalDep, session_id: str
+) -> None:
+    """Always allow: this chat's Allow for rest of conversation, given from its Settings rather
+    than on the card. 404 for a chat that could never ask, 409 under a public link."""
+    try:
+        sid = str(uuid.UUID(session_id))
+    except ValueError:
+        raise HTTPException(status_code=404, detail="no such session") from None
+    ctx = ctx_for(principal)
+    repo: AgentSessionRepo = request.app.state.agent_sessions
+    session = await repo.get(ctx, sid)
+    if session is None or not could_ask(session):
+        raise HTTPException(status_code=404, detail="no such session")
+    try:
+        granted = await _asks(request).allow(ctx, sid)
+    except Refused as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    if granted is None:
+        raise HTTPException(status_code=404, detail="no such session")
 
 
 @sessions_router.delete("/{session_id}/chat-search-grant", status_code=204)
