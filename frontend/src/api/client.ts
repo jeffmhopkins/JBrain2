@@ -3440,6 +3440,18 @@ export interface ReportDetail {
 }
 /** A minted share link — the secret is returned ONCE (build the /share/<token> URL from it). */
 /** A chat's live public share link (usage only). */
+export interface ChatShareLink {
+  id: string;
+  created_at: string;
+  last_viewed_at: string | null;
+  view_count: number;
+}
+
+/** A just-minted chat share link: the bearer token is shown this once. */
+export interface MintedChatShare extends ChatShareLink {
+  token: string;
+}
+
 // ===== Shared pads: named notes several chats share (docs/plans/SHARED_PADS_PLAN.md) =====
 
 /** One shared pad, as the All pads page lists it. */
@@ -3512,18 +3524,6 @@ export interface ChatSharedPads {
     /** What its top costs this chat each turn, in characters; 0 when it loads none. */
     top_chars?: number;
   }[];
-}
-
-export interface ChatShareLink {
-  id: string;
-  created_at: string;
-  last_viewed_at: string | null;
-  view_count: number;
-}
-
-/** A just-minted chat share link: the bearer token is shown this once. */
-export interface MintedChatShare extends ChatShareLink {
-  token: string;
 }
 
 /** What a chat-share visitor reads: the header and every turn as of this load. */
@@ -10339,7 +10339,8 @@ export const api = {
     const q = new URLSearchParams();
     if (version !== undefined) q.set("version", String(version));
     if (diff !== undefined) q.set("diff", String(diff));
-    const tail = q.size ? `?${q}` : "";
+    const query = q.toString();
+    const tail = query ? `?${query}` : "";
     return (await (
       await request(`/api/shared-pads/${encodeURIComponent(id)}${tail}`)
     ).json()) as SharedPadText;

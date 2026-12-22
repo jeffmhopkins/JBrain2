@@ -65,9 +65,9 @@ function failure(err: unknown): string {
   return "The box didn't answer. Try again.";
 }
 
-function Initial({ name }: { name: string }): ReactNode {
+function Initial({ name, mode = "edit" }: { name: string; mode?: SharedPadMode }): ReactNode {
   return (
-    <span className="spad-initial" aria-hidden="true">
+    <span className={`spad-initial ${mode}`} aria-hidden="true">
       {name.charAt(0).toUpperCase()}
     </span>
   );
@@ -115,22 +115,40 @@ export function SharedPadsSection({
   const [st, setSt] = useState<ChatSharedPads | null>(null);
   const [error, setError] = useState("");
   const [allPads, setAllPads] = useState(false);
+  // One change at a time: answers that came back out of order could show a stale mode.
+  const [busy, setBusy] = useState(false);
+  const [tick, setTick] = useState(0);
 
-  const reload = useCallback(() => {
-    load(sessionId).then(setSt, () => setSt(null));
-  }, [load, sessionId]);
-  useEffect(() => reload(), [reload]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tick re-reads after All pads
+  useEffect(() => {
+    let live = true;
+    load(sessionId).then(
+      (got) => {
+        if (live) setSt(got);
+      },
+      () => {
+        if (live) setSt(null);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [load, sessionId, tick]);
 
   if (st === null) return null;
-  const act = (p: Promise<ChatSharedPads>) => {
+  const act = (make: () => Promise<ChatSharedPads>) => {
+    if (busy) return;
     setError("");
-    p.then(setSt, (e: unknown) => setError(failure(e)));
+    setBusy(true);
+    make()
+      .then(setSt, (e: unknown) => setError(failure(e)))
+      .finally(() => setBusy(false));
   };
   const count = st.pads.length;
   return (
     <>
       <p className="cp-sec">Shared pads</p>
-      <div className="cp-group spad-section">
+      <div className="cp-group">
         <div className="settings-switch-row cp-switch">
           <span className="settings-meta">
             <b>Use shared pads in this chat</b>
@@ -144,14 +162,14 @@ export function SharedPadsSection({
           <Switch
             label="Use shared pads in this chat"
             on={st.on}
-            disabled={publicLink && !st.on}
-            onChange={(on) => act(api.switchChatSharedPads(sessionId, on))}
+            disabled={busy || (publicLink && !st.on)}
+            onChange={(on) => act(() => api.switchChatSharedPads(sessionId, on))}
           />
         </div>
         {st.on &&
           st.pads.map((p) => (
             <div key={p.id} className="spad-mode-row">
-              <Initial name={p.name} />
+              <Initial name={p.name} mode={p.mode} />
               <span className="cp-meta">
                 <b>{p.name}</b>
                 <small>
@@ -165,8 +183,10 @@ export function SharedPadsSection({
                     key={m.key}
                     type="button"
                     aria-pressed={p.mode === m.key}
+                    className={m.key}
+                    disabled={busy}
                     onClick={() => {
-                      if (p.mode !== m.key) act(api.setChatSharedPad(sessionId, p.id, m.key));
+                      if (p.mode !== m.key) act(() => api.setChatSharedPad(sessionId, p.id, m.key));
                     }}
                   >
                     {m.label}
@@ -195,7 +215,7 @@ export function SharedPadsSection({
         <SharedPadsSheet
           onClose={() => {
             setAllPads(false);
-            reload();
+            setTick((t) => t + 1);
           }}
         />
       )}
@@ -457,6 +477,11 @@ function PadView({
   );
 }
 
+/** The characters a top of `lines` lines loads, as the turn's brief counts them. */
+export function topChars(content: string, lines: number): number {
+  return content.split("\n").slice(0, lines).join("\n").length;
+}
+
 /** The pad's lines in runs: a marked span is one run, fenced with where it came from. */
 export function runs(
   content: string,
@@ -642,7 +667,7 @@ function TextTab({
             <b>Load the top into chats</b>
             <br />
             {top
-              ? `The first ${top} ${top === 1 ? "line" : "lines"}, in every chat that may use it`
+              ? `The first ${top} ${top === 1 ? "line" : "lines"}, about ${aboutTokens(topChars(text.content, top))} tokens in every chat that may use it`
               : "Off. Chats see its name and read it when they need to."}
           </span>
           <Switch
@@ -699,9 +724,15 @@ function HistoryTab({
 
   useEffect(() => {
     setDiff(null);
-    if (picked === null || picked < 2) return;
+    setError("");
+    if (picked === null) return;
     let live = true;
-    api.readSharedPad(pad.id, picked, picked - 1).then(
+    // The first kept version has no version before it to compare with: show its text.
+    const before = versions.some((v) => v.version === picked - 1);
+    const read = before
+      ? api.readSharedPad(pad.id, picked, picked - 1)
+      : api.readSharedPad(pad.id, picked);
+    read.then(
       (d) => {
         if (live) setDiff(d);
       },
@@ -712,7 +743,7 @@ function HistoryTab({
     return () => {
       live = false;
     };
-  }, [pad.id, picked]);
+  }, [pad.id, picked, versions]);
 
   return (
     <>
@@ -753,7 +784,9 @@ function HistoryTab({
       </ul>
       {error && <p className="pc-error">{error}</p>}
       {diff &&
-        (diff.content === "" ? (
+        (diff.diff_from == null ? (
+          <Listing code={diff.content} lang="text" />
+        ) : diff.content === "" ? (
           <p className="spad-empty">v{picked} left the text as it was.</p>
         ) : (
           <Listing code={diff.content} lang="diff" />
@@ -794,7 +827,8 @@ function ChatsTab({ chats }: { chats: SharedPadChat[] }): ReactNode {
 
 // ---- The receipt card -------------------------------------------------------------------
 
-/** A pad change in the chat: what changed, the version, and View and Undo. */
+/** A pad change in the chat: what changed, the version, View and Undo. A pad Jerv just made
+ * (its first version) offers Rename, and its Undo deletes it: Recently deleted keeps it. */
 export function SharedPadReceipt({ data }: { data: Record<string, unknown> }): ReactNode {
   const padId = typeof data.pad_id === "string" ? data.pad_id : "";
   const name = typeof data.name === "string" ? data.name : "a pad";
@@ -802,13 +836,24 @@ export function SharedPadReceipt({ data }: { data: Record<string, unknown> }): R
   const what = typeof data.what === "string" ? data.what : "Changed";
   const detail = typeof data.detail === "string" ? data.detail : "";
   const marked = data.marked === true;
-  const undoable = data.undo !== false && version > 1;
+  const made = version === 1;
+  const undoable = data.undo !== false && version >= 1;
   const [viewing, setViewing] = useState(false);
-  const [undone, setUndone] = useState<number | null>(null);
+  const [undone, setUndone] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const sub = [detail, marked ? "marked as from outside" : "", `v${version}`]
     .filter(Boolean)
     .join(" · ");
+  const undo = () => {
+    if (busy) return;
+    setError("");
+    setBusy(true);
+    const done = made
+      ? api.deleteSharedPad(padId).then(() => "Deleted. Recently deleted keeps it for 30 days.")
+      : api.undoSharedPad(padId, version).then((p) => `Undone as v${p.version}`);
+    done.then(setUndone, (e: unknown) => setError(failure(e))).finally(() => setBusy(false));
+  };
   return (
     <div className="spad-receipt">
       <Initial name={name} />
@@ -816,26 +861,16 @@ export function SharedPadReceipt({ data }: { data: Record<string, unknown> }): R
         <b>
           {what} {name}
         </b>
-        <small>{undone ? `Undone as v${undone}` : sub}</small>
+        <small>{undone ?? sub}</small>
         {error && <small className="pc-error">{error}</small>}
       </span>
-      {padId && (
+      {padId && !undone && (
         <button type="button" className="plan-mini" onClick={() => setViewing(true)}>
-          View
+          {made ? "Rename" : "View"}
         </button>
       )}
       {padId && undoable && undone === null && (
-        <button
-          type="button"
-          className="plan-mini"
-          onClick={() => {
-            setError("");
-            api.undoSharedPad(padId, version).then(
-              (p) => setUndone(p.version),
-              (e: unknown) => setError(failure(e)),
-            );
-          }}
-        >
+        <button type="button" className="plan-mini" disabled={busy} onClick={undo}>
           Undo
         </button>
       )}

@@ -44698,9 +44698,26 @@ span.cm-link {
   font-size: var(--fs-secondary);
 }
 .spad-seg button[aria-pressed="true"] {
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 600;
+}
+.spad-seg button.read[aria-pressed="true"] {
   background: var(--steel-tint);
   color: var(--steel-text);
-  font-weight: 600;
+}
+.spad-seg button.edit[aria-pressed="true"] {
+  background: var(--green-tint);
+  color: var(--ok-text);
+}
+/* A pad's initial takes its mode's colour, so Off reads as muted at a glance. */
+.spad-initial.read {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.spad-initial.off {
+  background: var(--surface-2);
+  color: var(--text-3);
 }
 .spad-sheet {
   display: flex;

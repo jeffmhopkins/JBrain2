@@ -207,6 +207,7 @@ describe("SharedPadsSheet", () => {
     const marked = await screen.findByLabelText("From outside the chat");
     expect(within(marked).getByText("Guards: $7 to $12")).toBeInTheDocument();
     expect(screen.getByText("Roof first.")).toHaveClass("top");
+    expect(screen.getByText(/about \d+ tokens in every chat/)).toBeInTheDocument();
     expect(screen.getByText("## Gutters")).not.toHaveClass("top");
     fireEvent.click(within(marked).getByRole("button", { name: "Clear mark" }));
     expect(clear).toHaveBeenCalledWith("p1", 5, 16);
@@ -258,9 +259,27 @@ describe("SharedPadsSheet", () => {
       marks: [],
     });
     fireEvent.click(screen.getByText("You"));
-    await waitFor(() => expect(api.readSharedPad).toHaveBeenCalledWith("p1", 15, 14));
+    await waitFor(() => expect(api.readSharedPad).toHaveBeenCalledWith("p1", 15));
     fireEvent.click(screen.getByRole("button", { name: "Restore" }));
     expect(restore).toHaveBeenCalledWith("p1", 15);
+  });
+
+  it("shows the first kept version's text, having none before it to compare", async () => {
+    stubPad();
+    render(<SharedPadsSheet padId="p1" onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("tab", { name: /History/ }));
+    vi.mocked(api.readSharedPad).mockResolvedValue({
+      id: "p1",
+      version: 16,
+      content: "kept text\n",
+      marks: [],
+    });
+    fireEvent.click(screen.getByText("Roof repair quotes"));
+    // v16's predecessor v15 is kept, so a diff; then v15, whose v14 is not.
+    await waitFor(() => expect(api.readSharedPad).toHaveBeenCalledWith("p1", 16, 15));
+    fireEvent.click(screen.getByText("You"));
+    await waitFor(() => expect(api.readSharedPad).toHaveBeenCalledWith("p1", 15));
+    expect(await screen.findByText("kept text")).toBeInTheDocument();
   });
 
   it("lists the chats that may use the pad", async () => {
@@ -303,6 +322,24 @@ describe("SharedPadReceipt", () => {
     render(<SharedPadReceipt data={data} />);
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(await screen.findByText("A later change touched those lines.")).toBeInTheDocument();
+  });
+
+  it("lets a pad Jerv just made be renamed, and its Undo deletes it", async () => {
+    stubPadLight();
+    const del = vi.spyOn(api, "deleteSharedPad").mockResolvedValue();
+    render(<SharedPadReceipt data={{ ...data, what: "Made", version: 1, detail: "" }} />);
+    expect(screen.queryByRole("button", { name: "View" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(del).toHaveBeenCalledWith("p1");
+    expect(await screen.findByText(/Recently deleted keeps it/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
+  });
+
+  it("opens a made pad from Rename", async () => {
+    stubPadLight();
+    render(<SharedPadReceipt data={{ ...data, what: "Made", version: 1 }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(await screen.findByRole("tab", { name: /Text/ })).toBeInTheDocument();
   });
 
   it("opens the pad from View", async () => {
