@@ -67,7 +67,7 @@ fi
 # Rebuild the volume at $1 from the store at $2, as manifest $3 lists it. cp -p keeps each
 # file's owner, but the shard directories are made here as root; the api runs as appuser and
 # writes each upload's temp file inside its shard, so they, and the root, take the owner of
-# the restored files (a fresh volume's root is root's own, not the api's).
+# the restored files (a fresh volume's root is root's own, not the api's; with no file, appuser's 1000).
 STORE_RESTORE='
 set -eu
 find "$1" -mindepth 1 -delete
@@ -76,7 +76,7 @@ while read -r _size _mtime path; do
   cp -p "$2/$path" "$1/$path"
 done < "$3"
 owner="$(find "$1" -type f | head -n 1 | xargs -r stat -c %u:%g)"
-[ -z "$owner" ] || find "$1" -type d -exec chown "$owner" {} +
+find "$1" -type d -exec chown "${owner:-1000:1000}" {} +
 '
 # --- end store restore ---
 

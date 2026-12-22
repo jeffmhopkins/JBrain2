@@ -218,7 +218,7 @@ echo "$n"
 # The store is listed BEFORE the manifests are read, and an in-flight sync's path list is
 # whole before its first copy, so whatever the listing saw it copy is already named. Its
 # lists are read path list first, then its manifest, then the final manifests: each is
-# complete before the next one replaces it. A .part file is a copy in progress.
+# complete before the next one replaces it. A fresh .part file is a copy in progress.
 gc_blobstore() { # DIR
   [ -d "$1/blobstore" ] || return 0
   ls "$1"/blobs-*.list >/dev/null 2>&1 || return 0
@@ -232,7 +232,8 @@ gc_blobstore() { # DIR
     echo "warning: blobstore not pruned (could not read it or its manifests)" >&2
     return 0
   fi
-  # A copy a killed sync left behind; under the lock, nothing is still writing it.
+  # A copy a killed sync left behind. Only the lock makes this safe: cp -p stamps a finished
+  # copy with its source's old mtime, so age alone cannot tell it from a live one.
   find "$1/blobstore" -type f -name '*.part' -mtime +0 -exec rm -f {} + || true
   _gone=0
   while IFS= read -r _p; do
