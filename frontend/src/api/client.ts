@@ -2165,7 +2165,12 @@ export interface FlashModel {
    * the longest chat each fits per K/V type, 0 GB for off. Null and empty where the size is fixed; absent from
    * an older server. */
   cache_ram_gb?: number | null | undefined;
-  cache_ram_choices?: { gb: number; tokens: Record<string, number> }[] | undefined;
+  cache_ram_choices?:
+    | { gb: number; tokens: Record<string, number>; host_gb?: number | undefined }[]
+    | undefined;
+  /** System memory the engine's prompt cache takes as served, on top of `load_gb` and never GTT;
+   * set where the size is fixed too. A choice's `host_gb` is what it would take. */
+  cache_host_gb?: number | undefined;
 }
 
 export interface EngineState {

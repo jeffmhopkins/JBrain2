@@ -60,13 +60,66 @@ function writeTucked(sessionId: string, tucked: boolean): void {
   }
 }
 
-/** The tucked bell's ring: a circle that fills as the soonest reminder nears. */
-function Ring({ frac }: { frac: number }): ReactNode {
+/** Arcs of the tucked ring closer than this would merge, so bunched reminders are pushed
+ *  apart to it; the ring's order stays true, its spacing only roughly. */
+const RING_MIN_DEG = 30;
+/** The notch each reminder cuts in the ring, in degrees: about 4 px on the 46 px bell. */
+const RING_GAP_DEG = 12;
+
+/** Where each reminder falls on the tucked ring, in degrees clockwise from 12 o'clock (now) to
+ *  the last one, which closes the circle there (owner 2026-12-22: "like the timeline view when
+ *  expanded … little gaps in the timer border"). Null below two reminders still to come: one
+ *  reminder keeps the ring that fills toward it. */
+export function ringStops(items: readonly ChatReminder[], now: number): number[] | null {
+  // One already going off is the bell's to show (it rings), not an arc's.
+  const ahead = items.filter((r) => Date.parse(r.fire_at) > now);
+  const span = timelineSpan(ahead, now);
+  if (!span || ahead.length < 2) return null;
+  const min = Math.min(RING_MIN_DEG, 360 / (ahead.length + 1));
+  const deg = ahead.map(
+    (r) => (Math.max(0, Date.parse(r.fire_at) - span.start) / (span.end - span.start)) * 360,
+  );
+  // Forward, so the next one's arc and every bunched one stay visible; then back from 12
+  // o'clock, so the last one still lands there.
+  let prev = 0;
+  for (let n = 0; n < deg.length; n++) {
+    prev = Math.max(deg[n] ?? 0, prev + min);
+    deg[n] = prev;
+  }
+  let after = 360 + min;
+  for (let n = deg.length - 1; n >= 0; n--) {
+    after = n === deg.length - 1 ? 360 : Math.min(deg[n] ?? 0, after - min);
+    deg[n] = after;
+  }
+  return deg;
+}
+
+/** The tucked bell's ring. With several reminders it is the timeline bent round: an arc from
+ *  now to each, a notch where each goes off, the arc to the next one amber; with one it fills
+ *  as that one nears. */
+function Ring({ frac, stops }: { frac: number; stops: number[] | null }): ReactNode {
   const size = 46;
   const stroke = 3.5;
   const r = (size - stroke) / 2 - 1;
   const c = 2 * Math.PI * r;
   const mid = size / 2;
+  const arc = (from: number, to: number, next: boolean, key: number) => {
+    const a = from + RING_GAP_DEG / 2;
+    const len = Math.max(0, to - RING_GAP_DEG / 2 - a);
+    return (
+      <circle
+        key={key}
+        cx={mid}
+        cy={mid}
+        r={r}
+        className={next ? "rem-ring-fill" : "rem-ring-later"}
+        strokeWidth={stroke}
+        fill="none"
+        strokeDasharray={`${((c * len) / 360).toFixed(1)} ${c.toFixed(1)}`}
+        transform={`rotate(${(a - 90).toFixed(1)} ${mid} ${mid})`}
+      />
+    );
+  };
   return (
     <svg
       className="rem-ring"
@@ -75,18 +128,31 @@ function Ring({ frac }: { frac: number }): ReactNode {
       viewBox={`0 0 ${size} ${size}`}
       aria-hidden="true"
     >
-      <circle cx={mid} cy={mid} r={r} className="rem-ring-track" strokeWidth={stroke} fill="none" />
-      <circle
-        cx={mid}
-        cy={mid}
-        r={r}
-        className="rem-ring-fill"
-        strokeWidth={stroke}
-        fill="none"
-        strokeLinecap="round"
-        strokeDasharray={`${(c * frac).toFixed(1)} ${c.toFixed(1)}`}
-        transform={`rotate(-90 ${mid} ${mid})`}
-      />
+      {stops ? (
+        stops.map((to, n) => arc(n === 0 ? 0 : (stops[n - 1] ?? 0), to, n === 0, n))
+      ) : (
+        <>
+          <circle
+            cx={mid}
+            cy={mid}
+            r={r}
+            className="rem-ring-track"
+            strokeWidth={stroke}
+            fill="none"
+          />
+          <circle
+            cx={mid}
+            cy={mid}
+            r={r}
+            className="rem-ring-fill"
+            strokeWidth={stroke}
+            fill="none"
+            strokeLinecap="round"
+            strokeDasharray={`${(c * frac).toFixed(1)} ${c.toFixed(1)}`}
+            transform={`rotate(-90 ${mid} ${mid})`}
+          />
+        </>
+      )}
     </svg>
   );
 }
@@ -317,7 +383,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
         aria-label={`Show reminders: ${items.length} set, ${left}`}
         onClick={() => tuck(false)}
       >
-        <Ring frac={progress(soonest, now)} />
+        <Ring frac={progress(soonest, now)} stops={ringStops(items, now)} />
         <span className={`rem-bell${due(soonest) ? " ringing" : ""}`}>
           <ClockIcon size={18} />
         </span>

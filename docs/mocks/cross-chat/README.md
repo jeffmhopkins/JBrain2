@@ -17,7 +17,11 @@ jerv had just found, and the traffic shown in the Sub agents tab under an "Other
   chats" group inside the Sub agents tab, arrows for direction.
 - `4-inline-link.png`: the inline past-chat chip and the best-match card with **Ask this chat**,
   plus the open questions as they stood.
+- `5-passing-artifacts.png`: files going out with a message as links, each **Read only** or
+  **Can edit**; the receiving shelf's "Linked from other chats" with ↙ tags; a read-only file
+  copied before any change while an editable one gets a new version in its home chat; the
+  reply's links coming back.
 
 Decided by the owner (2026-12-21): panel option A; every send needs an OK, Allow once or Allow for
-rest of chat; one hop only; a busy chat reads the message at its next tool step, the way a
+rest of chat; one hop only; artifacts pass as links, each read-only or editable; a busy chat reads the message at its next tool step, the way a
 message sent mid-reply does.

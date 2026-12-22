@@ -37,6 +37,7 @@ import {
   gbText,
   gufoModel,
   loadGb,
+  memoryGb,
 } from "./EngineSheet";
 import { flashModelName, poolLabel } from "./FlashModelSheet";
 const DASH = "—";
@@ -1137,7 +1138,7 @@ function ChoiceConfirm({
               and <b>{choice.kv}</b> K/V
             </>
           ) : null}
-          {g ? ` (${gbText(loadGb(g, choice.pool, choice.kv))})` : ""}
+          {g ? ` (${gbText(memoryGb(g, choice.pool, choice.kv, choice.ram))})` : ""}
         </>
       );
     }
@@ -1190,8 +1191,8 @@ function ChoiceConfirm({
             and <b>{choice.kv}</b> K/V
           </>
         ) : null}
-        {g ? ` (${gbText(loadGb(g, choice.pool, choice.kv))})` : ""}. It is smoke-tested (text ·
-        tool call · image); if a check fails, {current} comes back by itself.
+        {g ? ` (${gbText(memoryGb(g, choice.pool, choice.kv, choice.ram))})` : ""}. It is
+        smoke-tested (text · tool call · image); if a check fails, {current} comes back by itself.
       </p>
     );
   } else if (choice.engine === "gufo") {
@@ -1219,8 +1220,8 @@ function ChoiceConfirm({
           {kvChanged || ramChanged ? " and " : ""}pool to <b>{poolLabel(choice.pool)}</b>
         </span>,
       );
-    const was = g ? loadGb(g, g.pool_cells, g.kv_type ?? null) : null;
-    const now = g ? loadGb(g, choice.pool, choice.kv) : null;
+    const was = g ? memoryGb(g, g.pool_cells, g.kv_type ?? null, g.cache_ram_gb ?? null) : null;
+    const now = g ? memoryGb(g, choice.pool, choice.kv, choice.ram) : null;
     title = kvChanged
       ? `Change Gufo's K/V to ${choice.kv}?`
       : poolChanged
