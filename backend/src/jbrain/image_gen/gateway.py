@@ -50,6 +50,10 @@ class GatewayStatus:
     reachable: bool
     vram_total_gb: float | None = None
     vram_free_gb: float | None = None
+    # ComfyUI's OWN device footprint (torch's reserved pool). `vram_total - vram_free` is not
+    # that: ComfyUI reads free memory with `mem_get_info`, which is device-wide, so on this APU
+    # it also counts every model the LLM engine holds and the meter drew the LLM twice.
+    process_gb: float | None = None
 
 
 class ComfyUiGatewayClient:
@@ -74,8 +78,14 @@ class ComfyUiGatewayClient:
             ) as client:
                 resp = await client.get(f"{self._root}/system_stats")
                 resp.raise_for_status()
-                total, free = _parse_vram(resp.json())
-                return GatewayStatus(reachable=True, vram_total_gb=total, vram_free_gb=free)
+                payload = resp.json()
+                total, free = _parse_vram(payload)
+                return GatewayStatus(
+                    reachable=True,
+                    vram_total_gb=total,
+                    vram_free_gb=free,
+                    process_gb=_parse_torch_reserved(payload),
+                )
         except (httpx.HTTPError, ValueError) as exc:
             log.info("comfyui_gateway.status_unavailable", error=str(exc))
             return GatewayStatus(reachable=False)
@@ -133,3 +143,16 @@ def _parse_vram(payload: object) -> tuple[float | None, float | None]:
     if not saw:
         return None, None
     return round(total / _BYTES_PER_GB, 2), round(free / _BYTES_PER_GB, 2)
+
+
+def _parse_torch_reserved(payload: object) -> float | None:
+    """ComfyUI's own reserved device memory (`torch_vram_total`, summed over devices), in GB,
+    or None when no device reports it."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("devices"), list):
+        return None
+    sizes = [
+        float(dev["torch_vram_total"])
+        for dev in payload["devices"]
+        if isinstance(dev, dict) and isinstance(dev.get("torch_vram_total"), int | float)
+    ]
+    return round(sum(sizes) / _BYTES_PER_GB, 2) if sizes else None

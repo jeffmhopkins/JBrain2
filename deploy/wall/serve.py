@@ -252,18 +252,20 @@ def gpu_temp_c() -> float | None:
 
 
 def sys_mem_bytes() -> tuple[int, int]:
-    """(used, total) system RAM in bytes from /proc/meminfo."""
-    total = avail = 0
+    """(used, total) system RAM in bytes from /proc/meminfo, with page cache counted as
+    used: the same definition as every other memory figure on the box (the api's
+    `host_metrics.read_memory_gb`), so the wall never reads emptier than the PWA."""
+    fields: dict[str, int] = {}
     try:
         for line in Path("/proc/meminfo").read_text().splitlines():
             parts = line.split()
-            if len(parts) >= 2 and parts[0] == "MemTotal:":
-                total = int(parts[1]) * 1024
-            elif len(parts) >= 2 and parts[0] == "MemAvailable:":
-                avail = int(parts[1]) * 1024
-    except OSError:
+            if len(parts) >= 2 and parts[0] in ("MemTotal:", "MemFree:", "SReclaimable:"):
+                fields[parts[0]] = int(parts[1]) * 1024
+    except (OSError, ValueError):
         return 0, 0
-    return (total - avail, total)
+    total = fields.get("MemTotal:", 0)
+    free = fields.get("MemFree:", 0) + fields.get("SReclaimable:", 0)
+    return (max(total - free, 0), total)
 
 
 def vram_bytes() -> tuple[int, int]:

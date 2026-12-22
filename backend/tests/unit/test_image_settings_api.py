@@ -117,12 +117,15 @@ def test_enabled_lists_models_and_real_vram(
     test_client, app = client
     _enable(
         app,
-        _FakeGateway(GatewayStatus(reachable=True, vram_total_gb=128.0, vram_free_gb=96.0)),
+        _FakeGateway(
+            GatewayStatus(reachable=True, vram_total_gb=128.0, vram_free_gb=96.0, process_gb=12.0)
+        ),
         _provision(tmp_path, "flux2-klein-4b"),
     )
     body = test_client.get("/api/settings/image").json()
     assert body["enabled"] is True and body["reachable"] is True
-    assert body["memory"] == {"total_gb": 128.0, "free_gb": 96.0}
+    # ComfyUI's own pool travels apart from the device-wide total/free.
+    assert body["memory"] == {"total_gb": 128.0, "free_gb": 96.0, "process_gb": 12.0}
     by_id = {m["id"]: m for m in body["models"]}
     # Generate and edit share the files, so both read as installed once they're on disk.
     assert by_id["flux2-klein-4b"]["enabled"] is True

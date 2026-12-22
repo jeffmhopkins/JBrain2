@@ -291,6 +291,12 @@ class LocalGatewayClient:
         # Off-loop page-cache drops started from a synchronous path (`_spawn_off_loop_drop`).
         self._background_drops: set[asyncio.Task[None]] = set()
 
+    @property
+    def gpu_probe(self) -> gpu_guard.GpuMemProbe | None:
+        """The device-memory probe, read-only, so the settings meter samples the same pool the
+        load guard budgets against."""
+        return self._gpu_probe
+
     async def running(self) -> set[str]:
         """Served-model names currently loaded, or an empty set on ANY failure
         (unreachable, non-2xx, malformed, or an old build without /running).
