@@ -69,6 +69,7 @@ from jbrain.image_gen.gufo_music import (
     GufoMusicSpec,
     score_header,
 )
+from jbrain.image_gen.render_gate import GateBusyError, RenderGate
 from jbrain.llm import admission, gpu_guard, local_catalog, local_weights
 from jbrain.llm import engine as engine_mod
 from jbrain.models.images import GeneratedImage, GeneratedImageRepo
@@ -354,6 +355,10 @@ def _music_spec(
     )
 
 
+def _queued(ahead: int, holder: str) -> None:
+    log.info("image_gen.render_queued", ahead=ahead, holder=holder)
+
+
 def _free_gb(read_memory: MemoryReader) -> float | None:
     mem = read_memory()
     return None if mem is None else round(mem[0] - mem[1], 1)
@@ -457,8 +462,9 @@ class ImageRenderService:
         # A Settings free that outlived its wait, kept so its outcome is still logged.
         self._background: set[asyncio.Task[None]] = set()
         # ComfyUI runs one prompt at a time, and two renders admitted against the same free
-        # memory would each think they had all of it.
-        self._lock = asyncio.Lock()
+        # memory would each think they had all of it. The gate also lets a render for the warm
+        # weights go before one that would swap them out (`render_gate`).
+        self._lock = RenderGate(self._warm_key)
         # The catalog model ComfyUI holds from the last render, and the timer that unloads it.
         # Generate and edit load the same weights, so either one warms the other.
         self._warm: ImageModel | None = None
@@ -484,7 +490,7 @@ class ImageRenderService:
     def busy(self) -> bool:
         """Whether a render holds ComfyUI now. An on-demand extra (a song's cover) checks this to
         refuse at once rather than queue for minutes behind a track."""
-        return self._lock.locked()
+        return self._lock.busy()
 
     def installed(self, model_id: str) -> bool:
         """Whether every weight file for `model_id` is on this box."""
@@ -1088,7 +1094,7 @@ class ImageRenderService:
         """Admit one render against free memory, watch it, and schedule the unload after.
         `extra_gb` is what this render needs beyond the model's own `coload_gb`: a track's
         length cost (`length_gb`)."""
-        async with self._locked(lock_wait_s):
+        async with self._locked(lock_wait_s, model):
             self._cancel_idle()
             released = False
             if self._warm is not None and self._warm.base_files() != model.base_files():
@@ -1162,27 +1168,23 @@ class ImageRenderService:
                 )
 
     @contextlib.asynccontextmanager
-    async def _locked(self, wait_s: float | None) -> AsyncIterator[None]:
-        if wait_s is None:
-            async with self._lock:
-                yield
-            return
-        if wait_s <= 0:
-            # Between a release and the woken waiter running, the lock reads free but an
-            # acquire would queue behind that waiter's whole render: a waiter is busy too.
-            waiters = getattr(self._lock, "_waiters", None) or ()
-            if self._lock.locked() or any(not w.cancelled() for w in waiters):
-                raise RenderBusyError("The box is rendering something else.")
-            await self._lock.acquire()
-        else:
-            try:
-                await asyncio.wait_for(self._lock.acquire(), timeout=wait_s)
-            except TimeoutError:
-                raise RenderBusyError("The box is rendering something else.") from None
+    async def _locked(
+        self, wait_s: float | None, model: ImageModel | None = None
+    ) -> AsyncIterator[None]:
+        key = model.base_files() if model is not None else None
+        label = model.label.split(" · ")[0] if model is not None else ""
+        try:
+            await self._lock.acquire(key, label=label, wait_s=wait_s, on_queue=_queued)
+        except GateBusyError:
+            raise RenderBusyError("The box is rendering something else.") from None
         try:
             yield
         finally:
             self._lock.release()
+
+    def _warm_key(self) -> object | None:
+        """The weights ComfyUI holds warm, for the gate to group renders that reuse them."""
+        return self._warm.base_files() if self._warm is not None else None
 
     async def warm(self, model: str | None = None) -> bool:
         """Load `model` (a generate catalog id; blank is the standard 4B) with one throwaway
@@ -1243,7 +1245,7 @@ class ImageRenderService:
     async def free_now(self) -> None:
         """Free a warm model at once, waiting out any render in flight: the language model a
         render borrowed the box from must find the room it gave up, not a keep-warm hold."""
-        async with self._lock:
+        async with self._lock.hold():
             self._cancel_idle()
             warm = self._warm
             if warm is None:
@@ -1269,12 +1271,10 @@ class ImageRenderService:
         flight re-reads the setting as it ends, so this returns at once rather than wait on it
         (a Settings change must not hang for the length of a render)."""
         self._keep_changed = True
-        if self._lock.locked():
-            return
         try:
-            # Free right now can still mean queued behind a woken waiter; never wait out a render.
-            await asyncio.wait_for(self._lock.acquire(), timeout=1.0)
-        except TimeoutError:
+            await self._lock.acquire(wait_s=0)
+        except GateBusyError:
+            # A render holds or waits: it re-reads the setting as it ends.
             return
         try:
             await self._retime_warm()
@@ -1387,7 +1387,7 @@ class ImageRenderService:
     async def _unload_when_idle(self, after_s: float) -> None:
         """Unload the warm model once no render has asked for it for `after_s`."""
         await self._sleep(after_s)
-        async with self._lock:
+        async with self._lock.hold():
             # To completion: `mark_cold` cancels this timer, and a restart cut off here would
             # let the next render in against a ComfyUI still coming back up.
             await _to_completion(self._release(None, restart=True))
@@ -1562,7 +1562,7 @@ class ImageRenderService:
         # Settle before taking the lock, so a check that finds nothing never holds it (and
         # never reads `busy` to a song cover's on-demand render) for longer than its reading.
         await self._sleep(_COMFYUI_FREE_SETTLE_S)
-        async with self._lock:
+        async with self._lock.hold():
             # A render queued ahead of this may have left ComfyUI's model warm: that hold is
             # wanted. A warm YuE2 lives in llama-swap, so ComfyUI's hold beside it is not.
             if self._warm is not None and self._warm.backend == COMFYUI_BACKEND:
