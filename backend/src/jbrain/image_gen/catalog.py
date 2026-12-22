@@ -90,9 +90,6 @@ class ImageModel:
     # tiles), so a music render needs `coload_gb` plus this much per minute of audio. Zero
     # for images, whose size is capped by resolution instead.
     coload_gb_per_min: float = 0.0
-    # Offered only on the owner's Image screen: never to jerv's tools, the RPG or a song's
-    # cover, and never in jerv's `generation_models` report.
-    launcher_only: bool = False
     # What runs it: "comfyui" (a workflow template through the ComfyUI driver) or "gufo" (Gufo's
     # audio-generation server behind its own llama-swap, docs/plans/YUE2_MUSIC_PLAN.md), which
     # has no workflow template.
@@ -155,17 +152,6 @@ _KLEIN_9B_FILES = (
 )
 _KLEIN_9B_SIZE_GB = 14.9
 _KLEIN_9B_RESIDENT_GB = 15.5
-# The 9B's NSFW LoRA (owner, 2026-12-15): "0x7 - NSFW - FLux Klein", trained on klein base 9B,
-# solo adult nudity with no faces in its data, so it leaves a subject's face to the prompt. A
-# ~160 MB rank-limited patch on the diffusion model, so it adds no meaningful memory. Hugging
-# Face's ungated mirror, because the Civitai original needs an account key to download. There is
-# no 4B twin worth shipping: a LoRA is tied to its base's layer shapes.
-_KLEIN_9B_NSFW_LORA = ImageFile(
-    hf_repo="diroverflo/FLux_Klein_9B_NSFW",
-    repo_path="Flux Klein - NSFW v2.safetensors",
-    dest_subdir="loras",
-)
-
 # An ESTIMATE until the debug image probe measures it: the 4B's measured activations (peak less
 # weights, ~6.5 GB at 1280) scaled by the 9B's wider transformer, plus the 4B's 2 GB headroom.
 _KLEIN_9B_COLOAD_GB = 26.0
@@ -335,37 +321,6 @@ CATALOG: tuple[ImageModel, ...] = (
         "faces and prompt following, the same 4 steps, ~15 GB as GGUF Q6_K. Non-commercial "
         "license.",
     ),
-    # Launcher-only: nothing an agent or a game can reach. Its edit twin below takes only the
-    # box's own renders, so a photo of a real person can never be made explicit.
-    ImageModel(
-        id="flux2-klein-9b-nsfw",
-        label="FLUX.2 klein 9B · NSFW",
-        kind="generate",
-        workflow="flux2_klein_9b_nsfw.json",
-        files=(*_KLEIN_9B_FILES, _KLEIN_9B_NSFW_LORA),
-        size_gb=round(_KLEIN_9B_SIZE_GB + 0.2, 1),
-        vram_gb=_KLEIN_9B_RESIDENT_GB,
-        coload_gb=_KLEIN_9B_COLOAD_GB,
-        steps=_KLEIN_STEPS,
-        recommended=True,
-        launcher_only=True,
-        note="The HD klein with an adult-nudity LoRA, for the owner's Image screen only. No jerv.",
-    ),
-    ImageModel(
-        id="flux2-klein-9b-nsfw-edit",
-        label="FLUX.2 klein 9B · NSFW edit",
-        kind="edit",
-        workflow="flux2_klein_9b_nsfw_edit.json",
-        files=(*_KLEIN_9B_FILES, _KLEIN_9B_NSFW_LORA),
-        size_gb=round(_KLEIN_9B_SIZE_GB + 0.2, 1),
-        vram_gb=_KLEIN_9B_RESIDENT_GB,
-        coload_gb=_KLEIN_9B_COLOAD_GB,
-        steps=_KLEIN_STEPS,
-        recommended=True,
-        launcher_only=True,
-        note="The NSFW LoRA through the 9B edit graph, for the owner's Image screen only and "
-        "only on a render the box made: never an upload, never a reference.",
-    ),
     ImageModel(
         id="flux2-klein-9b-edit",
         label="FLUX.2 klein 9B · edit",
@@ -435,6 +390,12 @@ CATALOG: tuple[ImageModel, ...] = (
 
 _BY_ID = {m.id: m for m in CATALOG}
 
+# Retired models whose renders stay owner-only: the 9B's NSFW LoRA pair (retired by the owner,
+# 2026-12-21). Their rows outlive the weights, so the agents' reader still hides them and no
+# edit may take one as its source, which would carry the content to a row jerv can see. The
+# next update's sync prunes the LoRA; the 9B weights it rode stay for HD.
+RETIRED_HIDDEN_IDS: frozenset[str] = frozenset({"flux2-klein-9b-nsfw", "flux2-klein-9b-nsfw-edit"})
+
 
 def get(model_id: str) -> ImageModel | None:
     return _BY_ID.get(model_id)
@@ -443,11 +404,6 @@ def get(model_id: str) -> ImageModel | None:
 def probe_only_ids() -> frozenset[str]:
     """The models only the debug probe may render until they are measured (`probe_only`)."""
     return frozenset(m.id for m in CATALOG if m.probe_only)
-
-
-def launcher_only_ids() -> frozenset[str]:
-    """The models only the owner's Image screen may render, or show again (`launcher_only`)."""
-    return frozenset(m.id for m in CATALOG if m.launcher_only)
 
 
 def recommended_ids() -> tuple[str, ...]:

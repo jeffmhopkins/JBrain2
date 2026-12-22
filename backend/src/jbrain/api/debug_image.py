@@ -187,7 +187,6 @@ async def image_probe(body: ProbeRequest, request: Request, _p: DebugDep) -> Pro
     render = _render(request)
     if render is None:
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
-    _refuse_launcher_only(body.model)
     try:
         png, spec, stats = await render.render_generate(
             prompt=body.prompt,
@@ -259,14 +258,6 @@ def _image(encoded: str) -> bytes:
     return data
 
 
-def _refuse_launcher_only(model: str | None) -> None:
-    """A token's PNG goes to whoever holds the token; the NSFW klein is the owner's screen
-    alone, and its edit there takes only the box's own renders, never uploaded bytes."""
-    entry = catalog.get(model or "")
-    if entry is not None and entry.launcher_only:
-        raise HTTPException(status_code=400, detail="that model renders on the Image screen only")
-
-
 @router.post("/edit-probe")
 async def image_edit_probe(body: EditProbeRequest, request: Request, _p: DebugDep) -> EditProbeOut:
     """One budgeted edit (a picture plus up to two references), not stored: how a scene
@@ -277,7 +268,6 @@ async def image_edit_probe(body: EditProbeRequest, request: Request, _p: DebugDe
     render = _render(request)
     if render is None:
         raise HTTPException(status_code=409, detail="image hosting is not enabled")
-    _refuse_launcher_only(body.model)
     first, *extra = [_image(i) for i in body.images_base64]
     started = time.monotonic()
     try:
