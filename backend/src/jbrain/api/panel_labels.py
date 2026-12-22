@@ -54,6 +54,7 @@ STEP_LABELS: dict[str, str] = {
     "message_chat": "Messaged another chat",
     "ask_back": "Asked about another chat's message",
     "edit_linked": "Edited another chat's document",
+    "link_back": "Shared something back with another chat",
     "news": "Checked the news",
     "news_search": "Searched the news",
     "news_feed": "Read a news feed",
