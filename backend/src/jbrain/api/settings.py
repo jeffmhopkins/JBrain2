@@ -15,7 +15,6 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from jbrain import box_events
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
-from jbrain.llm import local_catalog
 from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.minecraft.sessions import check_gamertag
 from jbrain.settings_store import (
@@ -46,17 +45,6 @@ from jbrain.settings_store import (
     LLM_COMPACT_LEVEL_MAX,
     LLM_COMPACT_LEVEL_MIN,
     LLM_COMPACT_SUGGEST_TOKENS_KEY,
-    LLM_KV_CONVERSATION_CACHE_DEFAULT,
-    LLM_KV_PREFIX_BUDGET_GB_DEFAULT,
-    LLM_KV_PREFIX_BUDGET_GB_MAX,
-    LLM_KV_PREFIX_BUDGET_GB_MIN,
-    LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT,
-    LLM_SLOT_IDLE_TIMEOUT_MIN_MAX,
-    LLM_SLOT_IDLE_TIMEOUT_MIN_MIN,
-    LOCAL_LLM_AUTO_UPDATE_DEFAULT,
-    LOCAL_LLM_AUTO_UPDATE_KEY,
-    LOCAL_LLM_PATCH_RESTORE_CHECKPOINT_DEFAULT,
-    LOCAL_LLM_PATCH_RESTORE_CHECKPOINT_KEY,
     MINECRAFT_GAMERTAG_KEY,
     OWNER_CALLSIGN_KEY,
     OWNER_TIMEZONE_KEY,
@@ -129,32 +117,12 @@ class SettingsOut(BaseModel):
     brain_answer_pitch: float = BRAIN_ANSWER_PITCH_DEFAULT
     brain_answer_chorus: bool = BRAIN_ANSWER_CHORUS_DEFAULT
     brain_answer_robot: bool = BRAIN_ANSWER_ROBOT_DEFAULT
-    # Whether an update rebuilds the model gateway onto the newest llama.cpp and smoke-tests
-    # it by loading a model. ON by default; surfaced here because it lived only in `.env`,
-    # which the owner has no terminal to reach.
-    local_llm_auto_update: bool = LOCAL_LLM_AUTO_UPDATE_DEFAULT
     # Whether an update rebuilds our images on fresh base images about once a week.
     base_image_refresh: bool = BASE_IMAGE_REFRESH_DEFAULT
-    # Whether an update rebuilds the gateway with the patched llama-server (fast qwen
-    # MTP-hybrid loads). OFF by default; surfaced here because it lived only in `.env`,
-    # which the owner has no terminal to reach.
-    local_llm_patch_restore_checkpoint: bool = LOCAL_LLM_PATCH_RESTORE_CHECKPOINT_DEFAULT
-    # The prompt cache's disk allowance in GiB (role prefixes and conversation files), and
-    # whether chat conversations are saved and restored around the Flash-Next interactive slot
-    # (FLASH_NEXT_ENGINE_PLAN F4c). Both apply live.
-    llm_kv_prefix_budget_gb: int = LLM_KV_PREFIX_BUDGET_GB_DEFAULT
-    llm_kv_conversation_cache: bool = LLM_KV_CONVERSATION_CACHE_DEFAULT
-    # How long a pooled engine's conversation slot may idle before it is saved and freed, in
-    # minutes (WARM_SLOT_POOL_PLAN §2). Applies live.
-    llm_slot_idle_timeout_min: int = LLM_SLOT_IDLE_TIMEOUT_MIN_DEFAULT
     # The owner's own chat compaction levels in tokens; None is the window's default. Set from
     # the Context sheet, read by every jerv turn.
     llm_compact_suggest_tokens: int | None = None
     llm_compact_force_tokens: int | None = None
-    # Read-only: Flash-Next's restore gate — whether disk restores (role prefixes and
-    # conversations) are allowed yet: `awaiting_probe` until the debug slot probe passes against
-    # the running server, `failed` when it did not. None without a gated model or a store.
-    llm_kv_restore_gate: Literal["awaiting_probe", "passed", "failed"] | None = None
     # The owner's read-aloud respelling map {word: "say it like"} — applied as a whole-word text
     # substitution before a clip is rendered (jbrain.api.brain). Empty by default.
     pronunciation_lexicon: dict[str, str] = {}
@@ -212,17 +180,7 @@ class SettingsPatch(BaseModel):
     ) = None
     brain_answer_chorus: bool | None = None
     brain_answer_robot: bool | None = None
-    local_llm_auto_update: bool | None = None
     base_image_refresh: bool | None = None
-    local_llm_patch_restore_checkpoint: bool | None = None
-    llm_kv_prefix_budget_gb: (
-        Annotated[int, Field(ge=LLM_KV_PREFIX_BUDGET_GB_MIN, le=LLM_KV_PREFIX_BUDGET_GB_MAX)] | None
-    ) = None
-    llm_kv_conversation_cache: bool | None = None
-    llm_slot_idle_timeout_min: (
-        Annotated[int, Field(ge=LLM_SLOT_IDLE_TIMEOUT_MIN_MIN, le=LLM_SLOT_IDLE_TIMEOUT_MIN_MAX)]
-        | None
-    ) = None
     llm_compact_suggest_tokens: CompactLevel | None = None
     llm_compact_force_tokens: CompactLevel | None = None
     # The full respelling map to store (replace semantics). The store sanitizes/bounds it; the
@@ -231,27 +189,7 @@ class SettingsPatch(BaseModel):
     browse_loop: Literal["fast", "b1"] | None = None
 
 
-async def _restore_gate(kv_prefix: object) -> Literal["awaiting_probe", "passed", "failed"] | None:
-    """The gated model's restore gate (Flash-Next is the only one), read best-effort."""
-    if kv_prefix is None:
-        return None
-    for model in local_catalog.CATALOG:
-        if not model.kv_restore_needs_patch:
-            continue
-        try:
-            cached = kv_prefix.gate_states().get(model.served_model)  # type: ignore[attr-defined]
-            if cached is not None:
-                return cached
-            # Bounded: the read may reach the engine's `/props`, and a status line must never
-            # hold up the settings screen.
-            async with asyncio.timeout(2.0):
-                return await kv_prefix.restore_gate(model.served_model)  # type: ignore[attr-defined]
-        except Exception:  # noqa: BLE001 — a status line never fails the settings read
-            return None
-    return None
-
-
-async def _read(ctx, store: SqlSettingsStore, kv_prefix: object = None) -> SettingsOut:
+async def _read(ctx, store: SqlSettingsStore) -> SettingsOut:
     compact = await store.llm_compact_override(ctx)
     retention = await store.chat_retention_default(ctx)
     return SettingsOut(
@@ -272,15 +210,9 @@ async def _read(ctx, store: SqlSettingsStore, kv_prefix: object = None) -> Setti
         brain_answer_pitch=await store.brain_answer_pitch(ctx),
         brain_answer_chorus=await store.brain_answer_chorus(ctx),
         brain_answer_robot=await store.brain_answer_robot(ctx),
-        local_llm_auto_update=await store.local_llm_auto_update(ctx),
         base_image_refresh=await store.base_image_refresh(ctx),
-        local_llm_patch_restore_checkpoint=await store.local_llm_patch_restore_checkpoint(ctx),
-        llm_kv_prefix_budget_gb=await store.llm_kv_prefix_budget_gb(ctx),
-        llm_kv_conversation_cache=await store.llm_kv_conversation_cache(ctx),
-        llm_slot_idle_timeout_min=await store.llm_slot_idle_timeout_min(ctx),
         llm_compact_suggest_tokens=compact.suggest,
         llm_compact_force_tokens=compact.force,
-        llm_kv_restore_gate=await _restore_gate(kv_prefix),
         pronunciation_lexicon=await store.pronunciation_lexicon(ctx),
         browse_loop=cast(Literal["fast", "b1"], await store.browse_loop(ctx)),
     )
@@ -322,7 +254,7 @@ async def _unload_whisper(request: Request) -> None:
 async def read_settings(
     request: Request, principal: PrincipalDep, store: SettingsStoreDep
 ) -> SettingsOut:
-    return await _read(ctx_for(principal), store, getattr(request.app.state, "kv_prefix", None))
+    return await _read(ctx_for(principal), store)
 
 
 @router.put("/settings")
@@ -409,34 +341,8 @@ async def update_settings(
         await store.upsert(ctx, BRAIN_ANSWER_ROBOT_KEY, body.brain_answer_robot)
         if value_emit is not None:
             value_emit("answer_robot", body.brain_answer_robot)
-    if body.local_llm_auto_update is not None:
-        await store.upsert(ctx, LOCAL_LLM_AUTO_UPDATE_KEY, body.local_llm_auto_update)
     if body.base_image_refresh is not None:
         await store.upsert(ctx, BASE_IMAGE_REFRESH_KEY, body.base_image_refresh)
-    if body.local_llm_patch_restore_checkpoint is not None:
-        await store.upsert(
-            ctx,
-            LOCAL_LLM_PATCH_RESTORE_CHECKPOINT_KEY,
-            body.local_llm_patch_restore_checkpoint,
-        )
-    # The prompt cache's knobs are stored, then handed to the api's live store — the
-    # only one (the worker wires none) — so none waits for a restart.
-    kv_prefix = getattr(request.app.state, "kv_prefix", None)
-    if body.llm_kv_prefix_budget_gb is not None:
-        await store.set_llm_kv_prefix_budget_gb(ctx, body.llm_kv_prefix_budget_gb)
-        if kv_prefix is not None:
-            kv_prefix.configure(max_store_bytes=body.llm_kv_prefix_budget_gb * 1024**3)
-    if body.llm_kv_conversation_cache is not None:
-        await store.set_llm_kv_conversation_cache(ctx, body.llm_kv_conversation_cache)
-        if kv_prefix is not None:
-            kv_prefix.configure(conversations=body.llm_kv_conversation_cache)
-            if not body.llm_kv_conversation_cache:
-                # Off means off the disk too: every saved conversation goes.
-                await kv_prefix.clear_conversations()
-    if body.llm_slot_idle_timeout_min is not None:
-        await store.set_llm_slot_idle_timeout_min(ctx, body.llm_slot_idle_timeout_min)
-        if kv_prefix is not None:
-            kv_prefix.configure(idle_timeout_s=body.llm_slot_idle_timeout_min * 60.0)
     if body.llm_compact_suggest_tokens is not None:
         await store.set_llm_compact_level(
             ctx, LLM_COMPACT_SUGGEST_TOKENS_KEY, body.llm_compact_suggest_tokens
@@ -449,4 +355,4 @@ async def update_settings(
         # Replace semantics; the store sanitizes + bounds it, so a junk entry is dropped rather
         # than stored (an empty map clears the lexicon).
         await store.set_pronunciation_lexicon(ctx, body.pronunciation_lexicon)
-    return await _read(ctx, store, kv_prefix)
+    return await _read(ctx, store)

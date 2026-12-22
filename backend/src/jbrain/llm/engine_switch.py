@@ -1,9 +1,9 @@
 """The local engine switch — ONE orchestration behind the owner route and the debug route.
 
-docs/archive/FLASH_NEXT_ENGINE_PLAN.md F3a. Gufo is the only engine a switch may start (owner,
+docs/archive/FLASH_NEXT_ENGINE_PLAN.md F3a. Gufo is the only engine (owner,
 2026-12-21: the standard gateway and the Pooled engine are retired), so in practice this
-changes Gufo's model, pool or K/V type, and stops any retired engine's container still found
-up — never two engines up (§4d: their footprints together freeze a 128 GB box). The order is
+changes Gufo's model, pool or K/V type, or brings Gufo back up. A retired engine's container
+is removed by the deploy (`local_engine_retire`), never by this. The order is
 fixed and every step is checked before the next:
 
   draining  close local admission across the api and the worker (jbrain.llm.drain), then wait
@@ -136,7 +136,7 @@ class SwitchStore(Protocol):
 
     async def llm_local_engine_switch(self, ctx: Any) -> dict[str, Any] | None: ...
 
-    async def llm_local_engine_model(self, ctx: Any, engine: engines.Engine) -> str | None: ...
+    async def llm_local_engine_model(self, ctx: Any, engine: engines.Engine) -> str: ...
 
     async def set_llm_local_engine_model(
         self, ctx: Any, engine: engines.Engine, model_id: str
@@ -198,22 +198,10 @@ def _now_iso() -> str:
 def smoke_model(
     engine: engines.Engine, local_models: Sequence[str], primary: str | None
 ) -> local_catalog.LocalModel | None:
-    """The model a switch loads and smoke-tests on `engine`: its sole model (Flash-Next), else
-    the model the chat turn runs on when it belongs to this engine and is installed (the
-    keeper would load it next anyway), else the smallest installed tool-capable one."""
-    installed = [
-        m
-        for m in local_catalog.selected(local_models)
-        if engines.parse(m.engine) == engine and m.supports_tools
-    ]
+    """The model a switch loads and smoke-tests on `engine`: the one it serves, when installed.
+    `primary` (the model the chat turn runs on) is remapped onto it like every local call."""
     sole = local_catalog.sole_model(engine)
-    if sole is not None:
-        return sole if sole.id in local_models else None
-    if primary is not None:
-        for m in installed:
-            if m.served_model == primary:
-                return m
-    return min(installed, key=lambda m: m.size_gb) if installed else None
+    return sole if sole is not None and sole.id in local_models else None
 
 
 class EngineSwitcher:
@@ -332,11 +320,10 @@ class EngineSwitcher:
         if target not in engines.SELECTABLE:
             raise SwitchRefused(
                 409,
-                f"the {engines.LABEL[target]} engine is retired — Gufo is the only engine. "
-                "Nothing was changed.",
+                f"the {target} engine is retired — Gufo is the only engine. Nothing was changed.",
             )
         if model is not None:
-            chosen = local_catalog.engine_model(target, model)
+            chosen = local_catalog.gufo_model(model)
             if chosen is None or chosen.id != model:
                 raise SwitchRefused(409, f"{model} is not a {engines.LABEL[target]}-engine model")
             if model not in deps.local_models:
@@ -380,13 +367,11 @@ class EngineSwitcher:
                 "Ops → Update creates it once its weights are installed. Nothing was changed.",
             )
         current_model = await deps.store.llm_local_engine_model(deps.ctx, target)
-        if target not in local_catalog.SOLE_MODEL_ENGINES:
-            sole = None
-        elif model is not None:
-            sole = local_catalog.engine_model(target, model)
+        if model is not None:
+            sole = local_catalog.gufo_model(model)
         else:
             # What the config will serve: an uninstalled selection falls back like the render.
-            sole = local_catalog.served_engine_model(target, current_model, deps.local_models)
+            sole = local_catalog.served_gufo_model(current_model, deps.local_models)
         if sole is not None and sole.id not in deps.local_models:
             raise SwitchRefused(
                 409,
@@ -417,12 +402,12 @@ class EngineSwitcher:
             "flash_model": model,
             "flash_model_previous": current_model,
         }
-        if target in local_catalog.SOLE_MODEL_ENGINES and current_model:
+        if current_model:
             # Compare against what is SERVED: with the stored pick uninstalled the engine runs
             # the fallback, and asking for that model again changes nothing.
             # The stored pick stays in `flash_model_previous` so a rollback restores the
             # owner's choice, not the fallback.
-            served = local_catalog.served_engine_model(target, current_model, deps.local_models)
+            served = local_catalog.served_gufo_model(current_model, deps.local_models)
             status["flash_model_served"] = served.id if served is not None else current_model
         changes_model = _changes_model(status)
         if target in up and all(e == target for e in up) and not changes_model:
@@ -563,8 +548,7 @@ class EngineSwitcher:
             )
         others: list[engines.Engine] = [e for e in up if e != target]
         # Put back ONE engine on failure — the effective one if it was up, else the first that
-        # was. Restoring two would recreate the very state this exists to prevent. Never a
-        # retired engine (owner, 2026-12-21): a stale one found up is stopped, not put back.
+        # was. Restoring two would recreate the very state this exists to prevent.
         restorable: list[engines.Engine] = [e for e in others if e in engines.SELECTABLE]
         restore: engines.Engine | None = (
             previous if previous in restorable else (restorable[0] if restorable else None)
@@ -619,7 +603,7 @@ class EngineSwitcher:
         if _changes_model(status):
             # From the switch's own record, not the process-global a concurrent settings read
             # may have just re-stamped with the old value.
-            model = local_catalog.engine_model(target, status["flash_model"])
+            model = local_catalog.gufo_model(status["flash_model"])
         if model is None:
             self._smoke_skipped(status, f"no installed tool-capable {target} model")
         elif deps.gateway is None:
@@ -655,7 +639,7 @@ class EngineSwitcher:
         and smoke-test it. A failed load or smoke puts the previous model back the same way."""
         target: engines.Engine = status["target"]
         new_id: str = status["flash_model"]
-        new = local_catalog.engine_model(target, new_id)
+        new = local_catalog.gufo_model(new_id)
         await self._drain(deps, status, f"{target} ({new_id})")
         if self._cancel_requested:
             return CANCELLED, "canceled while draining — nothing was unloaded"
@@ -702,8 +686,8 @@ class EngineSwitcher:
         with contextlib.suppress(Exception):
             await self._unload_resident(deps, "rolling back a model change")
         await self._restore_flash_model(deps, status)
-        old = local_catalog.served_engine_model(
-            status["target"], status.get("flash_model_previous") or "", deps.local_models
+        old = local_catalog.served_gufo_model(
+            status.get("flash_model_previous") or "", deps.local_models
         )
         if old is None or deps.gateway is None:
             return FAILED, f"{why}; the previous model could not be reloaded (no gateway)"

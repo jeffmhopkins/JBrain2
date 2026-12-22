@@ -21,8 +21,6 @@ import pytest
 
 from jbrain.llm.local_weights import _cached_pages, drop_weights_page_cache
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
 _MIB = 1024 * 1024
 
 

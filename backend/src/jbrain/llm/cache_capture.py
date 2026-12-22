@@ -107,7 +107,7 @@ class CaptureGate:
         if (
             role not in THROWAWAY_ROLES
             or provider != local_catalog.LOCAL_PROVIDER
-            or local_catalog.pins_slots(model)
+            or not local_catalog.self_caches(model)
         ):
             yield
             return

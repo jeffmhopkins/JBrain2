@@ -35,11 +35,11 @@ def _get(model_id: str) -> local_catalog.LocalModel:
 @pytest.fixture(autouse=True)
 def _reset() -> Iterator[None]:
     local_catalog.set_gufo_selection(None)
-    local_catalog.set_flash_installed(None)
+    local_catalog.set_installed(None)
     local_catalog.set_kv_type_selection({})
     yield
     local_catalog.set_gufo_selection(None)
-    local_catalog.set_flash_installed(None)
+    local_catalog.set_installed(None)
     local_catalog.set_kv_type_selection({})
 
 
@@ -125,7 +125,7 @@ def test_resident_weights_leave_out_each_engram() -> None:
 
 
 def test_the_selection_routes_the_remap_and_falls_back_when_uninstalled() -> None:
-    local_catalog.set_flash_installed([Q4E, "qwen4-35b-a3b-q8e", FN])
+    local_catalog.set_installed([Q4E, "qwen4-35b-a3b-q8e", FN])
     local_catalog.set_gufo_selection(FN)
     assert local_catalog.sole_model(engines.GUFO) == _get(FN)
     assert local_catalog.remap_for_engine("gpt-oss-120b", engines.GUFO) == _get(FN).served_model
@@ -133,12 +133,11 @@ def test_the_selection_routes_the_remap_and_falls_back_when_uninstalled() -> Non
     local_catalog.set_gufo_selection(FNE)
     assert local_catalog.sole_model(engines.GUFO) == _get(Q4E)
     assert local_catalog.served_gufo_model(FNE, [FN, FNE]) == _get(FNE)
-    assert local_catalog.served_engine_model(engines.GUFO, Q8, [Q8]) == _get(Q8)
-    assert local_catalog.engine_model(engines.STANDARD, FN) is None
+    assert local_catalog.served_gufo_model(Q8, [Q8]) == _get(Q8)
 
 
 @pytest.mark.asyncio
-async def test_the_store_keeps_the_gufo_selection_apart_from_the_pooled_one() -> None:
+async def test_the_store_keeps_the_gufo_selection() -> None:
     store = FakeSettingsStore()
     await store.set_llm_local_engine_model(None, engines.GUFO, FN)  # type: ignore[arg-type]
     assert await store.llm_local_engine_model(None, engines.GUFO) == FN  # type: ignore[arg-type]
@@ -251,7 +250,8 @@ async def test_a_model_change_on_running_gufo_swaps_the_model_and_rolls_back_on_
     q4e, fn, fne = (_get(i).served_model for i in (Q4E, FN, FNE))
     store = FakeSettingsStore()
     store.values["llm_local_engine_effective"] = "gufo"
-    sup = _Sup({"local-llm": "exited", "gufo": "running"})
+    store.values["llm_local_gufo_model"] = Q4E
+    sup = _Sup({"gufo": "running"})
     gw = FakeLocalGateway(running={q4e})
     status = await _run(
         EngineSwitcher(_FAST), _deps(sup, gw, store, local_models=installed), engines.GUFO, model=FN

@@ -438,16 +438,15 @@ class ResidencyCoordinator:
             active = await self._engine_loader()
         return active
 
-    async def _off_engine(self, served_model: str) -> engines.Engine | None:
-        """The engine `served_model` belongs to when that is NOT the active one, else None.
-
-        None also for a name outside the catalog (nothing to say about it)."""
+    async def _off_engine(self, served_model: str) -> str | None:
+        """Why `served_model` cannot load on the active engine, or None: a weights base that
+        serves nothing on its own (`LocalModel.serves`). None also for a name outside the
+        catalog (nothing to say about it)."""
         active = await self._active_engine()
         model = local_catalog.get_by_served(served_model)
-        if active is None or model is None:
+        if active is None or model is None or model.serves:
             return None
-        own = engines.parse(model.engine)
-        return own if own != active else None
+        return local_catalog.load_blocked_reason(model, active)
 
     async def _for_active(self, served_model: str) -> str:
         """The model a completion for `served_model` actually needs on the active engine
@@ -464,10 +463,9 @@ class ResidencyCoordinator:
         """Raise ResidencyError before any eviction when `served_model` belongs to the engine
         that is not running. Evicting for it would cost a resident model and then fail the load
         anyway, because the active gateway's config does not name it."""
-        own = await self._off_engine(served_model)
-        active = await self._active_engine()
-        if own is not None and active is not None:
-            raise ResidencyError(engines.blocked_reason(own, active))
+        reason = await self._off_engine(served_model)
+        if reason is not None:
+            raise ResidencyError(reason)
 
     def _prefix_lost(self, served_model: str) -> None:
         """Signal that `served_model`'s primed prefix is gone. Best-effort and synchronous —

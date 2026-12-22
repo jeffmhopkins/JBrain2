@@ -36,7 +36,6 @@ def _record(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
         "drop_weights_page_cache",
         "drop_weights_page_cache_except_mapped",
         "drop_base_page_cache_keeping_engram",
-        "drop_kvslot_page_cache",
     ):
         monkeypatch.setattr(
             local_weights, name, lambda _d, mid, _n=name: calls.append((_n, mid)) or 1.0
@@ -48,7 +47,7 @@ def test_an_entry_serves_from_its_own_folder_and_its_base() -> None:
     assert local_catalog.served_folders(_gufo()) == (GUFO, BASE)
     base = local_catalog.get(BASE)
     assert base is not None and local_catalog.served_folders(base) == (BASE,)
-    assert local_catalog.linked_bases([GUFO, "gpt-oss-120b"]) == {BASE}
+    assert local_catalog.linked_bases([GUFO, "another-model"]) == {BASE}
     assert local_catalog.linked_bases([BASE]) == set()
 
 
@@ -137,18 +136,6 @@ async def test_a_gufo_load_waits_on_ready_long_enough_for_a_cold_start(
             llama_swap_config.GUFO_HEALTH_CHECK_TIMEOUT_S + 60.0,
         )
     ]
-
-
-def test_unloading_the_base_keeps_the_engram_while_gufo_is_up(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls = _record(monkeypatch)
-    gw = _gw(tmp_path)
-    gw._seen_resident.add(_gufo().served_model)
-    base = local_catalog.get(BASE)
-    assert base is not None
-    gw._drop_mapped_residue(base.served_model)
-    assert calls == [("drop_base_page_cache_keeping_engram", BASE)]
 
 
 def test_a_gufo_cold_start_is_not_swept_as_abandoned() -> None:

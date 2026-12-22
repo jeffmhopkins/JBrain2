@@ -125,7 +125,6 @@ class Conversant(Protocol):
         messages: Sequence[LlmMessage],
         max_tokens: int = ...,
         slot_role: SlotRole | None = None,
-        chat_key: str | None = None,
     ) -> Any: ...
 
 
@@ -176,8 +175,6 @@ class World:
     # agent and the role-played girls answered each other 30 times inside one turn
     # (2026-12-07); past the cap people go quiet until the next message, as people do.
     turn_replies: int = 0
-    # The slot the world's conversation keeps, so its history stays cached between calls.
-    chat_key: str | None = None
     _messages: list[LlmMessage] = field(default_factory=list)
     # The state blocks as last sent, so a call carries the news, sensors and house changes
     # only when they changed: the conversation would otherwise repeat them every call.
@@ -312,7 +309,6 @@ class World:
                 messages=[*self._messages, asked],
                 max_tokens=_MAX_TOKENS,
                 slot_role=_ROLE,
-                chat_key=self.chat_key,
             )
 
     def _trim(self) -> None:

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { EngineState } from "../api/client";
 import { type EngineSnapshot, resetEngineStore, setEngineState } from "../engineState";
 import { EngineBanner, engineBanners } from "./EngineBanner";
 import { GUFO, engineState, switchStatus } from "./engineFixtures";
@@ -115,7 +116,9 @@ describe("engineBanners", () => {
     ).toEqual(["amber"]);
     // The retired perplexity job draws nothing, whatever an older server still sends.
     expect(
-      engineBanners(snap({ state: { ...gufoOn, perplexity_running: true } })).map((b) => b.title),
+      engineBanners(
+        snap({ state: { ...gufoOn, perplexity_running: true } as unknown as EngineState }),
+      ).map((b) => b.title),
     ).toEqual([]);
   });
 });

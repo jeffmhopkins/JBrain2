@@ -164,7 +164,7 @@ async def test_the_sweep_saves_what_is_kept_and_only_when_it_deletes(
             {"id": sid},
         )
     before = len(await world.kept.list(owner))
-    assert await sweep_chat_retention(world.sessions, SYSTEM_CTX, None, world.kept) == (0, 1)
+    assert await sweep_chat_retention(world.sessions, SYSTEM_CTX, kept=world.kept) == (0, 1)
     shelf = await world.kept.list(owner)
     assert len(shelf) == before + 1
     assert shelf[0].key == "doc:Go-bag list"

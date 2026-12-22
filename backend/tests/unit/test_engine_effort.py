@@ -33,10 +33,18 @@ from jbrain.llm.types import UserMessage
 from jbrain.main import create_app
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+FN = "qwen3.8-flash-next-gufo"
+FLASH = engines.GUFO
 
-FN = "qwen3.8-flash-next"
-FLASH = engines.FLASH_NEXT
+
+@pytest.fixture(autouse=True)
+def _serve_flash_next() -> Iterator[None]:
+    # Flash-Next is the Gufo model with the four levels and a "high" template default.
+    local_catalog.set_gufo_selection(FN)
+    yield
+    local_catalog.set_gufo_selection(None)
+
+
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
 
 
@@ -45,13 +53,11 @@ _DB = "postgresql+asyncpg://nobody@localhost:1/none"
 
 def test_the_model_default_is_the_template_default_in_our_terms() -> None:
     assert engine_effort.model_default(FLASH) == "high"
-    assert engine_effort.model_default(engines.STANDARD) is None
 
 
-def test_flash_next_takes_the_four_levels_and_standard_takes_none() -> None:
+def test_flash_next_takes_the_four_levels() -> None:
     # "none" is the hybrid's thinking-off toggle; the rest are its thinking_effort_map keys.
     assert engine_effort.levels_for(FLASH) == ("none", "low", "medium", "high")
-    assert engine_effort.levels_for(engines.STANDARD) == ()
 
 
 def test_a_task_row_beats_its_tier_row_which_beats_nothing() -> None:
@@ -64,8 +70,8 @@ def test_a_task_row_beats_its_tier_row_which_beats_nothing() -> None:
     assert efforts.resolve(FLASH, "wiki.rewrite", "medium") == ("low", "tier")
     assert efforts.resolve(FLASH, "fact.adjudicate", "high") == (None, None)
     assert efforts.resolve(FLASH, "pet.turn", None) == (None, None)
-    # Rows are per engine.
-    assert efforts.resolve(engines.STANDARD, "agent.turn", "medium") == (None, None)
+    # Rows are per engine: a stale engine name reads none of Gufo's.
+    assert efforts.resolve("standard", "agent.turn", "medium") == (None, None)
 
 
 def test_tasks_sit_in_the_screens_role_groups() -> None:
@@ -168,22 +174,6 @@ async def test_a_per_call_effort_on_complete_wins_over_every_row() -> None:
 
 
 @pytest.mark.asyncio
-async def test_standard_never_reads_the_levels_and_routes_exactly_as_before() -> None:
-    rows = {(FLASH, "tier", "medium"): "low", (FLASH, "task", "agent.turn"): "none"}
-    reads: list[int] = []
-    router, local, _ = _router({"engine": engines.STANDARD}, rows, _ALL_LOCAL, reads=reads)
-    bare, bare_local, _ = _router({"engine": engines.STANDARD}, None, _ALL_LOCAL)
-    bare._engine_efforts_loader = None
-
-    for r in (router, bare):
-        await r.complete("agent.turn", system="s", user_text="u")
-        await r.complete("wiki.rewrite", system="s", user_text="u")
-    assert local.calls == bare_local.calls
-    assert [c["reasoning_effort"] for c in local.calls] == ["high", None]
-    assert reads == []
-
-
-@pytest.mark.asyncio
 async def test_a_per_call_effort_override_still_wins_on_flash_next() -> None:
     rows = {(FLASH, "task", "agent.turn"): "none"}
     router, local, _ = _router({"engine": FLASH}, rows, _ALL_LOCAL)
@@ -229,12 +219,11 @@ def test_replay_is_on_unless_the_owner_turned_it_off() -> None:
     assert EngineEfforts().replays(FLASH)
     assert not EngineEfforts(replay_off=frozenset({FLASH})).replays(FLASH)
     # Per engine: another engine's switch leaves this one on.
-    assert EngineEfforts(replay_off=frozenset({engines.STANDARD})).replays(FLASH)
+    assert EngineEfforts(replay_off=frozenset({"standard"})).replays(FLASH)
 
 
 def test_replay_is_supported_where_the_sole_model_preserves_reasoning() -> None:
-    assert engine_effort.replay_supported(FLASH)  # Flash-Next's template is shown to take it
-    assert not engine_effort.replay_supported(engines.STANDARD)  # a roster, no sole model
+    assert engine_effort.replay_supported(FLASH)
 
 
 @pytest.mark.asyncio
@@ -280,15 +269,8 @@ async def test_the_load_warm_identity_resolves_agent_turns_flash_next_level() ->
     store = FakeSettingsStore()
     store.values["llm_task_overrides"] = {"agent.turn": {"reasoning_effort": "high"}}
     store.engine_effort_rows[(FLASH, "tier", "medium")] = "low"
-    effort, _, _ = await llm_settings._warm_identity(
-        FN, settings_store=cast(Any, store), kv_prefix=None, registry=None
-    )
+    effort = await llm_settings._warm_effort(FN, settings_store=cast(Any, store))
     assert effort == "low"
-    # A Standard model's warm never sees the Flash-Next rows.
-    effort, _, _ = await llm_settings._warm_identity(
-        "gpt-oss-120b", settings_store=cast(Any, store), kv_prefix=None, registry=None
-    )
-    assert effort == "high"
 
 
 # --- the cache -------------------------------------------------------------------------------
@@ -381,11 +363,12 @@ def box(tmp_path: Path) -> Iterator[tuple[TestClient, FakeSettingsStore, str]]:
         debug_access_enabled=True,
         local_models_dir=str(tmp_path),
         local_llm_enabled=True,
-        local_models=["gpt-oss-120b", FN],
+        local_models=[FN],
     )
     app = create_app(settings)
     repo = FakeAuthRepo()
     store = FakeSettingsStore()
+    store.values["llm_local_gufo_model"] = FN
     with TestClient(app) as client:
         app.state.auth_repo = repo
         app.state.settings_store = store
@@ -397,11 +380,11 @@ def box(tmp_path: Path) -> Iterator[tuple[TestClient, FakeSettingsStore, str]]:
         yield client, store, debug_key
 
 
-_BASE = "/api/settings/llm/engine-effort/flash-next"
+_BASE = "/api/settings/llm/engine-effort/gufo"
 
 
 def _flash(body: dict[str, Any]) -> dict[str, Any]:
-    return body["engine_efforts"]["flash-next"]
+    return body["engine_efforts"]["gufo"]
 
 
 def test_the_snapshot_reports_levels_tiers_and_tasks(
@@ -412,9 +395,8 @@ def test_the_snapshot_reports_levels_tiers_and_tasks(
         "agent.turn": {"spec": "local:gpt-oss-120b", "reasoning_effort": "low"}
     }
     flash = _flash(client.get("/api/settings/llm").json())
-    # Standard serves a roster and Gufo is not installed here, so only the Pooled engine has one.
-    assert set(client.get("/api/settings/llm").json()["engine_efforts"]) == {"flash-next"}
-    assert flash["label"] == "Pooled" and flash["active"] is False
+    assert set(client.get("/api/settings/llm").json()["engine_efforts"]) == {"gufo"}
+    assert flash["label"] == "Gufo" and flash["active"] is True
     assert flash["levels"] == ["none", "low", "medium", "high"]
     # Unset sends no level, and Qwen3.8's template then thinks at xhigh — our "high".
     assert flash["model_default"] == "high"
@@ -436,15 +418,9 @@ def test_the_snapshot_reports_levels_tiers_and_tasks(
         "fallback": "low",  # its stored Standard effort
         "fallback_source": "standard",
         "effective": "low",
-        "applies": False,  # Standard serves
+        "applies": True,  # local, remapped onto Gufo's model
     }
     assert tasks["fact.adjudicate"]["fallback"] == "high"
-
-    store.values["llm_local_engine_effective"] = "flash-next"
-    flash = _flash(client.get("/api/settings/llm").json())
-    tasks = {t["id"]: t for t in flash["tasks"]}
-    assert flash["active"] is True
-    assert tasks["agent.turn"]["applies"] is True  # local, remapped onto Flash-Next
     assert tasks["fact.adjudicate"]["applies"] is True  # follows the chat model onto it
 
 
@@ -452,18 +428,18 @@ def test_the_snapshot_names_the_model_the_engine_serves(
     box: tuple[TestClient, FakeSettingsStore, str],
 ) -> None:
     client, store, _ = box
-    # No pick reads as the first Pooled entry, Flash-Next.
+    # No pick reads as the first Gufo entry.
+    store.values.pop("llm_local_gufo_model")
     flash = _flash(client.get("/api/settings/llm").json())
-    first = local_catalog.flash_model("")
+    first = local_catalog.gufo_model("")
     assert first is not None and flash["model_label"] == first.label
-    assert "Flash-Next" in flash["model_label"]
 
-    # The owner picked Qwen4: the card must name it, not the first catalog entry on the engine.
-    store.values["llm_local_flash_model"] = "qwen4-35b-a3b"
+    # The owner picked Flash-Next: the card must name it, not the first catalog entry.
+    store.values["llm_local_gufo_model"] = "qwen3.8-flash-next-gufo"
     flash = _flash(client.get("/api/settings/llm").json())
-    qwen4 = local_catalog.flash_model("qwen4-35b-a3b")
-    assert qwen4 is not None and flash["model_label"] == qwen4.label
-    assert "35B-A3B" in flash["model_label"]
+    picked = local_catalog.gufo_model("qwen3.8-flash-next-gufo")
+    assert picked is not None and flash["model_label"] == picked.label
+    assert "Flash-Next" in flash["model_label"]
 
 
 def test_set_a_tier_then_a_task_then_clear_them(
@@ -497,7 +473,7 @@ def test_set_a_tier_then_a_task_then_clear_them(
     assert "llm_task_overrides" not in store.values
 
 
-_REPLAY = "/api/settings/llm/engine-replay/flash-next"
+_REPLAY = "/api/settings/llm/engine-replay/gufo"
 
 
 def test_the_replay_toggle_reads_on_and_turns_off_and_back_on(
@@ -550,12 +526,12 @@ def test_the_replay_route_is_the_owners_and_has_a_debug_twin(
         app.dependency_overrides.pop(current_principal, None)
     assert "llm_engine_replay_off" not in store.values
 
-    url = "/api/debug/llm/engine-replay/flash-next"
+    url = "/api/debug/llm/engine-replay/gufo"
     assert client.put(url, json={"on": False}).status_code == 401
     headers = {"Authorization": f"Bearer {key}"}
     resp = client.put(url, json={"on": False}, headers=headers)
     assert resp.status_code == 200 and _flash(resp.json())["replay_reasoning"] is False
-    standard = url.replace("flash-next", "standard")
+    standard = url.replace("gufo", "standard")
     assert client.put(standard, json={"on": True}, headers=headers).status_code == 422
     assert store.values["llm_engine_replay_off"] == [FLASH]
 
@@ -659,7 +635,7 @@ def test_the_debug_twin_shares_the_validation_and_the_write(
     box: tuple[TestClient, FakeSettingsStore, str],
 ) -> None:
     client, store, key = box
-    url = "/api/debug/llm/engine-effort/flash-next"
+    url = "/api/debug/llm/engine-effort/gufo"
     headers = {"Authorization": f"Bearer {key}"}
     assert client.put(url, json={"tiers": {"low": "none"}}).status_code == 401
     resp = client.put(url, json={"tiers": {"low": "none"}}, headers=headers)
@@ -706,7 +682,7 @@ def test_code_modes_roles_are_a_code_tier_on_the_snapshot(
         },
     ]
     # Applies only while Flash-Next serves AND code mode is on.
-    store.values["llm_local_engine_effective"] = "flash-next"
+    store.values["llm_local_engine_effective"] = "gufo"
     code = {t["id"]: t for t in _flash(client.get("/api/settings/llm").json())["tasks"]}
     assert code["jcode.executor"]["applies"] is False
     app.state.settings.jcode_enabled = True

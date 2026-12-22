@@ -15,18 +15,18 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from jbrain import box_events, model_calls
+from jbrain import model_calls
 from jbrain.api import endpoint as endpoint_api
 from jbrain.api.debug import VisionRequest, _jsonable, _run_vision
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
+from jbrain.llm import local_catalog
 from jbrain.llm.errors import LlmError
+from jbrain.llm.local_catalog import GUFO_FLASH_NEXT_ID
 from jbrain.llm.types import LlmResult, LlmTurn, LlmUsage, ToolCall, ToolResultMessage
 from jbrain.main import create_app
 from jbrain.web.fetch import WebFetcher
 from tests.unit.fakes import FakeAuthRepo, FakeLocalGateway, FakeSettingsStore
-
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
 
@@ -417,7 +417,6 @@ def test_the_page_cache_drop_polls_first_so_a_departed_flash_next_loses_its_engr
         "drop_weights_page_cache_except_mapped",
         lambda _d, m: dropped.append(f"{m}:keep-mapped") or 0.5,
     )
-    monkeypatch.setattr(local_weights, "drop_kvslot_page_cache", lambda _d, _m: None)
     gateway = local_gateway.LocalGatewayClient(
         "http://gw/v1",
         transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"running": []})),
@@ -1027,11 +1026,13 @@ def test_cache_ram_route_goes_through_the_owner_settings_path(
     assert client.put(url, headers=_auth(key), json={"nope": 1}).status_code == 422
 
 
-def test_slots_route_sets_and_bounds_a_local_models_slot_count() -> None:
-    """The debug twin shares the owner route's rules: a standard model takes 1..2, and a pooled
-    model (Flash-Next) only a no-op, refusing a change with the same 409 reason."""
-    flash = "qwen3.8-flash-next"
-    app = create_app(_settings(local_llm_enabled=True, local_models=["gpt-oss-120b", flash]))
+def test_a_pooled_models_slots_and_window_are_fixed_on_the_debug_twin() -> None:
+    """The debug twin shares the owner route's rules: a Gufo model's session count and
+    window are fixed, so a change is refused with the same 409 reason and its own count
+    is a no-op."""
+    flash = GUFO_FLASH_NEXT_ID
+    app = create_app(_settings(local_llm_enabled=True, local_models=[flash]))
+    local_catalog.set_installed([flash])
     repo = FakeAuthRepo()
     store = FakeSettingsStore()
     with TestClient(app) as client:
@@ -1039,17 +1040,11 @@ def test_slots_route_sets_and_bounds_a_local_models_slot_count() -> None:
         app.state.settings_store = store
         app.state.local_gateway = FakeLocalGateway()
         key, _ = asyncio.run(auth_service.mint_capability(repo, "claude", ttl_hours=24))
-        gpt = "/api/debug/llm/local-models/gpt-oss-120b/parallel-slots"
-        resp = client.put(gpt, headers=_auth(key), json={"slots": 2})
-        assert resp.status_code == 200, resp.text
-        assert store.values["llm_local_parallel_slots"] == {"gpt-oss-120b": 2}
-        for bad in (0, 3):
-            assert client.put(gpt, headers=_auth(key), json={"slots": bad}).status_code == 422
         url = f"/api/debug/llm/local-models/{flash}/parallel-slots"
         for change in (1, 4, 8):
             resp = client.put(url, headers=_auth(key), json={"slots": change})
             assert resp.status_code == 409 and "slot count is fixed" in resp.json()["detail"]
-        assert store.values["llm_local_parallel_slots"] == {"gpt-oss-120b": 2}
+        assert "llm_local_parallel_slots" not in store.values
         resp = client.put(url, headers=_auth(key), json={"slots": 11})
         assert {m["id"]: m for m in resp.json()["local_models"]}[flash]["parallel_slots"] == 11
         window = f"/api/debug/llm/local-models/{flash}/context-window"
@@ -1342,11 +1337,11 @@ def test_jcode_logs_aggregates_the_system(debug_client: tuple[TestClient, str]) 
     client, key = debug_client
     resp = client.get("/api/debug/jcode/logs", headers=_auth(key), params={"tail": 100})
     assert resp.status_code == 200
-    for svc in ("jcode", "local-llm"):
+    for svc in ("jcode", "gufo"):
         assert f"===== {svc} =====" in resp.text
     assert "log line one" in resp.text
     calls = [u for u, _ in _state(client).supervisor_client.calls]
-    assert calls == ["/logs/jcode", "/logs/local-llm"]
+    assert calls == ["/logs/jcode", "/logs/gufo"]
 
 
 def test_jcode_logs_tolerates_a_not_running_service(debug_client: tuple[TestClient, str]) -> None:
@@ -1357,7 +1352,7 @@ def test_jcode_logs_tolerates_a_not_running_service(debug_client: tuple[TestClie
     resp = client.get("/api/debug/jcode/logs", headers=_auth(key))
     assert resp.status_code == 200
     assert "===== jcode =====\n(service not running)" in resp.text
-    assert "log line one" in resp.text  # local-llm still came through
+    assert "log line one" in resp.text  # the engine still came through
 
 
 def test_update_status_proxies_to_supervisor(debug_client: tuple[TestClient, str]) -> None:
@@ -1659,7 +1654,8 @@ def test_host_metrics_requires_a_valid_bearer(debug_client: tuple[TestClient, st
 
 
 def test_read_and_switch_routing() -> None:
-    app = create_app(_settings(local_llm_enabled=True, local_models=["gpt-oss-120b"]))
+    app = create_app(_settings(local_llm_enabled=True, local_models=[GUFO_FLASH_NEXT_ID]))
+    local_catalog.set_installed([GUFO_FLASH_NEXT_ID])
     repo = FakeAuthRepo()
     with TestClient(app) as client:
         app.state.auth_repo = repo
@@ -1670,11 +1666,11 @@ def test_read_and_switch_routing() -> None:
         resp = client.put(
             "/api/debug/llm",
             headers=_auth(key),
-            json={"tasks": {"agent.turn": {"provider": "gpt-oss-120b"}}},
+            json={"tasks": {"agent.turn": {"provider": GUFO_FLASH_NEXT_ID}}},
         )
         assert resp.status_code == 200, resp.text
         task = next(t for t in resp.json()["tasks"] if t["id"] == "agent.turn")
-        assert task["provider"] == "gpt-oss-120b"
+        assert task["provider"] == GUFO_FLASH_NEXT_ID
 
 
 # --- tool-calling probe -----------------------------------------------------
@@ -2243,154 +2239,6 @@ def test_the_backup_routes_need_a_token(debug_client: tuple[TestClient, str]) ->
     assert client.get("/api/debug/backup/status").status_code == 401
 
 
-# --- prompt cache (KV prefix) ------------------------------------------------
-#
-# The store was correct and unobservable: only its two SUCCESS paths wrote a box event, so a
-# healthy store and a store that had not restored since boot both produced no rows anywhere.
-# This route is the answer to "is the KV cache working?", and the owner has no terminal to ask
-# any other way (CLAUDE.md #10).
-
-
-def test_kv_prefix_state_reports_counters_store_and_reuse(
-    debug_client: tuple[TestClient, str], tmp_path: Any
-) -> None:
-    """The three things no other surface carries: what the store has been DOING (counters),
-    what is on DISK, and llama-server's own prompt-REUSE ratio."""
-    from jbrain.llm.kv_prefix import KvPrefixStore
-
-    client, key = debug_client
-    gw = _state(client).local_gateway
-    gw.metrics_text = (
-        "llamacpp:prompt_tokens_cached_total 27000\nllamacpp:prompt_tokens_total 3000\n"
-    )
-    store = KvPrefixStore(gw, str(tmp_path))
-    asyncio.run(store._note("restore_rejected", "gpt-oss-120b", n_restored=11))
-    _state(client).kv_prefix = store
-
-    resp = client.get("/api/debug/llm/kv-prefix", headers=_auth(key))
-
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["counters"]["restore_rejected"] == 1
-    assert body["recent"][0]["outcome"] == "restore_rejected"
-    assert body["store"]["budget_bytes"] > 0
-    assert body["store"]["files"] == 0
-
-
-def test_kv_prefix_state_409s_when_the_store_is_not_wired(
-    debug_client: tuple[TestClient, str],
-) -> None:
-    """A cloud-only box has no store. Say so, rather than reporting an empty one as healthy
-    — 'no rows' reading as 'fine' is the exact failure this whole route exists to end."""
-    client, key = debug_client
-    _state(client).kv_prefix = None
-
-    resp = client.get("/api/debug/llm/kv-prefix", headers=_auth(key))
-
-    assert resp.status_code == 409
-    assert "not wired" in resp.json()["detail"]
-
-
-def test_kv_prefix_state_requires_the_debug_token(debug_client: tuple[TestClient, str]) -> None:
-    client, _ = debug_client
-
-    assert client.get("/api/debug/llm/kv-prefix").status_code == 401
-
-
-def test_kv_prefix_clear_removes_files_and_is_scopeable(
-    debug_client: tuple[TestClient, str], tmp_path: Any
-) -> None:
-    """The route that replaces `rm -rf .kvslots`, which the owner has no shell to run."""
-    from jbrain.llm.kv_prefix import KvPrefixStore
-
-    client, key = debug_client
-    store = KvPrefixStore(_state(client).local_gateway, str(tmp_path))
-    _state(client).kv_prefix = store
-
-    resp = client.delete("/api/debug/llm/kv-prefix", headers=_auth(key))
-
-    assert resp.status_code == 200
-    assert resp.json() == {"files": 0, "bytes": 0, "model": "*"}
-
-
-def test_kv_prefix_budget_is_bounded_and_says_when_it_applies(
-    debug_client: tuple[TestClient, str],
-) -> None:
-    """The floor is one file's worth: below it the store would evict everything it just
-    saved, which is a delete loop rather than a budget."""
-    client, key = debug_client
-
-    ok = client.put("/api/debug/llm/kv-prefix/budget", params={"gb": 40}, headers=_auth(key))
-    assert ok.status_code == 200
-    assert ok.json()["budget_gb"] == 40
-    # Applied to the live store when one is wired; otherwise it waits for the next start.
-    store = getattr(client.app.state, "kv_prefix", None)  # type: ignore[attr-defined]
-    assert ("now" if store is not None else "restart") in ok.json()["applies"]
-    if store is not None:
-        assert store._max_store_bytes == 40 * 1024**3
-
-    assert (
-        client.put(
-            "/api/debug/llm/kv-prefix/budget", params={"gb": 1}, headers=_auth(key)
-        ).status_code
-        == 422
-    )
-
-
-def test_the_conversation_cache_switch_applies_live_and_off_deletes_the_files(
-    debug_client: tuple[TestClient, str],
-) -> None:
-    client, key = debug_client
-    store = getattr(client.app.state, "kv_prefix", None)  # type: ignore[attr-defined]
-    off = client.put(
-        "/api/debug/llm/kv-prefix/conversations", params={"enabled": "false"}, headers=_auth(key)
-    )
-    assert off.status_code == 200
-    body = off.json()
-    assert body["conversation_cache"] is False and "files_removed" in body
-    if store is not None:
-        assert store._conversations is False
-    on = client.put(
-        "/api/debug/llm/kv-prefix/conversations", params={"enabled": "true"}, headers=_auth(key)
-    )
-    assert on.status_code == 200 and on.json()["conversation_cache"] is True
-    assert (
-        client.put("/api/debug/llm/kv-prefix/conversations", params={"enabled": "true"})
-    ).status_code in (401, 403)
-
-
-def test_the_kv_prefix_write_routes_need_the_token(debug_client: tuple[TestClient, str]) -> None:
-    client, _ = debug_client
-    assert client.delete("/api/debug/llm/kv-prefix").status_code == 401
-    assert client.put("/api/debug/llm/kv-prefix/budget", params={"gb": 40}).status_code == 401
-    assert (
-        client.put("/api/debug/llm/kv-prefix/slot-idle-timeout", params={"minutes": 30})
-    ).status_code == 401
-
-
-def test_the_slot_idle_timeout_is_stored_bounded_and_applied_live(
-    debug_client: tuple[TestClient, str], tmp_path: Any
-) -> None:
-    """WARM_SLOT_POOL_PLAN §2: the owner's no-terminal knob for how long an idle conversation
-    keeps its slot on the pooled engine."""
-    from jbrain.llm.kv_prefix import KvPrefixStore
-
-    client, key = debug_client
-    url = "/api/debug/llm/kv-prefix/slot-idle-timeout"
-    _state(client).kv_prefix = None
-    resp = client.put(url, params={"minutes": 450}, headers=_auth(key))
-    assert resp.status_code == 200
-    assert resp.json() == {"idle_timeout_min": 450, "applies": "on the next api restart"}
-    store = KvPrefixStore(_state(client).local_gateway, str(tmp_path))
-    _state(client).kv_prefix = store
-    resp = client.put(url, params={"minutes": 400}, headers=_auth(key))
-    assert resp.status_code == 200 and "now" in resp.json()["applies"]
-    assert store._idle_timeout_s == 24000.0
-    for bad in (359, 1441):
-        assert client.put(url, params={"minutes": bad}, headers=_auth(key)).status_code == 422
-    assert store._idle_timeout_s == 24000.0
-
-
 def test_auto_restore_is_settable_from_the_debug_surface(
     debug_client: tuple[TestClient, str],
 ) -> None:
@@ -2869,37 +2717,3 @@ def test_fetch_route_flags_a_location_gate(debug_client: tuple[TestClient, str])
     _state(client).web_fetcher = WebFetcher(transport=httpx.MockTransport(handle))
     resp = client.post("/api/debug/fetch", headers=_auth(key), json={"url": "https://c.example/"})
     assert resp.status_code == 200 and resp.json()["gated"] is True
-
-
-def test_slot_pin_leaks_counts_only_that_kind(
-    debug_client: tuple[TestClient, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    client, key = debug_client
-    rows = [
-        {"at_ms": 1, "kind": "model_load", "subject": "a", "detail": None, "source": "api"},
-        {
-            "at_ms": 2,
-            "kind": box_events.SLOT_PIN_ON_UNPINNED_ENGINE,
-            "subject": "qwen4-gufo",
-            "detail": "id_slot in the request body",
-            "source": "worker",
-        },
-    ]
-
-    async def recent(*_a: object, **_k: object) -> list[dict[str, object]]:
-        return rows
-
-    monkeypatch.setattr(box_events, "recent", recent)
-    resp = client.get("/api/debug/llm/slot-pin-leaks", headers=_auth(key))
-    assert resp.status_code == 200
-    assert resp.json() == {
-        "count": 1,
-        "recent": [
-            {
-                "at_ms": 2,
-                "subject": "qwen4-gufo",
-                "detail": "id_slot in the request body",
-                "source": "worker",
-            }
-        ],
-    }

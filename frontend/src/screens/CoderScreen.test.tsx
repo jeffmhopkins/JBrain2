@@ -194,10 +194,12 @@ describe("CoderScreen (list)", () => {
 
   it("shows a refused start's detail", async () => {
     vi.spyOn(api, "coderSessions").mockResolvedValue([row({ state: "stopped" })]);
-    vi.spyOn(api, "coderStart").mockRejectedValue(new ApiError(409, "Coder needs a pooled engine"));
+    vi.spyOn(api, "coderStart").mockRejectedValue(
+      new ApiError(409, "Coder needs the on-box engine"),
+    );
     render(<CoderScreen onClose={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "Start again" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Coder needs a pooled engine");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Coder needs the on-box engine");
   });
 
   it("polls while a session is starting, and stops once it settles", async () => {

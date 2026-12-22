@@ -34,14 +34,11 @@ from jbrain import box_events, model_calls
 from jbrain.config import Settings
 from jbrain.llm import cache_capture, gufo_cache, local_catalog, model_sampling, prefill, slot_roles
 from jbrain.llm import engine as engines
-from jbrain.llm import kv_pool_guard as kv_pool_guard_mod
-from jbrain.llm import kv_prefix as kv_prefix_mod
 from jbrain.llm import live as live_parts
 from jbrain.llm.engine_effort import EngineEfforts
 from jbrain.llm.errors import LlmBadResponseError, LlmError, LlmStreamTruncatedError
 from jbrain.llm.openai_compat import OpenAiCompatClient
 from jbrain.llm.providers import REASONING_DEFAULT
-from jbrain.llm.slot_map import SlotPlacer
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.types import (
     DEFAULT_MAX_TOKENS,
@@ -287,6 +284,9 @@ PROVIDERS = (local_catalog.LOCAL_PROVIDER,)
 # them in the estimate; calibrating on it would skew the ratio for the long prompts caps guard.
 _MIN_CALIBRATION_TOKENS = 2048
 
+# The chat turn (jerv's and every agent's): what Gufo's RAM cache keeps checkpoints for.
+AGENT_TURN_TASK = "agent.turn"
+
 JSON_NUDGE = (
     "\n\nYour previous reply was not valid JSON."
     " Return only valid JSON matching the requested schema — no prose, no code fences."
@@ -312,11 +312,10 @@ def context_window_for_spec(spec: str, engine: engines.Engine) -> int:
     live overrides — the spec-based twin of LlmRouter.context_window. The capabilities
     endpoint uses it to seed the composer's context meter before the first turn, so the
     window reads consistently with the vision flag (both off the same resolved spec).
-    A local window comes from the catalog default; a live per-model `-c` override only
-    takes effect once a turn actually streams (the meter corrects itself then).
+    A pooled model reads as its interactive session's cap, which is what the chat gets.
 
-    `engine` is the active engine, explicit because this is module-level: a local spec of
-    the other engine reads as the model it is remapped onto (plan §4c)."""
+    `engine` is the active engine, explicit because this is module-level: a local spec Gufo
+    does not serve reads as the model it is remapped onto."""
     _provider, _, model = spec.partition(":")
     served = local_catalog.remap_for_engine(model, engine) or model
     pool = local_catalog.pool_of(served)
@@ -356,14 +355,6 @@ def warm_reasoning_effort(
     return effort
 
 
-@dataclasses.dataclass
-class _PinWatch:
-    """What a streaming call reads back from its pin while it runs."""
-
-    prompt_tokens: int = 0
-    out_of_room: Callable[[], bool] = lambda: False
-
-
 async def _aclose(stream: object) -> None:
     """Close a client stream early, so its HTTP request is dropped now rather than at GC."""
     aclose = getattr(stream, "aclose", None)
@@ -399,11 +390,13 @@ RETIRED_TASKS: frozenset[str] = frozenset({"note.extract", "integrate.note"})
 def _strongest_served(settings: Settings, *, vision: bool) -> str | None:
     """The most capable provisioned model the default engine (Gufo) serves (tool-calling
     first, then the largest), limited to models that see when `vision`; None when there is
-    none. A weights base on a retired engine is never one."""
+    none. A weights base is never one: it is installed but not served."""
     candidates = [
         m
         for m in local_catalog.selected(settings.local_models)
-        if engines.parse(m.engine) == engines.DEFAULT_ENGINE and (m.supports_vision or not vision)
+        if engines.parse(m.engine) == engines.DEFAULT_ENGINE
+        and m.serves
+        and (m.supports_vision or not vision)
     ]
     if not candidates:
         return None
@@ -550,7 +543,7 @@ def _keep_ram_kw(
     (`gufo_cache.keeps_checkpoint`), and nothing otherwise, so a client without the keyword
     sees the old call. A one-off made under a chat's scope is another task. The chat's size is
     noted as an estimate before the call, since a stopped one never reports it."""
-    if task != kv_prefix_mod.AGENT_TURN_TASK or provider != local_catalog.LOCAL_PROVIDER:
+    if task != AGENT_TURN_TASK or provider != local_catalog.LOCAL_PROVIDER:
         return {}
     gufo_cache.note_size(
         slot_roles.estimate_prompt_tokens(
@@ -561,7 +554,7 @@ def _keep_ram_kw(
 
 
 def _note_chat_size(task: str, provider: str, usage: LlmUsage) -> None:
-    if task == kv_prefix_mod.AGENT_TURN_TASK and provider == local_catalog.LOCAL_PROVIDER:
+    if task == AGENT_TURN_TASK and provider == local_catalog.LOCAL_PROVIDER:
         gufo_cache.note_size(usage.input_tokens)
 
 
@@ -585,7 +578,6 @@ _PROMPT_READ_TIMEOUT_S = 5.0
 def _prompt_reader(
     probe: prefill.SlotsReader | None,
     model: str,
-    id_slot: int | None,
     call: model_calls.Call,
 ) -> Callable[[], Coroutine[Any, Any, None]] | None:
     """What a local call reads from the engine as it begins answering: its prompt size, so its
@@ -600,7 +592,7 @@ def _prompt_reader(
         except Exception:  # noqa: BLE001 — an instrument may never fail the call it narrates
             log.info("llm.prompt_size_unread", model=model, exc_info=True)
             return
-        size = prefill.prompt_size(slots, id_slot)
+        size = prefill.prompt_size(slots, None)
         if size is not None:
             call.prompt_seen(input_tokens=size[0], cached_tokens=size[1])
 
@@ -712,27 +704,15 @@ class LlmRouter:
         residency: LocalAdmitter | None = None,
         local_enabled: bool = True,
         slots_probe: prefill.SlotsReader | None = None,
-        kv_prefix: "kv_prefix_mod.KvPrefixStore | None" = None,
         engine_loader: Callable[[], Awaitable[engines.Engine]] | None = None,
         admission_gate: Callable[[], Awaitable[bool]] | None = None,
-        pool_guard: kv_pool_guard_mod.KvPoolGuard | None = None,
         engine_efforts_loader: Callable[[], Awaitable[EngineEfforts]] | None = None,
-        slot_placer: SlotPlacer | None = None,
     ):
         self._clients = clients
         self._capture = cache_capture.CaptureGate()
-        # Where a pooled call's slot comes from (jbrain.llm.slot_map): the api's disk store,
-        # which keeps the slot map, or in the worker the broker that asks it. None: pooled
-        # calls go unpinned.
-        self._placer: SlotPlacer | None = slot_placer if slot_placer is not None else kv_prefix
         # The owner's reasoning levels for a non-Standard engine (jbrain.llm.engine_effort),
         # read through a short TTL cache. None -> every call keeps its Standard effort.
         self._engine_efforts_loader = engine_efforts_loader
-        # Keeps a shared KV pool (Flash-Next) from overrunning under a pinned call, and
-        # checks the live slot layout before an `id_slot` is trusted (jbrain.llm.kv_pool_guard).
-        # None on a bare test router: pool calls are then pinned and capped off the catalog
-        # alone.
-        self._pool_guard = pool_guard
         # The EFFECTIVE on-box engine, read per resolution (TTL-cached by the caller's
         # ActiveEngine). While Flash-Next serves, every `local:*` route is remapped onto it;
         # while Standard serves, a Flash-Next pick falls back to the task's own route
@@ -743,11 +723,6 @@ class LlmRouter:
         # it. None -> always open.
         self._admission_gate = admission_gate
         self._tasks = tasks
-        # The disk layer for the agent-turn prefix (jbrain.llm.kv_prefix). The router is
-        # where a turn is late enough to know its model and early enough to fix the cache:
-        # between admission and dispatch, a lost prefix is restored in ~2 s instead of the
-        # turn paying a ~60 s prefill. Optional; None keeps the prior behavior.
-        self._kv_prefix = kv_prefix
         self._recorder = recorder
         # When local hosting is off, a stale stored `local:` override (saved while
         # it was on, then disabled) is ignored rather than routed at a dead
@@ -793,233 +768,6 @@ class LlmRouter:
         # only on a local route; None everywhere else, where the watch starts no task.
         self._slots_probe = slots_probe
 
-    async def _ensure_agent_prefix(
-        self,
-        task: str,
-        provider: str,
-        model: str,
-        system: str,
-        tools: Sequence[LlmTool],
-        reasoning_effort: str | None,
-        *,
-        slot_role: SlotRole | None = None,
-        conversation_key: str | None = None,
-        slot: int | None = None,
-    ) -> int | None:
-        """Between admission and dispatch, put the agent-turn prefix back from disk if no
-        slot holds it — ~2 s against the ~60 s prefill the turn would otherwise pay. Only
-        the agent task, only a local model, always best-effort: any failure leaves the turn
-        to prefill exactly as it would have without the store.
-
-        On a pooled model the prefix goes into the slot the call was placed in, and a chat
-        turn first gets its whole CONVERSATION back when one was saved (FLASH_NEXT F4c) —
-        after which the persona alone is not restored over it. Returns the store's prepare
-        sequence for the turn's note (None when the conversation layer did not run)."""
-        if (
-            self._kv_prefix is None
-            or task != kv_prefix_mod.AGENT_TURN_TASK
-            or provider != local_catalog.LOCAL_PROVIDER
-        ):
-            return None
-        role = slot_roles.role_for(task, slot_role)
-        seq: int | None = None
-        pooled = local_catalog.slot_pool_of(model) is not None
-        if pooled and slot is None:
-            return None  # unpinned: no slot to restore into
-        if kv_prefix_mod.chat_role(model, role) is not None:
-            try:
-                restored, seq = await self._kv_prefix.prepare_conversation(
-                    model, conversation_key, system, tools, reasoning_effort, role=role, slot=slot
-                )
-                if restored:
-                    return seq
-            except Exception:  # noqa: BLE001 — the disk layer must never fail a turn
-                log.warning("llm.kv_conversation_failed", model=model, exc_info=True)
-        try:
-            await self._kv_prefix.restore_if_lost(
-                model,
-                system,
-                tools,
-                reasoning_effort=reasoning_effort,
-                role=role,
-                slot=slot,
-                for_turn=True,
-            )
-        except Exception:  # noqa: BLE001 — the disk layer must never fail a turn
-            log.warning("llm.kv_restore_failed", model=model, exc_info=True)
-        return seq
-
-    def _note_agent_turn(
-        self,
-        task: str,
-        provider: str,
-        model: str,
-        input_tokens: int,
-        *,
-        system: str = "",
-        tools: Sequence[LlmTool] = (),
-        reasoning_effort: str | None = None,
-        slot_role: SlotRole | None = None,
-        conversation_key: str | None = None,
-        chat_key: str | None = None,
-        output_tokens: int = 0,
-        cached_tokens: int = 0,
-        prepare_seq: int | None = None,
-        tool_names: Sequence[str] = (),
-        slot: int | None = None,
-        learn: bool = True,
-    ) -> None:
-        """Tell the store a real turn's prompt size, so the slot that conversation grew keeps
-        reading as 'prefix present' (restoring over it would wipe cached history to re-plant a
-        prefix the conversation already extends).
-
-        Named by IDENTITY, not just by task. `agent.turn` is not an interactive lane — the
-        daily briefing, deep research and every spawned sub-agent run under it with a
-        different system prompt and tool set — so passing the turn's own identity is what
-        stops a background completion retiring a restore the owner's turn has not used."""
-        if (
-            self._kv_prefix is None
-            or task != kv_prefix_mod.AGENT_TURN_TASK
-            or provider != local_catalog.LOCAL_PROVIDER
-        ):
-            return
-        fingerprint: str | None = None
-        with contextlib.suppress(Exception):  # identity is best-effort; never fail a turn
-            fingerprint = self._kv_prefix.identity_of(model, system, tools, reasoning_effort)
-        role = slot_roles.role_for(task, slot_role)
-        # Not the keeper's own primes (pinned to the slot it claimed): a prime is not a turn
-        # that needed the prefix, and counting one would queue its prefix for a second prime.
-        with contextlib.suppress(Exception):
-            if learn:
-                self._kv_prefix.note_prefix_seen(
-                    model,
-                    fingerprint,
-                    system,
-                    tools,
-                    reasoning_effort,
-                    role=role,
-                    input_tokens=input_tokens,
-                    cached_tokens=cached_tokens,
-                )
-        self._kv_prefix.note_agent_turn(
-            model,
-            input_tokens,
-            fingerprint=fingerprint,
-            role=role,
-            chat_key=chat_key,
-            cached_tokens=cached_tokens,
-            slot=slot,
-        )
-        # An unpinned turn ran in whatever slot llama-server chose: no slot of the map can be
-        # said to hold its conversation now.
-        if slot is not None and kv_prefix_mod.chat_role(model, role) is not None:
-            with contextlib.suppress(Exception):
-                self._kv_prefix.note_conversation_turn(
-                    model,
-                    conversation_key,
-                    fingerprint=fingerprint,
-                    input_tokens=input_tokens,
-                    output_tokens=output_tokens,
-                    cached_tokens=cached_tokens,
-                    seq=prepare_seq,
-                    tool_names=tool_names,
-                    role=role,
-                    slot=slot,
-                )
-
-    def _note_prefix_used(
-        self,
-        task: str,
-        provider: str,
-        model: str,
-        system: str,
-        tools: Sequence[LlmTool],
-        reasoning_effort: str | None,
-        *,
-        slot_role: SlotRole | None = None,
-        chat_key: str | None = None,
-        slot: int | None = None,
-    ) -> None:
-        """Retire the store's restored-but-unused memo for a request that reached the model
-        without completing — an abandoned stream — and drop any claim on the conversation
-        its slot held, since what it holds now is unknown. Best-effort in every
-        direction."""
-        if (
-            self._kv_prefix is None
-            or task != kv_prefix_mod.AGENT_TURN_TASK
-            or provider != local_catalog.LOCAL_PROVIDER
-        ):
-            return
-        role = slot_roles.role_for(task, slot_role)
-        with contextlib.suppress(Exception):
-            if kv_prefix_mod.chat_role(model, role) is not None and slot is not None:
-                self._kv_prefix.note_conversation_abandoned(model, chat_key, role=role, slot=slot)
-            fingerprint = self._kv_prefix.identity_of(model, system, tools, reasoning_effort)
-            self._kv_prefix.note_prefix_used(model, fingerprint, role=role, slot=slot)
-
-    async def _place(
-        self,
-        task: str,
-        provider: str,
-        model: str,
-        slot_role: SlotRole | None,
-        key: str | None,
-        exact_slot: int | None,
-    ) -> tuple[int | None, bool]:
-        """(the slot this call runs in, whether it was placed — and so must be released). On
-        a pooled local model the slot map places the call by role and conversation key
-        (`SlotMap.place`: the slot holding `key`'s conversation, else the role's warm slot, a
-        free one, or the oldest idle conversation); the claim keeps a re-warm or another
-        placement off it until `_release` when the call ends. `exact_slot` (the keeper priming
-        a slot it claimed itself) skips placement. Anything else, or a placer that fails, runs
-        unpinned. Every slot busy past the wait raises `KvPoolBusyError`."""
-        if provider != local_catalog.LOCAL_PROVIDER or local_catalog.slot_pool_of(model) is None:
-            return None, False
-        if exact_slot is not None:
-            return exact_slot, False
-        if self._placer is None:
-            return None, False
-        role = slot_roles.role_for(task, slot_role)
-        # The owner is watching the interactive turn; it gives up on a full pool far sooner
-        # than a background job, which the worker defers and retries anyway.
-        wait_s = (
-            kv_pool_guard_mod.INTERACTIVE_WAIT_S
-            if role is SlotRole.INTERACTIVE
-            else kv_pool_guard_mod.DEFAULT_WAIT_S
-        )
-        try:
-            slot = await self._placer.place(model, role, key, wait_s=wait_s)
-        except kv_pool_guard_mod.KvPoolBusyError:
-            raise
-        except Exception:  # noqa: BLE001 — placement is a cache choice, never a failed turn
-            log.warning("llm.slot_place_failed", model=model, exc_info=True)
-            return None, False
-        return slot, slot is not None
-
-    async def _release(self, model: str, slot: int | None, placed: bool) -> None:
-        """A placed call ended, however it ended: its claim on the slot goes."""
-        if not placed or slot is None or self._placer is None:
-            return
-        with contextlib.suppress(Exception):
-            await self._placer.release(model, slot)
-
-    def _check_exact_slot(
-        self, provider: str, model: str, slot: int | None, exact_slot: int | None
-    ) -> None:
-        """Right before an exact-slot prime is sent: refuse it if a call was placed in the slot
-        while it waited, or jerv's chat stopped being quiet (`ChatSlotTakenError`) — the prime
-        would overwrite a live conversation or slow the owner's turn."""
-        if (
-            exact_slot is None
-            or self._kv_prefix is None
-            or provider != local_catalog.LOCAL_PROVIDER
-            or self._kv_prefix.prime_target_free(model, slot)
-        ):
-            return
-        raise kv_prefix_mod.ChatSlotTakenError(
-            f"{model}'s slot {slot} was taken by a call; the prime is not sent"
-        )
-
     async def _admit_local(self, provider: str, model: str) -> str:
         """Admit a local model; the served name residency actually admitted (it differs only
         when the engine changed under the call — a remap). None from a fake means "as asked"."""
@@ -1051,12 +799,11 @@ class LlmRouter:
         """Make room for a local model a CALLER is about to load itself, through the same
         admission a routed completion gets.
 
-        For the warm keeper, which must bring weights up before it can restore a saved KV slot
-        (a cold model has no slots to restore into) and so cannot let the priming completion be
-        what loads it. Without this it would either skip admission — co-loading past the
-        unified-memory budget, on a box that hard-locks when that happens — or reach into
-        `_admit_local`, which is the same bypass with extra steps. Returns the served name
-        admitted, which is the one to load."""
+        For the warm keeper, which brings weights up before it primes and so cannot let the
+        priming completion be what loads it. Without this it would either skip admission —
+        co-loading past the unified-memory budget, on a box that hard-locks when that
+        happens — or reach into `_admit_local`, which is the same bypass with extra steps.
+        Returns the served name admitted, which is the one to load."""
         return await self._admit_local(local_catalog.LOCAL_PROVIDER, served_model)
 
     def _resolve(self, task: str, strength: str | None) -> tuple[str, str]:
@@ -1284,15 +1031,12 @@ class LlmRouter:
     async def _engine_effort(self, task: str, model: str, effort: str | None) -> str | None:
         """`effort`, replaced by the owner's level for `task` on the engine `model` runs on —
         the task's own row, else its tier's (jbrain.llm.engine_effort). Keyed off the model that
-        will run, AFTER the remap, so a stored Standard pick, an env pin, a tier and a per-call
-        `spec_override` that all land on Flash-Next get Flash-Next's level alike. A Standard
-        model never reads the table, so Standard routing is exactly what it was; a failed read
-        keeps `effort` rather than failing the call."""
+        will run, AFTER the remap, so a stored pick naming a retired model, an env pin, a tier and
+        a per-call `spec_override` that all land on the served model get its level alike; a
+        failed read keeps `effort` rather than failing the call."""
         if self._engine_efforts_loader is None:
             return effort
         engine = local_catalog.engine_of(model)
-        if engine == engines.STANDARD:
-            return effort
         try:
             efforts = await self._engine_efforts_loader()
         except Exception:  # noqa: BLE001 — EngineEffortCache never raises; a bare loader might
@@ -1308,8 +1052,6 @@ class LlmRouter:
         if provider != local_catalog.LOCAL_PROVIDER or self._engine_efforts_loader is None:
             return True
         engine = local_catalog.engine_of(model)
-        if engine == engines.STANDARD:
-            return True
         try:
             efforts = await self._engine_efforts_loader()
         except Exception:  # noqa: BLE001 — EngineEffortCache never raises; a bare loader might
@@ -1456,8 +1198,7 @@ class LlmRouter:
         task: str, provider: str, model: str
     ) -> contextlib.AbstractAsyncContextManager[model_calls.Call]:
         """Open this call's row on the vitals page (jbrain.model_calls) for as long as it
-        holds its slot. Entered inside the slot pin, so a call queued behind another is not
-        listed as running before it is."""
+        runs."""
         caller, label = model_calls.router_caller(task)
         return model_calls.track(
             caller,
@@ -1474,13 +1215,11 @@ class LlmRouter:
         provider: str,
         model: str,
         *,
-        id_slot: int | None,
         prompt_chars: int,
         detail: str | None,
     ) -> AsyncIterator[_Live]:
         """Narrate one call the same way whichever entry point made it: its vitals row, and
-        the box's prefill row while the model reads. Entered inside the slot pin, so a call
-        queued behind another is not listed as running before it is.
+        the box's prefill row while the model reads.
 
         The gap before the first part is PREFILL, the longest silence a local call has.
         `watch` publishes how far in it is while the gap runs and stops the moment anything
@@ -1493,17 +1232,17 @@ class LlmRouter:
         which would otherwise say "Reading your prompt…" over the owner's own turn for a
         wiki rewrite the worker happened to be reading."""
         probe = self._slots_probe if provider == local_catalog.LOCAL_PROVIDER else None
-        # An engine that hands out its own sessions reports each call's prefill in that call's
-        # stream (`PromptProgress`); its `/slots` could only offer the first busy one, which
-        # with helpers running is as likely someone else's.
-        reports = probe is not None and not local_catalog.pins_slots(model)
+        # Gufo hands out its own sessions and reports each call's prefill in that call's stream
+        # (`PromptProgress`); its `/slots` could only offer the first busy one, which with
+        # helpers running is as likely someone else's.
+        reports = probe is not None
         if detail is None:
             async with self._tracked(task, provider, model) as call:
                 live = _Live(
                     call,
                     _nothing_to_settle,
                     lambda: None,
-                    _prompt_reader(probe, model, id_slot, call),
+                    _prompt_reader(probe, model, call),
                 )
                 try:
                     yield live
@@ -1525,14 +1264,13 @@ class LlmRouter:
                 model,
                 prompt_chars=prompt_chars,
                 on_progress=publish if probe is not None else None,
-                slot_id=id_slot,
             ) as stop_watch,
         ):
             live = _Live(
                 call,
                 prefill_done,
                 stop_watch,
-                _prompt_reader(probe, model, id_slot, call),
+                _prompt_reader(probe, model, call),
                 prefill.StreamedPrefill(publish, asyncio.get_running_loop().time)
                 if reports
                 else None,
@@ -1543,9 +1281,8 @@ class LlmRouter:
                 live.close()
                 await live.settle()
 
-    @contextlib.asynccontextmanager
-    async def _slot_pin(
-        self,
+    @staticmethod
+    def _output_budget(
         task: str,
         slot_role: SlotRole | None,
         provider: str,
@@ -1555,80 +1292,35 @@ class LlmRouter:
         n_images: int,
         max_tokens: int,
         video_tokens: int = 0,
-        slot: int | None = None,
         fill_slot: bool = False,
         owner_watching: bool = False,
-        watch: _PinWatch | None = None,
-    ) -> AsyncIterator[tuple[int | None, int]]:
-        """The slot to pin and the output budget to send, held for the duration of the call.
+    ) -> int:
+        """The output budget to send. A local call is admitted against its role's cap first —
+        `SlotCapError` before anything is sent, or the output clamped.
 
-        Only a pooled local model is pinned, in the slot it was placed in. Its call is admitted
-        against its role's cap first — `SlotCapError` before anything is sent, or the output
-        clamped — then the pool guard makes room for it and checks the live layout (unpinned
-        on a mismatch, or when no slot was placed).
-
-        `fill_slot` lets a placed interactive call (or any call the owner is watching,
+        `fill_slot` lets an interactive call (or any call the owner is watching,
         `owner_watching`) generate up to the room its role's cap leaves beyond the prompt, never
-        below `max_tokens`; the pool guard books only a rolling
-        `BOOKED_OUTPUT_TOKENS` of it, so the larger stop point does not crowd the pool. `watch`
-        is filled with the prompt estimate and the guard's out-of-room check for that call."""
+        below `max_tokens`."""
         pool = local_catalog.pool_of(model) if provider == local_catalog.LOCAL_PROVIDER else None
         if pool is None:
-            yield None, max_tokens
-            return
+            return max_tokens
         role = slot_roles.role_for(task, slot_role)
         prompt_tokens = slot_roles.estimate_prompt_tokens(
             model, chars=chars, n_images=n_images, video_tokens=video_tokens
         )
-        base = max_tokens
         # The owner's chat alone may run to its slot's room: a background step has no one watching
         # to press Stop, and a fixed cap only cut a long think off with no answer. A plan step
         # the owner has open is watched too (`owner_watching`), though it runs in the scheduled
-        # slot: the base cap cut one off inside a 16k-token tool call (2026-12-17). On
-        # llama-server only through the guard, which tends a placed call's room as it grows: a
-        # busy request that outruns the pool fails every request in it. Gufo backs a session's
-        # K/V page by page and reclaims idle sessions itself, so it needs no tender; it had kept
-        # the base stop point, which cut a Research turn off mid-think (2026-12-19). No ceiling
-        # under the slot's room: a 32k one meant only for runaways cut real work off, and the loop
-        # watch (`llm/repetition.py`) and Stop are what end a runaway (owner, 2026-12-19).
-        pinned = local_catalog.pins_slots(model)
-        if (
-            fill_slot
-            and (role is SlotRole.INTERACTIVE or owner_watching)
-            and (self._pool_guard is not None or not pinned)
-        ):
+        # role: the base cap cut one off inside a 16k-token tool call (2026-12-17). Gufo backs a
+        # session's K/V page by page and reclaims idle sessions itself, so nothing tends the room
+        # as it grows; the base stop point had cut a Research turn off mid-think (2026-12-19). No
+        # ceiling under the slot's room: a 32k one meant only for runaways cut real work off, and
+        # the loop watch (`llm/repetition.py`) and Stop are what end a runaway (owner, 2026-12-19).
+        if fill_slot and (role is SlotRole.INTERACTIVE or owner_watching):
             max_tokens = max(max_tokens, pool.cap(role) - prompt_tokens)
-        if self._pool_guard is None or not pinned:
-            # No guard (a process without one), or an engine whose sessions float (Gufo): the
-            # role's cap still holds, but there is no slot to tend, erase or pin.
-            admission = slot_roles.admit(
-                pool, role, prompt_tokens=prompt_tokens, max_tokens=max_tokens
-            )
-            yield slot, admission.max_tokens
-            return
-        # The owner is watching the interactive turn; it gives up on a full pool far sooner
-        # than a background job, which the worker defers and retries anyway.
-        wait_s = kv_pool_guard_mod.INTERACTIVE_WAIT_S if role is SlotRole.INTERACTIVE else None
-        guard = self._pool_guard
-        async with guard.placed(
-            model,
-            pool,
-            role,
-            slot=slot,
-            prompt_tokens=prompt_tokens,
-            max_tokens=max_tokens,
-            wait_s=wait_s,
-        ) as placement:
-            if watch is not None:
-                watch.prompt_tokens = prompt_tokens
-                watch.out_of_room = lambda: guard.out_of_room(placement)
-            # An unpinned call has no tender behind it, so it keeps the base stop point.
-            sent = (
-                placement.max_tokens
-                if placement.slot is not None
-                else min(placement.max_tokens, base)
-            )
-            yield placement.slot, sent
+        return slot_roles.admit(
+            pool, role, prompt_tokens=prompt_tokens, max_tokens=max_tokens
+        ).max_tokens
 
     @staticmethod
     def _fit_replay(
@@ -1726,27 +1418,22 @@ class LlmRouter:
         client = self._clients[provider]
         chars = len(system) + len(user_text)
         start = time.perf_counter()
-        slot, placed = await self._place(task, provider, model, slot_role, None, None)
-        try:
-            result = await self._complete_in_slot(
-                task,
-                provider,
-                model,
-                reasoning_effort,
-                resolved_sampling,
-                client,
-                slot=slot,
-                slot_role=slot_role,
-                system=system,
-                user_text=user_text,
-                images=images,
-                videos=videos,
-                json_schema=json_schema,
-                max_tokens=max_tokens,
-                chars=chars,
-            )
-        finally:
-            await self._release(model, slot, placed)
+        result = await self._complete_admitted(
+            task,
+            provider,
+            model,
+            reasoning_effort,
+            resolved_sampling,
+            client,
+            slot_role=slot_role,
+            system=system,
+            user_text=user_text,
+            images=images,
+            videos=videos,
+            json_schema=json_schema,
+            max_tokens=max_tokens,
+            chars=chars,
+        )
         elapsed = time.perf_counter() - start
         log.info(
             "llm.complete",
@@ -1763,7 +1450,7 @@ class LlmRouter:
         )
         return result
 
-    async def _complete_in_slot(
+    async def _complete_admitted(
         self,
         task: str,
         provider: str,
@@ -1772,7 +1459,6 @@ class LlmRouter:
         resolved_sampling: Sampling | None,
         client: LlmClient,
         *,
-        slot: int | None,
         slot_role: SlotRole | None,
         system: str,
         user_text: str,
@@ -1782,7 +1468,7 @@ class LlmRouter:
         max_tokens: int,
         chars: int,
     ) -> LlmResult:
-        """`complete` once its route and slot are chosen."""
+        """`complete` once its route is admitted."""
 
         def capture() -> contextlib.AbstractContextManager[None]:
             return self._capture.scoped(
@@ -1794,28 +1480,20 @@ class LlmRouter:
                 reasoning_effort=reasoning_effort,
             )
 
-        async with (
-            self._slot_pin(
-                task,
-                slot_role,
-                provider,
-                model,
-                chars=chars,
-                n_images=len(images),
-                max_tokens=max_tokens,
-                video_tokens=sum(slot_roles.video_tokens_charge(v.seconds) for v in videos),
-                slot=slot,
-            ) as (id_slot, max_tokens),
-            self._narrated(
-                task, provider, model, id_slot=id_slot, prompt_chars=chars, detail=None
-            ) as live,
-        ):
+        max_tokens = self._output_budget(
+            task,
+            slot_role,
+            provider,
+            model,
+            chars=chars,
+            n_images=len(images),
+            max_tokens=max_tokens,
+            video_tokens=sum(slot_roles.video_tokens_charge(v.seconds) for v in videos),
+        )
+        async with self._narrated(task, provider, model, prompt_chars=chars, detail=None) as live:
             call = live.call
-            # Only when pinned: test fakes and older clients do not take the keyword.
-            slot_kw: dict[str, Any] = {} if id_slot is None else {"id_slot": id_slot}
-            # Only when sent, for the same reason: no existing fake takes `videos`.
-            if videos:
-                slot_kw["videos"] = videos
+            # Only when sent: test fakes and older clients do not take `videos`.
+            slot_kw: dict[str, Any] = {"videos": videos} if videos else {}
             with live_parts.listening(live.part), capture():
                 result = await client.complete(
                     model=model,
@@ -1883,9 +1561,6 @@ class LlmRouter:
         spec_override: str | None = None,
         sampling: Sampling | None = None,
         slot_role: SlotRole | None = None,
-        conversation_key: str | None = None,
-        chat_key: str | None = None,
-        exact_slot: int | None = None,
         fill_slot: bool = False,
     ) -> LlmTurn:
         """One tool-aware turn for the agent loop. Unlike `complete` there is no
@@ -1898,10 +1573,7 @@ class LlmRouter:
         stored override, so a non-reasoning route never receives the param.
         `spec_override` steers the MODEL for this turn (the omnibox's per-conversation
         pick), outranking the resolved route; a malformed/can't-serve override is
-        ignored. `conversation_key` names the chat conversation an interactive turn belongs
-        to, so the disk store can save and restore it (FLASH_NEXT F4c); `chat_key` names the
-        chat for placing it in its conversation's slot (`_place`), and `exact_slot` pins one
-        claimed slot instead."""
+        ignored."""
         provider, model, reasoning_effort = await self._admitted(
             task, strength, spec_override, await self._route(task, strength, spec_override)
         )
@@ -1909,30 +1581,22 @@ class LlmRouter:
             reasoning_effort = effort_override
         resolved_sampling = self._resolve_sampling(provider, model, reasoning_effort, sampling)
         client = self._clients[provider]
-        slot, placed = await self._place(task, provider, model, slot_role, chat_key, exact_slot)
-        try:
-            return await self._converse_in_slot(
-                task,
-                provider,
-                model,
-                reasoning_effort,
-                resolved_sampling,
-                client,
-                system=system,
-                messages=messages,
-                tools=tools,
-                max_tokens=max_tokens,
-                slot_role=slot_role,
-                conversation_key=conversation_key,
-                chat_key=chat_key,
-                exact_slot=exact_slot,
-                slot=slot,
-                fill_slot=fill_slot,
-            )
-        finally:
-            await self._release(model, slot, placed)
+        return await self._converse_admitted(
+            task,
+            provider,
+            model,
+            reasoning_effort,
+            resolved_sampling,
+            client,
+            system=system,
+            messages=messages,
+            tools=tools,
+            max_tokens=max_tokens,
+            slot_role=slot_role,
+            fill_slot=fill_slot,
+        )
 
-    async def _converse_in_slot(
+    async def _converse_admitted(
         self,
         task: str,
         provider: str,
@@ -1946,25 +1610,9 @@ class LlmRouter:
         tools: Sequence[LlmTool],
         max_tokens: int,
         slot_role: SlotRole | None,
-        conversation_key: str | None,
-        chat_key: str | None,
-        exact_slot: int | None = None,
-        slot: int | None = None,
         fill_slot: bool = False,
     ) -> LlmTurn:
-        """`converse` once its route and slot are chosen."""
-        prepare_seq = await self._ensure_agent_prefix(
-            task,
-            provider,
-            model,
-            system,
-            tools,
-            reasoning_effort,
-            slot_role=slot_role,
-            conversation_key=conversation_key,
-            slot=slot,
-        )
-        self._check_exact_slot(provider, model, slot, exact_slot)
+        """`converse` once its route is admitted."""
         n_images = slot_roles.image_count(messages)
         video_tokens = slot_roles.message_video_tokens(messages)
         replay, chars, replayed_tokens = self._fit_replay(
@@ -1981,28 +1629,18 @@ class LlmRouter:
             owner_on=await self._replay_on(provider, model),
         )
         start = time.perf_counter()
-        async with (
-            self._slot_pin(
-                task,
-                slot_role,
-                provider,
-                model,
-                chars=chars,
-                n_images=n_images,
-                max_tokens=max_tokens,
-                video_tokens=video_tokens,
-                slot=slot,
-                fill_slot=fill_slot,
-            ) as (id_slot, max_tokens),
-            self._narrated(
-                task,
-                provider,
-                model,
-                id_slot=id_slot,
-                prompt_chars=chars,
-                detail=None,
-            ) as live,
-        ):
+        max_tokens = self._output_budget(
+            task,
+            slot_role,
+            provider,
+            model,
+            chars=chars,
+            n_images=n_images,
+            max_tokens=max_tokens,
+            video_tokens=video_tokens,
+            fill_slot=fill_slot,
+        )
+        async with self._narrated(task, provider, model, prompt_chars=chars, detail=None) as live:
             with (
                 live_parts.listening(live.part),
                 self._capture.scoped(
@@ -2022,7 +1660,6 @@ class LlmRouter:
                     max_tokens=max_tokens,
                     reasoning_effort=reasoning_effort,
                     sampling=resolved_sampling,
-                    **({} if id_slot is None else {"id_slot": id_slot}),
                     **_replay_kw(replay),
                     **_keep_ram_kw(
                         task,
@@ -2038,41 +1675,12 @@ class LlmRouter:
         turn = dataclasses.replace(turn, model=model, replayed_tokens=replayed_tokens)
         elapsed = time.perf_counter() - start
         if turn.stop_reason == "repetition":
-            # Cut on a loop by the adapter: its usage is a guess, which must not calibrate or
-            # move the prefix cache (the streamed twin's rule for a dropped stream).
-            self._note_prefix_used(
-                task,
-                provider,
-                model,
-                system,
-                tools,
-                reasoning_effort,
-                slot_role=slot_role,
-                chat_key=chat_key,
-                slot=slot,
-            )
+            # Cut on a loop by the adapter: its usage is a guess, which must not calibrate (the
+            # streamed twin's rule for a dropped stream).
             await self._record(task, provider, model, turn.usage)
             return turn
         # A clip's frames are image tokens with no characters behind them.
         self._calibrate(provider, model, chars, n_images + bool(video_tokens), turn.usage)
-        self._note_agent_turn(
-            task,
-            provider,
-            model,
-            turn.usage.input_tokens,
-            system=system,
-            tools=tools,
-            reasoning_effort=reasoning_effort,
-            slot_role=slot_role,
-            conversation_key=conversation_key,
-            chat_key=chat_key,
-            output_tokens=turn.usage.output_tokens,
-            cached_tokens=turn.usage.cached_tokens,
-            prepare_seq=prepare_seq,
-            tool_names=[c.name for c in turn.tool_calls],
-            slot=slot,
-            learn=exact_slot is None,
-        )
         await self._record(task, provider, model, turn.usage)
         log.info(
             "llm.converse",
@@ -2102,9 +1710,6 @@ class LlmRouter:
         spec_override: str | None = None,
         sampling: Sampling | None = None,
         slot_role: SlotRole | None = None,
-        conversation_key: str | None = None,
-        chat_key: str | None = None,
-        exact_slot: int | None = None,
         fill_slot: bool = False,
         owner_watching: bool = False,
         stop_args: Callable[[ToolCallChunk], bool] | None = None,
@@ -2114,10 +1719,9 @@ class LlmRouter:
         carry no usage, only the final turn does. `effort_override` steers the
         model's reasoning for this turn (gated to reasoning-capable models, like
         `converse`); `spec_override` steers the MODEL (the per-conversation pick),
-        outranking the resolved route. `chat_key` and `exact_slot` choose the slot as in
-        `converse`. `stop_args` is the caller's own watch on tool-call arguments: when it
-        returns True the stream is dropped as `repetition`, exactly as the router's own loop
-        watch drops one, whatever the budget."""
+        outranking the resolved route. `stop_args` is the caller's own watch on tool-call
+        arguments: when it returns True the stream is dropped as `repetition`, exactly as the
+        router's own loop watch drops one, whatever the budget."""
         provider, model, reasoning_effort = await self._admitted(
             task, strength, spec_override, await self._route(task, strength, spec_override)
         )
@@ -2125,11 +1729,9 @@ class LlmRouter:
             reasoning_effort = effort_override
         resolved_sampling = self._resolve_sampling(provider, model, reasoning_effort, sampling)
         client = self._clients[provider]
-        slot, placed = await self._place(task, provider, model, slot_role, chat_key, exact_slot)
         # Closed explicitly: an owner's Stop closes THIS generator, and the inner one's own
-        # cleanup (the abandoned-stream note, the slot pin's release) must run then, not
-        # whenever the garbage collector gets to it.
-        inner = self._stream_in_slot(
+        # cleanup must run then, not whenever the garbage collector gets to it.
+        inner = self._stream_admitted(
             task,
             provider,
             model,
@@ -2141,22 +1743,15 @@ class LlmRouter:
             tools=tools,
             max_tokens=max_tokens,
             slot_role=slot_role,
-            conversation_key=conversation_key,
-            chat_key=chat_key,
-            exact_slot=exact_slot,
-            slot=slot,
             fill_slot=fill_slot,
             owner_watching=owner_watching,
             stop_args=stop_args,
         )
-        try:
-            async with contextlib.aclosing(inner):
-                async for part in inner:
-                    yield part
-        finally:
-            await self._release(model, slot, placed)
+        async with contextlib.aclosing(inner):
+            async for part in inner:
+                yield part
 
-    async def _stream_in_slot(
+    async def _stream_admitted(
         self,
         task: str,
         provider: str,
@@ -2170,29 +1765,13 @@ class LlmRouter:
         tools: Sequence[LlmTool],
         max_tokens: int,
         slot_role: SlotRole | None,
-        conversation_key: str | None,
-        chat_key: str | None,
-        exact_slot: int | None = None,
-        slot: int | None = None,
         fill_slot: bool = False,
         owner_watching: bool = False,
         stop_args: Callable[[ToolCallChunk], bool] | None = None,
     ) -> AsyncGenerator[StreamPart]:
-        """`converse_stream` once its route and slot are chosen."""
+        """`converse_stream` once its route is admitted."""
         final: LlmTurn | None = None
         start = time.perf_counter()
-        prepare_seq = await self._ensure_agent_prefix(
-            task,
-            provider,
-            model,
-            system,
-            tools,
-            reasoning_effort,
-            slot_role=slot_role,
-            conversation_key=conversation_key,
-            slot=slot,
-        )
-        self._check_exact_slot(provider, model, slot, exact_slot)
         n_images = slot_roles.image_count(messages)
         video_tokens = slot_roles.message_video_tokens(messages)
         replay, prompt_chars, replayed_tokens = self._fit_replay(
@@ -2209,38 +1788,26 @@ class LlmRouter:
             owner_on=await self._replay_on(provider, model),
         )
         # A truncated stream is re-issued as one whole answer. It is watched for a loop like
-        # every call, but it has no live reader and no out-of-room check, so it keeps the base
-        # budget.
+        # every call, but it has no live reader, so it keeps the base budget.
         base_max_tokens = max_tokens
-        pin = _PinWatch()
         dropped = False
-        async with (
-            self._slot_pin(
-                task,
-                slot_role,
-                provider,
-                model,
-                chars=prompt_chars,
-                n_images=n_images,
-                max_tokens=max_tokens,
-                video_tokens=video_tokens,
-                slot=slot,
-                fill_slot=fill_slot,
-                owner_watching=owner_watching,
-                watch=pin,
-            ) as (id_slot, max_tokens),
-            self._narrated(
-                task,
-                provider,
-                model,
-                id_slot=id_slot,
-                prompt_chars=prompt_chars,
-                detail=_reading(messages),
-            ) as live,
-        ):
+        max_tokens = self._output_budget(
+            task,
+            slot_role,
+            provider,
+            model,
+            chars=prompt_chars,
+            n_images=n_images,
+            max_tokens=max_tokens,
+            video_tokens=video_tokens,
+            fill_slot=fill_slot,
+            owner_watching=owner_watching,
+        )
+        async with self._narrated(
+            task, provider, model, prompt_chars=prompt_chars, detail=_reading(messages)
+        ) as live:
             call = live.call
-            slot_kw: dict[str, Any] = {} if id_slot is None else {"id_slot": id_slot}
-            slot_kw.update(_replay_kw(replay))
+            slot_kw: dict[str, Any] = _replay_kw(replay)
             slot_kw.update(
                 _keep_ram_kw(
                     task,
@@ -2259,9 +1826,7 @@ class LlmRouter:
             reasoned = 0  # chars of reasoning already streamed, so a recovery can't repeat it
             argued = 0  # of which tool-call arguments, which a dropped turn's usage still counts
             # The loop watch is the adapter's (`repetition.watched`), on every call. What stays
-            # here is what only the router knows: a caller's `stop_args`, and whether the pool
-            # still has room for a stream let run past the base budget.
-            filled = max_tokens > base_max_tokens
+            # here is what only the router knows: a caller's `stop_args`.
             said: list[str] = []
             thought: list[str] = []
             try:
@@ -2283,14 +1848,6 @@ class LlmRouter:
                         part = dataclasses.replace(  # noqa: PLW2901 - the stamped turn IS the part
                             part, model=model, replayed_tokens=replayed_tokens
                         )
-                        if part.stop_reason == "repetition" and pin.prompt_tokens:
-                            # The adapter dropped it on a loop and could only guess the prompt.
-                            part = dataclasses.replace(  # noqa: PLW2901
-                                part,
-                                usage=dataclasses.replace(
-                                    part.usage, input_tokens=pin.prompt_tokens
-                                ),
-                            )
                         final = part
                         _report(call, part.usage)
                         _note_chat_size(task, provider, part.usage)
@@ -2311,30 +1868,29 @@ class LlmRouter:
                         and isinstance(part, ToolCallChunk)
                         and stop_args(part)
                     )
-                    if looping or (filled and pin.out_of_room()):
-                        # Closing the stream drops the request, which frees the slot at once.
-                        # A failed close must not turn a planned stop into an error.
+                    if looping:
+                        # Closing the stream drops the request at once. A failed close must
+                        # not turn a planned stop into an error.
                         with contextlib.suppress(Exception):
                             await _aclose(upstream)
                         dropped = True
-                        stop: StopReason = "repetition" if looping else "max_tokens"
+                        stop: StopReason = "repetition"
                         log.warning(
                             "llm.stream_stopped",
                             task=task,
                             model=model,
                             stop=stop,
-                            by="caller" if looping else "router",
+                            by="caller",
                         )
                         text, reasoning = "".join(said), "".join(thought)
                         final = LlmTurn(
                             text=text,
                             tool_calls=(),
                             stop_reason=stop,
-                            # No usage arrives on a dropped stream: the prompt is the pin's
-                            # estimate (or ~4 chars a token where no pool placed it) and the
-                            # output ~4 chars a token; neither calibrates.
+                            # No usage arrives on a dropped stream: the prompt and the output
+                            # are ~4 chars a token; neither calibrates.
                             usage=LlmUsage(
-                                pin.prompt_tokens or prompt_chars // 4,
+                                prompt_chars // 4,
                                 (len(text) + reasoned + argued) // 4,
                             ),
                             reasoning=reasoning,
@@ -2378,43 +1934,9 @@ class LlmRouter:
                 final = dataclasses.replace(turn, model=model, replayed_tokens=replayed_tokens)
                 _report(call, turn.usage)
                 yield final
-            finally:
-                # A stream the owner STOPS never reaches the tail below: GeneratorExit is
-                # thrown at a `yield`, so `_note_agent_turn` and everything after it is
-                # skipped. The prompt was still sent and the slot still grown, so the store's
-                # restored-but-unused memo would stay set for the rest of this process — and
-                # `restore_if_lost` returns False on it before it reads /slots at all, making
-                # the owner's NEXT turn pay the prefill this store exists to prevent.
-                # `live.begun` is still False only if nothing ever arrived, in which case no
-                # slot was touched and there is nothing to retire.
-                if final is None and live.begun:
-                    self._note_prefix_used(
-                        task,
-                        provider,
-                        model,
-                        system,
-                        tools,
-                        reasoning_effort,
-                        slot_role=slot_role,
-                        chat_key=chat_key,
-                        slot=slot,
-                    )
         if final is not None and (dropped or final.stop_reason == "repetition"):
-            # A stream the router or the adapter dropped (a loop, or a pool out of room), like
-            # an owner's Stop:
-            # the slot was grown, so the restored memo is retired, but its usage is an estimate
-            # that must not move the prefix cache.
-            self._note_prefix_used(
-                task,
-                provider,
-                model,
-                system,
-                tools,
-                reasoning_effort,
-                slot_role=slot_role,
-                chat_key=chat_key,
-                slot=slot,
-            )
+            # A stream the caller or the adapter dropped on a loop: its usage is an estimate,
+            # which must not calibrate.
             await self._record(task, provider, model, final.usage)
         elif final is not None:
             elapsed = time.perf_counter() - start
@@ -2422,24 +1944,6 @@ class LlmRouter:
             # calibration this box offers, and it arrives on every turn.
             self._calibrate(
                 provider, model, prompt_chars, n_images + bool(video_tokens), final.usage
-            )
-            self._note_agent_turn(
-                task,
-                provider,
-                model,
-                final.usage.input_tokens,
-                system=system,
-                tools=tools,
-                reasoning_effort=reasoning_effort,
-                slot_role=slot_role,
-                conversation_key=conversation_key,
-                chat_key=chat_key,
-                output_tokens=final.usage.output_tokens,
-                cached_tokens=final.usage.cached_tokens,
-                prepare_seq=prepare_seq,
-                tool_names=[c.name for c in final.tool_calls],
-                slot=slot,
-                learn=exact_slot is None,
             )
             await self._record(task, provider, model, final.usage)
             log.info(
@@ -2467,12 +1971,9 @@ def build_router(
     local_windows_loader: Callable[[], Awaitable[Mapping[str, int]]] | None = None,
     residency: LocalAdmitter,
     slots_probe: prefill.SlotsReader | None = None,
-    kv_prefix: "kv_prefix_mod.KvPrefixStore | None" = None,
     engine_loader: Callable[[], Awaitable[engines.Engine]] | None = None,
     admission_gate: Callable[[], Awaitable[bool]] | None = None,
-    pool_guard: kv_pool_guard_mod.KvPoolGuard | None = None,
     engine_efforts_loader: Callable[[], Awaitable[EngineEfforts]] | None = None,
-    slot_placer: SlotPlacer | None = None,
 ) -> LlmRouter:
     """Wire the three providers from settings; transport/sleep injectable for tests.
     `overrides_loader` supplies the live DB-backed per-task overrides;
@@ -2504,14 +2005,6 @@ def build_router(
     `admission_gate` the engine switch's drain (jbrain.llm.drain); both production callers
     pass the same instances their residency coordinator reads.
 
-    `pool_guard` (jbrain.llm.kv_pool_guard) keeps a pooled model's shared KV from overrunning
-    and catches a stale slot layout. One per process, shared with anything else that pins slots
-    there (the api's jcode proxy), so its decisions serialize and its pending calls are seen.
-    Without it a pooled model's calls are still capped, off the catalog alone.
-
-    `slot_placer` places a pooled call in a slot (jbrain.llm.slot_map) where the process has no
-    disk store of its own: the worker's broker to the api. The api's store places directly.
-
     `engine_efforts_loader` (an `engine_effort.EngineEffortCache`'s `get`) applies the owner's
     per-engine reasoning levels to calls that run on Flash-Next; without it they keep their
     Standard effort."""
@@ -2542,10 +2035,7 @@ def build_router(
         residency=residency,
         slots_probe=slots_probe,
         local_enabled=settings.local_llm_enabled,
-        kv_prefix=kv_prefix,
         engine_loader=engine_loader,
         admission_gate=admission_gate,
-        pool_guard=pool_guard,
         engine_efforts_loader=engine_efforts_loader,
-        slot_placer=slot_placer,
     )

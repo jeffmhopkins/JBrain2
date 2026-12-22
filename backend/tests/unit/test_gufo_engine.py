@@ -73,14 +73,13 @@ def _manifest() -> list[dict[str, object]]:
 # --- identity -------------------------------------------------------------------------------
 
 
-def test_gufo_is_a_third_engine_with_its_own_service_and_config() -> None:
-    assert engines.ENGINES == (engines.STANDARD, engines.FLASH_NEXT, engines.GUFO)
+def test_gufo_is_the_engine_with_its_own_service_and_config() -> None:
+    assert engines.ENGINES == (engines.GUFO,)
     assert engines.SERVICE[engines.GUFO] == "gufo"
     assert engines.CONFIG_FILE[engines.GUFO] == "llama-swap.gufo.yaml"
     assert engines.LABEL[engines.GUFO] == "Gufo"
     assert engines.parse("gufo") == engines.GUFO
     assert engines.GUFO in engines.SELECTABLE
-    assert engines.blocked_reason(engines.GUFO, engines.FLASH_NEXT) is not None
 
 
 def test_the_gufo_engine_serves_its_selected_model_and_remaps_every_local_call_to_it() -> None:
@@ -91,9 +90,6 @@ def test_the_gufo_engine_serves_its_selected_model_and_remaps_every_local_call_t
     assert local_catalog.remap_for_engine("qwen4-35b-a3b-q8e", engines.GUFO) == gufo.served_model
     assert local_catalog.remap_for_engine(gufo.served_model, engines.GUFO) == gufo.served_model
     assert local_catalog.load_blocked_reason(gufo, engines.GUFO) is None
-    assert local_catalog.load_blocked_reason(gufo, engines.FLASH_NEXT) is not None
-    # The Pooled engine's own selection never names a Gufo entry.
-    assert gufo not in local_catalog.flash_models()
 
 
 # --- the catalog entry ----------------------------------------------------------------------
@@ -101,15 +97,14 @@ def test_the_gufo_engine_serves_its_selected_model_and_remaps_every_local_call_t
 
 def test_the_entry_is_its_own_gufo_shape_not_a_copy_of_the_llama_cpp_one() -> None:
     gufo = _gufo()
-    assert gufo.engine == engines.GUFO
-    assert gufo.pins_slots is False
+    assert gufo.engine == engines.GUFO and gufo.serves
+    assert local_catalog.self_caches(gufo.served_model)
     assert gufo.weights_from == "qwen4-35b-a3b-q8e"
     # Nothing llama-server: no reasoning-format flag, no image floor, no checkpoints, no graft.
     assert gufo.reasoning_format == ""
     assert gufo.image_min_tokens is None
     assert gufo.checkpoint_gb == 0.0 and gufo.served_ctx_checkpoints == 0
     assert gufo.mtp_graft_from == "" and gufo.ple_include is None
-    assert not gufo.kv_slot_restorable and not gufo.kv_restore_needs_patch
     assert gufo.supports_vision is True
     # A clip reaches Gufo as its frames (patch 0008); pictures are what an engine image
     # without that patch falls back to.
@@ -369,17 +364,10 @@ def test_the_readers_parse_the_gufo_line(tmp_path: Path) -> None:
     assert llama_swap_config.served_pool_cells_from_config(str(tmp_path), engines.GUFO) == {
         gufo.served_model: 1_048_576
     }
-    line = llama_swap_config.launch_line(str(tmp_path), gufo.served_model, engines.GUFO)
-    assert line is not None and line.startswith("gufo serve")
-    # No slot-save directory on an engine with no slot save/restore.
-    assert not (tmp_path / llama_swap_config.KVSLOT_DIR / gufo.id).exists()
-
-
-def test_other_engines_never_render_the_gufo_entry(tmp_path: Path) -> None:
-    _lay_down(tmp_path)
-    for engine in (engines.STANDARD, engines.FLASH_NEXT):
-        text = llama_swap_config.render(_manifest(), str(tmp_path), engine=engine)
-        assert local_catalog.GUFO_QWEN4_ID not in text
+    text = (tmp_path / engines.CONFIG_FILE[engines.GUFO]).read_text()
+    assert "gufo serve" in text
+    # No slot-save directory: Gufo has no slot save/restore.
+    assert not (tmp_path / ".kvslots").exists()
 
 
 def test_a_dangling_link_is_a_missing_shard(tmp_path: Path) -> None:

@@ -12,12 +12,12 @@ from __future__ import annotations
 import contextlib
 import time
 from datetime import UTC
-from typing import Any, cast
+from typing import Annotated, Any, cast
 from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from jbrain.api.deps import OwnerDep
 from jbrain.api.notes import ctx_for
@@ -70,8 +70,8 @@ class CacheRamChoiceOut(BaseModel):
     host_gb: float
 
 
-class FlashModelOut(BaseModel):
-    """One model the Pooled or Gufo engine can serve, for the Engine page's selector."""
+class EngineModelOut(BaseModel):
+    """One model the engine can serve, for the Engine page's selector."""
 
     id: str
     label: str
@@ -138,6 +138,12 @@ class SwitchStageOut(BaseModel):
     at: str
 
 
+# An engine name read back from a stored switch record. A box whose last switch came from a
+# retired engine still holds "standard" or "flash-next" there, and the owner has no shell to
+# clear it, so the name reads as the engine that serves rather than failing the whole read.
+StoredEngine = Annotated[engines.Engine, BeforeValidator(engines.parse)]
+
+
 class SwitchStatusOut(BaseModel):
     """One switch. `stage` walks draining → stopping → starting → loading → smoke and ends at
     `done`, `rolled_back` (the previous engine was put back) or `failed` (it could not be),
@@ -145,8 +151,8 @@ class SwitchStatusOut(BaseModel):
 
     id: str
     source: str
-    target: engines.Engine
-    previous: engines.Engine
+    target: StoredEngine
+    previous: StoredEngine
     force: bool
     stage: str
     reason: str | None
@@ -162,8 +168,9 @@ class SwitchStatusOut(BaseModel):
     # unavailable until the owner switches again or an update brings one back.
     no_engine_up: bool | None = None
     # The engines that were up when the switch began.
-    was_up: list[engines.Engine] = []
-    # A Pooled-engine model change: the model asked for and the one it replaces.
+    was_up: list[StoredEngine] = []
+    # A model change: the model asked for and the one it replaces. The keys predate Gufo's
+    # model choice (they named the Pooled engine's), and the PWA reads them.
     flash_model: str | None = None
     flash_model_previous: str | None = None
 
@@ -181,9 +188,6 @@ class EngineStateOut(BaseModel):
     installed: dict[str, bool]
     # The supervisor one-shot in flight (update, refresh, gufo-probe, …) — a switch waits.
     oneshot: str | None
-    # Always false: the perplexity job retired with the Pooled engine. Kept so a client that
-    # still reads the field gets the shape it expects.
-    perplexity_running: bool
     # A switch is running in this api process right now.
     switching: bool
     admission: AdmissionOut
@@ -193,13 +197,10 @@ class EngineStateOut(BaseModel):
     guard: str | None
     # The in-flight switch, else the last one.
     switch: SwitchStatusOut | None
-    # The model the Pooled engine serves (catalog id) and every model it can serve.
-    flash_model: str | None = None
-    flash_models: list[FlashModelOut] = []
     # The model the Gufo engine serves (catalog id; its selection, else its first installed
     # entry) and every model it can serve, each with its own saved pool and K/V type.
     gufo_model: str | None = None
-    gufo_models: list[FlashModelOut] = []
+    gufo_models: list[EngineModelOut] = []
     # When the effective engine last became effective (ISO), wherever that was written — a
     # switch, or the update's deploy/local-engine.sh. Null before the first record.
     effective_since: str | None = None
@@ -455,7 +456,6 @@ async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
         consistent=running == [effective],
         installed=_installed(list(deps.local_models)),
         oneshot=oneshot,
-        perplexity_running=False,
         switching=sw.busy,
         admission=AdmissionOut(
             closed=closure is not None,
@@ -467,13 +467,11 @@ async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
         switch=SwitchStatusOut.model_validate(last) if last is not None else None,
         # The Pooled engine's fields stay in the shape for the PWA, empty: that engine is
         # retired.
-        flash_model=None,
         gufo_model=_served_id(
             engines.GUFO,
             await store.llm_local_engine_model(ctx, engines.GUFO),
             list(deps.local_models),
         ),
-        flash_models=[],
         gufo_models=await _engine_models(request, ctx, installed, engines.GUFO),
     )
 
@@ -481,21 +479,21 @@ async def engine_state(request: Request, ctx: Any) -> EngineStateOut:
 def _served_id(
     engine: engines.Engine, selection: str | None, local_models: list[str]
 ) -> str | None:
-    """The model a sole-model engine serves — the selection unless it was uninstalled."""
-    served = local_catalog.served_engine_model(engine, selection, local_models)
+    """The model the engine serves — the selection unless it was uninstalled."""
+    served = local_catalog.served_gufo_model(selection, local_models)
     return served.id if served is not None else None
 
 
 async def _engine_models(
     request: Request, ctx: Any, local_models: list[str], engine: engines.Engine
-) -> list[FlashModelOut]:
+) -> list[EngineModelOut]:
     windows: dict[str, int] = {}
     slots: dict[str, int] = {}
     with contextlib.suppress(Exception):
         windows = await request.app.state.settings_store.llm_local_context_windows(ctx)
     with contextlib.suppress(Exception):
         slots = await request.app.state.settings_store.llm_local_parallel_slots(ctx)
-    out: list[FlashModelOut] = []
+    out: list[EngineModelOut] = []
     for m in local_catalog.engine_models(engine):
         pool = local_catalog.effective_pool(m, windows)
         cells = pool.n_ctx if pool is not None else m.context_window
@@ -503,7 +501,7 @@ async def _engine_models(
         sizes = list(pool.cell_choices) if pool is not None else [cells]
         types: list[str | None] = list(m.kv_types) or [None]
         out.append(
-            FlashModelOut(
+            EngineModelOut(
                 id=m.id,
                 label=m.label,
                 quant=m.quant_label,

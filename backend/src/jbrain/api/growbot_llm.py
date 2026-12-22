@@ -4,8 +4,7 @@ docs/plans/GROWBOT_PLAN.md §2. The sidecar's `/api/llm[-stream]?target=openrout
 here, so the stock app's think lane (text, and camera frames as `image_url` parts) runs on the
 box and nothing leaves the house. The `jcode_llm.py` shape, not its routes or token: residency
 makes room for the model before the gateway would load it on demand (the sidecar never talks
-to llama-swap itself), the request is held to the GrowBot slot's cap on a pooled engine and
-pinned there.
+to llama-swap itself), the request is held to the GrowBot role's cap on a pooled engine.
 
 The box, not the page, picks the model. Upstream's app names a different model per lane (fast,
 active, dream) and runs on a LAN phone, so honoring its names would let vendored page code
@@ -45,19 +44,14 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from jbrain import model_calls
 from jbrain.api.internal_auth import require_growbot
 from jbrain.db.session import SessionContext
-from jbrain.growbot import prefix
-from jbrain.growbot.calls import CallLog, CallRecord, ReplyCollector, is_cold, redact_images
-from jbrain.growbot.prefix import RESTORE_AFTER_QUIET_S
+from jbrain.growbot.calls import CallLog, CallRecord, ReplyCollector, redact_images
 from jbrain.llm import engine as engines
 from jbrain.llm import gpu_guard, gufo_cache, local_catalog
-from jbrain.llm.kv_pool_guard import KvPoolBusyError
 from jbrain.llm.openai_compat import apply_local_reasoning
 from jbrain.llm.openai_slot_fit import (
     context_length_exceeded,
     error_bytes,
     fit_openai_request,
-    pinned_request,
-    pool_busy,
     prompt_chars,
 )
 from jbrain.llm.residency import ResidencyError
@@ -139,36 +133,6 @@ def _quietly(fn: Any, *args: Any) -> None:
         fn(*args)
     except Exception:  # noqa: BLE001 - the log never fails a turn
         log.warning("growbot-llm call log could not read the reply", exc_info=True)
-
-
-def _save_prefix(
-    request: Request,
-    model: str,
-    system: str,
-    level: str,
-    lock: asyncio.Lock | None,
-    pool_guard: Any,
-) -> None:
-    """After a cold turn, put the creature's system prefix on disk once it goes quiet
-    (`jbrain.growbot.prefix`), so the next restart does not cost a cold turn."""
-    state = request.app.state
-    saver: prefix.PrefixSaver | None = getattr(state, "growbot_prefix_saver", None)
-    if saver is None:
-        saver = state.growbot_prefix_saver = prefix.PrefixSaver()
-    gateway_url = getattr(state.settings, "local_llm_url", "") or ""
-    factory = getattr(state, "growbot_llm_client_factory", None) or httpx.AsyncClient
-    saver.schedule(
-        store=getattr(state, "kv_prefix", None),
-        model=model,
-        system=system,
-        level=level,
-        key=f"{model}:{level}:{hashlib.sha256(system.encode()).hexdigest()}",
-        last_turn=lambda: getattr(state, "growbot_last_turn", None),
-        lock=lock,
-        pool_guard=pool_guard,
-        client_factory=lambda: factory(base_url=gateway_url.rstrip("/"), timeout=_TIMEOUT),
-        apply_level=lambda body: _apply_level(body, level, model),
-    )
 
 
 # How often the lane re-stamps the creature as talking (settings_store GROWBOT_AWAKE_S): a
@@ -270,13 +234,6 @@ def _whole_prompt(collector: ReplyCollector, rec: CallRecord) -> int | None:
     if isinstance(evaluated, int) and isinstance(reused, int):
         return evaluated + reused
     return rec.prompt_tokens
-
-
-def _conversation_saver(state: Any) -> prefix.ConversationSaver:
-    saver: prefix.ConversationSaver | None = getattr(state, "growbot_conversation_saver", None)
-    if saver is None:
-        saver = state.growbot_conversation_saver = prefix.ConversationSaver()
-    return saver
 
 
 def _floor(payload: dict[str, Any]) -> int | None:
@@ -431,7 +388,6 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
 
     state = request.app.state
     residency = getattr(state, "residency", None)
-    pool_guard = getattr(state, "kv_pool_guard", None)
     # A pooled engine serves one model, so nothing swaps; anywhere else this turn may load a
     # model, and the box loads one at a time under jcode's swap lock.
     pooled = local_catalog.pool_of(served) is not None
@@ -461,7 +417,6 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
         rec.request["warmup"] = True
     # A dream the sidecar runs for him later is a prompt of its own, not his conversation.
     chatting = not replay and request.headers.get("x-growbot-dream") != "1"
-    system = system_text(payload["messages"])
     rec.timings["system_chars"], rec.timings["system_hash"] = system_fingerprint(
         payload["messages"]
     )
@@ -482,11 +437,6 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
         guard = lock if lock is not None else contextlib.nullcontext()
         # The headers are out by now, so every refusal is written into the body as an OpenAI
         # error: the app shows a cut stream as a broken brain and retries blind.
-        previous: float | None = getattr(state, "growbot_last_turn", None)
-        conv_seq: int | None = None
-        # Whether his conversation may go to disk: every live turn, brain access or not (owner,
-        # 2026-11-19, `growbot/prefix.py`); a replay's slot never holds it.
-        to_disk = not replay
         if not replay:
             state.growbot_last_turn = time.monotonic()
             if not warmup:
@@ -518,27 +468,10 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
                         )
                 mark("admit_ms")
                 model = rec.model = str(payload["model"])
-                # After a long quiet the slot may have lost the prefix to a restart: his whole
-                # conversation comes back from disk if it was saved, else the prefix alone.
-                long_quiet = previous is None or time.monotonic() - previous > RESTORE_AFTER_QUIET_S
-                store = getattr(state, "kv_prefix", None)
-                restored: bool | None = False
-                if not replay and long_quiet:
-                    if to_disk:
-                        restored, conv_seq = await prefix.restore_conversation(
-                            store, model, system, level
-                        )
-                    if restored:
-                        mark("conversation_restore_ms")
-                    elif restored is False:
-                        restored = await prefix.restore(store, model, system, level)
-                if restored:
-                    mark("restore_ms")
-                    state.growbot_prefix_unused = (model, level)
                 # Judged on the model actually sent, after admission, as jcode's proxy does.
                 _apply_level(payload, level, model)
                 # Last, over the fit's refusal for every relay, and never from the page's body.
-                if chatting and not local_catalog.pins_slots(model):
+                if chatting:
                     # Waking him counts as talking to him: ranked behind an open chat, his
                     # greeting kept nothing and the owner's first words waited on two more full
                     # reads (box, 2026-12-22: 10 s).
@@ -551,14 +484,6 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
                         # The page draws how far a long read has got (growbot-status.js).
                         payload["return_progress"] = True
                 async with (
-                    pinned_request(
-                        pool_guard,
-                        model,
-                        payload,
-                        prompt_tokens,
-                        GROWBOT_ROLE,
-                        placer=getattr(state, "kv_prefix", None),
-                    ),
                     model_calls.track(
                         model_calls.CREATURE,
                         "replay" if replay else "warm-up" if warmup else "think",
@@ -582,13 +507,6 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
                         body = _server_error("the on-box model refused the turn", "gateway_error")
                         yield error_bytes(body, stream=stream)
                         return
-                    # The first turn to reach the slot after a restore releases the store's
-                    # memo, even if the phone hangs up now. Not only the restoring turn: that
-                    # one can fail before the slot, and later turns are no long quiet.
-                    unused = getattr(state, "growbot_prefix_unused", None)
-                    if unused == (model, level):
-                        state.growbot_prefix_unused = None
-                        _quietly(prefix.consumed, state.kv_prefix, model, system, level)
                     relayed = model_calls.relayed(upstream, model_calls.Tap(call))
                     async with contextlib.aclosing(relayed) as chunks:
                         async for chunk in chunks:
@@ -597,9 +515,6 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
         except SlotCapError as exc:
             failed(f"slot cap: {exc}")
             yield error_bytes(context_length_exceeded(exc), stream=stream)
-        except KvPoolBusyError as exc:
-            failed(f"pool busy: {exc}")
-            yield error_bytes(pool_busy(exc), stream=stream)
         except httpx.HTTPError as exc:
             log.warning("growbot-llm gateway unreachable: %s", exc)
             failed(f"gateway unreachable: {exc}")
@@ -623,29 +538,9 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
                 # The quiet window a replay waits for runs from the END of a turn: a cold
                 # turn can outlast it.
                 state.growbot_last_turn = time.monotonic()
-            # Only a turn that reached the slot changed what it holds. A replay's slot holds
-            # an edited prompt, never his conversation, so it only drops the claim.
-            if "first_byte_ms" in rec.timings:
-                store = getattr(state, "kv_prefix", None)
-                keep = rec.ok and to_disk and not replay
-                whole = _whole_prompt(collector, rec)
-                if chatting:
-                    gufo_cache.note_creature_size(rec.persona_id, whole)
-                prefix.note_turn(
-                    store,
-                    rec.model,
-                    system,
-                    level,
-                    ok=keep,
-                    prompt_tokens=whole,
-                    completion_tokens=rec.completion_tokens,
-                    cached_tokens=rec.cached_tokens,
-                    seq=conv_seq,
-                )
-                if keep:
-                    _quietly(_conversation_saver(state).schedule, store, rec.model, lock)
-            if not replay and rec.ok and is_cold(rec):
-                _quietly(_save_prefix, request, rec.model, system, level, lock, pool_guard)
+            # Only a turn that reached the engine changed what its session holds.
+            if "first_byte_ms" in rec.timings and chatting:
+                gufo_cache.note_creature_size(rec.persona_id, _whole_prompt(collector, rec))
             log_call(request, rec)
             await client.aclose()
 

@@ -21,8 +21,6 @@ from tests.unit.test_coder_web_tools import Streamed
 from tests.unit.test_debug_api import _auth, _state, debug_client  # noqa: F401 - fixture
 from tests.unit.test_debug_coder_smoke import _poll
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
 SID = "abcdefghijk"
 
 

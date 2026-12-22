@@ -29,7 +29,6 @@ from jbrain.agent.transcript_store import TurnRecord
 from jbrain.api import agent as agent_api
 from jbrain.api import chat_search as api
 from jbrain.api.panel_agent import waiting
-from jbrain.llm import kv_conversation
 from jbrain.llm.types import LlmTurn, LlmUsage, ToolCall, UserMessage
 from jbrain.models.note_conversation import AWAITING_OWNER, AskedQuestion
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
@@ -482,16 +481,6 @@ async def test_a_debug_console_turn_gets_no_pass(chat: _Chat) -> None:
     request: Any = SimpleNamespace(app=chat.app, state=SimpleNamespace(debug_turn=True))
     body = agent_api.ChatRequest(session_id="s", message="search my past chats")
     assert not agent_api.owner_spoke(request, body, chat.info)
-
-
-def test_what_a_search_found_never_reaches_disk() -> None:
-    assert kv_conversation.any_excluded({"search_chats"})
-
-
-async def test_a_helpers_chat_never_reaches_disk() -> None:
-    helper: Any = SimpleNamespace(parent_session_id="p")
-    nothing: Any = None
-    assert await agent_api._disk_conversation_key(nothing, nothing, helper, nothing) is None
 
 
 # --- the loop ---------------------------------------------------------------------------

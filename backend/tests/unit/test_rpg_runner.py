@@ -566,8 +566,6 @@ async def test_an_all_ai_game_plays_to_its_end_and_writes_back() -> None:
         seen = seat_call["system"] + str(seat_call["messages"])
         assert "the vault" not in seen and "owes them" not in seen
         assert "not crewed by people" not in seen
-    gm_prompt = next(c for c in llm.calls if "game master" in c["system"])
-    assert gm_prompt["chat_key"] == f"rpg-gm-{number}"
     assert all(len(c["tools"]) == 1 for c in seat_prompts)
 
 

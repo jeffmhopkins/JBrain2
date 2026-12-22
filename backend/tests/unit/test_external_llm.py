@@ -7,7 +7,6 @@ against the real app with the upstream gateway faked.
 """
 
 import asyncio
-import json
 from collections.abc import Iterator
 
 import pytest
@@ -17,12 +16,9 @@ from fastapi.testclient import TestClient
 from jbrain.api import external_llm
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
-from jbrain.llm.kv_pool_guard import KvPoolGuard
 from jbrain.llm.slot_roles import FLASH_NEXT_POOL, SlotRole
 from jbrain.main import create_app
-from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore, FakeSlotPlacer
-
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
+from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
 
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
 _COOKIE = "jbrain_session"
@@ -109,7 +105,7 @@ def app_repo() -> Iterator[tuple[FastAPI, FakeAuthRepo]]:
             secure_cookies=False,
             database_url=_DB,
             session_cookie=_COOKIE,
-            jcode_model="qwen3.5-4b",
+            jcode_model="qwen4-35b-a3b-q8e-gufo",
             local_llm_url="http://gw:8080/v1",
             jcode_gateway_token="sk-test",
             public_base_url="https://box.example",
@@ -118,7 +114,7 @@ def app_repo() -> Iterator[tuple[FastAPI, FakeAuthRepo]]:
     repo = FakeAuthRepo()
     with TestClient(app):
         app.state.auth_repo = repo
-        app.state.local_gateway = _FakeGateway({"qwen3.5-4b"})
+        app.state.local_gateway = _FakeGateway({"qwen4-35b-a3b-q8e-gufo"})
         yield app, repo
 
 
@@ -235,7 +231,7 @@ def test_openai_chat_completions_forwards_pins_and_meters(
     # Forwarded straight to the gateway's OpenAI endpoint, pinned to the on-box coder.
     assert sent["base_url"] == "http://gw:8080/v1"
     assert sent["path"] == "/chat/completions"
-    assert sent["payload"]["model"] == "qwen3.5-4b"  # type: ignore[index]
+    assert sent["payload"]["model"] == "qwen4-35b-a3b-q8e-gufo"  # type: ignore[index]
     assert "id_slot" not in sent["payload"]  # type: ignore[operator]  # no pool, no pin
     # OpenAI-shaped usage was metered onto the session.
     listed = owner.get("/api/jcode/external").json()[0]
@@ -311,19 +307,13 @@ def _pooled_proxy(app: FastAPI, monkeypatch: pytest.MonkeyPatch, sent: dict[str,
     monkeypatch.setattr(
         "jbrain.llm.openai_slot_fit.local_catalog.pool_of", lambda _m: FLASH_NEXT_POOL
     )
-    # No live /slots to read here: without a guard the call is pinned straight to the slot
-    # the placer chose.
-    app.state.kv_pool_guard = None
-    placer = FakeSlotPlacer(slot=5)
-    app.state.kv_prefix = placer
-    sent["placer"] = placer
 
 
-def test_a_pooled_coder_is_pinned_to_the_jcode_slot_and_never_the_callers(
+def test_a_pooled_coder_is_held_to_the_jcode_cap_and_never_picks_a_slot(
     app_repo: tuple[FastAPI, FakeAuthRepo], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # A remote coder is jcode traffic: on a pooled model it takes the jcode slot whatever the
-    # caller asked for, and the knobs that pick a slot or multiply its size never reach it.
+    # A remote coder is jcode traffic: it is held to the jcode cap, and the knobs that pick a
+    # slot or multiply its size never reach the engine, which floats every session.
     app, repo = app_repo
     minted = _owner(app, repo).post("/api/jcode/external", json={}).json()
     sent: dict[str, object] = {}
@@ -344,12 +334,8 @@ def test_a_pooled_coder_is_pinned_to_the_jcode_slot_and_never_the_callers(
     assert r.status_code == 200
     payload = sent["payload"]
     assert isinstance(payload, dict)
-    assert payload["id_slot"] == 5
-    placer = sent["placer"]
-    assert isinstance(placer, FakeSlotPlacer)
-    assert placer.placed[0][1] is SlotRole.JCODE and placer.released
     assert 0 < payload["max_tokens"] <= FLASH_NEXT_POOL.cap(SlotRole.JCODE)
-    assert not {"slot_id", "n_predict", "n", "n_cmpl"} & payload.keys()
+    assert not {"id_slot", "slot_id", "n_predict", "n", "n_cmpl"} & payload.keys()
 
 
 def test_a_prompt_over_the_jcode_cap_is_an_openai_context_error(
@@ -370,42 +356,6 @@ def test_a_prompt_over_the_jcode_cap_is_an_openai_context_error(
     assert "payload" not in sent
 
 
-def test_a_busy_pool_streams_an_openai_error_then_done(
-    app_repo: tuple[FastAPI, FakeAuthRepo], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # The 200 is already out when the guard gives up, so the reason rides in the stream
-    # rather than the client seeing it cut with nothing said.
-    app, repo = app_repo
-    minted = _owner(app, repo).post("/api/jcode/external", json={}).json()
-    sent: dict[str, object] = {}
-    _pooled_proxy(app, monkeypatch, sent)
-
-    async def full(model: str) -> list[dict[str, object]]:
-        return [
-            {
-                "id": i,
-                "is_processing": i != 4,
-                "n_prompt_tokens": 0 if i == 4 else 200_000,
-                "next_token": [{"n_remain": -1, "n_decoded": 1}],
-            }
-            for i in range(FLASH_NEXT_POOL.n_slots)
-        ]
-
-    async def erase(model: str, slot: int) -> bool:
-        raise AssertionError("busy slots are never erased")
-
-    app.state.kv_pool_guard = KvPoolGuard(full, erase, wait_s=0.0)
-    r = TestClient(app).post(
-        f"/api/ext/llm/{minted['id']}/v1/chat/completions",
-        json={"messages": [{"role": "user", "content": "hi"}], "stream": True},
-        headers={"Authorization": f"Bearer {minted['token']}"},
-    )
-    assert r.status_code == 200 and "payload" not in sent
-    frames = [f for f in r.text.split("\n\n") if f]
-    assert frames[-1] == "data: [DONE]"
-    assert json.loads(frames[0].removeprefix("data: "))["error"]["code"] == "kv_pool_busy"
-
-
 def test_openai_models_lists_pinned_coder_and_is_gated(
     app_repo: tuple[FastAPI, FakeAuthRepo],
 ) -> None:
@@ -419,7 +369,7 @@ def test_openai_models_lists_pinned_coder_and_is_gated(
     # With the bearer → advertises only the pinned coder.
     auth = {"Authorization": f"Bearer {minted['token']}"}
     body = caller.get(f"/api/ext/llm/{minted['id']}/v1/models", headers=auth).json()
-    assert [m["id"] for m in body["data"]] == ["qwen3.5-4b"]
+    assert [m["id"] for m in body["data"]] == ["qwen4-35b-a3b-q8e-gufo"]
 
 
 def test_the_owners_public_url_names_the_endpoint(app_repo: tuple[FastAPI, FakeAuthRepo]) -> None:

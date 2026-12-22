@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-from typing import cast
 
 import httpx
 import pytest
@@ -11,10 +10,8 @@ from jbrain.config import Settings
 from jbrain.llm import (
     FakeLlmClient,
     LlmBadResponseError,
-    LlmClient,
     LlmError,
     LlmRouter,
-    LlmTool,
     LlmTurn,
     LlmUsage,
     Sampling,
@@ -34,8 +31,6 @@ from jbrain.llm.types import (
     UserMessage,
 )
 from tests.unit.streamed import whole_answer
-
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
 
 
 def _inert_residency() -> LocalAdmitter:
@@ -101,10 +96,9 @@ async def test_local_swap_evicts_the_resident_model_through_the_router(
     from jbrain.llm.residency import ResidencyCoordinator, ResidencyWiring
     from tests.unit.fakes import FakeLocalGateway
 
-    gw = FakeLocalGateway(running={"qwen3-vl-30b-a3b"})
-    # 121 GB box; `used` already reflects the ~33 GB resident vision model plus ~12 GB base.
-    # gpt-oss-120b (~63 GB) pushes past the 12.5%-free floor (ceiling ≈ 105.9 GB), so the
-    # coordinator must evict the vision model before the summary completion runs.
+    gw = FakeLocalGateway(running={"qwen4-35b-a3b-q8e-gufo"})
+    # 121 GB box with Qwen4 resident; Flash-Next (~91 GB) cannot fit beside it under the
+    # 12.5%-free floor, so the coordinator evicts Qwen4 before the summary runs.
     monkeypatch.setattr(
         "jbrain.llm.residency.read_memory_gb", lambda path="/proc/meminfo": (121.0, 45.0)
     )
@@ -115,8 +109,8 @@ async def test_local_swap_evicts_the_resident_model_through_the_router(
     router = LlmRouter(
         {"local": fake},
         {
-            "agent.vision": ("local", "qwen3-vl-30b-a3b"),
-            "video.summarize": ("local", "gpt-oss-120b"),
+            "agent.vision": ("local", "qwen4-35b-a3b-q8e-gufo"),
+            "video.summarize": ("local", "qwen3.8-flash-next-gufo"),
         },
         residency=residency,
     )
@@ -126,7 +120,7 @@ async def test_local_swap_evicts_the_resident_model_through_the_router(
     # Summarizing needs the reasoning model, which can't co-reside — the vision model is
     # unloaded first, through the router. Without admission this is the ~100 GB co-load OOM.
     await router.complete("video.summarize", system="s", user_text="timeline")
-    assert gw.unloaded == ["qwen3-vl-30b-a3b"]
+    assert gw.unloaded == ["qwen4-35b-a3b-q8e-gufo"]
 
 
 async def test_unknown_task_raises() -> None:
@@ -171,14 +165,14 @@ async def test_no_schema_means_no_parse_and_no_reask() -> None:
 
 async def test_model_recommended_sampling_is_applied_with_no_override() -> None:
     # The whole-catalog fix: even when the caller passes NO sampling, the resolved model's
-    # recommended defaults reach the client — a local Qwen VL runs at its card values, not
-    # llama.cpp's engine defaults.
+    # recommended defaults reach the client — a local Qwen4 runs at its card values (its
+    # thinking row: the caption bucket thinks), not the engine's defaults.
     fake = FakeLlmClient(["ok"])
-    router = LlmRouter({"local": fake}, {"vision.caption": ("local", "qwen3-vl-30b-a3b")})
+    router = LlmRouter({"local": fake}, {"vision.caption": ("local", "qwen4-35b-a3b-q8e-gufo")})
     await router.complete("vision.caption", system="s", user_text="u")
     sampling = fake.calls[0]["sampling"]
-    assert sampling.temperature == 0.7 and sampling.top_p == 0.8
-    assert sampling.top_k == 20 and sampling.presence_penalty == 1.5
+    assert sampling.temperature == 1.0 and sampling.top_p == 0.95
+    assert sampling.top_k == 20 and sampling.min_p == 0.0
 
 
 async def test_a_model_without_a_card_gets_no_default_sampling() -> None:
@@ -192,7 +186,7 @@ async def test_per_task_override_merges_over_the_model_default() -> None:
     # The OCR case: a near-greedy override (temperature + presence_penalty) merges ON TOP of
     # the model's recommended defaults, so top_p/top_k stay the card's while temperature drops.
     fake = FakeLlmClient(["ok"])
-    router = LlmRouter({"local": fake}, {"vision.ocr": ("local", "qwen3-vl-30b-a3b")})
+    router = LlmRouter({"local": fake}, {"vision.ocr": ("local", "qwen4-35b-a3b-q8e-gufo")})
     await router.complete(
         "vision.ocr",
         system="s",
@@ -201,15 +195,15 @@ async def test_per_task_override_merges_over_the_model_default() -> None:
     )
     s = fake.calls[0]["sampling"]
     assert s.temperature == 0.1  # override won
-    assert s.top_p == 0.8 and s.top_k == 20  # model default preserved
+    assert s.top_p == 0.95 and s.top_k == 20  # model default preserved
     assert s.presence_penalty == 1.5
 
 
 async def test_converse_threads_resolved_sampling() -> None:
     fake = FakeLlmClient()
-    router = LlmRouter({"local": fake}, {"agent.turn": ("local", "qwen3.5-4b")})
+    router = LlmRouter({"local": fake}, {"agent.turn": ("local", "qwen4-35b-a3b-q8e-gufo")})
     await router.converse("agent.turn", system="s", messages=[])
-    # qwen3.5-4b is hybrid; agent.turn is the medium bucket (reasoning_effort None → thinking
+    # Qwen4 is hybrid; agent.turn is the medium bucket (reasoning_effort None → thinking
     # on for a hybrid), so the thinking-mode row is what reaches the client.
     assert fake.converse_calls[0]["sampling"].temperature == 1.0
 
@@ -242,18 +236,18 @@ async def test_build_router_sends_every_task_to_the_box_gateway() -> None:
     assert seen == [("localhost", "llava"), ("localhost", "box-model")]
 
 
-def test_box_default_is_the_strongest_provisioned_standard_model() -> None:
+def test_box_default_is_the_strongest_provisioned_model() -> None:
     from jbrain.llm.router import box_default_model, box_default_spec, box_vision_model
 
     assert box_default_model(Settings(local_llm_model="box-model")) == "box-model"
     assert box_vision_model(Settings(local_llm_model="box-model")) is None
-    provisioned = Settings(local_models=["qwen3-vl-30b", "gpt-oss-120b"])
+    provisioned = Settings(local_models=["qwen4-35b-a3b-q8e-gufo", "qwen3.8-flash-next-gufo"])
     # The biggest model, not the first listed, so a fresh box chats on its strongest.
-    assert box_default_model(provisioned) == "gpt-oss-120b"
-    assert box_default_spec(provisioned) == "local:gpt-oss-120b"
-    assert box_vision_model(provisioned) == "qwen3-vl-30b-a3b"
+    assert box_default_model(provisioned) == "qwen3.8-flash-next-gufo"
+    assert box_default_spec(provisioned) == "local:qwen3.8-flash-next-gufo"
+    assert box_vision_model(provisioned) == "qwen3.8-flash-next-gufo"
     router = build_router(provisioned, residency=_inert_residency())
-    assert router.spec("fact.adjudicate") == ("local", "gpt-oss-120b")
+    assert router.spec("fact.adjudicate") == ("local", "qwen3.8-flash-next-gufo")
 
 
 @pytest.mark.parametrize("spec", ["xai:grok-4.3", "anthropic:claude-sonnet-4-6"])
@@ -457,13 +451,13 @@ async def test_primary_local_served_model_is_none_when_hosting_disabled() -> Non
 
 
 async def test_supports_vision_reflects_the_local_catalog() -> None:
-    # A live local override decides vision by the catalog: the VL model can see,
-    # the text-only gpt-oss cannot (its bytes must be dropped).
+    # A live local override decides vision by the catalog: a Gufo model can see; a
+    # served name the catalog does not know cannot (its bytes must be dropped).
     async def vl() -> dict[str, dict[str, str]]:
-        return {"agent.turn": {"spec": "local:qwen3-vl-30b-a3b"}}
+        return {"agent.turn": {"spec": "local:qwen4-35b-a3b-q8e-gufo"}}
 
     async def oss() -> dict[str, dict[str, str]]:
-        return {"agent.turn": {"spec": "local:gpt-oss-120b"}}
+        return {"agent.turn": {"spec": "local:off-catalog"}}
 
     def _router(load) -> LlmRouter:  # type: ignore[no-untyped-def]
         return LlmRouter(
@@ -485,9 +479,10 @@ async def test_context_window_falls_back_for_an_unlisted_model() -> None:
 
 
 async def test_context_window_for_a_local_model_reads_the_catalog() -> None:
-    # A live local override points the meter at the gateway's `-c` from the catalog.
+    # A live local override points the meter at the pooled model's cap for the call's role
+    # (agent.turn is jerv's interactive role, which Flash-Next caps at its full window).
     async def load() -> dict[str, dict[str, str]]:
-        return {"agent.turn": {"spec": "local:gpt-oss-120b"}}
+        return {"agent.turn": {"spec": "local:qwen3.8-flash-next-gufo"}}
 
     router = LlmRouter(
         {"local": FakeLlmClient()},
@@ -495,38 +490,7 @@ async def test_context_window_for_a_local_model_reads_the_catalog() -> None:
         overrides_loader=load,
         local_enabled=True,
     )
-    assert await router.context_window("agent.turn") == 131072
-
-
-async def test_context_window_honors_a_per_model_override() -> None:
-    # A per-model window override (catalog id → tokens) wins over the catalog
-    # default for the meter; an absent override falls back to the catalog.
-    async def load() -> dict[str, dict[str, str]]:
-        return {"agent.turn": {"spec": "local:gpt-oss-120b"}}
-
-    async def windows() -> dict[str, int]:
-        return {"gpt-oss-120b": 65536}
-
-    router = LlmRouter(
-        {"local": FakeLlmClient()},
-        {"agent.turn": ("local", "test-model")},
-        overrides_loader=load,
-        local_windows_loader=windows,
-        local_enabled=True,
-    )
-    assert await router.context_window("agent.turn") == 65536
-
-    async def empty_windows() -> dict[str, int]:
-        return {}
-
-    fallback = LlmRouter(
-        {"local": FakeLlmClient()},
-        {"agent.turn": ("local", "test-model")},
-        overrides_loader=load,
-        local_windows_loader=empty_windows,
-        local_enabled=True,
-    )
-    assert await fallback.context_window("agent.turn") == 131072
+    assert await router.context_window("agent.turn") == 262144
 
 
 async def test_stored_reasoning_effort_reaches_the_client() -> None:
@@ -599,14 +563,18 @@ async def test_effective_spec_ignores_an_unservable_local_override() -> None:
 
 
 async def test_reasoning_effort_reaches_a_reasoning_capable_local_model() -> None:
-    # A stored effort on a `local:` spec for a reasoning model (gpt-oss) is honored —
-    # llama.cpp serves gpt-oss with a harmony reasoning channel.
+    # A stored effort on a `local:` spec for a reasoning model (Flash-Next) is honored.
     local = FakeLlmClient(["l"])
     router = LlmRouter(
         {"local": local},
         {"video.summarize": ("local", "test-model")},
         overrides_loader=_loader(
-            {"video.summarize": {"spec": "local:gpt-oss-120b", "reasoning_effort": "high"}}
+            {
+                "video.summarize": {
+                    "spec": "local:qwen3.8-flash-next-gufo",
+                    "reasoning_effort": "high",
+                }
+            }
         ),
         local_enabled=True,
     )
@@ -631,7 +599,7 @@ async def test_reasoning_effort_dropped_for_a_non_reasoning_local_model() -> Non
 
 
 async def test_reasoning_effort_reaches_a_hybrid_qwen_local_model() -> None:
-    # A Qwen hybrid (qwen3.5-*) is reasoning-capable, so a stored effort — including
+    # A Qwen hybrid (Qwen4) is reasoning-capable, so a stored effort — including
     # "none" — now reaches the client, which translates it to the enable_thinking
     # toggle. The router's job is only to stop dropping it; the client owns the mapping.
     local = FakeLlmClient(["l"])
@@ -639,7 +607,7 @@ async def test_reasoning_effort_reaches_a_hybrid_qwen_local_model() -> None:
         {"local": local},
         {"research.title": ("local", "test-model")},
         overrides_loader=_loader(
-            {"research.title": {"spec": "local:qwen3.5-0.8b", "reasoning_effort": "none"}}
+            {"research.title": {"spec": "local:qwen4-35b-a3b-q8e-gufo", "reasoning_effort": "none"}}
         ),
         local_enabled=True,
     )
@@ -760,14 +728,14 @@ async def test_spec_override_ignored_when_local_hosting_off() -> None:
 
 async def test_spec_override_reflects_in_window_and_vision_probes() -> None:
     # The endpoint probes the picked model's window + vision, not the default route's:
-    # the local VL model reports its catalog window and vision-capable.
+    # Qwen4 reports its interactive cap and vision-capable.
     router = LlmRouter(
         {"local": FakeLlmClient()},
         {"agent.turn": ("local", "test-model")},
         local_enabled=True,
     )
-    vl = "local:qwen3-vl-30b-a3b"
-    assert await router.context_window("agent.turn", spec_override=vl) == 32768
+    vl = "local:qwen4-35b-a3b-q8e-gufo"
+    assert await router.context_window("agent.turn", spec_override=vl) == 1048576
     assert await router.supports_vision("agent.turn", spec_override=vl) is True
     # ...and without the override it stays on the resolved route's window.
     assert await router.context_window("agent.turn") == 256_000
@@ -868,7 +836,7 @@ async def test_title_keeps_its_own_low_effort_when_following() -> None:
     # Following agent.turn's model, the title keeps its OWN low effort — not agent.turn's medium.
     router = _title_router(
         {"local": FakeLlmClient()},
-        {"agent.turn": {"spec": "local:gpt-oss-120b"}},
+        {"agent.turn": {"spec": "local:qwen3.8-flash-next-gufo"}},
     )
     assert await router.effective_reasoning_effort("research.title") == "low"
 
@@ -1022,25 +990,6 @@ def test_a_result_whose_call_is_out_of_view_still_says_it_is_a_result() -> None:
     ) == ("what the tool returned")
 
 
-async def test_a_local_turn_stuck_in_prefill_is_probed(monkeypatch: pytest.MonkeyPatch) -> None:
-    # The instrument this exists for: the box's longest unread silence is the gap before a
-    # local model's first token, and `/slots` is the only thing that can describe it.
-    monkeypatch.setattr("jbrain.llm.prefill._FIRST_DELAY_S", 0.02)
-    probed: list[str] = []
-
-    async def slots(served_model: str) -> list[dict[str, object]]:
-        probed.append(served_model)
-        return [{"id": 0}]
-
-    router = LlmRouter(
-        {"local": cast(LlmClient, _SlowClient(0.1))},
-        {"agent.turn": ("local", "gpt-oss-120b")},
-        slots_probe=slots,
-    )
-    await _drain(router)
-    assert probed == ["gpt-oss-120b"]
-
-
 async def test_a_prefill_row_names_the_run_it_belongs_to(monkeypatch: pytest.MonkeyPatch) -> None:
     # The box reports its newest prefill to every open chat, so the row has to say whose it is:
     # a 05:00 scheduled task's "what gmail_search returned" showed over the owner's chat.
@@ -1091,177 +1040,6 @@ async def test_a_fast_local_turn_costs_no_probe(monkeypatch: pytest.MonkeyPatch)
     assert probed == [], "the watch must not outlive the turn"
 
 
-class _RecordingKvStore:
-    """The router-facing surface of the disk layer, recording what reached it."""
-
-    def __init__(self, dispatched: list | None = None) -> None:
-        self.restores: list[tuple[str, str, int, str | None]] = []  # (+ reasoning effort)
-        self.noted: list[tuple[str, int]] = []
-        # The identity each note carried — None means the router cleared blind, which is how
-        # a background turn used to retire the owner's unused restore.
-        self.named: list[str | None] = []
-        self.cached: list[int] = []
-        self.used: list[tuple[str, str | None]] = []
-        self.raise_on_restore = False
-        # Shared with the FakeLlmClient's call list, so ORDER is assertable: a restore
-        # that ran after dispatch would be pure waste — the prefill already happened.
-        self._dispatched = dispatched
-
-    async def restore_if_lost(
-        self,
-        served: str,
-        system: str,
-        tools,
-        *,
-        reasoning_effort: str | None = None,
-        role: object = None,
-        slot: int | None = None,
-        background: bool = False,
-        for_turn: bool = False,
-    ) -> bool:
-        assert not self._dispatched, "restore must run BEFORE the turn is dispatched"
-        self.restores.append((served, system, len(list(tools)), reasoning_effort))
-        if self.raise_on_restore:
-            raise RuntimeError("disk went away")
-        return True
-
-    def identity_of(self, served: str, system: str, tools, reasoning_effort: str | None) -> str:
-        """A stand-in fingerprint derived from the same inputs the real one hashes, so a test
-        can assert the router NAMES the identity it ran rather than clearing blind."""
-        return f"{served}|{system}|{len(list(tools))}|{reasoning_effort}"
-
-    def note_agent_turn(
-        self,
-        served: str,
-        input_tokens: int,
-        *,
-        fingerprint: str | None = None,
-        role: object = None,
-        chat_key: str | None = None,
-        slot: int | None = None,
-        cached_tokens: int = 0,
-    ) -> None:
-        self.noted.append((served, input_tokens))
-        self.named.append(fingerprint)
-        self.cached.append(cached_tokens)
-
-    def note_prefix_used(
-        self,
-        served: str,
-        fingerprint: str | None,
-        *,
-        role: object = None,
-        slot: int | None = None,
-    ) -> None:
-        self.used.append((served, fingerprint))
-
-    # The conversation hooks (FLASH_NEXT F4c) apply on a pooled model only; these routes are
-    # standard models, where the store itself ignores them.
-    def note_conversation_turn(
-        self, served: str, key: object, messages: object, **kw: object
-    ) -> None:
-        return None
-
-    def note_conversation_abandoned(
-        self, served: str, chat_key: object = None, *, role: object = None
-    ) -> None:
-        return None
-
-
-async def test_an_agent_turn_on_a_local_model_checks_the_disk_prefix_first() -> None:
-    """Between admission and dispatch is the one moment a lost prefix can still be restored
-    for ~2 s instead of the turn paying a ~60 s prefill — and afterwards the turn's own
-    prompt size is recorded, so the conversation's slot keeps reading as 'prefix present'."""
-    fake = FakeLlmClient()
-    store = _RecordingKvStore(dispatched=fake.converse_calls)
-    tools = [LlmTool(name="notes", description="d", input_schema={})]
-    router = LlmRouter(
-        {"local": fake},
-        {"agent.turn": ("local", "gpt-oss-120b")},
-        kv_prefix=store,  # type: ignore[arg-type]
-    )
-    await router.converse("agent.turn", system="the persona", messages=[], tools=tools)
-    # The store fingerprints (system, tools, effort): the router must pass the turn's own,
-    # not placeholders — anything else makes the file-exists check miss forever, silently.
-    # The effort is the RESOLVED one (part of the rendered prompt, so part of the file's
-    # identity — the 2026-08-23 warm-mismatch incident).
-    assert store.restores == [
-        ("gpt-oss-120b", "the persona", 1, TASK_REASONING_DEFAULTS.get("agent.turn"))
-    ]
-    # The noted size must be the INPUT tokens (the fake splits input=7/output=1 exactly
-    # so the wrong field cannot hide).
-    assert store.noted == [("gpt-oss-120b", 7)]
-    # And the note must NAME the identity it ran. `agent.turn` is shared with the daily
-    # briefing, deep research and every sub-agent, so a clear that cannot say which prefix it
-    # consumed retires whichever one happens to be outstanding — including the owner's, which
-    # then costs a full prefill on their next message.
-    assert store.named == [
-        store.identity_of(
-            "gpt-oss-120b", "the persona", tools, TASK_REASONING_DEFAULTS.get("agent.turn")
-        )
-    ]
-
-
-async def test_background_tasks_never_touch_the_disk_layer() -> None:
-    """Only the interactive task earns the extra /slots read: a background task restoring
-    the jerv prefix over its own working slot would be actively wrong."""
-    fake = FakeLlmClient()
-    store = _RecordingKvStore()
-    router = LlmRouter(
-        {"local": fake},
-        {"video.summarize": ("local", "gpt-oss-120b")},
-        kv_prefix=store,  # type: ignore[arg-type]
-    )
-    await router.converse("video.summarize", system="s", messages=[])
-    assert store.restores == []
-    assert store.noted == []
-
-
-async def test_a_broken_disk_layer_never_fails_a_turn() -> None:
-    fake = FakeLlmClient()
-    store = _RecordingKvStore()
-    store.raise_on_restore = True
-    router = LlmRouter(
-        {"local": fake},
-        {"agent.turn": ("local", "gpt-oss-120b")},
-        kv_prefix=store,  # type: ignore[arg-type]
-    )
-    turn = await router.converse("agent.turn", system="s", messages=[])
-    assert turn is not None and len(fake.converse_calls) == 1
-
-
-async def test_the_stream_path_carries_the_same_disk_hooks() -> None:
-    """converse_stream is the path a real jerv turn takes; the hook must not live only on
-    the non-streaming twin."""
-    fake = FakeLlmClient()
-    store = _RecordingKvStore(dispatched=fake.stream_calls)
-    router = LlmRouter(
-        {"local": fake},
-        {"agent.turn": ("local", "gpt-oss-120b")},
-        kv_prefix=store,  # type: ignore[arg-type]
-    )
-    async for _ in router.converse_stream("agent.turn", system="s", messages=[]):
-        pass
-    assert store.restores == [("gpt-oss-120b", "s", 0, TASK_REASONING_DEFAULTS.get("agent.turn"))]
-    assert store.noted == [("gpt-oss-120b", 7)]
-
-
-async def test_a_streamed_turn_tells_the_store_what_the_engine_reused() -> None:
-    # `turn_reuse` (the debug kv-prefix read) is fed from here, streamed turns included.
-    turn = LlmTurn("ok", (), "end_turn", LlmUsage(7, 1, cached_tokens=5))
-    fake = FakeLlmClient(turns=[turn])
-    store = _RecordingKvStore(dispatched=fake.stream_calls)
-    router = LlmRouter(
-        {"local": fake},
-        {"agent.turn": ("local", "gpt-oss-120b")},
-        kv_prefix=store,  # type: ignore[arg-type]
-    )
-    async for _ in router.converse_stream("agent.turn", system="s", messages=[]):
-        pass
-    await router.converse("agent.turn", system="s", messages=[])
-    assert store.cached == [5, 5]
-
-
 def test_warm_reasoning_effort_mirrors_a_routed_turns_encoding() -> None:
     """The gateway's load-time warm asks this helper what a real agent.turn would carry on
     the model being LOADED (not the model the task happens to route to). A stored override
@@ -1269,14 +1047,15 @@ def test_warm_reasoning_effort_mirrors_a_routed_turns_encoding() -> None:
     still render a carried field, diverging the warmed prefix from every real turn."""
     from jbrain.llm.router import warm_reasoning_effort
 
-    # gpt-oss is reasoning-capable: the stored override rides through verbatim.
-    assert warm_reasoning_effort("agent.turn", "gpt-oss-120b", "low") == "low"
+    # Flash-Next is reasoning-capable: the stored override rides through verbatim.
+    assert warm_reasoning_effort("agent.turn", "qwen3.8-flash-next-gufo", "low") == "low"
     # No override → the task's bucket default (whatever it is — pinned by identity, not value).
-    assert warm_reasoning_effort("agent.turn", "gpt-oss-120b", None) == (
+    assert warm_reasoning_effort("agent.turn", "qwen3.8-flash-next-gufo", None) == (
         TASK_REASONING_DEFAULTS.get("agent.turn")
     )
-    # A non-reasoning model must never carry the field, whatever is stored.
-    assert warm_reasoning_effort("agent.turn", "qwen3-vl-30b-a3b", "high") is None
+    # A model the catalog does not mark reasoning must never carry the field, whatever is
+    # stored.
+    assert warm_reasoning_effort("agent.turn", "off-catalog", "high") is None
 
 
 async def test_a_callers_argument_watch_drops_the_stream_as_a_loop() -> None:
@@ -1349,7 +1128,14 @@ async def test_a_vision_task_follows_a_chat_model_that_sees() -> None:
 def test_follow_spec_mirrors_the_router_for_the_settings_screen() -> None:
     from jbrain.llm.router import follow_spec
 
-    settings = Settings(local_models=["gpt-oss-120b", "qwen3-vl-30b"])
-    assert follow_spec("vision.ocr", "local:gpt-oss-120b", settings) == "local:qwen3-vl-30b-a3b"
-    assert follow_spec("wiki.rewrite", "local:gpt-oss-120b", settings) == "local:gpt-oss-120b"
+    settings = Settings(local_models=["qwen4-35b-a3b-q8e-gufo"])
+    # A chat model the catalog cannot vouch for sees nothing, so a vision task leaves it.
+    assert (
+        follow_spec("vision.ocr", "local:off-catalog", settings) == "local:qwen4-35b-a3b-q8e-gufo"
+    )
+    assert follow_spec("wiki.rewrite", "local:off-catalog", settings) == "local:off-catalog"
+    assert (
+        follow_spec("vision.ocr", "local:qwen4-35b-a3b-q8e-gufo", settings)
+        == "local:qwen4-35b-a3b-q8e-gufo"
+    )
     assert follow_spec("vision.ocr", "local:test-model", settings) == "local:test-model"

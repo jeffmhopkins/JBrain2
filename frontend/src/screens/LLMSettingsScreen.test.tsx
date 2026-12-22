@@ -4,7 +4,6 @@ import type {
   EngineEffortInfo,
   EngineEffortTask,
   EngineEffortTier,
-  EngineState,
   ImageSettings,
   KvPoolSlot,
   LlmSettings,
@@ -13,7 +12,6 @@ import type {
   ReasoningEffort,
 } from "../api/client";
 import { fmtTokens } from "../components/KvPoolSheet";
-import { resetEngineStore, setEngineState } from "../engineState";
 import { LLMSettingsScreen, LLM_OPEN_KEY, engineModelName } from "./LLMSettingsScreen";
 
 // Build a LocalModelInfo with sensible defaults; tests override what they assert on.
@@ -37,8 +35,6 @@ function lm(over: Partial<LocalModelInfo> & Pick<LocalModelInfo, "id" | "label">
     max_context_window: 32768,
     context_window_override: null,
     kv_gb: 0,
-    parallel_slots: 1,
-    slots_drop_disk_cache: false,
     keep_loaded: false,
     image_min_tokens: null,
     image_min_tokens_default: null,
@@ -360,7 +356,7 @@ describe("LLMSettingsScreen", () => {
     s.host_memory = { total_gb: 121, used_gb: 90 };
     s.local_models = [
       lm({
-        id: "qwen3.8-flash-next",
+        id: "qwen3.8-flash-next-gufo",
         label: "Flash-Next",
         enabled: true,
         loaded: true,
@@ -382,7 +378,7 @@ describe("LLMSettingsScreen", () => {
     // with the only trace a log line nobody reads until the model "behaves oddly" weeks on.
     const s = initialSettings();
     s.local_hosting_enabled = true;
-    s.gateway_config_error = "read-only file system: /models/llama-swap.yaml";
+    s.gateway_config_error = "read-only file system: /models/llama-swap.gufo.yaml";
     stubLlmFetch(s);
     render(<LLMSettingsScreen />);
     expect(await screen.findByText(/serving stale flags/)).toBeInTheDocument();
@@ -938,278 +934,6 @@ describe("LLMSettingsScreen", () => {
     expect(loadCalled).toBe(false);
   });
 
-  it("edits an idle model's context window via the dropdown", async () => {
-    const s = initialSettings();
-    s.local_hosting_enabled = true;
-    s.host_memory = { total_gb: 128, used_gb: 0 };
-    s.local_models = [
-      lm({
-        id: "gpt-oss-120b",
-        label: "GPT-OSS 120B",
-        enabled: true,
-        tiers: ["high"],
-        quant: "MXFP4",
-        size_gb: 59,
-        disk_gb: 59,
-        context_window: 131072,
-        max_context_window: 131072,
-        kv_gb: 4.5,
-      }),
-    ];
-    let putBody: { context_window: number | null } | null = null;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(async (input, init) => {
-        const path = String(input);
-        const method = (init?.method ?? "GET").toUpperCase();
-        if (path === "/api/settings/llm" && method === "GET")
-          return new Response(JSON.stringify(s), { status: 200 });
-        if (path.endsWith("/context-window") && method === "PUT") {
-          putBody = JSON.parse(String(init?.body));
-          const m0 = s.local_models[0];
-          if (m0) m0.context_window_override = putBody?.context_window ?? null;
-          return new Response(JSON.stringify(s), { status: 200 });
-        }
-        throw new Error(`unexpected fetch: ${method} ${path}`);
-      }),
-    );
-    render(<LLMSettingsScreen />);
-    await screen.findByRole("button", { name: /On-box LLMs/i });
-
-    const select = (await screen.findByLabelText("context window")) as HTMLSelectElement;
-    // Defaults to the catalog window (128k) and offers the capped choices.
-    expect(select.value).toBe("131072");
-    fireEvent.change(select, { target: { value: "65536" } });
-    await waitFor(() => expect(putBody).toEqual({ context_window: 65536 }));
-  });
-
-  it("offers windows above the served default up to the native ceiling", async () => {
-    const s = initialSettings();
-    s.local_hosting_enabled = true;
-    s.host_memory = { total_gb: 128, used_gb: 0 };
-    // Serves 32k by default but is natively 256k — the picker exposes the bigger
-    // windows so the operator can opt into a -c the weights support.
-    s.local_models = [
-      lm({
-        id: "qwen3-coder-next",
-        label: "Qwen3-Coder-Next 80B",
-        enabled: true,
-        tiers: ["high"],
-        quant: "UD-Q4_K_XL",
-        size_gb: 50,
-        disk_gb: 50,
-        context_window: 32768,
-        max_context_window: 262144,
-        kv_gb: 1.3,
-      }),
-    ];
-    let putBody: { context_window: number | null } | null = null;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(async (input, init) => {
-        const path = String(input);
-        const method = (init?.method ?? "GET").toUpperCase();
-        if (path === "/api/settings/llm" && method === "GET")
-          return new Response(JSON.stringify(s), { status: 200 });
-        if (path.endsWith("/context-window") && method === "PUT") {
-          putBody = JSON.parse(String(init?.body));
-          const m0 = s.local_models[0];
-          if (m0) m0.context_window_override = putBody?.context_window ?? null;
-          return new Response(JSON.stringify(s), { status: 200 });
-        }
-        throw new Error(`unexpected fetch: ${method} ${path}`);
-      }),
-    );
-    render(<LLMSettingsScreen />);
-    await screen.findByRole("button", { name: /On-box LLMs/i });
-
-    const select = (await screen.findByLabelText("context window")) as HTMLSelectElement;
-    expect(select.value).toBe("32768"); // the served default
-    const values = Array.from(select.options).map((o) => o.value);
-    // The native window (256k) and intermediate steps above the default are offered.
-    expect(values).toContain("262144");
-    expect(values).toContain("131072");
-    fireEvent.change(select, { target: { value: "262144" } });
-    await waitFor(() => expect(putBody).toEqual({ context_window: 262144 }));
-  });
-
-  it("exposes the 500k and 1M steps for a model with a million-token ceiling", async () => {
-    const s = initialSettings();
-    s.local_hosting_enabled = true;
-    s.host_memory = { total_gb: 128, used_gb: 0 };
-    // Llama 4 Scout's native window reaches 1M — the picker surfaces the 500k/1M steps
-    // and labels the million-token window "1M" (not "1000k").
-    s.local_models = [
-      lm({
-        id: "llama-4-scout-int4",
-        label: "Llama 4 Scout · vision (int4)",
-        enabled: true,
-        tiers: ["vision", "low"],
-        quant: "UD-Q4_K_XL",
-        size_gb: 59,
-        disk_gb: 59,
-        context_window: 32768,
-        max_context_window: 1000000,
-        kv_gb: 1.5,
-      }),
-    ];
-    let putBody: { context_window: number | null } | null = null;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(async (input, init) => {
-        const path = String(input);
-        const method = (init?.method ?? "GET").toUpperCase();
-        if (path === "/api/settings/llm" && method === "GET")
-          return new Response(JSON.stringify(s), { status: 200 });
-        if (path.endsWith("/context-window") && method === "PUT") {
-          putBody = JSON.parse(String(init?.body));
-          const m0 = s.local_models[0];
-          if (m0) m0.context_window_override = putBody?.context_window ?? null;
-          return new Response(JSON.stringify(s), { status: 200 });
-        }
-        throw new Error(`unexpected fetch: ${method} ${path}`);
-      }),
-    );
-    render(<LLMSettingsScreen />);
-    await screen.findByRole("button", { name: /On-box LLMs/i });
-
-    const select = (await screen.findByLabelText("context window")) as HTMLSelectElement;
-    const options = Array.from(select.options);
-    const values = options.map((o) => o.value);
-    expect(values).toContain("500000");
-    expect(values).toContain("1000000");
-    // The million-token window reads as "1M", the 500k step as "500k".
-    expect(options.find((o) => o.value === "1000000")?.textContent).toBe("1M");
-    expect(options.find((o) => o.value === "500000")?.textContent).toBe("500k");
-    fireEvent.change(select, { target: { value: "1000000" } });
-    await waitFor(() => expect(putBody).toEqual({ context_window: 1000000 }));
-  });
-
-  it("locks the context window while a model is loaded", async () => {
-    const s = initialSettings();
-    s.local_hosting_enabled = true;
-    s.host_memory = { total_gb: 128, used_gb: 0 };
-    s.local_models = [
-      lm({
-        id: "gpt-oss-120b",
-        label: "GPT-OSS 120B",
-        enabled: true,
-        loaded: true,
-        tiers: ["high"],
-        quant: "MXFP4",
-        size_gb: 59,
-        disk_gb: 59,
-        context_window: 131072,
-        max_context_window: 131072,
-        kv_gb: 4.5,
-      }),
-    ];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(async () => new Response(JSON.stringify(s), { status: 200 })),
-    );
-    render(<LLMSettingsScreen />);
-    await screen.findByRole("button", { name: /On-box LLMs/i });
-
-    const select = (await screen.findByLabelText("context window")) as HTMLSelectElement;
-    expect(select.disabled).toBe(true);
-    expect(screen.getByText(/unload to change/)).toBeInTheDocument();
-  });
-
-  it("toggles the dedicated interactive slot and PUTs the slot count", async () => {
-    const s = initialSettings();
-    s.local_hosting_enabled = true;
-    s.host_memory = { total_gb: 128, used_gb: 0 };
-    s.local_models = [
-      lm({
-        id: "gpt-oss-120b",
-        label: "GPT-OSS 120B",
-        enabled: true,
-        tiers: ["high"],
-        quant: "MXFP4",
-        size_gb: 59,
-        disk_gb: 59,
-        context_window: 131072,
-        max_context_window: 131072,
-        kv_gb: 4.5,
-        parallel_slots: 1,
-      }),
-    ];
-    let putBody: { slots: number | null } | null = null;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(async (input, init) => {
-        const path = String(input);
-        const method = (init?.method ?? "GET").toUpperCase();
-        if (path === "/api/settings/llm" && method === "GET")
-          return new Response(JSON.stringify(s), { status: 200 });
-        if (path.endsWith("/parallel-slots") && method === "PUT") {
-          putBody = JSON.parse(String(init?.body));
-          const m0 = s.local_models[0];
-          if (m0) m0.parallel_slots = putBody?.slots ?? 1;
-          return new Response(JSON.stringify(s), { status: 200 });
-        }
-        throw new Error(`unexpected fetch: ${method} ${path}`);
-      }),
-    );
-    render(<LLMSettingsScreen />);
-    await screen.findByRole("button", { name: /On-box LLMs/i });
-
-    const select = (await screen.findByLabelText("interactive slot")) as HTMLSelectElement;
-    expect(select.value).toBe("1");
-    fireEvent.change(select, { target: { value: "2" } });
-    await waitFor(() => expect(putBody).toEqual({ slots: 2 }));
-  });
-
-  it("offers a wider-by-default model every count to its cap, marks the default, sends 1 as 1", async () => {
-    // Flash-Next serves four role-pinned slots by default; F2 measures one and two. The old
-    // control offered only off/on and mapped 1 to "clear", which reads back as the default four.
-    const s = initialSettings();
-    s.local_hosting_enabled = true;
-    s.host_memory = { total_gb: 128, used_gb: 0 };
-    s.local_models = [
-      lm({
-        id: "qwen3.8-flash-next",
-        label: "Qwen3.8 Flash-Next",
-        enabled: true,
-        size_gb: 88,
-        disk_gb: 88,
-        context_window: 262144,
-        max_context_window: 262144,
-        kv_gb: 20,
-        parallel_slots: 4,
-        parallel_slots_max: 4,
-        default_slots: 4,
-      }),
-    ];
-    let putBody: { slots: number | null } | null = null;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(async (input, init) => {
-        const path = String(input);
-        const method = (init?.method ?? "GET").toUpperCase();
-        if (path === "/api/settings/llm" && method === "GET")
-          return new Response(JSON.stringify(s), { status: 200 });
-        if (path.endsWith("/parallel-slots") && method === "PUT") {
-          putBody = JSON.parse(String(init?.body));
-          const m0 = s.local_models[0];
-          if (m0) m0.parallel_slots = putBody?.slots ?? 4;
-          return new Response(JSON.stringify(s), { status: 200 });
-        }
-        throw new Error(`unexpected fetch: ${method} ${path}`);
-      }),
-    );
-    render(<LLMSettingsScreen />);
-    await screen.findByRole("button", { name: /On-box LLMs/i });
-
-    const select = (await screen.findByLabelText("slots")) as HTMLSelectElement;
-    expect(select.value).toBe("4");
-    expect(Array.from(select.options).map((o) => o.value)).toEqual(["1", "2", "3", "4"]);
-    expect(select.selectedOptions[0]?.textContent).toMatch(/4 slots.*\(default\)/);
-    fireEvent.change(select, { target: { value: "1" } });
-    await waitFor(() => expect(putBody).toEqual({ slots: 1 }));
-  });
-
   it("pins a model as keep-loaded and PUTs it, without loading anything", async () => {
     // The owner, after a 4.3 GB pet model evicted a 59 GB assistant: "I would rather keep OSS
     // 120 loaded all the time and then the Qwen models be able to hotswap first." Which model
@@ -1280,42 +1004,6 @@ describe("LLMSettingsScreen", () => {
 
     const title = (await screen.findByLabelText("keep loaded")).getAttribute("title") ?? "";
     expect(title).toMatch(/not a lock/i);
-  });
-
-  it("warns on the models where a second slot costs the saved-to-disk prefix", async () => {
-    // The trade is sound (a plain-recurrent restore can only restore garbage) but it used to
-    // be silent: protecting the prefix quietly deleted the durable copy of it, and the box
-    // grew an empty .kvslots folder that read as "configured". The owner has no terminal and
-    // no other surface that could have told them.
-    const s = initialSettings();
-    s.local_hosting_enabled = true;
-    s.host_memory = { total_gb: 128, used_gb: 0 };
-    s.local_models = [
-      lm({
-        id: "qwen3.8-27b-q4",
-        label: "Qwen3.8 27B",
-        enabled: true,
-        size_gb: 28,
-        disk_gb: 28,
-        slots_drop_disk_cache: true,
-      }),
-    ];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<typeof fetch>(async (input) =>
-        String(input).includes("/api/settings/llm")
-          ? new Response(JSON.stringify(s), { status: 200 })
-          : new Response("{}", { status: 200 }),
-      ),
-    );
-    render(<LLMSettingsScreen />);
-    await screen.findByRole("button", { name: /On-box LLMs/i });
-
-    const select = await screen.findByLabelText("interactive slot");
-    const title = select.getAttribute("title") ?? "";
-    expect(title).toMatch(/turns OFF the saved-to-disk copy/i);
-    // And it must not repeat the claim this whole change exists to retract.
-    expect(title).not.toMatch(/can't evict|cannot evict/i);
   });
 
   it("queues an un-provisioned model for install and starts its download (no system update)", async () => {
@@ -2445,10 +2133,10 @@ describe("image detail floor", () => {
   });
 });
 
-describe("engine-aware staging (Flash-Next F3a)", () => {
+describe("staging a model that can't load now", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  const OFF_ENGINE = "Runs on the Flash-Next engine — switch engines to load it";
+  const BLOCKED = "The local engine is switching — load it once the switch finishes";
 
   function engineSeed(): LlmSettings {
     const seed = initialSettings();
@@ -2457,19 +2145,19 @@ describe("engine-aware staging (Flash-Next F3a)", () => {
     seed.local_models = [
       lm({ id: "gpt-oss-120b", label: "GPT-OSS 120B", enabled: true, size_gb: 63 }),
       lm({
-        id: "qwen3.8-flash-next",
+        id: "qwen3.8-flash-next-gufo",
         label: "Qwen3.8 Flash-Next",
         enabled: true,
-        size_gb: 94,
-        engine: "flash-next",
+        size_gb: 107,
+        engine: "gufo",
         loadable_now: false,
-        blocked_reason: OFF_ENGINE,
+        blocked_reason: BLOCKED,
       }),
     ];
     return seed;
   }
 
-  it("disables Stage on an off-engine model and says why, keeping the label", async () => {
+  it("disables Stage on a model that can't load now and says why", async () => {
     stubLlmFetch(engineSeed());
     render(<LLMSettingsScreen />);
     const row = (await screen.findByText("Qwen3.8 Flash-Next")).closest(
@@ -2477,13 +2165,15 @@ describe("engine-aware staging (Flash-Next F3a)", () => {
     ) as HTMLElement;
     const stage = within(row).getByRole("button", { name: "Stage" });
     expect(stage).toBeDisabled();
-    expect(within(row).getByText(OFF_ENGINE)).toBeInTheDocument();
-    expect(stage).toHaveAttribute("aria-describedby", "why-qwen3.8-flash-next");
-    expect(within(row).getByText("off-engine")).toBeInTheDocument();
+    expect(within(row).getByText(BLOCKED)).toBeInTheDocument();
+    expect(stage).toHaveAttribute("aria-describedby", "why-qwen3.8-flash-next-gufo");
+    expect(within(row).getByText("unavailable")).toBeInTheDocument();
 
-    // The on-engine model is untouched.
-    const std = (await screen.findByText("GPT-OSS 120B")).closest(".llm-local-row") as HTMLElement;
-    expect(within(std).getByRole("button", { name: "Stage" })).toBeEnabled();
+    // The loadable model is untouched.
+    const other = (await screen.findByText("GPT-OSS 120B")).closest(
+      ".llm-local-row",
+    ) as HTMLElement;
+    expect(within(other).getByRole("button", { name: "Stage" })).toBeEnabled();
   });
 
   it("surfaces a load 409's detail under the row instead of failing silently", async () => {
@@ -2554,7 +2244,7 @@ describe("engine-aware staging (Flash-Next F3a)", () => {
         ? {
             ...t,
             provider: "local",
-            effective_spec: "local:qwen3.8-flash-next",
+            effective_spec: "local:qwen3.8-flash-next-gufo",
             remapped: true,
             remap_note: "→ Flash-Next (engine active)",
           }
@@ -2572,32 +2262,18 @@ describe("engine-aware staging (Flash-Next F3a)", () => {
   });
 });
 
-describe("KV pool view (Flash-Next F3b, GUI gate C)", () => {
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    resetEngineStore();
-  });
-
-  // Only `effective` is read; the legacy ids stand for an engine that is not the model's.
-  const serving = (effective: string) => setEngineState({ effective } as unknown as EngineState);
+describe("KV pool view (Gufo)", () => {
+  afterEach(() => vi.unstubAllGlobals());
 
   const POOL = {
-    n_ctx: 1048576,
+    n_ctx: 2097152,
+    n_slots: 14,
     slots: [
-      { slot: 0, role: "interactive", label: "jerv (chat, omnibox)", cap: 262144, overflow: null },
-      { slot: 1, role: "ingest", label: "Ingest and analysis", cap: 131072, overflow: null },
-      { slot: 2, role: "scheduled", label: "Scheduled tasks", cap: 262144, overflow: null },
-      {
-        slot: 3,
-        role: "research",
-        label: "Research and sub-agents",
-        cap: 262144,
-        overflow: "workshop",
-      },
-      { slot: 4, role: "jcode", label: "jcode", cap: 262144, overflow: null },
-      { slot: 5, role: "workshop", label: "Wiki, notes, intake", cap: 131072, overflow: null },
-      { slot: 6, role: "pet", label: "Kid pet", cap: 32768, overflow: "small" },
-      { slot: 7, role: "small", label: "Small prompts", cap: 65536, overflow: null },
+      { slot: 0, role: "interactive", label: "jerv chat", cap: 1048576 },
+      { slot: 1, role: "ingest", label: "Ingest and analysis", cap: 131072 },
+      { slot: 2, role: "scheduled", label: "Scheduled tasks", cap: 1048576 },
+      { slot: 3, role: "research", label: "Research and sub-agents", cap: 524288 },
+      { slot: 4, role: "pet", label: "Kid pet", cap: 32768 },
     ],
   };
 
@@ -2607,304 +2283,104 @@ describe("KV pool view (Flash-Next F3b, GUI gate C)", () => {
     seed.host_memory = { total_gb: 128, used_gb: 10 };
     seed.local_models = [
       lm({
-        id: "qwen3.8-flash-next",
-        label: "Qwen3.8 Flash-Next",
+        id: "qwen4-35b-a3b-q8e-gufo",
+        label: "Qwen4 35B-A3B",
         enabled: true,
         loaded: true,
-        size_gb: 88,
-        disk_gb: 88,
-        context_window: 262144,
-        max_context_window: 262144,
-        parallel_slots: 8,
-        parallel_slots_max: 8,
-        default_slots: 8,
-        engine: "flash-next",
+        size_gb: 55,
+        disk_gb: 55,
+        context_window: 1048576,
+        max_context_window: 1048576,
+        engine: "gufo",
         kv_pool: POOL,
         ...over,
       }),
-      lm({ id: "gpt-oss-120b", label: "GPT-OSS 120B", enabled: true, size_gb: 63, kv_pool: null }),
     ];
     return seed;
   }
 
   async function poolRow(): Promise<HTMLElement> {
-    return (await screen.findByText("Qwen3.8 Flash-Next")).closest(".llm-local-row") as HTMLElement;
+    return (await screen.findByText("Qwen4 35B-A3B")).closest(".llm-local-row") as HTMLElement;
   }
 
-  it("renders the quiet pool line instead of the window and slot selects", async () => {
+  async function openSheet(): Promise<HTMLElement> {
+    fireEvent.click(within(await poolRow()).getByRole("button", { name: /View roles/ }));
+    return screen.findByRole("dialog", { name: "KV pool" });
+  }
+
+  it("renders the quiet pool line, with no window or slot select", async () => {
     stubLlmFetch(poolSeed());
     render(<LLMSettingsScreen />);
     const row = await poolRow();
     expect(within(row).queryByLabelText("context window")).toBeNull();
     expect(within(row).queryByLabelText("slots")).toBeNull();
+    expect(within(row).queryByLabelText("interactive slot")).toBeNull();
     expect(within(row).getByText("KV pool")).toBeInTheDocument();
-    expect(within(row).getByText(/shared · 8 slots/)).toBeInTheDocument();
-    expect(row.querySelectorAll(".kvp-ticks i")).toHaveLength(8);
-    expect(within(row).getByRole("button", { name: /View slots/ })).toBeInTheDocument();
+    expect(within(row).getByText(/shared · 14 sessions/)).toBeInTheDocument();
+    expect(row.querySelectorAll(".kvp-ticks i")).toHaveLength(14);
+    const open = within(row).getByRole("button", { name: /View roles/ });
+    expect(open).toHaveAttribute("aria-haspopup", "dialog");
     // Keep loaded is unchanged by the pool: it stays.
     expect(within(row).getByLabelText("keep loaded")).toBeInTheDocument();
   });
 
-  it("keeps the selects on a standard model's row", async () => {
+  it("opens a sheet listing each role with its cap, set by the engine", async () => {
     stubLlmFetch(poolSeed());
     render(<LLMSettingsScreen />);
-    const std = (await screen.findByText("GPT-OSS 120B")).closest(".llm-local-row") as HTMLElement;
-    expect(within(std).getByLabelText("context window")).toBeInTheDocument();
-    expect(within(std).getByLabelText("interactive slot")).toBeInTheDocument();
-    expect(within(std).queryByRole("button", { name: /View slots/ })).toBeNull();
-  });
-
-  it("opens a sheet listing all eight slots with their caps, set by the engine", async () => {
-    stubLlmFetch(poolSeed());
-    render(<LLMSettingsScreen />);
-    const row = await poolRow();
-    fireEvent.click(within(row).getByRole("button", { name: /View slots/ }));
-    const sheet = await screen.findByRole("dialog", { name: "KV pool" });
-    expect(within(sheet).getAllByRole("button", { expanded: false })).toHaveLength(8);
-    expect(within(sheet).getByText("jerv (chat, omnibox)")).toBeInTheDocument();
+    const sheet = await openSheet();
+    expect(within(sheet).getAllByRole("button", { expanded: false })).toHaveLength(5);
+    expect(within(sheet).getByText(/its 14 sessions float between these jobs/)).toBeInTheDocument();
+    expect(within(sheet).getByText("jerv chat")).toBeInTheDocument();
     expect(within(sheet).getByText("interactive")).toBeInTheDocument();
-    expect(within(sheet).getAllByText("256k")).toHaveLength(4);
-    expect(within(sheet).getAllByText("128k")).toHaveLength(2);
+    expect(within(sheet).getAllByText("1M")).toHaveLength(2);
+    expect(within(sheet).getByText("512k")).toBeInTheDocument();
     expect(within(sheet).getByText("32k")).toBeInTheDocument();
-    expect(within(sheet).getByText("64k")).toBeInTheDocument();
     expect(within(sheet).getByText("set by the engine")).toBeInTheDocument();
     // Caps only: no in-use reading invented while the API has none.
     expect(within(sheet).getByText("Caps total")).toBeInTheDocument();
     expect(within(sheet).queryByText(/in use/i)).toBeNull();
-    // The light oversubscription note: 1.34M of caps over a 1M pool.
-    expect(within(sheet).getByText(/come to 1\.34M, more than the 1M pool/)).toBeInTheDocument();
-    // Nothing in the sheet is editable.
+    // 2.66M of caps over a 2M pool: Gufo reclaims idle sessions when it would overrun.
+    expect(within(sheet).getByText(/come to 2\.66M, more than the 2M pool/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/reclaims idle sessions first/)).toBeInTheDocument();
+    // Nothing in the sheet is editable, and no retired engine's slot wording remains.
     expect(within(sheet).queryByRole("combobox")).toBeNull();
+    expect(
+      within(sheet).queryByText(/warm in slot|chat slots that swap|engine is stopped/),
+    ).toBeNull();
 
     fireEvent.click(within(sheet).getByRole("button", { name: "Done" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
-  it("expands a slot to what it serves, and links the pet's overflow to small prompts", async () => {
-    stubLlmFetch(poolSeed());
+  it("expands a role to what it serves, and explains an unknown role plainly", async () => {
+    stubLlmFetch(
+      poolSeed({
+        kv_pool: {
+          ...POOL,
+          slots: [...POOL.slots, { slot: 5, role: "archive", label: "Archive", cap: 65536 }],
+        },
+      }),
+    );
     render(<LLMSettingsScreen />);
-    fireEvent.click(within(await poolRow()).getByRole("button", { name: /View slots/ }));
-    const sheet = await screen.findByRole("dialog", { name: "KV pool" });
-
-    fireEvent.click(within(sheet).getByRole("button", { name: /jerv \(chat, omnibox\)/ }));
+    const sheet = await openSheet();
+    fireEvent.click(within(sheet).getByRole("button", { name: /jerv chat/ }));
     expect(within(sheet).getByText("Your chat turns and the omnibox.")).toBeInTheDocument();
-
     const pet = within(sheet).getByRole("button", { name: /Kid pet/ });
     fireEvent.click(pet);
     expect(pet).toHaveAttribute("aria-expanded", "true");
-    expect(within(sheet).getByText(/its prompts spill to Small prompts/)).toBeInTheDocument();
-    fireEvent.click(within(sheet).getByRole("button", { name: "Show Small prompts" }));
-    const small = within(sheet).getByRole("button", { name: /^7\s*Small prompts/ });
-    expect(small).toHaveAttribute("aria-expanded", "true");
-    expect(within(sheet).getByText("Short one-off prompts.")).toBeInTheDocument();
-    // The tapped link unmounts with its row; focus lands on the slot it pointed at.
-    await waitFor(() => expect(document.activeElement).toBe(small));
+    expect(within(sheet).getByText("The kid pet.")).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: /Archive/ }));
+    expect(within(sheet).getByText("Serves the archive role.")).toBeInTheDocument();
   });
 
-  it("marks jerv's two chat slots with what each holds, and explains the swap", async () => {
-    const pair = { cap: 262144, overflow: null, chat_pair: true };
-    stubLlmFetch(
-      poolSeed({
-        kv_pool: {
-          n_ctx: 1048576,
-          slots: [
-            { slot: 0, role: "interactive", label: "jerv chat A", holds: "warm_prefix", ...pair },
-            { slot: 1, role: "small", label: "Small prompts", cap: 65536, overflow: null },
-            {
-              slot: 2,
-              role: "interactive_alt",
-              label: "jerv chat B",
-              holds: "recent_conversation",
-              ...pair,
-            },
-          ],
-        },
-      }),
-    );
+  it("tolerates an older server's pool rows that carry slot-pinning fields", async () => {
+    const legacy = POOL.slots.map((r) => ({ ...r, overflow: null, holds: "warm_prefix" }));
+    stubLlmFetch(poolSeed({ kv_pool: { n_ctx: 2097152, slots: legacy as KvPoolSlot[] } }));
     render(<LLMSettingsScreen />);
-    const sheet = await openSheet();
-    const a = within(sheet).getByRole("button", { name: /jerv chat A/ });
-    const b = within(sheet).getByRole("button", { name: /jerv chat B/ });
-    expect(within(a).getByText("warm, ready")).toBeInTheDocument();
-    expect(within(b).getByText("latest chat")).toBeInTheDocument();
-    // Not a pair slot: no holds chip.
-    const small = within(sheet).getByRole("button", { name: /Small prompts/ });
-    expect(small.querySelector(".kvp-hold")).toBeNull();
-    fireEvent.click(b);
-    expect(within(sheet).getByText(/two chat slots that swap jobs/)).toBeInTheDocument();
-  });
-
-  it("reads twenty floating slots: one row per role, its warm slot, and the slots it holds", async () => {
-    const role = (r: Partial<KvPoolSlot> & { slot: number; role: string; label: string }) => ({
-      cap: 262144,
-      overflow: null,
-      ...r,
-    });
-    stubLlmFetch(
-      poolSeed({
-        kv_pool: {
-          n_ctx: 2097152,
-          n_slots: 20,
-          slots: [
-            role({
-              slot: 0,
-              role: "interactive",
-              label: "jerv chat",
-              holds: "warm_prefix",
-              stable_prefix: true,
-              warm_slot: 5,
-              slots_held: 4,
-            }),
-            role({ slot: 1, role: "research", label: "Research and sub-agents", slots_held: 2 }),
-          ],
-        },
-      }),
-    );
-    render(<LLMSettingsScreen />);
-    const row = await poolRow();
-    expect(within(row).getByText(/shared · 20 slots/)).toBeInTheDocument();
-    expect(row.querySelectorAll(".kvp-ticks i")).toHaveLength(20);
-    const sheet = await openSheet();
-    expect(within(sheet).getByText(/its 20 slots float between these jobs/)).toBeInTheDocument();
-    expect(within(sheet).queryByText(/each job has its own slot/)).toBeNull();
-    const jerv = within(sheet).getByRole("button", { name: /jerv chat/ });
-    expect(within(jerv).getByText("warm in slot 5")).toBeInTheDocument();
-    expect(within(jerv).queryByText("warm, ready")).toBeNull();
-    fireEvent.click(jerv);
-    expect(within(sheet).getByText(/kept warm in a slot of its own/)).toBeInTheDocument();
-    expect(within(sheet).getByText(/It holds 4 slots now\./)).toBeInTheDocument();
-    const research = within(sheet).getByRole("button", { name: /Research and sub-agents/ });
-    expect(research.querySelector(".kvp-hold")).toBeNull();
-    fireEvent.click(research);
-    expect(within(sheet).getByText(/It holds 2 slots now\./)).toBeInTheDocument();
-    expect(within(sheet).queryByText(/kept warm/)).toBeNull();
-  });
-
-  it("shows no holds chip when the server does not know what a pair slot holds", async () => {
-    stubLlmFetch(
-      poolSeed({
-        kv_pool: {
-          n_ctx: 524288,
-          slots: [
-            {
-              slot: 0,
-              role: "interactive",
-              label: "jerv chat A",
-              cap: 262144,
-              overflow: null,
-              chat_pair: true,
-              holds: "unknown",
-            },
-          ],
-        },
-      }),
-    );
-    render(<LLMSettingsScreen />);
+    // No `n_slots`: the role rows are the only count it has.
+    expect(within(await poolRow()).getByText(/shared · 5 sessions/)).toBeInTheDocument();
     const sheet = await openSheet();
     expect(sheet.querySelector(".kvp-hold")).toBeNull();
-  });
-
-  it("shows the caps it will use when the pool model is off-engine", async () => {
-    stubLlmFetch(
-      poolSeed({
-        loaded: false,
-        loadable_now: false,
-        blocked_reason: "Runs on the Flash-Next engine — switch engines to load it",
-      }),
-    );
-    render(<LLMSettingsScreen />);
-    const row = await poolRow();
-    expect(within(row).getByText("off-engine")).toBeInTheDocument();
-    expect(within(row).queryByLabelText("context window")).toBeNull();
-    fireEvent.click(within(row).getByRole("button", { name: /View slots/ }));
-    const sheet = await screen.findByRole("dialog", { name: "KV pool" });
-    expect(within(sheet).getByText(/these are the caps it will use/)).toBeInTheDocument();
-    expect(within(sheet).getAllByText("cap")).toHaveLength(8);
-  });
-
-  async function openSheet(name = "KV pool"): Promise<HTMLElement> {
-    fireEvent.click(within(await poolRow()).getByRole("button", { name: /View slots/ }));
-    return screen.findByRole("dialog", { name });
-  }
-
-  it("reads off-engine from the engine store: Standard serving says the engine is stopped", async () => {
-    serving("standard");
-    stubLlmFetch(poolSeed({ loaded: false }));
-    render(<LLMSettingsScreen />);
-    const sheet = await openSheet();
-    expect(within(sheet).getByText(/these are the caps it will use/)).toBeInTheDocument();
-  });
-
-  it("does not call a non-engine block 'the engine is stopped'", async () => {
-    // No engine state yet: only the load route's own off-engine sentence may imply it.
-    stubLlmFetch(
-      poolSeed({ loaded: false, loadable_now: false, blocked_reason: "Local hosting is off" }),
-    );
-    render(<LLMSettingsScreen />);
-    const sheet = await openSheet();
-    expect(within(sheet).queryByText(/caps it will use/)).toBeNull();
-  });
-
-  it("does not call it stopped while its own engine serves, even if blocked otherwise", async () => {
-    serving("flash-next");
-    stubLlmFetch(
-      poolSeed({ loaded: false, loadable_now: false, blocked_reason: "Not installed on this box" }),
-    );
-    render(<LLMSettingsScreen />);
-    const sheet = await openSheet();
-    expect(within(sheet).queryByText(/caps it will use/)).toBeNull();
-  });
-
-  it("does not call a loaded pool model stopped", async () => {
-    serving("standard");
-    stubLlmFetch(poolSeed({ loaded: true }));
-    render(<LLMSettingsScreen />);
-    const sheet = await openSheet();
-    expect(within(sheet).queryByText(/caps it will use/)).toBeNull();
-  });
-
-  it("marks View slots as opening a dialog", async () => {
-    stubLlmFetch(poolSeed());
-    render(<LLMSettingsScreen />);
-    const btn = within(await poolRow()).getByRole("button", { name: /View slots/ });
-    expect(btn).toHaveAttribute("aria-haspopup", "dialog");
-  });
-
-  it("titles a non-Flash-Next pool plainly, explains an unknown role, follows the server's overflow", async () => {
-    stubLlmFetch(
-      poolSeed({
-        engine: undefined,
-        kv_pool: {
-          n_ctx: 524288,
-          slots: [
-            { slot: 0, role: "archive", label: "Archive", cap: 262144, overflow: "tiny" },
-            { slot: 1, role: "tiny", label: "Tiny prompts", cap: 65536, overflow: null },
-            // The server's word is the only overflow rule: a pet here spills nowhere.
-            { slot: 2, role: "pet", label: "Kid pet", cap: 32768, overflow: null },
-          ],
-        },
-      }),
-    );
-    render(<LLMSettingsScreen />);
-    const sheet = await openSheet("KV pool");
-    fireEvent.click(within(sheet).getByRole("button", { name: /Archive/ }));
-    expect(within(sheet).getByText(/Serves the archive role\./)).toBeInTheDocument();
-    expect(within(sheet).getByText(/spill to Tiny prompts/)).toBeInTheDocument();
-    expect(within(sheet).getByRole("button", { name: "Show Tiny prompts" })).toBeInTheDocument();
-    fireEvent.click(within(sheet).getByRole("button", { name: /Kid pet/ }));
-    expect(within(sheet).queryByText(/spill to/)).toBeNull();
-  });
-
-  it("keeps the selects for an older server that sends no kv_pool at all", async () => {
-    const seed = poolSeed();
-    // Rebuilt without the key, so the JSON the screen reads has no kv_pool at all.
-    seed.local_models = seed.local_models.map(({ kv_pool: _, ...rest }) => rest);
-    stubLlmFetch(seed);
-    render(<LLMSettingsScreen />);
-    const row = await poolRow();
-    expect(within(row).getByLabelText("context window")).toBeInTheDocument();
-    expect(within(row).getByLabelText("slots")).toBeInTheDocument();
-    expect(within(row).queryByRole("button", { name: /View slots/ })).toBeNull();
   });
 
   it("formats pool sizes in binary steps without a just-under-1M '1024k'", () => {
@@ -2923,7 +2399,7 @@ describe("Gufo reasoning card (GUI gate B)", () => {
     vi.unstubAllGlobals();
   });
 
-  const FLASH = "local:qwen3.8-flash-next";
+  const FLASH = "local:qwen3.8-flash-next-gufo";
 
   function fxTask(
     id: string,
@@ -3139,8 +2615,8 @@ describe("Gufo reasoning card (GUI gate B)", () => {
     const seed = fxSeed();
     seed.local_models = [
       ...seed.local_models,
-      lm({ id: "qwen3.8-flash-next", label: "Qwen3.8 Flash-Next", engine: "gufo" }),
-      lm({ id: "qwen4-35b-a3b", label: "Qwen4 35B-A3B", engine: "gufo" }),
+      lm({ id: "qwen3.8-flash-next-gufo", label: "Qwen3.8 Flash-Next", engine: "gufo" }),
+      lm({ id: "qwen4-35b-a3b-q8e-gufo", label: "Qwen4 35B-A3B", engine: "gufo" }),
     ];
     fxInfo(seed).model_label = "Qwen4 35B-A3B · Q8 engram · vision + reasoning (Gufo engine)";
     fxInfo(seed).replay_reasoning = true;
@@ -3482,7 +2958,7 @@ describe("Gufo reasoning card (GUI gate B)", () => {
     function codeSeed(active: boolean, enabled = true): LlmSettings {
       const seed = fxSeed(active);
       seed.local_models = [
-        lm({ id: "qwen3.8-flash-next", label: "Qwen3.8 Flash-Next", engine: "gufo" }),
+        lm({ id: "qwen3.8-flash-next-gufo", label: "Qwen3.8 Flash-Next", engine: "gufo" }),
       ];
       seed.jcode = {
         enabled,

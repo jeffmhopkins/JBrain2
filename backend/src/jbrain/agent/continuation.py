@@ -206,7 +206,7 @@ class InChatSteps:
     async def applies(self, owner_ctx: SessionContext, sid: str) -> bool:
         try:
             provider, model = await self.router.effective_spec("agent.turn")
-            if provider != local_catalog.LOCAL_PROVIDER or local_catalog.pins_slots(model):
+            if provider != local_catalog.LOCAL_PROVIDER or not local_catalog.self_caches(model):
                 return False
             effort = await self.router.effective_reasoning_effort("agent.turn")
             if not await self._chat_ran_on(owner_ctx, sid, provider, model, effort):

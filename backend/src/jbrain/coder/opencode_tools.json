@@ -15,7 +15,7 @@
       "parameters"
     ],
     "mcp_tools_sha256": "7a806e3a6502b618bc6a6c863fd36a8632a142acf9e8479c10fc1e4b46b65879",
-    "model": "qwen3.8-flash-next",
+    "model": "qwen4-35b-a3b-q8e-gufo",
     "shell_mcp_sha256": "f5bf02e15d9b05a44a402de2dc3be9d57f22aee7642ddd64e0cec4f6317a5af5"
   },
   "tools": {

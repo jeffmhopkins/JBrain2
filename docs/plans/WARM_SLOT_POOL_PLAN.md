@@ -1,6 +1,10 @@
 # Warm slot pool: 20 slots, a warm prefix per role, conversations kept oldest-first
 
-> **Status:** In progress · **Last verified:** 2026-12-07 · **Waves:** S1a✅ S1b◻️ S2✅ S3◻️ · **Slot count: 14 on Qwen4, 11 on Flash-Next** (measured, see §1)
+> **Status:** Superseded 2026-12-22 (kept in place — still cited by `slot_roles.py` and `PROMPT_CACHE.md`) · **Superseded-by:** `GUFO_ONLY_ENGINE_PLAN.md`
+
+The slot map, broker and pool guard this plan built were deleted with the llama.cpp engines
+(`GUFO_ONLY_ENGINE_PLAN.md` W2): Gufo's sessions float and nothing places a slot. S1b and S3 are
+dropped, not carried. The role caps of §1 live on in `slot_roles`.
 
 The owner asked on 2026-12-06 to stop treating the pooled engine's slots as eleven fixed
 roles. In his words: increase slots to 20; "as soon as we start a conversation in one of the

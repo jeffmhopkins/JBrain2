@@ -22,7 +22,6 @@ from jbrain.llm import (
     live,
     local_catalog,
     mkv_frames,
-    pin_audit,
     repetition,
     slot_roles,
 )
@@ -66,7 +65,7 @@ _WHOLE_ASKS = 3
 
 
 def _timings_cached(body: Any) -> int:
-    """llama-server's own `timings.cache_n` (prompt tokens reused from the slot), for a build
+    """The engine's own `timings.cache_n` (prompt tokens reused from the slot), for a build
     whose usage block carries no `cached_tokens`; 0 when absent or malformed."""
     timings = body.get("timings") if isinstance(body, dict) else None
     value = timings.get("cache_n") if isinstance(timings, dict) else None
@@ -74,7 +73,7 @@ def _timings_cached(body: Any) -> int:
 
 
 def _timing_ms(body: Any, key: str) -> float | None:
-    """llama-server's `timings.<key>` in milliseconds, None when absent or malformed."""
+    """The engine's `timings.<key>` in milliseconds, None when absent or malformed."""
     timings = body.get("timings") if isinstance(body, dict) else None
     value = timings.get(key) if isinstance(timings, dict) else None
     if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
@@ -328,7 +327,6 @@ class OpenAiCompatClient:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         reasoning_effort: str | None = None,
         sampling: Sampling | None = None,
-        id_slot: int | None = None,
     ) -> LlmResult:
         user_content: str | list[dict[str, Any]]
         if images or videos:
@@ -363,7 +361,6 @@ class OpenAiCompatClient:
             }
         self._apply_reasoning(payload, reasoning_effort)
         self._apply_sampling(payload, sampling)
-        self._apply_slot(payload, id_slot)
         self._apply_cache_capture(payload)
         # A reasoning model served with `--reasoning-format deepseek` splits its `<think>`
         # trace onto its own channel, which the turn carries apart from `text`, so a
@@ -425,7 +422,6 @@ class OpenAiCompatClient:
         max_tokens: int,
         reasoning_effort: str | None = None,
         sampling: Sampling | None = None,
-        id_slot: int | None = None,
         replay_reasoning: bool = False,
         keep_ram: bool = False,
     ) -> dict[str, Any]:
@@ -453,7 +449,6 @@ class OpenAiCompatClient:
             kwargs = cast(dict[str, Any], payload.setdefault("chat_template_kwargs", {}))
             kwargs["preserve_thinking"] = True
         self._apply_sampling(payload, sampling)
-        self._apply_slot(payload, id_slot)
         self._apply_cache_capture(payload, keep_ram=keep_ram)
         return payload
 
@@ -462,15 +457,6 @@ class OpenAiCompatClient:
         if self.provider == "local":
             cache_capture.apply(payload)
             gufo_cache.apply(payload, keep_ram=keep_ram)
-
-    def _apply_slot(self, payload: dict[str, Any], id_slot: int | None) -> None:
-        # llama-server's own field; a cloud OpenAI-compatible API would reject or misread it.
-        if (
-            id_slot is not None
-            and self.provider == "local"
-            and local_catalog.pins_slots(str(payload.get("model", "")))
-        ):
-            payload["id_slot"] = id_slot
 
     def _auth_headers(self) -> dict[str, str]:
         # Local servers run keyless; omitting the header beats sending "Bearer ".
@@ -486,7 +472,6 @@ class OpenAiCompatClient:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         reasoning_effort: str | None = None,
         sampling: Sampling | None = None,
-        id_slot: int | None = None,
         replay_reasoning: bool = False,
         keep_ram: bool = False,
     ) -> LlmTurn:
@@ -498,7 +483,6 @@ class OpenAiCompatClient:
             max_tokens=max_tokens,
             reasoning_effort=reasoning_effort,
             sampling=sampling,
-            id_slot=id_slot,
             replay_reasoning=replay_reasoning,
             keep_ram=keep_ram,
         )
@@ -544,7 +528,6 @@ class OpenAiCompatClient:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         reasoning_effort: str | None = None,
         sampling: Sampling | None = None,
-        id_slot: int | None = None,
         replay_reasoning: bool = False,
         keep_ram: bool = False,
     ) -> AsyncIterator[StreamPart]:
@@ -561,7 +544,6 @@ class OpenAiCompatClient:
             max_tokens=max_tokens,
             reasoning_effort=reasoning_effort,
             sampling=sampling,
-            id_slot=id_slot,
             replay_reasoning=replay_reasoning,
             keep_ram=keep_ram,
         )
@@ -615,12 +597,9 @@ class OpenAiCompatClient:
     async def _stream_once(self, payload: dict[str, Any], model: str) -> AsyncGenerator[StreamPart]:
         """One request's parts, as the engine streamed them."""
         if self.provider == "local":
-            served = str(payload.get("model", model))
-            await pin_audit.check(served, payload=payload)
-            if not local_catalog.pins_slots(served):
-                # Which session the engine gave this call is not ours to know, so its `/slots`
-                # cannot say whose prompt is being read; the call's own stream can.
-                payload = {**payload, "return_progress": True}
+            # Which session Gufo gave this call is not ours to know, so its `/slots` cannot say
+            # whose prompt is being read; the call's own stream can.
+            payload = {**payload, "return_progress": True}
         events = stream_sse(
             f"{self._base_url}/chat/completions",
             headers=self._auth_headers(),

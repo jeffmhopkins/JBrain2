@@ -23,9 +23,7 @@ from jbrain.llm.admission import Phase
 from jbrain.llm.residency import ResidencyError
 from tests.unit.test_debug_api import _auth, _state, debug_client  # noqa: F401 - fixture
 
-pytestmark = pytest.mark.usefixtures("legacy_models", "legacy_engines")
-
-MODEL = "qwen3.8-flash-next"
+MODEL = "qwen4-35b-a3b-q8e-gufo"
 SID = "abcdefghijk"
 FINAL = {
     "state": "done",
@@ -106,7 +104,7 @@ class Address:
     known = True
 
 
-def _deps(sup: Sup, *, engine: str = engines.FLASH_NEXT, **kw: Any) -> coder_smoke.SmokeDeps:
+def _deps(sup: Sup, *, engine: str = engines.GUFO, **kw: Any) -> coder_smoke.SmokeDeps:
     async def active() -> Any:
         return engine
 
@@ -131,7 +129,7 @@ async def test_resolve_model() -> None:
     with pytest.raises(coder_smoke.SmokeRefused):
         await coder_smoke.resolve_model(deps, "qwen4-35b-a3b")
     with pytest.raises(coder_smoke.SmokeRefused) as info:
-        await coder_smoke.resolve_model(_deps(Sup(), engine=engines.STANDARD), None)
+        await coder_smoke.resolve_model(_deps(Sup(), engine="standard"), None)
     assert info.value.status == 409
 
 
@@ -323,7 +321,7 @@ def wired(
 
     class Active:
         async def get(self) -> str:
-            return engines.FLASH_NEXT
+            return engines.GUFO
 
     state.active_engine = Active()
     monkeypatch.setattr(coder_sup, "POLL_INTERVAL_S", 0.0)
@@ -390,12 +388,13 @@ def test_smoke_job_errors_are_reported(wired: tuple[TestClient, str, Sup, Ledger
     assert status["status"] == "error" and "restarted" in status["error"]
 
 
-def test_smoke_route_without_an_engine_reader_is_standard(
+def test_smoke_route_without_an_engine_reader_reads_as_gufo(
     wired: tuple[TestClient, str, Sup, Ledger],
 ) -> None:
+    # Gufo is the only engine, so a missing reader is no reason to refuse.
     client, key, _, _ = wired
     _state(client).active_engine = None
-    assert client.post("/api/debug/coder/smoke", headers=_auth(key), json={}).status_code == 409
+    assert client.post("/api/debug/coder/smoke", headers=_auth(key), json={}).status_code == 202
 
 
 def test_sandboxes_lists(wired: tuple[TestClient, str, Sup, Ledger]) -> None:

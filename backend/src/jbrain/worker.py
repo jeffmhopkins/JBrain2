@@ -59,7 +59,6 @@ from jbrain.llm import build_router, gateway_regen, gpu_guard
 from jbrain.llm.drain import AdmissionGate
 from jbrain.llm.engine import ActiveEngine
 from jbrain.llm.engine_effort import EngineEffortCache
-from jbrain.llm.kv_pool_guard import KvPoolBusyError, KvPoolGuard
 from jbrain.llm.ledger import ReservationLedger
 from jbrain.llm.local_gateway import LocalGatewayClient
 from jbrain.llm.residency import (
@@ -69,7 +68,6 @@ from jbrain.llm.residency import (
     pg_box_lock,
     pg_box_try_lock,
 )
-from jbrain.llm.slot_broker import SlotBroker
 from jbrain.llm.slot_roles import SlotCapError
 from jbrain.log_capture import LogScope, configure_logging
 from jbrain.schema import get_registry
@@ -283,9 +281,7 @@ async def process_one(
             )
             await _finalize_run_step(maker, job.id, ok=False, toks=toks, logs=logs)
             await _after_exhaustion(maker, job, exhausted)
-        except (ResidencyError, gpu_guard.GpuBudgetError, KvPoolBusyError) as exc:
-            # KvPoolBusyError is the same answer one level down: the model is resident but busy
-            # slots hold the KV pool it needs. Waiting is the remedy, so it defers too.
+        except (ResidencyError, gpu_guard.GpuBudgetError) as exc:
             # Code mode reserved the box mid-run: this job started before the run_loop pause
             # engaged, and its model load was refused. DEFER (no attempt burned) so it simply
             # waits for code mode to clear instead of exhausting its retry budget — the pause
@@ -914,18 +910,6 @@ async def run() -> None:
             admission_gate=worker_admission.wait_open,
         ),
     )
-    # The api's slot map places this process's pooled calls (jbrain.llm.slot_broker): two
-    # placers would hand out the same free slot. Its guard frees cells in the order the api
-    # sends back with each placement, asks for that order afresh before each erase, and
-    # reports what it erases.
-    slot_broker = SlotBroker(settings.internal_api_url, settings.supervisor_token)
-    worker_pool_guard = KvPoolGuard(
-        llm_gateway.slots,
-        llm_gateway.erase_slot,
-        windows_loader=lambda: worker_settings_store.llm_local_context_windows(queue.SYSTEM_CTX),
-    )
-    worker_pool_guard.set_slot_view(slot_broker.view, slot_broker.refresh_view)
-    worker_pool_guard.add_erase_listener(slot_broker.note_erased)
     router = build_router(
         settings,
         recorder=SqlUsageRecorder(maker),
@@ -938,10 +922,6 @@ async def run() -> None:
         # prompt evaluation exactly like a chat turn, and the worker's are the loads nobody is
         # watching a screen for — a slow prefill there is invisible until the job is late.
         slots_probe=llm_gateway.slots,
-        # Frees a pooled model's idle slots in the slot map's order before a job's call would
-        # overrun the shared KV pool. Per process; `/slots` is what the api and worker share.
-        pool_guard=worker_pool_guard,
-        slot_placer=slot_broker,
         # The same engine read and drain gate as this process's coordinator, so a nightly
         # job's `local:gpt-oss-120b` runs on Flash-Next while it serves instead of being
         # refused (FLASH_NEXT_ENGINE_PLAN §4c).
@@ -1223,7 +1203,6 @@ async def run() -> None:
     finally:
         if reconcile_task is not None:
             reconcile_task.cancel()
-        await slot_broker.aclose()
         if supervisor_client is not None:
             await supervisor_client.aclose()
         await engine.dispose()

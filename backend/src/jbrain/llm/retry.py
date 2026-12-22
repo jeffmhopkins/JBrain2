@@ -84,7 +84,6 @@ def _rejected(
         status=status_code,
         path=httpx.URL(url).path,
         model=str(payload.get("model", "")),
-        slot=payload.get("id_slot"),
         messages=len(payload.get("messages") or ()),
         tools=len(payload.get("tools") or ()),
         stream=bool(payload.get("stream")),

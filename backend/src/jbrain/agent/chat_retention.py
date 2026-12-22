@@ -5,15 +5,14 @@ Settings (docs/archive/CHAT_PANEL_TABS_PLAN.md W2). Every chat starts forever, s
 only on a policy he chose. Time counts from the chat's last message (`last_active_at`), so a
 chat he keeps using never runs out.
 
-A delete removes the same row the Chats rail's Delete does, so the same rows cascade, and then
-forgets the chat's saved prompt cache on the SSD as the route does: a swept chat leaves no more
-behind than one he deleted by hand. Each chat is checked again in the statement that acts on it.
+A delete removes the same row the Chats rail's Delete does, so the same rows cascade: a swept
+chat leaves no more behind than one he deleted by hand. Each chat is checked again in the
+statement that acts on it.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
 
 import structlog
 
@@ -32,7 +31,6 @@ SWEEP_INTERVAL_SECONDS = 60 * 60
 async def sweep_chat_retention(
     repo: AgentSessionRepo,
     ctx: SessionContext,
-    forget: Callable[[str], Awaitable[None]] | None = None,
     kept: KeptArtifactRepo | None = None,
     media: ChatMediaReaper | None = None,
 ) -> tuple[int, int]:
@@ -74,10 +72,8 @@ async def sweep_chat_retention(
                     try:
                         await media.apply(ctx, plan)
                     except Exception:
-                        # The chat is gone: its cache must still be forgotten below.
+                        # The chat is already gone and counted: a failed reap only leaves strays.
                         log.exception("chat_media.apply_failed", session_id=session_id)
-                if forget is not None:
-                    await forget(session_id)
             elif done == "archive":
                 archived += 1
         except Exception:
@@ -90,7 +86,6 @@ async def sweep_chat_retention(
 async def chat_retention_loop(
     repo: AgentSessionRepo,
     ctx: SessionContext,
-    forget: Callable[[str], Awaitable[None]] | None = None,
     kept: KeptArtifactRepo | None = None,
     media: ChatMediaReaper | None = None,
     *,
@@ -99,7 +94,7 @@ async def chat_retention_loop(
     """Sweep forever. A failed pass is logged and the loop goes on; cancellation stops it."""
     while True:
         try:
-            await sweep_chat_retention(repo, ctx, forget, kept, media)
+            await sweep_chat_retention(repo, ctx, kept, media)
         except Exception:
             log.exception("chat_retention.sweep_failed")
         await asyncio.sleep(interval_seconds)

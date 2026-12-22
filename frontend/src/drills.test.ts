@@ -125,7 +125,7 @@ describe("drillTile", () => {
 
 describe("words", () => {
   it("names a model without the local prefix", () => {
-    expect(modelName("local:qwen4-35b-a3b")).toBe("qwen4-35b-a3b");
+    expect(modelName("local:qwen4-35b-a3b-q8e-gufo")).toBe("qwen4-35b-a3b-q8e-gufo");
     expect(modelName("grok:grok-4.3")).toBe("grok-4.3 (grok)");
     expect(modelName("grok")).toBe("grok");
     expect(modelName("")).toBe("unknown model");

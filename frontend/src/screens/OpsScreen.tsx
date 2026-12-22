@@ -298,127 +298,6 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-// Disk allowances the owner picks from; a stored value outside the list is shown as-is.
-const PROMPT_CACHE_BUDGETS_GB = [10, 25, 40, 60, 80, 120, 200];
-
-type RestoreGate = "awaiting_probe" | "passed" | "failed";
-
-// What the restore gate means for the owner: saves always happen, restores wait for the probe.
-const GATE_HINT: Record<RestoreGate, string> = {
-  awaiting_probe: " Restores wait for the engine's slot check.",
-  passed: "",
-  failed: " Restores are off: the engine's slot check failed.",
-};
-
-/** The prompt cache's two owner knobs (FLASH_NEXT_ENGINE_PLAN F4), on the Engine page: whether
- *  Flash-Next keeps each chat conversation on disk across slot changes, restarts and engine
- *  switches, and how much disk the cache may use. Both apply at once — no Update needed. Each
- *  write is optimistic and put back on a refusal: a control that lies about what the box will
- *  do is worse than one that lags. Neither reaches Gufo, which has its own disk tier and writes
- *  only primed prefixes to it (`llm/gufo_cache.py`), so both say which engine they are for. */
-function PromptCacheControls() {
-  const [conversations, setConversations] = useState<boolean | null>(null);
-  const [budget, setBudget] = useState<number | null>(null);
-  const [gate, setGate] = useState<RestoreGate | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const settings = await api.getSettings();
-        if (cancelled) return;
-        if (typeof settings.llm_kv_conversation_cache === "boolean") {
-          setConversations(settings.llm_kv_conversation_cache);
-        }
-        if (typeof settings.llm_kv_prefix_budget_gb === "number") {
-          setBudget(settings.llm_kv_prefix_budget_gb);
-        }
-        setGate(settings.llm_kv_restore_gate ?? null);
-      } catch {
-        // Leave both unknown rather than guessing a state the owner might act on.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  async function toggle(): Promise<void> {
-    if (conversations === null) return;
-    const next = !conversations;
-    setConversations(next);
-    try {
-      await api.updateSettings({ llm_kv_conversation_cache: next });
-    } catch {
-      setConversations(!next);
-    }
-  }
-
-  async function pickBudget(next: number): Promise<void> {
-    if (budget === null || next === budget) return;
-    const previous = budget;
-    setBudget(next);
-    try {
-      await api.updateSettings({ llm_kv_prefix_budget_gb: next });
-    } catch {
-      setBudget(previous);
-    }
-  }
-
-  const options =
-    budget !== null && !PROMPT_CACHE_BUDGETS_GB.includes(budget)
-      ? [...PROMPT_CACHE_BUDGETS_GB, budget].sort((a, b) => a - b)
-      : PROMPT_CACHE_BUDGETS_GB;
-
-  return (
-    <>
-      <div className="settings-switch-row ops-autoupdate">
-        <span className="settings-meta" style={{ margin: 0 }}>
-          Keep chats on disk{" "}
-          <span className="muted">
-            — on the Pooled engine, research chats only; Brain chats never leave the database. Gufo
-            keeps no chat on disk, whatever this says.
-            {gate !== null && GATE_HINT[gate]}
-          </span>
-        </span>
-        <button
-          type="button"
-          role="switch"
-          aria-label="Keep chats on disk (conversation cache)"
-          aria-checked={conversations ?? false}
-          className={`settings-switch${conversations ? " on" : ""}`}
-          disabled={conversations === null}
-          onClick={() => void toggle()}
-        >
-          <span className="knob" />
-        </button>
-      </div>
-      <div className="settings-switch-row ops-autoupdate">
-        <span className="settings-meta" style={{ margin: 0 }}>
-          Prompt cache disk{" "}
-          <span className="muted">
-            — saved prompts and chats, per engine, Gufo aside; the oldest chats go first.
-            {gate !== null && GATE_HINT[gate]}
-          </span>
-        </span>
-        <select
-          aria-label="Prompt cache disk budget"
-          value={budget ?? ""}
-          disabled={budget === null}
-          onChange={(e) => void pickBudget(Number(e.target.value))}
-        >
-          {budget === null && <option value="">…</option>}
-          {options.map((gb) => (
-            <option key={gb} value={gb}>
-              {gb} GB
-            </option>
-          ))}
-        </select>
-      </div>
-    </>
-  );
-}
-
 function UpdateControl() {
   const [phase, setPhase] = useState<UpdatePhase>({ step: "idle" });
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -1331,15 +1210,11 @@ const MEM_GROUPS: { services: string[]; cls: string }[] = [
 function memGroup(service: string): string {
   return MEM_GROUPS.find((g) => g.services.includes(service))?.cls ?? "infra";
 }
-// A llama-server argv carries the model path; surface just that as the row's detail.
+// An engine's argv carries the model path; surface its folder as the row's detail.
 function procLabel(p: MemItem): { name: string; detail: string } {
-  const model = /([\w.-]+)\.gguf/.exec(p.command);
-  if (model) {
-    const dir = p.command.split("/").slice(-2, -1)[0];
-    return { name: "llama-server", detail: dir || model[1] || p.service };
-  }
-  const head = p.command.split(/\s+/)[0]?.split("/").pop();
-  return { name: head || p.service, detail: p.service };
+  const head = p.command.split(/\s+/)[0]?.split("/").pop() || p.service;
+  const model = /\/([\w.-]+)\/[\w.-]+\.gguf/.exec(p.command);
+  return { name: head, detail: model?.[1] ?? p.service };
 }
 
 function MemoryCard({
@@ -2077,14 +1952,7 @@ export function OpsScreen({
               </>
             ))}
           {page === "memory" && <MemoryCard metrics={metrics} onRefresh={refresh} busy={busy} />}
-          {page === "engine" && (
-            <>
-              <LocalEngineSection />
-              <section className="ops-card ops-pad" aria-label="Prompt cache">
-                <PromptCacheControls />
-              </section>
-            </>
-          )}
+          {page === "engine" && <LocalEngineSection />}
           {page === "panels" && <PanelsBody panels={panels} error={panelsError} />}
           {page === "host" && <HostBody data={host} error={hostError} />}
           {page === "storage" && (

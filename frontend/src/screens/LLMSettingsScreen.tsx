@@ -400,32 +400,6 @@ export function LLMSettingsScreen() {
       .finally(() => unmark(id));
   }
 
-  function setContextWindow(id: string, window: number | null) {
-    mark(id);
-    const seq = ++putSeq.current;
-    api
-      .setLocalContextWindow(id, window)
-      .then((s) => {
-        if (seq === putSeq.current) setSettings(s);
-      })
-      .catch(() => {})
-      .finally(() => unmark(id));
-  }
-
-  // Set the model's llama-server slot count (1 or 2). A second slot dedicates an interactive
-  // keep-warm slot so a primed chat prefix survives background/title traffic.
-  function setParallelSlots(id: string, slots: number | null) {
-    mark(id);
-    const seq = ++putSeq.current;
-    api
-      .setLocalParallelSlots(id, slots)
-      .then((s) => {
-        if (seq === putSeq.current) setSettings(s);
-      })
-      .catch(() => {})
-      .finally(() => unmark(id));
-  }
-
   // Pin (or unpin) a model as keep-resident: the evictor takes pinned models LAST. Nothing
   // loads or unloads — this only changes the ORDER victims are chosen in.
   function setKeepLoaded(id: string, keep: boolean) {
@@ -861,8 +835,6 @@ export function LLMSettingsScreen() {
         onLoad={loadModel}
         onStage={previewStage}
         onCancelStage={clearPreview}
-        onSetWindow={setContextWindow}
-        onSetSlots={setParallelSlots}
         onSetKeepLoaded={setKeepLoaded}
         onSetImageFloor={setImageMinTokens}
         onSetAvailable={setAvailable}
@@ -1693,9 +1665,7 @@ const IMG_GRADIENT = "linear-gradient(90deg, hsl(265 35% 64%), hsl(284 35% 64%))
 // model is resident" so the bar shows it. An estimate — tune on the box.
 const IMG_ACTIVE_GB = 4;
 
-// The size picker's choices, capped per model at its catalog window. The 500k/1M
-// steps only surface for models whose native window reaches them (e.g. Llama 4 Scout).
-const WINDOW_CHOICES = [16384, 32768, 65536, 131072, 196608, 262144, 500000, 1000000];
+// A million-token count reads "1M", not "1000k".
 const fmtTokens = (n: number) => {
   if (n >= 1_000_000) return `${Math.round(n / 100_000) / 10}M`;
   return n % 1024 === 0 ? `${n / 1024}k` : `${Math.round(n / 1000)}k`;
@@ -1959,8 +1929,6 @@ function OnBoxModelsCard({
   onLoad,
   onStage,
   onCancelStage,
-  onSetWindow,
-  onSetSlots,
   onSetKeepLoaded,
   onSetImageFloor,
   onSetAvailable,
@@ -2003,8 +1971,6 @@ function OnBoxModelsCard({
   onLoad: (id: string) => void;
   onStage: (id: string) => void;
   onCancelStage: () => void;
-  onSetWindow: (id: string, window: number | null) => void;
-  onSetSlots: (id: string, slots: number | null) => void;
   onSetKeepLoaded: (id: string, keep: boolean) => void;
   onSetImageFloor: (id: string, tokens: number | null) => void;
   onSetAvailable: (id: string, on: boolean) => void;
@@ -2362,8 +2328,6 @@ function OnBoxModelsCard({
                     onStage={onStage}
                     onLoad={onLoad}
                     onCancelStage={onCancelStage}
-                    onSetWindow={onSetWindow}
-                    onSetSlots={onSetSlots}
                     onSetKeepLoaded={onSetKeepLoaded}
                     onSetImageFloor={onSetImageFloor}
                   />
@@ -2472,8 +2436,6 @@ function LlmModelRow({
   onStage,
   onLoad,
   onCancelStage,
-  onSetWindow,
-  onSetSlots,
   onSetKeepLoaded,
   onSetImageFloor,
 }: {
@@ -2493,13 +2455,11 @@ function LlmModelRow({
   onStage: (id: string) => void;
   onLoad: (id: string) => void;
   onCancelStage: () => void;
-  onSetWindow: (id: string, window: number | null) => void;
-  onSetSlots: (id: string, slots: number | null) => void;
   onSetKeepLoaded: (id: string, keep: boolean) => void;
   onSetImageFloor: (id: string, tokens: number | null) => void;
 }) {
-  // The server says whether a load can work right now (another engine serves, the box is
-  // switching) and why — the same sentence its 409 carries — so the control is disabled with
+  // The server says whether a load can work right now (hosting off, the engine is switching)
+  // and why — the same sentence its 409 carries — so the control is disabled with
   // a reason rather than offered and refused. An older server omits it: loadable.
   const blocked =
     m.loadable_now === false ? (m.blocked_reason ?? "Can't be loaded right now") : null;
@@ -2512,7 +2472,7 @@ function LlmModelRow({
       : staged
         ? "staged"
         : blocked !== null
-          ? "off-engine"
+          ? "unavailable"
           : "available";
   const stateCls = isVictim
     ? " evicting"
@@ -2540,38 +2500,6 @@ function LlmModelRow({
               .join(", ")} → ${Math.round(plan?.projected_gb ?? 0)} GB resident.`
           : `Fits — no eviction. → ${Math.round(plan?.projected_gb ?? 0)} GB resident.`;
   const editable = !m.loaded; // available (not resident) — no live process to disrupt
-  const effWindow = m.context_window_override ?? m.context_window;
-  // Choices run up to the model's native ceiling (not the conservative served
-  // default), so the operator can opt into a bigger window the weights support.
-  // Always keep the served default and the current value selectable.
-  const windowOpts = Array.from(
-    new Set([
-      ...WINDOW_CHOICES.filter((w) => w <= m.max_context_window),
-      m.context_window,
-      m.max_context_window,
-      effWindow,
-    ]),
-  ).sort((a, b) => a - b);
-  // Slot choices run 1..the server's cap for this model (2 on a standard model, Flash-Next's
-  // 4), keeping the current count selectable even if the cap ever moves below it.
-  const defaultSlots = m.default_slots ?? 1;
-  const multiSlot = defaultSlots > 1;
-  const slotOpts = Array.from(
-    new Set([
-      ...Array.from({ length: Math.max(1, m.parallel_slots_max ?? 2) }, (_, i) => i + 1),
-      m.parallel_slots,
-    ]),
-  ).sort((a, b) => a - b);
-  // A single-slot model keeps its on/off reading (the second slot is the interactive keep-warm
-  // one); a model served wider by default shows counts, marking its default.
-  const slotLabel = (n: number): string =>
-    multiSlot
-      ? `${n} slot${n === 1 ? "" : "s"} · ${n}× KV${n === defaultSlots ? " (default)" : ""}`
-      : n <= 1
-        ? "off (shared slot)"
-        : n === 2
-          ? "on (dedicated · 2× KV)"
-          : `${n} slots · ${n}× KV`;
   return (
     <div className={`llm-local-row on${isVictim ? " evicting" : staged ? " staged" : ""}`}>
       <div className="llm-local-head">
@@ -2641,77 +2569,8 @@ function LlmModelRow({
           </span>
         ))}
       </div>
-      {/* A pool model's window and slots belong to the engine (the server 409s a change), so
-          its row trades both selects for the read-only pool line and its Sheet. */}
-      {m.kv_pool ? (
-        <KvPoolLine
-          pool={m.kv_pool}
-          title="KV pool"
-          engine={m.engine}
-          loaded={m.loaded}
-          blockedReason={m.blocked_reason}
-        />
-      ) : (
-        <>
-          <div className="llm-local-ctx">
-            <label className="llm-local-ctx-label" htmlFor={`ctx-${m.id}`}>
-              context window
-            </label>
-            <select
-              id={`ctx-${m.id}`}
-              className="llm-local-ctx-select"
-              value={String(effWindow)}
-              disabled={!editable || isBusy}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                // The catalog default is "no override" — store null for it so a
-                // redundant override row is never persisted.
-                onSetWindow(m.id, v === m.context_window ? null : v);
-              }}
-            >
-              {windowOpts.map((w) => (
-                <option key={w} value={w}>
-                  {fmtTokens(w)}
-                </option>
-              ))}
-            </select>
-            {m.loaded ? (
-              <span className="llm-local-ctx-hint">🔒 unload to change</span>
-            ) : (
-              <span className="llm-local-ctx-meta">KV ~{m.kv_gb} GB</span>
-            )}
-          </div>
-          <div className="llm-local-ctx">
-            <label className="llm-local-ctx-label" htmlFor={`slots-${m.id}`}>
-              {multiSlot ? "slots" : "interactive slot"}
-            </label>
-            <select
-              id={`slots-${m.id}`}
-              className="llm-local-ctx-select"
-              value={String(m.parallel_slots)}
-              disabled={!editable || isBusy}
-              title={
-                m.slots_drop_disk_cache
-                  ? "A second slot gives this model's chat prefix somewhere of its own to sit, so a background job is less likely to take it. It does NOT reserve the slot — llama-server falls back to the least-recently-used one, which is the idle prefix slot — so it buys headroom, not immunity. On THIS model it also turns OFF the saved-to-disk copy of the prefix (the speculative decoding it needs is dropped above one slot, and a restore without it would restore garbage), so a restart pays the full ~2 min read again. Doubles the model's KV cost."
-                  : "A second slot gives this model's chat prefix somewhere of its own to sit, so a background job is less likely to take it. It does NOT reserve the slot — llama-server routes by longest matching prefix and otherwise to the least-recently-used slot, which is the idle prefix slot — so it buys headroom, not immunity. The saved-to-disk copy is what actually makes a lost prefix cheap (~100 ms). Doubles the model's KV cost."
-              }
-              // Sent as chosen: the server clears a count equal to the model's default, so the
-              // default never persists as a redundant override and 1 still means 1 on a model
-              // served wider by default.
-              onChange={(e) => onSetSlots(m.id, Number(e.target.value))}
-            >
-              {slotOpts.map((n) => (
-                <option key={n} value={n}>
-                  {slotLabel(n)}
-                </option>
-              ))}
-            </select>
-            {!m.loaded && !multiSlot && (
-              <span className="llm-local-ctx-meta">keeps chat instant after restart</span>
-            )}
-          </div>
-        </>
-      )}
+      {/* Gufo's pool is set from Ops → Engine, so the row shows it read-only. */}
+      {m.kv_pool && <KvPoolLine pool={m.kv_pool} title="KV pool" />}
       <div className="llm-local-ctx">
         <label className="llm-local-ctx-label" htmlFor={`keep-${m.id}`}>
           keep loaded
