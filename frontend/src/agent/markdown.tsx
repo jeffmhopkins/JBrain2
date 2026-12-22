@@ -623,29 +623,33 @@ export function shortLink(href: string): string {
   }
 }
 
-/** Where a link's popover sits: under the link, or above it when the room below is short,
- * held inside the viewport. Fixed, so it is portaled out of any clipped or scrolling bubble. */
+/** Where a link's popover sits: under the link, or over it when there is more room above,
+ * held inside the viewport and never taller than the room it has. Fixed, so it is portaled
+ * out of any clipped or scrolling bubble. */
 interface PopPlace {
   left: number;
   top?: number | undefined;
   bottom?: number | undefined;
+  maxHeight: number;
   caret: number;
 }
 
 const POP_W = 360;
 const POP_GAP = 8;
+const POP_EDGE = 12;
 
 function placePop(r: DOMRect): PopPlace {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const w = Math.min(POP_W, vw - 24);
-  const left = Math.max(12, Math.min(r.left, vw - w - 12));
+  const w = Math.min(POP_W, vw - 2 * POP_EDGE);
+  const left = Math.max(POP_EDGE, Math.min(r.left, vw - w - POP_EDGE));
   // The caret points at the link's first stretch, wherever the box had to slide to.
   const caret = Math.max(14, Math.min(w - 26, r.left - left + Math.min(r.width, 80) / 2 - 6));
-  const below = vh - r.bottom;
-  return below >= 220 || below >= r.top
-    ? { left, top: r.bottom + POP_GAP, caret }
-    : { left, bottom: vh - r.top + POP_GAP, caret };
+  const below = vh - r.bottom - POP_GAP - POP_EDGE;
+  const above = r.top - POP_GAP - POP_EDGE;
+  return below >= 260 || below >= above
+    ? { left, top: r.bottom + POP_GAP, maxHeight: below, caret }
+    : { left, bottom: vh - r.top + POP_GAP, maxHeight: above, caret };
 }
 
 /** An outward link that takes two taps (owner 2026-12-22): the first opens a popover under it
@@ -676,23 +680,30 @@ function ExtLink({ href, label }: { href: string; label?: string | undefined }):
       const t = e.target as Node;
       if (!pop.current?.contains(t) && !short.current?.contains(t)) close(false);
     };
-    // A scroll would leave a fixed box behind its link, so it closes instead; one inside the
-    // box (a very long address) is the owner reading it.
+    // The chat scrolls itself while a reply streams, so a scroll moves the box with its link
+    // rather than closing it; only a link scrolled out of view closes it. One inside the box
+    // (a very long address) is the owner reading it.
     const scrolled = (e: Event): void => {
-      if (!pop.current?.contains(e.target as Node)) close(false);
+      if (pop.current?.contains(e.target as Node) || !short.current) return;
+      const r = short.current.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > window.innerHeight) close(false);
+      else setPlace(placePop(r));
     };
     const key = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") close(true);
+      if (e.key !== "Escape") return;
+      // Caught first, so the sheet or panel the link sits in doesn't close on the same press.
+      e.stopPropagation();
+      close(true);
     };
     const resized = (): void => close(false);
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("scroll", scrolled, true);
-    document.addEventListener("keydown", key);
+    document.addEventListener("keydown", key, true);
     window.addEventListener("resize", resized);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("scroll", scrolled, true);
-      document.removeEventListener("keydown", key);
+      document.removeEventListener("keydown", key, true);
       window.removeEventListener("resize", resized);
     };
   }, [open, close]);
@@ -749,8 +760,18 @@ function ExtLink({ href, label }: { href: string; label?: string | undefined }):
             ref={pop}
             className="md-linkpop"
             aria-label={`Link to ${host}`}
-            style={{ left: place.left, top: place.top, bottom: place.bottom }}
+            style={{
+              left: place.left,
+              top: place.top,
+              bottom: place.bottom,
+              maxHeight: place.maxHeight,
+            }}
             onClick={(e) => e.stopPropagation()}
+            onBlur={(e) => {
+              // Tabbing on past Copy leaves the box behind at the end of the page, so it closes.
+              const to = e.relatedTarget as Node | null;
+              if (to && !pop.current?.contains(to) && !short.current?.contains(to)) close(false);
+            }}
           >
             <span
               className={place.top !== undefined ? "md-linkpop-caret" : "md-linkpop-caret up"}

@@ -11317,6 +11317,7 @@ button.small {
   border-radius: var(--r-card);
   background: var(--surface-2);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  overflow-y: auto;
   color: var(--text);
   font-size: var(--fs-chat);
   line-height: 1.4;
@@ -11394,11 +11395,16 @@ button.small {
   font-size: var(--fs-secondary);
   text-decoration: none;
 }
+/* Dark ink on the steel fill in both themes: steel stays light in the light theme, where the
+   page ground on it would read at about 2:1. */
 .md-linkpop-go {
   border-color: var(--steel);
   background: var(--steel);
-  color: var(--bg);
+  color: #0e0f11;
   font-weight: 600;
+}
+[data-theme="light"] .md-linkpop {
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
 }
 .md-linkpop-btn {
   background: var(--surface);

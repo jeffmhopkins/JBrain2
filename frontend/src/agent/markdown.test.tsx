@@ -79,6 +79,36 @@ describe("Markdown", () => {
     expect(document.activeElement).toBe(short);
   });
 
+  it("keeps the popover with its link through a scroll, closing it only once the link is gone", () => {
+    const { container } = render(<Markdown text="see https://example.com/a and more" />);
+    const short = container.querySelector(".md-link-short") as HTMLElement;
+    const rect = (top: number) =>
+      ({ top, bottom: top + 20, left: 10, right: 110, width: 100, height: 20 }) as DOMRect;
+    short.getBoundingClientRect = () => rect(100);
+    fireEvent.click(short);
+    // A reply streaming in scrolls the chat: the box follows its link.
+    short.getBoundingClientRect = () => rect(60);
+    fireEvent.scroll(document);
+    const pop = document.querySelector(".md-linkpop") as HTMLElement;
+    expect(pop.style.top).toBe("88px");
+    short.getBoundingClientRect = () => rect(-200);
+    fireEvent.scroll(document);
+    expect(document.querySelector(".md-linkpop")).toBeNull();
+  });
+
+  it("never lets the popover run past the room it has", () => {
+    const { container } = render(<Markdown text="see https://example.com/a" />);
+    const short = container.querySelector(".md-link-short") as HTMLElement;
+    const h = window.innerHeight;
+    // Near the bottom of the screen: it opens upward, held to the room above.
+    short.getBoundingClientRect = () =>
+      ({ top: h - 40, bottom: h - 20, left: 10, right: 110, width: 100, height: 20 }) as DOMRect;
+    fireEvent.click(short);
+    const pop = document.querySelector(".md-linkpop") as HTMLElement;
+    expect(pop.style.top).toBe("");
+    expect(pop.style.maxHeight).toBe(`${h - 40 - 8 - 12}px`);
+  });
+
   it("copies the whole address from the popover", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
