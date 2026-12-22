@@ -193,9 +193,9 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "jcontrol",
             # Jerv's own desktop browser; ON_REQUEST like jcontrol.
             "desktop",
-            # The owner's past chats; ON_REQUEST, and only with a pass from /chat.
+            # The owner's past chats; it does nothing without a pass from /chat.
             "search_chats",
-            # A message to another of his chats; ON_REQUEST, with its own pass from /chat.
+            # A message to another of his chats, with its own pass from /chat.
             "message_chat",
             # A question to him about such a message; ON_REQUEST, on the runner's reading turn.
             "ask_back",
@@ -845,8 +845,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v119",
-            "0e7092e4b57a129bcb871c7ec1a98541f6351c390ed1012e03114c222ac8a8f0",
+            "agent-jerv-v120",
+            "d2fefbbe4775dc7afd9e9980e4a4f3f5e5fbba8dfbf9b6c1ab27c5b2cc6ed0ec",
         ),
         "archivist": (
             "agent-archivist-v16",

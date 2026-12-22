@@ -184,10 +184,8 @@ async def test_ask_allow_and_the_other_chat_answers(
 
         fake = model(LlmTurn("ok", (), "end_turn", LlmUsage(1, 1)))
         send("make me a card")
-        assert "message_chat" not in _offered(fake)
-        fake = model(LlmTurn("ok", (), "end_turn", LlmUsage(1, 1)))
-        send("Let's have a chat about the launch")
-        assert "message_chat" not in _offered(fake)
+        # Offered whatever the words; the turn's pass decides what it may do.
+        assert "message_chat" in _offered(fake)
 
         fake = model(ask(there))
         assert AWAITING_OWNER in send(
@@ -243,18 +241,21 @@ async def test_ask_allow_and_the_other_chat_answers(
         got = client.get(relay).json()
         assert (got["reply"], got["reply_state"]) == ("Here is the card.", "due")
         # The reply goes back to the chat that asked, as a turn of its own.
-        fake = model(LlmTurn("It made the card.", (), "end_turn", LlmUsage(1, 1)))
+        # It has no pass, so a message it tries to send makes no card.
+        fake = model(ask(there), LlmTurn("It made the card.", (), "end_turn", LlmUsage(1, 1)))
         runner.executor = LoopTurnExecutor(app.state.llm_router, app.state.agent_registry)
         assert portal.call(runner.tick) == 1
         portal.call(_settled, runner)
         back = client.get(f"/api/sessions/{here}/transcript").json()[-1]
         assert back["content"] == "It made the card."
+        assert [(t["name"], t["ok"], t.get("view")) for t in back["tools"]] == [
+            ("message_chat", False, None)
+        ]
         assert back["continuation"]["relay_reply"]["from"] == {"id": there, "title": "B"}
         assert back["continuation"]["relay_reply"]["reply"] == "Here is the card."
         brief = "\n".join(getattr(m, "text", "") for m in _calls(fake)[-1]["messages"])
         assert "Here is the card." in brief and "not his words" in brief
         assert "linked back" in brief and "# Go" in brief
-        assert "message_chat" not in _offered(fake)
         assert client.get(relay).json()["reply_state"] == "done"
         # Nothing is delivered twice, and a delivered message can't be taken back.
         assert portal.call(runner.tick) == 0

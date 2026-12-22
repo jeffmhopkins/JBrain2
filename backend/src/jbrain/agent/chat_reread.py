@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.continuation import InChatSteps, names_on_request_tool
 from jbrain.agent.priming import JERV, prime_inputs
-from jbrain.agent.toolregistry import SEARCH_CHATS, ToolRegistry
+from jbrain.agent.toolregistry import ToolRegistry
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm import AssistantMessage, LlmMessage, LlmTool, local_catalog
 from jbrain.models.agent import AgentSession, Run
@@ -131,8 +131,6 @@ class ChatRereads:
             if names_on_request_tool(words):
                 return None
             offered = []
-        if SEARCH_CHATS not in offered and await self.steps.may_search_chats(ctx, chat_id):
-            return None
         messages = before_last_reply(history)
         if not messages:
             return None

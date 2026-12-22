@@ -4995,6 +4995,7 @@ const MOCK_OWNER_DEVICES: OwnerDevice[] = [
     revoked: false,
     confirmed: true,
     words: ["amber", "harbor", "willow", "orbit", "cinder"],
+    needs_key: false,
   },
   {
     id: "od-pixel6",
@@ -5005,6 +5006,7 @@ const MOCK_OWNER_DEVICES: OwnerDevice[] = [
     revoked: true,
     confirmed: true,
     words: ["tundra", "pepper", "socket", "meadow", "glint"],
+    needs_key: false,
   },
 ];
 let mockOwnerArmedUntil = 0;
@@ -9197,6 +9199,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
         revoked: false,
         confirmed: false,
         words: ["ember", "falcon", "river", "lantern", "quartz"],
+        needs_key: true,
       });
     }, 5_000);
     return json({ expires_at: new Date(mockOwnerArmedUntil).toISOString() });
@@ -9229,8 +9232,14 @@ export const mockFetch: typeof fetch = async (input, init) => {
       (d) => d.id === decodeURIComponent(ownerDevice[1] ?? ""),
     );
     if (!target) return json({ detail: "no such device" }, 404);
-    if (ownerDevice[2] === "/confirm" && method === "POST") target.confirmed = true;
-    else if (ownerDevice[2] === "/revoke" && method === "POST") target.revoked = true;
+    if (ownerDevice[2] === "/confirm" && method === "POST") {
+      const { owner_key } = JSON.parse(String(init?.body ?? "{}")) as { owner_key?: string };
+      if (target.needs_key && !owner_key) {
+        return json({ detail: "type your owner key to add this phone" }, 403);
+      }
+      target.confirmed = true;
+      target.needs_key = false;
+    } else if (ownerDevice[2] === "/revoke" && method === "POST") target.revoked = true;
     else if (!ownerDevice[2] && method === "PATCH") {
       target.label = (JSON.parse(String(init?.body ?? "{}")) as { label: string }).label.trim();
     } else return json({ detail: `mock: no route for ${method} ${path}` }, 405);
@@ -9261,6 +9270,7 @@ function mockVitalsCalls(now: number) {
     ref: "",
     purpose: "",
     via: "",
+    preview: "",
     input_tokens: null,
     cached_tokens: null,
     output_tokens: null,
@@ -9362,6 +9372,7 @@ function mockVitalsCalls(now: number) {
     label: c.label,
     model: c.model,
     via: c.via,
+    preview: c.preview,
     local: c.local,
     calls,
     running: c.status === "running" ? 1 : 0,

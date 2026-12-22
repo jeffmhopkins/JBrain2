@@ -1,6 +1,6 @@
 # Builders beside helpers — one crew base, two kinds of sub-agent
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** B1✅ B2✅ B3✅ B4✅ B5◻️
+> **Status:** Shipped 2026-12 · migrations 0332–0334 · **Waves:** B1✅ B2✅ B3✅ B4✅ B5✅ · **Superseded-by:** —
 
 The owner asked on 2026-12-21: "Can helpers talk to each other? Can they pass artifacts?", then
 "I think maybe we need helper sub agents and build sub agents, build get more capacity …
@@ -490,6 +490,30 @@ B4 lands in three parts:
 wall clock against serial, real desk sizes, how often jerv picks the right kind (the eval), the
 render queue's waits, and whether builders' longer runs press the Gufo pool.
 
+**B5 ✅ — measured on the box, 2026-12-22** (Qwen4-35B-A3B on Gufo, through the debug console's
+`/tool-eval` and `/agent/turn`; no turn cast, messaged or played anything):
+
+- **The eval:** 55 of 70 first picks right over 14 cases × 5. Helpers and page builders hold:
+  `builders_big_table` 5/5, `builders_guide_from_sources` 4/5, the no-builder cases (one figure,
+  one chart, a short document, a lookup, a serial page, one picture) all 5/5. Two misses read
+  the same way: `builders_music_video` 0/5 and `builders_image_set_to_cast` 0/5 open with a
+  lookup or the first render (`generate_image`, `generation_models`, `web_search`), and
+  `builders_research_then_page` is 2/5, losing to `plan` (2) and a lookup (1).
+- **A picture set alone:** jerv painted four posters and their gallery page itself in 161 s
+  (one generate, three edits, one canvas). Renders run one at a time on the box, so a builder
+  buys that turn context, not time, which is why the render-set misses are left for H3 to
+  weigh rather than prompted harder.
+- **Helpers then a builder** (four e-bikes, two helpers, one builder page): 292 s for the turn.
+  Helpers 117 s and 161 s side by side, jerv's scoring and desk hand-over 27 s, the builder 82 s
+  (7 steps). Serial, the same work is about 390 s, so the fan saved about a quarter.
+- **A builder rendering beside a helper** (three cabin pictures and their gallery while a
+  helper found three cabins): 344 s. The builder took 241 s for 22 steps: its first render
+  66 s, each edit about 25 s, the rest pages and checks; the helper 219 s for 42 steps. One
+  builder met no queue wait, and three models side by side on Gufo held its decode speed.
+- **Found:** jerv's `canvas` of the builder's page ran past the height cap once and was redone
+  as one card. The tool eval's probes listed on Box vitals as "assistant turn", seventy in a row
+  reading as one stuck turn; they now list as "Tool eval" with the case as the purpose.
+
 ## 6. Security
 
 The child sandbox holds unchanged: the persona ceiling, the parent⊆child clamp, depth 1, the
@@ -544,6 +568,7 @@ to the desk, `desk_share` and hand-overs, and the B2 eval adds a case for it.
 
 ## 7. Open for the owner
 
-- **Render caps.** 8 a builder and 12 a crew each turn are starting guesses; B5 reads real turns.
+- **Render caps.** 8 a builder and 12 a crew each turn are starting guesses. B5's turns used 3,
+  so no turn has yet come near a cap; carried to `ROADMAP.md` with H3.
 - **Builder model.** Builders run on the research slot like helpers. A cloud route for builders
   only (more output speed for long pages) is possible later and not planned.

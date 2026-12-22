@@ -70,7 +70,6 @@ from jbrain.agent.brainevents import brain_text_enabled
 from jbrain.agent.chat_message_pass import EDIT_LINKED, ChatMessagePass, asks_to_message_chat
 from jbrain.agent.chat_search_asks import ChatSearchAsks
 from jbrain.agent.chat_search_pass import (
-    SEARCH_CHATS,
     ChatSearchPass,
     mentions_past_chats,
     typed_part,
@@ -1337,6 +1336,10 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             request.app.state.turn_starting.pop(str(session.id), None)
             request.app.state.chat_search_starting.pop(claimed_run_id, None)
             raise
+        if past_chats is not None:
+            # He may have wanted the chat found so it could be told something, which jerv could
+            # not do before it had the chat's id. It still goes past its own card.
+            chat_message = ChatMessagePass(card_only=True)
         body = ChatRequest(
             session_id=body.session_id,
             message=note,
@@ -1351,9 +1354,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         past_chats = await chat_search_api.owner_pass(
             request, owner_ctx, session, said=said, spoken=body.spoken
         )
-        # Messaging another chat opens on the same words, and only on them (Gate 1).
-        if asks_to_message_chat([said]):
-            chat_message = ChatMessagePass(card_only=body.spoken)
+        # Unless his own words plainly ask for it, a message goes past his card even where he let
+        # that chat be messaged for the rest of this one: what else jerv read could have asked.
+        chat_message = ChatMessagePass(card_only=body.spoken or not asks_to_message_chat([said]))
 
     # An owner message supersedes any pending plan auto-continuation for this jerv chat:
     # cancel the timer, clear await-owner, and reset the continuation cap — so the owner
@@ -1688,10 +1691,8 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # Jerv's desktop: only on a box that can run a Coder sandbox.
         if desktoptools.mentions_desktop(owner_texts) and await _desktop_usable(request, owner_ctx):
             reveal |= desktoptools.reveal_for(owner_texts)
-        if past_chats_on and mentions_past_chats(owner_texts):
-            reveal |= {SEARCH_CHATS}
         loop.reveal(reveal)
-    # After an approval jerv is offered the search and no other on-request tool: JStream's
+    # After an approval jerv is offered no on-request tool: JStream's
     # confirm takes any later turn it is offered in for the owner's yes, and this is not one.
     loop.allow_chat_search(past_chats, by_note=past_chats_on)
     loop.allow_chat_message(chat_message)
@@ -2452,6 +2453,9 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         purpose="Picking up a finished result"
         if body.deferred_outcome
         else "Answering your message",
+        # The opening of what was asked, so the card says what the turn is about. Never for
+        # a chat that reads a firewalled domain: host telemetry holds no domain data.
+        preview=body.message if body.owner_authored and not session.domain_scopes else "",
     ):
         # Only a turn the owner typed (not an outcome the server composed) may start a
         # repeating reminder; the task copies the flag with the context.

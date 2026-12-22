@@ -58,6 +58,8 @@ def _any(*patterns: str) -> re.Pattern[str]:
 _PLACE = _any(
     rf"\b{_PAST}\s+(?:\w+\s+)?{_CHATS}",
     r"\b(?:my|our)\s+(?:chats|conversations|(?:chat|conversation)\s+history)\b",
+    # What else he calls them.
+    rf"\b{_PAST}\s+(?:\w+\s+)?(?:sessions?|threads)\b",
 )
 # "search all chats", "look through the chats", "try my old chats": these count only right after
 # the verb.

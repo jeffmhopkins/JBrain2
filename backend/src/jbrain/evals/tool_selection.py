@@ -45,6 +45,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from jbrain import model_calls
 from jbrain.llm.types import LlmTool
 
 CASES_DIR = Path(__file__).parent / "tool_selection_cases"
@@ -360,7 +361,8 @@ async def run_cases(
         result = CaseResult(name=case.name, expect=case.expect, avoid=case.avoid)
         for _ in range(repeats):
             try:
-                calls, prompt_tokens = await converse(system, tools, case.probe, case.helpers)
+                with model_calls.about(purpose=f"Case {case.name}"):
+                    calls, prompt_tokens = await converse(system, tools, case.probe, case.helpers)
             except CutOff:
                 result.errors.append("cut off at the token cap before choosing")
                 continue

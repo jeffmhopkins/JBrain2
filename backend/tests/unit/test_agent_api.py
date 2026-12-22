@@ -3193,7 +3193,7 @@ def test_chat_runs_the_selected_agents_prompt_and_only_its_tools(
     assert call["system"] == AGENTS["jerv"].prompt
     assert {t.name for t in call["tools"]} == {"web_search", "web_fetch"}
     # The run carries its version.
-    assert ("sess-j", "agent-jerv-v119") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
+    assert ("sess-j", "agent-jerv-v120") in client.app.state.agent_runlog.started  # type: ignore[attr-defined]
 
 
 def test_a_builders_session_takes_no_chat_turn(
@@ -5665,10 +5665,6 @@ def test_a_chat_is_read_again_exactly_as_its_last_request(
         async def _stamp(self, ctx, chat_id):  # type: ignore[no-untyped-def]
             return runlog.stamps[-1]
 
-    class Steps(InChatSteps):
-        async def may_search_chats(self, owner_ctx, sid):  # type: ignore[no-untyped-def]
-            return False
-
     async def owner_id() -> str:
         return "owner-1"
 
@@ -5676,7 +5672,7 @@ def test_a_chat_is_read_again_exactly_as_its_last_request(
     rereads = Rereads(
         maker=none,
         registry=state.agent_registry,
-        steps=Steps(
+        steps=InChatSteps(
             maker=none,
             router=state.llm_router,
             sessions=sessions_store,  # type: ignore[arg-type]

@@ -82,7 +82,7 @@ _TO_A_HELPER = frozenset({"spawn_subagent", "message_helper"})
 # made (a page, a document, a script, a song). Every other tool refuses one, so no file's text
 # leaves the box by reference through a search, a fetch or a device, and a new tool that sends
 # its arguments out is covered without anyone remembering to list it
-# (docs/plans/BUILDER_AGENTS_PLAN.md §4.2).
+# (docs/archive/BUILDER_AGENTS_PLAN.md §4.2).
 TAKES_REFS = frozenset(
     {
         "pad_write",

@@ -178,6 +178,11 @@ async def login(repo: AuthRepo, owner_key: str, device_label: str) -> str:
     return token
 
 
+async def is_owner_key(repo: AuthRepo, owner_key: str) -> bool:
+    """Whether this is the live owner key, for a step a session alone must not take."""
+    return await repo.find_active_owner_by_key_hash(keys.hash_key(owner_key)) is not None
+
+
 async def mint_device_owner_session(repo: AuthRepo, device_id: str, label: str) -> str | None:
     """An owner session bound to one enrolled owner-tunnel phone (OWNER_TUNNEL_PLAN §3.4).
 

@@ -1,6 +1,6 @@
 ---
 name: message_chat
-version: 3
+version: 4
 permission: web
 params:
   type: object
@@ -45,8 +45,8 @@ params:
 examples:
   - {chat: "7f0c2a4e-1b7d-4b52-9a55-0d6f3a1c9b20", message: "Jeff wants a fresh 16:9 card for today's Starship launch, in the same style as the one you made Dec 20. Flight 16 is now NET 4:10 p.m. EST, fueling is GO."}
 ---
-Send another of the owner's chats a message, when the owner asks you to in the message you are
-answering ("ask that chat to …"). That chat does the work in its own context, with what it
+Send another of the owner's chats a message, when the message you are answering wants that chat
+told, asked or made to do something, in any words ("message that session", "have it send you one"). That chat does the work in its own context, with what it
 already made and knows, and its reply shows there.
 
 Unless the owner already allowed that chat for the rest of this one, the call shows the owner your

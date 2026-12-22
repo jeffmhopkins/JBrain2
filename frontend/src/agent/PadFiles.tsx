@@ -6,7 +6,7 @@
 // its extension, with its kept versions: pick one to read it, see what changed from the one
 // before, restore it (a restore is a new version, so nothing is lost), or delete the file.
 //
-// The desk (docs/plans/BUILDER_AGENTS_PLAN.md B1) is the part of the pad jerv's helpers reach:
+// The desk (docs/archive/BUILDER_AGENTS_PLAN.md B1) is the part of the pad jerv's helpers reach:
 // files named `desk/<name>`, each saved by jerv or by one helper. They list under their own
 // heading with who saved each, and the crew's Desk button opens the same files in a sheet.
 //

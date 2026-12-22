@@ -94,10 +94,6 @@ class _Steps(InChatSteps):
     """The last-run check reads Postgres (covered in the integration suite); here it answers."""
 
     ran_on_default: bool = True
-    may_search: bool = False
-
-    async def may_search_chats(self, owner_ctx: SessionContext, sid: str) -> bool:
-        return self.may_search
 
     async def _chat_ran_on(
         self, owner_ctx: SessionContext, sid: str, provider: str, model: str, effort: str | None
@@ -262,17 +258,7 @@ async def test_a_photo_the_replay_cannot_place_keeps_the_brief() -> None:
     assert await steps.prompt(OWNER, "s", [UserMessage(text="x")]) is None
 
 
-async def test_a_chat_allowed_to_search_past_chats_keeps_the_brief() -> None:
-    # /chat offers the search under a grant whatever the chat's messages say.
-    steps = _steps(_Transcript(_owner_turn()))
-    steps.may_search = True
-    assert await steps.applies(OWNER, "s") is False
-    assert await steps.prompt(OWNER, "s", [UserMessage(text="x")]) is None
-
-
-@pytest.mark.parametrize(
-    "words", ["stream it with JStream", "use jcontrol on my PC", "search my past chats"]
-)
+@pytest.mark.parametrize("words", ["stream it with JStream", "use jcontrol on my PC"])
 async def test_a_chat_that_named_an_on_request_tool_keeps_the_brief(words: str) -> None:
     # /chat offers JStream or JControl once the owner names it, so the step's tools would not
     # be the chat's; and an unattended step must not drive the studio or the owner's PCs.
@@ -283,6 +269,14 @@ async def test_a_chat_that_named_an_on_request_tool_keeps_the_brief(words: str) 
     # Decided before the prompt is built, which may compact the chat for nothing.
     assert await steps.applies(OWNER, "s") is False
     assert await steps.prompt(OWNER, "s", [UserMessage(text="x")]) is None
+
+
+async def test_a_chat_that_asked_for_past_chats_runs_its_steps_inside_it() -> None:
+    # Every jerv turn is offered the search, so the step's tools are the chat's.
+    turns = _owner_turn()
+    turns[0] = TurnRecord(role="user", content="search my past chats", seq=1)
+    turns[1] = TurnRecord(role="assistant", content="ok", seq=2)
+    assert await _steps(_Transcript(turns)).applies(OWNER, "s") is True
 
 
 async def test_a_routing_failure_keeps_the_brief() -> None:

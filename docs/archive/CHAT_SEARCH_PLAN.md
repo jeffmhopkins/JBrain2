@@ -75,6 +75,10 @@ barred too.
 
 ## The two gates
 
+⟲ Since 2026-12-22 any message the owner sends lets jerv raise the card, and `search_chats` is
+offered on every jerv turn; the pattern below is needed only after a *Don't allow*
+(`../reference/ASSISTANT.md` "Past chats").
+
 **Gate 1, the owner's own words, in the message being answered.** The `/chat` route alone works
 out whether a turn may ask or search, and hands the tool a `ToolContext.chat_search` pass. The
 field defaults to none, so every other loop fails closed. Only jerv's own root chats can get a

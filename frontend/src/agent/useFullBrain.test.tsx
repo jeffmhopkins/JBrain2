@@ -1638,3 +1638,40 @@ describe("useFullBrain — messaging jerv mid-turn", () => {
     await act(async () => turn.release());
   });
 });
+
+describe("useFullBrain — a chat opened from another", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const three = () =>
+    deps({
+      listSessions: vi.fn(async () =>
+        ["A", "B", "C"].map((id) => session({ id, agent: "jerv", domain_scopes: [] })),
+      ),
+    });
+
+  it("goes back through each chat it came from, and is no helper's chat", async () => {
+    const { result } = renderHook(() => useFullBrain("research", three()));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    act(() => result.current.openLinked("B"));
+    await waitFor(() => expect(result.current.active?.id).toBe("B"));
+    act(() => result.current.openLinked("C"));
+    await waitFor(() => expect(result.current.backChat).toBe("B"));
+    expect(result.current.parentChat).toBeNull();
+    act(() => void result.current.backToParent());
+    await waitFor(() => expect(result.current.active?.id).toBe("B"));
+    act(() => void result.current.backToParent());
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    expect(result.current.backChat).toBeNull();
+    expect(result.current.backToParent()).toBe(false);
+  });
+
+  it("keeps no way back once another chat is picked from the list", async () => {
+    const { result } = renderHook(() => useFullBrain("research", three()));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    act(() => result.current.openLinked("B"));
+    await waitFor(() => expect(result.current.backChat).toBe("A"));
+    act(() => result.current.open(session({ id: "C", agent: "jerv", domain_scopes: [] })));
+    await waitFor(() => expect(result.current.active?.id).toBe("C"));
+    expect(result.current.backChat).toBeNull();
+  });
+});

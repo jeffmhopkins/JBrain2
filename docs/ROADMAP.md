@@ -224,6 +224,13 @@ deferred.)*
   research sub-agents (`agent/spawn.py`, migration 0105). The feeding waves and the
   review/summarize personas were removed in `plans/JERV_PLANS_AND_TASKS_PLAN.md` P4: a fan is
   flat, and dependent stages are a plan.
+- **Builders beside helpers** ✅ (`archive/BUILDER_AGENTS_PLAN.md`) — one `CrewRole` base, two
+  kinds of child: helpers find things out, builders make pages, documents, figures, files,
+  pictures, music and video through one shared render queue, and the crew passes work on a desk.
+  *Residual (with `plans/JERV_HELPERS_PLAN.md` H3):* the render caps (8 a builder, 12 a crew) are
+  still guesses no measured turn came near; jerv paints a lone picture set itself rather than
+  sending it to a builder (the eval's two render-set cases miss), which costs it context, not
+  time, and is H3's to weigh.
 - **Exact-math tools** ✅ (`archive/EXACT_MATH_TOOLS_PLAN.md`) — `calculate` (exact
   in-process arithmetic over a restricted AST + sympy; `agent/mathtools.py`) and
   `run_python` (the egress-free, read-only `pysandbox` compose sidecar;
@@ -684,6 +691,16 @@ tag with one Kept shelf atop Chats, and a deleted chat's pictures, tracks and vi
 it unless something keeps them. Open: media left by chats deleted before that last part shipped
 are not swept up; a count of them and the owner's word come first.
 
+**Scheduled:** task attachments and the task pad (build plan: `docs/plans/TASK_ATTACHMENTS_PLAN.md`,
+waves A1–A4) — a standing task holds up to 10 fixed files (a how-to guide, a template, last week's video),
+uploaded or picked from Artifacts, that every run gets read only and opens by key, plus one pad of its own
+that carries over between runs, off by default. Mock: `docs/mocks/task-attachments/`.
+
+**Scheduled:** shared pads across chats (build plan: `docs/plans/SHARED_PADS_PLAN.md`, waves S1–S4) —
+named text pads outside any one chat that Jerv keeps up across the chats the owner switches them on in,
+Off by default and then Off, Read or Edit per pad; Jerv runs them with versions and Undo, and the box marks
+anything written by a chat that read outside text. Mock: `docs/mocks/shared-pads/`.
+
 **Scheduled:** YuE2 as a third music model (build plan: `docs/plans/YUE2_MUSIC_PLAN.md`, waves Y0–Y4) —
 YuE2 3B on Gufo's experimental audio server, chosen per render beside ACE-Step standard and XL in jerv's
 `generate_music` and on the Music screen, loaded and unloaded by the render core like every other render model,
@@ -702,10 +719,14 @@ retract, a key field, no terminal), H4 fixes the night's failure paths and the s
 tamper/verify chain, H5 honesty of the owner surfaces, H6 a live-night sign-off. The durable
 notification store the plan depends on moved out as box-wide work of its own.
 
-**In progress:** Owner tunnel (build plan: `docs/plans/OWNER_TUNNEL_PLAN.md`, waves S0, A–F) —
+**Scheduled:** New Android app (build plan: `docs/plans/ANDROID_APP_PLAN.md`, waves H, T, N, L) —
+the PWA in a phone shell, paired by scanning a code shown from Settings, direct at home and tunneled away, with
+notifications and location control. It replaces the old app and retires the family map.
+
+**In progress:** Owner tunnel (build plan: `docs/plans/OWNER_TUNNEL_PLAN.md`, waves S0, A, E, F) —
 take Cloudflare out of the owner's trust path. Cloudflare terminates TLS and serves the PWA's
 JavaScript, so today it could read or alter the owner app and its updates. The Android owner app
-enrolls by scanning a one-time QR on the box's own screen, then reaches Caddy over its own TLS
+enrolls by scanning a one-time QR on the box's own screen or a TV, then reaches Caddy over its own TLS
 tunneled inside the Cloudflare tunnel; Cloudflare carries only ciphertext. Sideloaded beside the
 public PWA first; debug access moves into the tunnel (E) before public owner access is retired (F).
 S0 ✅: the spike APK (`android/spike/`) passed on the owner's phone, so the box's CA is the

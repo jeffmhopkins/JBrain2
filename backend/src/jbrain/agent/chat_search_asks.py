@@ -247,6 +247,19 @@ class ChatSearchAsks:
                 )
             ).scalar_one_or_none()
 
+    async def declined(self, ctx: SessionContext, session_id: str) -> bool:
+        """Whether the owner's last answer in this chat was Don't allow."""
+        async with scoped_session(self._maker, ctx) as s:
+            last = await s.execute(
+                text(
+                    "SELECT answer FROM app.chat_search_asks"
+                    " WHERE session_id = CAST(:sid AS uuid) AND answer IS NOT NULL"
+                    " ORDER BY answered_at DESC LIMIT 1"
+                ),
+                {"sid": session_id},
+            )
+            return last.scalar_one_or_none() == "no"
+
     async def grant_task(
         self, ctx: SessionContext, session_id: str, run_id: str, words: str
     ) -> str | None:
@@ -277,20 +290,26 @@ class ChatSearchAsks:
         async with scoped_session(self._maker, ctx) as s:
             await end_grants(s, session_id)
 
-    async def waiting(self, ctx: SessionContext, session_id: str) -> bool:
+    async def closed_by(self, ctx: SessionContext, session_id: str) -> str:
+        """What stands in the way of asking in this chat: an ask already `waiting`, his `never`
+        for it, his last answer being `no`, or nothing of his ("")."""
         async with scoped_session(self._maker, ctx) as s:
-            return bool(
-                (
-                    await s.execute(
-                        text(
-                            "SELECT EXISTS (SELECT 1 FROM app.chat_search_asks"
-                            " WHERE session_id = CAST(:sid AS uuid) AND answer IS NULL"
-                            "   AND ended_at IS NULL)"
-                        ),
-                        {"sid": session_id},
-                    )
-                ).scalar_one()
+            row = await s.execute(
+                text(
+                    "SELECT CASE"
+                    " WHEN EXISTS (SELECT 1 FROM app.chat_search_asks"
+                    "   WHERE session_id = c.id AND answer IS NULL AND ended_at IS NULL)"
+                    "   THEN 'waiting'"
+                    " WHEN c.past_chats_never THEN 'never'"
+                    " WHEN (SELECT answer FROM app.chat_search_asks"
+                    "   WHERE session_id = c.id AND answer IS NOT NULL"
+                    "   ORDER BY answered_at DESC LIMIT 1) = 'no' THEN 'no'"
+                    " ELSE '' END"
+                    " FROM app.agent_sessions c WHERE c.id = CAST(:sid AS uuid)"
+                ),
+                {"sid": session_id},
             )
+            return row.scalar_one_or_none() or ""
 
     async def allowed_now(
         self, ctx: SessionContext, session_id: str, ask_id: str

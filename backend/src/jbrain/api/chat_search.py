@@ -122,8 +122,10 @@ async def owner_pass(
     request: Request, ctx: SessionContext, session: AgentSessionInfo, *, said: str, spoken: bool
 ) -> ChatSearchPass | None:
     """The pass of a turn the owner sent: search, under a live Allow for rest of conversation;
-    else ask, when `said`, his own words in this message, asks for past chats. A turn spoken at
-    the desk panel always asks, since the panel can't tell who is talking."""
+    else ask, which only puts up the card his Allow is given on. Whether he wants an old chat is
+    jerv's to judge: a list of phrasings missed most of his (2026-12-22). After a Don't allow, his
+    own words (`said`) have to name past chats before the card comes back. A turn spoken at the
+    desk panel always asks, since the panel can't tell who is talking."""
     if not spoken:
         try:
             granted = await _asks(request).grant(ctx, session.id)
@@ -132,7 +134,14 @@ async def owner_pass(
             granted = None
         if granted is not None:
             return ChatSearchPass("conversation", ask_id=granted)
-    return ChatSearchPass("asked") if mentions_past_chats([said]) else None
+    if mentions_past_chats([said]):
+        return ChatSearchPass("asked")
+    try:
+        declined = await _asks(request).declined(ctx, session.id)
+    except Exception:  # noqa: BLE001 - unread is taken as a no, which he can still talk past
+        log.warning("chat_search.answer_unread", session_id=session.id, exc_info=True)
+        declined = True
+    return None if declined else ChatSearchPass("asked")
 
 
 async def claim(

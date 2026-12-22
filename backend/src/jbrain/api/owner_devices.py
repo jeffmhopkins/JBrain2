@@ -89,9 +89,11 @@ class DeviceOut(BaseModel):
     confirmed: bool
     # The key as words, to compare with the phone's own before confirming it.
     words: list[str]
+    # Whether confirming it from here takes the owner key (`confirm_device`).
+    needs_key: bool
 
     @classmethod
-    def of(cls, d: OwnerDeviceInfo) -> "DeviceOut":
+    def of(cls, d: OwnerDeviceInfo, *, needs_key: bool) -> "DeviceOut":
         return cls(
             id=d.id,
             label=d.label,
@@ -101,11 +103,24 @@ class DeviceOut(BaseModel):
             revoked=d.revoked_at is not None,
             confirmed=d.confirmed,
             words=list(enrollment.fingerprint(d.key_hash)),
+            needs_key=needs_key and not d.confirmed and d.revoked_at is None,
         )
 
 
 class RenameIn(BaseModel):
     label: str = Field(min_length=1, max_length=80)
+
+
+class ConfirmIn(BaseModel):
+    # Bounded like the login's: it is hashed.
+    owner_key: str = Field(default="", max_length=1024)
+
+
+def _phone(request: Request) -> OwnerDeviceInfo | None:
+    """The confirmed phone this request came from, which only the owner site's guard sets."""
+    device = cast(OwnerDeviceInfo | None, request.scope.get("state", {}).get(STATE_KEY))
+    # The guard refuses a pending phone first; this holds if that ever moves.
+    return device if device is not None and device.confirmed else None
 
 
 @router.post("/session", status_code=204)
@@ -115,9 +130,8 @@ async def mint_session(
     """The app's sign-in: an owner session bound to the phone this request came from.
     Only reachable through the owner site, where the guard has already matched the phone's
     verified key to an enrolled, unrevoked device."""
-    device = cast(OwnerDeviceInfo | None, request.scope.get("state", {}).get(STATE_KEY))
-    # The guard refuses a pending phone first; this holds if that ever moves.
-    if device is None or not device.confirmed:
+    device = _phone(request)
+    if device is None:
         raise HTTPException(status_code=403, detail="only from an enrolled phone")
     token = await service.mint_device_owner_session(repo, device.id, f"phone: {device.label}")
     if token is None:
@@ -132,8 +146,11 @@ async def mint_session(
 
 
 @router.get("")
-async def list_devices(owner: OwnerDep, devices: OwnerDeviceRepoDep) -> list[DeviceOut]:
-    return [DeviceOut.of(d) for d in await devices.list_all(_ctx(owner))]
+async def list_devices(
+    request: Request, owner: OwnerDep, devices: OwnerDeviceRepoDep
+) -> list[DeviceOut]:
+    needs_key = _phone(request) is None
+    return [DeviceOut.of(d, needs_key=needs_key) for d in await devices.list_all(_ctx(owner))]
 
 
 @router.patch("/{device_id}", status_code=204)
@@ -166,10 +183,28 @@ async def revoke_device(
 
 
 @router.post("/{device_id}/confirm", status_code=204)
-async def confirm_device(device_id: str, owner: OwnerDep, devices: OwnerDeviceRepoDep) -> None:
-    """The owner's word that a new phone is theirs, after its words matched. Only from the
-    owner's own session: the box's screen is readable from its host network, so a phone
-    that scanned the QR has not yet shown the owner was there."""
+async def confirm_device(
+    device_id: str,
+    request: Request,
+    owner: OwnerDep,
+    devices: OwnerDeviceRepoDep,
+    repo: AuthRepoDep,
+    body: ConfirmIn | None = None,
+) -> None:
+    """The owner's word that a new phone is theirs, after its words matched: the code can be
+    read off a screen, so a phone that scanned it has not yet shown the owner was there.
+
+    A session is not enough. A stolen one, with anything on the home network to read the code
+    and enroll, could confirm its own phone and outlive being signed out. So it takes a phone
+    already confirmed, or the owner key typed again. 403, never the 401 that signs the PWA out."""
+    if _phone(request) is None:
+        owner_key = (body.owner_key if body else "").strip()
+        if not owner_key:
+            raise HTTPException(status_code=403, detail="type your owner key to add this phone")
+        if not await service.is_owner_key(repo, owner_key):
+            # Unlimited tries, as at login: the key is 256 random bits, and a limit shared by
+            # every owner session would let a stolen one keep the owner's right key out.
+            raise HTTPException(status_code=403, detail="that isn't your owner key")
     if not await devices.confirm(_ctx(owner), device_id):
         raise HTTPException(status_code=404, detail="no phone waiting")
 
