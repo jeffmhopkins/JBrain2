@@ -314,8 +314,8 @@ class WarmKeeper:
                     await self._tend_pooled_roles(served, system, tools, effort)
             if not local_catalog.pins_slots(served):
                 await self._refresh_self_cached(served, system, tools)
-                await self._reread_chats(served)
-                await self._prime_self_cached_prefixes(served, effort)
+                if await self._reread_chats(served):
+                    await self._prime_self_cached_prefixes(served, effort)
             return True  # already primed with the current tool set — leave any live conversation be
         # Bring the WEIGHTS up before priming, when the model is cold.
         #
@@ -491,12 +491,14 @@ class WarmKeeper:
             missed=usage.cached_tokens < usage.input_tokens // 2,
         )
 
-    async def _reread_chats(self, served: str) -> None:
+    async def _reread_chats(self, served: str) -> bool:
         """Read the chats the owner replied in last again after the engine lost them, the latest
         reply first and only those whose checkpoint fits, once the owner is quiet and the engine
-        idle. A chat the owner has replied in since was read by its own turn."""
+        idle. A chat the owner has replied in since was read by its own turn. False when it stopped
+        with chats left, because the owner or a render wants the box: nothing else may be sent
+        then."""
         if self._chats is None:
-            return
+            return True
         try:
             if self._chats_left is None:
                 recent = await self._chats.recent()
@@ -505,7 +507,7 @@ class WarmKeeper:
                 self._chats_of = served
         except Exception:  # noqa: BLE001 — a chat then waits on its own next turn, as before
             log.warning("warm_keeper.chats_unread", model=served, exc_info=True)
-            return
+            return True
         while left := self._chats_left:
             chat = left[0]
             if gufo_cache.replied_since(chat.id, self._cache_lost_at) or not gufo_cache.chat_fits(
@@ -513,8 +515,8 @@ class WarmKeeper:
             ):
                 left.pop(0)
                 continue
-            if gufo_cache.owner_idle_s(served) < REREAD_QUIET_S:
-                return
+            if gufo_cache.owner_idle_s(served) < REREAD_QUIET_S or await self._engine_busy(served):
+                return False
             try:
                 prompt = await self._chats.prompt(chat.id, served)
             except Exception:  # noqa: BLE001 — one unreadable chat must not stop the others
@@ -526,16 +528,17 @@ class WarmKeeper:
                 continue
             # Both can have changed over the reads before this chat and the build of its prompt.
             if await self._held_elsewhere(served) or await self._engine_busy(served):
-                return
+                return False
             # Last, with nothing awaited between it and the send: once that has begun, a message
             # from the owner stops it.
             if gufo_cache.owner_idle_s(served) < REREAD_QUIET_S:
-                return
+                return False
             if not await self._reread(served, chat, prompt):
-                return
+                return False
             # A loss reported meanwhile started a new list.
             if self._chats_left is left:
                 left.pop(0)
+        return True
 
     async def _reread(self, served: str, chat: RecentChat, prompt: ChatPrompt) -> bool:
         """Send one chat's last request again for a single token. False when it was stopped for
@@ -607,8 +610,10 @@ class WarmKeeper:
             key = (served, cache_capture.prefix_key(served, system, tools, None, want_effort))
             if key in self._persona_tried:
                 continue
-            if gufo_cache.owner_quiet_s(served) < PERSONA_PRIME_QUIET_S or await self._engine_busy(
-                served
+            if (
+                await self._held_elsewhere(served)
+                or await self._engine_busy(served)
+                or gufo_cache.owner_idle_s(served) < PERSONA_PRIME_QUIET_S
             ):
                 return
             turn = await self._prime(served, system, tools, WARM_ROLE, None, override)

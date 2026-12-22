@@ -302,3 +302,22 @@ async def test_an_unload_stops_a_reread() -> None:
     finally:
         gufo_cache.reread_running(None)
     assert task.cancelled()
+
+
+async def test_a_rereads_own_unload_is_not_cut_short() -> None:
+    """A load it sets off aborts by unloading when memory runs short; that must go out."""
+    sent: list[str] = []
+
+    async def handle(req: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0)
+        sent.append(req.url.path)
+        return httpx.Response(200)
+
+    gateway = LocalGatewayClient("http://local-llm:8080", transport=httpx.MockTransport(handle))
+    task = asyncio.create_task(gateway.unload(GUFO))
+    gufo_cache.reread_running(task)
+    try:
+        await task
+    finally:
+        gufo_cache.reread_running(None)
+    assert any("unload" in path for path in sent)

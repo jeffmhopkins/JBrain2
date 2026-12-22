@@ -81,8 +81,9 @@ set up the way the owner asked on 2026-12-21 (`llm/gufo_cache.py`):
   next turn goes on from there. The turn's tools and effort come from its run's `call_stamp`,
   whose `on_request` names the on-request tools it was offered. A message from the owner cancels the
   re-read at once (`gufo_cache.owner_waiting`); Gufo keeps what it had read, and the keeper takes the
-  rest up when the owner is quiet again. An unload or an engine switch stops it too, and it is never
-  asked again after a cut stream, so it cannot load the model back beside a render. The chat read
+  rest up when the owner is quiet again. An unload by the api (a render's) or an engine switch stops it
+  too, nothing else is primed in its place, and a cut stream is not asked again, which would load the
+  model back beside a render. The chat read
   first is the one Gufo would drop first if the estimate of what fits were too generous. A chat due for compaction, or last run on another model, is
   left alone. Nothing goes to disk. Not yet measured on the box.
 - **A disk tier for prefixes only** (`--cache-disk`, 32 GiB, on the `gufo_cache` volume). Every

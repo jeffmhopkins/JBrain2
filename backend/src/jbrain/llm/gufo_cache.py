@@ -214,9 +214,18 @@ def owner_waiting() -> None:
     stop_reread()
 
 
+def _current_task() -> asyncio.Task[Any] | None:
+    try:
+        return asyncio.current_task()
+    except RuntimeError:  # called outside a loop
+        return None
+
+
 def stop_reread() -> None:
-    """End a re-read in flight, for the owner or for whatever is about to take the model down."""
-    if _reread_task is not None:
+    """End a re-read in flight, for the owner or for whatever is about to take the model down.
+    Never from inside the re-read itself: a load it set off may have to abort by unloading, which
+    a cancel would cut short."""
+    if _reread_task is not None and _reread_task is not _current_task():
         _reread_task.cancel()
 
 

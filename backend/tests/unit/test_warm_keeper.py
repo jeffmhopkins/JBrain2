@@ -1416,7 +1416,7 @@ async def test_nothing_is_read_when_the_box_is_wanted_while_a_prompt_is_built(
     source.prompt = slow  # type: ignore[method-assign]
     for _ in range(3):
         assert await keeper.reconcile_once() is True
-    assert _reread(router) == []
+    assert len(router.converses) == 1  # jerv's own first prime: no persona's either
 
 
 async def test_a_reread_stops_for_the_owner_and_is_taken_up_again(fresh_gufo_cache: None) -> None:
@@ -1428,7 +1428,7 @@ async def test_a_reread_stops_for_the_owner_and_is_taken_up_again(fresh_gufo_cac
     gufo_cache.owner_waiting()
     assert await asyncio.wait_for(tick, 1) is True  # the keeper itself carries on
     assert gufo_cache._reread_task is None  # noqa: SLF001
-    assert _reread(router) == []
+    assert len(router.converses) == 1  # and primes nothing beside the owner's turn
     router.hold = None
     assert await keeper.reconcile_once() is True
     assert _reread(router) == []  # the owner is not quiet yet
