@@ -157,6 +157,8 @@ GROWBOT_ROUTES: list[tuple[str, str, dict[str, object] | None, int]] = [
     ),
     ("POST", "/internal/growbot/brain/search", {"persona": _PID, "phone": _PHONE, "q": "x"}, 403),
     ("POST", "/internal/growbot/brain/note", {"persona": _PID, "phone": _PHONE, "text": "x"}, 403),
+    ("POST", "/internal/growbot/brain/web", {"persona": _PID, "phone": _PHONE, "q": "x"}, 403),
+    ("POST", "/internal/growbot/brain/where", {"persona": _PID, "phone": _PHONE}, 403),
 ]
 # Routes with a path parameter, as app.routes names them.
 _TEMPLATES = {
