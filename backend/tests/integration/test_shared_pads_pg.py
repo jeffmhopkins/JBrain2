@@ -1,4 +1,4 @@
-"""Migration 0354 against real Postgres: shared pads are reached only by a context that says who
+"""Migration 0355 against real Postgres: shared pads are reached only by a context that says who
 is asking (the mandatory RLS isolation test, rule 3). The owner's own routes see every pad; a
 Jerv chat sees only the pads it holds a grant on while it may; every other context, owner or
 not, sees none and writes none."""

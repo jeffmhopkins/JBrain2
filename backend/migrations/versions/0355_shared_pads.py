@@ -23,15 +23,15 @@ and the chat as the definer so a policy's subquery can't come up empty under RLS
 owner's routes write grants or turn the switch on; Jerv makes a pad only through
 `shared_pad_create`, which gives its own chat Edit on it and nothing more.
 
-Revision ID: 0354
-Revises: 0353
+Revision ID: 0355
+Revises: 0354
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0354"
-down_revision = "0353"
+revision = "0355"
+down_revision = "0354"
 branch_labels = None
 depends_on = None
 
