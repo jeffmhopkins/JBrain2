@@ -106,7 +106,7 @@ class _Steps(InChatSteps):
 
 class _Registry:
     def schemas_for(self, _scopes: object, _allow: object, _extra: object, hidden: Any) -> list:
-        return [n for n in ("jcontrol", "jstream", "search_chats") if n not in hidden]
+        return [n for n in ("desktop", "jcontrol", "jstream") if n not in hidden]
 
 
 def _rereads(maker: async_sessionmaker, owner: SessionContext, words: str = "hello") -> ChatRereads:

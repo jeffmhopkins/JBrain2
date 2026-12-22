@@ -193,9 +193,9 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "jcontrol",
             # Jerv's own desktop browser; ON_REQUEST like jcontrol.
             "desktop",
-            # The owner's past chats; ON_REQUEST, and only with a pass from /chat.
+            # The owner's past chats; it does nothing without a pass from /chat.
             "search_chats",
-            # A message to another of his chats; ON_REQUEST, with its own pass from /chat.
+            # A message to another of his chats, with its own pass from /chat.
             "message_chat",
             # A question to him about such a message; ON_REQUEST, on the runner's reading turn.
             "ask_back",
