@@ -15,6 +15,7 @@ from jbrain.api import shared_pads as api
 from jbrain.models.shared_pads import (
     OWNER,
     PadChat,
+    PadText,
     PadVersion,
     SharedPad,
     SharedPadError,
@@ -82,6 +83,27 @@ class FakeRepo:
         if version is None:
             return versions[-1][1]
         return versions[version - 1][1] if 0 < version <= len(versions) else None
+
+    async def text(self, db: Any, pid: uuid.UUID, version: int | None = None) -> PadText | None:
+        body = await self.body(db, pid, version)
+        if body is None:
+            return None
+        at = version or len(self.pads[pid]["versions"])
+        return PadText(at, body, list(self.pads[pid].get("marks", {}).get(at, [])))
+
+    async def clear_mark(
+        self, db: Any, pid: uuid.UUID, line: int, *, expect: int | None = None
+    ) -> int:
+        now = await self.text(db, pid)
+        assert now is not None
+        kept = [m for m in now.marks if not m["from"] <= line <= m["to"]]
+        if len(kept) == len(now.marks):
+            raise SharedPadError(f"Line {line} is not in a marked block.")
+        version = await self.write(
+            db, pid, now.body, writer=OWNER, kind="clear_mark", expect=expect
+        )
+        self.pads[pid].setdefault("marks", {})[version] = kept
+        return version
 
     async def create(self, db: Any, name: str, body: str, *, writer: str) -> uuid.UUID:
         name = check_name(name)
@@ -279,3 +301,25 @@ def test_the_rules_the_repo_checks_before_the_database() -> None:
     with pytest.raises(SharedPadError, match="64 KB"):
         check_body("x" * 64_001)
     assert (line_count(""), line_count("a"), line_count("a\n"), line_count("a\nb")) == (0, 1, 1, 2)
+
+
+def test_a_read_carries_its_marks_and_the_owner_clears_one(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    pads: FakeRepo,
+) -> None:
+    login(client, repo)
+    made = client.post("/api/shared-pads", json={"name": "Trip", "body": "a\nb\nc\n"}).json()
+    pid = uuid.UUID(made["id"])
+    pads.pads[pid]["marks"] = {1: [{"from": 2, "to": 3, "at": "2026-12-22"}]}
+    read = client.get(f"/api/shared-pads/{pid}").json()
+    assert read["marks"] == [{"from": 2, "to": 3, "at": "2026-12-22"}]
+    missed = client.post(f"/api/shared-pads/{pid}/clear-mark", json={"line": 1, "base_version": 1})
+    assert missed.status_code == 409
+    stale = client.post(f"/api/shared-pads/{pid}/clear-mark", json={"line": 2, "base_version": 9})
+    assert stale.status_code == 409
+    cleared = client.post(f"/api/shared-pads/{pid}/clear-mark", json={"line": 3, "base_version": 1})
+    assert cleared.status_code == 200 and cleared.json()["version"] == 2
+    assert client.get(f"/api/shared-pads/{pid}").json()["marks"] == []
+    nope = client.post("/api/shared-pads/nope/clear-mark", json={"line": 1, "base_version": 1})
+    assert nope.status_code in (404, 422)
