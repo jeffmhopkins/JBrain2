@@ -1336,6 +1336,10 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             request.app.state.turn_starting.pop(str(session.id), None)
             request.app.state.chat_search_starting.pop(claimed_run_id, None)
             raise
+        if past_chats is not None:
+            # He may have wanted the chat found so it could be told something, which jerv could
+            # not do before it had the chat's id. It still goes past its own card.
+            chat_message = ChatMessagePass(card_only=True)
         body = ChatRequest(
             session_id=body.session_id,
             message=note,

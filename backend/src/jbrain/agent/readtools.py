@@ -1378,9 +1378,9 @@ def build_registry(
             # jerv's `desktop` (`web`-gated, on request only): its own Chromium on a Coder
             # desktop session the owner gave it.
             **(desktop_handlers or {}),
-            # jerv's `search_chats` (`web`-gated, on request only): the owner's past chats.
+            # jerv's `search_chats` (`web`-gated): the owner's past chats.
             **(chat_search_handlers or {}),
-            # jerv's `message_chat` (`web`-gated, on request only): a message to another chat.
+            # jerv's `message_chat` (`web`-gated): a message to another chat.
             **(chat_message_handlers or {}),
             **(canvas_handlers or {}),
             **(crop_handlers or {}),

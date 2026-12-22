@@ -210,7 +210,7 @@ class LoopTurnExecutor:
         sees = await self.router.supports_vision("agent.turn")
         loop.see_tool_images(sees)
         # A task run's own past-chat pass (its task allows it); every other background turn
-        # leaves it None and `search_chats` stays hidden.
+        # leaves it None and `search_chats` refuses.
         if chat_search is not None:
             loop.allow_chat_search(chat_search)
         takes_video = sees and await self.router.supports_video("agent.turn")

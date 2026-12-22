@@ -37,8 +37,16 @@ _LINK_SAFE = str.maketrans({"[": "(", "]": ")", "*": " ", "|": "/", "†": " ", 
 _CHAT_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 
 NO_PASS = (
-    "Not searched: the owner can't be asked in this turn, or said no in this chat. If an old chat"
-    ' would help, tell the owner to say "search my past chats".'
+    "Not searched: the owner can't be asked in this turn. If an old chat would help, offer in your"
+    " answer to look."
+)
+DECLINED = (
+    "Not searched: the owner's last answer in this chat was Don't allow. Answer without it. If"
+    ' the owner wants it after all, say that "search my past chats" brings the card back.'
+)
+NEVER = (
+    "Not searched: this chat's settings say never to ask about past chats. Tell the owner, who can"
+    " turn that off in the chat's Settings."
 )
 WAITING = (
     "Not searched: a question about past chats is already waiting in this chat for the owner's"
@@ -102,8 +110,10 @@ def build_chat_search_handlers(maker: async_sessionmaker[AsyncSession]) -> dict[
         if chat is None or ctx.depth != 0:
             return ToolOutput(NO_PASS, failed=True)
         if granted is None:
-            text = WAITING if await asks.waiting(ctx.session, chat) else NO_PASS
-            return ToolOutput(text, failed=True)
+            why = {"waiting": WAITING, "never": NEVER, "no": DECLINED}
+            return ToolOutput(
+                why.get(await asks.closed_by(ctx.session, chat), NO_PASS), failed=True
+            )
         zone = _zone(ctx.timezone)
         words = str(arguments.get("words") or "").strip()[:_MAX_WORDS_CHARS]
         try:

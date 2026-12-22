@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from jbrain.agent.chat_message_pass import ChatMessagePass
 from jbrain.agent.chat_search_asks import Ask
 from jbrain.agent.chat_search_pass import (
     MAX_CALLS_ONCE,
@@ -83,7 +84,10 @@ I'm not sure what we said in our last chat
 search chats for the porch
 what did we decide in that other chat
 what did we say in a different chat
-find out why the paint did not stick in my old chats"""
+find out why the paint did not stick in my old chats
+Can you search previous sessions
+look in my older sessions
+Can you find the last active session besides this one?"""
 NOT_ASKING = """as we discussed, use the blue one
 as we discussed in our last chat, use blue
 don't search my past chats
@@ -203,6 +207,7 @@ class _Chat:
         self.transcript = transcript
         self.asks = asks
         self.seen: list[ChatSearchPass | None] = []
+        self.messaging: list[ChatMessagePass | None] = []
         self.searching: list[bool] = []
         self.model: Any = None
         self.info = AgentSessionInfo(
@@ -214,6 +219,7 @@ class _Chat:
 
         async def search_chats(_args: dict, ctx: ToolContext) -> str:
             self.seen.append(ctx.chat_search)
+            self.messaging.append(ctx.chat_message)
             self.searching.append(api.searching(self.app.state, {"s"}))
             return "found"
 
@@ -309,6 +315,21 @@ def test_jerv_may_ask_however_he_puts_it(chat: _Chat, said: str) -> None:
 def test_every_turn_is_offered_the_same_tools(chat: _Chat) -> None:
     # One that began without them went on denying them, and the prompt cache wants one list.
     assert chat.send("hello") == chat.send("search my past chats") == {"web_search", "search_chats"}
+
+
+def test_a_message_may_follow_the_search_that_found_its_chat(chat: _Chat) -> None:
+    chat.asks.claimable = "once"
+    chat.send("", chat_search_ask="a1")
+    assert chat.messaging == [ChatMessagePass(card_only=True)]
+    chat.asks.claimable = "no"
+    chat.send("", chat_search_ask="a1")
+    assert chat.messaging[-1] is None
+
+
+def test_a_chat_set_to_never_may_neither_ask_nor_message(chat: _Chat) -> None:
+    chat.info = replace(chat.info, past_chats_never=True)
+    chat.send("search my past chats")
+    assert chat.seen == [None] and chat.messaging == [None]
 
 
 def test_after_a_no_only_naming_past_chats_asks_again(chat: _Chat) -> None:

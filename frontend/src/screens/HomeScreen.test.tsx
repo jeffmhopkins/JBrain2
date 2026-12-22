@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatRequest } from "../agent/types";
 import type { FullBrainDeps } from "../agent/useFullBrain";
 import { api } from "../api/client";
+import { closeHomeBackLayer } from "../homeBack";
 import type { NoteActions } from "../notes/useNoteActions";
 import type { NotesController } from "../notes/useNotes";
 import { HomeScreen } from "./HomeScreen";
@@ -849,5 +850,43 @@ describe("HomeScreen plan approval", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
     await waitFor(() => expect(approvePlan).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("HomeScreen — a chat opened from a link in another", () => {
+  it("goes back to the chat the link was in", async () => {
+    const deps = fbDeps();
+    const [chat] = await deps.listSessions();
+    if (!chat) throw new Error("no chat");
+    const jerv = { ...chat, agent: "jerv", domain_scopes: [] };
+    const news = { ...jerv, id: "news", title: "News" };
+    deps.listSessions = vi.fn(async () => [news, { ...jerv, id: "pigs", title: "Pig video" }]);
+    deps.getTranscript = vi.fn(async (id: string) => [
+      { role: "user" as const, content: "hi", tools: [] },
+      {
+        role: "assistant" as const,
+        content: id === "news" ? "It was [Pig video](chat:pigs)." : "Pigs in mud.",
+        tools: [],
+      },
+    ]);
+    render(
+      <HomeScreen
+        notes={fakeController()}
+        actions={fakeActions()}
+        onOpenNote={vi.fn()}
+        onOpenSearch={vi.fn()}
+        onOpenLauncher={vi.fn()}
+        onOpenRadio={vi.fn()}
+        onOpenVitals={vi.fn()}
+        fbDeps={deps}
+      />,
+    );
+    await screen.findByText(/It was/);
+    fireEvent.click(await screen.findByRole("link", { name: /Pig video/ }));
+    await screen.findByText("Pigs in mud.");
+    act(() => {
+      expect(closeHomeBackLayer()).toBe(true);
+    });
+    await screen.findByText(/It was/);
   });
 });

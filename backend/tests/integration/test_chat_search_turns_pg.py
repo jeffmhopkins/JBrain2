@@ -18,9 +18,11 @@ from jbrain.agent import chat_shares
 from jbrain.agent.chat_search_asks import Answer, ChatSearchAsks, Refused, lock_chat
 from jbrain.agent.chat_search_pass import MAX_CALLS_ONCE, ChatSearchPass
 from jbrain.agent.chatsearchtools import (
+    DECLINED,
     ENDED,
     HELPERS_FIRST,
     LINKED,
+    NEVER,
     NO_PASS,
     SPENT,
     WAITING,
@@ -102,6 +104,8 @@ async def test_without_a_pass_nothing_is_searched_or_asked(
     assert await _rows(maker, owner) == []
     await ChatSearchAsks(maker).record(owner, here, "porch")
     assert await _call(maker, owner, here, None, words="porch") == WAITING
+    barred = await _chat(maker, owner, "Never", "hi", force={"past_chats_never": True})
+    assert await _call(maker, owner, barred, None, words="porch") == NEVER
 
 
 async def test_asking_records_one_ask_and_ends_the_turn(
@@ -513,6 +517,7 @@ async def test_the_last_answer_says_whether_he_declined(
         assert ask is not None
         await asks.answer(owner, ask, answer)
         assert await asks.declined(owner, here) is declined
+    assert await _call(maker, owner, here, None, words="porch") == DECLINED
     # One still waiting changes nothing.
     await asks.record(owner, here, "porch")
     assert await asks.declined(owner, here)

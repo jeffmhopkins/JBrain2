@@ -46,9 +46,11 @@ class AskBackPass:
     asked: bool = False
 
 
-_VERB = r"(?:ask|tell|message|msg|text|ping|send|forward|contact|reach\s+out\s+to)"
+# Read only to let a standing OK skip the card, so it stays strict: a miss costs a tap, while
+# "session" would match "text Bob about the gym session".
+_VERB = r"(?:ask|tell|message|msg|text|ping|send|forward)"
 # Not "chat gpt", "chatbot": another product, not one of the owner's chats.
-_CHAT = r"(?:chat|conversation|thread|session)\b(?!\s*-?\s*gpt)"
+_CHAT = r"(?:chat|conversation|thread)\b(?!\s*-?\s*gpt)"
 _WORDS = r"(?:[\w'\"’.:-]+\s+)"
 # Not "send me a chat summary": the one sent to is the owner. And not "a chat", "a
 # conversation": "send a chat summary", "have a chat about it" name no chat of his.
@@ -85,9 +87,7 @@ _TO = re.compile(
     re.IGNORECASE,
 )
 # The chat this message is in is not another chat: "send me a chat summary", "tell this chat".
-_HERE = re.compile(
-    r"\b(?:this|current|our)\s+(?:chat|conversation|thread|session)\s*$", re.IGNORECASE
-)
+_HERE = re.compile(r"\b(?:this|current|our)\s+(?:chat|conversation|thread)\s*$", re.IGNORECASE)
 _READ = 4_000
 
 

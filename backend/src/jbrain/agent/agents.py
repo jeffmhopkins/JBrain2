@@ -347,11 +347,11 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # Jerv's own desktop browser (agent/desktoptools.py), on request only like jcontrol:
         # offered when the owner's words in the chat say "desktop" or "browser".
         "desktop",
-        # The owner's past chats (agent/chatsearchtools.py), on request only, and then only
-        # after he allows it on a card.
+        # The owner's past chats (agent/chatsearchtools.py), read only after he allows it on
+        # a card.
         "search_chats",
-        # A message to another of the owner's chats (agent/chatrelaytools.py), on request only,
-        # and sent only once he allows it on a card or has allowed that chat for this one.
+        # A message to another of the owner's chats (agent/chatrelaytools.py), sent only
+        # once he allows it on a card or has allowed that chat for this one.
         "message_chat",
         # A question to the owner about such a message, offered only on the turn reading it.
         "ask_back",

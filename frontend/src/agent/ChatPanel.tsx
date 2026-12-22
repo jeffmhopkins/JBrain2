@@ -125,7 +125,7 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
             relays={relays}
             onOpen={(s) => {
               onClose();
-              fb.openLinked(s.id);
+              fb.openChild(s.id);
             }}
             onOpenChat={(id) => {
               onClose();
