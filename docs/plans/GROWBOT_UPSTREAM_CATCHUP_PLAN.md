@@ -1,6 +1,6 @@
 # GrowBot upstream catch-up and dream pictures
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1✅ U2✅ U3✅ U4◻️ U5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1✅ U2✅ U3✅ U4🟡 U5◻️
 
 The owner asked on 2026-12-21: *"maybe it's time to look at the grow page again. Like the actual
 official web page web app. Because I think they added a thing to allow dreams to have images"*,
@@ -518,6 +518,11 @@ keep-warm timer still unloads it. The owner then tries one dream per talk mode w
 and the results go into `growbot/README.md`.
 
 Exit: the measured numbers are recorded in `growbot/README.md`, and `DS_WAIT_MS` and the resolution are set from them.
+
+**As built so far (2026-12-22).** The probe route is in: `POST /api/debug/growbot/dream-art`
+(`DEBUG_ACCESS.md`) paints the fixed dream at `tiny` or `small` and answers a cold and a warm
+paint's seconds and the picture. The measuring, the tuning it decides and the owner's talk-mode
+tries run on the box and wait for a debug token.
 
 ### U5 — Watch growbot.dev, not just GitHub
 

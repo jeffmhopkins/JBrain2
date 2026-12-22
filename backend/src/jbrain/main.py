@@ -2743,6 +2743,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(growbot_calls.debug_router, prefix="/api")
         app.include_router(growbot_brainlog.debug_router, prefix="/api")
         app.include_router(growbot_bodytests.debug_router, prefix="/api")
+        app.include_router(growbot_dream_art.debug_router, prefix="/api")
         app.include_router(drills_api.debug_router, prefix="/api")
         app.include_router(rpg_games_api.debug_router, prefix="/api")
         app.include_router(rpg_pictures_api.debug_router, prefix="/api")
