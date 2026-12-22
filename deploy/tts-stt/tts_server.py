@@ -32,6 +32,7 @@ import os
 import re
 import subprocess
 import sys
+import heapq
 import threading
 import time
 import urllib.parse
@@ -147,11 +148,11 @@ KOKORO_BLENDS: dict[str, tuple[tuple[str, float], ...]] = {
 _tts_debug = [False]
 
 # Most Kokoro sessions held at once. A video's narration sends several lines together, and one
-# onnxruntime session cannot Run concurrently, so a lone session made them queue. A session
-# scales worse the more threads it gets (measured on a 4-core container: 4 threads ran 3x one
+# session behind one lock made them queue; separate sessions each bring their own thread pool. A
+# session scales worse the more threads it gets (measured on a 4-core container: 4 threads ran 3x one
 # thread, and 4 one-thread sessions beat one 4-thread session by 25%). Each extra session is
-# about 470 MB resident (measured), loaded only when every session is busy, so read-aloud alone
-# still holds one.
+# about 470 MB resident (measured), loaded only when every session is busy and then kept, so
+# read-aloud alone still holds one until the first burst.
 def _env_int(name: str, default: int) -> int:
     try:
         return int(os.environ.get(name, str(default)))
@@ -171,12 +172,14 @@ KOKORO_THREADS = _env_int("BRAIN_KOKORO_THREADS", 0) or max(
 
 
 class _KokoroPool:
-    """Up to KOKORO_SESSIONS Kokoro engines, each rendering one clip at a time. A render takes an
-    idle engine, or loads a new one while under the cap (outside the lock, so a cold load never
-    blocks a render on a warm engine), or waits for one to come back."""
+    """Up to KOKORO_SESSIONS Kokoro engines, each rendering one clip at a time. A render takes
+    the lowest-numbered idle engine, so a lone clip always gets the first, full-thread session
+    rather than whichever narrow extra a burst returned last; or it loads a new one while under
+    the cap (outside the lock, so a cold load never blocks a render on a warm engine); or it
+    waits for one to come back."""
 
     def __init__(self) -> None:
-        self._idle: list[Any] = []
+        self._idle: list[tuple[int, Any]] = []
         self._count = 0
         self._cv = threading.Condition()
 
@@ -189,29 +192,31 @@ class _KokoroPool:
             while not self._idle and self._count >= KOKORO_SESSIONS:
                 self._cv.wait()
             if self._idle:
-                return self._idle.pop()
+                return heapq.heappop(self._idle)
             self._count += 1
             index = self._count
         try:
-            return _new_kokoro(index)
+            return index, _new_kokoro(index)
         except BaseException:
             with self._cv:
                 self._count -= 1
                 self._cv.notify()
             raise
 
-    def release(self, engine: Any) -> None:
+    def release(self, held: tuple[int, Any]) -> None:
         with self._cv:
-            self._idle.append(engine)
+            heapq.heappush(self._idle, held)
             self._cv.notify()
 
 
 _kokoro_pool = _KokoroPool()
 
 # Resident misaki G2P (holds 0 or 1 — the G2P, or None once we've learned it's unavailable, so
-# we don't retry the import every render). Its own load lock. `_g2p_lock` serializes phonemizing:
-# spaCy's pipeline isn't documented as thread-safe, and it was serialized under the old single
-# synth lock anyway.
+# we don't retry the import every render). Its own load lock. `_g2p_lock` serializes ALL
+# phonemizing, misaki and espeak alike: espeak-ng holds process-global state (concurrent calls
+# return corrupted phonemes; kokoro-onnx 0.6.1 locks its own calls, the 0.4.7 fallback doesn't, and
+# misaki's espeak fallback would sit under a different lock), and spaCy isn't documented as
+# thread-safe. Only inference runs in parallel.
 _g2p_holder: list[Any] = []
 _g2p_load_lock = threading.Lock()
 _g2p_lock = threading.Lock()
@@ -526,8 +531,7 @@ def _kokoro_wav(
     """Render `text` with a pooled Kokoro engine for a "kokoro-<voice>" id (already normalized by
     tts_wav to a valid id, so an unknown name never reaches the engine). None (→ device native)
     when Kokoro isn't baked or synth fails — every None path logs. Each engine renders one clip at
-    a time (onnxruntime isn't safe to Run concurrently on one session); renders on other threads
-    take other engines. `speed`/`trail_ms` default to the KOKORO_SPEED/TRAIL_MS env (audiobook
+    a time; renders on other threads take other engines, and only phonemizing is serialized. `speed`/`trail_ms` default to the KOKORO_SPEED/TRAIL_MS env (audiobook
     pacing); `speed` is clamped here, `trail_ms` is bounded by the /tts handler / env. `pitch`
     (semitones, default KOKORO_PITCH) and `chorus` (default KOKORO_CHORUS) are post-render ffmpeg
     effects; pitch is clamped here and both are skipped when off (no ffmpeg on the dry path).
@@ -562,9 +566,10 @@ def _kokoro_wav(
                       f"{type(exc).__name__}: {exc}", file=sys.stderr)
             phases["g2p_ms"] = _ms_since(mark)
         mark = time.monotonic()
-        kokoro = _kokoro_pool.acquire()
-        phases["wait_ms"] = _ms_since(mark)
+        held = _kokoro_pool.acquire()
         try:
+            phases["wait_ms"] = _ms_since(mark)
+            kokoro = held[1]
             mark = time.monotonic()
             # A blend id resolves to a computed style array; a normal voice passes its name.
             blend = KOKORO_BLENDS.get(name)
@@ -578,11 +583,15 @@ def _kokoro_wav(
                 except Exception as exc:  # noqa: BLE001 — degrade to espeak, not silence
                     print(f"[tts] misaki phonemes failed to render for {voice_id!r}, using "
                           f"espeak: {type(exc).__name__}: {exc}", file=sys.stderr)
-            if samples is None:  # no misaki, or it just failed — Kokoro's built-in espeak
-                samples, sample_rate = kokoro.create(text, voice=voice_arg, speed=spd, lang="en-us")
+            if samples is None:  # no misaki, or it just failed — Kokoro's own espeak
+                with _g2p_lock:
+                    spoken = kokoro.tokenizer.phonemize(text, "en-us")
+                samples, sample_rate = kokoro.create(
+                    spoken, voice=voice_arg, speed=spd, is_phonemes=True
+                )
             phases["synth_ms"] = _ms_since(mark)
         finally:
-            _kokoro_pool.release(kokoro)
+            _kokoro_pool.release(held)
         data = _floats_to_wav(samples, int(sample_rate))
         phases["audio_s"] = round(len(samples) / int(sample_rate), 2)
         if pit or cho or rob:  # a post-render effect is active — one ffmpeg pass (with speed)

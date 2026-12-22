@@ -10,8 +10,9 @@ One always-on container serving the box's **speech I/O**:
   can't run Kokoro). Kokoro is a **pool of up to `BRAIN_KOKORO_SESSIONS` (3) sessions**, one
   clip at a time each, so a video's narration lines render together instead of queuing behind
   one session. The first session keeps onnxruntime's default threads, so a lone read-aloud clip
-  is as fast as before; an extra session loads only when every session is busy (about 470 MB
-  each, measured), takes `BRAIN_KOKORO_THREADS` threads (default: half the logical CPUs over the
+  is as fast as before (a render always takes the lowest-numbered idle session); an extra
+  session loads only when every session is busy and then stays resident (about 470 MB each,
+  measured), takes `BRAIN_KOKORO_THREADS` threads (default: half the logical CPUs over the
   sessions) and doesn't spin. Every render logs one `[tts] timing` line (text cleanup, G2P, wait
   for a session, synthesis and effects in ms, and the audio's length) and returns it as the
   `X-TTS-Timing` header, which the api's narration logs per line; read it with the debug
@@ -144,7 +145,9 @@ a `jbrain update` picks up code changes with no rebuild; only a voice/base bump 
 ## Env (compose)
 
 `BRAIN_TTS_PORT` (8801) · `BRAIN_KOKORO_DIR` (`/opt/kokoro`, the baked Kokoro model + voices bin) ·
-`BRAIN_KOKORO_SESSIONS` (3; most Kokoro sessions held at once, 1 restores the single session) ·
+`BRAIN_KOKORO_SESSIONS` (3; most Kokoro sessions held at once, 1 restores the single session;
+like the other Kokoro knobs, not passed by `docker-compose.yml` today, so the defaults are what
+runs) ·
 `BRAIN_KOKORO_THREADS` (threads of each session after the first; default half the logical CPUs
 shared between the sessions) ·
 `BRAIN_TTS_LEAD_MS` (silence pad on the first clip of a turn) · **`BRAIN_KOKORO_SPEED`** (1.0;

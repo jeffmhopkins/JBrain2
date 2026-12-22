@@ -48,6 +48,8 @@ class _FakeKokoro:
 
     loads: list[str] = []
     last_create: dict = {}
+    session: "_FakeSession | None" = None
+    tokenizer: "_FakeTokenizer"
     # Deterministic per-voice style vectors so a blend's weighted average is exactly checkable.
     _STYLES = {"am_michael": [10.0, 20.0], "af_nicole": [30.0, 40.0]}
 
@@ -57,7 +59,10 @@ class _FakeKokoro:
     @classmethod
     def from_session(cls, session: "_FakeSession", voices_path: str) -> "_FakeKokoro":
         cls.loads.append(session.path)
-        return cls.__new__(cls)
+        engine = cls.__new__(cls)
+        engine.session = session
+        engine.tokenizer = _FakeTokenizer()
+        return engine
 
     def get_voice_style(self, name: str) -> "_FakeStyle":
         return _FakeStyle(_FakeKokoro._STYLES.get(name, [0.0, 0.0]))
@@ -66,12 +71,20 @@ class _FakeKokoro:
         self, text, voice, speed=1.0, lang="en-us", is_phonemes=False, trim=True
     ):
         type(self).last_create = {
+            "session": self.session,
             "text": text,
             "voice": voice,
             "is_phonemes": is_phonemes,
             "speed": speed,
         }
         return [0.0, 0.5, -0.5, 1.0, -1.0] * 20, 24000  # 100 samples, the real engine's 24 kHz
+
+
+class _FakeTokenizer:
+    """kokoro-onnx's espeak phonemizer, which the server now calls itself under its lock."""
+
+    def phonemize(self, text: str, lang: str = "en-us") -> str:
+        return f"ESPEAK[{text}]"
 
 
 class _FakeSession:
@@ -239,14 +252,18 @@ def test_concurrent_renders_each_take_their_own_session(
         t.join(10)
     assert len(results) == 2 and all(results)
     # The first keeps onnxruntime's default threads and spinning, as read-aloud had; the
-    # second shares the cores and doesn't spin.
-    first, second = _KokoroOrt.sessions
+    # second shares the cores and doesn't spin. The two load in either order.
+    first = next(s for s in _KokoroOrt.sessions if s.threads == 0)
+    second = next(s for s in _KokoroOrt.sessions if s is not first)
     assert (first.threads, first.config) == (0, {})
     assert second.threads == 3
     assert second.config == {"session.intra_op.allow_spinning": "0"}
-    # A third, later render reuses an idle session rather than loading another.
+    # A later lone render reuses an idle session rather than loading another, and always the
+    # first, full-thread one, whichever the burst returned last.
     monkeypatch.setattr(_FakeKokoro, "create", real_create)
-    assert kokoro_server.tts_wav("again", "", lead_ms=0) is not None
+    for _ in range(2):
+        assert kokoro_server.tts_wav("again", "", lead_ms=0) is not None
+        assert _FakeKokoro.last_create["session"] is first
     assert len(_KokoroOrt.sessions) == 2
     assert kokoro_server.tts_health()["kokoro_sessions"] == {
         "loaded": 2,
@@ -378,8 +395,9 @@ def test_kokoro_falls_back_to_espeak_when_misaki_absent(
         monkeypatch.delitem(sys.modules, name, raising=False)
     kokoro_server._g2p_holder.clear()
     assert kokoro_server.tts_wav("hello", "kokoro-af_heart", lead_ms=0) is not None
-    assert _FakeKokoro.last_create["is_phonemes"] is False  # raw text → kokoro's built-in espeak
-    assert _FakeKokoro.last_create["text"] == "hello"
+    # Kokoro's own espeak, phonemized by the server under the shared lock.
+    assert _FakeKokoro.last_create["is_phonemes"] is True
+    assert _FakeKokoro.last_create["text"] == "ESPEAK[hello]"
     assert _FakeG2P.calls == []  # misaki never ran
 
 
@@ -395,7 +413,7 @@ def test_kokoro_degrades_to_espeak_when_misaki_call_throws(
     monkeypatch.setattr(_FakeG2P, "__call__", boom)
     kokoro_server._g2p_holder.clear()
     assert kokoro_server.tts_wav("hello", "kokoro-af_heart", lead_ms=0) is not None
-    assert _FakeKokoro.last_create["is_phonemes"] is False  # espeak path used
+    assert _FakeKokoro.last_create["text"] == "ESPEAK[hello]"  # espeak path used
     assert "misaki phonemize failed" in capsys.readouterr().err
 
 

@@ -135,6 +135,9 @@ async def synthesize(
     except* (httpx.HTTPError, ValueError) as failed:
         first = failed.exceptions[0]
         raise NarrationError(f"The speech service failed: {type(first).__name__}") from None
+    except* Exception as other:
+        # Anything else (a bug, not the service) surfaces bare, as it did before the group.
+        raise other.exceptions[0] from None
     log.info(
         "narration.spoken",
         lines=len(words),

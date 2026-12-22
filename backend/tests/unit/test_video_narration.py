@@ -121,6 +121,14 @@ async def test_a_failed_line_stops_the_rest() -> None:
     assert finished == []  # the lines speaking beside it were cancelled, not left to run
 
 
+async def test_an_unexpected_error_surfaces_bare() -> None:
+    async def fetch(_: dict[str, str]) -> bytes:
+        raise KeyError("a bug, not the service")
+
+    with pytest.raises(KeyError):
+        await nar.synthesize(["One.", "Two."], voice=None, fetch=fetch)
+
+
 async def test_each_line_logs_the_service_timing() -> None:
     def handler(_: httpx.Request) -> httpx.Response:
         timing = {"x-tts-timing": "normalize_ms=3 synth_ms=900"}
