@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -27,6 +27,7 @@ import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from jbrain.agent.chat_search_asks import end_grants, lock_chat
 from jbrain.agent.reflexion import SENSITIVE_SCOPES
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
 from jbrain.auth import keys
@@ -59,6 +60,8 @@ class SharedChat:
 
 _LINK_FIELDS = "id, session_id, created_at, last_viewed_at, view_count"
 
+PAST_CHATS = "past chats"
+
 # Tools whose stored step quotes something private that no note source tags with a domain:
 # the owner's mail, the agent's memory of them, and the readers of firewalled data whose
 # steps carry no `sources` (medical records, location). A test keeps every `.tool` declaring
@@ -90,6 +93,8 @@ SENSITIVE_TOOLS: dict[str, str] = {
     "time_at_place": "location",
     "where_is": "location",
     "where_was_i": "location",
+    # What it found can come from any chat, whatever that chat had read.
+    "search_chats": PAST_CHATS,
 }
 
 
@@ -162,21 +167,36 @@ async def share_sensitivity(
     if sid is None:
         return None
     async with scoped_session(maker, ctx) as session:
-        scopes = (
-            await session.execute(
-                text("SELECT domain_scopes FROM app.agent_sessions WHERE id = cast(:sid AS uuid)"),
-                {"sid": sid},
-            )
-        ).first()
-        if scopes is None:
-            return None
-        tools = (
-            await session.execute(
-                text("SELECT tools FROM app.agent_turns WHERE session_id = cast(:sid AS uuid)"),
-                {"sid": sid},
-            )
-        ).scalars()
-        return sensitivity_reasons(scopes.domain_scopes or [], list(tools))
+        return await _chat_sensitivity(session, sid)
+
+
+async def _chat_sensitivity(session: AsyncSession, sid: str) -> list[str] | None:
+    chat = (
+        await session.execute(
+            text(
+                "SELECT domain_scopes, parent_session_id FROM app.agent_sessions"
+                " WHERE id = cast(:sid AS uuid)"
+            ),
+            {"sid": sid},
+        )
+    ).first()
+    if chat is None:
+        return None
+    reasons = set(sensitivity_reasons(chat.domain_scopes or [], await _stored_tools(session, sid)))
+    if chat.parent_session_id is not None:
+        # jerv may have put what it found in past chats into this helper's task, which no step
+        # of the helper's own would show.
+        asked_by = sensitivity_reasons([], await _stored_tools(session, chat.parent_session_id))
+        reasons |= {PAST_CHATS} & set(asked_by)
+    return sorted(reasons)
+
+
+async def _stored_tools(session: AsyncSession, sid: object) -> list[Any]:
+    rows = await session.execute(
+        text("SELECT tools FROM app.agent_turns WHERE session_id = cast(:sid AS uuid)"),
+        {"sid": str(sid)},
+    )
+    return list(rows.scalars())
 
 
 def _row_to_link(row: Any) -> ChatShareLink:
@@ -196,17 +216,57 @@ def _uuid_or_none(value: str) -> str | None:
         return None
 
 
+class SensitiveShare(Exception):
+    """The chat holds private reads and the owner has not confirmed the link."""
+
+    def __init__(self, reasons: list[str]) -> None:
+        super().__init__("this chat holds private reads")
+        self.reasons = reasons
+
+
+class StillSearching(Exception):
+    """A turn that can search past chats is running, and its steps are not stored yet."""
+
+
 async def mint_share(
-    maker: async_sessionmaker[AsyncSession], ctx: SessionContext, session_id: str
+    maker: async_sessionmaker[AsyncSession],
+    ctx: SessionContext,
+    session_id: str,
+    *,
+    confirmed: bool = True,
+    searching: Callable[[Collection[str]], bool] = lambda _chats: False,
 ) -> tuple[str, ChatShareLink] | None:
     """Mint a link to one chat under the OWNER's context; the bearer secret is returned exactly
     once. None when the chat doesn't exist (a non-uuid id included), so a link can't point at
-    nothing."""
+    nothing.
+
+    `searching` says whether a turn that can search past chats runs in any of these chats. It is
+    asked first, then the stored steps are read, then the link is made, all under the chat's row
+    lock, which every search takes too (`chat_search_asks.allowed_now`): so a search either
+    finished and is in the warning, or finds the link and does not run. The link also ends the
+    chat's own Allow for rest of conversation."""
     sid = _uuid_or_none(session_id)
     if sid is None:
         return None
     secret = keys.generate_capability_key()
     async with scoped_session(maker, ctx) as session:
+        if not await lock_chat(session, sid):
+            return None
+        parent = (
+            await session.execute(
+                text(
+                    "SELECT parent_session_id::text FROM app.agent_sessions"
+                    " WHERE id = cast(:sid AS uuid)"
+                ),
+                {"sid": sid},
+            )
+        ).scalar_one()
+        if searching({sid, parent} if parent else {sid}):
+            raise StillSearching
+        reasons = await _chat_sensitivity(session, sid)
+        if reasons and not confirmed:
+            raise SensitiveShare(reasons)
+        await end_grants(session, sid)
         row = (
             await session.execute(
                 text(

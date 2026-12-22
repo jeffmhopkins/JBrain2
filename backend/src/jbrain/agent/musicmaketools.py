@@ -31,6 +31,7 @@ import structlog
 from sqlalchemy import select
 
 from jbrain.agent.chat_images import CREW_TRACK_MISS, CrewReach, crew_reach, id_prefix
+from jbrain.agent.clock import NEWS_CAME_IN, unless_news, until_done_seconds, until_ended
 from jbrain.agent.contracts import ViewPayload
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.musicrenders import ChatMusicRenders, MusicQueueFull, MusicRender
@@ -182,7 +183,7 @@ def build_music_make_handlers(
         found = hits[0]
         return (
             f"Track {found.id} is still rendering, so it can't be used yet. Check it with"
-            " music_status, wait 30-120 seconds, and try again once it is made."
+            " music_status (wait_s waits until it is made), then try again."
         )
 
     async def _crew_track(
@@ -367,7 +368,8 @@ def build_music_make_handlers(
         lyric_checker.start(ctx.session, key)
         if ctx.emit_progress is not None:
             ctx.emit_progress(0, 0, None, "Checking the lyrics")
-        if not await lyric_checker.wait(key, _LYRICS_WAIT_S):
+        checked_in_time = await unless_news(ctx, lyric_checker.wait(key, _LYRICS_WAIT_S))
+        if checked_in_time != (True, True):
             return _shown(row, checking=True, heard=heard)
         async with scoped_session(maker, ctx.session) as session:
             checked = await repo.get(session, key)
@@ -424,8 +426,9 @@ def build_music_make_handlers(
             + (", and the owner is notified then" if ctx.depth == 0 else "")
             + f". To see where it is, call music_status music_id={row_id}; to have the"
             " finished track before going on (to use it in a video, or to say it is done),"
-            " wait 30-120 seconds and check again. To end it (the wrong prompt, or the owner"
-            " says stop), call stop_music. Don't call generate_music again for it.",
+            " call music_status with wait_s to wait until it is done. To end it (the wrong"
+            " prompt, or the owner says stop), call stop_music. Don't call generate_music again"
+            " for it.",
             view=rendering_view(row_id, kw, title),
             result_brief="rendering",
         )
@@ -477,6 +480,12 @@ def build_music_make_handlers(
             )
         if isinstance(found, str):
             return found
+        wait_s = until_done_seconds(arguments.get("wait_s", 0))
+        if found.state == "rendering" and wait_s:
+            if ctx.emit_progress is not None:
+                ctx.emit_progress(0, 0, None, "Waiting for the track to finish")
+            if await until_ended(ctx, found.ended, wait_s) == "news":
+                return ToolOutput(NEWS_CAME_IN, result_brief="news came in")
         if found.state == "rendering":
             where = (
                 f" ({found.done}% done)"
@@ -487,7 +496,7 @@ def build_music_make_handlers(
             )
             return ToolOutput(
                 f"Track {found.id} is still rendering{where}. Carry on with other work, or"
-                " wait 30-120 seconds and check again.",
+                " call music_status again with wait_s to wait until it is done.",
                 result_brief="rendering",
             )
         if found.state == "stopped":
@@ -675,7 +684,7 @@ def build_music_make_handlers(
         if lyric_checker.running(key):
             if ctx.emit_progress is not None:
                 ctx.emit_progress(0, 0, None, "Listening to the track's lyrics")
-            if not await lyric_checker.wait(key, _LYRICS_WAIT_S):
+            if await unless_news(ctx, lyric_checker.wait(key, _LYRICS_WAIT_S)) != (True, True):
                 return (
                     "The lyric check is still listening to the track (it takes about a minute"
                     " for three minutes of music). Call track_lyrics again shortly."

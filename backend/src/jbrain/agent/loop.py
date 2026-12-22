@@ -20,6 +20,7 @@ from typing import Any, Protocol
 
 import structlog
 
+from jbrain.agent.chat_search_pass import SEARCH_CHATS, ChatSearchPass, mentions_past_chats
 from jbrain.agent.contracts import (
     ChatEvent,
     DoneEvent,
@@ -46,7 +47,7 @@ from jbrain.agent.contracts import (
     WebSource,
 )
 from jbrain.agent.crew import WAIT_TOOL, HelperCrew, HelperLink
-from jbrain.agent.owner_notes import OwnerInbox, defang_owner_marker, note_block
+from jbrain.agent.owner_notes import OwnerInbox, OwnerNote, defang_owner_marker, note_block
 from jbrain.agent.prompt_capture import record_prompt
 from jbrain.agent.reflexion import (
     MAX_RETRIES,
@@ -432,6 +433,9 @@ class ToolContext:
     # The owner's own messages in this chat, for a tool that must tell the owner's words from
     # text it read elsewhere (JControl types only what the owner wrote, unless they confirm).
     owner_words: tuple[str, ...] = ()
+    # What this turn may do about the owner's past chats (agent/chat_search_pass.py). None, as
+    # every loop but /chat leaves it, is nothing.
+    chat_search: ChatSearchPass | None = None
     depth: int = 0
     agent_tools: frozenset[str] = frozenset()
     tree: TreeState | None = None
@@ -594,6 +598,7 @@ class ToolOutput(str):
     images: tuple[LlmImage, ...]
     videos: tuple[LlmVideo, ...]
     failed: bool
+    hold_round: bool
 
     def __new__(
         cls,
@@ -613,6 +618,7 @@ class ToolOutput(str):
         images: tuple[LlmImage, ...] = (),
         videos: tuple[LlmVideo, ...] = (),
         failed: bool = False,
+        hold_round: bool = False,
     ) -> "ToolOutput":
         out = super().__new__(cls, content)
         out.sources = sources
@@ -626,6 +632,8 @@ class ToolOutput(str):
         # note conversation's ledger reads it back as `fact_ids` (constraint 6).
         out.facts = facts
         out.halt = halt
+        # With `halt`: the rest of the round does not run either (see `HOLDING_HALTS`).
+        out.hold_round = hold_round
         # The call took only a prefix of its batch (D3's `truncated`). Set by the tool
         # that clamped, never inferred downstream — nothing below can tell a short list
         # from a clamped one.
@@ -747,7 +755,7 @@ def _persisted_step(
 # so a call the model sent beside `plan` must not run. `ask_owner` keeps finishing its round.
 AWAITING_APPROVAL = "awaiting_approval"
 HOLDING_HALTS = frozenset({AWAITING_APPROVAL})
-HELD_RESULT = "Not run: the turn ended on a plan waiting for the owner's approval."
+HELD_RESULT = "Not run: the turn ended on something waiting for the owner's approval."
 
 
 @dataclass(frozen=True)
@@ -777,6 +785,8 @@ class _Dispatched:
     # constraint 6, and TOOL_SURFACE.md's "gpt-oss does not honor protocol obligations
     # stated in prose", which is why this is the loop's job and not the prompt's).
     halt: str | None = None
+    # `ToolOutput.hold_round`: this halt stops the rest of its round too.
+    hold_round: bool = False
     # Wall-clock time in the handler, for the step log and the persisted transcript.
     duration_ms: int = 0
     # The handler's one-line answer for the Worked row (`ToolResultEvent.result_brief`).
@@ -788,6 +798,11 @@ class _Dispatched:
     cite_note: str = ""
     # `ToolOutput.failed`: shown as a failed step, fed to the model as a plain result.
     failed: bool = False
+
+    @property
+    def holds(self) -> bool:
+        """Whether calls after this one in its round must not run."""
+        return self.halt in HOLDING_HALTS or (self.halt is not None and self.hold_round)
 
     @property
     def shown_ok(self) -> bool:
@@ -1115,10 +1130,29 @@ class AgentLoop:
         self._tool_videos = False
         self._watch_stills = False
         self._owner_words: tuple[str, ...] = ()
+        self._chat_search: ChatSearchPass | None = None
+        self._notes_may_ask = False
 
     def hear_owner(self, texts: Sequence[str]) -> None:
         """The owner's own messages in this chat, for `ToolContext.owner_words`."""
         self._owner_words = tuple(texts)
+
+    def allow_chat_search(self, granted: ChatSearchPass | None, *, by_note: bool = False) -> None:
+        """This turn's pass for `search_chats`, which any pass also offers. `by_note`: a message
+        the owner sends while the turn runs may ask for past chats too."""
+        self._chat_search = granted
+        self._notes_may_ask = by_note
+        if granted is not None:
+            self._revealed |= {SEARCH_CHATS}
+
+    def _asked_by_note(self, notes: Sequence[OwnerNote], tool_ctx: ToolContext) -> bool:
+        """Whether these mid-turn messages let this turn ask to search past chats, which it
+        could not before."""
+        return (
+            self._notes_may_ask
+            and tool_ctx.chat_search is None
+            and mentions_past_chats(n.text for n in notes)
+        )
 
     def see_tool_images(self, on: bool) -> None:
         """Let pictures a tool returns ride its result to the model: only for a vision route."""
@@ -1133,7 +1167,7 @@ class AgentLoop:
 
     def reveal(self, names: Collection[str]) -> None:
         """Offer these on-request tools (`toolregistry.ON_REQUEST`) on this loop's turns."""
-        self._revealed = frozenset(names) & ON_REQUEST
+        self._revealed |= frozenset(names) & ON_REQUEST
 
     async def _hidden(self) -> Collection[str]:
         """Tool names hidden this turn: every on-request tool the turn did not reveal, plus
@@ -1546,13 +1580,13 @@ class AgentLoop:
             results: list[ToolResult] = []
             any_error = False
             halt_seen: str | None = None
+            held = False
             for call in turn.tool_calls:
-                dispatched = await self._dispatch(
-                    call, tool_ctx, allowed, held=halt_seen in HOLDING_HALTS
-                )
+                dispatched = await self._dispatch(call, tool_ctx, allowed, held=held)
                 results.append(dispatched.model_result)
                 if dispatched.halt is not None:
                     halt_seen = dispatched.halt
+                held = held or dispatched.holds
                 web_sources.extend(dispatched.web_sources)
                 any_error = any_error or dispatched.result.is_error
                 await self._record(
@@ -1815,9 +1849,21 @@ class AgentLoop:
             canvas_look_budget=ToolCallBudget(limit=CANVAS_LOOK_BUDGET),
             canvas_show_budget=ToolCallBudget(limit=CANVAS_SHOW_BUDGET),
             cite_computations=cite_computations,
+            chat_search=self._chat_search,
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
             riding_video_tokens=_attached_video_tokens(messages),
         )
+
+        async def hear(notes: Sequence[OwnerNote]) -> None:
+            nonlocal tool_ctx, tools, allowed
+            if not self._asked_by_note(notes, tool_ctx):
+                return
+            self.allow_chat_search(ChatSearchPass("asked"), by_note=True)
+            hidden = await self._hidden()
+            tools = self._registry.schemas_for(scopes, tools_allow, extra_tools, hidden)
+            allowed = self._registry.allowed_names(scopes, tools_allow, extra_tools, hidden)
+            tool_ctx = replace(tool_ctx, chat_search=self._chat_search, agent_tools=allowed)
+
         cost = 0
         consecutive_errors = 0
         idx = 0
@@ -2172,6 +2218,7 @@ class AgentLoop:
                 taken = owner_notes.take() if owner_notes is not None else []
                 if taken:
                     join_suffix += _note_text(note_block(taken))
+                    await hear(taken)
                     seen_texts.extend(n.text for n in taken)
                     read_at = time.time()
                     yield OwnerNoteReadEvent(
@@ -2250,6 +2297,7 @@ class AgentLoop:
             any_error = False
             deferred_seen: DeferredRef | None = None
             halt_seen: str | None = None
+            held = False
             for call in turn.tool_calls:
                 yield ToolCallEvent(id=call.id, name=call.name, arguments=call.arguments)
                 # Run the tool while draining any progress it reports into
@@ -2259,9 +2307,7 @@ class AgentLoop:
                 # that report nothing just yield no progress (unchanged behavior).
                 if crew is not None:
                     crew.call_id = call.id
-                task = asyncio.ensure_future(
-                    self._dispatch(call, tool_ctx, allowed, held=halt_seen in HOLDING_HALTS)
-                )
+                task = asyncio.ensure_future(self._dispatch(call, tool_ctx, allowed, held=held))
                 # A None sentinel (FIFO after every real item) ends the drain.
                 task.add_done_callback(lambda _t: live_q.put_nowait(None))
                 try:
@@ -2349,6 +2395,7 @@ class AgentLoop:
                     deferred_seen = dispatched.deferred
                 if dispatched.halt is not None:
                     halt_seen = dispatched.halt
+                held = held or dispatched.holds
                 await self._record(
                     idx, "tool", call.name, ok=not dispatched.result.is_error, cost_tokens=0
                 )
@@ -2381,6 +2428,7 @@ class AgentLoop:
                 taken = owner_notes.take()
                 if taken:
                     last = results[-1].tool_call_id
+                    await hear(taken)
                     block = note_block(taken)
                     results[-1] = _with_note(results[-1], block)
                     suffixes[last] = suffixes.get(last, "") + _note_text(block)
@@ -2724,13 +2772,13 @@ class AgentLoop:
             results: list[ToolResult] = []
             any_error = False
             halt_seen: str | None = None
+            held = False
             for call in turn.tool_calls:
                 events.append(ToolCallEvent(id=call.id, name=call.name, arguments=call.arguments))
-                dispatched = await self._dispatch(
-                    call, tool_ctx, allowed, held=halt_seen in HOLDING_HALTS
-                )
+                dispatched = await self._dispatch(call, tool_ctx, allowed, held=held)
                 if dispatched.halt is not None:
                     halt_seen = dispatched.halt
+                held = held or dispatched.holds
                 results.append(dispatched.model_result)
                 tool_results.append(dispatched.result.content or "")
                 any_error = any_error or dispatched.result.is_error
@@ -3026,6 +3074,7 @@ class AgentLoop:
             facts=out.facts if out else (),
             truncated=out.truncated if out else False,
             halt=out.halt if out else None,
+            hold_round=out.hold_round if out else False,
             recorded_args=out.recorded_args if out else None,
             result_brief=out.result_brief if out else "",
             failed=out.failed if out else False,

@@ -18,6 +18,7 @@ import pytest
 from fastapi import HTTPException
 
 from jbrain.agent import musicmaketools
+from jbrain.agent.crew import HelperCrew
 from jbrain.agent.loop import ToolContext, ToolOutput
 from jbrain.agent.musicmaketools import build_music_make_handlers, render_failure
 from jbrain.agent.musicrenders import STOPPED, ChatMusicRenders, MusicQueueFull
@@ -97,6 +98,53 @@ async def test_a_crash_reads_as_failed_never_running() -> None:
     await renders.wait(key, 5)
     found = renders.get(key)
     assert found is not None and found.state == "failed" and found.error
+
+
+async def test_a_chats_running_tracks_end_its_wait_and_say_how() -> None:
+    gate = asyncio.Event()
+
+    async def held(on_progress: OnProgress) -> GeneratedMusic:
+        await gate.wait()
+        return _row()
+
+    renders = _renders()
+    key = uuid.uuid4()
+    renders.start(OWNER, held, chat=CHAT, row_id=key, title="Quiet Orbit")
+    assert renders.pending_for(uuid.uuid4()) == []
+    (pending,) = renders.pending_for(CHAT)
+    assert not pending.ended.is_set()
+    gate.set()
+    await asyncio.wait_for(pending.ended.wait(), timeout=1)
+    assert pending.outcome() == (
+        f'the track "Quiet Orbit" ({str(key)[:8]}) you started is finished; music_status has it.'
+    )
+    # Once it has landed, a new wait no longer waits on it.
+    assert renders.pending_for(CHAT) == []
+
+
+async def test_a_failed_or_stopped_track_says_so_when_it_ends_a_wait() -> None:
+    gate = asyncio.Event()
+
+    async def dies(on_progress: OnProgress) -> GeneratedMusic:
+        await gate.wait()
+        raise NoRoomError("no room")
+
+    async def held(on_progress: OnProgress) -> GeneratedMusic:
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    renders = _renders()
+    bad, stopped = uuid.uuid4(), uuid.uuid4()
+    renders.start(OWNER, dies, chat=CHAT, row_id=bad)
+    renders.start(OWNER, held, chat=CHAT, row_id=stopped)
+    first, second = renders.pending_for(CHAT)
+    gate.set()
+    await asyncio.wait_for(first.ended.wait(), timeout=1)
+    assert first.outcome().startswith(f"the track {str(bad)[:8]} you started failed: ")
+    await renders.stop(stopped)
+    assert second.outcome() == (
+        f"the track {str(stopped)[:8]} you started was stopped before it finished."
+    )
 
 
 async def test_stop_cancels_a_running_render_and_says_nothing() -> None:
@@ -207,6 +255,7 @@ class _Ctx:
     depth: int = 0
     tree: Any = None
     helper: Any = None
+    crew: Any = None
 
 
 def _ctx(**kw: Any) -> ToolContext:
@@ -286,6 +335,64 @@ async def test_generate_music_returns_as_the_render_starts_with_its_card(scoped:
     await renders.wait(key, 5)
     made = await tools["music_status"]({"music_id": str(key)}, _ctx())
     assert isinstance(made, ToolOutput) and "Track made and shown" in made and made.view is None
+    await renders.close()
+
+
+async def test_music_status_waits_until_the_track_is_made(scoped: None) -> None:
+    render, renders = _Render(), _renders()
+    render.gate = asyncio.Event()
+    tools = _tools(render, renders)
+    out = await tools["generate_music"]({"prompt": "ambient"}, _ctx())
+    key = out.view.data["music_id"]
+    await asyncio.sleep(0)
+    shown: list[str] = []
+    waiting = asyncio.ensure_future(
+        tools["music_status"](
+            {"music_id": key, "wait_s": 1800},
+            _ctx(emit_progress=lambda *a: shown.append(str(a[-1]))),
+        )
+    )
+    await asyncio.sleep(0.01)
+    assert not waiting.done() and shown == ["Waiting for the track to finish"]
+    render.gate.set()
+    made = await asyncio.wait_for(waiting, timeout=1)
+    assert isinstance(made, ToolOutput) and "Track made and shown" in made
+    await renders.close()
+
+
+async def test_music_status_wait_ends_when_the_owner_writes(scoped: None) -> None:
+    render, renders = _Render(), _renders()
+    render.gate = asyncio.Event()
+    tools = _tools(render, renders)
+    out = await tools["generate_music"]({"prompt": "ambient"}, _ctx())
+    key = out.view.data["music_id"]
+    await asyncio.sleep(0)
+    crew = HelperCrew()
+    waiting = asyncio.ensure_future(
+        tools["music_status"]({"music_id": key, "wait_s": 1800}, _ctx(crew=crew))
+    )
+    await asyncio.sleep(0.01)
+    crew.stir.set()
+    early = await asyncio.wait_for(waiting, timeout=1)
+    assert isinstance(early, ToolOutput) and early.result_brief == "news came in"
+    assert "Stopped waiting" in early
+    # The render runs on; only the wait ended.
+    running = renders.get(uuid.UUID(key))
+    assert running is not None and running.state == "rendering"
+    render.gate.set()
+    await renders.close()
+
+
+async def test_music_status_with_a_short_wait_says_it_is_still_rendering(scoped: None) -> None:
+    render, renders = _Render(), _renders()
+    render.gate = asyncio.Event()
+    tools = _tools(render, renders)
+    out = await tools["generate_music"]({"prompt": "ambient"}, _ctx())
+    key = out.view.data["music_id"]
+    await asyncio.sleep(0)
+    status = await tools["music_status"]({"music_id": key, "wait_s": "0.5"}, _ctx())
+    assert "still rendering" in status and "wait_s" in status
+    render.gate.set()
     await renders.close()
 
 

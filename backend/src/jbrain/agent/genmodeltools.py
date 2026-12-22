@@ -156,8 +156,7 @@ def report(render: ImageRenderService, off: frozenset[str] = frozenset()) -> str
     """The model-facing report. Ordered by the catalog, which is stable, so two calls on the
     same box read the same. `off` is the owner's switched-off set, read per call so a switch
     in Settings shows on the very next call."""
-    # A launcher-only model is the owner's, never jerv's: it is not named to him at all.
-    images = [m for m in catalog.CATALOG if m.kind in ("generate", "edit") and not m.launcher_only]
+    images = [m for m in catalog.CATALOG if m.kind in ("generate", "edit")]
     # A probe-only model is not offered to anyone until the box has measured it.
     music = [m for m in catalog.CATALOG if m.kind == "music" and not m.probe_only]
     parts = ["Image models (generate_image, edit_image; pick with the `model` argument):"]

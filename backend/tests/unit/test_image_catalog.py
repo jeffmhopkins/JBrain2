@@ -55,8 +55,6 @@ def test_recommended_set_is_klein_and_the_music_model() -> None:
         "flux2-klein-4b",
         "flux2-klein-4b-edit",
         "flux2-klein-9b",
-        "flux2-klein-9b-nsfw",
-        "flux2-klein-9b-nsfw-edit",
         "flux2-klein-9b-edit",
         "ace-step-1.5-turbo",
         "ace-step-1.5-xl-turbo",
@@ -98,8 +96,6 @@ def test_generate_and_edit_are_the_same_weights(size: str) -> None:
         "flux2-klein-4b-edit",
         "flux2-klein-9b",
         "flux2-klein-9b-edit",
-        "flux2-klein-9b-nsfw",
-        "flux2-klein-9b-nsfw-edit",
     ],
 )
 def test_each_klein_template_loads_exactly_its_catalog_files(model_id: str) -> None:
@@ -172,37 +168,12 @@ def test_a_model_is_provisioned_only_when_every_file_is_on_disk(tmp_path: Path) 
     assert weights.is_provisioned(str(tmp_path), model)
 
 
-def test_the_nsfw_model_is_the_hd_klein_plus_its_lora_and_the_owners_alone() -> None:
-    """Same base as HD, so a switch between them keeps the 9B warm; kept from every agent and
-    game surface by `launcher_only`."""
-    nsfw, hd = catalog.get("flux2-klein-9b-nsfw"), catalog.get("flux2-klein-9b")
-    assert nsfw is not None and hd is not None
-    assert nsfw.kind == "generate" and nsfw.launcher_only
-    assert nsfw.base_files() == hd.files
-    assert [f.dest_subdir for f in nsfw.files if f not in hd.files] == ["loras"]
-    assert [m.id for m in catalog.CATALOG if m.launcher_only] == [
-        "flux2-klein-9b-nsfw",
-        "flux2-klein-9b-nsfw-edit",
-    ]
-    raw = (resources.files("jbrain.image_gen") / "workflows" / nsfw.workflow).read_text()
-    graph = json.loads(raw)
-    # The guider samples the LoRA-patched model, not the bare one.
-    assert graph["6"]["inputs"]["model"] == ["20", 0]
-    assert graph["20"]["class_type"] == "LoraLoaderModelOnly"
-    assert graph["20"]["inputs"]["model"] == ["1", 0]
-
-
-def test_the_nsfw_edit_is_the_hd_edit_plus_the_same_lora() -> None:
-    edit, hd = catalog.get("flux2-klein-9b-nsfw-edit"), catalog.get("flux2-klein-9b-edit")
-    gen = catalog.get("flux2-klein-9b-nsfw")
-    assert edit is not None and hd is not None and gen is not None
-    assert edit.kind == "edit" and edit.launcher_only and edit.files == gen.files
-    assert edit.base_files() == hd.files
-    raw = (resources.files("jbrain.image_gen") / "workflows" / edit.workflow).read_text()
-    graph = json.loads(raw)
-    assert graph["12"]["class_type"] == "CFGGuider"
-    assert graph["12"]["inputs"]["model"] == ["20", 0]
-    assert graph["20"]["inputs"]["model"] == ["1", 0]
+def test_the_retired_nsfw_lora_is_pruned_by_the_next_sync() -> None:
+    """No model ships a LoRA now, but `loras` stays a walked subdir so the sync deletes the
+    retired NSFW LoRA from every box that has it, while the 9B weights it rode stay for HD."""
+    assert not any(f.dest_subdir == "loras" for m in catalog.CATALOG for f in m.files)
+    assert "loras" in catalog.MODEL_SUBDIRS
+    assert catalog.get("flux2-klein-9b") is not None
 
 
 def test_yue2_is_an_opt_in_gufo_model_in_gufos_layout() -> None:

@@ -1,6 +1,6 @@
 ---
 name: generate_music
-version: 8
+version: 9
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -91,7 +91,7 @@ do not fit, so a `seconds` too short for the lyrics is refused with the length t
 In a chat the tool returns as soon as the render starts: its card follows the render and
 becomes the player, and the owner is notified when it is done. Do other work meanwhile, check
 on it with `music_status`, and when you need the finished track (to use it in a video, or to
-say it is done) `wait` 30-120 s and check again. End one that is no longer wanted (a wrong
+say it is done) call `music_status` with `wait_s` to wait until it is made. End one that is no longer wanted (a wrong
 prompt, or the owner says stop) with `stop_music`.
 
 Once a sung track is done the box listens to it (about another minute for three minutes of

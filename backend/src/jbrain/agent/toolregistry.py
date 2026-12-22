@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from jbrain.agent.chat_search_pass import SEARCH_CHATS
 from jbrain.agent.contracts import PermissionClass, ToolSpec
 from jbrain.agent.toolfile import ToolFile, load_tool
 from jbrain.llm import LlmTool
@@ -99,7 +100,10 @@ NEVER_DEFAULT: frozenset[str] = frozenset(
 # a background run, a sub-agent or any loop built without a reveal can never see it.
 # `jcontrol` (agent/jcontroltools.py) is the owner's private screens: likewise only when asked.
 # `desktop` (agent/desktoptools.py) is Jerv's own browser, signed in as the owner: likewise.
-ON_REQUEST: frozenset[str] = frozenset({"jstream", "jcontrol", "desktop"})
+# `search_chats` (agent/chatsearchtools.py) is offered once a chat asks for past chats, so one
+# that never does pays nothing for it. The turn's `ToolContext.chat_search`, not the offer,
+# decides what it may do.
+ON_REQUEST: frozenset[str] = frozenset({"jstream", "jcontrol", "desktop", SEARCH_CHATS})
 # Tools whose result is a clip for the model to watch: offered only on a loop told its route
 # takes video, or watches a span as pictures (`AgentLoop.see_tool_videos`), since anywhere else
 # they could only refuse.

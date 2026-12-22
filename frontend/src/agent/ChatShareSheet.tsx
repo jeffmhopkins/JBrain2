@@ -20,6 +20,7 @@ const SENSITIVE: Record<string, string> = {
   location: "Location",
   mail: "Email",
   memory: "Memory",
+  "past chats": "Past chats",
   measurements: "Measurement",
 };
 

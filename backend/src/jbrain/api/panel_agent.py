@@ -35,6 +35,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.agents import MINECRAFT_DAVE_AGENT
+from jbrain.agent.chatsearchtools import ASK_VIEW
 from jbrain.agent.loop import AWAITING_APPROVAL
 from jbrain.agent.session import PANEL_PLACEHOLDER_TITLE, AgentSessionRepo
 from jbrain.api.brain import apply_pronunciation
@@ -483,6 +484,8 @@ def waiting(acc: Any, agent: PanelAgent) -> str:
     name = SPOKEN_NAMES[agent]
     steps = acc.tool_steps()
     if acc.stop_reason == AWAITING_OWNER:
+        if any((step.get("view") or {}).get("view") == ASK_VIEW for step in steps):
+            return f"{name} wants to look in your past chats. Allow it in the app."
         for step in steps:
             questions = (step.get("args") or {}).get("questions") or []
             first = questions[0] if questions and isinstance(questions[0], dict) else {}

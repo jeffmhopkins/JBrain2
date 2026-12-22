@@ -191,6 +191,8 @@ def test_jerv_is_a_sandboxed_web_chatbot() -> None:
             "jcontrol",
             # Jerv's own desktop browser; ON_REQUEST like jcontrol.
             "desktop",
+            # The owner's past chats; ON_REQUEST, and only with a pass from /chat.
+            "search_chats",
         }
     )
     assert jerv.reads_knowledge_base is False
@@ -835,8 +837,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         "jerv": (
-            "agent-jerv-v117",
-            "e0640951eafb71ad9076e5aa17184d47b8d60df7a2f7b302567891834043a38c",
+            "agent-jerv-v118",
+            "d2ba2b04c5c12dba4fe2ddd4efef9b24540cf65f55881c6233fdb0e0f5bb91f3",
         ),
         "archivist": (
             "agent-archivist-v16",
@@ -848,8 +850,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         ),
         # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
         "builder": (
-            "agent-builder-v8",
-            "7824de46e74bfae008e4e39c75d4de147baf7c4962c262bb9e1d3c602a5c5d03",
+            "agent-builder-v9",
+            "47996f6ce4ae35cc42a89d9b4e232944c4ddfe2ea10e2f2ffad037b575e5e0f3",
         ),
         "intake": (
             "agent-intake-v2",

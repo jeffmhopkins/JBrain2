@@ -8,7 +8,7 @@ sidecars (docs/archive/ASSISTANT_PLAN.md P4.4c).
 """
 
 import re
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
@@ -41,7 +41,7 @@ from jbrain.agent.asktools import build_ask_owner_handlers
 from jbrain.agent.attachments import TurnAttachmentRepo
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
 from jbrain.agent.casttools import OPTIONAL_CAST_TOOL
-from jbrain.agent.clock import build_clock_handlers
+from jbrain.agent.clock import Watch, build_clock_handlers
 from jbrain.agent.connectortools import build_connector_handlers
 from jbrain.agent.contracts import EntityRef, NoteSource
 from jbrain.agent.doctools import build_document_handlers
@@ -190,6 +190,9 @@ OPTIONAL_JCONTROL_TOOL = frozenset({"jcontrol"})
 # jerv's own desktop browser (docs/plans/JERV_DESKTOP_PLAN.md), wired in main.py; a registry
 # built without it (tests, the worker) drops the sidecar.
 OPTIONAL_DESKTOP_TOOL = frozenset({"desktop"})
+# jerv's search of the owner's past chats, wired in main.py: only /chat can give a turn the pass
+# it needs, so a registry built for anything else drops it.
+OPTIONAL_CHAT_SEARCH_TOOL = frozenset({"search_chats"})
 # The one figure tool (FIGURE_TOOL_PLAN.md), which absorbed `render_html` and
 # `show_canvas`: optional because its handler is only wired when the image/attachment
 # stores exist. It is offered alike to every model; what a model may do with it is gated
@@ -1254,6 +1257,7 @@ def build_registry(
     jstream_handlers: dict[str, ToolHandler] | None = None,
     jcontrol_handlers: dict[str, ToolHandler] | None = None,
     desktop_handlers: dict[str, ToolHandler] | None = None,
+    chat_search_handlers: dict[str, ToolHandler] | None = None,
     canvas_handlers: dict[str, ToolHandler] | None = None,
     crop_handlers: dict[str, ToolHandler] | None = None,
     panel_handlers: dict[str, ToolHandler] | None = None,
@@ -1264,6 +1268,7 @@ def build_registry(
     research_report_handlers: dict[str, ToolHandler] | None = None,
     moltbook_handlers: dict[str, ToolHandler] | None = None,
     moltbook_write_handlers: dict[str, ToolHandler] | None = None,
+    wait_watches: Sequence[Watch] = (),
 ) -> ToolRegistry:
     """The agent's tool registry: every shipped sidecar bound to its handler — the
     read tools, the Tier-A memory tools, the list tools (which write the owner's
@@ -1288,7 +1293,7 @@ def build_registry(
             ),
             # A clock read — no owner data, no domain — so every agent that holds it
             # (the curator by default; jerv by allowlist) can ground time-relative talk.
-            **build_clock_handlers(),
+            **build_clock_handlers(wait_watches),
             # `calculate`: exact arithmetic, no owner data, no domain — the mechanical
             # backstop for number-invention (JERV_CONTEXT_BUDGET_PLAN.md §5's named
             # exception to the no-code-execution refusal; it evaluates a closed expression
@@ -1364,6 +1369,8 @@ def build_registry(
             # jerv's `desktop` (`web`-gated, on request only): its own Chromium on a Coder
             # desktop session the owner gave it.
             **(desktop_handlers or {}),
+            # jerv's `search_chats` (`web`-gated, on request only): the owner's past chats.
+            **(chat_search_handlers or {}),
             **(canvas_handlers or {}),
             **(crop_handlers or {}),
             # jerv's `panel_notify` (JPANEL_C6_PLAN.md §2): a notice on the owner's desk
@@ -1505,6 +1512,7 @@ def build_registry(
             | OPTIONAL_JSTREAM_TOOL
             | OPTIONAL_JCONTROL_TOOL
             | OPTIONAL_DESKTOP_TOOL
+            | OPTIONAL_CHAT_SEARCH_TOOL
             | OPTIONAL_CANVAS_TOOLS
             | OPTIONAL_CROP_TOOLS
             | OPTIONAL_PANEL_TOOL
