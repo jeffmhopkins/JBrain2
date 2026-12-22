@@ -50,7 +50,7 @@ fi
 # The served model id jcode asks the gateway for — also the catalog id whose GGUF
 # the gateway provisions (see backend/src/jbrain/llm/local_catalog.py). Resolved
 # once here so the .env key and the provisioning below can never drift.
-JCODE_MODEL="${JCODE_MODEL:-qwen3.5-4b}"
+JCODE_MODEL="${JCODE_MODEL:-qwen4-35b-a3b-q8e-gufo}"
 
 set_env JCODE_ENABLED true
 set_env JCODE_URL "http://jcode:9100"

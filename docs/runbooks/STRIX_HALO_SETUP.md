@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-21 — The NSFW LoRA pair is retired: the next update's image sync deletes its file, and the 9B stays ("Image generation"). Prior: ComfyUI runs with `--disable-pinned-memory`, after a GPU fault in pinned memory killed a music render ("Image generation"). Prior: The installer no longer asks for cloud keys, and offers on-box models by default. Prior: A render that is short of room frees what ComfyUI and YuE2 hold before it is refused ("Memory"). Prior: Renders run beside Gufo full time on a kernel with the queue-eviction fixes, and pause again on an older one ("Image generation"). Prior: The box runs mainline 7.3.9 (the GPU queue-eviction fixes) with `ttm.pages_limit` at 105 GiB, and a watched render beside Gufo is opened from the debug API ("Image generation"). Prior: Gufo serves four models, each with its own pool, picked in the engine sheet ("Gufo"). Prior: The kernel, MES firmware and BIOS carve-out are checked on Ops, and `GET /api/debug/gpu` reads GPU queue evictions ("Image generation"). Prior: the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
+> **Status:** Living · **Last verified:** 2026-12-22 — Gufo is the only on-box engine: the Standard and Pooled engines, their llama.cpp builds and the small Qwen3.5 models are retired, with no fallback ("Gufo — the box's only engine"). Prior: The NSFW LoRA pair is retired: the next update's image sync deletes its file, and the 9B stays ("Image generation"). Prior: ComfyUI runs with `--disable-pinned-memory`, after a GPU fault in pinned memory killed a music render ("Image generation"). Prior: The installer no longer asks for cloud keys, and offers on-box models by default. Prior: A render that is short of room frees what ComfyUI and YuE2 hold before it is refused ("Memory"). Prior: Renders run beside Gufo full time on a kernel with the queue-eviction fixes, and pause again on an older one ("Image generation"). Prior: The box runs mainline 7.3.9 (the GPU queue-eviction fixes) with `ttm.pages_limit` at 105 GiB, and a watched render beside Gufo is opened from the debug API ("Image generation"). Prior: Gufo serves four models, each with its own pool, picked in the engine sheet ("Gufo"). Prior: The kernel, MES firmware and BIOS carve-out are checked on Ops, and `GET /api/debug/gpu` reads GPU queue evictions ("Image generation"). Prior: the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -10,7 +10,15 @@ install → host tuning + reboot → enable local models → route in the UI.** 
 reboot** (host tuning); an older release that needs a mainline kernel is two.
 
 Every model runs on the box (there is no cloud provider), so a box needs local hosting
-to run any LLM task. Nothing here runs automatically — every step is a deliberate command.
+to run any LLM task.
+
+**Since 2026-12-22 Gufo is the only on-box LLM engine** (`docs/plans/GUFO_ONLY_ENGINE_PLAN.md`;
+"Gufo — the box's only engine" below). The Standard gateway (`local-llm`, llama.cpp on Vulkan
+under llama-swap) and the Pooled engine (`flash-next`) are retired, with no fallback engine.
+The sections below that tune llama.cpp, llama-server, its Vulkan build, the pinned gateway
+image, the standard smoke test, *Tracking newest llama.cpp* or the small Qwen3.5 models
+describe those retired engines and are kept as the record of what was measured; they no
+longer apply to a box. Nothing here runs automatically — every step is a deliberate command.
 
 ---
 
@@ -150,11 +158,10 @@ backstop is off.
 ```bash
 sudo jbrain enable-local-models
 ```
-Builds the gateway (the community-maintained gfx1151 llama.cpp image +
-llama-swap), downloads the models you pick in Settings → On-box models (the
-catalog no longer recommends any: since 2026-12-05 it holds the Flash engine's models and the
-two small Qwen3.5s, and an update prunes the retired ones from a box that still has them),
-generates the llama-swap config, and starts the gateway.
+Downloads the models you pick in Settings → On-box models (since 2026-12-22 only Gufo's
+Qwen4 and Flash-Next builds; an update prunes the retired ones from a box that still has them),
+generates the llama-swap config, builds the Gufo engine image when a Gufo model is among them,
+and starts the engine. With none chosen, the stack starts with no local engine.
 
 **The app is the box's sole model evictor, and it restores.** Every model is a llama-swap
 non-swapping group member, so the gateway never auto-evicts anyone — instead, before a
@@ -1387,128 +1394,48 @@ so the box never drifts from what the repo says it serves.
 > / disk / network) — read `GET /api/debug/provision/status` via a debug token
 > (docs/runbooks/DEBUG_ACCESS.md), or the Ops update log.
 
-### Flash-Next — a second, switchable engine (opt-in, PWA only)
-**Qwen3.8-Flash-Next** runs in its own container (`flash-next`) as an *alternative* to the
-standard gateway, never beside it — both up at once would not fit in 128 GB
-(`docs/plans/FLASH_NEXT_ENGINE_PLAN.md`). Every step is in the PWA; none needs a shell or an
-`.env` edit. A box that never installs it is unchanged.
-
-1. **Install the weights.** Settings → LLM → **On-box models** → *Qwen3.8-Flash-Next* →
-   **Install** (~94 GB). The usual disk check applies: it refuses rather than fills the disk,
-   and the queue waits for you to free space. Installing it does **not** make it the active
-   chat model — it is reached through the engine switch, not the per-task pickers.
-2. **Ops → Update.** The update builds the Flash-Next image (its own llama.cpp, pinned in
-   `deploy/Dockerfile.flash-next`) only when the model is installed or queued, and leaves its
-   container **created but stopped**. The standard gateway keeps serving. The update log
-   says which engine it brought back (`[update] local engine: standard`).
-3. **Switching** is one owner action: `POST /api/settings/llm/engine {"engine": "flash-next"}`
-   (wave F3a). Since 2026-12-18 the PWA switches engines again: **Ops → Engine** →
-   **Change** opens the engine sheet (Standard, Pooled or Gufo), and the debug console's
-   `POST /llm/engine` does the same. It runs in the background for a few minutes — poll `GET /api/settings/llm/engine` — and
-   walks *draining* (local calls pause, in-flight ones get up to 60 s to finish) → *stopping*
-   → *starting* → *loading* → *smoke* (a text reply, a tool call, an image read) → *done*. Any
-   failure stops Flash-Next and puts Standard back (*rolled_back*, with the reason); the
-   switch is a box event either way. While it is still *draining* it can be canceled
-   (`POST /api/settings/llm/engine/cancel`) at no cost; after that it runs to the end. If an
-   engine cannot be confirmed stopped or started, the switch reports what is actually up — and
-   says **NO local engine is up** when nothing is; switch again, or Ops → Update brings the
-   selected engine back. While it runs, Ops Update/Restart/Start of an engine, restarting the
-   api itself, and code mode's power-on are refused (the supervisor holds off anything started
-   through it; a host-shell update is outside that). If the api restarts mid-switch, the
-   switch is marked interrupted and the hold released on boot. It refuses while an update or another one-shot runs, in
-   the 30 minutes before a nightly schedule fires or the hour after, and while a workflow run
-   is executing — send `"force": true` to switch anyway. While Flash-Next serves, **every**
-   local task runs on it with its own sampling and thinking settings; your per-task picks are
-   untouched and come back when you switch to Standard (the settings screen marks each one
-   "→ Flash-Next"). A pick of Flash-Next while Standard serves runs on the task default.
-4. **Backing out:** switch back to Standard the same way, then **Uninstall** it in On-box
-   models. The next Ops → Update removes its container and image.
-
-Its memory shape is one shared pool of 524,288 tokens by default (`-c 524288 -np 11
---kv-unified`) across eleven slots on Flash-Next (fourteen on Qwen4) that belong to no kind of work: the api keeps each role's
-prompt warm in some slot and each live conversation in its own, freeing the oldest idle ones
-first (`docs/reference/PROMPT_CACHE.md`), so cached prompts stop evicting each other. (Twenty were tried on 2026-12-07 and aborted at load, a Vulkan buffer limit on the pool's cells times its slots; measured the same day, Qwen4 serves fourteen slots over its 2M pool, `-np 14`, and Flash-Next keeps eleven.) Its slot control does not apply — a change is refused with the reason —
-and each kind of work has its own limit inside the pool. Budgeted at the F2 measurement (plan
-§3a): ~74 GiB on the GPU, plus up to ~10 GiB of host-side prompt checkpoints that appear only as
-slots fill (~84 GiB in all). A switch admits the load on the GPU figure, so it needs ~80 GiB
-free (74 + the 6 GiB floor).
-
-The pool size is selectable without a release: 524,288 (default) or 1,048,576, set through the
-model's context-window route (debug console: `PUT
-/api/debug/llm/local-models/qwen3.8-flash-next/context-window` with `{"context_window":
-1048576}`, or `524288` to go back — docs/runbooks/DEBUG_ACCESS.md); the next load serves it, and
-1M books ~14 GiB more (~88 on the GPU). A unified pool allocates all of its cells at load: the
-1M pool first shipped drove host free memory under the load guard's floor and was aborted, which
-is why 512k is the default.
-
-Flash-Next loads with `--load-mode none` (buffered read of the GPU weights; the 26.8 GiB engram
-tensor stays memory-mapped because it is lazy and CPU-pinned). Measured at 512k: 27 s per load
-against mmap's 41, steady host free memory 25.8 GB against 16.5. The read still fills page cache
-as it streams (it peaked at 52 GiB once), so the gateway drops it **by byte range** — every range
-of the shards except the engram tensor, read from the GGUF headers — during the load, after it,
-and from `POST /api/debug/llm/drop-page-cache`. The load guard also drops it the moment host
-free memory comes within 4 GB of its 6 GB floor (at most once per 10 s, bounded to 2 s); the
-floor itself is unchanged — any reading under it aborts the load.
-
-A model that has unloaded leaves its cache behind (its engram pages, and the saved KV-slot
-files the prompt cache wrote), and that cache still counts as used. On 2026-10-12 it kept
-Flash-Next from reloading for nine minutes on a box with nothing loaded ("needs ~87.9 GB but
-only 86.3 GB is safely available", ~20 GiB cached), until an Update's global `drop_caches`
-cleared it. So before refusing a load for host memory, the gateway drops the cache of every
-model that is not resident (weights and `.kvslots/<id>`), reads memory again, and refuses only
-if the load still does not fit. Resident models' cache is left alone, and the cache is never
-counted as free.
-
-Every path that starts a gateway — the update and the model sync — starts only the
-**selected** engine, after releasing the other's models and waiting for its memory to come
-back; code mode's power-on keeps whichever engine is already running. An engine image is
-built only with no engine running — by the update (bounded, while the stack is quiesced) or
-by a one-service refresh/rebuild of that engine, which stops the serving engine for the build
-and brings the same one back — so an Install from the drawer never compiles on a serving box.
-Ops **Restart** never starts a stopped engine ("Restart all" skips it). If Flash-Next is
-selected but its weights or image are missing, or it fails to start, the box falls back to the
-standard gateway and the log says so (`FALLBACK: Flash-Next stays SELECTED …`): the api then
-serves the standard models as usual, your selection is kept, and the next Ops → Update tries
-Flash-Next again.
-
-### Gufo — a third, switchable engine for Qwen4 and Flash-Next (opt-in, PWA only)
-**Gufo** is a C++/HIP inference server for Strix Halo that serves the Qwen4 35B-A3B weights,
-with our patches for the shared 2M pool, a q8_0 K/V cache and the Q8_0 engram
-(`docs/plans/GUFO_ENGINE_PLAN.md`). It runs in its own container (`gufo`, image
-`jbrain2-gufo:local`) as an alternative to the other two engines, never beside either. Like
-Flash-Next, every step is in the PWA.
+### Gufo — the box's only engine, for Qwen4 and Flash-Next (PWA only)
+**Gufo** is a C++/HIP inference server for Strix Halo, with our patches for the shared 2M
+pool, a q8_0 K/V cache and the Q8_0 engram (`docs/plans/GUFO_ENGINE_PLAN.md`). Since
+2026-12-22 it is the **only** on-box LLM engine (`docs/plans/GUFO_ONLY_ENGINE_PLAN.md`): the
+Standard gateway (`local-llm`, llama.cpp on Vulkan) and the Pooled engine (`flash-next`,
+llama.cpp's Flash-Next and Qwen4 builds) are retired. It runs in its own container (`gufo`,
+image `jbrain2-gufo:local`), and every step is in the PWA.
 
 1. **Install the weights.** Settings → LLM → **On-box models** → *Qwen4 35B-A3B · Q8 engram ·
    vision + reasoning (Gufo engine)* → **Install**. It downloads only its own second shard and
-   projector and links the first shard and the engram from the Pooled engine's
-   `qwen4-35b-a3b-q8e`, which it installs first when it is missing and keeps installed while
-   the Gufo entry is.
-2. **Ops → Update.** The update builds the Gufo image only when the entry is installed and
-   leaves its container created but stopped.
-3. **Switching.** Ops → Engine → **Change** opens the engine sheet; pick Gufo, its pool and its
-   K/V cache (q8_0 by default, f16 costs more memory), then confirm. The switch walks the
-   same stages as the others (draining, stopping, starting, loading, smoke) and rolls back to
-   the previous engine on any failure. A cold Gufo load waits up to 30 minutes on its `/ready`
-   before the smoke test counts it as failed.
-4. **Backing out:** switch to another engine, then **Uninstall** the entry. The next Ops →
-   Update removes its container, image and `gufo_cache` volume. The linked base stays.
+   projector and links the first shard and the engram from `qwen4-35b-a3b-q8e`, a hidden
+   weights base it installs first when it is missing and keeps installed while the Gufo entry
+   is. (That base can no longer be served on its own.)
+2. **Ops → Update.** The update builds the Gufo image only when a Gufo model is installed and
+   starts it. It also removes whatever a box still holds of the retired engines: their
+   containers, images and the retired models' weights.
+3. **Changing what it serves.** Ops → Engine → **Change** opens the engine sheet: pick a Gufo
+   model, its pool and its K/V cache (q8_0 by default, f16 costs more memory), then confirm.
+   The change walks draining, stopping, starting, loading and smoke. A cold Gufo load waits up
+   to 30 minutes on its `/ready` before the smoke test counts it as failed.
+4. **No fallback.** If Gufo will not start, no other engine takes over: the box runs no local
+   LLM until it does, and Ops → Engine and the update log say why. Retry from Ops → Engine
+   (*Start Gufo*) or run Ops → Update. **Uninstalling** the last Gufo model leaves the box with
+   no local LLM; the next Ops → Update removes its container, image and `gufo_cache` volume.
 
-**Other Gufo models** (G7, 2026-12-18). Three more entries install the same way, each its own
+**Gufo's models** (G7, 2026-12-18). Three more entries install the same way, each its own
 download: *Qwen4 35B-A3B · Q8* (UD-Q8_K_XL, ~59 GiB), *Qwen3.8 Flash-Next* (UD-Q4_K_XL, ~107
-GiB, Gufo's only Flash-Next quant, so not the Pooled engine's files) and *Qwen3.8 Flash-Next ·
-Q8 engram* (only the ~51 GiB Q8_0 table; it installs Flash-Next first and reads its files).
-The engine sheet then lists Gufo's installed models: pick one, set its own pool (and K/V, for
-Qwen4) and confirm; a different model on a running Gufo is a model change with the same drain,
-smoke and rollback. Flash-Next holds ~80 GiB of weights, so its pool is 256k / 384k / 512k on
-F16 K/V and nothing else fits beside it.
+GiB, Gufo's only Flash-Next quant) and *Qwen3.8 Flash-Next · Q8 engram* (only the ~51 GiB Q8_0
+table; it installs Flash-Next first and reads its files). The engine sheet lists Gufo's
+installed models: pick one, set its own pool (and K/V, for Qwen4) and confirm; a different
+model on a running Gufo is a model change with the same drain and smoke. Flash-Next holds
+~80 GiB of weights, so its pool is 256k / 384k / 512k on F16 K/V and nothing else fits beside
+it. The small Qwen3.5 models and the llama.cpp builds of Flash-Next and Qwen4 are retired, and
+the next update prunes their weights.
 
 Gufo takes no slot pins: its own sessions and RAM prompt cache (capped at 16 GiB) replace the
 slot keeper and the disk prefix store, which stand down on it (`docs/reference/PROMPT_CACHE.md`).
 Its disk prompt cache stays off for now. The engine sheet prices each pool size and K/V type
-before you confirm, so a choice that will not fit is visible ahead of the switch.
+before you confirm, so a choice that will not fit is visible ahead of the change.
 
 ## Phase 8 — Confirm it's really local
-- Add a note with a photo → it should OCR locally; watch `jbrain logs local-llm`.
+- Add a note with a photo → it should OCR locally; watch `jbrain logs gufo` (or the debug console's `GET /llm/gateway-logs`).
 - Ops screen → AI usage card shows the local model serving those tasks ($0 cost,
   since local isn't in the price table).
 
@@ -1701,6 +1628,9 @@ Tune the headroom from **Settings → LLM → On-box memory** (live) or with
 `LOCAL_LLM_FREE_RAM_FRACTION` (deploy default).
 
 ## Switching to ROCm (optional, faster)
+> Gufo, the only engine since 2026-12-22, already runs on ROCm; this section is about the
+> retired llama.cpp gateway.
+
 The ROCm/rocWMMA path is often faster on gfx1151 and is the better route for
 gpt-oss's fp4. To use it, set the base image and add the extra device/permission
 the ROCm runtime needs, then rebuild:
@@ -1825,7 +1755,7 @@ covers that case.
 | Whole box hard-freezes (kbd/mouse dead), needs a power cycle | Unified-memory OOM / reclaim livelock — see "Stability — hard-freeze / OOM hardening" above. |
 | `vulkaninfo` shows no device | Mesa or kernel too old (Phases 2–3). |
 | Unsigned kernel won't boot | Secure Boot still on (Phase 0). |
-| Gateway crash-loops | `jbrain logs local-llm`; missing GGUF shard (setup validates this) or config path. |
+| Engine crash-loops | `jbrain logs gufo` (or `GET /llm/gateway-logs`); missing GGUF shard (setup validates this) or config path. |
 | gpt-oss OOMs on load | Vulkan KV-cache bug — add `-c 8192` in `llama-swap.yaml`, or use the ROCm fp4 base. |
 | Model loads but slow / OOM | GTT param didn't take — re-check `/proc/cmdline` (Phase 5). |
 | `/dev/dri` permission denied in container | host render GID not written — check `.env` `RENDER_GID`, re-run `enable-local-models`. |
@@ -1839,7 +1769,11 @@ digest is now the **rollback target** for the auto-update below, not a frozen ce
 override it in `.env` (`LOCAL_LLM_BASE=…@sha256:<digest>`) to move the baseline, e.g. a
 `rocm-*` variant.
 
-### Tracking newest llama.cpp automatically (default-on)
+### Tracking newest llama.cpp automatically (retired)
+> **Retired 2026-12-22** with the Standard gateway it rebuilt (`docs/plans/GUFO_ONLY_ENGINE_PLAN.md`):
+> an update no longer rebuilds or smoke-tests a llama.cpp gateway, and the `LOCAL_LLM_AUTO_UPDATE`
+> key is deleted in that plan's W2. Kept as the record of how it worked.
+
 A **just-released** model can need a llama.cpp newer than the pinned base — its
 architecture won't load (llama-server exits at model-load: `upstream command exited
 prematurely` in the gateway log; the Nemotron-3.5 hybrid-Mamba arch is the canonical

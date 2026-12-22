@@ -1,6 +1,6 @@
 # JBrain2 — Roadmap
 
-> **Status:** Living · **Last verified:** 2026-12-19
+> **Status:** Living · **Last verified:** 2026-12-22
 
 Each phase ends with something used daily. Phases 1–4 make it a daily phone
 companion; 5–6 add the self-organizing wiki; 7 extends to family and devices.
@@ -278,7 +278,7 @@ The location + family + intake slices shipped; build records are under
   missing piece.
 
 - **Parakeet speech-to-text** — In progress, built and awaiting the on-box measurement (`plans/PARAKEET_STT_PLAN.md`) — NVIDIA Parakeet TDT 0.6B v2 on the CPU in `tts-stt` as the default English speech-to-text, with whisper kept as the Settings alternative and the per-call fallback. Its encoder costs in proportion to the clip, where whisper's fixed 30 s window cost the room panel about 10 s per utterance.
-- **Gufo engine for Qwen4** — In progress, G0 passed and G1 measured on the box (`plans/GUFO_ENGINE_PLAN.md`) — Qwen4-35B-A3B on Gufo, an MIT Strix Halo engine with about 3.5-4x llama.cpp's prefill and 2x its decode with speculation (published numbers), as a third engine in Ops → Engine with the llama.cpp pooled engine as the fallback, patched for a fixed-size shared 2M pool and the Q8 engram table, and a q8_0 K/V cache from G1 so klein fits beside the full 2M pool. G0 measured stock Gufo on the box: about 3.5x our prefill, 2x our speculative decode, and the needle found at 1M. G1's on-box run passed everything but q8_0's greedy agreement with F16 (0.31 against llama.cpp's 0.40 over 43 prompts, borderline; F16 fallback deferred to the owner) and a forced pool reclaim: patched equals stock token for token, q8_0 is within 2% of F16's speed, 14 x 1M fits over the 2M pool (q8_0 24.8 GiB, F16 45.4 GiB), and needles are found to 1M.
+- **Gufo engine for Qwen4** — In progress, G0 passed and G1 measured on the box (`plans/GUFO_ENGINE_PLAN.md`) — Qwen4-35B-A3B on Gufo, an MIT Strix Halo engine with about 3.5-4x llama.cpp's prefill and 2x its decode with speculation (published numbers), first as a third engine in Ops → Engine and since 2026-12-22 the only on-box engine (`plans/GUFO_ONLY_ENGINE_PLAN.md`), patched for a fixed-size shared 2M pool and the Q8 engram table, and a q8_0 K/V cache from G1 so klein fits beside the full 2M pool. G0 measured stock Gufo on the box: about 3.5x our prefill, 2x our speculative decode, and the needle found at 1M. G1's on-box run passed everything but q8_0's greedy agreement with F16 (0.31 against llama.cpp's 0.40 over 43 prompts, borderline; F16 fallback deferred to the owner) and a forced pool reclaim: patched equals stock token for token, q8_0 is within 2% of F16's speed, 14 x 1M fits over the 2M pool (q8_0 24.8 GiB, F16 45.4 GiB), and needles are found to 1M.
 
 - **GrowBot on the box** — In progress, G1, G2 and G4 shipped (G2 built; first real flash pending) (`plans/GROWBOT_PLAN.md`) — the GrowBot desk robot's brain run entirely on the box under `growbot/`: the upstream creature app vendored with a patch set, a `/api` shim onto the local LLM, whisper and Kokoro, a keyed LAN relay in place of Cloudflare's, its own `jbrain.local:8444` origin with a no-egress CSP, and the Pico flashed from PWA → Endpoints; settings, the creature and switchable profiles live on the box, owned by the PWA.
 
@@ -750,20 +750,14 @@ sub-agent; the fast-loop plan makes it a generic tool a local model finishes in 
 (measured) and L1 (the fast loop: batched commands, thinking off, `done` carrying the answer,
 `web_fetch` embedded data) are built; L1's on-box benchmark is next.
 
-**In progress:** Qwen4-35B-A3B on the Flash engine (build plan: `docs/plans/FLASH_ENGINE_QWEN4_MTP_PLAN.md`) —
-the newer, smaller sibling of Flash-Next as an owner-selected model on the same engine and slot pool, profiled
-against Flash-Next on the box; then MTP speculation measured across the pool. Q1 (the pin bump) and Q2 (model selection, PWA Model row) are
-built; first on-box profile 2026-12-05: Qwen4 decodes ~1.7x and prefills ~2x Flash-Next in half the memory, and
-now serves while the rest of Q3 runs.
-
-**In progress:** Flash-Next engine (build plan: `docs/plans/FLASH_NEXT_ENGINE_PLAN.md`) — Qwen3.8-Flash-Next
-(text + image) as a switchable second local-LLM engine in its own container, either/or with the standard
-gateway and operated entirely from the PWA. F1 shipped (engine-aware container, provisioning, one-engine
-guards, no-terminal debug tooling) and F3a (the owner's Ops engine switch, drain, remap of every
-local call). F2's on-box spike is measured (memory fit, speed, tools, JSON, prefix reuse,
-perplexity, vision, a clean 30-min soak); only the second half of the soak remains. F3b (one 512k
-`--kv-unified` pool over role-pinned slots — nine since the browser agent's own slot, 2026-10-05 — per-slot caps, a router pool guard, the PWA pool view)
-is built; its on-box re-measure follows the merge.
+**In progress:** Gufo only (build plan: `docs/plans/GUFO_ONLY_ENGINE_PLAN.md`) — the owner's
+2026-12-21 call to keep Gufo as the only on-box LLM engine, serving Qwen4-35B-A3B (Q4 + Q8 engram, Q8)
+and Qwen3.8-Flash-Next (Q4, Q4 + Q8 engram). W1 shipped: the Standard (`local-llm`) and Pooled
+(`flash-next`) engines are removed with their llama.cpp builds, the perplexity job and the small
+Qwen3.5 models; Ops → Update removes their leftovers; there is no fallback engine. W2 deletes the
+llama.cpp-only code left behind. It supersedes the Pooled engine's plans, now archived
+(`docs/archive/FLASH_NEXT_ENGINE_PLAN.md`, `docs/archive/FLASH_ENGINE_QWEN4_MTP_PLAN.md`); their
+open waves were dropped with the engine.
 
 **In progress:** Tool catalog (build plan: `docs/plans/TOOL_CATALOG_PLAN.md`) — a scalable tool
 surface for jerv's growing tool count: DISCOVERY (compact menu) split from INVOCATION-SCHEMA

@@ -1,6 +1,6 @@
 # JBrain2 — docs archive
 
-> **Status:** Living · **Last verified:** 2026-12-14
+> **Status:** Living · **Last verified:** 2026-12-22
 
 Historical documents: completed build plans, fulfilled contracts, rejected
 designs, and the design research that informed them. Kept for the audit trail
@@ -24,6 +24,8 @@ its ship evidence.
 | `PHASE5_COMPLETION_PLAN.md` | Phase-5 residual-completion plan; Phase 5 closed. |
 | `CALIBRATION_LOOP.md` | Analysis-layer calibration harness + CI guard (`evals/box/`). |
 | `DOC_CLEANUP_PLAN.md` | The 2026-07 one-time doc cleanup that adopted `../DOC_LIFECYCLE.md` — includes the full per-doc staleness audit as its appendix. |
+| `FLASH_NEXT_ENGINE_PLAN.md` | **Superseded** by `../plans/GUFO_ONLY_ENGINE_PLAN.md`. The Pooled engine: Qwen3.8-Flash-Next on llama.cpp in its own `flash-next` container, switched against the standard `local-llm` gateway from Ops → Engine (drain, swap, smoke, rollback), with role-pinned slots over one shared `--kv-unified` pool and disk-saved prefixes. F1 and F3a shipped; the engine was deleted on 2026-12-22 when the owner kept Gufo alone. |
+| `FLASH_ENGINE_QWEN4_MTP_PLAN.md` | **Superseded** by `../plans/GUFO_ONLY_ENGINE_PLAN.md`. Qwen4-35B-A3B as a second model on the Pooled engine (the llama.cpp pin bump, model selection, the on-box profile against Flash-Next, the pool raised to 2M) and MTP speculation across the pool. Q1b shipped and Qwen4 served on it until Gufo took over; deleted with the engine on 2026-12-22. |
 | `LLM_PROMPT_CACHE_PLAN.md` | Local-LLM prompt cache: a cache-stable prompt layout (volatile `now_block`/presence moved to the message tail so the static jerv/curator prefix stays byte-stable) + gateway `--cache-reuse 256`, cutting on-box first-token latency. No migration. W1–W2 shipped. |
 
 ## Wiki (Phase 6)

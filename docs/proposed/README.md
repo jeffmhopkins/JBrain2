@@ -116,5 +116,5 @@ is in progress (W1 landed).
 `../plans/` on 2026-10-10 when M0a (the debug-driven server rig, on by default) was built.
 `SDR_RADIO_PLAN.md` was scoped with the owner (seven decisions, a closed GUI gate for the omnibox
 tuner), promoted to `../plans/`, and is in progress (S0a — the debug USB probe — landed).)_
-`FLASH_ENGINE_QWEN4_MTP_PLAN.md` was scheduled by the owner on 2026-12-05 and promoted to
-`../plans/` (In progress — Q1 built).
+`../archive/FLASH_ENGINE_QWEN4_MTP_PLAN.md` was scheduled by the owner on 2026-12-05 and promoted to
+`../plans/`; superseded by `../plans/GUFO_ONLY_ENGINE_PLAN.md` on 2026-12-22 and archived.

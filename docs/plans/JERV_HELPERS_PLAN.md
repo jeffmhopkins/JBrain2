@@ -33,7 +33,7 @@ compute-bound and shared, but a helper's prompt starts small.
 
 The Pooled llama.cpp engine has never measured multi-user decode on Qwen4, and upstream MTP with
 parallel slots once leaked one request's text into another's
-(`plans/FLASH_ENGINE_QWEN4_MTP_PLAN.md`). So local parallelism is Gufo-only until H3 measures
+(`archive/FLASH_ENGINE_QWEN4_MTP_PLAN.md`). So local parallelism is Gufo-only until H3 measures
 the Pooled engine. Cloud routes keep running in parallel, as they always did.
 
 K/V: Gufo's 2M pool (q8_0, 24.8 GiB for 14 sessions) holds jerv at its 1M cap plus three

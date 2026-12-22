@@ -10,7 +10,7 @@
 > binding spec (`a-segmented-toggle.html`); B and C are kept as the rivals. Chosen because it
 > is native to the Ops card stack (everything collapsed except System; the card opens itself
 > on a switch, fallback or rollback). The off-engine row control keeps the real label
-> "Stage". Reasoning lands in `docs/reference/DESIGN.md` with the F3a frontend. Behaviour source: `docs/plans/FLASH_NEXT_ENGINE_PLAN.md`
+> "Stage". Reasoning lands in `docs/reference/DESIGN.md` with the F3a frontend. Behaviour source: `docs/archive/FLASH_NEXT_ENGINE_PLAN.md`
 > §4c, §4d, §5, F3.
 
 Three interactive mocks of the owner's **Ops → Local engine** surface: switching the box's

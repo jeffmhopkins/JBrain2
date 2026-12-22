@@ -1,6 +1,6 @@
 # JBrain2 — Architecture
 
-> **Status:** Living · **Last verified:** 2026-12-21 — an update backs up the database alone, stops services in parallel and keeps its build cache (Updates). Prior: 2026-12-19
+> **Status:** Living · **Last verified:** 2026-12-22 — Gufo is the only on-box LLM engine (`../plans/GUFO_ONLY_ENGINE_PLAN.md`). Prior: 2026-12-21 — an update backs up the database alone, stops services in parallel and keeps its build cache (Updates). Prior: 2026-12-19
 
 A personal knowledge system: notes go in, a RAG pipeline indexes them, and an
 LLM maintains a wiki built **exclusively from notes as primary sources**. Around
@@ -30,7 +30,7 @@ dials out (no static IP or port-forwarding) — see `../runbooks/CLOUDFLARE_TUNN
 This is the core subset. Other always-on services (`searxng` + `reader` for the
 web tools, `wall` for the display, `tts-stt` for speech, among others) run stock
 too, and an **opt-in fleet** lives behind compose profiles — the on-box model
-services (`local-llm`, `comfyui`), the coding sandbox (`jcode`), the
+services (`gufo`, `comfyui`), the coding sandbox (`jcode`), the
 family-location spine (`mqtt` + `mqtt-ingest`), and the tunnel (`cloudflared`).
 `SERVICES.md` is the full inventory; this table deliberately isn't.
 
@@ -58,8 +58,8 @@ system stays operable by one person.
 ### LLM adapter
 
 All model access goes through one internal interface with one backend: the
-OpenAI-compatible client pointed at the box's own **on-box models** (llama.cpp behind
-llama-swap on the Strix Halo iGPU, or the Flash-Next / Gufo engines — see `SERVICES.md`).
+OpenAI-compatible client pointed at the box's own **on-box models** (Gufo behind llama-swap
+on the Strix Halo iGPU, the only on-box engine — see `SERVICES.md`).
 There is no cloud provider: every task runs on a model the box serves. A task with no
 route of its own follows the chat model (`agent.turn`), so one warm model serves
 everything unless the operator picks otherwise in Settings. LLM calls never run in
