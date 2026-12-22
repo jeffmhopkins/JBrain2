@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
     private lateinit var screens: Screens
     private lateinit var camera: PreviewView
     private lateinit var scanner: QrScanner
+    private val updater by lazy { Updater(this) { toast(R.string.update_failed) } }
     private var box: BoxWebView? = null
     private var fullscreen: View? = null
     private var pairingNow = false
@@ -90,6 +91,7 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
             else view.setPadding(0, 0, 0, 0)
             WindowInsetsCompat.CONSUMED
         }
+        updater.start()
         screens = Screens(this)
         camera = PreviewView(this)
         scanner = QrScanner(this, camera, ::scanned)
@@ -101,13 +103,20 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
 
     override fun onResume() {
         super.onResume()
+        updater.shown(true)
         // It may have been turned on in the phone's own settings meanwhile.
         if (needsCamera && has(Manifest.permission.CAMERA)) scan()
+    }
+
+    override fun onPause() {
+        updater.shown(false)
+        super.onPause()
     }
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
         scanner.close()
+        updater.stop()
         box?.close()
         super.onDestroy()
     }
@@ -389,10 +398,16 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
         }
     }
 
-    override fun save(name: String, type: String) = Downloads(this).open(name, type)
+    override fun save(name: String, type: String) =
+        if (Updater.isApp(name, type)) updater.open() else Downloads(this).open(name, type)
 
-    override fun saved(ok: Boolean) =
-        Toast.makeText(this, if (ok) R.string.saved else R.string.save_failed, Toast.LENGTH_SHORT).show()
+    override fun saved(ok: Boolean, name: String) {
+        // Android's installer speaks for itself from here.
+        if (ok && name == "jbrain.apk") return
+        toast(if (ok) R.string.saved else R.string.save_failed)
+    }
+
+    private fun toast(text: Int) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
 
     override fun pickFiles(params: WebChromeClient.FileChooserParams, done: (Array<Uri>?) -> Unit) {
         picked?.invoke(null)

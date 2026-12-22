@@ -6,6 +6,8 @@ rename and revoke, and the refusal of every other sign-in over the owner site.""
 import asyncio
 import contextlib
 import dataclasses
+import hashlib
+import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -22,9 +24,10 @@ from jbrain.auth import service as auth_service
 from jbrain.config import Settings
 from jbrain.db.session import SessionContext
 from jbrain.main import create_app
-from jbrain.owner_tunnel import enrollment
+from jbrain.owner_tunnel import app_release, enrollment, keys
 from jbrain.owner_tunnel.devices import AlreadyEnrolled, OwnerDeviceInfo
 from jbrain.owner_tunnel.guard import OwnerDeviceGuard, kick_device
+from jbrain.storage import FsOwnerKeyFiles
 from tests.unit.fakes import FakeAuthRepo
 
 _DB = "postgresql+asyncpg://nobody@localhost:1/none"
@@ -727,3 +730,27 @@ def test_a_socket_cannot_set_a_session_over_the_owner_site() -> None:
         assert [m["type"] for m in sent.messages] == ["websocket.close"]
 
     asyncio.run(go())
+
+
+def test_the_app_is_offered_to_the_owner_alone(
+    client: TestClient, repo: FakeAuthRepo, tmp_path: Any
+) -> None:
+    settings = client.app.state.settings  # type: ignore[attr-defined]
+    settings.owner_keys_dir, settings.owner_site_dir = str(tmp_path / "k"), str(tmp_path / "s")
+    for path in ("app", "app/jbrain.apk"):
+        assert client.get(f"/api/owner-devices/{path}").status_code == 401
+    client.cookies.set(_COOKIE, _owner_login(repo)[1])
+    assert client.get("/api/owner-devices/app").json() is None
+    assert client.get("/api/owner-devices/app/jbrain.apk").status_code == 404
+
+    files = FsOwnerKeyFiles(settings.owner_keys_dir, settings.owner_site_dir)
+    keys.ensure(files)
+    signer = keys.cert_sha256(keys.app_signer(files)[1])
+    release = app_release.AppRelease(7, hashlib.sha256(b"apk").hexdigest(), 3, signer, "u")
+    files.write("app.apk", b"apk")
+    files.write("app.json", json.dumps(dataclasses.asdict(release)).encode())
+    assert client.get("/api/owner-devices/app").json() == {"version": 7, "size": 3}
+    got = client.get("/api/owner-devices/app/jbrain.apk")
+    assert got.content == b"apk"
+    assert got.headers["content-type"] == "application/vnd.android.package-archive"
+    assert 'filename="jbrain.apk"' in got.headers["content-disposition"]

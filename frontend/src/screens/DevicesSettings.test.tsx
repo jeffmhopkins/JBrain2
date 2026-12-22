@@ -55,6 +55,7 @@ function tv(id: string, name: string, castable = true): CastTv {
 const SHOW = "Show the code for 5 minutes";
 
 interface Opts {
+  app?: { version: number; size: number };
   devices?: OwnerDevice[];
   armStatus?: number;
   stopStatus?: number;
@@ -79,6 +80,7 @@ function fakeBox(opts: Opts = {}) {
       state.lists += 1;
       return json(state.devices);
     }
+    if (path === "/api/owner-devices/app") return json(opts.app ?? null);
     if (path === "/api/cast/tvs") return json({ tvs: opts.tvs ?? [] });
     if (path === "/api/owner-devices/enroll/show" && method === "GET") {
       const up = opts.upOn !== undefined;
@@ -489,5 +491,40 @@ describe("seenText", () => {
     expect(seenText("2026-10-10T09:00:00Z", now)).toBe(
       new Date("2026-10-10T09:00:00Z").toLocaleString(),
     );
+  });
+});
+
+describe("the Android app", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const inApp = (version: number) =>
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue(`Chrome/155 JBrainOwner/${version}`);
+
+  it("is offered in a browser, with its size", async () => {
+    fakeBox({ app: { version: 7, size: 14_998_264 } });
+    render(<DevicesSettings />);
+    const link = await screen.findByRole("link", { name: "Get the Android app" });
+    expect(link).toHaveAttribute("href", "/api/owner-devices/app/jbrain.apk");
+    expect(link.parentElement).toHaveTextContent("version 7 · 15 MB");
+  });
+
+  it("offers itself an update only when the box has a newer one", async () => {
+    inApp(6);
+    fakeBox({ app: { version: 7, size: 1 } });
+    const { unmount } = render(<DevicesSettings />);
+    expect(await screen.findByRole("link", { name: "Update this app" })).toBeInTheDocument();
+    unmount();
+    inApp(7);
+    render(<DevicesSettings />);
+    expect(await screen.findByText("This app is up to date · version 7")).toBeInTheDocument();
+  });
+
+  it("says how to get one when the box has none", async () => {
+    fakeBox();
+    render(<DevicesSettings />);
+    expect(await screen.findByText(/The box has no app yet/)).toBeInTheDocument();
   });
 });
