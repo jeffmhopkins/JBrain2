@@ -4,6 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type Task, type TaskGroup, type TaskRun, api } from "../api/client";
 import { TasksScreen } from "./TasksScreen";
 
+// Edit task is summary rows (layout B); each opens a sheet holding that setting's controls.
+function openRow(title: string): void {
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${title}`) }));
+}
+
 const FUTURE = new Date(Date.now() + 3600_000).toISOString();
 
 // The latest run the server embeds on the task — drives the always-visible band.
@@ -330,6 +335,7 @@ describe("TasksScreen", () => {
     fireEvent.change(prompt, {
       target: { value: "Label everything from chase.com." },
     });
+    openRow("Agent");
     fireEvent.click(screen.getByRole("button", { name: /Archivist/ }));
     fireEvent.click(screen.getByText("Save task"));
     await waitFor(() => expect(createTask).toHaveBeenCalled());
@@ -349,6 +355,7 @@ describe("TasksScreen", () => {
         value: "Review last night and compare what jmolt did to what it planned.",
       },
     });
+    openRow("Agent");
     fireEvent.click(screen.getByRole("button", { name: /jmolt observer/ }));
     fireEvent.click(screen.getByText("Save task"));
     await waitFor(() => expect(createTask).toHaveBeenCalled());
@@ -368,6 +375,85 @@ describe("TasksScreen", () => {
     fireEvent.click(screen.getByLabelText("Back to launcher"));
     expect(onClose).toHaveBeenCalled();
   });
+  // ---- what a task may do without asking, and its tools (layout B sheets) ----
+
+  const TVS = {
+    tvs: [
+      { id: "kitchen", name: "Kitchen", model: null, state: "idle", why: "", castable: true },
+      { id: "living", name: "Living room", model: null, state: "off", why: "", castable: true },
+    ],
+  } as unknown as Awaited<ReturnType<typeof api.castTvs>>;
+
+  it("lets a jerv task cast to the TVs picked, and switch tool groups off", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue(TVS);
+    const replace = vi.spyOn(api, "replaceTask").mockResolvedValue(GROUPED);
+    mount();
+    fireEvent.click(await screen.findByText("Morning brief"));
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    expect(screen.getByRole("button", { name: /^Without asking/ })).toHaveTextContent(
+      "Nothing, asks first",
+    );
+
+    openRow("Without asking");
+    fireEvent.click(await screen.findByRole("button", { name: "Kitchen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: /^Without asking/ })).toHaveTextContent(
+      "Casts to Kitchen",
+    );
+
+    openRow("Tools");
+    fireEvent.click(screen.getByRole("switch", { name: "Radio" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: /^Tools/ })).toHaveTextContent("7 of 8 groups");
+
+    fireEvent.click(screen.getByText("Save changes"));
+    await waitFor(() => expect(replace).toHaveBeenCalled());
+    expect(replace.mock.calls[0]?.[1].allowances).toEqual({
+      cast_tvs: ["kitchen"],
+      jcontrol_text: false,
+      tools_off: ["radio"],
+    });
+  });
+
+  it("gives another agent's task no allowance rows and saves none", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue(TVS);
+    const allowed = {
+      ...GROUPED,
+      allowances: { cast_tvs: ["kitchen"], jcontrol_text: false, tools_off: [] },
+    };
+    const replace = vi.spyOn(api, "replaceTask").mockResolvedValue(GROUPED);
+    mount([allowed]);
+    fireEvent.click(await screen.findByText("Morning brief"));
+    // The open card says what the task may do on its own.
+    expect(screen.getByText(/Casts to 1 TV/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    openRow("Agent");
+    fireEvent.click(screen.getByRole("button", { name: /Teacher/ }));
+    expect(screen.queryByRole("button", { name: /^Without asking/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Tools/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText("Save changes"));
+    await waitFor(() => expect(replace).toHaveBeenCalled());
+    expect(replace.mock.calls[0]?.[1].allowances?.cast_tvs).toEqual([]);
+  });
+
+  it("shows a picked TV the network no longer lists, so it can be switched off", async () => {
+    vi.spyOn(api, "castTvs").mockResolvedValue({ tvs: [] } as unknown as Awaited<
+      ReturnType<typeof api.castTvs>
+    >);
+    const gone = {
+      ...GROUPED,
+      allowances: { cast_tvs: ["den"], jcontrol_text: false, tools_off: [] },
+    };
+    mount([gone]);
+    fireEvent.click(await screen.findByText("Morning brief"));
+    fireEvent.click(screen.getByRole("button", { name: /Edit/ }));
+    openRow("Without asking");
+    fireEvent.click(await screen.findByRole("button", { name: "den", pressed: true }));
+    expect(screen.getByRole("button", { name: /^Without asking/ })).toHaveTextContent(
+      "Nothing, asks first",
+    );
+  });
+
   // ---- radio commands: the fourth trigger kind (docs/plans/APRS_CONTROL_PLAN.md P4) ----
 
   const COMMAND_TASK: Task = {
@@ -417,6 +503,7 @@ describe("TasksScreen", () => {
     fireEvent.change(screen.getByPlaceholderText(/Tell the agent/), {
       target: { value: "Open the gate." },
     });
+    openRow("Schedule");
     fireEvent.click(screen.getByRole("tab", { name: "On command" }));
     fireEvent.change(screen.getByLabelText("Command word"), {
       target: { value: "gate" },
@@ -448,6 +535,7 @@ describe("TasksScreen", () => {
     fireEvent.change(screen.getByPlaceholderText(/Tell the agent/), {
       target: { value: "Open the gate." },
     });
+    openRow("Schedule");
     fireEvent.click(screen.getByRole("tab", { name: "On command" }));
     fireEvent.change(screen.getByLabelText("Command word"), {
       target: { value: "GATE" },
@@ -465,6 +553,7 @@ describe("TasksScreen", () => {
     fireEvent.change(screen.getByPlaceholderText(/Tell the agent/), {
       target: { value: "Open the gate." },
     });
+    openRow("Schedule");
     fireEvent.click(screen.getByRole("tab", { name: "On command" }));
 
     // A command with no word is armed against nothing while looking, in the list,
@@ -475,9 +564,11 @@ describe("TasksScreen", () => {
   it("warns when a command can reach a firewalled domain", async () => {
     mount();
     fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    openRow("Schedule");
     fireEvent.click(screen.getByRole("tab", { name: "On command" }));
     expect(screen.queryByText(/reads a firewalled domain/)).not.toBeInTheDocument();
 
+    openRow("Agent");
     fireEvent.click(screen.getByRole("button", { name: /curator/i }));
 
     // The default preset carries every scope, so switching to the KB agent is what
@@ -492,6 +583,7 @@ describe("TasksScreen", () => {
     fireEvent.change(screen.getByPlaceholderText(/Tell the agent/), {
       target: { value: "Let the driver in." },
     });
+    openRow("Schedule");
     fireEvent.click(screen.getByRole("tab", { name: "On command" }));
     fireEvent.change(screen.getByLabelText("Command word"), { target: { value: "DROP" } });
 
@@ -512,6 +604,7 @@ describe("TasksScreen", () => {
     fireEvent.change(screen.getByPlaceholderText(/Tell the agent/), {
       target: { value: "Open the gate." },
     });
+    openRow("Schedule");
     fireEvent.click(screen.getByRole("tab", { name: "On command" }));
     fireEvent.change(screen.getByLabelText("Command word"), { target: { value: "GATE" } });
     fireEvent.click(screen.getByRole("button", { name: "Armed in a window" }));

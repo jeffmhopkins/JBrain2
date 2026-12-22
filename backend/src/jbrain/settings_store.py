@@ -1357,10 +1357,13 @@ class SqlSettingsStore:
         until = chat.get(tv_id) if isinstance(chat, dict) else None
         return isinstance(until, int | float) and _is_time(until) and until > time.time()
 
-    async def grant_cast(self, ctx: SessionContext, chat_id: str, tv_id: str) -> None:
-        """Let this chat cast to `tv_id` without a card for the rest of it (as long as
-        JCONTROL_CHAT_GRANT_S, for the reason that names). Expired and junk entries are
-        dropped here, so the map stays as small as the live grants."""
+    async def grant_cast(
+        self, ctx: SessionContext, chat_id: str, tv_id: str, seconds: int | None = None
+    ) -> None:
+        """Let this chat cast to `tv_id` without a card for `seconds` (a task run's window),
+        or for the rest of it (None: as long as JCONTROL_CHAT_GRANT_S, for the reason that
+        names). Expired and junk entries are dropped here, so the map stays as small as the
+        live grants."""
         now = time.time()
         grants = await self.get(ctx, CAST_GRANTS_KEY, {})
         kept: dict[str, dict[str, float]] = {}
@@ -1372,7 +1375,9 @@ class SqlSettingsStore:
             }
             if live:
                 kept[str(chat)] = live
-        kept.setdefault(chat_id, {})[tv_id] = now + JCONTROL_CHAT_GRANT_S
+        kept.setdefault(chat_id, {})[tv_id] = now + (
+            JCONTROL_CHAT_GRANT_S if seconds is None else seconds
+        )
         await self.upsert(ctx, CAST_GRANTS_KEY, kept)
 
     async def brain_llm_stream(self, ctx: SessionContext) -> bool:

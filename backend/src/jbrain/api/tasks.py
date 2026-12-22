@@ -20,6 +20,8 @@ from jbrain.api.deps import owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.auth.service import PrincipalInfo
 from jbrain.sdr.command import MAX_FAILURES, key_to_text, new_key
+from jbrain.tasks.allowances import parse as parse_allowances
+from jbrain.tasks.allowances import validate as validate_allowances
 from jbrain.tasks.repo import (
     TaskGroupInfo,
     TaskGroupRepo,
@@ -88,6 +90,14 @@ class TaskBody(BaseModel):
     # Disarm after firing once — the delivery-driver command (the mock's third arming
     # mode, `docs/mocks/aprs/b-trigger-editor.html`).
     command_once: bool = False
+    # What its runs may do without a card, and which tool groups are off (tasks/allowances.py).
+    # Absent on an edit keeps what the task has, so a client that predates them can't wipe them.
+    allowances: dict[str, Any] | None = None
+
+    @field_validator("allowances")
+    @classmethod
+    def _allowances(cls, v: dict[str, Any] | None) -> dict[str, Any] | None:
+        return None if v is None else validate_allowances(v).to_json()
 
     @field_validator("agent")
     @classmethod
@@ -298,6 +308,7 @@ class TaskOut(BaseModel):
     command_failures: int
     command_locked: bool
     command_last_at: datetime | None
+    allowances: dict[str, Any]
     next_run_at: datetime | None
     last_run_at: datetime | None
     # The most recent run, embedded so the card's "latest result" band renders (and
@@ -339,6 +350,7 @@ class TaskOut(BaseModel):
             command_failures=t.command_failures,
             command_locked=t.command_failures >= MAX_FAILURES,
             command_last_at=t.command_last_at,
+            allowances=t.allowances.to_json(),
             next_run_at=t.next_run_at,
             last_run_at=t.last_run_at,
             latest_run=TaskRunOut.of(latest_run) if latest_run is not None else None,
@@ -453,6 +465,7 @@ async def create_task(request: Request, principal: OwnerDep, body: TaskBody) -> 
         command_from=body.command_from,
         command_until=body.command_until,
         command_once=body.command_once,
+        allowances=parse_allowances(body.allowances),
     )
     return TaskOut.of(created)
 
@@ -487,6 +500,9 @@ async def replace_task(
         command_from=body.command_from,
         command_until=body.command_until,
         command_once=body.command_once,
+        **(
+            {"allowances": parse_allowances(body.allowances)} if body.allowances is not None else {}
+        ),
         # An edit that turns an ordinary task INTO a command needs a key, and one that
         # already has a key keeps it — editing the window must not silently invalidate
         # the sender the owner set up months ago.

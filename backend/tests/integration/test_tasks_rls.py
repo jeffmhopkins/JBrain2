@@ -22,6 +22,8 @@ from jbrain.agent.transcript_store import AgentTranscript
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.settings_store import SqlSettingsStore
+from jbrain.tasks.allowances import TaskAllowances
 from jbrain.tasks.repo import TaskGroupRepo, TaskRepo, TaskRunRepo
 from jbrain.tasks.runner import ExecutedTurn, TaskRunner
 from tests.conftest import docker_available
@@ -388,3 +390,48 @@ async def test_full_run_lands_session_run_and_task_run(maker: async_sessionmaker
     assert assistant[1] == "thinking it through"
     stored = await TaskRunRepo(maker).list_for_task(owner, task.id)
     assert len(stored) == 1 and stored[0].summary == "here it is"
+
+
+async def test_allowances_round_trip_and_a_run_grants_only_its_own_chat(
+    maker: async_sessionmaker,
+) -> None:
+    owner = await _owner_ctx(maker)
+    repo = TaskRepo(maker)
+    task = await _make_task(repo, owner)
+    assert task.allowances == TaskAllowances()  # every existing task: nothing allowed
+    allow = TaskAllowances(cast_tvs=("kitchen",), jcontrol_text=True, tools_off=("radio",))
+    updated = await repo.update(owner, task.id, allowances=allow)
+    assert updated is not None and updated.allowances == allow
+    fetched = await repo.get(owner, task.id)
+    assert fetched is not None and fetched.allowances == allow
+
+    class FakeExecutor:
+        async def run_turn(self, **_: object) -> ExecutedTurn:
+            return ExecutedTurn(
+                result=AgentResult(text="ok", stop_reason="end_turn", steps=1, cost_tokens=1)
+            )
+
+    store = SqlSettingsStore(maker)
+    runner = TaskRunner(
+        sessions=AgentSessionRepo(maker),
+        runlog=AgentRunLog(maker),
+        transcript=AgentTranscript(maker),
+        runs=TaskRunRepo(maker),
+        executor=FakeExecutor(),
+        grants=store,
+    )
+    info = await runner.run(owner, fetched, trigger="manual")
+    assert info.session_id is not None
+    assert await store.cast_granted(owner, info.session_id, "kitchen")
+    assert not await store.cast_granted(owner, info.session_id, "living")
+    assert not await store.cast_granted(owner, str(uuid.uuid4()), "kitchen")
+    assert await store.jcontrol_text_free(owner, info.session_id)
+
+
+async def test_a_task_grant_runs_out_with_its_window(maker: async_sessionmaker) -> None:
+    owner = await _owner_ctx(maker)
+    store = SqlSettingsStore(maker)
+    await store.grant_cast(owner, "chat-a", "kitchen", seconds=-1)
+    assert not await store.cast_granted(owner, "chat-a", "kitchen")
+    await store.grant_cast(owner, "chat-a", "kitchen", seconds=600)
+    assert await store.cast_granted(owner, "chat-a", "kitchen")

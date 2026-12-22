@@ -3,7 +3,7 @@
 error path, with no DB and no LLM."""
 
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -11,6 +11,7 @@ from jbrain.agent.loop import AgentResult
 from jbrain.agent.session import AgentSessionInfo
 from jbrain.db.session import SessionContext
 from jbrain.notify import NotifyBus
+from jbrain.tasks.allowances import TOOL_GROUPS, WINDOW_S, TaskAllowances
 from jbrain.tasks.repo import TaskInfo
 from jbrain.tasks.runner import STOPPED_ERROR, ExecutedTurn, TaskRunner
 
@@ -400,3 +401,105 @@ async def test_a_caller_cancel_wins_over_a_pending_stop() -> None:
     with pytest.raises(asyncio.CancelledError):
         await running
     assert not runner.is_running(task.id)
+
+
+# ---- allowances: a task's "without asking" becomes this run's own chat grants ----
+
+
+class FakeGrants:
+    def __init__(self, boom: bool = False) -> None:
+        self.cast: list[tuple[str, str, int | None]] = []
+        self.text: list[tuple[str, int | None]] = []
+        self._boom = boom
+
+    async def grant_cast(self, ctx, chat_id, tv_id, seconds=None):  # type: ignore[no-untyped-def]
+        if self._boom:
+            raise RuntimeError("settings store down")
+        self.cast.append((chat_id, tv_id, seconds))
+
+    async def grant_jcontrol_text(self, ctx, chat_id, minutes):  # type: ignore[no-untyped-def]
+        self.text.append((chat_id, minutes))
+
+
+class HiddenExecutor(FakeExecutor):
+    def __init__(self) -> None:
+        super().__init__()
+        self.hidden: list[frozenset[str]] = []
+
+    async def run_turn(self, *, hidden_tools=frozenset(), **kw):  # type: ignore[no-untyped-def]
+        self.hidden.append(hidden_tools)
+        return await super().run_turn(**kw)
+
+
+def _allowing(**over: object) -> TaskInfo:
+    return _task(
+        allowances=TaskAllowances(
+            cast_tvs=("kitchen", "living"), jcontrol_text=True, tools_off=("radio",)
+        ),
+        **over,
+    )
+
+
+@pytest.mark.asyncio
+async def test_allowances_become_grants_on_the_runs_own_chat_for_the_window() -> None:
+    grants, executor = FakeGrants(), HiddenExecutor()
+    runner = TaskRunner(
+        sessions=FakeSessions(),  # type: ignore[arg-type]
+        runlog=FakeRunlog(),  # type: ignore[arg-type]
+        transcript=FakeTranscript(),  # type: ignore[arg-type]
+        runs=FakeRuns(),  # type: ignore[arg-type]
+        executor=executor,
+        grants=grants,
+    )
+    await runner.run(OWNER, _allowing(), trigger="manual")
+    assert grants.cast == [("sess-1", "kitchen", WINDOW_S), ("sess-1", "living", WINDOW_S)]
+    assert grants.text == [("sess-1", WINDOW_S // 60)]
+    assert executor.hidden == [TOOL_GROUPS["radio"]]
+
+
+@pytest.mark.asyncio
+async def test_a_scheduled_run_that_starts_late_gets_no_grants() -> None:
+    grants = FakeGrants()
+    runner = TaskRunner(
+        sessions=FakeSessions(),  # type: ignore[arg-type]
+        runlog=FakeRunlog(),  # type: ignore[arg-type]
+        transcript=FakeTranscript(),  # type: ignore[arg-type]
+        runs=FakeRuns(),  # type: ignore[arg-type]
+        executor=FakeExecutor(),
+        grants=grants,
+    )
+    late = datetime.now(UTC) - timedelta(seconds=WINDOW_S + 60)
+    await runner.run(OWNER, _allowing(next_run_at=late), trigger="schedule")
+    assert grants.cast == [] and grants.text == []
+    on_time = datetime.now(UTC) - timedelta(seconds=30)
+    await runner.run(OWNER, _allowing(next_run_at=on_time), trigger="schedule")
+    assert len(grants.cast) == 2
+
+
+@pytest.mark.asyncio
+async def test_only_a_jerv_task_reads_its_allowances() -> None:
+    grants, executor = FakeGrants(), HiddenExecutor()
+    runner = TaskRunner(
+        sessions=FakeSessions(),  # type: ignore[arg-type]
+        runlog=FakeRunlog(),  # type: ignore[arg-type]
+        transcript=FakeTranscript(),  # type: ignore[arg-type]
+        runs=FakeRuns(),  # type: ignore[arg-type]
+        executor=executor,
+        grants=grants,
+    )
+    await runner.run(OWNER, _allowing(agent="teacher"), trigger="manual")
+    assert grants.cast == [] and grants.text == [] and executor.hidden == [frozenset()]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_grant_costs_a_card_not_the_run() -> None:
+    runner = TaskRunner(
+        sessions=FakeSessions(),  # type: ignore[arg-type]
+        runlog=FakeRunlog(),  # type: ignore[arg-type]
+        transcript=FakeTranscript(),  # type: ignore[arg-type]
+        runs=FakeRuns(),  # type: ignore[arg-type]
+        executor=FakeExecutor(),
+        grants=FakeGrants(boom=True),
+    )
+    info = await runner.run(OWNER, _allowing(), trigger="manual")
+    assert info.status == "done"

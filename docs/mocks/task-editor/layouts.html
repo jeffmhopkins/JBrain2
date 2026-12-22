@@ -1,0 +1,133 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Edit task layouts</title><link rel="stylesheet" href="tokens.css"><style>
+/* .ted* / .task-sw rules copied from frontend/src/styles.css; .x-* is new for this mock */
+*{box-sizing:border-box}
+body{margin:0;background:#050506;color:var(--text);padding:24px;display:flex;gap:24px;align-items:flex-start}
+.phone{width:390px;height:844px;background:var(--bg);border:1px solid var(--border);border-radius:28px;overflow:hidden;display:flex;flex-direction:column;position:relative}
+.cap{position:absolute;top:-22px;left:4px;font-size:12px;color:#888}
+.wrap{position:relative;padding-top:22px}
+.bar{display:flex;align-items:center;gap:8px;padding:14px 12px 6px}
+.bar h2{margin:0;font-size:var(--fs-title);font-weight:600}
+.back{width:32px;height:32px;display:grid;place-items:center;color:var(--text-2);font-size:20px}
+.ted-body{flex:1;overflow:hidden;padding:6px 16px 20px}
+.ted-field{display:block;margin-top:18px}
+.ted-lab{display:block;font-size:var(--fs-micro);letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);margin-bottom:8px}
+.ted-hint{font-size:var(--fs-secondary);color:var(--text-2);margin-top:10px;line-height:1.45}
+.ted-deliv{display:flex;flex-direction:column;gap:1px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-input);overflow:hidden}
+.ted-delivrow{display:flex;gap:11px;align-items:center;padding:12px 13px;border-bottom:1px solid var(--border)}
+.ted-delivrow:last-child{border-bottom:none}
+.ted-dm{flex:1;min-width:0}
+.ted-dt{display:block;font-size:var(--fs-secondary);font-weight:500}
+.ted-dd{display:block;font-size:var(--fs-micro);color:var(--text-3);margin-top:2px;line-height:1.4}
+.ted-lock{font-size:var(--fs-micro);color:var(--text-3);background:var(--surface-2);padding:3px 8px;border-radius:var(--r-pill);flex:none}
+.ted-seg{display:flex;border:1px solid var(--border);border-radius:var(--r-seg);overflow:hidden}
+.ted-segbtn{flex:1;border:none;border-left:1px solid var(--border);background:transparent;color:var(--text-2);font:inherit;font-size:var(--fs-secondary);font-weight:500;padding:11px 6px}
+.ted-segbtn:first-child{border-left:none}
+.ted-segbtn.on{background:var(--steel-tint);color:var(--steel);font-weight:600}
+.ted-grid{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+.ted-dom{border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);font:inherit;font-size:var(--fs-secondary);padding:8px 13px;border-radius:var(--r-input)}
+.ted-dom.on{border-color:var(--steel);background:var(--steel-tint);color:var(--steel);font-weight:600}
+.task-sw{flex:none;width:42px;height:25px;border-radius:var(--r-pill);background:var(--surface-2);border:1px solid var(--border);position:relative;padding:0;margin-top:2px}
+.task-sw.on{background:var(--green-tint);border-color:color-mix(in srgb,var(--green) 45%,transparent)}
+.task-knob{position:absolute;top:2px;left:2px;width:19px;height:19px;border-radius:var(--r-pill);background:var(--text-3)}
+.task-sw.on .task-knob{left:19px;background:var(--green)}
+.ted-foot{padding:12px 16px 18px;border-top:1px solid var(--border)}
+.ted-save{width:100%;border:none;border-radius:var(--r-seg);background:var(--steel);color:var(--bg);font:inherit;font-size:var(--fs-note);font-weight:600;padding:13px}
+/* new */
+.x-more{display:flex;align-items:center;gap:10px;padding:13px;margin-top:22px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-input)}
+.x-more .ted-dm .ted-dt{font-size:var(--fs-note)}
+.x-chev{color:var(--text-3);font-size:14px}
+.x-count{font-size:var(--fs-micro);color:var(--green);background:var(--green-tint);padding:3px 8px;border-radius:var(--r-pill)}
+.x-sub{padding:0 13px 12px;border-bottom:1px solid var(--border)}
+.x-sub .ted-grid{margin-top:0}
+.x-note{font-size:var(--fs-micro);color:var(--text-3);margin-top:8px;line-height:1.4}
+.x-ask{color:var(--amber);background:var(--amber-tint)}
+.x-warn{margin-top:10px;font-size:var(--fs-micro);line-height:1.45;color:var(--warn-text);background:var(--amber-tint);border-radius:var(--r-input);padding:10px 12px}
+.faded{opacity:.45}
+
+.scr-h{display:flex;align-items:center;gap:8px;padding:14px 12px 4px}
+.scr-h h2{margin:0;font-size:var(--fs-screen);font-weight:600;flex:1}
+.plus{width:32px;height:32px;border-radius:10px;background:var(--steel-tint);color:var(--steel);display:grid;place-items:center;font-size:20px}
+.chips{display:flex;gap:7px;padding:8px 16px 12px}
+.chip{border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);font-size:var(--fs-secondary);padding:6px 12px;border-radius:999px}
+.chip.on{border-color:var(--steel);background:var(--steel-tint);color:var(--steel);font-weight:600}
+.list{padding:0 16px}
+.task-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);margin-bottom:11px;overflow:hidden}
+.task-head{display:flex;align-items:flex-start;gap:8px;padding:13px 14px}
+.task-headbtn{flex:1;display:flex;gap:11px;align-items:flex-start}
+.task-dot{width:9px;height:9px;border-radius:999px;flex:none;margin-top:5px;background:var(--green)}
+.task-dot.idle{background:var(--text-3)}
+.task-main{flex:1;min-width:0}
+.task-name{display:block;font-size:var(--fs-note);font-weight:600;line-height:1.3}
+.task-when{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:4px;font-size:var(--fs-secondary);color:var(--text-2)}
+.task-ag{font-size:var(--fs-micro);font-weight:600;padding:2px 8px;border-radius:999px;background:var(--violet-tint);color:var(--violet)}
+.task-ag.cur{background:var(--steel-tint);color:var(--steel)}
+.task-meta{display:block;margin-top:5px;font-size:var(--fs-micro);color:var(--text-3)}
+.chev{color:var(--text-3);font-size:14px;margin-top:2px}
+.task-body{border-top:1px solid var(--border);padding:0 14px 14px}
+.task-blab{font-size:var(--fs-micro);letter-spacing:.06em;text-transform:uppercase;color:var(--text-3);margin:13px 0 7px}
+.task-prompt{font-size:var(--fs-secondary);color:var(--text-2);line-height:1.5;background:var(--bg);border:1px solid var(--border);border-radius:var(--r-input);padding:9px 11px}
+.task-run{display:flex;align-items:center;gap:9px;padding:8px 0;border-top:1px solid var(--border)}
+.task-run:first-of-type{border-top:none}
+.task-rd{width:7px;height:7px;border-radius:999px;background:var(--green)}
+.task-rt{flex:1;min-width:0;font-size:var(--fs-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.task-rm{font-size:var(--fs-micro);color:var(--text-3)}
+.task-acts{display:flex;gap:8px;margin-top:11px}
+.task-acts span{flex:1;border:1px solid var(--border);background:var(--surface-2);color:var(--text-2);font-size:var(--fs-secondary);font-weight:500;border-radius:var(--r-input);padding:9px;text-align:center}
+.task-acts .run{background:var(--green-tint);color:var(--green);border-color:transparent}
+.x-allow{display:flex;flex-wrap:wrap;gap:6px}
+.x-allow span{font-size:var(--fs-micro);color:var(--green);background:var(--green-tint);padding:4px 9px;border-radius:999px}
+.tap{outline:2px solid var(--amber);outline-offset:3px;position:relative}
+.tapn{position:absolute;right:-8px;top:-10px;background:var(--amber);color:#111;font-weight:700;font-size:11px;width:20px;height:20px;border-radius:99px;display:grid;place-items:center}
+.new{border-color:color-mix(in srgb,var(--green) 40%,var(--border))}
+
+.tabs{display:flex;gap:4px;padding:4px 16px 0;border-bottom:1px solid var(--border)}
+.tab{flex:1;text-align:center;font-size:var(--fs-secondary);color:var(--text-2);padding:10px 0 11px;border-bottom:2px solid transparent;font-weight:500}
+.tab.on{color:var(--steel);border-color:var(--steel);font-weight:600}
+.tab i{font-style:normal;font-size:var(--fs-micro);color:var(--green);background:var(--green-tint);border-radius:99px;padding:1px 6px;margin-left:4px}
+.agents{display:flex;gap:7px;flex-wrap:wrap}
+.ag{display:flex;align-items:center;gap:7px;border:1px solid var(--border);background:var(--surface-2);border-radius:99px;padding:5px 12px 5px 5px;font-size:var(--fs-secondary);color:var(--text-2)}
+.ag b{width:22px;height:22px;border-radius:99px;display:grid;place-items:center;font-size:11px;background:var(--violet-tint);color:var(--violet)}
+.ag.on{border-color:var(--violet);background:var(--violet-tint);color:var(--violet);font-weight:600}
+.ag.c b{background:var(--steel-tint);color:var(--steel)} .ag.t b{background:var(--amber-tint);color:var(--amber)} .ag.a b{background:var(--green-tint);color:var(--green)} .ag.j b{background:var(--rose-tint);color:var(--rose)}
+.ted-input{font:inherit;width:100%;color:var(--text);background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r-input);padding:11px 13px;font-size:var(--fs-body)}
+.area{min-height:96px;line-height:1.5;font-size:var(--fs-secondary)}
+.days{display:flex;gap:6px;margin-top:10px}.day{flex:1;text-align:center;padding:8px 0;border-radius:10px;border:1px solid var(--border);font-size:var(--fs-secondary);color:var(--text-2)}.day.on{border-color:var(--steel);background:var(--steel-tint);color:var(--steel);font-weight:600}
+.srow{display:flex;align-items:center;gap:11px;padding:13px;border-bottom:1px solid var(--border)}
+.srow:last-child{border-bottom:none}
+.sic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-size:14px;flex:none}
+.sv{font-size:var(--fs-secondary);color:var(--text-2);text-align:right;max-width:150px}
+.sv.g{color:var(--green)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--border);border-radius:22px 22px 0 0;padding:10px 16px 18px}
+.grab{width:40px;height:4px;border-radius:9px;background:var(--text-3);margin:0 auto 12px}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.55)}
+.sec{margin-top:12px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-input);overflow:hidden}
+.sech{display:flex;align-items:center;gap:10px;padding:12px 13px}
+.sech .ted-dt{font-size:var(--fs-note)}
+.secb{border-top:1px solid var(--border);padding:12px 13px}
+.secb .ted-deliv{background:var(--bg)}
+.sum{font-size:var(--fs-micro);color:var(--text-3);margin-top:2px}
+.sum.g{color:var(--green)}
+</style></head><body style="flex-wrap:wrap;width:2100px"><div class="wrap"><div class="cap">A · Tabs: "What" tab</div><div class="phone"><div class="bar"><span class="back">‹</span><h2>Edit task</h2></div><div class="tabs"><span class="tab on">What</span><span class="tab">When</span><span class="tab">Allowed<i>2</i></span><span class="tab">After</span></div>
+<div class="ted-body"><div class="ted-field"><span class="ted-lab">Name</span><div class="ted-input">Morning TV</div></div>
+<div class="ted-field"><span class="ted-lab">Agent</span><div class="agents"><span class="ag on"><b>J</b>Jerv</span><span class="ag c"><b>C</b>Curator</span><span class="ag t"><b>T</b>Teacher</span><span class="ag a"><b>A</b>Archivist</span><span class="ag j"><b>j</b>jmolt observer</span></div><p class="ted-hint" style="font-size:var(--fs-micro);color:var(--text-3)">Web chatbot — reads the open internet, not your notes.</p></div>
+<div class="ted-field"><span class="ted-lab">Prompt</span><div class="ted-input area" style="min-height:200px">Put the weather and today's news brief on the kitchen TV, then play the local news on YouTube in the living room.</div></div></div><div class="ted-foot"><button class="ted-save">Save changes</button></div></div></div><div class="wrap"><div class="cap">A · Tabs: "Allowed" tab</div><div class="phone"><div class="bar"><span class="back">‹</span><h2>Edit task</h2></div><div class="tabs"><span class="tab">What</span><span class="tab">When</span><span class="tab on">Allowed<i>2</i></span><span class="tab">After</span></div>
+<div class="ted-body"><div class="ted-field"><span class="ted-lab">Without asking</span><div class="ted-deliv">
+<div class="ted-delivrow" style="border-bottom:none"><span class="ted-dm"><span class="ted-dt">Cast to TVs</span></span><span class="task-sw on"><span class="task-knob"></span></span></div><div class="x-sub"><div class="ted-grid" style="margin-top:0"><span class="ted-dom on">Living room</span><span class="ted-dom on">Kitchen</span><span class="ted-dom">Bedroom</span><span class="ted-dom">Parents'</span></div></div>
+<div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Search my past chats</span></span><span class="task-sw on"><span class="task-knob"></span></span></div><div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Type on my PC</span></span><span class="task-sw"><span class="task-knob"></span></span></div><div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Add or move appointments</span></span><span class="task-sw"><span class="task-knob"></span></span></div></div>
+<div class="x-note">Within 30 minutes of the run's start, in this task's runs only.</div></div>
+<div class="ted-field"><span class="ted-lab">If something still needs me</span><div class="ted-seg"><button class="ted-segbtn">Wait</button><button class="ted-segbtn on">Push me</button><button class="ted-segbtn">Skip it</button></div></div>
+<div class="ted-field"><span class="ted-lab">Tools</span><div class="ted-deliv"><div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Web, news and weather</span></span><span class="task-sw on"><span class="task-knob"></span></span></div><div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Making pictures, music, video</span></span><span class="task-sw"><span class="task-knob"></span></span></div><div class="ted-delivrow"><span class="ted-dm"><span class="ted-dd">+ 6 more</span></span></div></div></div></div><div class="ted-foot"><button class="ted-save">Save changes</button></div></div></div><div class="wrap"><div class="cap">B · Summary rows: one screen, each row opens a sheet</div><div class="phone"><div class="bar"><span class="back">‹</span><h2>Edit task</h2></div><div class="ted-body"><div class="ted-field" style="margin-top:6px"><div class="ted-input" style="font-weight:600">Morning TV</div></div>
+<div class="ted-field" style="margin-top:10px"><div class="ted-input area" style="min-height:150px">Put the weather and today's news brief on the kitchen TV, then play the local news on YouTube in the living room.</div></div>
+<div class="ted-field"><div class="ted-deliv"><div class="srow"><span class="sic" style="background:var(--violet-tint);color:var(--violet)">J</span><span class="ted-dm"><span class="ted-dt">Agent</span></span><span class="sv">Jerv</span><span class="x-chev">›</span></div><div class="srow"><span class="sic" style="background:var(--steel-tint);color:var(--steel)">◷</span><span class="ted-dm"><span class="ted-dt">Schedule</span></span><span class="sv">Weekdays · 6:45 AM</span><span class="x-chev">›</span></div><div class="srow"><span class="sic" style="background:var(--green-tint);color:var(--green)">✓</span><span class="ted-dm"><span class="ted-dt">Without asking</span></span><span class="sv g">2 TVs, past chats</span><span class="x-chev">›</span></div><div class="srow"><span class="sic" style="background:var(--amber-tint);color:var(--amber)">⚑</span><span class="ted-dm"><span class="ted-dt">If it needs me</span></span><span class="sv">Push me</span><span class="x-chev">›</span></div><div class="srow"><span class="sic" style="background:var(--steel-tint);color:var(--steel)">⚒</span><span class="ted-dm"><span class="ted-dt">Tools</span></span><span class="sv">6 of 8 groups</span><span class="x-chev">›</span></div><div class="srow"><span class="sic" style="background:var(--steel-tint);color:var(--steel)">↧</span><span class="ted-dm"><span class="ted-dt">When it finishes</span></span><span class="sv">Push, home card</span><span class="x-chev">›</span></div></div></div></div><div class="ted-foot"><button class="ted-save">Save changes</button></div></div></div><div class="wrap"><div class="cap">B · tapping "Without asking" opens this sheet</div><div class="phone"><div class="bar"><span class="back">‹</span><h2>Edit task</h2></div><div class="ted-body" style="opacity:.5"><div class="ted-field" style="margin-top:6px"><div class="ted-input">Morning TV</div></div><div class="ted-field"><div class="ted-deliv"><div class="srow"><span class="sic" style="background:var(--violet-tint);color:var(--violet)">J</span><span class="ted-dm"><span class="ted-dt">Agent</span></span><span class="sv">Jerv</span><span class="x-chev">›</span></div><div class="srow"><span class="sic" style="background:var(--steel-tint);color:var(--steel)">◷</span><span class="ted-dm"><span class="ted-dt">Schedule</span></span><span class="sv">Weekdays · 6:45 AM</span><span class="x-chev">›</span></div><div class="srow"><span class="sic" style="background:var(--green-tint);color:var(--green)">✓</span><span class="ted-dm"><span class="ted-dt">Without asking</span></span><span class="sv g">2 TVs, past chats</span><span class="x-chev">›</span></div><div class="srow"><span class="sic" style="background:var(--amber-tint);color:var(--amber)">⚑</span><span class="ted-dm"><span class="ted-dt">If it needs me</span></span><span class="sv">Push me</span><span class="x-chev">›</span></div><div class="srow"><span class="sic" style="background:var(--steel-tint);color:var(--steel)">⚒</span><span class="ted-dm"><span class="ted-dt">Tools</span></span><span class="sv">6 of 8 groups</span><span class="x-chev">›</span></div><div class="srow"><span class="sic" style="background:var(--steel-tint);color:var(--steel)">↧</span><span class="ted-dm"><span class="ted-dt">When it finishes</span></span><span class="sv">Push, home card</span><span class="x-chev">›</span></div></div></div></div>
+<div class="scrim"></div><div class="sheet"><div class="grab"></div><div class="ted-dt" style="font-size:var(--fs-title);font-weight:600;margin-bottom:12px">Without asking</div>
+<div class="ted-deliv"><div class="ted-delivrow" style="border-bottom:none"><span class="ted-dm"><span class="ted-dt">Cast to TVs</span><span class="ted-dd">Never over something already playing.</span></span><span class="task-sw on"><span class="task-knob"></span></span></div><div class="x-sub"><div class="ted-grid" style="margin-top:0"><span class="ted-dom on">Living room</span><span class="ted-dom on">Kitchen</span><span class="ted-dom">Bedroom</span><span class="ted-dom">Parents'</span></div></div>
+<div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Search my past chats</span></span><span class="task-sw on"><span class="task-knob"></span></span></div><div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Type on my PC</span></span><span class="task-sw"><span class="task-knob"></span></span></div><div class="ted-delivrow"><span class="ted-dm"><span class="ted-dt">Add or move appointments</span></span><span class="task-sw"><span class="task-knob"></span></span></div></div>
+<div class="x-note">Within 30 minutes of the run's start, in this task's runs only.</div>
+<button class="ted-save" style="margin-top:14px">Done</button></div></div></div><div class="wrap"><div class="cap">C · Folding sections: one page, closed sections show a summary</div><div class="phone"><div class="bar"><span class="back">‹</span><h2>Edit task</h2></div><div class="ted-body"><div class="ted-field" style="margin-top:6px"><div class="ted-input" style="font-weight:600">Morning TV</div></div>
+<div class="ted-field" style="margin-top:10px"><div class="agents"><span class="ag on"><b>J</b>Jerv</span><span class="ag c"><b>C</b>Curator</span><span class="ag t"><b>T</b>Teacher</span><span class="ag a"><b>A</b>Archivist</span><span class="ag j"><b>j</b>jmolt observer</span></div></div>
+<div class="ted-field" style="margin-top:10px"><div class="ted-input area">Put the weather and today's news brief on the kitchen TV, then play the local news on YouTube in the living room.</div></div>
+<div class="sec"><div class="sech"><span class="ted-dm"><span class="ted-dt">Schedule</span><span class="sum">Weekdays at 6:45 AM</span></span><span class="x-chev">⌄</span></div><div class="secb"><div class="ted-seg"><button class="ted-segbtn">On demand</button><button class="ted-segbtn">Once</button><button class="ted-segbtn on">Repeats</button><button class="ted-segbtn">Radio</button></div><div class="days"><span class="day on">M</span><span class="day on">T</span><span class="day on">W</span><span class="day on">T</span><span class="day on">F</span><span class="day">S</span><span class="day">S</span></div><div class="ted-input" style="margin-top:10px">6:45 AM</div></div></div>
+<div class="sec"><div class="sech"><span class="ted-dm"><span class="ted-dt">Without asking</span><span class="sum g">Casts to Living room, Kitchen · searches past chats</span></span><span class="x-chev">›</span></div></div>
+<div class="sec"><div class="sech"><span class="ted-dm"><span class="ted-dt">If it needs me</span><span class="sum">Push me, then skip after 15 min</span></span><span class="x-chev">›</span></div></div>
+<div class="sec"><div class="sech"><span class="ted-dm"><span class="ted-dt">Tools</span><span class="sum">6 of 8 groups</span></span><span class="x-chev">›</span></div></div>
+<div class="sec"><div class="sech"><span class="ted-dm"><span class="ted-dt">When it finishes</span><span class="sum">Push notification · home card</span></span><span class="x-chev">›</span></div></div></div><div class="ted-foot"><button class="ted-save">Save changes</button></div></div></div></body></html>
