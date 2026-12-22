@@ -2,6 +2,12 @@
 
 > **Status:** Plan · **Last verified:** 2026-10-03
 >
+> **Gufo-only (2026-12-22):** the built Sheet now serves Gufo's floating sessions
+> (`../../plans/GUFO_ONLY_ENGINE_PLAN.md` W2): the line reads *N sessions* and **View roles →**,
+> the Sheet lists one row per role (no slot numbers, overflow links or off-engine state), and
+> there are no Standard rows to contrast with. The mocks below are the 2026-10-03 record;
+> `../../reference/DESIGN.md` "KV pool view" is the current spec.
+>
 > **Decided 2026-10-03: C — one quiet row line with eight slot ticks and "View slots →",
 > opening a bottom sheet** is the binding spec (`c-slot-sheet.html`); A and B are kept as the
 > rivals. Chosen because it keeps the model row as short as its neighbours while the whole

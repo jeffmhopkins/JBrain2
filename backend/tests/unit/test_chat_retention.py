@@ -93,7 +93,7 @@ async def test_kept_copies_leave_with_a_chat_that_stays_and_stay_with_one_that_w
     repo.gone.add("gone")
     repo.broken = "broke"
     shelf = FakeKept()
-    await sweep_chat_retention(repo, CTX, shelf)  # type: ignore[arg-type]
+    await sweep_chat_retention(repo, CTX, kept=shelf)  # type: ignore[arg-type]
     # The chat kept meanwhile and the failed delete both stayed: no strays. The one deleted by
     # hand meanwhile is gone, and its copy is all that's left of it.
     assert set(shelf.shelf.values()) == {"gone", "ok"}
@@ -120,6 +120,6 @@ async def test_the_sweep_takes_a_deleted_chats_media_and_spares_one_that_stayed(
     repo = FakeRepo([("a", "archive"), ("kept", "delete"), ("gone", "delete")])
     repo.kept.add("kept")
     media = FakeMedia(repo)
-    await sweep_chat_retention(repo, CTX, None, media)  # type: ignore[arg-type]
+    await sweep_chat_retention(repo, CTX, media=media)  # type: ignore[arg-type]
     assert media.planned == ["kept", "gone"]
     assert media.applied == ["img-gone"]

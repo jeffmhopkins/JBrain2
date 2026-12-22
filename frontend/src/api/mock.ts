@@ -1719,7 +1719,6 @@ function sessionContextView(): SessionContextView {
         disk_tier: false,
       },
     },
-    disk: null,
     compaction: mockCompaction(),
   };
 }

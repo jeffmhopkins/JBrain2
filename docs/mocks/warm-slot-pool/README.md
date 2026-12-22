@@ -1,5 +1,7 @@
 # Warm slot pool — Live slots mocks
 
+> **Status:** Superseded · **Last verified:** 2026-12-22 — the release queue served the retired Pooled engine's floating slots, and its code, the idle timeout (`llm_slot_idle_timeout_min`) and the slot fields it read are deleted (`../../plans/GUFO_ONLY_ENGINE_PLAN.md` W2); Gufo's Context sheet is `../context-sheet/` as `../../reference/DESIGN.md` "Conversation-surface foot" describes it. Kept as the record, since `../../plans/WARM_SLOT_POOL_PLAN.md` and `../context-sheet/README.md` cite it.
+
 GUI gate for `docs/plans/WARM_SLOT_POOL_PLAN.md` S2: the Context sheet's Live slots tab for
 20 floating slots (warm prefixes, conversations released oldest first, free slots) and the
 idle-timeout control. Three directions over the same data (`shared.js`):

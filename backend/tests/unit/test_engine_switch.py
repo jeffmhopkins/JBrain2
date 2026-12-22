@@ -28,7 +28,7 @@ from jbrain.api.deps import current_principal
 from jbrain.auth import service as auth_service
 from jbrain.auth.service import PrincipalInfo
 from jbrain.config import Settings
-from jbrain.llm import FakeLlmClient, drain, local_catalog, providers
+from jbrain.llm import FakeLlmClient, drain, gufo_cache, local_catalog, providers
 from jbrain.llm import engine as engines
 from jbrain.llm.engine_switch import (
     EngineSwitcher,
@@ -486,6 +486,17 @@ async def test_the_drain_is_bounded_then_proceeds() -> None:
     status = await _run(EngineSwitcher(_FAST), _deps(sup, gw, FakeSettingsStore()), engines.GUFO)
     assert status["stage"] == "done"
     assert any("drain timed out" in n and "gpt-oss-120b" in n for n in status["notes"])
+
+
+@pytest.mark.asyncio
+async def test_the_drain_stops_a_re_read_in_flight(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A warm keeper's re-read would otherwise keep the engine busy through the drain.
+    stops: list[bool] = []
+    monkeypatch.setattr(gufo_cache, "stop_reread", lambda: stops.append(True))
+    sup = _Sup({"gufo": "exited"})
+    gw = FakeLocalGateway(running={"gpt-oss-120b"})
+    status = await _run(EngineSwitcher(_FAST), _deps(sup, gw, FakeSettingsStore()), engines.GUFO)
+    assert status["stage"] == "done" and stops
 
 
 @pytest.mark.asyncio

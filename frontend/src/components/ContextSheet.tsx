@@ -1,8 +1,7 @@
 // The composer's Context sheet (DESIGN.md "Conversation-surface foot"), opened by tapping the
 // context meter. Live slots: the chat's model, its share of its window, Gufo's shared pool read
 // from its own gauges, every stream on the engine, and Gufo's prompt cache; a cloud route lists
-// the chat's own recorded fill instead. Disk cache: the prompt-cache files the retired llama.cpp
-// engines left on the SSD, named by the chat they belonged to. Binding mock:
+// the chat's own recorded fill instead. Binding mock:
 // docs/mocks/context-sheet/ (owner-approved v4). Above the tiles, the chat's compaction card:
 // docs/mocks/compaction/ (owner-approved 2026-12-06).
 
@@ -12,8 +11,6 @@ import {
   type CompactionView,
   type ContextPool,
   type ContextStream,
-  type DiskConversation,
-  type DiskPrefix,
   type EngineCache,
   type SessionContextView,
   api,
@@ -23,8 +20,6 @@ import { Sheet } from "./Sheet";
 // How often the open sheet re-reads the pool: slots fill and empty while the owner watches.
 const REFRESH_MS = 3000;
 
-type Tab = "live" | "disk";
-
 interface Props {
   sessionId: string;
   /** The chat's own recorded per-slot fill: what the Live tab lists when the route has no
@@ -32,7 +27,7 @@ interface Props {
   usage: ContextUsage;
   onClose: () => void;
   /** Injected in tests; the real read otherwise. */
-  load?: (sessionId: string, opts: { disk: boolean }) => Promise<SessionContextView>;
+  load?: (sessionId: string) => Promise<SessionContextView>;
   /** The chat's next turn compacts first; the card's Compact now and Cancel set it. Absent:
    * no compaction card (a chat on a picked model, whose levels the sheet cannot read). */
   compactRequested?: boolean;
@@ -71,25 +66,19 @@ export function ContextSheet({
   onCompactRequest,
   setCompactLevel = saveCompactLevel,
 }: Props) {
-  const [tab, setTab] = useState<Tab>("live");
   const [view, setView] = useState<SessionContextView | null>(null);
   const [failed, setFailed] = useState(false);
-  const [diskRead, setDiskRead] = useState(false);
 
   // Reads are chained, the next one scheduled only once the last settles, so a slow box
-  // never piles up requests or lets an older answer land over a newer one. The SSD walk and
-  // the chat-title lookup behind it run only while the Disk tab shows; the Live tab keeps
-  // the last disk answer it had.
+  // never piles up requests or lets an older answer land over a newer one.
   useEffect(() => {
     let stale = false;
     let timer: number | undefined;
-    const disk = tab === "disk";
     const read = () => {
-      load(sessionId, { disk })
+      load(sessionId)
         .then((v) => {
           if (stale) return;
-          setView((prev) => (disk ? v : { ...v, disk: prev?.disk ?? null }));
-          if (disk) setDiskRead(true);
+          setView(v);
           setFailed(false);
         })
         .catch(() => {
@@ -104,51 +93,29 @@ export function ContextSheet({
       stale = true;
       window.clearTimeout(timer);
     };
-  }, [sessionId, load, tab]);
+  }, [sessionId, load]);
 
   return (
     <Sheet title="Context" onClose={onClose}>
-      <div className="seg-row ctxs-tabs" role="tablist" aria-label="Context view">
-        {(["live", "disk"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            id={`ctxs-tab-${t}`}
-            aria-controls="ctxs-panel"
-            aria-selected={tab === t}
-            className={`seg${tab === t ? " seg-on" : ""}`}
-            onClick={() => setTab(t)}
-          >
-            <span>{t === "live" ? "Live slots" : "Disk cache"}</span>
-          </button>
-        ))}
-      </div>
-      <div id="ctxs-panel" role="tabpanel" aria-labelledby={`ctxs-tab-${tab}`}>
-        {tab === "live" ? (
-          <LiveTab
-            view={view}
-            usage={usage}
-            compaction={
-              view?.compaction && onCompactRequest ? (
-                <CompactionCard
-                  key={sessionId}
-                  sessionId={sessionId}
-                  c={{
-                    ...view.compaction,
-                    prompt: livePrompt(view.compaction, usage),
-                  }}
-                  requested={compactRequested}
-                  onRequest={onCompactRequest}
-                  setLevel={setCompactLevel}
-                />
-              ) : null
-            }
-          />
-        ) : (
-          <DiskTab disk={view?.disk ?? null} loading={!diskRead && !failed} />
-        )}
-      </div>
+      <LiveTab
+        view={view}
+        usage={usage}
+        compaction={
+          view?.compaction && onCompactRequest ? (
+            <CompactionCard
+              key={sessionId}
+              sessionId={sessionId}
+              c={{
+                ...view.compaction,
+                prompt: livePrompt(view.compaction, usage),
+              }}
+              requested={compactRequested}
+              onRequest={onCompactRequest}
+              setLevel={setCompactLevel}
+            />
+          ) : null
+        }
+      />
       {failed && view === null && <p className="ctxs-empty">The box didn't answer. Retrying…</p>}
     </Sheet>
   );
@@ -165,21 +132,6 @@ export function fmtCells(n: number): string {
 
 export function fmtGb(bytes: number): string {
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
-}
-
-/** "Today 4:31 PM", "Yesterday 7:48 PM", "Wed 8:20 PM", or a date past a week. */
-export function fmtWhen(epochS: number, now: Date = new Date()): string {
-  const d = new Date(epochS * 1000);
-  const time = d.toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const days = Math.round((startOf(now) - startOf(d)) / 86_400_000);
-  if (days <= 0) return `Today ${time}`;
-  if (days === 1) return `Yesterday ${time}`;
-  if (days < 7) return `${d.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 function capitalize(s: string): string {
@@ -669,163 +621,6 @@ function RecordedSlots({ usage }: { usage: ContextUsage }) {
   );
 }
 
-// ---- Disk cache -------------------------------------------------------------------------
-
-function DiskTab({
-  disk,
-  loading,
-}: {
-  disk: SessionContextView["disk"];
-  loading: boolean;
-}) {
-  if (!disk) {
-    return (
-      <p className="ctxs-empty">
-        {loading ? "Reading the SSD…" : "No prompt-cache files on the SSD."}
-      </p>
-    );
-  }
-  // Only the retired llama.cpp engines wrote these files; Gufo's disk tier is its own (the Live
-  // tab's Prompt cache line), so nothing here serves a chat.
-  const count = disk.conversations.length + disk.prefixes.length;
-  return (
-    <>
-      <div className="ctxs-total">
-        <span className="ctxs-total-value">{fmtGb(disk.total_bytes)}</span>
-        <span className="ctxs-sub">
-          on the SSD · {count} file{count === 1 ? "" : "s"}
-        </span>
-      </div>
-      <p className="ctxs-sub">
-        Prompt caches the retired engines saved. Gufo keeps its own cache, so none of these is used
-        by a chat.
-      </p>
-      <DiskLists disk={disk} />
-    </>
-  );
-}
-
-function DiskLists({
-  disk,
-}: {
-  disk: NonNullable<SessionContextView["disk"]>;
-}) {
-  return (
-    <>
-      {disk.conversations.length > 0 && (
-        <>
-          <h3 className="ctxs-head">Saved conversations · {disk.conversations.length}</h3>
-          <ScrollList label="Saved conversations">
-            {disk.conversations.map((c, i) => (
-              <ConversationRow key={`${c.title}-${i}`} c={c} />
-            ))}
-          </ScrollList>
-        </>
-      )}
-      <h3 className="ctxs-head">Prompt prefixes · {disk.prefixes.length}</h3>
-      <ScrollList label="Prompt prefixes" short>
-        {disk.prefixes.map((p, i) => (
-          <PrefixRow key={`${p.label}-${i}`} p={p} />
-        ))}
-      </ScrollList>
-    </>
-  );
-}
-
-function ConversationRow({ c }: { c: DiskConversation }) {
-  const meta = [
-    c.agent,
-    c.turns != null && `${c.turns} turn${c.turns === 1 ? "" : "s"}`,
-    c.tokens != null && `${fmtCells(c.tokens)} tokens`,
-    c.saved_at != null && `saved ${fmtWhen(c.saved_at)}`,
-  ].filter(Boolean);
-  return (
-    <li className={`ctxs-row${c.mine ? " ctxs-mine" : ""}`}>
-      <div className="ctxs-line">
-        <span className="ctxs-name ctxs-title">{c.title}</span>
-        <span className="ctxs-figure">{fmtGb(c.bytes)}</span>
-      </div>
-      <div className="ctxs-sub">{meta.join(" · ")}</div>
-      {c.mine && (
-        <div className="ctxs-chips">
-          <span className="ctxs-chip ctxs-chip-mine">this chat</span>
-        </div>
-      )}
-    </li>
-  );
-}
-
-// Tap to see what a prefix holds: its model and engine, the slot it was saved from, its
-// reasoning level and tools, and the head of its system prompt, which is what tells one
-// persona's prefix from another's.
-function PrefixRow({ p }: { p: DiskPrefix }) {
-  const [open, setOpen] = useState(false);
-  const meta = [
-    p.model,
-    p.tokens != null && `${fmtCells(p.tokens)} tokens`,
-    `last used ${fmtWhen(p.last_used)}`,
-  ];
-  const facts: [string, string][] = [
-    ["Model", p.retired ? `${p.model} (retired)` : p.model],
-    ["Engine", p.engine],
-  ];
-  if (p.slot != null) facts.push(["Slot", String(p.slot)]);
-  if (p.reasoning_effort) facts.push(["Reasoning", capitalize(p.reasoning_effort)]);
-  if (p.tools != null) facts.push(["Tools", String(p.tools)]);
-  facts.push(["Checkpoints", p.checkpoints ? "saved with it" : "none"]);
-  return (
-    <li className={`ctxs-row ctxs-row-tap${p.retired ? " ctxs-dim" : ""}`}>
-      <button
-        type="button"
-        className="ctxs-expand"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        {/* Spans, not divs: a button holds phrasing content only. CSS lays them out. */}
-        <span className="ctxs-line">
-          <span className="ctxs-name">{p.label}</span>
-          <span className="ctxs-figure">{fmtGb(p.bytes)}</span>
-        </span>
-        <span className="ctxs-sub">{meta.filter(Boolean).join(" · ")}</span>
-        {p.retired && (
-          <span className="ctxs-chips">
-            <span className="ctxs-chip">retired model: cleared at the next prune</span>
-          </span>
-        )}
-      </button>
-      {open && (
-        <div className="ctxs-detail">
-          <dl className="ctxs-facts">
-            {facts.map(([k, v]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
-              </div>
-            ))}
-          </dl>
-          {p.system_head ? (
-            <>
-              <div className="ctxs-sub">
-                System prompt
-                {p.system_chars != null && ` · ${p.system_chars.toLocaleString()} characters`}
-              </div>
-              <p className="ctxs-prompt">
-                {p.system_head}
-                {p.system_chars != null && p.system_chars > p.system_head.length && "…"}
-              </p>
-            </>
-          ) : (
-            <p className="ctxs-sub">
-              Saved before the box described its prefixes. Its details fill in the next time this
-              prefix is primed.
-            </p>
-          )}
-        </div>
-      )}
-    </li>
-  );
-}
-
 // ---- shared -----------------------------------------------------------------------------
 
 function Tile({
@@ -851,15 +646,13 @@ function Tile({
 // more to scroll to.
 function ScrollList({
   label,
-  short,
   children,
 }: {
   label: string;
-  short?: boolean;
   children: ReactNode;
 }) {
   return (
-    <ul className={`ctxs-list${short ? " ctxs-list-short" : ""}`} aria-label={label}>
+    <ul className="ctxs-list" aria-label={label}>
       {children}
     </ul>
   );

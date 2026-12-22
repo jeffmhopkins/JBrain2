@@ -426,7 +426,6 @@ describe("Omnibox", () => {
     const load = vi.spyOn(api, "sessionContext").mockResolvedValue({
       model: { label: "Qwen4", engine: "Gufo", reasoning_effort: "high" },
       pool: null,
-      disk: null,
     });
     const box = (id: string) => (
       <Omnibox
@@ -443,7 +442,7 @@ describe("Omnibox", () => {
     expect(screen.queryByRole("dialog", { name: "Context" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Context used/ }));
     expect(screen.getByRole("dialog", { name: "Context" })).toBeInTheDocument();
-    await waitFor(() => expect(load).toHaveBeenCalledWith("sess-1", { disk: false }));
+    await waitFor(() => expect(load).toHaveBeenCalledWith("sess-1"));
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog", { name: "Context" })).not.toBeInTheDocument();
     // Switching chats closes an open sheet rather than carrying it over.

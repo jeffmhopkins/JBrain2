@@ -87,7 +87,7 @@ class ContextPoolOut(BaseModel):
     # drift.
     now: float = 0.0
     # Always False: Gufo's sessions float, so no slot is placed for a chat, none reads as this
-    # chat's, none is kept warm and none is released on idle. Kept for the PWA's branch on it.
+    # chat's, none is kept warm and none is released on idle. An older PWA branches on it.
     pins_slots: bool = False
     # Every stream that ran on the engine lately, and its own cache.
     streams: list[ContextStreamOut] = []

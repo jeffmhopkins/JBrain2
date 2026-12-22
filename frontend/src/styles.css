@@ -1542,10 +1542,6 @@ button.chip-ask {
   color: var(--warn);
   font-weight: 500;
 }
-.ctxs-tabs {
-  margin-bottom: 12px;
-}
-
 .ctxs-model,
 .ctxs-sub {
   color: var(--text-3);
@@ -1579,18 +1575,10 @@ button.chip-ask {
   font-size: var(--fs-micro);
 }
 
-.ctxs-tile-value,
-.ctxs-total-value {
+.ctxs-tile-value {
   font-size: var(--fs-hero);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-}
-
-.ctxs-total {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 
 /* The pool as one bar, free space as the bare track. */
@@ -1648,10 +1636,6 @@ button.chip-ask {
     12px no-repeat scroll;
 }
 
-.ctxs-list-short {
-  max-height: 260px;
-}
-
 .ctxs-row {
   display: flex;
   flex-direction: column;
@@ -1667,10 +1651,6 @@ button.chip-ask {
 .ctxs-mine {
   background: var(--surface-2);
   --ctx-hue: var(--accent);
-}
-
-.ctxs-dim {
-  opacity: 0.55;
 }
 
 .ctxs-row.ctx-mid {
@@ -1764,67 +1744,6 @@ button.chip-ask {
   border-radius: var(--r-pill);
   background: var(--ctx-hue);
   transition: width 200ms ease-out;
-}
-
-/* A prefix row is a button: tap to see what it holds. The row's padding moves onto the button
-   so the whole row is the target. */
-.ctxs-row-tap {
-  padding: 0;
-}
-
-.ctxs-expand {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  padding: 8px 12px;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.ctxs-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 0 12px 10px;
-}
-
-.ctxs-facts {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 2px 12px;
-  margin: 0;
-  font-size: var(--fs-head);
-}
-
-.ctxs-facts > div {
-  display: contents;
-}
-
-.ctxs-facts dt {
-  color: var(--text-3);
-}
-
-.ctxs-facts dd {
-  margin: 0;
-  color: var(--text-2);
-}
-
-.ctxs-prompt {
-  max-height: 160px;
-  margin: 0;
-  padding: 8px 10px;
-  overflow-y: auto;
-  border-radius: var(--r-input);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font-size: var(--fs-head);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 /* Gufo's pool bar: what is working in violet, what idle sessions keep in green. */

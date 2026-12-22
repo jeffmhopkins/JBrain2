@@ -2405,37 +2405,6 @@ export interface EngineCache {
   disk_tier: boolean;
 }
 
-/** One prompt cache file a retired engine left on the SSD: a saved conversation (named by its
- * chat) or a prefix. */
-export interface DiskConversation {
-  title: string;
-  agent: string | null;
-  turns: number | null;
-  tokens: number | null;
-  bytes: number;
-  saved_at: number | null;
-  mine: boolean;
-  engine: string | null;
-}
-
-export interface DiskPrefix {
-  label: string;
-  role: string | null;
-  tokens: number | null;
-  bytes: number;
-  last_used: number;
-  model: string;
-  engine: string;
-  retired: boolean;
-  checkpoints: boolean;
-  /** What the prefix holds; null for a file saved before the box described them. */
-  slot: number | null;
-  reasoning_effort: string | null;
-  tools: number | null;
-  system_chars: number | null;
-  system_head: string | null;
-}
-
 /** Where the chat stands against its compaction levels; local routes only. */
 export interface CompactionView {
   window: number;
@@ -2456,13 +2425,6 @@ export interface CompactionView {
 export interface SessionContextView {
   model: { label: string; engine: string | null; reasoning_effort: string | null } | null;
   pool: ContextPool | null;
-  /** The prompt-cache files the retired llama.cpp engines left on the SSD; null when the box
-   * keeps no such store. */
-  disk: {
-    total_bytes: number;
-    conversations: DiskConversation[];
-    prefixes: DiskPrefix[];
-  } | null;
   compaction?: CompactionView | null;
 }
 
@@ -9587,16 +9549,11 @@ export const api = {
     };
   },
 
-  /** The composer's Context sheet: the chat's model, every slot of its shared KV pool with
-   * live fill (and which hold this chat), and every prompt cache saved on the SSD. Each part
-   * is null when its source is down or the route has no pool. */
-  async sessionContext(
-    sessionId: string,
-    opts: { disk: boolean } = { disk: true },
-  ): Promise<SessionContextView> {
-    const response = await request(
-      `/api/sessions/${encodeURIComponent(sessionId)}/context?disk=${opts.disk}`,
-    );
+  /** The composer's Context sheet: the chat's model, every session of its shared KV pool with
+   * live fill, and the streams that ran on it. Each part is null when its source is down or
+   * the route has no pool. */
+  async sessionContext(sessionId: string): Promise<SessionContextView> {
+    const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/context`);
     return (await response.json()) as SessionContextView;
   },
 

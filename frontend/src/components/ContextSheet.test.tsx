@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { SessionContextView } from "../api/client";
-import { ContextSheet, fmtCells, fmtSpan, fmtWhen } from "./ContextSheet";
+import { ContextSheet, fmtCells, fmtSpan } from "./ContextSheet";
 
 const POOL_CELLS = 1_572_864;
 
@@ -54,66 +54,6 @@ const VIEW: SessionContextView = {
       },
     ],
   },
-  // What the retired llama.cpp engines left on the SSD.
-  disk: {
-    total_bytes: 3.5 * 1024 ** 3,
-    conversations: [
-      {
-        title: "Saturday Afternoon Hello",
-        agent: "jerv",
-        turns: 14,
-        tokens: 155_648,
-        bytes: 2 * 1024 ** 3,
-        saved_at: null,
-        mine: true,
-        engine: "Pooled",
-      },
-      {
-        title: "Other conversation",
-        agent: null,
-        turns: null,
-        tokens: 9_216,
-        bytes: 0.5 * 1024 ** 3,
-        saved_at: null,
-        mine: false,
-        engine: "Pooled",
-      },
-    ],
-    prefixes: [
-      {
-        label: "Scheduled tasks prefix",
-        role: "scheduled",
-        tokens: 31_744,
-        bytes: 0.5 * 1024 ** 3,
-        last_used: 1_765_000_000,
-        model: "Qwen4 35B-A3B",
-        engine: "Pooled",
-        retired: false,
-        checkpoints: true,
-        slot: 2,
-        reasoning_effort: "high",
-        tools: 12,
-        system_chars: 18_000,
-        system_head: "You run the owner's plans.",
-      },
-      {
-        label: "Prompt prefix",
-        role: null,
-        tokens: 7_168,
-        bytes: 0.5 * 1024 ** 3,
-        last_used: 1_764_000_000,
-        model: "gpt-oss-120b",
-        engine: "Standard",
-        retired: true,
-        checkpoints: false,
-        slot: null,
-        reasoning_effort: null,
-        tools: null,
-        system_chars: null,
-        system_head: null,
-      },
-    ],
-  },
 };
 
 const USAGE = { used: 40_000, base: 30_000, window: 1_048_576 };
@@ -123,7 +63,12 @@ describe("ContextSheet", () => {
     render(
       <ContextSheet
         sessionId="s"
-        usage={{ used: 112_000, base: 112_000, window: 1_048_576, slot: "interactive" }}
+        usage={{
+          used: 112_000,
+          base: 112_000,
+          window: 1_048_576,
+          slot: "interactive",
+        }}
         onClose={vi.fn()}
         load={async () => VIEW}
       />,
@@ -176,65 +121,13 @@ describe("ContextSheet", () => {
   it("names Gufo's disk tier when its model saves persona prefixes to the SSD", async () => {
     const pool = VIEW.pool as NonNullable<SessionContextView["pool"]>;
     const cache = pool.engine_cache as NonNullable<typeof pool.engine_cache>;
-    const view = { ...VIEW, pool: { ...pool, engine_cache: { ...cache, disk_tier: true } } };
+    const view = {
+      ...VIEW,
+      pool: { ...pool, engine_cache: { ...cache, disk_tier: true } },
+    };
     render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => view} />);
     expect(await screen.findByText(/persona prefixes saved to the SSD/)).toBeInTheDocument();
     expect(screen.queryByText(/not saved to the SSD/)).toBeNull();
-  });
-
-  it("lists the retired engines' leftover files on the Disk cache tab", async () => {
-    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => VIEW} />);
-    await screen.findByText(/reasoning High/);
-    fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
-    expect(await screen.findByText("3.5 GB")).toBeInTheDocument();
-    expect(screen.getByText(/on the SSD · 4 files/)).toBeInTheDocument();
-    expect(screen.getByText(/Gufo keeps its own cache, so none of these/)).toBeInTheDocument();
-    // No per-engine budget and no switching back: there is no other engine.
-    expect(screen.queryByText(/budget/)).toBeNull();
-    expect(screen.queryByText(/switch back/)).toBeNull();
-    const convs = within(screen.getByRole("list", { name: "Saved conversations" })).getAllByRole(
-      "listitem",
-    );
-    expect(convs[0]).toHaveTextContent("Saturday Afternoon Hello");
-    expect(convs[0]).toHaveTextContent("jerv · 14 turns · 152k tokens");
-    expect(convs[0]).toHaveTextContent("this chat");
-    expect(convs[1]).toHaveTextContent("Other conversation");
-    const prefixes = within(screen.getByRole("list", { name: "Prompt prefixes" })).getAllByRole(
-      "listitem",
-    );
-    expect(prefixes[0]).toHaveTextContent("Scheduled tasks prefix");
-    expect(prefixes[0]).toHaveTextContent("Qwen4 35B-A3B · 31k tokens · last used");
-    expect(prefixes[1]).toHaveTextContent("retired model");
-  });
-
-  it("opens a prefix to show what it holds", async () => {
-    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => VIEW} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
-    const list = await screen.findByRole("list", { name: "Prompt prefixes" });
-    const [scheduled, retired] = within(list).getAllByRole("button");
-    expect(scheduled).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(scheduled as HTMLElement);
-    expect(scheduled).toHaveAttribute("aria-expanded", "true");
-    const row = (scheduled as HTMLElement).closest("li") as HTMLElement;
-    expect(row).toHaveTextContent("Slot2");
-    expect(row).toHaveTextContent("ReasoningHigh");
-    expect(row).toHaveTextContent("Tools12");
-    expect(row).toHaveTextContent("System prompt · 18,000 characters");
-    expect(row).toHaveTextContent("You run the owner's plans.…");
-    fireEvent.click(retired as HTMLElement);
-    const old = (retired as HTMLElement).closest("li") as HTMLElement;
-    expect(old).toHaveTextContent("gpt-oss-120b (retired)");
-    expect(old).toHaveTextContent(/Saved before the box described its prefixes/);
-  });
-
-  it("leaves out the conversations heading when none were saved", async () => {
-    const disk = VIEW.disk as NonNullable<SessionContextView["disk"]>;
-    const none = { ...VIEW, disk: { ...disk, conversations: [] } };
-    render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={async () => none} />);
-    fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
-    await screen.findByRole("list", { name: "Prompt prefixes" });
-    expect(screen.queryByText(/Saved conversations/)).toBeNull();
-    expect(screen.queryByText(/Keep chats on disk/)).toBeNull();
   });
 
   it("falls back to the chat's own recorded fill when there is no pool to read", async () => {
@@ -247,25 +140,22 @@ describe("ContextSheet", () => {
         sessionId="s"
         usage={usage}
         onClose={vi.fn()}
-        load={async () => ({ model: null, pool: null, disk: null })}
+        load={async () => ({ model: null, pool: null })}
       />,
     );
     const list = await screen.findByRole("list", {
       name: "Slots this chat used",
     });
     expect(within(list).getByText("Plan steps")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
-    expect(await screen.findByText("No prompt-cache files on the SSD.")).toBeInTheDocument();
   });
 
-  it("walks the SSD only while the Disk cache tab shows", async () => {
+  it("has no Disk cache tab: the retired engines' files are gone", async () => {
     const load = vi.fn(async () => VIEW);
     render(<ContextSheet sessionId="s" usage={USAGE} onClose={vi.fn()} load={load} />);
     await screen.findByText(/reasoning High/);
-    expect(load).toHaveBeenLastCalledWith("s", { disk: false });
-    fireEvent.click(screen.getByRole("tab", { name: "Disk cache" }));
-    await waitFor(() => expect(load).toHaveBeenLastCalledWith("s", { disk: true }));
-    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", "ctxs-tab-disk");
+    expect(load).toHaveBeenLastCalledWith("s");
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByText(/Disk cache/)).toBeNull();
   });
 
   it("says so when the box does not answer", async () => {
@@ -571,13 +461,5 @@ describe("formatting", () => {
     expect(fmtSpan(180)).toBe("3 h");
     expect(fmtSpan(190)).toBe("3 h 10 min");
     expect(fmtSpan(-5)).toBe("<1 min");
-  });
-
-  it("names a time by its day", () => {
-    const now = new Date(2026, 11, 5, 16, 40);
-    const at = (d: Date) => d.getTime() / 1000;
-    expect(fmtWhen(at(new Date(2026, 11, 5, 16, 31)), now)).toMatch(/^Today /);
-    expect(fmtWhen(at(new Date(2026, 11, 4, 19, 48)), now)).toMatch(/^Yesterday /);
-    expect(fmtWhen(at(new Date(2026, 11, 2, 20, 20)), now)).not.toMatch(/Today|Yesterday/);
   });
 });
