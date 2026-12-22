@@ -584,8 +584,10 @@ async def test_a_phones_brain_reset_checkpoints_first_and_its_undo_is_its_own(
     done = c.post(reset, json={**who, "op": "reset", "base": 2})
     assert done.status_code == 200, done.text
     got = done.json()
-    assert got["version"] == 3 and got["undo_s"] == growbot_personas.PHONE_UNDO_S
+    assert got["version"] == 3 and 0 < got["undo_s"] <= growbot_personas.PHONE_UNDO_S
     soul = c.post("/internal/growbot/soul/pull", json=who).json()["soul"]
+    # The page gets the newborn too, for its other tabs to see.
+    assert got["soul"]["brainAt"] == soul["brainAt"]
     assert "identity" not in soul and soul["goals"] == {"replyLanguage": "fr"}
     assert soul["persona"] == {"constitution": "Be kind."} and soul["brainAt"] > 0
     assert c.post("/internal/growbot/memories/list", json=who).json()["memories"] == []
@@ -608,7 +610,12 @@ async def test_a_phones_brain_reset_checkpoints_first_and_its_undo_is_its_own(
 
     back = c.post(reset, json={**undo, "checkpoint": cp.id})
     assert back.status_code == 200, back.text
-    assert back.json() == {"version": 4, "checkpoint": "", "undo_s": 0}
+    assert {k: v for k, v in back.json().items() if k != "soul"} == {
+        "version": 4,
+        "checkpoint": "",
+        "undo_s": 0,
+    }
+    assert back.json()["soul"]["identity"] == learned["identity"]
     restored = c.post("/internal/growbot/soul/pull", json=who).json()["soul"]
     assert restored["identity"] == learned["identity"]
     listed = c.post("/internal/growbot/memories/list", json=who).json()["memories"]

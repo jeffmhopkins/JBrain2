@@ -443,6 +443,9 @@
   window.gbBoxBrain = function (op) {
     if (op !== "reset" && op !== "undo") return false;
     if (op === "undo" && !window.gbBoxUndoable()) return false;
+    // A push on its way moves the box past the version this call names, which would spend the
+    // undo on a refusal: the panel's "try again" comes back once it has landed.
+    if (inflight) return false;
     // No push of the old brain may land after the new one.
     held = true;
     clearTimeout(timer);
@@ -455,9 +458,12 @@
       return false;
     }
     undoUntil = r.json.undo_s > 0 ? Date.now() + r.json.undo_s * 1000 : 0;
-    // The shared version stays where it was: another tab of this phone still holds the old
-    // brain in pb2_soul, and its next push must be refused as `newer` (which reloads it) rather
-    // than land on the new one. This tab pulls the new brain at the reload upstream makes next.
+    // The new brain goes where this phone's other tabs read it, as upstream's own reset writes
+    // it: its new `brainAt` makes a tab that takes the writer lock next reload, not run on.
+    if (r.json.soul && typeof r.json.soul === "object") put(KEY, JSON.stringify(r.json.soul));
+    // The shared version stays where it was, so a push from a tab still on the old brain is
+    // refused as `newer` (which reloads it) rather than landing on the new one. This tab pulls
+    // the new version at the reload upstream makes next.
     var m = meta();
     m.dirty = false;
     setMeta(m);

@@ -766,6 +766,8 @@ def test_the_brain_reset_and_its_undo_go_through_the_box() -> None:
     shim = (_SITE / "growbot-box.js").read_text(encoding="utf-8")
     assert "JSON.stringify({ op: op, persona: loaded, base: meta().version })" in shim
     assert "held = true;\n    clearTimeout(timer);" in shim
+    assert "if (inflight) return false;" in shim
+    assert "put(KEY, JSON.stringify(r.json.soul));" in shim
 
 
 def test_the_store_help_and_attribution_rows_are_gone() -> None:

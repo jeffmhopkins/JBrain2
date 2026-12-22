@@ -3465,9 +3465,11 @@ def test_a_brain_reset_goes_to_the_box_and_its_undo_is_this_phones_once(
     assert _resets_seen() == [{"persona": _PERSONA, "phone": _PHONE, "op": "reset", "base": 3}]
     # The pull says how long the undo is offered, so a reload keeps the panel's button.
     assert 0 < _soul_call(run, "GET", "/api/box/persona")[1]["undo_s"] <= 600 - gb.RESET_SLACK_S
-    _Fake.soul = {"/internal/growbot/soul/reset": (200, {"version": 6})}
+    newborn = {"soul_format": 3, "brainAt": 9}
+    _Fake.soul = {"/internal/growbot/soul/reset": (200, {"version": 6, "soul": newborn})}
     body = {"op": "undo", "persona": _PERSONA, "base": 5, "checkpoint": "someone-elses"}
-    assert _soul_call(run, "POST", "/api/box/persona", body) == (200, {"version": 6, "undo_s": 0})
+    got = _soul_call(run, "POST", "/api/box/persona", body)
+    assert got == (200, {"version": 6, "undo_s": 0, "soul": newborn})
     # The checkpoint is the one the box gave this phone, never one the page names.
     assert _resets_seen()[-1] == {
         "persona": _PERSONA,

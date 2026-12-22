@@ -2171,11 +2171,10 @@ class GrowBot:
                 # Ended a little before the api's, which counts from its checkpoint: the page
                 # never offers an undo the api would refuse after the slot is spent.
                 self._resets[phone] = (persona, cid, time.monotonic() + undo_s - RESET_SLACK_S)
-            return json_response(
-                200,
-                {"version": got.get("version"), "undo_s": self._undo_left(phone, persona)},
-                headers,
-            )
+            out = {"version": got.get("version"), "undo_s": self._undo_left(phone, persona)}
+            if isinstance(got.get("soul"), dict):
+                out["soul"] = got["soul"]
+            return json_response(200, out, headers)
         if up.status in (400, 404, 409):
             try:
                 detail = json.loads(up.body).get("detail")

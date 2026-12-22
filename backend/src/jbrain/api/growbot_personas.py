@@ -857,7 +857,11 @@ class ResetIn(PhoneIn):
 
 class ResetOut(BaseModel):
     version: int
+    # The soul now on the box, which the page writes where its other tabs read it: upstream's
+    # `brainAt` guard reloads one still running the brain it had.
+    soul: dict[str, Any]
     checkpoint: str
+    # Seconds left of the undo, counted from the checkpoint as the undo's own check is.
     undo_s: int
 
 
@@ -916,11 +920,15 @@ async def phone_reset(request: Request, body: ResetIn) -> ResetOut:
     if done == "stale":
         raise HTTPException(status_code=409, detail="newer")
     persona, made = done
-    undo = body.op == "reset" and made is not None
+    left = 0
+    if body.op == "reset" and made is not None:
+        age = (datetime.now(UTC) - made.created_at).total_seconds()
+        left = max(0, int(PHONE_UNDO_S - age))
     return ResetOut(
         version=persona.version,
-        checkpoint=made.id if undo and made is not None else "",
-        undo_s=PHONE_UNDO_S if undo else 0,
+        soul=soul,
+        checkpoint=made.id if left and made is not None else "",
+        undo_s=left,
     )
 
 
