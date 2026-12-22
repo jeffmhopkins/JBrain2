@@ -1,6 +1,6 @@
 ---
 name: reminder
-version: 4
+version: 5
 permission: web
 side_effecting: true
 params:
@@ -70,3 +70,7 @@ When the owner asks for one "every hour" (or every N minutes, or daily), set ONE
 reminder with every_minutes and times instead of many one-offs; each occurrence runs your
 prompt in its own turn, and cancelling its id stops the rest. Fit the whole ask into that
 one: a reminder's own turn can't start a new repeat, so never promise to set it again later.
+A reminder is for telling the owner something at a time. For work to do more than an hour from
+now (check back on something, redo a search, follow up on a job), use future_task instead: it
+runs in this chat, counts where the owner can see it, and tells the owner when it is done. A
+reminder more than a day out takes a prompt of one line at most.

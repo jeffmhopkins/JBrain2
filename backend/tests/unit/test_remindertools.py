@@ -393,3 +393,20 @@ async def test_a_repeat_is_held_to_its_limits() -> None:
     )
     # A one-off still sets beside them.
     assert "set for" in await tool({"message": "x", "in_minutes": 5}, _ctx())
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen")
+async def test_a_long_prompt_past_a_day_is_pointed_at_future_task() -> None:
+    repo = FakeRepo()
+    tool = build_reminder_handlers(repo)["reminder"]  # type: ignore[arg-type]
+    day = 24 * 60
+    work = {"message": "Renewal", "prompt": "x" * 201}
+    refused = await tool({**work, "in_minutes": day + 1}, _ctx())
+    assert "future_task" in refused and repo.rows == []
+    two_lines = {"message": "Renewal", "prompt": "search it\nthen tell the owner"}
+    assert "future_task" in await tool({**two_lines, "in_minutes": day + 1}, _ctx())
+    # Within a day, or one line past it, it is still a reminder.
+    assert "set for" in await tool({**work, "in_minutes": day}, _ctx())
+    one_line = {"message": "Renewal", "prompt": "x" * 200, "in_minutes": day + 1}
+    assert "set for" in await tool(one_line, _ctx())

@@ -15,15 +15,15 @@ content-addressed blob, so deleting the chat it came from never touches it (`blo
   (the same blob, no bytes copied), so the chat can show it as brought from the task. SET NULL
   when the attachment goes: the run's chat keeps what it was given.
 
-Revision ID: 0358
-Revises: 0357
+Revision ID: 0359
+Revises: 0358
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0358"
-down_revision = "0357"
+revision = "0359"
+down_revision = "0358"
 branch_labels = None
 depends_on = None
 

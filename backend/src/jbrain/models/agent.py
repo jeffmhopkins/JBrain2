@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Integer,
+    SmallInteger,
     Text,
     func,
 )
@@ -77,6 +78,10 @@ class AgentSession(Base):
     # counts from the later of this and the last message, so neither acts on a chat at once.
     kept_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     past_chats_never: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Future tasks (migration 0358): whether jerv may book work for later here (ask | yes |
+    # never), and whether this chat's rows show on the Tasks page. Hidden rows still run.
+    future_tasks_policy: Mapped[str] = mapped_column(Text, default="yes", server_default="yes")
+    future_tasks_listed: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     # The last completed turn's context fill (its fullest step's prompt + output) and
     # the window it ran against — persisted so reopening the chat restores the
     # context-usage meter at once (token counts aren't in the stored transcript). Null
@@ -266,7 +271,7 @@ class TurnAttachment(Base):
     # Put on the chat's shelf from the Artifacts tab rather than sent with a message
     # (migration 0349): jerv learns its name only, and loads it by key when asked.
     shelved: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    # The task attachment this is a run's read-only copy of (migration 0358), so the chat shows
+    # The task attachment this is a run's read-only copy of (migration 0359), so the chat shows
     # it as brought from the task; NULL for everything the owner or jerv put in the chat.
     from_task_attachment: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -389,6 +394,21 @@ class ChatReminder(Base):
     repeat_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     repeat_index: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     repeat_anchor: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # A future task (migration 0358) is this row with `kind = 'task'`: `title` names it, the
+    # `prompt` is the work, `message` the done ping's words. Proposed and not yet approved, it
+    # is never claimed. `late_until` ends its wait; the rest record what became of it.
+    kind: Mapped[str] = mapped_column(Text, default="reminder", server_default="reminder")
+    title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    set_by: Mapped[str] = mapped_column(Text, default="turn", server_default="turn")
+    proposed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    late_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    attempts: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    outcome: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notify_done: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
 
 class AgentMemory(Base):
