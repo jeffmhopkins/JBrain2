@@ -251,6 +251,50 @@ describe("Settings: Future tasks", () => {
     expect(list).toHaveBeenCalledWith("s1");
   });
 
+  it("disables cancel while one is on its way", async () => {
+    vi.spyOn(api, "listFutureTasks").mockResolvedValue([row({})]);
+    let finish = () => {};
+    const cancel = vi.spyOn(api, "cancelFutureTask").mockImplementation(
+      () =>
+        new Promise<void>((done) => {
+          finish = done;
+        }),
+    );
+    render(<FutureTasksSection chat={CHAT} setPolicy={vi.fn()} />);
+    const x = await screen.findByRole("button", {
+      name: "Cancel Poster checklist for the science fair",
+    });
+    fireEvent.click(x);
+    await waitFor(() => expect((x as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.click(x);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    finish();
+    await waitFor(() => expect((x as HTMLButtonElement).disabled).toBe(false));
+  });
+
+  it("reads its list again when a card in the same chat answers", async () => {
+    const list = vi
+      .spyOn(api, "listFutureTasks")
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([row({})]);
+    vi.spyOn(api, "futureTask").mockResolvedValue(booking({ state: "asking" }));
+    vi.spyOn(api, "approveFutureTask").mockResolvedValue(booking());
+    render(
+      <>
+        {card({ ...base, state: "asking", note: "n" })}
+        <FutureTasksSection chat={CHAT} setPolicy={vi.fn()} />
+        <FutureTasksSection chat={{ ...CHAT, id: "s2" }} setPolicy={vi.fn()} />
+      </>,
+    );
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: /Schedule it/ }));
+    await waitFor(() =>
+      expect(screen.getByText("Poster checklist for the science fair")).toBeTruthy(),
+    );
+    // Only this chat's section asked again.
+    expect(list.mock.calls.map((c) => c[0])).toEqual(["s1", "s2", "s1"]);
+  });
+
   it("writes the policy and the Tasks switch through setPolicy", async () => {
     vi.spyOn(api, "listFutureTasks").mockResolvedValue([]);
     const setPolicy = vi.fn();

@@ -66,7 +66,7 @@ class FakeFutureTasks:
         self.calls.append(("approve", fire_at))
         if self.refuse is not None:
             raise self.refuse
-        if task_id != TID:
+        if task_id != TID or self.rows[0].canceled_at is not None:
             return None
         self.rows[0] = replace(self.rows[0], approved_at=now, fire_at=fire_at or FIRE)
         return self.rows[0]
@@ -172,6 +172,33 @@ def test_dont_declines_once(
     assert got.status_code == 200 and got.json()["state"] == "declined"
     assert client.post(f"{_base()}/decline").status_code == 404
     assert client.post(f"{_base(NEXT)}/approve").status_code == 404
+
+
+def test_an_ask_the_lane_already_expired_is_gone_not_missing(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    tasks: FakeFutureTasks,
+) -> None:
+    login(client, repo)
+    past = NOW - timedelta(minutes=1)
+    tasks.rows[0] = replace(tasks.rows[0], fire_at=past, canceled_at=NOW)
+    got = client.post(f"{_base()}/approve")
+    assert got.status_code == 410 and "Expired" in got.json()["detail"]
+    # A declined ask is still not there to approve.
+    tasks.rows[0] = replace(tasks.rows[0], fire_at=FIRE, canceled_at=NOW)
+    assert client.post(f"{_base()}/approve").status_code == 404
+
+
+def test_a_new_time_for_an_approved_task_is_a_conflict(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    tasks: FakeFutureTasks,
+) -> None:
+    login(client, repo)
+    tasks.refuse = BookingRefused("It is already scheduled.", "approved")
+    later = (FIRE + timedelta(days=1)).isoformat()
+    got = client.post(f"{_base()}/approve", json={"fire_at": later})
+    assert got.status_code == 409 and "already scheduled" in got.json()["detail"]
 
 
 def test_cancel_ends_whichever_run_of_a_series_is_open(

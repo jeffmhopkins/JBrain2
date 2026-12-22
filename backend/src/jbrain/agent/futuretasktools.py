@@ -56,7 +56,7 @@ from jbrain.agent.remindertools import (
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.agent.tool_artifacts import artifact_domain, artifact_scopes
 from jbrain.db.session import SessionContext, scoped_session
-from jbrain.models.agent import ChatReminder
+from jbrain.models.agent import AgentSession, ChatReminder
 
 TASK: Final = "task"
 # Shorter than this is a timer's job.
@@ -111,6 +111,7 @@ _OWNER_WORDS: Final = {
     "far": "Every run has to fall within a year from now. Pick an earlier time.",
     "expired": "Expired: its time passed before you answered.",
     "never": "Future tasks are off in this chat. Allow them in its Settings first.",
+    "approved": "It's already scheduled, so its time can't change here. Cancel it to rebook.",
 }
 
 
@@ -464,20 +465,27 @@ class FutureTaskRepo:
         """The ask card's *Schedule it* (or, with `fire_at`, *Pick another time*). The row is
         locked; one whose time passed is refused as expired; both caps are counted again under
         the same locks a booking takes, leaving this ask's own place out. None when there is
-        no open ask by that id; an already approved one comes back as it is. A chat whose
-        policy turned to Never since the ask was made refuses it: the owner's switch is the
-        later word."""
-        info = await self._sessions.get(ctx, session_id)
-        if info is None:
-            return None
-        if info.future_tasks_policy == "never":
-            raise BookingRefused(
-                "Future tasks are turned off in this chat now. Allow them in the chat's"
-                " Settings first, or let this ask go.",
-                "never",
-            )
+        no open ask by that id; an already approved one comes back as it is, unless a new
+        time came with it, which it can no longer take. A chat whose policy turned to Never
+        since the ask was made refuses it: the owner's switch is the later word."""
         async with scoped_session(self._maker, ctx) as session:
             await _lock(session, session_id)
+            # Read under the lock, so a Never set while this waited still holds.
+            policy = (
+                await session.execute(
+                    select(AgentSession.future_tasks_policy).where(
+                        AgentSession.id == uuid.UUID(session_id)
+                    )
+                )
+            ).scalar_one_or_none()
+            if policy is None:
+                return None
+            if policy == "never":
+                raise BookingRefused(
+                    "Future tasks are turned off in this chat now. Allow them in the chat's"
+                    " Settings first, or let this ask go.",
+                    "never",
+                )
             row = (
                 await session.execute(
                     select(ChatReminder)
@@ -494,6 +502,11 @@ class FutureTaskRepo:
             if row is None:
                 return None
             if row.approved_at is not None:
+                if fire_at is not None:
+                    raise BookingRefused(
+                        "It is already scheduled. Cancel it and ask again for another time.",
+                        "approved",
+                    )
                 return _info(row)
             if row.fire_at <= now:
                 raise ProposalExpired(

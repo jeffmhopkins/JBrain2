@@ -823,6 +823,10 @@ async def approve_future_task(
     except BookingRefused as exc:
         raise HTTPException(status_code=409, detail=owner_words(exc)) from exc
     if done is None:
+        # The lane may have expired it a moment before: that is 410, as a late tap is.
+        rows = await repo.booking(ctx, session_id, key)
+        if rows and FutureTaskOut.of(rows, now).state == "expired":
+            raise HTTPException(status_code=410, detail=owner_words(ProposalExpired("")))
         raise HTTPException(status_code=404, detail="no such future task waiting for you")
     rows = await _booking(request, ctx, session_id, done.series_id or done.id)
     return FutureTaskOut.of(rows, now, listed=await _listed(request, principal, session_id))

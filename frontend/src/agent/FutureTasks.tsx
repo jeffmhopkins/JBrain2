@@ -35,6 +35,22 @@ export function CalendarIcon({ size = 15 }: { size?: number }): ReactNode {
 
 const DAY_MS = 86_400_000;
 
+// A card's answer changes a booking its chat's Settings section lists, and both stay mounted
+// side by side, so the card tells the section to read its list again.
+const changes = new EventTarget();
+
+function bookingChanged(sessionId: string): void {
+  changes.dispatchEvent(new CustomEvent<string>("change", { detail: sessionId }));
+}
+
+function onBookingChanged(sessionId: string, handler: () => void): () => void {
+  const listener = (e: Event) => {
+    if ((e as CustomEvent<string>).detail === sessionId) handler();
+  };
+  changes.addEventListener("change", listener);
+  return () => changes.removeEventListener("change", listener);
+}
+
 function timeOf(at: Date): string {
   return at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
@@ -290,6 +306,8 @@ export function FutureTaskCard({ data }: ViewProps): ReactNode {
         setError(ftError(err));
       } finally {
         setBusy(false);
+        // Even a refusal may mean the box moved on (it expired, it was taken back).
+        if (card) bookingChanged(card.sessionId);
       }
     },
     [busy, card, set],
@@ -592,6 +610,7 @@ export function FutureTasksSection({
 }): ReactNode {
   const [rows, setRows] = useState<ChatReminder[] | null>(null);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const chatId = chat.id;
   const jerv = chat.agent === "jerv";
   const reload = useCallback(async () => {
@@ -605,6 +624,7 @@ export function FutureTasksSection({
   useEffect(() => {
     void reload();
   }, [reload]);
+  useEffect(() => onBookingChanged(chatId, () => void reload()), [chatId, reload]);
   if (!jerv) return null;
 
   const policy = chat.future_tasks_policy ?? "yes";
@@ -613,13 +633,16 @@ export function FutureTasksSection({
   const now = Date.now();
 
   async function cancel(id: string): Promise<void> {
+    if (busy) return;
+    setBusy(true);
     setError("");
     try {
       await api.cancelFutureTask(chatId, id);
     } catch (err) {
       setError(ftError(err));
     }
-    void reload();
+    await reload();
+    setBusy(false);
   }
 
   return (
@@ -651,6 +674,7 @@ export function FutureTasksSection({
                 type="button"
                 className="ft-x"
                 aria-label={`Cancel ${r.title || "future task"}`}
+                disabled={busy}
                 onClick={() => void cancel(r.id)}
               >
                 ✕
