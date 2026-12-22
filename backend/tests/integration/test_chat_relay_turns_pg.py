@@ -20,6 +20,7 @@ from jbrain.agent.chatrelaytools import (
     ASKED,
     HELPERS_FIRST,
     NO_PASS,
+    READ_ONE,
     SENT,
     SPENT,
     build_chat_message_handlers,
@@ -40,7 +41,7 @@ from jbrain.main import create_app
 from jbrain.models.note_conversation import AWAITING_OWNER
 from jbrain.tasks.runner import LoopTurnExecutor
 from tests.conftest import docker_available
-from tests.integration.test_chat_relays_pg import _chat, _force, owner  # noqa: F401
+from tests.integration.test_chat_relays_pg import _chat, _close, _force, owner  # noqa: F401
 from tests.integration.test_rls import database_url  # noqa: F401
 
 pytestmark = [
@@ -118,7 +119,7 @@ async def test_under_a_grant_it_sends_with_no_card_but_never_from_the_panel(
     here, there = await _chat(maker, owner, "a"), await _chat(maker, owner, "b")
     first = await relays.draft(owner, here, there, "one")
     await relays.answer(owner, first.id, "chat")
-    await relays.settle(owner, first.id, ok=True, from_state="sent")
+    await _close(relays, owner, first.id)
     spoken = await _call(
         maker, owner, here, ChatMessagePass(card_only=True), chat=there, message="x"
     )
@@ -227,6 +228,21 @@ async def test_ask_allow_and_the_other_chat_answers(
         assert (marker["words"], marker["sent_by"]) == (edited["words"], "card")
         sent = "\n".join(getattr(m, "text", "") for m in _calls(fake)[-1]["messages"])
         assert "make a 16:9 launch card" in sent and "not the owner's own words" in sent
+        got = client.get(relay).json()
+        assert (got["reply"], got["reply_state"]) == ("Here is the card.", "due")
+        # The reply goes back to the chat that asked, as a turn of its own.
+        fake = model(LlmTurn("It made the card.", (), "end_turn", LlmUsage(1, 1)))
+        runner.executor = LoopTurnExecutor(app.state.llm_router, app.state.agent_registry)
+        assert portal.call(runner.tick) == 1
+        portal.call(_settled, runner)
+        back = client.get(f"/api/sessions/{here}/transcript").json()[-1]
+        assert back["content"] == "It made the card."
+        assert back["continuation"]["relay_reply"]["from"] == {"id": there, "title": "B"}
+        assert back["continuation"]["relay_reply"]["reply"] == "Here is the card."
+        brief = "\n".join(getattr(m, "text", "") for m in _calls(fake)[-1]["messages"])
+        assert "Here is the card." in brief and "not his words" in brief
+        assert "message_chat" not in _offered(fake)
+        assert client.get(relay).json()["reply_state"] == "done"
         # Nothing is delivered twice, and a delivered message can't be taken back.
         assert portal.call(runner.tick) == 0
         assert client.post(f"{relay}/take-back").status_code == 409
@@ -251,6 +267,9 @@ async def test_ask_allow_and_the_other_chat_answers(
             "answer",
             "sent_by",
             "state",
+            "reply",
+            "reply_state",
+            "steps",
         }
         client.delete("/api/auth/session")
         assert client.post(f"{relay}/take-back").status_code == 401
@@ -306,7 +325,9 @@ async def test_a_turn_cut_off_by_shutdown_closes_its_message(
     runner.relays = SimpleNamespace(  # type: ignore[assignment]
         due=relays.due,
         claim=claim,
-        reap=relays.reap,
+        finish=relays.finish,
+        finish_replies=relays.finish_replies,
+        replies_due=relays.replies_due,
         settle=relays.settle,
         release=relays.release,
     )
@@ -323,3 +344,76 @@ async def test_a_turn_cut_off_by_shutdown_closes_its_message(
     # The bad row was left for the next tick, untouched.
     still = await relays.get(owner, relay.id)
     assert still is not None and still.state == "sent"
+
+
+async def test_a_busy_chat_reads_it_at_its_next_tool_step(
+    database_url: str,  # noqa: F811
+    maker: async_sessionmaker,
+    owner: SessionContext,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The owner is mid-reply in the chat that was asked: the message rides in on that turn's
+    next tool result, as another chat's words; the turn can't message on; its answer is the
+    reply."""
+
+    async def no_loop(_runner: object) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(main, "run_relay_loop", no_loop)
+    key = await service.rotate_owner_key(SqlAuthRepo(maker))
+    app = create_app(Settings(secure_cookies=False, database_url=database_url))
+    with TestClient(app) as client:
+        assert client.post("/api/auth/session", json={"owner_key": key}).status_code == 204
+        made = [client.post("/api/sessions", json={"agent": "jerv", "title": t}) for t in "AB"]
+        here, there = (m.json()["id"] for m in made)
+        relays = ChatRelays(maker)
+        portal = client.portal
+        assert portal is not None
+        relay = portal.call(relays.draft, owner, here, there, "make a launch card")
+        portal.call(relays.answer, owner, relay.id, "once")
+
+        step = ToolCall("t", "calculate", {"expression": "2+2"})
+        fake = FakeLlmClient(
+            turns=[
+                LlmTurn("", (step,), "tool_use", LlmUsage(1, 1)),
+                # Having read it, it tries to pass the message on.
+                LlmTurn(
+                    "",
+                    (ToolCall("m", "message_chat", {"chat": here, "message": "x"}),),
+                    "tool_use",
+                    LlmUsage(1, 1),
+                ),
+                LlmTurn("4, and I made the card.", (), "end_turn", LlmUsage(1, 1)),
+            ],
+            stream_chunks=[],
+        )
+        app.state.llm_router = LlmRouter({"local": fake}, {"agent.turn": ("local", "test-model")})
+        said = "what is 2+2? and ask that chat for a card"
+        resp = client.post("/api/chat", json={"session_id": there, "message": said})
+        assert resp.status_code == 200, resp.text
+        second = "\n".join(
+            str(getattr(r, "content", ""))
+            for m in _calls(fake)[1]["messages"]
+            for r in getattr(m, "results", ())
+        )
+        assert "make a launch card" in second and "not the owner's words" in second
+        third = "\n".join(
+            str(getattr(r, "content", ""))
+            for m in _calls(fake)[2]["messages"]
+            for r in getattr(m, "results", ())
+        )
+        assert READ_ONE in third
+        got = client.get(f"/api/chat-relays/{relay.id}").json()
+        assert got["state"] == "read"
+        assert [s["name"] for s in got["steps"]] == ["calculate", "message_chat"]
+        [*_, turn] = client.get(f"/api/sessions/{there}/transcript").json()
+        [note] = turn["tools"][0]["owner_notes"]
+        assert note["text"] == "make a launch card"
+        assert note["relay"]["kind"] == "message" and note["relay"]["from"]["id"] == here
+
+        runner = client.app.state.relay_runner  # type: ignore[attr-defined]
+        runner.executor = LoopTurnExecutor(app.state.llm_router, app.state.agent_registry)
+        portal.call(runner.tick)
+        portal.call(_settled, runner)
+        got = client.get(f"/api/chat-relays/{relay.id}").json()
+        assert got["state"] == "done" and got["reply"] == "4, and I made the card."

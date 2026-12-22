@@ -27,6 +27,7 @@ from jbrain.db.session import SessionContext, scoped_session
 
 log = structlog.get_logger()
 
+ReplyState = Literal["due", "read", "done", "failed"]
 Answer = Literal["once", "chat", "no"]
 State = Literal["waiting", "replaced", "declined", "sent", "taken_back", "read", "done", "failed"]
 MAX_WORDS = 4000
@@ -52,12 +53,14 @@ class Relay:
     sent_by: Literal["card", "grant"] | None
     state: State
     read_run_id: str | None
+    reply_text: str | None = None
+    reply_state: ReplyState | None = None
 
 
 _COLUMNS = (
     "r.id::text AS id, r.from_session_id::text AS from_session_id,"
     " r.to_session_id::text AS to_session_id, r.words, r.answer, r.sent_by, r.state,"
-    " r.read_run_id::text AS read_run_id,"
+    " r.read_run_id::text AS read_run_id, r.reply_text, r.reply_state,"
     " coalesce(t.title, '') AS to_title, coalesce(f.title, '') AS from_title"
 )
 _FROM = (
@@ -79,6 +82,8 @@ def _relay(row: Any) -> Relay:
         sent_by=row.sent_by,
         state=row.state,
         read_run_id=row.read_run_id,
+        reply_text=row.reply_text,
+        reply_state=row.reply_state,
     )
 
 
@@ -360,22 +365,178 @@ class ChatRelays:
                 raise
         await self.settle(ctx, relay_id, ok=False)
 
-    async def reap(self, ctx: SessionContext, *, keep: Iterable[str] = ()) -> int:
-        """Fail every message being read by a run that is no longer running: one cut off by a
-        restart or a crash, which would otherwise read as Working, and bar a link, forever."""
+    async def finish(
+        self, ctx: SessionContext, *, keep: Iterable[str] = (), relay_id: str | None = None
+    ) -> int:
+        """Close every message whose reading turn has ended: its answer becomes the reply,
+        due back to the asking chat; a turn that errored or said nothing fails it. One claimed
+        by a run that never opened (a restart between the claim and the run row) goes back to
+        `sent` to be read again. Messages this process still holds are left alone, as is any
+        whose run is still running. How many it closed."""
+        where = "r.state = 'read' AND NOT (r.id::text = ANY(:keep))"
+        params: dict[str, Any] = {"keep": list(keep)}
+        if relay_id is not None:
+            where += " AND r.id = CAST(:id AS uuid)"
+            params["id"] = relay_id
+        async with scoped_session(self._maker, ctx) as s:
+            await s.execute(
+                text(
+                    "UPDATE app.chat_relays r SET state = 'sent', read_run_id = NULL"
+                    f" WHERE {where} AND NOT EXISTS ("
+                    "   SELECT 1 FROM app.runs a WHERE a.id = r.read_run_id)"
+                ),
+                params,
+            )
+            rows = await s.execute(
+                text(
+                    "UPDATE app.chat_relays r SET"
+                    "  state = CASE WHEN x.reply <> '' THEN 'done' ELSE 'failed' END,"
+                    "  reply_text = NULLIF(left(x.reply, 8000), ''),"
+                    "  reply_state = CASE WHEN x.reply <> '' THEN 'due' END"
+                    " FROM ("
+                    "   SELECT r2.id, CASE WHEN a.status = 'done' THEN coalesce(("
+                    "     SELECT btrim(t.content) FROM app.agent_turns t"
+                    "     WHERE t.run_id = a.id AND t.role = 'assistant'"
+                    "     ORDER BY t.seq DESC LIMIT 1), '') ELSE '' END AS reply"
+                    "   FROM app.chat_relays r2 JOIN app.runs a ON a.id = r2.read_run_id"
+                    "   WHERE a.status <> 'running'"
+                    " ) x"
+                    f" WHERE x.id = r.id AND {where}"
+                    " RETURNING r.id"
+                ),
+                params,
+            )
+            return len(rows.all())
+
+    async def fail_unread_reply(self, ctx: SessionContext, relay_id: str) -> None:
+        """A reply the asking chat can no longer read (the two chats stopped passing the rule)."""
+        async with scoped_session(self._maker, ctx) as s:
+            await s.execute(
+                text(
+                    "UPDATE app.chat_relays SET reply_state = 'failed'"
+                    " WHERE id = CAST(:id AS uuid) AND reply_state IN ('due', 'read')"
+                ),
+                {"id": relay_id},
+            )
+
+    async def replies_due(self, ctx: SessionContext, *, limit: int = 20) -> list[Relay]:
+        """Replies not yet read by the chat that asked, oldest first."""
         async with scoped_session(self._maker, ctx) as s:
             rows = await s.execute(
                 text(
-                    "UPDATE app.chat_relays r SET state = 'failed'"
-                    " WHERE r.state = 'read' AND NOT EXISTS ("
-                    "   SELECT 1 FROM app.runs a"
-                    "   WHERE a.id = r.read_run_id AND a.status = 'running')"
-                    "  AND NOT (r.id::text = ANY(:keep))"
-                    " RETURNING r.id"
+                    f"SELECT {_COLUMNS}{_FROM} WHERE r.reply_state = 'due'"
+                    " ORDER BY r.asked_at LIMIT :n"
                 ),
-                {"keep": list(keep)},
+                {"n": limit},
             )
-            return len(rows.all())
+            return [_relay(r) for r in rows]
+
+    async def claim_reply(self, ctx: SessionContext, relay_id: str, run_id: str) -> bool:
+        """Take a reply for the turn `run_id` in the asking chat. False when another took it, or
+        the two chats no longer pass the rule (the reply then fails)."""
+        try:
+            async with scoped_session(self._maker, ctx) as s:
+                row = (
+                    await s.execute(
+                        text(
+                            "UPDATE app.chat_relays SET reply_state = 'read',"
+                            "  reply_run_id = CAST(:run AS uuid)"
+                            " WHERE id = CAST(:id AS uuid) AND reply_state = 'due' RETURNING id"
+                        ),
+                        {"id": relay_id, "run": run_id},
+                    )
+                ).first()
+                return row is not None
+        except DBAPIError as exc:
+            if _refused(exc) is None:
+                raise
+        await self.fail_unread_reply(ctx, relay_id)
+        return False
+
+    async def settle_reply(self, ctx: SessionContext, relay_id: str, *, ok: bool) -> None:
+        async with scoped_session(self._maker, ctx) as s:
+            await s.execute(
+                text(
+                    "UPDATE app.chat_relays SET reply_state = :to"
+                    " WHERE id = CAST(:id AS uuid) AND reply_state = 'read'"
+                ),
+                {"id": relay_id, "to": "done" if ok else "failed"},
+            )
+
+    async def release_reply(self, ctx: SessionContext, relay_id: str) -> None:
+        async with scoped_session(self._maker, ctx) as s:
+            await s.execute(
+                text(
+                    "UPDATE app.chat_relays SET reply_state = 'due', reply_run_id = NULL"
+                    " WHERE id = CAST(:id AS uuid) AND reply_state = 'read'"
+                ),
+                {"id": relay_id},
+            )
+
+    async def finish_replies(self, ctx: SessionContext, *, keep: Iterable[str] = ()) -> None:
+        """Close replies read by a turn that has ended; one claimed by a run that never opened
+        goes back to `due`."""
+        params: dict[str, Any] = {"keep": list(keep)}
+        where = "r.reply_state = 'read' AND NOT (r.id::text = ANY(:keep))"
+        async with scoped_session(self._maker, ctx) as s:
+            await s.execute(
+                text(
+                    "UPDATE app.chat_relays r SET reply_state = 'due', reply_run_id = NULL"
+                    f" WHERE {where} AND NOT EXISTS ("
+                    "   SELECT 1 FROM app.runs a WHERE a.id = r.reply_run_id)"
+                ),
+                params,
+            )
+            await s.execute(
+                text(
+                    "UPDATE app.chat_relays r SET reply_state ="
+                    "  CASE WHEN a.status = 'done' THEN 'done' ELSE 'failed' END"
+                    " FROM app.runs a"
+                    f" WHERE a.id = r.reply_run_id AND a.status <> 'running' AND {where}"
+                ),
+                params,
+            )
+
+    async def steps(self, ctx: SessionContext, relay: Relay) -> list[tuple[str, bool]]:
+        """The tool steps the turn reading this message has taken, in order."""
+        if relay.read_run_id is None:
+            return []
+        async with scoped_session(self._maker, ctx) as s:
+            rows = await s.execute(
+                text(
+                    "SELECT name, ok FROM app.run_steps"
+                    " WHERE run_id = CAST(:run AS uuid) AND kind = 'tool' ORDER BY idx LIMIT 40"
+                ),
+                {"run": relay.read_run_id},
+            )
+            return [(r.name, bool(r.ok)) for r in rows]
+
+    async def take_for(self, ctx: SessionContext, session_id: str, run_id: str) -> list[Relay]:
+        """What has come in for this chat's live turn `run_id`, now its to read at this tool
+        step: messages sent to it, and replies to messages it sent. A row the rule now refuses
+        fails instead. At most three a step."""
+        if _uuid(session_id) is None:
+            return []
+        async with scoped_session(self._maker, ctx) as s:
+            rows = await s.execute(
+                text(
+                    f"SELECT {_COLUMNS}{_FROM}"
+                    " WHERE (r.state = 'sent' AND r.to_session_id = CAST(:sid AS uuid))"
+                    "    OR (r.reply_state = 'due' AND r.from_session_id = CAST(:sid AS uuid))"
+                    " ORDER BY r.asked_at LIMIT 3"
+                ),
+                {"sid": session_id},
+            )
+            found = [_relay(r) for r in rows]
+        taken: list[Relay] = []
+        for relay in found:
+            if relay.state == "sent" and relay.to_session_id == session_id:
+                got = await self.claim(ctx, relay.id, run_id)
+            else:
+                got = await self.claim_reply(ctx, relay.id, run_id)
+            if got:
+                taken.append(relay)
+        return taken
 
     async def settle(
         self, ctx: SessionContext, relay_id: str, *, ok: bool, from_state: str = "read"

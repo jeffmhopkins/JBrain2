@@ -6,7 +6,15 @@
 import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "../api/client";
 import { OpenChatContext } from "./openChat";
-import type { ChatRelay, ChatRelayAnswer, ChatRelayState, RelayCameIn } from "./types";
+import { stepLabel } from "./toolSummary";
+import type {
+  ChatRelay,
+  ChatRelayAnswer,
+  ChatRelayState,
+  RelayCameIn,
+  RelayNote,
+  RelayReplyCameIn,
+} from "./types";
 import type { ViewProps } from "./views/registry";
 
 const POLL_MS = 3000;
@@ -85,6 +93,11 @@ function useRelay(first: ChatRelay | null): {
   const [relay, setRelay] = useState<ChatRelay | null>(first);
   const id = first?.id ?? null;
   const state = relay?.state ?? null;
+  const replyState = relay?.reply_state ?? null;
+  // Still on its way, there or back: the card keeps reading until it lands.
+  const moving =
+    state !== null &&
+    (MOVING.has(state) || (state === "done" && (replyState === "due" || replyState === "read")));
   const read = useRef(0);
   const [gone, setGone] = useState(false);
   useEffect(() => {
@@ -103,8 +116,8 @@ function useRelay(first: ChatRelay | null): {
         },
       );
     };
-    if (state === null || state === "waiting" || MOVING.has(state)) pull();
-    if (state === null || !MOVING.has(state)) {
+    if (state === null || state === "waiting" || moving) pull();
+    if (!moving) {
       return () => {
         live = false;
       };
@@ -115,7 +128,7 @@ function useRelay(first: ChatRelay | null): {
       window.clearInterval(timer);
     };
     // Read again when the state changes, so a sent message starts its polling.
-  }, [id, state, gone]);
+  }, [id, state, moving, gone]);
   // An answer the owner just gave outranks any read that left before it.
   const set = useCallback((r: ChatRelay) => {
     read.current += 1;
@@ -133,7 +146,9 @@ function chip(relay: ChatRelay): { text: string; flag: string } {
     case "read":
       return { text: "Working", flag: " warn" };
     case "done":
-      return { text: "Replied", flag: " ok" };
+      return relay.reply_state === "done" || relay.reply_state === "read"
+        ? { text: "Replied", flag: " ok" }
+        : { text: "Replied", flag: "" };
     case "failed":
       return { text: "Didn’t get through", flag: " bad" };
     default:
@@ -244,7 +259,31 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
         ) : relay.sent_by === "grant" ? (
           <p className="pc-note">Sent under your OK for that chat, without a card.</p>
         ) : null}
-        {relay.state === "done" && <p className="pc-note">Its reply is in that chat.</p>}
+        {relay.state === "read" && (relay.steps?.length ?? 0) > 0 && (
+          <ol className="cm-steps" aria-label="Its steps so far">
+            {relay.steps?.map((s, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: the steps only ever grow
+              <li key={i} className={s.ok ? "" : "cm-step-bad"}>
+                {stepLabel(s.name)}
+              </li>
+            ))}
+          </ol>
+        )}
+        {relay.state === "done" && relay.reply && (
+          <div className="cm-reply">
+            <div className="cm-reply-h">Its reply</div>
+            {relay.reply}
+          </div>
+        )}
+        {relay.state === "done" && (
+          <p className="pc-note">
+            {relay.reply_state === "done" || relay.reply_state === "read"
+              ? "Jerv read the reply in this chat."
+              : relay.reply_state === "failed"
+                ? "The reply couldn’t come back here: one of the two chats changed."
+                : "The reply comes back to this chat next."}
+          </p>
+        )}
         {relay.state === "failed" && (
           <p className="pc-note">
             It didn’t finish there: that chat changed so the two can’t talk, or its reply stopped or
@@ -298,6 +337,42 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
           </button>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** What another chat sent, read by jerv at a step of a reply already running: a message for
+ * this chat, or the reply to one it sent. */
+export function RelayReadNote({ note, text }: { note: RelayNote; text: string }): ReactNode {
+  const reply = note.kind === "reply";
+  return (
+    <div className="cm-incoming cm-midturn">
+      <div className="cm-incoming-h">
+        <CameInIcon />
+        {reply ? "Reply" : "Read at this step"} from{" "}
+        <ChatLink id={note.from.id} title={note.from.title} />
+      </div>
+      <div className="cm-incoming-body">{text}</div>
+      {!reply && (
+        <div className="cm-incoming-f">
+          {note.sent_by === "grant" ? "sent under your standing OK, not reviewed" : "you OK’d it"}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The reply that started this turn: another chat's answer to what this one asked it. */
+export function ReplyBubble({ marker }: { marker: RelayReplyCameIn }): ReactNode {
+  const { from, words, reply } = marker.relay_reply;
+  return (
+    <div className="cm-incoming">
+      <div className="cm-incoming-h">
+        <CameInIcon />
+        Reply from <ChatLink id={from.id} title={from.title} />
+      </div>
+      <div className="cm-incoming-body">{reply}</div>
+      <div className="cm-incoming-f">You had asked: {words}</div>
     </div>
   );
 }

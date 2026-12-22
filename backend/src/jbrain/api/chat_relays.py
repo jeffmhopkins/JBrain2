@@ -12,7 +12,15 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from jbrain.agent.chat_relays import MAX_WORDS, Answer, ChatRelays, Refused, Relay, State
+from jbrain.agent.chat_relays import (
+    MAX_WORDS,
+    Answer,
+    ChatRelays,
+    Refused,
+    Relay,
+    ReplyState,
+    State,
+)
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
 
@@ -24,6 +32,11 @@ class ChatRef(BaseModel):
     title: str
 
 
+class StepOut(BaseModel):
+    name: str
+    ok: bool
+
+
 class RelayOut(BaseModel):
     id: str
     from_chat: ChatRef
@@ -32,6 +45,11 @@ class RelayOut(BaseModel):
     answer: Answer | None
     sent_by: Literal["card", "grant"] | None
     state: State
+    # What the other chat answered, once its turn ended, and where its way back stands.
+    reply: str | None = None
+    reply_state: ReplyState | None = None
+    # The other chat's tool steps on it so far, for the card that follows it there.
+    steps: list[StepOut] = []
 
 
 class AnswerIn(BaseModel):
@@ -49,8 +67,11 @@ def _relays(request: Request) -> ChatRelays:
     return ChatRelays(request.app.state.session_maker)
 
 
-def _out(relay: Relay) -> RelayOut:
+def _out(relay: Relay, steps: list[tuple[str, bool]] | None = None) -> RelayOut:
     return RelayOut(
+        reply=relay.reply_text,
+        reply_state=relay.reply_state,
+        steps=[StepOut(name=n, ok=ok) for n, ok in steps or []],
         id=relay.id,
         from_chat=ChatRef(id=relay.from_session_id, title=relay.from_title),
         to=ChatRef(id=relay.to_session_id, title=relay.to_title),
@@ -64,10 +85,12 @@ def _out(relay: Relay) -> RelayOut:
 @router.get("/{relay_id}")
 async def get_relay(request: Request, principal: PrincipalDep, relay_id: str) -> RelayOut:
     """Where a message stands, for a card drawn after a reload or on another device."""
-    relay = await _relays(request).get(ctx_for(principal), relay_id)
+    relays = _relays(request)
+    ctx = ctx_for(principal)
+    relay = await relays.get(ctx, relay_id)
     if relay is None:
         raise HTTPException(status_code=404, detail="no such message")
-    return _out(relay)
+    return _out(relay, await relays.steps(ctx, relay))
 
 
 @router.post("/{relay_id}/answer")

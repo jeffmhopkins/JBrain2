@@ -16,6 +16,9 @@ ASKS = [
     "Ok. Ask the other chat whether it kept the logo",
     "have that chat make it again",
     "message chat 7f0c2a about the photo",
+    "let the other chat know the time moved",
+    "get that chat to redo the card",
+    "have the chat from yesterday redo it",
 ]
 
 DOES_NOT = [
@@ -36,6 +39,8 @@ DOES_NOT = [
     "ask ChatGPT what it thinks",
     "get a chat going with the team",
     "have the conversation with your sister",
+    "let the conversation continue",
+    "get the conversation going",
     "send it to a chat app",
     "",
 ]

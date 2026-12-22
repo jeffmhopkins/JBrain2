@@ -11,6 +11,7 @@ import type {
   FactWrite,
   PlanEntry,
   ProposalRef,
+  RelayNote,
   TurnMarker,
   ViewPayload,
   WebSource,
@@ -272,6 +273,8 @@ export interface MidTurnNote {
   /** Sent from this device, so this device sends it on if jerv never reads it (another
    * device watching the same turn only shows it). */
   local?: boolean;
+  /** Not the owner's: another chat's message or reply, read at this step. */
+  relay?: RelayNote;
 }
 
 /** One piece of an assistant turn drawn around the owner's mid-turn messages: what jerv did
@@ -839,6 +842,7 @@ export function applyEvent(
           sentAt: n.sent_at * 1000,
           readAt: n.read_at * 1000,
           readOn: event.tool_call_id,
+          ...(n.relay ? { relay: n.relay } : {}),
         };
         const at = notes.findIndex((m) => m.id === n.id);
         if (at >= 0) notes[at] = read;
