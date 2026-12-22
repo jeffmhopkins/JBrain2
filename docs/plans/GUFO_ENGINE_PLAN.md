@@ -675,6 +675,11 @@ chosen as "within noise" of 0.9-0.98. The disk cache's identity carries the ceil
 long chat re-prefills; sweep the gates first. Not reachable by the patch: the alone-drop
 threshold (`traits().MtpAloneDropProbability()`), still a constant.
 
+**Swept on the box (2026-12-22, before the v0.44.0 pin, q8_mix_fit, our sampling, 12 answers of 700 tokens
+each on prompts up to 6k):** the defaults 91.6 and 91.7 tok/s (before and after), sampled gate
+0.85 92.3, 0.70 91.4, 0.98 91.4, `--mtp-draft-max 4` 91.5. No setting beats the noise, so the
+defaults stay. Not measured on long chats.
+
 **DFlash2 is parked (2026-12-22):** its published gain is 2-10% on short prompts and code and a
 loss on long ones, which is most of this box's traffic. What follows is the plan if that changes.
 
