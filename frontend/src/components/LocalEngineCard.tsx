@@ -35,7 +35,7 @@ import {
   choiceChanges,
   gbText,
   gufoModel,
-  loadGb,
+  memoryGb,
 } from "./EngineSheet";
 import { gufoModelName, poolLabel } from "./GufoModelOptions";
 const DASH = "—";
@@ -937,8 +937,8 @@ function ChoiceConfirm({
             and <b>{choice.kv}</b> K/V
           </>
         ) : null}
-        {g ? ` (${gbText(loadGb(g, choice.pool, choice.kv))})` : ""}. It is smoke-tested (text ·
-        tool call · image); if a check fails, {current} comes back by itself.
+        {g ? ` (${gbText(memoryGb(g, choice.pool, choice.kv, choice.ram))})` : ""}. It is
+        smoke-tested (text · tool call · image); if a check fails, {current} comes back by itself.
       </p>
     );
   } else {
@@ -966,8 +966,8 @@ function ChoiceConfirm({
           {kvChanged || ramChanged ? " and " : ""}pool to <b>{poolLabel(choice.pool)}</b>
         </span>,
       );
-    const was = loadGb(g, g.pool_cells, g.kv_type ?? null);
-    const now = loadGb(g, choice.pool, choice.kv);
+    const was = g ? memoryGb(g, g.pool_cells, g.kv_type ?? null, g.cache_ram_gb ?? null) : null;
+    const now = g ? memoryGb(g, choice.pool, choice.kv, choice.ram) : null;
     title = kvChanged
       ? `Change Gufo's K/V to ${choice.kv}?`
       : poolChanged

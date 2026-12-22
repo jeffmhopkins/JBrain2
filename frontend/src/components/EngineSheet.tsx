@@ -63,6 +63,23 @@ export function loadGb(m: GufoModel, pool: number, kv: string | null): number | 
   return pool === m.pool_cells && kv === (m.kv_type ?? null) ? m.load_gb : null;
 }
 
+/** `loadGb` plus the system memory the engine's prompt cache takes at `ram`, or at its fixed size
+ * where the model has no choice of one. */
+export function memoryGb(
+  m: GufoModel,
+  pool: number,
+  kv: string | null,
+  ram: number | null,
+): number | null {
+  const gb = loadGb(m, pool, kv);
+  if (gb === null) return null;
+  const cache =
+    ram === null
+      ? (m.cache_host_gb ?? 0)
+      : (m.cache_ram_choices?.find((c) => c.gb === ram)?.host_gb ?? ram);
+  return gb + cache;
+}
+
 export function gbText(gb: number | null): string {
   return gb === null ? "—" : `${gb.toFixed(1)} GB`;
 }
@@ -214,6 +231,12 @@ function GufoSettings({
 }) {
   const gb = loadGb(m, pool, kv);
   const total = s.memory.gtt_total_gb;
+  // GTT is part of the box's one memory, and the checkpoints are in the rest of it, so the bar
+  // is drawn against all of it. GTT alone where the box's total was not read.
+  const all = memoryGb(m, pool, kv, ram);
+  const box = s.memory.host_total_gb;
+  const whole = box ?? total;
+  const filled = box != null ? all : gb;
   // The default first, as the server's order is its pricing table's.
   const types = [...(m.kv_types ?? [])].sort(
     (a, b) => Number(b === m.default_kv_type) - Number(a === m.default_kv_type),
@@ -268,8 +291,8 @@ function GufoSettings({
             ))}
           </select>
           <small>
-            Memory on top of the load. It lets a chat you stop mid-answer pick up again without
-            re-reading it all. The chat you replied in last always comes first.
+            System memory on top of the load. It lets a chat you stop mid-answer pick up again
+            without re-reading it all. The chat you replied in last always comes first.
           </small>
         </label>
       )}
@@ -280,13 +303,21 @@ function GufoSettings({
             ? ` of ${total.toFixed(0)} GB GTT · ${(total - gb).toFixed(1)} GB left`
             : ""}
         </span>
-        {gb !== null && total ? (
+        {all !== null && box != null ? (
+          <span>
+            {ram ? `With ${ram} GB of checkpoints, ` : "Takes "}
+            <b>{gbText(all)}</b>
+            {` of the box's ${box.toFixed(0)} GB · ${(box - all).toFixed(1)} GB left`}
+          </span>
+        ) : null}
+        {gb !== null && filled !== null && whole ? (
           <div
             className="eng-mbar"
             role="img"
-            aria-label={`${gb.toFixed(1)} of ${total.toFixed(0)} GB`}
+            aria-label={`${filled.toFixed(1)} of ${whole.toFixed(0)} GB`}
           >
-            <i style={{ width: `${Math.min(100, (gb / total) * 100)}%` }} />
+            <i className="ram" style={{ width: `${Math.min(100, (filled / whole) * 100)}%` }} />
+            <i style={{ width: `${Math.min(100, (gb / whole) * 100)}%` }} />
           </div>
         ) : null}
         <span>

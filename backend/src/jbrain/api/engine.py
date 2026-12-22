@@ -66,6 +66,8 @@ class CacheRamChoiceOut(BaseModel):
 
     gb: int
     tokens: dict[str, int]
+    # The host memory this size takes, GiB. Off still keeps a little for the disk tier's writes.
+    host_gb: float
 
 
 class FlashModelOut(BaseModel):
@@ -97,6 +99,9 @@ class FlashModelOut(BaseModel):
     # sizes the owner may pick, 0 for off; null and empty where the size is fixed.
     cache_ram_gb: int | None = None
     cache_ram_choices: list[CacheRamChoiceOut] = []
+    # Host memory the engine's prompt cache takes as served, GiB: on top of `load_gb` and never
+    # GTT. Set for a model whose size is fixed too.
+    cache_host_gb: float = 0.0
 
 
 class EngineServiceOut(BaseModel):
@@ -528,6 +533,7 @@ async def _engine_models(
                 cache_ram_choices=[
                     CacheRamChoiceOut(
                         gb=gb,
+                        host_gb=local_catalog.engine_cache_host_gb(m, gb),
                         tokens={
                             kv: local_catalog.checkpoint_tokens(m, gb, kv) // 50_000 * 50_000
                             for kv in m.kv_types
@@ -535,6 +541,7 @@ async def _engine_models(
                     )
                     for gb in m.cache_ram_choices
                 ],
+                cache_host_gb=local_catalog.engine_cache_host_gb(m),
             )
         )
     return out

@@ -403,6 +403,9 @@ def test_the_engine_read_prices_every_gufo_pool_and_kv_type(owner_box: tuple[Any
         (16, 1_150_000),
     ]
     assert gufo["cache_ram_choices"][2]["tokens"]["f16"] == 400_000
+    # Off still stages the disk tier's writes; the served size is the model's own figure.
+    assert [c["host_gb"] for c in gufo["cache_ram_choices"]] == [0.5, 5, 10, 16]
+    assert gufo["cache_host_gb"] == 10
     assert sorted(gufo["kv_types"]) == ["f16", "q8_0", "q8_fit", "q8_mix", "q8_mix_fit"]
     choices = {(c["pool_cells"], c["kv_type"]): c["load_gb"] for c in gufo["load_choices"]}
     assert len(choices) == 25  # five pools by five K/V types
@@ -417,6 +420,7 @@ def test_the_engine_read_prices_every_gufo_pool_and_kv_type(owner_box: tuple[Any
         row = rows[fid]
         assert row["kv_types"] == [] and row["kv_type"] is None
         assert row["cache_ram_choices"] == [] and row["cache_ram_gb"] is None
+        assert row["cache_host_gb"] == 4  # fixed, and still memory the page must count
         assert row["pool_choices"] == [262144, 393216, 524288]
         assert [c["kv_type"] for c in row["load_choices"]] == [None] * 3
     assert rows[local_catalog.GUFO_FLASH_NEXT_Q8E_ID]["quant"].endswith("Q8 engram")

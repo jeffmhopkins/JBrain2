@@ -1713,11 +1713,12 @@ const ENGINE_STATE: EngineState = {
       kv_types: ["f16", ...GUFO_MOCK_Q8_TYPES],
       default_kv_type: "q8_0",
       cache_ram_gb: 10,
+      cache_host_gb: 10,
       cache_ram_choices: [
-        { gb: 0, tokens: { q8_0: 0, f16: 0 } },
-        { gb: 5, tokens: { q8_0: 350000, f16: 200000 } },
-        { gb: 10, tokens: { q8_0: 700000, f16: 400000 } },
-        { gb: 16, tokens: { q8_0: 1150000, f16: 650000 } },
+        { gb: 0, tokens: { q8_0: 0, f16: 0 }, host_gb: 0.5 },
+        { gb: 5, tokens: { q8_0: 350000, f16: 200000 }, host_gb: 5 },
+        { gb: 10, tokens: { q8_0: 700000, f16: 400000 }, host_gb: 10 },
+        { gb: 16, tokens: { q8_0: 1150000, f16: 650000 }, host_gb: 16 },
       ],
       load_choices: GUFO_MOCK_PRICES.map(([pool_cells, kv_type, load_gb]) => ({
         pool_cells,

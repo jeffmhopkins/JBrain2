@@ -65,14 +65,37 @@
   })();
   function storeKey() { return KEY; }
 
+  // What the page shows while it waits for a reply (visual-memory-ui.js vmTurnBegin): his
+  // words never look like this, and taken for them it became the reply's line, so each
+  // streamed sentence after it started a line of its own (owner, 2026-12-22).
+  function waiting(text) { return /^(…|\.\.\.|Thinking…)$/.test(text.trim()); }
+
+  // Lines saved while that happened: the waiting words, holding what of the reply was heard,
+  // then the reply once per sentence. Only a run after the waiting words is folded into one.
+  function unstack(lines) {
+    var out = [], wait = null, run = null;
+    lines.forEach(function (e) {
+      if (e.who === "me" && waiting(e.text)) { wait = e; run = null; return; }
+      if (e.who === "me" && run && e.t - run.t < 120000 && related(run.text, e.text)) { run.text = e.text; return; }
+      run = null;
+      if (e.who === "me" && wait) {
+        run = e;
+        ["chunks", "cut", "held", "soloCut"].forEach(function (k) { e[k] = wait[k]; });
+      }
+      wait = null;
+      out.push(e);
+    });
+    return out;
+  }
+
   function load() {
     try {
       store = window.localStorage;
       var raw = JSON.parse(store.getItem(storeKey()) || "[]");
       var cutoff = now() - KEEP_MS;
-      log = (Array.isArray(raw) ? raw : []).filter(function (e) {
+      log = unstack((Array.isArray(raw) ? raw : []).filter(function (e) {
         return e && typeof e.text === "string" && typeof e.t === "number" && e.t > cutoff && (e.who === "me" || e.who === "you");
-      }).slice(-KEEP);
+      })).slice(-KEEP);
       log.forEach(function (e) {
         e.id = nextId++;
         if (!Array.isArray(e.chunks)) e.chunks = [];
@@ -211,7 +234,7 @@
 
   function caption(text) {
     var t = String(text || "").replace(/\s+$/, "");
-    if (!t.trim() || /^(…|\.\.\.)$/.test(t.trim())) return;
+    if (!t.trim() || waiting(t)) return;
     if (reply && reply.entry && related(reply.entry.text, t)) {
       if (reply.entry.text !== t) { settle(reply.entry, t); changed(); }
       return;

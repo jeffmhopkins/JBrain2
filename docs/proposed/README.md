@@ -1,6 +1,6 @@
 # Proposed (not scheduled)
 
-> **Status:** Living · **Last verified:** 2026-12-14
+> **Status:** Living · **Last verified:** 2026-12-22
 
 Forward-looking design specs **dropped in for the record but not on the
 roadmap** — the icebox: ideas worth keeping shaped, kept out of the active-plan
@@ -14,6 +14,13 @@ non-negotiables (LLM adapter, storage abstraction, RLS + isolation tests, etc.),
 given a roadmap slot in `../ROADMAP.md`, and promoted out of this folder.
 
 ## Contents
+
+- `CROSS_CHAT_MESSAGES_PLAN.md` — **jerv asks another chat.** "Can you ask that chat to build me
+  a new card for the launch?": jerv drafts a message to a past chat, the owner OKs it (Allow once
+  or Allow for rest of chat, per pair of chats), the other chat does the work in its own context
+  (at its next tool step if it is mid-reply) and the reply comes back. One hop only; general-scope,
+  searchable chats with no public link on either side. Shown in the Sub agents tab's "Other chats"
+  group. Mocks: `../mocks/cross-chat/` (owner picked panel option A).
 
 - `GMAIL_MCP_MIGRATION_PLAN.md` — **contingency only:** what to do if Google ever forces AI
   agents onto its Workspace MCP servers instead of the Gmail REST API (Google's Oct 2026

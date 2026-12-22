@@ -870,8 +870,10 @@ are still the engine-switch mock's.
   figures (`gufo_models` on the engine read, whose `load_choices` price every pool and K/V
   type — the page never estimates one). An uninstalled model is a disabled radio reading *not
   installed* with *Install in On-box models*. The **K/V cache** *q8_0 · default* | *f16*
-  buttons and a memory bar (*Loads N GB of T GB GTT · L GB left*, and what the other type
-  would cost) follow the picked model; a model whose K/V is fixed (Flash-Next's F16) shows
+  buttons and a memory bar (*Loads N GB of T GB GTT · L GB left*, then *With C GB of
+  checkpoints, N GB of the box's T GB · L GB left*, since checkpoints are system memory; the bar
+  is drawn against the whole box, the load in steel and the checkpoints past it in amber, and the
+  Gufo row and the confirms give the same total; and what the other type would cost) follow the picked model; a model whose K/V is fixed (Flash-Next's F16) shows
   none. Between them a **Chat checkpoints** dropdown (owner, 2026-12-22: "drop down menu
   style") sizes the memory that lets a chat stopped mid-answer resume: *Off* | *5 GB · chats to
   350K* | *10 GB · chats to 700K* | *16 GB · chats to 1.15M*, in the server's figures for the
