@@ -654,7 +654,11 @@ api paints it with the same model through the render core, never a cloud service
 pictures" row turns it off. The painter starts loading as the dream call goes out, and a "not
 now" from the box (503 `busy`, `no_room`, `off`) leaves the dream a storybook without counting
 against upstream's breaker (`DREAM_ART_PATCHES`). The newest picture is kept with the persona,
-for My thoughts on any phone.
+for My thoughts on any phone. A dream the box dreams after a visit is painted by the box as soon
+as its words are in (one paint at a time, apart from the phones', up to 90 s for a cold load).
+The next open hands back `{raw, print, pic, shape}`, waiting up to 15 s for a paint still
+running before it lands the words alone, and the landing finishes the picture as the stage would
+and keeps it.
 
 | Route | Answer |
 | --- | --- |

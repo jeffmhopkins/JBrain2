@@ -3502,7 +3502,7 @@ function gbDreamPrint(){ try{
 function gbDreamCall(sys,msgs,slug,maxTok){
   if(_gbCannedGo&&_gbCanned){ var c=_gbCanned; _gbCannedGo=false; _gbCanned=null; return Promise.resolve(c.raw); }
   if(_gbPackGo){ _gbPackGo=false; var P=_gbPersona(), e=new Error("dream handed to the box"); e.gbPacked=true;
-    try{ var msg=JSON.stringify({op:"later",persona:P,print:gbDreamPrint(),
+    try{ var msg=JSON.stringify({op:"later",persona:P,print:gbDreamPrint(),pw:typeof PW==="number"?PW:0,ph:typeof PH==="number"?PH:0,
         body:_mkBody(slug,maxTok,[{role:"system",content:sys}].concat(msgs))});
       // keepalive lets the call outlive a closing page, but browsers allow 64 KiB of such bodies
       // in flight in all (the diary's hide beacon among them); one it refuses goes plain, which
@@ -3537,7 +3537,7 @@ function gbBoxDreamOpen(){
   fetch(GB_DREAM_LATER_PATH,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({op:"open",persona:P})})
     .then(function(r){ return r.status===200?r.json():null; })
     .then(function(j){ if(j&&typeof j.raw==="string"&&j.raw&&typeof j.print==="string"){
-      _gbCanned={raw:j.raw,print:j.print}; logEv("dream_box",{n:j.raw.length}); } })
+      _gbCanned={raw:j.raw,print:j.print,pic:typeof j.pic==="string"?j.pic:"",shape:j.shape||null}; logEv("dream_box",{n:j.raw.length}); } })
     .catch(function(){}).then(function(){ clearTimeout(hold); if(mine===_gbAskN) _gbBoxAsk=false; });
 }
 function gbCannedDream(){
@@ -5674,6 +5674,23 @@ PATCHES += EARLY_PATCHES
 # stage asks growbot.dev, which paints with FLUX.2 [klein] 4B on the user's credits; the box runs that
 # model itself, so there is no money in the page: a picture is asked for whenever the stage loaded,
 # the box says it paints (`/api/config` `da`) and the creature's "Dream pictures" row is On.
+# U3: a dream the box dreamt while the phone was away comes with the box's painting of it and
+# its shape ({grid, n}: the box picked it as the stage would). The landing finishes it as the
+# stage's _paint does (rasterize at this page's PW x PH, the 8-colour quantize) and keeps it as
+# _dsKeep does, half size if too big, so My thoughts shows it in the stage's own look.
+_GB_LAND_PIC_JS = r"""function gbBoxLandPic(c,ldt){ var s=c&&c.shape, u=window._dsMod;
+  if(!u||!s||typeof c.pic!=="string"||!/^data:image\/png;base64,/.test(c.pic)||!(ldt>0)) return;
+  var g=s.grid===true, n=Math.max(1,Math.min(g?4:6,s.n|0));
+  import(u).then(function(m){ return (g?m.rasterizeGridStrip(c.pic,PW,PH,m.DREAM_GRID,n):m.rasterizeStrip(c.pic,PW,PH,m.DREAM_GRID)).then(function(st){
+    var q=m.quantizeDreamStrip(st,m.DREAM_GRID,g&&m.DREAM_BEAT_PAL===1?n:1).quantized, cv, x, src, hf=0;
+    if(!q||!(q.width>0)||!(q.height>0)||q.width*q.height>2000000) return;
+    cv=document.createElement("canvas"); cv.width=q.width; cv.height=q.height; x=cv.getContext("2d"); x.putImageData(new ImageData(q.rgba,q.width,q.height),0,0);
+    src=cv.toDataURL("image/png");
+    if(src.length>DREAM_PIC_MAX){ var h2=document.createElement("canvas"), x2; h2.width=Math.max(1,Math.round(q.width/2)); h2.height=Math.max(1,Math.round(q.height/2)); x2=h2.getContext("2d"); x2.imageSmoothingEnabled=false; x2.drawImage(cv,0,0,h2.width,h2.height); src=h2.toDataURL("image/png"); hf=1; }
+    if(src.length>DREAM_PIC_MAX||src.indexOf("data:image/png;base64,")!==0) return;
+    window.__gbDreamPic={ld:ldt,src:src}; if(typeof window.gbBoxKeepDreamPic==="function") window.gbBoxKeepDreamPic(ldt,src);
+    try{ logEv("dream_pic",{kb:Math.round(src.length/1024),hf:hf,box:1}); }catch(e){} }); }).catch(function(){}); }
+"""
 DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
@@ -5737,13 +5754,13 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
         "window.DREAM_PICTURE_ON=_dPic; }catch(_dpe){}",
-        "window.DREAM_PICTURE_ON=_dPic; }catch(_dpe){} var _gbBoxLand=_gbCannedGo; try{ if("
+        "window.DREAM_PICTURE_ON=_dPic; }catch(_dpe){} var _gbBoxLand=(_gbCannedGo&&_gbCanned)||false; try{ if("
         "window.__gbBox&&_dPic&&!_gbPackGo&&!_gbCannedGo&&typeof window.gbBoxDreamWarm===\"function\")"
         " window.gbBoxDreamWarm(); }catch(_gbw){}",
         1,
     ),
     # A canned dream (one the box dreamt while the phone was away) has its picture from the box
-    # (U3), so the stage does not paint it again.
+    # (U3), so the stage does not paint it again: the landing finishes the box's painting below.
     (
         "v3/next.html",
         "if(!(typeof _dsL!==\"undefined\"&&_dsL&&_dsStart(o,_dr,_wk,wl,_sc,_dreamLang))){",
@@ -5776,6 +5793,18 @@ DREAM_ART_PATCHES: list[tuple[str, str, str, int]] = [
         1,
     ),
     ("v3/next.html", "if(_gbF) _gbF.draw(", "if(_gbF&&!_gbDsP) _gbF.draw(", 1),
+    # U3: the stage's module, by the very URL its loader imports, so the landing of a canned
+    # dream uses the same copy (unset when the stage never loaded: then no picture either).
+    ("v3/next.html", 'import("/v3/dream-stage.js?v=', 'import(window._dsMod="/v3/dream-stage.js?v=', 1),
+    ("v3/next.html", "function _dsKeep(d){", _GB_LAND_PIC_JS + "function _dsKeep(d){", 1),
+    (
+        "v3/next.html",
+        '_live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} }',
+        '_live.scratch.lastDream={t:Date.now(),say:(_dr||_wk)?soulClean(wl,400):""}; }catch(_ld){} }'
+        " try{ if(_gbBoxLand&&_gbBoxLand.pic&&o) gbBoxLandPic(_gbBoxLand,_live.scratch.lastDream.t);"
+        " }catch(_gbl){}",
+        1,
+    ),
 ]
 PATCHES += DREAM_ART_PATCHES
 

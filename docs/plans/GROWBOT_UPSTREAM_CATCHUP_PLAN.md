@@ -1,6 +1,6 @@
 # GrowBot upstream catch-up and dream pictures
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1✅ U2✅ U3◻️ U4◻️ U5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1✅ U2✅ U3✅ U4◻️ U5◻️
 
 The owner asked on 2026-12-21: *"maybe it's time to look at the grow page again. Like the actual
 official web page web app. Because I think they added a thing to allow dreams to have images"*,
@@ -478,6 +478,29 @@ thoughts, with the sleep screen up and with it down, and no second, live paintin
 for. Unit tests cover the paint after the box's call, an open during the paint (the words land
 in time, without the picture), a failed paint (the answer still lands), and a persona moved
 since the hand-over (nothing is kept).
+
+**As built (2026-12-22).**
+- The hand-over carries `pw`/`ph`; without them, as from a page before this, the box paints
+  nothing. The box paints only an answer that names `pictures`, so a dream handed over while the
+  painter was off, or from a saved custom template, lands unpainted.
+- The shape follows the stage's rule from the pictures alone: 3 or 4 make a grid with a cell
+  each, and fewer make one picture of the first at `pickArtAspect(n)` (ported to `serve.py`),
+  with n the number of pictures, since the dream asks for one per sentence.
+- The box's paint is `{later: true}`: the api takes a budget up to `BUDGET_LATER_MAX_S` (90 s)
+  and a lock wait up to 30 s only with it, and refuses a phone's paint past 28 s. It runs on its
+  own executor and counts against the creature's paint limits like any other.
+- A new hand-over, or an open that lands the dream, drops the paint: one still queued never
+  starts, but one already painting runs on to its end (the sidecar's calls are blocking), and
+  its picture is thrown away. Meanwhile a phone's paint is answered `busy`. U4 measures how
+  often an open outwaits the 15 s.
+- The landing (`gbBoxLandPic`, apply.py) imports the stage by the URL its loader recorded
+  (`window._dsMod`), so a page whose stage never loaded keeps no picture. The Dave sim's box
+  emulates the hand-over only when a run sets `hands_over`, so stock runs make no dream call
+  they didn't plan.
+- Checked in headless Chromium against the sim's box (no body): a hidden page handed its dream
+  over with its buffer size, the next open landed it with the box's picture and kept the
+  quantized picture on the box, and no live painting was asked for. The sleep-screen-up case
+  and the sim-body exit runs are U4's, on the box.
 
 ### U4 — Measure and tune on the box
 
