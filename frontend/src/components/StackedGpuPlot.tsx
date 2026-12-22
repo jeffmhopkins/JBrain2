@@ -7,11 +7,11 @@
 // Scrubbing (hover, or a finger dragged across) pins a column and hands its index to the
 // caller, which says what ran there.
 //
-// The plot zooms when the caller holds a view (owner, 2026-12-22): two fingers pinch it, and
-// once zoomed one finger drags it left and right while a tap pins a column, the way a photo
-// pans; unzoomed, a drag still scrubs. A trackpad pinch (ctrl + wheel) and a sideways wheel
-// do the same on a desktop, and a double tap goes back to the whole range. Vertical drags
-// stay the page's (touch-action: pan-y), so the graph never traps the scroll.
+// The plot pans and zooms when the caller holds a window (owner, 2026-12-22): two fingers
+// pinch it, one finger drags it left and right, and a double tap is the caller's reset. A
+// finger never opens the column box; a mouse hovering does, and a press-drag pans. A
+// trackpad pinch (ctrl + wheel) and a sideways wheel pinch and drag on a desktop. Vertical
+// drags stay the page's (touch-action: pan-y), so the graph never traps the scroll.
 //
 // Lines can ride over the bars (the vitals screen's prefill and decode speeds), each on a
 // scale the caller chose, with its newest value as a chip in a gutter at the right edge.
@@ -19,7 +19,7 @@
 
 import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
-import { type PlotView, clampView, panView, pinchView } from "./plotView";
+import { type PlotBounds, type PlotView, clampView, panView, pinchView } from "./plotView";
 
 export interface StackedColumn {
   /** The bucket's GPU reading (its average), or null where the box has none: a gap. */
@@ -57,6 +57,9 @@ const TAP_SLOP = 6;
 const DOUBLE_TAP_MS = 300;
 const DOUBLE_TAP_PX = 30;
 
+/** A wheel quiet this long (ms) has stopped turning. */
+const WHEEL_SETTLE_MS = 200;
+
 /** Chips closer than this (percent of the plot's height, about a chip's own height) are
  *  pushed apart so neither covers the other. */
 const CHIP_GAP = 16;
@@ -87,8 +90,12 @@ export function StackedGpuPlot({
   renderTip,
   label,
   lines = [],
-  view = null,
+  view,
+  bounds,
   onView,
+  onSettle,
+  onReset,
+  showChips = true,
 }: {
   columns: StackedColumn[];
   layers: StackedLayer[];
@@ -96,24 +103,35 @@ export function StackedGpuPlot({
   renderTip: (index: number) => ReactNode;
   label: string;
   lines?: PlotLine[];
-  /** The zoomed window in columns, or null for all of them. */
-  view?: PlotView | null;
-  /** Given, the plot can be pinched and dragged; it reports the window the gesture asks for. */
-  onView?: ((view: PlotView | null) => void) | undefined;
+  /** The window on screen in columns; it may reach past the columns drawn. All of them
+   *  when absent. */
+  view?: PlotView | undefined;
+  /** How far the window may be pinched and dragged. */
+  bounds?: PlotBounds | undefined;
+  /** Given, the plot can be pinched and dragged; it reports the window each move asks for. */
+  onView?: ((view: PlotView) => void) | undefined;
+  /** The fingers lifted (or a wheel turn ended): the window is where the owner left it. */
+  onSettle?: (() => void) | undefined;
+  /** A double tap. */
+  onReset?: (() => void) | undefined;
+  /** The chips are the newest values: off while the window is away from now. Their gutter
+   *  stays, so the plot does not change width as it is dragged. */
+  showChips?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [pinned, setPinned] = useState<number | null>(null);
   const n = Math.max(columns.length, 1);
-  const shownView = onView === undefined ? null : clampView(view, n);
-  const from = shownView?.from ?? 0;
-  const span = shownView === null ? n : shownView.to - shownView.from;
+  const zoomable = onView !== undefined && view !== undefined && bounds !== undefined;
+  const shownView = zoomable ? clampView(view, bounds) : { from: 0, to: n };
+  const from = shownView.from;
+  const span = shownView.to - shownView.from;
 
   // Fingers down now, by pointer id, at their latest x; and the gesture they began, measured
   // from where it started so a long drag does not gather rounding.
   const fingers = useRef(new Map<number, number>());
   const gesture = useRef<
-    | { kind: "drag"; x: number; start: PlotView | null; moved: boolean }
-    | { kind: "pinch"; gap: number; at: number; start: PlotView | null }
+    | { kind: "drag"; x: number; start: PlotView; moved: boolean }
+    | { kind: "pinch"; gap: number; at: number; start: PlotView }
     | null
   >(null);
   const lastTap = useRef({ at: 0, x: 0 });
@@ -127,7 +145,7 @@ export function StackedGpuPlot({
     const f = frac(clientX);
     if (f === null) return;
     const at = Math.floor(from + f * span);
-    setPinned(Math.min(n - 1, Math.max(0, at)));
+    setPinned(at >= 0 && at < columns.length ? at : null);
   };
   const width = (): number => box.current?.getBoundingClientRect().width ?? 0;
   const pinchOf = (): { gap: number; at: number } | null => {
@@ -138,45 +156,40 @@ export function StackedGpuPlot({
   };
 
   const down = (e: PointerEvent<HTMLDivElement>): void => {
-    if (onView === undefined) {
+    if (!zoomable) {
       pick(e.clientX);
       return;
     }
+    // A finger moves the graph and never opens the column box (owner, 2026-12-22: "I don't
+    // like the little info box that pops up when I touch it"); a mouse still hovers for it.
+    if (e.pointerType !== "mouse") setPinned(null);
     // A third finger or a palm during a pinch is ignored: the pinch is measured between two.
     if (fingers.current.size >= 2) return;
     fingers.current.set(e.pointerId, e.clientX);
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const p = fingers.current.size === 2 ? pinchOf() : null;
-    if (p !== null) {
-      gesture.current = { kind: "pinch", ...p, start: shownView };
-      return;
-    }
-    gesture.current = { kind: "drag", x: e.clientX, start: shownView, moved: false };
-    // Unzoomed, a finger scrubs from the moment it lands, as before zooming existed.
-    if (shownView === null) pick(e.clientX);
+    gesture.current =
+      p !== null
+        ? { kind: "pinch", ...p, start: shownView }
+        : { kind: "drag", x: e.clientX, start: shownView, moved: false };
   };
   const move = (e: PointerEvent<HTMLDivElement>): void => {
     const g = gesture.current;
-    if (onView === undefined || !fingers.current.has(e.pointerId)) {
+    if (!zoomable || !fingers.current.has(e.pointerId)) {
       // A hovering mouse, or any pointer on a plot that cannot zoom, scrubs.
-      if (onView === undefined || e.pointerType === "mouse") pick(e.clientX);
+      if (!zoomable || e.pointerType === "mouse") pick(e.clientX);
       return;
     }
     fingers.current.set(e.pointerId, e.clientX);
     if (g?.kind === "pinch") {
       const p = pinchOf();
-      if (p === null) return;
-      onView(pinchView(g.start, n, g.gap / p.gap, g.at, p.at));
+      if (p !== null) onView(pinchView(g.start, bounds, g.gap / p.gap, g.at, p.at));
       return;
     }
     if (g?.kind !== "drag") return;
     if (Math.abs(e.clientX - g.x) > TAP_SLOP) g.moved = true;
-    if (g.start === null) {
-      pick(e.clientX);
-      return;
-    }
     const w = width();
-    if (g.moved && w > 0) onView(panView(g.start, n, (e.clientX - g.x) / w));
+    if (g.moved && w > 0) onView(panView(g.start, bounds, (e.clientX - g.x) / w));
   };
   const up = (e: PointerEvent<HTMLDivElement>, cancelled: boolean): void => {
     if (!fingers.current.delete(e.pointerId)) return;
@@ -184,40 +197,42 @@ export function StackedGpuPlot({
     if (fingers.current.size > 0) {
       // One finger of a pinch lifted: the other carries on as a drag from where it is.
       const [[, x] = [0, 0]] = [...fingers.current.entries()];
-      gesture.current = { kind: "drag", x, start: clampView(view, n), moved: true };
+      gesture.current = { kind: "drag", x, start: shownView, moved: true };
       return;
     }
     gesture.current = null;
+    onSettle?.();
     if (cancelled || g?.kind !== "drag" || g.moved) return;
     const prev = lastTap.current;
     if (e.timeStamp - prev.at < DOUBLE_TAP_MS && Math.abs(e.clientX - prev.x) < DOUBLE_TAP_PX) {
       lastTap.current = { at: 0, x: 0 };
-      onView?.(null);
+      onReset?.();
       return;
     }
     lastTap.current = { at: e.timeStamp, x: e.clientX };
-    pick(e.clientX);
   };
 
   // A wheel listener has to be registered by hand to be allowed to cancel the page's own
   // scroll (React's is passive). Only a pinch (ctrl) or a sideways scroll is taken: a plain
   // vertical wheel scrolls the page past the graph as it always did.
-  const latest = useRef({ view: shownView, n, onView, frac });
-  latest.current = { view: shownView, n, onView, frac };
+  const latest = useRef({ view: shownView, bounds, onView, onSettle, frac });
+  latest.current = { view: shownView, bounds, onView, onSettle, frac };
   useEffect(() => {
     const el = box.current;
     if (el === null) return;
+    let settle: ReturnType<typeof setTimeout> | null = null;
     const wheel = (e: WheelEvent): void => {
-      const { view: v, n: cols, onView: set, frac: at } = latest.current;
-      if (set === undefined) return;
+      const { view: v, bounds: b, onView: set, frac: at } = latest.current;
+      if (set === undefined || b === undefined) return;
       const f = at(e.clientX) ?? 0.5;
-      if (e.ctrlKey) {
-        e.preventDefault();
-        set(pinchView(v, cols, Math.exp(e.deltaY / 100), f, f));
-      } else if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && v !== null) {
-        e.preventDefault();
-        set(panView(v, cols, -e.deltaX / Math.max(el.getBoundingClientRect().width, 1)));
-      }
+      if (e.ctrlKey) set(pinchView(v, b, Math.exp(e.deltaY / 100), f, f));
+      else if (Math.abs(e.deltaX) > Math.abs(e.deltaY))
+        set(panView(v, b, -e.deltaX / Math.max(el.getBoundingClientRect().width, 1)));
+      else return;
+      e.preventDefault();
+      // A wheel has no lift-off: it has settled once it stops turning.
+      if (settle !== null) clearTimeout(settle);
+      settle = setTimeout(() => latest.current.onSettle?.(), WHEEL_SETTLE_MS);
     };
     // pan-y leaves vertical panning to the browser whatever the finger count, so a pinch
     // whose midpoint drifts up or down could become a page scroll and cancel the pinch.
@@ -227,6 +242,7 @@ export function StackedGpuPlot({
     el.addEventListener("wheel", wheel, { passive: false });
     el.addEventListener("touchmove", touch, { passive: false });
     return () => {
+      if (settle !== null) clearTimeout(settle);
       el.removeEventListener("wheel", wheel);
       el.removeEventListener("touchmove", touch);
     };
@@ -254,21 +270,19 @@ export function StackedGpuPlot({
     }
   });
 
-  // A column pinned on a wider range is dropped when the range has fewer columns,
-  // and one panned out of a zoomed window is let go rather than pointing off the plot.
+  // A column pinned before the columns were reloaded is dropped, and one panned out of the
+  // window is let go rather than pointing off the plot.
   const shown =
     pinned !== null && pinned < columns.length && pinned + 1 > from && pinned < from + span
       ? pinned
       : null;
   const tipLeft = shown === null ? 0 : ((shown + 0.5 - from) / span) * 100;
-  // The chips are the newest values, so they show only while the window reaches now.
-  const atNow = from + span >= n - 0.01;
   const drawn = lines.filter((l) => l.d !== "" || l.live !== "");
   const chips = chipTops(drawn);
   return (
     <div
       ref={box}
-      className={`stacked-plot${drawn.length > 0 ? " with-lines" : ""}${chips.size > 0 ? " with-chips" : ""}${shownView !== null ? " zoomed" : ""}`}
+      className={`stacked-plot${drawn.length > 0 ? " with-lines" : ""}${chips.size > 0 ? " with-chips" : ""}${zoomable ? " zoomed" : ""}`}
       onPointerMove={move}
       onPointerDown={down}
       onPointerUp={(e) => up(e, false)}
@@ -284,7 +298,7 @@ export function StackedGpuPlot({
         aria-label={label}
       >
         {[25, 50, 75].map((g) => (
-          <line key={g} className="grid" x1={0} x2={n} y1={g} y2={g} />
+          <line key={g} className="grid" x1={from} x2={from + span} y1={g} y2={g} />
         ))}
         <g className="bars">
           <path className="rest" d={rest} />
@@ -293,7 +307,7 @@ export function StackedGpuPlot({
           ))}
         </g>
         {peak !== "" && <path className="peak" d={peak} />}
-        <line className="base" x1={0} x2={n} y1={HEIGHT} y2={HEIGHT} />
+        <line className="base" x1={from} x2={from + span} y1={HEIGHT} y2={HEIGHT} />
         {/* Every casing under every line first, so a crossing never cuts the line beneath. */}
         {drawn.map((l) => (
           <path key={`${l.key}-casing`} className="line-casing" d={l.d + l.live} />
@@ -310,7 +324,7 @@ export function StackedGpuPlot({
       </svg>
       {drawn.map((l) => {
         const top = chips.get(l.key);
-        return top === undefined || !atNow ? null : (
+        return top === undefined || !showChips ? null : (
           <span key={l.key} className={`plot-chip ${l.className}`} style={{ top: `${top}%` }}>
             {l.chip}
           </span>
