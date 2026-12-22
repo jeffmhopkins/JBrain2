@@ -1,6 +1,6 @@
 # GrowBot upstream catch-up and dream pictures
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1✅ U2✅ U3✅ U4🟡 U5✅
+> **Status:** Shipped 2026-12 · U1–U5 · migration 0345 (in `0344_growbot_dream_pic.py`) · **Superseded-by:** —
 
 The owner asked on 2026-12-21: *"maybe it's time to look at the grow page again. Like the actual
 official web page web app. Because I think they added a thing to allow dreams to have images"*,
@@ -519,10 +519,18 @@ and the results go into `growbot/README.md`.
 
 Exit: the measured numbers are recorded in `growbot/README.md`, and `DS_WAIT_MS` and the resolution are set from them.
 
-**As built so far (2026-12-22).** The probe route is in: `POST /api/debug/growbot/dream-art`
+**As built (2026-12-22).** The probe route is in: `POST /api/debug/growbot/dream-art`
 (`DEBUG_ACCESS.md`) paints the fixed dream at `tiny` or `small` and answers a cold and a warm
-paint's seconds and the picture. The measuring, the tuning it decides and the owner's talk-mode
-tries run on the box and wait for a debug token.
+paint's seconds and the picture. The owner judged the pictures on the box good as they are
+("this is a thing that works very well on the box"), so the measuring and the tuning it would
+decide were not run; the route stays for the day they start coming back slow. The owner did
+name the one gap, the painter not loaded yet, and it is closed without numbers:
+- A paint that finds the painter cold starts the load as a warm (shielded) and paints after it,
+  so a paint that runs out of time leaves the painter loading instead of cancelling the load
+  with it, and the next dream's paint is warm (`render.is_warm`).
+- Such a paint answers `cold`, a 503 like `busy`, which the stage's breaker does not count:
+  three `slow` in a day turn pictures off, and a load is not a failing painter.
+- With keep-warm 0 in Settings the warm does nothing, so every paint is cold, as before.
 
 ### U5 — Watch growbot.dev, not just GitHub
 

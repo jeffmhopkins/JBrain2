@@ -4267,6 +4267,7 @@ def test_the_box_warms_its_painter_as_the_dream_is_written(run: _Running) -> Non
     [
         (503, "busy", (503, "busy")),
         (503, "no_room", (503, "no_room")),
+        (503, "cold", (503, "cold")),
         (503, "off", (503, "off")),
         (503, "other", (500, "broken")),
         (504, "slow", (504, "slow")),
@@ -4492,7 +4493,13 @@ def test_the_box_does_not_paint_when_it_cannot(
 
 @pytest.mark.parametrize(
     "reply",
-    [(503, {"detail": "busy"}), (409, {"detail": "moved"}), (500, {}), (200, {"dataUrl": "x"})],
+    [
+        (503, {"detail": "busy"}),
+        (503, {"detail": "cold"}),
+        (409, {"detail": "moved"}),
+        (500, {}),
+        (200, {"dataUrl": "x"}),
+    ],
 )
 def test_a_failed_paint_still_lands_the_dream(
     run: _Running, gb: types.ModuleType, monkeypatch: pytest.MonkeyPatch, reply: tuple
