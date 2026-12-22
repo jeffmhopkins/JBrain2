@@ -157,7 +157,25 @@ function box(over: { chat?: Partial<AgentSession>; ask?: Partial<PastChatAsk> } 
   };
 }
 
-const sheet = () => screen.findByRole("dialog", { name: "Past chats" });
+/** Jerv's ask, in the chat where it asked. */
+const card = async () =>
+  (await screen.findByText("Search your past chats?")).closest(".pc-card") as HTMLElement;
+const receipt = async (text: RegExp) =>
+  (
+    await screen.findByText(
+      (_, el) =>
+        el?.classList.contains("pc-receipt-txt") === true && text.test(el.textContent ?? ""),
+    )
+  ).closest(".pc-receipt") as HTMLElement;
+
+/** The left swipe across the composer's tabs opens the chat panel; then one of its tabs. */
+async function panelTab(name: string): Promise<HTMLElement> {
+  const row = document.querySelector(".omnibox .seg-row") as Element;
+  fireEvent.touchStart(row, { touches: [{ clientX: 200, clientY: 40 }] });
+  fireEvent.touchEnd(row, { changedTouches: [{ clientX: 90, clientY: 44 }] });
+  fireEvent.click(await screen.findByRole("tab", { name, hidden: true }));
+  return document.querySelector(".panel.right .cp") as HTMLElement;
+}
 
 beforeEach(() => {
   vi.restoreAllMocks();
@@ -165,44 +183,42 @@ beforeEach(() => {
 });
 
 describe("asking to search past chats", () => {
-  it("opens by itself once, and the pill brings it back", async () => {
+  it("asks in the chat, with no pill and no pop-up", async () => {
     const b = box();
-    const { unmount } = b.open();
-    expect(within(await sheet()).getByText("porch paint")).toBeInTheDocument();
-    unmount();
     b.open();
-    const pill = await screen.findByRole("button", { name: /jerv is asking to search/ });
-    expect(screen.queryByRole("dialog", { name: "Past chats" })).not.toBeInTheDocument();
-    fireEvent.click(pill);
-    expect(within(await sheet()).getByText("Needs your OK")).toBeInTheDocument();
-    // Opening and closing it answers nothing.
+    expect(within(await card()).getByText("porch paint")).toBeInTheDocument();
+    expect(within(await card()).getByText("Needs your OK")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Past chats/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(b.answer).not.toHaveBeenCalled();
     expect(b.sent).toEqual([]);
   });
 
   it.each([
-    [/This reply only/, "once"],
-    [/rest of conversation/, "chat"],
-    [/Don’t allow/, "no"],
-  ])("%s starts jerv's reply with that answer and no words of the owner's", async (name, given) => {
-    const b = box();
-    b.open();
-    fireEvent.click(within(await sheet()).getByRole("button", { name }));
-    expect(await screen.findByText("Sage Gray.")).toBeInTheDocument();
-    expect(b.answer).toHaveBeenCalledWith("a1", given);
-    expect(b.sent).toHaveLength(1);
-    expect(b.sent[0]).toMatchObject({ session_id: "s1", message: "", chat_search_ask: "a1" });
-    expect(document.querySelectorAll(".bubble.me")).toHaveLength(1);
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Past chats" })).not.toBeInTheDocument(),
-    );
-  });
+    [/This reply only/, "once", /Allowed for one reply/],
+    [/rest of this chat/, "chat", /Allowed for the rest of this chat/],
+    [/Don’t allow/, "no", /Not allowed/],
+  ])(
+    "%s starts jerv's reply with that answer, then folds to its receipt",
+    async (name, given, after) => {
+      const b = box();
+      b.open();
+      fireEvent.click(within(await card()).getByRole("button", { name }));
+      expect(await screen.findByText("Sage Gray.")).toBeInTheDocument();
+      expect(b.answer).toHaveBeenCalledWith("a1", given);
+      expect(b.sent).toHaveLength(1);
+      expect(b.sent[0]).toMatchObject({ session_id: "s1", message: "", chat_search_ask: "a1" });
+      expect(document.querySelectorAll(".bubble.me")).toHaveLength(1);
+      expect(await receipt(after)).toBeInTheDocument();
+      expect(screen.queryByText("Search your past chats?")).not.toBeInTheDocument();
+    },
+  );
 
   it("offers Continue when the reply never started", async () => {
     const b = box();
     b.refuseWith(new ApiError(409, "a turn is already running for this session"));
     b.open();
-    fireEvent.click(within(await sheet()).getByRole("button", { name: /This reply only/ }));
+    fireEvent.click(within(await card()).getByRole("button", { name: /This reply only/ }));
     const go = await waitFor(() => {
       const button = screen.getByRole("button", { name: "Continue" });
       expect(button).toBeEnabled();
@@ -220,11 +236,9 @@ describe("asking to search past chats", () => {
     const b = box();
     const finish = b.holdReply();
     b.open();
-    fireEvent.click(within(await sheet()).getByRole("button", { name: /rest of conversation/ }));
-    expect(
-      await screen.findByRole("button", { name: /allowed in this conversation/ }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /asking to search/ })).not.toBeInTheDocument();
+    fireEvent.click(within(await card()).getByRole("button", { name: /rest of this chat/ }));
+    await waitFor(() => expect(screen.queryByText("Needs your OK")).not.toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /Allow/ })).not.toBeInTheDocument();
     await act(async () => finish());
     expect(await screen.findByText("Sage Gray.")).toBeInTheDocument();
   });
@@ -235,7 +249,7 @@ describe("asking to search past chats", () => {
       const b = box();
       b.loseReply();
       b.open();
-      const allow = within(await sheet()).getByRole("button", { name: /This reply only/ });
+      const allow = within(await card()).getByRole("button", { name: /This reply only/ });
       b.answer.mockImplementationOnce(async () => {
         const answered = { id: "a1", session_id: "s1", words: "", answer: "once", state: "ready" };
         b.setAsk({ answer: "once", state: "running" });
@@ -264,12 +278,11 @@ describe("asking to search past chats", () => {
           fail = no;
         }),
     );
-    fireEvent.click(within(await sheet()).getByRole("button", { name: /This reply only/ }));
+    fireEvent.click(within(await card()).getByRole("button", { name: /This reply only/ }));
     fireEvent.click(screen.getByRole("button", { name: /Porch paint/, hidden: true }));
     await screen.findByText("satin for the porch");
     await act(async () => fail(new ApiError(409, "this question was replaced")));
-    fireEvent.click(screen.getByRole("button", { name: "Past chats" }));
-    expect(within(await sheet()).queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("starts nothing in a chat the owner has left, and offers Continue on return", async () => {
@@ -283,7 +296,7 @@ describe("asking to search past chats", () => {
       b.setAsk({ answer: "once", state: "ready" });
       return { id: "a1", session_id: "s1", words: "", answer: "once", state: "ready" };
     });
-    fireEvent.click(within(await sheet()).getByRole("button", { name: /This reply only/ }));
+    fireEvent.click(within(await card()).getByRole("button", { name: /This reply only/ }));
     fireEvent.click(screen.getByRole("button", { name: /Porch paint/, hidden: true }));
     await screen.findByText("satin for the porch");
     await act(async () => land());
@@ -298,59 +311,83 @@ describe("asking to search past chats", () => {
     const b = box();
     b.open();
     b.answer.mockRejectedValueOnce(new ApiError(409, "this chat has a public link"));
-    fireEvent.click(within(await sheet()).getByRole("button", { name: /This reply only/ }));
+    fireEvent.click(within(await card()).getByRole("button", { name: /This reply only/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("this chat has a public link");
+    expect(within(await card()).getByRole("button", { name: /This reply only/ })).toBeEnabled();
     expect(b.sent).toEqual([]);
   });
 
-  it("says an approval ran out, and does not pop up for it", async () => {
+  it("says an approval ran out, with nothing to press", async () => {
     box({ ask: { answer: "once", state: "lapsed" } }).open();
-    fireEvent.click(await screen.findByRole("button", { name: "Past chats" }));
-    const dialog = await sheet();
-    expect(await within(dialog).findByText("Expired")).toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: /Allow/ })).not.toBeInTheDocument();
+    expect(
+      within(
+        await screen.findByText("Expired").then((e) => e.closest(".pc-card") as HTMLElement),
+      ).queryByRole("button"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("asks again in the owner's words after a Don't allow", async () => {
+    const b = box({ ask: { answer: "no", state: "done" } });
+    b.open();
+    const line = await receipt(/Not allowed/);
+    fireEvent.click(within(line).getByRole("button", { name: "Ask again" }));
+    await waitFor(() => expect(b.sent).toHaveLength(1));
+    expect(b.sent[0]).toMatchObject({ message: "Search my past chats for porch paint." });
+  });
+
+  it("only reads where jerv can't ask", async () => {
+    box({ chat: { can_search_chats: false } }).open();
+    expect(await receipt(/Asked to search past chats for/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Allow/ })).not.toBeInTheDocument();
   });
 });
 
-describe("the pill and its sheet", () => {
-  it("shows a grant and stops it", async () => {
+describe("the chat panel's Settings tab", () => {
+  it("shows a grant and stops it, from the tab and from the receipt", async () => {
     const b = box({ chat: { past_chats_allowed: true }, ask: { answer: "chat", state: "done" } });
     b.open();
-    fireEvent.click(await screen.findByRole("button", { name: /allowed in this conversation/ }));
-    fireEvent.click(within(await sheet()).getByRole("button", { name: "Stop" }));
-    await waitFor(() => expect(screen.getByText("Asks first")).toBeInTheDocument());
+    expect(
+      within(await receipt(/Allowed for the rest of this chat/)).getByRole("button", {
+        name: "Stop",
+      }),
+    ).toBeInTheDocument();
+    const tab = await panelTab("Settings");
+    fireEvent.click(within(tab).getByRole("button", { name: "Stop", hidden: true }));
+    await waitFor(() =>
+      expect(within(tab).getByText("Asks first", { selector: "output" })).toBeInTheDocument(),
+    );
     expect(b.stop).toHaveBeenCalledWith("s1");
+    expect(await receipt(/then stopped/)).toBeInTheDocument();
   });
 
   it("bars the chat, and puts the switch back when the box refuses", async () => {
     const b = box({ ask: { state: "done" } });
     b.open();
-    fireEvent.click(await screen.findByRole("button", { name: "Past chats" }));
-    const sw = within(await sheet()).getByRole("switch");
+    await screen.findByText("I need your OK first.");
+    const tab = await panelTab("Settings");
+    const sw = within(tab).getByRole("switch", { hidden: true });
     fireEvent.click(sw);
     expect(sw).toHaveAttribute("aria-checked", "false");
     expect(b.searchable).toHaveBeenCalledWith("s1", false);
-    expect(screen.getByRole("button", { name: /barred from search/ })).toBeInTheDocument();
     b.searchable.mockRejectedValueOnce(new Error("offline"));
     await act(async () => fireEvent.click(sw));
     expect(sw).toHaveAttribute("aria-checked", "false");
   });
 
-  it("has no switch where no chat could search it, and no pill where jerv can't ask", async () => {
-    const { unmount } = box({ chat: { search_eligible: false }, ask: { state: "done" } }).open();
-    fireEvent.click(await screen.findByRole("button", { name: "Past chats" }));
-    expect(within(await sheet()).queryByRole("switch")).not.toBeInTheDocument();
-    unmount();
-    box({ chat: { can_search_chats: false } }).open();
+  it("has no switch where no chat could search it", async () => {
+    box({ chat: { search_eligible: false }, ask: { state: "done" } }).open();
     await screen.findByText("I need your OK first.");
-    expect(screen.queryByRole("button", { name: /Past chats/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("dialog", { name: "Past chats" })).not.toBeInTheDocument();
+    const tab = await panelTab("Settings");
+    expect(within(tab).queryByRole("switch", { hidden: true })).not.toBeInTheDocument();
+    expect(within(tab).getByText("Jerv searching your past chats")).toBeInTheDocument();
   });
 
   it("says a chat with a public link can't search", async () => {
     box({ chat: { shared: true }, ask: { state: "done" } }).open();
-    fireEvent.click(await screen.findByRole("button", { name: "Past chats" }));
-    expect(within(await sheet()).getByText(/has a public link/)).toBeInTheDocument();
+    await screen.findByText("I need your OK first.");
+    const tab = await panelTab("Settings");
+    expect(within(tab).getByText(/Off while this chat has a public link/)).toBeInTheDocument();
+    expect(within(tab).getByRole("button", { name: "Manage", hidden: true })).toBeInTheDocument();
   });
 });
 
@@ -376,7 +413,7 @@ describe("what the transcript shows", () => {
     expect(latestAsk([msg("user")])).toBeNull();
   });
 
-  it("folds a turn's searches and reads into one card and draws no card for the ask", () => {
+  it("folds a turn's searches and reads into one card and keeps the ask's own", () => {
     const row = (id: string, text = "") => ({ id, title: id, at: null, text });
     const other = view("table", {});
     const folded = foldPastChats([
@@ -386,8 +423,8 @@ describe("what the transcript shows", () => {
       view("past_chats_results", { chats: [row("x", "sage"), row("y")] }),
       view("past_chats_results", { chats: [] }),
     ]);
-    expect(folded.map((v) => v.view)).toEqual(["past_chats_results", "table"]);
-    expect(folded[0]?.data.chats).toEqual([row("x", "sage"), row("y")]);
+    expect(folded.map((v) => v.view)).toEqual(["past_chats_ask", "past_chats_results", "table"]);
+    expect(folded[1]?.data.chats).toEqual([row("x", "sage"), row("y")]);
     expect(foldPastChats([view("past_chats_results", { chats: [] }), other])).toEqual([other]);
   });
 

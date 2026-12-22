@@ -40,7 +40,7 @@ import { useHeightGlide } from "../heightGlide";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
 import { TOOL_FADE_MS, useStreamFade } from "../streamFade";
-import { ArtifactsPanel } from "./ArtifactsPanel";
+import { ChatPanel } from "./ChatPanel";
 import { CoderAskContext, type CoderAskState } from "./CoderAskCard";
 import { CoderPlanCard } from "./CoderPlanCard";
 import { ComputationPopover } from "./ComputationPopover";
@@ -907,13 +907,11 @@ export function FullBrainSurface({
             playing as the panel slides away. Keyed on the chat so an item opened in one
             conversation never stays open over the next one's shelf. */}
         {artifactsSeen === activeId && (
-          <ArtifactsPanel
+          <ChatPanel
             key={fb.active?.id ?? "none"}
-            messages={fb.messages}
-            sessionId={fb.active?.id}
+            fb={fb}
             onClose={() => setPanel("none")}
             shown={panel === "artifacts"}
-            onPlanChanged={fb.reloadSessions}
           />
         )}
       </aside>

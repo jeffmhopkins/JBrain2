@@ -4115,6 +4115,53 @@ describe("FullBrainSurface", () => {
     expect(screen.queryByRole("button", { name: /a fox/ })).not.toBeInTheDocument();
   });
 
+  it("tabs the left-swipe panel into Artifacts, Settings and Sub agents", async () => {
+    const renameSession = vi.fn(async () => {});
+    const deleteSession = vi.fn(async () => {});
+    const listSessions = vi.fn(async () => [
+      session({ id: "s1", title: "Hurricane prep", turn_count: 4, subagent_count: 2 }),
+      session({ id: "k1", title: "Poster page", agent: "jerv", parent_session_id: "s1" }),
+      session({
+        id: "k2",
+        title: "Routes",
+        agent: "jerv",
+        parent_session_id: "s1",
+        last_run_status: "error",
+      }),
+    ]);
+    const getTranscript = vi.fn(
+      async (id: string): Promise<TranscriptTurn[]> => [
+        { role: "assistant", content: id === "s1" ? "Plan ready." : "child here", tools: [] },
+      ],
+    );
+    render(<Harness d={deps({ listSessions, getTranscript, renameSession, deleteSession })} />);
+    await screen.findByText("Plan ready.");
+    fireEvent.click(screen.getByText("open-artifacts"));
+    const panel = document.querySelector(".panel.right") as HTMLElement;
+    const tab = (name: RegExp) => within(panel).getByRole("tab", { name });
+    expect(tab(/Artifacts/)).toHaveAttribute("aria-selected", "true");
+    expect(within(panel).getByText(/Nothing here yet/)).toBeInTheDocument();
+
+    fireEvent.click(tab(/Settings/));
+    expect(within(panel).getByText(/Curator · started .* · 4 turns/)).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: "Rename" }));
+    const name = within(panel).getByRole("textbox", { name: "Chat name" });
+    fireEvent.change(name, { target: { value: "Storm prep" } });
+    fireEvent.keyDown(name, { key: "Enter" });
+    await waitFor(() => expect(renameSession).toHaveBeenCalledWith("s1", "Storm prep"));
+    // Delete asks for a second tap before it does anything.
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete chat" }));
+    expect(deleteSession).not.toHaveBeenCalled();
+    expect(within(panel).getByRole("button", { name: "Tap again to delete" })).toBeInTheDocument();
+
+    fireEvent.click(tab(/Sub agents/));
+    expect(tab(/Sub agents/)).toHaveTextContent("2");
+    expect(within(panel).getByText("Failed")).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole("button", { name: /Poster page/ }));
+    expect(await screen.findByText("child here")).toBeInTheDocument();
+    expect(document.querySelector(".panel.right.open")).not.toBeInTheDocument();
+  });
+
   it("keeps the typed turn out of the transcript when an attachment upload fails", async () => {
     const chat = vi.fn(noChat);
     const uploadChatAttachment = vi.fn(async () => {

@@ -1,6 +1,6 @@
 # Search past chats: GUI gate
 
-> **Status:** Living · **Last verified:** 2026-12-21
+> **Status:** Superseded · **Last verified:** 2026-12-22 — the sheet and pill gave way to an inline approval card (`../chat-panel-tabs/`, owner 2026-12-21); kept as the record
 
 The mock for `docs/archive/CHAT_SEARCH_PLAN.md` (S0). The first round was three hand-drawn options;
 the owner picked the pull-up sheet and asked for it to match the app and to work like the Context

@@ -112,7 +112,8 @@ const AGENTS: AgentChoice[] = [
     hint: "the Traveller rulebook and your games",
   },
 ];
-const agentById = (id: string): AgentChoice => AGENTS.find((a) => a.id === id) ?? CURATOR_AGENT;
+export const agentById = (id: string): AgentChoice =>
+  AGENTS.find((a) => a.id === id) ?? CURATOR_AGENT;
 
 // The CSS scope-chip class for a single domain code (display, not the wire code).
 const SCOPE_CLASS: Record<string, string> = {
@@ -124,7 +125,7 @@ const SCOPE_CLASS: Record<string, string> = {
 
 // Read-scope rendered as one calm chip rather than a wall of domain pills:
 // "everything", a single domain's preset name, or a comma list for odd sets.
-function scopeKind(scope: string[]): { cls: string; label: string } {
+export function scopeKind(scope: string[]): { cls: string; label: string } {
   const set = new Set(scope);
   if (set.size === 0) return { cls: "custom", label: "nothing" };
   if (ALL.every((c) => set.has(c))) return { cls: "everything", label: "everything" };
@@ -960,7 +961,7 @@ function ScopeGlyph(): ReactNode {
 // One sheet for both flows: starting a new chat and re-scoping an existing one.
 // Read scope is the same dial in both — presets up front, the per-domain grid
 // behind Custom — differing only in the verb and whether a title field shows.
-function ScopeSheet({
+export function ScopeSheet({
   sheetTitle,
   lead,
   seed,
