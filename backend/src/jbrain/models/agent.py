@@ -67,6 +67,12 @@ class AgentSession(Base):
     # Whether later chats may find this one (migration 0338): the owner's switch. False for every
     # maker but the two that start a jerv chat for him, so a new kind of session stays out.
     searchable: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # The chat's own retention (migration 0340): kept `retention_days` after its last message,
+    # then archived or deleted; NULL days is forever. And the owner's Never: jerv may not ask to
+    # search past chats from here.
+    retention_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    retention_action: Mapped[str] = mapped_column(Text, default="archive", server_default="archive")
+    past_chats_never: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # The last completed turn's context fill (its fullest step's prompt + output) and
     # the window it ran against — persisted so reopening the chat restores the
     # context-usage meter at once (token counts aren't in the stored transcript). Null

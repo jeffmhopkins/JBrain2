@@ -9,6 +9,7 @@ not to the session list.
 
 import asyncio
 import contextlib
+import dataclasses
 import difflib
 import uuid
 from datetime import UTC, datetime
@@ -38,7 +39,7 @@ from jbrain.agent.session import (
     NotSearchable,
 )
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
-from jbrain.api.chat_search import may_ask, searching
+from jbrain.api.chat_search import could_ask, may_ask, searching
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.db.session import scoped_session
@@ -114,6 +115,13 @@ class SessionOut(BaseModel):
     can_search_chats: bool = False
     # An Allow for rest of conversation is on: this chat may search past chats until Stop.
     past_chats_allowed: bool = False
+    # A chat jerv could ask in, and whether the owner said Never for it: Settings shows the
+    # Never switch on every chat that could ask, so a Never can be lifted.
+    could_search_chats: bool = False
+    past_chats_never: bool = False
+    # Kept this many days after the last message, then archived or deleted; null is forever.
+    retention_days: int | None = None
+    retention_action: Literal["archive", "delete"] = "archive"
     # Reminders still to run here and the soonest one's time: the Chats row's and the top
     # bar's timer chip (list view only).
     reminder_count: int = 0
@@ -143,6 +151,10 @@ def session_out(info: AgentSessionInfo) -> SessionOut:
         shared=info.shared,
         can_search_chats=may_ask(info),
         past_chats_allowed=info.past_chats_allowed,
+        could_search_chats=could_ask(info),
+        past_chats_never=info.past_chats_never,
+        retention_days=info.retention_days,
+        retention_action=cast(Literal["archive", "delete"], info.retention_action),
         searchable=info.searchable,
         search_eligible=info.search_eligible,
     )
@@ -167,6 +179,13 @@ async def create_session(
         origin="pwa",
         searchable=body.searchable,
     )
+    # The owner's default for new chats, set in Settings; forever unless he chose otherwise.
+    store = getattr(request.app.state, "settings_store", None)
+    if store is not None:
+        days, action = await store.chat_retention_default(ctx_for(principal))
+        if days is not None:
+            await repo.set_retention(ctx_for(principal), info.id, days, action)
+            info = dataclasses.replace(info, retention_days=days, retention_action=action)
     return session_out(info)
 
 
@@ -183,9 +202,13 @@ async def list_sessions(request: Request, principal: PrincipalDep) -> list[Sessi
 
 
 class SessionPatch(BaseModel):
-    # A field left out is left alone.
+    # A field left out is left alone. `retention_days` null is forever, so it counts as given
+    # when it is in the body at all; `retention_action` goes with it.
     title: str | None = None
     searchable: bool | None = None
+    past_chats_never: bool | None = None
+    retention_days: int | None = None
+    retention_action: Literal["archive", "delete"] | None = None
 
 
 @router.patch("/{session_id}")
@@ -201,6 +224,23 @@ async def update_session(
             await repo.set_searchable(ctx, session_id, body.searchable)
         except NotSearchable as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if "retention_days" in body.model_fields_set or body.retention_action is not None:
+        current = await repo.get(ctx, session_id)
+        if current is None:
+            raise HTTPException(status_code=404, detail="no such chat")
+        days = (
+            body.retention_days
+            if "retention_days" in body.model_fields_set
+            else current.retention_days
+        )
+        try:
+            await repo.set_retention(
+                ctx, session_id, days, body.retention_action or current.retention_action
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if body.past_chats_never is not None:
+        await repo.set_past_chats_never(ctx, session_id, body.past_chats_never)
     if body.title is not None:
         await repo.rename(ctx, session_id, body.title)
     return Response(status_code=204)

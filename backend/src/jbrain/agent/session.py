@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import cast, column, delete, exists, func, select, table, update
+from sqlalchemy import cast, column, delete, exists, func, select, table, text, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
@@ -113,6 +113,11 @@ class AgentSessionInfo:
     searchable: bool = False
     # A live Allow for rest of conversation (`app.chat_search_asks`). Populated by `list` only.
     past_chats_allowed: bool = False
+    # Kept this many days after the last message, then `retention_action`; None is forever.
+    retention_days: int | None = None
+    retention_action: str = "archive"
+    # The owner said jerv may never ask to search past chats from this chat.
+    past_chats_never: bool = False
 
     @property
     def search_eligible(self) -> bool:
@@ -191,7 +196,15 @@ def _info(
         shared=shared,
         past_chats_allowed=past_chats_allowed,
         searchable=row.searchable,
+        retention_days=row.retention_days,
+        retention_action=row.retention_action,
+        past_chats_never=row.past_chats_never,
     )
+
+
+#: The retention choices the chat panel's Settings offers (None: forever), as 0340 checks them.
+RETENTION_DAYS: frozenset[int | None] = frozenset({None, 7, 30, 90, 365})
+RETENTION_ACTIONS = frozenset({"archive", "delete"})
 
 
 def _unsearchable_past(domain_scopes: Iterable[str]) -> dict[str, bool]:
@@ -576,6 +589,56 @@ class AgentSessionRepo:
             if on and not _info(row).search_eligible:
                 raise NotSearchable("other chats can't search this one")
             row.searchable = on
+
+    async def set_retention(
+        self, ctx: SessionContext, session_id: str, days: int | None, action: str
+    ) -> None:
+        """How long the chat is kept after its last message (None: forever) and what then
+        happens to it. Raises `ValueError` for a choice Settings doesn't offer."""
+        if days not in RETENTION_DAYS or action not in RETENTION_ACTIONS:
+            raise ValueError(
+                "keep a chat forever, or 7, 30, 90 or 365 days, then archive or delete"
+            )
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                update(AgentSession)
+                .where(AgentSession.id == uuid.UUID(session_id))
+                .values(retention_days=days, retention_action=action)
+            )
+
+    async def set_past_chats_never(self, ctx: SessionContext, session_id: str, on: bool) -> None:
+        """Bar jerv from asking to search past chats here, or lift the bar. Barring also ends
+        any grant the chat holds and any ask still waiting, in the same write, so nothing
+        given before the Never outlives it."""
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                update(AgentSession)
+                .where(AgentSession.id == uuid.UUID(session_id))
+                .values(past_chats_never=on)
+            )
+            if on:
+                await session.execute(
+                    text(
+                        "UPDATE app.chat_search_asks SET ended_at = now()"
+                        " WHERE session_id = CAST(:sid AS uuid) AND ended_at IS NULL"
+                        "   AND (answer = 'chat' OR answer IS NULL)"
+                    ),
+                    {"sid": session_id},
+                )
+
+    async def lapsed(self, ctx: SessionContext) -> Sequence[tuple[str, str]]:
+        """Top-level chats whose retention ran out: `(id, action)`, archive only for one not
+        archived yet. A sub agent goes with its parent, never on its own clock."""
+        async with scoped_session(self._maker, ctx) as session:
+            rows = await session.execute(
+                text(
+                    "SELECT id::text, retention_action FROM app.agent_sessions"
+                    " WHERE retention_days IS NOT NULL AND parent_session_id IS NULL"
+                    "   AND last_active_at < now() - make_interval(days => retention_days)"
+                    "   AND (retention_action = 'delete' OR status <> 'archived')"
+                )
+            )
+            return [(r[0], r[1]) for r in rows]
 
     async def rename(self, ctx: SessionContext, session_id: str, title: str) -> None:
         async with scoped_session(self._maker, ctx) as session:

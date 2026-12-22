@@ -9,7 +9,7 @@ import { ArtifactsPanel } from "./ArtifactsPanel";
 import { ChatShareSheet } from "./ChatShareSheet";
 import { type PastChats, PastChatsContext, SearchableSwitch } from "./PastChats";
 import { ScopeSheet, agentById, scopeKind } from "./SessionsPanel";
-import type { AgentSession } from "./types";
+import { type AgentSession, RETENTION_DAYS, type RetentionAction } from "./types";
 import type { FullBrain } from "./useFullBrain";
 
 export type ChatPanelTab = "artifacts" | "settings" | "subagents";
@@ -146,6 +146,50 @@ function Row({
 
 const DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
+function keepLabel(days: number | null): string {
+  if (days === null) return "Forever";
+  return days === 365 ? "1 year" : `${days} days`;
+}
+
+/** When the sweep will act, counted from the last message as the server counts it. */
+function nextLapse(chat: AgentSession, days: number, action: RetentionAction): string {
+  if (action === "archive" && chat.status === "archived") return "Already archived";
+  const at = new Date(new Date(chat.last_active_at).getTime() + days * 86_400_000);
+  const verb = action === "delete" ? "Deletes" : "Archives";
+  return at.getTime() <= Date.now() ? `${verb} within the hour` : `${verb} ${DAY.format(at)}`;
+}
+
+/** A row of choices, one on: the mock's segmented options. */
+function Choice({
+  label,
+  options,
+  value,
+  onPick,
+}: {
+  label: string;
+  options: { key: string; label: string; warn?: boolean }[];
+  value: string;
+  onPick: (key: string) => void;
+}): ReactNode {
+  return (
+    <fieldset className="cp-opts" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={o.key}
+          type="button"
+          className={`cp-opt${o.warn ? " warn" : ""}`}
+          aria-pressed={o.key === value}
+          onClick={() => {
+            if (o.key !== value) onPick(o.key);
+          }}
+        >
+          {o.label}
+        </button>
+      ))}
+    </fieldset>
+  );
+}
+
 function ChatSettings({
   fb,
   chat,
@@ -178,6 +222,9 @@ function ChatSettings({
     if (title && title !== chat.title) fb.rename(chat.id, title);
   }
 
+  const setPolicy = fb.setPolicy;
+  const days = chat.retention_days ?? null;
+  const action = chat.retention_action ?? "archive";
   const used = chat.context_tokens ?? null;
   const win = chat.context_window ?? null;
   return (
@@ -240,7 +287,7 @@ function ChatSettings({
         </Row>
       </div>
 
-      {(chat.search_eligible || pastChats) && (
+      {(chat.search_eligible || pastChats || chat.could_search_chats) && (
         <>
           <p className="cp-sec">Search</p>
           <div className="cp-group">
@@ -256,7 +303,64 @@ function ChatSettings({
                 onChange={(on) => fb.setSearchable(chat.id, on)}
               />
             )}
-            {pastChats && <PastChatsRow st={pastChats} />}
+            {chat.past_chats_never ? (
+              <Row
+                title="Jerv searching your past chats"
+                hint="Never. Jerv won’t ask to search them in this chat."
+              />
+            ) : (
+              pastChats && <PastChatsRow st={pastChats} />
+            )}
+            {chat.could_search_chats && setPolicy && (
+              <Choice
+                label="Jerv searching your past chats"
+                options={[
+                  { key: "ask", label: "Ask each time" },
+                  { key: "never", label: "Never" },
+                ]}
+                value={chat.past_chats_never ? "never" : "ask"}
+                onPick={(k) => setPolicy(chat.id, { past_chats_never: k === "never" })}
+              />
+            )}
+          </div>
+        </>
+      )}
+
+      {setPolicy && !chat.parent_session_id && (
+        <>
+          <p className="cp-sec">Keep this chat</p>
+          <div className="cp-group">
+            <Row
+              title="Keep for"
+              hint="Counted from the last message. Set the default for new chats in Settings."
+            />
+            <Choice
+              label="Keep this chat"
+              options={RETENTION_DAYS.map((d) => ({ key: String(d), label: keepLabel(d) }))}
+              value={String(days)}
+              onPick={(k) =>
+                setPolicy(chat.id, { retention_days: k === "null" ? null : Number(k) })
+              }
+            />
+            {days !== null && (
+              <>
+                <Row title="When it runs out" />
+                <Choice
+                  label="When it runs out"
+                  options={[
+                    { key: "archive", label: "Archive it" },
+                    { key: "delete", label: "Delete it", warn: true },
+                  ]}
+                  value={action}
+                  onPick={(k) =>
+                    setPolicy(chat.id, { retention_action: k === "delete" ? "delete" : "archive" })
+                  }
+                />
+                <Row title="Next">
+                  <output className="cp-val">{nextLapse(chat, days, action)}</output>
+                </Row>
+              </>
+            )}
           </div>
         </>
       )}

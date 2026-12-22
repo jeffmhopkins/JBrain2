@@ -61,6 +61,8 @@ def test_get_settings_defaults_to_full_analysis(
         "brain_llm_stream": False,
         "growbot_priority": True,
         "plans_auto_approve": False,
+        "chat_retention_days": None,
+        "chat_retention_action": "archive",
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
@@ -95,6 +97,8 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "brain_llm_stream": False,
         "growbot_priority": True,
         "plans_auto_approve": False,
+        "chat_retention_days": None,
+        "chat_retention_action": "archive",
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
@@ -124,6 +128,8 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "brain_llm_stream": False,
         "growbot_priority": True,
         "plans_auto_approve": False,
+        "chat_retention_days": None,
+        "chat_retention_action": "archive",
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
@@ -153,6 +159,8 @@ def test_put_settings_round_trips_the_mode(client: tuple[TestClient, FakeSetting
         "brain_llm_stream": False,
         "growbot_priority": True,
         "plans_auto_approve": False,
+        "chat_retention_days": None,
+        "chat_retention_action": "archive",
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
@@ -189,6 +197,8 @@ def test_put_settings_round_trips_the_timezone(
         "brain_llm_stream": False,
         "growbot_priority": True,
         "plans_auto_approve": False,
+        "chat_retention_days": None,
+        "chat_retention_action": "archive",
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
@@ -483,6 +493,8 @@ def test_put_settings_with_empty_patch_changes_nothing(
         "brain_llm_stream": False,
         "growbot_priority": True,
         "plans_auto_approve": False,
+        "chat_retention_days": None,
+        "chat_retention_action": "archive",
         "brain_read_aloud": False,
         "brain_answer_voice": "kokoro-af_heart",
         "brain_read_aloud_engine": "piper",
@@ -698,3 +710,28 @@ def test_plans_auto_approve_defaults_off_and_round_trips(
     assert resp.status_code == 200 and resp.json()["plans_auto_approve"] is True
     assert store.values["plans_auto_approve"] is True
     assert c.put("/api/settings", json={"plans_auto_approve": "banana"}).status_code == 422
+
+
+def test_new_chats_are_kept_forever_until_the_owner_sets_a_default(
+    client: tuple[TestClient, FakeSettingsStore],
+) -> None:
+    c, store = client
+    got = c.get("/api/settings").json()
+    assert (got["chat_retention_days"], got["chat_retention_action"]) == (None, "archive")
+    resp = c.put("/api/settings", json={"chat_retention_days": 30})
+    assert resp.status_code == 200
+    assert store.values["chat_retention_default"] == {"days": 30, "action": "archive"}
+    # The action alone keeps the days; null days is forever again and keeps the action.
+    c.put("/api/settings", json={"chat_retention_action": "delete"})
+    assert store.values["chat_retention_default"] == {"days": 30, "action": "delete"}
+    resp = c.put("/api/settings", json={"chat_retention_days": None})
+    assert (resp.json()["chat_retention_days"], resp.json()["chat_retention_action"]) == (
+        None,
+        "delete",
+    )
+    for junk in ({"chat_retention_days": 14}, {"chat_retention_action": "shred"}):
+        assert c.put("/api/settings", json=junk).status_code == 422
+    # A bad stored row reads as forever, never as a policy.
+    store.values["chat_retention_default"] = {"days": "30", "action": "shred"}
+    got = c.get("/api/settings").json()
+    assert (got["chat_retention_days"], got["chat_retention_action"]) == (None, "archive")

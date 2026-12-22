@@ -101,15 +101,20 @@ async def stop_past_chats(request: Request, principal: PrincipalDep, session_id:
 # --- what a /chat turn may do -----------------------------------------------------------
 
 
-def may_ask(session: AgentSessionInfo) -> bool:
-    """A jerv chat the owner started. The database holds the same rule (`chat_search_ask_check`,
-    migration 0338)."""
+def could_ask(session: AgentSessionInfo) -> bool:
+    """A jerv chat the owner started: one where asking is ever possible, whatever he set."""
     return (
         session.agent == "jerv"
         and session.depth == 0
         and session.parent_session_id is None
         and session.origin in ("pwa", "panel")
     )
+
+
+def may_ask(session: AgentSessionInfo) -> bool:
+    """`could_ask`, unless the owner said Never for this chat. The database holds the same rule
+    (`chat_search_ask_check`, migrations 0337 and 0340)."""
+    return could_ask(session) and not session.past_chats_never
 
 
 async def owner_pass(

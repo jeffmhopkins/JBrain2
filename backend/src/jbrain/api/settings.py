@@ -39,6 +39,7 @@ from jbrain.settings_store import (
     BRAIN_READ_ALOUD_KEY,
     BROWSE_LOOP_DEFAULT,
     BROWSE_LOOP_KEY,
+    CHAT_RETENTION_DEFAULT_KEY,
     GROWBOT_PRIORITY_KEY,
     IMAGE_ANALYSIS_KEY,
     LLM_COMPACT_FORCE_TOKENS_KEY,
@@ -104,6 +105,10 @@ class SettingsOut(BaseModel):
     growbot_priority: bool = True
     # Jerv's plans approve themselves as they are saved (PLANS_AUTO_APPROVE_KEY).
     plans_auto_approve: bool = False
+    # How long a new chat is kept after its last message (null: forever), and what then
+    # (CHAT_RETENTION_DEFAULT_KEY).
+    chat_retention_days: int | None = None
+    chat_retention_action: Literal["archive", "delete"] = "archive"
     # Read the streamed wall-display turns aloud (piper TTS on the box). OFF by
     # default — the runtime companion to brain_llm_stream (BRAIN_READ_ALOUD_KEY),
     # same localhost-bound / box-monitor-only caveat.
@@ -188,6 +193,9 @@ class SettingsPatch(BaseModel):
     brain_llm_stream: bool | None = None
     growbot_priority: bool | None = None
     plans_auto_approve: bool | None = None
+    # Null is forever, so the days count as given whenever they are in the body.
+    chat_retention_days: Literal[7, 30, 90, 365] | None = None
+    chat_retention_action: Literal["archive", "delete"] | None = None
     brain_read_aloud: bool | None = None
     # A voice id from the live installed picker; bounded so a junk value can't bloat the
     # row. Empty/blank is rejected below rather than stored (it would read as the default).
@@ -245,6 +253,7 @@ async def _restore_gate(kv_prefix: object) -> Literal["awaiting_probe", "passed"
 
 async def _read(ctx, store: SqlSettingsStore, kv_prefix: object = None) -> SettingsOut:
     compact = await store.llm_compact_override(ctx)
+    retention = await store.chat_retention_default(ctx)
     return SettingsOut(
         image_analysis_mode=await store.image_analysis_mode(ctx),
         owner_timezone=await store.owner_timezone(ctx),
@@ -253,6 +262,8 @@ async def _read(ctx, store: SqlSettingsStore, kv_prefix: object = None) -> Setti
         brain_llm_stream=await store.brain_llm_stream(ctx),
         growbot_priority=await store.growbot_priority(ctx),
         plans_auto_approve=await store.plans_auto_approve(ctx),
+        chat_retention_days=retention[0],
+        chat_retention_action=cast(Literal["archive", "delete"], retention[1]),
         brain_read_aloud=await store.brain_read_aloud(ctx),
         brain_answer_voice=await store.brain_answer_voice(ctx),
         brain_read_aloud_engine=await store.brain_read_aloud_engine(ctx),
@@ -345,6 +356,15 @@ async def update_settings(
         await store.upsert(ctx, GROWBOT_PRIORITY_KEY, body.growbot_priority)
     if body.plans_auto_approve is not None:
         await store.upsert(ctx, PLANS_AUTO_APPROVE_KEY, body.plans_auto_approve)
+    if "chat_retention_days" in body.model_fields_set or body.chat_retention_action is not None:
+        days, action = await store.chat_retention_default(ctx)
+        if "chat_retention_days" in body.model_fields_set:
+            days = body.chat_retention_days
+        await store.upsert(
+            ctx,
+            CHAT_RETENTION_DEFAULT_KEY,
+            {"days": days, "action": body.chat_retention_action or action},
+        )
     if body.browse_loop is not None:
         await store.upsert(ctx, BROWSE_LOOP_KEY, body.browse_loop)
     if body.brain_read_aloud is not None:
