@@ -41,9 +41,9 @@ NOT_TAKEN = {"v3/mespeak.js", "_vercel/insights/script.js"}
 # dynamic imports, module workers, and scripts the page injects itself (`s.src="/x.js"`). A
 # scheme or a protocol-relative target is never ours.
 _REFS = (
-    re.compile(r"""\.src\s*=\s*["']([^"']+\.m?js(?:\?[^"']*)?)["']"""),
-    re.compile(r"""<script[^>]*\ssrc\s*=\s*["']([^"']+)["']""", re.I),
-    re.compile(r"""\bimport\s*(?:[\w*{}\s,]+\s*from\s*)?["']([^"']+)["']"""),
+    re.compile(r"""\.src\s*=\s*["']([^"'?]+\.m?js(?:\?[^"']*)?)["']"""),
+    re.compile(r"""<script\b[^<>]*?\ssrc\s*=\s*["']([^"']+)["']""", re.I),
+    re.compile(r"""\b(?:import|from)\s*["']([^"']+)["']"""),
     re.compile(r"""\bimport\(\s*["']([^"']+)["']"""),
     re.compile(r"""new\s+Worker\(\s*(?:new\s+URL\(\s*)?["']([^"']+)["']"""),
 )
@@ -208,6 +208,8 @@ def refresh(upstream: Path, taken: str | None = None) -> list[str]:
         "base": BASE,
         "taken": taken or datetime.datetime.now(datetime.UTC).date().isoformat(),
         "files": [{"path": rel, "sha256": _sha(served[rel])} for rel in newer],
+        # What the box never takes, so the api's read of the site (U5) skips it too.
+        "not_taken": sorted(skip),
     }
     pin["github_files"] = github_files(upstream)
     _save(pin)

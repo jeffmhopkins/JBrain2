@@ -1,4 +1,4 @@
-"""Kept artifacts against real Postgres (migration 0343, docs/plans/CHAT_PANEL_TABS_PLAN.md W3).
+"""Kept artifacts against real Postgres (migration 0343, docs/archive/CHAT_PANEL_TABS_PLAN.md W3).
 
 What the owner tagged Keep is copied to the Kept shelf before its chat is deleted, and the shelf
 holds the chat's firewall: a kept file from a health chat is stamped health and invisible to a

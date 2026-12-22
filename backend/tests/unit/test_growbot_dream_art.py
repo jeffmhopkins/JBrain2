@@ -10,11 +10,13 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from jbrain.api import growbot_dream_art
+from jbrain.api.deps import current_debug_principal
 from jbrain.api.internal_auth import require_growbot
+from jbrain.auth.service import PrincipalInfo
 from jbrain.growbot import dream_art
 from jbrain.growbot.dream_art import Ask, DreamArt, Refused, build_prompt, core_aspect
 from jbrain.growbot.personas import Pulled
@@ -537,3 +539,49 @@ def test_the_kept_picture_is_read_back() -> None:
     repo.pic = (7, "data:image/png;base64,AAAA")
     got = c.post("/internal/growbot/dreampic/get", json=WHO).json()
     assert got == {"ld": 7, "png": "data:image/png;base64,AAAA"}
+
+
+# -- the debug probe (plan U4) ---------------------------------------------------------------
+
+
+def _debug(painter: DreamArt, *, allowed: bool = True) -> TestClient:
+    app = FastAPI()
+    app.include_router(growbot_dream_art.debug_router, prefix="/api")
+    app.state.growbot_dream_art = painter
+
+    def refuse() -> PrincipalInfo:
+        raise HTTPException(status_code=401, detail="no")
+
+    app.dependency_overrides[current_debug_principal] = (
+        (lambda: PrincipalInfo(id="cap1", kind="capability_token", label="token"))
+        if allowed
+        else refuse
+    )
+    return TestClient(app)
+
+
+def test_the_debug_probe_times_a_cold_and_a_warm_paint() -> None:
+    painter, r = _painter()
+    got = _debug(painter).post("/api/debug/growbot/dream-art", json={"resolution": "tiny"})
+    assert got.status_code == 200, got.text
+    out = got.json()
+    assert out["grid"] is True and out["resolution"] == "tiny" and len(out["seconds"]) == 2
+    assert out["dataUrl"] == dream_art.data_url(PNG)
+    assert [c["resolution"] for c in r.calls] == ["tiny", "tiny"]
+    assert r.calls[0]["aspect"] == "tall"
+    # Outside the creature's limits: it paints again at once.
+    once = {"twice": False, "beats": ["a kite"]}
+    got = _debug(painter).post("/api/debug/growbot/dream-art", json=once).json()
+    assert got["grid"] is False and len(got["seconds"]) == 1
+
+
+def test_the_debug_probe_needs_a_token_and_says_why_it_could_not_paint() -> None:
+    painter, r = _painter()
+    assert _debug(painter, allowed=False).post("/api/debug/growbot/dream-art").status_code == 401
+    r.fail = NoRoomError("x")
+    got = _debug(painter).post("/api/debug/growbot/dream-art", json={})
+    assert (got.status_code, got.json()["detail"]) == (503, "no_room")
+    bad = _debug(painter).post("/api/debug/growbot/dream-art", json={"resolution": "hd"})
+    assert bad.status_code == 422
+    blank = _debug(painter).post("/api/debug/growbot/dream-art", json={"beats": [" "]})
+    assert (blank.status_code, blank.json()["detail"]) == (422, "nothing to paint")

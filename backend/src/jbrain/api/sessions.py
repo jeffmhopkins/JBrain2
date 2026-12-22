@@ -31,6 +31,7 @@ from jbrain.agent.artifact_labels import (
     LabelConflict,
     load_crew,
 )
+from jbrain.agent.chat_media import ChatMediaReaper
 from jbrain.agent.kept_artifacts import can_keep
 from jbrain.agent.remindertools import Reminder, ReminderRepo
 from jbrain.agent.session import (
@@ -307,9 +308,13 @@ async def unarchive_session(request: Request, principal: PrincipalDep, session_i
 @router.delete("/{session_id}")
 async def delete_session(request: Request, principal: PrincipalDep, session_id: str) -> Response:
     """Delete a session; its runs and transcript cascade with it — and so does any slot
-    state the disk prompt cache saved for it (FLASH_NEXT F4c)."""
+    state the disk prompt cache saved for it (FLASH_NEXT F4c), and the pictures, tracks and
+    videos it made that nothing keeps (`chat_media`)."""
     ctx = ctx_for(principal)
     before = await get_agent_sessions(request).get(ctx, session_id)
+    media = _media(request) if before is not None else None
+    # Read while the chat stands: its Keep tags and its crew go with it.
+    plan = await media.plan(ctx, session_id) if media is not None else None
     # What he tagged Keep goes to the Kept shelf first; a copy that fails raises, so nothing
     # kept is deleted unsaved.
     kept = getattr(request.app.state, "kept_artifacts", None)
@@ -321,8 +326,45 @@ async def delete_session(request: Request, principal: PrincipalDep, session_id: 
         if saved and kept is not None:
             await kept.remove(ctx, saved)
         raise
+    if media is not None and plan is not None:
+        service = getattr(request.app.state, "video_render", None)
+        try:
+            await media.apply(ctx, plan, service.cancel if service is not None else None)
+        except Exception:
+            # The chat is gone either way; what's left is only disk to reclaim, never a 500.
+            log.exception("chat_media.apply_failed", session_id=session_id)
     await _forget_disk_conversation(request, _canonical_id(before, session_id))
     return Response(status_code=204)
+
+
+def _media(request: Request) -> ChatMediaReaper | None:
+    return getattr(request.app.state, "chat_media", None)
+
+
+class DeletePreviewOut(BaseModel):
+    kept: int
+    images: int
+    tracks: int
+    videos: int
+
+
+@router.get("/{session_id}/delete-preview")
+async def delete_preview(
+    request: Request, principal: PrincipalDep, session_id: str
+) -> DeletePreviewOut:
+    """What the delete prompt says before he confirms: how many artifacts move to Kept, and
+    how many pictures, tracks and videos go with the chat."""
+    ctx = ctx_for(principal)
+    if await get_agent_sessions(request).get(ctx, session_id) is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    media = _media(request)
+    plan = await media.plan(ctx, session_id) if media is not None else None
+    return DeletePreviewOut(
+        kept=plan.kept if plan else 0,
+        images=plan.count("generated_images") if plan else 0,
+        tracks=plan.count("generated_music") if plan else 0,
+        videos=plan.count("generated_videos") if plan else 0,
+    )
 
 
 def _canonical_id(info: AgentSessionInfo | None, raw: str) -> str:

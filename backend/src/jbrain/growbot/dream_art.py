@@ -241,7 +241,14 @@ class DreamArt:
             log.warning("growbot.dream_art.warm_failed", exc_info=True)
 
     async def paint(
-        self, ask: Ask, *, face: str, kid: bool, budget_s: float, later: bool = False
+        self,
+        ask: Ask,
+        *,
+        face: str,
+        kid: bool,
+        budget_s: float,
+        later: bool = False,
+        resolution: str = RESOLUTION,
     ) -> bytes:
         """The picture's PNG, or Refused. The whole paint, waits included, runs inside
         `budget_s`: past it the render is cancelled, which interrupts ComfyUI, so no picture
@@ -270,7 +277,7 @@ class DreamArt:
                 png, _spec, _stats = await render.render_generate(
                     prompt=prompt,
                     aspect=aspect,
-                    resolution=RESOLUTION,
+                    resolution=resolution,
                     model=GEN_MODEL,
                     lock_wait_s=max(0.0, min(wait_max, left - PAINT_MIN_S)),
                 )
@@ -291,6 +298,7 @@ class DreamArt:
             grid=ask.grid,
             aspect=aspect,
             later=later,
+            resolution=resolution,
             seconds=round(loop.time() - start, 1),
         )
         return png

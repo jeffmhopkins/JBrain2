@@ -1,6 +1,6 @@
 # GrowBot upstream catch-up and dream pictures
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1✅ U2✅ U3✅ U4◻️ U5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1✅ U2✅ U3✅ U4🟡 U5✅
 
 The owner asked on 2026-12-21: *"maybe it's time to look at the grow page again. Like the actual
 official web page web app. Because I think they added a thing to allow dreams to have images"*,
@@ -519,6 +519,11 @@ and the results go into `growbot/README.md`.
 
 Exit: the measured numbers are recorded in `growbot/README.md`, and `DS_WAIT_MS` and the resolution are set from them.
 
+**As built so far (2026-12-22).** The probe route is in: `POST /api/debug/growbot/dream-art`
+(`DEBUG_ACCESS.md`) paints the fixed dream at `tiny` or `small` and answers a cold and a warm
+paint's seconds and the picture. The measuring, the tuning it decides and the owner's talk-mode
+tries run on the box and wait for a debug token.
+
 ### U5 — Watch growbot.dev, not just GitHub
 
 `upstream.py` gains a second check, run on the same 12-hour cadence through the shared
@@ -537,6 +542,24 @@ owner turns it on from the Body tab's upstream card if they want it.
 
 Exit: a stubbed changed `next.html` raises exactly one notification, and an unchanged one raises
 none. The tests use recorded bytes and no network.
+
+**As built (2026-12-22).**
+- The read is `jbrain/growbot/upstream_site.py`, run by the same `UpstreamWatch` on the same
+  cadence, apart from the GitHub check: a failure of either leaves the other's answer standing,
+  and a failed read keeps the last good list with its error.
+- What the box never takes rides in the pin as `live.not_taken` (written by `live.py refresh`,
+  checked against `apply.py` `EXCLUDED` and `NOT_TAKEN` by a test), so the api never loads
+  `apply.py`. A test also holds the api's reference patterns to `live.py`'s.
+- A GitHub file the site doesn't serve (the repo's README) is not news. Only a live-pinned file
+  can be `gone`.
+- The notification names the set by a digest of each file's path, change and served hash, so
+  a file that moves again is told again.
+- Turning it off forgets the list, so the card never shows a stale one.
+- Site text is untrusted, so the read is bounded: reference patterns are linear (a static import
+  is matched at its `from "x"`, here and in `live.py`), only hashes are kept, a file is capped at
+  6 MB and 30 s and a cut one is refused, the whole read gives up after 180 s, and a redirect off
+  `https://growbot.dev/` makes the read unreadable rather than hashing another host's bytes.
+- The debug probe refuses blank beats (422) instead of painting nothing.
 
 ### Sequencing
 

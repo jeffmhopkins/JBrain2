@@ -100,6 +100,14 @@ export interface ArtifactLabel {
   kept?: boolean;
 }
 
+/** What deleting a chat would do (`GET /api/sessions/{id}/delete-preview`). */
+export interface DeletePreview {
+  kept: number;
+  images: number;
+  tracks: number;
+  videos: number;
+}
+
 /** A kept artifact whose chat was deleted (the Kept shelf, CHAT_PANEL_TABS_PLAN W3): the card
  * the chat showed it with, its label, the chat's title, and whether a file is kept with it. */
 export interface KeptArtifact {
@@ -4916,6 +4924,18 @@ export interface GrowbotUpstream {
   compare_url: string;
   checked_at: string | null;
   error: string;
+  /** growbot.dev itself (U5): off until the owner turns it on. Absent on an older box. */
+  site_on?: boolean;
+  site_checked_at?: string | null;
+  /** null: never read (or off); [] it serves what the robot was built from. */
+  site_files?: GrowbotSiteFile[] | null;
+  site_error?: string;
+}
+
+export interface GrowbotSiteFile {
+  path: string;
+  change: "changed" | "new" | "gone";
+  sha256: string;
 }
 
 /** What the Body tab can ask the creature wearing a robot to do: walks and spins (escape
@@ -9691,6 +9711,13 @@ export const api = {
     return (await (await request(path)).json()) as ArtifactLabel[];
   },
 
+  /** What deleting this chat would do: artifacts moved to Kept, and the pictures, tracks and
+   * videos it made that go with it. */
+  async deletePreview(sessionId: string): Promise<DeletePreview> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/delete-preview`;
+    return (await (await request(path)).json()) as DeletePreview;
+  },
+
   /** The Kept shelf: what was tagged Keep in chats since deleted. */
   async keptArtifacts(): Promise<KeptArtifact[]> {
     return (await (await request("/api/kept")).json()) as KeptArtifact[];
@@ -12139,6 +12166,11 @@ export const api = {
 
   async growbotCheckUpstream(): Promise<GrowbotUpstream> {
     const response = await request("/api/growbot/upstream/check", { method: "POST" });
+    return (await response.json()) as GrowbotUpstream;
+  },
+
+  async growbotUpstreamSite(on: boolean): Promise<GrowbotUpstream> {
+    const response = await request("/api/growbot/upstream/site", jsonInit("POST", { on }));
     return (await response.json()) as GrowbotUpstream;
   },
 

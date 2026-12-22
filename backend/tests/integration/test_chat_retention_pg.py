@@ -1,5 +1,5 @@
 """Migration 0340 against real Postgres: a chat's retention and the owner's Never for past-chat
-search (docs/plans/CHAT_PANEL_TABS_PLAN.md W2).
+search (docs/archive/CHAT_PANEL_TABS_PLAN.md W2).
 
 Every chat starts forever, so the sweep touches only a policy the owner set; a Never ends what
 the chat was given and the database refuses a new ask, whatever the app does.

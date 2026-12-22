@@ -502,6 +502,8 @@ interface MockGbPersona extends GrowbotPersona {
 let mockGbVmSeq = 0;
 /** The official repo as the box last found it: two commits past the served copy, with new
  *  walks and spins. `?growbot-upstream=current` shows an up-to-date box. */
+let mockGbSiteOn = false;
+
 function mockGbUpstream() {
   const current =
     new URLSearchParams(globalThis.location?.search ?? "").get("growbot-upstream") === "current";
@@ -541,6 +543,15 @@ function mockGbUpstream() {
       : `https://github.com/britcruise9/GrowBot/compare/${pin.slice(0, 12)}...${head.slice(0, 12)}`,
     checked_at: new Date(Date.now() - 12 * 60_000).toISOString(),
     error: "",
+    site_on: mockGbSiteOn,
+    site_checked_at: mockGbSiteOn ? new Date(Date.now() - 12 * 60_000).toISOString() : null,
+    site_files: mockGbSiteOn
+      ? [
+          { path: "v3/next.html", change: "changed", sha256: "1".repeat(64) },
+          { path: "v3/dream-stage.js", change: "changed", sha256: "2".repeat(64) },
+        ]
+      : null,
+    site_error: "",
   };
 }
 
@@ -1074,6 +1085,11 @@ async function mockGrowbot(
     });
   }
   if (path === "/api/growbot/upstream" || path === "/api/growbot/upstream/check") {
+    return json(mockGbUpstream());
+  }
+  if (path === "/api/growbot/upstream/site" && method === "POST") {
+    const { on } = JSON.parse(String(init?.body ?? "{}")) as { on?: boolean };
+    mockGbSiteOn = on === true;
     return json(mockGbUpstream());
   }
   if (path === "/api/growbot/robots" && method === "GET") return json(robots());
@@ -6730,6 +6746,8 @@ export const mockFetch: typeof fetch = async (input, init) => {
     );
   }
   if (path === "/api/kept" && method === "GET") return json(mockKept);
+  if (/^\/api\/sessions\/[^/]+\/delete-preview$/.test(path) && method === "GET")
+    return json({ kept: 1, images: 3, tracks: 1, videos: 0 });
   const keptOne = path.match(/^\/api\/kept\/([^/]+)$/);
   if (keptOne && method === "DELETE") {
     const i = mockKept.findIndex((k) => k.id === decodeURIComponent(keptOne[1] ?? ""));
