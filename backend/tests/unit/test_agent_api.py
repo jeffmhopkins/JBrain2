@@ -217,7 +217,17 @@ class FakeTranscript:
         self.recent_image_turn_rows: dict[str, list] = {}
 
     async def record_exchange(  # type: ignore[no-untyped-def]
-        self, ctx, *, session_id, run_id, user_text, assistant_text, tools, reasoning="", wire=None
+        self,
+        ctx,
+        *,
+        session_id,
+        run_id,
+        user_text,
+        assistant_text,
+        tools,
+        reasoning="",
+        wire=None,
+        outside=False,
     ):
         self.recorded.append(
             {

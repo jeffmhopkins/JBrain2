@@ -13,11 +13,12 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import defer
 
 from jbrain.agent.attachments import AttachmentInfo, TurnAttachmentRepo
+from jbrain.agent.outside_text import steps_read_outside
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.llm.local_catalog import VISION_MAX_IMAGE_TOKENS
 from jbrain.models.agent import AgentTurn, Run
@@ -112,6 +113,18 @@ class TurnRecord:
     continuation: dict[str, Any] | None = None
 
 
+async def _mark_outside(session: AsyncSession, session_id: uuid.UUID) -> None:
+    """The chat has read outside text (agent/outside_text.py), recorded with the turn that read
+    it; the column keeps its first time and is never cleared (migration 0357)."""
+    await session.execute(
+        text(
+            "UPDATE app.agent_sessions SET outside_text_at = now()"
+            " WHERE id = :id AND outside_text_at IS NULL"
+        ),
+        {"id": session_id},
+    )
+
+
 class AgentTranscript:
     """Reads/writes the per-session transcript on owner-scoped sessions."""
 
@@ -136,6 +149,7 @@ class AgentTranscript:
         tools: Sequence[dict[str, Any]],
         reasoning: str = "",
         wire: dict[str, Any] | None = None,
+        outside: bool = False,
     ) -> str:
         """Append the user turn then the assistant turn for one completed exchange.
         Returns the new USER turn's id so the caller can bind the turn's pre-uploaded
@@ -160,6 +174,8 @@ class AgentTranscript:
                 )
             )
             await session.flush()
+            if outside or steps_read_outside(tools):
+                await _mark_outside(session, sid)
             return str(user_turn.id)
 
     async def record_user(
@@ -193,6 +209,7 @@ class AgentTranscript:
         wire: dict[str, Any] | None = None,
         plan: list[dict[str, Any]] | None = None,
         continuation: dict[str, Any] | None = None,
+        outside: bool = False,
     ) -> None:
         """Append ONLY an assistant turn — no user turn — for a completion the owner didn't
         type. The deferred-analysis auto-resume is driven by a server-authored system notice,
@@ -212,6 +229,8 @@ class AgentTranscript:
                     continuation=continuation,
                 )
             )
+            if outside or steps_read_outside(tools):
+                await _mark_outside(session, uuid.UUID(session_id))
 
     async def recent_image_turns(
         self, ctx: SessionContext, session_id: str

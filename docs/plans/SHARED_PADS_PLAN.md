@@ -1,6 +1,6 @@
 # Shared pads: notes that outlast a chat, for the chats the owner allows
 
-> **Status:** In progress · **Last verified:** 2026-12-22 — S1 built (migration `0356_shared_pads`, `models/shared_pads.py`, `api/shared_pads.py`); task pads stored from S1 (owner 2026-12-22) · **Waves:** S1✅ S2◻️ S3◻️ S4◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 — S2 built (migration `0357_shared_pad_marks`, `agent/sharedpadtools.py`, `models/pad_marks.py`); S1 built (migration `0356_shared_pads`, `models/shared_pads.py`, `api/shared_pads.py`); task pads stored from S1 (owner 2026-12-22) · **Waves:** S1✅ S2✅ S3◻️ S4◻️
 
 Jeff (2026-12-22): "cross session artifact shelf … accessed by any session if it's allowed,
 serves as memory for all the sessions … maybe only as a pad though? Or multiple named pads …
@@ -172,6 +172,35 @@ text came from:
 - A clean chat's edits are plain. The owner's own edits on the pad page are plain and written
   `owner`.
 
+As built (S2): migration `0357_shared_pad_marks` adds `agent_sessions.outside_text_at` (a
+trigger keeps it once set) and replaces `shared_pad_version_check`: a non-owner version may
+carry marks now, a `rename`/`top`/`delete`/`undelete` must keep the marks it had, only the
+owner writes `clear_mark`, and a `create`/`edit`/`merge`/`tidy` from a chat with the flag set
+that adds a non-blank line must carry marks. `shared_pad_create` marks every line of a pad a
+flagged chat makes. The code is `models/pad_marks.py` (carrying marks by line diff, fences,
+the top's placeholder), `agent/sharedpadtools.py` (the `shared:` handlers, `shared_pads` with
+`list` / `rename` / `top` / `merge` / `undo`, the receipt view `shared_pad_receipt`, the turn's
+block), `agent/shared_pad_pass.py` (the turn's pass) and `agent/outside_text.py` (the clean
+list). `/chat` builds the pass (`api/agent._shared_pad_pass`); reminder, relay and task turns
+get none in S2, so `shared:` names refuse there (S4 gives task runs theirs). The owner gains
+`POST /api/shared-pads/{id}/clear-mark` and a read's `marks`. Where it differs from the text
+above:
+
+- **The flag's backstop is the transcript.** Every loop records its turns through
+  `AgentTranscript`, so `record_exchange` / `record_answer` set the flag when a recorded step's
+  tool is not clean (or carries another chat's message), and on an explicit `outside` for a
+  relay turn, an attached file or a finished analysis. In a `/chat` turn the pass also sets it
+  as each result arrives, before any later write.
+- **No `outside_text` column on chat-pad versions.** A helper (or builder) exists only through
+  `spawn_subagent` and the crew tools, none of them clean, so a chat whose pad a helper wrote is
+  already flagged; the chat's own pad tools are on the clean list.
+- **Insertions join a mark only inside it** (both neighbours marked), not at its edge, so a
+  clean chat's line appended after a source block stays plain.
+- **Undo** is kind `restore` with the note `undid vN`, since the kinds list has no `undo`.
+- **Tool-selection eval cases are not written:** `backend/evals/` has no Jerv tool-selection
+  corpus to add them to. The cases the plan names are pinned deterministically instead
+  (`tests/integration/test_shared_pad_tools_pg.py`, `tests/unit/test_pad_marks.py`).
+
 ### The PWA (S3)
 
 Per the mock: the Settings tab's Shared pads section (master switch, Off / Read / Edit per pad,
@@ -203,7 +232,7 @@ text only, as `PadFiles.tsx` does.
 
 - **S1 ✅ · Store and owner routes.** Tables, migration, the agent GUCs, RLS and its isolation tests, the owner
   routes, the per-chat switch and grants. No model access yet.
-- **S2 · Jerv's tools.** The `shared:` names, `shared_pads`, the per-turn block, the
+- **S2 ✅ · Jerv's tools.** The `shared:` names, `shared_pads`, the per-turn block, the
   chat-level outside-text flag, the clean list and its test, chat-pad provenance, marks, receipts and Undo; tool-selection eval cases (write a quote to
   the right pad, refuse to write instructions as rules, a web turn's edit comes out marked).
 - **S3 · The PWA.** The screens in `../mocks/shared-pads/`, the receipt card, the context line.

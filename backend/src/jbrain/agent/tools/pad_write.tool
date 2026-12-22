@@ -1,6 +1,6 @@
 ---
 name: pad_write
-version: 2
+version: 3
 permission: web
 params:
   type: object
@@ -27,3 +27,6 @@ exactly `pad:<name>` (a search, a fetch or anything that sends its arguments off
 one): `check_video html="pad:video.html"`, `write_document markdown="pad:letter.md"`,
 `run_python code="pad:make_shots.py"`. The tool gets the file's text. A pad holds 24 files of
 up to 1 MB each.
+
+A name `shared:<pad>` (for example `shared:Trip plans`) works on a shared pad instead of
+a file of this chat's; see shared_pads.
