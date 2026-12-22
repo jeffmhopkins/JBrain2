@@ -67,7 +67,8 @@ def _local_choices(settings: Settings, engine: engines.Engine) -> tuple[Provider
                 "local", "Local", f"local:{settings.local_llm_model}", False, supports_vision=True
             ),
         )
-    models = (m for m in provisioned if engines.parse(m.engine) == engine)
+    # A weights base is installed but never served, so it is not a choice.
+    models = (m for m in provisioned if engines.parse(m.engine) == engine and m.serves)
     return tuple(
         ProviderChoice(
             m.id,

@@ -219,3 +219,41 @@ def test_the_engine_card_reports_gufo_only(monkeypatch: pytest.MonkeyPatch) -> N
     assert [m["id"] for m in body["gufo_models"]] == [
         m.id for m in local_catalog.engine_models(engines.GUFO)
     ]
+
+
+def test_a_switch_record_from_a_retired_engine_still_reads() -> None:
+    """The owner's box keeps its last switch record, written while the Pooled or standard
+    engine served; the engine read must not fail on it."""
+    from jbrain.api.engine import SwitchStatusOut
+
+    record = {
+        "id": "s1",
+        "source": "owner",
+        "target": "flash-next",
+        "previous": "standard",
+        "force": False,
+        "stage": "done",
+        "reason": None,
+        "started_at": "2026-12-20T00:00:00+00:00",
+        "updated_at": "2026-12-20T00:01:00+00:00",
+        "ended_at": "2026-12-20T00:01:00+00:00",
+        "stages": [],
+        "model": None,
+        "smoke": [],
+        "notes": [],
+        "was_up": ["flash-next", "standard"],
+    }
+    out = SwitchStatusOut.model_validate(record)
+    assert (out.target, out.previous, out.was_up) == ("gufo", "gufo", ["gufo", "gufo"])
+
+
+def test_a_weights_base_is_not_a_model_choice_or_the_default() -> None:
+    from jbrain.config import Settings
+    from jbrain.llm import providers, router
+
+    settings = Settings(local_llm_enabled=True, local_models=[BASE, GUFO_Q4])
+    ids = [c.id for c in providers._local_choices(settings, engines.GUFO)]
+    assert BASE not in ids and GUFO_Q4 in ids
+    base = local_catalog.get(BASE)
+    assert base is not None
+    assert router._strongest_served(settings, vision=False) not in (base.id, base.spec)

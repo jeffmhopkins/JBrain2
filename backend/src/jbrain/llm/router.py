@@ -390,11 +390,13 @@ RETIRED_TASKS: frozenset[str] = frozenset({"note.extract", "integrate.note"})
 def _strongest_served(settings: Settings, *, vision: bool) -> str | None:
     """The most capable provisioned model the default engine (Gufo) serves (tool-calling
     first, then the largest), limited to models that see when `vision`; None when there is
-    none. A weights base on a retired engine is never one."""
+    none. A weights base is never one: it is installed but not served."""
     candidates = [
         m
         for m in local_catalog.selected(settings.local_models)
-        if engines.parse(m.engine) == engines.DEFAULT_ENGINE and (m.supports_vision or not vision)
+        if engines.parse(m.engine) == engines.DEFAULT_ENGINE
+        and m.serves
+        and (m.supports_vision or not vision)
     ]
     if not candidates:
         return None

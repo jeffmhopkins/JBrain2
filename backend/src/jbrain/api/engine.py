@@ -12,12 +12,12 @@ from __future__ import annotations
 import contextlib
 import time
 from datetime import UTC
-from typing import Any, cast
+from typing import Annotated, Any, cast
 from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from jbrain.api.deps import OwnerDep
 from jbrain.api.notes import ctx_for
@@ -138,6 +138,12 @@ class SwitchStageOut(BaseModel):
     at: str
 
 
+# An engine name read back from a stored switch record. A box whose last switch came from a
+# retired engine still holds "standard" or "flash-next" there, and the owner has no shell to
+# clear it, so the name reads as the engine that serves rather than failing the whole read.
+StoredEngine = Annotated[engines.Engine, BeforeValidator(engines.parse)]
+
+
 class SwitchStatusOut(BaseModel):
     """One switch. `stage` walks draining → stopping → starting → loading → smoke and ends at
     `done`, `rolled_back` (the previous engine was put back) or `failed` (it could not be),
@@ -145,8 +151,8 @@ class SwitchStatusOut(BaseModel):
 
     id: str
     source: str
-    target: engines.Engine
-    previous: engines.Engine
+    target: StoredEngine
+    previous: StoredEngine
     force: bool
     stage: str
     reason: str | None
@@ -162,7 +168,7 @@ class SwitchStatusOut(BaseModel):
     # unavailable until the owner switches again or an update brings one back.
     no_engine_up: bool | None = None
     # The engines that were up when the switch began.
-    was_up: list[engines.Engine] = []
+    was_up: list[StoredEngine] = []
     # A model change: the model asked for and the one it replaces. The keys predate Gufo's
     # model choice (they named the Pooled engine's), and the PWA reads them.
     flash_model: str | None = None
