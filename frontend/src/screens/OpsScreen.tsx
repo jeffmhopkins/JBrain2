@@ -1,4 +1,5 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useStitchedTail, useTailWindow } from "../agent/useStitchedTail";
 import {
   ApiError,
   type ContainerStatus,
@@ -30,6 +31,7 @@ import {
 } from "../components/icons";
 import { bucketWidth, serverMetricSeries } from "../components/serverMetricSeries";
 import { clearEngineFocus, useEngineSnapshot } from "../engineState";
+import { useFootFollow, useStickToFoot } from "../footFollow";
 import { robotState } from "../growbot";
 import {
   type ConfirmSpec,
@@ -40,7 +42,9 @@ import {
   glanceOf,
   tileOf,
 } from "../minecraft";
+import { usePacedText } from "../pacedText";
 import { agoLabel, panelConcerns, panelFacts, panelHealth } from "../panelStatus";
+import { TOOL_FADE_MS, useStreamFade } from "../streamFade";
 import { isForeground, onForegroundSignals, useForeground, useForegroundRef } from "../visibility";
 import { PanelLook } from "./PanelLook";
 import { RunsScreen } from "./RunsScreen";
@@ -268,6 +272,9 @@ const UPDATE_READ_TIMEOUT_MS = 10_000;
 const UPDATE_RESULT_FRESH_MS = 60 * 60 * 1000;
 const UPDATE_SEEN_KEY = "jbrain.ops.update-seen";
 const LOG_FOLLOW_SLACK_PX = 40;
+// A read's new lines are let out over a little more than the wait for the next read, so the
+// log never stands still between reads (pacedText.ts).
+const LOG_PACE_MS = UPDATE_POLL_MS * 1.25;
 // Failed reads an idle card retries before waiting for the next open or resume.
 const IDLE_RETRY_READS = 20;
 
@@ -314,7 +321,7 @@ function UpdateControl() {
   // Kept beside localStorage so a dismiss holds for this session even where storage throws.
   const dismissedAt = useRef<string | null>(null);
   const logRef = useRef<HTMLPreElement | null>(null);
-  const follow = useRef(true);
+  const { stick, onScroll: onLogScroll } = useStickToFoot(LOG_FOLLOW_SLACK_PX);
   // While the app is backgrounded the status poll goes silent; the server-side
   // update runs on regardless, and the next foreground tick picks it back up.
   const foregroundRef = useForegroundRef();
@@ -389,19 +396,28 @@ function UpdateControl() {
     };
   }, [poll, stopPolling]);
 
-  // Follow the log's end unless the owner has scrolled up to read something.
+  // The log streams in like an agent's reply (owner 2026-12-22): each read's tail is joined
+  // onto the last so only the end grows, that growth is let out a word at a time over about
+  // the wait for the next read, each word fades in, and the box follows its end by the pixel
+  // unless the owner has scrolled up to read something.
   const log = phase.step === "running" || phase.step === "done" ? phase.log : "";
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each new log text re-follows its end
-  useEffect(() => {
+  const joined = useStitchedTail(log);
+  const streamed = usePacedText(joined, LOG_PACE_MS);
+  const shownLog = useTailWindow(streamed);
+  // Still live while the last read's lines are being let out after the run has ended.
+  const logLive = phase.step === "running" || streamed.length < joined.length;
+  useStreamFade(logRef, logLive, streamed, {
+    total: streamed.length,
+    fadeExisting: false,
+    fadeMs: TOOL_FADE_MS,
+  });
+  useFootFollow(logRef, logRef, logLive, streamed, stick);
+  // A finished log, or one opened at rest, just sits at its foot.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-pin per log change; the effect reads the DOM
+  useLayoutEffect(() => {
     const el = logRef.current;
-    if (el !== null && follow.current) el.scrollTop = el.scrollHeight;
-  }, [log]);
-
-  function onLogScroll() {
-    const el = logRef.current;
-    if (el === null) return;
-    follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < LOG_FOLLOW_SLACK_PX;
-  }
+    if (el !== null && stick.current && !logLive) el.scrollTop = el.scrollHeight;
+  }, [shownLog, logLive]);
 
   function markSeen() {
     const ended = finishedAt.current;
@@ -433,7 +449,8 @@ function UpdateControl() {
     // Again after the POST: a read that began during it may still describe the last run.
     generation.current += 1;
     watching.current = true;
-    follow.current = true;
+    // A new run is followed from its start, wherever the last one was left.
+    (stick as { current: boolean }).current = true;
     setPhase({ step: "running", log: "[update] starting", unreachable: false });
     stopPolling();
     timer.current = setInterval(() => void poll(), UPDATE_POLL_MS);
@@ -481,8 +498,13 @@ function UpdateControl() {
       {/* One element for both views, so reopening mid-update or finishing keeps the
           follow position instead of remounting at the top. */}
       {(phase.step === "running" || phase.step === "done") && (
-        <pre className="ops-update-log" ref={logRef} onScroll={onLogScroll}>
-          {phase.log}
+        <pre
+          className="ops-update-log"
+          ref={logRef}
+          onScroll={onLogScroll}
+          data-stream-runway={logLive ? "" : undefined}
+        >
+          {shownLog}
         </pre>
       )}
       {phase.step === "done" && (
