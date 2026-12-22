@@ -605,6 +605,46 @@ function scanEntities(text: string, key: string, ctx: Ctx): ReactNode[] {
   return out;
 }
 
+/** A link's short form: its host (no `www.`), and `/…` when it goes deeper than the root,
+ * so a three-line raw address reads as one word in the prose. */
+export function shortLink(href: string): string {
+  try {
+    const u = new URL(href);
+    const host = u.hostname.replace(/^www\./, "");
+    const deep = u.pathname.length > 1 || u.search !== "" || u.hash !== "";
+    return deep ? `${host}/…` : host;
+  } catch {
+    return href;
+  }
+}
+
+/** An outward link that takes two taps: the first shows where it really goes (the full
+ * address, beside the label when it has one), the second follows it. A one-tap link sent the
+ * owner off the chat on a stray touch while scrolling, and a raw address took three lines of
+ * the reply; the short form fixes both, and the expanded form is the honest preview. */
+function ExtLink({ href, label }: { href: string; label?: string | undefined }): ReactNode {
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="md-link md-link-short"
+        title={href}
+        aria-expanded={false}
+        onClick={() => setOpen(true)}
+      >
+        {label ?? shortLink(href)}
+      </button>
+    );
+  }
+  return (
+    <a className="md-link md-link-open" href={href} target="_blank" rel="noreferrer noopener">
+      {label !== undefined && <span className="md-link-label">{label}</span>}
+      <span className="md-link-full">{href}</span>
+    </a>
+  );
+}
+
 /** A web source citation: a superscript pill carrying the source-site favicon AND its
  * footnote number, so the icon gives at-a-glance provenance while the number keeps the
  * source nameable ("see [3]") and matchable to the roster. The favicon is served on-box
@@ -740,24 +780,11 @@ function inlineRun(text: string, key: string, ctx: Ctx): ReactNode[] {
       // dropped) rather than leaking the raw token as prose.
       const url = tok.slice(1, -1).trim();
       const href = safeHref(url);
-      out.push(
-        href ? (
-          <a key={k} className="md-link" href={href} target="_blank" rel="noreferrer noopener">
-            {url}
-          </a>
-        ) : (
-          url
-        ),
-      );
+      out.push(href ? <ExtLink key={k} href={href} /> : url);
     } else if (/^https?:\/\//.test(tok)) {
       const href = safeHref(tok);
       if (href) {
-        out.push(
-          <a key={k} className="md-link" href={href} target="_blank" rel="noreferrer noopener">
-            {tok}
-          </a>,
-          hostChip(ctx, href, tok, k),
-        );
+        out.push(<ExtLink key={k} href={href} />, hostChip(ctx, href, tok, k));
       } else {
         out.push(tok);
       }
@@ -765,12 +792,7 @@ function inlineRun(text: string, key: string, ctx: Ctx): ReactNode[] {
       const lm = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(tok);
       const href = safeHref(lm?.[2]);
       if (lm?.[1] && href) {
-        out.push(
-          <a key={k} className="md-link" href={href} target="_blank" rel="noreferrer noopener">
-            {lm[1]}
-          </a>,
-          hostChip(ctx, href, lm[1], k),
-        );
+        out.push(<ExtLink key={k} href={href} label={lm[1]} />, hostChip(ctx, href, lm[1], k));
       } else {
         // Not a safe link — render the label text rather than a dead/unsafe href.
         out.push(...withTemporal(lm?.[1] ?? tok, k));

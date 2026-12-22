@@ -11509,6 +11509,25 @@ button.small {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* A link before its first tap (ExtLink): reads as a link, but is a button that only shows the
+   full address, so it drops the button chrome and wraps with the prose. */
+:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-link-short {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  text-decoration-style: dotted;
+}
+/* After it: the whole address, broken anywhere so a long one wraps instead of overflowing. */
+:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-link-full {
+  overflow-wrap: anywhere;
+}
+:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-link-label + .md-link-full {
+  margin-left: calc(4px * var(--font-scale));
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
 /* A YouTube link's card (agent/YouTubeCard.tsx): a 16:9 thumbnail that becomes the player
    on tap, then the title and channel. Unscoped, so it reads the same on every surface that
    renders a reply. */

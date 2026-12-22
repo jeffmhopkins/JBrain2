@@ -15,34 +15,56 @@ describe("Markdown", () => {
   });
 
   it("renders a safe link and drops an unsafe scheme to text", () => {
-    expect(html("see [docs](https://example.com)")).toContain(
-      '<a class="md-link" href="https://example.com" target="_blank" rel="noreferrer noopener">docs</a>',
-    );
+    const { container } = render(<Markdown text="see [docs](https://example.com)" />);
+    const short = container.querySelector("button.md-link-short") as HTMLButtonElement;
+    expect(short.textContent).toBe("docs");
+    expect(container.querySelector("a")).toBeNull();
+    fireEvent.click(short);
+    const a = container.querySelector("a.md-link") as HTMLAnchorElement;
+    expect(a.getAttribute("href")).toBe("https://example.com");
+    expect(a.getAttribute("target")).toBe("_blank");
+    expect(a.getAttribute("rel")).toBe("noreferrer noopener");
+    expect(a.querySelector(".md-link-label")?.textContent).toBe("docs");
+    expect(a.querySelector(".md-link-full")?.textContent).toBe("https://example.com");
     const unsafe = html("[click](javascript:alert(1))");
     expect(unsafe).not.toContain("<a");
+    expect(unsafe).not.toContain("md-link-short");
     expect(unsafe).toContain("click");
   });
 
-  it("links a bare URL, leaving the punctuation after it in the prose", () => {
-    const out = html(
-      "Coverage: https://www.space.com/launches/2026-12-21-starship. Then (see https://x.com/a).",
+  it("shows a bare URL short until tapped, then the full address, which is the link", () => {
+    const { container } = render(
+      <Markdown text="Coverage: https://www.space.com/news/live/spacex-starship-flight-16. Then (see https://x.com)." />,
     );
-    expect(out).toContain(
-      '<a class="md-link" href="https://www.space.com/launches/2026-12-21-starship" target="_blank" rel="noreferrer noopener">https://www.space.com/launches/2026-12-21-starship</a>. Then (see',
+    const shorts = container.querySelectorAll("button.md-link-short");
+    expect([...shorts].map((b) => b.textContent)).toEqual(["space.com/…", "x.com"]);
+    expect(shorts[0]?.getAttribute("title")).toBe(
+      "https://www.space.com/news/live/spacex-starship-flight-16",
     );
-    expect(out).toContain('href="https://x.com/a"');
-    expect(out).toContain("</a>).");
-    expect(out).not.toContain("<time");
+    // Nothing navigates until the owner has seen where it goes.
+    expect(container.querySelector("a")).toBeNull();
+    // The punctuation after each URL stays prose.
+    expect(container.textContent).toContain("space.com/…. Then (see x.com).");
+    expect(container.querySelector("time")).toBeNull();
+    fireEvent.click(shorts[0] as HTMLButtonElement);
+    const a = container.querySelector("a.md-link") as HTMLAnchorElement;
+    expect(a.getAttribute("href")).toBe(
+      "https://www.space.com/news/live/spacex-starship-flight-16",
+    );
+    expect(a.textContent).toBe("https://www.space.com/news/live/spacex-starship-flight-16");
+    // Only the tapped one opens; the other stays short.
+    expect(container.querySelectorAll("button.md-link-short")).toHaveLength(1);
   });
 
   it("keeps a citation or calc marker glued onto a bare URL", () => {
-    const out = html(
-      "See https://example.com/page[^1] and https://example.com.[^2] then (https://x.com)[^3].",
+    const { container } = render(
+      <Markdown text="See https://example.com/page[^1] and https://example.com.[^2] then (https://x.com)[^3]." />,
     );
-    expect(out).toContain('href="https://example.com/page"');
-    expect(out).toContain('href="https://example.com"');
-    expect(out).toContain('href="https://x.com"');
-    expect(out.match(/class="md-cite"/g)).toHaveLength(3);
+    const titles = [...container.querySelectorAll("button.md-link-short")].map((b) =>
+      b.getAttribute("title"),
+    );
+    expect(titles).toEqual(["https://example.com/page", "https://example.com", "https://x.com"]);
+    expect(container.innerHTML.match(/class="md-cite"/g)).toHaveLength(3);
   });
 
   it("names a bare URL's host on an untrusted surface", () => {
@@ -245,9 +267,14 @@ describe("Markdown", () => {
     // gpt-oss sometimes wraps a real source URL in its fullwidth citation brackets
     // with no dagger — unlike the 【N†…】 cursor form, this points at a followable
     // page, so it becomes a tappable link (brackets dropped) rather than leaking.
-    const out = html("contact page: 【https://www.coghillfarm.com/contact】 for details.");
-    expect(out).toContain(
-      '<a class="md-link" href="https://www.coghillfarm.com/contact" target="_blank" rel="noreferrer noopener">https://www.coghillfarm.com/contact</a>',
+    const { container } = render(
+      <Markdown text="contact page: 【https://www.coghillfarm.com/contact】 for details." />,
+    );
+    const short = container.querySelector("button.md-link-short") as HTMLButtonElement;
+    expect(short.textContent).toBe("coghillfarm.com/…");
+    fireEvent.click(short);
+    expect(container.querySelector("a.md-link")?.getAttribute("href")).toBe(
+      "https://www.coghillfarm.com/contact",
     );
     // The fullwidth brackets are consumed — not leaked into the prose.
     expect(document.body.textContent).not.toContain("【");
