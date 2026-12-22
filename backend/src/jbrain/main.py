@@ -2056,7 +2056,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             sessions=app.state.agent_sessions,
             transcript=app.state.agent_transcript,
             attachments=app.state.turn_attachments,
-            images=app.state.generated_image_repo,
+            images=app.state.agent_image_repo,
             music=app.state.generated_music_repo,
             videos=app.state.generated_video_repo,
         )
