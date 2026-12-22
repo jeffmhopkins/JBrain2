@@ -108,6 +108,9 @@ class RenderGate:
         if self._held is None:
             raise RuntimeError("release of a render gate that is not held")
         self._held = None
+        # A waiter cancelled this tick has a cancelled future but has not yet run to leave
+        # the line: it can take nothing.
+        self._waiters = [t for t in self._waiters if not t.granted.done()]
         if not self._waiters:
             return
         nxt = self._pick()
@@ -136,6 +139,11 @@ class RenderGate:
         warm = self._prefer()
         if warm is not None:
             for i, ticket in enumerate(self._waiters):
+                if ticket.key is None:
+                    # A free (the owner's Settings action, the idle unload, a lend back to the
+                    # language model) is never passed: a render ahead of it would only load
+                    # the weights it is waiting to free.
+                    break
                 if any(t.passed >= self._max_passes for t in self._waiters[:i]):
                     break
                 if ticket.key == warm:

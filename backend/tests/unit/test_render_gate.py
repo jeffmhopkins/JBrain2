@@ -203,3 +203,34 @@ async def test_a_waiter_whose_place_did_not_change_is_not_told_again() -> None:
     gate.release()
     await first
     gate.release()
+
+
+async def test_a_waiter_cancelled_before_the_release_runs_is_skipped() -> None:
+    gate = RenderGate()
+    await gate.acquire("a")
+    gone = asyncio.create_task(gate.acquire("b"))
+    await asyncio.sleep(0)
+    nxt = asyncio.create_task(gate.acquire("c", label="c"))
+    await asyncio.sleep(0)
+    gone.cancel()
+    gate.release()
+    with pytest.raises(asyncio.CancelledError):
+        await gone
+    await nxt
+    assert gate.holder() == "c"
+    gate.release()
+    assert not gate.busy()
+
+
+async def test_a_free_is_never_passed_by_a_render_for_the_warm_weights() -> None:
+    warm = _Warm()
+    warm.key = "song"
+    gate = RenderGate(warm)
+    await gate.acquire("song")
+    tasks = await _queue(gate, "picture")
+    tasks.append(asyncio.create_task(gate.acquire(None)))
+    await asyncio.sleep(0)
+    tasks += await _queue(gate, "song")
+    order = await _order(gate, tasks, ["picture", "free", "song2"])
+    assert order == ["picture", "free", "song2"]
+    gate.release()
