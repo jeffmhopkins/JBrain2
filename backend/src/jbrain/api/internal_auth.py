@@ -16,6 +16,7 @@ A refusal never logs what was presented: for mosquitto the token rides in User-A
 header request loggers habitually record.
 """
 
+import base64
 import hmac
 from typing import cast
 
@@ -45,6 +46,13 @@ GROWBOT = "growbot"
 # its own `jcontrol_secrets` volume: that sidecar runs a binary fetched from GitHub, so it
 # must not mount the volume holding every other caller's token (docs/runbooks/JCONTROL.md).
 JCONTROL = "jcontrol"
+# Both directions with the `camaudio` go2rtc sidecar (deploy/camaudio), in its own
+# `camaudio_secrets` volume: the api's Basic password to go2rtc's API, and go2rtc's to the
+# clip route its ffmpeg fetches a saying from (it can send only what an http:// URL carries).
+# go2rtc's API is published to the host's loopback for the cast sidecar, which mounts this
+# volume too, so neither mounts `internal_secrets`.
+CAMAUDIO = "camaudio"
+CAMAUDIO_USER = "jbrain"
 
 
 def _expected(request: Request, caller: str, store: str = "internal_secrets") -> bytes | None:
@@ -85,3 +93,17 @@ async def require_mqtt(request: Request) -> None:
     """mosquitto-go-auth's HTTP backend can set no header but User-Agent
     (`auth_opt_http_user_agent`), so the whole User-Agent value is the token."""
     _check(request.headers.get("user-agent", ""), _expected(request, MQTT))
+
+
+async def require_camaudio(request: Request) -> None:
+    """go2rtc's ffmpeg fetching a clip: `Authorization: Basic jbrain:<camaudio.token>`, from
+    the credentials in the clip URL the api handed it."""
+    scheme, _, raw = request.headers.get("authorization", "").partition(" ")
+    presented = ""
+    if scheme.lower() == "basic":
+        try:
+            user, _, password = base64.b64decode(raw.strip(), validate=True).decode().partition(":")
+        except (ValueError, UnicodeDecodeError):
+            user, password = "", ""
+        presented = password if user == CAMAUDIO_USER else ""
+    _check(presented, _expected(request, CAMAUDIO, "camaudio_secrets"))

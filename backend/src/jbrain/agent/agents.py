@@ -307,6 +307,10 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # points and the next move undoes it (LAN_CAMERAS_PLAN.md).
         "camera_look",
         "camera_move",
+        # Speaking and hearing through a camera (agent/cameraaudiotools.py,
+        # DOOR_TALK_PLAN.md): only in a chat the owner has lent the camera, on a timed card.
+        "camera_say",
+        "camera_listen",
         # Per-conversation plans as tasks (JERV_PLANS_AND_TASKS_PLAN.md P1): `plan` writes the
         # whole task list (sub-tasks, statuses, one-line results), `update_task` moves one task
         # (status, a progress line, new sub-tasks) and with a `note` appends its findings, and

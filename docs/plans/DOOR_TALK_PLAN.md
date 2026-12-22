@@ -1,0 +1,174 @@
+# Door talk: jerv hears and speaks through the cameras, and talks to visitors at the door
+
+> **Status:** Scheduled · **Last verified:** 2026-12-22 · **Waves:** A0✅ A1◻️ A2◻️ A3◻️ A4◻️ A5◻️
+
+Jeff (2026-12-22): *"We want tools for audio for both the back end and for agents. I'm
+thinking motion is detected at the front door, jerv prompts the pedestrian, who responds and
+has a conversation? He can then relay information to me if needed, or maybe as soon as that
+conversation actually starts it would alert me and then I could take over and speak through
+it as well."* And: *"a back end way for it to listen to audio and if there is actual English
+being spoken … transcribe it … useful if a trigger for the front door wasn't enabled. We can
+maybe even get a knock to be recognized."*
+
+The cameras are the two Wyze Cam Pan v3 on Thingino from `LAN_CAMERAS_PLAN.md`. Each has a
+microphone and a speaker. No doorbell is bought until A5 shows the camera's own speaker and
+mic are good enough from where it hangs.
+
+## 1. What the box already has
+
+- **Speech in and out, on the box:** Kokoro TTS and Parakeet STT in `tts-stt`
+  (`transcribe.py`, `video/narration.py` for the WAV fetch), and the **CED-tiny sound
+  tagger** at `tts-stt`'s `POST /tag`, which scores a clip against AudioSet's 527 classes:
+  *Speech*, *Knock*, *Doorbell*, *Ding-dong*, *Dog*, *Vehicle* among them. That is the
+  "is someone actually talking, or knocking" sense, already on the box and cheap on the CPU.
+- **The camera side:** the Thingino driver, the LAN guard, the activity log and the motion
+  pipeline (`LAN_CAMERAS_PLAN.md` W1, W3a, W3b), whose events and alert path this plan feeds.
+- **A voice round-trip shape:** the panels' talk (`api/endpoint.py`, `panel_stream`), which
+  turns a recorded question into a spoken answer. The door is the same loop with a stranger on
+  the other end and a much narrower agent.
+
+## 2. How audio reaches the camera: a go2rtc sidecar
+
+Thingino serves the camera's microphone as the audio track of its RTSP stream and takes sound
+for the speaker on the **RTSP back channel** (the ONVIF one; PCMU or AAC, per prudynt and the
+Thingino maintainers), which ffmpeg cannot send. [go2rtc](https://github.com/AlexxIT/go2rtc)
+(MIT) can, and it is what Thingino's own Frigate guide uses for two-way talk. So:
+
+- **`camaudio`**, a stock go2rtc release pinned by version and checksum, on a new `cameras`
+  network that only it and the api join. It publishes no port and its API takes a token the
+  api mints into `internal_secrets`. It needs a route to the LAN, so the network is not
+  `internal`; the api only ever hands it sources built from a camera row whose address passed
+  `jbrain.lan.lan_address`, so it is never pointed anywhere else.
+- **The api owns its config.** Each camera is a go2rtc stream (`cam_<id>`), put through
+  go2rtc's API when the camera list changes or the sidecar restarts. The password lives in
+  go2rtc's memory, never in a file. The RTSP URL shape lives in `thingino.py`, beside the rest
+  of the wire, so the first real install corrects it in one place.
+- **Listening:** the api runs ffmpeg (already in its image) on go2rtc's re-served RTSP and
+  reads 16 kHz mono PCM. **Speaking:** the api renders a WAV, parks it behind a one-time
+  internal URL, and asks go2rtc to play it on the stream's back channel
+  (`POST /api/streams?dst=cam_<id>&src=ffmpeg:<url>#audio=pcmu#input=file`).
+- **One seam:** `jbrain/cameras/audio.py` is the only code that knows go2rtc. Tests run
+  against a fake go2rtc and a fake PCM source.
+
+## 3. The audio toolkit (backend)
+
+`jbrain/audio/`, small pure pieces every later wave uses:
+
+- `pcm.py`: WAV read and write, resample to 16 kHz mono, RMS and peak in dBFS, gain.
+- `vad.py`: an energy endpointer with a noise floor that follows the street: *speech started*,
+  *speech ended after N ms of quiet*, a hard cap. Good enough to take turns; CED decides
+  whether it was speech.
+- `tagger.py`: the CED client (`/tag`), and the door's label set (speech, knock, doorbell,
+  dog, vehicle) with per-label floors.
+- `tts.py`: Kokoro to WAV, the read-aloud voice by default.
+
+## 4. Agent tools
+
+Both jerv-only, in `NEVER_CREW_TOOLS` and the *Cameras* task tool group, like `camera_look`:
+
+- **`camera_say`** (camera, text up to 400 characters, optional voice): Kokoro, then the
+  camera's speaker. No approval card: the owner asked for jerv to speak at the door, and a
+  sentence from a porch speaker undoes itself. Limited to one at a time per camera.
+- **`camera_listen`** (camera, 2 to 30 seconds): what was heard: the transcript if there was
+  English speech, the top sound tags, and how loud it was. The audio is never kept.
+
+Plus owner routes for the PWA (`POST /api/cameras/{id}/say`, a text or a recorded clip; `GET
+/api/cameras/{id}/listen`) and debug routes, so a debug token can test both on the real camera
+with no terminal (CLAUDE.md #10).
+
+## 5. The ear: always listening, keeping nothing
+
+Per camera, behind a *Listen at the door* switch (off by default): the api keeps the camera's
+audio flowing through a few seconds of memory. When the level rises over the floor, the window
+is tagged. *Knock*, *Doorbell* or close *Speech* over their floors makes a **sound event** that
+joins the motion pipeline as a trigger beside the camera's own motion, through the same rules,
+quiet hours and caps. Nothing is written but the event row (the labels and scores). This is
+what lets the door work when the motion zone misses someone, and what hears a knock.
+
+## 6. The conversation at the door
+
+**Starts on** a person in the door zone who stays a few seconds (W3b's dwell rule with a new
+*talk* action), or a knock, doorbell or speech event. Never on someone walking past.
+
+**The door agent is not jerv.** It is its own persona with no tools at all: each turn it gets
+what the visitor said, fenced as untrusted data, and answers with JSON (`say`, `end`,
+`tell_owner`). The code does the speaking, listening and alerting. Its rules:
+
+- It says it is the house's assistant, and that the conversation is recorded.
+- It never says whether anyone is home, when anyone will be back, names, schedules, or
+  anything from the owner's notes; it knows none of them.
+- It takes a message, tells a delivery where to leave a package, and ends politely.
+- It cannot open, unlock or turn on anything, because it has no tools to do it with.
+
+**The loop:** greet; listen until the visitor stops (the endpointer, at most 20 s); Parakeet;
+the agent; speak. Listening is muted while the speaker plays, so the camera does not hear
+itself. At most 8 exchanges or 3 minutes. Silence twice ends it.
+
+**The owner hears about it at once:** when the conversation starts, a push names the camera
+and has **Listen** and **Take over**. When it ends, a summary ("A delivery driver left a
+package by the door"), with the transcript on the event.
+
+## 6b. Outside and inside cameras
+
+Jeff (2026-12-22): *"I plan on having one of these in my house so that we can play around with
+agents. So not all audio would be locked behind that. It would be a toggle for the outside
+cameras."* Each camera gets an **Outside** switch. On: the visitor greeting, the recording
+notice and the narrow door agent of §6. Off: the camera is a microphone and speaker for
+talking with jerv in a room, in its own rolling chat per camera, the way the desk panel has one.
+There it is the full jerv, like the desk panel (owner, 2026-12-22: data loss through an
+indoor camera "is basically a non-issue"); approvals still wait for the owner's tap in the app. An inside camera gets its own wave once the
+door works.
+
+## 7. Taking over
+
+Jeff (2026-12-22): *"I might get something like a movement notification at my front door, and I
+pull it up and I see someone's waiting there, and I have an easy way to have jerv answer it, or
+to take over the conversation myself."* That is the main flow. The alert carries no buttons (the
+owner's rule for notifications); its tap opens that camera's live view, which has two actions,
+**Let jerv answer** and **Talk myself**, and either can be switched to mid-conversation. A front
+door setting says whether jerv greets a visitor at once, or waits for the owner to choose and
+steps in after a short delay (default: waits 20 seconds).
+
+The takeover screen (mockups first, the owner's rule for camera screens):
+the live still, the visitor's words as they come, and a hold-to-talk button. Taking over stops
+the door agent mid-turn; the owner's clip plays through the speaker. It is walkie-talkie, not
+a phone call, because it has to work away from home through the tunnel, where WebRTC's UDP
+does not reach. A full-duplex call at home can come later.
+
+## 8. What is kept (owner, 2026-12-22)
+
+Jeff chose *transcripts plus audio of door talks*. Background listening saves nothing: the
+ear keeps only labels and scores, and a passer-by is never recorded. A door conversation keeps
+its **text transcript and its audio** (both sides, as one clip) with its event, for the motion
+retention period, and plays back from the event. Recording people's speech has legal limits in
+some states, so the agent says up front that the conversation is recorded.
+
+## 9. Waves
+
+### A0 — the plan ✅
+
+This doc.
+
+### A1 — the audio toolkit, `camaudio`, and the two tools ◻️
+
+`jbrain/audio/`, the go2rtc sidecar and its seam, `camera_say` and `camera_listen`, the owner
+and debug routes, all against a fake go2rtc.
+
+### A2 — the ear ◻️
+
+The always-on listener, sound events into the motion pipeline (agreed with the LAN cameras
+thread, which owns that pipeline), and the switch in Settings → Cameras.
+
+### A3 — the door conversation ◻️
+
+The door persona, the turn loop, the start rules, the alerts and the summary.
+
+### A4 — taking over ◻️
+
+Mockups, then the takeover screen, hold-to-talk and the live transcript. The alert that opens
+it is the Android notifications thread's.
+
+### A5 — on the real camera ◻️
+
+With `LAN_CAMERAS_PLAN.md` W2: the RTSP URL and back channel on a flashed Pan v3, levels and
+echo from the porch, the endpointer's floors, CED's floors for a real knock, and latency.

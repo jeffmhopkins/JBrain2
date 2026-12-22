@@ -35,6 +35,7 @@ import ipaddress
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -85,6 +86,14 @@ def base_url(host: str) -> str:
     except ValueError:
         is_v6 = False
     return f"http://[{host}]" if is_v6 else f"http://{host}"
+
+
+def rtsp_url(host: str, user: str, password: str) -> str:
+    """The camera's main stream, whose audio track is its microphone and whose RTSP back
+    channel is its speaker (docs/plans/DOOR_TALK_PLAN.md §2). UNVERIFIED like the rest:
+    Thingino's prudynt serves `/ch0` on 554 on the T31 cameras its docs show."""
+    auth = f"{quote(user, safe='')}:{quote(password, safe='')}@"
+    return f"rtsp://{auth}{base_url(host).removeprefix('http://')}:554/ch0"
 
 
 def _lookup(body: Mapping[str, Any], key: str) -> Any:

@@ -142,6 +142,8 @@ STEP_LABELS: dict[str, str] = {
     "cast_to_tv": "Cast to a TV",
     "camera_look": "Looked through a camera",
     "camera_move": "Moved a camera",
+    "camera_say": "Spoke through a camera",
+    "camera_listen": "Listened through a camera",
     "weather": "Checked the weather",
     "weather_history": "Checked past weather",
     "hurricane": "Checked the hurricane outlook",
