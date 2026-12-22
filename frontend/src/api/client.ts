@@ -21,8 +21,10 @@ import type {
   PastChatAnswer,
   PastChatAsk,
   ProposalDetail,
+  RetentionAction,
   RunAnnouncement,
   SessionCreate,
+  SessionPolicy,
   StripStill,
   TranscriptTurn,
   TurnMarker,
@@ -1680,6 +1682,10 @@ export interface AppSettings {
   growbot_priority?: boolean;
   /** Jerv's plans approve themselves as they are saved. */
   plans_auto_approve?: boolean;
+  /** How long a new chat is kept after its last message (null: forever), and what then. An
+   * older server omits both, which reads as forever. */
+  chat_retention_days?: number | null;
+  chat_retention_action?: RetentionAction;
   // Read the streamed wall-display turns aloud (Kokoro TTS on the box). OFF by
   // default — the runtime companion to brain_llm_stream, same localhost-only caveat.
   brain_read_aloud: boolean;
@@ -9789,6 +9795,10 @@ export const api = {
 
   async setSessionSearchable(id: string, searchable: boolean): Promise<void> {
     await request(`/api/sessions/${encodeURIComponent(id)}`, jsonInit("PATCH", { searchable }));
+  },
+
+  async setSessionPolicy(id: string, policy: SessionPolicy): Promise<void> {
+    await request(`/api/sessions/${encodeURIComponent(id)}`, jsonInit("PATCH", policy));
   },
 
   async pastChatAsk(id: string): Promise<PastChatAsk> {

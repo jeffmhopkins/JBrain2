@@ -24,6 +24,7 @@ from jbrain.agent.brainevents import (
 from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
 from jbrain.agent.casttools import build_cast_handlers, cast_artifacts
+from jbrain.agent.chat_retention import chat_retention_loop
 from jbrain.agent.chatsearchtools import build_chat_search_handlers
 from jbrain.agent.continuation import (
     InChatSteps,
@@ -1916,6 +1917,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # read-aloud voice (JPANEL_CAST_PLAN.md K3).
             fetch=cast_artifacts(app.state),
             speak=app.state.panel_notices.voice_wav,
+            # A YouTube link's card: its title and thumbnail, from the chat cards' fetcher.
+            youtube=app.state.youtube_card_fetcher,
         )
         app.state.agent_registry = build_registry(
             app.state.search_service,
@@ -2366,6 +2369,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         jpanel_retention_task = asyncio.create_task(
             jpanel_retention_loop(maker, app.state.blob_store, SYSTEM_CTX)
         )
+        # A chat's own retention (the chat panel's Settings): archive or delete the chats whose
+        # time ran out, forgetting a deleted one's SSD prompt cache as the Delete route does.
+
+        async def _forget_chat_cache(session_id: str) -> None:
+            store = getattr(app.state, "kv_prefix", None)
+            if store is not None:
+                with suppress(Exception):
+                    await store.forget_conversation(session_id)
+
+        chat_retention_task = asyncio.create_task(
+            chat_retention_loop(app.state.agent_sessions, SYSTEM_CTX, _forget_chat_cache)
+        )
         # The tool-use review (docs/reference/TOOL_USE_REVIEW.md) runs as workflow actions in
         # the worker; the web process keeps its repo for the debug reads and announces each
         # delivered weekly report, since only this process holds the notification feed.
@@ -2529,6 +2544,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         plan_continuation_task.cancel()
         intake_reaper_task.cancel()
         jpanel_retention_task.cancel()
+        chat_retention_task.cancel()
         tool_review_task.cancel()
         reminder_task.cancel()
         await app.state.reminder_runner.drain()

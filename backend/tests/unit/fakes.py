@@ -22,7 +22,11 @@ from jbrain.devices.repo import DeviceInfo, DeviceRole, DeviceScope
 from jbrain.llm.engine_effort import EngineEfforts
 from jbrain.llm.engine_effort import invalidate_cached as invalidate_engine_effort_cache
 from jbrain.locations.pairing import CODE_TTL, RedeemedDevice
-from jbrain.settings_store import LLM_ENGINE_REPLAY_OFF_KEY, SqlSettingsStore
+from jbrain.settings_store import (
+    LLM_ENGINE_REPLAY_OFF_KEY,
+    SqlSettingsStore,
+    parse_chat_retention,
+)
 
 
 @dataclass
@@ -809,6 +813,9 @@ class FakeSettingsStore:
 
     async def growbot_priority(self, ctx: object) -> bool:
         return self.values.get("growbot_priority", True) is not False
+
+    async def chat_retention_default(self, ctx: object) -> tuple[int | None, str]:
+        return parse_chat_retention(self.values.get("chat_retention_default"))
 
     async def plans_auto_approve(self, ctx: object) -> bool:
         return self.values.get("plans_auto_approve", False) is True

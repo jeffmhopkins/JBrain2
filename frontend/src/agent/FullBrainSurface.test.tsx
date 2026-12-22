@@ -12,7 +12,14 @@ import {
 } from "./FullBrainSurface";
 import type { AgentStatus } from "./status";
 import { type ToolStep, stepLabel, toolStep } from "./toolSummary";
-import type { AgentSession, ChatEvent, ChatRequest, ProposalDetail, TranscriptTurn } from "./types";
+import type {
+  AgentSession,
+  ChatEvent,
+  ChatRequest,
+  ProposalDetail,
+  SessionPolicy,
+  TranscriptTurn,
+} from "./types";
 import { type ConvMode, type FullBrainDeps, useFullBrain } from "./useFullBrain";
 
 function session(over: Partial<AgentSession> = {}): AgentSession {
@@ -4227,6 +4234,82 @@ describe("FullBrainSurface", () => {
     fireEvent.click(await within(panel).findByRole("button", { name: "Unarchive" }));
     await waitFor(() => expect(unarchiveSession).toHaveBeenCalledWith("s1"));
     expect(await within(panel).findByRole("button", { name: "Archive now" })).toBeInTheDocument();
+  });
+
+  it("sets a chat's retention in Settings, forever by default, and puts it back on a refusal", async () => {
+    // The server's copy: a reload after a save reads back what was stored.
+    let row = session({ id: "s1", title: "Plan", last_active_at: "2026-12-01T12:00:00Z" });
+    const setSessionPolicy = vi.fn(async (_id: string, p: SessionPolicy) => {
+      row = { ...row, ...p };
+    });
+    const listSessions = vi.fn(async () => [row]);
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [{ role: "assistant", content: "Done.", tools: [] }],
+    );
+    render(<Harness d={deps({ listSessions, getTranscript, setSessionPolicy })} />);
+    await screen.findByText("Done.");
+    fireEvent.click(screen.getByText("open-artifacts"));
+    const panel = document.querySelector(".panel.right") as HTMLElement;
+    fireEvent.click(within(panel).getByRole("tab", { name: "Settings" }));
+    const keep = within(panel).getByRole("group", { name: "Keep this chat" });
+    expect(within(keep).getByRole("button", { name: "Forever" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(panel).queryByRole("group", { name: "When it runs out" })).toBeNull();
+
+    fireEvent.click(within(keep).getByRole("button", { name: "30 days" }));
+    await waitFor(() =>
+      expect(setSessionPolicy).toHaveBeenCalledWith("s1", { retention_days: 30 }),
+    );
+    const then = within(panel).getByRole("group", { name: "When it runs out" });
+    expect(within(then).getByRole("button", { name: "Archive it" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(within(panel).getByText(/^Archives /)).toBeInTheDocument();
+    fireEvent.click(within(then).getByRole("button", { name: "Delete it" }));
+    await waitFor(() =>
+      expect(setSessionPolicy).toHaveBeenCalledWith("s1", { retention_action: "delete" }),
+    );
+    expect(within(panel).getByText(/^Deletes /)).toBeInTheDocument();
+
+    setSessionPolicy.mockRejectedValueOnce(new Error("422"));
+    fireEvent.click(within(keep).getByRole("button", { name: "7 days" }));
+    await waitFor(() =>
+      expect(within(keep).getByRole("button", { name: "30 days" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      ),
+    );
+  });
+
+  it("offers Never wherever jerv could ask, and lifting it brings the search row back", async () => {
+    // The server's copy: a reload after a save reads back what was stored.
+    let row = session({ id: "s1", title: "Plan", could_search_chats: true });
+    const setSessionPolicy = vi.fn(async (_id: string, p: SessionPolicy) => {
+      row = { ...row, ...p };
+    });
+    const listSessions = vi.fn(async () => [row]);
+    const getTranscript = vi.fn(
+      async (): Promise<TranscriptTurn[]> => [{ role: "assistant", content: "Done.", tools: [] }],
+    );
+    render(<Harness d={deps({ listSessions, getTranscript, setSessionPolicy })} />);
+    await screen.findByText("Done.");
+    fireEvent.click(screen.getByText("open-artifacts"));
+    const panel = document.querySelector(".panel.right") as HTMLElement;
+    fireEvent.click(within(panel).getByRole("tab", { name: "Settings" }));
+    const pick = within(panel).getByRole("group", { name: "Jerv searching your past chats" });
+    fireEvent.click(within(pick).getByRole("button", { name: "Never" }));
+    await waitFor(() =>
+      expect(setSessionPolicy).toHaveBeenCalledWith("s1", { past_chats_never: true }),
+    );
+    expect(within(panel).getByText(/Never\. Jerv won’t ask/)).toBeInTheDocument();
+    fireEvent.click(within(pick).getByRole("button", { name: "Ask each time" }));
+    await waitFor(() =>
+      expect(setSessionPolicy).toHaveBeenCalledWith("s1", { past_chats_never: false }),
+    );
+    expect(within(panel).queryByText(/Never\. Jerv won’t ask/)).toBeNull();
   });
 
   it("keeps the typed turn out of the transcript when an attachment upload fails", async () => {

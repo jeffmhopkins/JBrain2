@@ -1,6 +1,6 @@
 # cast — the house's Chromecast TVs
 
-> **Status:** Living · **Last verified:** 2026-12-21
+> **Status:** Living · **Last verified:** 2026-12-22
 
 The `cast` sidecar is the first build of jpanel Cast (`docs/mocks/jpanel-cast/README.md`): a
 spike that answers what each real TV reports before any notice is cast to one. It finds every
@@ -11,6 +11,9 @@ which the api posts here as a PNG or a JPEG (`POST /tvs/<id>/cast`, plan K1,
 `docs/plans/JPANEL_CAST_PLAN.md`). A notice with sound or motion comes as an MP4 instead
 (`POST /tvs/<id>/play`, the clip itself as the body, K3): it is written to disk as it arrives
 and served under a one-time `/media/<nonce>.mp4` with byte ranges, for as long as it plays.
+A YouTube video is the one cast the box does not serve (`POST /tvs/<id>/youtube`, the video's
+id alone): the TV's own YouTube app plays it, live streams included, launched through
+PyChromecast's `YouTubeController` and YouTube's lounge API, so this sidecar reaches youtube.com.
 Each is quit when its time is up, or on `POST /tvs/<id>/stop`, but only while it is still ours
 on the screen. An update (`"replace": true` on `/cast`, `replace=1` on `/play`) is
 let past the busy gate only while the screen still shows our own cast, and takes its place.
@@ -19,7 +22,7 @@ let past the busy gate only while the screen still shows our own cast, and takes
 | --- | --- |
 | `gate.py` | The owner's rule as a pure function (`idle` / `standby` cast; `busy` / `unknown` never), and the per-TV timeline. |
 | `frame.py` | The 1920×1080 test card, drawn with the stdlib. |
-| `tvs.py` | The only module that imports PyChromecast: discovery, connections, readings, the test cast, a notice's cast and its stop. |
+| `tvs.py` | The only module that imports PyChromecast: discovery, connections, readings, the test cast, a notice's cast, a YouTube video in the TV's app, and its stop. |
 | `media.py` | A clip on disk by nonce, its upload written in chunks (the container has 128 MB), and the byte ranges the TV's player asks for. |
 | `server.py` | The HTTP surface, bearer-gated except `/healthz` and the one-time `/frame/<nonce>.png` and `/media/<nonce>.mp4`. |
 

@@ -24,7 +24,13 @@ from jbrain.agent.identity import _ME_FRAME
 from jbrain.agent.loop import ToolOutput
 from jbrain.agent.owner_notes import OwnerInbox
 from jbrain.agent.run_bus import RunBus, RunEvent
-from jbrain.agent.session import AgentSessionInfo, NotSearchable, is_unnamed
+from jbrain.agent.session import (
+    RETENTION_ACTIONS,
+    RETENTION_DAYS,
+    AgentSessionInfo,
+    NotSearchable,
+    is_unnamed,
+)
 from jbrain.agent.toolfile import ToolFile
 from jbrain.agent.toolregistry import RegisteredTool, ToolRegistry
 from jbrain.agent.transcript_store import TurnRecord
@@ -95,6 +101,15 @@ class FakeAgentSessions:
         if on and not info.search_eligible:
             raise NotSearchable("no")
         self._by_id[session_id] = replace(info, searchable=on)
+
+    async def set_retention(self, ctx, session_id, days, action):  # type: ignore[no-untyped-def]
+        if days not in RETENTION_DAYS or action not in RETENTION_ACTIONS:
+            raise ValueError("no")
+        info = self._by_id[session_id]
+        self._by_id[session_id] = replace(info, retention_days=days, retention_action=action)
+
+    async def set_past_chats_never(self, ctx, session_id, on):  # type: ignore[no-untyped-def]
+        self._by_id[session_id] = replace(self._by_id[session_id], past_chats_never=on)
 
     async def list(self, ctx):  # type: ignore[no-untyped-def]
         return list(self._by_id.values())
@@ -2777,6 +2792,65 @@ def test_patch_switches_search_without_renaming(
     assert sessions_store._by_id[sid].title == "porch"
     assert client.patch(f"/api/sessions/{sid}", json={"searchable": True}).status_code == 204
     assert sessions_store._by_id[sid].searchable
+
+
+def test_a_new_chat_is_kept_forever_unless_settings_set_a_default(
+    client: TestClient, repo: FakeAuthRepo
+) -> None:
+    login(client, repo)
+    out = client.post("/api/sessions", json={"agent": "jerv"}).json()
+    assert (out["retention_days"], out["retention_action"]) == (None, "archive")
+    store = client.app.state.settings_store  # type: ignore[attr-defined]
+    store.values["chat_retention_default"] = {"days": 90, "action": "delete"}
+    out = client.post("/api/sessions", json={"agent": "jerv"}).json()
+    assert (out["retention_days"], out["retention_action"]) == (90, "delete")
+
+
+def test_patch_sets_a_chats_retention_and_forever_again(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    sid = client.post("/api/sessions", json={"agent": "jerv"}).json()["id"]
+
+    def kept() -> tuple[int | None, str]:
+        info = sessions_store._by_id[sid]
+        return info.retention_days, info.retention_action
+
+    assert client.patch(f"/api/sessions/{sid}", json={"retention_days": 30}).status_code == 204
+    assert kept() == (30, "archive")
+    body = {"retention_action": "delete"}
+    assert client.patch(f"/api/sessions/{sid}", json=body).status_code == 204
+    assert kept() == (30, "delete")
+    due = next(x for x in client.get("/api/sessions").json() if x["id"] == sid)
+    assert due["retention_due_at"].startswith("2026-")
+    # Forever forgets the Delete, so a later limit can't come back as a hidden one.
+    assert client.patch(f"/api/sessions/{sid}", json={"retention_days": None}).status_code == 204
+    assert kept() == (None, "archive")
+    assert client.patch(f"/api/sessions/{sid}", json={"retention_days": 14}).status_code == 422
+    assert client.patch(f"/api/sessions/{sid}", json={"title": "x"}).status_code == 204
+    assert kept() == (None, "archive")
+    out = next(x for x in client.get("/api/sessions").json() if x["id"] == sid)
+    assert out["retention_due_at"] is None
+    assert client.patch("/api/sessions/nope", json={"retention_days": 7}).status_code == 404
+
+
+def test_never_stops_jerv_asking_and_settings_still_offer_to_lift_it(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    sid = client.post("/api/sessions", json={"agent": "jerv"}).json()["id"]
+
+    def flags() -> tuple[bool, bool, bool]:
+        out = next(s for s in client.get("/api/sessions").json() if s["id"] == sid)
+        return out["can_search_chats"], out["could_search_chats"], out["past_chats_never"]
+
+    assert flags() == (True, True, False)
+    body = {"past_chats_never": True}
+    assert client.patch(f"/api/sessions/{sid}", json=body).status_code == 204
+    assert flags() == (False, True, True)
+    body = {"past_chats_never": False}
+    assert client.patch(f"/api/sessions/{sid}", json=body).status_code == 204
+    assert flags() == (True, True, False)
 
 
 def test_patch_refuses_search_on_a_chat_that_may_never_be_found(
