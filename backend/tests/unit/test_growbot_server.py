@@ -205,7 +205,7 @@ class _Fake(BaseHTTPRequestHandler):
                 return
             default: tuple[int, dict[str, Any]] = (200, {"kept": True})
             # Every internal growbot route wants the phone named (growbot_dream_art.PhoneIn).
-            if json.loads(body or b"{}").get("phone") != _PHONE and "phone" not in self.path:
+            if json.loads(body or b"{}").get("phone") != _PHONE:
                 self._reply(401, b'{"detail":"unauthorized"}')
                 return
             if self.path.endswith("/state"):
