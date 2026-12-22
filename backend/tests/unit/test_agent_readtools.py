@@ -2055,7 +2055,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "a2426628e5ed4d4b15b5997773c933337d137536bf72def767105d324c57eb39",
         ),
         # The owner's past chats, only when he asks and allows it on a card
-        # (agent/chatsearchtools.py, docs/plans/CHAT_SEARCH_PLAN.md S2).
+        # (agent/chatsearchtools.py, docs/archive/CHAT_SEARCH_PLAN.md S2).
         "search_chats.tool": (
             "search_chats",
             1,

@@ -1,5 +1,5 @@
 """Past-chat search for the app: the pop-up's answer, its state, Stop, and what each chat turn may
-do (docs/plans/CHAT_SEARCH_PLAN.md).
+do (docs/archive/CHAT_SEARCH_PLAN.md).
 
 Owner-only. An answer is written here and nowhere else; the app then starts the reply it allows by
 sending the ask's id to `/chat`, which claims it.
@@ -22,7 +22,6 @@ from jbrain.agent.continuation import TURN_STARTING_TTL_S
 from jbrain.agent.session import AgentSessionInfo
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
-from jbrain.api.settings import get_settings_store
 from jbrain.db.session import SessionContext
 
 log = structlog.get_logger()
@@ -113,14 +112,6 @@ def may_ask(session: AgentSessionInfo) -> bool:
     )
 
 
-async def enabled(request: Request, ctx: SessionContext) -> bool:
-    # A failed read leaves it off, as jcontrol's switch does.
-    try:
-        return await get_settings_store(request).chat_search_enabled(ctx)
-    except Exception:  # noqa: BLE001
-        return False
-
-
 async def owner_pass(
     request: Request, ctx: SessionContext, session: AgentSessionInfo, *, said: str, spoken: bool
 ) -> ChatSearchPass | None:
@@ -145,11 +136,7 @@ async def claim(
     are ours, from the stored answer; what the client sent beside the id is ignored. 409 when
     there is nothing to claim."""
     asks = _asks(request)
-    answer = (
-        await asks.claim(ctx, ask_id, session.id, run_id)
-        if may_ask(session) and await enabled(request, ctx)
-        else None
-    )
+    answer = await asks.claim(ctx, ask_id, session.id, run_id) if may_ask(session) else None
     ask = await asks.get(ctx, ask_id) if answer is not None else None
     if answer is None or ask is None:
         raise HTTPException(status_code=409, detail="this approval can't be used; ask again")

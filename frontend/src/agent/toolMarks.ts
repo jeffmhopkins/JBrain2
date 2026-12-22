@@ -65,7 +65,7 @@ export function toolMarks(
             first.args,
           )
         : group.length === 1
-          ? stepLabel(first.name)
+          ? stepLabel(first.name, first.result)
           : same
             ? `${stepLabel(first.name)} ×${group.length}`
             : `${group.length} tools used`;

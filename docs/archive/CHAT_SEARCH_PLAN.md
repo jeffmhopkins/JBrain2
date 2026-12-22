@@ -1,6 +1,6 @@
 # Jerv searches past chats, when the owner says so
 
-> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** S0✅ S1✅ S2✅ S3◻️
+> **Status:** Shipped 2026-12 · migration 0338 (in `0337_chat_search.py`) · **Superseded-by:** —
 
 **The owner's ask (2026-12-21):** every chat he starts can, by default, be searched by later
 chats, with a flag that bars it. A new chat never searches past chats without his explicit
@@ -310,7 +310,7 @@ confirmed by any answer to the pop-up; Full Brain is never offered it; a link re
 search reply runs, and a search refused once a link exists; a chat that never asks is offered the
 same tools as today.
 
-**S3, the screens.** The chosen mock: the switch (in New chat, the *Past chats* sheet and the scope
+**S3, the screens. ✅** The chosen mock: the switch (in New chat, the *Past chats* sheet and the scope
 sheet, only where `search_eligible`), the row mark, the *Past chats* sheet and its pill (on every
 jerv chat that can ask), Continue, the result links and Stop. The switch from S2 is removed, and
 jerv's prompt gains its line.

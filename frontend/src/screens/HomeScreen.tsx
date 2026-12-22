@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FullBrainSurface, latestPlanWrite } from "../agent/FullBrainSurface";
 import { NoteConversation } from "../agent/NoteConversation";
+import { PastChatsPill, PastChatsSheet, usePastChats } from "../agent/PastChats";
 import { PlanSheet } from "../agent/PlanSheet";
 import { answeredCount } from "../agent/asked";
 import { loadForChat } from "../agent/status";
@@ -451,6 +452,8 @@ export function HomeScreen({
     wasDraft.current = draft;
   }, [planSt.state]);
 
+  const pastChats = usePastChats(fb, conversational);
+
   // The Research tab reads "Teacher" while a Teacher chat is open — still the
   // research slot, just renamed; every other tab keeps the mode's own label.
   const segLabels =
@@ -744,6 +747,7 @@ export function HomeScreen({
         // opens the plan popover. A draft shows inline in the chat, so the pill is null then.
         planStatus={pillStatus}
         onPlanPillTap={pillStatus ? () => setPlanSheet(true) : undefined}
+        pastChatsPill={pastChats.shown ? <PastChatsPill fb={fb} st={pastChats} /> : undefined}
         // A note thread's open question block, counted for the carry strip. The strip is
         // the composer's half of §3b I7: the block fills state, the omnibox send is the
         // one submit, and one send is one turn carrying every answer plus any typed text.
@@ -778,6 +782,7 @@ export function HomeScreen({
         />
       )}
       {planSheet && pillStatus && <PlanSheet st={planSt} onClose={() => setPlanSheet(false)} />}
+      {pastChats.shown && pastChats.open && <PastChatsSheet fb={fb} st={pastChats} />}
       {toast && (
         <output className="toast">
           {toast.message}

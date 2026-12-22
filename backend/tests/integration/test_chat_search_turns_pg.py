@@ -1,4 +1,4 @@
-"""Past-chat search end to end on real Postgres (docs/plans/CHAT_SEARCH_PLAN.md S2): the asks and
+"""Past-chat search end to end on real Postgres (docs/archive/CHAT_SEARCH_PLAN.md S2): the asks and
 their answers, the tool under each pass, and the public-link rule."""
 
 from __future__ import annotations
@@ -39,7 +39,6 @@ from jbrain.llm import FakeLlmClient, LlmRouter
 from jbrain.llm.types import LlmTurn, LlmUsage, ToolCall
 from jbrain.main import create_app
 from jbrain.models.note_conversation import AWAITING_OWNER
-from jbrain.settings_store import CHAT_SEARCH_ENABLED_KEY, SqlSettingsStore
 from tests.conftest import docker_available
 from tests.integration.test_chat_search_rls import _chat, owner  # noqa: F401
 from tests.integration.test_rls import database_url  # noqa: F401
@@ -369,8 +368,8 @@ async def test_ask_allow_and_search_through_the_app(
     owner: SessionContext,  # noqa: F811
 ) -> None:
     """The whole way: the owner asks, jerv raises the pop-up, he allows it, the reply searches,
-    and nothing of it carries to the next message. Then the rest-of-conversation grant, Stop,
-    and the switch being off."""
+    and nothing of it carries to the next message. Then the rest-of-conversation grant and
+    Stop."""
     key = await service.rotate_owner_key(SqlAuthRepo(maker))
     app = create_app(Settings(secure_cookies=False, database_url=database_url))
     call = LlmTurn(
@@ -412,12 +411,6 @@ async def test_ask_allow_and_search_through_the_app(
             assistant_text="Sage, porch.",
             tools=[],
         )
-        # Held off until the app can draw the pop-up.
-        fake = model(done)
-        send(message="search my past chats for porch")
-        assert "search_chats" not in {t.name for t in fake.stream_calls[0]["tools"]}
-        await SqlSettingsStore(maker).upsert(me, CHAT_SEARCH_ENABLED_KEY, True)
-
         model(call, done)
         assert AWAITING_OWNER in send(message="search my past chats for porch")
         [step] = steps()
@@ -448,6 +441,7 @@ async def test_ask_allow_and_search_through_the_app(
         ask = f"/api/chat-search/asks/{steps()[0]['view']['data']['ask_id']}"
         client.post(f"{ask}/answer", json={"answer": "chat"})
         rows = {s["id"]: s for s in client.get("/api/sessions").json()}
+        assert rows[here]["can_search_chats"]
         assert rows[here]["past_chats_allowed"] and not rows[old]["past_chats_allowed"]
         model(call, done)
         send(message="and the trim?")

@@ -38,7 +38,7 @@ from jbrain.agent.session import (
     NotSearchable,
 )
 from jbrain.agent.transcript_store import AgentTranscript, TurnRecord
-from jbrain.api.chat_search import searching
+from jbrain.api.chat_search import may_ask, searching
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.db.session import scoped_session
@@ -110,6 +110,8 @@ class SessionOut(BaseModel):
     # switch and the barred mark only where `search_eligible`.
     searchable: bool = False
     search_eligible: bool = False
+    # Jerv may ask here to search past chats (the app's pill shows on these).
+    can_search_chats: bool = False
     # An Allow for rest of conversation is on: this chat may search past chats until Stop.
     past_chats_allowed: bool = False
     # Reminders still to run here and the soonest one's time: the Chats row's and the top
@@ -139,6 +141,7 @@ def session_out(info: AgentSessionInfo) -> SessionOut:
         context_slots=info.context_slots,
         plan_status=info.plan_status,
         shared=info.shared,
+        can_search_chats=may_ask(info),
         past_chats_allowed=info.past_chats_allowed,
         searchable=info.searchable,
         search_eligible=info.search_eligible,

@@ -1,5 +1,5 @@
 """The asks jerv raises to look in past chats, and the owner's answers
-(docs/plans/CHAT_SEARCH_PLAN.md, "Asks and grants").
+(docs/archive/CHAT_SEARCH_PLAN.md, "Asks and grants").
 
 One row of `app.chat_search_asks` holds an ask, its answer and the one reply it started. Written
 only as the owner; the search itself runs pinned to a row (`chat_search`).

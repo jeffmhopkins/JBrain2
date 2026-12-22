@@ -1,5 +1,5 @@
 """jerv's `search_chats` tool: the owner's past chats, only when he asks and says yes
-(docs/plans/CHAT_SEARCH_PLAN.md).
+(docs/archive/CHAT_SEARCH_PLAN.md).
 
 What a call may do comes from `ToolContext.chat_search`, which only `/chat` sets, from the message
 it is answering. With an "asked" pass the call raises the pop-up and ends the turn. In the reply an

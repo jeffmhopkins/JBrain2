@@ -76,6 +76,14 @@ describe("ChatShareSheet", () => {
     await waitFor(() => expect(mint).toHaveBeenCalledWith("s1", true));
   });
 
+  it("says to wait while a search of past chats still runs", async () => {
+    vi.spyOn(api, "chatShares").mockResolvedValue([]);
+    vi.spyOn(api, "mintChatShare").mockRejectedValue(new ApiError(409, "wait for jerv to finish"));
+    render(<ChatShareSheet session={chat()} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Create share link/ }));
+    expect(await screen.findByText("wait for jerv to finish")).toBeInTheDocument();
+  });
+
   it("shows a reason it has no label for as its code rather than an empty warning", async () => {
     vi.spyOn(api, "chatShares").mockResolvedValue([]);
     vi.spyOn(api, "chatShareSensitivity").mockResolvedValue(["contacts", "measurements"]);
