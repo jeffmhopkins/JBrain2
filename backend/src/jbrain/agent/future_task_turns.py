@@ -67,6 +67,8 @@ NOTIFY_KIND: Final = "future_task"
 COALESCE_WITHIN: Final = timedelta(minutes=30)
 # The lane's own turn plus one for the owner: it never takes the last place.
 FREE_PLACES: Final = 2
+# Pings held for a phone that wasn't listening, at most this many.
+UNHEARD_MAX: Final = 20
 
 
 def done_notification(tasks: list[Reminder]) -> Notification:
@@ -76,6 +78,15 @@ def done_notification(tasks: list[Reminder]) -> Notification:
         title = f"Future task done · {t.repeat_index + 1} of {t.repeat_count}"
     body = " · ".join(t.title or t.message for t in tasks)
     return Notification(kind=NOTIFY_KIND, title=title, body=body, ref=tasks[0].session_id)
+
+
+def failed_notification(task: Reminder) -> Notification:
+    return Notification(
+        kind=NOTIFY_KIND,
+        title="Future task failed",
+        body=f"{task.title or task.message}: the box restarted while it ran.",
+        ref=task.session_id,
+    )
 
 
 def missed_notification(task: Reminder) -> Notification:
@@ -129,9 +140,11 @@ def _one(task: Reminder, zone, now: datetime) -> str:
             f" It repeats {every_words(task.every_minutes or 0)}: this is run"
             f" {task.repeat_index + 1} of {task.repeat_count}.{after}"
         )
+    # The title is the note's own words too, so it goes inside the fence with it.
+    title = f"Title: {neutralize_boundary(task.title)}\n\n" if task.title else ""
     return (
-        f"{task.title!r}, due {due:%a %-d %b %H:%M}{lateness}{booked}.{series} {_who(task)}"
-        f'\n\n<{FEED_TAG} source="future-task-note">\n{neutralize_boundary(task.prompt)}'
+        f"A task due {due:%a %-d %b %H:%M}{lateness}{booked}.{series} {_who(task)}"
+        f'\n\n<{FEED_TAG} source="future-task-note">\n{title}{neutralize_boundary(task.prompt)}'
         f"\n</{FEED_TAG}>"
     )
 
@@ -212,6 +225,27 @@ class FutureTaskLane:
     settings_store: SqlSettingsStore | None = None
     _running: asyncio.Task | None = None
     _swept: bool = False
+    # Pings published while no device listened, by task and kind, sent again once one does:
+    # the reminder runner's `_unheard`, holding the ping itself since a lane ping has no turn
+    # to say it went unheard. In memory, so a restart loses them.
+    _unheard: dict[str, Notification] = field(default_factory=dict)
+
+    def _ping(self, key: str, note: Notification) -> None:
+        if self.notify is None:
+            return
+        if self.notify.subscriber_count == 0:
+            if len(self._unheard) >= UNHEARD_MAX:
+                self._unheard.pop(next(iter(self._unheard)))
+            self._unheard[key] = note
+            return
+        notify_owner(self.notify, note)
+
+    def _resend(self) -> None:
+        if self.notify is None or self.notify.subscriber_count == 0 or not self._unheard:
+            return
+        held, self._unheard = list(self._unheard.values()), {}
+        for note in held:
+            notify_owner(self.notify, note)
 
     @property
     def running(self) -> bool:
@@ -227,12 +261,16 @@ class FutureTaskLane:
         """Expire unanswered asks, mark what ran out of time missed, then start the oldest
         due task that can start, with any of its chat's due within 30 minutes of it. Whether
         a turn started. The night hold stops only the start."""
+        self._resend()
         if not self._swept:
+            # Marked only once it worked: a claim before the sweep would wait on a turn no
+            # process runs.
+            for task in await self.repo.orphans(owner_ctx, now=now):
+                self._ping(f"failed:{task.id}", failed_notification(task))
             self._swept = True
-            await self.repo.orphans(owner_ctx, now=now)
         await self.repo.expire_asks(owner_ctx, now=now)
         for task in await self.repo.miss_late(owner_ctx, now=now):
-            notify_owner(self.notify, missed_notification(task))
+            self._ping(f"missed:{task.id}", missed_notification(task))
         if held or self.running or self._free_places() < FREE_PLACES:
             return False
         due = await self.repo.due(owner_ctx, now=now)
@@ -306,7 +344,7 @@ class FutureTaskLane:
             if outcome == "done":
                 told = [t for t in tasks if t.notify_done]
                 if told:
-                    notify_owner(self.notify, done_notification(told))
+                    self._ping(f"done:{told[0].id}", done_notification(told))
         except Exception:  # noqa: BLE001 — nothing here may take the loop down
             log.warning("future_task.settle_failed", session_id=sid, exc_info=True)
         finally:

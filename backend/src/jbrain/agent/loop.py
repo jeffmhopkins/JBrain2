@@ -122,6 +122,28 @@ INSIDE_TOOLS: frozenset[str] = frozenset(
 )
 
 
+def outside_seed(
+    replayed: Sequence[LlmMessage] | None, *, text_history: bool, attachments: bool
+) -> list[str]:
+    """What a /chat turn has read from outside before its first round. The earlier turns' tool
+    results replay into its prompt, so outside text one of them read can steer this turn as
+    surely as a fetch in it would; with only the client's text history (`replayed` None) the
+    calls can't be seen, so any earlier answer counts. An owner's attachment is a file, not
+    the owner's words."""
+    seed: list[str] = []
+    if replayed is None:
+        if text_history:
+            seed.append("history")
+    elif any(
+        isinstance(m, AssistantMessage) and any(c.name not in INSIDE_TOOLS for c in m.tool_calls)
+        for m in replayed
+    ):
+        seed.append("history")
+    if attachments:
+        seed.append("attachments")
+    return seed
+
+
 _SYSTEM = load_prompt(Path(__file__).parent / "prompts" / "system.prompt")
 SYSTEM_PROMPT: str = _SYSTEM.render()
 SYSTEM_VERSION: str = _SYSTEM.version
@@ -551,7 +573,8 @@ class ToolContext:
     read_pages: dict[str, str] = field(default_factory=dict)
     # The tools outside `INSIDE_TOOLS` this turn has run (a helper's report counts as one):
     # from the first, its words may be steered by text it read, so a gate that trusts only the
-    # owner (a future task booked outright) asks instead. Per turn, like the memos above.
+    # owner (a future task booked outright) asks instead. Per turn, like the memos above, but
+    # seeded with what the turn's replayed history and attachments brought in (`outside_seed`).
     outside_reads: list[str] = field(default_factory=list)
 
     @property
@@ -1700,6 +1723,7 @@ class AgentLoop:
         on_calls: Callable[[RoundRecord], None] | None = None,
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
+        outside_seed: Sequence[str] = (),
         on_crew: Callable[[HelperCrew], None] | None = None,
         owner_notes: OwnerInbox | None = None,
         relay_take: RelayTake | None = None,
@@ -1772,6 +1796,7 @@ class AgentLoop:
             on_calls=on_calls,
             seen_seed=seen_seed,
             seen_sites=seen_sites,
+            outside_seed=outside_seed,
             crew=crew,
             owner_notes=None if buffer_retry else owner_notes,
             relay_take=None if buffer_retry else relay_take,
@@ -1816,6 +1841,7 @@ class AgentLoop:
         on_calls: Callable[[RoundRecord], None] | None = None,
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
+        outside_seed: Sequence[str] = (),
         crew: HelperCrew | None = None,
         owner_notes: OwnerInbox | None = None,
         relay_take: RelayTake | None = None,
@@ -1841,6 +1867,7 @@ class AgentLoop:
                 cite_computations=cite_computations,
                 seen_seed=seen_seed,
                 seen_sites=seen_sites,
+                outside_seed=outside_seed,
             ):
                 yield ev
             return
@@ -1890,6 +1917,7 @@ class AgentLoop:
             ask_back=self._ask_back,
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
             riding_video_tokens=_attached_video_tokens(messages),
+            outside_reads=list(outside_seed),
         )
 
         async def hear(notes: Sequence[OwnerNote]) -> None:
@@ -2595,6 +2623,7 @@ class AgentLoop:
         cite_computations: bool = False,
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
+        outside_seed: Sequence[str] = (),
     ) -> AsyncIterator[ChatEvent]:
         """Mode (a): produce the turn non-streaming, run `reflect` (strict
         improvement, N=2 cap), then replay the kept attempt's buffered events as the
@@ -2634,6 +2663,7 @@ class AgentLoop:
                 cite_computations=cite_computations,
                 seen_seed=seen_seed,
                 seen_sites=seen_sites,
+                outside_seed=outside_seed,
             )
             corpus = _grounding_corpus(turn.sources, turn.entities)
             cited = len(turn.sources) + len(turn.entities)
@@ -2708,6 +2738,7 @@ class AgentLoop:
         cite_computations: bool = False,
         seen_seed: Sequence[str] = (),
         seen_sites: SeenSites | None = None,
+        outside_seed: Sequence[str] = (),
     ) -> _BufferedTurn:
         """One full non-streaming produce-step for mode (a): run the turn loop to a
         terminal stop, buffering the ChatEvents it would have streamed (so a
@@ -2740,6 +2771,7 @@ class AgentLoop:
             cite_computations=cite_computations,
             seen_sites=_initial_sites(messages, seen_seed, seen_sites),
             riding_video_tokens=_attached_video_tokens(messages),
+            outside_reads=list(outside_seed),
         )
         events: list[ChatEvent] = []
         answer_parts: list[str] = []

@@ -377,7 +377,7 @@ def receipt() -> str:
         '<div class="fwhen">' + date("Wed", "Dec 23", "soon") + '<span class="um">'
         '<span class="ut">Check whether the blender refund posted</span>'
         '<span class="us">9:00 AM · runs in this chat · one turn</span></span></div>'
-        '<div class="fn">Shows on Tasks under Upcoming. 5 of 50 set across your chats.</div>'
+        '<div class="fn">Shows on Tasks under Upcoming.</div>'
         '<div class="facts"><span class="mini">Edit</span><span class="mini rose">Cancel</span></div></div>'
         "</div>" + omni()
     )

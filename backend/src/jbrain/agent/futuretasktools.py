@@ -34,6 +34,7 @@ from typing import Final
 
 from sqlalchemy import ColumnElement, and_, func, not_, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import aliased
 
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.agent.remindertools import (
@@ -153,13 +154,30 @@ def owner_wide(ctx: SessionContext) -> SessionContext:
     return SessionContext(principal_id=ctx.principal_id, principal_kind="owner")
 
 
+_BOX_LOCK: Final = "future-task-box"
+
+
+async def _xact_lock(session: AsyncSession, key: str) -> None:
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key}
+    )
+
+
 async def _lock(session: AsyncSession, session_id: str) -> None:
     """The chat's lock, then the box's: always in that order, so two bookings never wait on
     each other crosswise."""
-    for key in (f"future-task-chat:{session_id}", "future-task-box"):
-        await session.execute(
-            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": key}
-        )
+    for key in (f"future-task-chat:{session_id}", _BOX_LOCK):
+        await _xact_lock(session, key)
+
+
+def _running() -> ColumnElement[bool]:
+    """Some task's turn was started and hasn't finished: canceled or not, it still runs."""
+    other = aliased(ChatReminder)
+    return (
+        select(other.id)
+        .where(other.kind == TASK, other.fired_at.is_not(None), other.finished_at.is_(None))
+        .exists()
+    )
 
 
 @dataclass(frozen=True)
@@ -526,8 +544,11 @@ class FutureTaskLaneRepo:
     ) -> list[Reminder]:
         """Stamp these tasks' turn as started, counting the attempt, and open each repeat's
         next run in the same transaction. Only the ones still waiting and due come back: a
-        cancel or an edit that moved one won the race."""
+        cancel or an edit that moved one won the race. None while another task's turn runs,
+        whichever process started it: the box's lock orders the claims, and the update is a
+        statement after it, so it sees the last claim's stamp."""
         async with scoped_session(self._maker, ctx) as session:
+            await _xact_lock(session, _BOX_LOCK)
             rows = (
                 (
                     await session.execute(
@@ -537,6 +558,7 @@ class FutureTaskLaneRepo:
                             *_waiting(),
                             ChatReminder.fire_at <= now,
                             _deadline() >= now,
+                            not_(_running()),
                         )
                         .values(fired_at=now, attempts=ChatReminder.attempts + 1)
                         .returning(ChatReminder)
@@ -602,26 +624,34 @@ class FutureTaskLaneRepo:
             row.last_error = error
             return True
 
-    async def orphans(self, ctx: SessionContext, *, now: datetime) -> int:
+    async def orphans(self, ctx: SessionContext, *, now: datetime) -> list[Reminder]:
         """Fail every task whose turn was started and never finished: the process that ran it
-        is gone. Run once, when a lane starts, since only this process's lane claims."""
+        is gone. Run when a lane starts, before its first claim, since one process runs the
+        lane. Under the box's lock, so no claim lands mid-sweep, and a canceled one is closed
+        too, or it would hold every later claim. The failed ones, to tell the phone."""
         async with scoped_session(self._maker, ctx) as session:
-            result = await session.execute(
-                update(ChatReminder)
-                .where(
-                    ChatReminder.kind == TASK,
-                    ChatReminder.fired_at.is_not(None),
-                    ChatReminder.canceled_at.is_(None),
-                    ChatReminder.finished_at.is_(None),
+            await _xact_lock(session, _BOX_LOCK)
+            rows = (
+                (
+                    await session.execute(
+                        update(ChatReminder)
+                        .where(
+                            ChatReminder.kind == TASK,
+                            ChatReminder.fired_at.is_not(None),
+                            ChatReminder.finished_at.is_(None),
+                        )
+                        .values(
+                            outcome="failed",
+                            finished_at=now,
+                            last_error="The box restarted while it ran.",
+                        )
+                        .returning(ChatReminder)
+                    )
                 )
-                .values(
-                    outcome="failed",
-                    finished_at=now,
-                    last_error="The box restarted while it ran.",
-                )
-                .returning(ChatReminder.id)
+                .scalars()
+                .all()
             )
-            return len(result.all())
+        return sorted((_info(r) for r in rows if r.canceled_at is None), key=lambda r: r.fire_at)
 
 
 def _whole(value: object) -> int | None:

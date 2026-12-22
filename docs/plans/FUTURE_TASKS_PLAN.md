@@ -164,7 +164,10 @@ principal sees nothing. The new `agent_sessions` columns ride that table's exist
   chat, is not the owner's. And once the turn has run any tool that returns outside text (a
   fetch, a search, mail, a note, a file, another chat, a helper's report: anything not in the
   loop's `INSIDE_TOOLS`, `ToolContext.read_outside`), a booking in it only proposes, so a page
-  read in the owner's own turn cannot book an unwatched turn either.
+  read in the owner's own turn cannot book an unwatched turn either. The same holds for outside
+  text it brings in: a turn whose replayed history holds an earlier turn's outside result, or
+  whose message carries attachments, starts marked (`loop.outside_seed`), and proposes instead
+  of scheduling.
 - **Any other turn** (a reminder's or future task's own turn, a plan step, a Task run, a relay
   from another chat): jerv can only propose. The row is written with `proposed_at`, and the
   card asks (mock F). A turn that read a hostile page cannot quietly book more unwatched turns.
@@ -384,10 +387,14 @@ the existing `GET /api/sessions/{id}/reminders` with a `kind` field.
   retry moves the run's `fire_at` ten minutes on and stretches `late_until` to ten minutes past
   that, never past a repeat's next run; with no room before that run it is `failed`. A turn
   "failed before the model answered" when it raised with no answer text, step or thinking
-  recorded, or its chat is gone; a Stop is `failed`, never retried. On its first tick a lane
-  fails any task claimed and never finished (the box restarted mid-run). `book` also caps a
-  repeat's late window at its gap, not only the tool. The done and missed pings are
-  `kind = "future_task"`, `ref` the chat. The marker for a merged turn joins the titles with
+  recorded, or its chat is gone; a Stop is `failed`, never retried. A claim takes the
+  `future-task-box` advisory lock and lands only while no task is claimed and unfinished, so one
+  at a time holds across processes. Before its first claim a lane fails any task claimed and
+  never finished (the box restarted mid-run), canceled ones included so none holds the claims,
+  under the same lock, and tells the phone; a sweep that errs runs again next tick. `book` also
+  caps a repeat's late window at its gap, not only the tool. The done, missed and failed pings
+  are `kind = "future_task"`, `ref` the chat; one published while no device listened is held
+  (at most 20, in memory) and sent once one does. The marker for a merged turn joins the titles with
   " · ".
 - **F3 · In the chat.** Receipt and ask tool views, the divider, the Settings tab section, the
   `setPolicy` fields. DESIGN.md sections for each.

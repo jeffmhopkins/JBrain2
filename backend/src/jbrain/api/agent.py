@@ -88,7 +88,7 @@ from jbrain.agent.inline_video import (
 )
 from jbrain.agent.item_edits import ItemEdits
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
-from jbrain.agent.loop import AgentLoop, guardrails_for_effort
+from jbrain.agent.loop import AgentLoop, guardrails_for_effort, outside_seed
 from jbrain.agent.media_results import MediaResults
 from jbrain.agent.memory import MemoryService
 from jbrain.agent.minecrafttools import chat_intro as minecraft_chat_intro
@@ -1816,6 +1816,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     # silently dropped. Excludes ids already attached THIS turn, and only runs for a
     # vision-capable turn (a text-only model would just drop the bytes).
     anchored: dict[int, chat_replay.Anchor] = {}
+    carries_media = False
     if can_see_images:
         cap = carry_image_cap(context_window)
         if not await _exact_replay(router, model_override):
@@ -1839,6 +1840,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         )
         anchored = carried_media.anchored
         unanchored = carried_media.unanchored
+        carries_media = bool(anchored or unanchored)
         image_budget = carried_media.image_budget
         if unanchored:
             carried, carried_notes = await carry_forward_content(
@@ -2124,6 +2126,13 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             # Earlier turns' stored results, so the URL provenance gate still knows the sites
             # a compacted turn found (its replay carries only a stub).
             seen_seed=[t for e in replayed or () for t in e.provenance],
+            # An earlier turn's page or an owner's file can steer this one, so it starts as
+            # having read outside text and a future task it sets only asks.
+            outside_seed=outside_seed(
+                None if replayed is None else [m for e in replayed for m in (*e.messages, *e.tail)],
+                text_history=any(m.role == "assistant" for m in history_text),
+                attachments=bool(body.attachment_ids) or carries_media,
+            ),
         )
         if compacted:
             # Ahead of the first model call: the prefill the owner is about to watch is the

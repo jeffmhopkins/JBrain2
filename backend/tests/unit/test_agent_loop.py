@@ -54,6 +54,7 @@ from jbrain.agent.loop import (
     _ProseBreaks,
     guardrails_for_effort,
     is_computation,
+    outside_seed,
 )
 from jbrain.agent.toolfile import ToolFile
 from jbrain.agent.toolregistry import RegisteredTool, ToolHandler, ToolRegistry
@@ -3451,4 +3452,69 @@ async def test_a_turn_is_marked_once_it_reads_outside_text() -> None:
         ("future_task", False),
         ("web_fetch", True),
         ("future_task", True),
+    ]
+
+
+@pytest.mark.parametrize("buffer_retry", [False, True])
+async def test_a_turn_starts_marked_when_its_seed_says_it_read_outside(buffer_retry: bool) -> None:
+    """A page an earlier turn read replays into this one, so /chat seeds the mark: even an
+    inside tool, the turn's first, sees it set, on the streamed and the buffered path."""
+    seen: list[bool] = []
+
+    async def handler(arguments: dict, ctx: ToolContext) -> str:
+        seen.append(ctx.read_outside)
+        return "ok"
+
+    turns = [
+        LlmTurn("", (ToolCall("c1", "future_task", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = stream_router_with(turns)
+    loop = AgentLoop(router, registry_with(make_tool("future_task", handler)))
+    async for _ in loop.run_stream(
+        session=OWNER,
+        scopes=("general",),
+        conversation=[UserMessage(text="book it")],
+        buffer_retry=buffer_retry,
+        outside_seed=["history"],
+    ):
+        pass
+    assert seen == [True]
+
+
+def _replayed(*names: str) -> list[LlmMessage]:
+    calls = tuple(ToolCall(f"c{i}", n, {}) for i, n in enumerate(names))
+    return [
+        UserMessage(text="earlier"),
+        AssistantMessage(tool_calls=calls),
+        ToolResultMessage(results=tuple(ToolResult(c.id, "r") for c in calls)),
+        AssistantMessage(text="answer"),
+    ]
+
+
+def test_outside_seed_marks_a_replayed_outside_result() -> None:
+    assert outside_seed(
+        _replayed("current_time", "web_fetch"), text_history=True, attachments=False
+    ) == ["history"]
+
+
+def test_outside_seed_leaves_a_clean_history_unseeded() -> None:
+    # Only inside tools, and no earlier calls at all: nothing outside reached the turn.
+    assert (
+        outside_seed(_replayed("current_time", "reminder"), text_history=True, attachments=False)
+        == []
+    )
+    assert outside_seed([], text_history=False, attachments=False) == []
+    assert outside_seed(None, text_history=False, attachments=False) == []
+
+
+def test_outside_seed_marks_a_text_history_whose_calls_cant_be_seen() -> None:
+    assert outside_seed(None, text_history=True, attachments=False) == ["history"]
+
+
+def test_outside_seed_marks_an_owners_attachment() -> None:
+    assert outside_seed([], text_history=False, attachments=True) == ["attachments"]
+    assert outside_seed(_replayed("web_fetch"), text_history=True, attachments=True) == [
+        "history",
+        "attachments",
     ]

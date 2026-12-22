@@ -5201,6 +5201,67 @@ def test_jerv_replay_seeds_the_url_provenance_gate(
     assert seeds == [["1 result", "https://earlier-hit.org/a"]]
 
 
+def _spy_outside_seed(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    from jbrain.agent.loop import AgentLoop
+
+    seeds: list[object] = []
+    real = AgentLoop.run_stream
+
+    def spy(self: AgentLoop, **kwargs: Any) -> Any:
+        seeds.append(kwargs.get("outside_seed"))
+        return real(self, **kwargs)
+
+    monkeypatch.setattr(AgentLoop, "run_stream", spy)
+    return seeds
+
+
+@pytest.mark.parametrize(("tool", "seed"), [("web_search", ["history"]), ("current_time", [])])
+def test_a_replayed_outside_result_marks_the_turn(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: str,
+    seed: list[str],
+) -> None:
+    """A page an earlier turn read replays into this one, so the owner's turn starts marked and
+    a future task it sets only asks; a history of inside tools leaves it unmarked."""
+    login(client, repo)
+    _jerv_session(sessions_store)
+    step = {"id": "c1", "name": tool, "args": {}, "ok": True, "summary": "r", "text_offset": 0}
+    transcript.turns["sess-j"] = [
+        TurnRecord(role="user", content="look", seq=1),
+        TurnRecord(role="assistant", content="done", tools=[step], seq=2),
+    ]
+    seeds = _spy_outside_seed(monkeypatch)
+    resp = client.post(
+        "/api/chat", json={"session_id": "sess-j", "message": "book it", "history": []}
+    )
+    assert resp.status_code == 200
+    assert seeds == [seed]
+
+
+def test_an_owners_attachment_marks_the_turn(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    chat_attachments: FakeChatAttachments,
+    chat_blobs: FakeChatBlobs,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW))
+    chat_blobs.data["sha-txt"] = b"book ten more"
+    chat_attachments.add(AttachmentInfo("a1", "n.txt", "text/plain", 13, "sha-txt", "general"))
+    seeds = _spy_outside_seed(monkeypatch)
+    resp = client.post(
+        "/api/chat", json={"session_id": "sess-1", "message": "read it", "attachment_ids": ["a1"]}
+    )
+    assert resp.status_code == 200
+    assert seeds == [["attachments"]]
+
+
 def test_jerv_replay_moves_and_stores_the_floor_once_over_budget(
     client: TestClient,
     repo: FakeAuthRepo,

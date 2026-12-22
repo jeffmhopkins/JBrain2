@@ -33,7 +33,8 @@ hours; both Settings controls; stored in `chat_reminders`; Tasks layout A.
   one-off reads *Runs at*, has no Repeat row, and its first button is *Cancel task*.
 - `e-chat-scheduled.png`, `e-chat-scheduled-light.png`: **in chat, when the owner asked.** jerv
   schedules it directly and its tool result is a receipt card: date block, title, time, "runs in
-  this chat · one turn", the box-wide count (*5 of 50 set*), *Edit* and *Cancel*.
+  this chat · one turn", where it shows, *Edit* and *Cancel*. It names no box-wide count: the
+  receipt stopped saying it in F1 (the tool's result no longer carries it).
 - `f-chat-asks-first.png`, `f-chat-asks-first-light.png`: **in chat, asks first.** A turn the
   owner did not start (here the future task's own run, under its amber *Future task ran*
   divider) wants a follow-up. The card waits: *Schedule it · Pick another time · Don't*. It is

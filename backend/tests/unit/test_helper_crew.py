@@ -434,6 +434,32 @@ async def test_an_answer_with_unread_helpers_waits_for_them_and_writes_again() -
     assert "continue from where you stopped" in str(sent)
 
 
+async def test_the_end_of_turn_join_marks_the_turn_as_having_read_outside_text() -> None:
+    """A helper's report is outside text, so the join that reads it in marks the turn even when
+    every tool it called was an inside one: a future task it sets afterwards only asks."""
+    seen: list[list[str]] = []
+
+    async def _probe(arguments: dict, ctx: ToolContext) -> str:
+        seen.append(list(ctx.outside_reads))
+        return "ok"
+
+    turns = [
+        LlmTurn("", (ToolCall("c1", "calculate", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("Partial answer.", (), "end_turn", LlmUsage(1, 1)),
+        LlmTurn("", (ToolCall("c2", "future_task", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("Booked.", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = stream_router_with(turns)
+    # The fan under an inside tool's name, so only the join can mark the turn.
+    tools = [make_tool("calculate", _fan_tool()), make_tool("future_task", _probe)]
+    loop = AgentLoop(router, registry_with(*tools))
+    async for _e in loop.run_stream(
+        session=OWNER, scopes=(), conversation=[UserMessage(text="go")], tree=TreeState()
+    ):
+        pass
+    assert seen == [["helpers"]]
+
+
 async def test_helpers_already_read_do_not_hold_the_answer() -> None:
     crew_seen: list = []
 

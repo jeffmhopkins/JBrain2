@@ -58,9 +58,11 @@ async def owner(maker: async_sessionmaker) -> AsyncIterator[SessionContext]:  # 
     yield ctx
     async with scoped_session(maker, ctx) as s:
         await s.execute(
+            # Finished too: a claimed run left open would hold every later test's claims.
             text(
-                "UPDATE app.chat_reminders SET canceled_at = now()"
-                " WHERE kind = 'task' AND canceled_at IS NULL"
+                "UPDATE app.chat_reminders SET canceled_at = coalesce(canceled_at, now()),"
+                " finished_at = coalesce(finished_at, now())"
+                " WHERE kind = 'task' AND (canceled_at IS NULL OR finished_at IS NULL)"
             )
         )
 
@@ -238,6 +240,7 @@ async def test_a_repeat_s_retry_never_reaches_its_next_run(
     await lane.claim(owner, [first.id], now=at)
     # Ten minutes on is past the next run at T + 1 h: no retry.
     assert not await lane.retry(owner, first.id, now=at, error="model down")
+    await lane.finish(owner, [first.id], now=at, outcome="failed", error="model down")
     second = await _book(tasks, owner, await _session(sessions, owner, ("general",)))
     await lane.claim(owner, [second.id], now=T)
     assert await lane.retry(owner, second.id, now=T, error="x")
@@ -253,10 +256,54 @@ async def test_a_run_the_box_lost_in_a_restart_is_failed(
     sid = await _session(sessions, owner, ("general",))
     made = await _book(tasks, owner, sid)
     await lane.claim(owner, [made.id], now=T)
-    assert await lane.orphans(owner, now=T + timedelta(minutes=5)) == 1
+    assert [t.id for t in await lane.orphans(owner, now=T + timedelta(minutes=5))] == [made.id]
     [row] = await _rows(maker, owner, sid)
     assert row.outcome == "failed" and "restarted" in (row.last_error or "")
-    assert await lane.orphans(owner, now=T + timedelta(minutes=6)) == 0
+    assert await lane.orphans(owner, now=T + timedelta(minutes=6)) == []
+
+
+async def test_one_turn_at_a_time_holds_across_lanes(
+    tasks: FutureTaskRepo,
+    lane: FutureTaskLaneRepo,
+    sessions: AgentSessionRepo,
+    owner: SessionContext,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    """Two processes' lanes share nothing but the database: while one task's turn runs, no
+    claim of another lands, however the two race."""
+    a = await _book(tasks, owner, await _session(sessions, owner, ("general",)))
+    b = await _book(tasks, owner, await _session(sessions, owner, ("general",)))
+    other = FutureTaskLaneRepo(maker)
+    results = await asyncio.gather(
+        lane.claim(owner, [a.id], now=T), other.claim(owner, [b.id], now=T)
+    )
+    assert sorted(len(r) for r in results) == [0, 1]
+    [won] = [r for r in results if r][0]
+    lost = b if won.id == a.id else a
+    assert await lane.claim(owner, [lost.id], now=T) == []
+    await lane.finish(owner, [won.id], now=T, outcome="done")
+    assert [t.id for t in await other.claim(owner, [lost.id], now=T)] == [lost.id]
+
+
+async def test_a_run_canceled_while_it_ran_is_swept_but_not_pinged(
+    tasks: FutureTaskRepo,
+    lane: FutureTaskLaneRepo,
+    sessions: AgentSessionRepo,
+    owner: SessionContext,
+) -> None:
+    """A cancel mid-run leaves the row started and open, which would hold every claim: the
+    sweep closes it, and says nothing of it, since the owner canceled it."""
+    made = await _book(tasks, owner, await _session(sessions, owner, ("general",)))
+    await lane.claim(owner, [made.id], now=T)
+    async with scoped_session(lane._maker, owner) as s:
+        await s.execute(
+            text("UPDATE app.chat_reminders SET canceled_at = now() WHERE id = :id"),
+            {"id": made.id},
+        )
+    nxt = await _book(tasks, owner, await _session(sessions, owner, ("general",)))
+    assert await lane.claim(owner, [nxt.id], now=T) == []
+    assert await lane.orphans(owner, now=T) == []
+    assert [t.id for t in await lane.claim(owner, [nxt.id], now=T)] == [nxt.id]
 
 
 async def test_an_archived_chat_still_runs_and_a_deleted_one_takes_its_tasks(
