@@ -14,6 +14,7 @@ Pure functions: the pad code computes a version's marks and the database stores 
 from __future__ import annotations
 
 import difflib
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from typing import Any
@@ -180,10 +181,16 @@ def fenced(rows: Sequence[tuple[int, str]], marks: Sequence[Mapping[str, Any]]) 
     return out
 
 
-def fence_line(text: str) -> int | None:
-    """The first line (1-based) that would read as a fence, which no writer but the box puts in
-    a pad: a written fence could close a real source block early or fake a clean one."""
+def fence_line(text: str, before: str = "") -> int | None:
+    """The first line (1-based) that would read as a fence and is new over `before`, which no
+    writer but the box puts in a pad: a written fence could close a real source block early or
+    fake a clean one. Counted, so a fence line from before can't be copied in again, while the
+    pad that holds one can still be edited."""
+    held = Counter(line for line in lines(before) if line.lstrip().startswith(FENCE))
     for n, line in enumerate(lines(text), start=1):
         if line.lstrip().startswith(FENCE):
+            if held[line] > 0:
+                held[line] -= 1
+                continue
             return n
     return None

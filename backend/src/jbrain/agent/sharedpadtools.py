@@ -430,7 +430,12 @@ class SharedPadTools:
                         db, pad.id, writer=str(grant.chat), name=pad_name(to)
                     )
                     done = receipt(
-                        pad, version or pad.version, "Renamed", f"now {pad_name(to)}", False
+                        pad,
+                        version or pad.version,
+                        "Renamed",
+                        f"now {pad_name(to)}",
+                        False,
+                        undo=False,
                     )
                 elif action == "top":
                     lines = _int(arguments.get("lines"), -1)
@@ -440,7 +445,9 @@ class SharedPadTools:
                         db, pad.id, writer=str(grant.chat), top_lines=lines
                     )
                     said = f"{lines} lines load each turn" if lines else "no longer loads each turn"
-                    done = receipt(pad, version or pad.version, "Set the top of", said, False)
+                    done = receipt(
+                        pad, version or pad.version, "Set the top of", said, False, undo=False
+                    )
                 elif action == "undo":
                     back = _version(arguments.get("version"))
                     if back is None:
@@ -576,15 +583,13 @@ def _one_line(edits: object) -> object:
 def _fence_refusal(body: str, before: str = "") -> str | None:
     """A new line that would read as a fence, which only the box draws. No writer can add one
     since S2, so a line already there is the owner's from before, and is left to him."""
-    old = set(pad_marks.lines(before))
-    for n, line in enumerate(pad_marks.lines(body), start=1):
-        if line.lstrip().startswith(pad_marks.FENCE) and line not in old:
-            return (
-                f"Line {n} starts with ':::', which only the box writes, to fence lines gathered"
-                " from outside; nothing was changed. Leave the fences out (the box keeps its"
-                " marks itself) or start the line another way."
-            )
-    return None
+    if (n := pad_marks.fence_line(body, before)) is None:
+        return None
+    return (
+        f"Line {n} starts with ':::', which only the box writes, to fence lines gathered"
+        " from outside; nothing was changed. Leave the fences out (the box keeps its"
+        " marks itself) or start the line another way."
+    )
 
 
 def _db_refusal(exc: DBAPIError, name: str) -> str:

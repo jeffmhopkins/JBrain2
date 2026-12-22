@@ -87,8 +87,8 @@ def check_name(name: str) -> str:
     return name
 
 
-def check_body(body: str, *, fences: bool = True) -> None:
-    if fences and (n := pad_marks.fence_line(body)) is not None:
+def check_body(body: str, *, before: str = "") -> None:
+    if (n := pad_marks.fence_line(body, before)) is not None:
         # Only the box draws a fence, around a source block, when a pad is read.
         raise SharedPadError(f"Line {n} starts with ':::', which only the box writes.")
     size = len(body.encode())
@@ -366,7 +366,7 @@ class SharedPadRepo:
             raise SharedPadNotFound("No such pad.")
         # Stored text never holds a break but a newline, whoever writes it (pad_marks).
         text_now: str = now.body if body is None else pad_marks.one_line_breaks(body)
-        check_body(text_now, fences=body is not None)
+        check_body(text_now, before=now.body)
         if expect is not None and now.version != expect:
             raise SharedPadError(
                 f"The pad changed since version {expect}; it is at version {now.version}."

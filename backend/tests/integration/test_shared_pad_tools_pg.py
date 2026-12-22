@@ -545,3 +545,28 @@ async def test_breaks_fences_and_names_from_a_marked_chat(
         {"name": "shared:Fresh", "content": "a\n"}, _ctx(owner, other, failing)
     )
     assert "Nothing was made" in str(refused)
+
+
+async def test_a_pad_holding_an_old_fence_line_still_takes_edits(
+    maker: async_sessionmaker, owner: SessionContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A ':::' line from before S2, when the owner's routes still let one in.
+    monkeypatch.setattr(pad_marks, "fence_line", lambda text, before="": None)
+    pad = await _pad(maker, owner, "Legacy", "a\n:::\n")
+    monkeypatch.undo()
+    tools = build_pad_handlers(maker)
+    chat = await _chat(maker, owner)
+    await _grant(maker, owner, chat, pad)
+    ctx = _ctx(owner, chat, _pass(maker, owner, chat))
+    edit = {"name": "shared:Legacy", "edits": [{"find": "a", "replace": "b"}]}
+    assert "now version 2" in str(await tools["pad_edit"](edit, ctx))
+    appended = {"name": "shared:Legacy", "content": "c\n", "append": True}
+    assert "now version 3" in str(await tools["pad_write"](appended, ctx))
+    copied = {"name": "shared:Legacy", "content": ":::\n", "append": True}
+    assert "only the box writes" in str(await tools["pad_write"](copied, ctx))
+    async with scoped_session(maker, owner_pad_context(owner)) as s:
+        assert await repo.write(s, pad, "b\n:::\nc\nd\n", writer=OWNER) == 4
+        with pytest.raises(SharedPadError, match="only the box writes"):
+            await repo.write(s, pad, "b\n:::\n:::\n", writer=OWNER)
+    top = await tools["shared_pads"]({"action": "top", "pad": "Legacy", "lines": 2}, ctx)
+    assert "undo" not in str(top)
