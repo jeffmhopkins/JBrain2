@@ -113,7 +113,7 @@ SELF_CACHED_REPRIME_S = 600.0
 # an engine restart. Short, since it is their next message that is saved the wait, and one sent
 # while it runs stops it at once (`gufo_cache.owner_waiting`).
 REREAD_QUIET_S = 60.0
-# A chat whose re-read fails is tried this many times per engine start.
+# A chat whose re-read fails is tried this many times per api start.
 REREAD_TRIES = 3
 
 
@@ -162,6 +162,8 @@ class WarmKeeper:
         # they are loaded, and again whenever the engine is found to have lost its cache.
         self._chats = chats
         self._chats_left: list[RecentChat] | None = None
+        # Kept when the cache is lost: a chat whose read takes the engine down must not be tried
+        # forever.
         self._chat_failures: dict[str, int] = {}
         # The model they are read on.
         self._chats_of: str | None = None
@@ -244,7 +246,6 @@ class WarmKeeper:
 
     def _note_chats_lost(self) -> None:
         self._chats_left = None
-        self._chat_failures.clear()
         self._cache_lost_at = time.monotonic()
 
     async def reconcile_once(self) -> bool:
@@ -495,8 +496,8 @@ class WarmKeeper:
         """Read the chats the owner replied in last again after the engine lost them, the latest
         reply first and only those whose checkpoint fits, once the owner is quiet and the engine
         idle. A chat the owner has replied in since was read by its own turn. False when it stopped
-        with chats left, because the owner or a render wants the box: nothing else may be sent
-        then."""
+        with chats left, because the owner or a render wants the box, or a read failed and is
+        to be tried again: nothing else may be sent then."""
         if self._chats is None:
             return True
         try:
@@ -510,8 +511,10 @@ class WarmKeeper:
             return True
         while left := self._chats_left:
             chat = left[0]
-            if gufo_cache.replied_since(chat.id, self._cache_lost_at) or not gufo_cache.chat_fits(
-                chat.id, served
+            if (
+                gufo_cache.replied_since(chat.id, self._cache_lost_at)
+                or self._chat_failures.get(chat.id, 0) >= REREAD_TRIES
+                or not gufo_cache.chat_fits(chat.id, served)
             ):
                 left.pop(0)
                 continue

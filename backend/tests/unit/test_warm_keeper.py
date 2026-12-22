@@ -1452,6 +1452,24 @@ async def test_stopping_the_keeper_stops_its_reread(fresh_gufo_cache: None) -> N
     assert reread.cancelled()
 
 
+@pytest.mark.parametrize("wanted", ["message", "render"])
+async def test_no_persona_is_primed_when_the_box_is_wanted(
+    fresh_gufo_cache: None, wanted: str
+) -> None:
+    """With no chat to read again, a persona's prime still waits for the owner and for renders."""
+    keeper, router, _source = _rereading_keeper()
+
+    async def held() -> Collection[str]:
+        return {RENDER_HOLD_NAME}
+
+    if wanted == "message":
+        gufo_cache.owner_waiting()
+    else:
+        keeper._hold_loader = held
+    await keeper._prime_self_cached_prefixes(local_catalog.GUFO_QWEN4_ID, "low")
+    assert router.converses == []
+
+
 async def test_a_failing_reread_is_given_up_after_a_few_tries(fresh_gufo_cache: None) -> None:
     keeper, router, _source = _rereading_keeper(RecentChat("a", "", 10))
     assert await keeper.reconcile_once() is True
@@ -1459,6 +1477,7 @@ async def test_a_failing_reread_is_given_up_after_a_few_tries(fresh_gufo_cache: 
     for _ in range(warm_keeper.REREAD_TRIES):
         assert await keeper.reconcile_once() is True
     router.fail = False
+    keeper._note_chats_lost()  # a read that takes the engine down is not tried forever either
     assert await keeper.reconcile_once() is True
     assert _reread(router) == []
 
