@@ -14,15 +14,15 @@ an exception for it. The trigger holds its moves:
 
 and a question is asked only by the run reading its message, while both chats pass the rule.
 
-Revision ID: 0347
-Revises: 0346
+Revision ID: 0348
+Revises: 0347
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0347"
-down_revision = "0346"
+revision = "0348"
+down_revision = "0347"
 branch_labels = None
 depends_on = None
 
