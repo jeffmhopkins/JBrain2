@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 17 Dec 2026 20:36:58 +0000
-Subject: [PATCH 2/3] feat(qwen4): stop reserving per-session state a session
- may never use
+Subject: [PATCH] feat(qwen4): stop reserving per-session state a session may
+ never use
 
 Pooled indexer keys become demand-mapped (one row per compress_ratio
 tokens), backed with the K/V's margin in EnsureKv and mapped ahead with it.
@@ -33,7 +33,7 @@ image larger than the whole cap is refused as permanent, not retryable.
  16 files changed, 340 insertions(+), 21 deletions(-)
 
 diff --git a/src/families/qwen/qwen4exp_engine/engine.cpp b/src/families/qwen/qwen4exp_engine/engine.cpp
-index 60f68aef..6058b09d 100644
+index 2d15a347..51eb9a6d 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.cpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.cpp
 @@ -581,11 +581,15 @@ std::size_t Model::ResidentBytes() const noexcept {
@@ -57,7 +57,7 @@ index 60f68aef..6058b09d 100644
    // session, grammar forced tokens in an autoregressive one.
    return executor_->SessionBytes(mode, context, executor_->max_verify() - 1) +
 diff --git a/src/families/qwen/qwen4exp_engine/engine.hpp b/src/families/qwen/qwen4exp_engine/engine.hpp
-index e761e7bf..534afe90 100644
+index fa0ba7dd..d7949b23 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.hpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.hpp
 @@ -223,6 +223,10 @@ public:
@@ -80,10 +80,10 @@ index e761e7bf..534afe90 100644
    /// MTP drafts may use the small head (draft_vocab.hpp).
    bool draft_subset_{false};
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
-index 62894f93..225ffcad 100644
+index 592e3aa0..01b57e7b 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
-@@ -1434,11 +1434,10 @@ std::unique_ptr<Session> Executor::CreateSession(core::SessionMode mode,
+@@ -1439,11 +1439,10 @@ std::unique_ptr<Session> Executor::CreateSession(core::SessionMode mode,
    s->index_capacity_ = IndexerCapacity(c, options_.max_batch, max_context);
    s->linear_.resize(c.num_layers);
    s->attention_.resize(c.num_layers);
@@ -99,7 +99,7 @@ index 62894f93..225ffcad 100644
    const SessionStateLayout layout = DeclareSessionState(mode, max_context);
    s->state_ = gufo::mem::SessionState::Create(layout.state, error_msg);
    if (!s->state_)
-@@ -1894,15 +1893,26 @@ bool Executor::EnsureKv(Session& session, std::uint32_t trunk_end,
+@@ -1899,15 +1898,26 @@ bool Executor::EnsureKv(Session& session, std::uint32_t trunk_end,
      }
      return true;
    };
@@ -132,7 +132,7 @@ index 62894f93..225ffcad 100644
  }
  
  void Executor::MapKvAhead(Session& session, std::uint32_t trunk_end,
-@@ -1911,6 +1921,12 @@ void Executor::MapKvAhead(Session& session, std::uint32_t trunk_end,
+@@ -1916,6 +1926,12 @@ void Executor::MapKvAhead(Session& session, std::uint32_t trunk_end,
      region->MapAhead(trunk_end + kKvAheadRows);
    for (const auto& region : session.mtp_kv_regions_)
      region->MapAhead(mtp_end + kKvAheadRows);
@@ -145,7 +145,7 @@ index 62894f93..225ffcad 100644
  }
  
  bool Executor::UnshareKv(Session& session, bool draft, std::uint32_t first,
-@@ -1953,7 +1969,7 @@ Executor::SessionStateLayout Executor::DeclareSessionState(
+@@ -1958,7 +1974,7 @@ Executor::SessionStateLayout Executor::DeclareSessionState(
      ids.k = state.Context({.row_bytes = row_bytes, .rows = max_context});
      ids.v = state.Context({.row_bytes = row_bytes, .rows = max_context});
      ids.index_k = state.Fixed(index_bytes);
@@ -429,7 +429,7 @@ index ff125a19..2f599a98 100644
  
  #endif  // GUFO_MEM_ACCOUNT_HPP_
 diff --git a/src/runtime/mem/ledger.hpp b/src/runtime/mem/ledger.hpp
-index f85b6cab..e03cff8a 100644
+index 138b55da..8fddbaa1 100644
 --- a/src/runtime/mem/ledger.hpp
 +++ b/src/runtime/mem/ledger.hpp
 @@ -87,6 +87,17 @@ public:
@@ -459,10 +459,10 @@ index f85b6cab..e03cff8a 100644
  
  /// `available` less the state the host has promised but not committed.
 diff --git a/src/serving/text/component_text_cache.hpp b/src/serving/text/component_text_cache.hpp
-index 13a5113b..e2b7b15d 100644
+index 628345a8..459593e2 100644
 --- a/src/serving/text/component_text_cache.hpp
 +++ b/src/serving/text/component_text_cache.hpp
-@@ -216,7 +216,9 @@ public:
+@@ -217,7 +217,9 @@ public:
    // lost), then the live frontiers of idle sessions, the cheapest to lose
    // first, never the one `prompt` would continue. Unmapping waits for the
    // device: call it where no model work is in flight (the scheduler, between
@@ -474,7 +474,7 @@ index 13a5113b..e2b7b15d 100644
    // A frontier that a disk write still reads in place goes last, and stays
    // while the write is younger than `write_wait`: dropping it would fail
 diff --git a/src/serving/text/text_generation_scheduler.cpp b/src/serving/text/text_generation_scheduler.cpp
-index 71bc223c..1e5aea15 100644
+index a2aec6bc..092714c0 100644
 --- a/src/serving/text/text_generation_scheduler.cpp
 +++ b/src/serving/text/text_generation_scheduler.cpp
 @@ -26,6 +26,7 @@
@@ -485,7 +485,7 @@ index 71bc223c..1e5aea15 100644
  #include "src/runtime/mem/ledger.hpp"
  #include "src/runtime/model/prompt_too_long.hpp"
  #include "src/runtime/sched/policy.hpp"
-@@ -877,6 +878,15 @@ struct TextGenerationScheduler::Impl {
+@@ -884,6 +885,15 @@ struct TextGenerationScheduler::Impl {
          std::rethrow_exception(failure);
        } catch (const TextGenerationError&) {
          return failure;
@@ -502,10 +502,10 @@ index 71bc223c..1e5aea15 100644
          reason = error.what();
        } catch (...) {
 diff --git a/src/serving/text/text_model_runner.cpp b/src/serving/text/text_model_runner.cpp
-index 9febcb6a..40eef2d9 100644
+index e300dcd9..41dbe7e2 100644
 --- a/src/serving/text/text_model_runner.cpp
 +++ b/src/serving/text/text_model_runner.cpp
-@@ -354,6 +354,33 @@ ValidatedRunner ValidateRunner(std::shared_ptr<TextModelRunner> runner,
+@@ -362,6 +362,33 @@ ValidatedRunner ValidateRunner(std::shared_ptr<TextModelRunner> runner,
    };
  }
  
@@ -539,7 +539,7 @@ index 9febcb6a..40eef2d9 100644
  /// Caps the state ledger's promise while sessions share their state, from
  /// before their regions exist until after they are gone.
  class SharedStateCap {
-@@ -454,6 +481,8 @@ struct TextRunnerPool::Impl {
+@@ -464,6 +491,8 @@ struct TextRunnerPool::Impl {
                       "requested_bytes=" +
                           std::to_string(ram_cache_options.capacity_bytes) +
                           " capacity_bytes=" + std::to_string(granted));
@@ -548,7 +548,7 @@ index 9febcb6a..40eef2d9 100644
        if (disk_cache_options) {
          shared_prefix_min_tokens = disk_cache_options->shared_prefix_min_tokens;
          shared_prefix_max_boundaries =
-@@ -560,6 +589,8 @@ struct TextRunnerPool::Impl {
+@@ -573,6 +602,8 @@ struct TextRunnerPool::Impl {
    // Declared before the cache: the cap outlives the sessions' regions.
    SharedStateCap shared_state_cap;
    std::unique_ptr<ComponentTextCache> component_cache;

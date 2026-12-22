@@ -32,7 +32,7 @@ import structlog
 
 from jbrain import box_events, model_calls
 from jbrain.config import Settings
-from jbrain.llm import cache_capture, local_catalog, model_sampling, prefill, slot_roles
+from jbrain.llm import cache_capture, gufo_cache, local_catalog, model_sampling, prefill, slot_roles
 from jbrain.llm import engine as engines
 from jbrain.llm import kv_pool_guard as kv_pool_guard_mod
 from jbrain.llm import kv_prefix as kv_prefix_mod
@@ -541,6 +541,20 @@ def _reading(messages: Sequence[LlmMessage]) -> str:
     if len(called) == 1:
         return f"what {next(iter(called))} returned"
     return "what the tool returned" if len(last.results) == 1 else "what the tools returned"
+
+
+def _keep_ram_kw(task: str, provider: str, model: str) -> dict[str, Any]:
+    """`keep_ram` for a chat's own turn that may hold a checkpoint in Gufo's RAM cache
+    (`gufo_cache.keeps_checkpoint`), and nothing otherwise, so a client without the keyword
+    sees the old call. A one-off made under a chat's scope is another task."""
+    if task != kv_prefix_mod.AGENT_TURN_TASK or provider != local_catalog.LOCAL_PROVIDER:
+        return {}
+    return {"keep_ram": True} if gufo_cache.keeps_checkpoint(model) else {}
+
+
+def _note_chat_size(task: str, provider: str, usage: LlmUsage) -> None:
+    if task == kv_prefix_mod.AGENT_TURN_TASK and provider == local_catalog.LOCAL_PROVIDER:
+        gufo_cache.note_size(usage.input_tokens)
 
 
 def _report(call: model_calls.Call, usage: LlmUsage) -> None:
@@ -2002,8 +2016,10 @@ class LlmRouter:
                     sampling=resolved_sampling,
                     **({} if id_slot is None else {"id_slot": id_slot}),
                     **_replay_kw(replay),
+                    **_keep_ram_kw(task, provider, model),
                 )
             _report(live.call, turn.usage)
+            _note_chat_size(task, provider, turn.usage)
         turn = dataclasses.replace(turn, model=model, replayed_tokens=replayed_tokens)
         elapsed = time.perf_counter() - start
         if turn.stop_reason == "repetition":
@@ -2210,6 +2226,7 @@ class LlmRouter:
             call = live.call
             slot_kw: dict[str, Any] = {} if id_slot is None else {"id_slot": id_slot}
             slot_kw.update(_replay_kw(replay))
+            slot_kw.update(_keep_ram_kw(task, provider, model))
             # Tracked so a truncated stream can be recovered ONLY when nothing visible has
             # been shown yet: re-issuing after answer text has streamed would replay it to
             # the reader. Reasoning chunks don't count — they are a scratch channel the PWA
@@ -2252,6 +2269,7 @@ class LlmRouter:
                             )
                         final = part
                         _report(call, part.usage)
+                        _note_chat_size(task, provider, part.usage)
                     elif isinstance(part, TextChunk):
                         answered = True
                         said.append(part.text)

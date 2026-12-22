@@ -402,3 +402,23 @@ describe("api.setLocalKvType", () => {
     ]);
   });
 });
+
+describe("api.setLocalCacheRam", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("PUTs the chat checkpoint memory, null clearing it to the default", async () => {
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await api.setLocalCacheRam("qwen4-35b-a3b-q8e-gufo", 5);
+    await api.setLocalCacheRam("qwen4-35b-a3b-q8e-gufo", null);
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([url]) => url)).toEqual([
+      "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/cache-ram",
+      "/api/settings/llm/local-models/qwen4-35b-a3b-q8e-gufo/cache-ram",
+    ]);
+    expect(calls.map(([, init]) => [init.method, init.body])).toEqual([
+      ["PUT", JSON.stringify({ gb: 5 })],
+      ["PUT", JSON.stringify({ gb: null })],
+    ]);
+  });
+});

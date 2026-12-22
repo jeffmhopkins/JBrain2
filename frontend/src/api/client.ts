@@ -2155,6 +2155,11 @@ export interface FlashModel {
   default_kv_type?: string | null | undefined;
   /** `load_gb` at every pool size and K/V type it may be set to, priced by the server. */
   load_choices?: { pool_cells: number; kv_type: string | null; load_gb: number }[] | undefined;
+  /** Memory kept for chat checkpoints (on top of `load_gb`), and the sizes it may be set to with
+   * the longest chat each fits, 0 GB for off. Null and empty where the size is fixed; absent from
+   * an older server. */
+  cache_ram_gb?: number | null | undefined;
+  cache_ram_choices?: { gb: number; tokens: number }[] | undefined;
 }
 
 export interface EngineState {
@@ -7905,6 +7910,16 @@ export const api = {
     const response = await request(
       `/api/settings/llm/local-models/${encodeURIComponent(id)}/kv-type`,
       jsonInit("PUT", { kv_type: kvType }),
+    );
+    return (await response.json()) as LlmSettings;
+  },
+
+  /** Set (or clear to the default, with null) the memory a model keeps for chat checkpoints, in
+   * GB, 0 for off. Returns the full snapshot; a resident model unloads to take it. */
+  async setLocalCacheRam(id: string, gb: number | null): Promise<LlmSettings> {
+    const response = await request(
+      `/api/settings/llm/local-models/${encodeURIComponent(id)}/cache-ram`,
+      jsonInit("PUT", { gb }),
     );
     return (await response.json()) as LlmSettings;
   },

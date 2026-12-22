@@ -466,6 +466,13 @@ def test_the_engine_read_prices_every_gufo_pool_and_kv_type(owner_box: tuple[Any
     assert gufo["installed"] is False
     assert gufo["pool_choices"] == [1048576, 1572864, 2097152, 2621440, 3145728]
     assert gufo["kv_type"] == gufo["default_kv_type"] == "q8_0"
+    assert gufo["cache_ram_gb"] == 10
+    assert gufo["cache_ram_choices"] == [
+        {"gb": 0, "tokens": 0},
+        {"gb": 5, "tokens": 350_000},
+        {"gb": 10, "tokens": 700_000},
+        {"gb": 16, "tokens": 1_150_000},
+    ]
     assert sorted(gufo["kv_types"]) == ["f16", "q8_0", "q8_fit", "q8_mix", "q8_mix_fit"]
     choices = {(c["pool_cells"], c["kv_type"]): c["load_gb"] for c in gufo["load_choices"]}
     assert len(choices) == 25  # five pools by five K/V types
@@ -479,6 +486,7 @@ def test_the_engine_read_prices_every_gufo_pool_and_kv_type(owner_box: tuple[Any
     for fid in (local_catalog.GUFO_FLASH_NEXT_ID, local_catalog.GUFO_FLASH_NEXT_Q8E_ID):
         row = rows[fid]
         assert row["kv_types"] == [] and row["kv_type"] is None
+        assert row["cache_ram_choices"] == [] and row["cache_ram_gb"] is None
         assert row["pool_choices"] == [262144, 393216, 524288]
         assert [c["kv_type"] for c in row["load_choices"]] == [None] * 3
     assert rows[local_catalog.GUFO_FLASH_NEXT_Q8E_ID]["quant"].endswith("Q8 engram")

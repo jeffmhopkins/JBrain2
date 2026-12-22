@@ -5,9 +5,11 @@ primed prefixes, and in its sessions the owner's chats ahead of automated work (
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from typing import Any
 
 import httpx
+import pytest
 
 from jbrain import model_calls
 from jbrain.llm import LlmRouter, UserMessage, gufo_cache, local_catalog, openai_compat
@@ -95,10 +97,102 @@ async def test_a_slot_pinning_model_never_sees_gufos_fields() -> None:
     sent: list[dict[str, Any]] = []
     with gufo_cache.priming():
         await _turn(_router(sent, pinned.served_model))
-    assert "cache_persist" not in sent[0] and "cache_sacrificial" not in sent[0]
+    assert not {"cache_persist", "cache_sacrificial", "cache_ram"} & sent[0].keys()
 
 
 def test_a_relayed_clients_request_stays_off_gufos_disk() -> None:
     payload: dict[str, Any] = {"model": GUFO, "cache_persist": True}
     strip_client_overrides(payload)
     assert payload["cache_persist"] is False
+
+
+# --- The RAM cache: only chats the owner replied in, latest first (owner, 2026-12-22) ---------
+
+
+@pytest.fixture
+def _fresh_replies() -> Iterator[None]:
+    gufo_cache._replied.clear()
+    yield
+    gufo_cache._replied.clear()
+    local_catalog.set_cache_ram_selection({})
+
+
+async def _chat_turn(router: LlmRouter, chat: str, *, task: str = "agent.turn", **about: str):
+    scope = {"activity": model_calls.CHAT, "kind": "Chat", "ref": f"chat:{chat}", **about}
+    with model_calls.about(**scope):
+        await router.converse(task, system="s", messages=[UserMessage(text="hi")])
+
+
+@pytest.mark.usefixtures("_fresh_replies")
+async def test_only_a_chat_the_owner_replied_in_keeps_a_checkpoint() -> None:
+    sent: list[dict[str, Any]] = []
+    router = _router(sent, GUFO)
+    await _chat_turn(router, "a")
+    gufo_cache.owner_replied("a")
+    await _chat_turn(router, "a")
+    # A plan step or a reminder in the same chat carries on what the owner replied to.
+    await _chat_turn(router, "a", purpose="Working the next step of your plan")
+    # What runs under or beside the chat is not the chat.
+    await _chat_turn(router, "a", kind="Sub-agent", ref="chat:child")
+    await _chat_turn(router, "a", kind="Browsing")
+    with model_calls.about(activity=model_calls.JOBS, kind="Scheduled task", ref="task:1"):
+        await _turn(router)
+    with gufo_cache.priming():
+        await _chat_turn(router, "a")
+    assert [b["cache_ram"] for b in sent] == [False, True, True, False, False, False, False]
+    # No conversation reaches the disk, whatever the RAM cache holds.
+    assert [b["cache_persist"] for b in sent] == [False] * 6 + [True]
+
+
+@pytest.mark.usefixtures("_fresh_replies")
+async def test_the_streamed_turn_says_the_same() -> None:
+    sent: list[dict[str, Any]] = []
+    router = _router(sent, GUFO)
+    gufo_cache.owner_replied("a")
+    with model_calls.about(activity=model_calls.CHAT, kind="Chat", ref="chat:a"):
+        parts = router.converse_stream("agent.turn", system="s", messages=[UserMessage(text="hi")])
+        async for _part in parts:
+            pass
+    assert sent[0]["cache_ram"] is True
+    assert gufo_cache._replied["chat:a"] == 1  # the call's own prompt size
+
+
+def _keeps(chat: str) -> bool:
+    with model_calls.about(activity=model_calls.CHAT, kind="Chat", ref=f"chat:{chat}"):
+        return gufo_cache.keeps_checkpoint(GUFO)
+
+
+def _size(chat: str, tokens: int) -> None:
+    with model_calls.about(activity=model_calls.CHAT, kind="Chat", ref=f"chat:{chat}"):
+        gufo_cache.note_size(tokens)
+
+
+@pytest.mark.usefixtures("_fresh_replies")
+def test_the_latest_reply_comes_first_and_others_keep_what_fits_beside_it() -> None:
+    for chat, tokens in (("old", 200_000), ("mid", 400_000), ("new", 300_000)):
+        gufo_cache.owner_replied(chat)
+        _size(chat, tokens)
+    # 10 GiB holds about 740k tokens: new and mid fit, old does not.
+    assert _keeps("new") and _keeps("mid") and not _keeps("old")
+    # A reply moves a chat to the front, and pushes out what no longer fits.
+    gufo_cache.owner_replied("old")
+    assert _keeps("old") and _keeps("new") and not _keeps("mid")
+    # A chat too long for the whole cache holds nothing, so it takes no room from the others.
+    _size("old", 900_000)
+    assert not _keeps("old") and _keeps("new") and _keeps("mid")
+    local_catalog.set_cache_ram_selection({local_catalog.GUFO_QWEN4_ID: 0})
+    assert not any(_keeps(c) for c in ("old", "mid", "new"))
+
+
+@pytest.mark.usefixtures("_fresh_replies")
+def test_the_replies_remembered_are_bounded() -> None:
+    for i in range(gufo_cache._REPLIED_MAX + 5):
+        gufo_cache.owner_replied(str(i))
+    assert len(gufo_cache._replied) == gufo_cache._REPLIED_MAX
+    assert "chat:0" not in gufo_cache._replied
+
+
+def test_a_relayed_client_cannot_ask_for_the_ram_cache() -> None:
+    payload: dict[str, Any] = {"model": GUFO, "cache_ram": True}
+    strip_client_overrides(payload)
+    assert payload["cache_ram"] is False

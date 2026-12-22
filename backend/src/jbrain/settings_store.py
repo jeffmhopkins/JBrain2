@@ -95,6 +95,9 @@ LLM_LOCAL_IMAGE_MIN_TOKENS_KEY = "llm_local_image_min_tokens"
 # type is an owner setting (`LocalModel.kv_gb_per_128k_by_type`). Absent = the entry's default.
 # A costed setting rather than an extra arg: the pool's price follows it (GUFO_ENGINE_PLAN G2).
 LLM_LOCAL_KV_TYPES_KEY = "llm_local_kv_types"
+# Per-model RAM prompt cache size (catalog id -> GiB, 0 for off), for an entry that offers a
+# choice (`LocalModel.cache_ram_choices`). Absent = the entry's default.
+LLM_LOCAL_CACHE_RAM_KEY = "llm_local_cache_ram"
 # Catalog ids the operator wants kept resident — the models the coordinator evicts LAST.
 #
 # Size cannot answer this and the coordinator used to try. It ranked victims biggest-first,
@@ -1971,6 +1974,39 @@ class SqlSettingsStore:
         invalidate_engine_cache()
         return current
 
+    async def llm_local_cache_ram(self, ctx: SessionContext) -> dict[str, int]:
+        """Per-model RAM prompt cache sizes (GiB), keyed by catalog id; anything that is not a
+        size the entry offers is dropped, so a stale row reads as the default."""
+        raw = await self.get(ctx, LLM_LOCAL_CACHE_RAM_KEY, {})
+        if not isinstance(raw, dict):
+            return {}
+        out: dict[str, int] = {}
+        for mid, gb in raw.items():
+            model = local_catalog.get(mid) if isinstance(mid, str) else None
+            if model is not None and type(gb) is int and gb in model.cache_ram_choices:
+                out[mid] = gb
+        return out
+
+    async def set_llm_local_cache_ram(
+        self, ctx: SessionContext, *, model_id: str, gb: int | None
+    ) -> dict[str, int]:
+        """Set or clear (None) one model's RAM prompt cache; returns the sanitized map, and
+        refreshes this process's selection as `set_llm_local_kv_type` does."""
+        model = local_catalog.get(model_id)
+        if model is None or not model.cache_ram_choices:
+            raise ValueError(f"{model_id!r} has no RAM cache setting")
+        if gb is not None and gb not in model.cache_ram_choices:
+            raise ValueError(f"{gb!r} is not one of {model.cache_ram_choices}")
+        current = await self.llm_local_cache_ram(ctx)
+        if gb is None:
+            current.pop(model_id, None)
+        else:
+            current[model_id] = gb
+        await self.upsert(ctx, LLM_LOCAL_CACHE_RAM_KEY, current)
+        local_catalog.set_cache_ram_selection(current)
+        invalidate_engine_cache()
+        return current
+
     async def llm_local_extra_args(self, ctx: SessionContext) -> dict[str, list[str]]:
         """Per-model EXTRA llama-server launch flags, keyed by catalog id, sanitized.
 
@@ -2106,6 +2142,7 @@ class SqlSettingsStore:
         # The K/V types price the pool, so every reader that routes by the engine prices by
         # the same types (`local_catalog.set_kv_type_selection`).
         local_catalog.set_kv_type_selection(await self.llm_local_kv_types(ctx))
+        local_catalog.set_cache_ram_selection(await self.llm_local_cache_ram(ctx))
         return parse_engine(await self.get(ctx, LLM_LOCAL_ENGINE_EFFECTIVE_KEY, None))
 
     async def set_llm_local_engine_effective(

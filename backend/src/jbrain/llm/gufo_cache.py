@@ -1,11 +1,19 @@
-"""What Gufo keeps of each call: on disk, only the prefixes the warm keeper primes; in its
-sessions, the owner's conversations ahead of automated work.
+"""What Gufo keeps of each call: on disk, only the prefixes the warm keeper primes; in RAM, the
+latest checkpoint of the chats the owner replied in last; in its sessions, the owner's
+conversations ahead of automated work.
 
-With its RAM cache off (owner, 2026-12-21), Gufo holds a conversation in two places: the live
-state its session keeps between turns, and the disk tier. The owner wanted the disk to hold
-prefixes, as the pooled engine's prefix store did, and not conversations, so a request writes
-its checkpoints to disk only inside `priming()`: the keeper's persona primes, whose whole prompt
-is a persona's prefix. Every other request says `cache_persist: false`.
+Gufo holds a conversation in the live state its session keeps between turns, which only ever
+grows: the model is recurrent, so a session cannot step back to an earlier point of a chat. A
+Stop while the model thinks or writes leaves it holding a reply the next message does not carry,
+and only a checkpoint taken before that reply saves reading the whole chat again. The RAM cache
+holds those checkpoints, at the size the owner picked, and patch 0011's `cache_ram: false` keeps
+every other call out of it. The owner's rule (2026-12-22): the chat replied in last always has
+its checkpoint, other chats keep theirs while they fit beside it, latest reply first, and nothing
+without an owner's reply (scheduled tasks, helpers, one-offs, primes, relays) takes any room.
+
+The disk tier holds prefixes, as the pooled engine's prefix store did, and not conversations, so a
+request writes its checkpoints to disk only inside `priming()`: the keeper's persona primes, whose
+whole prompt is a persona's prefix. Every other request says `cache_persist: false`.
 
 When a request needs room, Gufo reclaims idle sessions' state. Patch 0010's
 `cache_sacrificial: true` marks a session to go first, so automated work (scheduled tasks,
@@ -13,9 +21,9 @@ background jobs and their sub-agents, the keeper's own primes) gives up its stat
 the owner is in. A sub-agent a chat runs keeps its session like the chat: the owner is waiting
 on it. What a call is for comes from `model_calls.about`, the scope its work started under.
 
-Both fields are Gufo's alone and sent only to a model that hands out its own sessions; Gufo
-ignores neither, and a pinned llama-server model never sees them. `apply` also notes when the
-owner last asked each model something, so the keeper's background primes wait for a quiet engine.
+The fields are Gufo's alone and sent only to a model that hands out its own sessions; a pinned
+llama-server model never sees them. `apply` also notes when the owner last asked each model
+something, so the keeper's background primes wait for a quiet engine.
 """
 
 from __future__ import annotations
@@ -32,6 +40,52 @@ from jbrain.llm import local_catalog
 _priming: ContextVar[bool] = ContextVar("jbrain_llm_gufo_priming", default=False)
 # served model -> monotonic time of the latest request the owner is waiting on.
 _owner_at: dict[str, float] = {}
+# Chats the owner has replied in, the latest reply last, each with its prompt's size at its last
+# call (0 until it has had one). This process's alone: an api restart comes with an engine restart
+# in every update, and a chat is back in it at the owner's next reply.
+_replied: dict[str, int] = {}
+_REPLIED_MAX = 64
+
+
+def owner_replied(chat_id: str) -> None:
+    """Note that the owner just wrote in a chat, which puts it first for a checkpoint."""
+    ref = f"chat:{chat_id}"
+    _replied[ref] = _replied.pop(ref, 0)
+    while len(_replied) > _REPLIED_MAX:
+        del _replied[next(iter(_replied))]
+
+
+def _own_chat(about: model_calls.About) -> str | None:
+    """The chat whose own turn runs under `about`, when the owner has replied in it. A helper
+    or a browsing run names its own kind."""
+    if about.activity != model_calls.CHAT or about.kind != "Chat" or _priming.get():
+        return None
+    return about.ref if about.ref in _replied else None
+
+
+def keeps_checkpoint(served_model: str) -> bool:
+    """Whether the turn now running may keep its checkpoint in Gufo's RAM cache: it is a chat
+    the owner replied in, and it fits beside every chat replied in since."""
+    chat = _own_chat(model_calls.current())
+    model = local_catalog.get_by_served(served_model)
+    if chat is None or model is None or model.pins_slots:
+        return False
+    room = local_catalog.checkpoint_tokens(local_catalog.served_cache_ram_gb(model))
+    for ref in reversed(_replied):
+        size = _replied[ref]
+        if ref == chat:
+            return size <= room
+        # One larger than the whole cache holds no checkpoint, so it takes no room.
+        if size <= room:
+            room -= size
+    return False
+
+
+def note_size(input_tokens: int) -> None:
+    """Remember how long the running turn's chat has become, from a finished call's prompt."""
+    chat = _own_chat(model_calls.current())
+    if chat is not None and input_tokens:
+        _replied[chat] = input_tokens
 
 
 @contextlib.contextmanager
@@ -67,11 +121,13 @@ def owner_quiet_s(served_model: str) -> float:
     return float("inf") if at is None else time.monotonic() - at
 
 
-def apply(payload: dict[str, Any]) -> None:
-    """Put this call's cache policy on a request bound for a self-caching (Gufo) model."""
+def apply(payload: dict[str, Any], *, keep_ram: bool = False) -> None:
+    """Put this call's cache policy on a request bound for a self-caching (Gufo) model.
+    `keep_ram` is `keeps_checkpoint`'s answer for an agent turn."""
     if local_catalog.pins_slots(str(payload.get("model", ""))):
         return
     payload["cache_persist"] = _priming.get()
+    payload["cache_ram"] = keep_ram
     if sacrificial(model_calls.current()):
         payload["cache_sacrificial"] = True
     else:

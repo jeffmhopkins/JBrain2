@@ -5914,9 +5914,9 @@ def test_session_context_lists_every_stream_on_gufo(
     ]
     cache = pool["engine_cache"]
     assert cache["held_bytes"] == 17000 and cache["idle_bytes"] == 16000
-    # The RAM cache is off and the disk tier holds the primed prefixes (owner, 2026-12-21).
+    # RAM holds one long chat's checkpoint and the disk tier the primed prefixes.
     assert cache["reused_tokens"] == 96 and cache["disk_tier"] is True
-    assert cache["ram_bytes"] is None
+    assert cache["ram_bytes"] and cache["ram_bytes"] > 0
     # Nothing on the SSD is Gufo's: every file is another engine's.
     assert body["disk"]["engine_disk_tier"] is False
 

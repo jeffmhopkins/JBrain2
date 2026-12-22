@@ -1,0 +1,736 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:51:04 +0000
+Subject: [PATCH] feat(cache): cache_ram keeps a request's checkpoints out of
+ the RAM cache
+
+The RAM cache admits every request's checkpoints, and evicts the least
+recently used ones. A scheduled task or a helper that runs while a person's
+conversation is idle is always the more recent, so on a small budget it
+pushes out the one checkpoint that conversation needs: a recurrent model
+cannot rewind its live session, and a stopped answer then prefills the whole
+history again. `cache_capture: false` keeps such a request out, but it also
+gives up its own live session, so an automated loop would prefill its whole
+prompt at every step.
+
+A request may now say `cache_ram: false` on /v1/chat/completions and
+/v1/responses. Its captures are handled as with `--cache-ram-bytes off`, for
+that request alone: they reach the disk tier through the capture backing when
+it is on and `cache_persist` allows it, and otherwise none is taken. Its live
+session is kept and it reuses any checkpoint as before. A request that shares
+its prefix does not wait for a checkpoint it will not publish. `null` keeps
+the default, true; a non-boolean returns 400 `invalid_cache_ram`. The
+event=acquire log line now ends in keep_ram=0|1.
+---
+ docs/cache.md                                 |  5 +-
+ docs/internal/cache.md                        |  9 ++++
+ src/ext/text.hpp                              |  3 ++
+ .../chat_request/include/gufo/chat_request.h  |  2 +
+ src/protocol/chat_request/src/chat.rs         |  1 +
+ src/protocol/chat_request/src/draft.rs        |  3 ++
+ src/protocol/chat_request/src/host.rs         |  1 +
+ src/protocol/chat_request/src/responses.rs    |  7 ++-
+ src/protocol/chat_request/src/tests.rs        | 35 +++++++++++++
+ src/serving/text/chat_request.cpp             |  3 ++
+ src/serving/text/component_text_cache.cpp     | 51 ++++++++++++++-----
+ src/serving/text/component_text_cache.hpp     |  5 +-
+ src/serving/text/inference_backend.cpp        |  6 ++-
+ src/serving/text/scheduled_text_request.hpp   |  1 +
+ .../text/text_generation_scheduler.cpp        |  6 ++-
+ .../text/text_generation_scheduler.hpp        |  3 ++
+ src/serving/text/text_model_runner.cpp        |  5 +-
+ src/serving/text/text_model_runner.hpp        |  5 +-
+ tests/serving/api/openai_chat_test.cpp        | 32 ++++++++++++
+ tests/serving/text/chat_request_test.cpp      | 19 +++++++
+ .../text/component_text_cache_test.cpp        | 49 ++++++++++++++++++
+ 21 files changed, 225 insertions(+), 26 deletions(-)
+
+diff --git a/docs/cache.md b/docs/cache.md
+index 4a140dde..55db94a3 100644
+--- a/docs/cache.md
++++ b/docs/cache.md
+@@ -147,10 +147,11 @@ took 1.8 s, against about 50 s from scratch.
+ | `cache_persist: false` | Keep this request's checkpoints in RAM only, never on disk. |
+ | `cache_capture: false` | Reuse matching checkpoints, but keep nothing new from this request in RAM or on disk. When memory is short, it can use up another conversation's in-memory state. |
+ | `cache_sacrificial: true` | Mark the session this request runs in as the first to lose its in-memory state when another request needs room, before any session whose latest request was not marked. For automated work that can afford to prefill again. Its checkpoints are kept as usual. |
++| `cache_ram: false` | Keep this request's checkpoints out of the RAM cache, so they never push out another conversation's. Its session stays warm for its next turn, and the disk cache still gets its checkpoints unless `cache_persist` is `false`. |
+ 
+ The first three work on `/v1/chat/completions`, `/v1/responses`,
+-`/v1/completions` and `/completion`; `cache_sacrificial` works on
+-`/v1/chat/completions` and `/v1/responses`.
++`/v1/completions` and `/completion`; `cache_sacrificial` and
++`cache_ram` work on `/v1/chat/completions` and `/v1/responses`.
+ 
+ ## Checking reuse
+ 
+diff --git a/docs/internal/cache.md b/docs/internal/cache.md
+index dc187546..1eb3b7c0 100644
+--- a/docs/internal/cache.md
++++ b/docs/internal/cache.md
+@@ -1122,6 +1122,15 @@ checkpoints are captured and kept as usual. `null` keeps the default, `false`;
+ a non-boolean returns 400 `invalid_cache_sacrificial`. The `event=acquire` log
+ line reports it as `sacrificial=0|1`.
+ 
++`cache_ram: false` on Chat and Responses captures as if the RAM cache were off
++for that request alone: nothing it captures is admitted to RAM, so it evicts no
++RAM checkpoint of another conversation. With a disk cache and `cache_persist`
++its captures go to disk through the capture backing; with neither tier left it
++captures nothing, and requests that share its prefix do not wait behind it.
++Unlike `cache_capture: false` it keeps its live frontier and may reuse any
++checkpoint. `null` keeps the default, `true`; a non-boolean returns 400
++`invalid_cache_ram`. The `event=acquire` log line reports it as `keep_ram=0|1`.
++
+ ## Observing it
+ 
+ | Log line | Meaning |
+diff --git a/src/ext/text.hpp b/src/ext/text.hpp
+index 989df825..3ec683b8 100644
+--- a/src/ext/text.hpp
++++ b/src/ext/text.hpp
+@@ -683,6 +683,9 @@ struct ChatRequest {
+   /// it says otherwise: automated work, which can re-prefill, yields to
+   /// conversations a person is waiting on.
+   bool cache_sacrificial{false};
++  /// False keeps none of this request's checkpoints in the RAM cache; its
++  /// session still keeps its live state, and cache_persist its disk ones.
++  bool cache_ram{true};
+   bool return_progress{false};
+   std::vector<std::string> stop_sequences;
+   std::shared_ptr<const sampling::JsonConstraint> response_format;
+diff --git a/src/protocol/chat_request/include/gufo/chat_request.h b/src/protocol/chat_request/include/gufo/chat_request.h
+index 40f1fa99..7260d663 100644
+--- a/src/protocol/chat_request/include/gufo/chat_request.h
++++ b/src/protocol/chat_request/include/gufo/chat_request.h
+@@ -140,6 +140,8 @@ typedef enum GufoChatOp {
+   GUFO_CHAT_OP_CACHE_CAPTURE = 25, /* [int] */
+   /* ChatRequest::cache_sacrificial. */
+   GUFO_CHAT_OP_CACHE_SACRIFICIAL = 26, /* [int] */
++  /* ChatRequest::cache_ram. */
++  GUFO_CHAT_OP_CACHE_RAM = 27, /* [int] */
+   /* Appends a ChatTool after the request's current ones. */
+   GUFO_CHAT_OP_TOOL = 30,             /* [text] name */
+   GUFO_CHAT_OP_TOOL_DESCRIPTION = 31, /* [text] */
+diff --git a/src/protocol/chat_request/src/chat.rs b/src/protocol/chat_request/src/chat.rs
+index cb75964a..985e63c2 100644
+--- a/src/protocol/chat_request/src/chat.rs
++++ b/src/protocol/chat_request/src/chat.rs
+@@ -82,6 +82,7 @@ pub fn decode(text: &[u8], defaults: &Defaults, host: &mut impl Host) -> Outcome
+     draft.cache_persist = flag(&body, "cache_persist", "invalid_cache_persist")?;
+     draft.cache_capture = flag(&body, "cache_capture", "invalid_cache_capture")?;
+     draft.cache_sacrificial = flag(&body, "cache_sacrificial", "invalid_cache_sacrificial")?;
++    draft.cache_ram = flag(&body, "cache_ram", "invalid_cache_ram")?;
+     field(host, HostField::Stop, 0, body.get("stop"))?;
+ 
+     let items = match body.get_mut("messages") {
+diff --git a/src/protocol/chat_request/src/draft.rs b/src/protocol/chat_request/src/draft.rs
+index 28d8e9c7..f8acb459 100644
+--- a/src/protocol/chat_request/src/draft.rs
++++ b/src/protocol/chat_request/src/draft.rs
+@@ -218,6 +218,7 @@ pub struct Draft {
+     pub cache_persist: Option<bool>,
+     pub cache_capture: Option<bool>,
+     pub cache_sacrificial: Option<bool>,
++    pub cache_ram: Option<bool>,
+     pub return_progress: Option<bool>,
+     pub add_vision_id: Option<bool>,
+     pub reasoning: Reasoning,
+@@ -237,6 +238,7 @@ impl Draft {
+             cache_persist: None,
+             cache_capture: None,
+             cache_sacrificial: None,
++            cache_ram: None,
+             return_progress: None,
+             add_vision_id: None,
+             reasoning,
+@@ -298,6 +300,7 @@ impl Draft {
+             (Op::CachePersist, self.cache_persist),
+             (Op::CacheCapture, self.cache_capture),
+             (Op::CacheSacrificial, self.cache_sacrificial),
++            (Op::CacheRam, self.cache_ram),
+             (Op::ReturnProgress, self.return_progress),
+             (Op::AddVisionId, self.add_vision_id),
+         ];
+diff --git a/src/protocol/chat_request/src/host.rs b/src/protocol/chat_request/src/host.rs
+index c4c8168d..3987a608 100644
+--- a/src/protocol/chat_request/src/host.rs
++++ b/src/protocol/chat_request/src/host.rs
+@@ -29,6 +29,7 @@ pub enum Op {
+     NamespaceValue = 23,
+     CacheCapture = 25,
+     CacheSacrificial = 26,
++    CacheRam = 27,
+     Tool = 30,
+     ToolDescription = 31,
+     ToolParameters = 32,
+diff --git a/src/protocol/chat_request/src/responses.rs b/src/protocol/chat_request/src/responses.rs
+index c65af6fc..5789242e 100644
+--- a/src/protocol/chat_request/src/responses.rs
++++ b/src/protocol/chat_request/src/responses.rs
+@@ -17,8 +17,8 @@ use crate::tool_choice::parse_tool_controls;
+ use gufo_json::access::{member_str, non_null};
+ use gufo_json::{Numbers, Object, Value};
+ 
+-/// `cache_prompt`, `cache_persist`, `cache_capture`, `cache_sacrificial` and
+-/// `return_progress`: null keeps the default.
++/// `cache_prompt`, `cache_persist`, `cache_capture`, `cache_sacrificial`,
++/// `cache_ram` and `return_progress`: null keeps the default.
+ fn flag(body: &Value, key: &str, code: &'static str) -> Outcome<Option<bool>> {
+     match non_null(body, key) {
+         None => Ok(None),
+@@ -62,6 +62,9 @@ pub fn controls(body: &Value, draft: &mut Draft, host: &mut impl Host) -> Outcom
+     if let Some(value) = flag(body, "cache_sacrificial", "invalid_cache_sacrificial")? {
+         draft.cache_sacrificial = Some(value);
+     }
++    if let Some(value) = flag(body, "cache_ram", "invalid_cache_ram")? {
++        draft.cache_ram = Some(value);
++    }
+     reasoning::responses(body, &mut draft.reasoning)?;
+     reasoning::budget(body, &mut draft.reasoning)?;
+     if let Some(text) = non_null(body, "text") {
+diff --git a/src/protocol/chat_request/src/tests.rs b/src/protocol/chat_request/src/tests.rs
+index d699650d..b4a009ac 100644
+--- a/src/protocol/chat_request/src/tests.rs
++++ b/src/protocol/chat_request/src/tests.rs
+@@ -663,3 +663,38 @@ fn cache_sacrificial_is_a_flag_on_chat_and_responses() {
+     draft.emit(&mut host).unwrap();
+     assert!(host.events.iter().any(|event| (event.0, event.2) == (Op::CacheSacrificial, 1)));
+ }
++
++#[test]
++fn cache_ram_is_a_flag_on_chat_and_responses() {
++    let chat = |extra: &str| {
++        let body =
++            format!(r#"{{"model":"m","messages":[{{"role":"user","content":"a"}}]{extra}}}"#);
++        run_api(Api::Chat, &body, &mut Fake::default())
++    };
++    let responses = |extra: &str| {
++        let body = format!("{{\"input\":\"a\"{extra}}}");
++        run_api(Api::ResponseControls, &body, &mut Fake::default())
++    };
++    for decode in [&chat as &dyn Fn(&str) -> _, &responses] {
++        assert_eq!(decode("").unwrap().cache_ram, None);
++        assert_eq!(decode(r#","cache_ram":null"#).unwrap().cache_ram, None);
++        assert_eq!(decode(r#","cache_ram":true"#).unwrap().cache_ram, Some(true));
++        assert_eq!(decode(r#","cache_ram":false"#).unwrap().cache_ram, Some(false));
++        for invalid in [r#""true""#, "1", "[]"] {
++            assert_eq!(
++                decode(&format!(r#","cache_ram":{invalid}"#)).err(),
++                Some(rejected(
++                    400,
++                    "invalid_cache_ram",
++                    "'cache_ram' must be a boolean"
++                )),
++                "{invalid}"
++            );
++        }
++    }
++    let mut host = Fake::default();
++    let mut draft = chat(r#","cache_ram":false"#).unwrap();
++    draft.messages.clear();
++    draft.emit(&mut host).unwrap();
++    assert!(host.events.iter().any(|event| (event.0, event.2) == (Op::CacheRam, 0)));
++}
+diff --git a/src/serving/text/chat_request.cpp b/src/serving/text/chat_request.cpp
+index e8960da3..c4048d0b 100644
+--- a/src/serving/text/chat_request.cpp
++++ b/src/serving/text/chat_request.cpp
+@@ -371,6 +371,9 @@ struct Decoder {
+       case GUFO_CHAT_OP_CACHE_SACRIFICIAL:
+         chat.cache_sacrificial = on;
+         return;
++      case GUFO_CHAT_OP_CACHE_RAM:
++        chat.cache_ram = on;
++        return;
+       case GUFO_CHAT_OP_RETURN_PROGRESS:
+         chat.return_progress = on;
+         return;
+diff --git a/src/serving/text/component_text_cache.cpp b/src/serving/text/component_text_cache.cpp
+index 5c9e51eb..da75cac6 100644
+--- a/src/serving/text/component_text_cache.cpp
++++ b/src/serving/text/component_text_cache.cpp
+@@ -1941,6 +1941,8 @@ struct ComponentTextCache::Lease::Impl {
+   bool persist{true};
+   // False skips all RAM, disk, and live-frontier retention for this lease.
+   bool capture{true};
++  // False captures for this lease as if the RAM cache were off.
++  bool keep_ram{true};
+   bool generated_frontier{false};
+   cache::CheckpointId source{};
+   std::array<cache::CheckpointId, cache::RetentionPolicy::kRecordLimit>
+@@ -2012,6 +2014,21 @@ struct ComponentTextCache::Lease::Impl {
+         .persistable = persist,
+         .optional_frontier = generated_frontier};
+   }
++  [[nodiscard]] bool RetainsRam() const noexcept {
++    return keep_ram && cache->ram_enabled;
++  }
++  // Whether anything this lease captures has a place to go.
++  [[nodiscard]] bool Retains() const noexcept {
++    return RetainsRam() || (cache->queue && (persist || !cache->ram_enabled));
++  }
++  // ReclaimFor for a disk capture. A lease kept out of the RAM cache takes
++  // no other's checkpoint from it; it goes without its own instead.
++  [[nodiscard]] ComponentTextCache::Impl::Reclaim ReclaimForDisk(
++      const cache::RetentionRequest& retain) const {
++    if (cache->ram_enabled && !keep_ram)
++      return ComponentTextCache::Impl::Reclaim::kNothing;
++    return cache->ReclaimFor(retain, true);
++  }
+   [[nodiscard]] bool DiskGrid(std::size_t boundary) const noexcept {
+     return disk_grid && boundary == disk_grid;
+   }
+@@ -2093,7 +2110,7 @@ ComponentTextCache::Lease::Impl::CaptureDurable() {
+                                         metadata_bytes);
+       break;
+     } catch (const cache::ResourceExhausted&) {
+-      switch (cache->ReclaimFor(metadata_retain, true)) {
++      switch (ReclaimForDisk(metadata_retain)) {
+         case ComponentTextCache::Impl::Reclaim::kFreed:
+           continue;
+         case ComponentTextCache::Impl::Reclaim::kPendingFull:
+@@ -2295,7 +2312,7 @@ ComponentTextCache::Lease::Impl::CaptureDurable() {
+   // other captures wait to be written, and each is queued as it is staged
+   // (below). Wait for those writes rather than drop this checkpoint (#1260).
+   // Exact frontiers stay optional, as in the persistence queue.
+-  const bool await_staging = !cache->ram_enabled && !generated_frontier;
++  const bool await_staging = !RetainsRam() && !generated_frontier;
+   const auto wait_start = Clock::now();
+   bool waited = false;
+   while (!copies.empty()) {
+@@ -2309,7 +2326,7 @@ ComponentTextCache::Lease::Impl::CaptureDurable() {
+     } catch (const cache::ResourceExhausted&) {
+       for (auto& copy : copies)
+         copy.buffer = {};
+-      const auto reclaim = cache->ReclaimFor(retain, true);
++      const auto reclaim = ReclaimForDisk(retain);
+       if (reclaim == ComponentTextCache::Impl::Reclaim::kFreed)
+         continue;
+       if (await_staging &&
+@@ -2472,7 +2489,7 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+     std::size_t state_tokens, mem::StateReservation* reservation,
+     const RestoreRunner& run_copies, std::uint64_t waited_checkpoint,
+     std::shared_ptr<void>* pinned_slot, bool capture, RequestLora lora,
+-    bool sacrificial) {
++    bool sacrificial, bool keep_ram) {
+   if (cancelled && cancelled())
+     return {};
+   auto* const pin = pinned_slot && *pinned_slot
+@@ -2686,6 +2703,7 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+     auto& request = *lease->impl_;
+     request.persist = persist;
+     request.capture = capture;
++    request.keep_ram = keep_ram;
+     // Claim the request's tokens before a restore or prefill writes them.
+     // An older frontier's need falls to them; its pages past them stay
+     // charged until reclaimed.
+@@ -3133,7 +3151,8 @@ std::unique_ptr<ComponentTextCache::Lease> ComponentTextCache::Acquire(
+                      " selected_tokens=" + std::to_string(request.cached) +
+                      " restored_bytes=" + std::to_string(request.restored) +
+                      " remapped_bytes=" + std::to_string(request.remapped) +
+-                     " sacrificial=" + (sacrificial ? "1" : "0"));
++                     " sacrificial=" + (sacrificial ? "1" : "0") +
++                     " keep_ram=" + (keep_ram ? "1" : "0"));
+     if (const auto estimate = impl_->resources->adapter->Cost())
+       Logger::Info(
+           "cache",
+@@ -3537,12 +3556,12 @@ bool ComponentTextCache::Lease::HasSnapshotFor(
+ bool ComponentTextCache::Lease::TryReserveSnapshot(
+     std::size_t bytes, std::size_t boundary, bool preserve,
+     SnapshotPurpose purpose, std::span<const ContinuationToken> tokens) {
+-  if (!impl_->capture)
++  if (!impl_->capture || !impl_->Retains())
+     return false;
+   // Grids stay in RAM, except the one this lease persists.
+   const bool ram_only =
+       purpose == SnapshotPurpose::kHistory && !impl_->DiskGrid(boundary);
+-  if (!impl_->cache->ram_enabled && (!impl_->cache->queue || ram_only))
++  if (!impl_->RetainsRam() && (!impl_->cache->queue || ram_only))
+     return false;
+   if (!boundary || boundary > impl_->prompt.size() ||
+       (bytes > impl_->cache->budget && (!impl_->cache->queue || ram_only)))
+@@ -3551,7 +3570,7 @@ bool ComponentTextCache::Lease::TryReserveSnapshot(
+     tokens = std::span<const cache::Token>(impl_->prompt).first(boundary);
+   // A capture within the disk step has nowhere to go when the RAM cache is
+   // off. Refuse it here so callers do not log it as a failed capture.
+-  if (!impl_->cache->ram_enabled && purpose != SnapshotPurpose::kBranchPoint &&
++  if (!impl_->RetainsRam() && purpose != SnapshotPurpose::kBranchPoint &&
+       impl_->cache->WithinDiskStep(tokens, At(impl_->input, tokens.size()),
+                                    impl_->cache->Digest(impl_->adapted.get())))
+     return false;
+@@ -3642,8 +3661,10 @@ std::unique_ptr<ContinuationSnapshot> ComponentTextCache::Lease::Capture() {
+         std::string("schema=component-cache-v1 event=capture_failed reason=") +
+             error.what());
+   };
+-  if (!cache.ram_enabled || bytes > cache.budget) {
+-    const auto reason = cache.ram_enabled ? "over_budget" : "ram_off";
++  if (!request.RetainsRam() || bytes > cache.budget) {
++    const auto reason = !cache.ram_enabled  ? "ram_off"
++                        : !request.keep_ram ? "ram_declined"
++                                            : "over_budget";
+     try {
+       return request.CaptureDurable();
+     } catch (const DurableCaptureRefused& error) {
+@@ -3945,7 +3966,7 @@ std::size_t ComponentTextCache::Lease::Commit(
+   bool async_frontier = false;
+   const bool capture_frontier =
+       live.size() > impl_->prompt.size() &&
+-      (impl_->cache->ram_enabled || (impl_->persist && impl_->cache->queue));
++      (impl_->RetainsRam() || (impl_->persist && impl_->cache->queue));
+   // Clear admission's barrier even if commit bookkeeping fails before launch.
+   struct FrontierBarrier {
+     ComponentTextCache::Impl* cache;
+@@ -4068,7 +4089,7 @@ std::size_t ComponentTextCache::Lease::Commit(
+                        adapted = impl_->adapted, prompt = impl_->prompt,
+                        stable = impl_->stable, cached = impl_->cached,
+                        source = impl_->source, persist = impl_->persist,
+-                       live = entry->live_tokens] {
++                       keep_ram = impl_->keep_ram, live = entry->live_tokens] {
+             try {
+               auto slot = entry->slot->Acquire(location);
+               std::unique_ptr<Impl> request;
+@@ -4084,6 +4105,7 @@ std::size_t ComponentTextCache::Lease::Commit(
+               task.impl_->active = false;
+               try {
+                 task.impl_->persist = persist;
++                task.impl_->keep_ram = keep_ram;
+                 task.impl_->cached = cached;
+                 task.impl_->source = source;
+                 task.impl_->generated_frontier = true;
+@@ -4136,7 +4158,7 @@ std::vector<ComponentTextCache::Lease::PlannedCapture>
+ ComponentTextCache::Lease::PlannedCaptures(
+     std::size_t stable, std::span<const std::size_t> branch_points) const {
+   // Off with no disk cache, or a read-only lease, keeps no checkpoint.
+-  if (!impl_->capture || (!impl_->cache->ram_enabled && !impl_->cache->queue))
++  if (!impl_->capture || !impl_->Retains())
+     return {};
+   const auto& adapter = *impl_->cache->resources->adapter;
+   // Checkpoints closer than a window share their window rows, so this bound
+@@ -4153,7 +4175,8 @@ ComponentTextCache::Lease::PlannedCaptures(
+        true,
+        false,
+        {},
+-       cache::GridLimit(impl_->cache->budget, private_bytes),
++       cache::GridLimit(impl_->RetainsRam() ? impl_->cache->budget : 0,
++                        private_bytes),
+        branches});
+   std::vector<PlannedCapture> captures;
+   for (const auto& capture : plan)
+diff --git a/src/serving/text/component_text_cache.hpp b/src/serving/text/component_text_cache.hpp
+index 468ddcf3..3192bfc6 100644
+--- a/src/serving/text/component_text_cache.hpp
++++ b/src/serving/text/component_text_cache.hpp
+@@ -187,6 +187,9 @@ public:
+   // as it is worth; 0 skips none. A `sacrificial` request marks the session
+   // it lands on, until its next request, as the first whose idle state cold
+   // admission and ReclaimState take: automated work yields to conversations.
++  // With `keep_ram` false the lease captures as if the RAM cache were off: to
++  // disk when it persists, else not at all, and never by evicting a RAM
++  // checkpoint. It still restores what others left there.
+   [[nodiscard]] std::unique_ptr<Lease> Acquire(
+       std::span<const ContinuationToken>, const std::function<bool()>&,
+       std::shared_ptr<const TextPromptContext>, bool, std::size_t, bool,
+@@ -194,7 +197,7 @@ public:
+       mem::StateReservation* reservation = nullptr,
+       const RestoreRunner& run_copies = {}, std::uint64_t waited_checkpoint = 0,
+       std::shared_ptr<void>* pinned_slot = nullptr, bool capture = true,
+-      RequestLora lora = {}, bool sacrificial = false);
++      RequestLora lora = {}, bool sacrificial = false, bool keep_ram = true);
+   // Whether sessions share their demand-mapped state (#715).
+   [[nodiscard]] bool shared_state() const noexcept;
+   // Whether restores copy where decode work cannot hold them up, and so may
+diff --git a/src/serving/text/inference_backend.cpp b/src/serving/text/inference_backend.cpp
+index e2c6f934..fad25fd2 100644
+--- a/src/serving/text/inference_backend.cpp
++++ b/src/serving/text/inference_backend.cpp
+@@ -614,7 +614,7 @@ struct InferenceBackend::Impl {
+       bool cache_persist = true, bool chat_template = false,
+       bool cache_capture = true, LoraSnapshot lora = {},
+       std::size_t shared_prefix_tokens = 0, Submission submission = {},
+-      bool cache_sacrificial = false) {
++      bool cache_sacrificial = false, bool cache_ram = true) {
+     Result result;
+     result.prompt_tokens = prompt_tokens.size();
+     result.client_id = client_id.empty() ? "anonymous" : client_id;
+@@ -640,6 +640,7 @@ struct InferenceBackend::Impl {
+                    .cache_persist = cache_persist,
+                    .cache_capture = cache_capture,
+                    .cache_sacrificial = cache_sacrificial,
++                   .cache_ram = cache_ram,
+                    .cache_prefix_tokens = cache_prefix_tokens,
+                    .shared_prefix_tokens = shared_prefix_tokens,
+                    .stop_sequences = stop_sequences,
+@@ -1353,7 +1354,7 @@ InferenceBackend::Result InferenceBackend::Impl::Chat(
+       prompt->cache_prefix_tokens, request.stop_sequences, initial,
+       request.cache_persist, true, request.cache_capture, std::move(selection),
+       prompt->shared_prefix_tokens, std::move(submission),
+-      request.cache_sacrificial);
++      request.cache_sacrificial, request.cache_ram);
+ }
+ 
+ std::shared_ptr<InferenceBackend::GenerationRequest>
+@@ -1465,6 +1466,7 @@ InferenceBackend::start_chat(const ChatRequest& request, std::size_t max_tokens,
+                           .cache_persist = request.cache_persist,
+                           .cache_capture = request.cache_capture,
+                           .cache_sacrificial = request.cache_sacrificial,
++                          .cache_ram = request.cache_ram,
+                           .cache_prefix_tokens = prompt->cache_prefix_tokens,
+                           .shared_prefix_tokens = prompt->shared_prefix_tokens,
+                           .stop_sequences = request.stop_sequences,
+diff --git a/src/serving/text/scheduled_text_request.hpp b/src/serving/text/scheduled_text_request.hpp
+index 2b9649b4..0ae8c698 100644
+--- a/src/serving/text/scheduled_text_request.hpp
++++ b/src/serving/text/scheduled_text_request.hpp
+@@ -109,6 +109,7 @@ struct ScheduledRequest {
+   bool cache_persist{true};
+   bool cache_capture{true};
+   bool cache_sacrificial{false};
++  bool cache_ram{true};
+   std::size_t cache_prefix_tokens{0};
+   // Tokens of the shared instructions (the leading system turns) the
+   // runner may checkpoint for other conversations (#1672).
+diff --git a/src/serving/text/text_generation_scheduler.cpp b/src/serving/text/text_generation_scheduler.cpp
+index 881ae6fc..1802ffae 100644
+--- a/src/serving/text/text_generation_scheduler.cpp
++++ b/src/serving/text/text_generation_scheduler.cpp
+@@ -1079,7 +1079,9 @@ struct TextGenerationScheduler::Impl {
+     for (const auto* list : residents) {
+       for (const auto& resident : *list) {
+         // Another selection's checkpoint is no prefix of this prompt's.
++        // One that keeps nothing in RAM would publish nothing to wait for.
+         if (IsTerminal(resident) || !resident->cache_capture ||
++            (!resident->cache_ram && !resident->cache_persist) ||
+             !resident->runner_request ||
+             resident->runner_request.prefill_complete() ||
+             resident->lora.Selection() != request->lora.Selection())
+@@ -1551,7 +1553,8 @@ struct TextGenerationScheduler::Impl {
+                 ? request->publication.checkpoint_id
+                 : 0,
+             request->cache_capture, request->lora,
+-            request->shared_prefix_tokens, request->cache_sacrificial);
++            request->shared_prefix_tokens, request->cache_sacrificial,
++            request->cache_ram);
+         // What the session did not claim returns to the budget.
+         request->state_ticket.reset();
+         // Each admission may restore or capture a checkpoint of its own.
+@@ -3134,6 +3137,7 @@ TextGenerationScheduler::Request TextGenerationScheduler::Submit(
+   request->cache_persist = metadata.cache_persist;
+   request->cache_capture = metadata.cache_capture;
+   request->cache_sacrificial = metadata.cache_sacrificial;
++  request->cache_ram = metadata.cache_ram;
+   request->cache_prefix_tokens = metadata.cache_prefix_tokens;
+   request->shared_prefix_tokens = metadata.shared_prefix_tokens;
+   // A client replays the previous answer as text, and the next prompt's
+diff --git a/src/serving/text/text_generation_scheduler.hpp b/src/serving/text/text_generation_scheduler.hpp
+index 564e0a63..82428659 100644
+--- a/src/serving/text/text_generation_scheduler.hpp
++++ b/src/serving/text/text_generation_scheduler.hpp
+@@ -100,6 +100,9 @@ public:
+     /// True lets idle sessions reclaim this request's session first
+     /// (ChatRequest::cache_sacrificial).
+     bool cache_sacrificial{false};
++    /// False keeps this request's checkpoints out of the RAM cache
++    /// (ChatRequest::cache_ram).
++    bool cache_ram{true};
+     std::size_t cache_prefix_tokens{0};
+     /// Ends the prefix new prompts are expected to repeat
+     /// (TextPreparedPrompt::shared_prefix_tokens), or 0.
+diff --git a/src/serving/text/text_model_runner.cpp b/src/serving/text/text_model_runner.cpp
+index 8eece76c..006a88d9 100644
+--- a/src/serving/text/text_model_runner.cpp
++++ b/src/serving/text/text_model_runner.cpp
+@@ -2137,7 +2137,7 @@ TextRunnerPool::Request TextRunnerPool::Acquire(
+     std::size_t cache_prefix_tokens, bool stop_at_eos, bool persist,
+     StateTicket* state, const RestoreCopyRunner& run_copies,
+     std::uint64_t waited_checkpoint, bool capture, RequestLora lora,
+-    std::size_t shared_prefix_tokens, bool sacrificial) {
++    std::size_t shared_prefix_tokens, bool sacrificial, bool keep_ram) {
+   sampling_config.Validate();
+   if (prompt.empty()) {
+     throw std::invalid_argument("text runner prompt must not be empty");
+@@ -2159,7 +2159,8 @@ TextRunnerPool::Request TextRunnerPool::Acquire(
+         prompt, is_cancelled, context, reuse_prompt, cache_prefix_tokens,
+         stop_at_eos, persist, state ? state->tokens : 0,
+         state ? &state->reservation : nullptr, run_copies, waited_checkpoint,
+-        state ? &state->pinned_slot : nullptr, capture, lora, sacrificial);
++        state ? &state->pinned_slot : nullptr, capture, lora, sacrificial,
++        keep_ram);
+     if (!lease)
+       return {};
+     Request request(std::make_unique<Request::Impl>(
+diff --git a/src/serving/text/text_model_runner.hpp b/src/serving/text/text_model_runner.hpp
+index c91c6eb8..456097d5 100644
+--- a/src/serving/text/text_model_runner.hpp
++++ b/src/serving/text/text_model_runner.hpp
+@@ -236,7 +236,8 @@ public:
+   /// `shared_prefix_tokens` ends the prefix new prompts are expected to
+   /// repeat, such as a leading system message (TextPreparedPrompt), or 0.
+   /// `sacrificial` marks the session to give up its idle state before any
+-  /// other (ComponentTextCache::Acquire).
++  /// other, and `keep_ram` false keeps its checkpoints out of the RAM cache
++  /// (ComponentTextCache::Acquire).
+   [[nodiscard]] Request Acquire(
+       std::vector<TextRunnerToken> prompt,
+       const sampling::SamplingConfig& sampling,
+@@ -247,7 +248,7 @@ public:
+       StateTicket* state = nullptr, const RestoreCopyRunner& run_copies = {},
+       std::uint64_t waited_checkpoint = 0, bool capture = true,
+       RequestLora lora = {}, std::size_t shared_prefix_tokens = 0,
+-      bool sacrificial = false);
++      bool sacrificial = false, bool keep_ram = true);
+ 
+   /// Whether sessions share their demand-mapped state (#715): more sessions
+   /// are configured at full context than fit at once. Each request then
+diff --git a/tests/serving/api/openai_chat_test.cpp b/tests/serving/api/openai_chat_test.cpp
+index cff41b8c..03da9829 100644
+--- a/tests/serving/api/openai_chat_test.cpp
++++ b/tests/serving/api/openai_chat_test.cpp
+@@ -622,6 +622,37 @@ void TestCacheSacrificialOption() {
+   }
+ }
+ 
++void TestCacheRamOption() {
++  for (bool stream : {false, true}) {
++    for (const auto value : {"true", "false", "null", "1", "\"true\""}) {
++      FakeBackend backend;
++      auto response = gufo::server::HandleOpenAiChat(
++          Request(
++              std::string(
++                  R"({"model":"test-model","messages":[{"role":"user","content":"hello"}],"stream":)") +
++              (stream ? "true" : "false") + R"(,"cache_ram":)" + value + "}"),
++          backend);
++      const bool valid = std::string_view(value) == "true" ||
++                         std::string_view(value) == "false" ||
++                         std::string_view(value) == "null";
++      Expect(response.status == (valid ? 200 : 400),
++             "cache_ram accepts only JSON booleans or null");
++      if (valid) {
++        if (response.streaming_body)
++          response.streaming_body([](std::string_view) { return true; });
++        Expect(backend.last_request.cache_ram ==
++                   (std::string_view(value) != "false"),
++               "cache_ram reaches both buffered and streaming backends");
++        Expect(backend.last_request.cache_capture,
++               "cache_ram leaves cache_capture unchanged");
++      } else {
++        Expect(response.body.find("invalid_cache_ram") != std::string::npos,
++               "a non-boolean cache_ram names its error code");
++      }
++    }
++  }
++}
++
+ void TestStreamingWithoutUsage() {
+   for (const auto* options :
+        {"", R"(,"stream_options":{"include_usage":false})"}) {
+@@ -8333,6 +8364,7 @@ int main() {
+   TestCachePersistOption();
+   TestCacheCaptureOption();
+   TestCacheSacrificialOption();
++  TestCacheRamOption();
+   TestToolChoiceEnforcement();
+   TestStructuredRequiredHoldsCallSeparator();
+   TestStreamingIsLive();
+diff --git a/tests/serving/text/chat_request_test.cpp b/tests/serving/text/chat_request_test.cpp
+index 8de1e870..00a1fe9c 100644
+--- a/tests/serving/text/chat_request_test.cpp
++++ b/tests/serving/text/chat_request_test.cpp
+@@ -232,6 +232,8 @@ std::string Describe(const ChatRequest& chat) {
+     out << "  no cache_capture\n";
+   if (chat.cache_sacrificial)
+     out << "  cache_sacrificial\n";
++  if (!chat.cache_ram)
++    out << "  no cache_ram\n";
+   if (chat.return_progress)
+     out << "  progress\n";
+   for (const auto& stop : chat.stop_sequences)
+@@ -699,6 +701,23 @@ const std::vector<Case>& ChatCases() {
+        "must be a boolean\",\"type\":\"invalid_request_error\",\"code\":"
+        "\"invalid_cache_sacrificial\"}}\n"
+        "log: model:m"},
++      {"chat: cache_ram false",
++       ChatApi::kChat,
++       {},
++       User(R"("hi")") + R"(,"cache_ram":false})",
++       "accepted model=m max=-\n"
++       "  user content=hi\n"
++       "  no cache_ram\n"
++       "  sampling\n"
++       "log: model:m"},
++      {"chat: cache_ram invalid",
++       ChatApi::kChat,
++       {},
++       User(R"("hi")") + R"(,"cache_ram":1})",
++       "rejected 400 Bad Request {\"error\":{\"message\":\"'cache_ram' "
++       "must be a boolean\",\"type\":\"invalid_request_error\",\"code\":"
++       "\"invalid_cache_ram\"}}\n"
++       "log: model:m"},
+       {"chat: stop",
+        ChatApi::kChat,
+        {},
+diff --git a/tests/serving/text/component_text_cache_test.cpp b/tests/serving/text/component_text_cache_test.cpp
+index cb990a84..c14102c2 100644
+--- a/tests/serving/text/component_text_cache_test.cpp
++++ b/tests/serving/text/component_text_cache_test.cpp
+@@ -1965,6 +1965,54 @@ void ColdAssignmentTakesSacrificialSessionsFirst() {
+   conversation.push_back(8);
+   assert(turn(conversation, false) == 0);
+ }
++void DeclinedRequestsLeaveRamCheckpointsAlone() {
++  // A request with `keep_ram` false retains nothing in RAM, so however many
++  // run, a conversation's checkpoint outlives them and serves the message
++  // that follows a cancelled reply. With a disk cache, a declined request that
++  // persists still reaches the disk, and one that does not reaches neither.
++  for (const bool disk_on : {false, true}) {
++    const TemporaryDirectory temp("gufo-component-declined-ram-test");
++    const auto disk = disk_on ? std::optional<TextRunnerDiskCacheOptions>(
++                                    {.directory = temp.path().string(),
++                                     .capacity_bytes = 1 << 26,
++                                     .min_checkpoint_step_tokens = 1})
++                              : std::nullopt;
++    auto runner = std::make_shared<Runner>();
++    ComponentTextCache cache(runner, 2, 1 << 22, disk);
++    const auto prompt = [&](TextRunnerToken token, bool keep_ram,
++                            bool persist) {
++      const std::vector<TextRunnerToken> tokens(72, token);
++      auto lease =
++          cache.Acquire(tokens, {}, {}, true, 0, true, persist, 0, nullptr, {},
++                        0, nullptr, true, {}, false, keep_ram);
++      auto& state = dynamic_cast<State&>(lease->state());
++      runner->adapter->Append(state.slot, tokens, tokens);
++      const bool reserved =
++          lease->TryReserveSnapshot(lease->CaptureBytes(), tokens.size(), false,
++                                    SnapshotPurpose::kContinuation, tokens);
++      if (reserved)
++        (void)lease->PublishSnapshot(tokens, lease->Capture(), false);
++      // A cancelled reply: the session keeps no frontier.
++      lease->Invalidate();
++      return reserved;
++    };
++    const auto cached = [&](TextRunnerToken token) {
++      std::vector<TextRunnerToken> next(72, token);
++      next.push_back(9);
++      auto lease = cache.Acquire(next, {}, {}, true, 0, true, false, 0, nullptr,
++                                 {}, 0, nullptr, true, {}, false, false);
++      const auto found = lease->cached_tokens();
++      lease->Invalidate();
++      return found;
++    };
++    assert(prompt(7, true, false));
++    for (TextRunnerToken token = 100; token < 300; ++token)
++      assert(!prompt(token, false, false));
++    assert(cached(7) == 72 && cached(150) == 0);
++    assert(prompt(400, false, true) == disk_on);
++    assert(cached(7) == 72);
++  }
++}
+ void ColdSideRequestsKeepPreservedDeepFrontier() {
+   auto runner = std::make_shared<Runner>();
+   runner->defer_idle = true;
+@@ -8711,6 +8759,7 @@ int main() {
+   ColdAssignmentPrefersPreservedSlot();
+   ColdAssignmentKeepsLiveFrontiers();
+   ColdAssignmentTakesSacrificialSessionsFirst();
++  DeclinedRequestsLeaveRamCheckpointsAlone();
+   ColdSideRequestsKeepPreservedDeepFrontier();
+   ReuseAndBranches();
+   SharedRowsNeedNoBackingAndRestoreInPlace();

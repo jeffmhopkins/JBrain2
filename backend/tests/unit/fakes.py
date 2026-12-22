@@ -1086,6 +1086,36 @@ class FakeSettingsStore:
         local_catalog.set_kv_type_selection(current)
         return current
 
+    async def llm_local_cache_ram(self, ctx: object) -> dict[str, int]:
+        from jbrain.llm import local_catalog
+
+        raw = self.values.get("llm_local_cache_ram", {})
+        out: dict[str, int] = {}
+        for mid, gb in raw.items() if isinstance(raw, dict) else ():
+            model = local_catalog.get(mid) if isinstance(mid, str) else None
+            if model is not None and gb in model.cache_ram_choices:
+                out[mid] = gb
+        return out
+
+    async def set_llm_local_cache_ram(
+        self, ctx: object, *, model_id: str, gb: int | None
+    ) -> dict[str, int]:
+        from jbrain.llm import local_catalog
+
+        model = local_catalog.get(model_id)
+        if model is None or not model.cache_ram_choices:
+            raise ValueError(f"{model_id!r} has no RAM cache setting")
+        if gb is not None and gb not in model.cache_ram_choices:
+            raise ValueError(f"{gb!r} is not one of {model.cache_ram_choices}")
+        current = await self.llm_local_cache_ram(ctx)
+        if gb is None:
+            current.pop(model_id, None)
+        else:
+            current[model_id] = gb
+        self.values["llm_local_cache_ram"] = current
+        local_catalog.set_cache_ram_selection(current)
+        return current
+
     async def llm_local_extra_args(self, ctx: object) -> dict[str, list[str]]:
         raw = self.values.get("llm_local_extra_args", {})
         if not isinstance(raw, dict):
@@ -1217,6 +1247,7 @@ class FakeSettingsStore:
         local_catalog.set_flash_selection(await self.llm_local_flash_model(ctx))
         local_catalog.set_gufo_selection(await self.llm_local_gufo_model(ctx))
         local_catalog.set_kv_type_selection(await self.llm_local_kv_types(ctx))
+        local_catalog.set_cache_ram_selection(await self.llm_local_cache_ram(ctx))
         return parse(self.values.get("llm_local_engine_effective"))
 
     async def set_llm_local_engine_effective(

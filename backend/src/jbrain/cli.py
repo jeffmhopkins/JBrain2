@@ -382,6 +382,16 @@ async def _local_llm_smoketest(engine: str = "standard") -> int:
         }
     )
 
+    local_catalog.set_cache_ram_selection(
+        {
+            model.id: gb
+            for served, gb in llama_swap_config.served_cache_ram_from_config(
+                settings.local_models_dir, active
+            ).items()
+            if (model := local_catalog.get_by_served(served)) is not None
+        }
+    )
+
     async def _windows() -> dict[str, int]:
         return {mid: _pool_cells.get(mid, shape[0]) for mid, shape in _by_id.items()}
 

@@ -45,7 +45,7 @@ snapshots carry their own magic and the cache identity names the type.
  create mode 100644 tests/families/qwen/qwen4exp/kv_type_test.cpp
 
 diff --git a/include/gufo/ext/NO_PROMISE b/include/gufo/ext/NO_PROMISE
-index 58faef32..02080a77 100644
+index 153732d7..6a60257a 100644
 --- a/include/gufo/ext/NO_PROMISE
 +++ b/include/gufo/ext/NO_PROMISE
 @@ -80,6 +80,7 @@ src/families/qwen/npu/qwen3_prefill.hpp
@@ -57,7 +57,7 @@ index 58faef32..02080a77 100644
  src/families/qwen/qwen4exp_engine/mtp_policy.hpp
  src/families/qwen/qwen4exp_engine/primitives.hpp
 diff --git a/include/gufo/ext/SURFACE b/include/gufo/ext/SURFACE
-index 4716d33b..a2cd620a 100644
+index df34e639..8e004427 100644
 --- a/include/gufo/ext/SURFACE
 +++ b/include/gufo/ext/SURFACE
 @@ -144,6 +144,7 @@ src/families/qwen/npu/qwen3_prefill.hpp
@@ -257,7 +257,7 @@ index 529be6c2..4b8b1278 100644
      return components_;
    }
 diff --git a/src/families/qwen/qwen4exp_engine/drivers.cpp b/src/families/qwen/qwen4exp_engine/drivers.cpp
-index 45b94af4..91135a1e 100644
+index da7a049d..0fe30576 100644
 --- a/src/families/qwen/qwen4exp_engine/drivers.cpp
 +++ b/src/families/qwen/qwen4exp_engine/drivers.cpp
 @@ -48,6 +48,13 @@ std::string NgramTableOption(const ext::ParsedOptions& options) {
@@ -296,7 +296,7 @@ index 45b94af4..91135a1e 100644
        &error);
    PrintModelLoadTime(load_start, model != nullptr);
    if (!model)
-@@ -368,6 +381,11 @@ int RunQwen4expBenchmarkImpl(
+@@ -362,6 +375,11 @@ int RunQwen4expBenchmarkImpl(
      return 1;
    }
  
@@ -308,7 +308,7 @@ index 45b94af4..91135a1e 100644
    std::string error;
    auto model = qfn::Model::Load(
        options.model_path,
-@@ -380,6 +398,7 @@ int RunQwen4expBenchmarkImpl(
+@@ -374,6 +392,7 @@ int RunQwen4expBenchmarkImpl(
            .traits = &traits,
            .ops = &ops,
            .ngram_table_path = NgramTableOption(options.provider_options),
@@ -317,7 +317,7 @@ index 45b94af4..91135a1e 100644
        &error);
    if (model == nullptr) {
 diff --git a/src/families/qwen/qwen4exp_engine/engine.cpp b/src/families/qwen/qwen4exp_engine/engine.cpp
-index ef2058ac..f95cfd55 100644
+index 7a772f15..8974f907 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.cpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.cpp
 @@ -388,6 +388,7 @@ std::shared_ptr<Model> Model::Load(
@@ -329,7 +329,7 @@ index ef2058ac..f95cfd55 100644
    exec.stage_hooks = exec.stages->Hooks();
    m->text_lora_traversal_ =
 diff --git a/src/families/qwen/qwen4exp_engine/engine.hpp b/src/families/qwen/qwen4exp_engine/engine.hpp
-index 8a961522..7bac02fd 100644
+index f95527e9..c1debb15 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.hpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.hpp
 @@ -21,6 +21,7 @@
@@ -443,10 +443,10 @@ index 00000000..ef34c24b
 +
 +#endif  // GUFO_FAMILIES_QWEN_QWEN4EXP_ENGINE_KV_TYPE_HPP_
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/batch.cpp b/src/families/qwen/qwen4exp_engine/rocm/batch.cpp
-index 8785f0c4..2a862eff 100644
+index 2b8237f9..63382dc0 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/batch.cpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/batch.cpp
-@@ -423,7 +423,8 @@ bool Executor::MtpForwardBatch(std::span<const MtpBatchItem> items,
+@@ -429,7 +429,8 @@ bool Executor::MtpForwardBatch(std::span<const MtpBatchItem> items,
                  l.attn_k_norm.f32(), nullptr, nullptr, session.mtp_.k_cache,
                  session.mtp_.v_cache, n, 0, heads.attn_kv, heads.attn_dim,
                  c.rotary_dim, &session.control_->mtp_position, c.rope_theta,
@@ -457,7 +457,7 @@ index 8785f0c4..2a862eff 100644
          StoreRows(base.ik + std::size_t{offsets[i]} * c.indexer_head_dim,
                    session.mtp_.index_k, n, c.indexer_head_dim,
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
-index 225ffcad..7826c945 100644
+index 01b57e7b..f300c63b 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
 @@ -746,6 +746,19 @@ std::unique_ptr<Executor> Executor::Create(const DeviceModel& model,
@@ -480,7 +480,7 @@ index 225ffcad..7826c945 100644
    e->context_capacity_ = std::max(c.context_length, options.max_context);
    e->yarn_ = MakeYarnRope(c.rope_scaling, c.rotary_dim, c.rope_theta);
    // With YaRN configured, a session runs unscaled while it fits the native
-@@ -1453,8 +1466,8 @@ std::unique_ptr<Session> Executor::CreateSession(core::SessionMode mode,
+@@ -1458,8 +1471,8 @@ std::unique_ptr<Session> Executor::CreateSession(core::SessionMode mode,
        l.state = state.data<float>(ids.state);
      } else {
        auto& at = s->attention_[il];
@@ -491,7 +491,7 @@ index 225ffcad..7826c945 100644
        at.index_k = state.data<float>(ids.index_k);
        at.block_k = state.data<__half>(ids.block_k);
        s->kv_regions_.push_back(state.region(ids.k));
-@@ -1471,8 +1484,8 @@ std::unique_ptr<Session> Executor::CreateSession(core::SessionMode mode,
+@@ -1476,8 +1489,8 @@ std::unique_ptr<Session> Executor::CreateSession(core::SessionMode mode,
    if (layout.mtp) {
      const auto& ids = *layout.mtp;
      s->mtp_.target_hidden = state.data<float>(layout.mtp_target_hidden);
@@ -502,7 +502,7 @@ index 225ffcad..7826c945 100644
      s->mtp_.index_k = state.data<float>(ids.index_k);
      s->mtp_.block_k = state.data<__half>(ids.block_k);
      s->mtp_.h = state.data<float>(layout.mtp_h);
-@@ -1953,7 +1966,8 @@ Executor::SessionStateLayout Executor::DeclareSessionState(
+@@ -1958,7 +1971,8 @@ Executor::SessionStateLayout Executor::DeclareSessionState(
    const MixerHeads& heads = model_->trunk_heads();
    SessionStateLayout layout(kKvTileRows);
    auto& state = layout.state;
@@ -512,7 +512,7 @@ index 225ffcad..7826c945 100644
    const std::size_t index_bytes =
        std::size_t{IndexerCapacity(c, options_.max_batch, max_context)} *
        c.indexer_head_dim * sizeof(float);
-@@ -1996,8 +2010,8 @@ Executor::SessionStateLayout Executor::DeclareSessionState(
+@@ -2001,8 +2015,8 @@ Executor::SessionStateLayout Executor::DeclareSessionState(
      layout.mtp_target_hidden = state.Fixed(
          std::size_t{std::max(options_.max_speculative, max_copy_rows())} *
          c.HcDim() * sizeof(float));
@@ -523,7 +523,7 @@ index 225ffcad..7826c945 100644
      layout.mtp_h = state.Fixed(std::size_t{c.HcDim()} * sizeof(float));
      if (!model_->draft_output().empty()) {
        layout.mtp_draft_rows = state.Fixed(
-@@ -2162,7 +2176,7 @@ bool Executor::SetYarnFactor(Session& s, float factor, std::string* error_msg) {
+@@ -2167,7 +2181,7 @@ bool Executor::SetYarnFactor(Session& s, float factor, std::string* error_msg) {
      if (a.k_cache != nullptr && s.position_ != 0)
        RerotateKeys(a.k_cache, a.k_cache, 0, s.position_,
                     model_->trunk_heads().attn_kv, c.head_dim, c.rotary_dim, 1,
@@ -532,7 +532,7 @@ index 225ffcad..7826c945 100644
      if (a.block_k != nullptr && s.blocks_ != 0 && c.compress_ratio != 0)
        RerotateKeys(a.block_k, a.block_k, 0, s.blocks_, 1, c.indexer_head_dim,
                     c.rotary_dim, c.compress_ratio, c.rope_theta, a.rope, from,
-@@ -2172,7 +2186,7 @@ bool Executor::SetYarnFactor(Session& s, float factor, std::string* error_msg) {
+@@ -2177,7 +2191,7 @@ bool Executor::SetYarnFactor(Session& s, float factor, std::string* error_msg) {
    if (s.mtp_.k_cache != nullptr && s.mtp_.position != 0)
      RerotateKeys(s.mtp_.k_cache, s.mtp_.k_cache, 0, s.mtp_.position,
                   model_->draft_heads().attn_kv, c.head_dim, c.rotary_dim, 1,
@@ -541,7 +541,7 @@ index 225ffcad..7826c945 100644
    if (s.mtp_.block_k != nullptr && s.mtp_.blocks != 0 && c.compress_ratio != 0)
      RerotateKeys(s.mtp_.block_k, s.mtp_.block_k, 0, s.mtp_.blocks, 1,
                   c.indexer_head_dim, c.rotary_dim, c.compress_ratio,
-@@ -2192,19 +2206,23 @@ bool Executor::SetYarnFactor(Session& s, float factor, std::string* error_msg) {
+@@ -2197,19 +2211,23 @@ bool Executor::SetYarnFactor(Session& s, float factor, std::string* error_msg) {
    return true;
  }
  
@@ -571,7 +571,7 @@ index 225ffcad..7826c945 100644
  
  void Executor::AdoptYarnFactor(Session& s, float factor) {
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor.hpp b/src/families/qwen/qwen4exp_engine/rocm/executor.hpp
-index 3aa63849..b5a81dd4 100644
+index 471de2c5..9c77e3e7 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/executor.hpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/executor.hpp
 @@ -190,8 +190,9 @@ private:
@@ -620,7 +620,7 @@ index 3aa63849..b5a81dd4 100644
      /// Per-layer stages (stages.hpp); null runs the GGUF defaults. Must
      /// outlive the executor.
      ext::qwen::qwen4exp::Stages* stages{nullptr};
-@@ -809,6 +814,7 @@ public:
+@@ -817,6 +822,7 @@ public:
    [[nodiscard]] std::uint32_t max_batch() const noexcept {
      return options_.max_batch;
    }
@@ -629,10 +629,10 @@ index 3aa63849..b5a81dd4 100644
      return narrow_batch_;
    }
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor_layers.cpp b/src/families/qwen/qwen4exp_engine/rocm/executor_layers.cpp
-index 25e4f8ff..6d6ba795 100644
+index a4b02269..7cda523c 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/executor_layers.cpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/executor_layers.cpp
-@@ -1545,16 +1545,25 @@ bool Executor::DefaultAttention(
+@@ -1543,16 +1543,25 @@ bool Executor::DefaultAttention(
          c.rotary_dim == 64 && !HasMixerInputLora(l);
      if (fused_projection) {
        PrepareHalfInput(x, n_tokens, l.attn_qkv.cols);
@@ -661,7 +661,7 @@ index 25e4f8ff..6d6ba795 100644
      } else {
        if (!projections_ready) {
          if (!Dense(l.attn_qkv, x, s_.qg, n_tokens, error_msg))
-@@ -1565,7 +1574,7 @@ bool Executor::DefaultAttention(
+@@ -1563,7 +1572,7 @@ bool Executor::DefaultAttention(
            s_.qg, l.attn_qkv.rows, l.attn_q_norm.f32(), l.attn_k_norm.f32(),
            s_.q, s_.attn_gate, s.k_cache, s.v_cache, n_tokens, heads.attn,
            heads.attn_kv, heads.attn_dim, c.rotary_dim, pos, c.rope_theta,
@@ -670,7 +670,7 @@ index 25e4f8ff..6d6ba795 100644
        if (!prepared) {
          UnpackQGate(s_.qg, l.attn_qkv.rows, s_.q, s_.attn_gate, s_.k, s_.v,
                      n_tokens, heads.attn, heads.attn_dim, kv_row, stream_);
-@@ -1609,8 +1618,8 @@ bool Executor::DefaultAttention(
+@@ -1607,8 +1616,8 @@ bool Executor::DefaultAttention(
           c.rope_theta, stream_, s.rope, yarn_);
      Rope(s_.k, n_tokens, heads.attn_kv, heads.attn_dim, c.rotary_dim, pos,
           c.rope_theta, stream_, s.rope, yarn_);
@@ -681,7 +681,7 @@ index 25e4f8ff..6d6ba795 100644
    }
  
    if (fused_indexer && !indexer_side)
-@@ -1720,13 +1729,13 @@ bool Executor::DefaultAttention(
+@@ -1745,13 +1754,13 @@ bool Executor::DefaultAttention(
                       : nullptr,
                  mask_words_, s_.ctx + at(dense_rows), rows - dense_rows,
                  pos + dense_rows, heads.attn, heads.attn_kv, heads.attn_dim,
@@ -698,7 +698,7 @@ index 25e4f8ff..6d6ba795 100644
    };
    // One launch groups the sparse queries in fours from the first one past
    // the dense rows; a checkpoint there or a multiple of four after it (or
-@@ -1778,7 +1787,7 @@ bool Executor::DefaultAttention(
+@@ -1803,7 +1812,7 @@ bool Executor::DefaultAttention(
                    c.compress_ratio, stream_, split ? s_.attn_lists : nullptr,
                    split ? s_.attn_counts : nullptr,
                    c.compress_ratio > 0 ? c.indexer_top_k / c.compress_ratio : 0,
@@ -707,7 +707,7 @@ index 25e4f8ff..6d6ba795 100644
    const std::uint32_t q_dim = heads.AttentionQDim();
    const std::size_t ctx_count = static_cast<std::size_t>(n_tokens) * q_dim;
    // A decode batch's output projection reads the gate's Q8_1 rows.
-@@ -1885,7 +1894,7 @@ void Executor::BatchAttention(const DeviceLayer& l, std::uint32_t il,
+@@ -1910,7 +1919,7 @@ void Executor::BatchAttention(const DeviceLayer& l, std::uint32_t il,
    (void)PrepareAttentionBatch(
        base.qg, l.attn_qkv.rows, l.attn_q_norm.f32(), l.attn_k_norm.f32(),
        base.q, base.attn_gate, rows, heads.attn, heads.attn_kv, heads.attn_dim,
@@ -716,7 +716,7 @@ index 25e4f8ff..6d6ba795 100644
    (void)SmallGemmWholeRows(l.indexer_k.data, SmallType(l.indexer_k.type),
                             base.mixed, base.ik, rows, l.indexer_k.rows,
                             l.indexer_k.cols, stream_);
-@@ -1899,7 +1908,7 @@ void Executor::BatchAttention(const DeviceLayer& l, std::uint32_t il,
+@@ -1924,7 +1933,7 @@ void Executor::BatchAttention(const DeviceLayer& l, std::uint32_t il,
      AttentionBatch(base.q, nullptr, mask_words_, base.ctx, attn_batch_partials_,
                     kAttnSplits, rows, heads.attn, heads.attn_kv, heads.attn_dim,
                     c.compress_ratio, nullptr, nullptr, 0, c.indexer_top_k,
@@ -725,7 +725,7 @@ index 25e4f8ff..6d6ba795 100644
      SigmoidMul(base.ctx, base.attn_gate,
                 std::size_t{rows} * heads.AttentionQDim(), stream_);
      return;
-@@ -1925,7 +1934,7 @@ void Executor::BatchAttention(const DeviceLayer& l, std::uint32_t il,
+@@ -1950,7 +1959,7 @@ void Executor::BatchAttention(const DeviceLayer& l, std::uint32_t il,
    AttentionBatch(base.q, base.mask, mask_words_, base.ctx, attn_batch_partials_,
                   kAttnSplits, rows, heads.attn, heads.attn_kv, heads.attn_dim,
                   c.compress_ratio, attn_batch_lists_, attn_batch_counts_,
@@ -735,10 +735,10 @@ index 25e4f8ff..6d6ba795 100644
               std::size_t{rows} * heads.AttentionQDim(), stream_);
  }
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor_passes.cpp b/src/families/qwen/qwen4exp_engine/rocm/executor_passes.cpp
-index d6a13fc3..bc749951 100644
+index edf8921b..5c3dd408 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/executor_passes.cpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/executor_passes.cpp
-@@ -1263,6 +1263,11 @@ bool Executor::Rollback(Session& session, std::uint32_t keep,
+@@ -1277,6 +1277,11 @@ bool Executor::Rollback(Session& session, std::uint32_t keep,
  
  constexpr std::array<char, 8> kSnapshotMagic{'Q', 'F', 'N', 'S',
                                               'N', 'A', 'P', '6'};
@@ -750,7 +750,7 @@ index d6a13fc3..bc749951 100644
  
  /// Fixed header ahead of the section bytes. It carries every geometry
  /// value the section sizes derive from, so a payload of another artifact
-@@ -1301,9 +1306,10 @@ static_assert(offsetof(SnapshotHeader, payload_bytes) == 104);
+@@ -1315,9 +1320,10 @@ static_assert(offsetof(SnapshotHeader, payload_bytes) == 104);
  namespace {
  
  SnapshotHeader MakeSnapshotHeader(const Config& c, const MixerHeads& heads,
@@ -763,7 +763,7 @@ index d6a13fc3..bc749951 100644
    h.num_layers = c.num_layers;
    h.full_attention_interval = c.full_attention_interval;
    h.conv_elems = (c.ssm_conv_kernel - 1) * heads.SsmConvChannels();
-@@ -1386,8 +1392,10 @@ std::uint64_t Executor::WalkSnapshot(const SnapshotHeader& h,
+@@ -1400,8 +1406,10 @@ std::uint64_t Executor::WalkSnapshot(const SnapshotHeader& h,
                std::uint64_t{h.ple_elems} * sizeof(float), "PLE history")) {
      return 0;
    }
@@ -776,7 +776,7 @@ index d6a13fc3..bc749951 100644
    const std::uint64_t index_row_bytes =
        std::uint64_t{h.indexer_head_dim} * sizeof(float);
    const std::uint32_t index_begin = h.blocks * h.compress_ratio;
-@@ -1398,9 +1406,9 @@ std::uint64_t Executor::WalkSnapshot(const SnapshotHeader& h,
+@@ -1412,9 +1420,9 @@ std::uint64_t Executor::WalkSnapshot(const SnapshotHeader& h,
      if (((il + 1) % h.full_attention_interval) == 0) {
        const auto* at = attention(il);
        if (!region(at != nullptr ? at->k_cache : nullptr, kv_bytes, "K cache",
@@ -788,7 +788,7 @@ index d6a13fc3..bc749951 100644
          return 0;
        }
        // Serialize only unpooled rows, in chronological order. The physical
-@@ -1448,13 +1456,11 @@ std::uint64_t Executor::WalkSnapshot(const SnapshotHeader& h,
+@@ -1462,13 +1470,11 @@ std::uint64_t Executor::WalkSnapshot(const SnapshotHeader& h,
              std::uint64_t{h.indexer_head_dim} * sizeof(__half), true, true))
        return 0;
      const std::uint64_t mtp_kv_bytes =
@@ -805,7 +805,7 @@ index d6a13fc3..bc749951 100644
          !region(
              mtp != nullptr ? mtp->h : nullptr,
              h.mtp_residual_valid ? std::uint64_t{h.hc_dim} * sizeof(float) : 0,
-@@ -1471,8 +1477,9 @@ std::uint64_t Executor::WalkSnapshot(const SnapshotHeader& h,
+@@ -1485,8 +1491,9 @@ std::uint64_t Executor::WalkSnapshot(const SnapshotHeader& h,
  
  std::uint64_t Executor::SnapshotBytes(const Session& session,
                                        std::uint32_t hidden_rows) const {
@@ -817,7 +817,7 @@ index d6a13fc3..bc749951 100644
    h.blocks = session.blocks_;
    h.mtp_blocks = session.mtp_.blocks;
    h.mtp_position = session.mtp_.position;
-@@ -1504,8 +1511,9 @@ bool Executor::SaveSnapshot(const Session& session, std::uint32_t hidden_rows,
+@@ -1518,8 +1525,9 @@ bool Executor::SaveSnapshot(const Session& session, std::uint32_t hidden_rows,
      AssignError(error_msg, "kept trunk rows exceed the position or batch");
      return false;
    }
@@ -829,7 +829,7 @@ index d6a13fc3..bc749951 100644
    h.blocks = session.blocks_;
    h.mtp_blocks = session.mtp_.blocks;
    h.mtp_position = session.mtp_.position;
-@@ -1639,8 +1647,8 @@ bool Executor::SaveSnapshot(const Session& session, std::uint32_t hidden_rows,
+@@ -1653,8 +1661,8 @@ bool Executor::SaveSnapshot(const Session& session, std::uint32_t hidden_rows,
  std::uint64_t Executor::PrefillCheckpointBytes(const Session& session,
                                                 std::uint32_t position) const {
    const auto& c = config();
@@ -840,7 +840,7 @@ index d6a13fc3..bc749951 100644
    h.position = position;
    h.blocks =
        c.compress_ratio > 0 ? position / c.compress_ratio : session.blocks_;
-@@ -1673,8 +1681,9 @@ bool Executor::RestoreSnapshot(Session& session,
+@@ -1687,8 +1695,9 @@ bool Executor::RestoreSnapshot(Session& session,
    }
    SnapshotHeader h{};
    std::memcpy(&h, payload.data(), sizeof(h));
@@ -852,7 +852,7 @@ index d6a13fc3..bc749951 100644
    if (!SameGeometry(h, mine)) {
      AssignError(error_msg, "snapshot was taken with another model geometry");
      return false;
-@@ -2438,11 +2447,11 @@ bool Executor::MtpBody(Session& session, std::uint32_t n, std::uint32_t pos,
+@@ -2452,11 +2461,11 @@ bool Executor::MtpBody(Session& session, std::uint32_t n, std::uint32_t pos,
      kv.c12 = nullptr;
      kv.c12_side = nullptr;
      if (!DenseBatch(kv, s_.mixed, s_.qg, n, error_msg) ||
@@ -870,7 +870,7 @@ index d6a13fc3..bc749951 100644
        return false;
      }
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/kernels.hpp b/src/families/qwen/qwen4exp_engine/rocm/kernels.hpp
-index cbcc664e..d38cfda0 100644
+index 529d162f..740949ed 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/kernels.hpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/kernels.hpp
 @@ -10,6 +10,7 @@
@@ -985,7 +985,7 @@ index cbcc664e..d38cfda0 100644
  
  /// Per query t (position *start_pos + first_token + t): scores every
  /// complete block below its own tail, keeps the `budget` highest, and
-@@ -796,14 +809,14 @@ void SelectBlocks(const float* q, const __half* blocks, std::uint32_t* mask,
+@@ -841,14 +854,14 @@ void SelectBlocksDeep(const float* q, const __half* blocks, std::uint32_t* mask,
  /// Rows seeing at most `dense_extent` keys ignore the mask and sweep densely,
  /// as they do without one; pass the token budget so a row's arithmetic does
  /// not depend on whether its batch crosses the budget.
@@ -1002,7 +1002,7 @@ index cbcc664e..d38cfda0 100644
  
  /// One row of a decode batch's sparse attention: the session it belongs to
  /// and its index among that session's rows, so row `local` of the session is
-@@ -816,8 +829,8 @@ struct AttentionBatchRow {
+@@ -861,8 +874,8 @@ struct AttentionBatchRow {
  /// A session's caches for one attention layer and the indexer blocks its
  /// rows complete (PoolIndexerBlocks' first_block, n_tokens and grid bound).
  struct AttentionBatchSession {
@@ -1013,7 +1013,7 @@ index cbcc664e..d38cfda0 100644
    float* ring;
    __half* blocks;
    const std::uint32_t* start_pos;
-@@ -844,7 +857,7 @@ bool PrepareAttentionBatch(const float* packed, std::uint32_t stride,
+@@ -889,7 +902,7 @@ bool PrepareAttentionBatch(const float* packed, std::uint32_t stride,
                             std::uint32_t heads, std::uint32_t kv_heads,
                             std::uint32_t d, std::uint32_t rotary_dim,
                             float theta, float eps, AttentionBatchTable table,
@@ -1022,7 +1022,7 @@ index cbcc664e..d38cfda0 100644
  /// StoreRows of each row into its session's indexer ring.
  void StoreRowsBatch(const float* src, std::uint32_t n_rows,
                      std::uint32_t row_dim, std::uint32_t capacity,
-@@ -879,7 +892,7 @@ void AttentionBatch(const float* q, const std::uint32_t* mask,
+@@ -924,7 +937,7 @@ void AttentionBatch(const float* q, const std::uint32_t* mask,
                      std::uint32_t d, std::uint32_t ratio, std::uint32_t* lists,
                      std::uint32_t* counts, std::uint32_t list_capacity,
                      std::uint32_t dense_extent, AttentionBatchTable table,
@@ -1031,7 +1031,7 @@ index cbcc664e..d38cfda0 100644
  
  /// Maximum visible sparse context for this WMMA geometry, or zero when the
  /// geometry is unsupported. Checkpoint planning uses the same dispatch limit.
-@@ -903,14 +916,14 @@ void AttentionBatch(const float* q, const std::uint32_t* mask,
+@@ -948,14 +961,14 @@ void AttentionBatch(const float* q, const std::uint32_t* mask,
  /// Session::Feed keeps its own passes there, and the serving runner rounds
  /// pass ends and checkpoints to TextRunnerCapabilities::prefill_alignment
  /// (asserted in TextRunnerPool::Request::Prefill).
@@ -1055,10 +1055,10 @@ index cbcc664e..d38cfda0 100644
  /// counts[e] = number of (token, slot) pairs routed to expert e.
  void ExpertCounts(const std::int32_t* ids, std::uint32_t* counts,
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/kernels_attention.hip.cpp b/src/families/qwen/qwen4exp_engine/rocm/kernels_attention.hip.cpp
-index bb643829..7163916a 100644
+index a3f59cb6..fd9e8671 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/kernels_attention.hip.cpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/kernels_attention.hip.cpp
-@@ -46,16 +46,17 @@ __global__ void UnpackQGateKernel(const float* qg, std::uint32_t qg_stride,
+@@ -33,16 +33,17 @@ __global__ void UnpackQGateKernel(const float* qg, std::uint32_t qg_stride,
  }
  
  // Keep each head's original eight-wave reduction. Heads in a block share
@@ -1083,7 +1083,7 @@ index bb643829..7163916a 100644
      [[maybe_unused]] YarnRope yarn,
      [[maybe_unused]] AttentionBatchTable table = {}) {
    __shared__ float partial[kHeadsPerBlock][8];
-@@ -109,8 +110,12 @@ __global__ void PrepareAttentionKernel(
+@@ -96,8 +97,12 @@ __global__ void PrepareAttentionKernel(
        if (query)
          gate[std::size_t(t) * width + head * d + tid] =
              row[head * 2 * d + d + tid];
@@ -1097,7 +1097,7 @@ index bb643829..7163916a 100644
              __float2half(row[2 * width + kv_width + head * d + tid]);
      }
    }
-@@ -141,21 +146,34 @@ __global__ void PrepareAttentionKernel(
+@@ -128,21 +133,34 @@ __global__ void PrepareAttentionKernel(
        if (query) {
          q[std::size_t(t) * width + head * d + tid] = lo;
          q[std::size_t(t) * width + head * d + tid + half] = hi;
@@ -1137,7 +1137,7 @@ index bb643829..7163916a 100644
  }
  
  template<bool kYarn, bool kRows = false>
-@@ -196,13 +214,21 @@ __global__ void RopeKernel(float* x, std::uint32_t heads, std::uint32_t d,
+@@ -183,13 +201,21 @@ __global__ void RopeKernel(float* x, std::uint32_t heads, std::uint32_t d,
    }
  }
  
@@ -1162,7 +1162,7 @@ index bb643829..7163916a 100644
    }
  }
  
-@@ -294,10 +320,12 @@ __global__ void PoolBlocksKernel(
+@@ -281,10 +307,12 @@ __global__ void PoolBlocksKernel(
  // the writing kernels do (base frequency, YarnFrequency, RopeSinCos of the rope
  // position, YarnScale), inverts the old scaled rotation and applies the new
  // one. Row r of `source` sits at rope position (first_row + r) * pos_stride;
@@ -1178,7 +1178,7 @@ index bb643829..7163916a 100644
      std::uint32_t row_width, std::uint32_t head_dim, std::uint32_t rotary,
      std::uint32_t pos_stride, float theta, const qwen::vision::DeviceRope* rope,
      [[maybe_unused]] YarnRope from, [[maybe_unused]] YarnRope to) {
-@@ -319,10 +347,38 @@ __global__ void RerotateKeysKernel(
+@@ -306,10 +334,38 @@ __global__ void RerotateKeysKernel(
      YarnScale(sa, ca, from);
    if constexpr (kTo)
      YarnScale(sb, cb, to);
@@ -1219,7 +1219,7 @@ index bb643829..7163916a 100644
    const float lo = __half2float(x[p]), hi = __half2float(x[p + half]);
    const float norm = ca * ca + sa * sa;
    const float a = (lo * ca + hi * sa) / norm;
-@@ -1139,9 +1195,9 @@ __global__ void CompactSelectionKernel(
+@@ -419,9 +475,9 @@ __global__ void CompactSelectionKernel(
  /// budget) sweeps them densely even with a mask: the sparse walk attends the
  /// incomplete tail block in a tile of its own, so the same position would
  /// round differently alone and in a chain that crosses the budget.
@@ -1231,7 +1231,7 @@ index bb643829..7163916a 100644
      const std::uint32_t* mask, std::uint32_t mask_words, float* out,
      float* partials, const std::uint32_t* start_pos, std::uint32_t heads,
      std::uint32_t kv_heads, std::uint32_t d, std::uint32_t ratio,
-@@ -1202,8 +1258,9 @@ __global__ void AttentionKernel(
+@@ -482,8 +538,9 @@ __global__ void AttentionKernel(
    // context row (eight dims per lane); the partials are summed at the end.
    float acc[kGroup][8] = {};
    const std::size_t kv_stride = static_cast<std::size_t>(kv_heads) * d;
@@ -1243,7 +1243,7 @@ index bb643829..7163916a 100644
  
    // Rows are read eight contiguous halves per lane, one 16-byte load, so a
    // wave reads a whole 256-wide row at once. A wave issues the rows of
-@@ -1212,8 +1269,8 @@ __global__ void AttentionKernel(
+@@ -492,8 +549,8 @@ __global__ void AttentionKernel(
    // the last key's row and are never used; a batch with no key at all is
    // skipped (returns false).
    constexpr std::uint32_t kBatch = 8;
@@ -1254,7 +1254,7 @@ index bb643829..7163916a 100644
      bool any = false;
  #pragma unroll
      for (std::uint32_t b = 0; b < kBatch; ++b) {
-@@ -1225,18 +1282,26 @@ __global__ void AttentionKernel(
+@@ -505,18 +562,26 @@ __global__ void AttentionKernel(
  #pragma unroll
      for (std::uint32_t b = 0; b < kBatch; ++b) {
        const std::uint32_t j = min(keys[base + b], n_kv - 1);
@@ -1289,7 +1289,7 @@ index bb643829..7163916a 100644
      }
    };
  
-@@ -1311,8 +1376,8 @@ __global__ void AttentionKernel(
+@@ -591,8 +656,8 @@ __global__ void AttentionKernel(
      for (std::uint32_t g = 0; g < kGroup; ++g)
        s_mine[g] = -INFINITY;
      for (std::uint32_t k0 = 0; k0 < 32; k0 += kBatch) {
@@ -1300,7 +1300,7 @@ index bb643829..7163916a 100644
          continue;
        }
  #pragma unroll
-@@ -1367,8 +1432,8 @@ __global__ void AttentionKernel(
+@@ -647,8 +712,8 @@ __global__ void AttentionKernel(
      }
      __syncthreads();
      for (std::uint32_t k0 = 0; k0 < 32; k0 += kBatch) {
@@ -1311,7 +1311,7 @@ index bb643829..7163916a 100644
          continue;
        }
  #pragma unroll
-@@ -1621,10 +1686,11 @@ constexpr std::uint32_t kWmmaMemberShift = 28;
+@@ -901,10 +966,11 @@ constexpr std::uint32_t kWmmaMemberShift = 28;
  /// four selections overlap far less than 32 (measured at 16k depth: 846
  /// versus 2,478 selected blocks against 512 per query).
  template<std::uint32_t kQueryRows, std::uint32_t kKeys, bool kPackHeads,
@@ -1325,7 +1325,7 @@ index bb643829..7163916a 100644
      const std::uint32_t* __restrict__ mask, std::uint32_t mask_words,
      float* __restrict__ out, std::uint32_t start_pos, std::uint32_t n_tokens,
      std::uint32_t first_query_group = 0) {
-@@ -2005,56 +2071,74 @@ __launch_bounds__(256, 2) __global__ void WmmaCausalAttentionKernel(
+@@ -1285,56 +1351,74 @@ __launch_bounds__(256, 2) __global__ void WmmaCausalAttentionKernel(
    static_assert(kKRegs * 256 == kKeys * (kHeadDim / 8), "K stages evenly");
    const std::uint32_t v_key = lane % kKeys;
    const std::uint32_t v_slice = (tid / kKeys) * (kVRegs * 8);
@@ -1421,7 +1421,7 @@ index bb643829..7163916a 100644
  #pragma unroll
        for (std::uint32_t w = 0; w < 4; ++w) {
          const std::uint32_t own = words[w];
-@@ -2290,8 +2374,8 @@ __launch_bounds__(256, 2) __global__ void WmmaCausalAttentionKernel(
+@@ -1570,8 +1654,8 @@ __launch_bounds__(256, 2) __global__ void WmmaCausalAttentionKernel(
    // softmax while staging K for tile j + 2 and V for tile j + 1, whose
    // registers were loaded one step earlier. Every row sees the same S, P,
    // rescale and accumulation sequence as a sequential sweep.
@@ -1432,7 +1432,7 @@ index bb643829..7163916a 100644
    Tile cur;     // tile j: P in p_lds, V in v_lds
    Tile next;    // tile j + 1: K in k_lds
    Tile k_tile;  // tile j + 2: K in k_regs
-@@ -2393,20 +2477,39 @@ void UnpackQGate(const float* qg, std::uint32_t qg_stride, float* q,
+@@ -1673,20 +1757,39 @@ void UnpackQGate(const float* qg, std::uint32_t qg_stride, float* q,
  
  bool PrepareAttention(const float* packed, std::uint32_t stride,
                        const float* q_gamma, const float* k_gamma, float* q,
@@ -1475,7 +1475,7 @@ index bb643829..7163916a 100644
    if (yarn.enabled != 0) {
      if (!prefill && n_tokens < 32) {
        hipLaunchKernelGGL(
-@@ -2455,11 +2558,15 @@ void Rope(float* x, std::uint32_t n_tokens, std::uint32_t heads,
+@@ -1735,11 +1838,15 @@ void Rope(float* x, std::uint32_t n_tokens, std::uint32_t heads,
                         yarn, AttentionBatchTable{});
  }
  
@@ -1495,7 +1495,7 @@ index bb643829..7163916a 100644
  }
  
  void StoreRows(const float* src, float* dst, std::uint32_t n_tokens,
-@@ -2493,17 +2600,35 @@ void PoolIndexerBlocks(const float* raw_keys, const float* gamma,
+@@ -1773,17 +1880,35 @@ void PoolIndexerBlocks(const float* raw_keys, const float* gamma,
                         theta, eps, capacity, rope, yarn, AttentionBatchTable{});
  }
  
@@ -1533,8 +1533,8 @@ index bb643829..7163916a 100644
    if (from.enabled != 0 && to.enabled != 0)
      hipLaunchKernelGGL((RerotateKeysKernel<true, true>), grid, block, 0, stream,
                         source, destination, first_row, width, head_dim, rotary,
-@@ -2571,13 +2696,14 @@ void SelectBlocks(const float* q, const __half* blocks, std::uint32_t* mask,
-       mask_words, max_blocks, nullptr, nullptr, nullptr, AttentionBatchTable{});
+@@ -1798,13 +1923,14 @@ void RerotateKeys(const __half* source, __half* destination,
+                        rotary, pos_stride, theta, rope, from, to);
  }
  
 -void Attention(const float* q, const __half* k_cache, const __half* v_cache,
@@ -1550,7 +1550,7 @@ index bb643829..7163916a 100644
    if (d != 256) {
      return;  // the kernel is written for the model's 256-wide heads
    }
-@@ -2608,10 +2734,13 @@ void Attention(const float* q, const __half* k_cache, const __half* v_cache,
+@@ -1835,10 +1961,13 @@ void Attention(const float* q, const __half* k_cache, const __half* v_cache,
                         counts, list_capacity, dense_extent,
                         AttentionBatchTable{});
    };
@@ -1566,7 +1566,7 @@ index bb643829..7163916a 100644
    }
    if (z > 1) {
      hipLaunchKernelGGL(AttentionMergeKernel, dim3(heads, n_tokens),
-@@ -2634,12 +2763,15 @@ std::uint32_t WmmaCausalAttentionContextLimit(std::uint32_t heads,
+@@ -1861,12 +1990,15 @@ std::uint32_t WmmaCausalAttentionContextLimit(std::uint32_t heads,
    return (std::uint32_t{1} << kWmmaMemberShift) * kWmmaRatio;
  }
  
@@ -1588,7 +1588,7 @@ index bb643829..7163916a 100644
    constexpr std::uint32_t kGqa = kQueryHeads / kWmmaKvHeads;
    if (mask != nullptr) {
      constexpr std::uint32_t kPackedQueries = 4;
-@@ -2648,11 +2780,11 @@ static void LaunchWmmaCausalAttention(
+@@ -1875,11 +2007,11 @@ static void LaunchWmmaCausalAttention(
      const dim3 grid(
          (n_tokens + kPackedQueries - 1) / kPackedQueries - first_group,
          kKvHeads);
@@ -1605,7 +1605,7 @@ index bb643829..7163916a 100644
      return;
    }
    const std::uint32_t first_group =
-@@ -2660,20 +2792,20 @@ static void LaunchWmmaCausalAttention(
+@@ -1887,20 +2019,20 @@ static void LaunchWmmaCausalAttention(
    const dim3 grid(
        (n_tokens + kWmmaQueryRows - 1) / kWmmaQueryRows - first_group,
        kKvHeads * (kGqa / kWmmaHeads));
@@ -1638,7 +1638,7 @@ index bb643829..7163916a 100644
    if (WmmaCausalAttentionContextLimit(heads, kv_heads, d, ratio) == 0 ||
        n_tokens == 0) {
      return false;
-@@ -2689,7 +2821,14 @@ bool WmmaCausalAttention(const float* q, const float* gate,
+@@ -1916,7 +2048,14 @@ bool WmmaCausalAttention(const float* q, const float* gate,
          live_words > mask_words)
        return false;
    }
@@ -1654,7 +1654,7 @@ index bb643829..7163916a 100644
      LaunchWmmaCausalAttention<24, 1>(q, gate, k_cache, v_cache, mask,
                                       mask_words, out, n_tokens, start_pos,
                                       stream, last_only);
-@@ -2709,18 +2848,21 @@ bool PrepareAttentionBatch(const float* packed, std::uint32_t stride,
+@@ -1936,18 +2075,21 @@ bool PrepareAttentionBatch(const float* packed, std::uint32_t stride,
                             std::uint32_t heads, std::uint32_t kv_heads,
                             std::uint32_t d, std::uint32_t rotary_dim,
                             float theta, float eps, AttentionBatchTable table,
@@ -1681,7 +1681,7 @@ index bb643829..7163916a 100644
                       nullptr, heads, kv_heads, d, rotary_dim, nullptr, theta,
                       eps, nullptr, YarnRope{}, table);
    return true;
-@@ -2784,7 +2926,7 @@ void AttentionBatch(const float* q, const std::uint32_t* mask,
+@@ -1988,7 +2130,7 @@ void AttentionBatch(const float* q, const std::uint32_t* mask,
                      std::uint32_t d, std::uint32_t ratio, std::uint32_t* lists,
                      std::uint32_t* counts, std::uint32_t list_capacity,
                      std::uint32_t dense_extent, AttentionBatchTable table,
@@ -1690,7 +1690,7 @@ index bb643829..7163916a 100644
    // The decode route of Attention: lists at ratio 4, split partials. Without
    // a mask every row takes the dense sweep, which reads no list.
    if (d != 256 || ratio != 4 ||
-@@ -2804,10 +2946,12 @@ void AttentionBatch(const float* q, const std::uint32_t* mask,
+@@ -2008,10 +2150,12 @@ void AttentionBatch(const float* q, const std::uint32_t* mask,
                         ratio, lists, counts, list_capacity, table);
    }
    // Every head's arithmetic is the same in a block of two or four heads.
@@ -1708,10 +1708,10 @@ index bb643829..7163916a 100644
      hipLaunchKernelGGL(AttentionMergeKernel, dim3(heads, n_rows),
                         dim3(kThreads), 0, stream, partials, out, heads, d, z);
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/kernels_common.hip.hpp b/src/families/qwen/qwen4exp_engine/rocm/kernels_common.hip.hpp
-index 4a82422c..70ddf525 100644
+index 87e71ded..88fe881d 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/kernels_common.hip.hpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/kernels_common.hip.hpp
-@@ -793,4 +793,7 @@ __device__ __forceinline__ uint4 C12Decode8(std::uint32_t m0, std::uint32_t m1,
+@@ -821,4 +821,7 @@ __device__ __forceinline__ v16h LoadFrag(const __half* p) {
  }  // namespace
  }  // namespace gufo::models::qwen4exp::rocm
  
@@ -1720,10 +1720,10 @@ index 4a82422c..70ddf525 100644
 +
  #endif  // GUFO_FAMILIES_QWEN_QWEN4EXP_ENGINE_ROCM_KERNELS_COMMON_HIP_HPP_
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/kernels_gemm.hip.cpp b/src/families/qwen/qwen4exp_engine/rocm/kernels_gemm.hip.cpp
-index a9dbb5d9..0e8598d7 100644
+index 3a316793..8a4ba1af 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/kernels_gemm.hip.cpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/kernels_gemm.hip.cpp
-@@ -1823,7 +1823,7 @@ struct AttentionProjectionOutput {
+@@ -557,7 +557,7 @@ struct AttentionProjectionOutput {
    const float* k_gamma;
    float* query;
    float* gate;
@@ -1732,7 +1732,7 @@ index a9dbb5d9..0e8598d7 100644
    __half* values;
    const std::uint32_t* position;
    float theta;
-@@ -1844,7 +1844,7 @@ struct AttentionProjectionOutput {
+@@ -578,7 +578,7 @@ struct AttentionProjectionOutput {
  /// skip decoding, stage through LDS on every route and use the same ordered
  /// K16 products. y is [batch][m].
  template<int BM, int BN, int BK, int WM, int WN, int kRowGroup = 1,
@@ -1741,7 +1741,7 @@ index a9dbb5d9..0e8598d7 100644
           bool kHalfWeights = false, bool kBf16 = false, bool kStrided = false,
           bool kYarn = false, bool kF16Weights = false, bool kC12 = false>
  __launch_bounds__(256) __global__ void DenseF16GEMMKernel(
-@@ -2321,6 +2321,11 @@ __launch_bounds__(256) __global__ void DenseF16GEMMKernel(
+@@ -1058,6 +1058,11 @@ __launch_bounds__(256) __global__ void DenseF16GEMMKernel(
                attention.query[tok * width + head * dim + col] = v[c];
              else if (gate)
                attention.gate[tok * width + head * dim + col] = v[c];
@@ -1753,7 +1753,7 @@ index a9dbb5d9..0e8598d7 100644
              else if (key)
                attention.keys[std::size_t(*attention.position + tok) * kvwidth +
                               head * dim + col] = __float2half_rn(v[c]);
-@@ -2562,7 +2567,7 @@ __launch_bounds__(256) __global__ void DenseF16GEMMKernel(
+@@ -1299,7 +1304,7 @@ __launch_bounds__(256) __global__ void DenseF16GEMMKernel(
  
  /// DenseF16GEMMKernel over Q8_0 codes (false) or F16 projection rows (true).
  template<int kW, int BM, int BN, int BK, int WM, int WN, int kRowGroup = 1,
@@ -1762,7 +1762,7 @@ index a9dbb5d9..0e8598d7 100644
           bool kHalfWeights = false, bool kBf16 = false, bool kStrided = false,
           bool kYarn = false>
  constexpr auto DenseKernel =
-@@ -2603,7 +2608,7 @@ bool WithDenseWeights(DenseWeights weights_format, Launch&& launch) {
+@@ -1340,7 +1345,7 @@ bool WithDenseWeights(DenseWeights weights_format, Launch&& launch) {
    return launch.template operator()<0>();
  }
  
@@ -1771,7 +1771,7 @@ index a9dbb5d9..0e8598d7 100644
  bool AttentionF16GemmImpl(const void* weights, const __half* input,
                            const float* q_gamma, const float* k_gamma,
                            float* query, float* gate, __half* keys,
-@@ -2640,56 +2645,46 @@ bool AttentionF16GemmImpl(const void* weights, const __half* input,
+@@ -1377,56 +1382,46 @@ bool AttentionF16GemmImpl(const void* weights, const __half* input,
    if (yarn.enabled != 0) {
      if (quads) {
        LaunchDense<DenseKernel<kW, 256, 128, kW != 0 ? 2 : 1, 8, 1, 4, false,
@@ -2628,10 +2628,10 @@ index 00000000..aa95faa0
 +  return 0;
 +}
 diff --git a/tests/families/qwen/qwen4exp/text_lora_test.cpp b/tests/families/qwen/qwen4exp/text_lora_test.cpp
-index da0507b9..d032cd98 100644
+index 653fff6d..17dffe66 100644
 --- a/tests/families/qwen/qwen4exp/text_lora_test.cpp
 +++ b/tests/families/qwen/qwen4exp/text_lora_test.cpp
-@@ -287,10 +287,13 @@ struct ExecutorTestAccess {
+@@ -317,10 +317,13 @@ struct ExecutorTestAccess {
            c.AttentionQDim(), 0);
      probe(il, Executor::kLoraAttnQ, attn.attn_q, c.head_dim, exec.s_.attn_gate,
            c.AttentionQDim(), 0);

@@ -1912,6 +1912,53 @@ def test_a_kv_type_at_q8_0s_price_still_reloads_a_resident_gufo_model() -> None:
         local_catalog.set_kv_type_selection({})
 
 
+def test_the_checkpoint_memory_route_saves_and_unloads_a_resident_gufo_model() -> None:
+    from jbrain.llm import local_catalog
+
+    gufo = "qwen4-35b-a3b-q8e-gufo"
+    url = f"/api/settings/llm/local-models/{gufo}/cache-ram"
+    gw = FakeLocalGateway(running={gufo})
+    c, store = _authed_client(_gufo_settings(), gw)
+    try:
+        assert c.put(url, json={"gb": 5}).status_code == 200
+        assert store.values["llm_local_cache_ram"] == {gufo: 5}
+        assert local_catalog.served_cache_ram_gb(local_catalog.get(gufo)) == 5  # type: ignore[arg-type]
+        assert gw.unloaded == [gufo]
+        # The size it already has changes nothing, so nothing unloads.
+        assert c.put(url, json={"gb": 5}).status_code == 200
+        assert gw.unloaded == [gufo]
+        assert c.put(url, json={"gb": 0}).status_code == 200
+        assert store.values["llm_local_cache_ram"] == {gufo: 0}
+        # The default clears the row rather than storing a redundant one, as null does.
+        assert c.put(url, json={"gb": 10}).status_code == 200
+        assert store.values["llm_local_cache_ram"] == {}
+        assert c.put(url, json={"gb": 7}).status_code == 422
+        fixed = url.replace(gufo, "qwen4-35b-a3b-q8e")
+        assert c.put(fixed, json={"gb": 5}).status_code == 422
+    finally:
+        local_catalog.set_cache_ram_selection({})
+
+
+def test_a_checkpoint_memory_change_that_cannot_unload_is_undone() -> None:
+    from jbrain.llm import local_catalog
+
+    gufo = "qwen4-35b-a3b-q8e-gufo"
+    gw = FakeLocalGateway(running={gufo})
+    c, store = _authed_client(_gufo_settings(), gw)
+
+    async def refuse(*_a: object, **_k: object) -> None:
+        raise RuntimeError("busy")
+
+    gw.unload = refuse  # type: ignore[method-assign]
+    try:
+        resp = c.put(f"/api/settings/llm/local-models/{gufo}/cache-ram", json={"gb": 16})
+        assert resp.status_code >= 400
+        assert store.values.get("llm_local_cache_ram", {}) == {}
+        assert local_catalog.served_cache_ram_gb(local_catalog.get(gufo)) == 10  # type: ignore[arg-type]
+    finally:
+        local_catalog.set_cache_ram_selection({})
+
+
 def test_gufo_gets_a_reasoning_card_once_it_is_installed() -> None:
     from jbrain.llm import engine_effort
 
