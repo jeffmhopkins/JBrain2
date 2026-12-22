@@ -1012,6 +1012,7 @@ function group(over: Partial<ModelCallGroup> = {}): ModelCallGroup {
     label: "think",
     model: "qwen3-vl-30b",
     via: "",
+    preview: "",
     local: true,
     calls: 214,
     running: 0,
@@ -1050,6 +1051,7 @@ function call(over: Partial<ModelCall> = {}): ModelCall {
     ref: "persona:1",
     purpose: "Choosing its next move",
     via: "",
+    preview: "",
     input_tokens: null,
     cached_tokens: null,
     output_tokens: null,
@@ -1131,6 +1133,23 @@ describe("every model call", () => {
 
     expect((await screen.findAllByText("debug token")).length).toBeGreaterThan(0);
     expect(screen.getByText("Let me check the gateway logs")).toBeInTheDocument();
+  });
+
+  it("shows the first lines of what a turn was asked on its card and its calls", async () => {
+    // The owner, 2026-12-22: bare "assistant turn" cards said nothing of what each was about.
+    const asked = "What's the weather in Port St. John?\nAnd tomorrow?";
+    const bare = { kind: "", subject: "", caller: "assistant", who: "", label: "assistant turn" };
+    const settled = call({ ...bare, status: "ok", ended_ms: Date.now(), preview: asked });
+    opsVitalsCalls.mockResolvedValue(
+      calls({ groups: [group({ ...bare, preview: asked })], calls: [settled] }),
+    );
+    render(<VitalsScreen selectedTurnId={null} onSelectTurn={vi.fn()} />);
+
+    const card = await screen.findByText(/Port St\. John/);
+    expect(card).toHaveClass("vc-preview");
+    expect(card.textContent).toBe(asked);
+    fireEvent.click(screen.getByRole("button", { name: /assistant turn/ }));
+    expect(await screen.findAllByText(/Port St\. John/)).toHaveLength(2);
   });
 
   it("shows a running call's own page the last four lines of its reply, breaks kept", async () => {
