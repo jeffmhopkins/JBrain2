@@ -30,8 +30,9 @@ notifications proposal".
   chat with an owner message in it, skipping desk panel chats and reminder turns; a chat that
   reads a firewalled domain is `private`. The outbox decides that for every event whose tap opens
   a chat (the chat or a parent reads a firewalled domain, names a subject, or has turns that read
-  one, mail included; an unreadable chat counts), and a private event's body is never stored or
-  sent: the phone shows the title and the tap opens the chat. A new phone starts at the newest
+  one, mail included; an unreadable chat counts). A private event's body is never stored: the
+  live phone gets it off the lock screen, a replay shows only the title, and the tap opens the
+  chat. A new phone starts at the newest
   event, not a week back. Tap targets are a closed list: `chat:<uuid>`, `task:<id>`,
   `camera:<12 hex>[:<event uuid>]`, `screen:<cameras|jmolt|ops|growbot|alarms>`.
 - **N3 (alarms on the box) ◻️** An owner-only alarms table (alarm, timer; repeat days, label,

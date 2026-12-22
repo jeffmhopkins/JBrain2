@@ -83,7 +83,7 @@ class SqlOwnerOutbox:
                             " UNION SELECT p.id, p.parent_session_id, p.domain_scopes,"
                             " p.subject_ids FROM app.agent_sessions p"
                             " JOIN chain c ON p.id = c.parent_session_id)"
-                            " SELECT domain_scopes, subject_ids FROM chain"
+                            " SELECT id, domain_scopes, subject_ids FROM chain"
                         ),
                         {"sid": session_id},
                     )
@@ -93,24 +93,25 @@ class SqlOwnerOutbox:
             for row in chain:
                 if not SENSITIVE_SCOPES.isdisjoint(row.domain_scopes or ()) or row.subject_ids:
                     return True
-            reasons = await share_sensitivity(self._maker, ctx, session_id)
+            # Turns that read a firewalled source, in this chat or any above it.
+            for chat_id in [session_id, *(str(r.id) for r in chain if str(r.id) != session_id)]:
+                reasons = await share_sensitivity(self._maker, ctx, chat_id)
+                if reasons is None or reasons:
+                    return True
         except Exception:
             log.warning("notify.private_check_failed", exc_info=True)
             return True
-        return reasons is None or bool(reasons)
+        return False
 
     async def append(self, note: Notification) -> Notification:
         note = routed(note)
         chat = chat_of(note.open)
         if chat is not None and not note.private and await self.private(chat):
             note = replace(note, private=True)
-        # A private chat's words stay in the chat, behind its own firewall: the stored row and
-        # the phone get only the title, and the tap opens the chat to read it.
-        body = "" if note.private else _clip(note.body, _BODY_MAX)
         note = replace(
             note,
             title=_clip(note.title, _TITLE_MAX),
-            body=body,
+            body=_clip(note.body, _BODY_MAX),
             ref=_clip(note.ref, 256),
             collapse=_clip(note.collapse, 160),
         )
@@ -127,7 +128,10 @@ class SqlOwnerOutbox:
                         "kind": note.kind,
                         "channel": note.channel,
                         "title": note.title,
-                        "body": note.body,
+                        # A private chat's words stay in the chat, behind its own firewall: the
+                        # row keeps only the title. The live phone still gets the words, kept
+                        # off its lock screen; a replay shows the title and opens the chat.
+                        "body": "" if note.private else note.body,
                         "ref": note.ref,
                         "open": note.open,
                         "collapse": note.collapse,

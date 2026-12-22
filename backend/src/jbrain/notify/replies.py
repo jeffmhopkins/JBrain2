@@ -46,11 +46,10 @@ _UNNAMED = "jerv"
 # Chats whose "user" turns the box wrote, never the owner: a task's prompt, the nightly
 # tool-use review, a debug run. The panel answers aloud on the panel.
 _NOT_OWNER_ORIGINS: Final = frozenset({TASK_ORIGIN, "tool_review", "debug", "panel"})
-# How a turn ends when it failed, as `app.runs.stop_reason` records it. `stopped` is the owner's
-# own Stop and `deferred` a normal hand-off, so neither is news.
-_FAILED: Final = frozenset(
-    {"error", "timeout", "turn_timeout", "interrupted", "repetition", "max_tokens"}
-)
+# How a turn ends when it didn't fail, as `app.runs.stop_reason` records it; anything else
+# (error, budget, context_overflow, stranded, …) is a failure. `stopped` is the owner's own
+# Stop and `deferred` a normal hand-off, so neither is news.
+_FINISHED: Final = frozenset({None, "", "end_turn", "done", "stopped", "deferred", "tool_use"})
 # Placeholder answers that only say a card was placed; the card is not news by itself.
 _PLACEHOLDERS: Final = frozenset({EDIT_PLACED})
 
@@ -140,7 +139,7 @@ def reply_notification(
     if now - end.answered_at > _FRESH:
         return None
     title = end.title or _UNNAMED
-    failed = end.stop_reason in _FAILED
+    failed = end.stop_reason not in _FINISHED
     body = _opening(end.answer)
     if failed and not body:
         body = f"jerv stopped: {end.stop_reason}"

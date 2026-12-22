@@ -84,6 +84,12 @@ def test_a_failed_turn_with_no_answer_says_why() -> None:
     assert note is not None and note.body == "jerv stopped: turn_timeout"
 
 
+@pytest.mark.parametrize("reason", ["budget", "context_overflow", "stranded", "max_steps"])
+def test_other_real_failures_say_so(reason: str) -> None:
+    note = reply_notification(SID, replace(END, answer="", stop_reason=reason), now=NOW)
+    assert note is not None and note.body == f"jerv stopped: {reason}"
+
+
 @pytest.mark.parametrize("reason", ["stopped", "deferred", "done", None])
 def test_an_empty_turn_that_did_not_fail_stays_quiet(reason: str | None) -> None:
     assert reply_notification(SID, replace(END, answer="", stop_reason=reason), now=NOW) is None

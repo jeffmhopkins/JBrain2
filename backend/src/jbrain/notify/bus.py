@@ -20,7 +20,6 @@ because a reminder's ping must not be late behind a slow commit.
 
 import asyncio
 import contextlib
-import uuid
 from dataclasses import dataclass, replace
 from typing import Protocol
 
@@ -72,6 +71,7 @@ class NotifyBus:
         self._store = store
         self._pending: asyncio.Queue[Notification] = asyncio.Queue(maxsize=_PENDING_MAX)
         self._running = False
+        self._current: Notification | None = None
 
     def subscribe(self) -> "asyncio.Queue[Notification]":
         q: asyncio.Queue[Notification] = asyncio.Queue(maxsize=self._maxsize)
@@ -102,6 +102,7 @@ class NotifyBus:
         try:
             while True:
                 note = await self._pending.get()
+                self._current = note
                 stored = _unstored(note)
                 if self._store is not None:
                     try:
@@ -110,9 +111,13 @@ class NotifyBus:
                         )
                     except Exception:
                         log.warning("notify.store_failed", kind=note.kind, exc_info=True)
+                self._current = None
                 self._fan_out(stored)
         finally:
             self._running = False
+            if self._current is not None:
+                self._fan_out(_unstored(self._current))
+                self._current = None
             while not self._pending.empty():
                 self._fan_out(_unstored(self._pending.get_nowait()))
 
@@ -130,19 +135,14 @@ class NotifyBus:
 
 
 def _unstored(note: Notification) -> Notification:
-    """What goes out when the store didn't take an event: a chat's words only when the
-    publisher already marked it safe, since nothing checked the chat's firewall."""
-    if note.private or note.open.startswith("chat:") or _bare_chat_ref(note.ref):
-        return replace(note, body="", private=True) if note.body else note
+    """What goes out when the store didn't take an event: routed like a stored one, and kept
+    off the lock screen when it opens a chat, since nothing checked that chat's firewall."""
+    from jbrain.notify.channels import routed  # channels imports this module
+
+    note = routed(note)
+    if note.open.startswith("chat:"):
+        return replace(note, private=True)
     return note
-
-
-def _bare_chat_ref(ref: str) -> bool:
-    try:
-        uuid.UUID(ref)
-    except ValueError:
-        return False
-    return True
 
 
 def notify_owner(bus: NotifyBus | None, note: Notification) -> None:

@@ -115,10 +115,10 @@ async def test_a_failed_write_still_reaches_a_live_phone() -> None:
     bus.publish(NOTE)
     await _settle()
     task.cancel()
-    assert q.get_nowait() == NOTE
+    assert q.get_nowait().title == NOTE.title
 
 
-async def test_an_unstored_chat_event_goes_out_without_its_words() -> None:
+async def test_an_unstored_chat_event_goes_out_routed_and_private() -> None:
     bus = NotifyBus(store=_Store(fail=True))
     task = await _running(bus)
     q = bus.subscribe()
@@ -127,7 +127,12 @@ async def test_an_unstored_chat_event_goes_out_without_its_words() -> None:
     await _settle()
     task.cancel()
     got = q.get_nowait()
-    assert (got.title, got.body, got.private) == ("Vet", "", True)
+    assert (got.title, got.private, got.channel, got.open) == (
+        "Vet",
+        True,
+        "replies",
+        f"chat:{SID}",
+    )
 
 
 async def test_a_hung_write_gives_up_and_goes_out(monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -150,12 +155,12 @@ async def test_before_the_writer_starts_and_after_it_stops_events_go_straight_ou
     bus = NotifyBus(store=_Store())
     q = bus.subscribe()
     bus.publish(NOTE)  # no writer yet
-    assert q.get_nowait() == NOTE
+    assert q.get_nowait().title == NOTE.title
     task = await _running(bus)
     task.cancel()
     await _settle()
     bus.publish(NOTE)  # writer stopped
-    assert q.get_nowait() == NOTE
+    assert q.get_nowait().title == NOTE.title
 
 
 async def test_a_backed_up_store_falls_back_to_live_only(monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -169,4 +174,4 @@ async def test_a_backed_up_store_falls_back_to_live_only(monkeypatch) -> None:  
     bus.publish(NOTE)  # fills the store queue
     second = Notification(kind="task_run", title="2", body="", ref="")
     bus.publish(second)  # no room: straight out, unstored
-    assert q.get_nowait() is second
+    assert q.get_nowait().title == "2"

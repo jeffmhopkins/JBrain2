@@ -190,7 +190,7 @@ async def test_a_firewalled_chats_words_are_never_stored(maker: async_sessionmak
     )
     fine = await box.append(Notification(kind="reply", title="Vet", body="Tuesday", ref=plain.id))
     for note in (walled, under, gone):
-        assert (note.private, note.body) == (True, "")
+        assert note.private  # the live phone keeps it off the lock screen
     assert (fine.private, fine.body) == (False, "Tuesday")
     async with scoped_session(maker, owner) as s:
         bodies = (
