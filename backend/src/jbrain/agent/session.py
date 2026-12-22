@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
 from jbrain.agent.agents import ENGINE_ONLY_PERSONAS, agent_for
+from jbrain.agent.chat_search_asks import lock_chat
 from jbrain.agent.contracts import DEFAULT_OWNER_POLICY, PermissionClass, PolicyOutcome
 from jbrain.agent.slot_usage import SlotFill
 from jbrain.db.session import SessionContext, scoped_session
@@ -116,6 +117,8 @@ class AgentSessionInfo:
     # Kept this many days after the last message, then `retention_action`; None is forever.
     retention_days: int | None = None
     retention_action: str = "archive"
+    # When the retention clock last restarted without a message (AgentSession.kept_from).
+    kept_from: datetime | None = None
     # The owner said jerv may never ask to search past chats from this chat.
     past_chats_never: bool = False
 
@@ -198,6 +201,7 @@ def _info(
         searchable=row.searchable,
         retention_days=row.retention_days,
         retention_action=row.retention_action,
+        kept_from=row.kept_from,
         past_chats_never=row.past_chats_never,
     )
 
@@ -504,12 +508,14 @@ class AgentSessionRepo:
 
     async def set_status(self, ctx: SessionContext, session_id: str, status: str) -> None:
         """Flip a session's lifecycle status (archived ⇄ active) — archiving tidies a
-        chat out of the live list without deleting it or its transcript."""
+        chat out of the live list without deleting it or its transcript. Bringing one back
+        restarts its retention clock, or the sweep would archive it again within the hour."""
+        restart = {"kept_from": func.now()} if status == "active" else {}
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 update(AgentSession)
                 .where(AgentSession.id == uuid.UUID(session_id))
-                .values(status=status)
+                .values(status=status, **restart)
             )
 
     async def set_scopes(
@@ -594,7 +600,8 @@ class AgentSessionRepo:
         self, ctx: SessionContext, session_id: str, days: int | None, action: str
     ) -> None:
         """How long the chat is kept after its last message (None: forever) and what then
-        happens to it. Raises `ValueError` for a choice Settings doesn't offer."""
+        happens to it. The clock restarts now, so a new policy never acts on an old chat at once.
+        Raises `ValueError` for a choice Settings doesn't offer."""
         if days not in RETENTION_DAYS or action not in RETENTION_ACTIONS:
             raise ValueError(
                 "keep a chat forever, or 7, 30, 90 or 365 days, then archive or delete"
@@ -603,14 +610,17 @@ class AgentSessionRepo:
             await session.execute(
                 update(AgentSession)
                 .where(AgentSession.id == uuid.UUID(session_id))
-                .values(retention_days=days, retention_action=action)
+                .values(retention_days=days, retention_action=action, kept_from=func.now())
             )
 
     async def set_past_chats_never(self, ctx: SessionContext, session_id: str, on: bool) -> None:
         """Bar jerv from asking to search past chats here, or lift the bar. Barring also ends
-        any grant the chat holds and any ask still waiting, in the same write, so nothing
-        given before the Never outlives it."""
+        every ask still open (a grant, one waiting, a one-reply Allow mid-search), in the same
+        write and under the chat's lock as Stop takes it, so nothing given before the Never
+        outlives it."""
         async with scoped_session(self._maker, ctx) as session:
+            if not await lock_chat(session, session_id):
+                return
             await session.execute(
                 update(AgentSession)
                 .where(AgentSession.id == uuid.UUID(session_id))
@@ -621,21 +631,25 @@ class AgentSessionRepo:
                     text(
                         "UPDATE app.chat_search_asks SET ended_at = now()"
                         " WHERE session_id = CAST(:sid AS uuid) AND ended_at IS NULL"
-                        "   AND (answer = 'chat' OR answer IS NULL)"
                     ),
                     {"sid": session_id},
                 )
 
     async def lapsed(self, ctx: SessionContext) -> Sequence[tuple[str, str]]:
         """Top-level chats whose retention ran out: `(id, action)`, archive only for one not
-        archived yet. A sub agent goes with its parent, never on its own clock."""
+        archived yet. A sub agent goes with its parent, never on its own clock, and a chat with
+        a reminder still to go off waits for it."""
         async with scoped_session(self._maker, ctx) as session:
             rows = await session.execute(
                 text(
                     "SELECT id::text, retention_action FROM app.agent_sessions"
                     " WHERE retention_days IS NOT NULL AND parent_session_id IS NULL"
-                    "   AND last_active_at < now() - make_interval(days => retention_days)"
+                    "   AND GREATEST(last_active_at, COALESCE(kept_from, last_active_at))"
+                    "       < now() - make_interval(days => retention_days)"
                     "   AND (retention_action = 'delete' OR status <> 'archived')"
+                    "   AND NOT EXISTS (SELECT 1 FROM app.chat_reminders r"
+                    "     WHERE r.session_id = agent_sessions.id"
+                    "       AND r.fired_at IS NULL AND r.canceled_at IS NULL)"
                 )
             )
             return [(r[0], r[1]) for r in rows]

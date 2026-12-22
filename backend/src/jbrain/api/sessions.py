@@ -12,7 +12,7 @@ import contextlib
 import dataclasses
 import difflib
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, cast
 
 import structlog
@@ -122,10 +122,19 @@ class SessionOut(BaseModel):
     # Kept this many days after the last message, then archived or deleted; null is forever.
     retention_days: int | None = None
     retention_action: Literal["archive", "delete"] = "archive"
+    # When the sweep next acts on it, counted as `lapsed` counts it; null while kept forever.
+    retention_due_at: datetime | None = None
     # Reminders still to run here and the soonest one's time: the Chats row's and the top
     # bar's timer chip (list view only).
     reminder_count: int = 0
     next_reminder_at: datetime | None = None
+
+
+def retention_due_at(info: AgentSessionInfo) -> datetime | None:
+    if info.retention_days is None:
+        return None
+    start = max(info.last_active_at, info.kept_from or info.last_active_at)
+    return start + timedelta(days=info.retention_days)
 
 
 def session_out(info: AgentSessionInfo) -> SessionOut:
@@ -155,6 +164,7 @@ def session_out(info: AgentSessionInfo) -> SessionOut:
         past_chats_never=info.past_chats_never,
         retention_days=info.retention_days,
         retention_action=cast(Literal["archive", "delete"], info.retention_action),
+        retention_due_at=retention_due_at(info),
         searchable=info.searchable,
         search_eligible=info.search_eligible,
     )
@@ -233,10 +243,10 @@ async def update_session(
             if "retention_days" in body.model_fields_set
             else current.retention_days
         )
+        # Forever forgets a delete, so a later limit starts from Archive, never a hidden Delete.
+        action = body.retention_action or (current.retention_action if days else "archive")
         try:
-            await repo.set_retention(
-                ctx, session_id, days, body.retention_action or current.retention_action
-            )
+            await repo.set_retention(ctx, session_id, days, action)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     if body.past_chats_never is not None:

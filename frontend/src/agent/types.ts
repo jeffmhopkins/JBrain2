@@ -627,6 +627,9 @@ export interface AgentSession {
    * (docs/plans/CHAT_PANEL_TABS_PLAN.md W2). */
   retention_days?: number | null;
   retention_action?: RetentionAction;
+  /** When the sweep next acts on it (the later of the last message and when the limit was set
+   * or the chat unarchived, plus the days); null while kept forever. */
+  retention_due_at?: string | null;
   /** Reminders still to run in this chat and the soonest one's time (list view only): the
    *  Chats row's and the top bar's timer chip. */
   reminder_count?: number;

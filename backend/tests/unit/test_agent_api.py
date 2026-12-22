@@ -2821,11 +2821,16 @@ def test_patch_sets_a_chats_retention_and_forever_again(
     body = {"retention_action": "delete"}
     assert client.patch(f"/api/sessions/{sid}", json=body).status_code == 204
     assert kept() == (30, "delete")
+    due = next(x for x in client.get("/api/sessions").json() if x["id"] == sid)
+    assert due["retention_due_at"].startswith("2026-")
+    # Forever forgets the Delete, so a later limit can't come back as a hidden one.
     assert client.patch(f"/api/sessions/{sid}", json={"retention_days": None}).status_code == 204
-    assert kept() == (None, "delete")
+    assert kept() == (None, "archive")
     assert client.patch(f"/api/sessions/{sid}", json={"retention_days": 14}).status_code == 422
     assert client.patch(f"/api/sessions/{sid}", json={"title": "x"}).status_code == 204
-    assert kept() == (None, "delete")
+    assert kept() == (None, "archive")
+    out = next(x for x in client.get("/api/sessions").json() if x["id"] == sid)
+    assert out["retention_due_at"] is None
     assert client.patch("/api/sessions/nope", json={"retention_days": 7}).status_code == 404
 
 

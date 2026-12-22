@@ -154,7 +154,9 @@ function keepLabel(days: number | null): string {
 /** When the sweep will act, counted from the last message as the server counts it. */
 function nextLapse(chat: AgentSession, days: number, action: RetentionAction): string {
   if (action === "archive" && chat.status === "archived") return "Already archived";
-  const at = new Date(new Date(chat.last_active_at).getTime() + days * 86_400_000);
+  const at = chat.retention_due_at
+    ? new Date(chat.retention_due_at)
+    : new Date(new Date(chat.last_active_at).getTime() + days * 86_400_000);
   const verb = action === "delete" ? "Deletes" : "Archives";
   return at.getTime() <= Date.now() ? `${verb} within the hour` : `${verb} ${DAY.format(at)}`;
 }
@@ -344,7 +346,14 @@ function ChatSettings({
             />
             {days !== null && (
               <>
-                <Row title="When it runs out" />
+                <Row
+                  title="When it runs out"
+                  hint={
+                    action === "delete"
+                      ? "Deleting takes its artifacts with it. A reminder still to go off holds it."
+                      : "A reminder still to go off holds it."
+                  }
+                />
                 <Choice
                   label="When it runs out"
                   options={[

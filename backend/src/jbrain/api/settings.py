@@ -363,7 +363,7 @@ async def update_settings(
         await store.upsert(
             ctx,
             CHAT_RETENTION_DEFAULT_KEY,
-            {"days": days, "action": body.chat_retention_action or action},
+            {"days": days, "action": body.chat_retention_action or (action if days else "archive")},
         )
     if body.browse_loop is not None:
         await store.upsert(ctx, BROWSE_LOOP_KEY, body.browse_loop)

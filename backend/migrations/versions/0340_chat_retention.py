@@ -6,8 +6,11 @@ docs/plans/CHAT_PANEL_TABS_PLAN.md W2. The chat panel's Settings tab sets both.
   what every chat that exists gets, so this migration archives or deletes nothing: only a policy
   the owner sets later can. The values are the Settings choices, held to them by a CHECK.
 - `retention_action`: what happens when that time runs out, archive or delete.
+- `kept_from`: when the clock last restarted without a message (a policy set, an unarchive). The
+  time counts from the later of this and `last_active_at`, so picking 7 days for a chat idle a year
+  doesn't delete it within the hour, and an unarchived chat isn't archived again at once.
 - `past_chats_never`: jerv may not ask to search past chats from this chat. The ask trigger
-  0337 added reads it too, so the rule holds in the database and not only in `may_ask`.
+  0338 added reads it too, so the rule holds in the database and not only in `may_ask`.
 
 New columns on a table whose owner-only policy is row-level and whose grants are table-level, so
 both cover them unchanged.
@@ -42,7 +45,7 @@ _CHECK_WITH_NEVER = """
     $$
 """
 
-_CHECK_0337 = """
+_CHECK_0338 = """
     CREATE OR REPLACE FUNCTION app.chat_search_ask_check() RETURNS trigger
     LANGUAGE plpgsql AS $$
     BEGIN
@@ -68,6 +71,7 @@ def upgrade() -> None:
                 CHECK (retention_days IS NULL OR retention_days IN (7, 30, 90, 365)),
             ADD COLUMN retention_action text NOT NULL DEFAULT 'archive'
                 CHECK (retention_action IN ('archive', 'delete')),
+            ADD COLUMN kept_from timestamptz,
             ADD COLUMN past_chats_never boolean NOT NULL DEFAULT false
         """
     )
@@ -75,7 +79,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute(_CHECK_0337)
+    op.execute(_CHECK_0338)
     op.execute(
         """
         ALTER TABLE app.agent_sessions

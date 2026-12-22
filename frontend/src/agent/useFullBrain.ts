@@ -1965,6 +1965,14 @@ export function useFullBrain(
     const apply = (s: AgentSession): AgentSession => {
       if (s.id !== id) return s;
       const next = { ...s, ...policy };
+      if ("retention_days" in policy) {
+        // A new limit restarts the clock, and Forever forgets a Delete, as the server does.
+        const days = policy.retention_days ?? null;
+        next.retention_due_at = days
+          ? new Date(Date.now() + days * 86_400_000).toISOString()
+          : null;
+        if (days === null && !policy.retention_action) next.retention_action = "archive";
+      }
       if (policy.past_chats_never === true) {
         next.can_search_chats = false;
         next.past_chats_allowed = false;
@@ -1977,14 +1985,27 @@ export function useFullBrain(
     setActive((cur) => (cur ? apply(cur) : cur));
     try {
       await setSessionPolicy(id, policy);
-      reloadSessions();
     } catch {
+      // Put back only what this tap changed, so an overlapping tap's change stands.
       if (before) {
-        const back = (s: AgentSession) => (s.id === id ? before : s);
+        const keys = [
+          ...Object.keys(policy),
+          "retention_action",
+          "retention_due_at",
+          "can_search_chats",
+          "past_chats_allowed",
+        ] as (keyof AgentSession)[];
+        const back = (s: AgentSession): AgentSession => {
+          if (s.id !== id) return s;
+          const next: Record<string, unknown> = { ...s };
+          for (const k of keys) next[k] = before[k];
+          return next as unknown as AgentSession;
+        };
         setSessions((prev) => prev.map(back));
         setActive((cur) => (cur ? back(cur) : cur));
       }
     }
+    reloadSessions();
   }
 
   // The meter's source, in priority order:

@@ -20,6 +20,7 @@ from jbrain.agent.session import AgentSessionRepo
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.db.session import SessionContext, scoped_session
+from jbrain.queue import SYSTEM_CTX
 from tests.conftest import docker_available
 from tests.integration.test_rls import OWNER, database_url  # noqa: F401
 
@@ -104,6 +105,27 @@ async def test_a_chat_starts_forever_and_is_never_swept(
     assert await _status(maker, owner, sid) == "active"
 
 
+async def _policy(
+    maker: async_sessionmaker,
+    owner: SessionContext,
+    sid: str,
+    days: int,
+    action: str,
+    *,
+    set_days_ago: int,
+) -> None:
+    """Set a policy as the owner would, then age it: `set_retention` restarts the clock now."""
+    await AgentSessionRepo(maker).set_retention(owner, sid, days, action)
+    async with scoped_session(maker, owner) as s:
+        await s.execute(
+            text(
+                "UPDATE app.agent_sessions SET kept_from = now() - make_interval(days => :d)"
+                " WHERE id = CAST(:id AS uuid)"
+            ),
+            {"d": set_days_ago, "id": sid},
+        )
+
+
 async def test_the_sweep_archives_or_deletes_only_what_ran_out(
     maker: async_sessionmaker, owner: SessionContext
 ) -> None:
@@ -112,25 +134,65 @@ async def test_the_sweep_archives_or_deletes_only_what_ran_out(
     fresh = await _chat(maker, owner, idle_days=29)
     doomed = await _chat(maker, owner, idle_days=8)
     kid = await _chat(maker, owner, idle_days=400, parent=doomed)
-    await repo.set_retention(owner, old, 30, "archive")
-    await repo.set_retention(owner, fresh, 30, "archive")
-    await repo.set_retention(owner, doomed, 7, "delete")
+    await _policy(maker, owner, old, 30, "archive", set_days_ago=40)
+    await _policy(maker, owner, fresh, 30, "archive", set_days_ago=40)
+    await _policy(maker, owner, doomed, 7, "delete", set_days_ago=40)
     # A sub agent has no clock of its own, whatever its row says.
-    await repo.set_retention(owner, kid, 7, "archive")
+    await _policy(maker, owner, kid, 7, "archive", set_days_ago=40)
 
     forgot: list[str] = []
 
     async def forget(sid: str) -> None:
         forgot.append(sid)
 
-    assert await sweep_chat_retention(repo, owner, forget) == (1, 1)
+    # The worker's context, as the lifespan task runs it.
+    assert await sweep_chat_retention(repo, SYSTEM_CTX, forget) == (1, 1)
     assert await _status(maker, owner, old) == "archived"
     assert await _status(maker, owner, fresh) == "active"
     assert await _status(maker, owner, doomed) is None
     assert await _status(maker, owner, kid) is None
     assert forgot == [doomed]
     # An archived chat isn't archived again.
-    assert await sweep_chat_retention(repo, owner, forget) == (0, 0)
+    assert await sweep_chat_retention(repo, SYSTEM_CTX, forget) == (0, 0)
+
+
+async def test_a_new_limit_or_an_unarchive_restarts_the_clock(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    repo = AgentSessionRepo(maker)
+    # Idle a year: a 7-day limit set now counts from now, not from the last message.
+    sid = await _chat(maker, owner, idle_days=365)
+    await repo.set_retention(owner, sid, 7, "delete")
+    assert await sweep_chat_retention(repo, SYSTEM_CTX) == (0, 0)
+    assert await _status(maker, owner, sid) == "active"
+
+    await _policy(maker, owner, sid, 7, "archive", set_days_ago=8)
+    assert await sweep_chat_retention(repo, SYSTEM_CTX) == (1, 0)
+    # Brought back by hand, it isn't archived again on the next pass.
+    await repo.set_status(owner, sid, "active")
+    assert await sweep_chat_retention(repo, SYSTEM_CTX) == (0, 0)
+    assert await _status(maker, owner, sid) == "active"
+
+
+async def test_a_reminder_still_to_go_off_holds_its_chat(
+    maker: async_sessionmaker, owner: SessionContext
+) -> None:
+    repo = AgentSessionRepo(maker)
+    sid = await _chat(maker, owner, idle_days=40)
+    await _policy(maker, owner, sid, 30, "delete", set_days_ago=40)
+    async with scoped_session(maker, owner) as s:
+        await s.execute(
+            text(
+                "INSERT INTO app.chat_reminders (id, session_id, domain_code, message, fire_at)"
+                " VALUES (gen_random_uuid(), CAST(:sid AS uuid), 'general', 'call the vet',"
+                "  now() + interval '60 days')"
+            ),
+            {"sid": sid},
+        )
+    assert await repo.lapsed(owner) == []
+    async with scoped_session(maker, owner) as s:
+        await s.execute(text("UPDATE app.chat_reminders SET canceled_at = now()"))
+    assert await repo.lapsed(owner) == [(sid, "delete")]
 
 
 async def test_the_database_holds_retention_to_the_settings_choices(
@@ -154,7 +216,7 @@ async def test_another_principal_sees_no_chat_to_sweep(
     maker: async_sessionmaker, owner: SessionContext
 ) -> None:
     sid = await _chat(maker, owner, idle_days=40)
-    await AgentSessionRepo(maker).set_retention(owner, sid, 30, "delete")
+    await _policy(maker, owner, sid, 30, "delete", set_days_ago=40)
     stranger = SessionContext(principal_kind="capability_token", domain_scopes=("general",))
     assert await AgentSessionRepo(maker).lapsed(stranger) == []
     assert await AgentSessionRepo(maker).lapsed(owner) == [(sid, "delete")]
@@ -204,8 +266,8 @@ async def test_never_ends_what_was_given_and_the_database_refuses_a_new_ask(
     assert info is not None and info.past_chats_never
     assert await _ended(maker, owner, grant)
     assert await _ended(maker, owner, waiting)
-    # A one-reply Allow keeps its own record: Never ends grants, not history.
-    assert not await _ended(maker, owner, once)
+    # A one-reply Allow ends too, so a search it set going stops at its next check.
+    assert await _ended(maker, owner, once)
     with pytest.raises(DBAPIError):
         await _ask(maker, owner, sid, None)
 

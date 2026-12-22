@@ -72,6 +72,9 @@ class AgentSession(Base):
     # search past chats from here.
     retention_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     retention_action: Mapped[str] = mapped_column(Text, default="archive", server_default="archive")
+    # When the clock last restarted without a message: a policy set or an unarchive. The time
+    # counts from the later of this and the last message, so neither acts on a chat at once.
+    kept_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     past_chats_never: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # The last completed turn's context fill (its fullest step's prompt + output) and
     # the window it ran against — persisted so reopening the chat restores the

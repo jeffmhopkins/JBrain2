@@ -1443,7 +1443,11 @@ export function SettingsScreen({ deviceLabel, onLogout }: SettingsScreenProps) {
                     aria-pressed={keepNew?.days === d}
                     className={`seg${keepNew?.days === d ? " seg-on" : ""}`}
                     disabled={keepNew === undefined}
-                    onClick={() => keepNew && pickKeepNew({ ...keepNew, days: d })}
+                    onClick={() =>
+                      keepNew &&
+                      // Forever forgets a Delete, as the server does.
+                      pickKeepNew({ days: d, action: d === null ? "archive" : keepNew.action })
+                    }
                   >
                     {d === null ? "Forever" : d === 365 ? "1 year" : `${d} days`}
                   </button>

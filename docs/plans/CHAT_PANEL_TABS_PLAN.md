@@ -39,18 +39,20 @@ read keys on.
 
 - **Keep this chat:** per chat, *Forever* (the default, and what every existing chat gets, so
   nothing is archived or deleted until the owner sets a policy) or 1 year, 90, 30 or 7 days counted
-  from the last message (`last_active_at`), then **Archive it** or **Delete it**; the tab shows when
-  it next acts. Settings → Assistant → *Keep new chats* sets the default a new chat starts with;
+  from the later of the last message and when the clock last restarted (`kept_from`: setting a
+  limit, or unarchiving), then **Archive it** or **Delete it**; the tab shows when it next acts. So
+  a 7-day limit on a chat idle a year counts from the tap, an unarchived chat isn't archived again
+  within the hour, and choosing Forever forgets a Delete so a later limit starts from Archive. Settings → Assistant → *Keep new chats* sets the default a new chat starts with;
   chats that already exist keep theirs. Migration 0340 adds `agent_sessions.retention_days` /
-  `retention_action` with CHECKs holding them to those choices; the existing owner policy covers
+  `retention_action` / `kept_from` with CHECKs holding them to those choices; the existing owner policy covers
   them (`tests/integration/test_chat_retention_pg.py` proves a non-owner sees nothing to sweep).
 - **The sweep** (`agent/chat_retention.py`) runs hourly as a lifespan task under the owner's
   context. It archives, or deletes through the same repo call as the Chats rail's Delete and forgets
   the chat's SSD prompt cache as that route does, and logs what it did. A sub agent has no clock of
-  its own: it goes when its parent is deleted.
+  its own: it goes when its parent is deleted. A chat with a reminder still to go off waits for it.
 - **Never:** `agent_sessions.past_chats_never`. The Settings tab shows *Ask each time · Never*
-  wherever jerv could ask (`could_search_chats`); a Never ends any Allow for the rest of the chat
-  and any waiting ask in the same write, `may_ask` reads it, and the database's
+  wherever jerv could ask (`could_search_chats`); a Never ends every open ask (a grant, one
+  waiting, a one-reply Allow mid-search) in the same write under the chat's lock, `may_ask` reads it, and the database's
   `chat_search_ask_check` refuses a new ask in a Never chat whatever the app does.
 
 ### W3 — the Keep tag ◻️

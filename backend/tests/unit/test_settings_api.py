@@ -724,10 +724,11 @@ def test_new_chats_are_kept_forever_until_the_owner_sets_a_default(
     # The action alone keeps the days; null days is forever again and keeps the action.
     c.put("/api/settings", json={"chat_retention_action": "delete"})
     assert store.values["chat_retention_default"] == {"days": 30, "action": "delete"}
+    # Forever forgets the Delete, so a later limit starts from Archive.
     resp = c.put("/api/settings", json={"chat_retention_days": None})
     assert (resp.json()["chat_retention_days"], resp.json()["chat_retention_action"]) == (
         None,
-        "delete",
+        "archive",
     )
     for junk in ({"chat_retention_days": 14}, {"chat_retention_action": "shred"}):
         assert c.put("/api/settings", json=junk).status_code == 422

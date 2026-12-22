@@ -113,7 +113,7 @@ def could_ask(session: AgentSessionInfo) -> bool:
 
 def may_ask(session: AgentSessionInfo) -> bool:
     """`could_ask`, unless the owner said Never for this chat. The database holds the same rule
-    (`chat_search_ask_check`, migrations 0337 and 0340)."""
+    (`chat_search_ask_check`, migrations 0338 and 0340)."""
     return could_ask(session) and not session.past_chats_never
 
 
