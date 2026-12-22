@@ -537,7 +537,8 @@ class HostMemory(BaseModel):
     # can't be read; the meter then falls back to the old undifferentiated segment.
     cache_gb: float | None = None
     # What the iGPU holds right now (GTT + VRAM, device-wide, measured). The GTT part is inside
-    # `used_gb`; a VRAM carve-out sits outside MemTotal, which is why the meter caps this at used. The meter caps the resident models' catalog estimates at this so the bar can
+    # `used_gb`; a VRAM carve-out sits outside MemTotal, which is why the meter caps this at
+    # used. The meter caps the resident models' catalog estimates at this so the bar can
     # never claim more than the box really holds: a 63 GB estimate drawn beside a GPU holding
     # 49 GB is how the bar once added up to 120 GB against 75 GB used. None when unmeasurable.
     gpu_used_gb: float | None = None
