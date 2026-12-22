@@ -43498,6 +43498,248 @@ button.lyc-pill {
   background: var(--danger-tint);
 }
 
+/* Future tasks (agent/FutureTasks.tsx; FUTURE_TASKS_PLAN §6, §8; docs/mocks/future-tasks/ E-H):
+   the future_task card in the chat and the Settings tab's Future tasks rows. Amber is the
+   pending colour, so the calendar tile, the repeat glyph and an ask's border are amber. */
+.ft-ic {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--amber-tint);
+  color: var(--amber);
+}
+.ft-ic.muted {
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+.ft-card .ft-title {
+  font-size: var(--fs-note);
+}
+.ft-chip {
+  flex: none;
+  white-space: nowrap;
+  font-size: var(--fs-micro);
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.ft-chip.ok {
+  background: var(--green-tint);
+  color: var(--ok-text);
+}
+.ft-chip.amb {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.ft-ask {
+  border-color: color-mix(in srgb, var(--amber) 45%, var(--border));
+}
+.ft-date {
+  width: 56px;
+  flex: none;
+  text-align: center;
+  border-radius: 10px;
+  background: var(--surface-2);
+  padding: 4px 0 5px;
+}
+.ft-d1 {
+  display: block;
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  font-weight: 600;
+}
+.ft-d2 {
+  display: block;
+  white-space: nowrap;
+  font-size: var(--fs-note);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ft-date.soon {
+  background: var(--amber-tint);
+}
+.ft-date.soon .ft-d1,
+.ft-date.soon .ft-d2 {
+  color: var(--warn-text);
+}
+.ft-when,
+.ft-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.ft-when {
+  padding: 2px 13px 0;
+}
+.ft-m {
+  flex: 1;
+  min-width: 0;
+}
+.ft-t {
+  display: block;
+  font-size: var(--fs-note);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+}
+.ft-row .ft-t {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ft-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+}
+.ft-rg {
+  margin-right: 3px;
+  color: var(--warn-text);
+  font-weight: 700;
+}
+.ft-fine,
+.ft-words {
+  margin: 0;
+  padding: 8px 13px 12px;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+  line-height: 1.4;
+}
+.ft-words {
+  padding-top: 2px;
+  color: var(--text-2);
+}
+.ft-note {
+  margin: 10px 13px 0;
+  padding: 8px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--amber) 45%, transparent);
+  background: var(--surface-2);
+  border-radius: 0 8px 8px 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ft-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 13px 13px;
+}
+.ft-acts .plan-mini,
+.ft-receipt .plan-mini {
+  min-height: 44px;
+  padding: 0 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+.ft-card .ft-rose,
+.ft-receipt .ft-rose {
+  background: transparent;
+  color: var(--danger-text);
+  border-color: color-mix(in srgb, var(--rose) 35%, transparent);
+}
+.ft-card .ft-amb {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+  border-color: color-mix(in srgb, var(--amber) 35%, transparent);
+}
+.ft-ask-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 12px 12px;
+}
+.ft-act {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-note);
+  text-align: left;
+  cursor: pointer;
+}
+.ft-act small {
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+}
+/* The pastel green is light in both themes, so its words stay dark in both (as elsewhere). */
+.ft-act.ft-yes {
+  background: var(--green);
+  border-color: var(--green);
+  color: #0e0f11;
+  font-weight: 600;
+}
+.ft-act.ft-yes small {
+  color: rgba(14, 15, 17, 0.7);
+}
+.ft-act.ft-no {
+  background: transparent;
+  color: var(--danger-text);
+}
+.ft-act:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.ft-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.ft-pick input {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.fb-shell .tool-view:has(.ft-receipt) {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+.fb-shell .cp-group.ft-set > .ft-row {
+  min-height: 62px;
+  padding: 8px 4px 8px 14px;
+}
+.ft-x {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: 16px;
+  cursor: pointer;
+}
+/* The divider above a future task's turn: amber rules and amber words (mock F). */
+.fb-shell .fb-future-task-ran::before,
+.fb-shell .fb-future-task-ran::after {
+  background: color-mix(in srgb, var(--amber) 40%, transparent);
+}
+.fb-shell .fb-future-task-ran .fb-reminder-off-msg {
+  color: inherit;
+}
+
 /* The Kept tag on a shelf tile: a teal chip at the picture's bottom-left, or above a card's
    kind line (CHAT_PANEL_TABS_PLAN W3). */
 .fb-shell .art-tile-kept {

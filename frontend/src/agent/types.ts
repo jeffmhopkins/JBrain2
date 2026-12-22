@@ -768,6 +768,10 @@ export interface AgentSession {
    *  Chats row's and the top bar's timer chip. */
   reminder_count?: number;
   next_reminder_at?: string | null;
+  /** Whether jerv may schedule work here, and whether its future tasks show on the Tasks page
+   * (the Settings tab's Future tasks section, FUTURE_TASKS_PLAN §6). */
+  future_tasks_policy?: FutureTasksPolicy;
+  future_tasks_listed?: boolean;
   /** The last completed turn's context fill + the window it ran against, so the
    * composer's context-usage meter restores when this chat is reopened (null/absent
    * until a turn reports usage). */
@@ -953,4 +957,8 @@ export interface SessionPolicy {
   retention_days?: number | null;
   retention_action?: RetentionAction;
   past_chats_never?: boolean;
+  future_tasks_policy?: FutureTasksPolicy;
+  future_tasks_listed?: boolean;
 }
+
+export type FutureTasksPolicy = "ask" | "yes" | "never";

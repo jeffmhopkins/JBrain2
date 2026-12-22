@@ -141,6 +141,28 @@ export interface ChatReminder {
   every_minutes?: number | null;
   repeat_index?: number | null;
   repeat_count?: number | null;
+  /** `task` for a future task (listed with `kind=task`), with its title, jerv's note, and
+   * whether it still waits for the owner's OK. */
+  kind?: "reminder" | "task";
+  title?: string | null;
+  note?: string | null;
+  awaiting_approval?: boolean;
+}
+
+/** Where one future task stands now (FUTURE_TASKS_PLAN §8): what its card in the chat shows.
+ * A repeat is one booking: `id` is its series', `fire_at` its open run's. */
+export interface FutureTaskState {
+  id: string;
+  state: "asking" | "scheduled" | "expired" | "declined" | "canceled" | "ran";
+  title: string;
+  note: string;
+  fire_at: string;
+  every_minutes?: number | null;
+  repeat_count?: number | null;
+  runs_left: number;
+  outcome?: string | null;
+  /** Its chat shows its future tasks on the Tasks page. */
+  listed?: boolean;
 }
 
 /** One of a chat's pad files (agent/padtools.py): text the agent keeps and edits in place.
@@ -10040,6 +10062,41 @@ export const api = {
   /** Take back a reminder before its turn runs. */
   async cancelReminder(sessionId: string, id: string): Promise<void> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/reminders/${encodeURIComponent(id)}`;
+    await request(path, { method: "DELETE" });
+  },
+
+  /** This chat's open future tasks, asks included, soonest first (its Settings tab). */
+  async listFutureTasks(sessionId: string): Promise<ChatReminder[]> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/reminders?kind=task`;
+    return (await (await request(path)).json()) as ChatReminder[];
+  },
+
+  /** One future task as it stands now, for its card in the chat. */
+  async futureTask(sessionId: string, id: string): Promise<FutureTaskState> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/future-tasks/${encodeURIComponent(id)}`;
+    return (await (await request(path)).json()) as FutureTaskState;
+  },
+
+  /** The ask card's Schedule it, or with `fireAt` (offset included) Pick another time. */
+  async approveFutureTask(
+    sessionId: string,
+    id: string,
+    fireAt?: string,
+  ): Promise<FutureTaskState> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/future-tasks/${encodeURIComponent(id)}/approve`;
+    const body = fireAt ? { fire_at: fireAt } : {};
+    return (await (await request(path, jsonInit("POST", body))).json()) as FutureTaskState;
+  },
+
+  /** The ask card's Don't. */
+  async declineFutureTask(sessionId: string, id: string): Promise<FutureTaskState> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/future-tasks/${encodeURIComponent(id)}/decline`;
+    return (await (await request(path, { method: "POST" })).json()) as FutureTaskState;
+  },
+
+  /** Take back a future task before it runs; a repeat ends as a whole. */
+  async cancelFutureTask(sessionId: string, id: string): Promise<void> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/future-tasks/${encodeURIComponent(id)}`;
     await request(path, { method: "DELETE" });
   },
 

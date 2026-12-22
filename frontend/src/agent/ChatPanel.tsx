@@ -12,6 +12,7 @@ import { fmtContext } from "../components/ContextSheet";
 import { ArtifactsPanel } from "./ArtifactsPanel";
 import { ChatShareSheet } from "./ChatShareSheet";
 import { ConversationModel } from "./ConversationModel";
+import { FutureTasksSection } from "./FutureTasks";
 import { type PastChats, PastChatsContext, SearchableSwitch } from "./PastChats";
 import { ScopeSheet, agentById, scopeKind } from "./SessionsPanel";
 import { type AgentSession, type ChatRelay, RETENTION_DAYS, type RetentionAction } from "./types";
@@ -338,6 +339,8 @@ function ChatSettings({
           </button>
         </Row>
       </div>
+
+      <FutureTasksSection chat={chat} setPolicy={setPolicy} />
 
       <ConversationModel effort={fb.effortOverride} onChooseEffort={fb.setEffortOverride} />
 

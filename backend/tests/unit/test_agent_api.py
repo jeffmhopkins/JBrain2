@@ -111,6 +111,14 @@ class FakeAgentSessions:
     async def set_past_chats_never(self, ctx, session_id, on):  # type: ignore[no-untyped-def]
         self._by_id[session_id] = replace(self._by_id[session_id], past_chats_never=on)
 
+    async def set_future_tasks(self, ctx, session_id, *, policy=None, listed=None):  # type: ignore[no-untyped-def]
+        info = self._by_id[session_id]
+        if policy is not None:
+            info = replace(info, future_tasks_policy=policy)
+        if listed is not None:
+            info = replace(info, future_tasks_listed=listed)
+        self._by_id[session_id] = info
+
     async def list(self, ctx):  # type: ignore[no-untyped-def]
         return list(self._by_id.values())
 

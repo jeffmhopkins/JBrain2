@@ -1,6 +1,6 @@
 # Future tasks: a chat schedules work for later
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** F0✅ F1✅ F2✅ F3◻️ F4◻️ F5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** F0✅ F1✅ F2✅ F3✅ F4◻️ F5◻️
 
 The owner asked on 2026-12-22 for "a scheduled task for future things, kind of like a reminder
 but in the future". Today's Tasks are standing jobs with their own prompt that run on a
@@ -12,8 +12,8 @@ before any build starts.
 
 This doc is the plan and the decisions. The owner ruled on all of them on 2026-12-22
 (section 10), so the decisions are locked. The mocks are `../mocks/future-tasks/`, drawn to
-those rulings. F1 (the model and the tool) and F2 (the lane that runs them) are built
-(section 9); the chat's cards and the Tasks page are next. Paths are relative to `docs/`.
+those rulings. F1 (the model and the tool), F2 (the lane that runs them) and F3 (the chat's
+cards and its Settings section) are built (section 9); the Tasks page is next. Paths are relative to `docs/`.
 
 ## 1. What exists today
 
@@ -401,8 +401,24 @@ the existing `GET /api/sessions/{id}/reminders` with a `kind` field.
   are `kind = "future_task"`, `ref` the chat; one published while no device listened is held
   (at most 20, in memory) and sent once one does. The marker for a merged turn joins the titles with
   " · ".
-- **F3 · In the chat.** Receipt and ask tool views, the divider, the Settings tab section, the
+- **F3 · In the chat.** ✅ Receipt and ask tool views, the divider, the Settings tab section, the
   `setPolicy` fields. DESIGN.md sections for each.
+  *As built:* the tool's result carries a `future_task` view for a booking, an ask and a refusal
+  (`BookingRefused.limit` names which cap held, and the card words it; the box-wide count never
+  reaches it). The card is `frontend/src/agent/FutureTasks.tsx` (`FutureTaskCard`), and it reads
+  the booking again on mount (`GET /api/sessions/{id}/future-tasks/{task}`, a repeat by its
+  series' id), so a reload shows an answered ask folded and a passed one *Expired*. The ask card
+  shows jerv's whole note. The chat-side answers ride the chat's own routes rather than the Tasks
+  routes of section 7, which F4 adds for the cross-chat page: `POST
+  /api/sessions/{id}/future-tasks/{task}/approve` (*Schedule it*, or with `fire_at` *Pick another
+  time*; 410 once expired, 409 with the limit in the owner's words), `/decline`, and `DELETE
+  /api/sessions/{id}/future-tasks/{task}` (a repeat ends whichever run is open). The chat's list is
+  `GET /api/sessions/{id}/reminders?kind=task`, each row carrying `kind`, `title`, `note` and
+  `awaiting_approval`; without `kind` the route still lists reminders only, so the strip is
+  unchanged. `future_tasks_policy` and `future_tasks_listed` ride `SessionOut` and the session
+  PATCH (`AgentSessionRepo.set_future_tasks`). The receipt's *Edit* opens the chat's Settings tab
+  until F4's detail sheet exists; a refusal's *Just remind me* sends the owner's ask for a plain
+  reminder as the next message, offered only on the chat's last, settled turn.
 - **F4 · Tasks page.** The routes, the Upcoming chip and section, row states, budget bar, ran
   recently, the detail sheet, the hidden-chat line, the tile badge. DESIGN.md "Tasks" updated.
 - **F5 · On-box sign-off.** The owner books three from a real chat, one of them an hourly repeat

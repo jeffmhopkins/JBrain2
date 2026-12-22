@@ -43,7 +43,7 @@ from jbrain.agent.drawtools import build_canvas_handlers
 from jbrain.agent.externaltools import build_external_handlers
 from jbrain.agent.fetchtools import build_fetch_image_handlers
 from jbrain.agent.future_task_turns import FutureTaskLane
-from jbrain.agent.futuretasktools import FutureTaskLaneRepo
+from jbrain.agent.futuretasktools import FutureTaskLaneRepo, FutureTaskRepo
 from jbrain.agent.genmodeltools import build_generation_model_handlers
 from jbrain.agent.gmailtools import build_gmail_handlers
 from jbrain.agent.grabtools import build_grab_frame_handlers
@@ -1232,6 +1232,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.artifact_labels = ArtifactLabelRepo(maker, AgentSessionRepo(maker))
         # A chat's pending reminders, for the strip pinned under its title (migration 0329).
         app.state.reminders = ReminderRepo(maker, AgentSessionRepo(maker))
+        # Its future tasks, for the chat's cards and its Settings tab (migration 0358).
+        app.state.future_tasks = FutureTaskRepo(maker, AgentSessionRepo(maker))
         # The 24h paywall/bot-wall skip list (docs/archive/DOMAIN_HEALTH_PLAN.md): global SYSTEM
         # reference data (app.blocked_domains), so it needs only the sessionmaker — it reads and
         # records under SYSTEM_CTX. web_fetch short-circuits a listed host and records a fresh
