@@ -1814,17 +1814,21 @@ function fishFetch(t,emo,pre){   // pre: 1 = called by fishPrefetch (1022, the f
   });
 }
 
+var _fishPend={};
+function gbFishGet(t,emo,k){ var p=_fishPend[k]; if(!p) return fishFetch(t,emo);
+  return p.then(function(){ var u=fishCache[k], i=fishCacheOrder.indexOf(k); if(!u) return fishFetch(t,emo);
+    delete fishCache[k]; if(i!==-1) fishCacheOrder.splice(i,1); fishCacheN--; return u; }); }
 function fishPrefetch(t,emo){
   if(!fishConfigured()) return;
   var k=fishKey(t,emo);
-  if(fishCache[k]) return;
-  fishFetch(t,emo,1).then(function(url){
+  if(fishCache[k]||_fishPend[k]) return;
+  _fishPend[k]=fishFetch(t,emo,1).then(function(url){
     if(fishCacheN>=4){
       var old=fishCacheOrder.shift();
       if(old && fishCache[old]){ URL.revokeObjectURL(fishCache[old]); delete fishCache[old]; fishCacheN--; }
     }
     fishCache[k]=url; fishCacheOrder.push(k); fishCacheN++;
-  }).catch(function(){});
+  }).catch(function(){}).then(function(){ delete _fishPend[k]; });
 }
 
 function fishSpeak(t,emo,onDone){
@@ -1850,7 +1854,7 @@ function fishSpeak(t,emo,onDone){
     var idx=fishCacheOrder.indexOf(k); if(idx!==-1) fishCacheOrder.splice(idx,1); fishCacheN--;
     play(url); return true;
   }
-  _fishHit=0; var g=fishGen; fishFetch(t,emo).then(function(url){ if(g!==fishGen){ try{ URL.revokeObjectURL(url); }catch(e){} callDone(); return; } play(url); }).catch(callDone);   // a stop while the fetch was in flight retires this utterance — never play a stale sentence over the next voice (K3 0720 Bug C)
+  _fishHit=0; var g=fishGen; gbFishGet(t,emo,k).then(function(url){ if(g!==fishGen){ try{ URL.revokeObjectURL(url); }catch(e){} callDone(); return; } play(url); }).catch(callDone);   // a stop while the fetch was in flight retires this utterance — never play a stale sentence over the next voice (K3 0720 Bug C)
   return true;
 }
 
@@ -2625,7 +2629,7 @@ function toast(m,ms){ setErr(m); clearTimeout(toast._t); toast._t=setTimeout(fun
    after, mash-guard + 15s auto-send. Restored from the 0728 snapshot (1e3707f), verbatim except:
    uses the CURRENT transcribe() (shared person-language contract) and null-guards $("talkBtn"). */
 function talkToggle(){ if(recording) talkStop(); else talkStart(); }
-function talkStart(){ if(recording) return; if(typeof vmResultHumanActivity==="function")vmResultHumanActivity("recording"); voiceUnlock(); silence(); vadCancel();   // hush its own voice + drop any auto-listen capture, the manual tap wins
+function talkStart(){ if(recording) return; if(typeof vmResultHumanActivity==="function")vmResultHumanActivity("recording"); voiceUnlock(); gbCutReply(); silence(); vadCancel();   // hush its own voice + drop any auto-listen capture, the manual tap wins
   var begin=function(stream){ micStream=micStream||stream; ensureEar();   // ambient hearing rides this stream; it stays open, so it keeps hearing after talk
     try{ recorder=new MediaRecorder(micStream); }catch(e){ toast("recording not supported here, type instead"); return; }
     var rec=recorder, chunks=[], t0=Date.now();
@@ -6778,8 +6782,35 @@ function _chainNext(){ if(window.gbTalk) gbTalk.next();
 }
 function speakStream(text,emo,replyLang){ if(window._wakeGateUp||MUTED){_voiceNote("caption_only");return;}   // gate-silent (see speakNow). 0808 REVIEW CATCH: streaming is the DEFAULT voice path (:325) and the 0807 mute only gated speak() — so a muted creature stayed quiet on buffered turns, reflexes and dreams, then talked right through the mute on every streamed sentence. The caption still carries the words.
   if(!text) return; var t=speakable(speakSafe(text)); if(!t) return;
-  _voiceNote("queued"); _chainQ.push({t:t,emo:emo,lang:typeof replyLang==="string"?replyLang:(_replyLanguage()||vtLang()),cap:Date.now()}); if(window.gbTalk) gbTalk.queued(_chainQ[_chainQ.length-1]); if(!_chainBusy) _chainNext(); }   // 0902 F-17: the caption for this sentence is written by onSayStream in this same tick — stamp it on the queue item
-function onSayStream(full,replyLang){ if(paused||(typeof _brainSpeechTurn!=="undefined"&&_brainSpeechTurn)||(typeof _imitationSpeechTurn!=="undefined"&&_imitationSpeechTurn)||(typeof _recoverySpeechTurn!=="undefined"&&_recoverySpeechTurn)||(typeof _expressionBench!=="undefined"&&_expressionBench)) return; // Body expressions settle admission before words. Sound-only bench keeps ordinary streaming; final sound yields to streamed words.
+  _voiceNote("queued"); _chainQ.push({t:t,emo:emo,lang:typeof replyLang==="string"?replyLang:(_replyLanguage()||vtLang()),cap:Date.now()}); if(window.gbTalk) gbTalk.queued(_chainQ[_chainQ.length-1]); if(!_chainBusy) _chainNext(); else if(vtEngine==="fish"&&_chainQ.length===1) fishPrefetch(t,emo); }   // 0902 F-17: the caption for this sentence is written by onSayStream in this same tick — stamp it on the queue item
+var _gbBrainQ=null, _gbBrainHeld=false;
+var GB_MOVE_SAID_RE=/\b(?:go|going|gonna|went|come|coming|came|here i|watch|on it|spun|sat|bent|ran|i(?:['\u2019]m| am) up|on my feet|look(?:ing|ed)? (?:to |the |your )*(?:left|right|up|down|around|over|way)|(?:sway|nodd|ris|rose|circl|revers|lower|tap|tapp|swing|slid|crawl|climb|walk|mov|bounc|roll|pivot|lift|rais|stroll|step|stepp|march|strut|shuffl|scoot|turn|spin|spinn|twirl|rotat|stand|stood|sit|sitt|lie|ly|lay|crouch|squat|stretch|lean|tilt|bow|bend|nod|shak|shimm|wiggl|wobbl|wav|danc|jump|hop|hopp|run|runn|kick|rock|push|head|approach|follow|track|chas|stop|stopp|halt|freez|balanc)(?:e|es|s|ing|y|ed)?|(?:get|getting|got|back|backing|up|down|off|on my) (?:up|down|off|away|over|closer|i|we|way))\b/i;
+function gbBrainStreams(full){ var q=_gbBrainQ; if(!q||_gbBrainHeld||_gbCut) return false;
+  if(document.hidden||q.id!==_brainGetupSeq||q.humanN!==_humanReqN||q.req!==_humanReq||q.hush!==_brainSpeechHush) return false;
+  if(typeof _namedAskNow==="function"&&_namedAskNow()){ _gbBrainHeld=true; return false; }
+  var s=extractSayPartial(full); if(!s) return false;
+  var upto=s.closed?s.value.length:lastSentenceEnd(s.value);
+  if(GB_MOVE_SAID_RE.test(s.value.slice(_streamSpoke.length,upto))){ _gbBrainHeld=true; return false; }
+  return true; }
+/* The landing's words when some were already said: only what is still owed, sentence by sentence
+   from the cleaned reply, so a cut-off one never voices its broken tail. A line the page wrote
+   itself (a refused move) follows what he said. Returns all he said, for his memory. */
+function gbBrainRest(said,original,emo,lang){
+  function flat(t){ return String(t||"").replace(/([.!?\u2026])\s*\u2014\s*/g,"$1 ").replace(/([.!?\u2026]), /g,"$1 ").replace(/\s*\u2014\s*/g,", ").replace(/\s+/g," ").trim(); }
+  var spoke=flat(_streamSpoke), rest=said, all=said, left;
+  if(said!==original) all=(spoke+" "+said).trim();
+  else { left=spoke; rest=gbSentences(flat(original)).filter(function(x){
+    if(left.indexOf(x)===0){ left=left.slice(x.length).trim(); return false; }
+    return !left||spoke.indexOf(x)<0; }).join(" "); }
+  $("say").textContent=all; lastSpokeT=Date.now();
+  if(!rest) return all;
+  if(_yieldNow()){ if(window.gbTalk) gbTalk.held(); return _gbCut?spoke:all; }
+  if(window.gbTalk) gbTalk.upto=all.length; speakStream(rest,emo,lang); if(window.gbTalk) gbTalk.upto=-1;
+  return all; }
+/* Someone talked over him, or said stop, while he was still writing: the sentences to come stay
+   silent too, not only the ones already queued. */
+function gbCutReply(){ if(!inFlight) return; _gbCut=true; if(_streamSaid) silence(); }
+function onSayStream(full,replyLang){ if(paused||(typeof _brainSpeechTurn!=="undefined"&&_brainSpeechTurn&&!gbBrainStreams(full))||(typeof _imitationSpeechTurn!=="undefined"&&_imitationSpeechTurn)||(typeof _recoverySpeechTurn!=="undefined"&&_recoverySpeechTurn)||(typeof _expressionBench!=="undefined"&&_expressionBench)) return; // Body expressions settle admission before words. Sound-only bench keeps ordinary streaming; final sound yields to streamed words.
   if(gbRecallStreaming(full)) return;
   var s=extractSayPartial(full); if(!s) return; var v=s.value;
   var upto = s.closed ? v.length : lastSentenceEnd(v);                                  // while open, only voice COMPLETE sentences; on close, flush the remainder
@@ -8052,7 +8083,7 @@ function bargeTick(){ var now=Date.now();
   _bgHits=_bgHits.filter(function(t){ return now-t<3000; });
   if(_bgHits.length>=13){ _bgCool=now+6000; _bgHits=[]; _bgEpi=0;
     logEv("barge_in",{lvl:+micRms.toFixed(3),self:+_bgSelf.toFixed(3),floor:+noiseFloor.toFixed(3)});
-    silence(); } }                                                                               // yield: stop every engine + clear queues; nothing written to memory
+    gbCutReply(); silence(); } }                                                                               // yield: stop every engine + clear queues; nothing written to memory
 var camV=null,camC=null,camCtx=null,camStream=null,prevL=null,frameDiff=0,faceAPI=null,faceSeen=false,eyeC=null;
 var _lastLook=null;   // 0828: {j,t,lum,fd,eye} — the newest frame that rode a think; local view only (see the tee in think assembly)
 var _eyeFreezeN=0,_eyeHealN=0,_eyeHealthyN=0,_eyeHealUntil=0,_eyeStaleLogged=false,_softMoveN=0,_softSeenT=0;   // _softMoveN/_softSeenT (0815): the quiet-motion accumulator and its 40s grant throttle — see camTick and the _nf line   /* _eyeHealUntil (0811 K3 F2): SIGHT IS STILL EXPECTED across a heal. stopCam sets camOn=false for the ~1-2s of the re-acquire, and the cannot-see marker is gated on camOn — so a think landing inside a heal window used to attach no image AND no marker, which is precisely root cause #2 reopened at the worst moment (the user picks the phone up and asks "can you see me?" exactly when it just tore the camera down). This timestamp survives stopCam so the marker still fires. 0810 FROZEN-EYE detector (tester field: "stuck on the initial picture of my face when he wakes... I move the phone away and he still thinks he can see me"). iOS can freeze a video element with NO mute/ended event; drawImage then serves the SAME frame forever — the mic had this exact disease (0805 "the tap must DIE with the stream"). The tell: a frozen element diffs EXACTLY 0.0 between samples, while a live camera always carries sensor noise even on a still scene. 16 consecutive zero-diff ticks (~4s visible) = frozen → re-acquire, max 3 auto-heals before handing the human the eye button. */
@@ -11202,7 +11233,7 @@ function think(event,kind,extra){
   _lastSend={t:now,kind:kind,model:slug,user:userMsg}; var _t0=Date.now();
   _imitationSpeechTurn=!!_imitationAtIssue;
   _recoverySpeechTurn=typeof _namedSpeechTurn==="function"&&_namedSpeechTurn(_hreqAtIssue);
-  _brainSpeechTurn=!!_brainAtIssue;
+  _brainSpeechTurn=!!_brainAtIssue; _gbBrainQ=_hreqAtIssue&&!dreaming?_brainAtIssue:null; _gbBrainHeld=false;
   if(typeof _csThink==="function"&&typeof CACHE_SPLIT!=="undefined"&&CACHE_SPLIT){ var _cs=_csThink(sys,msgs,soulView,_vmTurn,slug); if(_cs){ sys=_cs.sys; msgs=_cs.msgs; } }   // 1109 CACHE SPLIT tester arm (see _csThink): after every stock read of sys and msgs, so both lanes, the buffered fallback and every retry send the split; null keeps the stock request
   if(window.gbTalk) gbTalk.begin(); _streamSpoke=""; _streamSaid=false; _streamBurst=false; _yieldSaid=0; _gbCut=false; _gbHuman=!!_hreqAtIssue; _gbAskSee=_gbHuman&&GB_ASK_SEE.test(String((extra&&extra.visualUser)||""));   // 0821: the per-REPLY yield decision resets; _yieldRun deliberately does NOT — the streak is what we are capping                                 // reset per-think stream-speech state
   }catch(_bldErr){                                       // building the ask failed, so no call was made and nothing was charged
@@ -11456,7 +11487,9 @@ function think(event,kind,extra){
       // A page-written movement refusal stays visible without cutting an admitted,
       // wordless composed sound. Real model words and imitation keep their own rules.
       var _brainSoundRefusal=said==='I could not start that movement.'&&!_brainOriginalSay&&_replyAudio&&_expressionAudio&&!_expressionAudio.imitation&&!_expressionAudio.cancelled&&!_expressionAudio.ended;
-      if(said&&_brainAtIssue.hush===_brainSpeechHush){ $('say').textContent=said;if(!_brainSoundRefusal&&!_yieldNow())speak(said,o.emotion,_replyLang,undefined,!!_replyAudio);lastSpokeT=Date.now(); } // Natural motion ends do not hush an answer; explicit Stop, pause or hide do.
+      if(said&&_streamSaid&&_brainAtIssue.hush===_brainSpeechHush) said=gbBrainRest(said,_brainOriginalSay,o.emotion,_replyLang);
+      else if(_streamSaid) said=_streamSpoke.trim();
+      else if(said&&_brainAtIssue.hush===_brainSpeechHush){ $('say').textContent=said;if(!_brainSoundRefusal&&!_yieldNow())speak(said,o.emotion,_replyLang,undefined,!!_replyAudio);lastSpokeT=Date.now(); } // Natural motion ends do not hush an answer; explicit Stop, pause or hide do.
     }
     if(_brainLanding)_brainLanding.used=true;_brainLanding=null;
     applyActivity(o,_gr);                                                                      // ACTIVITY: optional phase/why/wake/afterMs, validated
@@ -12928,7 +12961,7 @@ function sendTxtFrom(t,meta){ t=String(t||"").trim(); if(!t) return; if(window.g
 /*}LAB-GETUP*/  var _ftrk=null; try{ _ftrk=window._faceTrack||null; }catch(e){}
   var _fw=_ftWords(t);   // the phrase rules (one clause at a time, ASTRA rounds 3-7) are read by _ftWords; the tracker and the body act here
   var _fk=_fw.off?"off":_fw.go?"":_fw.softStop?"stop":_fw.halt?"halt":_fw.still?"still":"";   // _ftWords already let the later clause win ("stop, look at me" follows, "look at me. no, stop" stops); a start still beats a stillness word (G5)
-  if(typeof _getupBrainOn==="function"&&_getupBrainOn()&&(_fk==="halt"||_fk==="still"||_fk==="stop"))_brainSpeechHush++; // An idle Stop must also hush a buffered bench answer.
+  if(typeof _getupBrainOn==="function"&&_getupBrainOn()&&(_fk==="halt"||_fk==="still"||_fk==="stop")){ _brainSpeechHush++; gbCutReply(); } // An idle Stop must also hush a buffered bench answer.
   try{ if((_fk==="halt"||_fk==="still"||_fk==="stop")&&typeof _partsHalt==="function") _partsHalt("words"); }catch(_ph){}   // 1104 parts: a halt word lets the parts go too (PARTS-APP)
   if(_fk==="halt"||_fk==="still"){ var _fo=!!(_ftrk&&_ftrk.owns), _fh=false;
     try{ _fh=typeof _bodyHalt==="function"&&_bodyHalt(); }catch(e){}

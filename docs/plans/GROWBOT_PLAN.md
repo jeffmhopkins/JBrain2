@@ -1,6 +1,6 @@
 # GrowBot on the box — a LAN-only brain for the desk robot
 
-> **Status:** In progress · **Last verified:** 2026-11-17 · **Waves:** G1✅ G2✅ (built; first real flash pending) G3◻️ G4✅ (G4a✅ G4b✅ G4c✅ G4d✅) G5◻️ · personas stand apart from the robot body (owner, 2026-11-10)
+> **Status:** In progress · **Last verified:** 2026-12-21 · **Waves:** G1✅ G2✅ (built; first real flash pending) G3◻️ G4✅ (G4a✅ G4b✅ G4c✅ G4d✅) G5◻️ · personas stand apart from the robot body (owner, 2026-11-10)
 
 The owner's ask (2026-11-10): *"I want to run it similar to my local jpanel and jwall … I
 want everything in this repo under a sub dir"*, after *"I don't want to send data beyond my
@@ -445,6 +445,16 @@ past sessions are never searched, only what was logged, filed or dreamed from th
 turn, only on a turn that answers someone, never from the follow-up, at most one per 15 s; if the
 person speaks meanwhile or the creature cannot think, the find
 rides their turn (`RECALL_PATCHES`). While it searches, its line only says it is thinking back, never an answer or "I don't know": a reply with a search opens with `recall` (not first in the schema: a visual memory action owns that key), the streamed voice holds a say behind one, and the page swaps any say that is not purely thinking back for a stock line (field, 2026-11-13); and what it found stays in front of it for the next 90 s of its person's turns, since its answer is often talked over and a re-ask must not meet "I don't remember" (found on the box, 2026-11-12).
+
+**He speaks while he is still writing (owner, 2026-12-21).** Upstream's get-up ability
+(`GETUP_AUTO`) holds every word until the reply has landed and its move was admitted, so he
+never says he is moving when the body refused; that also kept sentence streaming from ever running
+here. On a person's turn, sentences now go to the voice as they are written, up to the first one
+about moving (`GB_MOVE_SAID_RE`); from there the words wait for the landing as before, and a
+refused move's line follows what he already said. A "get up" ask and his own beats still wait
+whole. Talking over him or a stop word
+silences the sentences still to come. A sentence queued while another plays is synthesized at
+once (`BRAIN_STREAM_PATCHES`).
 
 **He finishes his line (owner, 2026-11-13, on truck Bluetooth).** Upstream's yield held a whole reply silent while the ear was open, and road noise kept it open, so replies went unheard; barge-in never fired. Yield and barge-in are now opt-in per phone (`localStorage` `gb_yield` / `gb_bargein` = `"1"`), the mic already opens nothing while he speaks, and a tap on him while his voice plays stops him, leaving the rest of that reply as a caption when it was that reply's voice (not during a tap-counting game). A phone-mic clip that was quiet and mostly silence (peak under 0.2, voiced under a quarter), or that the speech model barely believed (avg logprob under -1.5) and was voiced under 0.35, is dropped before it reaches him, judged on that clip's own stats (only the always-listening PCM lane; push-to-talk never, the recorder fallback not yet), and is not handed to the sound-naming ear, whose call on the same model slot wiped his cached prompt (30 s turns). A camera-scene sentence ("I see the dark road…") close to one he said in the last ten minutes is not said again, streamed or buffered, only on his own beats (since 2026-11-14 replies to the person too, unless they ask what he sees or to hear it again: see "His own remarks wait"), a whole buffered reply is never cut to nothing, and a line held silent does not count as said, and the system text tells him not to narrate his camera unasked (`QUIET_RIDE_PATCHES`).
 

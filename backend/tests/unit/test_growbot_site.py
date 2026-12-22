@@ -3764,7 +3764,7 @@ def test_the_conversation_stays_on_screen_after_the_caption_moves_on() -> None:
         "if(window.gbTalk&&!(meta&&meta.soft)) gbTalk.you(t);",
         'if(window.gbTalk) gbTalk.begin(); _streamSpoke="";',
         "if(window.gbTalk) gbTalk.upto=upto; speakStream(chunk,em,replyLang);",
-        "if(_yieldNow()){ if(window.gbTalk) gbTalk.held();",
+        'if(_yieldNow()){ if(window.gbTalk) gbTalk.held(); $("say").textContent=v.slice(0,upto);',
         'else if(said&&_yieldNow()){ $("say").textContent=said; if(window.gbTalk) gbTalk.held();',
         "if(window.gbTalk) gbTalk.queued(_chainQ[_chainQ.length-1]);",
         "function _chainNext(){ if(window.gbTalk) gbTalk.next();",
@@ -6590,3 +6590,236 @@ def test_exploring_alone_a_wait_for_his_person_becomes_a_minutes_rest() -> None:
     rx = re.compile(page[at : page.index("/i;", at)], re.I)
     goals = ["mission: follow walls to find a doorway out", "explore the flat", "fetch the tea"]
     assert [bool(rx.search(g)) for g in goals] == [True, True, False]
+
+
+_BRAIN_STREAM_SETUP = """
+var paused=false,MUTED=false,emotion='curious',vtEngine='fish',document={hidden:false},window={};
+var _humanReq={},_humanReqN=3,_brainGetupSeq=7,_brainSpeechHush=0,_brainSpeechTurn=true;
+var _streamSpoke='',_streamSaid=false,lastSpokeT=0,yields=false,askedUp=false,spoken=[];
+var caption={textContent:'',classList:{remove(){}}};
+function $(){return caption;} function gbRecallStreaming(){return false;}
+function gbNoRepeat(t){return t;} function _speechBusy(){return false;} function silence(){}
+var inFlight=true,_gbCut=false; function _yieldNow(){return yields||_gbCut;}
+function _namedAskNow(){return askedUp;}
+function speakStream(t){spoken.push(t);}
+"""
+
+
+def _brain_stream(script: str) -> dict[str, Any]:
+    """The page's own streaming mouth on a get-up-ability turn, fed a reply as it arrives."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    code = "".join(
+        page[page.index(a) : page.index(b, page.index(a))]
+        for a, b in (
+            ("function extractSayPartial(txt){", "/* index just past"),
+            ("function lastSentenceEnd(s){", "\nvar "),
+            ("function gbSentences(t){", "function gbNoRepeat("),
+            ("var _gbBrainQ=null", "var _streamBurst=false;"),
+        )
+    )
+    begin = "_gbBrainQ={id:7,humanN:3,req:_humanReq,hush:0};"
+    out = subprocess.run(
+        [
+            node,
+            "-e",
+            f"{_BRAIN_STREAM_SETUP}\n{code}\n{begin}\n{script}\n"
+            "console.log(JSON.stringify({spoken,said:_streamSaid,caption:caption.textContent}));",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    got = json.loads(out.stdout)
+    assert isinstance(got, dict)
+    return got
+
+
+def _feed(say: str, tail: str = '","emotion":"happy"}') -> str:
+    raw = json.dumps('{"say":"' + say + tail)
+    return f"var raw={raw}; for(var i=1;i<=raw.length;i++) onSayStream(raw.slice(0,i),'en');"
+
+
+def test_a_persons_turn_is_spoken_as_it_is_written() -> None:
+    """Owner, 2026-12-21: with the get-up ability on, no word was spoken until the whole reply
+    had landed. The first sentence now goes out before the second one is written."""
+    got = _brain_stream(
+        "onSayStream('{\"say\":\"I like tacos. Do','en');"
+        "if(spoken.length!==1) throw new Error('waited');" + _feed("I like tacos. Do you?")
+    )
+    assert got == {"spoken": ["I like tacos.", "Do you?"], "said": True, "caption": got["caption"]}
+
+
+def test_a_sentence_about_moving_waits_for_the_body() -> None:
+    """The reason upstream holds the words: he must not say he is coming when his legs refused."""
+    say = "Hi there! I'm coming to you. Hold on."
+    rest = f"gbBrainRest(%s,{json.dumps(say)},'happy','en');"
+    got = _brain_stream(_feed(say))
+    assert got["spoken"] == ["Hi there!"]
+    got = _brain_stream(_feed(say) + rest % json.dumps(say))
+    assert got["spoken"] == ["Hi there!", "I'm coming to you. Hold on."] and got["caption"] == say
+    refused = "I could not start that movement."
+    got = _brain_stream(_feed(say) + rest % json.dumps(refused))
+    assert got["spoken"] == ["Hi there!", refused]
+    assert got["caption"] == f"Hi there! {refused}"
+
+
+def test_words_already_said_are_not_said_again_at_the_landing() -> None:
+    say = "I like tacos. Do you?"
+    landed = json.dumps(say)
+    got = _brain_stream(_feed(say) + f"gbBrainRest({landed},{landed},'happy','en');")
+    assert got["spoken"] == ["I like tacos.", "Do you?"] and got["caption"] == say
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "I'm going to walk over to you.",
+        "I'm gonna stand up.",
+        "Let me come over.",
+        "I will now turn left.",
+        "Backing up now.",
+        "Watch me spin!",
+        "I'll do a little wiggle.",
+        "On my way.",
+        "Up I go!",
+        "Dancing for you.",
+        "Turned left!",
+        "I stepped back.",
+        "I sat down.",
+        "I'll lift my leg.",
+        "I'm up!",
+        "Swaying now.",
+        "Looking to the left!",
+        "Nodding yes!",
+        "Rising up!",
+        "I'm on my feet!",
+    ],
+)
+def test_however_he_puts_it_a_move_is_not_claimed_early(line: str) -> None:
+    assert _brain_stream(_feed(f"Okay! {line}"))["spoken"] == ["Okay!"]
+
+
+def test_ordinary_talk_is_not_held() -> None:
+    say = "Tacos are great. I like the red sauce. What did you have for lunch?"
+    assert len(_brain_stream(_feed(say))["spoken"]) == 3
+
+
+def test_a_cut_off_reply_never_voices_its_broken_tail() -> None:
+    """The landing keeps a truncated reply to its last whole sentence; so does the voice. One
+    that only lost its closing quote still gets its last sentence said."""
+    kept = json.dumps("Hi there! I'm coming to you.")
+    got = _brain_stream(
+        _feed("Hi there! I'm coming to you. Then I wi", "")
+        + f"gbBrainRest({kept},{kept},'happy','en');"
+    )
+    assert got["spoken"] == ["Hi there!", "I'm coming to you."]
+    kept = json.dumps("I like tacos. Do you?")
+    got = _brain_stream(
+        _feed("I like tacos. Do you?", "") + f"gbBrainRest({kept},{kept},'happy','en');"
+    )
+    assert got["spoken"] == ["I like tacos.", "Do you?"]
+
+
+@pytest.mark.parametrize(
+    ("say", "spoken"),
+    [
+        ("Yes! I'll spin. Yes!", ["Yes!", "I'll spin. Yes!"]),
+        ("Hi! \u2014 I'm coming.", ["Hi!", "I'm coming."]),
+    ],
+)
+def test_what_is_owed_is_counted_by_sentence(say: str, spoken: list[str]) -> None:
+    said = json.dumps(re.sub(r"\s*\u2014\s*", ", ", say))  # as the landing cleans it
+    got = _brain_stream(_feed(say) + f"gbBrainRest({said},{said},'happy','en');")
+    assert got["spoken"] == spoken
+
+
+def test_the_talk_log_hears_which_words_were_voiced() -> None:
+    say = "Hi there! I'm coming to you."
+    landed = json.dumps(say)
+    log = (
+        "var ends=[],held=0;window.gbTalk={upto:-1,held(){held++;}};var real=speakStream;"
+        "speakStream=function(t){ends.push(window.gbTalk.upto);real(t);};var gbTalk=window.gbTalk;"
+    )
+    rest = f"caption.kept=gbBrainRest({landed},{landed},'happy','en');"
+    got = _brain_stream(log + _feed(say) + rest + "caption.textContent=JSON.stringify(ends);")
+    assert json.loads(got["caption"])[-1] == len(say)
+    got = _brain_stream(
+        log + _feed(say) + "gbCutReply();" + rest + "caption.textContent=held+caption.kept;"
+    )
+    assert got["caption"] == "1Hi there!"
+    # Cut while the rest is still being written: his memory keeps only what was heard.
+    say = "I like tacos. They are great. Do you?"
+    landed = json.dumps(say)
+    got = _brain_stream(
+        "onSayStream('{\"say\":\"I like tacos. Th','en');gbCutReply();"
+        + _feed(say)
+        + f"caption.textContent=gbBrainRest({landed},{landed},'happy','en');"
+    )
+    assert got["spoken"] == ["I like tacos."] and got["caption"] == "I like tacos."
+
+
+def test_a_reply_talked_over_stays_quiet_to_its_end() -> None:
+    say = "Hi there! I'm coming to you."
+    landed = json.dumps(say)
+    got = _brain_stream(_feed(say) + f"gbCutReply();gbBrainRest({landed},{landed},'happy','en');")
+    assert got["spoken"] == ["Hi there!"] and got["caption"] == say
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert "voiceUnlock(); gbCutReply(); silence(); vadCancel();" in page
+    assert "    gbCutReply(); silence(); } }" in page
+    assert '_fk==="stop")){ _brainSpeechHush++; gbCutReply(); }' in page
+
+
+@pytest.mark.parametrize(("fails", "fetches"), [(False, 1), (True, 2)])
+def test_a_clip_being_fetched_ahead_is_not_asked_for_twice(fails: bool, fetches: int) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    code = page[page.index("var _fishPend={};") : page.index("function fishSpeak(t,emo,onDone){")]
+    setup = (
+        "var fishCache={},fishCacheOrder=[],fishCacheN=0,n=0;"
+        "function fishConfigured(){return true;} function fishKey(t){return t;}"
+        f"function fishFetch(t,emo,pre){{ n++; return pre&&{json.dumps(fails)}?"
+        "Promise.reject(500):Promise.resolve('u'+n); }"
+    )
+    run = (
+        "fishPrefetch('a','calm');fishPrefetch('a','calm');gbFishGet('a','calm','a').then("
+        "function(u){console.log(JSON.stringify({u,n,left:fishCacheN,"
+        "pend:Object.keys(_fishPend).length}));});"
+    )
+    out = subprocess.run(
+        [node, "-e", f"{setup}\n{code}\n{run}"], capture_output=True, text=True, check=True
+    )
+    assert json.loads(out.stdout) == {"u": f"u{fetches}", "n": fetches, "left": 0, "pend": 0}
+    assert "gbFishGet(t,emo,k).then(" in page
+
+
+@pytest.mark.parametrize(
+    "why",
+    [
+        "_gbBrainQ=null;",  # his own beat, not a person's turn
+        "_brainGetupSeq=8;",
+        "_humanReqN=4;",
+        "_humanReq={};",
+        "_brainSpeechHush=1;",  # Stop, pause or hide since it was asked
+        "document.hidden=true;",
+        "askedUp=true;",  # "get up": the words are the body's result
+    ],
+)
+def test_a_turn_the_landing_must_judge_does_not_stream(why: str) -> None:
+    got = _brain_stream(why + _feed("Okay. Sure."))
+    assert got == {"spoken": [], "said": False, "caption": ""}
+
+
+def test_the_brain_stream_is_wired_into_the_turn() -> None:
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert "_gbBrainQ=_hreqAtIssue&&!dreaming?_brainAtIssue:null; _gbBrainHeld=false;\n" in page
+    assert (
+        "if(said&&_streamSaid&&_brainAtIssue.hush===_brainSpeechHush)"
+        " said=gbBrainRest(said,_brainOriginalSay,o.emotion,_replyLang);\n"
+        "      else if(_streamSaid) said=_streamSpoke.trim();\n      else if(said&&"
+    ) in page
+    assert 'else if(vtEngine==="fish"&&_chainQ.length===1) fishPrefetch(t,emo); }' in page
