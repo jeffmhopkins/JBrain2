@@ -22,7 +22,7 @@
 #     (NATIVE_VIDEO_PLAN V0's instrument: one on-box clip sent natively to the routed
 #      `video.summarize` model — first 60 s, Motion-JPEG at the engine's --video-fps — or
 #      through the frame pipeline. Reports prompt_tokens, payload_bytes, transcode_ms and
-#      elapsed_ms beside the answer. --spec local:qwen3.8-flash-next targets one model for
+#      elapsed_ms beside the answer. --spec local:qwen3.8-flash-next-gufo targets one model for
 #      this call only (native mode), without re-routing video.summarize. Runs as a job and
 #      polls, since a minute of video outlasts the tunnel's ~100 s edge limit.)
 #   scripts/debug-connect.sh sql "select code, name from app.domains"
@@ -64,7 +64,7 @@
 #      action WOULD free. No actions = all three. unused_images never touches a compose/stack
 #      image; orphan_volumes only removes allowlisted, unreferenced volumes (jbrain_llm_kv).)
 #   scripts/debug-connect.sh gateway-logs --tail 200   # model engine's own slot lifecycle
-#   scripts/debug-connect.sh upstream-logs --tail 400  # llama-server's OWN log (slot lifecycle)
+#   scripts/debug-connect.sh upstream-logs --tail 400  # the engine's OWN log
 #   scripts/debug-connect.sh drop-cache [ids]          # reclaim stale weights page cache
 #   scripts/debug-connect.sh image                     # image gen: installed, reachable, room
 #   scripts/debug-connect.sh image-service start|stop  # the comfyui service
@@ -855,7 +855,7 @@ print(json.dumps(out))' "$res" "$OUT"
     _call POST "/api/debug/llm/drop-page-cache$q" | _pp
     ;;
 
-  upstream-logs) # [<stream>] [--tail N] — llama-server's OWN log; <stream> = upstream (default) or a model id
+  upstream-logs) # [<stream>] [--tail N] — the engine's OWN log; <stream> = upstream (default) or a model id
     stream=upstream
     case "${1:-}" in ""|--tail) ;; *) stream="$1"; shift ;; esac
     tail=400
@@ -878,7 +878,7 @@ print(json.dumps(out))' "$res" "$OUT"
     _call GET "/api/debug/llm/local-models/$m/metrics" | _pp
     ;;
 
-  extra-args) # <model_id> [flag ...] — try llama-server launch flags live; no args CLEARS them
+  extra-args) # <model_id> [flag ...] — try engine launch flags live; no args CLEARS them
     m="${1:?usage: debug-connect.sh extra-args <model_id> [flag ...]}"; shift
     body="$(ARGS="$*" python3 -c 'import json,os,shlex
 print(json.dumps({"args": shlex.split(os.environ["ARGS"])}))')"
