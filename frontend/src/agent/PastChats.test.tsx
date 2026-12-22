@@ -549,6 +549,42 @@ describe("a past chat jerv names in its reply", () => {
     expect(chats.open).not.toHaveBeenCalled();
   });
 
+  it("lets the next tap through after a hold with no click, and closes on Escape or a tap away", () => {
+    vi.useFakeTimers();
+    const chats = { ...nav(), ask: vi.fn() };
+    render(
+      <OpenChatContext.Provider value={chats}>
+        <Markdown text={said} />
+      </OpenChatContext.Provider>,
+    );
+    const link = screen.getByRole("link", { name: "Porch paint" });
+    // A phone's long-press: the hold, then a cancel and no click.
+    fireEvent.pointerDown(link);
+    act(() => vi.advanceTimersByTime(600));
+    fireEvent.pointerCancel(link);
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.pointerDown(link);
+    fireEvent.pointerUp(link);
+    fireEvent.click(link);
+    expect(chats.open).toHaveBeenCalledWith("s2");
+    fireEvent.contextMenu(link);
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("never offers to ask the chat it is in", () => {
+    render(
+      <OpenChatContext.Provider value={{ ...nav(), ask: vi.fn(), here: "s2" }}>
+        <Markdown text={said} />
+      </OpenChatContext.Provider>,
+    );
+    fireEvent.contextMenu(screen.getByRole("link", { name: "Porch paint" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
   it("puts the words that open a message in the composer", () => {
     expect(askThisChat("Launch card")).toBe("Ask that chat (“Launch card”) to ");
     expect(askThisChat(" ")).toBe("Ask that chat (“Untitled chat”) to ");

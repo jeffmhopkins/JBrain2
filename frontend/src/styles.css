@@ -12016,6 +12016,9 @@ button.small {
 }
 /* a past chat jerv names, tapped to open it: the entity link's quiet underline, with a chat glyph */
 .fb-shell .md-chat {
+  /* the long-press opens jerv's own menu, not the phone's link callout */
+  -webkit-touch-callout: none;
+  user-select: none;
   font-weight: 600;
   color: var(--text);
   text-decoration: underline;

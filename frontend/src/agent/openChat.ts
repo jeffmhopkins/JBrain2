@@ -9,6 +9,8 @@ export interface OpenChat {
   /** Puts "Ask that chat (…) to " in the composer: the owner's own words still send it, so they
    * are what lets jerv draft the message. Absent where there is no composer. */
   ask?: (id: string) => void;
+  /** The chat open now, which can't be asked: a chat never messages itself. */
+  here?: string;
 }
 
 /** The composer's start for asking a chat, matched by the server's "ask that chat" pattern

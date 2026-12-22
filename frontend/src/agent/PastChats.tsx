@@ -550,7 +550,7 @@ export function PastChatsFound({ data }: ViewProps): ReactNode {
           ? new Date(c.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })
           : "";
         const can = nav?.has(c.id) ?? false;
-        const ask = can ? nav?.ask : undefined;
+        const ask = can && c.id !== nav?.here ? nav?.ask : undefined;
         return (
           <div key={c.id} className="pc-hit-row">
             <button
@@ -601,8 +601,10 @@ export function useOpenChat(fb: FullBrain, onAsk?: (draft: string) => void): Ope
   const now = useRef(fb);
   now.current = fb;
   const { sessions } = fb;
+  const here = fb.active?.id;
   return useMemo(
     () => ({
+      ...(here ? { here } : {}),
       open: (id) => now.current.requestOpen(id),
       has: (id) => sessions.some((s) => s.id === id),
       ...(onAsk
@@ -611,6 +613,6 @@ export function useOpenChat(fb: FullBrain, onAsk?: (draft: string) => void): Ope
           }
         : {}),
     }),
-    [sessions, onAsk],
+    [sessions, onAsk, here],
   );
 }

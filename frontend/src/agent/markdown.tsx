@@ -728,8 +728,26 @@ function ChatLink({ id, title }: { id: string; title: string }): ReactNode {
     },
     [],
   );
+  // The menu closes on Escape or a press anywhere else, as a menu does.
+  const box = useRef<HTMLSpanElement | null>(null);
+  useEffect(() => {
+    if (!menu) return;
+    box.current?.querySelector("button")?.focus();
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setMenu(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenu(false);
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [menu]);
   if (!nav?.has(id)) return title;
-  const ask = nav.ask;
+  const ask = id === nav.here ? undefined : nav.ask;
   const link = (
     // A link, not a button: a button can't wrap with the line, and titles are long.
     <a
@@ -755,6 +773,9 @@ function ChatLink({ id, title }: { id: string; title: string }): ReactNode {
         ask
           ? () => {
               letGo();
+              // A hold that fired no click after it (a phone's own long-press) must not eat
+              // the next tap.
+              opened.current = false;
               held.current = setTimeout(() => {
                 opened.current = true;
                 setMenu(true);
@@ -763,6 +784,7 @@ function ChatLink({ id, title }: { id: string; title: string }): ReactNode {
           : undefined
       }
       onPointerUp={ask ? letGo : undefined}
+      onPointerCancel={ask ? letGo : undefined}
       onPointerLeave={ask ? letGo : undefined}
     >
       <svg
@@ -783,7 +805,7 @@ function ChatLink({ id, title }: { id: string; title: string }): ReactNode {
   return (
     <>
       {link}
-      <span className="md-chat-menu" role="menu" aria-label={title}>
+      <span className="md-chat-menu" role="menu" aria-label={title} ref={box}>
         <button
           type="button"
           role="menuitem"

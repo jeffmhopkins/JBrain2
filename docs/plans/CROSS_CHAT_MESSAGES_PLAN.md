@@ -357,15 +357,16 @@ Where X1 differs from the design above, the code is the record and these are the
 
 - **Other chats** is a group in the Sub agents tab (option A), below the sub agents, with the
   tab's count including it. It reads `GET /api/chat-relays?chat=<id>` (every message the chat
-  sent or was sent, newest first, a replaced card left out) when the panel opens and after each
-  turn: ↗ for a chat this one asked, ↙ for one that asked it, the words, the day and the state
+  sent or was sent, newest first, a replaced card left out) when the panel opens, when a turn
+  starts or ends, and every 5 s while one is on its way: ↗ for a chat this one asked, ↙ for one that asked it, the words, the day and the state
   (Needs your OK, Sent, Working, Answered, Failed…). A tap opens that chat. The plan's
   `/api/sessions/{id}/relays` became a query on the relays route, so every relay read stays in
   one owner-only router.
 - **Ask this chat** is on the inline chat link's long-press (or right-click) menu, beside Open,
   and as a button beside each chat on a results card. Neither sends: each puts `Ask that chat
   ("<title>") to ` in the composer (`openChat.askThisChat`), which Gate 1's pattern matches
-  whatever the title's length, so the owner's own words are still what lets jerv draft it.
+  whatever the title's length, so the owner's own words are still what lets jerv draft it. It
+  is never offered for the chat that is open.
 - **The debug route** is `GET /api/debug/chat-relays[?state=&limit=]` (`api/debug_chat_relays.py`,
   `runbooks/DEBUG_ACCESS.md`): every chat's messages with their states and runs, words and
   reply clipped.

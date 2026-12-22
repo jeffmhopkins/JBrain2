@@ -34,7 +34,7 @@ export function ChatPanel({ fb, onClose, shown }: Props): ReactNode {
   const [tab, setTab] = useState<ChatPanelTab>("artifacts");
   const chat = fb.active;
   const children = chat ? fb.sessions.filter((s) => s.parent_session_id === chat.id) : [];
-  const relays = useChatRelays(chat?.id ?? null, shown, fb.messages.length);
+  const relays = useChatRelays(chat?.id ?? null, shown, fb.busy);
   return (
     <section className="panel-content cp" aria-label="This chat">
       <div className="panel-bar">
@@ -509,22 +509,31 @@ function PastChatsRow({ st }: { st: PastChats }): ReactNode {
 }
 
 /** This chat's messages with other chats, read when the panel opens and after each turn. */
-function useChatRelays(chatId: string | null, shown: boolean, turns: number): ChatRelay[] {
+function useChatRelays(chatId: string | null, shown: boolean, busy: boolean): ChatRelay[] {
   const [got, setGot] = useState<{ chat: string; relays: ChatRelay[] } | null>(null);
-  // A turn ending is what changes a message's state on this side, so it re-reads then.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: turns is the re-read trigger
+  const relays = got && got.chat === chatId ? got.relays : [];
+  const moving = relays.some(
+    (r) => r.state === "sent" || r.state === "read" || r.reply_state === "due",
+  );
+  // A turn starting or ending is what changes a message on this side, so it re-reads on both;
+  // while one is on its way it re-reads every few seconds too, as the other chat moves it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: busy is the re-read trigger
   useEffect(() => {
     if (!chatId || !shown) return;
     let live = true;
-    api.chatRelays(chatId).then(
-      (relays) => live && setGot({ chat: chatId, relays }),
-      () => undefined,
-    );
+    const read = () =>
+      api.chatRelays(chatId).then(
+        (got) => live && setGot({ chat: chatId, relays: got }),
+        () => undefined,
+      );
+    void read();
+    const every = moving ? setInterval(read, 5000) : null;
     return () => {
       live = false;
+      if (every) clearInterval(every);
     };
-  }, [chatId, shown, turns]);
-  return got && got.chat === chatId ? got.relays : [];
+  }, [chatId, shown, busy, moving]);
+  return relays;
 }
 
 const RELAY_FLAG: Record<ChatRelay["state"], [string, string]> = {
