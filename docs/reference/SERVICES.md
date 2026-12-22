@@ -434,7 +434,7 @@ transitions emit workflow events).
   manifest of exactly what the volume held (`<size> <mtime> <path>` per line); the
   sidecar says `store:<stamp>`. A nightly full tarball of every attachment kept fourteen
   copies of a growing video library (249 GB, 2026-12-21). An **update's** backup is the
-  dump alone (`db-only`, which restore treats like `none`) unless the newest attachment
+  dump and the pairing keys (`db-only`, which restore treats like `none`) unless the newest attachment
   backup (manifest or old tarball) is over 36 h old. The first store backup copies every
   attachment once (~40 GB, uncompressed) while the old tarballs age out. Uploads still
   under their `.tmp` names are skipped, and a failed attachment sync keeps the dump as
