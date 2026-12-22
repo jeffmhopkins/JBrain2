@@ -2020,7 +2020,8 @@ function OnBoxModelsCard({
   // per-model segments alone omit the OS + the other on-box containers (postgres/api/worker/
   // embed…), so without this the bar looks half-empty while a load still evicts.
   const usedGb = hostMemory?.used_gb ?? null;
-  const gpuGb = hostMemory?.gpu_used_gb ?? null;
+  // A zero reading (the probe mid-load, no amdgpu) is "unknown", not "the GPU is empty".
+  const gpuGb = hostMemory?.gpu_used_gb ? hostMemory.gpu_used_gb : null;
   // The used memory the per-model + image segments don't account for: OS + other containers,
   // plus any drift between catalog footprints and real RSS. Drawn as its own segment so the
   // bar fills to the SAME `used` the floor budgets against — a staged eviction then lines up
@@ -2175,12 +2176,12 @@ function OnBoxModelsCard({
                   >
                     <div
                       className="llm-mem-w"
-                      style={{ width: `${(weights / res) * 100}%`, background: slotGradient(i) }}
+                      style={{ width: `${(weights / est) * 100}%`, background: slotGradient(i) }}
                     />
                     <div
                       className="llm-mem-c"
                       style={{
-                        width: `${(m.kv_gb / res) * 100}%`,
+                        width: `${(m.kv_gb / est) * 100}%`,
                         background: slotGradient(i, 18),
                       }}
                     />

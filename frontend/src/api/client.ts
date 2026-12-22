@@ -2544,7 +2544,7 @@ export interface LlmSettings {
   /** `cache_gb` is page cache, which `used_gb` INCLUDES — broken out so the meter can name it
    *  rather than folding it into the system segment (with `--no-mmap` it is mostly a second
    *  copy of model weights). Null when /proc/meminfo can't be read. `gpu_used_gb` is what the
-   *  iGPU holds (GTT + VRAM, device-wide, measured), also INSIDE `used_gb`; null when the
+   *  iGPU holds (GTT + VRAM, device-wide, measured); its GTT part is inside `used_gb`. Null when the
    *  supervisor can't be read. */
   host_memory: {
     total_gb: number;

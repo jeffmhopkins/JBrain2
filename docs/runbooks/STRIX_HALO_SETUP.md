@@ -1249,7 +1249,8 @@ Three things follow, all now fixed in code:
   Since 2026-12-22 that is the ONE "used" every memory figure shows: the Ops vitals tile, its
   Memory page and history graph, the Settings → LLM meter, and the wall all count page cache as
   used and name it beside the total. (Ops and its history read `MemAvailable` until then, so
-  the same instant showed ~the cache less there than on the meter.) The meter's segments are
+  the same instant showed ~the cache less there than on the meter; minute and hourly history
+  rolled up before the change keep the old figure, so a long-range graph steps up at that point.) The meter's segments are
   cut from measured memory and always add up to `used`: a resident model's catalog estimate is
   capped at what the GPU holds (GTT + VRAM), and the image segment is ComfyUI's own torch pool,
   never `vram_total − vram_free`, which ComfyUI reads device-wide and so includes the LLM.

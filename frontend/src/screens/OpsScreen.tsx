@@ -1278,12 +1278,16 @@ function MemoryCard({
         }));
   const accounted = items.reduce((s, p) => s + p.rss_bytes, 0);
 
-  // Split `used` for the bar/donut: process RSS + iGPU (GTT/VRAM, no per-process
-  // RSS) + page cache + the kernel remainder. These four sum to `used`.
-  const gpu = metrics.gpu_mem
-    ? metrics.gpu_mem.gtt_used_bytes + metrics.gpu_mem.vram_used_bytes
-    : 0;
-  const apps = Math.min(accounted, used);
+  // Split `used` for the bar/donut: page cache + iGPU (GTT/VRAM, no per-process RSS) +
+  // process RSS + the kernel remainder, which sum to `used`. Cache and iGPU are measured
+  // pools and go first; RSS goes last and is scaled into what is left, because it counts
+  // file-mapped pages that are also page cache, and summing both ran the bar past `used`.
+  const gpu = Math.min(
+    metrics.gpu_mem ? metrics.gpu_mem.gtt_used_bytes + metrics.gpu_mem.vram_used_bytes : 0,
+    used - cache,
+  );
+  const apps = Math.min(accounted, used - cache - gpu);
+  const appScale = accounted > 0 ? apps / accounted : 0;
   const kernel = Math.max(0, used - apps - gpu - cache);
 
   const byRss = [...items].sort((a, b) => b.rss_bytes - a.rss_bytes);
@@ -1297,7 +1301,10 @@ function MemoryCard({
   // cumulative dash offsets: process groups, then iGPU, kernel, and cache slices.
   const groupTotals = new Map<string, number>();
   for (const p of items)
-    groupTotals.set(memGroup(p.service), (groupTotals.get(memGroup(p.service)) ?? 0) + p.rss_bytes);
+    groupTotals.set(
+      memGroup(p.service),
+      (groupTotals.get(memGroup(p.service)) ?? 0) + p.rss_bytes * appScale,
+    );
   if (gpu > 0) groupTotals.set("gpu", gpu);
   if (kernel > 0) groupTotals.set("kernel", kernel);
   if (cache > 0) groupTotals.set("cache", cache);
@@ -1322,7 +1329,7 @@ function MemoryCard({
           <span
             key={`${p.service}-${i}`}
             className={`ops-mem-seg g-${memGroup(p.service)}`}
-            style={{ width: `${(p.rss_bytes / total) * 100}%` }}
+            style={{ width: `${((p.rss_bytes * appScale) / total) * 100}%` }}
             title={`${procLabel(p).name} · ${fmtBytes(p.rss_bytes)}`}
           />
         ))}

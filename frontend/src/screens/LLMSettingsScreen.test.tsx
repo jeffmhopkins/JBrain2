@@ -462,6 +462,35 @@ describe("LLMSettingsScreen", () => {
     expect(screen.getByText(/system 18 GB/)).toBeInTheDocument();
     // The model row agrees with the bar.
     expect(screen.queryByText(/63 GB resident/)).not.toBeInTheDocument();
+    // Capping shrinks the segment, not the weights/KV proportion inside it.
+    const inner = document.querySelector<HTMLElement>(
+      ".llm-mem-seg:not(.llm-mem-sys):not(.llm-mem-cache):not(.llm-mem-img) .llm-mem-w",
+    );
+    expect(Number.parseFloat(inner?.style.width ?? "")).toBeCloseTo((40 / 63) * 100, 1);
+  });
+
+  it("treats a zero GPU reading as unknown, not as an empty GPU", async () => {
+    const s = initialSettings();
+    s.local_hosting_enabled = true;
+    s.host_memory = { total_gb: 121, used_gb: 75, cache_gb: 8, gpu_used_gb: 0 };
+    s.local_models = [
+      lm({
+        id: "qwen4-35b-a3b-q8e-gufo",
+        label: "Qwen4 35B-A3B Q8 engram",
+        enabled: true,
+        loaded: true,
+        size_gb: 40,
+        disk_gb: 40,
+        resident_weights_gb: 40,
+        kv_gb: 23,
+      }),
+    ];
+    stubLlmFetch(s);
+    render(<LLMSettingsScreen />);
+    expect(await screen.findByText("75 GB used")).toBeInTheDocument();
+    const labels = [...document.querySelectorAll(".llm-mem-label")].map((e) => e.textContent);
+    // Capped only by what `used` leaves after the cache (67), which the 63 GB estimate fits.
+    expect(labels).toContain("Qwen4 63G");
   });
 
   it("keeps the old undifferentiated system segment when cache is unavailable", async () => {
