@@ -1201,6 +1201,7 @@ async def _replayed_history(
     compact_now: bool = False,
     override: CompactOverride | None = None,
     can_see_images: bool = False,
+    can_see_video: bool = False,
 ) -> tuple[list[history_replay.Entry], bool] | None:
     """`chat_replay.replayed_history` for this request: None falls back to the client's text
     history. `pending_chars` is the owner's new message."""
@@ -1216,6 +1217,7 @@ async def _replayed_history(
         compact_now=compact_now,
         override=override,
         can_see_images=can_see_images,
+        can_see_video=can_see_video,
     )
 
 
@@ -1628,6 +1630,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             compact_now=body.compact,
             override=await _compact_override(request, owner_ctx),
             can_see_images=can_see_images,
+            can_see_video=model_sees_video,
         )
         if session.agent == "jerv"
         else None
@@ -2028,6 +2031,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             run_id=run_id,
             # Each round as the model was sent it, for the exact replay on later turns.
             on_round=acc.record_round,
+            on_calls=acc.open_round,
             on_crew=lambda crew: setattr(live, "crew", crew),
             owner_notes=live.owner_notes,
             # Earlier turns' stored results, so the URL provenance gate still knows the sites

@@ -18,13 +18,15 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from jbrain.agent.contracts import ChatEvent
-from jbrain.llm import LlmImage, LlmTurn, ToolCall
+from jbrain.llm import LlmImage, LlmTurn, LlmVideo, ToolCall
 
 # A Coder `task` call's children, as the stored turn keeps them (`_subagent`).
 CODER_PREFIX = "coder."
 SUBAGENT_EVENTS = frozenset(
     {"subagent_spawned", "subagent_progress", "subagent_delta", "subagent_tool", "subagent_done"}
 )
+# What a call cut before its result shows, on the card and in the replay.
+INTERRUPTED = "(interrupted)"
 STORED_TRACE = 400
 STORED_THOUGHT = 32 * 1024
 STORED_ANSWER = 16 * 1024
@@ -49,8 +51,9 @@ class RoundRecord:
     # The call's own counts as the engine reported them: the prompt it read and what it wrote.
     input_tokens: int = 0
     output_tokens: int = 0
-    # The pictures each call's result showed the model (`ToolOutput.images`), by call id.
+    # The pictures and clips each call's result showed the model, by call id.
     images: Mapping[str, Sequence[LlmImage]] = field(default_factory=dict)
+    videos: Mapping[str, Sequence[LlmVideo]] = field(default_factory=dict)
 
     @classmethod
     def of(
@@ -58,16 +61,19 @@ class RoundRecord:
         turn: LlmTurn,
         suffixes: Mapping[str, str] | None = None,
         images: Mapping[str, Sequence[LlmImage]] | None = None,
+        videos: Mapping[str, Sequence[LlmVideo]] | None = None,
     ) -> "RoundRecord":
         return cls(
             turn.text,
             turn.reasoning,
             turn.model,
             tuple(turn.tool_calls),
-            suffixes or {},
+            # Kept by reference, empty or not: a round still running has them filled in later.
+            {} if suffixes is None else suffixes,
             turn.usage.input_tokens,
             turn.usage.output_tokens,
-            images or {},
+            {} if images is None else images,
+            {} if videos is None else videos,
         )
 
     @classmethod
@@ -100,10 +106,14 @@ class TranscriptAccumulator:
     # The turn's model rounds exactly as they were sent back to the model (`wire`).
     _rounds: list[dict[str, Any]] = field(default_factory=list)
     _suffixes: dict[str, str] = field(default_factory=dict)
-    # Each result's pictures as {media_type, sha} by call id, and their bytes by digest until
-    # the caller stores them (`tool_image_blobs`): the wire keeps digests, never bytes.
-    _images: dict[str, list[dict[str, str]]] = field(default_factory=dict)
-    _image_blobs: dict[str, bytes] = field(default_factory=dict)
+    # Each result's pictures as {media_type, sha} by call id, its clips the same with their
+    # `seconds`, and the bytes of both by digest until the caller stores them
+    # (`tool_media_blobs`): the wire keeps digests, never bytes.
+    _images: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    _videos: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    _media_blobs: dict[str, bytes] = field(default_factory=dict)
+    # The round whose calls are running: what a Stop cuts (`open_round`).
+    _open: RoundRecord | None = None
     _final: dict[str, str] | None = None
     # The last recorded call's real (input, output) tokens, when the engine reported them.
     _usage: tuple[int, int] | None = None
@@ -330,50 +340,79 @@ class TranscriptAccumulator:
         for s in steps:
             if s.get("ok") is None:
                 s["ok"] = False
-                s.setdefault("summary", "(interrupted)")
+                s.setdefault("summary", INTERRUPTED)
                 # A cut call's children were cut with it.
                 for child in s.get("fan", {}).get("children", []):
                     if child["status"] == "running":
                         child["status"] = "failed"
         return steps
 
-    def record_round(self, record: RoundRecord) -> None:
-        """The loop's `on_round` sink: keep the round as the model was sent it."""
+    def open_round(self, record: RoundRecord) -> None:
+        """The loop's `on_calls` sink: the round's calls are about to run. The engine already holds
+        them, so a turn cut before `record_round` must still replay every one, or the next
+        prompt stops matching what the engine read and the whole chat is read again. The loop
+        fills the record's suffixes, pictures and clips in as each call returns."""
+        self._count(record)
+        self._open = record
+
+    def _count(self, record: RoundRecord) -> None:
         self._recording = True
         if record.input_tokens > 0:
             self._usage = (record.input_tokens, record.output_tokens)
+
+    @staticmethod
+    def _round(record: RoundRecord) -> dict[str, Any]:
         said = {"text": record.text, "reasoning": record.reasoning, "model": record.model}
         if not record.calls:
-            self._final = said
-            return
+            return said
         # The arguments as the adapter serializes them, kept as a STRING: a JSONB object
         # reorders its keys, and a reordered call is a different prompt.
         calls = [
             {"id": c.id, "name": c.name, "arguments": json.dumps(c.arguments)} for c in record.calls
         ]
-        self._rounds.append({**said, "calls": calls})
-        self._suffixes.update({k: v for k, v in record.suffixes.items() if v})
-        for call_id, pictures in record.images.items():
-            refs: list[dict[str, str]] = []
-            for picture in pictures:
-                try:
-                    data = base64.b64decode(picture.data, validate=True)
-                except ValueError:
-                    data = b""
-                if not data or base64.b64encode(data).decode() != picture.data:
-                    # Text the replay could not re-encode byte for byte: no record, so the next
-                    # turn diverges here once, as every turn did before pictures were kept.
-                    refs = []
-                    break
-                sha = hashlib.sha256(data).hexdigest()
-                self._image_blobs[sha] = data
-                refs.append({"media_type": picture.media_type, "sha": sha})
-            if refs:
-                self._images[call_id] = refs
+        return {**said, "calls": calls}
 
-    def tool_image_blobs(self) -> dict[str, bytes]:
-        """The bytes of every picture the wire names, by digest, for the blob store."""
-        return dict(self._image_blobs)
+    def _keep(self, shown: Sequence[LlmImage] | Sequence[LlmVideo]) -> list[dict[str, Any]]:
+        """One result's pictures or clips as the wire names them, their bytes set aside. Empty
+        when any is text the replay could not re-encode byte for byte: no record, so the next
+        turn diverges there once."""
+        refs: list[dict[str, Any]] = []
+        for item in shown:
+            try:
+                data = base64.b64decode(item.data, validate=True)
+            except ValueError:
+                data = b""
+            if not data or base64.b64encode(data).decode() != item.data:
+                return []
+            sha = hashlib.sha256(data).hexdigest()
+            self._media_blobs[sha] = data
+            ref: dict[str, Any] = {"media_type": item.media_type, "sha": sha}
+            if isinstance(item, LlmVideo):
+                ref["seconds"] = item.seconds
+            refs.append(ref)
+        return refs
+
+    def record_round(self, record: RoundRecord) -> None:
+        """The loop's `on_round` sink: keep the round as the model was sent it."""
+        self._count(record)
+        self._open = None
+        if not record.calls:
+            self._final = self._round(record)
+            return
+        self._absorb(record)
+
+    def _absorb(self, record: RoundRecord) -> None:
+        self._rounds.append(self._round(record))
+        self._suffixes.update({k: v for k, v in record.suffixes.items() if v})
+        for kept, shown in ((self._images, record.images), (self._videos, record.videos)):
+            for call_id, items in shown.items():
+                refs = self._keep(items)
+                if refs:
+                    kept[call_id] = refs
+
+    def tool_media_blobs(self) -> dict[str, bytes]:
+        """The bytes of every picture and clip the wire names, by digest, for the blob store."""
+        return dict(self._media_blobs)
 
     @property
     def last_context_used(self) -> int | None:
@@ -386,19 +425,29 @@ class TranscriptAccumulator:
         (`agent/history_replay.py`): each round's text, thinking, model and calls (arguments
         as serialized), the model-only suffix of any result, the final round, and
         `turn_input` — the turn's own user-side messages (`head` before an image anchor,
-        `tail` after it) — and `images`, the digests of the pictures each result showed the
-        model, stored by the caller from `tool_image_blobs`. None when a round went
-        unrecorded: the replay then rebuilds the turn from its prose, as for a turn stored
-        before this existed — and so is a turn with a result no recorded round accounts for (a
-        producer that reports no rounds, or a round cut mid-dispatch)."""
-        recorded = {c["id"] for r in self._rounds for c in r["calls"]}
+        `tail` after it) — and `images` and `videos`, the digests of the pictures and clips each
+        result showed the model, stored by the caller from `tool_media_blobs`. A round a Stop
+        cut mid-dispatch is the last one, with `cut` naming its calls that never started: they
+        have no step, and replay as interrupted. None when a round went unrecorded (a producer
+        that reports none): the replay then rebuilds the turn from its prose, as for a turn
+        stored before this existed."""
+        if self._open is not None:
+            self._absorb(self._open)
+            self._open = None
+        rounds = self._rounds
+        recorded = {c["id"] for r in rounds for c in r["calls"]}
         if not self._recording or not self._resulted <= recorded:
             return None
-        record: dict[str, Any] = {"v": 1, "rounds": [dict(r) for r in self._rounds]}
+        record: dict[str, Any] = {"v": 1, "rounds": [dict(r) for r in rounds]}
+        cut = [c["id"] for c in rounds[-1]["calls"] if c["id"] not in self._steps] if rounds else []
+        if cut:
+            record["cut"] = cut
         if self._suffixes:
             record["suffixes"] = dict(self._suffixes)
         if self._images:
             record["images"] = {k: [dict(r) for r in v] for k, v in self._images.items()}
+        if self._videos:
+            record["videos"] = {k: [dict(r) for r in v] for k, v in self._videos.items()}
         if self._final is not None:
             record["final"] = dict(self._final)
         if self._usage is not None:

@@ -259,6 +259,7 @@ class InChatSteps:
         try:
             window = await self.router.context_window("agent.turn", slot_role=SlotRole.SCHEDULED)
             can_see_images = await self.router.supports_vision("agent.turn")
+            can_see_video = can_see_images and await self.router.supports_video("agent.turn")
             override = None
             if self.settings_store is not None:
                 with contextlib.suppress(Exception):
@@ -274,6 +275,7 @@ class InChatSteps:
                 pending_chars=sum(len(m.text) for m in own),
                 override=override,
                 can_see_images=can_see_images,
+                can_see_video=can_see_video,
             )
             if replay is None:
                 return None

@@ -6,7 +6,7 @@ import dataclasses
 from jbrain.agent import history_replay as hr
 from jbrain.agent.attachments import AttachmentInfo
 from jbrain.agent.transcript_store import TurnRecord
-from jbrain.llm import AssistantMessage, LlmImage, ToolResultMessage, UserMessage
+from jbrain.llm import AssistantMessage, LlmImage, LlmVideo, ToolResultMessage, UserMessage
 
 
 def _step(i: str, name: str = "grab_frame", *, offset: int = 0, summary: str = "", ok=True):  # type: ignore[no-untyped-def]
@@ -252,6 +252,10 @@ def test_before_the_floor_an_exact_turn_is_compacted_like_any_other() -> None:
     assert assistant.messages[1].results[0].content == hr.STUB  # type: ignore[union-attr]
 
 
+def _shas(turns: list[TurnRecord], floor: int) -> list[str]:
+    return hr.media_digests(turns, floor, images=True, videos=True)
+
+
 def _pictured() -> list[TurnRecord]:
     turns = _wired()
     wire = {
@@ -268,8 +272,8 @@ def _pictured() -> list[TurnRecord]:
 
 def test_a_result_that_showed_pictures_shows_them_again() -> None:
     turns = _pictured()
-    assert hr.image_digests(turns, 0) == {"s1", "s2"}
-    (_, assistant) = hr.build(turns, 0, exact=True, images={"s1": "AAA=", "s2": "BBB="})
+    assert _shas(turns, 0) == ["s1", "s2"]
+    (_, assistant) = hr.build(turns, 0, exact=True, media={"s1": "AAA=", "s2": "BBB="})
     shown = [
         r.images for m in assistant.messages if isinstance(m, ToolResultMessage) for r in m.results
     ]
@@ -277,7 +281,7 @@ def test_a_result_that_showed_pictures_shows_them_again() -> None:
 
 
 def test_a_picture_that_cannot_be_read_drops_its_whole_set() -> None:
-    (_, assistant) = hr.build(_pictured(), 0, exact=True, images={"s1": "AAA="})
+    (_, assistant) = hr.build(_pictured(), 0, exact=True, media={"s1": "AAA="})
     assert all(
         r.images == ()
         for m in assistant.messages
@@ -288,8 +292,8 @@ def test_a_picture_that_cannot_be_read_drops_its_whole_set() -> None:
 
 def test_a_compacted_turn_names_and_shows_no_pictures() -> None:
     turns = _pictured()
-    assert hr.image_digests(turns, 3) == set()
-    (_, assistant) = hr.build(turns, 3, exact=True, images={"s1": "AAA=", "s2": "BBB="})
+    assert _shas(turns, 3) == []
+    (_, assistant) = hr.build(turns, 3, exact=True, media={"s1": "AAA=", "s2": "BBB="})
     assert all(
         r.images == ()
         for m in assistant.messages
@@ -302,8 +306,8 @@ def test_a_malformed_picture_record_replays_the_result_without_it() -> None:
     turns = _pictured()
     broken = {**(turns[1].wire or {}), "images": {"b": [{"sha": "s1"}], "c": "nope"}}
     turns[1] = dataclasses.replace(turns[1], wire=broken)
-    assert hr.image_digests(turns, 0) == set()
-    (_, assistant) = hr.build(turns, 0, exact=True, images={"s1": "AAA="})
+    assert _shas(turns, 0) == []
+    (_, assistant) = hr.build(turns, 0, exact=True, media={"s1": "AAA="})
     assert all(
         r.images == ()
         for m in assistant.messages
@@ -684,3 +688,94 @@ def test_the_owners_auto_level_is_where_a_chat_compacts_by_itself() -> None:
     assert hr.advance_floor(turns, 0, exact=True) == 0
     lowered = CompactOverride(force=int(size * hr.EXACT_CONTEXT_WINDOW) - 1024)
     assert hr.advance_floor(turns, 0, exact=True, override=lowered) > 0
+
+
+def test_a_result_that_showed_a_clip_shows_it_again_and_counts_it() -> None:
+    plain = _wired()
+    clip = {"media_type": "video/mp4", "sha": "v1", "seconds": 20.0}
+    wire = {**(plain[1].wire or {}), "videos": {"b": [clip], "c": [{"sha": "v2"}]}}
+    turns = [plain[0], dataclasses.replace(plain[1], wire=wire)]
+    assert _shas(turns, 0) == ["v1"]
+    assert hr.media_digests(turns, 0, images=True, videos=False) == []
+    (_, assistant) = hr.build(turns, 0, exact=True, media={"v1": "AAA="})
+    shown = [
+        r.videos for m in assistant.messages if isinstance(m, ToolResultMessage) for r in m.results
+    ]
+    assert shown == [(), (LlmVideo("video/mp4", "AAA=", 20.0),), ()]
+    # 20 frames, one a second, merged in pairs, with the one ffmpeg may add.
+    grown = hr._turn_chars(turns[1], exact=True) - hr._turn_chars(plain[1], exact=True)
+    assert grown == 11 * hr.PICTURE_TOKENS * hr.CHARS_PER_TOKEN
+    # A route that takes no video is handed no bytes, and replays the text alone.
+    (_, blind) = hr.build(turns, 0, exact=True)
+    assert all(
+        r.videos == ()
+        for m in blind.messages
+        if isinstance(m, ToolResultMessage)
+        for r in m.results
+    )
+
+
+def _watched(seq: int, *, used: int, seconds: float, final: bool = True) -> list[TurnRecord]:
+    """One turn that watched a clip of `seconds`, whose last call filled `used` tokens."""
+    call = f"c{seq}"
+    wire: dict = {
+        "v": 1,
+        "rounds": [_round("", "look", (call, "{}"))],
+        "videos": {call: [{"media_type": "video/mp4", "sha": call, "seconds": seconds}]},
+        "usage": {"input": used, "output": 0},
+    }
+    if final:
+        wire["final"] = {"text": "a", "reasoning": "", "model": "m"}
+    return [
+        TurnRecord(role="user", content="q", seq=seq),
+        TurnRecord(role="assistant", content="a", tools=[_step(call)], seq=seq + 1, wire=wire),
+    ]
+
+
+def test_a_chat_whose_clips_are_booked_past_the_window_compacts_before_it_is_refused() -> None:
+    # Three clips read as ~185k tokens in all, under the force level, but the router books each
+    # frame pair at 4,096 and would refuse the prompt before it was sent.
+    turns = [
+        t for i in range(3) for t in _watched(1 + 2 * i, used=100_000 + 40_000 * i, seconds=39.0)
+    ]
+    window = 262_144
+    assert hr.prompt_tokens(turns, 0)[0] < hr.compact_levels(window).force
+    assert hr.advance_floor(turns, 0, exact=True, context_window=window) > 0
+    # The same chat in a window with room for the booking is left alone.
+    assert hr.advance_floor(turns, 0, exact=True, context_window=1_048_576) == 0
+
+
+def test_a_clip_the_last_call_never_read_is_added_to_the_size() -> None:
+    read = hr.prompt_tokens(_watched(1, used=100_000, seconds=39.0), 0)[0]
+    unread = hr.prompt_tokens(_watched(1, used=100_000, seconds=39.0, final=False), 0)[0]
+    assert unread - read > 20 * hr.PICTURE_TOKENS * 0.8
+
+
+def test_a_chat_crowded_by_small_pictures_settles_after_one_compaction() -> None:
+    # Each picture reads as 600 tokens and is booked at 4,096, two a turn: the chat must compact
+    # before the router's booking passes the window, then not again on every turn after.
+    window, floor, moves = 262_144, 0, []
+    turns: list[TurnRecord] = []
+    for i in range(60):
+        kept = [t for t in turns if t.role == "assistant" and t.seq >= floor]
+        call, seq = f"c{i}", 1 + 2 * i
+        shown = [{"media_type": "image/png", "sha": f"{call}{k}"} for k in "ab"]
+        wire = {
+            "v": 1,
+            "rounds": [_round("", "", (call, "{}"))],
+            "final": {"text": "a", "reasoning": "", "model": "m"},
+            "images": {call: shown},
+            "usage": {"input": 60_000 + 1_000 * i + 1_200 * (len(kept) + 1), "output": 0},
+        }
+        step = {**_step(call), "summary": "x" * 4_000}
+        turns += [
+            TurnRecord(role="user", content="q", seq=seq),
+            TurnRecord(role="assistant", content="a", tools=[step], seq=seq + 1, wire=wire),
+        ]
+        moved = hr.advance_floor(turns, floor, exact=True, context_window=window)
+        if moved != floor:
+            floor = moved
+            moves.append(i)
+        live = sum(t.role == "assistant" and t.seq >= floor for t in turns)
+        assert 60_000 + 1_000 * i + live * 2 * 4_096 < window
+    assert moves and all(b - a >= 5 for a, b in zip(moves, moves[1:], strict=False))

@@ -40,24 +40,28 @@ FULL_HEADROOM_TOKENS = 32_768
 # The per-turn replay record's ceiling. It holds thinking, arguments and the turn's own blocks (the
 # results stay in `tools`); a turn past this replays from its prose.
 MAX_WIRE_CHARS = 2_000_000
+# Tool pictures and clips one prompt replays, in bytes. The engine refuses a request body over
+# 128 MiB (`--max-request-bytes`), and base64 adds a third.
+MAX_REPLAYED_MEDIA_BYTES = 72 * 1024 * 1024
 
 
-async def tool_images(
-    blobs: BlobStore, digests: set[str], *, can_see_images: bool
-) -> dict[str, str]:
-    """The stored tool pictures an exact replay shows again, base64 by digest. None for a route that
-    cannot see: it was never shown them. One that cannot be read is left out, and its result
-    replays without its pictures."""
-    if not can_see_images or not digests:
-        return {}
+async def tool_media(blobs: BlobStore, digests: Sequence[str]) -> dict[str, str]:
+    """The stored tool pictures and clips an exact replay shows again, base64 by digest, from
+    `digests` newest first. One that cannot be read is left out, and its result replays without
+    its media. Past `MAX_REPLAYED_MEDIA_BYTES` the oldest go in halves (`chunked_cut`): dropped
+    one at a time, every new picture would move the cut and cost another full re-read."""
     out: dict[str, str] = {}
-    for sha in sorted(digests):
+    sizes: list[int] = []
+    for sha in reversed(digests):
         try:
             data = await blobs.get(sha)
-        except Exception:  # noqa: BLE001 - a missing picture costs one re-read, not the turn
-            log.warning("agent.tool_image_unread", sha=sha, exc_info=True)
+        except Exception:  # noqa: BLE001 - missing media costs one re-read, not the turn
+            log.warning("agent.tool_media_unread", sha=sha, exc_info=True)
             continue
         out[sha] = base64.b64encode(data).decode()
+        sizes.append(len(data))
+    for sha in list(out)[: chunked_cut(sizes, MAX_REPLAYED_MEDIA_BYTES, chunks=2)]:
+        del out[sha]
     return out
 
 
@@ -74,6 +78,7 @@ async def replayed_history(
     compact_now: bool = False,
     override: CompactOverride | None = None,
     can_see_images: bool = False,
+    can_see_video: bool = False,
 ) -> tuple[list[history_replay.Entry], bool] | None:
     """The transcript-built history, with the replay boundary moved (and stored) first so
     every render after this one agrees on it, and whether this render moved it. None when
@@ -81,8 +86,8 @@ async def replayed_history(
     local route) replays each recorded turn exactly as it was sent (`history_replay.build`) and
     compacts against `context_window`, the turn's slot cap; `pending_chars` is the turn's own new
     text, which the stored rows do not hold yet; `compact_now` is the owner's Compact now;
-    `override` the owner's own levels; `can_see_images` whether the turn model is shown the
-    pictures earlier results returned."""
+    `override` the owner's own levels; `can_see_images` and `can_see_video` whether the turn model
+    is shown the pictures and clips earlier results returned."""
     try:
         turns = await transcript.load(ctx, session_id, with_wire=True)
         floor = await sessions.replay_floor(ctx, session_id)
@@ -98,16 +103,13 @@ async def replayed_history(
         if moved != floor:
             await sessions.advance_replay_floor(ctx, session_id, moved)
             log.info("agent.replay_floor_advanced", session=session_id, floor=moved)
-        images = (
-            await tool_images(
-                blobs,
-                history_replay.image_digests(turns, moved),
-                can_see_images=can_see_images,
-            )
+        digests = (
+            history_replay.media_digests(turns, moved, images=can_see_images, videos=can_see_video)
             if exact
-            else {}
+            else []
         )
-        return history_replay.build(turns, moved, exact=exact, images=images), moved != floor
+        media = await tool_media(blobs, digests)
+        return history_replay.build(turns, moved, exact=exact, media=media), moved != floor
     except Exception:  # noqa: BLE001 - a turn must never fail on its history
         log.warning("agent.history_replay_unread", session=session_id, exc_info=True)
         return None
@@ -278,9 +280,9 @@ async def wire_record(
     whose history replays it (jerv), and only within `MAX_WIRE_CHARS`. A turn that ended at
     the slot's ceiling (overflowed, or within `FULL_HEADROOM_TOKENS` of the window) is marked
     `full`: replayed whole it would overflow every follow-up, so the replay cuts it instead.
-    The pictures its results showed the model go to the blob store, which the wire names by
-    digest, so the next turn shows them again; only on the `exact` (local) route, the one
-    that replays them: a prose replay's pictures are neither kept nor named."""
+    The pictures and clips its results showed the model go to the blob store, which the wire
+    names by digest, so the next turn shows them again; only on the `exact` (local) route, the one
+    that replays them: a prose replay's media is neither kept nor named."""
     if agent != "jerv":
         return None
     wire = acc.wire(turn_input)
@@ -288,6 +290,7 @@ async def wire_record(
         return None
     if not exact:
         wire.pop("images", None)
+        wire.pop("videos", None)
     near_full = (
         context_used is not None
         and context_window is not None
@@ -297,9 +300,9 @@ async def wire_record(
         wire["full"] = True
     if len(json.dumps(wire)) > MAX_WIRE_CHARS:
         return None
-    for data in acc.tool_image_blobs().values() if "images" in wire else ():
+    for data in acc.tool_media_blobs().values() if exact else ():
         try:
             await blobs.put(data)
-        except Exception:  # noqa: BLE001 - the replay shows a result whose picture is gone without it
-            log.warning("agent.tool_image_unstored", exc_info=True)
+        except Exception:  # noqa: BLE001 - the replay shows a result whose media is gone without it
+            log.warning("agent.tool_media_unstored", exc_info=True)
     return wire
