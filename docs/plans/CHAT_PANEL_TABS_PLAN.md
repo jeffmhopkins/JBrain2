@@ -1,6 +1,6 @@
 # A chat's panel, tabbed: Artifacts, Settings, Sub agents
 
-> **Status:** In progress · **Last verified:** 2026-12-22 — W1 built (the tabs, Settings, Sub agents, the inline past-chats approval, the pill gone); W2 is retention and the *Never* search choice · **Waves:** W1✅ W2◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 — W1 and W2 built (the tabs, Settings, Sub agents, the inline past-chats approval, retention and *Never*); W3 is the Keep tag · **Waves:** W1✅ W2✅ W3◻️
 
 Jeff (2026-12-21): "I don't like the search button. I think I want the swipe left artifact screen
 to actually be tabbed: artifacts, chat settings, (maybe something else). In chat settings we can
@@ -16,7 +16,8 @@ result ("Looks great"). The binding mock is `docs/mocks/chat-panel-tabs/`.
 - **Settings** gathers what was spread over the Chats rail and the composer: the name with Rename,
   when it started and its turns, what it can read (curator only), its public link, *Future chats
   can search this one*, whether jerv may search past chats here (with Stop on a grant), the context
-  fill, Archive now and Delete chat (a second tap deletes). W2 adds **Keep this chat** and **Never**.
+  fill, **Keep this chat** (W2), **Never** for past-chat search (W2), Archive now and Delete chat
+  (a second tap deletes).
 - **Sub agents** lists the helpers and builders the chat started, Working above Done or Failed; a
   tap opens that sub agent's own chat.
 - **No search pill and no pop-up.** When jerv asks to search past chats, the ask is a card in the
@@ -34,14 +35,30 @@ ask's view. Every Settings control calls what the Chats rail already calls, so n
 Sub agents reads the session list's children (`parent_session_id`), the same rows the shelf's crew
 read keys on.
 
-### W2 — retention and *Never* (backend + Settings) ◻️
+### W2 — retention and *Never* (backend + Settings) ✅
 
 - **Keep this chat:** per chat, *Forever* (the default, and what every existing chat gets, so
   nothing is archived or deleted until the owner sets a policy) or 1 year, 90, 30 or 7 days counted
-  from the last message, then **Archive it** or **Delete it**. A default for new chats in Settings →
-  Assistant. A daily workflow-engine job applies it under the owner's RLS context and logs each chat
-  it acts on to the run log. A migration adds the columns with an RLS isolation test.
-- **Never:** a per-chat switch that stops jerv asking to search past chats from this chat (the
-  server's `may_ask` reads it), beside the existing grant.
-- **Open:** the mock's *Keep ★ Finals when the chat is deleted* needs a home for a final whose chat
-  is gone; it waits on that decision rather than landing half-built.
+  from the later of the last message and when the clock last restarted (`kept_from`: setting a
+  limit, or unarchiving), then **Archive it** or **Delete it**; the tab shows when it next acts. So
+  a 7-day limit on a chat idle a year counts from the tap, an unarchived chat isn't archived again
+  within the hour, and choosing Forever forgets a Delete so a later limit starts from Archive. Settings → Assistant → *Keep new chats* sets the default a new chat starts with;
+  chats that already exist keep theirs. Migration 0340 adds `agent_sessions.retention_days` /
+  `retention_action` / `kept_from` with CHECKs holding them to those choices; the existing owner policy covers
+  them (`tests/integration/test_chat_retention_pg.py` proves a non-owner sees nothing to sweep).
+- **The sweep** (`agent/chat_retention.py`) runs hourly as a lifespan task under the owner's
+  context. It archives, or deletes through the same repo call as the Chats rail's Delete and forgets
+  the chat's SSD prompt cache as that route does, and logs what it did. A sub agent has no clock of
+  its own: it goes when its parent is deleted. A chat with a reminder still to go off waits for it.
+- **Never:** `agent_sessions.past_chats_never`. The Settings tab shows *Ask each time · Never*
+  wherever jerv could ask (`could_search_chats`); a Never ends every open ask (a grant, one
+  waiting, a one-reply Allow mid-search) in the same write under the chat's lock, `may_ask` reads it, and the database's
+  `chat_search_ask_check` refuses a new ask in a Never chat whatever the app does.
+
+### W3 — the Keep tag ◻️
+
+Jeff (2026-12-22): deleting a chat deletes its artifacts, ★ Finals included, and a separate tag
+saves one past its chat. He picked **Keep** (a pin icon, shown as *Kept*). Separate from ★ Final,
+so an artifact can carry either or both; only the owner adds or removes it; a kept artifact moves
+to the library when its chat is deleted, by hand or by the sweep; the delete prompt says how many
+artifacts are being kept.

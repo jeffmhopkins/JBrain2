@@ -56,8 +56,10 @@ log = structlog.get_logger()
 
 # The in-turn ↔ defer boundary. `single` and a short `window` stay in-turn (latency is the
 # point); `full` and any `window` longer than this defer to the background job. The model
-# never sees this knob — the tool routes by estimated cost, per the plan's threshold.
-_DEFER_WINDOW_S = 30.0
+# never sees this knob — the tool routes by estimated cost, per the plan's threshold. A live
+# window is read in real time, so its length is wall-clock the chat would sit blocked; past
+# the ~10 s default the owner keeps chatting instead (owner, 2026-12-22).
+_DEFER_WINDOW_S = 10.0
 
 
 def _clip(text: str, limit: int = 32) -> str:
