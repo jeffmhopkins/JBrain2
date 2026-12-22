@@ -1,6 +1,6 @@
 # GrowBot upstream catch-up and dream pictures
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1✅ U2🟡 U3◻️ U4◻️ U5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1✅ U2✅ U3◻️ U4◻️ U5◻️
 
 The owner asked on 2026-12-21: *"maybe it's time to look at the grow page again. Like the actual
 official web page web app. Because I think they added a thing to allow dreams to have images"*,
@@ -228,8 +228,8 @@ Where the build departs from the text above, and why:
     fleet-armed load unless `gu` is `1`, and on a URL-armed load when `gu` is `0`. `gu: 0` turns it off even for a phone armed by the `?getupauto=1`
     URL switch. `gu` is sent as `0`, on purpose. Our patches keep upstream's
     automatic get-ups off, and only the Body tab's Get up runs (`gbBoxGetupOn`), while `gu: 1`
-    would arm the fleet get-up on every phone. Tests assert that `gu` is present whenever
-    `updatedAt` is, and that the Body tab's Get up still works with `_guOff` true.
+    would arm the fleet get-up on every phone. A sidecar test asserts that `gu` is present whenever
+    `updatedAt` is.
   - `da` is the painter state, and `0` for a session with no persona (a G2 phone), so those
     phones never load the stage. It's never the persona's pref. The stage has to load
     for the Settings row to show, so a `da` that followed `gb_dreampix` would hide the row the
@@ -407,7 +407,28 @@ columns' delete, reset and duplicate behaviour.
 - A picture for an older dream than the kept one is answered `kept: false` and changes nothing.
 - Kid talk is every creature whose `gb_talk` isn't `grownup`, as upstream's own `gbTalkGrown`
   reads it.
-- The page, the sidecar and the Dave sim are U2b.
+
+**As built, the page's half (U2b, 2026-12-22).**
+- The page patches are `apply.py` `DREAM_ART_PATCHES`; `growbot-box.js` writes `gb_dafleet`
+  from the persona state's `da`, fills `window.__gbDreamPic`, and adds `gbBoxKeepDreamPic` and
+  `gbBoxDreamWarm` (which reads `gb_dpmiss` for today's limits itself).
+- The sidecar forwards only the stage's words (beats, picture, narration, scene, aspect), so no
+  header or other field of the stage's request reaches the api. It doesn't ask `soul/state` first:
+  the api checks the holder on every paint (U2a), and the sidecar passes its 409 `moved` and 404
+  `gone` on.
+- One paint executor so far, of one worker. U3 adds the box's own beside it. The budget is taken
+  when that worker picks the call up. A paint left with too little to paint in, or arriving with
+  one paint running and another queued, is 503 `busy` (another dream's wait, not a slow painter).
+- The painter state the sidecar asks names the asking phone, as every internal growbot route
+  wants, though its answer is the box's and is kept a minute for every phone.
+- A 503 counts toward neither of the breaker's limits, cut or missed.
+- The Dave sim's box paints only when a run sets `paints`, since a staged dream changes how the
+  landing plays and the stock runs are timed on the plain one. `paint_refusal` and
+  `paint_delay_s` give a refusal or a slow painter on cue.
+- Checked in headless Chromium against the sim's box (no body): the page loaded the stage from the
+  box's `da`, warmed the painter as the dream call went out, asked for the told dream's pictures
+  and kept the picture on the box. The exit's sim scenarios, which need the sim body, are run with
+  U4 on the box.
 
 ### U3 — Pictures for the dreams the box dreams
 
