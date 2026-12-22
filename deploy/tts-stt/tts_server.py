@@ -180,26 +180,29 @@ class _KokoroPool:
 
     def __init__(self) -> None:
         self._idle: list[tuple[int, Any]] = []
-        self._count = 0
+        # Indices loaded or loading. A new engine takes the lowest free one, so a failed load of
+        # session 1 is retried as session 1, and no two engines share an index (the heap would
+        # then compare engines, which don't order).
+        self._used: set[int] = set()
         self._cv = threading.Condition()
 
     @property
     def loaded(self) -> int:
-        return self._count
+        return len(self._used)
 
     def acquire(self) -> Any:
         with self._cv:
-            while not self._idle and self._count >= KOKORO_SESSIONS:
+            while not self._idle and len(self._used) >= KOKORO_SESSIONS:
                 self._cv.wait()
             if self._idle:
                 return heapq.heappop(self._idle)
-            self._count += 1
-            index = self._count
+            index = next(i for i in range(1, KOKORO_SESSIONS + 1) if i not in self._used)
+            self._used.add(index)
         try:
             return index, _new_kokoro(index)
         except BaseException:
             with self._cv:
-                self._count -= 1
+                self._used.discard(index)
                 self._cv.notify()
             raise
 

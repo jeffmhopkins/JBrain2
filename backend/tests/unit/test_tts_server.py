@@ -303,6 +303,31 @@ def test_a_failed_session_load_frees_its_place(
     assert kokoro_server._kokoro_pool.loaded == 0  # the next render may try again
 
 
+def test_a_failed_load_gives_its_index_back(
+    kokoro_server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Session 1 failing while 2 loads must not hand out 2 again (two engines at one index), and
+    # the next load is session 1, the full-thread one.
+    monkeypatch.setattr(kokoro_server, "KOKORO_SESSIONS", 3)
+    indices: list[int] = []
+
+    def new(index: int) -> object:
+        indices.append(index)
+        if index == 1 and indices.count(1) == 1:
+            raise RuntimeError("no memory")
+        return object()
+
+    monkeypatch.setattr(kokoro_server, "_new_kokoro", new)
+    pool = kokoro_server._kokoro_pool
+    with pytest.raises(RuntimeError):
+        pool.acquire()
+    held = [pool.acquire(), pool.acquire(), pool.acquire()]
+    assert sorted(i for i, _ in held) == [1, 2, 3] and indices == [1, 1, 2, 3]
+    for h in held:
+        pool.release(h)
+    assert pool.acquire()[0] == 1
+
+
 def test_every_render_logs_its_timing(
     kokoro_server: types.ModuleType, capsys: pytest.CaptureFixture[str]
 ) -> None:
