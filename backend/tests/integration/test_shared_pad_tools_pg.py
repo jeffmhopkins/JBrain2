@@ -1,4 +1,4 @@
-"""Jerv's shared pads against real Postgres (docs/plans/SHARED_PADS_PLAN.md S2, migration 0358):
+"""Jerv's shared pads against real Postgres (docs/plans/SHARED_PADS_PLAN.md S2, migration 0360):
 the `shared:` names in the pad tools, `shared_pads`, the turn's brief, and source blocks, which
 the box sets from the chat's outside-text flag and the database holds to."""
 

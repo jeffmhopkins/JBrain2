@@ -115,7 +115,7 @@ class TurnRecord:
 
 async def _mark_outside(session: AsyncSession, session_id: uuid.UUID) -> None:
     """The chat has read outside text (agent/outside_text.py), recorded with the turn that read
-    it; the column keeps its first time and is never cleared (migration 0358)."""
+    it; the column keeps its first time and is never cleared (migration 0360)."""
     await session.execute(
         text(
             "UPDATE app.agent_sessions SET outside_text_at = now()"

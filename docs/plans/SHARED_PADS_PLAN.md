@@ -1,6 +1,6 @@
 # Shared pads: notes that outlast a chat, for the chats the owner allows
 
-> **Status:** In progress · **Last verified:** 2026-12-22 — S2 built (migration `0358_shared_pad_marks`, `agent/sharedpadtools.py`, `models/pad_marks.py`); S1 built (migration `0356_shared_pads`, `models/shared_pads.py`, `api/shared_pads.py`); task pads stored from S1 (owner 2026-12-22) · **Waves:** S1✅ S2✅ S3◻️ S4◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 — S2 built (migration `0360_shared_pad_marks`, `agent/sharedpadtools.py`, `models/pad_marks.py`); S1 built (migration `0356_shared_pads`, `models/shared_pads.py`, `api/shared_pads.py`); task pads stored from S1 (owner 2026-12-22) · **Waves:** S1✅ S2✅ S3◻️ S4◻️
 
 Jeff (2026-12-22): "cross session artifact shelf … accessed by any session if it's allowed,
 serves as memory for all the sessions … maybe only as a pad though? Or multiple named pads …
@@ -172,7 +172,7 @@ text came from:
 - A clean chat's edits are plain. The owner's own edits on the pad page are plain and written
   `owner`.
 
-As built (S2): migration `0358_shared_pad_marks` adds `agent_sessions.outside_text_at` (a
+As built (S2): migration `0360_shared_pad_marks` adds `agent_sessions.outside_text_at` (a
 trigger keeps it once set) and replaces `shared_pad_version_check`: a non-owner version may
 carry marks now, a `rename`/`top`/`delete`/`undelete` must keep the marks it had, only the
 owner writes `clear_mark`, and a `create`/`edit`/`merge`/`tidy` from a chat with the flag set
