@@ -367,6 +367,19 @@ describe("asking to search past chats", () => {
     expect(await receipt(/then stopped/)).toBeTruthy();
   });
 
+  it("reads the ask again when a grant starts without its card", async () => {
+    const b = box();
+    b.open();
+    await card();
+    // Always allow in Settings, on this device or another, answered the waiting ask.
+    b.setAsk({ answer: "chat", state: "ready" });
+    b.setChat({ past_chats_allowed: true });
+    const tab = await panelTab("Settings");
+    fireEvent.click(within(tab).getByRole("switch", { hidden: true }));
+    expect(await screen.findByRole("button", { name: "Continue" })).toBeEnabled();
+    expect(screen.queryByText("Search your past chats?")).not.toBeInTheDocument();
+  });
+
   it("says a failed Stop in Settings, where it was pressed", async () => {
     const b = box({ chat: { past_chats_allowed: true }, ask: { answer: "chat", state: "done" } });
     b.stop.mockRejectedValueOnce(new ApiError(503, "the box is restarting"));

@@ -224,6 +224,7 @@ function ChatSettings({
   const [sharing, setSharing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [searchError, setSearchError] = useState("");
+  const searchBusy = useRef(false);
   // How many of its artifacts are tagged Keep, read as Delete arms: they go to the Kept shelf.
   const [keeping, setKeeping] = useState<DeletePreview | null>(null);
   const keepAsk = useRef(0);
@@ -251,6 +252,9 @@ function ChatSettings({
   // Always allow is the grant the card's "Allow for the rest of this chat" gives, so Ask each
   // time from it is Stop; the server lifts a Never as it grants.
   async function pickSearch(key: string): Promise<void> {
+    // One at a time: a quick Always then Ask could otherwise land in either order.
+    if (searchBusy.current) return;
+    searchBusy.current = true;
     setSearchError("");
     try {
       if (key === "never") {
@@ -268,6 +272,8 @@ function ChatSettings({
       fb.reloadSessions();
     } catch (err) {
       setSearchError(err instanceof ApiError ? err.message : "Couldn’t reach the box. Try again.");
+    } finally {
+      searchBusy.current = false;
     }
   }
 
@@ -422,7 +428,8 @@ function ChatSettings({
         </>
       )}
 
-      {meter && meter.window > 0 ? (
+      {/* A fresh chat's seeded 0 is the composer's capacity hint, not a fill worth a card. */}
+      {meter && meter.window > 0 && meter.used > 0 ? (
         <>
           <p className="cp-sec">Memory</p>
           <div className="cp-group">
