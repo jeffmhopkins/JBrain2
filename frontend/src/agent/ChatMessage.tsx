@@ -10,6 +10,7 @@ import { stepLabel } from "./toolSummary";
 import type {
   ChatRelay,
   ChatRelayAnswer,
+  ChatRelayItem,
   ChatRelayState,
   RelayCameIn,
   RelayNote,
@@ -82,7 +83,56 @@ function fromView(data: Record<string, unknown>): ChatRelay | null {
     answer: sentBy === "grant" ? "chat" : null,
     sent_by: sentBy,
     state,
+    items: Array.isArray(data.items) ? (data.items as ChatRelayItem[]) : [],
   };
+}
+
+const KIND_LABEL: Record<ChatRelayItem["kind"], string> = {
+  image: "image",
+  audio: "track",
+  video: "video",
+  document: "doc",
+  report: "report",
+  file: "file",
+};
+
+/** The things a message links, each a read-only link; while the card waits, ✕ takes one off. */
+function Items({
+  items,
+  dropped,
+  onDrop,
+  back,
+}: {
+  items: ChatRelayItem[];
+  dropped?: Set<string> | undefined;
+  onDrop?: ((key: string) => void) | undefined;
+  back?: boolean;
+}): ReactNode {
+  const shown = items.filter((i) => !dropped?.has(i.key));
+  if (shown.length === 0) return null;
+  return (
+    <ul className="cm-items" aria-label={back ? "What it linked back" : "Linked with it"}>
+      {shown.map((i) => (
+        <li key={i.key} className="cm-item">
+          <span className="cm-item-m">
+            <b>{i.title || "Untitled"}</b>
+            <small>{[KIND_LABEL[i.kind], i.why].filter(Boolean).join(" · ")}</small>
+          </span>
+          <span className="cm-item-mode">Read only</span>
+          {onDrop && (
+            <button
+              type="button"
+              className="cm-item-x"
+              aria-label={`Don't send ${i.title || "it"}`}
+              onClick={() => onDrop(i.key)}
+            >
+              ✕
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** The message as the server has it now, read on mount and again while it is on its way. */
@@ -164,6 +214,7 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [dropped, setDropped] = useState<Set<string>>(() => new Set());
 
   const run = useCallback(
     (work: () => Promise<ChatRelay>) => {
@@ -191,7 +242,7 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
   if (relay === null) return null;
   const answer = (a: ChatRelayAnswer) => {
     const words = editing && draft.trim() !== relay.words ? draft.trim() : undefined;
-    run(() => api.answerChatRelay(relay.id, a, words));
+    run(() => api.answerChatRelay(relay.id, a, words, [...dropped]));
   };
   const to = <ChatLink id={relay.to.id} title={relay.to.title} />;
 
@@ -254,6 +305,18 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
             )}
           </blockquote>
         )}
+        <Items
+          items={(relay.items ?? []).filter((i) => i.direction !== "back")}
+          dropped={waiting ? dropped : undefined}
+          onDrop={waiting && !busy ? (key) => setDropped((d) => new Set(d).add(key)) : undefined}
+        />
+        {waiting &&
+          (relay.items ?? []).some((i) => i.direction !== "back" && !dropped.has(i.key)) && (
+            <p className="pc-note">
+              Links, not copies: the files stay here. Read only lets it look and build its own from
+              them. Can edit comes once a kind keeps its earlier versions.
+            </p>
+          )}
         {waiting ? (
           <p className="pc-note">It can read this message, not the rest of this chat.</p>
         ) : relay.sent_by === "grant" ? (
@@ -274,6 +337,9 @@ export function ChatMessageCard({ data }: ViewProps): ReactNode {
             <div className="cm-reply-h">Its reply</div>
             {relay.reply}
           </div>
+        )}
+        {relay.state === "done" && (
+          <Items items={(relay.items ?? []).filter((i) => i.direction === "back")} back />
         )}
         {relay.state === "done" && (
           <p className="pc-note">

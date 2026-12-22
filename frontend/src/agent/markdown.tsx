@@ -649,7 +649,7 @@ function ExtLink({ href, label }: { href: string; label?: string | undefined }):
       <span
         role="button"
         tabIndex={0}
-        className="md-link md-link-short"
+        className="md-link-short"
         title={href}
         onClick={expand}
         onKeyDown={(e) => {

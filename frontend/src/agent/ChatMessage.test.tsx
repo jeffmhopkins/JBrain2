@@ -53,7 +53,7 @@ describe("jerv's message to another chat", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /Allow once/ }));
     await waitFor(() =>
-      expect(answer).toHaveBeenCalledWith("r1", "once", "Make a fresh card, dark style."),
+      expect(answer).toHaveBeenCalledWith("r1", "once", "Make a fresh card, dark style.", []),
     );
     expect(await screen.findByText("Asked another chat")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Take back" })).toBeTruthy();
@@ -66,7 +66,7 @@ describe("jerv's message to another chat", () => {
       .mockResolvedValue({ ...RELAY, answer: "chat", sent_by: "card", state: "sent" });
     render(<ToolView payload={payload()} />);
     fireEvent.click(await screen.findByRole("button", { name: /Allow for rest of chat/ }));
-    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", "chat", undefined));
+    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", "chat", undefined, []));
   });
 
   it("says why the server refused, and keeps the buttons", async () => {
@@ -210,5 +210,62 @@ describe("the way back", () => {
     expect(screen.getByText(/Read at this step/)).toBeTruthy();
     expect(screen.getByText(/not reviewed/)).toBeTruthy();
     expect(container.querySelector(".bubble.me")).toBeNull();
+  });
+});
+
+describe("things linked with a message", () => {
+  const items = [
+    {
+      key: "doc:Launch notes",
+      title: "Launch notes",
+      kind: "document",
+      mode: "read",
+      why: "the times",
+    },
+    { key: "att:p1", title: "Pad photo", kind: "image", mode: "read", why: "" },
+  ] as const;
+
+  it("lists each read only on the card, and a dropped one stays", async () => {
+    const waiting: ChatRelay = { ...RELAY, items: [...items] };
+    vi.spyOn(api, "chatRelay").mockResolvedValue(waiting);
+    const answer = vi
+      .spyOn(api, "answerChatRelay")
+      .mockResolvedValue({ ...waiting, answer: "once", sent_by: "card", state: "sent" });
+    render(<ToolView payload={payload({ items: [...items] })} />);
+    const list = await screen.findByRole("list", { name: "Linked with it" });
+    expect(list.textContent).toContain("Launch notes");
+    expect(screen.getAllByText("Read only")).toHaveLength(2);
+    expect(screen.getByText(/Links, not copies/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Don't send Pad photo" }));
+    expect(screen.queryByText("Pad photo")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Allow once/ }));
+    await waitFor(() => expect(answer).toHaveBeenCalledWith("r1", "once", undefined, ["att:p1"]));
+  });
+
+  it("shows what came back with the reply", async () => {
+    const done: ChatRelay = {
+      ...RELAY,
+      answer: "once",
+      sent_by: "card",
+      state: "done",
+      reply: "Made it.",
+      reply_state: "done",
+      items: [
+        { ...items[0], direction: "out" },
+        {
+          key: "img:c1",
+          title: "Flight 16 card",
+          kind: "image",
+          mode: "read",
+          why: "",
+          direction: "back",
+        },
+      ],
+    };
+    vi.spyOn(api, "chatRelay").mockResolvedValue(done);
+    render(<ToolView payload={payload({ state: "sent", sent_by: "card" })} />);
+    const back = await screen.findByRole("list", { name: "What it linked back" });
+    expect(back.textContent).toContain("Flight 16 card");
+    expect(screen.queryByRole("button", { name: /Don't send/ })).toBeNull();
   });
 });
