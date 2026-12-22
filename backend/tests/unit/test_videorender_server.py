@@ -876,8 +876,12 @@ def _fake_ffmpeg(tmp_path: Path, body: str) -> str:
 
 def _dead(pid: int) -> bool:
     for _ in range(100):
-        stat = Path(f"/proc/{pid}/stat")
-        if not stat.exists() or stat.read_text().split(")")[1].split()[0] == "Z":
+        # Read, not checked then read: a process reaped between the two raises, and is dead.
+        try:
+            state = Path(f"/proc/{pid}/stat").read_text().split(")")[1].split()[0]
+        except OSError:
+            return True
+        if state == "Z":
             return True
         time.sleep(0.05)
     return False

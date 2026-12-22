@@ -2922,6 +2922,14 @@ fieldset.settings-field > legend {
   flex: 1;
   min-height: 44px;
 }
+.devices-key {
+  display: block;
+  margin: 0 0 12px;
+}
+.devices-key input {
+  width: 100%;
+  margin-top: 6px;
+}
 .devices-go {
   background: var(--green-tint);
   border-color: transparent;

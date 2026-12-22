@@ -1107,7 +1107,7 @@ async def test_a_childs_model_calls_list_as_a_sub_agent_of_the_parents_work(
     ]
 
 
-# --- the builder role (docs/plans/BUILDER_AGENTS_PLAN.md B2) -----------------
+# --- the builder role (docs/archive/BUILDER_AGENTS_PLAN.md B2) -----------------
 
 
 def _beside() -> SpawnService:

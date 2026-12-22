@@ -3,10 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import { api } from "../api/client";
 import { ConversationModel } from "./ConversationModel";
 
-// The picker reads the on-box models (and agent.turn's effective effort — the
-// "(default)" marker) from the live client; stub it to the two-model box the tests
-// exercise (one loaded reasoning model, one not loaded). agent.turn reasons at medium,
-// so the effort control is offered even on the default route.
+// The level reads agent.turn's effective effort (the "(default)" marker) from the live client.
+// agent.turn reasons at medium here, so the level control is drawn.
 vi.mock("../api/client", () => ({
   api: {
     getLlmSettings: vi.fn(async () => ({
@@ -23,64 +21,27 @@ vi.mock("../api/client", () => ({
 const noop = () => {};
 
 describe("ConversationModel", () => {
-  it("lists the loaded models and picks one for the conversation", async () => {
-    const onChooseModel = vi.fn();
-    render(
-      <ConversationModel
-        model={null}
-        effort={null}
-        onChooseModel={onChooseModel}
-        onChooseEffort={noop}
-      />,
-    );
-
-    // Only the loaded model is offered (plus Automatic); the unloaded one is hidden.
-    await waitFor(() => expect(screen.getByText("GPT-OSS 120B")).toBeInTheDocument());
-    expect(screen.getByText("Automatic")).toBeInTheDocument();
-    expect(screen.queryByText("Qwen3-VL 30B")).not.toBeInTheDocument();
-
-    // The model pick no longer bundles a reasoning level — that's a separate override.
-    fireEvent.click(screen.getByText("GPT-OSS 120B"));
-    expect(onChooseModel).toHaveBeenCalledWith({ id: "gpt-oss-120b", label: "GPT-OSS 120B" });
+  it("lists no models: a chat runs on the default route", async () => {
+    render(<ConversationModel effort={null} onChooseEffort={noop} />);
+    await screen.findByRole("button", { name: /\(default\)/ });
+    expect(screen.queryByText("GPT-OSS 120B")).not.toBeInTheDocument();
+    expect(screen.queryByText("Automatic")).not.toBeInTheDocument();
   });
 
-  it("clears back to the default via the Automatic row", async () => {
-    const onChooseModel = vi.fn();
-    render(
-      <ConversationModel
-        model={{ id: "gpt-oss-120b", label: "GPT-OSS 120B" }}
-        effort={null}
-        onChooseModel={onChooseModel}
-        onChooseEffort={noop}
-      />,
-    );
-    await waitFor(() => expect(screen.getByText("Automatic")).toBeInTheDocument());
-    expect(screen.getByText("GPT-OSS 120B").closest("button")).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    fireEvent.click(screen.getByText("Automatic"));
-    expect(onChooseModel).toHaveBeenCalledWith(null);
-  });
-
-  it("keeps the current pick visible even after it's unloaded", async () => {
-    render(
-      <ConversationModel
-        model={{ id: "some-other", label: "Some Other" }}
-        effort={null}
-        onChooseModel={noop}
-        onChooseEffort={noop}
-      />,
-    );
-    await waitFor(() => expect(screen.getByText("Some Other")).toBeInTheDocument());
-    expect(screen.getByText("not loaded")).toBeInTheDocument();
+  it("draws no level when the default route doesn't reason", async () => {
+    vi.mocked(api.getLlmSettings).mockResolvedValueOnce({
+      local_models: [],
+      tasks: [{ id: "agent.turn", reasoning_effort: null }],
+      reasoning_default: "low",
+    } as never);
+    render(<ConversationModel effort={null} onChooseEffort={noop} />);
+    await waitFor(() => expect(api.getLlmSettings).toHaveBeenCalled());
+    expect(screen.queryByText("Reasoning")).not.toBeInTheDocument();
   });
 
   it("marks the route's default level and selects it absent an override", async () => {
-    render(
-      <ConversationModel model={null} effort={null} onChooseModel={noop} onChooseEffort={noop} />,
-    );
-    await waitFor(() => expect(screen.getByText("GPT-OSS 120B")).toBeInTheDocument());
+    render(<ConversationModel effort={null} onChooseEffort={noop} />);
+    await screen.findByRole("button", { name: /\(default\)/ });
 
     // agent.turn's effective effort (medium) carries the "(default)" marker and reads as
     // the pressed pill while no override is set; there is no "Auto" pill.
@@ -90,37 +51,19 @@ describe("ConversationModel", () => {
     expect(def).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("sets a reasoning level on the DEFAULT route without a model", async () => {
-    // The bug this fixes: on Automatic (model === null) a reasoning tap used to be
-    // dropped. Now it persists via onChooseEffort, independent of any model pick.
-    const onChooseModel = vi.fn();
+  it("sets a reasoning level for the chat", async () => {
     const onChooseEffort = vi.fn();
-    render(
-      <ConversationModel
-        model={null}
-        effort={null}
-        onChooseModel={onChooseModel}
-        onChooseEffort={onChooseEffort}
-      />,
-    );
-    await waitFor(() => expect(screen.getByText("GPT-OSS 120B")).toBeInTheDocument());
+    render(<ConversationModel effort={null} onChooseEffort={onChooseEffort} />);
+    await screen.findByRole("button", { name: /\(default\)/ });
 
     fireEvent.click(screen.getByRole("button", { name: "High" }));
     expect(onChooseEffort).toHaveBeenCalledWith("high");
-    expect(onChooseModel).not.toHaveBeenCalled();
   });
 
   it("reflects the active effort and clears it via the (default) pill", async () => {
     const onChooseEffort = vi.fn();
-    render(
-      <ConversationModel
-        model={null}
-        effort="high"
-        onChooseModel={noop}
-        onChooseEffort={onChooseEffort}
-      />,
-    );
-    await waitFor(() => expect(screen.getByText("GPT-OSS 120B")).toBeInTheDocument());
+    render(<ConversationModel effort="high" onChooseEffort={onChooseEffort} />);
+    await screen.findByRole("button", { name: /\(default\)/ });
     // The active override reads as pressed.
     expect(screen.getByRole("button", { name: "High" })).toHaveAttribute("aria-pressed", "true");
 
@@ -165,10 +108,8 @@ describe("ConversationModel", () => {
 
     async function markedPill(settings: unknown) {
       vi.mocked(api.getLlmSettings).mockResolvedValueOnce(settings as never);
-      render(
-        <ConversationModel model={null} effort={null} onChooseModel={noop} onChooseEffort={noop} />,
-      );
-      await waitFor(() => expect(screen.getByText("GPT-OSS 120B")).toBeInTheDocument());
+      render(<ConversationModel effort={null} onChooseEffort={noop} />);
+      await screen.findByRole("button", { name: /\(default\)/ });
       return screen.getByRole("button", { name: /\(default\)/ });
     }
 
@@ -202,10 +143,8 @@ describe("ConversationModel", () => {
       const settings = gufoSettings(null, true, "medium");
       settings.engine_efforts.gufo.levels = ["none", "low", "medium"];
       vi.mocked(api.getLlmSettings).mockResolvedValueOnce(settings as never);
-      render(
-        <ConversationModel model={null} effort="high" onChooseModel={noop} onChooseEffort={noop} />,
-      );
-      await waitFor(() => expect(screen.getByText("GPT-OSS 120B")).toBeInTheDocument());
+      render(<ConversationModel effort="high" onChooseEffort={noop} />);
+      await screen.findByRole("button", { name: /\(default\)/ });
       expect(screen.getByRole("button", { name: "High" })).toHaveAttribute("aria-pressed", "true");
     });
   });

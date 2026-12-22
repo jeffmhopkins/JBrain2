@@ -216,13 +216,15 @@ the wall kiosk (`deploy/wall/`), is the only place a QR is ever shown.
 (`confirmed_at` null), the device guard refuses it with "waiting for the owner to confirm this
 phone", the session mint refuses it, and a session bound to it does not authenticate. The
 owner confirms with `POST /api/owner-devices/{id}/confirm` after the list's `words` match the
-phone. The `login` context enrollment runs under may write the table, so a trigger (migration
+phone. Confirming takes an already confirmed phone, or the owner key typed again: a session alone
+could be stolen, and its phone would outlive it (`ANDROID_APP_PLAN.md`).
+The `login` context enrollment runs under may write the table, so a trigger (migration
 0253) holds it to the seen-stamp columns, lets only an owner session set `confirmed_at`, once
 and never at insert, and lets no one un-revoke a phone.
 Settings → Devices (A5b) shows the words beside a Confirm button. The box's screen is reachable by everything
 in the host network namespace (cast, minecraft, any host process), which can read a QR while a
 window is open and win the race to it, so the screen alone is not proof of presence; an owner
-confirmation from their own session is. The box also refuses to close over a phone just
+confirmation, with the owner key or from a paired phone, is. The box also refuses to close over a phone just
 added, so its words cannot be hidden.
 
 The `wall-enroll` token lives alone in the `enroll_secrets` volume, which only the api and the
@@ -304,7 +306,7 @@ are not wiped by the signing switch below. Built on `OwnerActivity`, `OwnerWebVi
 | Cloudflare or a Cloudflare-account attacker reads or alters owner traffic | Yes | No: ciphertext only |
 | Edge-injected JS in the owner app / a tampered PWA update | Yes | No: assets arrive over the box-CA channel |
 | Stolen `CLOUDFLARE_TUNNEL_TOKEN` or repointed tunnel ingress (to `proxy:8443`, `proxy:443` by SNI, or `api:8000`) | Owner phishing and traffic | Ciphertext; mTLS and the LAN rules hold. Pointing at `api:8000` skips Caddy's `/api/jcode/llm` 404 and body caps, as it would today |
-| Leaked owner key used from outside | Full access | Nothing from outside: login is LAN-browser only and enrollment needs the box's screen, or a TV on the home LAN plus the key typed at confirm, which this attacker has (`ANDROID_APP_PLAN.md`) |
+| Leaked owner key used from outside | Full access | Nothing from outside: login is LAN-browser only and enrollment needs the home network, plus a code (the box's screen, and once wave H lands a TV or the PWA) and the key typed at confirm, which this attacker has (`ANDROID_APP_PLAN.md`) |
 | Stolen owner session cookie | Full access for up to a year | Useless off the enrolled device |
 | Debug grant seen in transit | Owner-grade bearer until expiry | After Wave E, the agent's own key never leaves it; nothing replayable crosses Cloudflare |
 | Stolen unlocked phone | n/a | Keystore user-auth gate and 30-day sessions; revoke from a second device or at the box |

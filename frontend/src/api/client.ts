@@ -2125,6 +2125,8 @@ export interface OwnerDevice {
   revoked: boolean;
   confirmed: boolean;
   words: string[];
+  /** Confirming it from here takes the owner key; from a confirmed phone it does not. */
+  needs_key: boolean;
 }
 
 /** The address share links start with; `env_url` is the box's setup default under it. */
@@ -8159,8 +8161,12 @@ export const api = {
     return (await response.json()) as OwnerDevice[];
   },
 
-  async confirmOwnerDevice(id: string): Promise<void> {
-    await request(`/api/owner-devices/${encodeURIComponent(id)}/confirm`, { method: "POST" });
+  async confirmOwnerDevice(id: string, ownerKey: string): Promise<void> {
+    await request(`/api/owner-devices/${encodeURIComponent(id)}/confirm`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ owner_key: ownerKey }),
+    });
   },
 
   async revokeOwnerDevice(id: string): Promise<void> {
@@ -9952,6 +9958,12 @@ export const api = {
   async stopChatRelays(fromSessionId: string, toSessionId: string): Promise<void> {
     const body = { from_session_id: fromSessionId, to_session_id: toSessionId };
     await request("/api/chat-relays/grants/stop", jsonInit("POST", body));
+  },
+
+  /** Always allow: this chat's Allow for rest of conversation, given from its Settings. */
+  async allowPastChats(sessionId: string): Promise<void> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/chat-search-grant`;
+    await request(path, { method: "PUT" });
   },
 
   /** Stop: end this chat's Allow for rest of conversation. */

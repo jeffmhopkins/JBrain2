@@ -1,4 +1,4 @@
-"""The kinds of child jerv starts, a base and its extensions (docs/plans/BUILDER_AGENTS_PLAN.md).
+"""The kinds of child jerv starts, a base and its extensions (docs/archive/BUILDER_AGENTS_PLAN.md).
 
 A child's shape had been spread over its persona profile, `tree.py`'s per-child constants and
 the crew's never-list. A `CrewRole` holds all of it: the exact tools the role may hold (before
