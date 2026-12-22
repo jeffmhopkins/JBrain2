@@ -160,6 +160,14 @@ export function usePastChats(fb: FullBrain, onScreen: boolean): PastChats {
     document.addEventListener("visibilitychange", look);
     return () => document.removeEventListener("visibilitychange", look);
   }, [reload]);
+  // A grant can end without this screen pressing Stop (a public link made, Stop on another
+  // device): the chat's flag going false is always a real end, so the ask is read again.
+  const allowedNow = chat?.past_chats_allowed ?? false;
+  const wasAllowed = useRef(allowedNow);
+  useEffect(() => {
+    if (wasAllowed.current && !allowedNow) void reload();
+    wasAllowed.current = allowedNow;
+  }, [allowedNow, reload]);
   // A reply that failed at once can come and go between two draws, so `busy` never moved.
   useEffect(() => {
     if (read && !read.settled && !fb.busy) void reload();

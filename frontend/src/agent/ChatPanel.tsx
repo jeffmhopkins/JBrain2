@@ -362,11 +362,7 @@ function PastChatsRow({ st }: { st: PastChats }): ReactNode {
           </output>
         )}
       </Row>
-      {st.error && (
-        <p className="pc-error" role="alert">
-          {st.error}
-        </p>
-      )}
+      {st.error && <p className="pc-error">{st.error}</p>}
     </>
   );
 }

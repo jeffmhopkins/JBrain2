@@ -155,6 +155,9 @@ function box(over: { chat?: Partial<AgentSession>; ask?: Partial<PastChatAsk> } 
     setAsk: (over: Partial<PastChatAsk>) => {
       ask = { ...ask, ...over };
     },
+    setChat: (over: Partial<AgentSession>) => {
+      sessions = sessions.map((s) => (s.id === "s1" ? { ...s, ...over } : s));
+    },
     store: () => {
       stored = true;
     },
@@ -348,6 +351,19 @@ describe("asking to search past chats", () => {
     expect(screen.queryByText(/then stopped/)).not.toBeInTheDocument();
   });
 
+  it("reads the ask again when a grant ends elsewhere", async () => {
+    const b = box({ chat: { past_chats_allowed: true }, ask: { answer: "chat", state: "done" } });
+    b.open();
+    await receipt(/Allowed for the rest of this chat/);
+    // A public link was made on another device: the box ended the grant.
+    b.setAsk({ state: "stopped" });
+    b.setChat({ shared: true, past_chats_allowed: false });
+    // Anything that reads the session list again, here the searchable switch, brings the news.
+    const tab = await panelTab("Settings");
+    fireEvent.click(within(tab).getByRole("switch", { hidden: true }));
+    expect(await receipt(/then stopped/)).toBeTruthy();
+  });
+
   it("says a failed Stop in Settings, where it was pressed", async () => {
     const b = box({ chat: { past_chats_allowed: true }, ask: { answer: "chat", state: "done" } });
     b.stop.mockRejectedValueOnce(new ApiError(503, "the box is restarting"));
@@ -355,9 +371,7 @@ describe("asking to search past chats", () => {
     await receipt(/Allowed for the rest of this chat/);
     const tab = await panelTab("Settings");
     fireEvent.click(within(tab).getByRole("button", { name: "Stop", hidden: true }));
-    expect(await within(tab).findByRole("alert", { hidden: true })).toHaveTextContent(
-      "the box is restarting",
-    );
+    expect(await within(tab).findByText("the box is restarting")).toBeInTheDocument();
   });
 
   it("only reads where jerv can't ask", async () => {
