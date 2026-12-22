@@ -10,7 +10,7 @@ that we turn on or off." The mock is `../mocks/task-attachments/` (eight screens
 are relative to `backend/src/jbrain/` unless they say otherwise.
 
 **Scope.** Standing Tasks only, the ones made on the Tasks page (`tasks/`, `models/tasks.py`).
-Not the future tasks a chat books for itself (`../proposed/FUTURE_TASKS_PLAN.md`): those run in the chat
+Not the future tasks a chat books for itself (`FUTURE_TASKS_PLAN.md`): those run in the chat
 that set them, which already holds its own artifacts and pad.
 
 ## 1. Why both

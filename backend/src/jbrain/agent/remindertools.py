@@ -62,6 +62,11 @@ MIN_EVERY_MINUTES: Final = 15
 MAX_EVERY_MINUTES: Final = 24 * 60
 MAX_REPEATS: Final = 24
 MAX_SERIES_PER_CHAT: Final = 3
+# Work booked more than a day out belongs to a future task (FUTURE_TASKS_PLAN.md), where the
+# box-wide budget and the Tasks page see it; past this a reminder's prompt is one line at most,
+# so the strip stays a strip of timers.
+LONG_PROMPT_AFTER: Final = timedelta(days=1)
+MAX_LINE_CHARS: Final = 200
 
 # The depth of the reminder whose turn is running, read by the tool when that turn sets
 # another. The turn's task copies the context it was started in, so the value reaches every
@@ -99,6 +104,23 @@ class Reminder:
     repeat_count: int | None = None
     repeat_index: int = 0
     repeat_anchor: datetime | None = None
+    kind: str = "reminder"
+    title: str | None = None
+    set_by: str = "turn"
+    proposed_at: datetime | None = None
+    approved_at: datetime | None = None
+    late_until: datetime | None = None
+    attempts: int = 0
+    last_error: str | None = None
+    finished_at: datetime | None = None
+    run_id: str | None = None
+    outcome: str | None = None
+    notify_done: bool = True
+
+    @property
+    def awaiting_approval(self) -> bool:
+        """An asks-first future task the owner has not answered: never claimed."""
+        return self.proposed_at is not None and self.approved_at is None
 
     @property
     def repeats(self) -> bool:
@@ -136,6 +158,18 @@ def _info(row: ChatReminder) -> Reminder:
         repeat_count=row.repeat_count,
         repeat_index=row.repeat_index,
         repeat_anchor=row.repeat_anchor,
+        kind=row.kind,
+        title=row.title,
+        set_by=row.set_by,
+        proposed_at=row.proposed_at,
+        approved_at=row.approved_at,
+        late_until=row.late_until,
+        attempts=row.attempts,
+        last_error=row.last_error,
+        finished_at=row.finished_at,
+        run_id=str(row.run_id) if row.run_id else None,
+        outcome=row.outcome,
+        notify_done=row.notify_done,
     )
 
 
@@ -143,11 +177,22 @@ def _open() -> tuple:
     return (ChatReminder.fired_at.is_(None), ChatReminder.canceled_at.is_(None))
 
 
-async def _open_series(session: AsyncSession, session_id: str) -> int:
+# A future task shares the table (`kind = 'task'`, migration 0358), and every path here was
+# built for pings: one that saw a task would ping it at its due time, or claim an unapproved
+# proposal as a turn. So each reminder read and write names its kind.
+REMINDER: Final = "reminder"
+
+
+def _kind(kind: str = REMINDER) -> tuple:
+    return (ChatReminder.kind == kind,)
+
+
+async def _open_series(session: AsyncSession, session_id: str, kind: str = REMINDER) -> int:
     count = await session.scalar(
         select(func.count(func.distinct(ChatReminder.series_id))).where(
             ChatReminder.session_id == uuid.UUID(session_id),
             ChatReminder.series_id.is_not(None),
+            *_kind(kind),
             *_open(),
         )
     )
@@ -170,12 +215,18 @@ async def _open_next(session: AsyncSession, row: ChatReminder, now: datetime) ->
             ChatReminder.series_id == row.series_id,
             ChatReminder.id != row.id,
             ChatReminder.notified_at.is_(None),
+            # A future task's missed run is finished, though it never started.
+            ChatReminder.finished_at.is_(None),
             *_open(),
         )
     )
     if other:
         return
     index, fire_at = nxt
+    # A future task's run keeps the series' late window, which never reaches the next run.
+    late_until = None
+    if row.late_until is not None:
+        late_until = fire_at + (row.late_until - row.fire_at)
     await session.execute(
         insert(ChatReminder)
         .values(
@@ -191,6 +242,14 @@ async def _open_next(session: AsyncSession, row: ChatReminder, now: datetime) ->
             repeat_count=row.repeat_count,
             repeat_index=index,
             repeat_anchor=row.repeat_anchor,
+            # A series is approved as a whole, so its later runs carry the answer.
+            kind=row.kind,
+            title=row.title,
+            set_by=row.set_by,
+            proposed_at=row.proposed_at,
+            approved_at=row.approved_at,
+            late_until=late_until,
+            notify_done=row.notify_done,
         )
         .on_conflict_do_nothing(
             index_elements=["series_id", "repeat_index"],
@@ -266,15 +325,21 @@ class ReminderRepo:
             await session.refresh(row)
             return _info(row)
 
-    async def pending(self, ctx: SessionContext, session_id: str) -> list[Reminder]:
+    async def pending(
+        self, ctx: SessionContext, session_id: str, *, kind: str = REMINDER
+    ) -> list[Reminder]:
         """This chat's reminders whose turn has not run, soonest first (including ones already
-        notified that wait for the chat to be free)."""
+        notified that wait for the chat to be free). `kind="task"` reads its future tasks."""
         async with scoped_session(self._maker, ctx) as session:
             rows = (
                 (
                     await session.execute(
                         select(ChatReminder)
-                        .where(ChatReminder.session_id == uuid.UUID(session_id), *_open())
+                        .where(
+                            ChatReminder.session_id == uuid.UUID(session_id),
+                            *_kind(kind),
+                            *_open(),
+                        )
                         .order_by(ChatReminder.fire_at)
                     )
                 )
@@ -295,7 +360,7 @@ class ReminderRepo:
                         func.count(),
                         func.min(ChatReminder.fire_at),
                     )
-                    .where(*_open())
+                    .where(*_kind(), *_open())
                     .group_by(ChatReminder.session_id)
                 )
             ).all()
@@ -312,6 +377,7 @@ class ReminderRepo:
                     .where(
                         ChatReminder.id == uuid.UUID(reminder_id),
                         ChatReminder.session_id == uuid.UUID(session_id),
+                        *_kind(),
                         *_open(),
                     )
                     .values(canceled_at=func.now())
@@ -337,6 +403,7 @@ class ReminderRepo:
                 .where(
                     ChatReminder.series_id == uuid.UUID(series_id),
                     ChatReminder.session_id == uuid.UUID(session_id),
+                    *_kind(),
                     *_open(),
                 )
                 .values(canceled_at=func.now())
@@ -393,6 +460,7 @@ class ReminderRepo:
                     .where(
                         ChatReminder.id == uuid.UUID(reminder_id),
                         ChatReminder.session_id == uuid.UUID(session_id),
+                        *_kind(),
                         *_open(),
                     )
                     .with_for_update()
@@ -434,6 +502,7 @@ class ReminderRepo:
                 .where(
                     ChatReminder.notified_at.is_(None),
                     ChatReminder.fire_at <= now,
+                    *_kind(),
                     *_open(),
                 )
                 .with_for_update(skip_locked=True)
@@ -474,7 +543,7 @@ class ReminderRepo:
                 (
                     await session.execute(
                         select(ChatReminder)
-                        .where(ChatReminder.fire_at <= now, *_open())
+                        .where(ChatReminder.fire_at <= now, *_kind(), *_open())
                         .order_by(ChatReminder.fire_at)
                     )
                 )
@@ -495,6 +564,7 @@ class ReminderRepo:
                     ChatReminder.session_id == uuid.UUID(session_id),
                     ChatReminder.fired_at >= since,
                     ChatReminder.series_id.is_(None),
+                    *_kind(),
                 )
             )
         return int(count or 0)
@@ -510,7 +580,7 @@ class ReminderRepo:
         async with scoped_session(self._maker, ctx) as session:
             await session.execute(
                 update(ChatReminder)
-                .where(ChatReminder.id == uuid.UUID(reminder_id))
+                .where(ChatReminder.id == uuid.UUID(reminder_id), *_kind())
                 .values(fired_at=None)
             )
 
@@ -526,6 +596,7 @@ class ReminderRepo:
                     .where(
                         ChatReminder.id == uuid.UUID(reminder_id),
                         ChatReminder.fire_at <= now,
+                        *_kind(),
                         *_open(),
                     )
                     .values(fired_at=now)
@@ -791,6 +862,13 @@ def build_reminder_handlers(repo: ReminderRepo) -> dict[str, ToolHandler]:
         when = _when_from(arguments, zone, now)
         if isinstance(when, str):
             return when
+        if when - now > LONG_PROMPT_AFTER and (len(prompt) > MAX_LINE_CHARS or "\n" in prompt):
+            return (
+                "That prompt is work, and it is more than a day out: book it with future_task"
+                " instead (it runs in this chat and tells the owner when it is done). A"
+                f" reminder past a day takes a prompt of one line, under {MAX_LINE_CHARS}"
+                " characters."
+            )
         if repeat is not None:
             every, times = repeat
             last = when + timedelta(minutes=every * (times - 1))

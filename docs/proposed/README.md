@@ -90,14 +90,6 @@ given a roadmap slot in `../ROADMAP.md`, and promoted out of this folder.
   machinery, accurate accounting, strategy + safety). Motivated by jmolt's autonomous hour and
   jerv's long fan turns.
 
-- `FUTURE_TASKS_PLAN.md` — a chat books itself work for later (owner, 2026-12-22: "kind of
-  like a reminder but in the future"). Stored as a `chat_reminders` row of kind `task`, run in
-  the chat that set it, once or as a short repeat (at most 10 runs), listed under a new
-  *Upcoming* section on the Tasks page, with a *Future tasks* section in the chat's Settings
-  tab. Limits: 3 per chat, 50 box-wide, 15 minutes to a year ahead, one at a time, never
-  ahead of the owner. All 11 decisions ruled by the owner on 2026-12-22; awaits build. Mocks in
-  `../mocks/future-tasks/`.
-
 _(`DITOO_PLAN.md` was superseded by `ROOM_ENDPOINT_PLAN.md` when the owner dropped the Ditoo
 for two Wi-Fi AMOLED endpoints, and now lives in `../archive/`.
 `ROOM_ENDPOINT_PLAN.md` itself was promoted to `../plans/` (Scheduled) on 2026-09-19, when the
@@ -124,6 +116,8 @@ is in progress (W1 landed).
 `MINECRAFT_BEDROCK_PLAN.md` was scoped with the owner over one conversation and promoted to
 `../plans/` on 2026-10-10 when M0a (the debug-driven server rig, on by default) was built.
 `SDR_RADIO_PLAN.md` was scoped with the owner (seven decisions, a closed GUI gate for the omnibox
-tuner), promoted to `../plans/`, and is in progress (S0a — the debug USB probe — landed).)_
+tuner), promoted to `../plans/`, and is in progress (S0a — the debug USB probe — landed).
+`FUTURE_TASKS_PLAN.md` had all eleven decisions ruled by the owner on 2026-12-22 and was promoted
+to `../plans/` the same day, when F1 (the model and the `future_task` tool) was built.)_
 `../archive/FLASH_ENGINE_QWEN4_MTP_PLAN.md` was scheduled by the owner on 2026-12-05 and promoted to
 `../plans/`; superseded by `../plans/GUFO_ONLY_ENGINE_PLAN.md` on 2026-12-22 and archived.

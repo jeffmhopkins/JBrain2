@@ -552,6 +552,13 @@ export interface ReminderWentOff {
   fire_at: string;
 }
 
+/** The future task (or two of a chat's, merged) whose due time started this turn
+ * (docs/plans/FUTURE_TASKS_PLAN.md §8): its title, and when it was booked for. */
+export interface FutureTaskRan {
+  future_task: string;
+  fire_at: string;
+}
+
 /** The message from another of the owner's chats that started this turn
  * (docs/archive/CROSS_CHAT_MESSAGES_PLAN.md). `sent_by` says how he let it go: read on its card,
  * or under his standing OK for that chat, unread. */
@@ -604,6 +611,7 @@ export interface RelayReplyCameIn {
 export type TurnMarker =
   | PlanContinuation
   | ReminderWentOff
+  | FutureTaskRan
   | RelayCameIn
   | RelayReplyCameIn
   | RelayQuestionCameIn
