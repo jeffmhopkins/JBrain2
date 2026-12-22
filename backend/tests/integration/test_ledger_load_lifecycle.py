@@ -83,7 +83,9 @@ async def test_a_failed_load_leaves_NOTHING_charged(maker: async_sessionmaker) -
     can release; a load that merely FAILS must release its own."""
 
     async def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/health"):
+        # Gufo's readiness is `/ready` (`/health` answers before the model is in), so the
+        # load fails on either.
+        if request.url.path.endswith(("/health", "/ready")):
             return httpx.Response(500)
         return httpx.Response(200, json={"choices": [{"message": {"content": ""}}]})
 
