@@ -6,11 +6,16 @@ Each test cancels what it booked, so the next one starts with an empty box.
 """
 
 import asyncio
+import importlib.util
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
+import sqlalchemy
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -24,7 +29,12 @@ from jbrain.agent.remindertools import Reminder
 from jbrain.agent.session import AgentSessionRepo, read_context
 from jbrain.db.session import SessionContext, scoped_session
 from tests.conftest import docker_available
-from tests.integration.test_rls import database_url  # noqa: F401
+from tests.integration.test_rls import (  # noqa: F401
+    _admin_url,
+    _Cluster,
+    _pg_cluster,
+    database_url,
+)
 from tests.integration.test_turn_attachments_rls import (  # noqa: F401
     _owner_principal,
     _session,
@@ -280,3 +290,66 @@ async def test_canceling_a_series_run_ends_it(
     assert await tasks.cancel(ctx, sid, made.id)
     assert not await tasks.cancel(ctx, sid, made.id)
     assert await tasks.pending(ctx, sid) == []
+
+
+async def test_approving_refuses_once_the_chat_turned_never(
+    tasks: FutureTaskRepo,
+    sessions: AgentSessionRepo,
+    owner: SessionContext,
+    maker: async_sessionmaker,  # noqa: F811
+) -> None:
+    sid = await _session(sessions, owner, ("general",))
+    ctx = _general(owner)
+    ask = await _book(tasks, ctx, sid, propose=True)
+    async with scoped_session(maker, owner) as session:
+        await session.execute(
+            text("UPDATE app.agent_sessions SET future_tasks_policy = 'never' WHERE id = :sid"),
+            {"sid": sid},
+        )
+    with pytest.raises(BookingRefused, match="turned off in this chat"):
+        await tasks.approve(ctx, sid, ask.id, now=NOW)
+    [row] = await tasks.pending(ctx, sid)
+    assert row.awaiting_approval
+
+
+_MIGRATION = Path(__file__).parents[2] / "migrations" / "versions" / "0355_future_tasks.py"
+
+
+async def test_the_downgrade_drops_task_rows_before_their_kind(
+    tasks: FutureTaskRepo,
+    sessions: AgentSessionRepo,
+    owner: SessionContext,
+    maker: async_sessionmaker,  # noqa: F811
+    database_url: str,  # noqa: F811
+    _pg_cluster: _Cluster,  # noqa: F811
+) -> None:
+    """Left behind without its kind, a task row would read as a reminder: pinged, and its note
+    run as a reminder's turn."""
+    sid = await _session(sessions, owner, ("general",))
+    await _book(tasks, _general(owner), sid)
+    async with scoped_session(maker, owner) as session:
+        await session.execute(
+            text(
+                "INSERT INTO app.chat_reminders (id, session_id, domain_code, message, fire_at)"
+                " VALUES (gen_random_uuid(), :sid, 'general', 'a timer', :at)"
+            ),
+            {"sid": sid, "at": TOMORROW},
+        )
+    spec = importlib.util.spec_from_file_location("migration_0355_pg", _MIGRATION)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    dbname = database_url.rsplit("/", 1)[-1]
+    engine = sqlalchemy.create_engine(_admin_url(_pg_cluster, dbname, driver="psycopg"))
+    try:
+        with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+            module.downgrade()
+            left = conn.execute(
+                text("SELECT message FROM app.chat_reminders WHERE session_id = :sid"),
+                {"sid": sid},
+            )
+            assert [r.message for r in left] == ["a timer"]
+            # Back up, so the rest of the module runs on the schema it expects.
+            module.upgrade()
+    finally:
+        engine.dispose()

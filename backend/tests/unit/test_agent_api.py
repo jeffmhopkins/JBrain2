@@ -6060,3 +6060,37 @@ def test_session_live_run_carries_a_plan_steps_place(
         "step": 5,
         "of": 9,
     }
+
+
+@pytest.mark.parametrize(("origin", "owners"), [("pwa", True), ("debug", False)])
+def test_only_the_owners_own_words_mark_the_turn_as_his(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    origin: str,
+    owners: bool,
+) -> None:
+    """`owner_turn` (what lets a turn start a repeating reminder or book a future task outright)
+    follows `owner_spoke`: a debug chat's turns are the token holder's, never the owner's."""
+    from jbrain.agent.remindertools import owner_turn
+
+    login(client, repo)
+    sessions_store.add(
+        AgentSessionInfo("sess-1", "", "active", ("general",), (), NOW, NOW, origin=origin)
+    )
+    seen: list[bool] = []
+
+    async def probe(arguments, ctx):  # type: ignore[no-untyped-def]
+        seen.append(owner_turn.get())
+        return "ok"
+
+    client.app.state.agent_registry = registry_with_tool("probe", probe)  # type: ignore[attr-defined]
+    client.app.state.llm_router = stream_router(  # type: ignore[attr-defined]
+        [
+            LlmTurn("", (ToolCall("c1", "probe", {}),), "tool_use", LlmUsage(1, 1)),
+            LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+        ],
+        stream_chunks=[[""], ["done"]],
+    )
+    client.post("/api/chat", json={"session_id": "sess-1", "message": "remind me hourly"})
+    assert seen == [owners]

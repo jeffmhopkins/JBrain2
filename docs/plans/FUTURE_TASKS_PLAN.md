@@ -160,6 +160,11 @@ principal sees nothing. The new `agent_sessions` columns ride that table's exist
 
 - **The owner's own /chat turn** (`owner_turn` is set): jerv schedules it at once, if the chat's
   policy is *Yes*. The tool result is a receipt card with *Edit* and *Cancel* (mock E).
+  `owner_turn` follows `owner_spoke`, so a turn the debug console sent, or any turn in a debug
+  chat, is not the owner's. And once the turn has run any tool that returns outside text (a
+  fetch, a search, mail, a note, a file, another chat, a helper's report: anything not in the
+  loop's `INSIDE_TOOLS`, `ToolContext.read_outside`), a booking in it only proposes, so a page
+  read in the owner's own turn cannot book an unwatched turn either.
 - **Any other turn** (a reminder's or future task's own turn, a plan step, a Task run, a relay
   from another chat): jerv can only propose. The row is written with `proposed_at`, and the
   card asks (mock F). A turn that read a hostile page cannot quietly book more unwatched turns.
@@ -201,8 +206,9 @@ repeat is never extended from its last run; a new series is a new booking, under
 Every refusal names the limit and offers the nearest way forward: cancelling one of the chat's
 three, fewer runs or a shorter gap for a repeat, or a plain reminder instead (mock H).
 
-Both caps are counted under the per-chat advisory lock that `create` already takes for series,
-plus one box-wide lock key for the box cap, so two turns cannot both take the last place.
+Both caps are counted under two advisory locks of their own, taken in this order: the chat's
+(`future-task-chat:<id>`, not the reminder series key `create` takes) and one box-wide key
+(`future-task-box`), so two turns cannot both take the last place.
 
 **The box-wide count is read under the owner/system context, not the turn's session.** The tool
 runs on the turn's domain-scoped session (`remindertools.py`), where RLS hides other domains'
@@ -330,7 +336,9 @@ the existing `GET /api/sessions/{id}/reminders` with a `kind` field.
 ## 8. In the chat
 
 - **Receipt card** (mock E): `future_task` tool view. Date block, title, time, "runs in this
-  chat · one turn", the box-wide count (*5 of 50 set*), *Edit* (the detail sheet) and *Cancel*.
+  chat · one turn", *Edit* (the detail sheet) and *Cancel*. No box-wide count: a domain chat's
+  turn would learn how many other domains booked, so the count reaches a turn only as the
+  refusal at the 50th; the owner-only Tasks page shows *N of 50 set*.
   A repeat's receipt adds its cadence, run count and last date (mock H).
 - **Ask card** (mock F): the inline approval pattern (`reference/DESIGN.md` "Past chats in the
   chat"). *Schedule it · Pick another time · Don't*. After an answer it folds to a one-line
@@ -352,7 +360,7 @@ the existing `GET /api/sessions/{id}/reminders` with a `kind` field.
   `future_task` tool with every booking limit, repeats included; the `kind` filter on
   `_open_series`; propose versus schedule by `owner_turn` and policy; the `reminder` tool's
   description and long-prompt guard. Tests as in section 12.
-  *As built:* migration 0354; `backend/src/jbrain/agent/futuretasktools.py` holds the tool, the
+  *As built:* migration 0355; `backend/src/jbrain/agent/futuretasktools.py` holds the tool, the
   caps (constants there rather than in `remindertools.py`, beside the code that checks them) and
   `FutureTaskRepo` (`book`, `pending`, `cancel`, `counts`, and `approve` / `decline` for F3/F4's
   routes). The `kind = 'reminder'` filter went on every `ReminderRepo` read and write, not only

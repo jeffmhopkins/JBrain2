@@ -132,7 +132,9 @@ async def test_the_owners_turn_books_at_once() -> None:
     tool = _tool(repo)
     made = await tool(_set(), _ctx())
     assert isinstance(made, ToolOutput)
-    assert "booked" in made and "1 of 50 set" in made and "Thu 24 Dec, 09:00" in made
+    assert "booked" in made and "Thu 24 Dec, 09:00" in made
+    # The box-wide count crosses the firewall only as a refusal at the cap, never in a receipt.
+    assert "of 50" not in made
     [row] = repo.rows
     assert row.proposed_at is None and row.set_by == "owner_turn"
     # The ping words are the title; the default late window is six hours.
@@ -176,11 +178,27 @@ async def test_never_refuses() -> None:
     assert repo.rows == []
 
 
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("frozen", "owners_turn")
+async def test_an_owner_turn_that_read_outside_text_only_proposes() -> None:
+    """A hostile page read in the owner's own turn can't book an unwatched turn outright."""
+    repo = FakeRepo()
+    tainted = _ctx()
+    tainted.outside_reads.append("web_fetch")
+    made = await _tool(repo)(_set(), tainted)
+    assert "Proposed" in made and "read outside text" in made
+    assert repo.rows[0].awaiting_approval and repo.rows[0].set_by == "owner_turn"
+    # The same turn before it read anything books at once.
+    clean = await _tool(FakeRepo())(_set(), _ctx())
+    assert "booked" in clean
+
+
 def test_who_may_schedule() -> None:
     assert not may_schedule("yes")
     token = owner_turn.set(True)
     try:
         assert may_schedule("yes")
+        assert not may_schedule("yes", read_outside=True)
         assert not may_schedule("ask")
         assert not may_schedule("never")
         depth = reminder_depth.set(0)
@@ -229,7 +247,8 @@ async def test_the_fourth_in_a_chat_and_the_fifty_first_on_the_box_are_refused()
 
     repo = FakeRepo()
     repo.box_others = MAX_OPEN_BOX - 1
-    assert "50 of 50 set" in await _tool(repo)(_set(), _ctx())
+    last = await _tool(repo)(_set(), _ctx())
+    assert "booked" in last and "of 50" not in last
     full = await _tool(repo)(_set(), _ctx())
     assert "already has 50 future tasks" in full and "Tasks page" in full
 

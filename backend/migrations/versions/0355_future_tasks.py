@@ -64,6 +64,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Without its kind a task row would read as a reminder, and every reminder path would
+    # ping it and run its note as a turn.
+    op.execute("DELETE FROM app.chat_reminders WHERE kind = 'task'")
     op.execute(
         """
         ALTER TABLE app.agent_sessions

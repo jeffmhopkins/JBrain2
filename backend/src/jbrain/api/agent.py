@@ -2461,9 +2461,10 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         # a chat that reads a firewalled domain: host telemetry holds no domain data.
         preview=body.message if body.owner_authored and not session.domain_scopes else "",
     ):
-        # Only a turn the owner typed (not an outcome the server composed) may start a
-        # repeating reminder; the task copies the flag with the context.
-        owner_token = owner_turn.set(body.owner_authored)
+        # Only a turn the owner typed (not an outcome the server composed, nor a turn the
+        # debug console sent or one in a debug chat) may start a repeating reminder or book a
+        # future task outright; the task copies the flag with the context.
+        owner_token = owner_turn.set(owner_spoke(request, body, session))
         try:
             live.task = asyncio.create_task(drive_turn(live))
         finally:

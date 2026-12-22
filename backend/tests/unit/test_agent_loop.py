@@ -3422,3 +3422,33 @@ async def test_a_buffered_round_cut_on_a_loop_is_thinking_not_the_answer() -> No
     events = await collect_buffered(AgentLoop(router, registry_with()))
     assert not any(isinstance(e, TextDelta) for e in events)
     assert any(isinstance(e, ReasoningDelta) and e.text == "wait wait wait" for e in events)
+
+
+async def test_a_turn_is_marked_once_it_reads_outside_text() -> None:
+    """`read_outside` is what keeps a page read in an owner turn from booking a future task
+    outright: an inside tool leaves it unset, any other tool sets it for the rest of the turn."""
+    seen: list[tuple[str, bool]] = []
+
+    def probe(name: str) -> ToolHandler:
+        async def handler(arguments: dict, ctx: ToolContext) -> str:
+            seen.append((name, ctx.read_outside))
+            return "ok"
+
+        return handler
+
+    turns = [
+        LlmTurn("", (ToolCall("c1", "current_time", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("", (ToolCall("c2", "future_task", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("", (ToolCall("c3", "web_fetch", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("", (ToolCall("c4", "future_task", {}),), "tool_use", LlmUsage(1, 1)),
+        LlmTurn("done", (), "end_turn", LlmUsage(1, 1)),
+    ]
+    router, _ = router_with(turns)
+    tools = [make_tool(n, probe(n)) for n in ("current_time", "future_task", "web_fetch")]
+    await run(AgentLoop(router, registry_with(*tools)))
+    assert seen == [
+        ("current_time", False),
+        ("future_task", False),
+        ("web_fetch", True),
+        ("future_task", True),
+    ]

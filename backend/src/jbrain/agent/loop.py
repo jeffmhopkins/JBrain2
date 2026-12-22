@@ -113,6 +113,15 @@ def _inert(text: str) -> str:
     return defang_relay_header(defang_owner_marker(text))
 
 
+# Tools whose results carry only the box's own words and numbers, never text from outside
+# (a page, a mail, a note, a file, another chat, a helper's report). Any other call marks the
+# turn as having read outside text (`ToolContext.read_outside`). An allowlist, so a tool added
+# later counts as outside until someone says otherwise.
+INSIDE_TOOLS: frozenset[str] = frozenset(
+    {"current_time", "calculate", "wait", "time_left", "reminder", "future_task", "ask_owner"}
+)
+
+
 _SYSTEM = load_prompt(Path(__file__).parent / "prompts" / "system.prompt")
 SYSTEM_PROMPT: str = _SYSTEM.render()
 SYSTEM_VERSION: str = _SYSTEM.version
@@ -540,6 +549,14 @@ class ToolContext:
     # title. `save_report` checks a report's citations against it and the chat's earlier
     # turns, so a report can cite only what a tool really read, never a remembered address.
     read_pages: dict[str, str] = field(default_factory=dict)
+    # The tools outside `INSIDE_TOOLS` this turn has run (a helper's report counts as one):
+    # from the first, its words may be steered by text it read, so a gate that trusts only the
+    # owner (a future task booked outright) asks instead. Per turn, like the memos above.
+    outside_reads: list[str] = field(default_factory=list)
+
+    @property
+    def read_outside(self) -> bool:
+        return bool(self.outside_reads)
 
 
 def _initial_sites(
@@ -2217,6 +2234,7 @@ class AgentLoop:
                     )
                 seen_texts.append(content)
                 tool_results.append(content)
+                tool_ctx.outside_reads.append("helpers")
                 if tool_ctx.seen_sites is not None:
                     tool_ctx.seen_sites.add_text(content)
                 yield ToolResultEvent(
@@ -3050,6 +3068,10 @@ class AgentLoop:
             return _Dispatched(err, (), None, (), None, None)
         tool = self._registry.get(call.name)
         started = time.monotonic()
+        if call.name not in INSIDE_TOOLS:
+            # Marked before the handler runs, so a call in the same round that reads the flag
+            # can't race a fetch whose text is about to land.
+            tool_ctx.outside_reads.append(call.name)
         try:
             observation = await tool.handler(call.arguments, tool_ctx)
         except Exception as exc:  # noqa: BLE001 — a tool error is an observation, not a crash

@@ -360,7 +360,17 @@ class FutureTaskRepo:
         """The ask card's *Schedule it* (or, with `fire_at`, *Pick another time*). The row is
         locked; one whose time passed is refused as expired; both caps are counted again under
         the same locks a booking takes, leaving this ask's own place out. None when there is
-        no open ask by that id; an already approved one comes back as it is."""
+        no open ask by that id; an already approved one comes back as it is. A chat whose
+        policy turned to Never since the ask was made refuses it: the owner's switch is the
+        later word."""
+        info = await self._sessions.get(ctx, session_id)
+        if info is None:
+            return None
+        if info.future_tasks_policy == "never":
+            raise BookingRefused(
+                "Future tasks are turned off in this chat now. Allow them in the chat's"
+                " Settings first, or let this ask go."
+            )
         async with scoped_session(self._maker, ctx) as session:
             await _lock(session, session_id)
             row = (
@@ -467,13 +477,16 @@ def _late_from(arguments: dict) -> int | str:
     return hours
 
 
-def may_schedule(policy: str) -> bool:
+def may_schedule(policy: str, *, read_outside: bool = False) -> bool:
     """Whether this turn books at once rather than asking: only the owner's own /chat turn,
-    in a chat whose policy is Yes. A reminder's, a future task's, a plan step, a Task run or a
-    relay only ever proposes."""
+    in a chat whose policy is Yes, before it has read any outside text. A reminder's, a future
+    task's, a plan step, a Task run or a relay only ever proposes; so does an owner turn once
+    a page, a mail, a note or a search result reached it, since that text may be what is
+    asking for the booking."""
     return (
         policy == "yes"
         and owner_turn.get()
+        and not read_outside
         and reminder_depth.get() is None
         and not future_task_run.get()
     )
@@ -583,7 +596,7 @@ def build_future_task_handlers(repo: FutureTaskRepo) -> dict[str, ToolHandler]:
         window = timedelta(hours=late)
         if every:
             window = min(window, timedelta(minutes=every))
-        propose = not may_schedule(policy)
+        propose = not may_schedule(policy, read_outside=ctx.read_outside)
         try:
             booked = await repo.book(
                 scoped,
@@ -608,11 +621,12 @@ def build_future_task_handlers(repo: FutureTaskRepo) -> dict[str, ToolHandler]:
             last = _local(when + timedelta(minutes=every * (times - 1)), zone, now)
             cadence = f", then {every_words(every)}, {times} runs in all (the last at {last})"
         if propose:
-            why = (
-                "this chat asks first"
-                if policy == "ask"
-                else "only the owner's own turn can book one outright"
-            )
+            if policy == "ask":
+                why = "this chat asks first"
+            elif owner_turn.get() and ctx.read_outside:
+                why = "this turn read outside text, so the owner confirms it"
+            else:
+                why = "only the owner's own turn can book one outright"
             return ToolOutput(
                 f"Proposed future task {_short(task)}: {title!r} at {local}"
                 f" ({_until(when, now)}){cadence}. It is not booked yet ({why}): the owner sees"
@@ -624,8 +638,7 @@ def build_future_task_handlers(repo: FutureTaskRepo) -> dict[str, ToolHandler]:
             f"Future task {_short(task)} booked: {title!r} at {local} ({_until(when, now)})"
             f"{cadence}. When it comes due you get one turn in this chat on your note, and the"
             " owner's phone hears when the work is done. If it can't start within"
-            f" {late} h of its time it is missed. {booked.box_open} of {MAX_OPEN_BOX} set on"
-            " the box. Cancel this id to take it back.",
+            f" {late} h of its time it is missed. Cancel this id to take it back.",
             result_brief=f"{local}, {_until(when, now)}",
         )
 
