@@ -123,7 +123,7 @@ async def test_a_deleted_chats_media_go_with_it_unless_something_keeps_them(
     chat = (await sessions.create(owner, domain_scopes=[], title="Storm", agent="jerv")).id
     crew = (
         await sessions.create(
-            owner, domain_scopes=[], agent="artist", parent_session_id=chat, depth=1
+            owner, domain_scopes=[], agent="jerv", parent_session_id=chat, depth=1
         )
     ).id
     other = (await sessions.create(owner, domain_scopes=[], title="Other", agent="jerv")).id
