@@ -12,12 +12,14 @@ import type {
   CameraActivity,
   CameraLiveCast,
   CameraView,
+  CameraZone,
   CastNotice,
   CastSendIn,
   CastTv,
   ChatReminder,
   CompactionView,
   ContainerStatus,
+  DetectionSettings,
   DeviceAppReport,
   DeviceSummary,
   EgoGraph,
@@ -61,6 +63,7 @@ import type {
   MinecraftMapShare,
   MinecraftTimelinePart,
   ModelCall,
+  MotionEvent,
   NoteAnalysis,
   NoteOut,
   OwnerDevice,
@@ -4549,8 +4552,10 @@ interface MockCamera {
 }
 // Which cameras each chat has switched on (the chat Settings tab, DOOR_TALK_PLAN.md A1b).
 const mockChatCameras: Record<string, Set<string>> = {};
+// The porch starts aimed off its Gate watch view (jerv looked at the driveway a minute ago), so
+// its card shows motion's "Not watching" line.
 const MOCK_CAMERAS: MockCamera[] = [
-  { id: "cam-porch", name: "Porch", pan: 48, tilt: 40 },
+  { id: "cam-porch", name: "Porch", pan: 92, tilt: 45 },
   { id: "cam-living", name: "Living room", pan: 40, tilt: 30 },
 ];
 const MOCK_CAMERA_VIEWS: CameraView[] = [
@@ -4597,6 +4602,24 @@ function mockActivity(): CameraActivity[] {
     action: "",
   };
   return [
+    {
+      ...base,
+      id: "a0",
+      camera_id: "cam-porch",
+      camera_name: "Porch",
+      kind: "move",
+      action: "view",
+      actor: "jerv",
+      session_id: "s-car",
+      session_title: "Is the car in the driveway?",
+      view_name: "Driveway",
+      from_pan: 46,
+      from_tilt: 20,
+      to_pan: 92,
+      to_tilt: 45,
+      image_id: null,
+      created_at: new Date(Date.now() - 40_000).toISOString(),
+    },
     {
       ...base,
       id: "a1",
@@ -4729,8 +4752,328 @@ function mockStillSvg(name: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="${back}"/><rect y="230" width="640" height="130" fill="${ground}"/><rect x="250" y="120" width="140" height="110" fill="${porch ? "#9a8b78" : "#4f6584"}"/><text x="12" y="20" font-family="monospace" font-size="12" fill="#fff">${name.toUpperCase()} ${new Date().toISOString().slice(0, 19).replace("T", " ")}</text></svg>`;
 }
 
+// --- Motion (LAN_CAMERAS_PLAN.md W3b/W3c): the porch watches its Gate view with a path zone
+// that wakes jerv, a lawn zone that logs, and the street ignored; the living room has no watch
+// view. A morning of events shaped like the mocks: two jerv woke for, a logged cat, and a
+// street's worth of dropped cars folded between them.
+const MOCK_MOTION_SETTINGS: Record<string, DetectionSettings> = {
+  "cam-porch": {
+    enabled: true,
+    sensitivity: 50,
+    quiet_hours: { start: "23:00", end: "06:30" },
+    quiet_mode: "jerv_decides",
+    repeat_s: 300,
+    daily_wake_cap: 20,
+    retention_days: 7,
+    keep_dropped_stills: true,
+    history_days: 30,
+    return_after_s: 120,
+  },
+  "cam-living": {
+    enabled: false,
+    sensitivity: 50,
+    quiet_hours: null,
+    quiet_mode: "jerv_decides",
+    repeat_s: 300,
+    daily_wake_cap: 20,
+    retention_days: 7,
+    keep_dropped_stills: true,
+    history_days: 30,
+    return_after_s: 120,
+  },
+};
+const MOCK_MOTION_HOOKS = new Set<string>(["cam-porch"]);
+const MOCK_ZONES: CameraZone[] = [
+  {
+    id: "z-path",
+    camera_id: "cam-porch",
+    view_id: "v-gate",
+    name: "Path & gate",
+    kind: "watch",
+    points: [
+      [45, 63],
+      [59, 63],
+      [78, 100],
+      [28, 100],
+    ],
+    rule: { classes: ["person", "package"], min_dwell_s: 2, hours: null, action: "wake_jerv" },
+  },
+  {
+    id: "z-lawn",
+    camera_id: "cam-porch",
+    view_id: "v-gate",
+    name: "Front lawn",
+    kind: "watch",
+    points: [
+      [0, 64],
+      [40, 64],
+      [31, 91],
+      [0, 91],
+    ],
+    rule: { classes: ["animal", "person"], min_dwell_s: 0, hours: null, action: "log" },
+  },
+  {
+    id: "z-street",
+    camera_id: "cam-porch",
+    view_id: "v-gate",
+    name: "Street",
+    kind: "ignore",
+    points: [
+      [0, 42],
+      [100, 42],
+      [100, 63],
+      [0, 63],
+    ],
+    rule: { classes: null },
+  },
+];
+
+function mockMotionEvents(): MotionEvent[] {
+  const at = (minsAgo: number) => new Date(Date.now() - minsAgo * 60_000).toISOString();
+  const base = {
+    camera_id: "cam-porch",
+    camera_name: "Porch",
+    source: "detector",
+    reason: "",
+    zone_id: null,
+    zone_name: null,
+    confidence: null,
+    box: null,
+    quiet: false,
+    image_id: null,
+    alert_state: null,
+    alert_session_id: null,
+    jerv_said: "",
+  };
+  const out: MotionEvent[] = [
+    {
+      ...base,
+      id: "m-package",
+      outcome: "wake",
+      zone_id: "z-path",
+      zone_name: "Path & gate",
+      classes: ["package", "person"],
+      confidence: 0.88,
+      box: { x: 50.8, y: 77.8, w: 6.2, h: 7.8 },
+      image_id: "still-porch-package",
+      alert_state: "sent",
+      alert_session_id: "s-alerts",
+      jerv_said: "TELL: The person at the gate left a box on the path and walked off.",
+      created_at: at(17),
+    },
+    {
+      ...base,
+      id: "m-person",
+      outcome: "wake",
+      zone_id: "z-path",
+      zone_name: "Path & gate",
+      classes: ["person"],
+      confidence: 0.91,
+      box: { x: 49.5, y: 38.9, w: 5.4, h: 32.2 },
+      image_id: "still-porch-person",
+      alert_state: "sent",
+      alert_session_id: "s-alerts",
+      jerv_said:
+        "TELL: A person in a brown jacket at the gate, holding a box. Not anyone I know. I told you because it's a person on the path.",
+      created_at: at(19),
+    },
+    {
+      ...base,
+      id: "m-cat",
+      outcome: "logged",
+      zone_id: "z-lawn",
+      zone_name: "Front lawn",
+      classes: ["animal"],
+      confidence: 0.74,
+      box: { x: 17, y: 69.6, w: 9.4, h: 8.2 },
+      image_id: "still-porch-cat",
+      created_at: at(205),
+    },
+    {
+      ...base,
+      id: "m-night",
+      outcome: "wake",
+      zone_id: "z-path",
+      zone_name: "Path & gate",
+      classes: ["person"],
+      confidence: 0.83,
+      box: { x: 54.5, y: 47.8, w: 6.2, h: 36.7 },
+      quiet: true,
+      image_id: "still-porch-night-person",
+      alert_state: "quiet",
+      alert_session_id: "s-alerts",
+      jerv_said:
+        "QUIET: Someone walking past the gate. They kept going. Quiet hours and no stop, so I did not wake you.",
+      created_at: at(60 * 15),
+    },
+  ];
+  // The street's cars, dropped by its ignore zone, with some nothing-found and a move.
+  const reasons = ["ignore_zone", "ignore_zone", "ignore_zone", "nothing_found", "ignore_zone"];
+  for (let i = 0; i < 46; i++) {
+    const reason = i % 23 === 7 ? "camera_moving" : (reasons[i % reasons.length] as string);
+    const street = reason === "ignore_zone";
+    const x = 6 + ((i * 37) % 86);
+    out.push({
+      ...base,
+      id: `m-drop-${i}`,
+      outcome: "dropped",
+      reason,
+      zone_id: street ? "z-street" : null,
+      zone_name: street ? "Street" : null,
+      classes: [street ? "vehicle" : "motion"],
+      confidence: street ? 0.7 : null,
+      box: street
+        ? { x, y: 44 + (i % 3) * 3, w: 10, h: 9 }
+        : { x: 20 + ((i * 13) % 60), y: 30 + ((i * 7) % 40), w: 4, h: 6 },
+      image_id: street ? "still-porch-car" : null,
+      created_at: at(i < 22 ? 22 + i * 3 : 145 + (i - 22) * 2.5),
+    });
+  }
+  return out.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+}
+let mockEvents: MotionEvent[] | null = null;
+
+function mockMotion(path: string, method: string, url: URL, init?: RequestInit): Response | null {
+  mockEvents ??= mockMotionEvents();
+  const body = () => JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+  if (path === "/api/cameras/motion/events" && method === "GET") {
+    const cam = url.searchParams.get("camera_id");
+    const outcome = url.searchParams.get("outcome");
+    const before = url.searchParams.get("before");
+    const beforeId = url.searchParams.get("before_id") ?? "";
+    const limit = Number(url.searchParams.get("limit") ?? 50);
+    const rows = mockEvents.filter(
+      (e) =>
+        (!cam || e.camera_id === cam) &&
+        (!outcome || e.outcome === outcome) &&
+        (!before || e.created_at < before || (e.created_at === before && e.id < beforeId)),
+    );
+    return json({ items: rows.slice(0, limit) });
+  }
+  const one = path.match(/^\/api\/cameras\/motion\/events\/([^/]+)$/);
+  if (one && method === "GET") {
+    const e = mockEvents.find((x) => x.id === one[1]);
+    return e ? json(e) : json({ detail: "no such event" }, 404);
+  }
+  if (path === "/api/cameras/motion/counts" && method === "GET") {
+    const cam = url.searchParams.get("camera_id");
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const dayOf = (iso: string) =>
+      new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(new Date(iso));
+    const days = new Map<string, Record<string, unknown> & { reasons: Record<string, number> }>();
+    for (const e of mockEvents) {
+      if (cam && e.camera_id !== cam) continue;
+      const key = dayOf(e.created_at);
+      const d = days.get(key) ?? {
+        day: key,
+        motion: 0,
+        dropped: 0,
+        logged: 0,
+        notify: 0,
+        wake: 0,
+        reasons: {},
+      };
+      d.motion = Number(d.motion) + 1;
+      d[e.outcome] = Number(d[e.outcome]) + 1;
+      if (e.reason) d.reasons[e.reason] = (d.reasons[e.reason] ?? 0) + 1;
+      days.set(key, d);
+    }
+    return json({
+      timezone: tz,
+      days: [...days.values()].sort((a, b) => String(a.day).localeCompare(String(b.day))),
+    });
+  }
+  const m = path.match(
+    /^\/api\/cameras\/([^/]+)\/(motion\/settings|motion\/webhook|motion\/clear-today|zones)(?:\/([^/]+))?$/,
+  );
+  if (!m) return null;
+  const cam = MOCK_CAMERAS.find((c) => c.id === m[1]);
+  if (!cam) return json({ detail: "no such camera" }, 404);
+  const what = m[2];
+  if (what === "motion/settings") {
+    if (method === "PUT") MOCK_MOTION_SETTINGS[cam.id] = body() as unknown as DetectionSettings;
+    return json({
+      camera_id: cam.id,
+      settings: MOCK_MOTION_SETTINGS[cam.id],
+      has_webhook: MOCK_MOTION_HOOKS.has(cam.id),
+    });
+  }
+  if (what === "motion/webhook") {
+    if (method === "DELETE") {
+      MOCK_MOTION_HOOKS.delete(cam.id);
+      return new Response(null, { status: 204 });
+    }
+    MOCK_MOTION_HOOKS.add(cam.id);
+    return json({
+      token: `mock-${Math.random().toString(36).slice(2, 12)}${Math.random().toString(36).slice(2, 12)}`,
+      path: `/api/cameras/${cam.id}/motion-hook`,
+    });
+  }
+  if (what === "motion/clear-today") {
+    const midnight = new Date();
+    midnight.setHours(0, 0, 0, 0);
+    const before = mockEvents.length;
+    mockEvents = mockEvents.filter(
+      (e) => e.camera_id !== cam.id || e.created_at < midnight.toISOString(),
+    );
+    return json({ cleared: before - mockEvents.length });
+  }
+  const watch = MOCK_CAMERA_VIEWS.find((v) => v.camera_id === cam.id && v.is_watch);
+  const zoneId = m[3];
+  if (!zoneId && method === "GET") {
+    const viewId = url.searchParams.get("view_id") ?? watch?.id ?? null;
+    return json({
+      view_id: viewId,
+      zones: MOCK_ZONES.filter((z) => z.camera_id === cam.id && z.view_id === viewId),
+    });
+  }
+  if (!zoneId && method === "POST") {
+    const b = body();
+    const viewId = (b.view_id as string | undefined) ?? watch?.id;
+    if (!viewId) return json({ detail: "save a watch view first: zones are drawn on it" }, 422);
+    const kind = b.kind === "ignore" ? "ignore" : "watch";
+    const z: CameraZone = {
+      id: `z-${Date.now()}`,
+      camera_id: cam.id,
+      view_id: viewId,
+      name: String(b.name ?? "Zone"),
+      kind,
+      points: b.points as [number, number][],
+      rule:
+        kind === "watch"
+          ? {
+              classes: ["person"],
+              min_dwell_s: 0,
+              hours: null,
+              action: "wake_jerv",
+              ...(b.rule as object | undefined),
+            }
+          : { classes: null, ...(b.rule as object | undefined) },
+    };
+    MOCK_ZONES.push(z);
+    return json(z, 201);
+  }
+  const i = MOCK_ZONES.findIndex((z) => z.id === zoneId && z.camera_id === cam.id);
+  const z = MOCK_ZONES[i];
+  if (!z) return json({ detail: "no such zone" }, 404);
+  if (method === "DELETE") {
+    MOCK_ZONES.splice(i, 1);
+    return new Response(null, { status: 204 });
+  }
+  if (method === "PATCH") {
+    const b = body();
+    if (typeof b.name === "string") z.name = b.name;
+    if (Array.isArray(b.points)) z.points = b.points as [number, number][];
+    if (b.rule) z.rule = { ...z.rule, ...(b.rule as object) } as CameraZone["rule"];
+    return json(z);
+  }
+  return null;
+}
+
 async function mockCameras(path: string, method: string, url: URL, init?: RequestInit) {
   mockCameraActivity ??= mockActivity();
+  const motion = mockMotion(path, method, url, init);
+  if (motion) return motion;
   if (path === "/api/cameras" && method === "GET") {
     const views = MOCK_CAMERA_VIEWS;
     return json({
