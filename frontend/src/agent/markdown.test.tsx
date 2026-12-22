@@ -114,7 +114,10 @@ describe("Markdown", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     const { container } = render(<Markdown text="see https://example.com/a/b?c=1" />);
     fireEvent.click(container.querySelector(".md-link-short") as HTMLElement);
-    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    const copyBtn = screen.getByRole("button", { name: "Copy" });
+    // An icon beside the word, like Open's.
+    expect(copyBtn.querySelector("svg")).not.toBeNull();
+    fireEvent.click(copyBtn);
     expect(writeText).toHaveBeenCalledWith("https://example.com/a/b?c=1");
     expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
   });
