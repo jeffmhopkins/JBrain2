@@ -53,8 +53,8 @@ demand from the Ops screen. Saved-prompt **Tasks** re-run the agent on a schedul
 or on demand, and owner-minted **guided-intake links** let other people contribute
 notes through a guided interview you approve.
 
-**Family & devices.** A companion Android app (**JBrain360**) reports device
-location; the box keeps per-person trails, geofences, and presence on a live map.
+**Phone & devices.** An Android app carries the web app on the owner's phones, paired by
+scanning a code and connected straight to the box at home.
 A **wall display** turns the box's own monitor into a neural-vitals kiosk — and
 into **JPet**, a Tron-styled 3D wireframe play-pet the kids drive and talk to from
 their phones.

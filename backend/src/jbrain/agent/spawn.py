@@ -1128,8 +1128,9 @@ class SpawnService:
             if _tree_left is not None:
                 child_timeout = min(role.wall_clock_s, _tree_left)
             try:
-                result = await asyncio.wait_for(
-                    loop.run(
+                # The child is a turn of its own on Box vitals; the scope spans the whole wait.
+                with model_calls.about(turn=child_run):
+                    pending = loop.run(
                         session=child_read_ctx,
                         scopes=(),
                         conversation=conversation,
@@ -1161,9 +1162,8 @@ class SpawnService:
                         # conversation.
                         seen_sites=ctx.seen_sites,
                         helper=link,
-                    ),
-                    timeout=child_timeout,
-                )
+                    )
+                    result = await asyncio.wait_for(pending, timeout=child_timeout)
                 # Settle the row done the moment the loop returns cleanly, INSIDE the try so
                 # the finally below sees it settled — and so a cancel racing this write lands
                 # in the canceled arm rather than stranding the row.

@@ -700,16 +700,35 @@ def test_a_chat_turns_model_calls_list_under_its_chat(
     client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
         {"local": spy}, {"agent.turn": ("local", "test-model")}
     )
+    response = client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"})
+    assert response.is_success
+    (scope,) = spy.scopes
+    # The turn's run names its card on Box vitals.
+    assert scope.turn == response.headers["X-Run-Id"]
+    assert replace(scope, turn="") == model_calls.About(
+        activity=model_calls.CHAT,
+        kind="Chat",
+        subject="Garden plans",
+        ref="chat:sess-1",
+        purpose="Answering your message",
+        # Every chat reads `general`; only a firewalled domain withholds what was asked.
+        preview="hi",
+    )
+
+
+def test_a_chat_that_reads_a_firewalled_domain_keeps_its_words_off_box_vitals(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    login(client, repo)
+    sessions_store.add(
+        AgentSessionInfo("sess-1", "Labs", "active", ("general", "health"), (), NOW, NOW)
+    )
+    spy = _ScopeSpyClient()
+    client.app.state.llm_router = LlmRouter(  # type: ignore[attr-defined]
+        {"local": spy}, {"agent.turn": ("local", "test-model")}
+    )
     assert client.post("/api/chat", json={"session_id": "sess-1", "message": "hi"}).is_success
-    assert spy.scopes == [
-        model_calls.About(
-            activity=model_calls.CHAT,
-            kind="Chat",
-            subject="Garden plans",
-            ref="chat:sess-1",
-            purpose="Answering your message",
-        )
-    ]
+    assert [scope.preview for scope in spy.scopes] == [""]
 
 
 def test_chat_runs_the_turn_on_a_per_conversation_model_pick(
