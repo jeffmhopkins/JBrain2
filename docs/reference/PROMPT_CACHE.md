@@ -45,7 +45,7 @@ set up the way the owner asked on 2026-12-21 (`llm/gufo_cache.py`):
   twin): off, 5, 10 (the default) or 16 GiB, which hold a chat of about 350k, 700k or 1.15M tokens
   at the q8 K/V types and little over half that at f16 (a token's K/V row plus ~60 MB, with Gufo
   giving checkpoints ~89% of the budget: `local_catalog.checkpoint_tokens`). It is booked on top of the load, and a change reloads the
-  model. A larger chat gets no checkpoint.
+  model. A larger chat gets none past that length.
   **Who gets one:** the chat the owner replied in last, always; other chats they replied in while
   they fit beside it, latest reply first; nothing else (`gufo_cache.keeps_checkpoint`, sized by the
   router's estimate as a call starts, since a stopped call never reports its prompt). A chat that
@@ -58,6 +58,8 @@ set up the way the owner asked on 2026-12-21 (`llm/gufo_cache.py`):
   step or a reminder inside a chat the owner replied in counts as that chat. The replies are
   remembered in the api process, so after a restart a chat is back in at its next reply. A chat's
   own checkpoints share their rows, and its superseded ones leave before another chat's newest.
+  One that outgrows the cache keeps the deepest checkpoint it has (patch 0012), so a Stop there
+  re-reads what came after it and not the whole chat.
   The GrowBot creature's conversation counts as one of these chats (owner, 2026-12-22): the read-ahead
   its page sends while someone talks to it is its reply, and `api/growbot_llm.py` sets the field itself
   (`gufo_cache.keeps_creature`), over what a relay gets. His greeting when someone taps Wake counts too (the

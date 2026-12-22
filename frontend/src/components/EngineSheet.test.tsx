@@ -178,7 +178,7 @@ describe("the three-engine Sheet", () => {
     fireEvent.click(within(pool).getByRole("button", { name: "1.5M" }));
     expect(sheet).toHaveTextContent("Loads 61.9 GB of 120 GB GTT");
     expect(sheet).toHaveTextContent("q8_0 would be 46.5 GB at 1.5M.");
-    expect(within(sheet).getByRole("img", { name: "61.9 of 120 GB" })).toBeInTheDocument();
+    expect(within(sheet).getByRole("img", { name: "61.9 of 121 GB" })).toBeInTheDocument();
   });
 
   it("offers the q8 types that share q8_0's size, and names only a size a switch changes", async () => {
@@ -308,7 +308,7 @@ describe("the three-engine Sheet", () => {
     const confirm = await screen.findByRole("region", { name: "Confirm engine change" });
     expect(within(confirm).getByText("Set chat checkpoints to 5 GB?")).toBeInTheDocument();
     expect(confirm).toHaveTextContent("unloads now");
-    expect(confirm).not.toHaveTextContent("Memory goes from");
+    expect(confirm).toHaveTextContent("Memory goes from 62.7 GB to 57.7 GB.");
     expect(calls.puts).toEqual([]);
     fireEvent.click(within(confirm).getByRole("button", { name: "Change it" }));
     await vi.waitFor(() =>
@@ -316,6 +316,45 @@ describe("the three-engine Sheet", () => {
         { path: kvPath.replace("kv-type", "cache-ram"), body: { gb: 5 } },
       ]),
     );
+  });
+
+  it("counts the checkpoints in the box's memory, not in GTT", async () => {
+    const choices = [0, 10, 16].map((gb) => ({
+      gb,
+      tokens: { q8_0: gb * 70_000 },
+      host_gb: gb || 0.5,
+    }));
+    const model: FlashModel = { ...GUFO, cache_ram_gb: 10, cache_ram_choices: choices };
+    const state = gufoServing({ gufo_models: [model] });
+    stub({ ...state, memory: { ...state.memory, gtt_total_gb: 105, host_total_gb: 121 } });
+    render(<LocalEngineSection />);
+    const sheet = await openSheet();
+    const pick = within(sheet).getByRole("combobox", { name: "Memory for chat checkpoints" });
+    for (const [gb, line, bar] of [
+      ["16", "With 16 GB of checkpoints, 68.7 GB of the box's 121 GB · 52.3 GB left", "68.7"],
+      ["0", "Takes 53.2 GB of the box's 121 GB · 67.8 GB left", "53.2"],
+    ] as const) {
+      fireEvent.change(pick, { target: { value: gb } });
+      expect(sheet).toHaveTextContent("Loads 52.7 GB of 105 GB GTT · 52.3 GB left");
+      expect(sheet).toHaveTextContent(line);
+      expect(sheet).toHaveTextContent(`${bar} GB at 2M`);
+      expect(within(sheet).getByRole("img", { name: `${bar} of 121 GB` })).toBeInTheDocument();
+    }
+  });
+
+  it("counts a cache of a fixed size, and falls back to GTT without the box's total", async () => {
+    const model: FlashModel = { ...GUFO, cache_ram_gb: null, cache_host_gb: 4 };
+    const state = gufoServing({ gufo_models: [model] });
+    stub({ ...state, memory: { ...state.memory, gtt_total_gb: 105, host_total_gb: 121 } });
+    const { unmount } = render(<LocalEngineSection />);
+    expect(await openSheet()).toHaveTextContent("Takes 56.7 GB of the box's 121 GB · 64.3 GB left");
+    unmount();
+    resetEngineStore();
+    stub({ ...state, memory: { ...state.memory, gtt_total_gb: 105, host_total_gb: null } });
+    render(<LocalEngineSection />);
+    const sheet = await openSheet();
+    expect(sheet).not.toHaveTextContent("of the box's");
+    expect(within(sheet).getByRole("img", { name: "52.7 of 105 GB" })).toBeInTheDocument();
   });
 
   it("offers no checkpoint size where the server names none", async () => {
