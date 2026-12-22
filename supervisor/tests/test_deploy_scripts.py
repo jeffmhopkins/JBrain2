@@ -2294,8 +2294,9 @@ def test_tts_stt_health_is_its_own_server_not_the_base_images_llama_swap() -> No
     HEALTHCHECK (curl :8080) failed, and Ops showed "tts-stt down" while it served."""
     tts = yaml.safe_load(COMPOSE.read_text())["services"]["tts-stt"]
     test = tts["healthcheck"]["test"]
-    assert "http://localhost:8801/healthz" in test
-    assert not any(":8080" in part for part in test)
+    probe = " ".join(test)
+    assert test[1] == "python3" and "http://localhost:8801/healthz" in probe
+    assert ":8080" not in probe
     assert '"/healthz"' in (DEPLOY / "tts-stt" / "tts_server.py").read_text()
 
 

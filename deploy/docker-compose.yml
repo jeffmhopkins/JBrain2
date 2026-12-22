@@ -837,7 +837,8 @@ services:
     # The base image's own HEALTHCHECK probes llama-swap on :8080, which no longer runs here, so
     # without this the container reads unhealthy (Ops: "tts-stt down") while serving fine.
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8801/healthz"]
+      # python3, which this image always installs; curl comes only from the swappable base.
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8801/healthz', timeout=4)"]
       interval: 30s
       timeout: 5s
       retries: 3
