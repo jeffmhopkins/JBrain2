@@ -50,8 +50,8 @@ Settings tab, and then each pad is Off, Read or Edit for that chat.
   diff's line counts. Kept: the newest 50 a pad, none older than 90 days, the newest always.
 - `app.shared_pad_grants`: session id, pad id, `mode` (`read` / `edit`). A chat's master switch
   is `agent_sessions.shared_pads_on`, default false. A grant counts only while the switch is
-  on, the chat is a Jerv chat whose `domain_scopes` are `general` alone, and it has no public
-  link.
+  on, the chat is a Jerv chat whose `domain_scopes` are empty (the default) or exactly
+  `{general}`, and it has no public link.
 - Marks live per version: `shared_pad_versions.marks` holds that version's marked line spans,
   each with its source kind, the URLs or names it came from, the writing chat, when, and
   whether the owner cleared it. Marks are not in the text, so Jerv can neither forge nor close
@@ -64,10 +64,18 @@ Settings tab, and then each pad is Off, Read or Edit for that chat.
   joined in USING on `app.agent_session_id`, with `app.agent_role` in (`jerv`, `task`), and the
   switch, persona, scope and no-public-link conditions checked by one SECURITY DEFINER function
   (`app.shared_pad_ok(session, pad, want_edit)`); WITH CHECK requires an `edit` grant. An empty
-  GUC means no pad. Only the owner-route context (no agent GUCs, `principal_kind` owner) sees
-  every pad. `deny_jmolt` is added as on the chat pad (migration `0323`). Each table gets an RLS
+  or unset GUC means no pad, everywhere: the owner routes set an explicit
+  `app.agent_role = 'owner'`, and only that context sees every pad, so an agent path that
+  builds its own `SessionContext` without the new fields (`read_context`, `spawn`'s
+  `owner_ctx`) sees none.
+- **What an agent context may write.** None has INSERT or UPDATE on `shared_pad_grants` or on
+  `agent_sessions.shared_pads_on`; only the owner routes (and a task run's start, S4, through
+  its own SECURITY DEFINER function) change them. Jerv makes a pad through SECURITY DEFINER
+  `app.shared_pad_create(name)`, which writes the pad and that chat's Edit grant in one step
+  and nothing else; a merge or delete needs an Edit grant on every pad it touches. `deny_jmolt` is added as on the chat pad (migration `0323`). Each table gets an RLS
   isolation test: another persona's session, a helper, a chat with the switch off, a chat with
-  a public link, a chat scoped past `general`, and a Read grant writing, all refused.
+  a public link, a chat scoped past `general`, a Read grant writing, an agent context writing a
+  grant, and an owner context without the `owner` marker, all refused.
 - Owner routes (the PWA, and the debug API): list, read, edit, create, rename, delete and
   restore from Recently deleted, history and diff, restore a version, set `top_lines`, clear a
   mark, and a chat's switch and grants. A new pad starts Off in every chat but the one that
@@ -129,7 +137,7 @@ text came from:
   and that tap is the point.
 - **Fail closed.** Every tool result sets it unless the tool is on an explicit clean list in
   code (`OUTSIDE_TEXT_CLEAN`: the clock, `calculate`, `prefs_read`, reminders, an unmarked
-  shared-pad read, and the like). A test keeps every registered tool in exactly one of the
+  shared-pad read, a read of a chat-pad version without the `outside_text` flag, and the like). A test keeps every registered tool in exactly one of the
   clean list and the default, so a new browser, mail, radio, camera, Minecraft or PC tool marks
   without anyone remembering to add it. Turns that start from outside text set it too: a
   cross-chat relay turn, a helper's join, a read of a lent document or another chat's report
@@ -170,8 +178,9 @@ text only, as `PadFiles.tsx` does.
   for `allowances.WINDOW_S` from its start, as casts do; when the window ends the grants lapse
   and, unless the owner switched it on himself since, the switch goes back off. A task whose
   `web` group is on marks like any other chat.
-- Helpers and builders: the shared namespace and `shared_pads` go in `NEVER_CREW_TOOLS`, and a
-  `shared:` reference in a brief or `message_helper` is refused like a `pad:` one.
+- Helpers and builders: `shared_pads` goes in `NEVER_CREW_TOOLS`; a `shared:` name is refused by
+  the pad code (S2), and a `shared:` reference in a brief or `message_helper` is refused like a
+  `pad:` one.
 - A public link and the pads switch exclude each other, in the database, as past-chat search
   does (`agent/chat_search_asks.py`): a chat with the switch on can't mint a link until the
   owner turns it off, and the switch refuses to turn on in a chat with a link.
