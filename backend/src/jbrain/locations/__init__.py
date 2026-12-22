@@ -520,6 +520,7 @@ class SqlLocationRepo:
                 await session.execute(
                     text(
                         "SELECT captured_at, latitude, longitude, accuracy_m, battery_pct,"
+                        "   velocity_mps, course_deg, altitude_m,"
                         "   abs(extract(epoch FROM (captured_at - :at))) AS gap"
                         " FROM app.location_fixes"
                         " WHERE subject_id = cast(:sid AS uuid)"
@@ -539,6 +540,9 @@ class SqlLocationRepo:
                 longitude=row.longitude,
                 accuracy_m=row.accuracy_m,
                 battery_pct=row.battery_pct,
+                velocity_mps=row.velocity_mps,
+                course_deg=row.course_deg,
+                altitude_m=row.altitude_m,
             ),
             gap_seconds=float(row.gap),
         )

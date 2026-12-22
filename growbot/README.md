@@ -1,6 +1,6 @@
 # growbot — the desk robot's brain on the box
 
-> **Status:** Living · **Last verified:** 2026-12-22 — speech-to-text is Parakeet alone (whisper retired, `GROWBOT_STT_URL` gone). Prior: re-pinned to growbot.dev's 2026-12-21 files (the live layer), nothing points off the box
+> **Status:** Living · **Last verified:** 2026-12-22 — Dave can search the web and check where the owner is (`web`, `gps`, on brain access). Prior: speech-to-text is Parakeet alone (whisper retired, `GROWBOT_STT_URL` gone). Prior: re-pinned to growbot.dev's 2026-12-21 files (the live layer), nothing points off the box
 
 The GrowBot (growbot.dev) is a Raspberry Pi Pico 2 W robot whose "creature" is a web app on a
 phone. Stock, it thinks, hears, speaks and relays its leg commands through upstream's cloud.
@@ -713,7 +713,7 @@ takes a picture (owner, 2026-11-12), `growbot-status.js` keeps a strip of chips 
 of `/v3/next.html`: photo, looking (a model call carrying a picture), thinking, hearing (an
 utterance being recorded), transcribing, voicing (Kokoro), speaking, moving (relay leg frames),
 and, with nothing under way, listening or idle. Each tool call the creature makes gets its own
-chip too (memory search, time, math, timer, notes search, note), named the moment the streamed reply shows the call and held
+chip too (memory search, time, math, timer, notes search, note, web search, where you are), named the moment the streamed reply shows the call and held
 until what it found is handed to the follow-up thought (`gbStatus.tool`, called from the page). Each chip runs a clock; a finished one shrinks to
 its icon and final time and lingers 5 s. Whatever is under way always sits at the left edge,
 newest first, with finished chips after it, most recent first; on the wake gate the strip drops

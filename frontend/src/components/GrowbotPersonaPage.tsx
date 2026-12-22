@@ -619,8 +619,8 @@ export function GrowbotPersonaPage({
       took(w);
       say(
         brain
-          ? `${p.name} can use your notes ${onPhone(w.persona.brain_phone ?? p.phone, pl)}, and nowhere else.`
-          : `${p.name} can't use your notes any more.`,
+          ? `${p.name} can use your notes, the web and where you are ${onPhone(w.persona.brain_phone ?? p.phone, pl)}, and nowhere else.`
+          : `${p.name} can't look things up for you any more.`,
       );
     } catch (e) {
       say(`That didn't change — ${message(e)}`);
@@ -904,7 +904,7 @@ export function GrowbotPersonaPage({
           })}
         </fieldset>
         <fieldset className="gb-choices">
-          <legend>Your notes</legend>
+          <legend>Looking things up</legend>
           {(() => {
             const bound = detail ? detail.brain_phone : p.brain_phone;
             const on = braining ?? !!bound;
@@ -917,7 +917,7 @@ export function GrowbotPersonaPage({
                   onChange={() => void pickBrain(!on)}
                 />
                 <span className="gb-tx">
-                  Search and add to your notes
+                  Search and add to your notes, search the web, and say where you are
                   <em>
                     {bound
                       ? `Only ${onPhone(bound, pl)}, while it holds ${p.name}.`

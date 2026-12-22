@@ -408,6 +408,26 @@ async def test_nearest_fix_returns_closest_with_gap(maker: async_sessionmaker) -
     assert near.fix.captured_at == _BASE and near.gap_seconds == 30.0
 
 
+async def test_nearest_fix_carries_speed_heading_and_altitude(maker: async_sessionmaker) -> None:
+    """The GrowBot's `gps` lookup says how fast and which way the owner is going from it."""
+    pa, sa = await _device(maker, "Phone")
+    async with scoped_session(maker, OWNER) as session:
+        await session.execute(
+            text(
+                "INSERT INTO app.location_fixes"
+                " (subject_id, principal_id, captured_at, latitude, longitude,"
+                "  velocity_mps, course_deg, altitude_m)"
+                " VALUES (:s, :p, :ts, :lat, :lon, 20.0, 45.0, 100.0)"
+            ),
+            {"s": sa, "p": pa, "ts": _BASE, "lat": _HOME[0], "lon": _HOME[1]},
+        )
+    near = await SqlLocationRepo(maker).nearest_fix(
+        OWNER, subject_id=sa, at=_BASE, max_gap_seconds=60
+    )
+    assert near is not None
+    assert (near.fix.velocity_mps, near.fix.course_deg, near.fix.altitude_m) == (20.0, 45.0, 100.0)
+
+
 async def test_nearest_fix_none_when_beyond_max_gap(maker: async_sessionmaker) -> None:
     pa, sa = await _device(maker, "Phone")
     await _fix_at(maker, pid=pa, sid=sa, seconds=0)

@@ -10,6 +10,11 @@ phone. Only then does the call run as the owner, across every domain (owner, 202
 GrowBot call log as kind `brain`, so the owner sees what was asked and what came back.
 
 A search answers with a few short lines, never whole notes: the creature reads them aloud.
+
+The same gate opens the web and the person's whereabouts (`jbrain.growbot.lookups`, owner,
+2026-12-22): one switch says this creature, on this phone, may look things up for the owner.
+A web search sends only its words (and, for "near me", the owner's town) to the box's
+SearXNG; where answers in names, miles and a direction, never a coordinate.
 """
 
 from __future__ import annotations
@@ -17,7 +22,8 @@ from __future__ import annotations
 import collections
 import time
 import uuid
-from typing import cast
+from datetime import UTC, datetime
+from typing import Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -27,10 +33,12 @@ from jbrain.api.growbot_llm import log_call
 from jbrain.api.internal_auth import require_growbot
 from jbrain.auth.owner import owner_principal_id
 from jbrain.db.session import SessionContext
+from jbrain.growbot import lookups
 from jbrain.growbot.calls import CallRecord
 from jbrain.growbot.personas import PersonaRepo
 from jbrain.notes.service import UnknownDomain
 from jbrain.search.service import SearchResult, SearchService, WikiSearchResult
+from jbrain.web.search import WebSearchError
 from jbrain.workflow import events as wf_events
 
 internal_router = APIRouter(prefix="/growbot/brain", dependencies=[Depends(require_growbot)])
@@ -44,6 +52,9 @@ HIT_CHARS = 220
 # Notes a persona may file: a creature stuck in a loop (or talked into one) files a few, never a
 # flood, and each one costs an ingest. Kept in memory: a restart forgets, which is fine.
 NOTE_WINDOWS = ((600.0, 6), (86_400.0, 60))
+# Web searches a persona may run: each one may reach a metered tier (Brave, Tavily) behind
+# SearXNG, so a loop costs the owner money, not just box time.
+WEB_WINDOWS = ((600.0, 20), (86_400.0, 300))
 
 
 class BrainIn(BaseModel):
@@ -119,20 +130,25 @@ def _log(
     )
 
 
-def _note_allowed(request: Request, persona: str) -> bool:
-    filed: dict[str, collections.deque[float]] | None = getattr(
-        request.app.state, "growbot_brain_notes", None
-    )
+def _allowed(
+    request: Request, attr: str, persona: str, windows: tuple[tuple[float, int], ...]
+) -> bool:
+    filed: dict[str, collections.deque[float]] | None = getattr(request.app.state, attr, None)
     if filed is None:
-        filed = request.app.state.growbot_brain_notes = {}
+        filed = {}
+        setattr(request.app.state, attr, filed)
     now = time.monotonic()
     seen = filed.setdefault(persona, collections.deque())
-    while seen and now - seen[0] > NOTE_WINDOWS[-1][0]:
+    while seen and now - seen[0] > windows[-1][0]:
         seen.popleft()
-    if any(sum(1 for t in seen if now - t <= span) >= most for span, most in NOTE_WINDOWS):
+    if any(sum(1 for t in seen if now - t <= span) >= most for span, most in windows):
         return False
     seen.append(now)
     return True
+
+
+def _note_allowed(request: Request, persona: str) -> bool:
+    return _allowed(request, "growbot_brain_notes", persona, NOTE_WINDOWS)
 
 
 @internal_router.post("/search")
@@ -193,3 +209,60 @@ async def brain_note(request: Request, body: NoteIn) -> FiledOut:
         )
     _log(request, body, "note", said, True, note.id, t0)
     return FiledOut(ok=True)
+
+
+async def _town(request: Request, ctx: SessionContext) -> str | None:
+    state = request.app.state
+    _, fix = await lookups.latest_fix(
+        state.location_repo, state.device_repo, ctx, now=datetime.now(UTC)
+    )
+    if fix is None or fix.captured_at < datetime.now(UTC) - lookups.STALE_TD:
+        return None
+    hit = await lookups.town_of(state.city_geocoder, fix)
+    return hit.label if hit is not None else None
+
+
+@internal_router.post("/web")
+async def brain_web(request: Request, body: SearchIn) -> FoundOut:
+    """The web for a few search words, as a few short lines: SearXNG first, then the metered
+    tiers behind it, exactly as jerv's web_search runs, but no page is fetched."""
+    t0 = time.monotonic()
+    ctx = await _owner(request, body)
+    q = " ".join(body.q.split())[:QUERY_MAX]
+    if not q:
+        raise HTTPException(status_code=400, detail="a search")
+    searcher: Any = getattr(request.app.state, "searxng", None)
+    if searcher is None:
+        _log(request, body, "web", q, False, "", t0, "no web search")
+        raise HTTPException(status_code=503, detail="busy")
+    if not _allowed(request, "growbot_brain_web", body.persona, WEB_WINDOWS):
+        _log(request, body, "web", q, False, "", t0, "too many searches")
+        raise HTTPException(status_code=429, detail="too many searches")
+    try:
+        town = await _town(request, ctx) if lookups.wants_town(q) else None
+        found = await lookups.web(searcher, q, town)
+    except (WebSearchError, OSError) as exc:
+        _log(request, body, "web", q, False, "", t0, type(exc).__name__)
+        raise HTTPException(status_code=503, detail="busy") from exc
+    out = FoundOut(n=found.n, text=found.text)
+    _log(request, body, "web", lookups.near_me(q, town), True, out.text, t0)
+    return out
+
+
+@internal_router.post("/where")
+async def brain_where(request: Request, body: BrainIn) -> FoundOut:
+    """Where the owner is now, from their own phone's latest fix: the saved place they are at,
+    the town, speed and heading when moving, and saved places close by."""
+    t0 = time.monotonic()
+    ctx = await _owner(request, body)
+    state = request.app.state
+    try:
+        found = await lookups.where(
+            state.location_repo, state.device_repo, state.city_geocoder, ctx
+        )
+    except Exception as exc:
+        _log(request, body, "where", "", False, "", t0, type(exc).__name__)
+        raise HTTPException(status_code=503, detail="busy") from exc
+    out = FoundOut(n=found.n, text=found.text)
+    _log(request, body, "where", "", True, out.text, t0)
+    return out
