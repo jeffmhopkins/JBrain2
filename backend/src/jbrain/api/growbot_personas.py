@@ -733,6 +733,11 @@ class PushIn(PhoneIn):
     soul: Any = None
 
 
+class DreamPicOut(BaseModel):
+    ld: int
+    png: str
+
+
 class PulledOut(BaseModel):
     version: int
     soul: dict[str, Any]
@@ -743,6 +748,9 @@ class PulledOut(BaseModel):
     explore: bool
     # Whether this phone may use the owner's notes (the box checks again on every call).
     brain: bool = False
+    # The newest dream picture and the dream it belongs to (`scratch.lastDream.t`), for the
+    # "My thoughts" card, which upstream reads from the phone's own storage.
+    picture: DreamPicOut | None = None
 
 
 class PushedOut(BaseModel):
@@ -781,6 +789,11 @@ async def pull_soul(request: Request, body: PhoneIn) -> PulledOut:
         voice=got.voice,
         explore=got.explore,
         brain=got.brain,
+        picture=(
+            DreamPicOut(ld=got.dream_pic_ld, png=got.dream_pic)
+            if got.dream_pic is not None and got.dream_pic_ld is not None
+            else None
+        ),
     )
 
 
