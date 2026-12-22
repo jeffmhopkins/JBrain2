@@ -396,7 +396,8 @@ async def test_a_look_is_logged_with_its_still_and_camera(
     assert (entry.to_pan, entry.to_tilt) == (50, 50)
     # The still carries its camera as a link, on the row and on the card.
     assert rig.kept[0]["camera_id"] == "porch"
-    assert rig.kept[0]["agent_session_id"] == "chat-1"
+    # Not stamped with its chat, so the log's still outlives a swept task chat.
+    assert "agent_session_id" not in rig.kept[0]
     assert out.view is not None and out.view.data["camera_id"] == "porch"
 
 
@@ -477,3 +478,15 @@ async def test_without_a_view_store_save_view_says_so(monkeypatch: pytest.Monkey
     )
     out = await handlers["camera_move"]({"action": "save_view", "view": "Gate"}, _ctx())
     assert out == "Saved views are not available here."
+
+
+async def test_a_still_that_fails_after_a_move_is_not_a_failed_move(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = Rig(monkeypatch)
+    rig.fake.snapshot_body = b"not a jpeg"
+    out = await rig.move({"action": "nudge", "direction": "left", "look_after": True}, _ctx())
+    assert out.startswith("Moved camera Porch; it is now at pan 40%, tilt 50%.")
+    assert "Couldn't get a still afterwards" in out
+    (entry,) = rig.activity.entries
+    assert entry.ok and (entry.from_pan, entry.to_pan) == (50, 40) and entry.image_id is None

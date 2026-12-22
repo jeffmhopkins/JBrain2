@@ -131,7 +131,8 @@ def build_camera_handlers(
                 provenance=PROVENANCE_CAMERA,
                 model="thingino",
                 prompt=f"still from camera {camera.name}",
-                agent_session_id=ctx.agent_session_id,
+                # No chat stamp: a stamped image goes when its chat does (chat_media), and the
+                # camera log keeps the stills a task's run chats would take with them.
                 camera_id=camera.id,
             )
         except (UndecodableImage, ImageTooLarge) as exc:
@@ -240,10 +241,15 @@ def build_camera_handlers(
                 )
                 if action == "where":
                     return ToolOutput(lead, result_brief=where)
-                image_id = None
                 answer: ToolOutput | str = ToolOutput(lead, result_brief=where)
+                image_id = None
                 if look_after:
-                    answer, image_id = await _look(cam, camera, ctx, lead + " ")
+                    # The move has landed: a still that fails now is the still's failure,
+                    # not the move's.
+                    try:
+                        answer, image_id = await _look(cam, camera, ctx, lead + " ")
+                    except CameraError as exc:
+                        answer = f"{lead} Couldn't get a still afterwards: {exc}."
                 (from_pan, from_tilt), (to_pan, to_tilt) = (
                     pct_of(moved.before, motors),
                     pct_of(moved.after, motors),
