@@ -3091,6 +3091,34 @@ def test_the_flash_marks_only_a_picture_the_model_has_not_seen() -> None:
     assert json.loads(out.stdout) == [True, False, True, False, True]
 
 
+def test_a_long_read_shows_how_far_he_has_got_until_his_first_word() -> None:
+    """Owner, 2026-12-22: after a quiet spell the engine re-reads everything for ~12 s while the
+    strip said only "thinking". The stream's own progress draws a chip; a short read draws none."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    strip = (_SITE / "growbot-status.js").read_text(encoding="utf-8")
+    code = strip[strip.index("  function wrote(j)") : strip.index("  // The call lasts until")]
+    script = (
+        "var READ_MIN_TOKENS=4000, log=[];"
+        "function begin(k){ var e={kind:k}; log.push(['begin',k]); return e; }"
+        "function end(e){ log.push(['end',e.done]); }" + code + "var enc=new TextEncoder();"
+        "function ev(o){ return 'data: '+JSON.stringify(o)+'\\n\\n'; }"
+        "function p(t,c,n){ return ev({choices:[{delta:{role:'assistant'}}],"
+        "prompt_progress:{total:t,cache:c,processed:n}}); }"
+        "function run(texts){ log=[]; var m=readMeter();"
+        " texts.forEach(function(t){ m.feed(enc.encode(t)); }); m.stop(); return log; }"
+        "var word=ev({choices:[{delta:{content:'{'}}]}), role=ev({choices:[{delta:{role:'a'}}]});"
+        "var whole=role+p(30000,2000,2000)+p(30000,2000,16000);"
+        "console.log(JSON.stringify([run([whole,word,p(30000,2000,20000)]),"
+        "run([whole.slice(0,90),whole.slice(90)]),run([p(30000,2000,16000)+p(30000,2000,30000)]),"
+        "run([p(29000,27000,28000),word])]));"
+    )
+    out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    shown = [["begin", "read"], ["end", 0.5]]
+    assert json.loads(out.stdout) == [shown, shown, shown, []]
+
+
 def test_a_look_kept_from_earlier_is_not_a_new_look() -> None:
     """The looks pile rides every thought until he dreams, eyes shut too (owner, 2026-12-21: the
     strip said "looking" with the cameras off): only a picture taken for this thought counts."""
@@ -3957,6 +3985,53 @@ def test_the_streaming_caption_grows_one_line_not_many() -> None:
         "console.log(JSON.stringify(T.lines()));"
     )
     assert [line["text"] for line in lines] == ["Left spring is fraying. The opener strains."]
+
+
+def test_the_pages_own_thinking_line_is_not_taken_for_the_reply() -> None:
+    """Owner, 2026-12-22: "Thinking…" became the reply's line, so each sentence voiced after it
+    stacked up as another copy of the reply above the caption."""
+    lines = _talklog_in_node(
+        "T.you('faster?'); T.begin(); T.caption('Thinking…'); T.upto=11; T.queued({});"
+        "T.caption('Left spring'); T.caption('Left spring is fraying.');"
+        "console.log(JSON.stringify(T.lines()));"
+    )
+    assert [line["text"] for line in lines] == ["faster?", "Left spring is fraying."]
+    assert '$("say").textContent="Thinking…";' in (_SITE / "v3" / "visual-memory-ui.js").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_copies_already_stacked_in_the_saved_log_are_folded_into_one() -> None:
+    """Only a run after the waiting words folds: any other line may start like the next one. What
+    was heard of the reply was saved on the waiting line, so the one kept takes it over."""
+    said = ["Hm.", "Hm. A dog.", "Thinking…", "Yes — it is.", "Yes — it is. Go.", "Yes, it is. Go."]
+    rows: list[dict[str, Any]] = [
+        {"who": "me", "text": t, "t": 9e15 + i, "chunks": []} for i, t in enumerate(said)
+    ]
+    rows[2] |= {"chunks": [{"s": 0, "e": 11, "st": "ok"}, {"s": 11, "e": 15, "st": "x"}]}
+    rows[2]["cut"] = True
+    rows += [
+        {"who": "you", "text": "Yes.", "t": 9e15 + 9, "chunks": []},
+        {"who": "me", "text": "Yes, it is. Go. Now.", "t": 9e15 + 10, "chunks": []},
+    ]
+    lines = _talklog_in_node("console.log(JSON.stringify(T.lines()));", json.dumps(rows))
+    assert [line["text"] for line in lines] == [
+        "Hm.",
+        "Hm. A dog.",
+        "Yes, it is. Go.",
+        "Yes.",
+        "Yes, it is. Go. Now.",
+    ]
+    assert _runs(lines[2]) == [(True, "Yes, it is."), (False, " Go.")]
+
+
+def test_a_greeting_after_the_wake_tap_says_so() -> None:
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    stream = page[page.index("function callModelStream(") :]
+    mark = 'if(_gbWokeT&&Date.now()-_gbWokeT<GB_WOKE_SPOKEN_MS) hdr["x-gb-woke"]="1";'
+    # Set before the request goes, on the lane that speaks, and nowhere else.
+    assert stream.index(mark) < stream.index("return fetch(url,")
+    assert page.count("x-gb-woke") == 1
 
 
 def test_the_log_is_kept_per_persona_and_old_lines_age_out() -> None:

@@ -10,6 +10,7 @@ export const ShareModeContext = createContext(false);
 /** Views a share visitor can't load — their media or live state is owner-only. */
 export const SHARE_WITHHELD_VIEWS: ReadonlyMap<string, string> = new Map([
   ["generated_image", "Image not included in shared chats"],
+  ["past_chats_ask", "Past chats not included in shared chats"],
   ["image_set", "Images not included in shared chats"],
   ["generated_music", "Track not included in shared chats"],
   ["generated_video", "Video not included in shared chats"],

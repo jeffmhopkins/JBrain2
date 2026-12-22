@@ -70,6 +70,8 @@ interface Props {
   shown?: boolean;
   /** A plan opened here was approved, stopped or edited: the chat's plan pill re-reads. */
   onPlanChanged?: (() => void) | undefined;
+  /** Inside the tabbed chat panel, whose own bar names the chat: the shelf draws no bar. */
+  bare?: boolean;
 }
 
 function stillSrc(a: Artifact): string | null {
@@ -361,6 +363,7 @@ export function ArtifactsPanel({
   onClose,
   shown = true,
   onPlanChanged,
+  bare = false,
 }: Props): ReactNode {
   // The crew's work is read again as the chat moves on: a helper or builder makes things the
   // chat's own transcript doesn't hold.
@@ -666,15 +669,17 @@ export function ArtifactsPanel({
 
   return (
     <section className="panel-content" aria-label="Artifacts">
-      <div className="panel-bar">
-        <button type="button" className="back" aria-label="Back to chat" onClick={onClose}>
-          ‹
-        </button>
-        <span className="ttl">Artifacts</span>
-        <span className="sub">
-          this chat{everything.length > 0 ? ` · ${everything.length}` : ""}
-        </span>
-      </div>
+      {!bare && (
+        <div className="panel-bar">
+          <button type="button" className="back" aria-label="Back to chat" onClick={onClose}>
+            ‹
+          </button>
+          <span className="ttl">Artifacts</span>
+          <span className="sub">
+            this chat{everything.length > 0 ? ` · ${everything.length}` : ""}
+          </span>
+        </div>
+      )}
       <div className="panel-body">
         {everything.length > 0 && labelled && (
           <div className="art-find">
