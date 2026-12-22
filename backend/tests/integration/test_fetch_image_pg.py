@@ -63,8 +63,9 @@ class FakeFetcher:
         self.calls: list[tuple[str, str]] = []
 
     async def fetch_bytes(
-        self, url: str, *, max_bytes: int = 10_000_000, referer: str = ""
+        self, url: str, *, max_bytes: int = 10_000_000, as_image: bool = False, referer: str = ""
     ) -> tuple[str, bytes]:
+        assert as_image
         self.calls.append((url, referer))
         if url in self._pages:
             return self._pages[url]
@@ -144,7 +145,8 @@ async def test_non_image_body_is_refused_and_nothing_is_stored(maker: async_sess
         ).scalar() or 0
 
     out = await _handlers(maker, fetcher)["fetch_image"]({"url": "https://x/404"}, _ctx(owner))
-    assert isinstance(out, str) and "didn't return an image" in out
+    # The page names no preview picture, so the site is reported as giving none.
+    assert isinstance(out, ToolOutput) and out.failed and "gave no picture" in out
 
     async with scoped_session(maker, owner) as session:
         after = (
@@ -225,6 +227,11 @@ async def test_a_site_that_gives_no_picture_sends_jerv_elsewhere(
     assert "newspaceeconomy.ca gave no picture (HTTP 403)" in out
 
     # A rate limit keeps its own answer, and marks the host for the rest of the turn.
+    # A server fault is not the site refusing: its own words, no "do not retry".
+    broken = FakeFetcher(error="that URL could not be fetched right now (HTTP 503)", status=503)
+    out = await _handlers(maker, broken)["fetch_image"]({"url": "https://cdn.example/a.jpg"}, ctx)
+    assert "HTTP 503" in out and "Do not retry" not in out
+
     limited = FakeFetcher(error="rate limited", status=429)
     out = await _handlers(maker, limited)["fetch_image"](
         {"url": "https://commons.example/a.jpg"}, ctx

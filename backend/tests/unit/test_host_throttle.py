@@ -29,7 +29,7 @@ class ThrottlingFetcher:
             f"that URL could not be fetched right now (HTTP {self.status})", status=self.status
         )
 
-    async def fetch_bytes(self, url: str) -> tuple[str, bytes]:
+    async def fetch_bytes(self, url: str, **_kw: object) -> tuple[str, bytes]:
         self._fail(url)
         return "", b""
 

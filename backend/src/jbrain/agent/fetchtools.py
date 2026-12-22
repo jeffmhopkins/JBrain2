@@ -100,7 +100,7 @@ def build_fetch_image_handlers(
             emit("web_fetch", url)
         target = picture_address(url)
         try:
-            content_type, data = await fetcher.fetch_bytes(target)
+            content_type, data = await fetcher.fetch_bytes(target, as_image=True)
         except WebFetchError as exc:
             return _fetch_failed(url, exc, ctx)
         via = ""
@@ -109,7 +109,9 @@ def build_fetch_image_handlers(
             if preview is None:
                 return _refused(url, "it sent a web page with no preview picture, not an image")
             try:
-                content_type, data = await fetcher.fetch_bytes(preview, referer=target)
+                content_type, data = await fetcher.fetch_bytes(
+                    preview, as_image=True, referer=target
+                )
             except WebFetchError as exc:
                 return _fetch_failed(preview, exc, ctx)
             via = f" That address was a web page, so this is its preview picture ({preview})."
@@ -166,10 +168,10 @@ def build_fetch_image_handlers(
 
 
 def _fetch_failed(url: str, exc: WebFetchError, ctx: ToolContext) -> str:
-    """A rate limit or a gone page keeps its own answer; any other refusal (a 403, a block)
-    is a site that won't hand this box the picture, so jerv moves on to another site."""
-    if exc.status in (host_throttle.THROTTLED_STATUS, 404, 410) or exc.transient:
+    """A rate limit, a gone page or a server fault keeps its own answer; any other 4xx (a
+    403, a block) is a site that won't hand this box the picture, so jerv moves on."""
+    if exc.status is None or exc.status >= 500 or exc.status in (404, 410) or exc.transient:
         return host_throttle.failure(url, exc, ctx)
-    if exc.status is None:
-        return str(exc)
+    if exc.status == host_throttle.THROTTLED_STATUS:
+        return host_throttle.failure(url, exc, ctx)
     return _refused(url, f"HTTP {exc.status}")

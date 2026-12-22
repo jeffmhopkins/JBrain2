@@ -1292,18 +1292,26 @@ class WebFetcher:
         return thin
 
     async def fetch_bytes(
-        self, url: str, *, max_bytes: int = _MAX_IMAGE_BYTES, referer: str = ""
+        self,
+        url: str,
+        *,
+        max_bytes: int = _MAX_IMAGE_BYTES,
+        as_image: bool = False,
+        referer: str = "",
     ) -> tuple[str, bytes]:
         """Fetch a URL's RAW bytes (a binary resource — an image) following redirects
         through the SAME per-hop SSRF guard as `fetch` (`_send_following_safe_redirects`:
         httpx auto-redirect is off, every hop's host is re-checked), capped at `max_bytes`,
-        or at `_IMAGE_PAGE_BYTES` when the answer is a web page. Asks as a browser asks for
-        an <img>, with `referer` as the page the picture was found on when there is one.
+        With `as_image`, asks as a browser asks for an <img> and reads a web page answer only
+        to `_IMAGE_PAGE_BYTES`; `referer` is the page the resource was found on, if any. Other
+        callers (the GitHub reader's repo page, a JSON fetch) keep the page headers and cap.
         Returns (content_type, body); does NOT interpret the body — the caller validates it
         is really an image. Raises `WebFetchError` on a bad scheme/host/hop or an
         unreachable/errored response. No reader fallback (that endpoint returns markdown,
         not image bytes)."""
-        headers = {**IMAGE_HEADERS, "Referer": referer} if referer else IMAGE_HEADERS
+        headers = dict(IMAGE_HEADERS if as_image else BROWSER_HEADERS)
+        if referer:
+            headers["Referer"] = referer
         try:
             async with httpx.AsyncClient(
                 timeout=_TIMEOUT, transport=self._direct_transport(), follow_redirects=False
@@ -1312,8 +1320,10 @@ class WebFetcher:
                     client, "GET", url, headers=headers
                 )
                 content_type = resp.headers.get("content-type", "")
-                cap = _IMAGE_PAGE_BYTES if "html" in content_type.lower() else max_bytes
-                body, _ = await _read_capped(resp, max_bytes=min(cap, max_bytes))
+                cap = max_bytes
+                if as_image and "html" in content_type.lower():
+                    cap = min(cap, _IMAGE_PAGE_BYTES)
+                body, _ = await _read_capped(resp, max_bytes=cap)
         except httpx.HTTPError as exc:
             status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
             log.warning("web.fetch_bytes_failed", error=repr(exc), status=status)
