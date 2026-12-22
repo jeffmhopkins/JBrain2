@@ -24,14 +24,16 @@ import {
   type ReactNode,
   type SyntheticEvent,
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { faviconUrl } from "../api/client";
-import { LinkIcon, PlaceIcon } from "../components/icons";
+import { ExternalLinkIcon, LinkIcon, PlaceIcon } from "../components/icons";
 import { DOMAIN_COLOR } from "../notes/modes";
 import { safeHref } from "../safeHref";
 import { useStreamFade } from "../streamFade";
@@ -621,60 +623,193 @@ export function shortLink(href: string): string {
   }
 }
 
-/** An outward link that takes two taps: the first shows where it really goes (the full
- * address, beside the label when it has one), the second follows it. A one-tap link sent the
- * owner off the chat on a stray touch while scrolling, and a raw address took three lines of
- * the reply; the short form fixes both, and the expanded form is the honest preview. A span
- * rather than a `<button>`, so a long label wraps with its sentence. Bold and underlined with
- * a link icon, not link-blue (owner 2026-12-22), so it reads as a link to open rather than
- * one to follow. */
+/** Where a link's popover sits: under the link, or over it when there is more room above,
+ * held inside the viewport and never taller than the room it has. Fixed, so it is portaled
+ * out of any clipped or scrolling bubble. */
+interface PopPlace {
+  left: number;
+  top?: number | undefined;
+  bottom?: number | undefined;
+  maxHeight: number;
+  caret: number;
+}
+
+const POP_W = 360;
+const POP_GAP = 8;
+const POP_EDGE = 12;
+
+function placePop(r: DOMRect): PopPlace {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const w = Math.min(POP_W, vw - 2 * POP_EDGE);
+  const left = Math.max(POP_EDGE, Math.min(r.left, vw - w - POP_EDGE));
+  // The caret points at the link's first stretch, wherever the box had to slide to.
+  const caret = Math.max(14, Math.min(w - 26, r.left - left + Math.min(r.width, 80) / 2 - 6));
+  const below = vh - r.bottom - POP_GAP - POP_EDGE;
+  const above = r.top - POP_GAP - POP_EDGE;
+  return below >= 260 || below >= above
+    ? { left, top: r.bottom + POP_GAP, maxHeight: below, caret }
+    : { left, bottom: vh - r.top + POP_GAP, maxHeight: above, caret };
+}
+
+/** An outward link that takes two taps (owner 2026-12-22): the first opens a popover under it
+ * naming the site and showing the whole address, the second (its Open) follows it. A one-tap
+ * link sent the owner off the chat on a stray touch, and a raw address took three lines of the
+ * reply; the short form fixes both, and the popover is the honest preview. The address is shown
+ * whole, scrolling only past about a third of the screen (owner: "the whole URL stays visible
+ * unless actually super long"). A tap anywhere else, a scroll, or Escape closes it.
+ *
+ * The short form is a span rather than a `<button>`, so a long label wraps with its sentence;
+ * bold and underlined with a link icon, in the prose's color rather than link-blue. */
 function ExtLink({ href, label }: { href: string; label?: string | undefined }): ReactNode {
-  const [open, setOpen] = useState(false);
-  const anchor = useRef<HTMLAnchorElement>(null);
-  const wasOpened = useRef(false);
+  const [place, setPlace] = useState<PopPlace | null>(null);
+  const [copied, setCopied] = useState(false);
+  const short = useRef<HTMLSpanElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const go = useRef<HTMLAnchorElement>(null);
+  const open = place !== null;
+  const close = useCallback((refocus: boolean): void => {
+    setPlace(null);
+    setCopied(false);
+    if (refocus) short.current?.focus();
+  }, []);
   useEffect(() => {
-    // Keep a keyboard or screen-reader user's place: the short form they acted on is gone.
-    if (open && wasOpened.current) anchor.current?.focus();
-  }, [open]);
-  const expand = (e: SyntheticEvent): void => {
+    if (!open) return;
+    go.current?.focus({ preventScroll: true });
+    const outside = (e: Event): void => {
+      const t = e.target as Node;
+      if (!pop.current?.contains(t) && !short.current?.contains(t)) close(false);
+    };
+    // The chat scrolls itself while a reply streams, and a phone's toolbar resizes the view as
+    // it scrolls, so either moves the box with its link rather than closing it; only a link
+    // gone from view closes it. A scroll inside the box (a very long address) is the reading.
+    const follow = (e: Event): void => {
+      if (pop.current?.contains(e.target as Node) || !short.current) return;
+      const r = short.current.getBoundingClientRect();
+      if (r.bottom < 0 || r.top > window.innerHeight) close(false);
+      else setPlace(placePop(r));
+    };
+    const key = (e: KeyboardEvent): void => {
+      if (e.key !== "Escape") return;
+      // Caught first, so the sheet or panel the link sits in doesn't close on the same press.
+      e.stopPropagation();
+      close(true);
+    };
+    document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("scroll", follow, true);
+    document.addEventListener("keydown", key, true);
+    window.addEventListener("resize", follow);
+    return () => {
+      document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("scroll", follow, true);
+      document.removeEventListener("keydown", key, true);
+      window.removeEventListener("resize", follow);
+    };
+  }, [open, close]);
+  const toggle = (e: SyntheticEvent): void => {
     // Inside a toggle (a plan task's head), the tap is the link's, not the row's.
     e.stopPropagation();
     e.preventDefault();
-    wasOpened.current = true;
-    setOpen(true);
+    if (open) close(false);
+    else if (short.current) setPlace(placePop(short.current.getBoundingClientRect()));
   };
-  if (!open) {
-    return (
-      // biome-ignore lint/a11y/useSemanticElements: a <button> is inline-block, so a long label would not wrap with its sentence, and a link in a plan task's head would nest a button in a button
-      <span
-        role="button"
-        tabIndex={0}
-        className="md-link-short"
-        title={href}
-        onClick={expand}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") expand(e);
-        }}
-      >
-        {label ?? shortLink(href)}
-        <span className="md-link-icon">
-          <LinkIcon size={14} />
-        </span>
-      </span>
+  const copy = (e: SyntheticEvent): void => {
+    e.stopPropagation();
+    navigator.clipboard?.writeText(href).then(
+      () => setCopied(true),
+      () => undefined,
     );
+  };
+  let host = "";
+  try {
+    host = new URL(href).host.replace(/^www\./, "");
+  } catch {
+    host = href;
   }
-  return (
-    <a
-      ref={anchor}
-      className="md-link md-link-open"
-      href={href}
-      target="_blank"
-      rel="noreferrer noopener"
-      onClick={(e) => e.stopPropagation()}
+  const trigger = (
+    // biome-ignore lint/a11y/useSemanticElements: a <button> is inline-block, so a long label would not wrap with its sentence, and a link in a plan task's head would nest a button in a button
+    <span
+      role="button"
+      ref={short}
+      tabIndex={0}
+      className={open ? "md-link-short md-link-short-on" : "md-link-short"}
+      title={href}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      onClick={toggle}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") toggle(e);
+      }}
     >
-      {label !== undefined && <span className="md-link-label">{label}</span>}
-      <span className="md-link-full">{href}</span>
-    </a>
+      {label ?? shortLink(href)}
+      <span className="md-link-icon">
+        <LinkIcon size={14} />
+      </span>
+    </span>
+  );
+  return (
+    <>
+      {trigger}
+      {place &&
+        createPortal(
+          // biome-ignore lint/a11y/useKeyWithClickEvents: only stops the tap reaching a row behind; its controls take keys themselves
+          // biome-ignore lint/a11y/useSemanticElements: a non-modal <dialog> brings UA styles and top-layer rules this fixed, portaled box does not want
+          <div
+            role="dialog"
+            ref={pop}
+            className="md-linkpop"
+            aria-label={`Link to ${host}`}
+            style={{
+              left: place.left,
+              top: place.top,
+              bottom: place.bottom,
+              maxHeight: place.maxHeight,
+            }}
+            onClick={(e) => e.stopPropagation()}
+            onBlur={(e) => {
+              // Tabbing on past Copy leaves the box behind at the end of the page, so it closes.
+              const to = e.relatedTarget as Node | null;
+              if (to && !pop.current?.contains(to) && !short.current?.contains(to)) close(false);
+            }}
+          >
+            <span
+              className={place.top !== undefined ? "md-linkpop-caret" : "md-linkpop-caret up"}
+              style={{ left: place.caret }}
+            />
+            <div className="md-linkpop-host">
+              <img
+                className="md-linkpop-fav"
+                src={faviconUrl(host)}
+                alt=""
+                aria-hidden="true"
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
+              />
+              {host}
+            </div>
+            {label !== undefined && <div className="md-linkpop-label">{label}</div>}
+            <div className="md-linkpop-url">{href}</div>
+            <div className="md-linkpop-row">
+              <a
+                ref={go}
+                className="md-linkpop-go"
+                href={href}
+                target="_blank"
+                rel="noreferrer noopener"
+                onClick={() => close(false)}
+              >
+                Open
+                <ExternalLinkIcon size={14} />
+              </a>
+              <button type="button" className="md-linkpop-btn" onClick={copy}>
+                {copied ? "Copied" : "Copy"}
+              </button>
+            </div>
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 

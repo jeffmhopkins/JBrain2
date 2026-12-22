@@ -11280,8 +11280,8 @@ button.small {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-/* A link before its first tap (ExtLink): bold, underlined text and a link icon, a span acting as a
-   button so it wraps with the prose. Unscoped, since replies also render outside the chat
+/* A link before its first tap (ExtLink): bold, underlined text and a link icon, a span
+   acting as a button so it wraps with the prose. Unscoped, since replies also render outside the chat
    (a note, intake). */
 .md-link-short {
   color: inherit;
@@ -11301,14 +11301,119 @@ button.small {
   width: 0.9em;
   height: 0.9em;
 }
-/* After it: the whole address, broken anywhere so a long one wraps instead of overflowing. */
-.md-link-full {
-  overflow-wrap: anywhere;
+.md-link-short-on {
+  border-radius: 4px;
+  background: var(--accent-tint);
 }
-.md-link-label + .md-link-full {
-  margin-left: calc(4px * var(--font-scale));
-  font-size: var(--fs-micro);
-  color: var(--text-3);
+/* The popover a short link opens (ExtLink, design D): portaled to the body and fixed under
+   (or over) the link, so no bubble clips it. The address is shown whole up to a third of the
+   screen, then scrolls. */
+.md-linkpop {
+  position: fixed;
+  z-index: 1100;
+  width: min(360px, calc(100vw - 24px));
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  /* A column, so when the room is short only the address shrinks and scrolls; the box itself
+     never clips, which would cut off its caret. */
+  display: flex;
+  flex-direction: column;
+  color: var(--text);
+  font-size: var(--fs-chat);
+  line-height: 1.4;
+  animation: md-linkpop-in 0.12s ease-out;
+}
+@keyframes md-linkpop-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .md-linkpop {
+    animation: none;
+  }
+}
+.md-linkpop-caret {
+  position: absolute;
+  top: -7px;
+  width: 12px;
+  height: 12px;
+  border-top: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  background: var(--surface-2);
+  transform: rotate(45deg);
+}
+.md-linkpop-caret.up {
+  top: auto;
+  bottom: -7px;
+  transform: rotate(225deg);
+}
+.md-linkpop-host {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: var(--fs-body);
+}
+.md-linkpop-fav {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+}
+.md-linkpop-label {
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.md-linkpop-url {
+  flex: 0 1 auto;
+  min-height: 2.9em;
+  max-height: 33vh;
+  margin: 6px 0 12px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-secondary);
+  line-height: 1.45;
+  user-select: text;
+}
+.md-linkpop-row {
+  display: flex;
+  gap: 8px;
+}
+.md-linkpop-go,
+.md-linkpop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  text-decoration: none;
+}
+/* Dark ink on the steel fill in both themes: steel stays light in the light theme, where the
+   page ground on it would read at about 2:1. */
+.md-linkpop-go {
+  border-color: var(--steel);
+  background: var(--steel);
+  color: #0e0f11;
+  font-weight: 600;
+}
+[data-theme="light"] .md-linkpop {
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+.md-linkpop-btn {
+  background: var(--surface);
+  color: var(--text);
 }
 /* A YouTube link's card (agent/YouTubeCard.tsx): a 16:9 thumbnail that becomes the player
    on tap, then the title and channel. Unscoped, so it reads the same on every surface that
