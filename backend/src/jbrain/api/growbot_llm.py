@@ -542,10 +542,9 @@ async def serve_turn(request: Request, payload: Any, *, replay: bool = False) ->
                     # Waking him counts as talking to him: ranked behind an open chat, his
                     # greeting kept nothing and the owner's first words waited on two more full
                     # reads (box, 2026-12-22: 10 s).
-                    gufo_cache.creature_turn(
-                        rec.persona_id,
-                        spoken=long_quiet or (warmup and _reads_ahead(payload["messages"])),
-                    )
+                    woke = request.headers.get("x-growbot-woke") == "1"
+                    ahead = warmup and _reads_ahead(payload["messages"])
+                    gufo_cache.creature_turn(rec.persona_id, spoken=woke or ahead)
                     gufo_cache.note_creature_size(rec.persona_id, prompt_tokens)
                     payload["cache_ram"] = gufo_cache.keeps_creature(model, rec.persona_id)
                     if stream:

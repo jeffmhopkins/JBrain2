@@ -60,8 +60,8 @@ set up the way the owner asked on 2026-12-21 (`llm/gufo_cache.py`):
   own checkpoints share their rows, and its superseded ones leave before another chat's newest.
   The GrowBot creature's conversation counts as one of these chats (owner, 2026-12-22): the read-ahead
   its page sends while someone talks to it is its reply, and `api/growbot_llm.py` sets the field itself
-  (`gufo_cache.keeps_creature`), over what a relay gets. His first turn after five quiet minutes counts as his
-  reply too, since someone has just woken him. His own remarks, and the one-token seal after
+  (`gufo_cache.keeps_creature`), over what a relay gets. His greeting when someone taps Wake counts too (the
+  page marks its streamed turns for a minute with `x-gb-woke`). His own remarks, and the one-token seal after
   every reply, never move him ahead of a chat. A replay of a logged turn and a dream the sidecar runs
   keep none. By its template's rules Gufo marks no boundary at the end of the history for the seal, so
   a read-ahead resumes from an earlier checkpoint and re-reads the newest exchanges: 150 to 2,100 tokens a

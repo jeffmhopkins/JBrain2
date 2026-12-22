@@ -70,14 +70,22 @@
   // streamed sentence after it started a line of its own (owner, 2026-12-22).
   function waiting(text) { return /^(…|\.\.\.|Thinking…)$/.test(text.trim()); }
 
-  // Lines saved while that happened: the waiting words, and a reply once per sentence.
+  // Lines saved while that happened: the waiting words, holding what of the reply was heard,
+  // then the reply once per sentence. Only a run after the waiting words is folded into one.
   function unstack(lines) {
-    var said = lines.filter(function (e) { return e.who === "you" || !waiting(e.text); });
-    return said.filter(function (e, i) {
-      var n = said[i + 1];
-      return !(e.who === "me" && n && n.who === "me" && n.t - e.t < 120000 &&
-        n.text.length > e.text.length && n.text.indexOf(e.text) === 0);
+    var out = [], wait = null, run = null;
+    lines.forEach(function (e) {
+      if (e.who === "me" && waiting(e.text)) { wait = e; run = null; return; }
+      if (e.who === "me" && run && e.t - run.t < 120000 && related(run.text, e.text)) { run.text = e.text; return; }
+      run = null;
+      if (e.who === "me" && wait) {
+        run = e;
+        ["chunks", "cut", "held", "soloCut"].forEach(function (k) { e[k] = wait[k]; });
+      }
+      wait = null;
+      out.push(e);
     });
+    return out;
   }
 
   function load() {

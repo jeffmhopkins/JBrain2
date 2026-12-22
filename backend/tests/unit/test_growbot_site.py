@@ -3877,23 +3877,37 @@ def test_the_pages_own_thinking_line_is_not_taken_for_the_reply() -> None:
     )
 
 
-def test_copies_already_stacked_in_the_saved_log_are_dropped() -> None:
-    said = ["Thinking…", "Yes.", "Yes. It is.", "Hm.", "Yes. It is."]
-    rows = [{"who": "me", "text": t, "t": 9e15 + i, "chunks": []} for i, t in enumerate(said)]
+def test_copies_already_stacked_in_the_saved_log_are_folded_into_one() -> None:
+    """Only a run after the waiting words folds: any other line may start like the next one. What
+    was heard of the reply was saved on the waiting line, so the one kept takes it over."""
+    said = ["Hm.", "Hm. A dog.", "Thinking…", "Yes — it is.", "Yes — it is. Go.", "Yes, it is. Go."]
+    rows: list[dict[str, Any]] = [
+        {"who": "me", "text": t, "t": 9e15 + i, "chunks": []} for i, t in enumerate(said)
+    ]
+    rows[2] |= {"chunks": [{"s": 0, "e": 11, "st": "ok"}, {"s": 11, "e": 15, "st": "x"}]}
+    rows[2]["cut"] = True
     rows += [
         {"who": "you", "text": "Yes.", "t": 9e15 + 9, "chunks": []},
-        {"who": "me", "text": "Yes.", "t": 9e15 + 10, "chunks": []},
-        {"who": "me", "text": "Yes. Later.", "t": 9e15 + 200_000, "chunks": []},
+        {"who": "me", "text": "Yes, it is. Go. Now.", "t": 9e15 + 10, "chunks": []},
     ]
     lines = _talklog_in_node("console.log(JSON.stringify(T.lines()));", json.dumps(rows))
     assert [line["text"] for line in lines] == [
-        "Yes. It is.",
         "Hm.",
-        "Yes. It is.",
+        "Hm. A dog.",
+        "Yes, it is. Go.",
         "Yes.",
-        "Yes.",
-        "Yes. Later.",
+        "Yes, it is. Go. Now.",
     ]
+    assert _runs(lines[2]) == [(True, "Yes, it is."), (False, " Go.")]
+
+
+def test_a_greeting_after_the_wake_tap_says_so() -> None:
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    stream = page[page.index("function callModelStream(") :]
+    mark = 'if(_gbWokeT&&Date.now()-_gbWokeT<GB_WOKE_SPOKEN_MS) hdr["x-gb-woke"]="1";'
+    # Set before the request goes, on the lane that speaks, and nowhere else.
+    assert stream.index(mark) < stream.index("return fetch(url,")
+    assert page.count("x-gb-woke") == 1
 
 
 def test_the_log_is_kept_per_persona_and_old_lines_age_out() -> None:

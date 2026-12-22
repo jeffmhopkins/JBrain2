@@ -111,6 +111,7 @@ class _Fake(BaseHTTPRequestHandler):
                 "robot": self.headers.get("X-Growbot-Robot", ""),
                 "warm": self.headers.get("X-Growbot-Warm", ""),
                 "dream": self.headers.get("X-Growbot-Dream", ""),
+                "woke": self.headers.get("X-Growbot-Woke", ""),
             }
         )
 
@@ -1124,6 +1125,13 @@ def test_llm_names_who_the_turn_is_for(run: _Running) -> None:
     run.request("POST", "/api/llm?target=openrouter", _chat("x"), {"Cookie": cookie}).read()
     call = [s for s in _Fake.seen if s["path"].endswith("/chat/completions")][-1]
     assert (call["persona"], call["robot"]) == (_PERSONA, "")
+
+
+def test_llm_passes_on_a_wake_greeting(run: _Running) -> None:
+    for sent, passed in (({"X-Gb-Woke": "1"}, "1"), ({"X-Gb-Woke": "yes"}, ""), ({}, "")):
+        run.request("POST", "/api/llm-stream?target=openrouter", _chat("x"), sent).read()
+        call = [s for s in _Fake.seen if s["path"].endswith("/chat/completions")][-1]
+        assert call["woke"] == passed
 
 
 def test_llm_passes_on_a_warm_up_and_nothing_else(run: _Running) -> None:
