@@ -43,6 +43,7 @@ import { bucketWidth, serverMetricSeries } from "../../components/serverMetricSe
 import { safeHref } from "../../safeHref";
 import { CoderAskCard } from "../CoderAskCard";
 import { DeepestRunCard } from "../DeepResearchProgress";
+import { PastChatsFound } from "../PastChats";
 import { ReportPlayer, type ReportReadAloud } from "../ReportPlayer";
 import { type CiteTarget, Markdown } from "../markdown";
 import { SHARE_WITHHELD_VIEWS, ShareModeContext } from "../shareMode";
@@ -4605,6 +4606,7 @@ const REGISTRY: Record<string, (props: ViewProps) => ReactNode> = {
   lab_chart: ChartCard,
   bar_chart: BarChartCard,
   plan_card: PlanCard,
+  past_chats_results: PastChatsFound,
   image_set: ImageSet,
   code_run: CodeRun,
   browse_trace: BrowseTrace,

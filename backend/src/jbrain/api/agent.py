@@ -306,7 +306,7 @@ class ChatRequest(BaseModel):
     # on the conversation channel (#1) — jerv acknowledges the finished work and can quote
     # its content, rather than treating the report as an instruction.
     deferred_outcome: bool = False
-    # The reply to the owner's answer on a past-chats ask (docs/plans/CHAT_SEARCH_PLAN.md): the
+    # The reply to the owner's answer on a past-chats ask (docs/archive/CHAT_SEARCH_PLAN.md): the
     # ask's id. The server claims it and writes `message` from the stored answer, so nothing else
     # the client sends with it counts but the model pick.
     chat_search_ask: str | None = None
@@ -1364,15 +1364,14 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             reasoning_effort=body.reasoning_effort,
         )
     elif owner_spoke(request, body, session) and chat_search_api.may_ask(session):
-        past_chats_on = await chat_search_api.enabled(request, owner_ctx)
-        if past_chats_on:
-            past_chats = await chat_search_api.owner_pass(
-                request,
-                owner_ctx,
-                session,
-                said=await _owner_typed(request, owner_ctx, session, body),
-                spoken=body.spoken,
-            )
+        past_chats_on = True
+        past_chats = await chat_search_api.owner_pass(
+            request,
+            owner_ctx,
+            session,
+            said=await _owner_typed(request, owner_ctx, session, body),
+            spoken=body.spoken,
+        )
 
     # An owner message supersedes any pending plan auto-continuation for this jerv chat:
     # cancel the timer, clear await-owner, and reset the continuation cap — so the owner

@@ -21,6 +21,13 @@ function session(over: Partial<AgentSession>): AgentSession {
 // Each test starts with no remembered scope, so the default seed is "everything".
 beforeEach(() => localStorage.clear());
 
+function swipeOpen(): void {
+  const slide = document.querySelector(".session-slide") as HTMLElement;
+  fireEvent.touchStart(slide, { touches: [{ clientX: 200, clientY: 50 }] });
+  fireEvent.touchMove(slide, { touches: [{ clientX: 60, clientY: 52 }] });
+  fireEvent.touchEnd(slide);
+}
+
 describe("SessionsPanel", () => {
   it("lists chats with their read-scope as a tinted dot (calm domain labels)", () => {
     render(
@@ -515,13 +522,6 @@ describe("SessionsPanel", () => {
     expect(screen.queryByLabelText("Search chats")).not.toBeInTheDocument();
   });
 
-  function swipeOpen(): void {
-    const slide = document.querySelector(".session-slide") as HTMLElement;
-    fireEvent.touchStart(slide, { touches: [{ clientX: 200, clientY: 50 }] });
-    fireEvent.touchMove(slide, { touches: [{ clientX: 60, clientY: 52 }] });
-    fireEvent.touchEnd(slide);
-  }
-
   it("swipe-left reveals the rail and a tap-again delete fires onDelete", () => {
     const onDelete = vi.fn();
     render(
@@ -849,5 +849,61 @@ describe("SessionsPanel share", () => {
   it("marks a shared chat with a link glyph", () => {
     panel({ shared: true });
     expect(document.querySelector(".r-shared")).not.toBeNull();
+  });
+});
+
+describe("which chats later ones can search", () => {
+  const jerv = (over: Partial<AgentSession>) =>
+    session({ agent: "jerv", domain_scopes: [], search_eligible: true, searchable: true, ...over });
+  const panel = (sessions: AgentSession[], over: Record<string, unknown> = {}) => (
+    <SessionsPanel
+      sessions={sessions}
+      agentOptions={["jerv", "teacher"]}
+      onOpen={vi.fn()}
+      onCreate={vi.fn()}
+      onClose={vi.fn()}
+      onRename={vi.fn()}
+      onDelete={vi.fn()}
+      onArchive={vi.fn()}
+      onUnarchive={vi.fn()}
+      onRescope={vi.fn()}
+      {...over}
+    />
+  );
+
+  it("marks a barred chat, and never one no chat could search", () => {
+    render(
+      panel([
+        jerv({ id: "a", title: "Open" }),
+        jerv({ id: "b", title: "Barred", searchable: false }),
+        session({ id: "c", title: "Curator", searchable: false, search_eligible: false }),
+      ]),
+    );
+    expect(screen.getAllByText("barred from search")).toHaveLength(1);
+    expect(screen.getByText("barred from search").closest("button")).toHaveTextContent("Barred");
+  });
+
+  it("changes the switch from the row's scope sheet at once", () => {
+    const onSearchable = vi.fn();
+    render(panel([jerv({ searchable: false })], { onSearchable }));
+    swipeOpen();
+    fireEvent.click(screen.getByRole("button", { name: /scope/ }));
+    const sw = screen.getByRole("switch", { name: "Future chats can search this one" });
+    expect(sw).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(sw);
+    expect(onSearchable).toHaveBeenCalledWith("s1", true);
+  });
+
+  it("offers it for a new jerv chat only, and sends a no", async () => {
+    const onCreate = vi.fn(async (body: SessionCreate) => session({ agent: body.agent ?? "" }));
+    render(panel([], { onCreate }));
+    fireEvent.click(screen.getByRole("button", { name: /New chat/ }));
+    fireEvent.click(screen.getByRole("switch", { name: "Future chats can search this one" }));
+    fireEvent.click(screen.getByRole("button", { name: /Teacher/ }));
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Jerv/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Start/ }));
+    await waitFor(() => expect(onCreate).toHaveBeenCalled());
+    expect(onCreate.mock.calls[0]?.[0]).toMatchObject({ agent: "jerv", searchable: false });
   });
 });

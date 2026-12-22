@@ -12,6 +12,7 @@ import { LinkIcon, PencilIcon, SearchIcon, TrashIcon } from "../components/icons
 import { getFontScale } from "../fontScale";
 import { type Drag, beginDrag, endDrag, moveDrag } from "../notes/swipe";
 import { ChatShareSheet } from "./ChatShareSheet";
+import { SearchOffIcon, SearchableSwitch } from "./PastChats";
 import { TimerChip } from "./TimerChip";
 import type { AgentSession, SessionCreate } from "./types";
 
@@ -216,6 +217,8 @@ interface Props {
   onArchive: (id: string) => void;
   onUnarchive: (id: string) => void;
   onRescope: (id: string, domainScopes: string[]) => void;
+  /** Let later chats search this one, or bar it. */
+  onSearchable?: ((id: string, searchable: boolean) => void) | undefined;
   /** A share link was minted or revoked — refresh the list so the row's link glyph follows. */
   onSharesChanged?: () => void;
 }
@@ -241,6 +244,7 @@ export function SessionsPanel({
   onArchive,
   onUnarchive,
   onRescope,
+  onSearchable,
   onSharesChanged,
 }: Props): ReactNode {
   // The new-chat agents in the order they're offered — the first is the default,
@@ -423,11 +427,12 @@ export function SessionsPanel({
           withTitle
           agents={newAgents}
           onClose={() => setPicking(false)}
-          onSubmit={async (scope, title, agent) => {
+          onSubmit={async (scope, title, agent, searchable) => {
             const created = await onCreate({
               domain_scopes: scope,
               title,
               ...(agent ? { agent } : {}),
+              ...(searchable === false ? { searchable } : {}),
             });
             setPicking(false);
             onOpen(created);
@@ -448,6 +453,14 @@ export function SessionsPanel({
           sheetTitle="Change scope"
           lead="Adjust what this chat can read — scope is a rail you nudge, not frozen at the start."
           seed={rescoping.domain_scopes}
+          searchable={
+            rescoping.search_eligible && onSearchable
+              ? {
+                  on: sessions.find((s) => s.id === rescoping.id)?.searchable ?? false,
+                  set: (on) => onSearchable(rescoping.id, on),
+                }
+              : undefined
+          }
           actionLabel="Save scope"
           onClose={() => setRescoping(null)}
           onSubmit={(scope) => {
@@ -700,6 +713,12 @@ function SessionRow({
                   {session.staged_count ? (
                     <span className="stat staged">{session.staged_count} staged</span>
                   ) : null}
+                  {session.search_eligible && !session.searchable ? (
+                    <span className="r-shared pc-off" title="Future chats can't search this one">
+                      <SearchOffIcon size={12} />
+                      <span className="fb-sr-only">barred from search</span>
+                    </span>
+                  ) : null}
                   {session.shared ? (
                     <span className="r-shared" title="Shared by link">
                       <LinkIcon size={12} />
@@ -948,6 +967,7 @@ function ScopeSheet({
   actionLabel,
   withTitle = false,
   agents = [],
+  searchable,
   onClose,
   onSubmit,
 }: {
@@ -963,13 +983,21 @@ function ScopeSheet({
    * no agent choice (re-scoping). A single agent rides the payload without a
    * picker; two or more show the picker — and a no-data agent hides the scope dial. */
   agents?: AgentChoice[];
+  /** Re-scoping a chat that later chats could search: its switch, which saves at once. */
+  searchable?: { on: boolean; set: (on: boolean) => void } | undefined;
   onClose: () => void;
-  onSubmit: (scope: string[], title: string, agent?: string) => void | Promise<void>;
+  onSubmit: (
+    scope: string[],
+    title: string,
+    agent?: string,
+    searchable?: boolean,
+  ) => void | Promise<void>;
 }): ReactNode {
   const [preset, setPreset] = useState<string>(() => scopeToPreset(seed));
   const [custom, setCustom] = useState<Set<string>>(() => new Set(seed));
   const [title, setTitle] = useState("");
   const [agent, setAgent] = useState(agents[0]?.id ?? "curator");
+  const [findable, setFindable] = useState(true);
 
   // One agent rides the payload silently; two or more earn the picker.
   const includeAgent = agents.length > 0;
@@ -1011,12 +1039,26 @@ function ScopeSheet({
     const effScope = showScope ? scope : [];
     if (showScope && effScope.length === 0) return;
     if (effScope.length) writeLastScope(effScope); // the chosen scope seeds the next chat
-    void onSubmit(effScope, title.trim(), includeAgent ? agent : undefined);
+    void onSubmit(
+      effScope,
+      title.trim(),
+      includeAgent ? agent : undefined,
+      includeAgent && agent === "jerv" ? findable : undefined,
+    );
   }
 
   return (
     <Sheet title={sheetTitle} onClose={onClose}>
       <p className="lead">{lead}</p>
+
+      {searchable && (
+        <SearchableSwitch
+          className="pc-new"
+          on={searchable.on}
+          hint="Saves right away."
+          onChange={searchable.set}
+        />
+      )}
 
       {showAgentPicker && (
         <div className="agent-opts">
@@ -1041,6 +1083,15 @@ function ScopeSheet({
             </button>
           ))}
         </div>
+      )}
+
+      {includeAgent && agent === "jerv" && (
+        <SearchableSwitch
+          className="pc-new"
+          on={findable}
+          hint="You can change this later."
+          onChange={setFindable}
+        />
       )}
 
       <button type="button" className="start-big" disabled={!canStart} onClick={submit}>

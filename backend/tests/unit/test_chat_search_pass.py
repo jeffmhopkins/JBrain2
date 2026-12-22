@@ -1,5 +1,5 @@
 """Which messages ask to look in past chats, and what each /chat turn may do about it
-(docs/plans/CHAT_SEARCH_PLAN.md, "The two gates")."""
+(docs/archive/CHAT_SEARCH_PLAN.md, "The two gates")."""
 
 from __future__ import annotations
 
@@ -32,7 +32,6 @@ from jbrain.api.panel_agent import waiting
 from jbrain.llm import kv_conversation
 from jbrain.llm.types import LlmTurn, LlmUsage, ToolCall, UserMessage
 from jbrain.models.note_conversation import AWAITING_OWNER, AskedQuestion
-from jbrain.settings_store import CHAT_SEARCH_ENABLED_KEY
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
 from tests.unit.test_agent_api import (  # noqa: F401 - fixtures
     NOW,
@@ -265,7 +264,7 @@ def chat(
 ) -> _Chat:
     login(client, repo)
     app: Any = client.app
-    app.state.settings_store = FakeSettingsStore(values={CHAT_SEARCH_ENABLED_KEY: True})
+    app.state.settings_store = FakeSettingsStore()
 
     async def record_answer(_self: FakeTranscript, _ctx: object, **kw: Any) -> None:
         transcript.recorded.append({**kw, "user": None})
@@ -296,17 +295,6 @@ def test_a_chat_that_never_asks_is_offered_what_it_is_today(chat: _Chat) -> None
 def test_an_old_ask_offers_the_tool_but_gives_no_pass(chat: _Chat) -> None:
     assert "search_chats" in chat.send("thanks", history="search my past chats for paint")
     assert chat.seen == [None]
-
-
-def test_the_switch_keeps_it_all_off(chat: _Chat) -> None:
-    chat.app.state.settings_store = FakeSettingsStore()
-    chat.asks.granted = "a1"
-    assert chat.send("search my past chats") == {"web_search"}
-    chat.asks.claimable = "once"
-    refused = chat.client.post(
-        "/api/chat", json={"session_id": "s", "message": "", "chat_search_ask": "a1"}
-    )
-    assert refused.status_code == 409 and chat.asks.claims == []
 
 
 @pytest.mark.parametrize(

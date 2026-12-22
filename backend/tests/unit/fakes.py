@@ -506,9 +506,6 @@ class FakeSettingsStore:
     # app.llm_engine_effort, which is its own table rather than a settings key.
     engine_effort_rows: dict[tuple[str, str, str], str] = field(default_factory=dict)
 
-    async def chat_search_enabled(self, ctx: object) -> bool:
-        return self.values.get("chat_search_enabled") is True
-
     async def llm_engine_efforts(self, ctx: object) -> EngineEfforts:
         return EngineEfforts(
             dict(self.engine_effort_rows), replay_off=await self.llm_engine_replay_off(ctx)

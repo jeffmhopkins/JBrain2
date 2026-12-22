@@ -18,6 +18,8 @@ import type {
   Decision,
   EnactResult,
   LiveRun,
+  PastChatAnswer,
+  PastChatAsk,
   ProposalDetail,
   RunAnnouncement,
   SessionCreate,
@@ -9763,6 +9765,25 @@ export const api = {
 
   async renameSession(id: string, title: string): Promise<void> {
     await request(`/api/sessions/${encodeURIComponent(id)}`, jsonInit("PATCH", { title }));
+  },
+
+  async setSessionSearchable(id: string, searchable: boolean): Promise<void> {
+    await request(`/api/sessions/${encodeURIComponent(id)}`, jsonInit("PATCH", { searchable }));
+  },
+
+  async pastChatAsk(id: string): Promise<PastChatAsk> {
+    return (await request(`/api/chat-search/asks/${encodeURIComponent(id)}`)).json();
+  },
+
+  async answerPastChatAsk(id: string, answer: PastChatAnswer): Promise<PastChatAsk> {
+    const path = `/api/chat-search/asks/${encodeURIComponent(id)}/answer`;
+    return (await request(path, jsonInit("POST", { answer }))).json();
+  },
+
+  /** Stop: end this chat's Allow for rest of conversation. */
+  async stopPastChats(sessionId: string): Promise<void> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/chat-search-grant`;
+    await request(path, { method: "DELETE" });
   },
 
   async deleteSession(id: string): Promise<void> {

@@ -1,5 +1,5 @@
 """Migration 0338 against real Postgres: which past chats a search may read is the database's
-decision (docs/plans/CHAT_SEARCH_PLAN.md S1).
+decision (docs/archive/CHAT_SEARCH_PLAN.md S1).
 
 A search runs under `chat_search_context`, a non-owner, empty-scope principal pinned to one ask.
 Every row of the plan's "Which chats can be searched" table is proved here with the switch FORCED
