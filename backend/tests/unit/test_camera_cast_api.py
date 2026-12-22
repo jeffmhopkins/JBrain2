@@ -151,17 +151,28 @@ def test_an_unknown_camera_is_not_found(rig: Rig) -> None:
     assert resp.status_code == 404 and rig.casts.calls == []
 
 
-def test_more_time_recasts_in_place_on_the_same_tvs(rig: Rig) -> None:
-    first = rig.client.post("/api/cameras/a1b2c3d4e5f6/cast-live", json={"tv_ids": [BIG]}).json()
+def test_more_time_adds_to_what_is_left_on_the_same_tvs(rig: Rig) -> None:
+    first = rig.client.post(
+        "/api/cameras/a1b2c3d4e5f6/cast-live", json={"tv_ids": [BIG], "seconds": 300}
+    ).json()
     resp = rig.client.post(
-        f"/api/cameras/live-casts/{first['notice_id']}/extend", json={"seconds": 600}
+        f"/api/cameras/live-casts/{first['notice_id']}/extend", json={"seconds": 300}
     )
     assert resp.status_code == 200, resp.text
     second = rig.casts.calls[1]
     assert second["replace"] == first["notice_id"] and second["tv_ids"] == [BIG]
-    assert second["seconds"] == 600 and second["poster"] == b"the poster"
+    # About 5 min were left; 5 more makes about 10, not a fresh 5.
+    assert 595 <= second["seconds"] <= 600 and second["poster"] == b"the poster"
     live = rig.client.get("/api/cameras/live-casts").json()["live"]
     assert [v["notice_id"] for v in live] == [resp.json()["notice_id"]]
+
+
+def test_more_time_never_cuts_an_until_i_stop_cast_short(rig: Rig) -> None:
+    first = rig.client.post(
+        "/api/cameras/a1b2c3d4e5f6/cast-live", json={"tv_ids": [BIG], "seconds": 7200}
+    ).json()
+    rig.client.post(f"/api/cameras/live-casts/{first['notice_id']}/extend", json={})
+    assert rig.casts.calls[1]["seconds"] == 7200
 
 
 def test_more_time_on_nothing_live_is_not_found(rig: Rig) -> None:

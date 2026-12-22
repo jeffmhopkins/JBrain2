@@ -379,12 +379,13 @@ def _card(kind: str = "cast", **preview: Any) -> tuple[ProposalRow, NodeRow]:
     )
 
 
-def _executor(casts: FakeCasts) -> Any:
+def _executor(casts: FakeCasts, cameras: Any = None) -> Any:
     return C.cast_executor(
         casts,  # type: ignore[arg-type]
         maker=None,  # type: ignore[arg-type]
         blobs=FakeBlobs(),  # type: ignore[arg-type]
         images=FakeImages(),  # type: ignore[arg-type]
+        cameras=cameras,
     )
 
 
@@ -1179,22 +1180,28 @@ async def test_a_camera_waits_on_a_card_that_names_it_live(kept: list[bytes]) ->
     assert casts.sent == [] and len(kept) == 1
 
 
-async def test_a_granted_camera_goes_live_at_once(kept: list[bytes]) -> None:
-    casts = FakeCasts()
-    out = await _tool(casts, grants=Grants((CHAT, BIG)), cameras=_cams)(
+async def test_a_camera_asks_on_a_card_even_for_a_tv_this_chat_may_cast_to(
+    kept: list[bytes],
+) -> None:
+    """A "This chat" grant was for pictures and words; a live camera is more than that."""
+    proposals, casts = FakeProposals(), FakeCasts()
+    out = await _tool(casts, grants=Grants((CHAT, BIG)), proposals=proposals, cameras=_cams)(
         {"tv": "Big TV", "camera": "Porch", "seconds": 99999}, _ctx()
     )
-    assert "live on Big TV for 120 min" in _text(out)
-    (sent,) = casts.sent
-    assert sent["live"] and sent["camera_id"] == PORCH.id and sent["sender"] == "jerv"
-    assert sent["seconds"] == C.LIVE_SECONDS_MAX and sent["replace"] is None
+    assert isinstance(out, ToolOutput) and out.proposal is not None and casts.sent == []
+    ((_, spec),) = proposals.staged
+    assert spec.nodes[0].preview["seconds"] == C.LIVE_SECONDS_MAX
 
 
-async def test_a_granted_camera_on_an_off_tv_says_it_woke_it(kept: list[bytes]) -> None:
-    out = await _tool(FakeCasts("woke"), grants=Grants((CHAT, PARENTS)), cameras=_cams)(
-        {"tv": "Parents", "camera": "Porch"}, _ctx()
-    )
-    assert "was off" in _text(out)
+def test_a_camera_card_says_how_the_tv_took_it() -> None:
+    view = CastView(
+        "n", "jerv", "Porch · live", "", 600, datetime.now(UTC), None,
+        [TvOutcome(PARENTS, "Parents", "woke", "", "c")],
+    )  # fmt: skip
+    said, shown = C.live_words(view)
+    assert shown and "was off" in said and "10 min" in said
+    view.tvs[0] = TvOutcome(BIG, "Big TV", "shown", "", "c")
+    assert "live on Big TV for 10 min" in C.live_words(view)[0]
 
 
 @pytest.mark.parametrize(
@@ -1228,15 +1235,28 @@ async def test_a_camera_to_a_busy_tv_is_refused_before_any_card(kept: list[bytes
 
 async def test_an_approved_camera_card_goes_live(no_db: None) -> None:
     casts = FakeCasts()
-    await _executor(casts)(OWNER_CTX, *_card(camera=PORCH.id, camera_name="Porch", seconds=600))
+    await _executor(casts, _cams)(
+        OWNER_CTX, *_card(camera=PORCH.id, camera_name="Old name", seconds=600)
+    )
     (sent,) = casts.sent
     assert sent["live"] and sent["camera_id"] == PORCH.id and sent["seconds"] == 600
     assert sent["poster"] == b"the frame" and sent["tv_ids"] == [PARENTS]
+    # Named as the camera is now, not as the card was written.
+    assert sent["camera_name"] == "Porch" and sent["replace"] is None
+
+
+async def test_an_approved_card_for_a_camera_since_removed_casts_nothing(no_db: None) -> None:
+    casts = FakeCasts()
+    with pytest.raises(LeafRefused, match="no longer set up"):
+        await _executor(casts, _cams)(OWNER_CTX, *_card(camera="c0ffee000000"))
+    with pytest.raises(LeafRefused, match="no longer set up"):
+        await _executor(casts)(OWNER_CTX, *_card(camera=PORCH.id))
+    assert casts.sent == []
 
 
 async def test_an_approved_camera_card_the_tv_turned_down_is_held(no_db: None) -> None:
     with pytest.raises(LeafRefused, match="Netflix open"):
-        await _executor(FakeCasts("skipped", "Netflix open"))(
+        await _executor(FakeCasts("skipped", "Netflix open"), _cams)(
             OWNER_CTX, *_card(camera=PORCH.id, camera_name="Porch")
         )
 
@@ -1244,12 +1264,22 @@ async def test_an_approved_camera_card_the_tv_turned_down_is_held(no_db: None) -
 async def test_a_stored_card_with_a_bad_camera_id_casts_nothing(no_db: None) -> None:
     casts = FakeCasts()
     with pytest.raises(LeafRefused, match="camera"):
-        await _executor(casts)(OWNER_CTX, *_card(camera="../x", camera_name="Porch"))
+        await _executor(casts, _cams)(OWNER_CTX, *_card(camera="../x", camera_name="Porch"))
     assert casts.sent == []
 
 
 async def test_a_camera_update_takes_the_place_of_the_live_one_there(no_db: None) -> None:
     casts = FakeCasts()
     casts.up = [SimpleNamespace(notice_id="old-live", casts={PARENTS: "c9"})]  # type: ignore[attr-defined]
-    await _executor(casts)(OWNER_CTX, *_card(camera=PORCH.id, camera_name="Porch", replace=True))
+    await _executor(casts, _cams)(
+        OWNER_CTX, *_card(camera=PORCH.id, camera_name="Porch", replace=True)
+    )
     assert casts.sent[0]["replace"] == "old-live"
+
+
+async def test_a_camera_update_over_a_still_replaces_whatever_is_up(no_db: None) -> None:
+    casts = FakeCasts()
+    await _executor(casts, _cams)(
+        OWNER_CTX, *_card(camera=PORCH.id, camera_name="Porch", replace=True)
+    )
+    assert casts.sent[0]["replace"] is True

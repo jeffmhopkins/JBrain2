@@ -60,7 +60,6 @@ LIVE_SECONDS_MAX = 2 * 3600
 #: go2rtc answers a stream's first playlist only once it holds a segment, a few seconds in.
 LIVE_TIMEOUT_S = 30.0
 #: How the top line of the frame names a sender (the mock: "Dad · via jbrain").
-_UP = frozenset({"shown", "woke"})
 SENDER_LABELS = {"owner": "Dad", "jerv": "Jerv", "ops": "Ops", "debug": "jbrain test"}
 
 
@@ -118,6 +117,10 @@ class LiveUp:
     #: tv_id -> the sidecar's cast id, for the TVs that took it.
     casts: dict[str, str]
     tv_names: dict[str, str]
+
+
+#: The outcomes that mean the cast went up on that TV.
+_UP = frozenset({"shown", "woke"})
 
 
 def live_stream(camera_id: str) -> str:
@@ -259,18 +262,20 @@ class CastService:
         seconds: int,
         tv_ids: list[str],
         meta: str = "",
-        replace: str | None = None,
+        replace: str | bool | None = None,
     ) -> CastView:
         """A camera's live picture on each TV (LAN_CAMERAS_PLAN.md W3d): the sidecar relays the
         camera's restream, so the box sends only the stream's name. `poster` is the still the
         record shows; without one a plain card is drawn. `replace` is a live notice of ours to
-        take the place of on the TVs it is up on (Cameras' +5 min), which it then ends."""
+        take the place of on the TVs it is up on (Cameras' +5 min); each TV that takes the new
+        one leaves the old. `True` takes the place of whatever the box has up (jerv's update
+        over its own still)."""
         title = f"{camera_name} · live"
         if not tv_ids:
             raise CastRefused("no_tvs")
         seconds = max(SECONDS_MIN, min(LIVE_SECONDS_MAX, seconds))
-        old = self._live.get(replace) if replace else None
-        if replace and old is None:
+        old = self._live.get(replace) if isinstance(replace, str) else None
+        if isinstance(replace, str) and old is None:
             raise CastRefused("not_live", status=404)
         await self.sweep()
         try:
@@ -291,13 +296,17 @@ class CastService:
             seconds,
             tv_ids,
             lambda tv, name: self._live_one(
-                tv, name, stream, seconds, title, old.casts.get(tv) if old else None
+                tv,
+                name,
+                stream,
+                seconds,
+                title,
+                old.casts.get(tv) if old else replace is True,
             ),
         )
         up = {t.tv_id: t.cast_id for t in view.tvs if t.cast_id and t.outcome in _UP}
-        if old is not None and up:
-            # Taken over in place; a refused extension leaves the old one up and listed.
-            self._live.pop(old.notice_id, None)
+        if old is not None and old.notice_id not in self._live:
+            # Taken over in place on every TV it was up on; its record closes.
             await self._mark_stopped(old.notice_id)
         if up:
             self._live[view.id] = LiveUp(
@@ -310,6 +319,18 @@ class CastService:
                 tv_names={t.tv_id: t.name for t in view.tvs if t.tv_id in up},
             )
         return view
+
+    def _forget_live(self, tvs: set[str], keep: str) -> None:
+        """A cast that went up on a TV replaced whatever live picture the box had there
+        (only our own could be, the gate refusing anything else), so that TV leaves it."""
+        for nid, up in list(self._live.items()):
+            if nid == keep or not (tvs & set(up.casts)):
+                continue
+            left = {k: v for k, v in up.casts.items() if k not in tvs}
+            if left:
+                self._live[nid] = dc_replace(up, casts=left)
+            else:
+                del self._live[nid]
 
     def live_now(self, now: datetime | None = None) -> list[LiveUp]:
         """The live pictures still within their time, newest first. One the owner took down,
@@ -326,7 +347,7 @@ class CastService:
         stream: str,
         seconds: int,
         title: str,
-        replace: str | None,
+        replace: str | bool | None,
     ) -> TvOutcome:
         if name is None:
             return TvOutcome(tv_id, "TV", "skipped", "not on the network")
@@ -400,6 +421,7 @@ class CastService:
                     },
                 )
             await s.commit()
+        self._forget_live({o.tv_id for o in outcomes if o.outcome in _UP}, str(notice_id))
         log.info(
             "cast.sent",
             notice=str(notice_id),

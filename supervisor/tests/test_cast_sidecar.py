@@ -17,7 +17,7 @@ import sys
 import zlib
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -1135,6 +1135,10 @@ def test_a_live_cast_offers_the_stream_under_a_nonce_and_stop_ends_it() -> None:
     assert ask is not None
     assert ask.url == "http://127.0.0.1:1984/api/stream.m3u8?src=porch"
     nonce_dir = path.rsplit("/", 1)[0]
+    nonce = nonce_dir.rsplit("/", 1)[1]
+    # Only once this nonce's own master playlist named the session.
+    assert streams.resolve(f"{nonce_dir}/hls/segment.ts", "id=Ab1&n=3") is None
+    streams.learn(nonce, b"#EXTM3U\nhls/playlist.m3u8?id=Ab1\n")
     seg = streams.resolve(f"{nonce_dir}/hls/segment.ts", "id=Ab1&n=3")
     assert seg is not None and seg.content_type == "video/mp2t"
     assert seg.url == "http://127.0.0.1:1984/api/hls/segment.ts?id=Ab1&n=3"
@@ -1157,8 +1161,12 @@ def test_a_live_cast_offers_the_stream_under_a_nonce_and_stop_ends_it() -> None:
         ("/live/" + "0" * 32 + "/stream.m3u8", ""),
         ("NONCE/../config", ""),
         ("NONCE/api/streams", ""),
-        ("NONCE/hls/segment.ts", "id=1&url=http://evil"),
+        ("NONCE/hls/segment.ts", "id=Ab1&url=http://evil"),
         ("NONCE/hls/segment.ts", "id=%2F"),
+        ("NONCE/hls/segment.ts", "id=Other&n=1"),
+        ("NONCE/hls/segment.ts", "id=Ab1&id=Other"),
+        ("NONCE/hls/segment.ts", "id=Ab1&n=x"),
+        ("NONCE/hls/playlist.m3u8", ""),
         ("NONCE/frame.jpeg", ""),
     ],
 )
@@ -1167,7 +1175,33 @@ def test_the_relay_answers_only_go2rtc_hls_leaves_for_a_live_nonce(
 ) -> None:
     streams = live.Streams(upstream="http://u")
     nonce = streams.offer("porch", ttl_s=60)
+    streams.learn(nonce, b"hls/playlist.m3u8?id=Ab1")
     assert streams.resolve(path.replace("NONCE", f"/live/{nonce}"), query) is None
+    # The same session, asked for properly, is let through.
+    ok = streams.resolve(f"/live/{nonce}/hls/segment.ts", "id=Ab1&n=2")
+    assert ok is not None and ok.url == "http://u/api/hls/segment.ts?id=Ab1&n=2"
+
+
+def test_another_nonces_session_is_not_this_ones() -> None:
+    streams = live.Streams(upstream="http://u")
+    a, b = streams.offer("porch", ttl_s=60), streams.offer("garage", ttl_s=60)
+    streams.learn(b, b"hls/playlist.m3u8?id=Garage1")
+    assert streams.resolve(f"/live/{a}/hls/playlist.m3u8", "id=Garage1") is None
+    assert streams.resolve(f"/live/{b}/hls/playlist.m3u8", "id=Garage1") is not None
+
+
+def test_relays_are_counted_per_nonce_and_in_all(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(live, "PER_NONCE", 2)
+    monkeypatch.setattr(live, "TOTAL", 3)
+    streams = live.Streams(upstream="http://u")
+    a, b = streams.offer("porch", ttl_s=60), streams.offer("garage", ttl_s=60)
+    assert streams.enter(a) and streams.enter(a) and not streams.enter(a)
+    assert streams.enter(b) and not streams.enter(b)
+    streams.leave(a)
+    assert streams.enter(b)
+    assert not streams.enter("0" * 32)
 
 
 def test_a_live_nonce_lapses_with_its_cast() -> None:
@@ -1237,8 +1271,8 @@ class _Sink:
     def __init__(self) -> None:
         self.code, self.ctype, self.data = 0, "", b""
 
-    def start(self, code: int, ctype: str) -> _Sink:
-        self.code, self.ctype = code, ctype
+    def start(self, code: int, ctype: str, length: int | None) -> _Sink:
+        self.code, self.ctype, self.length = code, ctype, length
         return self
 
     def write(self, b: bytes, /) -> int:
@@ -1246,13 +1280,32 @@ class _Sink:
         return len(b)
 
 
-def test_relay_copies_the_upstream_answer_and_closes_it() -> None:
-    body, sink = _Body(b"#EXTM3U\nhls/playlist.m3u8?id=x\n"), _Sink()
-    ask = live.Ask(
-        "http://u/api/stream.m3u8?src=porch", "application/vnd.apple.mpegurl"
+def test_relay_learns_the_master_playlists_sessions_and_sends_its_length() -> None:
+    master = b"#EXTM3U\nhls/playlist.m3u8?id=x1\n"
+    body, sink = _Body(master), _Sink()
+    ask = live.Ask("http://u/api/stream.m3u8?src=porch", "a/b", "n1", master=True)
+    learned: list[tuple[str, bytes]] = []
+    out = live.relay(
+        ask, sink.start, lambda url: (200, body), lambda n, b: learned.append((n, b))
     )
-    assert live.relay(ask, sink.start, lambda url: (200, body)) == 200
-    assert sink.code == 200 and sink.data.startswith(b"#EXTM3U") and body.closed
+    assert out == 200 and sink.data == master and sink.length == len(master)
+    assert learned == [("n1", master)] and body.closed
+
+
+def test_relay_forwards_the_segments_length_and_survives_a_stall() -> None:
+    class Stalls(_Body):
+        headers: ClassVar[dict[str, str]] = {"Content-Length": "10"}
+
+        def read(self, n: int, /) -> bytes:
+            if self.data:
+                return super().read(4)
+            raise TimeoutError
+
+    body, sink = Stalls(b"x" * 6), _Sink()
+    ask = live.Ask("http://u", "video/mp2t")
+    code = live.relay(ask, sink.start, lambda url: (200, body))
+    # The TV was told 10 and got 6: it reads the segment as cut short.
+    assert code == 200 and sink.length == 10 and sink.data == b"x" * 6 and body.closed
 
 
 def test_relay_caps_a_runaway_upstream(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1338,3 +1391,31 @@ def test_a_live_cast_plays_as_a_live_hls_stream_under_the_gate(
     with pytest.raises(gate.Refused):
         fleet.live(TV, "http://x/live/m/stream.m3u8", 60, "Porch")
     assert fleet.stop(TV, out["cast_id"]) is True
+
+
+def test_a_live_cast_that_never_loads_gives_the_tv_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dead camera stream would otherwise hold the TV on an empty receiver."""
+    slept: list[float] = []
+    monkeypatch.setattr(tvs.time, "sleep", slept.append)
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._tvs[TV]
+    tv.casting = ("c1", "http://x/live/n/stream.m3u8", tvs.APP_MEDIA_RECEIVER)
+    tv.ours.append("http://x/live/n/stream.m3u8")
+    cc.status.app_id = tvs.APP_MEDIA_RECEIVER
+    cc.media_controller.status.content_id = None
+    monkeypatch.setattr(fleet, "_empty_receiver", lambda _tv, _id: True)
+    fleet._end(tv, 7200, "c1", "live", "idle", start=lambda: None)
+    assert slept == [tvs.RESEND_AFTER_S, tvs.LIVE_GIVE_UP_S] and cc.quits == 1
+
+
+def test_a_live_cast_that_plays_runs_its_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr(tvs.time, "sleep", slept.append)
+    fleet, _cc = _fleet_with_tv()
+    tv = fleet._tvs[TV]
+    monkeypatch.setattr(fleet, "_empty_receiver", lambda _tv, _id: False)
+    monkeypatch.setattr(fleet, "_quit_if_ours", lambda *_a, **_k: True)
+    fleet._end(tv, 600, "c1", "live", "idle", start=lambda: None)
+    assert sum(slept) == 600

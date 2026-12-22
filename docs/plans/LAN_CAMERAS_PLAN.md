@@ -173,9 +173,17 @@ approved the same day):
   **Still** beside it (the old still cast; Aim's *Cast still* opens on it). A camera live on
   a TV shows **LIVE ON TV** on its picture, *On Living room TV · 3:48 left*, **+5 min** and
   **Stop**.
-- **jerv** (`cast_to_tv` v8): `camera` names a camera to show live, on the same per-chat
-  cast card (*Cast Porch live to Big TV*); *This chat* frees that TV as for any cast.
-  `status` and `stop` work on it like any notice.
+- **jerv** (`cast_to_tv` v8): `camera` names a camera to show live, always on a cast card
+  (*Cast Porch live to Big TV*), even for a TV *This chat* freed for pictures: a live camera
+  is more than a picture, and the model naming it may have been steered by a page. The card
+  is enacted only for a camera the owner still has, under its current name. `status` and
+  `stop` work on it like any notice.
+- **The relay is held tight** (from the PR's security review): a playlist or segment must
+  name a go2rtc session this nonce's own master playlist handed out (`id` and `n` only), so a
+  nonce can't reach another camera's session; at most 3 reads at once per nonce and 8 in all;
+  a 30 s socket timeout; go2rtc's `Content-Length` forwarded; the nonce dropped when the cast
+  fails or is replaced. A live cast still empty 30 s after its resend is quit, so a dead
+  stream doesn't hold the TV for hours.
 
 Not yet: a live cast in the camera Activity log (its `kind` CHECK needs a migration; it lands
 with W3e, after W3b's migration), and the measured delay on a real TV (go2rtc's HLS is a few

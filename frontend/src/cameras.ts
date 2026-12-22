@@ -196,11 +196,9 @@ export function liveSecondsLabel(s: number): string {
 /** A live cast's line on its camera card: where it is up and the time left. */
 export function liveLine(live: { until: string; tvs: { name: string }[] }, now: number): string {
   const where = live.tvs.length === 1 ? `On ${live.tvs[0]?.name}` : `On ${live.tvs.length} TVs`;
-  const left = Math.max(0, Math.round((Date.parse(live.until) - now) / 1000));
-  const m = Math.floor(left / 60);
+  // The screen's clock ticks every few seconds, so minutes, not a jumpy m:ss.
+  const m = Math.ceil(Math.max(0, Date.parse(live.until) - now) / 60_000);
   const span =
-    m >= 60
-      ? `${Math.floor(m / 60)} h ${m % 60} min left`
-      : `${m}:${String(left % 60).padStart(2, "0")} left`;
+    m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min left` : m >= 1 ? `${m} min left` : "ending";
   return `${where} · ${span}`;
 }

@@ -666,7 +666,7 @@ describe("casting a camera live", () => {
     renderScreen();
     const card = await screen.findByRole("region", { name: "Porch" });
     expect(await within(card).findByText("LIVE ON TV")).toBeTruthy();
-    expect(within(card).getByText(/^On Living room TV · \d:\d\d left$/)).toBeTruthy();
+    expect(within(card).getByText(/^On Living room TV · \d min left$/)).toBeTruthy();
     fireEvent.click(within(card).getByRole("button", { name: "+5 min" }));
     await waitFor(() => expect(more).toHaveBeenCalledWith("live-1", 300));
     expect(await screen.findByText("5 more minutes")).toBeTruthy();

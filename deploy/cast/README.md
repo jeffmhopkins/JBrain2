@@ -32,7 +32,7 @@ let past the busy gate only while the screen still shows our own cast, and takes
 | `tvs.py` | The only module that imports PyChromecast: discovery, connections, readings, the test cast, a notice's cast, a YouTube video in the TV's app, and its stop. |
 | `media.py` | A clip on disk by nonce, its upload written in chunks (the container has 128 MB), and the byte ranges the TV's player asks for. |
 | `live.py` | A camera's live HLS on offer by nonce, the go2rtc leaves it relays, and the relay itself (capped, no proxy, no redirects). |
-| `server.py` | The HTTP surface, bearer-gated except `/healthz` and the one-time `/frame/<nonce>.png` and `/media/<nonce>.mp4`. |
+| `server.py` | The HTTP surface, bearer-gated except `/healthz` and the one-time `/frame/<nonce>.png`, `/media/<nonce>.mp4` and `/live/<nonce>/…` (at most 3 reads at once per nonce, 8 in all). |
 
 **Host network**, like `minecraft`: mDNS never reaches a bridge network, and a TV fetches the
 card from the box's own LAN address. The control port (`CAST_PORT`, default 19190) is therefore

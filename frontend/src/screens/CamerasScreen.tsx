@@ -1378,9 +1378,7 @@ function CastSheet({
                 </button>
               ))}
             </fieldset>
-            <p className="cam-faint">
-              The TV runs a few seconds behind the camera. Sound comes too if the camera has it.
-            </p>
+            <p className="cam-faint">The TV runs a few seconds behind the camera.</p>
           </>
         ) : (
           <fieldset className="cam-steps" aria-label="On screen for">

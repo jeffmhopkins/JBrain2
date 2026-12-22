@@ -5,8 +5,9 @@ LAN, but a TV fetches what it plays itself and cannot send a header. So the api 
 for a live cast by the stream's name alone, and this module offers it under a one-time
 `/live/<nonce>/` that lives only as long as the cast, relaying the few HLS paths go2rtc
 serves for it from the one upstream this container is configured with. Nothing the TV
-asks for can name another stream or another host: the stream comes from the nonce, and
-the rest of the path must be one of go2rtc's own HLS leaves.
+asks for can name another stream or another host: the stream comes from the nonce, the
+rest of the path must be one of go2rtc's own HLS leaves, and a playlist or segment must
+name a go2rtc session that this nonce's own master playlist handed out.
 
 go2rtc's `stream.m3u8` is a master playlist naming `hls/playlist.m3u8?id=…` relative to
 itself, and that playlist names `segment.ts?id=…&n=…` relative to it, so the relay
@@ -26,9 +27,9 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
-from urllib.parse import quote
+from urllib.parse import parse_qsl, quote, urlencode
 
 #: go2rtc's HTTP API, as this host-networked container reaches it.
 UPSTREAM = os.environ.get("CAST_LIVE_UPSTREAM", "http://127.0.0.1:1984").rstrip("/")
@@ -49,6 +50,13 @@ _PATH = re.compile(
 _QUERY = re.compile(r"^[A-Za-z0-9=&_.-]{0,200}$")
 #: A segment is a second or two of 1080p; a playlist a few hundred bytes.
 MAX_BYTES = 16 * 1024 * 1024
+#: A master playlist is read whole to learn its session ids.
+MASTER_MAX = 64 * 1024
+_SESSION = re.compile(r"[?&]id=([A-Za-z0-9]{1,32})")
+MAX_SESSIONS = 8
+#: Relays open at once: per nonce (a TV's player keeps one or two) and in all.
+PER_NONCE = 3
+TOTAL = 8
 CHUNK = 64 * 1024
 #: go2rtc answers the first playlist only once it holds a segment, a few seconds in.
 TIMEOUT_S = 15.0
@@ -82,10 +90,23 @@ def valid_src(src: str) -> bool:
 
 @dataclass(frozen=True)
 class Ask:
-    """One TV request, resolved: where it goes upstream and what it is."""
+    """One TV request, resolved: where it goes upstream and what it is. `master` is the
+    stream's first playlist, read whole so the sessions it names can be learned."""
 
     url: str
     content_type: str
+    nonce: str = ""
+    master: bool = False
+
+
+@dataclass
+class _Offer:
+    src: str
+    until: float
+    #: go2rtc's HLS session ids this nonce's own master playlists named; a playlist or
+    #: segment for any other session (another camera's, say) is refused.
+    ids: set[str] = field(default_factory=set)
+    open: int = 0
 
 
 class Streams:
@@ -97,8 +118,9 @@ class Streams:
         self._upstream = upstream
         self._now = now
         self._lock = threading.Lock()
-        self._live: dict[str, tuple[str, float]] = {}
+        self._live: dict[str, _Offer] = {}
         self._casts: dict[str, str] = {}
+        self._open = 0
 
     def offer(self, src: str, ttl_s: float) -> str:
         if not valid_src(src):
@@ -106,7 +128,7 @@ class Streams:
         nonce = secrets.token_hex(16)
         with self._lock:
             self._sweep()
-            self._live[nonce] = (src, self._now() + ttl_s)
+            self._live[nonce] = _Offer(src, self._now() + ttl_s)
         return nonce
 
     def drop(self, nonce: str) -> None:
@@ -123,6 +145,32 @@ class Streams:
         with self._lock:
             self._live.pop(self._casts.pop(cast_id, ""), None)
 
+    def learn(self, nonce: str, playlist: bytes) -> None:
+        found = set(_SESSION.findall(playlist.decode("ascii", "replace")))
+        with self._lock:
+            held = self._live.get(nonce)
+            if held is not None:
+                # A TV that reloads opens a new session; a few is plenty.
+                held.ids = set(list(held.ids | found)[-MAX_SESSIONS:])
+
+    def enter(self, nonce: str) -> bool:
+        """Count a relay in, or refuse it: the nonce is readable off the TV by anyone on
+        the LAN, and each relay holds a thread and can open a camera session."""
+        with self._lock:
+            held = self._live.get(nonce)
+            if held is None or held.open >= PER_NONCE or self._open >= TOTAL:
+                return False
+            held.open += 1
+            self._open += 1
+            return True
+
+    def leave(self, nonce: str) -> None:
+        with self._lock:
+            self._open = max(0, self._open - 1)
+            held = self._live.get(nonce)
+            if held is not None:
+                held.open = max(0, held.open - 1)
+
     def resolve(self, path: str, query: str) -> Ask | None:
         """The upstream URL for a TV's GET, or None for anything not on offer."""
         m = _PATH.match(path)
@@ -132,21 +180,33 @@ class Streams:
         with self._lock:
             self._sweep()
             held = self._live.get(nonce)
+            ids = set(held.ids) if held else set()
         if held is None:
             return None
-        src = held[0]
         if leaf == "stream.m3u8":
             # The stream is the nonce's, whatever the TV sent.
-            url = f"{self._upstream}/api/stream.m3u8?src={quote(src)}"
-            return Ask(url, TYPES[leaf])
+            url = f"{self._upstream}/api/stream.m3u8?src={quote(held.src)}"
+            return Ask(url, TYPES[leaf], nonce, master=True)
         if not _QUERY.fullmatch(query):
             return None
-        tail = f"?{query}" if query else ""
-        return Ask(f"{self._upstream}/api/{leaf}{tail}", TYPES[leaf])
+        try:
+            pairs = parse_qsl(query, keep_blank_values=True, strict_parsing=True)
+        except ValueError:
+            return None
+        got = dict(pairs)
+        if (
+            len(got) != len(pairs)
+            or not set(got) <= {"id", "n"}
+            or got.get("id") not in ids
+            or not got.get("n", "0").isdigit()
+        ):
+            return None
+        url = f"{self._upstream}/api/{leaf}?{urlencode(pairs)}"
+        return Ask(url, TYPES[leaf], nonce)
 
     def _sweep(self) -> None:
         now = self._now()
-        for k in [k for k, (_, until) in self._live.items() if until <= now]:
+        for k in [k for k, o in self._live.items() if o.until <= now]:
             del self._live[k]
         for c in [c for c, n in self._casts.items() if n not in self._live]:
             del self._casts[c]
@@ -181,33 +241,72 @@ def open_upstream(
     return resp.status, resp
 
 
-def relay(ask: Ask, out: Callable[[int, str], Sink], opener: Opener) -> int:
-    """Copy the upstream answer to the TV; `out(code, content_type)` starts the reply
-    and returns where the body goes. Returns the code sent. Capped at MAX_BYTES: the
-    reply is streamed, so a runaway upstream ends the TV's read rather than the box's
-    memory."""
+def relay(
+    ask: Ask,
+    out: Callable[[int, str, int | None], Sink],
+    opener: Opener,
+    learn: Callable[[str, bytes], None] | None = None,
+) -> int:
+    """Copy the upstream answer to the TV; `out(code, content_type, length)` starts the
+    reply and returns where the body goes. Returns the code sent. The length is go2rtc's
+    own when it gives one, so a segment cut short reads as cut short, not as whole.
+    Capped at MAX_BYTES: the reply is streamed, so a runaway upstream ends the TV's read
+    rather than the box's memory."""
     try:
         code, body = opener(ask.url)
     except OSError:
-        out(502, "application/json").write(b'{"error": "the camera stream is down"}')
+        down = b'{"error": "the camera stream is down"}'
+        out(502, "application/json", None).write(down)
         return 502
     try:
         if code != 200:
-            out(502, "application/json").write(
+            out(502, "application/json", None).write(
                 b'{"error": "the camera stream did not answer"}'
             )
             return 502
-        sink = out(200, ask.content_type)
-        left = MAX_BYTES
-        while left > 0:
-            chunk = body.read(min(CHUNK, left))
-            if not chunk:
-                break
-            sink.write(chunk)
-            left -= len(chunk)
+        if ask.master:
+            whole = _read_all(body, MASTER_MAX)
+            if learn is not None:
+                learn(ask.nonce, whole)
+            out(200, ask.content_type, len(whole)).write(whole)
+            return 200
+        length = _length(body)
+        sink = out(200, ask.content_type, length)
+        left = min(MAX_BYTES, length) if length is not None else MAX_BYTES
+        try:
+            while left > 0:
+                chunk = body.read(min(CHUNK, left))
+                if not chunk:
+                    break
+                sink.write(chunk)
+                left -= len(chunk)
+        except OSError:
+            # The upstream stalled or the TV hung up mid-copy: the reply is over.
+            pass
         return 200
     finally:
         body.close()
+
+
+def _read_all(body: Upstream, cap: int) -> bytes:
+    parts, left = [], cap
+    while left > 0:
+        chunk = body.read(min(CHUNK, left))
+        if not chunk:
+            break
+        parts.append(chunk)
+        left -= len(chunk)
+    return b"".join(parts)
+
+
+def _length(body: Upstream) -> int | None:
+    headers = getattr(body, "headers", None)
+    raw = headers.get("Content-Length") if headers is not None else None
+    try:
+        n = int(raw) if raw is not None else None
+    except ValueError:
+        return None
+    return n if n is not None and 0 <= n <= MAX_BYTES else None
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

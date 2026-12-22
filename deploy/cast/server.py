@@ -297,10 +297,14 @@ def route(
             except gate.Refused as exc:
                 streams.drop(nonce)
                 return _refused(exc)
-            except KeyError:
+            except BaseException:
+                # Nothing went up: an unauthenticated camera URL must not outlive that.
                 streams.drop(nonce)
                 raise
             streams.bind(str(out["cast_id"]), nonce)
+            if out.get("replaced"):
+                # The cast it took the place of is over; so is its stream.
+                streams.drop_cast(str(out["replaced"]))
             return _json(202, out)
         if method == "POST" and leaf == "/stop":
             try:
@@ -461,6 +465,9 @@ def serve(fleet: FleetLike, port: int = PORT) -> None:
     streams = live.Streams()
 
     class Handler(BaseHTTPRequestHandler):
+        #: A slow or stalled client gives its thread back rather than holding it.
+        timeout = 30
+
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
@@ -504,9 +511,11 @@ def serve(fleet: FleetLike, port: int = PORT) -> None:
             self.end_headers()
             self.wfile.write(raw)
 
-        def _start(self, code: int, ctype: str) -> live.Sink:
+        def _start(self, code: int, ctype: str, length: int | None) -> live.Sink:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
+            if length is not None:
+                self.send_header("Content-Length", str(length))
             self.send_header("Cache-Control", "no-store")
             # A TV's player is a web page on another origin: it fetches with CORS.
             self.send_header("Access-Control-Allow-Origin", "*")
@@ -520,12 +529,17 @@ def serve(fleet: FleetLike, port: int = PORT) -> None:
                 if ask is None:
                     self._send(404, "application/json", b'{"error": "no such stream"}')
                     return
-                # No length up front: the body ends when the connection closes.
+                if not streams.enter(ask.nonce):
+                    self._send(503, "application/json", b'{"error": "too many reads"}')
+                    return
+                # Without go2rtc's length the body ends when the connection closes.
                 self.close_connection = True
                 try:
-                    live.relay(ask, self._start, live.open_upstream)
-                except (BrokenPipeError, ConnectionResetError):
+                    live.relay(ask, self._start, live.open_upstream, streams.learn)
+                except OSError:
                     return
+                finally:
+                    streams.leave(ask.nonce)
                 return
             if self.path.startswith("/media/"):
                 code, headers, clip, start, length = media_reply(

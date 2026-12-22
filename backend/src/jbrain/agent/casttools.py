@@ -224,7 +224,8 @@ async def live_cast(
 ) -> CastView:
     if not _CAMERA_ID.fullmatch(camera_id):
         raise CastRefused("bad_field", field="camera")
-    # An update puts it in place of the box's own cast there; the newest live one is the one.
+    # An update takes the place of the box's own cast there: a live one by its record (so
+    # that TV leaves it), anything else of ours as a plain replace.
     old = next((v for v in casts.live_now() if tv_id in v.casts), None) if replace else None
     return await casts.live(
         sender="jerv",
@@ -233,7 +234,7 @@ async def live_cast(
         poster=frame,
         seconds=seconds,
         tv_ids=[tv_id],
-        replace=old.notice_id if old else None,
+        replace=old.notice_id if old else (True if replace else None),
     )
 
 
@@ -684,15 +685,9 @@ def build_cast_handlers(
             )
         except (UndecodableImage, ImageTooLarge):
             return "Not cast: the frame couldn't be kept."
-        if await granted(ctx.session, ctx.agent_session_id, tv_id):
-            try:
-                view = await live_cast(casts, tv_id, found.id, found.name, frame, seconds, replace)
-            except CastRefused as exc:
-                return ToolOutput(refusal_words(exc), result_brief=f"refused: {exc.reason}")
-            except HTTPException as exc:
-                return f"The TVs can't be reached right now ({exc.detail}). Nothing was cast."
-            said, shown = live_words(view)
-            return ToolOutput(said, result_brief="shown" if shown else "not shown")
+        # Always on a card, whatever "This chat" allowed for the TV: that grant was given
+        # for pictures and words, and a live camera (an indoor one, say) is more than that,
+        # while the model naming it may have been steered by a page it read.
         mins = round(seconds / 60)
         label = f"Update what's on {tv_name}" if replace else f"Cast {found.name} live to {tv_name}"
         return await stage_card(
@@ -935,6 +930,7 @@ def cast_executor(
     images: GeneratedImageRepo,
     fetch: ArtifactFetch | None = None,
     speak: Speak | None = None,
+    cameras: Cameras | None = None,
 ) -> LeafExecutor:
     """Cast an approved card's frame. The card is stored data, so its frame is read back from
     the chat image it names (owner-only, under the enacting owner's session) and drawn through
@@ -962,13 +958,21 @@ def cast_executor(
         replace = p.get("replace") is True
         camera_id = str(p.get("camera") or "")
         if camera_id:
+            # The card is stored data: only a camera the owner still has goes live, under
+            # the name it has now.
+            camera = next(
+                (c for c in (await cameras(ctx) if cameras else []) if c.id == camera_id),
+                None,
+            )
+            if camera is None:
+                raise LeafRefused("the camera on the card is no longer set up")
             live_s = _live_seconds(p.get("seconds"))
             try:
                 view = await live_cast(
                     casts,
                     tv_id,
-                    camera_id,
-                    str(p.get("camera_name") or "Camera"),
+                    camera.id,
+                    camera.name,
                     frame,
                     live_s if isinstance(live_s, int) else LIVE_SECONDS_DEFAULT,
                     replace,

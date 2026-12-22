@@ -736,3 +736,48 @@ def test_a_live_cast_that_no_tv_took_is_not_listed_live(box: Box) -> None:
     )
     assert {t.outcome for t in view.tvs} == {"skipped", "failed"}
     assert svc.live_now() == []
+
+
+def test_a_tv_that_moves_off_a_live_camera_leaves_only_that_tv(box: Box) -> None:
+    """jerv updating one TV of a camera live on two leaves the other live and listed, and its
+    record open; a still put up in its place on the last TV ends it."""
+    svc = box.client.app.state.cast_notices  # type: ignore[attr-defined]
+    first = asyncio.run(
+        svc.live(
+            sender="owner",
+            camera_id="a1b2c3d4e5f6",
+            camera_name="Porch",
+            poster=None,
+            seconds=300,
+            tv_ids=[IDLE, OFF],
+        )
+    )
+    asyncio.run(
+        svc.live(
+            sender="jerv",
+            camera_id="b1",
+            camera_name="Garage",
+            poster=None,
+            seconds=300,
+            tv_ids=[IDLE],
+            replace=first.id,
+        )
+    )
+    by_notice = {u.notice_id: set(u.casts) for u in svc.live_now()}
+    assert by_notice[first.id] == {OFF}
+    old = asyncio.run(svc.get(first.id))
+    assert old is not None and old.stopped_at is None
+
+    asyncio.run(
+        svc.send(
+            sender="jerv",
+            tv_ids=[OFF],
+            title="Dinner",
+            body="",
+            picture=None,
+            seconds=30,
+            meta="J",
+            replace=True,
+        )
+    )
+    assert first.id not in {u.notice_id for u in svc.live_now()}

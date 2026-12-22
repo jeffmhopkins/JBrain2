@@ -41,7 +41,7 @@ the TVs and how long (1 min to *Until I stop*, which ends after 2 hours) and Cas
 runs a few seconds behind the door, so talk through your phone, not the TV. While it plays,
 the camera's card says **LIVE ON TV** with **+5 min** and **Stop**, and the Cast screen's Sent
 list has it. Or ask jerv: "someone's at the front door, put the porch camera on the big TV";
-it asks on the usual cast card unless that TV is already allowed for the chat. A TV already
+it always asks on a cast card first. A TV already
 playing something is never covered: it is skipped and the reply says so.
 
 ## When it doesn't work

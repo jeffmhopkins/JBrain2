@@ -58,6 +58,8 @@ YOUTUBE_LAUNCH_S = 45
 #: and refused every cast until somebody used the remote. A load that worked read
 #: BUFFERING within 3 s of the cast, from off included.
 RESEND_AFTER_S = 12
+#: How long after its resend a live cast still showing nothing is given up on.
+LIVE_GIVE_UP_S = 30
 #: Our own frames and clips recently cast to a TV: media in the receiver that is none
 #: of these is somebody else's.
 OURS_KEPT = 8
@@ -458,6 +460,13 @@ class Fleet:
         time.sleep(first)
         if start is not None:
             self._resend_if_empty(tv, cast_id, kind, start)
+        if kind == "live" and seconds - first > LIVE_GIVE_UP_S:
+            # A camera stream that never loaded (the restream down, no such stream)
+            # would hold the TV on an empty receiver, reading busy, for up to two hours.
+            time.sleep(LIVE_GIVE_UP_S)
+            if self._quit_if_empty(tv, cast_id, kind, state_before=state_before):
+                return
+            first += LIVE_GIVE_UP_S
         time.sleep(seconds - first)
         if self._quit_if_empty(tv, cast_id, kind, state_before=state_before):
             return

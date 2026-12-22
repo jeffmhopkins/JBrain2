@@ -15,7 +15,7 @@ restream rather than from this call.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -134,20 +134,22 @@ async def cast_live(
 async def extend_live(
     notice_id: str, body: ExtendIn, request: Request, _p: PrincipalDep
 ) -> dict[str, Any]:
-    """A fresh `seconds` on the TVs it is up on, in its own place (the TV reloads the stream,
-    a second or two). A TV someone took over since is skipped, and the old cast stays listed
-    if no TV took the new one."""
+    """`seconds` more on the TVs it is up on, recast in its own place (the TV reloads the
+    stream, a second or two), never past the two-hour bound. A TV someone took over since is
+    skipped, and keeps nothing of the old cast's record."""
     svc = _casts(request)
     up = next((v for v in svc.live_now() if v.notice_id == notice_id), None)
     if up is None:
         raise HTTPException(404, detail={"reason": "not_live"})
+    left = max(0.0, (up.until - datetime.now(UTC)).total_seconds())
+    seconds = min(LIVE_SECONDS_MAX, round(left) + body.seconds)
     try:
         view = await svc.live(
             sender=up.sender,
             camera_id=up.camera_id,
             camera_name=up.camera_name,
             poster=await svc.frame(notice_id),
-            seconds=body.seconds,
+            seconds=seconds,
             tv_ids=list(up.casts),
             replace=notice_id,
         )
