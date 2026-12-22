@@ -334,7 +334,7 @@ docker compose exec -T db pg_dump -U jbrain -Fc jbrain > "$DUMP_TMP"
 # with no blob volume, which restore leaves alone.
 PAIRED=none
 SYNC_FAILED=""
-# The update's own backup is the database alone (BACKUP_DB_ONLY=1). An update changes the
+# The update's own backup is the database and the pairing keys (BACKUP_DB_ONLY=1). An update changes the
 # schema and never the attachments, and re-compressing every attachment cost 11-15 minutes
 # of each update (measured 2026-12-21); the nightly backup still archives them. "db-only"
 # is no stamp, so restore leaves the live volume as it is, which for undoing an update is
