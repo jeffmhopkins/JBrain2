@@ -818,6 +818,7 @@ const TranscriptRow = memo(function TranscriptRow({
               message={isHelperTurn ? helperAnswer(m) : p.message}
               // Every piece numbers its citations across the whole turn.
               whole={isHelperTurn ? undefined : m}
+              interrupted={!last}
               // A turn that ended on `ask_owner` carries its question block. It is LIVE only
               // while it is the last turn — a reply after it is what settles the set, live and
               // on reopen alike (§3b I8/I9) — and a settled block reads its answers back out of
@@ -1346,8 +1347,12 @@ function Bubble({
   ask,
   noteDomainCode,
   whole,
+  interrupted = false,
 }: {
   message: TranscriptMessage;
+  /** This piece of the turn ended where jerv read a mid-turn message (`splitAtNotes`), so a
+   * bubble left with no prose of its own says so rather than standing blank. */
+  interrupted?: boolean;
   /** The whole turn, when `message` is one piece of it (`splitAtNotes`): `[^n]` and `[=n]`
    * count across the turn, so a later piece's citations resolve against every step. */
   whole?: TranscriptMessage | undefined;
@@ -2057,6 +2062,14 @@ function Bubble({
   // its key when prose fills it and the open disclosure isn't remounted shut. (When a picture
   // lands the foot moves to the bubble after it, and remounts there, as it always did.)
   const last = groups.at(-1);
+  // A piece the owner's mid-turn message cut while jerv was still thinking holds no words
+  // after its last picture (or none at all): an empty frame over the foot read as a blank
+  // reply (owner, 2026-12-22).
+  const interruptedLine = (
+    <p className="fb-answer-pending" key="interrupted">
+      Interrupted
+    </p>
+  );
   const hasFoot =
     usedDesktop ||
     stagedAffordance !== null ||
@@ -2091,9 +2104,12 @@ function Bubble({
                   Saved to Artifacts
                 </p>,
               ]
-            : [],
+            : interrupted
+              ? [interruptedLine]
+              : [],
     });
-  } else if (last.media && hasFoot) groups.push({ media: false, nodes: [] });
+  } else if (last.media && hasFoot)
+    groups.push({ media: false, nodes: interrupted ? [interruptedLine] : [] });
   return (
     <>
       {calc && (
