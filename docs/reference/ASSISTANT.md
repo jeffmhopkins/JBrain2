@@ -1709,19 +1709,20 @@ brackets end one, so a `[^n]` or `[=n]` glued onto it stays a marker.
 
 ### Past chats
 
-A chat starts knowing nothing of the others. jerv's `search_chats` looks in them, behind two gates
+A chat starts knowing nothing of the others. In a jerv chat the owner started, or one his
+scheduled task did (`agent_sessions.origin` of `pwa`, `panel` or `task`), jerv's `search_chats` looks in them, behind two gates
 that no model output can open (record: `docs/archive/CHAT_SEARCH_PLAN.md`):
 
 1. **The owner's own words.** `/chat` hands the turn a `ChatSearchPass` only when the message he
    typed asks for past chats (`agent/chat_search_pass.py`). An option he tapped, a plan step, a
-   reminder, a task, a helper or a debug turn gets none, and without one the tool does nothing.
+   reminder, a task's own run, a helper or a debug turn gets none, and without one the tool does nothing.
 2. **His answer.** With that pass a call records an ask and ends the turn; the app shows it
    as an approval card in the chat where jerv asked (`DESIGN.md` "Past chats in the chat"). `POST /api/chat-search/asks/{id}/answer` is the only writer of
    an answer, and the app then sends the ask to `/chat`, which claims it once. *Allow* covers that
    reply, at most eight calls; *Allow for the rest of this chat* covers his later messages from the
    app until Stop. A turn spoken at the desk panel always asks again.
 
-The search runs as a `chat_search` principal that is not the owner: RLS shows it only jerv chats
+The search runs as a `chat_search` principal that is not the owner: RLS shows it only those jerv chats,
 marked `searchable`, within `general`, and only while its ask is live. What it finds is wrapped as
 data, stays off the engine's disk cache, counts as "past chats" in the share warning, and a chat with
 a public link can't search at all.

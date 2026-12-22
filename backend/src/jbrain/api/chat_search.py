@@ -19,7 +19,7 @@ from pydantic import BaseModel
 from jbrain.agent.chat_search_asks import Answer, Ask, ChatSearchAsks, Refused, State
 from jbrain.agent.chat_search_pass import MAX_CALLS_ONCE, ChatSearchPass, mentions_past_chats
 from jbrain.agent.continuation import TURN_STARTING_TTL_S
-from jbrain.agent.session import AgentSessionInfo
+from jbrain.agent.session import OWNER_ORIGINS, AgentSessionInfo
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
 from jbrain.db.session import SessionContext
@@ -102,18 +102,19 @@ async def stop_past_chats(request: Request, principal: PrincipalDep, session_id:
 
 
 def could_ask(session: AgentSessionInfo) -> bool:
-    """A jerv chat the owner started: one where asking is ever possible, whatever he set."""
+    """A jerv chat the owner or his scheduled task started: one where asking is
+    ever possible, whatever he set."""
     return (
         session.agent == "jerv"
         and session.depth == 0
         and session.parent_session_id is None
-        and session.origin in ("pwa", "panel")
+        and session.origin in OWNER_ORIGINS
     )
 
 
 def may_ask(session: AgentSessionInfo) -> bool:
     """`could_ask`, unless the owner said Never for this chat. The database holds the same rule
-    (`chat_search_ask_check`, migrations 0338 and 0340)."""
+    (`chat_search_ask_check`, migration 0347)."""
     return could_ask(session) and not session.past_chats_never
 
 

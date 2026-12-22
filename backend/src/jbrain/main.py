@@ -2350,6 +2350,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         reminder_task = asyncio.create_task(run_reminder_loop(app.state.reminder_runner))
         # Messages one chat sent another: a turn in the chat they went to, once it is free.
         app.state.relay_runner = RelayRunner(
+            task_holds_chat=app.state.task_runner.holds_chat,
             relays=ChatRelays(maker),
             sessions=app.state.agent_sessions,
             executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
