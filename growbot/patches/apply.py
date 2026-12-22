@@ -5376,6 +5376,21 @@ BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
 ]
 PATCHES += BRAIN_STREAM_PATCHES
 
+# Tapping Wake is the owner turning to him: his greeting, and a retry of it, ranks him first for a
+# checkpoint (`gufo_cache.creature_turn`), so the first words said to him don't wait on another
+# full read. An idle beat after a long quiet must not, which is why the page says so itself.
+WOKE_PATCHES: list[tuple[str, str, str, int]] = [
+    ("v3/next.html", "var _gbWokeT=0, ", "var _gbWokeT=0, GB_WOKE_SPOKEN_MS=60000, ", 1),
+    (
+        "v3/next.html",
+        "// [credit screen] DIY door rides the stream path too",
+        'if(_gbWokeT&&Date.now()-_gbWokeT<GB_WOKE_SPOKEN_MS) hdr["x-gb-woke"]="1";   '
+        "// [credit screen] DIY door rides the stream path too",
+        1,
+    ),
+]
+PATCHES += WOKE_PATCHES
+
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "relay_chip.py",

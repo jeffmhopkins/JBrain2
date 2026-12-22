@@ -1,0 +1,117 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Chat panel tabs</title><link rel="stylesheet" href="tokens.css"><style>
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: #05070a; color: var(--text); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 24px; width: 1780px; }
+.dir { color: #c9ccd1; font-size: 20px; font-weight: 600; margin: 0 0 4px 4px; }
+.dirsub { color: #8a8e96; font-size: 14px; margin: 0 0 18px 4px; max-width: 1700px; }
+.row { display: flex; gap: 26px; align-items: flex-start; margin-bottom: 30px; }
+.cap { color: #8a8e96; font-size: 13px; margin: 0 0 8px 4px; width: 400px; min-height: 36px; }
+.phone { position: relative; width: 400px; height: 820px; background: var(--bg); border: 1px solid #23262b; border-radius: 28px; overflow: hidden; display: flex; flex-direction: column; }
+.bar { display: flex; align-items: center; gap: 10px; padding: 16px 14px 10px; }
+.back { font-size: 26px; color: var(--text-2); line-height: 1; width: 22px; }
+.ttl { font-size: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub { color: var(--text-3); font-size: 13px; white-space: nowrap; }
+.tabs { display: flex; margin: 0 12px 12px; border: 1px solid var(--border); border-radius: 14px; overflow: hidden; flex: none; }
+.tab { flex: 1; height: 42px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; color: var(--text-2); font-weight: 500; }
+.tab + .tab { border-left: 1px solid var(--border); }
+.tab.on { color: var(--text); font-weight: 600; background: var(--steel-tint); }
+.tab .n { font-size: 11px; color: var(--text-3); font-weight: 500; }
+.tab.on .n { color: var(--steel); }
+.body { padding: 0 12px 12px; flex: 1; overflow: hidden; }
+.search { display: flex; gap: 6px; align-items: center; margin: 0 0 10px; }
+.field { flex: 1; height: 34px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); color: var(--text-3); display: flex; align-items: center; padding: 0 10px; font-size: 13px; }
+.chip { height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap; }
+.grid { display: flex; flex-wrap: wrap; gap: 6px; --h: 118px; }
+.grid .end { flex-grow: 10; }
+.tile { position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--surface-2); }
+.pic { width: 100%; display: block; }
+.card { aspect-ratio: 1/1; display: flex; flex-direction: column; gap: 6px; padding: 10px; }
+.gl { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; font-size: 15px; }
+.gl.audio { background: var(--violet-tint); color: var(--violet); }
+.gl.doc { background: var(--green-tint); color: var(--green); }
+.ct { flex: 1; font-size: 12px; line-height: 1.35; overflow: hidden; }
+.ck { font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+.star { position: absolute; right: 5px; top: 5px; width: 22px; height: 22px; border-radius: 999px; display: grid; place-items: center; font-size: 13px; background: var(--amber); color: #0e0f11; }
+.name { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 8px 6px; background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 86%, transparent)); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.sec { font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); margin: 16px 4px 6px; }
+.sec:first-child { margin-top: 2px; }
+.grp { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+.it { display: flex; align-items: center; gap: 10px; padding: 11px 14px; min-height: 50px; }
+.it + .it { border-top: 1px solid var(--border); }
+.meta { flex: 1; min-width: 0; font-size: 14px; }
+.meta b { font-weight: 600; }
+.meta small { display: block; color: var(--text-3); font-size: 12px; margin-top: 2px; line-height: 1.35; }
+.val { color: var(--text-2); font-size: 13px; white-space: nowrap; }
+.chev { color: var(--text-3); font-size: 16px; }
+.sw { width: 40px; height: 24px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); position: relative; flex: none; }
+.sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 999px; background: var(--text-3); }
+.sw.on { background: var(--green); border-color: var(--green); }
+.sw.on::after { left: auto; right: 3px; background: #0e0f11; }
+.opts { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 12px; }
+.opt { height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-2); font-size: 12.5px; display: inline-flex; align-items: center; }
+.opt.on { background: var(--steel-tint); color: var(--steel); border-color: color-mix(in srgb, var(--steel) 45%, transparent); font-weight: 600; }
+.opt.warn.on { background: var(--rose-tint); color: var(--rose); border-color: color-mix(in srgb, var(--rose) 45%, transparent); }
+.flag { font-size: 11px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.flag.ok { background: var(--green-tint); color: var(--green); }
+.flag.amb { background: var(--amber-tint); color: var(--amber); }
+.flag.mute { background: var(--surface-2); color: var(--text-2); }
+.mini { height: 30px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 12.5px; display: inline-flex; align-items: center; }
+.scope { font-size: 12px; padding: 2px 9px; border-radius: 999px; background: var(--steel-tint); color: var(--steel); }
+.hero { display: flex; gap: 12px; align-items: center; padding: 14px; }
+.av { width: 40px; height: 40px; border-radius: 12px; background: var(--steel-tint); color: var(--steel); display: grid; place-items: center; font-weight: 700; flex: none; }
+.ht { font-size: 16px; font-weight: 600; }
+.hs { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+.note { font-size: 12px; color: var(--text-3); margin: 8px 6px 0; line-height: 1.4; }
+.dz { display: flex; gap: 8px; margin-top: 14px; }
+.dbtn { flex: 1; height: 42px; border-radius: 12px; display: grid; place-items: center; font-size: 14px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2); }
+.dbtn.del { color: var(--rose); border-color: color-mix(in srgb, var(--rose) 35%, transparent); }
+.when { color: var(--amber); }
+.dot { width: 8px; height: 8px; border-radius: 99px; flex: none; }
+.crewav { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; font-size: 14px; flex: none; }
+.bar2 { height: 4px; border-radius: 4px; background: var(--surface-2); margin-top: 6px; overflow: hidden; }
+.bar2 i { display: block; height: 100%; background: var(--steel); }
+/* composer strip */
+.wide { width: 560px; height: 470px; }
+.chat { flex: 1; min-height: 0; overflow: hidden; padding: 18px 16px; display: flex; flex-direction: column; gap: 12px; justify-content: flex-end; }
+.msg { align-self: flex-end; max-width: 80%; background: var(--surface-2); border-radius: 16px 16px 4px 16px; padding: 9px 13px; font-size: 14px; }
+.reply { font-size: 14px; color: var(--text); line-height: 1.5; }
+.omni { margin: 0 12px 16px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-composer); overflow: hidden; }
+.omni .segs { display: flex; border-bottom: 1px solid var(--border); }
+.omni .seg { flex: 1; height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--text-2); font-size: 14px; }
+.omni .seg + .seg { border-left: 1px solid var(--border); }
+.omni .seg.on { background: var(--amber-tint); color: var(--text); font-weight: 600; }
+.omni .ph { color: var(--text-3); font-size: 15px; padding: 14px 16px 22px; }
+.foot { display: flex; align-items: center; gap: 10px; padding: 0 14px 14px; }
+.meter { flex: 1; height: 4px; border-radius: 4px; background: var(--surface-2); }
+.mtxt { font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.pp { height: 30px; padding: 0 11px; border-radius: 999px; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; background: var(--surface-2); color: var(--text-2); }
+.pp.amb { background: var(--amber-tint); color: var(--amber); }
+.pp.gone { outline: 2px dashed var(--rose); outline-offset: 2px; }
+.ic { font-size: 18px; color: var(--text-2); }
+.tagx { position: absolute; top: 14px; right: 14px; font-size: 11px; padding: 3px 9px; border-radius: 999px; background: var(--rose-tint); color: var(--rose); }
+.tagok { background: var(--green-tint); color: var(--green); }
+.new { font-size: 10px; letter-spacing: .05em; text-transform: uppercase; color: var(--violet); margin-left: 6px; font-weight: 600; }
+.ask { border: 1px solid color-mix(in srgb, var(--amber) 40%, var(--border)); background: var(--surface); border-radius: 16px; overflow: hidden; }
+.askh { display: flex; align-items: center; gap: 8px; padding: 12px 14px 4px; }
+.askk { width: 26px; height: 26px; border-radius: 8px; background: var(--amber-tint); color: var(--amber); display: grid; place-items: center; font-size: 13px; }
+.askt { flex: 1; font-weight: 600; font-size: 14.5px; }
+.askb { padding: 4px 14px 0; font-size: 14px; }
+.askb q { color: var(--text); font-weight: 600; quotes: "“" "”"; }
+.askn { font-size: 12px; color: var(--text-3); padding: 4px 14px 12px; line-height: 1.4; }
+.acts { display: flex; flex-direction: column; gap: 6px; padding: 0 12px 12px; }
+.act { min-height: 44px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 14px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; }
+.act small { color: var(--text-3); font-size: 12px; }
+.act.yes { background: var(--green); border-color: var(--green); color: #0e0f11; font-weight: 600; }
+.act.yes small { color: rgba(14,15,17,.7); }
+.act.no { color: var(--rose); background: transparent; }
+.rcpt { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); font-size: 13px; color: var(--text-2); }
+.rcpt b { color: var(--text); font-weight: 600; }
+.rcpt .grow { flex: 1; }
+.found { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.foundh { font-size: 11px; letter-spacing: .07em; text-transform: uppercase; color: var(--text-3); padding: 10px 12px 4px; }
+.fr { padding: 8px 12px; border-top: 1px solid var(--border); font-size: 13px; }
+.fr b { font-weight: 600; }
+.fr small { display: block; color: var(--text-3); font-size: 12px; }
+.tall { height: 820px; }
+.chat.top { justify-content: flex-start; }
+</style></head><body><p class="dir">Swipe-left panel, tabbed: Artifacts · Settings · Sub agents</p><p class="dirsub">The left-swipe panel becomes this chat’s home. Artifacts keeps the shelf. Settings holds the settings that are scattered today (scope, share link, the past-chats switches) plus a new retention policy. Sub agents lists the helpers and builders. Items marked NEW are not built on the server yet.</p><div class="row"><div><p class="cap">1 · Artifacts tab. The shelf as it is today, under a tab row. The chat's title moves into the bar.</p><div class="phone "><div class="bar"><span class="back">‹</span><span class="ttl">Hurricane prep plan</span><span class="sub">· jerv</span></div><div class="tabs"><span class="tab on">Artifacts<span class="n">8</span></span><span class="tab">Settings</span><span class="tab">Sub agents<span class="n">2</span></span></div><div class="body"><div class="search"><div class="field">⌕ Search</div><span class="chip">★ Finals</span><span class="chip">◆ Sources</span></div><div class="grid"><div class="tile" style="flex-grow:1.0;flex-basis:calc(1.0 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:1.0;background:linear-gradient(135deg,#d96f3b,#6b2c1d 60%,#1b1d2a)"></div><span class="star">★</span><span class="name">Storm map</span></div><div class="tile" style="flex-grow:1.5;flex-basis:calc(1.5 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:1.5;background:linear-gradient(160deg,#284a73,#89b4d9 55%,#e9d9b0)"></div></div><div class="tile" style="flex-grow:1;flex-basis:calc(var(--h) + 2px)"><div class="card"><span class="gl audio">♪</span><span class="ct">Calm piano under rain, 90 bpm</span><span class="ck">audio</span></div></div><div class="tile" style="flex-grow:0.75;flex-basis:calc(0.75 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:0.75;background:linear-gradient(200deg,#2f5d3a,#9cc28a 60%,#e8edd0)"></div><span class="star">★</span><span class="name">Supply poster</span></div><div class="tile" style="flex-grow:1;flex-basis:calc(var(--h) + 2px)"><div class="card"><span class="gl doc">¶</span><span class="ct">Go-bag checklist, draft 3</span><span class="ck">doc</span></div></div><div class="tile" style="flex-grow:1.0;flex-basis:calc(1.0 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:1.0;background:linear-gradient(140deg,#e0a64a,#a1402a 55%,#24151a)"></div></div><div class="tile" style="flex-grow:1.5;flex-basis:calc(1.5 * var(--h) + 2px)"><div class="pic" style="aspect-ratio:1.5;background:linear-gradient(170deg,#4b3b73,#c79ad9 60%,#f3e3f0)"></div><span class="name">Logo B</span></div><div class="tile" style="flex-grow:1;flex-basis:calc(var(--h) + 2px)"><div class="card"><span class="gl doc">¶</span><span class="ct">Evacuation routes report</span><span class="ck">doc</span></div></div><span class="end"></span></div></div></div></div><div><p class="cap">2 · Settings tab, top. Who, what it can read, sharing, and both search settings in one place.</p><div class="phone "><div class="bar"><span class="back">‹</span><span class="ttl">Hurricane prep plan</span><span class="sub">· jerv</span></div><div class="tabs"><span class="tab">Artifacts<span class="n">8</span></span><span class="tab on">Settings</span><span class="tab">Sub agents<span class="n">2</span></span></div><div class="body"><div class="grp"><div class="hero"><span class="av">J</span><div class="meta"><div class="ht">Hurricane prep plan</div><div class="hs">Jerv · started Dec 19 · 142 messages</div></div><span class="chev">✎</span></div><div class="it"><div class="meta"><b>Can read</b></div><span class="scope">all domains</span><span class="chev">›</span></div><div class="it"><div class="meta"><b>Public link</b><small>Off. Turning it on stops this chat searching past chats.</small></div><span class="mini">Create</span></div></div><div class="sec">Search</div><div class="grp"><div class="it"><div class="meta"><b>Future chats can search this one</b><small>Only when you ask, and only after you allow it.</small></div><span class="sw on"></span></div><div class="it" style="padding-bottom:8px"><div class="meta"><b>Jerv searching your past chats</b><small>Right now: allowed for the rest of this conversation.</small></div><span class="flag ok">Allowed</span></div><div class="opts"><span class="opt">Ask each time</span><span class="opt on">Allowed in this chat</span><span class="opt">Never<span class="new">new</span></span></div></div><p class="note">This is where the composer’s magnifier went. When jerv wants to search, it asks inline in the chat.</p><div class="sec">Keep this chat <span class="new">new</span></div><div class="grp"><div class="it" style="padding-bottom:8px"><div class="meta"><b>Delete after</b><small>Counted from the last message. Set the default for new chats in Settings.</small></div></div><div class="opts"><span class="opt">Forever</span><span class="opt">1 year</span><span class="opt on">90 days</span><span class="opt">30 days</span><span class="opt">7 days</span></div></div></div></div></div><div><p class="cap">3 · Settings tab, scrolled. Retention, a context shortcut, and Archive / Delete.</p><div class="phone "><div class="bar"><span class="back">‹</span><span class="ttl">Hurricane prep plan</span><span class="sub">· jerv</span></div><div class="tabs"><span class="tab">Artifacts<span class="n">8</span></span><span class="tab on">Settings</span><span class="tab">Sub agents<span class="n">2</span></span></div><div class="body"><div class="sec">Keep this chat <span class="new">new</span></div><div class="grp"><div class="it" style="padding-bottom:8px"><div class="meta"><b>Delete after</b><small>Counted from the last message. Set the default for new chats in Settings.</small></div></div><div class="opts"><span class="opt">Forever</span><span class="opt">1 year</span><span class="opt on">90 days</span><span class="opt">30 days</span><span class="opt">7 days</span></div><div class="it" style="padding-bottom:8px"><div class="meta"><b>When it runs out</b></div></div><div class="opts"><span class="opt on">Archive it</span><span class="opt warn">Delete it</span></div><div class="it"><div class="meta"><b>Keep ★ Finals</b><small>If the chat is deleted, its finals are kept.</small></div><span class="sw on"></span></div><div class="it"><div class="meta"><b>Next check</b></div><span class="val when">Archives Mar 21</span></div></div><div class="sec">Memory</div><div class="grp"><div class="it"><div class="meta"><b>Context</b><small>212K of 1M · compacted once</small></div><span class="mini">Open</span></div></div><div class="dz"><span class="dbtn">Archive now</span><span class="dbtn del">Delete chat</span></div></div></div></div><div><p class="cap">4 · Sub agents tab. The helpers and builders this chat started.</p><div class="phone "><div class="bar"><span class="back">‹</span><span class="ttl">Hurricane prep plan</span><span class="sub">· jerv</span></div><div class="tabs"><span class="tab">Artifacts<span class="n">8</span></span><span class="tab">Settings</span><span class="tab on">Sub agents<span class="n">2</span></span></div><div class="body"><div class="sec">Working</div><div class="grp"><div class="it"><span class="crewav" style="background:var(--steel-tint);color:var(--steel)">▣</span><div class="meta"><b>Builder · supply poster page</b><small>Step 3 of 5 · rendering the print layout</small><div class="bar2"><i style="width:60%"></i></div></div><span class="flag amb">Working</span><span class="chev">›</span></div></div><div class="sec">Done</div><div class="grp"><div class="it"><span class="crewav" style="background:var(--violet-tint);color:var(--violet)">⌕</span><div class="meta"><b>Researcher · evacuation routes</b><small>Finished Dec 20 · made 1 report</small></div><span class="flag ok">Done</span><span class="chev">›</span></div></div><p class="note">Every sub agent this chat sent off, with where it is. A tap opens its own chat. Their work still lands on the Artifacts tab.</p></div></div></div></div><p class="dir">Asking to search past chats: inline, no pill</p><div class="row"><div><p class="cap">5 · Jerv asks inline. The card sits in the chat under its reply. The composer has no search pill at all; you can still type instead of answering.</p><div class="phone "><div class="chat"><div class="msg">Where did I put the cat’s vet records last time?</div><div class="reply">That came up in an older chat. I’d need to look through your past chats to find it.</div><div class="ask"><div class="askh"><span class="askk">⌕</span><span class="askt">Search your past chats?</span><span class="flag amb">Needs your OK</span></div><div class="askb">Looking for <q>cat vet records</q></div><div class="askn">Barred chats are never searched. Jerv can keep using what it finds in this chat.</div><div class="acts"><span class="act yes">Allow<small>this reply only</small></span><span class="act">Allow for the rest of this chat<small>until you stop it</small></span><span class="act no">Don’t allow</span></div></div></div><div class="omni"><div class="segs"><span class="seg">＋ Entry</span><span class="seg on">⌕ Research</span><span class="seg">▣ Brain</span></div><div class="ph">Ask the web, or work a problem…</div><div class="foot"><span class="meter"></span><span class="mtxt">212K/1M · 21%</span><span class="ic">📎</span><span class="ic">➤</span></div></div></div></div><div><p class="cap">6 · Allowed for the chat: the card folds to a one-line receipt with Stop, and the results card follows.</p><div class="phone "><div class="chat"><div class="msg">Where did I put the cat’s vet records last time?</div><div class="rcpt"><span class="askk" style="width:22px;height:22px;font-size:11px">⌕</span><span class="grow"><b>Allowed</b> for the rest of this chat</span><span class="mini">Stop</span></div><div class="found"><div class="foundh">Found in 2 past chats</div><div class="fr"><b>Hurricane go-bag</b><small>Oct 3 · “scanned the vet records into Documents/Pets”</small></div><div class="fr"><b>New vet in Raleigh</b><small>Aug 18 · “they emailed the records PDF”</small></div></div><div class="reply">They’re in Documents/Pets. You scanned them on Oct 3, and the new vet also emailed you a PDF.</div></div><div class="omni"><div class="segs"><span class="seg">＋ Entry</span><span class="seg on">⌕ Research</span><span class="seg">▣ Brain</span></div><div class="ph">Ask the web, or work a problem…</div><div class="foot"><span class="meter"></span><span class="mtxt">212K/1M · 21%</span><span class="ic">📎</span><span class="ic">➤</span></div></div></div></div><div><p class="cap">7 · Don’t allow: the receipt says nothing was searched, with Ask again. Jerv answers without past chats.</p><div class="phone "><div class="chat"><div class="msg">Where did I put the cat’s vet records last time?</div><div class="rcpt"><span class="askk" style="width:22px;height:22px;font-size:11px;background:var(--surface-2);color:var(--text-3)">⌕</span><span class="grow"><b>Not allowed</b> · searched nothing</span><span class="mini">Ask again</span></div><div class="reply">No problem. Without your past chats I can’t say where they ended up. Your vet’s office can resend them, usually the same day.</div></div><div class="omni"><div class="segs"><span class="seg">＋ Entry</span><span class="seg on">⌕ Research</span><span class="seg">▣ Brain</span></div><div class="ph">Ask the web, or work a problem…</div><div class="foot"><span class="meter"></span><span class="mtxt">212K/1M · 21%</span><span class="ic">📎</span><span class="ic">➤</span></div></div></div></div><div><p class="cap">Gone: the magnifier pill in every state (plain, crossed out, amber, green).</p><div class="phone" style="height:470px"><span class="tagx">removed</span><div class="chat"><div class="msg">What should go in a go-bag for a cat?</div><div class="reply">Food and water for three days, the carrier, a copy of her vet records…</div></div><div class="omni"><div class="segs"><span class="seg">＋ Entry</span><span class="seg on">⌕ Research</span><span class="seg">▣ Brain</span></div><div class="ph">Ask the web, or work a problem…</div><div class="foot"><span class="meter"></span><span class="mtxt">212K/1M · 21%</span><span class="pp gone">⌕</span><span class="ic">📎</span><span class="ic">➤</span></div></div></div></div></div></body></html>

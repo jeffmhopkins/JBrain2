@@ -1912,11 +1912,14 @@ export function useFullBrain(
   async function archive(id: string): Promise<void> {
     await archiveSession(id);
     setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, status: "archived" } : s)));
+    // The chat panel's Settings reads the open chat, so it must see its own archive too.
+    setActive((cur) => (cur?.id === id ? { ...cur, status: "archived" } : cur));
   }
 
   async function unarchive(id: string): Promise<void> {
     await unarchiveSession(id);
     setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, status: "active" } : s)));
+    setActive((cur) => (cur?.id === id ? { ...cur, status: "active" } : cur));
   }
 
   async function rescope(id: string, domainScopes: string[]): Promise<void> {

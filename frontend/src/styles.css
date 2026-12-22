@@ -24752,6 +24752,10 @@ span.atx-w {
   color: var(--steel);
   background: var(--steel-tint);
 }
+.plan-chip.flag-failed {
+  color: var(--danger-text);
+  background: var(--danger-tint);
+}
 .plan-body {
   padding: 0 13px 4px;
   font-size: var(--fs-note);
@@ -43123,17 +43127,55 @@ button.lyc-pill {
   color: var(--text-3);
 }
 
-/* Searching past chats (agent/PastChats.tsx; docs/mocks/chat-search/): the pull-up sheet in the
-   plan card, its pill, the searchable switch, and the card of what was found. */
-.pc-pill {
-  min-height: 26px;
+/* Searching past chats (agent/PastChats.tsx; docs/mocks/chat-panel-tabs/): the approval card in
+   the chat, the receipt it folds to, the searchable switch, and the card of what was found. */
+.pc-card {
+  border-color: color-mix(in srgb, var(--amber) 40%, var(--border));
 }
-.pc-sheet .plan-body p {
+.pc-card .plan-body p {
   margin: 0 0 8px;
 }
-.pc-sheet .plan-body b {
+.pc-card .plan-body b {
   color: var(--text);
   font-weight: 600;
+}
+.fb-shell .tool-view:has(.pc-receipt) {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+.pc-receipt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 8px 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface);
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.pc-receipt-ic {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 7px;
+  background: var(--amber-tint);
+  color: var(--amber);
+}
+.pc-receipt-txt {
+  flex: 1;
+  min-width: 0;
+}
+.pc-receipt-txt b {
+  color: var(--text);
+  font-weight: 600;
+}
+.pc-receipt .plan-mini {
+  min-height: 36px;
 }
 .pc-note {
   font-size: var(--fs-secondary);
@@ -43236,4 +43278,120 @@ button.lyc-pill {
 }
 .pc-hit:disabled {
   cursor: default;
+}
+
+/* The chat's tabbed left-swipe panel (agent/ChatPanel.tsx; docs/mocks/chat-panel-tabs/): the tab
+   row under the bar, and the Settings and Sub agents tabs' grouped rows. */
+.fb-shell .cp-tabs {
+  margin: calc(10px * var(--font-scale)) calc(12px * var(--font-scale)) 0;
+}
+.fb-shell .cp-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.fb-shell .cp-pane[hidden] {
+  display: none;
+}
+.fb-shell .cp-settings {
+  gap: 0;
+}
+.fb-shell .cp-sec {
+  margin: calc(16px * var(--font-scale)) calc(4px * var(--font-scale)) calc(6px * var(--font-scale));
+  font-size: var(--fs-micro);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.fb-shell .cp-group {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  overflow: hidden;
+  flex: none;
+}
+.fb-shell .cp-row,
+.fb-shell .cp-hero {
+  display: flex;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  width: 100%;
+  min-height: calc(52px * var(--font-scale));
+  padding: calc(10px * var(--font-scale)) calc(14px * var(--font-scale));
+  background: none;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+  color: var(--text);
+}
+.fb-shell .cp-group > * + * {
+  border-top: 1px solid var(--border);
+}
+.fb-shell .cp-hero {
+  min-height: calc(64px * var(--font-scale));
+}
+.fb-shell .cp-meta {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-note);
+}
+.fb-shell .cp-meta b {
+  font-weight: 600;
+}
+.fb-shell .cp-name {
+  font-size: var(--fs-title);
+}
+.fb-shell .cp-meta small {
+  display: block;
+  margin-top: calc(2px * var(--font-scale));
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+  line-height: 1.35;
+}
+.fb-shell .cp-name-in {
+  flex: 1;
+  min-width: 0;
+  min-height: calc(40px * var(--font-scale));
+  padding: calc(8px * var(--font-scale)) calc(10px * var(--font-scale));
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: var(--fs-body);
+}
+.fb-shell .cp-row .plan-mini,
+.fb-shell .cp-hero .plan-mini {
+  min-height: calc(36px * var(--font-scale));
+  flex: none;
+}
+.fb-shell .cp-switch {
+  margin: 0;
+  padding: calc(12px * var(--font-scale)) calc(14px * var(--font-scale));
+}
+.fb-shell .cp-chev {
+  color: var(--text-3);
+  font-size: calc(18px * var(--font-scale));
+}
+.fb-shell .cp-note {
+  margin: calc(10px * var(--font-scale)) calc(6px * var(--font-scale)) 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+  line-height: 1.4;
+}
+.fb-shell .cp-danger {
+  display: flex;
+  gap: calc(8px * var(--font-scale));
+  margin-top: calc(16px * var(--font-scale));
+}
+.fb-shell .cp-danger .plan-mini {
+  flex: 1;
+  min-height: 44px;
+}
+.fb-shell .cp-delete {
+  color: var(--danger-text);
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+}
+.fb-shell .cp-delete.armed {
+  background: var(--danger-tint);
 }
