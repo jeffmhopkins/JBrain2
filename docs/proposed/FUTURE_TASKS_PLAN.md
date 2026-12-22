@@ -135,6 +135,14 @@ in a row). Cancelling the open row ends the series. The unique `(series_id, repe
 keeps the insert idempotent. `_open_series` and `MAX_SERIES_PER_CHAT` gain a `kind` filter, so a
 chat's three repeating reminders and its three future tasks are counted apart.
 
+**Every existing reminder query gains `kind = 'reminder'`.** Sharing the table means a task row
+would otherwise be picked up by paths built for pings: `claim_notify` (which pings at the due
+time, cancels older open runs of a series during a hold, and opens the next run), `due_turns`
+(which would claim an unapproved proposal), `turns_since`, the `MAX_PENDING_PER_CHAT` count, and
+the `reminder` tool's list and cancel. F1 adds the filter to each one, with a test per query
+that a task row is invisible to it. Tasks get their own claim path in the lane, which never
+pings at due time; the only ping is the done ping.
+
 New columns on `app.agent_sessions`:
 
 - `future_tasks_policy text NOT NULL DEFAULT 'yes' CHECK (... IN ('ask','yes','never'))`
@@ -180,7 +188,7 @@ each at most 10 runs, run one at a time, never ahead of the owner.** There is no
 | Maximum horizon | 1 year | Covers a renewal or a yearly check. Every run of a repeat must fall inside it. |
 | Per chat | 3 open | One chat is one thread of work. Matches `MAX_SERIES_PER_CHAT`. A repeat counts as one. |
 | Box-wide | 50 open | The owner's number. A repeat counts as one. |
-| Proposals | Count toward both caps | A pile of unanswered asks cannot overflow later. |
+| Proposals | Count toward both caps; at most 1 open per chat | A pile of unanswered asks cannot overflow later, and a turn that read a hostile page cannot fill the caps with ask cards. |
 | Note | 2000 characters | Same as a reminder's prompt. |
 | Repeat runs | 2 to 10 | A short series of check-ins, not a standing job. |
 | Repeat cadence | 1 hour to 90 days | Tighter is a timer's job; wider is a calendar's. |
@@ -196,6 +204,12 @@ three, fewer runs or a shorter gap for a repeat, or a plain reminder instead (mo
 Both caps are counted under the per-chat advisory lock that `create` already takes for series,
 plus one box-wide lock key for the box cap, so two turns cannot both take the last place.
 
+**The box-wide count is read under the owner/system context, not the turn's session.** The tool
+runs on the turn's domain-scoped session (`remindertools.py`), where RLS hides other domains'
+rows, so a general chat would not see a health chat's tasks and would undercount. The count is a
+single number read through the system context; no row from another domain reaches the turn.
+Approving a proposal checks both caps again, under the same locks.
+
 ### When one comes due
 
 - **One at a time.** A separate lane in `ReminderRunner`: at most one future-task turn runs
@@ -207,7 +221,9 @@ plus one box-wide lock key for the box cap, so two turns cannot both take the la
   counts toward that cap while it runs.
 - **Same-chat coalescing.** Two due in one chat within 30 minutes run as one turn whose brief
   lists both notes. One turn, two outcomes.
-- **Order.** Oldest `fire_at` first. The rest show *Queued · 2nd in line* (mock I).
+- **Order.** The oldest due task *that can start now* goes first. A task whose chat is busy is
+  skipped, not waited on, so one busy chat never holds up the rest. The others show *Queued ·
+  2nd in line* (mock I). Nothing starves forever, because `late_until` ends every wait.
 - **Slot.** `SlotRole.SCHEDULED`, as reminders and Tasks use, so it never evicts the chat's
   interactive prefix.
 - **jmolt's night.** Held, as every scheduled turn is today. A future task due while the hold is
@@ -292,7 +308,14 @@ agenda by day) stay in the mocks folder, marked not chosen.
   editable (the edit becomes the owner's words and the brief says so); *If it can't start on
   time*; *Tell my phone when it's done*; *Cancel task · Run now · Save*. On a repeat the first
   button reads *Cancel series*, and moving *Runs at* moves the rest of the series with it. *Run
-  now* is subject to the same lane: it queues if another is running.
+  now* is subject to the same lane: it queues if another is running. On a repeat, *Run now* runs
+the open run early and uses it up; the next run keeps its own time. Any change to *Runs at*, a
+repeat's gap or its runs is checked again against the 15-minute lead and the one-year limit for
+the last run.
+- **Ask cards (asks first).** *Schedule it* locks the row and is refused once `fire_at` has
+  passed; the card then reads *Expired*. *Pick another time* checks the lead, the horizon and
+  both caps again. A proposed repeat is approved or declined as a whole. A proposal with less
+  than an hour of lead is not offered; jerv picks a later time or sets a plain reminder.
 - **The launcher's Tasks tile badge** adds future tasks that finished and whose chat the owner
   has not opened, using the same device-local viewed map (`tasks/viewed.ts`).
 
@@ -390,6 +413,15 @@ Backend (real Postgres via testcontainers, LLM faked):
   future task is invisible to a general and a finance context; a scoped principal cannot stamp
   an out-of-scope domain; a non-owner principal reads none from `GET /api/future-tasks`; the
   new `agent_sessions` columns cannot be read or written across principals.
+- **Reminder paths ignore tasks**: `claim_notify`, `due_turns`, `turns_since`, the
+  per-chat pending count and the `reminder` tool's list and cancel each skip a `kind = 'task'`
+  row, including an unapproved proposal.
+- **Box-wide count across domains**: a general chat's booking sees the health chat's tasks in
+  the 50 (read under the system context) without any of their rows reaching the turn.
+- **Lane order**: with the oldest due task's chat busy, the next startable one runs first.
+- **Ask cards**: a second open proposal in a chat is refused; approving re-checks both caps;
+  approving after `fire_at` is refused and shows *Expired*; *Run now* on a repeat uses up the
+  open run; moving a repeat's time past the year is refused.
 - **Booking limits**, each at the edge: 14 and 15 min lead, 1 year and a minute over, the 4th
   in a chat, the 51st box-wide, a proposal counting toward each cap, two concurrent bookings
   racing for the last place.
