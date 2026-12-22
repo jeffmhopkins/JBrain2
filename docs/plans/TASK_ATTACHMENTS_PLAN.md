@@ -1,6 +1,6 @@
 # Task attachments and the task pad
 
-> **Status:** Scheduled · **Last verified:** 2026-12-22 — the owner approved every recommendation ("Go", 2026-12-22) · **Waves:** A0✅ A1◻️ A2◻️ A3◻️ A4◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 — the owner approved every recommendation ("Go", 2026-12-22); A1 landed · **Waves:** A0✅ A1✅ A2◻️ A3◻️ A4◻️
 
 The owner asked on 2026-12-22: "scheduled tasks that we do from the pwa … we should be able to
 attach an artifact. That way we can have like a how-to guide for making the video, or templates
@@ -84,11 +84,16 @@ All owner-only, RLS-scoped:
 `POST /api/tasks/{id}/attachments` (streamed upload; refused on declared length past the cap,
 the disk floor, or the tenth; stamped `domain_for_session(task.domain_scopes)` as a chat
 upload is stamped),
-`POST /api/tasks/{id}/attachments/from-artifacts` (`[{chat_id, key}]`),
-`PATCH /api/tasks/{id}/attachments/{aid}` (name, note, read at start, position),
+`POST /api/tasks/{id}/attachments/from-artifacts` (`{items: [{chat_id, key} | {kept_id}]}`;
+each item is copied or refused on its own, with the reason),
+`PATCH /api/tasks/{id}/attachments/{aid}` (name, note, read at start),
+`POST /api/tasks/{id}/attachments/reorder`,
 `PUT /api/tasks/{id}/attachments/{aid}/file` (replace),
+`GET /api/tasks/{id}/attachments/{aid}/file` (open, served `nosniff`),
 `DELETE /api/tasks/{id}/attachments/{aid}`, and
-`GET /api/tasks/{id}/attachable?from=runs|kept|all` for the picker.
+`GET /api/tasks/{id}/attachable?from=runs|kept|chat&chat=<id>` for the picker: the task's last
+8 runs, the Kept shelf, or one chat picked from All chats, each item flagged when the task's
+runs can't read it. The code is `tasks/attachments.py` and `api/task_attachments.py`.
 
 ### A run (A1)
 
@@ -131,7 +136,7 @@ both rows.
 ## 5. Waves
 
 - **A0 · Decisions and mocks.** This doc and `../mocks/task-attachments/`.
-- **A1 · Store, routes, run.** Migration (`task_attachments` and
+- **A1 · Store, routes, run.** ✅ Migration (`task_attachments` and
   `turn_attachments.from_task_attachment`), RLS and its isolation tests, the
   `BLOB_REFERENCES` entry, the routes, the snapshot from Artifacts, shelving into the run, the
   attachments message. Merges through

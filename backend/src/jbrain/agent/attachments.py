@@ -124,6 +124,8 @@ class AttachmentInfo:
     turn_id: str | None = None
     # Added from the Artifacts tab, not sent: never loaded into the conversation.
     shelved: bool = False
+    # The task attachment this is a run's read-only copy of (TASK_ATTACHMENTS_PLAN.md).
+    from_task: str | None = None
 
 
 def _info(a: TurnAttachment) -> AttachmentInfo:
@@ -139,6 +141,7 @@ def _info(a: TurnAttachment) -> AttachmentInfo:
         session_id=str(a.session_id),
         turn_id=str(a.turn_id) if a.turn_id is not None else None,
         shelved=a.shelved,
+        from_task=str(a.from_task_attachment) if a.from_task_attachment is not None else None,
     )
 
 
@@ -187,6 +190,7 @@ class TurnAttachmentRepo:
         size_bytes: int,
         domain_code: str,
         shelved: bool = False,
+        from_task: str | None = None,
     ) -> AttachmentInfo:
         async with scoped_session(self._maker, ctx) as session:
             row = TurnAttachment(
@@ -197,6 +201,7 @@ class TurnAttachmentRepo:
                 media_type=media_type,
                 size_bytes=size_bytes,
                 shelved=shelved,
+                from_task_attachment=uuid.UUID(from_task) if from_task else None,
             )
             session.add(row)
             await session.flush()

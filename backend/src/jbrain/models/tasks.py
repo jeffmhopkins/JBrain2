@@ -142,3 +142,32 @@ class TaskRun(Base):
     cost_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TaskAttachment(Base):
+    """A file a task hands every run (docs/plans/TASK_ATTACHMENTS_PLAN.md, migration 0355): a
+    fixed copy over a content-addressed blob, made when the owner adds it, so the chat it came
+    from can go. `domain_code` is the file's own firewall (RLS `has_domain_scope`); only the
+    owner's unscoped routes write a row, never a run."""
+
+    __tablename__ = "task_attachments"
+    __table_args__ = {"schema": "app"}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("app.tasks.id", ondelete="CASCADE")
+    )
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    name: Mapped[str] = mapped_column(Text, default="", server_default="")
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    read_at_start: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    domain_code: Mapped[str] = mapped_column(Text, ForeignKey("app.domains.code"))
+    sha256: Mapped[str] = mapped_column(Text)
+    filename: Mapped[str] = mapped_column(Text, default="", server_default="")
+    media_type: Mapped[str] = mapped_column(Text, default="application/octet-stream")
+    size_bytes: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    # Where the copy came from: {"from": "upload"} or {"from": "chat"|"kept", "chat_id",
+    # "chat_title", "key", "title"}. Shown on the attachment's sheet, never read for access.
+    source: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

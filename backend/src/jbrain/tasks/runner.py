@@ -44,6 +44,7 @@ from jbrain.llm import LlmRouter, UserMessage
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.tasks.allowances import WINDOW_S
+from jbrain.tasks.attachments import RunAttachments, RunFiles
 from jbrain.tasks.repo import TaskInfo, TaskRunInfo, TaskRunRepo
 
 log = structlog.get_logger()
@@ -302,8 +303,10 @@ class TaskRunner:
         notify: NotifyBus | None = None,
         grants: RunGrants | None = None,
         chat_search: TaskChatSearch | None = None,
+        files: RunFiles | None = None,
     ):
         self._sessions = sessions
+        self._files = files
         self._grants = grants
         self._chat_search = chat_search
         self._runlog = runlog
@@ -377,6 +380,21 @@ class TaskRunner:
             return None
         return ChatSearchPass("conversation", ask_id=ask_id) if ask_id is not None else None
 
+    async def _hand_files(
+        self, owner_ctx: SessionContext, task: TaskInfo, chat_id: str
+    ) -> RunAttachments | None:
+        """Put the task's attachments on the run's chat. A failure costs the run its files,
+        logged, never the run: the prompt still stands on its own."""
+        if self._files is None:
+            return None
+        try:
+            return await self._files.shelve(
+                owner_ctx.principal_id, task.id, task.agent, task.domain_scopes, chat_id
+            )
+        except Exception:  # noqa: BLE001 — the run goes on without them
+            log.warning("task.attachments_failed", task_id=task.id, exc_info=True)
+            return None
+
     async def run(self, owner_ctx: SessionContext, task: TaskInfo, *, trigger: str) -> TaskRunInfo:
         """Execute one run of `task`. `owner_ctx` must carry the owner's principal id
         (the session/run/transcript are owner-only). Returns the finished run record;
@@ -440,6 +458,9 @@ class TaskRunner:
         # Ground the turn in the current date/time (the same data-framed message /chat
         # prepends) so "today"/"this week" resolve without a tool call.
         conversation = [UserMessage(text=now_block(task.timezone)), UserMessage(text=task.prompt)]
+        files = await self._hand_files(owner_ctx, task, session.id)
+        if files is not None and files.message:
+            conversation.append(UserMessage(text=files.message))
         recorder = self._runlog.bound(owner_ctx, run_id)
 
         status = "error"
@@ -504,7 +525,7 @@ class TaskRunner:
                 # Record the tool steps and reasoning trace the turn produced, so the
                 # session this task created replays its "Worked" / "Thought for Ns"
                 # disclosures on reopen exactly as an interactive turn does.
-                await self._transcript.record_exchange(
+                user_turn = await self._transcript.record_exchange(
                     owner_ctx,
                     session_id=session.id,
                     run_id=run_id,
@@ -513,6 +534,15 @@ class TaskRunner:
                     tools=executed.tools,
                     reasoning=executed.reasoning,
                 )
+                if files is not None and files.shelved and self._files is not None:
+                    await self._files.bind(
+                        owner_ctx.principal_id,
+                        task.agent,
+                        task.domain_scopes,
+                        files,
+                        user_turn,
+                        session.id,
+                    )
         except _Stopped:
             pass
         except Exception as exc:  # noqa: BLE001 — a task failure is a recorded run, not a crash
