@@ -253,6 +253,17 @@ export function FaceTrack(host) {
    * sets it, which is the whole point of keeping the two apart. */
   this.enabled = false;
   this.latched = false;
+  /* 12-16 (Brit: "we want it on unless explicit"): a person's stop FOR NOW (disable with save:false: a bare
+   * halt, a stillness word or "look away" while it follows) is a latch too, but it ends by itself: lift(),
+   * which the page calls at the person's next words or a short time later. A saved stop never lifts there.
+   * latchForNow is set afresh by every latch and counts only while latched. Review 12-16: latchAt is the clock
+   * the page times it by, and the person saying stop again restarts it (renew); latchFrom is when the stop began
+   * (the latch_lifted row's ms). Brit 12-16 (Q1, "like 'stop': short pause"): a stillness stop ("hold still",
+   * "freeze") is one of these too, and ends the same way; there is no longer a separate stillness stop. */
+  this.latchForNow = false;
+  this.latchAt = -Infinity;
+  this.latchFrom = -Infinity;
+  this.latchRenewN = 0;
   this.agentPaused = false;
   this.latchReason = '';
   this.owns = false;
@@ -305,6 +316,7 @@ FaceTrack.prototype.report = function () {
     phase: phase,
     level: this.level,
     latched: this.latched,
+    forNow: this.latched && this.latchForNow,   /* 12-16: the latch is a stop for now, which ends by itself (lift) */
     agentPaused: this.agentPaused,
     latchReason: this.latchReason,
     cameraReady: !!s.camera,
@@ -409,7 +421,11 @@ FaceTrack.prototype.disable = function (opts) {
   this.enabled = false; this.owns = false;
   if (o.by === 'agent' && o.reason === 'agent_asked') this.agentPaused = true;
   this.generation++; this.authorization++;
-  if (o.latch) { this.latched = true; this.latchReason = o.reason || 'person_asked'; }
+  if (o.latch) {
+    /* 12-16: save:false is a stop for now; it never weakens a saved stop already standing */
+    this.latchForNow = o.save === false && (!this.latched || this.latchForNow);
+    this.latchRenewN = 0; this.latched = true; this.latchReason = o.reason || 'person_asked';
+    this.latchAt = this.latchFrom = this.host.now ? this.host.now() : this.host.state().now; }
   this.clear();
   /* Only a real release makes the commanded pose unknown — see the host's note. */
   if (this.host.invalidatePose) this.host.invalidatePose(owned && o.release !== false);
@@ -421,6 +437,27 @@ FaceTrack.prototype.disable = function (opts) {
   this.note({state:o.latch ? 'disabled_by_person' : 'stopped', reason:o.reason || '', by:o.by || 'system'});
   this.say(o.message || (o.latch ? 'Tracking off — you asked it to stop' : 'Tracking off'));
   return {ok:true, latched:this.latched};
+};
+/* 12-16 (Brit: "drop turn away ... we want it on unless explicit"): A STOP FOR NOW ENDS BY ITSELF. Only a latch
+ * set with save:false lifts here; the page decides when (the person's next words with no stop or negation in them,
+ * or a short time; Brit 12-16: a stillness stop too, "like 'stop': short pause"). It only withdraws the stop:
+ * following comes back the usual way (the page's auto-arm), never from here. A saved stop is untouched: only the person's own restart (enable as 'person') lifts that one. */
+FaceTrack.prototype.lift = function (why) {
+  if (!this.latched || !this.latchForNow) return false;
+  var now = this.host.now ? this.host.now() : this.host.state().now, row = {state:'latch_lifted', why:why || '', ms:Math.max(0, Math.round(now - this.latchFrom))};
+  if (this.latchRenewN) row.renew = this.latchRenewN;
+  this.latched = false; this.latchReason = '';
+  this.note(row);
+  return true;
+};
+/* Review 12-16: THE PERSON SAYS STOP AGAIN while a stop for now stands ("i said stop", "stop stop stop", a stillness
+ * word): it counts from now, so it never ends a moment after they insisted. Never touches a saved stop, and never
+ * ends one. */
+FaceTrack.prototype.renew = function () {
+  if (!this.latched || !this.latchForNow) return false;
+  this.latchAt = this.host.now ? this.host.now() : this.host.state().now;
+  this.latchRenewN++;
+  return true;
 };
 /* A temporary handoff. Stays enabled, so it re-qualifies a face and resumes by itself. */
 FaceTrack.prototype.yieldTo = function (why) {

@@ -336,7 +336,9 @@ def test_he_rests_a_little_more_upright_than_stand_tall_unless_told_not_to() -> 
     if node is None:
         pytest.skip("node is not installed")
     prog = (
-        "const STAND_TALL={l:50,r:130,ms:600}; const out=[];"
+        # Upstream's stand tall is now 40/140 (1116, N = 40), the owner's upright rest itself;
+        # "tall" keeps the old 50/130 stance he rested in before.
+        "const STAND_TALL={l:40,r:140,ms:600}; const out=[];"
         "for (const [q, saved] of [['', null], ['?reststand=tall', null], ['', 'tall']]) {"
         " globalThis.location={search:q};"
         " globalThis.localStorage={getItem:(k)=>k==='gb_rest_stand'?saved:null};"

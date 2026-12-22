@@ -1,6 +1,6 @@
 # GrowBot upstream catch-up and dream pictures
 
-> **Status:** Scheduled · **Last verified:** 2026-12-21 · **Waves:** U1◻️ U2◻️ U3◻️ U4◻️ U5◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** U1🟡 U2◻️ U3◻️ U4◻️ U5◻️
 
 The owner asked on 2026-12-21: *"maybe it's time to look at the grow page again. Like the actual
 official web page web app. Because I think they added a thing to allow dreams to have images"*,
@@ -183,6 +183,28 @@ root `policies/` with an `index.json`, and `upstream.py` matches only `app/polic
 Exit: `sync.sh` is green; `test_growbot_site.py` passes with the §3.1 no-cloud assertions; the sim
 battery passes; `growbot/README.md` describes the `live` source; and the Dave sim is driven
 through a dream and a sing-along by hand.
+
+**As built (2026-12-22).** The live layer is `growbot/patches/live.py` (`lay`, `refresh`,
+`github-files`); growbot.dev served 9 files newer than `642b89c`, taken on 2026-12-22 UTC.
+Where the build departs from the text above, and why:
+
+- **Fences stripped, not re-pointed.** Upstream's `EXPLORE`, `RESTTALL` and `STT-OR` families
+  are cut out with their fences before any patch runs (`STRIPPED_FENCES`), which upstream
+  defines as the switch off, byte for byte. Re-pointing `EXPLORE_ON` at our pref would still
+  have run X1–X8 beside our own explore patches (they duplicate them, and X7/X8's ear lines
+  go with them), and `RESTTALL`'s glide would have fought the owner's rest. Upstream's stand
+  tall moved to 40/140, which is the owner's upright rest itself, so the default rest is now
+  `STAND_TALL` and `gb_rest_stand = tall` keeps the old 50/130 stance. `gb_explore` and
+  `gb_resttall` go with their fences.
+- **Brain reset hidden on the box.** Upstream's reset forgets pictures by moving `gb_vm_gen`,
+  which our namespace never does, so on the box it only refused. The row is hidden behind
+  `__gbBox` and `gb_vm_gen` is dropped at load; the box-checkpoint reset and its 10-minute undo
+  land in their own PR, the last of U1's ledger.
+- **Two state lines out of the system text.** Upstream's eye-pick line and learned-facts recall
+  joined the cached system message; both move into the turn's own message.
+- **Upstream removed `looksLikeMeta`**, so our tightening of it is gone with it; the barge-in
+  stays opt-in per phone (`gbOptIn("gb_bargein")`), and Cut 2 (words no longer set his goal) is
+  taken: our seek and explore paths set goals from the reply, not the ear.
 
 ### U2 — Dream pictures, painted on the box
 

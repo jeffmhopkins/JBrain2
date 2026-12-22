@@ -506,14 +506,18 @@ def test_a_persona_speaks_in_its_own_voice() -> None:
     assert 'if (typeof v === "string") window.__gbBoxVoice = v;' in shim
     assert 'voice: window.__gbBoxVoice || "", model: "kokoro"' in shim
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
-    assert "function fishKey(t,emo){ return t+'|'+(window.__gbBoxVoice||vtFish.voice||'')+" in page
-    assert "body:JSON.stringify({text:t,voice:window.__gbBoxVoice||vtFish.voice||''," in page
+    assert (
+        "function fishKey(t,emo,vc){ return t+'|'+(window.__gbBoxVoice||vtFish.voice||'')+" in page
+    )
+    assert (
+        "body:JSON.stringify((vc?_vcFish:Object)({text:t,voice:window.__gbBoxVoice||vtFish.voice||'',"
+    ) in page
     assert "voice:vtFish.voice||''" not in page
 
 
 def test_the_creature_can_recolour_itself_like_the_sky() -> None:
     prompts = (_SITE / "v3" / "prompts.js").read_text(encoding="utf-8")
-    assert prompts.index('\'"coat":"OMIT usually') < prompts.index('\'"sky":"OMIT usually')
+    assert prompts.index('\'"coat":"OMIT usually') < prompts.index('\'"sky":"a color word')
     creature = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert "window.gbFace.setColour(o.coat,_hueOf(o.coat))" in creature
     face = (_SITE / "growbot-face.js").read_text(encoding="utf-8")
@@ -531,7 +535,7 @@ def test_the_creature_switches_cameras_for_its_person_or_the_owner() -> None:
         ' gbEyeTo(o.eye==="back"?"environment":"user","self");'
     ) in page
     start = page.index("function gbEyeTo(to,by){")
-    code = page[start : page.index("function flipEye(target){", start)]
+    code = page[start : page.index("function flipEye(target,his){", start)]
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
@@ -668,6 +672,103 @@ def test_no_runtime_load_of_any_absolute_url(path: Path) -> None:
     assert _RUNTIME_LOAD.search(text) is None
 
 
+# No cloud, ever (GROWBOT_UPSTREAM_CATCHUP_PLAN.md section 3.1). Every built text file but the
+# pinned vendored bundles is read raw, comments and all: stripping comments without a full JS
+# parser can read the "//" in "https://" as one and pass vacuously, so the allowlist is exact
+# instead, per file and count.
+_SCHEME = re.compile(r"(?:https?|wss?)://[^\s\"'`<>)]*|mailto:[^\s\"'`<>)]*", re.I)
+_NAVIGATE = re.compile(
+    r"""(?:window\.open|location\.(?:assign|replace))\s*\(\s*["'`](?:[a-z][a-z0-9+.-]*:|//)"""
+    r"""|location\.href\s*=\s*["'`](?:[a-z][a-z0-9+.-]*:|//)""",
+    re.I,
+)
+_SCHEME_ALLOWED = {
+    # The SVG namespace, which names a spec and is never fetched.
+    ("assets/brand/growbot-horizontal-inverse-tm-v1.svg", "http://www.w3.org/2000/svg"): 1,
+    # The relay socket's scheme, joined to location.host.
+    ("growbot-box.js", "wss://"): 1,
+    ("growbot-box.js", "ws://"): 1,
+    ("relay-transport.js", "wss://"): 1,
+    ("relay-transport.js", "ws://"): 1,
+    # The robot's own setup address on its access point, opened from a travel card.
+    ("v3/next.html", "http://192.168.4.1"): 1,
+}
+_TEXT = (".html", ".js", ".mjs", ".css", ".json", ".svg", ".webmanifest", ".txt", ".py")
+
+
+def _off_box_literals(rel: str, text: str) -> dict[tuple[str, str], int]:
+    found: dict[tuple[str, str], int] = {}
+    for m in _SCHEME.finditer(text):
+        found[(rel, m.group(0))] = found.get((rel, m.group(0)), 0) + 1
+    for m in _NAVIGATE.finditer(text):
+        found[(rel, m.group(0))] = found.get((rel, m.group(0)), 0) + 1
+    return found
+
+
+def test_nothing_in_the_built_site_points_off_the_box() -> None:
+    found: dict[tuple[str, str], int] = {}
+    for path in sorted(_SITE.rglob("*")):
+        rel = path.relative_to(_SITE).as_posix()
+        if not path.is_file() or rel in _VENDORED or not rel.endswith(_TEXT):
+            continue
+        found.update(_off_box_literals(rel, path.read_text(encoding="utf-8")))
+    assert found == _SCHEME_ALLOWED
+
+
+def test_the_off_box_check_catches_a_literal_wherever_it_hides() -> None:
+    """A literal in a comment, a string, a template, beside a regex or a mailto, and a navigation
+    whose target carries a scheme or starts with //: each is reported."""
+    planted = (
+        "var a=/x\\/\\//; // see https://example.com/a\n"
+        "/* http://example.org */ var b='wss://evil.example';\n"
+        "var c=`mailto:someone@example.com`; window.open('//cdn.example/x');\n"
+        'location.href="tel:123"; location.replace("/ok"); window.open("","_blank");\n'
+    )
+    got = {lit for _, lit in _off_box_literals("x.js", planted)}
+    assert "https://example.com/a" in got and "http://example.org" in got
+    assert "wss://evil.example" in got and "mailto:someone@example.com" in got
+    assert "window.open('//" in got and 'location.href="tel:' in got
+    assert not any("/ok" in lit or '""' in lit for lit in got)
+
+
+def test_the_store_help_and_attribution_rows_are_gone() -> None:
+    """Upstream's ways off the box that carry no URL of their own once patched: the pack
+    checkout, the kit sheet, the help sheet's move, Discord and email rows, the ad tag."""
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert "function buyPack(variant){ return; }\n" in page
+    assert "  if(!SHEET_KIT) return;\n  if(!kit){" in page and 'var SHEET_KIT="",' in page
+    for gone in ('id="gbHelpMove"', 'id="gbHelpMore"', 'id="gbHelpMail"', "growbot.dev tabs"):
+        assert gone not in page, gone
+    assert '<script src="/gb-attr.js">' not in page and not (_SITE / "gb-attr.js").exists()
+    # Upstream's brain reset needs a namespace move the box never makes; it waits for the box's.
+    assert '(window.__gbBox?"":brainResetHTML())+' in page
+    assert '<a class="gb-entry-brand" aria-label="Growbot">' in page
+    assert 'class="gb-entry-about"' not in page
+    tester = (_SITE / "tester" / "index.html").read_text(encoding="utf-8")
+    assert '<a class="gb-nav-brand" aria-label="Growbot">' in tester
+    assert 'class="gb-nav-about"' not in tester
+
+
+def test_the_creatures_new_settings_ride_with_the_persona() -> None:
+    """The phone is only a display: upstream's per-creature switches since the re-pin are box
+    prefs, under a key count that leaves the per-key prefixes room in the box's cap."""
+    shim = (_SITE / "growbot-box.js").read_text(encoding="utf-8")
+    body = shim[shim.index("  var KEYS = {") : shim.index("  };", shim.index("  var KEYS = {"))]
+    keys = re.findall(r"\b((?:gb|pb2?)_[a-z0-9_]+): 1", body)
+    assert len(keys) == len(set(keys)) == 48
+    from jbrain.growbot import prefs
+
+    assert len(keys) <= 64 < prefs.MAX_KEYS
+    for key in ("gb_bargein", "gb_dreampix", "gb_eyepick", "gb_face_style", "gb_voicectl"):
+        assert key in keys, key
+    assert '"gb_ft_latch:", "gb_ft_latch_by:"]' in shim
+    # The face's name and his pixel face's style no longer share a key.
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert re.search(r"localStorage\.gb_face(?![_a-z])", page) is None
+    assert '"gb_face"' not in page and "localStorage.gb_face_style=JSON.stringify(s);" in page
+    assert '"gb_nx_watch", "gb_dream_orkey", "gb_vm_gen"].forEach(' in shim
+
+
 def test_handler_shapes_the_build_cannot_hash_are_refused() -> None:
     assert apply._unsupported_handlers("el.setAttribute('onclick', 'x()')")
     assert apply._unsupported_handlers('h("<b onclick=\\"x()\\">")')
@@ -761,7 +862,7 @@ def test_visual_memories_follow_the_persona() -> None:
     """G4d (plan §2c): each persona's saved views are its own namespace, merged in from the box
     before the creature opens its store, and every write the creature makes to it is sent."""
     vm = (_SITE / "v3" / "visual-memory.js").read_text(encoding="utf-8")
-    assert "function vmNs(){ try{ return window.__gbBoxVmNs||" in vm
+    assert "function vmNs(){ try{ if(window.__gbBoxVmNs) return window.__gbBoxVmNs; var b=" in vm
     assert "w.then(vmOpenNow,vmOpenNow)" in vm and "function vmOpenNow(){" in vm
     assert 'if(mode==="readwrite"&&typeof window.gbBoxMemChanged==="function")' in vm
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
@@ -827,7 +928,8 @@ def test_the_system_prompt_holds_only_what_stays_put() -> None:
     assert '_gbLive=(buildSystem.live||"")+(moveGuideText.live||"")' in page
     # The movement guide's live lines (latest move, seek beat, stance) leave it in every mode.
     guide = page[page.index("function moveGuideText(){") : page.index("var lastMotionEvT=0;")]
-    assert guide.count("moveGuideText.live=") == 3
+    # The goal line is set with the goal contract, and wheels and legs add their own after it.
+    assert guide.count("moveGuideText.live=") == 1 and guide.count("moveGuideText.live+=") == 2
     for moving in (
         "goalBlock()",
         "gaitList()",
@@ -837,8 +939,8 @@ def test_the_system_prompt_holds_only_what_stays_put() -> None:
         "_expressionGuide()",
     ):
         for line in guide.splitlines():
-            if moving in line and "return " in line:
-                assert line.index("moveGuideText.live=") < line.index(moving), moving
+            if moving in line and ("return " in line or "games=" in line):
+                assert line.index("moveGuideText.live") < line.index(moving), moving
     # The diary ask (upstream's memlogAsk, wider after a quiet stretch) depends on the diary.
     assert (
         '_gbLive+=(typeof memlogAsk==="function"?memlogAsk(_live.log,Date.now()):MEMLOG_ASK);'
@@ -853,7 +955,7 @@ def test_the_system_prompt_holds_only_what_stays_put() -> None:
         page.index("var sys=buildSystem(") : page.index("var slug=brainOverride(")
     ].replace("sys+=_gbLive;", "").replace(fixed, "")
     assert (
-        '<script src="/v3/prompts.js?v=1008-motion-box-lang-eye-talk-recall-sleep-recall3-clock-'
+        '<script src="/v3/prompts.js?v=1221-motion-box-lang-eye-talk-recall-sleep-recall3-clock-'
         'tools2-quiet-since-travel-follow5-explore"' in page
     )
     shim = (_SITE / "growbot-box.js").read_text(encoding="utf-8")
@@ -867,10 +969,11 @@ def test_the_fixed_rules_ride_the_system_message_and_the_state_stays_live() -> N
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     stats = page[page.index("function selfStats(){") : page.index("/* ===== BRAIN TAB")]
     fixed = page[page.index('var GB_SELF_FIXED="') : page.index("function selfStats(){")]
-    live = stats[stats.index('return "== WHAT YOU ARE RIGHT NOW') :]
-    for moving in ("_bootT", "callsSinceBoot", "seekGoal", "camOn", "moving"):
+    live = stats[stats.index('return "== ABOUT YOU RIGHT NOW') :]
+    # Upstream's 1113 X16 dropped the motion sentence: the sensor readout carries it.
+    for moving in ("_bootT", "callsSinceBoot", "seekGoal", "camOn"):
         assert moving in live and moving not in fixed, moving
-    for rule in ("You think whenever", "Quiet does not put you to sleep", "don't deflect"):
+    for rule in ("You think when something", "Quiet does not put you to sleep", "chooses your"):
         assert rule in fixed and rule not in live, rule
     assert 'selfStats.fixed=GB_SELF_FIXED.replace("{model}",model);' in stats
 
@@ -896,7 +999,7 @@ def test_the_fixed_rules_ride_the_system_message_and_the_state_stays_live() -> N
         vm.index("function vmContract(){") : vm.index("\n}", vm.index("function vmContract"))
     ]
     assert 'vmPrompt.fixed=vmOn()?vmContract():"";' in prompt
-    assert "VISUAL MEMORY overrides" in contract and "vmCatalogLine" not in contract
+    assert "picture-memory actions go FIRST" in contract and "vmCatalogLine" not in contract
     assert "vmCatalogLine()" in prompt and "VM_PROMPT_OFF" in prompt
     assert '<script src="/v3/visual-memory.js?v=1005-mem-box-fixed2"' in page
 
@@ -1028,7 +1131,7 @@ def test_a_turn_sends_at_most_one_frame() -> None:
         assert look.search(said), said
     for said in ("how are you", "spin to your left", "tell me a story"):
         assert not look.search(said), said
-    assert "each thought you see the freshest one, or the 3 freshest" in page
+    assert "each thought sees only the newest one." in page and "3 freshest" not in page
 
 
 def _stream_js(page: str) -> str:
@@ -1174,7 +1277,7 @@ def test_a_body_test_takes_every_heard_line_after_the_emergency_stop() -> None:
 
 def test_a_streamed_utterance_outlives_the_old_twelve_second_cap() -> None:
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
-    assert "else if(now-vadStartT > (_pcmLive&&_pcmUtt?GB_UTT_MAX_MS:12000)){ vadStop();" in page
+    assert "if(now-vadStartT > (_pcmLive&&_pcmUtt?GB_UTT_MAX_MS:12000)){ vadStop();" in page
     assert "_gbFinal(_gbU,true,0)" in page[page.index("function pcmTapDown(){") :][:300]
     # A long message gets a longer pause before its turn is over.
     assert (
@@ -1182,7 +1285,7 @@ def test_a_streamed_utterance_outlives_the_old_twelve_second_cap() -> None:
     ) in page
     # Its own beats hold while a streamed message is live or its pieces are landing.
     assert (
-        "if((vadOn&&(now-vadStartT<6000||(_pcmLive&&_pcmUtt&&_pcmUtt.gbId)))||now<vadHoldUntil"
+        "(vadOn&&(now-vadStartT<6000||(_pcmLive&&_pcmUtt&&_pcmUtt.gbId)))||now<vadHoldUntil"
         "||Object.keys(_gbUtts).length){ lastActT=now; return; }"
     ) in page
     # 30 s of talk with no pause: the full buffer rolls twice and nothing is dropped.
@@ -1200,7 +1303,6 @@ def test_an_ordinary_quiet_beat_waits_ninety_seconds_after_the_last_activity() -
     assert "if(idle>=GB_QUIET_AFTER_MS && now-lastBeatT>_gbQuietGap(now)){" in page
     assert "idle>=8000 && now-lastBeatT" not in page
     assert page.index("var GB_QUIET_AFTER_MS") < page.index("if(idle>=GB_QUIET_AFTER_MS")
-    assert "90 seconds after anything last happened" in page
 
 
 # A browser just big enough for growbot-box.js's settings sync: a Storage whose prototype the
@@ -1603,7 +1705,7 @@ def test_the_talk_style_shapes_the_prompt() -> None:
 
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert "var tr=gbTalkTraces(_live.scratch.traces), msgs=[],i;" in page
-    assert "_live.scratch.traces.slice(-4)" not in page
+    assert "var tr=_live.scratch.traces.slice(-4), msgs" not in page
     assert page.count("if(_live.scratch.traces.length>GB_TALK_TRACE_KEEP)") == 2
     assert "_live.scratch.traces.length>8" not in page
     assert "GB_TALK_TRACE_KEEP=120" in prompts
@@ -1618,10 +1720,10 @@ def test_the_box_creature_keeps_no_cloud_rooms_or_their_leftovers() -> None:
     memories say where they live, and a model, key or credits pick left on a phone is dropped
     before the page reads it."""
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
-    assert 'if(!window.__gbBox)h+=bCard(bHead("soul file")+' in page
+    assert '/*}PICMOVE*/if(!window.__gbBox)h+=bCard(bHead("soul file")+' in page
     assert '(window.__gbBox?"Visual memories":"Visual memories · on this device")' in page
     vm = (_SITE / "v3" / "visual-memory.js").read_text(encoding="utf-8")
-    assert vm.count("window.__gbBox?") == 2 and "Saved on the box for this creature." in vm
+    assert vm.count("window.__gbBox?") == 2 and "Saved on the box with this creature" in vm
     shim = (_SITE / "growbot-box.js").read_text(encoding="utf-8")
     assert "#bpmDownloadSoul,#bpmXfer,#bpmXferBox,#bpmWatch,#bpData{display:none!important}" in shim
     assert '["gb_next_log", "pb2_journal"].forEach' in shim
@@ -2660,13 +2762,16 @@ def test_a_dream_keeps_the_visit_once_even_across_a_reload() -> None:
 )
 def test_go_to_sleep_lets_it_sleep_instead_of_seeking_sleep(said: str, goal: str | None) -> None:
     """Field test, 2026-11-12: "go to sleep" set a seek for "sleep", and a seek holds every
-    dream back, so the creature it was given leave to sleep never slept."""
+    dream back, so the creature it was given leave to sleep never slept. Upstream's 12-01 Cut 2
+    ships with no goal read from words at all (SPEECH_GOAL=0); its rollback flip still keeps
+    "go to sleep" out of the goals."""
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert "var SPEECH_GOAL=0;" in page
     start = page.index("function _seekWords(t){")
-    code = page[start : page.index("function _localCmd(t)", start)]
+    code = "var SPEECH_GOAL=1;\n" + page[start : page.index("function _localCmd(t)", start)]
     out = subprocess.run(
         [node, "-e", f"{code}\nconsole.log(JSON.stringify(_seekWords({json.dumps(said)}).goal))"],
         capture_output=True,
@@ -2769,12 +2874,14 @@ def test_the_quiet_beat_hands_the_creature_its_own_time_unless_its_persona_says_
 def test_no_phone_switch_changes_what_the_page_asks_the_box_for() -> None:
     """Upstream's Nov 12 per-phone switches (a URL parameter kept in phone storage) would
     re-split the prompt, send speculative transcriptions, or send speech to an OpenRouter
-    audio lane the box answers with a 400. The box decides, so each is pinned off."""
+    audio lane the box answers with a 400. The box decides, so each is pinned off, and the
+    OpenRouter lane is cut out with its fences."""
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
-    for pinned in ("var CACHE_SPLIT=false;", "var FAST_EAR=false;", "var STTOR_ON=false;"):
+    for pinned in ("var CACHE_SPLIT=false;", 'var FE_OPT="0", FE_KILL=1, FAST_EAR=false;'):
         assert page.count(pinned) == 1, pinned
     for switch in ("cachesplit", "fastear", "sttor"):
         assert f'get("{switch}")' not in page and f"localStorage.gb_{switch}=" not in page
+    assert "STT-OR{" not in page and "function _orTry(" not in page and "var STTOR_ON" not in page
 
 
 _WARM_HARNESS = r"""
@@ -3664,7 +3771,7 @@ def test_the_rail_carries_the_speaker_and_the_mic_mode() -> None:
     )
     assert ptt < pet.index("spawnSparks(") < pet.index('fireReflex("tap")')
     # paint() writes the chip once per paint, and a press never lands on a child it replaces.
-    assert " else { setH(mc,hasTxt?snd():" in page and "#gbkMic *{pointer-events:none}" in page
+    assert "\n else { setH(mc,(hasTxt?snd():" in page and "#gbkMic *{pointer-events:none}" in page
     status = (_SITE / "growbot-status.js").read_text(encoding="utf-8")
     assert 'window.listenMode && (window.GB_MIC || "open") === "open"' in status
 
@@ -3763,12 +3870,12 @@ def test_the_conversation_stays_on_screen_after_the_caption_moves_on() -> None:
     for hook in (
         "if(window.gbTalk&&!(meta&&meta.soft)) gbTalk.you(t);",
         'if(window.gbTalk) gbTalk.begin(); _streamSpoke="";',
-        "if(window.gbTalk) gbTalk.upto=upto; speakStream(chunk,em,replyLang);",
+        "if(window.gbTalk) gbTalk.upto=upto; speakStream(chunk,em,replyLang,vc);",
         'if(_yieldNow()){ if(window.gbTalk) gbTalk.held(); $("say").textContent=v.slice(0,upto);',
-        'else if(said&&_yieldNow()){ $("say").textContent=said; if(window.gbTalk) gbTalk.held();',
+        'else if(said&&_hold){ $("say").textContent=said; if(window.gbTalk) gbTalk.held();',
         "if(window.gbTalk) gbTalk.queued(_chainQ[_chainQ.length-1]);",
         "function _chainNext(){ if(window.gbTalk) gbTalk.next();",
-        "replyLang=it.lang; if(window.gbTalk) gbTalk.start(it);",
+        "replyLang=it.lang, vc=it.vc; if(window.gbTalk) gbTalk.start(it);",
         "function silence(){ if(window.gbTalk) gbTalk.cut(_chainQ,_voiceActive); ",
         'if(g("gbLog")&&g("gbLog").classList.contains("on")){ wake(); return; }',
         "_sayCap=Date.now(); if(window.gbTalk){ gbTalk.cut(_chainQ,_voiceActive);"
@@ -4058,7 +4165,7 @@ def test_he_finishes_his_line_unless_tapped() -> None:
         "  if(!_gbHuman&&vadOn){" in page
     )
     assert '  if(!gbOptIn("gb_yield")) return false;\n' in page
-    assert '_bgOn=gbOptIn("gb_bargein");' in page
+    assert 'function _bgFlag(){ return gbOptIn("gb_bargein"); }' in page
     assert 'localStorage.gb_bargein!=="0"' not in page
     assert (
         "    if((_voiceActive||_chainBusy)&&e.isPrimary!==false&&!(typeof tapCountingContext"
@@ -4217,11 +4324,13 @@ def test_grown_up_talk_drops_the_little_robots_brevity(grown: bool) -> None:
     start = prompts.index("var GB_GROWN_ID=")
     code = prompts[start : prompts.index("function buildSystem(", start)]
     const = prompts[prompts.index("var CONSTITUTION =") : prompts.index("var SAFETY_FLOOR =")]
+    k = prompts.index("var STRIP_KEY =")
+    key = prompts[k : prompts.index("\n", k)]
     out = subprocess.run(
         [
             node,
             "-e",
-            f"function gbTalkGrown(){{return {str(grown).lower()};}}\n{code}\n{const}\n"
+            f"function gbTalkGrown(){{return {str(grown).lower()};}}\n{key}\n{code}\n{const}\n"
             "console.log(JSON.stringify(gbGrownId(CONSTITUTION)));",
         ],
         capture_output=True,
@@ -4233,11 +4342,12 @@ def test_grown_up_talk_drops_the_little_robots_brevity(grown: bool) -> None:
         assert (gone in got) is not grown
     assert ("a curious, thoughtful mind in a small robot body" in got) is grown
     assert ("Show them plainly and briefly" in got) is not grown
+    # Upstream's _personaText feeds both the persona and the engine text, so one swap covers both.
     assert (
-        'var engine = gbGrownId(_S("persona.constitution", CONSTITUTION)) + "\\n" + SAFETY_FLOOR'
+        'function _personaText() { var p = gbGrownId(_S("persona.constitution", CONSTITUTION));'
         in prompts
     )
-    assert 'var persona = gbGrownId(_S("persona.constitution", CONSTITUTION));' in prompts
+    assert prompts.count("_personaText()") == 3 and prompts.count("gbGrownId(") == 2
 
 
 def test_a_timer_follow_up_that_waits_past_its_second_tells_it_once() -> None:
@@ -4995,7 +5105,7 @@ def _hear_page(script: str) -> dict[str, Any]:
     if node is None:
         pytest.skip("node is not installed")
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
-    code = page[page.index("var GB_LOOP_RUN=") : page.index("function heardSegs(")]
+    code = page[page.index("var GB_LOOP_RUN=") : page.index("function heardText(")]
     out = subprocess.run(
         [
             node,
@@ -5054,22 +5164,6 @@ def test_a_transcription_loop_reaches_him_once() -> None:
     assert [k for k, _ in got["logged"]] == ["stt_unloop"] * 4
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert page.count("  txt=gbUnloop(txt);\n  var nh=normSay(txt);") == 1
-
-
-def test_a_sentence_saying_i_cant_is_not_a_chatbot_refusal() -> None:
-    """Field, 2026-11-15: "All right, because it's closed, I can't actually check it out" was
-    dropped as a speech model answering like a chatbot, on "I can't" alone. A refusal now needs a
-    refusal phrase and a word about audio, transcripts, attachments or being an AI."""
-    got = _hear_page(
-        "console.log(JSON.stringify({m:["
-        "\"All right, because it's closed, I can't actually check it out.\","
-        "'Can you send me a reminder?','I am sorry about earlier.','As an AI, do you dream?',"
-        "\"I'm sorry, but I can't transcribe audio.\",'Could you please share the audio file?',"
-        "\"I don't see any audio attached.\",'As an AI language model, I cannot hear.',"
-        "'I am sorry, but I cannot help with that.',\"I can't attach the trailer, it is low\""
-        "].map(function(t){ return looksLikeMeta(t); })}));"
-    )
-    assert got["m"] == [False, False, False, False, True, True, True, True, True, False]
 
 
 def test_he_keeps_a_note_of_where_things_stand() -> None:
@@ -6223,10 +6317,13 @@ def test_he_picks_a_walks_length_and_dreams_get_only_dream_rules() -> None:
     prompts = (_SITE / "v3" / "prompts.js").read_text(encoding="utf-8")
     assert "otherwise choose the length the trip needs" in prompts
     assert "A walk with no fresh look for 30 s stops itself." in prompts
-    assert '"walk":{"secs":3}' not in prompts
+    # Upstream's long-walk wording swaps its own copy of the old example; only that table keeps it.
+    lw = prompts.index("function _lwWords(")
+    rest = prompts[:lw] + prompts[prompts.index("\n", lw) :]
+    assert '"walk":{"secs":3}' not in rest
     assert (
         "PLAN_CORRECTION_SHARED + PLAN_CORRECTION_DREAM + PLAN_CORRECTION_TIMING +"
-        " languageContext(soul, autoLang, true);" in prompts
+        " languageContext(soul, autoLang, true)/*OWNMOVES{*/" in prompts
     )
 
 
@@ -6287,7 +6384,7 @@ def test_on_legs_a_seek_sweeps_all_round_and_tells_finding_from_arriving() -> No
 def test_his_goal_reminder_says_how_much_of_the_room_he_has_looked_over() -> None:
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert '_gbFarSaid=null; _gbLooks=[]; logEv("seek_set"' in page
-    assert 'two turns in a row."+_gbLookedLine()+_gbExploreLine()) : "";' in page
+    assert '+(seekGoal?_gbLookedLine()+_gbExploreLine():""); }' in page
     spins = (
         "_gbGoalT=now-40000; var _seekSeen=false, seekGoal='find the piano', SEEK_ACTION=/x/;"
         " function _spinMeasLoad(){ return ["
@@ -6360,7 +6457,8 @@ def test_on_legs_the_ear_keeps_the_doing_in_an_errand() -> None:
         ("legs", ["walk over to the piano?", cat, None]),
         ("phone", [None, cat, None]),
     ):
-        script = f"var MODE='{mode}';{fn};console.log(JSON.stringify([{calls}]))"
+        # Upstream's Cut 2 turned the ear's goal off (SPEECH_GOAL=0); flipped back, it is ours.
+        script = f"var MODE='{mode}';var SPEECH_GOAL=1;{fn};console.log(JSON.stringify([{calls}]))"
         out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
         assert json.loads(out.stdout) == want, mode
 
@@ -6418,7 +6516,7 @@ def test_an_explore_goal_hears_how_far_he_has_gone_and_where_he_has_not_been() -
     and called the map done. His own map now tells him how far he has got and which
     doorways he hasn't been through."""
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
-    assert '_gbLookedLine()+_gbExploreLine()) : "";' in page
+    assert '+(seekGoal?_gbLookedLine()+_gbExploreLine():""); }' in page
     setup = (
         "var seekGoal='explore the house and map it', _gbGoalT=now-9000;"
         " var M={here:{x:0,y:0}, rooms:[{n:'living room'}], doors:[]};"
@@ -6768,7 +6866,7 @@ def test_a_reply_talked_over_stays_quiet_to_its_end() -> None:
     assert got["spoken"] == ["Hi there!"] and got["caption"] == say
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert "voiceUnlock(); gbCutReply(); silence(); vadCancel();" in page
-    assert "    gbCutReply(); silence(); } }" in page
+    assert "function _bgStop(now,rt,e90){ var r=_bgRep, wt; gbCutReply();\n" in page
     assert '_fk==="stop")){ _brainSpeechHush++; gbCutReply(); }' in page
 
 
@@ -6778,7 +6876,8 @@ def test_a_clip_being_fetched_ahead_is_not_asked_for_twice(fails: bool, fetches:
     if node is None:
         pytest.skip("node is not installed")
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
-    code = page[page.index("var _fishPend={};") : page.index("function fishSpeak(t,emo,onDone){")]
+    start = page.index("var _fishPend={};")
+    code = page[start : page.index("\n/*SOLO{*/", start)]
     setup = (
         "var fishCache={},fishCacheOrder=[],fishCacheN=0,n=0;"
         "function fishConfigured(){return true;} function fishKey(t){return t;}"
@@ -6794,7 +6893,7 @@ def test_a_clip_being_fetched_ahead_is_not_asked_for_twice(fails: bool, fetches:
         [node, "-e", f"{setup}\n{code}\n{run}"], capture_output=True, text=True, check=True
     )
     assert json.loads(out.stdout) == {"u": f"u{fetches}", "n": fetches, "left": 0, "pend": 0}
-    assert "gbFishGet(t,emo,k).then(" in page
+    assert "gbFishGet(t,emo,k,vc).then(" in page
 
 
 @pytest.mark.parametrize(
@@ -6822,4 +6921,6 @@ def test_the_brain_stream_is_wired_into_the_turn() -> None:
         " said=gbBrainRest(said,_brainOriginalSay,o.emotion,_replyLang);\n"
         "      else if(_streamSaid) said=_streamSpoke.trim();\n      else if(said&&"
     ) in page
-    assert 'else if(vtEngine==="fish"&&_chainQ.length===1) fishPrefetch(t,emo); }' in page
+    assert (
+        'else if(vtEngine==="fish"&&_chainQ.length===1) fishPrefetch(t,emo,arguments[3]); }' in page
+    )

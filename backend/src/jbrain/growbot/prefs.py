@@ -18,7 +18,8 @@ from typing import Any
 
 # A key upstream writes, or one with the persona's namespace or a robot's code after it.
 KEY_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./:-]{0,79}")
-MAX_KEYS = 64
+# growbot-box.js names 48 keys (a test holds it to 64), and its prefixes each count per key.
+MAX_KEYS = 128
 # The games guide is the longest value upstream keeps outside the soul, a few KB of prose.
 VALUE_MAX = 16 * 1024
 TOTAL_MAX = 64 * 1024

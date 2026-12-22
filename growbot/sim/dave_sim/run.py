@@ -110,6 +110,15 @@ class Options:
     vision: str = "off"
 
 
+def on_box(url: str) -> bool:
+    """The box's own origin (its page, its sockets) or the browser's own in-page schemes; a
+    blank frame is a tab the page has not pointed anywhere yet."""
+    if url in ("", "about:blank") or url.startswith(("data:", "blob:")):
+        return True
+    host = ORIGIN.split("//", 1)[1]
+    return any(url == f"{s}://{host}" or url.startswith(f"{s}://{host}/") for s in ("https", "wss"))
+
+
 def set_down(at: tuple[float, float, float] | None, layout: Any) -> tuple[float, float, float]:
     if at is not None:
         return at
@@ -146,6 +155,8 @@ class Sim:
         self.epoch_ms = int(self.epoch0 * 1000)
         self.timeline: list[dict[str, Any]] = []
         self.checks: list[dict[str, Any]] = []
+        # Every request, socket, navigation and popup the page made that was not the box's.
+        self.off_box: list[dict[str, Any]] = []
         self.states: list[dict[str, Any]] = []
         self._burst = 0
         self.frames: list[tuple[float, bytes]] = []  # (t, jpeg) of what the camera showed
@@ -225,6 +236,10 @@ class Sim:
                 f" localStorage.setItem('gb_up_vec', {json.dumps(up)});"
                 " localStorage.setItem('gb_up_vec_s', '1'); } } catch (e) {}"
             )
+        # Registered first, so it answers only what the box's own route does not: anything off
+        # the box is logged and refused, and the run's last check fails on it (no cloud, ever).
+        await ctx.route("**/*", self._off_box_route)
+        ctx.on("page", lambda p: self._seen(p.url, "popup"))
         await ctx.route(f"{ORIGIN}/**", self._http)
         await ctx.route_web_socket(f"wss://{ORIGIN.split('//')[1]}/d/**", self._ws)
         self.page = page = await ctx.new_page()
@@ -233,6 +248,8 @@ class Sim:
             # (Playwright for Python takes a number here as seconds.)
             await page.clock.install(time=self.epoch_ms / 1000)
             await page.clock.pause_at(self.epoch_ms / 1000)
+        page.on("websocket", lambda w: self._seen(w.url, "socket"))
+        page.on("framenavigated", lambda f: self._seen(f.url, "navigate"))
         page.on("pageerror", lambda e: self.note("page_error", error=str(e)[:300]))
         page.on(
             "console",
@@ -268,6 +285,15 @@ class Sim:
             await self.wait(1.0)
         on = await self.page.evaluate("() => typeof camOn !== 'undefined' && !!camOn")
         self.note("eyes", open=on)
+
+    def _seen(self, url: str, how: str) -> None:
+        if not on_box(url):
+            self.off_box.append({"t": self.now(), "how": how, "url": url[:200]})
+            self.note("off_box", how=how, url=url[:200])
+
+    async def _off_box_route(self, route: Any) -> None:
+        self._seen(route.request.url, "request")
+        await route.abort()
 
     async def _http(self, route: Any) -> None:
         req = route.request
@@ -597,6 +623,7 @@ class Sim:
         from dave_sim import report
 
         await self._drain()
+        self.check(not self.off_box, "nothing left the box", off_box=self.off_box[:20])
         try:
             g = await self.page.evaluate("() => window.gbGrid && window.gbGrid.cells()")
             self.dave_grid = g if isinstance(g, dict) and g.get("free") else None

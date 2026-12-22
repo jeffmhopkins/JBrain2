@@ -106,12 +106,14 @@ def read_pin(patches_dir: str | Path) -> Pin | None:
 
 def is_policy_path(path: str) -> bool:
     """A trained body policy: a JSON weight file the app runs (`app/policies/…`,
-    `app/policy*.json`) or one a contributor publishes under `policy/`. Only JSON, because
-    that is the form the app loads; `policy/` also carries hundreds of training checkpoints,
-    notebooks and videos, which are not something the robot can run."""
-    if not path.endswith(".json"):
+    `app/policy*.json`), one upstream ships at the root `policies/` (since 2026-12, beside its
+    `index.json`, which lists them and is no policy itself), or one a contributor publishes
+    under `policy/`. Only JSON, because that is the form the app loads; `policy/` also carries
+    hundreds of training checkpoints, notebooks and videos, which are not something the robot
+    can run."""
+    if not path.endswith(".json") or path == "policies/index.json":
         return False
-    if path.startswith(("app/policies/", "policy/")):
+    if path.startswith(("app/policies/", "policies/", "policy/")):
         return True
     return path.startswith("app/policy") and path.count("/") == 1
 
@@ -400,7 +402,7 @@ def _notice_name(path: str) -> str:
 
 
 def _short(path: str) -> str:
-    for prefix in ("app/policies/", "app/"):
+    for prefix in ("app/policies/", "policies/", "app/"):
         if path.startswith(prefix):
             return path[len(prefix) :]
     return path

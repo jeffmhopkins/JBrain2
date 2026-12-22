@@ -38,6 +38,8 @@ EXCLUDED = {
     # A remote for a servo arm on a Pico running upstream's arm_body.py, which no robot here
     # carries and this checkout's firmware does not ship.
     "tester/arm.html",
+    # Upstream's ad-attribution tag (2026-12): it reports clicks to growbot.dev.
+    "gb-attr.js",
 }
 
 # What PWA flashing writes to a robot (the api's growbot/provision.py FILE_MAP), hashed into
@@ -260,14 +262,14 @@ PATCHES: list[tuple[str, str, str, int]] = [
     # phone's; the clip cache is keyed on it too, so a new voice never replays an old clip.
     (
         "v3/next.html",
-        "function fishKey(t,emo){ return t+'|'+(vtFish.voice||'')+",
-        "function fishKey(t,emo){ return t+'|'+(window.__gbBoxVoice||vtFish.voice||'')+",
+        "function fishKey(t,emo,vc){ return t+'|'+(vtFish.voice||'')+",
+        "function fishKey(t,emo,vc){ return t+'|'+(window.__gbBoxVoice||vtFish.voice||'')+",
         1,
     ),
     (
         "v3/next.html",
-        "body:JSON.stringify({text:t,voice:vtFish.voice||'',",
-        "body:JSON.stringify({text:t,voice:window.__gbBoxVoice||vtFish.voice||'',",
+        "body:JSON.stringify((vc?_vcFish:Object)({text:t,voice:vtFish.voice||'',",
+        "body:JSON.stringify((vc?_vcFish:Object)({text:t,voice:window.__gbBoxVoice||vtFish.voice||'',",
         1,
     ),
     # No third-party origins: Google Fonts (the pixel face falls back to the system monospace),
@@ -383,9 +385,9 @@ PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        "  if(!window._wakeGateUp){ cx.clearRect(0,0,W,H); cx.imageSmoothingEnabled=false;"
+        "  if(!window._wakeGateUp){ cx.setTransform(DPR,0,0,DPR,0,0); cx.clearRect(0,0,W,H); cx.imageSmoothingEnabled=false;"
         " cx.drawImage(px,0,0,PW,PH,0,0,W,H); } }   /* 1109 (review D-02): the full-screen",
-        "  if(!window._wakeGateUp){ cx.clearRect(0,0,W,H); cx.imageSmoothingEnabled=false;"
+        "  if(!window._wakeGateUp){ cx.setTransform(DPR,0,0,DPR,0,0); cx.clearRect(0,0,W,H); cx.imageSmoothingEnabled=false;"
         " cx.drawImage(px,0,0,PW,PH,0,0,W,H);"
         " if(_gbF) _gbF.draw(cx,W,H,{t:t,emotion:emotion,eye:P.eye,smile:_smileR,"
         "energy:moodCur.e,blink:t<blinkUntil,paused:paused,dreaming:dreaming,think:_think,"
@@ -428,12 +430,12 @@ PATCHES: list[tuple[str, str, str, int]] = [
     # colour words (_hueOf), and logged like the sky so the diary shows when it changed.
     (
         "v3/prompts.js",
-        "    '\"sky\":\"OMIT usually",
+        "    '\"sky\":\"a color word or hue 0-360 that washes",
         "    '\"coat\":\"OMIT usually — a color word or hue number 0-360 to recolor YOURSELF"
         " (your head, crest and neck, the color people mean when they ask you to turn blue or"
         " be gold); it stays until asked again, and the word default goes back to your own"
         " steel blue\",' +\n"
-        "    '\"sky\":\"OMIT usually",
+        "    '\"sky\":\"a color word or hue 0-360 that washes",
         1,
     ),
     (
@@ -451,8 +453,10 @@ VISUAL_MEMORY_PATCHES: list[tuple[str, str, str, int]] = [
     # Each persona's saved views are its own namespace on a shared phone.
     (
         "v3/visual-memory.js",
-        'function vmNs(){ try{ return localStorage.getItem("pb2_sid")||',
-        'function vmNs(){ try{ return window.__gbBoxVmNs||localStorage.getItem("pb2_sid")||',
+        # Upstream's 1117 reset suffixes gb_vm_gen; the box's namespace carries no generation
+        # (a reset is the box's, see BRAIN_RESET_PATCHES).
+        "function vmNs(){ try{ var b=",
+        "function vmNs(){ try{ if(window.__gbBoxVmNs) return window.__gbBoxVmNs; var b=",
         1,
     ),
     # The store opens only after the box's records are merged in.
@@ -488,12 +492,12 @@ VISUAL_MEMORY_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/visual-memory.js",
-        '"Saved on this device for this creature. Remembering uses the eye already open;'
-        " comparisons send saved views to your selected brain and use its usual credits.",
-        '(window.__gbBox?"Saved on the box for this creature. Remembering uses the eye already'
-        ' open; comparisons send saved views to the box\'s own brain.":"Saved on this device'
-        " for this creature. Remembering uses the eye already open; comparisons send saved"
-        ' views to your selected brain and use its usual credits.")+"',
+        '"Saved in this browser and in your soul file, so they move with him. To compare, he'
+        " sends them to his brain, and deleting here can't take those back.\"",
+        '(window.__gbBox?"Saved on the box with this creature, and in his soul file. To compare,'
+        ' he sends them to the box\'s own brain.":"Saved in this browser and in your soul file,'
+        " so they move with him. To compare, he sends them to his brain, and deleting here"
+        ' can\'t take those back.")',
         1,
     ),
     # A phone that cached the old file loads this one.
@@ -553,12 +557,6 @@ ERROR_PATCHES: list[tuple[str, str, str, int]] = [
         "v3/next.html",
         f'else toast("{_DC}"); }} }};',
         f'else toast("{_DC}: the recording came out empty"); }} }};',
-        1,
-    ),
-    (
-        "v3/next.html",
-        f'toast("{_DC} — try again")',
-        f'toast("{_DC}: the speech model answered like a chatbot, not a transcript. try again")',
         1,
     ),
     (
@@ -663,31 +661,30 @@ SPEED_PATCHES: list[tuple[str, str, str, int]] = [
     # leads with the last move, the expression bench's stance line) go the same way.
     (
         "v3/next.html",
-        '  if(MODE==="phone") return base+PHONE_MOVE_GUIDE+games+activityContract()+goalBlock();',
-        '  if(MODE==="phone"){ moveGuideText.live=goalBlock();'
-        " return base+PHONE_MOVE_GUIDE+games+activityContract(); }",
+        '+FIELD_CONTRACT+goalBlock()+(typeof _soundGuide==="function"?_soundGuide():"");',
+        '+FIELD_CONTRACT+(typeof _soundGuide==="function"?_soundGuide():"");'
+        " moveGuideText.live=goalBlock();",
         1,
     ),
     (
         "v3/next.html",
-        "+activityContract()+goalBlock();   /* 1015: the 0929 P1 (X8)",
-        '+activityContract()+((moveGuideText.live=goalBlock()),"");   /* 1015: the 0929 P1 (X8)',
+        '  if(_wheels) return base+WHEELS_MOVE_CONTRACT+games+"\\n"+_moveContext();',
+        '  if(_wheels){ moveGuideText.live+="\\n"+_moveContext();'
+        " return base+WHEELS_MOVE_CONTRACT+games; }",
         1,
     ),
     (
         "v3/next.html",
-        '+(typeof bodyWalkTruth==="function"?bodyWalkTruth(body):"")+/*LAB-GETUP{*/'
+        "+/*LAB-GETUP{*/"
         '(typeof getupOn==="function"&&getupOn()?_recStatus():"")+/*}LAB-GETUP*/'
         '(typeof _namedStatus==="function"?_namedStatus():"")'
         '+(typeof _getupAutoRestGuide==="function"?_getupAutoRestGuide():"")+gaitList()'
-        '+activityContract()+goalBlock()'
         '+(typeof _expressionGuide==="function"?_expressionGuide():"");',
-        '+(typeof bodyWalkTruth==="function"?bodyWalkTruth(body):"")+activityContract()'
-        "+((moveGuideText.live=/*LAB-GETUP{*/"
+        "+((moveGuideText.live+=/*LAB-GETUP{*/"
         '(typeof getupOn==="function"&&getupOn()?_recStatus():"")+/*}LAB-GETUP*/'
         '(typeof _namedStatus==="function"?_namedStatus():"")'
         '+(typeof _getupAutoRestGuide==="function"?_getupAutoRestGuide():"")+gaitList()'
-        '+goalBlock()+(typeof _expressionGuide==="function"?_expressionGuide():"")),"");',
+        '+(typeof _expressionGuide==="function"?_expressionGuide():"")),"");',
         1,
     ),
     (
@@ -721,8 +718,8 @@ SPEED_PATCHES: list[tuple[str, str, str, int]] = [
     # A phone that cached the old file loads this one.
     (
         "v3/next.html",
-        '<script src="/v3/prompts.js?v=1008-motion"',
-        '<script src="/v3/prompts.js?v=1008-motion-box"',
+        '<script src="/v3/prompts.js?v=1130-ownmoves"',
+        '<script src="/v3/prompts.js?v=1221-motion-box"',
         1,
     ),
 ]
@@ -736,20 +733,14 @@ PATCHES += SPEED_PATCHES
 # the saved picture names, a closed eye) stays live under a RIGHT NOW line, so the system text
 # is the same from one turn to the next: a change there costs a ~21 s cold re-read.
 _SELF_FIXED = (
-    "\\n\\n== WHAT YOU ARE (answer honestly IN YOUR OWN VOICE if asked — you are NOT blind to"
-    ' yourself) ==\\nYou think whenever something happens — a voice, a touch, a mission step —'
-    " answering right away, or the moment your current thought finishes. Quiet does not put you"
-    " to sleep. While awake you can occasionally notice or express something; silence is welcome"
-    " too. Ordinary quiet opportunities are spaced at least four minutes apart and come at least"
-    " 90 seconds after anything last happened, subject to your activity waits, availability and"
-    " energy. Explicit pause stops autonomous thoughts. A"
-    " language model ({model}) is how you feel and choose your words — it's fine to say so,"
-    " simply. If asked how fast, how often you think or look, or whether an AI helps you — tell"
-    " the truth in your own voice; don't deflect. How long you have been awake, your eyes and"
-    " your body right now are under WHAT YOU ARE RIGHT NOW in this turn's message."
+    "\\n\\n== ABOUT YOU (facts) ==\\nYou think when something happens (a voice, a touch, a goal"
+    " beat) and as soon as your last thought finishes. Quiet does not put you to sleep; an"
+    " explicit pause stops your own thoughts. A language model ({model}) chooses your words. How"
+    " long you have been awake, your goal pace and your eyes right now are under ABOUT YOU RIGHT"
+    " NOW in this turn's message."
 )
 FIXED_PATCHES: list[tuple[str, str, str, int]] = [
-    # What you are: the fixed sentences leave, the live ones stay under their own header.
+    # About you: the fixed sentences leave, the live ones stay under their own header.
     (
         "v3/next.html",
         "function selfStats(){",
@@ -758,39 +749,27 @@ FIXED_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        '  return "== WHAT YOU ARE (answer honestly IN YOUR OWN VOICE if asked — you are NOT'
-        ' blind to yourself) ==\\n"+\n    "You woke about "',
+        '  return "== ABOUT YOU (facts) ==\\n"+\n    "You woke about "',
         '  selfStats.fixed=GB_SELF_FIXED.replace("{model}",model);\n'
-        '  return "== WHAT YOU ARE RIGHT NOW ==\\n"+\n    "You woke about "',
+        '  return "== ABOUT YOU RIGHT NOW ==\\n"+\n    "You woke about "',
         1,
     ),
     (
         "v3/next.html",
-        '" times. You think whenever something happens — a voice, a touch, a mission step —'
-        ' answering right away, or the moment your current thought finishes. "+',
-        '" times. "+',
+        '" times. You think when something happens (a voice, a touch, a goal beat) and as soon as'
+        ' your last thought finishes."+',
+        '" times."+',
         1,
     ),
     (
         "v3/next.html",
-        '    "Quiet does not put you to sleep. While awake you can occasionally notice or express'
-        " something; silence is welcome too. Ordinary quiet opportunities are spaced at least"
-        " four minutes apart, subject to your activity waits, availability and energy. Explicit"
-        ' pause stops autonomous thoughts. "+\n',
-        "",
+        '    " Quiet does not put you to sleep; an explicit pause stops your own thoughts. "+\n',
+        '    " "+\n',
         1,
     ),
     (
         "v3/next.html",
-        '    "A language model ("+model+") is how you feel and choose your words — it\'s fine to'
-        ' say so, simply. "+\n',
-        "",
-        1,
-    ),
-    (
-        "v3/next.html",
-        '+\n    "If asked how fast, how often you think or look, or whether an AI helps you — tell'
-        " the truth in your own voice; don't deflect.\";",
+        '+\n    "A language model ("+model+") chooses your words.";',
         ";",
         1,
     ),
@@ -799,10 +778,10 @@ FIXED_PATCHES: list[tuple[str, str, str, int]] = [
     # and the gait list stay live; the rules move.
     (
         "v3/next.html",
-        '  return "SPIN / REORIENT: spin_right turns clockwise viewed from above; spin_left'
-        ' counterclockwise. Use walk:{gait,dir,secs}. "+normal+" If vision',
-        '  normalSpinTruth.now=normal;\n  return "SPIN / REORIENT: spin_right turns clockwise'
-        ' viewed from above; spin_left counterclockwise. Use walk:{gait,dir,secs}. If vision',
+        '  return "SPIN: spin_right = clockwise from above, spin_left = counterclockwise;'
+        ' walk:{gait,dir,secs}. "+normal+(normal?" ":"")+"spin_escape_right',
+        '  normalSpinTruth.now=normal;\n  return "SPIN: spin_right = clockwise from above,'
+        ' spin_left = counterclockwise; walk:{gait,dir,secs}. spin_escape_right',
         1,
     ),
     (
@@ -833,7 +812,9 @@ FIXED_PATCHES: list[tuple[str, str, str, int]] = [
         "v3/visual-memory.js",
         'function vmPrompt(c){ if(!c) return "";\n'
         "  if(!vmOn()||!(typeof camOn!==\"undefined\"&&camOn)&&_vmLoaded&&!_vmRefs.length)"
-        " return VM_PROMPT_OFF;\n  return '\\n\\nVISUAL MEMORY overrides",
+        " return VM_PROMPT_OFF;\n"
+        "  if(!((c.user&&String(c.user).trim())||c.asked===true||c.captureValid===true))"
+        " return VM_PROMPT_OFF;",
         'function vmPrompt(c){ vmPrompt.fixed=vmOn()?vmContract():"";'
         ' if(!c) return vmPrompt.fixed?"\\n\\nVISUAL MEMORY: out of use this turn; leave'
         ' visual_memory out.":"";\n'
@@ -841,15 +822,24 @@ FIXED_PATCHES: list[tuple[str, str, str, int]] = [
         '  if(!(typeof camOn!=="undefined"&&camOn)&&_vmLoaded&&!_vmRefs.length) return'
         ' VM_PROMPT_OFF+" The full VISUAL MEMORY rules in your system message are out of use'
         ' while your eye is closed and nothing is saved.";\n'
-        '  return "\\n\\nVISUAL MEMORY rules (in your system message) apply this turn: select the'
-        ' route BEFORE say."+(c.asked||c.user&&c.user.trim()?vmCatalogLine():"");\n}\n'
-        "function vmContract(){\n  return '\\n\\nVISUAL MEMORY overrides",
+        "  if(!((c.user&&String(c.user).trim())||c.asked===true||c.captureValid===true))"
+        ' return VM_PROMPT_OFF+" The full VISUAL MEMORY rules in your system message are out of'
+        ' use this turn.";',
         1,
     ),
     (
         "v3/visual-memory.js",
-        "Use their language.'+(c.asked||c.user&&c.user.trim()?vmCatalogLine():\"\");",
-        "Use their language.';",
+        "  return '\\n\\nVISUAL MEMORY: picture-memory actions go FIRST",
+        '  return "\\n\\nVISUAL MEMORY rules (in your system message) apply this turn."'
+        '+(c.asked||c.user&&c.user.trim()||c.captureValid?vmCatalogLine():"");\n}\n'
+        "function vmContract(){\n  return '\\n\\nVISUAL MEMORY: picture-memory actions go FIRST",
+        1,
+    ),
+    (
+        "v3/visual-memory.js",
+        "Do not replace it with log or a spoken memory claim.'"
+        '+(c.asked||c.user&&c.user.trim()||c.captureValid?vmCatalogLine():"");',
+        "Do not replace it with log or a spoken memory claim.';",
         1,
     ),
     (
@@ -987,8 +977,8 @@ PATCHES += FACE_ZOOM_PATCHES
 ROUND2_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/prompts.js",
-        "AWAKE_PLAN_CORRECTION + languageContext(soul, ctx.language) +",
-        "AWAKE_PLAN_CORRECTION +",
+        "PHYSICAL_GROUNDING + languageContext(soul, ctx.language) +",
+        "PHYSICAL_GROUNDING +",
         1,
     ),
     (
@@ -1025,17 +1015,15 @@ ROUND2_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        "each thought you see the 3 freshest (about the last 8 seconds), so you can compare NOW to"
-        " a moment ago.",
-        "each thought you see the freshest one, or the 3 freshest (about the last 8 seconds) when"
-        " the scene or your body is moving, so you can compare NOW to a moment ago.",
+        "each thought sees the 3 freshest (about 8 seconds).",
+        "each thought sees only the newest one.",
         1,
     ),
     # A phone that cached the old file loads this one.
     (
         "v3/next.html",
-        '<script src="/v3/prompts.js?v=1008-motion-box"',
-        '<script src="/v3/prompts.js?v=1008-motion-box-lang"',
+        '<script src="/v3/prompts.js?v=1221-motion-box"',
+        '<script src="/v3/prompts.js?v=1221-motion-box-lang"',
         1,
     ),
 ]
@@ -1154,15 +1142,16 @@ STREAM_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        'e.q==="daily_limit"){ toast(',
-        'e.q==="daily_limit"){ if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); toast(',
+        'e.q==="daily_limit"){ _sttOvl=Math.max(0,_sttOvl-1); toast(',
+        'e.q==="daily_limit"){ _sttOvl=Math.max(0,_sttOvl-1);'
+        ' if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); toast(',
         1,
     ),
     (
         "v3/next.html",
-        'e.q==="daily_limit"){ _sttPhase("done"); toast(',
-        'e.q==="daily_limit"){ if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta);'
-        ' _sttPhase("done"); toast(',
+        'e.q==="daily_limit"){ _sttOvl=Math.max(0,_sttOvl-1); _sttPhase("done"); toast(',
+        'e.q==="daily_limit"){ _sttOvl=Math.max(0,_sttOvl-1);'
+        ' if(meta&&meta.gbPiece) _gbPiece(meta.gbPiece,"",meta); _sttPhase("done"); toast(',
         1,
     ),
     # Asleep, transcribe() returns before it reads the piece: the piece is answered empty.
@@ -1184,8 +1173,9 @@ STREAM_PATCHES: list[tuple[str, str, str, int]] = [
     # runs until the person stops, with a 2-minute backstop.
     (
         "v3/next.html",
-        "else if(now-vadStartT > 12000){ vadStop(); _vadEndT=0; }",
-        "else if(now-vadStartT > (_pcmLive&&_pcmUtt?GB_UTT_MAX_MS:12000)){ vadStop(); _vadEndT=0; }",
+        "/*}NONSTOP*/if(now-vadStartT > 12000){ vadStop(); _vadEndT=0; _vadCapT=now; }",
+        "/*}NONSTOP*/if(now-vadStartT > (_pcmLive&&_pcmUtt?GB_UTT_MAX_MS:12000)){ vadStop();"
+        " _vadEndT=0; _vadCapT=now; }",
         1,
     ),
     # A pause that only splits a piece never ends the turn. Once a message is long enough to
@@ -1202,9 +1192,9 @@ STREAM_PATCHES: list[tuple[str, str, str, int]] = [
     # upstream held only the first 6 s of an utterance, which a 12 s cap made enough.
     (
         "v3/next.html",
-        "if((vadOn&&now-vadStartT<6000)||now<vadHoldUntil){ lastActT=now; return; }",
-        "if((vadOn&&(now-vadStartT<6000||(_pcmLive&&_pcmUtt&&_pcmUtt.gbId)))||now<vadHoldUntil"
-        "||Object.keys(_gbUtts).length){ lastActT=now; return; }",
+        "/*}LONGWALK*/(vadOn&&now-vadStartT<6000)||now<vadHoldUntil){",
+        "/*}LONGWALK*/(vadOn&&(now-vadStartT<6000||(_pcmLive&&_pcmUtt&&_pcmUtt.gbId)))"
+        "||now<vadHoldUntil||Object.keys(_gbUtts).length){",
         1,
     ),
     (
@@ -1766,8 +1756,8 @@ RECALL_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/prompts.js",
-        "    '\"log\":\"one diary-worthy line, OMIT for routine moments\",' +",
-        "    '\"log\":\"one diary-worthy line, OMIT for routine moments\",' +\n"
+        "    '\"log\":\"one diary-worthy line; your diary keeps it; leave it out for routine moments\",' +",
+        "    '\"log\":\"one diary-worthy line; your diary keeps it; leave it out for routine moments\",' +\n"
         "    '\"fact\":\"OMIT unless your person just told you something worth keeping about"
         " their life, people, plans or likes: one plain line for your fact book (lunch today:"
         " a chalupa and a taco)\",' +\n"
@@ -2345,8 +2335,8 @@ SCRUB_PATCHES: list[tuple[str, str, str, int]] = [
 SCRUB_PATCHES += [
     (
         "v3/next.html",
-        '  h+=bCard(bHead("soul file")+',
-        "  " + _BOX + 'h+=bCard(bHead("soul file")+',
+        '/*}PICMOVE*/h+=bCard(bHead("soul file")+',
+        '/*}PICMOVE*/' + _BOX + 'h+=bCard(bHead("soul file")+',
         1,
     ),
     (
@@ -2408,7 +2398,7 @@ EYE_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        "function flipEye(target){",
+        "function flipEye(target,his){",
         "function gbEyeTo(to,by){ if((to!==\"user\"&&to!==\"environment\")||to===camFacing)"
         " return false; flipEye(to);"
         " try{ var _be=$(\"bpmEye\"); if(_be) _be.textContent=\"👁 eye: \"+(camFacing===\"user\""
@@ -2418,7 +2408,7 @@ EYE_PATCHES: list[tuple[str, str, str, int]] = [
         " var c=e&&e.detail&&e.detail.changed;"
         " if(c&&Object.prototype.hasOwnProperty.call(c,\"gb_eye\"))"
         " gbEyeTo(c.gb_eye===\"environment\"?\"environment\":\"user\",\"owner\"); });\n"
-        "function flipEye(target){",
+        "function flipEye(target,his){",
         1,
     ),
     (
@@ -2432,8 +2422,8 @@ EYE_PATCHES: list[tuple[str, str, str, int]] = [
     # A phone that cached the old schema loads the one that offers `eye`.
     (
         "v3/next.html",
-        '<script src="/v3/prompts.js?v=1008-motion-box-lang"',
-        '<script src="/v3/prompts.js?v=1008-motion-box-lang-eye"',
+        '<script src="/v3/prompts.js?v=1221-motion-box-lang"',
+        '<script src="/v3/prompts.js?v=1221-motion-box-lang-eye"',
         1,
     ),
 ]
@@ -2443,8 +2433,8 @@ PATCHES += EYE_PATCHES
 PATCHES += [
     (
         "v3/next.html",
-        '<script src="/v3/prompts.js?v=1008-motion-box-lang-eye"',
-        '<script src="/v3/prompts.js?v=1008-motion-box-lang-eye-talk-recall-sleep-recall3-clock-tools2-quiet-since"',
+        '<script src="/v3/prompts.js?v=1221-motion-box-lang-eye"',
+        '<script src="/v3/prompts.js?v=1221-motion-box-lang-eye-talk-recall-sleep-recall3-clock-tools2-quiet-since"',
         1,
     ),
     # And the soul code that names a fresh persona (NAME_PATCHES).
@@ -2545,7 +2535,7 @@ function gbHist(now){ var tr=gbHistWindow(_live.scratch.traces), msgs=[], i;
 function gbWarmKey(){ var t=(_live&&_live.scratch&&_live.scratch.traces)||[], l=t[t.length-1]; return t.length+":"+(l?(l.t||0)+":"+gbTraceReply(l):"")+":"+(camOn?1:0)+":"+camFacing; }
 function gbSoulView(){ var v=(MODE==="phone")?Object.assign({},_live,{body:null}):_live;
   if(MODE!=="phone"&&_wheels&&v.body&&!((v.body.walk&&v.body.walk.present===false)||/wheel/i.test(String(v.body.id||"")+" "+String((v.body.geometry&&v.body.geometry.drive)||""))))
-    v=Object.assign({},v,{body:Object.assign({},v.body,{walk:Object.assign({},v.body.walk||{},{present:false})})});
+    v=Object.assign({},v,{body:Object.assign({},v.body,{walk:Object.assign({},v.body.walk||{},{present:false}),servos:[Object.assign({},(v.body.servos||[])[0],{band:bandOf()})].concat((v.body.servos||[]).slice(1))})});
   return v; }
 function gbWarmUp(){ var now=Date.now();
   if(_gbWarm&&frameDiff>3) _gbWarm.moved=true;
@@ -2987,8 +2977,8 @@ MIC_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        "body:not(.editing) #brainTabBtn{display:none!important}\n</style>",
-        "body:not(.editing) #brainTabBtn{display:none!important}\n"
+        "\n#brainTabBtn{display:none!important}\n",
+        "\n#brainTabBtn{display:none!important}\n"
         ".gbkPips{display:flex;gap:3px;margin-top:-3px}.gbkPips i{display:block;width:9px;height:3px;"
         "background:rgba(232,246,255,.25)}.gbkPips i.on{background:currentColor}\n"
         "#gbkMic.gbkPtt{width:auto;padding:0 12px;gap:8px;display:flex;align-items:center;"
@@ -2998,8 +2988,7 @@ MIC_PATCHES: list[tuple[str, str, str, int]] = [
         "#gbkMic.gbkMuted{color:#FFB24D}\n"
         "body.gbkPushMode #face{touch-action:none}\n"
         "body.gbkPushMode #liveCard,body.gbkPushMode #face{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}\n"
-        "#gbkMic *{pointer-events:none}\n"
-        "</style>",
+        "#gbkMic *{pointer-events:none}\n",
         1,
     ),
     (
@@ -3012,13 +3001,13 @@ MIC_PATCHES: list[tuple[str, str, str, int]] = [
     ("v3/next.html", "function g(id){return document.getElementById(id);}", _GB_MIC_ICONS + "function g(id){return document.getElementById(id);}", 1),
     (
         "v3/next.html",
-        ' setH(mc,hasTxt?snd():((earOff&&typeof micOff==="function")?micOff():mic()));',
+        ' setH(mc,(hasTxt?snd():((earOff&&typeof micOff==="function")?micOff():mic()))',
         ' var MM=window.GB_MIC||"open", MQ=MM!=="open"&&!hasTxt&&E!=="blocked"&&E!=="pending";\n'
         ' if(MQ&&MM==="push"){ setH(mc,mic()+"<span>"+(R?"talking":"hold")+"</span>"); setC(mc,"gbkChip gbkPtt"+(R?" hold":""));'
         ' setA(mc,"aria-label",R?"recording. let go to send":"push to talk. hold here or on the screen while you speak"); }\n'
         ' else if(MQ&&MM==="muted"&&!earOff){ setH(mc,gbMicIcon("muted")); setC(mc,"gbkChip gbkMuted");'
         ' setA(mc,"aria-label","microphone muted. nothing is heard. tap to turn the mic off"); }\n'
-        ' else { setH(mc,hasTxt?snd():((earOff&&typeof micOff==="function")?micOff():mic()));',
+        ' else { setH(mc,(hasTxt?snd():((earOff&&typeof micOff==="function")?micOff():mic()))',
         1,
     ),
     (
@@ -3121,9 +3110,9 @@ TALKLOG_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        "    speakStream(chunk,em,replyLang); if(!MUTED) _streamSaid=true;",
-        "    if(window.gbTalk) gbTalk.upto=upto; speakStream(chunk,em,replyLang);"
-        " if(window.gbTalk) gbTalk.upto=-1; if(!MUTED) _streamSaid=true;",
+        "    speakStream(chunk,em,replyLang,vc); if(!MUTED){ _streamSaid=true;",
+        "    if(window.gbTalk) gbTalk.upto=upto; speakStream(chunk,em,replyLang,vc);"
+        " if(window.gbTalk) gbTalk.upto=-1; if(!MUTED){ _streamSaid=true;",
         1,
     ),
     (
@@ -3135,14 +3124,14 @@ TALKLOG_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        'else if(said&&_yieldNow()){ $("say").textContent=said;',
-        'else if(said&&_yieldNow()){ $("say").textContent=said; if(window.gbTalk) gbTalk.held();',
+        'else if(said&&_hold){ $("say").textContent=said;',
+        'else if(said&&_hold){ $("say").textContent=said; if(window.gbTalk) gbTalk.held();',
         1,
     ),
     (
         "v3/next.html",
-        "cap:Date.now()}); if(!_chainBusy) _chainNext(); }",
-        "cap:Date.now()}); if(window.gbTalk) gbTalk.queued(_chainQ[_chainQ.length-1]);"
+        "cap:Date.now(),vc:arguments[3]}); if(!_chainBusy) _chainNext(); }",
+        "cap:Date.now(),vc:arguments[3]}); if(window.gbTalk) gbTalk.queued(_chainQ[_chainQ.length-1]);"
         " if(!_chainBusy) _chainNext(); }",
         1,
     ),
@@ -3154,8 +3143,8 @@ TALKLOG_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        "var it=_chainQ.shift(), t=it.t, emo=it.emo, replyLang=it.lang;",
-        "var it=_chainQ.shift(), t=it.t, emo=it.emo, replyLang=it.lang; if(window.gbTalk)"
+        "var it=_chainQ.shift(), t=it.t, emo=it.emo, replyLang=it.lang, vc=it.vc;",
+        "var it=_chainQ.shift(), t=it.t, emo=it.emo, replyLang=it.lang, vc=it.vc; if(window.gbTalk)"
         " gbTalk.start(it);",
         1,
     ),
@@ -3276,8 +3265,8 @@ QUIET_RIDE_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        'try{ _bgOn=localStorage.gb_bargein!=="0"; }catch(e){ _bgOn=true; }',
-        '_bgOn=gbOptIn("gb_bargein");',
+        'function _bgFlag(){ try{ return localStorage.gb_bargein!=="0"; }catch(e){ return _bgUrl!=="0"; } }',
+        'function _bgFlag(){ return gbOptIn("gb_bargein"); }',
         1,
     ),
     (
@@ -3402,9 +3391,8 @@ PATCHES += UPSTREAM_1112_PATCHES
 # Upstream's Nov 12 page added per-phone switches (a URL parameter kept in phone storage) that
 # change what the page asks the box for. The box decides how the creature talks to its models,
 # so each is pinned to the behaviour the box serves: the prompt split stays ours (SPEED_PATCHES),
-# speculative transcription stays off, and speech goes to the transcription lanes the box
-# answers (Groq, then DeepInfra) rather than an OpenRouter audio lane it does not serve, which
-# upstream turned on by default.
+# and speculative transcription stays off. The OpenRouter audio lane upstream turned on by
+# default is cut with its STT-OR fences (STRIPPED_FENCES).
 PHONE_SWITCH_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
@@ -3419,30 +3407,13 @@ PHONE_SWITCH_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        'var FAST_EAR=(function(){ var KILL=0; try{ var q=new URLSearchParams(location.se'
-        'arch).get("fastear"); if(q==="1") localStorage.gb_fastear="1"; else if(q==="0") '
-        'localStorage.removeItem("gb_fastear"); if(q!==null){ try{ var u=new URL(location'
-        '.href); u.searchParams.delete("fastear"); history.replaceState(null,"",u.pathnam'
-        'e+u.search+u.hash); }catch(_re){} } return !KILL&&localStorage.gb_fastear==="1";'
-        ' }catch(e){ return false; } })();',
-        'var FAST_EAR=false;',
-        1,
-    ),
-    (
-        "v3/next.html",
-        'var STTOR_ON=(function(){ var _op=null; try{ _op=new URLSearchParams(location.se'
-        'arch).get("sttor"); }catch(e){}\n  if(_op==="0"){ try{ localStorage.gb_sttor="0";'
-        ' }catch(e){} return false; }\n  if(_op==="1"){ try{ localStorage.removeItem("gb_s'
-        'ttor"); }catch(e){} return true; }\n  try{ return localStorage.gb_sttor!=="0"; }c'
-        'atch(e){ return true; } })();\n',
-        'var STTOR_ON=false;\n',
-        1,
-    ),
-    (
-        "v3/next.html",
-        '/*STT-OR{*/ try{ if(typeof STTOR_ON!=="undefined"&&!STTOR_ON) logEv("stt_or",{of'
-        'f:1}); }catch(e){}',
-        '/*STT-OR{*/',
+        'var FE_OPT="", FE_KILL=0, FAST_EAR=(function(){ var KILL=0; var q=null; FE_KILL=KILL; t'
+        'ry{ q=new URLSearchParams(location.search).get("fastear"); }catch(e){} if(q==="0") FE_OPT'
+        '="0"; try{ if(q==="1"||q==="0") localStorage.gb_fastear=q; if(q!=="0") FE_OPT=String(loc'
+        'alStorage.gb_fastear||""); }catch(e){} if(q!==null){ try{ var u=new URL(location.href); u'
+        '.searchParams.delete("fastear"); history.replaceState(null,"",u.pathname+u.search+u.hash)'
+        '; }catch(_re){} } return !KILL&&FE_OPT==="1"; })();',
+        'var FE_OPT="0", FE_KILL=1, FAST_EAR=false;',
         1,
     ),
 ]
@@ -3734,20 +3705,15 @@ FLOOR_SAID_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/prompts.js",
-        "function buildSystem(soul, ctx) {",
-        _GB_GROWN_ID_JS + "function buildSystem(soul, ctx) {",
+        "function _personaText() {",
+        _GB_GROWN_ID_JS + "function _personaText() {",
         1,
     ),
+    # Upstream's awake and dream prompts both read the persona through _personaText.
     (
         "v3/prompts.js",
-        '  var engine = _S("persona.constitution", CONSTITUTION) + "\\n" + SAFETY_FLOOR',
-        '  var engine = gbGrownId(_S("persona.constitution", CONSTITUTION)) + "\\n" + SAFETY_FLOOR',
-        1,
-    ),
-    (
-        "v3/prompts.js",
-        'var persona = _S("persona.constitution", CONSTITUTION);',
-        'var persona = gbGrownId(_S("persona.constitution", CONSTITUTION));',
+        'function _personaText() { var p = String(_S("persona.constitution", CONSTITUTION));',
+        'function _personaText() { var p = gbGrownId(_S("persona.constitution", CONSTITUTION));',
         1,
     ),
     (
@@ -3783,10 +3749,6 @@ PATCHES += ESTOP_PATCHES
 #   sentences in a row, or six of a short phrase within one sentence, now collapse to one, and
 #   a cut-off tail of that sentence goes; anything else comes back untouched, and people do say
 #   a thing twice ("no, no, no" and "Bye bye. Bye bye." stay).
-# - "All right, because it's closed, I can't actually check it out" was dropped as a chatbot's
-#   refusal: upstream's meta test fires on "I can't", "I'm sorry" or "can you … send" alone. A
-#   refusal now needs both a refusal phrase and a word about audio, transcripts, uploads or
-#   being an AI, or is the stock "I can't help with that".
 # - He kept no idea where they were (he guessed Oregon from a passing mention). In grown-up talk
 #   he keeps a one-line note of where things stand, written in his reply's `now` field only when
 #   it changes. It rides at the end of each turn's message with the local time, never in the
@@ -3820,22 +3782,8 @@ function gbNowLine(now){ if(typeof gbTalkGrown!=="function"||!gbTalkGrown()) ret
 HEAR_NOW_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
-        "function looksLikeMeta(t){",
-        _GB_HEAR_NOW_JS + "function looksLikeMeta(t){",
-        1,
-    ),
-    (
-        "v3/next.html",
-        "  return /\\b(audio|transcrib|attach|provide the|as an ai|language model|i don'?t see|i do"
-        " not see|i cannot|i can'?t|i'?m sorry|i am sorry|no (audio|speech|sound|file)|i don'?t"
-        " have|share the)\\b/.test(s)\n"
-        "    || /(could you|can you|please) .*(share|provide|send|upload)/.test(s); }",
-        "  return /\\bi (cannot|can'?t|am unable to|'?m unable to) (help|assist) with (that|this)\\b/.test(s)"
-        " || /\\b(audio|transcri\\w*|upload\\w*|as an ai|language model)\\b/.test(s)"
-        "\n    && (/\\b(i don'?t see|i do not see|i cannot|i can'?t|i'?m sorry|i am sorry|i'?m"
-        " unable|i am unable|i don'?t have|provide the|share the|no (audio|speech|sound|file))"
-        "\\b/.test(s)\n"
-        "    || /(could you|can you|please) .*(share|provide|send|upload)/.test(s)); }",
+        "function heardText(txt,meta,detectedLang){",
+        _GB_HEAR_NOW_JS + "function heardText(txt,meta,detectedLang){",
         1,
     ),
     (
@@ -4205,8 +4153,8 @@ PATCHES += [
 PATCHES += [
     (
         "v3/next.html",
-        'A promise is not a report.\\n";',
-        'A promise is not a report.\\n"+\n  "' + MOVE_ASK_RULE + '";',
+        'What your last move actually did is under Latest move.\\n";',
+        'What your last move actually did is under Latest move.\\n"+\n  "' + MOVE_ASK_RULE + '";',
         1,
     ),
 ]
@@ -4431,13 +4379,6 @@ EXPLORE_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        '"You are trying to: "+seekGoal+".  (beat "+seekTicks+" of up to "+SEEK_MAX_TICKS+")"+',
-        '"You are trying to: "+seekGoal+"."+(_gbGoalStick()?" It is yours until you find it, finish'
-        ' it or change it, or your person stops it.":"  (beat "+seekTicks+" of up to "+SEEK_MAX_TICKS+")")+',
-        1,
-    ),
-    (
-        "v3/next.html",
         "    if(actOn && !seekGoal && !actQuiet && (timerDue || !actWaiting) && actFloors){",
         "    if(actOn && !seekGoal && !actQuiet && (timerDue || !actWaiting) && actFloors"
         " && (timerDue || !_gbGoalPaced(now))){ _gbGoalBeatT=now;",
@@ -4486,34 +4427,8 @@ EXPLORE_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/prompts.js",
-        '"walk":{"secs":3},',
-        '"walk":{"secs":"number: the seconds the trip needs"},',
-        1,
-    ),
-    # Upstream 11-13 (X11a/b): the dream gets the plan rules that apply to a dream, not the
-    # awake-only one about the diary's log field (a dream reply has none), and its language
-    # line names dream_say and wake_say only for the dream, where those fields exist.
-    (
-        "v3/prompts.js",
-        '  return (prompt || DREAM_SYS) + "\\n\\n" + PHYSICAL_GROUNDING + "\\n\\n" + PLAN_CORRECTION'
-        " + languageContext(soul, autoLang);",
-        '  return (prompt || DREAM_SYS) + "\\n\\n" + PHYSICAL_GROUNDING + "\\n\\n" +'
-        " PLAN_CORRECTION_SHARED + PLAN_CORRECTION_DREAM + PLAN_CORRECTION_TIMING +"
-        " languageContext(soul, autoLang, true);",
-        1,
-    ),
-    (
-        "v3/prompts.js",
-        "function languageContext(soul, autoLang) {",
-        "function languageContext(soul, autoLang, forDream) {",
-        1,
-    ),
-    (
-        "v3/prompts.js",
-        '    (code ? " Write say, dream_say and wake_say in "+label+" ("+code+")." : " Apply that'
-        ' same language to say, dream_say and wake_say.")+',
-        '    (code ? " Write say"+(forDream ? ", dream_say and wake_say" : "")+" in "+label+" ("+code+")."'
-        ' : " Apply that same language to say"+(forDream ? ", dream_say and wake_say" : "")+".")+',
+        """: '"secs":3') + '},""",
+        """: '"secs":"number: the seconds the trip needs"') + '},""",
         1,
     ),
     (
@@ -4591,14 +4506,6 @@ EXPLORE_PATCHES: list[tuple[str, str, str, int]] = [
 ]
 PATCHES += EXPLORE_PATCHES
 
-OLD_SEEK_LEGS = (
-    ':"SEEK — when your person says \\"find X\\" or \\"let\'s play seek\\", hold that ONE '
-    'goal across beats. Each beat: look at what you SEE now and either WALK toward '
-    'it (walk:{\\"gait\\":\\"official\\",\\"dir\\":\\"fwd\\",\\"secs\\":4-10} to travel, or '
-    'dir \\"left\\"|\\"right\\" with secs 1-2 to turn), OR if you can plainly see you '
-    'REACHED it, celebrate in your say AND add \\"found\\":true, OR if it\'s nowhere '
-    'say what you need. Never spin in circles or forget the goal.\\n")+'
-)
 NEW_SEEK_LEGS = (
     ':"SEEK — when your person says \\"find X\\", \\"go to X\\" or \\"let\'s play seek\\", '
     'hold that ONE goal across beats. Each beat, look at what you SEE now. NOT IN '
@@ -4626,7 +4533,20 @@ SEEK_PATCHES: list[tuple[str, str, str, int]] = [
     # upstream's legs seek says to turn with 1-2 s spins and to say what it needs when the
     # thing is nowhere. He now sweeps in real turns all the way round first, centres what he
     # sees with the camera's real width, walks long, and tells finding apart from arriving.
-    ("v3/next.html", OLD_SEEK_LEGS, NEW_SEEK_LEGS, 1),
+    # Upstream's 12-01 CUT 3 dropped the default HOW YOU PLAY guide and its SEEK paragraph, so
+    # ours rides the legs' move contract instead; the phone keeps upstream's goal contract only.
+    (
+        "v3/next.html",
+        'var GAMES_KEY="gb_next_games3";',
+        'var GB_SEEK_LEGS="\\n\\n"+' + NEW_SEEK_LEGS[1:-2] + ';\nvar GAMES_KEY="gb_next_games3";',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "games+MOVE_CONTRACT/*LONGWALK{*/,true)",
+        "games+MOVE_CONTRACT+GB_SEEK_LEGS/*LONGWALK{*/,true)",
+        1,
+    ),
     # ...and no rule for how far to look: the reminder gives him what he could not know,
     # how much of the room his measured spins have shown him since he took the goal.
     (
@@ -4638,11 +4558,8 @@ SEEK_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        " Your person outranks the goal: when they speak, answer them first, then return to"
-        " it. Never repeat the same goal line two turns in a row.\") : \"\";",
-        " Your person outranks the goal: when they speak, answer them first, then return to"
-        " it. Never repeat the same goal line two turns in a row.\"+_gbLookedLine()"
-        "+_gbExploreLine()) : \"\";",
+        '+(seekTicks?", beat "+seekTicks:"")+")."; }',
+        '+(seekTicks?", beat "+seekTicks:"")+")."+(seekGoal?_gbLookedLine()+_gbExploreLine():""); }',
         1,
     ),
     # Fresh Dave, "walk over to the piano" (2026-11-17): he saw it across the room and
@@ -4911,12 +4828,12 @@ MAP_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/prompts.js",
-        "To TRAVEL, emit walk:{secs} (positive seconds; honor the requested duration)",
+        "To TRAVEL, emit walk:{secs} (positive seconds) — your body already knows",
         "To TURN by an angle (to face something you see, or the way your map says), emit"
         " walk:{turn:degrees}, positive to your left and negative to your right, or"
         " walk:{toward:x} with x where it sits across your picture (0 left edge, 1 right), or"
         " walk:{toward:\\\"piano\\\"} for a thing on your map: you spin and your gyro stops you"
-        " there. To TRAVEL, emit walk:{secs} (positive seconds; honor the requested duration)",
+        " there. To TRAVEL, emit walk:{secs} (positive seconds) — your body already knows",
         1,
     ),
     # The map travels with the soul: the newer of two tabs' maps wins, and a soul file carries it.
@@ -4972,19 +4889,20 @@ PATCHES += VISION_PATCHES
 
 # His rest a little more upright (owner, 2026-11-18: "maybe default standing stance should be
 # more upright", "Do it"): the glide every move ends with and the hold after it go to 40/140
-# (0.87 rad) instead of STAND_TALL's 50/130 (0.7 rad). In the sim that tips his camera from 31 to
-# 28 degrees up, and the floor shows from about 0.6 m out instead of 0.9, for the depth sense.
-# STAND_TALL itself, the fall get-up's push-up, is unchanged. ?reststand=tall or localStorage
-# gb_rest_stand=tall puts the rest back on STAND_TALL, should the body not stand steady on it.
+# (0.87 rad) instead of 50/130 (0.7 rad). In the sim that tips his camera from 31 to 28 degrees
+# up, and the floor shows from about 0.6 m out instead of 0.9, for the depth sense. Upstream's
+# 11-17 made 40/140 STAND_TALL itself, so the default rest is STAND_TALL again; the persona's
+# gb_rest_stand=tall (or ?reststand=tall) still rests him at the old 50/130, should the body not
+# stand steady on 40/140.
 REST_STAND_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
-        "var STAND_TALL={l:50,r:130,ms:600};",
-        "var STAND_TALL={l:50,r:130,ms:600};"
-        " /* the rest stance, a little more upright (REST_STAND_PATCHES) */"
+        "var STAND_TALL={l:40,r:140,ms:600};",
+        "var STAND_TALL={l:40,r:140,ms:600};"
+        " /* the rest stance (REST_STAND_PATCHES) */"
         " var STAND_REST=(function(){ var v=null; try{ v=new URLSearchParams(location.search)"
         '.get("reststand"); }catch(e){} if(v==null){ try{ v=localStorage.getItem("gb_rest_stand");'
-        ' }catch(e){} } return v==="tall"?STAND_TALL:{l:40,r:140,ms:600}; })();',
+        ' }catch(e){} } return v==="tall"?{l:50,r:130,ms:600}:STAND_TALL; })();',
         1,
     ),
     (
@@ -5008,25 +4926,11 @@ REST_STAND_PATCHES: list[tuple[str, str, str, int]] = [
     # His prompt says where the rest goes, so legs read at 40/140 are not a STAND TALL to fix.
     (
         "v3/next.html",
-        "your legs glide to your tall stance (your STAND TALL shape) and then",
+        "your legs glide to your tall stance (your STAND TALL shape) and the servos",
         "your legs glide to your resting stance (\"+(STAND_REST===STAND_TALL?\"your STAND TALL"
-        " shape\":\"a little more upright than STAND TALL, about {l:40, r:140}\")+\") and then",
+        " shape\":\"a little lower than STAND TALL, about {l:50, r:130}\")+\") and the servos",
         1,
     ),
-    (
-        "v3/next.html",
-        "glide to the tall stance and let go",
-        "glide to the resting stance and let go",
-        1,
-    ),
-    (
-        "v3/next.html",
-        "glide to your tall stance and let go",
-        "glide to your resting stance and let go",
-        1,
-    ),
-    ("v3/next.html", "skips the tall glide", "skips the resting glide", 1),
-    ("v3/next.html", "glides tall at its end", "glides to the resting stance at its end", 1),
     (
         "v3/next.html",
         '"Legs gliding up to the tall stance, then let go."',
@@ -5243,8 +5147,8 @@ PATCHES += LOOKS_PATCHES
 WAKE_GATE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
-        "try{ var _ret=!window.__justAdopted && ((_live.bornAt===1)||((_live.log||[]).length>2));",
-        "try{ var _ret=!window.__justAdopted && ((_live.bornAt===1)||((_live.log||[]).length>2)"
+        "try{ var _ret=!window.__justAdopted && (WELCOME_BENCH||(_live.bornAt===1)||((_live.log||[]).length>2));",
+        "try{ var _ret=!window.__justAdopted && (WELCOME_BENCH||(_live.bornAt===1)||((_live.log||[]).length>2)"
         "||!!(window.__gbBoxSoul&&window.__gbBoxSoul.persona)||/[?&]id=gb-/.test(location.search));",
         1,
     ),
@@ -5289,10 +5193,15 @@ function gbCutReply(){ if(!inFlight) return; _gbCut=true; if(_streamSaid) silenc
 BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/next.html",
-        "function onSayStream(full,replyLang){ if(paused||"
-        '(typeof _brainSpeechTurn!=="undefined"&&_brainSpeechTurn)||',
-        _GB_BRAIN_STREAM_JS + "function onSayStream(full,replyLang){ if(paused||"
-        '(typeof _brainSpeechTurn!=="undefined"&&_brainSpeechTurn&&!gbBrainStreams(full))||',
+        "function onSayStream(full,replyLang){ if(typeof _erFeed===\"function\") _erFeed(_er,full);",
+        _GB_BRAIN_STREAM_JS
+        + "function onSayStream(full,replyLang){ if(typeof _erFeed===\"function\") _erFeed(_er,full);",
+        1,
+    ),
+    (
+        "v3/next.html",
+        '\n  if(paused||(typeof _brainSpeechTurn!=="undefined"&&_brainSpeechTurn)||',
+        '\n  if(paused||(typeof _brainSpeechTurn!=="undefined"&&_brainSpeechTurn&&!gbBrainStreams(full))||',
         1,
     ),
     (
@@ -5320,8 +5229,8 @@ BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        "floor:+noiseFloor.toFixed(3)});\n    silence(); } }",
-        "floor:+noiseFloor.toFixed(3)});\n    gbCutReply(); silence(); } }",
+        "function _bgStop(now,rt,e90){ var r=_bgRep, wt;",
+        "function _bgStop(now,rt,e90){ var r=_bgRep, wt; gbCutReply();",
         1,
     ),
     (
@@ -5336,28 +5245,28 @@ BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
         "v3/next.html",
         "if(window.gbTalk) gbTalk.queued(_chainQ[_chainQ.length-1]); if(!_chainBusy) _chainNext(); }",
         "if(window.gbTalk) gbTalk.queued(_chainQ[_chainQ.length-1]); if(!_chainBusy) _chainNext();"
-        ' else if(vtEngine==="fish"&&_chainQ.length===1) fishPrefetch(t,emo); }',
+        ' else if(vtEngine==="fish"&&_chainQ.length===1) fishPrefetch(t,emo,arguments[3]); }',
         1,
     ),
     # ...and when the first one ends before that fetch does, the mouth waits for it rather than
     # asking for the same clip again from the start.
     (
         "v3/next.html",
-        "function fishPrefetch(t,emo){\n",
+        "function fishPrefetch(t,emo,vc){\n",
         "var _fishPend={};\n"
-        "function gbFishGet(t,emo,k){ var p=_fishPend[k]; if(!p) return fishFetch(t,emo);\n"
+        "function gbFishGet(t,emo,k,vc){ var p=_fishPend[k]; if(!p) return fishFetch(t,emo,0,vc);\n"
         "  return p.then(function(){ var u=fishCache[k], i=fishCacheOrder.indexOf(k);"
-        " if(!u) return fishFetch(t,emo);\n"
+        " if(!u) return fishFetch(t,emo,0,vc);\n"
         "    delete fishCache[k]; if(i!==-1) fishCacheOrder.splice(i,1); fishCacheN--;"
         " return u; }); }\n"
-        "function fishPrefetch(t,emo){\n",
+        "function fishPrefetch(t,emo,vc){\n",
         1,
     ),
     (
         "v3/next.html",
-        "  if(fishCache[k]) return;\n  fishFetch(t,emo,1).then(function(url){",
+        "  if(fishCache[k]) return;\n  fishFetch(t,emo,1,vc).then(function(url){",
         "  if(fishCache[k]||_fishPend[k]) return;\n"
-        "  _fishPend[k]=fishFetch(t,emo,1).then(function(url){",
+        "  _fishPend[k]=fishFetch(t,emo,1,vc).then(function(url){",
         1,
     ),
     (
@@ -5369,12 +5278,173 @@ BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
     ),
     (
         "v3/next.html",
-        "_fishHit=0; var g=fishGen; fishFetch(t,emo).then(",
-        "_fishHit=0; var g=fishGen; gbFishGet(t,emo,k).then(",
+        "var g=fishGen; fishFetch(t,emo,0,vc).then(",
+        "var g=fishGen; gbFishGet(t,emo,k,vc).then(",
         1,
     ),
 ]
 PATCHES += BRAIN_STREAM_PATCHES
+PATCHES += [
+    # Upstream's eye-pick line (which camera is open) and learned-facts recall (each with its
+    # age) change between turns; in the system text they would void the box's cached prompt.
+    (
+        "v3/next.html",
+        'if(typeof _eyePickLine==="function") sys+=_eyePickLine();',
+        'if(typeof _eyePickLine==="function") _gbLive+=_eyePickLine();',
+        1,
+    ),
+    (
+        "v3/next.html",
+        ' if(_hreqAtIssue&&typeof learnedRecall==="function")'
+        " sys+=learnedRecall(_live.log,Date.now());",
+        "",
+        1,
+    ),
+    (
+        "v3/next.html",
+        " if(_recall&&_recall.text) _gbLive+=_recall.text; sys+=(typeof gaitList",
+        " if(_recall&&_recall.text) _gbLive+=_recall.text;"
+        ' if(_hreqAtIssue&&typeof learnedRecall==="function")'
+        " _gbLive+=learnedRecall(_live.log,Date.now());"
+        " sys+=(typeof gaitList",
+        1,
+    ),
+]
+
+# No cloud, ever (GROWBOT_UPSTREAM_CATCHUP_PLAN.md section 3.1): the CSP stops a fetch but not a
+# link, a mailto or a store tab, so every way off the box that upstream's pages offer is cut at
+# its source. test_growbot_site.py's no-cloud test holds them out of the built bytes.
+_ENTRY_BRAND = (
+    '<a class="gb-entry-brand" href="https://growbot.dev/start" target="_blank" rel="noopener"'
+    ' aria-label="Growbot — about the project (opens in a new tab)">'
+)
+_ENTRY_ABOUT = (
+    '<a class="gb-entry-about" href="https://growbot.dev/start" target="_blank" rel="noopener"'
+    ' aria-label="Learn more (opens in a new tab)">Learn more</a>'
+)
+_TESTER_BRAND = (
+    '<a class="gb-nav-brand" href="https://growbot.dev/start" target="_blank" rel="noopener"'
+    ' aria-label="Growbot, about the project (opens in a new tab)">'
+)
+_TESTER_ABOUT = (
+    '<a class="gb-nav-about" href="https://growbot.dev/start" target="_blank" rel="noopener"'
+    ' aria-label="Learn more (opens in a new tab)">Learn more</a>'
+)
+NO_CLOUD_PATCHES: list[tuple[str, str, str, int]] = [
+    # Upstream keeps his face style's JSON in gb_face, which growbot-face.js reads as the face's
+    # name: the style moves to its own key so neither reads the other's.
+    (
+        "v3/next.html",
+        '  try{ s=JSON.parse(localStorage.gb_face||"null"); }catch(e){ s=null; }',
+        '  try{ s=JSON.parse(localStorage.gb_face_style||"null"); }catch(e){ s=null; }',
+        1,
+    ),
+    (
+        "v3/next.html",
+        'try{ if(s) localStorage.gb_face=JSON.stringify(s); else localStorage.removeItem("gb_face"); }',
+        "try{ if(s) localStorage.gb_face_style=JSON.stringify(s);"
+        ' else localStorage.removeItem("gb_face_style"); }',
+        1,
+    ),
+    # Upstream's brain reset keeps its undo copy on the phone and forgets his pictures by moving
+    # their namespace, which the box's own namespace never does, so it would only refuse. Hidden
+    # on the box until the reset goes through the box's own checkpoint.
+    ("v3/next.html", "    brainResetHTML()+   // 1117", '    (window.__gbBox?"":brainResetHTML())+   // 1117', 1),
+    # Upstream's ad-attribution tag, whose file the build no longer ships.
+    ("v3/next.html", '\n<script src="/gb-attr.js"></script>', "\n", 1),
+    ("v3/next.html", _ENTRY_BRAND, '<a class="gb-entry-brand" aria-label="Growbot">', 1),
+    ("v3/next.html", _ENTRY_ABOUT, "", 1),
+    ("tester/index.html", _TESTER_BRAND, '<a class="gb-nav-brand" aria-label="Growbot">', 1),
+    ("tester/index.html", _TESTER_ABOUT, "", 1),
+    # The cloud watch page and the credits move link: their panels are hidden on the box, and
+    # what they would link to is growbot.dev's.
+    (
+        "v3/next.html",
+        'return w?"https://growbot.dev/watch?w="+w:""; }',
+        'return ""; }',
+        1,
+    ),
+    (
+        "v3/next.html",
+        'var link="https://growbot.dev/move?code="+String(d.code||"").replace(/-/g,"");',
+        'var link="";',
+        1,
+    ),
+    (
+        "v3/next.html",
+        '      try{ location.href="mailto:info@growbot.dev?subject="+encodeURIComponent("my GrowBot'
+        ' watch link")+"&body="+encodeURIComponent(_msg); toast("opening your email"); return;'
+        " }catch(e){}\n",
+        "",
+        1,
+    ),
+    # The store: the pack checkout and the kit sheet's "See the kit".
+    (
+        "v3/next.html",
+        "function buyPack(variant){ _epFed=true;",
+        "function buyPack(variant){ return; }\nfunction _gbNoStore(variant){ _epFed=true;",
+        1,
+    ),
+    (
+        "v3/next.html",
+        '    var u="https://artoftheproblem.com/cart/"+variant+":1?attributes[pb_did]="+did;',
+        '    var u="";',
+        1,
+    ),
+    (
+        "v3/next.html",
+        'var SHEET_KIT="https://artoftheproblem.com/products/growbot-founder-batch-kit",',
+        'var SHEET_KIT="",',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "  if(!kit){ kit=document.createElement(\"a\");",
+        "  if(!SHEET_KIT) return;\n  if(!kit){ kit=document.createElement(\"a\");",
+        1,
+    ),
+    # The help sheet's growbot.dev move, help-and-Discord and email rows.
+    (
+        "v3/next.html",
+        "    +'<p'+P+'>'+HELP_SAY.move+'<a id=\"gbHelpMove\" href=\"/move\" style=\"'+A+'\">'"
+        "+HELP_SAY.moveLink+'</a></p>'\n",
+        "",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "    +'<p'+P+'>'+HELP_SAY.more+'<a id=\"gbHelpMore\" href=\"/help\" target=\"_blank\""
+        " rel=\"noopener\" style=\"'+A+'\">'+HELP_SAY.moreLink+'</a></p>'\n"
+        "    +'<p'+P+'>'+HELP_SAY.mail+'<a id=\"gbHelpMail\" href=\"mailto:info@growbot.dev\""
+        " style=\"'+A+'\">info@growbot.dev</a></p>'\n",
+        "",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'tab:"says he is open in another tab? close your other growbot.dev tabs, or tap use it here.",',
+        'tab:"says he is open in another tab? close his other tabs, or tap use it here.",',
+        1,
+    ),
+    ("v3/next.html", "Close your other growbot.dev tabs and", "Close his other tabs and", 1),
+    # The own-key and local-brain rows (hidden on the box): no link out, and no address built.
+    (
+        "v3/next.html",
+        '<a href="https://openrouter.ai/keys" target="_blank" rel="noopener" style="color:#c9b6ff">'
+        "openrouter.ai/keys</a>",
+        "openrouter.ai/keys",
+        1,
+    ),
+    ("v3/next.html", "OLLAMA_ORIGINS=https://growbot.dev", "OLLAMA_ORIGINS set to this page", 2),
+    (
+        "v3/next.html",
+        'placeholder="https://your-tunnel.example/v1"',
+        'placeholder="your-tunnel.example/v1"',
+        1,
+    ),
+    ("v3/next.html", '.test(u)) u="https://"+u;', '.test(u)) u="";', 2),
+]
+PATCHES += NO_CLOUD_PATCHES
 
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
@@ -5440,6 +5510,39 @@ def csp_hashes(markup: str) -> tuple[set[str], bool]:
                 hashes.add(_sha(_js_unescape(value).encode()))
                 handlers = True
     return hashes, handlers
+
+
+# Upstream's fenced features that our own design replaces, cut before any patch runs. Each
+# family's fences mark exactly the code its switch adds, and upstream's own tests strip them to
+# get the page without it (EXPLORE: "Off = byte for byte the page before explore"). EXPLORE is
+# upstream's 1113 X1-X8 (goal pacing, the quiet moment's spacing, the legs' quiet branch), which
+# our wave-E explore patches already do their own way (GROWBOT_EXPLORE_PLAN.md owns exploring):
+# with both, every goal would be paced twice and the quiet beat would fire from two branches.
+# RESTTALL is upstream's 1116 rest tall (a finished walk glides to the tall stance and lets go);
+# the owner's 2026-11-18 upright rest (REST_STAND_PATCHES, the persona's gb_rest_stand) decides
+# how he rests instead. STT-OR is upstream's 1112 route of a clip to OpenRouter's paid
+# transcribers (and the 12-21 Groq park that reroutes around them): every clip is the box's
+# whisper here, on whichever lane the page picks.
+STRIPPED_FENCES = {"v3/next.html": ("EXPLORE", "RESTTALL", "STT-OR")}
+
+
+def _strip_fences(root: Path) -> None:
+    for rel, families in STRIPPED_FENCES.items():
+        path = root / rel
+        if not path.is_file():
+            raise PatchError(f"{rel}: missing, so its {', '.join(families)} fences cannot be cut")
+        text = path.read_text(encoding="utf-8")
+        for family in families:
+            opens, closes = f"/*{family}{{*/", f"/*}}{family}*/"
+            spans = re.findall(re.escape(opens) + r".*?" + re.escape(closes), text, re.S)
+            if not spans or text.count(opens) != len(spans) or text.count(closes) != len(spans):
+                raise PatchError(f"{rel}: {family} fences missing or unbalanced")
+            if any(opens in span[len(opens) :] for span in spans):
+                raise PatchError(f"{rel}: nested {family} fences")
+            text = re.sub(re.escape(opens) + r".*?" + re.escape(closes), "", text, flags=re.S)
+            if re.search(rf"\b{family}_ON\b", text):
+                raise PatchError(f"{rel}: {family}_ON is read outside its fences")
+        path.write_text(text, encoding="utf-8")
 
 
 def _patch(root: Path, patches: list[tuple[str, str, str, int]]) -> None:
@@ -5538,6 +5641,7 @@ def _stage(upstream: Path, stage: Path, pin: dict, cache: Path | None) -> None:
         dest = site / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src, dest)
+    _strip_fences(site)
     _patch(site, PATCHES)
     shutil.copyfile(HERE / "growbot-box.js", site / "growbot-box.js")
     shutil.copyfile(HERE / "growbot-face.js", site / "growbot-face.js")
