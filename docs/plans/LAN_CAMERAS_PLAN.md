@@ -1,6 +1,6 @@
 # LAN cameras: jerv looks through and steers the house's pan/tilt cameras
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** W1✅ W2◻️ W3a✅ W3b◻️ W3c◻️ W3d◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** W1✅ W2◻️ W3a✅ W3b✅ W3c◻️ W3d◻️
 
 The owner ordered two Wyze Cam Pan v3 cameras to flash with
 [Thingino](https://github.com/themactep/thingino-firmware), an open firmware that talks
@@ -96,17 +96,64 @@ pick of `docs/mocks/camera-screens/`):
 where the camera points now (so views can be made by asking jerv before the PWA has a screen
 for them); every answer names the saved view the camera sits at. Removing a camera in Settings drops its views.
 
-### W3b — motion: zones, rules, events and alerts (backend) ◻️
+### W3b — motion: zones, rules, events and alerts (backend) ✅
 
-Zones (watch / ignore polygons, in percent of the picture, tied to the watch view), per-zone
-rules, per-camera detection settings, a pure rules engine, a motion events table with
-retention, the camera's webhook trigger, and the alert path (wake jerv with the still, or
-notify the owner's phone). Research: `docs/mocks/camera-screens/motion-research.md`.
+Built ahead of the cameras and of the owner's review of the motion mocks, so the rules are
+data: pydantic models stored as JSON (`jbrain/cameras/motion_rules.py`), and changing what a
+rule can say needs no migration. Research: `docs/mocks/camera-screens/motion-research.md`.
 
-Carried from W3a's review: retention for camera stills and `camera_activity` rows (stills
-carry no chat stamp, so nothing reaps them yet), a `(created_at, id)` cursor for activity
-paging, and refusing `save_view` with `watch=true` from a scheduled task's session once
-zones hang off the watch view.
+- **Migration 0355**, all owner-only and refused to jmolt: `app.camera_motion_settings` (one
+  camera's `DetectionSettings` as JSON, and the sha-256 of its webhook token, never the
+  token), `app.camera_zones` (watch / ignore polygons in percent of the picture, each on the
+  saved view it was drawn on and gone with it, its `WatchRule` / `IgnoreRule` as JSON),
+  `app.camera_motion_events` (outcome, drop reason, zone, classes, box, still, the alert's
+  state and what jerv said). `camera_activity.actor` gains `motion`, and its camera index
+  takes `id`, for the cursor.
+- **Settings per camera:** on/off, sensitivity (a minimum confidence and box size), quiet
+  hours and what they do (jerv decides / log only / as usual), the repeat limit per zone,
+  the daily jerv-wake cap, how long events and the camera log are kept, keeping dropped
+  stills a day, and the delay before an aimed-away camera goes back to its watch view.
+- **Rules per watch zone:** classes (person, vehicle, animal, package, motion), minimum
+  dwell, hours, and action: wake jerv, tell the owner straight away, or log only. An ignore
+  zone drops everything or only some classes.
+- **The rules engine** (`motion_rules.evaluate`, pure): a camera off, with no watch view,
+  mid-move or aimed away is dropped before any still; then confidence and size, ignore zones
+  before watch zones, the box's foot point in the polygon, the zone's classes, hours and
+  dwell, then quiet hours, the repeat limit and the daily cap. Of several detections the
+  strongest action wins; a drop keeps the reason of the one that came closest.
+- **The pipeline** (`cameras/motion.py`): trigger → position read and the gate → still →
+  detector (none ships: until one does, motion is class `motion`, placed where the frame
+  differencer found it, or anywhere for the camera's own alarm) → engine → one event row →
+  a direct alert to the phone (`jbrain.notify`), or a wake left pending. `detect.py` holds
+  the frame-difference and object-detector interfaces; only test fakes implement them.
+- **The wake** (`agent/camera_alerts.py`): a jerv turn in the owner's Camera alerts chat,
+  run like a reminder's, with the still attached and the camera, zone and classes fenced as
+  data. jerv's first line is `TELL: …` (that line goes to the phone) or `QUIET: …`; an
+  answer with neither, or a turn that fails, tells the plain hit line.
+- **The webhook:** `POST /api/cameras/{id}/motion-hook`, its token minted in the API (shown
+  once), accepted only from the camera's own LAN address and never through the tunnel. A
+  JPEG body is used as the still; any other body is ignored. **The payload shape is
+  unverified until W2.**
+- **Back to the watch view:** every 30 s, read from the activity log; a camera whose last
+  move left it off its watch view for longer than its delay is sent back (actor `motion`).
+- **Retention** (`cameras/retention.py`, hourly): events and the camera log by each camera's
+  settings, dropped motion's stills after a day, and camera stills once their camera's
+  history time is up, unless an event holds one or the owner kept it.
+- **Carried from W3a:** a `(created_at, id)` cursor for the activity list (`before_id`), and
+  `save_view` with `watch` refused from a scheduled task's chat.
+- **API** (owner-only, `api/camera_motion.py`): `GET|PUT /cameras/{id}/motion/settings`,
+  `POST|DELETE /cameras/{id}/motion/webhook`, `POST /cameras/{id}/motion/clear-today`,
+  `GET|POST /cameras/{id}/zones` (the watch view's, or `?view_id=`),
+  `PATCH|DELETE /cameras/{id}/zones/{zone_id}`, `GET /cameras/motion/events` (`camera_id`,
+  `outcome`, `before`/`before_id`), `GET /cameras/motion/events/{id}`,
+  `GET /cameras/motion/counts?days=` (per day in the owner's zone, by outcome and reason).
+
+Left for later: the frame differencer and a detector (they need the RTSP stream, W3d, and a
+model whose licence fits), an image on the phone's notification (the feed carries text
+only), the Camera alerts chat's "Woken by" divider and the PWA screens (W3c), mapping the
+watch view to the camera's firmware preset, and "ignore things like this" from an event.
+Unverified until the cameras arrive: the webhook's wire, whether the camera mutes its alarm
+while the motors run, and how the sensitivity numbers feel on a real scene.
 
 ### W3c — the camera screens in the PWA ◻️
 

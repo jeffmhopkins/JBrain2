@@ -1,0 +1,268 @@
+"""In-memory stand-ins for the motion stores, and fake stages for the frame differencer and
+the object detector, for the pipeline, alert and API tests. The SQL repos are covered
+against Postgres in `tests/integration/test_camera_motion_pg.py`."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import replace
+from datetime import UTC, datetime
+
+from jbrain.cameras.motion_rules import (
+    MAX_ZONES_PER_VIEW,
+    Box,
+    Detection,
+    DetectionSettings,
+    IgnoreRule,
+    WatchRule,
+    ZoneKind,
+)
+from jbrain.cameras.motion_store import (
+    CameraZone,
+    DayCount,
+    MotionEvent,
+    NewEvent,
+    ZoneError,
+    zone_name,
+    zone_points,
+)
+from jbrain.db.session import SessionContext
+
+
+class FakeMotionSettings:
+    def __init__(self) -> None:
+        self.rows: dict[str, DetectionSettings] = {}
+        self.hashes: dict[str, str | None] = {}
+
+    async def get(self, ctx: SessionContext, camera_id: str) -> DetectionSettings:
+        return self.rows.get(camera_id, DetectionSettings())
+
+    async def put(
+        self, ctx: SessionContext, camera_id: str, settings: DetectionSettings
+    ) -> DetectionSettings:
+        self.rows[camera_id] = settings
+        return settings
+
+    async def all(self, ctx: SessionContext) -> dict[str, DetectionSettings]:
+        return dict(self.rows)
+
+    async def webhook_hash(self, ctx: SessionContext, camera_id: str) -> str | None:
+        return self.hashes.get(camera_id)
+
+    async def set_webhook_hash(
+        self, ctx: SessionContext, camera_id: str, digest: str | None
+    ) -> None:
+        self.hashes[camera_id] = digest
+
+    async def forget_cameras(self, ctx: SessionContext, keep: Iterable[str]) -> int:
+        kept = set(keep)
+        gone = [c for c in {*self.rows, *self.hashes} if c not in kept]
+        for c in gone:
+            self.rows.pop(c, None)
+            self.hashes.pop(c, None)
+        return len(gone)
+
+
+class FakeZones:
+    def __init__(self, view_owner: Callable[[str], str | None] = lambda _v: None) -> None:
+        self.rows: list[CameraZone] = []
+        # Which camera a view belongs to (the SQL repo reads app.camera_views).
+        self.view_owner = view_owner
+
+    async def list(
+        self, ctx: SessionContext, camera_id: str, view_id: str | None = None
+    ) -> list[CameraZone]:
+        return [
+            z
+            for z in self.rows
+            if z.camera_id == camera_id and (view_id is None or z.view_id == view_id)
+        ]
+
+    async def create(
+        self,
+        ctx: SessionContext,
+        camera_id: str,
+        view_id: str,
+        name: str,
+        kind: ZoneKind,
+        points: Sequence[Sequence[float]],
+        rule: WatchRule | IgnoreRule,
+    ) -> CameraZone:
+        name = zone_name(name)
+        clean = zone_points(points)
+        if self.view_owner(view_id) not in (None, camera_id):
+            raise ZoneError("no such view")
+        if any(z.view_id == view_id and z.name.casefold() == name.casefold() for z in self.rows):
+            raise ZoneError(f"this view already has a zone called {name!r}")
+        if sum(1 for z in self.rows if z.view_id == view_id) >= MAX_ZONES_PER_VIEW:
+            raise ZoneError(f"a view keeps at most {MAX_ZONES_PER_VIEW} zones")
+        zone = CameraZone(str(uuid.uuid4()), camera_id, view_id, name, kind, tuple(clean), rule)
+        self.rows.append(zone)
+        return zone
+
+    async def update(
+        self,
+        ctx: SessionContext,
+        zone_id: str,
+        *,
+        name: str | None = None,
+        points: Sequence[Sequence[float]] | None = None,
+        rule: WatchRule | IgnoreRule | None = None,
+    ) -> CameraZone | None:
+        found = next((z for z in self.rows if z.id == zone_id), None)
+        if found is None:
+            return None
+        if rule is not None and isinstance(rule, WatchRule) != (found.kind == "watch"):
+            raise ZoneError(f"a {found.kind} zone takes a {found.kind} rule")
+        new = replace(
+            found,
+            name=zone_name(name) if name is not None else found.name,
+            points=tuple(zone_points(points)) if points is not None else found.points,
+            rule=rule if rule is not None else found.rule,
+        )
+        self.rows = [new if z.id == zone_id else z for z in self.rows]
+        return new
+
+    async def delete(self, ctx: SessionContext, zone_id: str) -> bool:
+        before = len(self.rows)
+        self.rows = [z for z in self.rows if z.id != zone_id]
+        return len(self.rows) < before
+
+
+class FakeEvents:
+    def __init__(self, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+        self.rows: list[MotionEvent] = []
+        self.clock = clock
+        self.finished: list[dict] = []
+
+    async def record(self, ctx: SessionContext, event: NewEvent) -> MotionEvent:
+        box = event.box
+        row = MotionEvent(
+            id=str(uuid.uuid4()),
+            camera_id=event.camera_id,
+            camera_name=event.camera_name,
+            source=event.source,
+            outcome=event.outcome,
+            reason=event.reason,
+            zone_id=event.zone_id,
+            zone_name=event.zone_name,
+            classes=event.classes,
+            confidence=event.confidence,
+            box={"x": box.x, "y": box.y, "w": box.w, "h": box.h} if box else None,
+            quiet=event.quiet,
+            image_id=event.image_id,
+            alert_state=event.alert_state,
+            alert_session_id=None,
+            jerv_said="",
+            created_at=self.clock(),
+        )
+        self.rows.append(row)
+        return row
+
+    async def get(self, ctx: SessionContext, event_id: str) -> MotionEvent | None:
+        return next((e for e in self.rows if e.id == event_id), None)
+
+    async def list(
+        self,
+        ctx: SessionContext,
+        *,
+        camera_id: str | None = None,
+        outcome: str | None = None,
+        before: datetime | None = None,
+        before_id: str | None = None,
+        limit: int = 50,
+    ) -> list[MotionEvent]:
+        rows = [
+            e
+            for e in reversed(self.rows)
+            if (camera_id is None or e.camera_id == camera_id)
+            and (outcome is None or e.outcome == outcome)
+            and (before is None or e.created_at < before)
+        ]
+        return rows[:limit]
+
+    async def daily_counts(
+        self, ctx: SessionContext, *, tz: str, since: datetime, camera_id: str | None = None
+    ) -> list[DayCount]:
+        out: dict[tuple[str, str, str], int] = {}
+        for e in self.rows:
+            if e.created_at < since or (camera_id and e.camera_id != camera_id):
+                continue
+            key = (e.created_at.date().isoformat(), e.outcome, e.reason)
+            out[key] = out.get(key, 0) + 1
+        return [DayCount(d, o, r, n) for (d, o, r), n in sorted(out.items())]
+
+    async def woken_since(self, ctx: SessionContext, camera_id: str, since: datetime) -> int:
+        return sum(
+            1
+            for e in self.rows
+            if e.camera_id == camera_id and e.outcome == "wake" and e.created_at >= since
+        )
+
+    async def last_alerts(
+        self, ctx: SessionContext, camera_id: str, since: datetime
+    ) -> dict[str, datetime]:
+        out: dict[str, datetime] = {}
+        for e in self.rows:
+            if (
+                e.camera_id == camera_id
+                and e.outcome in ("notify", "wake")
+                and e.zone_id
+                and e.created_at >= since
+            ):
+                out[e.zone_id] = max(out.get(e.zone_id, e.created_at), e.created_at)
+        return out
+
+    def _set(self, event_id: str, **kw: object) -> MotionEvent:
+        found = next(e for e in self.rows if e.id == event_id)
+        new = replace(found, **kw)  # type: ignore[arg-type]
+        self.rows = [new if e.id == event_id else e for e in self.rows]
+        return new
+
+    async def claim_wake(self, ctx: SessionContext, *, now: datetime) -> MotionEvent | None:
+        pending = [e for e in self.rows if e.alert_state == "pending"]
+        if not pending:
+            return None
+        return self._set(pending[0].id, alert_state="running")
+
+    async def finish_alert(
+        self,
+        ctx: SessionContext,
+        event_id: str,
+        *,
+        state: str,
+        session_id: str | None = None,
+        said: str = "",
+    ) -> None:
+        self.finished.append({"id": event_id, "state": state, "session_id": session_id})
+        self._set(event_id, alert_state=state, alert_session_id=session_id, jerv_said=said)
+
+    async def clear_today(self, ctx: SessionContext, camera_id: str, since: datetime) -> int:
+        before = len(self.rows)
+        self.rows = [e for e in self.rows if e.camera_id != camera_id or e.created_at < since]
+        return before - len(self.rows)
+
+
+class FakeDetector:
+    """Answers what it is told to, and keeps what it was asked."""
+
+    def __init__(self, found: Sequence[Detection] = ()) -> None:
+        self.found = list(found)
+        self.calls: list[tuple[bytes, Sequence[Box] | None]] = []
+
+    async def detect(
+        self, frame: bytes, regions: Sequence[Box] | None = None
+    ) -> Sequence[Detection]:
+        self.calls.append((frame, regions))
+        return self.found
+
+
+class FakeMotionFinder:
+    """Frame differencing by script: each frame's regions, in order."""
+
+    def __init__(self, script: Sequence[Sequence[Box]]) -> None:
+        self.script = list(script)
+
+    def regions(self, camera_id: str, frame: bytes) -> Sequence[Box]:
+        return self.script.pop(0) if self.script else []

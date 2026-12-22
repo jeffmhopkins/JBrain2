@@ -36,6 +36,41 @@ owner's pick of the mocks.
 scheduled task, or you), where it pointed before and after, and the still it took. A still
 you only look at in the PWA is not logged; a move you make there is.
 
+## Motion alerts (no screens yet)
+
+The box can tell you, or wake jerv, when something moves on a camera's watch view. The PWA
+screens for it wait for the mocks to be picked (plan wave W3c). Until they land, the settings
+and zones exist only as the owner's `/api/cameras/…/motion` and `/zones` routes, with no
+screen and no debug-console route: a gap W3c closes, and the reason detection stays off
+until then.
+
+- **Off until switched on.** A camera's detection starts off. It needs a *watch view* (save
+  one, or ask jerv to save "the gate as the watch view") and at least one *watch zone* drawn
+  on it. A scheduled task can't move the watch view: the zones are drawn on it.
+- **Zones** are drawn on the watch view, in percent of the picture. A *watch zone* says what
+  counts (person, vehicle, animal, package, or any motion), for how long, when, and what
+  happens: wake jerv with the still, tell your phone straight away, or just log it. An
+  *ignore zone* drops motion there before anything else looks at it. An object counts
+  where it stands, so draw the ground.
+- **While a camera points elsewhere** (you or jerv aimed it), alerts pause, and it goes back
+  to its watch view after the delay in its settings (2 minutes unless changed).
+- **Limits:** one alert per zone within the repeat time, at most so many jerv wakes a day
+  (then only logged until midnight), and quiet hours that either let jerv decide, only log,
+  or change nothing.
+- **When jerv is woken** it gets a turn in the **Camera alerts** chat with the still, and
+  says whether to tell you; what it says goes to your phone. Every woken turn stays in that
+  chat, so you can check what it chose.
+- **The camera's own alarm** tells the box something moved: mint its webhook token (shown
+  once), and point the camera's Thingino webhook at
+  `/api/cameras/<camera id>/motion-hook` with the token as a bearer header or `?token=`. The
+  box only accepts it from that camera's own address. Exactly what Thingino sends has not
+  been checked on a real camera yet (plan wave W2).
+- **Kept:** motion events for a week, stills of dropped motion for a day, and the camera log
+  with its stills for 30 days, each changeable per camera. A still you 📌 Keep stays.
+
+There is no object model yet: until one ships, the camera's alarm counts as plain *motion*,
+so a zone has to list "motion" to hear about it.
+
 ## When it doesn't work
 
 - **"No cameras are set up yet"**: add one as above.
@@ -46,5 +81,9 @@ you only look at in the PWA is not logged; a move you make there is.
 - **Moves go the wrong way, or the position reads oddly**: the driver was written before a
   real Pan v3 was tried (plan wave W2). Tell jerv's builder what happened; the fix is one
   file, `backend/src/jbrain/cameras/thingino.py`.
+
+- **No motion alerts:** check the camera's detection is on, that it has a watch view with a
+  watch zone listing what you want, and that it sits at that view; the motion events list
+  says why each one was dropped.
 
 The password is kept on the box and never shown again, not even to the debug console.

@@ -23,6 +23,7 @@ from jbrain.agent.brainevents import (
 )
 from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
+from jbrain.agent.camera_alerts import CameraAlertRunner, run_camera_alert_loop
 from jbrain.agent.cameratools import build_camera_handlers
 from jbrain.agent.casttools import build_cast_handlers, cast_artifacts
 from jbrain.agent.chat_media import ChatMediaReaper
@@ -206,6 +207,7 @@ from jbrain.api import (
     appointments as appointments_api,
 )
 from jbrain.api import brave_settings as brave_settings_api
+from jbrain.api import camera_motion as camera_motion_api
 from jbrain.api import camera_settings as camera_settings_api
 from jbrain.api import cameras as cameras_api
 from jbrain.api import chat_relays as chat_relays_api
@@ -252,6 +254,12 @@ from jbrain.appointments.repo import SqlAppointmentsRepo
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.cameras.activity import CameraActivityRepo
+from jbrain.cameras.config import load_cameras
+from jbrain.cameras.motion import MotionPipeline, run_return_loop
+from jbrain.cameras.motion_store import MotionEventRepo, MotionSettingsRepo, ZoneRepo
+from jbrain.cameras.retention import camera_retention_loop
+from jbrain.cameras.stills import camera_still_keeper, camera_still_loader
+from jbrain.cameras.thingino import ThinginoCamera
 from jbrain.cameras.views import CameraViewRepo
 from jbrain.captions import fetch_caption_transcript
 from jbrain.cast.service import CastService, meta_line
@@ -848,6 +856,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # jerv's camera tools and the PWA's /api/cameras routes.
         app.state.camera_views = CameraViewRepo(maker)
         app.state.camera_activity = CameraActivityRepo(maker)
+        # Motion detection's settings, zones and events (W3b), for the /api/cameras motion
+        # routes, the camera's webhook and the pipeline below.
+        app.state.camera_motion_settings = MotionSettingsRepo(maker)
+        app.state.camera_zones = ZoneRepo(maker)
+        app.state.camera_motion_events = MotionEventRepo(maker)
         # Clear any stranded code-mode box reservation at startup. The flag is persisted, but a
         # crash/reboot mid-code-session (e.g. earlyoom killing a process — the very incident this
         # guards) would otherwise leave it set with no code session running, wedging the box:
@@ -2333,6 +2346,50 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings_store=app.state.settings_store,
         )
         reminder_task = asyncio.create_task(run_reminder_loop(app.state.reminder_runner))
+        # Camera motion (LAN_CAMERAS_PLAN.md W3b): a wake is a jerv turn in the Camera
+        # alerts chat, run like a reminder's; the pipeline runs each camera trigger through
+        # the zones and rules, and sends an aimed-away camera back to its watch view.
+        app.state.camera_alert_runner = CameraAlertRunner(
+            events=app.state.camera_motion_events,
+            sessions=app.state.agent_sessions,
+            executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
+            runlog=app.state.agent_runlog,
+            transcript=app.state.agent_transcript,
+            live_turns=app.state.live_turns,
+            owner_principal_id=lambda: _owner_principal_id(maker),
+            load_still=camera_still_loader(maker, app.state.blob_store),
+            turn_starting=app.state.turn_starting,
+            max_concurrent=agent._MAX_CONCURRENT_TURNS,
+            notify=app.state.notify_bus,
+            runs=app.state.run_bus,
+            settings_store=app.state.settings_store,
+        )
+        app.state.motion_pipeline = MotionPipeline(
+            settings=app.state.camera_motion_settings,
+            zones=app.state.camera_zones,
+            events=app.state.camera_motion_events,
+            views=app.state.camera_views,
+            activity=app.state.camera_activity,
+            cameras=lambda ctx: load_cameras(app.state.settings_store, ctx),
+            camera_factory=lambda c: ThinginoCamera(c.host, c.user, c.password),
+            keep_still=camera_still_keeper(maker, app.state.blob_store, app.state.agent_image_repo),
+            notify=app.state.notify_bus,
+            timezone=app.state.settings_store.owner_timezone,
+            on_wake=app.state.camera_alert_runner.poke,
+        )
+        camera_alert_task = asyncio.create_task(
+            run_camera_alert_loop(app.state.camera_alert_runner)
+        )
+        camera_return_task = asyncio.create_task(
+            run_return_loop(app.state.motion_pipeline, SYSTEM_CTX)
+        )
+        # Camera events, the stills of dropped motion, the camera log and camera stills,
+        # each kept as long as its camera's detection settings say.
+        camera_retention_task = asyncio.create_task(
+            camera_retention_loop(
+                maker, app.state.blob_store, SYSTEM_CTX, app.state.camera_motion_settings
+            )
+        )
         # Messages one chat sent another: a turn in the chat they went to, once it is free.
         app.state.relay_runner = RelayRunner(
             task_holds_chat=app.state.task_runner.holds_chat,
@@ -2526,6 +2583,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tool_review_task.cancel()
         reminder_task.cancel()
         await app.state.reminder_runner.drain()
+        camera_alert_task.cancel()
+        camera_return_task.cancel()
+        camera_retention_task.cancel()
+        await app.state.camera_alert_runner.drain()
         relay_task.cancel()
         await app.state.relay_runner.drain()
         stranded_reaper_task.cancel()
@@ -2850,6 +2911,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(brave_settings_api.router, prefix="/api")
     app.include_router(camera_settings_api.router, prefix="/api")
     app.include_router(cameras_api.router, prefix="/api")
+    app.include_router(camera_motion_api.router, prefix="/api")
+    app.include_router(camera_motion_api.hook_router, prefix="/api")
     app.include_router(moltbook_settings_api.router, prefix="/api")
     app.include_router(tasks_api.router, prefix="/api")
     app.include_router(tiles.router, prefix="/api")

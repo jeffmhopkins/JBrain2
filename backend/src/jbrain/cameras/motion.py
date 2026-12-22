@@ -1,0 +1,366 @@
+"""Motion, from a trigger to an outcome: the pipeline that runs the rules engine on what a
+camera saw, records the event, and raises the alert; and the camera's way back to its
+watch view (docs/plans/LAN_CAMERAS_PLAN.md W3b).
+
+A trigger is the camera's own motion alarm (the webhook) today, and the box's frame
+differencer once the stream is read (`detect.MotionFinder`). The checks that need no
+picture run first, so a camera switched off, aimed away or mid-move costs one position
+read and no still. Then the still, the detector where it moved (`detect.ObjectDetector`, or
+plain "motion" while there is none), the zones and rules (`motion_rules.evaluate`), and one
+event row. A zone set to tell the owner straight away notifies the phone here; a wake is
+left pending for the alert runner (`agent.camera_alerts`), which runs jerv's turn.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta, tzinfo
+from typing import Literal, Protocol
+from zoneinfo import ZoneInfo
+
+import structlog
+
+from jbrain.cameras.activity import ActivityEntry, ActivityLog
+from jbrain.cameras.aim import Aimed, aim, pct_of, view_at
+from jbrain.cameras.config import CameraConfig
+from jbrain.cameras.detect import ObjectDetector
+from jbrain.cameras.motion_rules import (
+    Box,
+    Detection,
+    DetectionSettings,
+    Situation,
+    Verdict,
+    describe_hit,
+    evaluate,
+    gate,
+    motion_in_view,
+)
+from jbrain.cameras.motion_store import (
+    MotionEvent,
+    MotionEventStore,
+    MotionSettingsStore,
+    NewEvent,
+    ZoneStore,
+)
+from jbrain.cameras.thingino import CameraError, MotorRange, Position
+from jbrain.cameras.views import CameraView, CameraViewStore
+from jbrain.db.session import SessionContext
+from jbrain.notify import Notification, NotifyBus, notify_owner
+
+log = structlog.get_logger()
+
+Source = Literal["webhook", "stream"]
+NOTIFY_KIND = "camera_motion"
+# A move this recent means the picture is still swinging (the camera mutes its own alarm
+# while the motors run; this covers the frames just after).
+MOVE_SETTLE_S = 8.0
+# How often the way back to the watch view is checked.
+RETURN_TICK_S = 30.0
+
+
+class MotionCamera(Protocol):
+    """The driver calls the pipeline makes (`ThinginoCamera`, or a test double)."""
+
+    async def __aenter__(self) -> MotionCamera: ...
+
+    async def __aexit__(self, *exc: object) -> None: ...
+
+    async def motor_range(self) -> MotorRange: ...
+
+    async def position(self) -> Position: ...
+
+    async def snapshot(self) -> bytes: ...
+
+    async def move_to(self, x: int, y: int) -> None: ...
+
+    async def move_by(self, dx: int, dy: int) -> None: ...
+
+    async def settle(self, target: Position | None = None) -> Position: ...
+
+    async def home(self, motors: MotorRange) -> Position: ...
+
+
+CameraFactory = Callable[[CameraConfig], MotionCamera]
+# Keeps a still as a camera image and answers its image id (None when it could not).
+KeepStill = Callable[[SessionContext, CameraConfig, bytes], Awaitable[str | None]]
+Cameras = Callable[[SessionContext], Awaitable[list[CameraConfig]]]
+Timezone = Callable[[SessionContext], Awaitable[str | None]]
+
+
+@dataclass(frozen=True)
+class MotionResult:
+    verdict: Verdict
+    event: MotionEvent | None
+
+
+def zone_of(name: str | None) -> tzinfo:
+    try:
+        return ZoneInfo(name) if name else UTC
+    except (KeyError, ValueError):
+        return UTC
+
+
+def local_midnight(now: datetime, tz: tzinfo) -> datetime:
+    return now.astimezone(tz).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _watch(views: Sequence[CameraView]) -> CameraView | None:
+    return next((v for v in views if v.is_watch), None)
+
+
+class MotionPipeline:
+    def __init__(
+        self,
+        *,
+        settings: MotionSettingsStore,
+        zones: ZoneStore,
+        events: MotionEventStore,
+        views: CameraViewStore,
+        activity: ActivityLog,
+        cameras: Cameras,
+        camera_factory: CameraFactory,
+        keep_still: KeepStill,
+        detector: ObjectDetector | None = None,
+        notify: NotifyBus | None = None,
+        timezone: Timezone | None = None,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        on_wake: Callable[[], None] | None = None,
+    ) -> None:
+        self._settings = settings
+        self._zones = zones
+        self._events = events
+        self._views = views
+        self._activity = activity
+        self._cameras = cameras
+        self._factory = camera_factory
+        self._keep = keep_still
+        self._detector = detector
+        self._notify = notify
+        self._timezone = timezone
+        self._clock = clock
+        self._on_wake = on_wake
+        # The dwell clock per camera: what has stood in which zone since when. In memory,
+        # so a restart starts it over; a dwell is seconds long.
+        self._presence: dict[str, dict] = {}
+        self._busy: set[str] = set()
+
+    async def camera(self, ctx: SessionContext, camera_id: str) -> CameraConfig | None:
+        return next((c for c in await self._cameras(ctx) if c.id == camera_id), None)
+
+    async def _tz(self, ctx: SessionContext) -> tzinfo:
+        if self._timezone is None:
+            return UTC
+        try:
+            return zone_of(await self._timezone(ctx))
+        except Exception:  # noqa: BLE001 — UTC is a wrong-hour rule, not a lost event
+            return UTC
+
+    async def _moving(self, ctx: SessionContext, camera_id: str, now: datetime) -> bool:
+        last = await self._activity.list(ctx, camera_id=camera_id, kind="move", limit=1)
+        return bool(last) and (now - last[0].created_at).total_seconds() < MOVE_SETTLE_S
+
+    async def trigger(
+        self,
+        ctx: SessionContext,
+        camera: CameraConfig,
+        *,
+        source: Source,
+        frame: bytes | None = None,
+        regions: Sequence[Box] | None = None,
+    ) -> MotionResult | None:
+        """Run one trigger to its outcome. None when the camera is already mid-trigger: its
+        alarm repeats every few seconds while something moves, and the one running covers it."""
+        if camera.id in self._busy:
+            return None
+        self._busy.add(camera.id)
+        try:
+            return await self._run(ctx, camera, source, frame, regions)
+        finally:
+            self._busy.discard(camera.id)
+
+    async def _run(
+        self,
+        ctx: SessionContext,
+        camera: CameraConfig,
+        source: Source,
+        frame: bytes | None,
+        regions: Sequence[Box] | None,
+    ) -> MotionResult:
+        settings = await self._settings.get(ctx, camera.id)
+        now = self._clock()
+        if not settings.enabled:
+            # Not recorded: a camera switched off keeps no events.
+            return MotionResult(Verdict("dropped", "disabled"), None)
+        tz = await self._tz(ctx)
+        views = await self._views.list(ctx, camera.id)
+        watch = _watch(views)
+        moving = await self._moving(ctx, camera.id, now)
+        presence = self._presence.get(camera.id, {})
+        try:
+            async with self._factory(camera) as cam:
+                pan, tilt = pct_of(await cam.position(), await cam.motor_range())
+                at = view_at(views, pan, tilt)
+                situation = Situation(
+                    now=now,
+                    tz=tz,
+                    has_watch_view=watch is not None,
+                    at_watch_view=at is not None and watch is not None and at.id == watch.id,
+                    moving=moving,
+                    woken_today=await self._events.woken_since(
+                        ctx, camera.id, local_midnight(now, tz)
+                    ),
+                    last_alert=await self._events.last_alerts(
+                        ctx, camera.id, now - timedelta(seconds=settings.repeat_s)
+                    ),
+                    presence=presence,
+                )
+                stopped = gate(settings, situation)
+                if stopped is not None:
+                    return await self._record(
+                        ctx, camera, source, settings, Verdict("dropped", stopped), None
+                    )
+                if frame is None:
+                    frame = await cam.snapshot()
+        except CameraError as exc:
+            log.info("camera.motion_unreachable", camera_id=camera.id, error=str(exc))
+            return await self._record(
+                ctx, camera, source, settings, Verdict("dropped", "unreachable"), None
+            )
+        assert watch is not None
+        zones = [z.as_zone() for z in await self._zones.list(ctx, camera.id, watch.id)]
+        if regions is not None and regions and not motion_in_view(regions, zones):
+            verdict = Verdict("dropped", "ignore_zone", presence=presence)
+        else:
+            detections = await self._detect(frame, regions)
+            verdict = evaluate(detections, zones, settings, situation)
+        self._presence[camera.id] = dict(verdict.presence)
+        return await self._record(ctx, camera, source, settings, verdict, frame)
+
+    async def _detect(self, frame: bytes, regions: Sequence[Box] | None) -> list[Detection]:
+        if self._detector is not None:
+            return list(await self._detector.detect(frame, regions))
+        # No model yet: the motion itself is what was seen, where it moved if that is known.
+        if regions:
+            return [Detection("motion", 1.0, r) for r in regions]
+        return [Detection("motion", 1.0, None)]
+
+    async def _record(
+        self,
+        ctx: SessionContext,
+        camera: CameraConfig,
+        source: Source,
+        settings: DetectionSettings,
+        verdict: Verdict,
+        frame: bytes | None,
+    ) -> MotionResult:
+        image_id = None
+        if frame is not None and (verdict.outcome != "dropped" or settings.keep_dropped_stills):
+            try:
+                image_id = await self._keep(ctx, camera, frame)
+            except Exception:  # noqa: BLE001 — the event stands without its still
+                log.warning("camera.motion_still_failed", camera_id=camera.id, exc_info=True)
+        det = verdict.detection
+        state = {"wake": "pending", "notify": "sent"}.get(verdict.outcome)
+        event = await self._events.record(
+            ctx,
+            NewEvent(
+                camera_id=camera.id,
+                camera_name=camera.name,
+                source=source,
+                outcome=verdict.outcome,
+                reason=verdict.reason or "",
+                zone_id=verdict.zone.id if verdict.zone else None,
+                zone_name=verdict.zone.name if verdict.zone else None,
+                classes=verdict.classes,
+                confidence=det.confidence if det else None,
+                box=det.box if det else None,
+                quiet=verdict.quiet,
+                image_id=image_id,
+                alert_state=state,
+            ),
+        )
+        if verdict.outcome == "notify":
+            notify_owner(
+                self._notify,
+                Notification(
+                    kind=NOTIFY_KIND,
+                    title=camera.name,
+                    body=describe_hit(det, verdict.zone),
+                    ref=event.id,
+                ),
+            )
+        elif verdict.outcome == "wake" and self._on_wake is not None:
+            self._on_wake()
+        return MotionResult(verdict, event)
+
+    async def return_to_watch(self, ctx: SessionContext) -> int:
+        """Send each camera that was aimed off its watch view, and left there longer than its
+        `return_after_s`, back to it; how many went. Read from the activity log, so a quiet
+        camera is not polled: the last move says where it was left and when."""
+        now = self._clock()
+        sent = 0
+        for camera in await self._cameras(ctx):
+            try:
+                if await self._return_one(ctx, camera, now):
+                    sent += 1
+            except Exception:  # noqa: BLE001 — one camera must not stop the others
+                log.warning("camera.return_failed", camera_id=camera.id, exc_info=True)
+        return sent
+
+    async def _return_one(self, ctx: SessionContext, camera: CameraConfig, now: datetime) -> bool:
+        settings = await self._settings.get(ctx, camera.id)
+        if not settings.enabled or settings.return_after_s is None:
+            return False
+        views = await self._views.list(ctx, camera.id)
+        watch = _watch(views)
+        if watch is None:
+            return False
+        moves = await self._activity.list(ctx, camera_id=camera.id, kind="move", limit=5)
+        last = next((m for m in moves if m.ok), None)
+        if last is None or last.view_name == watch.name:
+            return False
+        if (now - last.created_at).total_seconds() < settings.return_after_s:
+            return False
+        try:
+            async with self._factory(camera) as cam:
+                motors = await cam.motor_range()
+                moved = await aim(cam, motors, {"view": watch.name}, "view", views)
+        except CameraError as exc:
+            # Not logged as a failed move: it would be the last move, and retried every tick.
+            log.info("camera.return_unreachable", camera_id=camera.id, error=str(exc))
+            return False
+        if not isinstance(moved, Aimed):
+            return False
+        (fp, ft), (tp, tt) = pct_of(moved.before, motors), pct_of(moved.after, motors)
+        await self._activity.record(
+            ctx,
+            ActivityEntry(
+                camera_id=camera.id,
+                camera_name=camera.name,
+                kind="move",
+                actor="motion",
+                action="return",
+                from_pan=fp,
+                from_tilt=ft,
+                to_pan=tp,
+                to_tilt=tt,
+                view_name=watch.name,
+                detail=f"back to the watch view after {settings.return_after_s} s",
+            ),
+        )
+        return True
+
+
+async def run_return_loop(
+    pipeline: MotionPipeline, ctx: SessionContext, *, interval: float = RETURN_TICK_S
+) -> None:
+    while True:
+        try:
+            await pipeline.return_to_watch(ctx)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 — one bad tick must not end the loop
+            log.warning("camera.return_tick_failed", exc_info=True)
+        await asyncio.sleep(interval)

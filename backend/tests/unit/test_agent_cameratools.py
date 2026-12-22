@@ -65,6 +65,8 @@ class Rig:
         self.opened: list[CameraConfig] = []
         self.views = FakeViews()
         self.activity = FakeActivity()
+        # Each chat's origin, by id; a chat not listed is the owner's own.
+        self.origins: dict[str, str] = {}
 
         async def persist(*_a: Any, data: bytes, **kw: Any) -> Row:
             self.kept.append({"data": data, **kw})
@@ -90,9 +92,13 @@ class Rig:
             views=self.views,
             activity=self.activity,
             camera_factory=factory,
+            chat_origin=self._origin,
         )
         self._look = handlers["camera_look"]
         self._move = handlers["camera_move"]
+
+    async def _origin(self, _ctx: SessionContext, session_id: str) -> str | None:
+        return self.origins.get(session_id, "pwa")
 
     # Typed loosely: a result is a ToolOutput or a plain error string, and the tests read both.
     async def look(self, arguments: dict, ctx: ToolContext) -> Any:
@@ -457,6 +463,19 @@ async def test_jerv_saves_where_the_camera_points_as_a_view(
     assert again.startswith("Couldn't save the view: this camera already has")
     assert await rig.move({"action": "save_view"}, _ctx()) == "save_view needs a view name."
     assert rig.fake.motor_calls() == [] and rig.activity.entries == []
+
+
+async def test_a_scheduled_task_cannot_move_the_watch_view(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = Rig(monkeypatch)
+    rig.origins["chat-1"] = "task"
+    out = await rig.move({"action": "save_view", "view": "Gate", "watch": True}, _ctx())
+    assert out.startswith("A scheduled task can't move a camera's watch view")
+    assert rig.views.rows == []
+    # A plain view is still the task's to save.
+    out = await rig.move({"action": "save_view", "view": "Gate"}, _ctx())
+    assert out.startswith("Saved view 'Gate'") and not rig.views.rows[0].is_watch
 
 
 async def test_save_view_reports_a_camera_that_will_not_answer(
