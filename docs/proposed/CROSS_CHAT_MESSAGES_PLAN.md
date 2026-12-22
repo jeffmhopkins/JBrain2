@@ -189,12 +189,15 @@ by-id resolver and never parsed out of the message's text.
 
 - **Going out:** `message_chat(to, text, items=[{key, mode}])`. The card shows each item, so
   the owner approves the files with the words, and only items on the approved row cross. Only
-  the sending chat's own items can go (made there or uploaded there), never one it was itself
-  lent, so an item takes one hop like a message does. Under a grant (no card), items may go only
-  as **Read only**, and the receipt lists them; an **upload** of the owner's always needs a card,
-  grant or not.
-- **Coming back:** what the reading turn made is linked back to the asking chat as **Can edit**
-  (it was made for that chat). The other chat may also hand back an earlier artifact it made
+  the sending chat's own items can go (made there, by jerv or by one of its own builders, or
+  uploaded there), never one it was itself lent, so an item takes one hop like a message does.
+  For the same reason a lent item can't be handed to the receiving chat's own helpers or
+  builders (`handover`, `desk_share`); they work from what jerv there makes of it. Under a grant (no card), items may go only
+  as **Read only**, and the receipt lists them. An **upload** of the owner's always needs a card:
+  a send under a grant that lists one stops for the card like a first send does.
+- **Coming back:** what the reading turn made (it or its builders) is linked back to the asking
+  chat as **Can edit** (it was made for that chat), or Read only for a kind that doesn't keep
+  versions yet. The other chat may also hand back an earlier artifact it made
   itself with `reply_items=[key]`, Read only, listed on the reply card; never an upload and never
   an item it was lent.
 - **Read only:** the chat can view it, quote it and build from it. Anything it makes from it is
@@ -211,8 +214,10 @@ by-id resolver and never parsed out of the message's text.
   makes a **chat-scoped** item (a canvas page, a document, a saved file, an upload) readable from
   another chat, and it is the only way any item becomes editable from another chat.
 - **Unlink.** Stop ends a grant's future sends; it does not take back what was lent. Each linked
-  tile, and the relay's row in Other chats, has **Unlink**, which ends that link at once. A link
-  also ends by itself when either chat fails §3.
+  tile, and the relay's row in Other chats, has **Unlink**, which ends that link for good. A link
+  whose chats fail §3 (a link minted, a re-scope) is not ended but stops resolving at once, by the
+  per-read check below, and resolves again only if both chats pass again, the same rule as the
+  message itself.
 - **On the shelf:** a linked item shows on the receiving chat's shelf with a ↙ *from <chat>*
   tag and its mode, and a tap opens the original. Deleting the maker chat, or the original,
   leaves a "no longer available" tile, never a dangling read.
@@ -256,7 +261,7 @@ by-id resolver and never parsed out of the message's text.
 |---|---|
 | **X1** | Tables, RLS and isolation tests; the eligibility rule; Gate 1's pattern; `message_chat`; the approval card and answer route; delivery to an **idle** chat as a `relay` turn, with the violet bubble. A busy target is refused for now ("that chat is busy, try again when it's done"). |
 | **X2** | Delivery at the next tool step for a busy chat; the settle fallback; the reply back as a `relay_reply` turn; the live card's steps; Take back. |
-| **X3** | The **Other chats** group on both sides, the asking shelf's artifact references, **Ask this chat** on the inline link, the debug route. |
+| **X3** | The **Other chats** group on both sides, **Ask this chat** on the inline link, the debug route. |
 | **X4** | `ask_back` questions and the one-hop trigger's full test matrix. |
 | **X5** | Linked artifacts (§5a): `chat_relay_items`, the resolver checks for every by-id reader, Read only and Can edit with the revise path per kind, thumbnails and the mode toggle on the card, ↙ tags on the shelf. Until X5, a reply names what was made as links to the other chat. |
 
@@ -269,5 +274,6 @@ eligibility rule, public-link refusal, the hop rule, the voice of the delivered 
 - Grants are per pair of chats, not "any chat from this one".
 - Results stay on the shelf of the chat that made them, linked from the asker's (owner,
   2026-12-21: links, not copies).
-- Going out, items default to Read only; coming back, what was made for the asker is Can edit.
+- Going out, items default to Read only; coming back, what was made for the asker is Can edit
+  where its kind keeps versions.
 - General-scope chats only, both sides, until the owner asks for more.
