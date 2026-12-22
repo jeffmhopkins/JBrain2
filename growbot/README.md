@@ -1,6 +1,6 @@
 # growbot — the desk robot's brain on the box
 
-> **Status:** Living · **Last verified:** 2026-11-20
+> **Status:** Living · **Last verified:** 2026-12-21 — his clips follow the Settings speech-to-text choice (Parakeet, with whisper as the fallback)
 
 The GrowBot (growbot.dev) is a Raspberry Pi Pico 2 W robot whose "creature" is a web app on a
 phone. Stock, it thinks, hears, speaks and relays its leg commands through upstream's cloud.
@@ -114,7 +114,7 @@ so away, a phone reused the old script for hours after an update had landed (own
 | `GROWBOT_SITE` | `/app/site` | Web root. |
 | `GROWBOT_API_URL` | `http://api:8000` | The api: ticket redeem, robot verify, the model lane. |
 | `GROWBOT_TTS_URL` | `http://tts-stt:8801` | Kokoro `/tts`. |
-| `GROWBOT_STT_URL` | `http://tts-stt:8080/v1` | whisper `/audio/transcriptions`. |
+| `GROWBOT_STT_URL` | `http://tts-stt:8080/v1` | whisper `/audio/transcriptions`, the fallback: with Parakeet chosen in Settings a clip goes to `GROWBOT_TTS_URL`'s `/v1/audio/transcriptions` first. |
 | `GROWBOT_TOKEN_FILE` | `/run/jbrain-growbot/growbot.token` | Bearer for the api's `/internal/growbot/*`; re-read per call. |
 | `GROWBOT_DEFAULT_MODEL` | `qwen4-35b-a3b-q8e` | Lineup fallback while the api lists no models. |
 | `GROWBOT_TRUSTED_PROXY` | `proxy` | The one peer whose `X-Real-IP` is believed (Caddy's compose name, re-resolved every minute). |
@@ -223,7 +223,7 @@ page, so getting it back is one scan.
   browser, never the chip) is 403. The counts are only per client while Docker hands Caddy the
   real source address; behind a userland proxy every client shares one count. Socket slots are taken at the
   admission check, so a burst cannot overshoot them. Outbound calls run on pools apart from
-  static serving: 8 threads for brain, Kokoro and whisper calls, 2 for the model list, and 2
+  static serving: 8 threads for brain, Kokoro and speech-to-text calls, 2 for the model list, and 2
   for ticket redeem and robot verify, so slow brain calls never queue the doors. A pairing code's channel exists only while an admitted socket
   is on it. Static paths are percent-decoded once; dot segments, dotfiles, backslashes, NULs
   and anything resolving outside the root are 404, and there is no directory listing.
@@ -237,7 +237,7 @@ What the upstream app calls, and what answers on the box:
 | `/api/config` | `{fast, active, dream, fallback}`: one installed model, vision-capable first. |
 | `/api/models` | `{simple, all}`: the box's installed models from the api, all free to run. |
 | `/api/llm?target=openrouter`, `/api/llm-stream?target=openrouter` | The api's `/internal/growbot/llm/v1/chat/completions`, body reduced to the engine fields; an unknown model becomes the default. The stream is passed through as SSE as it arrives. A chat carrying audio (the page's sound-naming ear) never reaches the brain, which cannot hear: its `input_audio` WAV goes to the speech service's sound tagger (`/tag`) and the answer is the ear's name for it, in the same chat shape. `SPEECH: someone is talking` when speech is the clip's clearest sound at 0.4 or more (the page then sends the clip to whisper), else up to two sounds at 0.3 or more, said as a likelihood ("a noise that might be bark or dog", or "what sounds like …" at 0.7 or more; place and family labels such as Inside or Animal dropped, a label inside one already said folded in), else empty, which the ear reads as silence. An `audio_url` is never fetched. |
-| `/api/llm?target=groq-audio\|deepinfra-audio` | whisper, rebuilt as `model=whisper`, `response_format=verbose_json`, and normalised so `text` and every segment's `no_speech_prob` and `avg_logprob` exist (a missing probability reads as speech). 503 when whisper is down, never 429, with `error` saying which: not running, over 60 s, or the HTTP status it answered. A WAV clip is tagged alongside whisper, and when the words are not empty, a sound other than the person's voice at 0.4 or more rides back as `gb_sounds` ("a noise that might be piano"); the page makes it the ear's newest hearing (`EAR_TAG_PATCHES`). |
+| `/api/llm?target=groq-audio\|deepinfra-audio` | Parakeet when Settings → Speech-to-text says so (read from the api's `/internal/growbot/stt-engine`, kept 30 s) and the page says the clip is English (every English phone does; one set to another language names none, for whisper to detect); whisper otherwise, and for any clip Parakeet fails within 8 s. The whisper request is rebuilt as `model=whisper`, `response_format=verbose_json`, and normalised so `text` and every segment's `no_speech_prob` and `avg_logprob` exist (a missing probability reads as speech). 503 when whisper is down, never 429, with `error` saying which: not running, over 60 s, or the HTTP status it answered. A WAV clip is tagged alongside whisper, and when the words are not empty, a sound other than the person's voice at 0.4 or more rides back as `gb_sounds` ("a noise that might be piano"); the page makes it the ear's newest hearing (`EAR_TAG_PATCHES`). |
 | `/api/fish-tts` | Kokoro `GET /tts` with the text, a `kokoro-*` voice (else Kokoro's default), speed and pitch; WAV back. 503 when down, never 401/402, which upstream latches as a dead voice. |
 | `/api/device` | One owned device, nothing metered. |
 | `/api/redeem`, `/api/transfer` | 410: no credits on the box. |

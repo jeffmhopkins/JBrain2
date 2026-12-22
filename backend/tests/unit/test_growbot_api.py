@@ -623,3 +623,17 @@ def test_the_sidecar_reads_the_lan_root_with_its_token(
     assert r.status_code == 200 and r.text == pem
     monkeypatch.setattr(endpoint, "_lan_ca", lambda: "")
     assert client.get("/internal/growbot/lan-root", headers=headers).status_code == 404
+
+
+def test_the_sidecar_reads_the_speech_to_text_choice(tmp_path: Path, repo: FakeRepo) -> None:
+    class Store:
+        async def stt_engine(self, ctx: SessionContext) -> str:
+            assert ctx.principal_kind == "owner"
+            return "whisper"
+
+    app, headers = _app(tmp_path, repo)
+    app.state.settings_store = Store()
+    client = TestClient(app)
+    assert client.get("/internal/growbot/stt-engine").status_code == 401
+    r = client.get("/internal/growbot/stt-engine", headers=headers)
+    assert r.status_code == 200 and r.json() == {"engine": "whisper"}
