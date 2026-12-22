@@ -1,7 +1,8 @@
 """`camera_look` and `camera_move` against a fake Thingino camera: the camera picked by
 name, a still kept as a chat image and handed to a seeing model, percent mapped to motor
-steps and clamped at the ends, and every failure a clean observation. The stored-image
-write is faked here (the real one is covered with grab_frame's against Postgres)."""
+steps and clamped at the ends, saved views by name, every look and move written to the
+activity log, and every failure a clean observation. The stored-image write, the views and
+the log are faked here (the SQL behind them is covered against Postgres)."""
 
 import uuid
 from dataclasses import dataclass, replace
@@ -23,6 +24,7 @@ from jbrain.cameras.config import CameraConfig
 from jbrain.cameras.thingino import ThinginoCamera
 from jbrain.db.session import SessionContext
 from jbrain.settings_store import CAMERAS_KEY
+from tests.unit.fake_cameras import FakeActivity, FakeViews
 from tests.unit.fake_thingino import HOME, STEPS_PAN, STEPS_TILT, FakeThingino
 from tests.unit.fakes import FakeSettingsStore
 
@@ -39,6 +41,7 @@ class Row:
     model: str = "thingino"
     seed: int = 0
     provenance: str = "camera"
+    camera_id: str | None = None
 
 
 def _ctx(*, can_see: bool = False) -> ToolContext:
@@ -60,10 +63,12 @@ class Rig:
         self.fake = FakeThingino()
         self.kept: list[dict[str, Any]] = []
         self.opened: list[CameraConfig] = []
+        self.views = FakeViews()
+        self.activity = FakeActivity()
 
         async def persist(*_a: Any, data: bytes, **kw: Any) -> Row:
             self.kept.append({"data": data, **kw})
-            return Row(uuid.uuid4(), provenance=kw["provenance"])
+            return Row(uuid.uuid4(), provenance=kw["provenance"], camera_id=kw["camera_id"])
 
         monkeypatch.setattr(cameratools, "persist_chat_image", persist)
 
@@ -82,6 +87,8 @@ class Rig:
             object(),  # type: ignore[arg-type]
             object(),  # type: ignore[arg-type]
             object(),  # type: ignore[arg-type]
+            views=self.views,
+            activity=self.activity,
             camera_factory=factory,
         )
         self._look = handlers["camera_look"]
@@ -289,7 +296,7 @@ async def test_look_after_takes_a_still_in_the_same_session(
 async def test_an_unknown_action_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     rig = Rig(monkeypatch)
     assert await rig.move({"action": "spin"}, _ctx()) == (
-        "action must be one of: nudge, goto, home, where."
+        "action must be one of: nudge, goto, home, where, view, save_view."
     )
     assert rig.opened == []
 
@@ -316,3 +323,157 @@ async def test_the_default_factory_dials_the_saved_camera() -> None:
     camera = CameraConfig("a", "Porch", "192.168.1.40", "root", "pw")
     async with cameratools._default_factory(camera) as cam:  # noqa: SLF001
         assert isinstance(cam, ThinginoCamera)
+
+
+# --- saved views ------------------------------------------------------------------------
+
+
+async def test_a_saved_view_is_gone_to_by_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = Rig(monkeypatch)
+    await rig.views.create(CTX, "porch", "The Gate", 25, 80)
+    out = await rig.move({"action": "view", "view": " the gate "}, _ctx())
+    assert rig.fake.motor_calls() == [
+        {"d": "x", "x": str(STEPS_PAN // 4), "y": str(STEPS_TILT * 8 // 10)}
+    ]
+    assert out.startswith("Moved camera Porch; it is now at pan 25%, tilt 80%")
+    assert "at the saved view 'The Gate'" in out
+    (entry,) = rig.activity.entries
+    assert entry.view_name == "The Gate" and entry.action == "view"
+
+
+async def test_a_view_name_that_misses_lists_the_saved_ones(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = Rig(monkeypatch)
+    assert await rig.move({"action": "view", "view": "gate"}, _ctx()) == (
+        "This camera has no saved views yet."
+    )
+    await rig.views.create(CTX, "porch", "Gate", 25, 80)
+    await rig.views.create(CTX, "porch", "Drive", 75, 50)
+    # Another camera's views are not this one's.
+    await rig.views.create(CTX, "garage", "Bench", 10, 10)
+    assert await rig.move({"action": "view"}, _ctx()) == "Which view? Saved: Gate, Drive."
+    assert await rig.move({"action": "view", "view": "bench"}, _ctx()) == (
+        "There is no view called 'bench'. Saved: Gate, Drive."
+    )
+    assert rig.fake.motor_calls() == [] and rig.activity.entries == []
+
+
+async def test_where_names_the_view_it_sits_at(monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = Rig(monkeypatch)
+    await rig.views.create(CTX, "porch", "Home", 51, 49)
+    out = await rig.move({"action": "where"}, _ctx())
+    assert str(out) == "Camera Porch is at pan 50%, tilt 50%, at the saved view 'Home'."
+    # A read is not a move: nothing is logged.
+    assert rig.activity.entries == []
+
+
+# --- the activity log -------------------------------------------------------------------
+
+
+async def test_a_move_is_logged_with_where_it_went(monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = Rig(monkeypatch)
+    await rig.move({"action": "nudge", "direction": "left", "look_after": True}, _ctx())
+    (entry,) = rig.activity.entries
+    assert (entry.camera_id, entry.camera_name, entry.kind, entry.actor) == (
+        "porch",
+        "Porch",
+        "move",
+        "jerv",
+    )
+    assert (entry.from_pan, entry.from_tilt, entry.to_pan, entry.to_tilt) == (50, 50, 40, 50)
+    assert entry.session_id == "chat-1" and entry.ok
+    assert entry.image_id is not None and entry.view_name is None
+
+
+async def test_a_look_is_logged_with_its_still_and_camera(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = Rig(monkeypatch)
+    out = await rig.look({}, _ctx(can_see=True))
+    (entry,) = rig.activity.entries
+    assert entry.kind == "look" and entry.ok and entry.image_id in out
+    assert (entry.to_pan, entry.to_tilt) == (50, 50)
+    # The still carries its camera as a link, on the row and on the card.
+    assert rig.kept[0]["camera_id"] == "porch"
+    assert rig.kept[0]["agent_session_id"] == "chat-1"
+    assert out.view is not None and out.view.data["camera_id"] == "porch"
+
+
+async def test_a_look_without_motors_still_logs_the_still(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = Rig(monkeypatch)
+    rig.fake.params_body = {"steps_pan": 0, "steps_tilt": 0, "pos_0_x": 0, "pos_0_y": 0}
+    await rig.look({}, _ctx())
+    (entry,) = rig.activity.entries
+    assert entry.ok and entry.to_pan is None and entry.image_id is not None
+
+
+async def test_failures_are_logged_as_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = Rig(monkeypatch)
+    rig.fake.password = "changed"
+    await rig.look({}, _ctx())
+    await rig.move({"action": "home"}, _ctx())
+    await rig.move({"action": "where"}, _ctx())
+    assert [(e.kind, e.ok) for e in rig.activity.entries] == [("look", False), ("move", False)]
+    assert "password" in rig.activity.entries[0].detail
+
+
+async def test_an_undecodable_still_is_logged_as_a_failed_look(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = Rig(monkeypatch)
+
+    async def refuse(*_a: Any, **_k: Any) -> Row:
+        raise UndecodableImage("That isn't a picture.")
+
+    monkeypatch.setattr(cameratools, "persist_chat_image", refuse)
+    await rig.look({}, _ctx())
+    (entry,) = rig.activity.entries
+    assert not entry.ok and entry.detail == "That isn't a picture." and entry.image_id is None
+
+
+async def test_a_log_that_will_not_write_does_not_fail_the_move(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = Rig(monkeypatch)
+    rig.activity.fail = True
+    out = await rig.move({"action": "nudge", "direction": "up"}, _ctx())
+    assert out.startswith("Moved camera Porch")
+
+
+async def test_jerv_saves_where_the_camera_points_as_a_view(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = Rig(monkeypatch)
+    rig.fake.x = STEPS_PAN // 4
+    out = await rig.move({"action": "save_view", "view": "Gate", "watch": True}, _ctx())
+    assert out == "Saved view 'Gate' for camera Porch as its watch view, at pan 25%, tilt 50%."
+    (view,) = rig.views.rows
+    assert (view.camera_id, view.pan_pct, view.tilt_pct, view.is_watch) == ("porch", 25, 50, True)
+    again = await rig.move({"action": "save_view", "view": "gate"}, _ctx())
+    assert again.startswith("Couldn't save the view: this camera already has")
+    assert await rig.move({"action": "save_view"}, _ctx()) == "save_view needs a view name."
+    assert rig.fake.motor_calls() == [] and rig.activity.entries == []
+
+
+async def test_save_view_reports_a_camera_that_will_not_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = Rig(monkeypatch)
+    rig.fake.password = "changed"
+    out = await rig.move({"action": "save_view", "view": "Gate"}, _ctx())
+    assert out.startswith("Couldn't read camera Porch:") and rig.views.rows == []
+
+
+async def test_without_a_view_store_save_view_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    rig = Rig(monkeypatch)
+    handlers = build_camera_handlers(
+        lambda: rig.store,
+        object(),  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+        object(),  # type: ignore[arg-type]
+    )
+    out = await handlers["camera_move"]({"action": "save_view", "view": "Gate"}, _ctx())
+    assert out == "Saved views are not available here."

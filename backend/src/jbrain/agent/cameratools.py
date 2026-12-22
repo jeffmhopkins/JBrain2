@@ -10,14 +10,16 @@ other on-box device tools use: a camera move changes nothing but where the lens 
 is undone by the next move, and is bounded to the motors' own travel here. What the
 camera sees is the owner's house, so neither tool is a helper's (`crewroles`).
 
-The model speaks in percent of travel (0-100 pan and tilt) and the driver in motor
-steps; the mapping and the clamp to the ends live here, the wire protocol only in
-`jbrain.cameras.thingino`.
+The model speaks in percent of travel (0-100 pan and tilt) or a saved view's name, and the
+driver in motor steps; the mapping and the clamp live in `jbrain.cameras.aim` (shared with
+the PWA's camera routes), the wire protocol only in `jbrain.cameras.thingino`. Every look
+and move is written to the camera activity log (`jbrain.cameras.activity`).
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Callable
 
 import structlog
@@ -34,65 +36,31 @@ from jbrain.agent.chat_images import (
     persist_chat_image,
 )
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
+from jbrain.cameras.activity import ActivityEntry, ActivityLog
+from jbrain.cameras.aim import ACTIONS, Aimed, aim, describe, pct_of, view_at
 from jbrain.cameras.config import CameraConfig, CameraStore, find_camera, load_cameras
-from jbrain.cameras.thingino import (
-    PAN_RIGHT,
-    TILT_UP,
-    CameraError,
-    MotorRange,
-    Position,
-    ThinginoCamera,
-)
+from jbrain.cameras.thingino import CameraError, ThinginoCamera
+from jbrain.cameras.views import CameraView, CameraViewStore, ViewError
+from jbrain.db.session import SessionContext
 from jbrain.models.images import GeneratedImageRepo
 from jbrain.storage import BlobStore
 
 log = structlog.get_logger()
 
+# The move actions, and saving where the camera points as a named view, so the owner can name
+# views by asking jerv before the PWA has a screen for them.
+TOOL_ACTIONS = (*ACTIONS, "save_view")
+
 NO_CAMERAS = (
     "No cameras are set up yet. The owner adds one in Settings → Devices → Cameras"
     " (its name, LAN address, user and password)."
 )
-ACTIONS = ("nudge", "goto", "home", "where")
-DIRECTIONS = {
-    "left": (-PAN_RIGHT, 0),
-    "right": (PAN_RIGHT, 0),
-    "up": (0, TILT_UP),
-    "down": (0, -TILT_UP),
-}
-DEFAULT_NUDGE_PCT = 10.0
 
 CameraFactory = Callable[[CameraConfig], ThinginoCamera]
 
 
 def _default_factory(camera: CameraConfig) -> ThinginoCamera:
     return ThinginoCamera(camera.host, camera.user, camera.password)
-
-
-def _pct(steps: int, travel: int) -> int:
-    return round(100 * steps / travel)
-
-
-def _steps(pct: float, travel: int) -> int:
-    return round(max(0.0, min(100.0, pct)) / 100 * travel)
-
-
-def _clamp(value: int, travel: int) -> int:
-    return max(0, min(travel, value))
-
-
-def _number(raw: object) -> float | None:
-    if isinstance(raw, bool):
-        return None
-    try:
-        return float(raw)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return None
-
-
-def describe(position: Position, motors: MotorRange) -> str:
-    pan = _pct(position.x, motors.steps_pan)
-    tilt = _pct(position.y, motors.steps_tilt)
-    return f"pan {pan}%, tilt {tilt}%"
 
 
 def _which(cameras: list[CameraConfig], want: str) -> CameraConfig | str:
@@ -107,12 +75,26 @@ def _which(cameras: list[CameraConfig], want: str) -> CameraConfig | str:
     return f"There is no camera called {want.strip()!r}. Set up: {names}."
 
 
+async def record_activity(
+    activity: ActivityLog | None, ctx: SessionContext, entry: ActivityEntry
+) -> None:
+    """Write one log row; a failure is logged, never raised into the look or move."""
+    if activity is None:
+        return
+    try:
+        await activity.record(ctx, entry)
+    except Exception:  # noqa: BLE001 — the log is a record of the call, not part of it
+        log.warning("camera.activity_write_failed", camera_id=entry.camera_id, exc_info=True)
+
+
 def build_camera_handlers(
     store: Callable[[], CameraStore],
     blobs: BlobStore,
     repo: GeneratedImageRepo,
     maker: async_sessionmaker[AsyncSession],
     *,
+    views: CameraViewStore | None = None,
+    activity: ActivityLog | None = None,
     camera_factory: CameraFactory = _default_factory,
 ) -> dict[str, ToolHandler]:
     """The camera tools. `store` is read at call time (main.py swaps app.state's store
@@ -122,7 +104,22 @@ def build_camera_handlers(
         cameras = await load_cameras(store(), ctx.session)
         return _which(cameras, str(arguments.get("camera") or ""))
 
-    async def _look(cam: ThinginoCamera, camera: CameraConfig, ctx: ToolContext, lead: str) -> str:
+    async def _views(ctx: ToolContext, camera: CameraConfig) -> list[CameraView]:
+        return await views.list(ctx.session, camera.id) if views is not None else []
+
+    def _entry(camera: CameraConfig, ctx: ToolContext, **kw: object) -> ActivityEntry:
+        return ActivityEntry(
+            camera_id=camera.id,
+            camera_name=camera.name,
+            actor="jerv",
+            session_id=ctx.agent_session_id,
+            **kw,  # type: ignore[arg-type]
+        )
+
+    async def _look(
+        cam: ThinginoCamera, camera: CameraConfig, ctx: ToolContext, lead: str
+    ) -> tuple[ToolOutput | str, str | None]:
+        """The still as a tool answer, and its image id once kept."""
         frame = await cam.snapshot()
         try:
             row = await persist_chat_image(
@@ -134,9 +131,11 @@ def build_camera_handlers(
                 provenance=PROVENANCE_CAMERA,
                 model="thingino",
                 prompt=f"still from camera {camera.name}",
+                agent_session_id=ctx.agent_session_id,
+                camera_id=camera.id,
             )
         except (UndecodableImage, ImageTooLarge) as exc:
-            return str(exc)
+            return str(exc), None
         image_id = str(row.id)
         picture = await asyncio.to_thread(model_view, frame) if ctx.can_see_images else None
         if picture is not None:
@@ -144,17 +143,42 @@ def build_camera_handlers(
                 f"{lead}Took a still from camera {camera.name} (image_id {image_id}). It is"
                 " attached: look at it yourself." + PICTURE_LIFETIME
             )
-            return ToolOutput(
+            out = ToolOutput(
                 summary,
                 view=chat_image_view(row),
                 result_brief=f"image_id {image_id}",
                 images=(picture,),
             )
+            return out, image_id
         summary = (
             f"{lead}Took a still from camera {camera.name} (image_id {image_id}). Use"
             f" {look_hint(image_id, can_see=ctx.can_see_images)} to look at it."
         )
-        return ToolOutput(summary, view=chat_image_view(row), result_brief=f"image_id {image_id}")
+        out = ToolOutput(summary, view=chat_image_view(row), result_brief=f"image_id {image_id}")
+        return out, image_id
+
+    async def _save_view(camera: CameraConfig, arguments: dict, ctx: ToolContext) -> str:
+        name = str(arguments.get("view") or "").strip()
+        if not name:
+            return "save_view needs a view name."
+        if views is None:
+            return "Saved views are not available here."
+        watch = arguments.get("watch") is True
+        try:
+            async with camera_factory(camera) as cam:
+                motors = await cam.motor_range()
+                position = await cam.position()
+            pan, tilt = pct_of(position, motors)
+            saved = await views.create(ctx.session, camera.id, name, pan, tilt, watch=watch)
+        except CameraError as exc:
+            return f"Couldn't read camera {camera.name}: {exc}."
+        except ViewError as exc:
+            return f"Couldn't save the view: {exc}."
+        mark = " as its watch view" if saved.is_watch else ""
+        return (
+            f"Saved view {saved.name!r} for camera {camera.name}{mark}, at"
+            f" {describe(position, motors)}."
+        )
 
     async def camera_look_tool(arguments: dict, ctx: ToolContext) -> str:
         camera = await _camera(arguments, ctx)
@@ -162,69 +186,90 @@ def build_camera_handlers(
             return camera
         try:
             async with camera_factory(camera) as cam:
-                return await _look(cam, camera, ctx, "")
+                answer, image_id = await _look(cam, camera, ctx, "")
+                # Where it looked, for the log; a camera with no motors still gives a still.
+                pan = tilt = None
+                with contextlib.suppress(CameraError):
+                    pan, tilt = pct_of(await cam.position(), await cam.motor_range())
         except CameraError as exc:
+            await record_activity(
+                activity, ctx.session, _entry(camera, ctx, kind="look", ok=False, detail=str(exc))
+            )
             return f"Couldn't get a still from camera {camera.name}: {exc}."
-
-    async def _move(
-        cam: ThinginoCamera, motors: MotorRange, arguments: dict, action: str
-    ) -> str | Position:
-        if action == "where":
-            return await cam.position()
-        if action == "home":
-            return await cam.home(motors)
-        if action == "goto":
-            pan, tilt = _number(arguments.get("pan_pct")), _number(arguments.get("tilt_pct"))
-            if pan is None and tilt is None:
-                return "goto needs pan_pct, tilt_pct or both (0-100)."
-            # An axis left out stays where it is.
-            now = await cam.position() if pan is None or tilt is None else Position(0, 0)
-            x = now.x if pan is None else _steps(pan, motors.steps_pan)
-            y = now.y if tilt is None else _steps(tilt, motors.steps_tilt)
-            await cam.move_to(x, y)
-            return await cam.settle(Position(x, y))
-        direction = str(arguments.get("direction") or "").strip().lower()
-        if direction not in DIRECTIONS:
-            return "nudge needs a direction: left, right, up or down."
-        amount = _number(arguments.get("amount_pct"))
-        amount = DEFAULT_NUDGE_PCT if amount is None else max(1.0, min(100.0, amount))
-        sx, sy = DIRECTIONS[direction]
-        now = await cam.position()
-        # Clamped to the ends here: the motor would grind against its stop otherwise, and
-        # the model reads "already at the edge" from a nudge that moved nothing.
-        target_x = _clamp(now.x + sx * round(amount / 100 * motors.steps_pan), motors.steps_pan)
-        target_y = _clamp(now.y + sy * round(amount / 100 * motors.steps_tilt), motors.steps_tilt)
-        dx, dy = target_x - now.x, target_y - now.y
-        if dx == 0 and dy == 0:
-            return f"Already as far {direction} as it goes ({describe(now, motors)})."
-        await cam.move_by(dx, dy)
-        return await cam.settle(Position(target_x, target_y))
+        await record_activity(
+            activity,
+            ctx.session,
+            _entry(
+                camera,
+                ctx,
+                kind="look",
+                to_pan=pan,
+                to_tilt=tilt,
+                image_id=image_id,
+                ok=image_id is not None,
+                detail="" if image_id else str(answer),
+            ),
+        )
+        return answer
 
     async def camera_move_tool(arguments: dict, ctx: ToolContext) -> str:
         action = str(arguments.get("action") or "").strip().lower()
-        if action not in ACTIONS:
-            return "action must be one of: nudge, goto, home, where."
+        if action not in TOOL_ACTIONS:
+            return f"action must be one of: {', '.join(TOOL_ACTIONS)}."
         camera = await _camera(arguments, ctx)
         if isinstance(camera, str):
             return camera
+        if action == "save_view":
+            return await _save_view(camera, arguments, ctx)
         look_after = arguments.get("look_after") is True and action != "where"
+        saved = await _views(ctx, camera)
         try:
             async with camera_factory(camera) as cam:
                 motors = await cam.motor_range()
-                moved = await _move(cam, motors, arguments, action)
-                if isinstance(moved, str):
-                    return moved
-                where = describe(moved, motors)
+                moved = await aim(cam, motors, arguments, action, saved)
+                if not isinstance(moved, Aimed):
+                    return moved.reason
+                where = describe(moved.after, motors)
+                at = view_at(saved, *pct_of(moved.after, motors))
+                if at is not None:
+                    where += f", at the saved view {at.name!r}"
                 lead = (
                     f"Camera {camera.name} is at {where}."
                     if action == "where"
                     else f"Moved camera {camera.name}; it is now at {where}."
                 )
+                if action == "where":
+                    return ToolOutput(lead, result_brief=where)
+                image_id = None
+                answer: ToolOutput | str = ToolOutput(lead, result_brief=where)
                 if look_after:
-                    return await _look(cam, camera, ctx, lead + " ")
-                return ToolOutput(lead, result_brief=where)
+                    answer, image_id = await _look(cam, camera, ctx, lead + " ")
+                (from_pan, from_tilt), (to_pan, to_tilt) = (
+                    pct_of(moved.before, motors),
+                    pct_of(moved.after, motors),
+                )
+                done = _entry(
+                    camera,
+                    ctx,
+                    kind="move",
+                    action=action,
+                    from_pan=from_pan,
+                    from_tilt=from_tilt,
+                    to_pan=to_pan,
+                    to_tilt=to_tilt,
+                    view_name=at.name if at is not None else None,
+                    image_id=image_id,
+                )
         except CameraError as exc:
+            if action != "where":
+                await record_activity(
+                    activity,
+                    ctx.session,
+                    _entry(camera, ctx, kind="move", action=action, ok=False, detail=str(exc)),
+                )
             verb = "read" if action == "where" else "move"
             return f"Couldn't {verb} camera {camera.name}: {exc}."
+        await record_activity(activity, ctx.session, done)
+        return answer
 
     return {"camera_look": camera_look_tool, "camera_move": camera_move_tool}
