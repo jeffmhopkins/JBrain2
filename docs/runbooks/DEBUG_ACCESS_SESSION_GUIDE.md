@@ -1,6 +1,6 @@
 # Connecting a Claude session to a running box (debug console)
 
-> **Status:** Living · **Last verified:** 2026-12-22 — the `/disk` breakdown no longer lists the retired `whisper-models` (`../plans/PARAKEET_STT_PLAN.md` R1); earlier: the `video --spec` example names a Gufo model (the llama.cpp `qwen3.8-flash-next` is retired). Prior: `rpg-pack <dir>` added (loads a private RPG pack directory from its `pack.json`). Prior: `whoami` reports the token's expiry, and every call warns on stderr once under 24 h remain.
+> **Status:** Living · **Last verified:** 2026-12-23 — the PWA step names the page as it now reads (**Settings → Access**, **Mint**); earlier (2026-12-22): the `/disk` breakdown no longer lists the retired `whisper-models` (`../plans/PARAKEET_STT_PLAN.md` R1); earlier: the `video --spec` example names a Gufo model (the llama.cpp `qwen3.8-flash-next` is retired). Prior: `rpg-pack <dir>` added (loads a private RPG pack directory from its `pack.json`). Prior: `whoami` reports the token's expiry, and every call warns on stderr once under 24 h remain.
 
 This is the **assistant-facing** runbook for the owner debug console. For the
 design, the auth model, and the security trade-offs, read `docs/runbooks/DEBUG_ACCESS.md`
@@ -49,8 +49,8 @@ You can't mint your own token — the owner does. Ask them to:
    reuses the old environment so the flag never takes; see `DEBUG_ACCESS.md`).
    Minting is refused (409) and the `/api/debug/*` surface is absent (404) until
    this is on.
-2. Open the PWA → **Settings → Debug access (Claude)**, enter a label
-   (e.g. the session/task), pick a lifetime, and tap **Mint token**.
+2. Open the PWA → **Settings → Access**, enter a name under *Debug access for Claude*
+   (e.g. the session/task, or leave it blank), pick a lifetime, and tap **Mint**.
 3. Copy the **payload** it shows once — an opaque `base64url` string — and paste
    it to you in chat.
 

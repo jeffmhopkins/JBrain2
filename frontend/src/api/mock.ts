@@ -19,6 +19,7 @@ import type {
   ChatReminder,
   CompactionView,
   ContainerStatus,
+  DebugToken,
   DeviceAppReport,
   DeviceSummary,
   EgoGraph,
@@ -1890,6 +1891,29 @@ function mockEngineModelSet(id: string, set: { pool?: number | null; kv?: string
   );
   if (hit) m.load_gb = hit.load_gb;
 }
+
+// Settings → Access's debug tokens: a long list of same-named ones, as the owner's box had
+// when the page was redesigned, plus one suspended and one with a long life.
+const DEBUG_TOKENS: DebugToken[] = (
+  [
+    [24, null, null],
+    [19, 0.7, null],
+    [14, 7, null],
+    [13, null, null],
+    [12, 12, 2],
+    [10, 14, null],
+    [150, 30, null],
+  ] as const
+).map(([inH, usedAgoH, suspendedAgoH], i) => ({
+  id: `dbg-${i + 1}`,
+  label: "Claude debug",
+  created_at: new Date(Date.now() - (i + 1) * 3_600_000).toISOString(),
+  expires_at: new Date(Date.now() + inH * 3_600_000).toISOString(),
+  last_used_at: usedAgoH == null ? null : new Date(Date.now() - usedAgoH * 3_600_000).toISOString(),
+  revoked_at: null,
+  suspended_at:
+    suspendedAgoH == null ? null : new Date(Date.now() - suspendedAgoH * 3_600_000).toISOString(),
+}));
 
 // Per-task LLM routing fixture (GET/PUT /api/settings/llm). Only the reasoning model
 // carries a reasoning level; reasoning_effort is null for any task off it, mirroring
@@ -7897,6 +7921,34 @@ export const mockFetch: typeof fetch = async (input, init) => {
     });
   }
 
+  if (path === "/api/settings/debug-tokens" && method === "GET") return json(DEBUG_TOKENS);
+  if (path === "/api/settings/debug-tokens" && method === "POST") {
+    const body = JSON.parse(String(init?.body)) as { label: string; ttl_hours: number };
+    const id = `dbg-${DEBUG_TOKENS.length + 1}`;
+    const expires_at = new Date(Date.now() + body.ttl_hours * 3_600_000).toISOString();
+    DEBUG_TOKENS.push({
+      id,
+      label: body.label,
+      created_at: new Date().toISOString(),
+      expires_at,
+      last_used_at: null,
+      revoked_at: null,
+      suspended_at: null,
+    });
+    const payload = "eyJ2IjoxLCJ1IjoiaHR0cHM6Ly9vd25lci5qYnJhaW4uaG9tZS5hcnBhIiwiayI6Im1vY2sifQ";
+    return json({ id, label: body.label, expires_at, payload }, 201);
+  }
+  {
+    const m = /^\/api\/settings\/debug-tokens\/([^/]+)(\/suspend|\/resume)?$/.exec(path);
+    const tok = m ? DEBUG_TOKENS.find((t) => t.id === m[1]) : undefined;
+    if (m && tok) {
+      const now = new Date().toISOString();
+      if (method === "DELETE") tok.revoked_at = now;
+      else if (m[2] === "/suspend") tok.suspended_at = now;
+      else if (m[2] === "/resume") tok.suspended_at = null;
+      return new Response(null, { status: 204 });
+    }
+  }
   if (path === "/api/settings" && method === "GET") return json(SETTINGS);
   if (path === "/api/settings" && method === "PUT") {
     const patch = JSON.parse(String(init?.body)) as Record<string, unknown>;

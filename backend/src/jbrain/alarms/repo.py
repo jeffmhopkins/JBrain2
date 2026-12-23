@@ -1,4 +1,4 @@
-"""Reading and writing `app.owner_alarms` (migration 0359), always on an owner session.
+"""Reading and writing `app.owner_alarms` (migration 0366), always on an owner session.
 
 The phone syncs by version: `changes(after)` is every row whose version is past the one it
 holds, tombstones included, so a delete reaches it too (a phone starting from nothing needs
