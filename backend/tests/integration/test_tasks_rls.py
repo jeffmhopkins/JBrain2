@@ -218,6 +218,28 @@ async def test_runs_are_owner_only_and_cascade_with_the_task(maker: async_sessio
     assert remaining == 0
 
 
+async def test_a_runs_chat_names_its_task(maker: async_sessionmaker) -> None:
+    """Add to the task on a run's shelf finds the task through the run that opened the chat;
+    a chat no run opened, and a non-owner, find none."""
+    owner = await _owner_ctx(maker)
+    repo, runs = TaskRepo(maker), TaskRunRepo(maker)
+    task = await _make_task(repo, owner)
+    chat = await AgentSessionRepo(maker).create(owner, domain_scopes=(), agent="jerv")
+    other = await AgentSessionRepo(maker).create(owner, domain_scopes=(), agent="jerv")
+    await runs.start(
+        owner,
+        task_id=task.id,
+        principal_id=owner.principal_id,
+        session_id=chat.id,
+        run_id=None,
+        trigger="manual",
+    )
+    assert await runs.task_for_session(owner, chat.id) == task.id
+    assert await runs.task_for_session(owner, other.id) is None
+    token = SessionContext(principal_kind="capability_token", domain_scopes=("general",))
+    assert await runs.task_for_session(token, chat.id) is None
+
+
 async def test_latest_per_task_returns_the_newest_run(maker: async_sessionmaker) -> None:
     """The card-band query: one row per task — its most recent FINISHED run — and
     nothing for a task that has never run, whose only run is still in flight, or for a

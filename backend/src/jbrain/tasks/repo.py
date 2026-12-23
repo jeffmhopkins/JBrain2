@@ -497,6 +497,17 @@ class TaskRunRepo:
             )
             return {str(r.task_id): _run_info(r) for r in rows}
 
+    async def task_for_session(self, ctx: SessionContext, session_id: str) -> str | None:
+        """The task whose run opened this chat, if a task's run did."""
+        async with scoped_session(self._maker, ctx) as session:
+            found = await session.scalar(
+                select(TaskRun.task_id)
+                .where(TaskRun.session_id == uuid.UUID(session_id))
+                .order_by(TaskRun.started_at.desc())
+                .limit(1)
+            )
+            return str(found) if found is not None else None
+
     async def list_for_task(
         self, ctx: SessionContext, task_id: str, *, limit: int = 20
     ) -> list[TaskRunInfo]:

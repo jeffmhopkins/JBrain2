@@ -289,6 +289,75 @@ async def attach_from_artifacts(
     return PickOut(added=added, refused=refused)
 
 
+class ChatTaskOut(BaseModel):
+    task_id: str
+    name: str
+    count: int
+
+
+class AddToTaskBody(BaseModel):
+    key: str = Field(min_length=1, max_length=200)
+
+
+async def _chat_task(request: Request, owner: SessionContext, session_id: str) -> TaskInfo | None:
+    try:
+        task_id = await get_task_runs(request).task_for_session(owner, session_id)
+    except ValueError:
+        return None
+    if task_id is None:
+        return None
+    try:
+        return await get_task_repo(request).get(owner, task_id)
+    except ValueError:
+        return None
+
+
+@router.get("/sessions/{session_id}/task")
+async def chat_task(
+    request: Request, principal: OwnerDep, repo: RepoDep, session_id: str
+) -> ChatTaskOut:
+    """The task a run's chat belongs to, so its shelf can offer *Add to the task*. A chat no
+    task opened is a 404: the shelf then offers nothing."""
+    owner = ctx_for(principal)
+    task = await _chat_task(request, owner, session_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="no task opened this chat")
+    return ChatTaskOut(task_id=task.id, name=task.name, count=len(await repo.list(owner, task.id)))
+
+
+@router.post("/sessions/{session_id}/add-to-task", status_code=201)
+async def add_to_task(
+    request: Request,
+    principal: OwnerDep,
+    repo: RepoDep,
+    copier: CopierDep,
+    sessions: AgentSessionsDep,
+    session_id: str,
+    body: AddToTaskBody,
+) -> TaskAttachmentOut:
+    """Copy one of a run's artifacts into the task that ran it (a video a run made becomes the
+    next run's reference), by the same rules as the picker."""
+    owner = ctx_for(principal)
+    task = await _chat_task(request, owner, session_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="no task opened this chat")
+    try:
+        copy = await copier.from_chat(owner, session_id, body.key)
+        _refuse_domain(task, copy)
+        info = await sessions.get(owner, session_id)
+        source = {
+            "from": "chat",
+            "chat_id": session_id,
+            "chat_title": info.title if info else "",
+            "key": body.key,
+            "title": copy.title,
+        }
+        added = await repo.add(owner, task.id, copy, source=source)
+    except (AttachError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc) or "that can't be attached") from None
+    return TaskAttachmentOut.of(added)
+
+
 @router.patch("/tasks/{task_id}/attachments/{aid}")
 async def patch_attachment(
     request: Request,
