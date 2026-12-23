@@ -3,11 +3,14 @@ package com.jbrain.app
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -60,6 +63,34 @@ class Screens(private val context: Context) {
 
     fun message(title: Int, body: Int, vararg actions: Action): View =
         column(Gravity.BOTTOM).apply { addView(sheet(title, body, actions.toList())) }
+
+    /** [message] with a line to type a web address in, handed to [go] by its button or the keyboard's. */
+    fun address(title: Int, body: Int, known: String, label: Int, go: (String) -> Unit, vararg more: Action): View {
+        val field = EditText(context).apply {
+            setText(known)
+            hint = context.getString(R.string.address_hint)
+            contentDescription = context.getString(R.string.address_label)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            imeOptions = EditorInfo.IME_ACTION_GO
+            textSize = 16f
+            setTextColor(context.getColor(R.color.text))
+            setHintTextColor(context.getColor(R.color.text_2))
+            background = shape(R.color.surface_2, 10, R.color.border)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setOnEditorActionListener { _, action, _ ->
+                (action == EditorInfo.IME_ACTION_GO).also { if (it) go(text.toString()) }
+            }
+        }
+        return column(Gravity.BOTTOM).apply {
+            addView(
+                sheet(title, body, emptyList()).apply {
+                    addView(field, below(14))
+                    addView(button(Action(label) { go(field.text.toString()) }), below(12))
+                    more.forEach { addView(button(it), below(12)) }
+                },
+            )
+        }
+    }
 
     private fun sheet(title: Int, body: Int, actions: List<Action>): LinearLayout =
         column().apply {

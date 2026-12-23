@@ -150,6 +150,15 @@ class Tunnel(
             return text.takeIf { plain }
         }
 
+        /** The same from what a person types or pastes: a bare name, or a whole link to the web app. */
+        fun typed(text: String): String? {
+            val link = text.trim().let { if ("://" in it) it else "https://$it" }
+            val uri = runCatching { URI(link) }.getOrNull() ?: return null
+            val host = uri.host?.lowercase()?.takeIf { '.' in it } ?: return null
+            return origin("https://$host" + if (uri.port == -1) "" else ":${uri.port}")
+                .takeIf { uri.scheme.equals("https", true) && uri.rawUserInfo == null }
+        }
+
         private fun secure(host: String, port: Int): Socket {
             val raw = Socket()
             try {

@@ -177,4 +177,15 @@ class TunnelTest {
             assertNull(bad, Tunnel.origin(bad))
         }
     }
+
+    @Test
+    fun `a typed address may be a bare name or a link to the web app`() {
+        for (text in listOf("box.example", " Box.Example ", "https://box.example/", "https://box.example/chat?x=1#y")) {
+            assertEquals(text, "https://box.example", Tunnel.typed(text))
+        }
+        assertEquals("https://box.example:8443", Tunnel.typed("box.example:8443"))
+        for (bad in listOf("", "box", "http://box.example", "https://me@box.example", "two words.example")) {
+            assertNull(bad, Tunnel.typed(bad))
+        }
+    }
 }

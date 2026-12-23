@@ -359,19 +359,35 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
         // by now, which would keep the box's other addresses untried.
         if (pairing.awayUrl == null) pairing.homeAddress = null
         closePage()
+        val wifi = Screens.Action(R.string.wifi, quiet = true) { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+        val away = pairing.awayUrl
+        if (away == null || pairing.awayTyped) {
+            val body = when {
+                away == null -> R.string.lost_home
+                app.path.refused -> R.string.lost_refused
+                else -> R.string.lost_typed
+            }
+            val known = away?.removePrefix("https://").orEmpty()
+            return show(screens.address(R.string.unreachable_title, body, known, R.string.connect, ::goAway, wifi))
+        }
         if (networkRefused()) return showNetworkRefused { signIn() }
         show(
             screens.message(
                 R.string.unreachable_title,
-                when {
-                    pairing.awayUrl == null -> R.string.lost_home
-                    app.path.refused -> R.string.lost_refused
-                    else -> R.string.lost_body
-                },
+                if (app.path.refused) R.string.lost_refused else R.string.lost_body,
                 Screens.Action(R.string.retry) { signIn() },
-                Screens.Action(R.string.wifi, quiet = true) { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
+                wifi,
             ),
         )
+    }
+
+    /** Tries the public address the owner typed; left empty, it is one more try at home. */
+    internal fun goAway(text: String) {
+        if (text.isNotBlank()) {
+            pairing.typeAway(Tunnel.typed(text) ?: return toast(R.string.address_wrong))
+            app.path.reset()
+        }
+        signIn()
     }
 
     private fun networkRefused() = Build.VERSION.SDK_INT >= 37 && !has(Manifest.permission.ACCESS_LOCAL_NETWORK)

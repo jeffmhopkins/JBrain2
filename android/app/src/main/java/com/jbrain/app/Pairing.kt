@@ -34,7 +34,18 @@ class Pairing(context: Context) {
     /** The box's public address, for when the phone is away; null until the box has given one. */
     var awayUrl: String?
         get() = prefs.getString("away", null)
-        set(value) = prefs.edit { putString("away", value) }
+        set(value) = prefs.edit {
+            putString("away", value)
+            remove("typed")
+        }
+
+    /** The public address is the owner's typing and not the box's word, so it may need correcting. */
+    val awayTyped: Boolean get() = prefs.getBoolean("typed", false)
+
+    fun typeAway(url: String) = prefs.edit {
+        putString("away", url)
+        putBoolean("typed", true)
+    }
 
     /** Where the box last answered, for a network whose resolver has lost its name. */
     var lastAddress: String?
