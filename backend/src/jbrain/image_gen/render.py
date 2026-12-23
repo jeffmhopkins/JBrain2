@@ -453,6 +453,9 @@ class ImageRenderService:
         # The models the owner switched off in Settings, read per request so a switch applies to
         # the next render without a restart.
         self._models_off_loader = models_off_loader
+        # The set as last read, for the sync callers that ask which model a blank render would
+        # get (`resolved`); every read refreshes it, so it is one render behind at worst.
+        self._off_seen: frozenset[str] = frozenset()
         # Room the reservation ledger leaves, or None when it has no say (see `gufo_ledger_room`).
         self._ledger_room = ledger_room
         # Why renders are refused outright right now, or None (see `gufo_render_pause`).
@@ -519,10 +522,12 @@ class ImageRenderService:
         if self._models_off_loader is None:
             return frozenset()
         try:
-            return frozenset(await self._models_off_loader())
+            off = frozenset(await self._models_off_loader())
         except Exception:
             log.warning("image_gen.models_off_unreadable", exc_info=True)
             return frozenset()
+        self._off_seen = off
+        return off
 
     async def usable_music_models(self) -> list[str]:
         """The music models a new track may use right now (`MUSIC_ORDER`): installed, switched
@@ -1081,11 +1086,21 @@ class ImageRenderService:
             )
         if model and model in on:
             return self._require(model)
-        for model_id in on:
-            entry = catalog.get(model_id)
-            if entry is not None and weights.is_provisioned(self._models_dir, entry):
-                return entry
-        return self._require(on[0])
+        picked = self._pick(on)
+        return self._require(picked or on[0])
+
+    def resolved(self, kind: str, model: str | None = None) -> str | None:
+        """The model `image_model` would render a `kind` ask on, or None when it would refuse:
+        for a caller that must name what it warms and checks (Dave's dream art, the RPG's
+        pictures) before any render. Sync, so it reads the off set as last seen."""
+        order = GEN_ORDER if kind == "generate" else EDIT_ORDER
+        on = [m for m in order if m not in self._off_seen]
+        if model and model in on:
+            return model if self.installed(model) else None
+        return self._pick(on)
+
+    def _pick(self, on: Sequence[str]) -> str | None:
+        return next((m for m in on if self.installed(m)), None)
 
     def _require(self, model_id: str) -> ImageModel:
         model = catalog.get(model_id)

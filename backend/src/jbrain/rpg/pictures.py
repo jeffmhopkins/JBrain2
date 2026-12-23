@@ -366,9 +366,10 @@ class ScenePainter:
         return self._blobs
 
     def available(self) -> bool:
-        """Whether this box can paint at all: the render core is wired and the model is here."""
+        """Whether this box can paint at all: the render core is wired and a klein it may use is
+        here (the 4B, or the HD when the owner switched the 4B off or removed it)."""
         render = self._render()
-        return render is not None and bool(render.installed(GEN_MODEL))
+        return render is not None and render.resolved("generate") is not None
 
     # ---------- a pack's own art (RPG_PACK_ART_PLAN.md A2) ----------
 
@@ -626,7 +627,7 @@ class ScenePainter:
         not here, or nobody with a portrait is in view, the place has no picture yet and the
         pack has no art to lend it."""
         render = self._render()
-        if render is None or not render.installed(EDIT_MODEL):
+        if render is None or render.resolved("edit", EDIT_MODEL) is None:
             return None
         named = [
             (name, key)

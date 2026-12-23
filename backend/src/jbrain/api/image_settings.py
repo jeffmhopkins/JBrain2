@@ -403,7 +403,10 @@ async def change_model(
             status_code=409,
             detail="a render is still stopping: try the removal again in a moment",
         )
-    return await start_provision(request, settings, [model.id], remove=remove)
+    # A model's file siblings go with it: removing klein's generate alone would free nothing
+    # (its edit reads every file), and fetching one brings the other back with it anyway.
+    ids = [m.id for m in catalog.file_siblings(model)]
+    return await start_provision(request, settings, ids, remove=remove)
 
 
 @router.post("/models/{model_id}/download", status_code=202)

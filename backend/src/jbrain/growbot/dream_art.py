@@ -215,10 +215,15 @@ class DreamArt:
         self._today[persona] = (day, n + 1)
         return True
 
+    def _model(self) -> str | None:
+        """The klein a dream paints on: the 4B, the fast one, or the other when the owner
+        switched the 4B off or removed it in Settings. None turns pictures off."""
+        return self.render.resolved("generate", GEN_MODEL) if self.render is not None else None
+
     def on(self) -> bool:
-        """Whether this box can paint at all: the render core is wired and the klein's weights
-        are installed (an On-box models uninstall in the PWA turns pictures off)."""
-        return self.render is not None and self.render.installed(GEN_MODEL)
+        """Whether this box can paint at all: the render core is wired and a klein it may use is
+        installed (removing both in the PWA turns pictures off)."""
+        return self._model() is not None
 
     def warm(self) -> Literal["started", "busy", "off"]:
         """Start loading the painter for a dream about to land, and answer at once: the warm
@@ -235,7 +240,7 @@ class DreamArt:
 
     async def _warm(self, render: ImageRenderService) -> None:
         try:
-            await render.warm(GEN_MODEL)
+            await render.warm(self._model())
         except RenderBusyError:
             log.info("growbot.dream_art.warm_busy")
         except NoRoomError as exc:
@@ -267,7 +272,8 @@ class DreamArt:
         warming = self._warming if self._warming is not None and not self._warming.done() else None
         if warming is None and render.busy():
             raise Refused("busy")
-        cold = warming is not None or not render.is_warm(GEN_MODEL)
+        model = self._model()
+        cold = warming is not None or model is None or not render.is_warm(model)
         if warming is None and cold and self.warm() == "started":
             # The load runs as a warm, shielded below, so a paint that runs out of time leaves
             # the painter loading rather than cancelling the load with it.
@@ -278,7 +284,7 @@ class DreamArt:
                     # Shielded: the warm is the next dream's too, whatever happens to this one.
                     # Bounded only by the budget, so a long load is still this paint's ("cold").
                     await asyncio.shield(warming)
-                    if not render.is_warm(GEN_MODEL):
+                    if model is None or not render.is_warm(model):
                         # The warm loaded nothing (keep-warm 0, no room, a failure): the load is
                         # this paint's own now, and running out of time cancels it, so it is slow.
                         cold = False
@@ -290,7 +296,7 @@ class DreamArt:
                     prompt=prompt,
                     aspect=aspect,
                     resolution=resolution,
-                    model=GEN_MODEL,
+                    model=model,
                     lock_wait_s=max(0.0, min(wait_max, left - PAINT_MIN_S)),
                 )
         except TimeoutError:

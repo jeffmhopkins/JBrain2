@@ -282,6 +282,23 @@ async def test_every_klein_of_a_kind_off_is_refused_by_name(tmp_path: Path) -> N
         await svc.image_model("edit", GEN_MODEL)
 
 
+async def test_resolved_names_the_model_a_render_would_use(tmp_path: Path) -> None:
+    """The sync twin the painters ask before warming: the off set as last read."""
+    _provision(tmp_path, GEN_MODEL)
+    models = _provision(tmp_path, GEN_HD_MODEL)
+    svc, _, _, _ = _service(FakeImageGen(), models)
+    assert svc.resolved("generate") == GEN_MODEL
+    svc._models_off_loader = _off(GEN_MODEL)
+    await svc.models_off()
+    assert svc.resolved("generate") == GEN_HD_MODEL
+    assert svc.resolved("generate", GEN_MODEL) == GEN_HD_MODEL
+    # Edit reads generate's files, and only the 4B's generate is off: its edit stays on.
+    assert svc.resolved("edit") == EDIT_MODEL
+    svc._models_off_loader = _off(GEN_MODEL, GEN_HD_MODEL)
+    await svc.models_off()
+    assert svc.resolved("generate") is None
+
+
 def test_a_recommended_model_the_owner_removed_points_at_settings(tmp_path: Path) -> None:
     """Update leaves a removed model out, so Ops → Update is no longer the way back."""
     (tmp_path / ".owner-removed").write_text(f'["{GEN_MODEL}"]')

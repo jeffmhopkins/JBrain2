@@ -932,6 +932,19 @@ def test_image_models_sync_takes_a_model_named_for_download_off_the_removed_list
     assert _owner_removed(tmp_path) == ["flux2-klein-4b-edit"]
 
 
+def test_image_models_sync_keeps_a_model_on_the_removed_list_until_it_is_in(
+    tmp_path: Path,
+) -> None:
+    """A download that fails leaves Update leaving it out, as before the ask."""
+    (tmp_path / ".owner-removed").write_text(json.dumps(["flux2-klein-4b"]))
+    klein = {**_KLEIN, "recommended": True}
+
+    result = _run_sync(tmp_path, [klein], [klein])
+
+    assert result.returncode != 0
+    assert _owner_removed(tmp_path) == ["flux2-klein-4b"]
+
+
 def test_image_models_sync_reads_a_broken_removed_list_as_none_removed(
     tmp_path: Path,
 ) -> None:

@@ -518,9 +518,16 @@ def test_the_whole_set_download_sends_no_ids(client: tuple[TestClient, FastAPI])
     assert seen == [("/image-provision", None)]
 
 
-@pytest.mark.parametrize("model_id", ["flux2-klein-4b", "ace-step-1.5-turbo"])
+@pytest.mark.parametrize(
+    ("model_id", "ids"),
+    [
+        ("flux2-klein-4b", ["flux2-klein-4b", "flux2-klein-4b-edit"]),
+        ("flux2-klein-9b-edit", ["flux2-klein-9b", "flux2-klein-9b-edit"]),
+        ("ace-step-1.5-turbo", ["ace-step-1.5-turbo"]),
+    ],
+)
 def test_a_recommended_model_downloads_and_removes_by_itself(
-    client: tuple[TestClient, FastAPI], model_id: str
+    client: tuple[TestClient, FastAPI], model_id: str, ids: list[str]
 ) -> None:
     """Every model has its own Download and Remove (owner, 2026-12-22): the sync keeps a file
     another installed model reads, and writes a removed one down so Update leaves it out. A
@@ -534,7 +541,8 @@ def test_a_recommended_model_downloads_and_removes_by_itself(
     for action in ("download", "remove"):
         resp = test_client.post(f"/api/settings/image/models/{model_id}/{action}")
         assert resp.status_code == 202
-        assert seen[-1] == ("/image-provision", {"ids": [model_id], "remove": action == "remove"})
+        # klein's generate and edit are one set of files: removing one alone would free nothing.
+        assert seen[-1] == ("/image-provision", {"ids": ids, "remove": action == "remove"})
     assert render.settings_freed == 1
 
 

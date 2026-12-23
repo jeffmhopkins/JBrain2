@@ -60,6 +60,11 @@ class FakeRender:
             return self.hd_installed
         return self.installed_ if model_id == GEN_MODEL else self.edit_installed
 
+    def resolved(self, kind: str, model: str | None = None) -> str | None:
+        if kind == "edit":
+            return EDIT_MODEL if self.edit_installed else None
+        return next((m for m in (GEN_MODEL, GEN_HD_MODEL) if self.installed(m)), None)
+
     async def render_edit(self, **kw: Any) -> tuple[bytes, Any]:
         self.edits.append(kw)
         if self.error is not None:

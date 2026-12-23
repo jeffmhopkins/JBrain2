@@ -22,6 +22,7 @@ from jbrain.growbot.dream_art import Ask, DreamArt, Refused, build_prompt, core_
 from jbrain.growbot.personas import Pulled
 from jbrain.image_gen.comfyui import ImageGenError
 from jbrain.image_gen.render import (
+    GEN_HD_MODEL,
     GEN_MODEL,
     ImageRenderService,
     ModelNotInstalledError,
@@ -48,15 +49,20 @@ class _Render:
         self.loaded = True
         # False: the owner keeps nothing warm, so a warm loads nothing.
         self.keeps = True
+        # The klein a blank ask would get: the 4B unless the owner switched it off.
+        self.model = GEN_MODEL
 
     def installed(self, model_id: str) -> bool:
-        return self.has and model_id == GEN_MODEL
+        return self.has and model_id == self.model
+
+    def resolved(self, kind: str, model: str | None = None) -> str | None:
+        return self.model if self.has else None
 
     def busy(self) -> bool:
         return self.held
 
     def is_warm(self, model_id: str) -> bool:
-        return self.loaded and model_id == GEN_MODEL
+        return self.loaded and model_id == self.model
 
     async def warm(self, model: str | None = None) -> bool:
         self.warms += 1
@@ -165,6 +171,17 @@ async def test_a_paint_renders_the_4b_at_small_with_a_bounded_lock_wait() -> Non
     assert call["aspect"] == "tall"
     assert 0 < call["lock_wait_s"] <= dream_art.LOCK_WAIT_MAX_S
     assert dream_art.data_url(PNG).startswith("data:image/png;base64,")
+
+
+async def test_a_paint_runs_on_the_hd_while_the_owner_has_the_4b_off() -> None:
+    """The warm, the warm check and the render all name the klein the core would use, so a
+    switched-off 4B neither reads as forever cold nor gets warmed for nothing."""
+    painter, r = _painter()
+    r.model = GEN_HD_MODEL
+    png = await painter.paint(Ask.of(beats=["a"]), face="ember", kid=True, budget_s=25)
+    assert png == PNG
+    assert r.calls[0]["model"] == GEN_HD_MODEL
+    assert r.warms == 0, "the HD was already warm"
 
 
 async def test_a_paints_lock_wait_ends_before_its_budget_does() -> None:

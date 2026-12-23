@@ -120,8 +120,14 @@ def read_removed():
 
 
 def write_removed(ids):
+    # A fresh file, never one already there: a planted link at the temp name is not followed.
     tmp = removed_path + ".tmp"
-    with open(tmp, "w") as fh:
+    try:
+        os.remove(tmp)
+    except FileNotFoundError:
+        pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, "w") as fh:
         json.dump(sorted(ids), fh)
     os.replace(tmp, removed_path)
 
@@ -171,9 +177,17 @@ if os.environ.get("AUTO") == "1":
     selected = [
         m for m in selected if (m.get("recommended") and m["id"] not in removed) or installed(m)
     ]
-elif os.environ.get("REMOVE") != "1" and removed & {m["id"] for m in selected}:
-    # Asked for by name: the owner wants it back, so the updates keep it from here on.
-    write_removed(removed - {m["id"] for m in selected})
+# Asked for by name: the owner wants it back, so once it is in, the updates keep it. Cleared
+# only on success, so a download that fails leaves Update leaving it out, as it was.
+wanted_back = set()
+if os.environ.get("AUTO") != "1" and os.environ.get("REMOVE") != "1":
+    wanted_back = removed & {m["id"] for m in selected}
+
+
+def finish():
+    if wanted_back:
+        write_removed(removed - wanted_back)
+    sys.exit(0)
 # A manifest that names nothing, or a selection outside it, is a broken catalog read, never
 # "retire everything": refuse before the prune can touch a file.
 if not keep or not all(
@@ -281,7 +295,7 @@ for model in selected:
                 wanted.append((f["hf_repo"], f["repo_path"], dest, f.get("revision"), f["dest_subdir"]))
 if not wanted:
     print("[image-models] all weights present", flush=True)
-    sys.exit(0)
+    finish()
 
 # Refuse rather than fill the disk the database and the backups share: the next update
 # retries once there is room. Sized from the catalog estimate plus a margin for hf staging.
@@ -341,5 +355,6 @@ for repo, repo_path, dest, revision, subdir in wanted:
                 fh.write(pinned[subdir] + "\n")
 shutil.rmtree(stage, ignore_errors=True)
 print("[image-models] download complete", flush=True)
+finish()
 PY
 '

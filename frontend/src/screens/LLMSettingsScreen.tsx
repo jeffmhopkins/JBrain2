@@ -3141,7 +3141,11 @@ function optInAction(m: ImageModelInfo, own: ImageProvisionStatus | null): Provi
         idle: "Remove",
         busy: "Removing…",
         retry: "Retry remove",
-        note: "Frees its disk; Download brings it back.",
+        // klein's generate and edit are one set of files, so they go and come back together.
+        note:
+          m.kind === "generate" || m.kind === "edit"
+            ? `Frees its disk, and ${m.kind === "edit" ? "generate" : "edit"}'s with it; Download brings both back.`
+            : "Frees its disk; Download brings it back.",
         stopped: "The remove stopped",
         danger: true,
       }
@@ -3220,10 +3224,16 @@ function imageRow(m: ImageModelInfo, hosting: boolean, onRefresh: () => void) {
         {m.switchable && m.off ? " · switched off" : ""}
       </div>
       {m.switchable && <ModelSwitch model={m} onDone={onRefresh} />}
-      {hosting && !m.recommended && (
+      {/* Every model has its own Download and Remove (owner, 2026-12-22). A run names the
+          model's file siblings too (klein's generate and edit), so a row follows any run that
+          names it. */}
+      {hosting && (
         <ImageDownloadRow
           onDone={onRefresh}
-          follows={(t) => t === `download ${m.id}` || t === `remove ${m.id}`}
+          follows={(t) => {
+            const [verb, ...ids] = t.split(" ");
+            return (verb === "download" || verb === "remove") && ids.includes(m.id);
+          }}
           action={(own) => optInAction(m, own)}
         />
       )}
