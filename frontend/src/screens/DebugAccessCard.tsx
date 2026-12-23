@@ -188,7 +188,7 @@ export function DebugAccessCard(): ReactNode {
                       type="button"
                       role="switch"
                       aria-checked={on}
-                      aria-label={`${t.label} on`}
+                      aria-label={t.label}
                       className={`settings-switch${on ? " on" : ""}`}
                       onClick={() => toggle(t)}
                     >
@@ -201,7 +201,11 @@ export function DebugAccessCard(): ReactNode {
                     <button
                       type="button"
                       className={`debug-token-x${revoking === t.id ? " armed" : ""}`}
-                      aria-label={revoking === t.id ? "Tap to confirm" : `Revoke ${t.label}`}
+                      aria-label={
+                        revoking === t.id
+                          ? `Revoke ${t.label}? Tap to confirm`
+                          : `Revoke ${t.label}`
+                      }
                       onClick={() => (revoking === t.id ? revoke(t.id) : setRevoking(t.id))}
                       onBlur={() => setRevoking(null)}
                     >

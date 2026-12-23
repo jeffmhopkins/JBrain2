@@ -56,6 +56,6 @@ describe("isLiveToken", () => {
 
 describe("defaultTokenLabel", () => {
   it("names the token for when it was made", () => {
-    expect(defaultTokenLabel(new Date(NOW))).toMatch(/^Claude · Dec 22, /);
+    expect(defaultTokenLabel(new Date(2026, 11, 22, 21, 31))).toMatch(/^Claude · Dec 22, /);
   });
 });

@@ -23,7 +23,7 @@ export function defaultTokenLabel(now: Date = new Date()): string {
 // Rounded, not floored: a 24h token minted a second ago reads "24h", not "23h".
 function span(ms: number): string {
   if (ms < MIN) return "under a minute";
-  if (ms < HOUR) return `${Math.round(ms / MIN)} min`;
+  if (Math.round(ms / MIN) < 60) return `${Math.round(ms / MIN)} min`;
   if (ms < 2 * DAY) return `${Math.round(ms / HOUR)}h`;
   return `${Math.round(ms / DAY)} days`;
 }

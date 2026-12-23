@@ -2985,6 +2985,12 @@ fieldset.settings-field > legend {
   gap: 12px;
   padding: 10px 0;
 }
+/* The shared switch is 46×26; a hit area around it brings it to the 44px floor. */
+.debug-token-line .settings-switch::before {
+  content: "";
+  position: absolute;
+  inset: -9px -4px;
+}
 .debug-token-main {
   flex: 1;
   min-width: 0;

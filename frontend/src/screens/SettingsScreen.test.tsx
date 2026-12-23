@@ -985,14 +985,14 @@ describe("SettingsScreen debug access", () => {
     expect(await screen.findByText("Phone debug")).toBeInTheDocument();
     const revoke = screen.getByRole("button", { name: "Revoke Phone debug" });
     fireEvent.click(revoke); // first tap arms the inline confirm
-    fireEvent.click(screen.getByRole("button", { name: "Tap to confirm" }));
+    fireEvent.click(screen.getByRole("button", { name: "Revoke Phone debug? Tap to confirm" }));
     await waitFor(() => expect(deletes).toEqual(["abc"]));
   });
 
   it("suspends an active token", async () => {
     const { suspends } = stubDebug({ tokens: [tokenRow()] });
     setup("Access");
-    const sw = await screen.findByRole("switch", { name: "Phone debug on" });
+    const sw = await screen.findByRole("switch", { name: "Phone debug" });
     expect(sw).toHaveAttribute("aria-checked", "true");
     fireEvent.click(sw);
     await waitFor(() => expect(suspends).toEqual(["abc"]));
@@ -1004,7 +1004,7 @@ describe("SettingsScreen debug access", () => {
     });
     setup("Access");
     // A suspended token's switch is off, and its meta line says so.
-    const sw = await screen.findByRole("switch", { name: "Phone debug on" });
+    const sw = await screen.findByRole("switch", { name: "Phone debug" });
     expect(sw).toHaveAttribute("aria-checked", "false");
     expect(screen.getByText(/^off · expires in/)).toBeInTheDocument();
     fireEvent.click(sw);
