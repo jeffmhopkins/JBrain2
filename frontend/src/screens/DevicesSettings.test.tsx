@@ -505,7 +505,7 @@ describe("the Android app", () => {
       fireEvent.click(screen.getByRole("button", { name: "Open" }));
       expect(open).toHaveBeenCalledOnce();
     } finally {
-      delete window.__jbrainWatchTest;
+      window.__jbrainWatchTest = undefined;
     }
   });
 
