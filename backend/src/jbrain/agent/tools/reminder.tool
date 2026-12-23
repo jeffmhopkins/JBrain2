@@ -60,9 +60,10 @@ examples:
 ---
 Set a reminder, at most 30 days ahead. A timer ("set a timer for 12 minutes") and a wake-up
 ("wake me at 6:30") are reminders too: set one with a short message such as "Timer: 12
-minutes" or "Time to get up". It pops up once on the phone's notifications; nothing rings. When it goes off, the owner's phone shows
-the message (tapping it opens this chat) and you get a new turn in this chat to act on your
-prompt; if a turn is already running here, yours starts when it ends. Use it when the owner
+minutes" or "Time to get up". It pops up once on the phone's notifications; nothing rings.
+When it goes off, the owner's phone shows the message (tapping it opens this chat) and you
+get a new turn in this chat to act on your prompt; if a turn is already running here, yours
+starts when it ends. Use it when the owner
 says "remind me", "tell me in 20 minutes" or "ping me at 5", and to come back
 to work that has to wait minutes or longer (a site that rate-limits you for a while, a render
 that will take a long time). For a pause of seconds inside this turn, use wait instead. Write

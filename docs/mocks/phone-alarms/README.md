@@ -1,6 +1,6 @@
 # Phone alarms — Alarms screen and ring screen, three directions each
 
-> **Status:** Decided: Alarms A, List first; Ring B, Slide to stop (owner, 2026-12-22) · **Last verified:** 2026-12-23
+> **Status:** Removed 2026-12-23 (owner: "Delete the alarms, yes"); kept as the record of what was built. Was decided: Alarms A, List first; Ring B, Slide to stop (owner, 2026-12-22) · **Last verified:** 2026-12-23
 
 The GUI gate for wave N5 of `docs/archive/OWNER_NOTIFICATIONS_PLAN.md`. The phone rings its own
 alarms and timers, separate from the desk panel's. Each page shows phones at 412 × 915 (Pixel 10 Pro),

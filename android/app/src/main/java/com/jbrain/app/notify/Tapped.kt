@@ -40,17 +40,16 @@ object Tapped {
     }
 
     @SuppressLint("BatteryLife") // the one way a self-hosted server's alerts reach a sleeping phone
-    /** Whether it asked. */
-    private fun askBatteryOnce(activity: Activity): Boolean {
+    private fun askBatteryOnce(activity: Activity) {
         val prefs = activity.getSharedPreferences("notify", Context.MODE_PRIVATE)
-        if (prefs.getBoolean("asked_battery", false)) return false
+        if (prefs.getBoolean("asked_battery", false)) return
         val power = activity.getSystemService(PowerManager::class.java)
-        if (power.isIgnoringBatteryOptimizations(activity.packageName)) return false
+        if (power.isIgnoringBatteryOptimizations(activity.packageName)) return
         prefs.edit { putBoolean("asked_battery", true) }
-        return runCatching {
+        runCatching {
             activity.startActivity(
                 Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${activity.packageName}")),
             )
-        }.isSuccess
+        }
     }
 }

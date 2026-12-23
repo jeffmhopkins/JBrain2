@@ -5,7 +5,7 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import org.conscrypt.Conscrypt
 
-/** The TLS the app's own connections to the box speak: the notification stream, the alarms sync,
+/** The TLS the app's own connections to the box speak: the notification stream,
  * the location tracker and the search for the box at home. The owner site takes only the hybrid
  * post-quantum key exchange (deploy/proxy-owner-conf.sh), which the WebView offers and the
  * platform's TLS may not, and then Caddy refuses the hello with a single alert. So this is

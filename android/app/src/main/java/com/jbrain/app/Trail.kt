@@ -124,8 +124,8 @@ class Trail(
 
         @Volatile private var one: Holder? = null
 
-        /** The app's one trail, with the box to send it to. Device-protected, as the alarms are:
-         * a ring after a restart runs before the first unlock, and is worth a line too. */
+        /** The app's one trail, with the box to send it to. Device-protected: a service started
+         * after a restart runs before the first unlock, and is worth a line too. */
         fun of(context: Context): Holder = one ?: synchronized(this) {
             one ?: Holder(context.applicationContext).also { one = it }
         }

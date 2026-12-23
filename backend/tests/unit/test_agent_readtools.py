@@ -2050,7 +2050,7 @@ def test_sidecars_pinned_to_their_versions() -> None:
         "reminder.tool": (
             "reminder",
             8,
-            "9aa877b00e5c818ce15f3ffe62b44ffc458f0fc7c044f3546edcef8dc6d46a9c",
+            "9c5062824057ca287e3666851f9a5a6db79d37113514738d189efc16dec9dfcc",
         ),
         # Work a chat books for later (FUTURE_TASKS_PLAN.md F1).
         "future_task.tool": (

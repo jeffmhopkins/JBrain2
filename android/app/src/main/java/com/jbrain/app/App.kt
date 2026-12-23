@@ -72,6 +72,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        runCatching { OldAlarms.clear(this) }
         // A new process: a gap before this line is the system having ended the app.
         runCatching {
             Trail.of(this).note(
