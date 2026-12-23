@@ -213,6 +213,8 @@ TASK_REASONING_BUCKET: dict[str, str] = {
 # override the sub-agent spawner's contract that "no chosen effort → the child
 # model's default" (a plain child must reach the client with reasoning_effort=None).
 # So a medium-bucket task resolves to None and lets the model use its native medium.
+# These are the STANDARD route's levels: on the engine every task, a plain child included, runs
+# at the engine's one level instead (`_engine_effort`, `engine_effort.level_on`).
 TASK_REASONING_DEFAULTS: dict[str, str] = {
     task: effort for task, effort in TASK_REASONING_BUCKET.items() if effort != "medium"
 }

@@ -49,11 +49,13 @@ export function ConversationModel({ effort, onChooseEffort }: Props): ReactNode 
       .getLlmSettings()
       .then((s) => {
         if (stale) return;
-        // While an engine with levels of its own serves (Gufo), every turn runs on it at
-        // THAT engine's one level, not the Standard effort — so the marked level reads the
-        // engine's effective level, else what its model does with none sent.
+        // While an engine with levels of its own serves (Gufo) and agent.turn runs on it, a
+        // turn carries THAT engine's one level, not the Standard effort — so the marked level
+        // reads the engine's effective level, else what its model does with none sent.
         const engine = Object.values(s.engine_efforts ?? {}).find((e) => e.active);
-        if (engine) {
+        const turnSpec = s.tasks?.find((t) => t.id === "agent.turn")?.effective_spec;
+        const onEngine = !turnSpec || turnSpec.startsWith("local:");
+        if (engine && onEngine) {
           setRouteReasons(engine.levels.length > 0);
           if (engine.levels.length > 0) setLevels(engine.levels);
           setDefaultLevel(engine.effective ?? engine.model_default ?? FALLBACK_DEFAULT);

@@ -143,8 +143,8 @@ def _served(model_id: str) -> str:
 
 
 async def _role_task(request: Request, requested: str) -> str:
-    """The engine-effort task a request is for: `jcode.planner` when grok named the owner's
-    planner, else `jcode.executor`.
+    """The code-mode role a request is for, as the model-call log names it: `jcode.planner`
+    when grok named the owner's planner, else `jcode.executor`.
 
     grok sends only the model of the block it picked — the default (the executor) or the one
     pinned to its `plan` subagent — so the name, BEFORE any remap, is the role. The picks are

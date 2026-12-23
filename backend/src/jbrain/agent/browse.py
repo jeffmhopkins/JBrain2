@@ -34,7 +34,7 @@ matter, each of which a test pins:
   read what the browser reached instead of fetching it again — after trying the same
   extraction on it when there is time left, and keeping its answer only if it checks out.
 
-- **Each step thinks briefly.** A step runs at low effort with its thinking capped
+- **Each step thinks briefly.** A step runs at the engine's one level with its thinking capped
   per request (the prompt's `reasoning_budget`, sent by the adapter to llama-server, which
   forces the end of thinking at the cap). Effort "none" for every step made the model wander;
   the cap only cuts the long deliberation, which was always the `finish` decision.

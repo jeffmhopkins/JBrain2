@@ -76,12 +76,18 @@ describe("ConversationModel", () => {
   });
 
   describe("while Gufo serves", () => {
-    function gufoSettings(effective: string | null, modelDefault?: string) {
+    function gufoSettings(effective: string | null, modelDefault?: string, spec?: string) {
       return {
         local_models: [
           { id: "gpt-oss-120b", label: "GPT-OSS 120B", loaded: true, supports_reasoning: true },
         ],
-        tasks: [{ id: "agent.turn", reasoning_effort: "medium" }],
+        tasks: [
+          {
+            id: "agent.turn",
+            reasoning_effort: "medium",
+            ...(spec === undefined ? {} : { effective_spec: spec }),
+          },
+        ],
         reasoning_default: "low",
         engine_efforts: {
           gufo: {
@@ -109,6 +115,12 @@ describe("ConversationModel", () => {
 
     it("marks the model's own default when the engine sends no level", async () => {
       expect(await markedPill(gufoSettings(null, "high"))).toHaveTextContent("High");
+    });
+
+    it("keeps the routing pick's effort when agent.turn stays off the box", async () => {
+      expect(await markedPill(gufoSettings("low", "high", "off-box:retired"))).toHaveTextContent(
+        "Medium",
+      );
     });
 
     it("offers only the levels the engine's model honors", async () => {
