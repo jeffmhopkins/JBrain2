@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { byDay, dayHeading, framesHere } from "./growbot";
+import { describe, expect, it, vi } from "vitest";
+import { byDay, dayHeading, framesHere, opensInApp } from "./growbot";
 
 // Local-time instants, so the day boundaries hold in any time zone the tests run in.
 const NOW = new Date(2026, 10, 12, 9, 30);
@@ -62,5 +62,37 @@ describe("framesHere", () => {
   it("never frames in the owner app, whose WebView grants a frame no camera", () => {
     const owner = `${phone} JBrainOwner/1.4`;
     expect(framesHere("https://jbrain.local:8444/open", at("jbrain.local"), owner)).toBe(false);
+  });
+});
+
+describe("opensInApp", () => {
+  const app = () =>
+    ({ __jbrainCreature: vi.fn() }) as unknown as Window & {
+      __jbrainCreature: ReturnType<typeof vi.fn>;
+    };
+
+  it("hands the creature's away link to the Android app", () => {
+    const w = app();
+    expect(opensInApp("https://growbot.example.com/open?ticket=t", w)).toBe(true);
+    expect(w.__jbrainCreature).toHaveBeenCalledWith("https://growbot.example.com/open?ticket=t");
+  });
+
+  it("keeps the link to tap outside the app, or in an app too old to take it", () => {
+    expect(opensInApp("https://growbot.example.com/open", {} as Window)).toBe(false);
+  });
+
+  it("never hands over a link the app can't open", () => {
+    const w = app();
+    for (const url of [
+      "https://jbrain.local:8444/open?ticket=t",
+      "http://growbot.example.com/open",
+      "https://example.com/open",
+      "https://growbot.example.com/elsewhere",
+      "https://user@growbot.example.com/open",
+      "not a url",
+    ]) {
+      expect(opensInApp(url, w)).toBe(false);
+    }
+    expect(w.__jbrainCreature).not.toHaveBeenCalled();
   });
 });
