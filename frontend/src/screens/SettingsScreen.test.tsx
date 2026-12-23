@@ -983,7 +983,7 @@ describe("SettingsScreen debug access", () => {
     const { deletes } = stubDebug({ tokens: [tokenRow()] });
     setup("Access");
     expect(await screen.findByText("Phone debug")).toBeInTheDocument();
-    const revoke = screen.getByRole("button", { name: "Revoke" });
+    const revoke = screen.getByRole("button", { name: "Revoke Phone debug" });
     fireEvent.click(revoke); // first tap arms the inline confirm
     fireEvent.click(screen.getByRole("button", { name: "Tap to confirm" }));
     await waitFor(() => expect(deletes).toEqual(["abc"]));
@@ -992,7 +992,9 @@ describe("SettingsScreen debug access", () => {
   it("suspends an active token", async () => {
     const { suspends } = stubDebug({ tokens: [tokenRow()] });
     setup("Access");
-    fireEvent.click(await screen.findByRole("button", { name: "Suspend" }));
+    const sw = await screen.findByRole("switch", { name: "Phone debug on" });
+    expect(sw).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(sw);
     await waitFor(() => expect(suspends).toEqual(["abc"]));
   });
 
@@ -1001,10 +1003,42 @@ describe("SettingsScreen debug access", () => {
       tokens: [tokenRow({ suspended_at: "2026-06-22T01:00:00Z" })],
     });
     setup("Access");
-    // A suspended token shows its status and offers Resume instead of Suspend.
-    expect(await screen.findByText("suspended")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    // A suspended token's switch is off, and its meta line says so.
+    const sw = await screen.findByRole("switch", { name: "Phone debug on" });
+    expect(sw).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByText(/^off · expires in/)).toBeInTheDocument();
+    fireEvent.click(sw);
     await waitFor(() => expect(resumes).toEqual(["abc"]));
+  });
+
+  it("names a blank token for when it was made", async () => {
+    const posts: unknown[] = [];
+    stubDebug();
+    const base = vi.mocked(fetch).getMockImplementation();
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input) === "/api/settings/debug-tokens" && init?.method === "POST") {
+        posts.push(JSON.parse(String(init.body)));
+      }
+      if (!base) throw new Error("no stub");
+      return base(input, init);
+    });
+    setup("Access");
+    fireEvent.click(await screen.findByRole("button", { name: "7d" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mint token" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ ttl_hours: 168 });
+    expect((posts[0] as { label: string }).label).toMatch(/^Claude · /);
+  });
+
+  it("revokes every live token after a confirmed Revoke all", async () => {
+    const { deletes } = stubDebug({
+      tokens: [tokenRow({ id: "a", label: "One" }), tokenRow({ id: "b", label: "Two" })],
+    });
+    setup("Access");
+    expect(await screen.findByText("One")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Revoke all" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tap to revoke all" }));
+    await waitFor(() => expect(deletes.sort()).toEqual(["a", "b"]));
   });
 
   it("lists only active/suspended tokens, hiding revoked and expired ones", async () => {
