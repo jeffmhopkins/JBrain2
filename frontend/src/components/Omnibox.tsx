@@ -315,7 +315,7 @@ export function Omnibox({
   }, [text]);
 
   // The box grows with what is typed, staged and banner'd, so the scroller needs its live height.
-  usePublishHeight(dockRef, "--dock-h", floating);
+  usePublishHeight(dockRef, "--dock-h", floating, "--home-dock-h");
 
   // The queued send goes the moment the turn ends (or was stopped by Send now).
   useEffect(() => {
