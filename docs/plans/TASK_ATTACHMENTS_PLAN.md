@@ -1,6 +1,6 @@
 # Task attachments and the task pad
 
-> **Status:** In progress · **Last verified:** 2026-12-22 — the owner approved every recommendation ("Go", 2026-12-22); A1 and A2 landed (A2's *Add to the task* long-press moved to A3) · **Waves:** A0✅ A1✅ A2✅ A3◻️ A4◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 — the owner approved every recommendation ("Go", 2026-12-22); A1–A3 landed, the task pad's Edit task row as shared pads S4's *Pads* row; A4, the owner's on-box sign-off, is open · **Waves:** A0✅ A1✅ A2✅ A3✅ A4◻️
 
 The owner asked on 2026-12-22: "scheduled tasks that we do from the pwa … we should be able to
 attach an artifact. That way we can have like a how-to guide for making the video, or templates
@@ -35,7 +35,7 @@ A guide the owner wants Jerv to improve goes on the pad, or the owner replaces t
   `cast_to_tv artifact=att:<id>`, the picture tools, `find_artifacts`, `name_artifact`.
 - Kept artifacts (`agent/kept_artifacts.py`) already snapshot an artifact into a blob that
   outlives its chat. The picker reuses that snapshot code.
-- Shared pads (`SHARED_PADS_PLAN.md`) are being built now. Agreed with that thread on
+- Shared pads (`../archive/SHARED_PADS_PLAN.md`) shipped 2026-12-23. Agreed with that thread on
   2026-12-22: its S1 migration gives a pad an optional `task_id` (at most one per task, deleted
   with the task, outside the 12-pad cap, never granted to a chat), and its S4 builds the task
   pad's allowance, run grant and owner routes. That plan's text gains this when S1 lands.
@@ -152,8 +152,15 @@ both rows.
   *Brought from the task* card, the shelf's *from the task, read only* tag. DESIGN.md. The
   shelf tags task copies in place rather than grouping them under a *From the task* heading,
   and *Add to the task* moved to A3.
-- **A3 · Task pad toggle.** After shared pads S4 lands: the row, the sheet, *View pad*; and
-  the run shelf's *Add to the task* long-press.
+- **A3 · Task pad toggle.** ✅ The task pad's switch and *Open* were built by shared pads S4
+  as the Edit task page's *Pads* row (*Its own pad*), not a second *Task pad* row. This wave
+  built the run shelf's *Add to the task*: in a task run's chat, a long-pressed artifact's menu
+  copies it into the task that ran it (`GET /api/sessions/{id}/task`,
+  `POST /api/sessions/{id}/add-to-task`), by the picker's rules.
+  Open (security review, low, shared with the picker): a document card is stamped from its
+  chat's scopes *now*, so a knowledge-base run chat the owner re-scopes from health to general
+  would stamp its earlier health documents general. Stamping from the turn that made the card
+  closes it.
 - **A4 · On-box sign-off.** The owner attaches a guide and a template to a real task, turns
   its pad on, runs it twice, and checks the second run read the guide and the first run's pad
   lines.

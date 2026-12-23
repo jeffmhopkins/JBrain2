@@ -836,7 +836,7 @@ async def _artifact_label_blocks(
 async def _shared_pad_pass(
     request: Request, owner_ctx: SessionContext, session: AgentSessionInfo, body: ChatRequest
 ) -> SharedPadPass | None:
-    """This turn's shared-pad pass (docs/plans/SHARED_PADS_PLAN.md S2): only a root Jerv chat
+    """This turn's shared-pad pass (docs/archive/SHARED_PADS_PLAN.md S2): only a root Jerv chat
     the owner switched shared pads on in, and None on any hiccup, so pads stay off rather than
     a turn breaking. The database decides again on every read and write."""
     if session.agent != "jerv" or session.depth or session.parent_session_id:

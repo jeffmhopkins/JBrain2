@@ -88,10 +88,13 @@ def base_url(host: str) -> str:
     return f"http://[{host}]" if is_v6 else f"http://{host}"
 
 
-def rtsp_url(host: str, user: str, password: str) -> str:
-    """The camera's main stream, whose audio track is its microphone and whose RTSP back
-    channel is its speaker (docs/plans/DOOR_TALK_PLAN.md §2). UNVERIFIED like the rest:
-    Thingino's prudynt serves `/ch0` on 554 on the T31 cameras its docs show."""
+def rtsp_url(host: str, user: str, password: str, channel: str = "ch0") -> str:
+    """The camera's main stream (`ch0`), whose audio track is its microphone and whose RTSP
+    back channel is its speaker (docs/plans/DOOR_TALK_PLAN.md §2), or its 640 x 360 substream
+    (`ch1`), which the motion detector reads. UNVERIFIED like the rest: Thingino's prudynt
+    serves `/ch0` and `/ch1` on 554 on the T31 cameras its docs show."""
+    if channel not in ("ch0", "ch1"):
+        raise ValueError("a camera stream is ch0 or ch1")
     try:
         scoped = getattr(ipaddress.ip_address(host), "scope_id", None)
     except ValueError:
@@ -100,7 +103,7 @@ def rtsp_url(host: str, user: str, password: str) -> str:
     if scoped or any(c in host for c in "#?/@ \t%"):
         raise ValueError("a camera's host must be a bare address")
     auth = f"{quote(user, safe='')}:{quote(password, safe='')}@"
-    return f"rtsp://{auth}{base_url(host).removeprefix('http://')}:554/ch0"
+    return f"rtsp://{auth}{base_url(host).removeprefix('http://')}:554/{channel}"
 
 
 def _lookup(body: Mapping[str, Any], key: str) -> Any:

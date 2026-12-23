@@ -21,6 +21,7 @@ import {
 import { createPortal } from "react-dom";
 import {
   type ArtifactLabel,
+  type ChatTask,
   api,
   chatAttachmentSmallUrl,
   chatAttachmentThumbUrl,
@@ -341,6 +342,15 @@ function emptyLabel(key: string): ArtifactLabel {
   return { key, name: "", note: "", role: "", source_for: "", kept: false };
 }
 
+/** What a task can hold: the kinds the box copies (`tasks/attachments.py` COPYABLE_PREFIXES),
+ *  and never a file the task itself handed the run. */
+const TASK_COPYABLE = ["att:", "img:", "music:", "genvideo:", "doc:", "report:", "video:"];
+const MAX_TASK_ATTACHMENTS = 10;
+export function canAddToTask(a: Artifact): boolean {
+  if ("fromTask" in a && a.fromTask) return false;
+  return TASK_COPYABLE.some((p) => a.key.startsWith(p));
+}
+
 /** Whether the box can keep this past its chat (`kept_artifacts.can_keep`): a narration plays
  * from its chat's manifest, a plan card reads the chat's plan, and a crop set its source
  * picture through the chat, and all three go with the chat. */
@@ -545,6 +555,49 @@ export function ArtifactsPanel({
   const openOver = (a: Artifact) => setTrail((t) => [...t, a]);
   // The artifact whose tile was long-pressed: its Final / Source / Name / Open menu.
   const [menu, setMenu] = useState<Artifact | null>(null);
+  // A task's run chat offers *Add to the task* in that menu (TASK_ATTACHMENTS_PLAN A3).
+  const [chatTask, setChatTask] = useState<ChatTask | null>(null);
+  const [adding, setAdding] = useState<{
+    key: string;
+    note: string;
+    state: "busy" | "done" | "error";
+  } | null>(null);
+  // Another chat's task never carries over: the panel stays mounted as the chat changes.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: cleared on each new chat
+  useEffect(() => {
+    setChatTask(null);
+    setAdding(null);
+  }, [sessionId]);
+  useEffect(() => {
+    if (!sessionId || !shown) return;
+    let live = true;
+    api.chatTask(sessionId).then((t) => {
+      if (live) setChatTask(t);
+    });
+    return () => {
+      live = false;
+    };
+  }, [sessionId, shown]);
+  async function addToTask(a: Artifact): Promise<void> {
+    if (!sessionId || !chatTask) return;
+    const task = chatTask;
+    setAdding({ key: a.key, note: "Adding…", state: "busy" });
+    try {
+      await api.addToTask(sessionId, a.key);
+      setChatTask((t) => (t && t.task_id === task.task_id ? { ...t, count: t.count + 1 } : t));
+      setAdding({
+        key: a.key,
+        note: `Added to “${task.name}”. Every run gets it from now on.`,
+        state: "done",
+      });
+    } catch (err) {
+      setAdding({
+        key: a.key,
+        note: err instanceof Error ? err.message : String(err),
+        state: "error",
+      });
+    }
+  }
   // Uploads' shapes, learned as their pictures load (the payload carries none).
   const [ratios, setRatios] = useState<Record<string, number>>({});
   // The stills as they stood when one was opened full screen, and which: the viewer pages
@@ -638,6 +691,28 @@ export function ArtifactsPanel({
               >
                 Open
               </button>
+            )}
+            {chatTask && canAddToTask(menu) && (
+              <>
+                <button
+                  type="button"
+                  className="sheet-action"
+                  disabled={
+                    (adding?.key === menu.key && adding.state !== "error") ||
+                    chatTask.count >= MAX_TASK_ATTACHMENTS
+                  }
+                  onClick={() => void addToTask(menu)}
+                >
+                  Add to the task
+                </button>
+                <p className="art-addtask-note">
+                  {adding?.key === menu.key
+                    ? adding.note
+                    : chatTask.count >= MAX_TASK_ATTACHMENTS
+                      ? `“${chatTask.name}” holds ${MAX_TASK_ATTACHMENTS} files already.`
+                      : `Copies it into “${chatTask.name}”, for every run after this one.`}
+                </p>
+              </>
             )}
           </Sheet>,
           document.body,

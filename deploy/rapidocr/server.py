@@ -1,8 +1,9 @@
 """RapidOCR sidecar — deterministic CPU OCR (PP-OCR via ONNX Runtime).
 
-Three routes: POST /ocr with the raw image bytes -> {text, lines, mean_score}, POST
-/detect/faces -> {faces: [{box, score}]} via YuNet, and POST /depth -> a grayscale PNG
-depth map (nearer is brighter) via Depth Anything V2 Small.
+Four routes: POST /ocr with the raw image bytes -> {text, lines, mean_score}, POST
+/detect/faces -> {faces: [{box, score}]} via YuNet, POST /detect/objects -> {objects: [{cls,
+score, box}]} via YOLOX-nano (objects.py), and POST /depth -> a grayscale PNG depth map
+(nearer is brighter) via Depth Anything V2 Small.
 The engine LAZY-loads on the first call and UNLOADS after RAPIDOCR_IDLE_TTL_SECONDS of no
 calls (the JBrain residency idiom applied to a ~15 MB engine), so an idle box pays only the
 process baseline, not the loaded inference sessions. /healthz NEVER touches the engine, so a
@@ -18,6 +19,10 @@ exactly like a complete answer (docs/plans/AGENT_CANVAS_PLAN.md §6.5).
 **Why depth lives here.** The video helpers' 2.5D parallax needs one depth map per
 picture, made once at build time. onnxruntime and OpenCV are already pinned in this image,
 so the ~99 MB model is the only cost, and it loads only when a video asks for depth.
+
+**Why the cameras' objects live here.** The same reason: onnxruntime and OpenCV are pinned in
+this image, and YOLOX-nano is 3.6 MB, so the cameras' detector costs one baked file and no new
+container or dependency. One CPU thread, never the GPU (docs/plans/LAN_CAMERAS_PLAN.md W3f).
 
 docs/plans/RAPIDOCR_PLAN.md · docs/plans/AGENT_CANVAS_PLAN.md W5 · docs/plans/HTML_VIDEO_PLAN.md
 """
@@ -220,9 +225,77 @@ class _LazyDepth:
                 self._session = None
 
 
+_OBJECT_PATH = os.environ.get("OBJECT_MODEL_PATH", "/app/models/yolox_nano.onnx")
+# One thread: a camera's motion is a few calls a second at most, and a whole core per call
+# would take the box's CPU from everything else for a ~20 ms gain.
+_OBJECT_THREADS = int(os.environ.get("OBJECT_THREADS", "1"))
+
+
+def _resize(image: np.ndarray, width: int, height: int) -> np.ndarray:
+    return cv2.resize(image, (width, height), interpolation=cv2.INTER_LINEAR)
+
+
+class _LazyObjects:
+    """YOLOX-nano, loaded on first use and freed after the idle TTL like the other nets."""
+
+    def __init__(self) -> None:
+        self._session: Any = None
+        self._last_used = 0.0
+        self._lock = asyncio.Lock()
+
+    async def run(
+        self, data: bytes, crop: list[float] | None, min_score: float
+    ) -> dict[str, Any]:
+        async with self._lock:
+            if self._session is None:
+                import pathlib
+
+                if not pathlib.Path(_OBJECT_PATH).is_file():
+                    raise ValueError(
+                        f"object detection is unavailable on this box: no model at {_OBJECT_PATH}"
+                    )
+                import onnxruntime
+
+                options = onnxruntime.SessionOptions()
+                options.intra_op_num_threads = _OBJECT_THREADS
+                options.inter_op_num_threads = 1
+                self._session = await asyncio.to_thread(
+                    onnxruntime.InferenceSession,
+                    _OBJECT_PATH,
+                    options,
+                    providers=["CPUExecutionProvider"],
+                )
+            self._last_used = time.monotonic()
+            result = await asyncio.to_thread(self._infer, data, crop, min_score)
+            self._last_used = time.monotonic()
+            return result
+
+    def _infer(self, data: bytes, crop: list[float] | None, min_score: float) -> dict[str, Any]:
+        import objects
+
+        image = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        if image is None:
+            raise ValueError("not a decodable image")
+        started = time.perf_counter()
+        found = objects.detect(self._session, image, _resize, crop=crop, min_score=min_score)
+        height, width = image.shape[:2]
+        return {
+            "objects": [f.as_json() for f in found],
+            "width": width,
+            "height": height,
+            "ms": round((time.perf_counter() - started) * 1000, 1),
+        }
+
+    async def reap(self, ttl: float) -> None:
+        async with self._lock:
+            if self._session is not None and time.monotonic() - self._last_used > ttl:
+                self._session = None
+
+
 engine = _LazyEngine()
 faces_engine = _LazyFaceDetector()
 depth_engine = _LazyDepth()
+objects_engine = _LazyObjects()
 
 
 @contextlib.asynccontextmanager
@@ -237,6 +310,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             # The depth net is the heaviest of the three (~99 MB of weights), so it is
             # the one that most needs to leave once a video build is done with it.
             await depth_engine.reap(_IDLE_TTL)
+            await objects_engine.reap(_IDLE_TTL)
 
     task = asyncio.create_task(reaper())
     try:
@@ -249,24 +323,54 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(lifespan=lifespan)
 
+# Refusing an oversized body before (or while) reading it keeps several large ones from
+# stacking up against the container's memory cap while one call runs. The api sends depth
+# pictures of at most 25 MB; OCR and faces take whatever a note attached, so theirs is a
+# ceiling well past any real scan or photo rather than a size the api promises.
+_DEPTH_MAX_BODY = 25 * 1024 * 1024
+_IMAGE_MAX_BODY = 64 * 1024 * 1024
+# A camera frame is a substream JPEG of tens of KB; anything near this is not one.
+_OBJECTS_MAX_BODY = 4 * 1024 * 1024
+
+
+def _error(message: str, status: int) -> Response:
+    return Response(
+        content=json.dumps({"error": message}), status_code=status, media_type="application/json"
+    )
+
+
+async def _body(request: Request, cap: int) -> bytes | Response:
+    """The request body, or the error to answer with: 413 past `cap`, 400 when empty.
+
+    A declared Content-Length over the cap is refused before reading; without one (a chunked
+    upload) the body is streamed with a running total and refused as soon as it passes."""
+    try:
+        declared = int(request.headers.get("content-length", "0"))
+    except ValueError:
+        declared = 0
+    if declared > cap:
+        return _error("picture too large", 413)
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > cap:
+            return _error("picture too large", 413)
+        chunks.append(chunk)
+    if not total:
+        return _error("empty body", 400)
+    return b"".join(chunks)
+
 
 @app.post("/ocr")
 async def ocr(request: Request) -> Response:
-    data = await request.body()
-    if not data:
-        return Response(
-            content=json.dumps({"error": "empty body"}),
-            status_code=400,
-            media_type="application/json",
-        )
+    data = await _body(request, _IMAGE_MAX_BODY)
+    if isinstance(data, Response):
+        return data
     try:
         result = await engine.run(data)
     except ValueError as exc:
-        return Response(
-            content=json.dumps({"error": str(exc)}),
-            status_code=400,
-            media_type="application/json",
-        )
+        return _error(str(exc), 400)
     return Response(content=json.dumps(result), media_type="application/json")
 
 
@@ -274,13 +378,9 @@ async def ocr(request: Request) -> Response:
 async def detect_faces(request: Request) -> Response:
     """Deterministic face boxes for the crop lane. Returns [] honestly when there are
     none — an empty list is a real answer, unlike a model's silent undercount."""
-    data = await request.body()
-    if not data:
-        return Response(
-            content=json.dumps({"error": "empty body"}),
-            status_code=400,
-            media_type="application/json",
-        )
+    data = await _body(request, _IMAGE_MAX_BODY)
+    if isinstance(data, Response):
+        return data
     try:
         min_score = float(request.query_params.get("min_score", "0.6"))
     except ValueError:
@@ -288,47 +388,50 @@ async def detect_faces(request: Request) -> Response:
     try:
         result = await faces_engine.run(data, min_score)
     except ValueError as exc:
-        return Response(
-            content=json.dumps({"error": str(exc)}),
-            status_code=400,
-            media_type="application/json",
-        )
+        return _error(str(exc), 400)
     return Response(content=json.dumps(result), media_type="application/json")
 
 
-# The api sends pictures of at most 25 MB; refusing more before reading keeps several large
-# bodies from stacking up against the container's memory cap while one map runs.
-_DEPTH_MAX_BODY = 25 * 1024 * 1024
+def _floats(raw: str | None) -> list[float] | None:
+    if not raw:
+        return None
+    try:
+        values = [float(v) for v in raw.split(",")]
+    except ValueError:
+        return None
+    return values if len(values) == 4 else None
+
+
+@app.post("/detect/objects")
+async def detect_objects(request: Request) -> Response:
+    """People, vehicles and animals in one camera frame, boxes in its own pixels. `crop`
+    (x,y,w,h in percent) sends only that window to the net; `min_score` is a floor."""
+    data = await _body(request, _OBJECTS_MAX_BODY)
+    if isinstance(data, Response):
+        return data
+    try:
+        min_score = float(request.query_params.get("min_score", "0.25"))
+    except ValueError:
+        min_score = 0.25
+    try:
+        result = await objects_engine.run(
+            data, _floats(request.query_params.get("crop")), min_score
+        )
+    except ValueError as exc:
+        return _error(str(exc), 400)
+    return Response(content=json.dumps(result), media_type="application/json")
 
 
 @app.post("/depth")
 async def depth(request: Request) -> Response:
     """A grayscale PNG depth map for one picture, nearer brighter, long side 768."""
-    try:
-        declared = int(request.headers.get("content-length", "0"))
-    except ValueError:
-        declared = 0
-    if declared > _DEPTH_MAX_BODY:
-        return Response(
-            content=json.dumps({"error": "picture too large"}),
-            status_code=413,
-            media_type="application/json",
-        )
-    data = await request.body()
-    if not data:
-        return Response(
-            content=json.dumps({"error": "empty body"}),
-            status_code=400,
-            media_type="application/json",
-        )
+    data = await _body(request, _DEPTH_MAX_BODY)
+    if isinstance(data, Response):
+        return data
     try:
         png = await depth_engine.run(data)
     except ValueError as exc:
-        return Response(
-            content=json.dumps({"error": str(exc)}),
-            status_code=400,
-            media_type="application/json",
-        )
+        return _error(str(exc), 400)
     return Response(content=png, media_type="image/png")
 
 

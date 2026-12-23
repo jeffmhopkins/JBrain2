@@ -23,6 +23,7 @@ steered into one.
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -95,6 +96,10 @@ TOOL_GROUPS: dict[str, frozenset[str]] = {
 # A TV id is the cast sidecar's own short id; the cap keeps a junk document small.
 _MAX_TVS = 32
 _MAX_ID = 64
+# As many as there can be live pads (models/shared_pads.MAX_PADS).
+_MAX_PADS = 12
+_PAD_MODES = ("read", "edit")
+_KEYS = {"cast_tvs", "search_chats", "tools_off", "shared_pads", "task_pad"}
 
 
 @dataclass(frozen=True)
@@ -102,11 +107,21 @@ class TaskAllowances:
     cast_tvs: tuple[str, ...] = ()
     search_chats: bool = False
     tools_off: tuple[str, ...] = ()
+    # Shared pads a run's chat gets, by pad id, Read or Edit; a pad left out is Off.
+    shared_pads: tuple[tuple[str, str], ...] = ()
+    # The task's own pad, carried between its runs; off until the owner turns it on.
+    task_pad: bool = False
+
+    def uses_pads(self) -> bool:
+        return bool(self.shared_pads) or self.task_pad
 
     def hidden_tools(self) -> frozenset[str]:
         hidden: set[str] = set()
         for group in self.tools_off:
             hidden |= TOOL_GROUPS.get(group, frozenset())
+        # Without a pad to reach, the shared pads tool would only ever refuse.
+        if not self.uses_pads():
+            hidden.add("shared_pads")
         return frozenset(hidden)
 
     def to_json(self) -> dict[str, Any]:
@@ -114,6 +129,8 @@ class TaskAllowances:
             "cast_tvs": list(self.cast_tvs),
             "search_chats": self.search_chats,
             "tools_off": list(self.tools_off),
+            "shared_pads": dict(self.shared_pads),
+            "task_pad": self.task_pad,
         }
 
 
@@ -130,12 +147,30 @@ def parse(raw: object) -> TaskAllowances:
         tools_off=tuple(
             dict.fromkeys(g for g in (off if isinstance(off, list) else []) if g in TOOL_GROUPS)
         ),
+        shared_pads=_pads(doc.get("shared_pads")),
+        task_pad=doc.get("task_pad") is True,
     )
+
+
+def _pads(raw: object) -> tuple[tuple[str, str], ...]:
+    if not isinstance(raw, Mapping):
+        return ()
+    kept = [(k, v) for k, v in raw.items() if _is_pad(k) and v in _PAD_MODES]
+    return tuple(sorted(kept))[:_MAX_PADS]
+
+
+def _is_pad(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        return str(uuid.UUID(value)) == value
+    except ValueError:
+        return False
 
 
 def validate(raw: Mapping[str, Any]) -> TaskAllowances:
     """Read a document a client sent, refusing what `parse` would quietly drop."""
-    unknown = set(raw) - {"cast_tvs", "search_chats", "tools_off"}
+    unknown = set(raw) - _KEYS
     if unknown:
         raise ValueError(f"unknown allowance: {', '.join(sorted(unknown))}")
     tvs = raw.get("cast_tvs", [])
@@ -146,6 +181,15 @@ def validate(raw: Mapping[str, Any]) -> TaskAllowances:
     off = raw.get("tools_off", [])
     if not isinstance(off, list) or any(g not in TOOL_GROUPS for g in off):
         raise ValueError("tools_off names an unknown tool group")
+    pads = raw.get("shared_pads", {})
+    if (
+        not isinstance(pads, Mapping)
+        or len(pads) > _MAX_PADS
+        or not all(_is_pad(k) and v in _PAD_MODES for k, v in pads.items())
+    ):
+        raise ValueError("shared_pads maps pad ids to read or edit")
+    if not isinstance(raw.get("task_pad", False), bool):
+        raise ValueError("task_pad must be true or false")
     return parse(raw)
 
 

@@ -138,8 +138,13 @@ class DetectionSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     enabled: bool = False
-    # 0 ignores small or unsure things; 100 takes nearly anything.
+    # 0 ignores small or unsure things; 100 takes nearly anything. Also how big a change the
+    # stream's frame differencer counts as motion (`framediff.threshold`).
     sensitivity: int = Field(default=50, ge=0, le=100)
+    # Ask the object detector what moved (person, vehicle, animal). On by default; it only
+    # runs where the box has one (the rapidocr sidecar's YOLOX-nano), and without one, or
+    # with this off, motion counts as class "motion".
+    detector: bool = True
     quiet_hours: Hours | None = None
     quiet_mode: QuietMode = "jerv_decides"
     # No second alert from the same zone within this many seconds (0: no limit).

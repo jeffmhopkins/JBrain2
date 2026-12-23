@@ -1,6 +1,6 @@
 # LAN cameras: jerv looks through and steers the house's pan/tilt cameras
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** W1✅ W2◻️ W3a✅ W3b✅ W3c🟡(the wall built; motion screens next) W3d🟡(casting live built; the in-app live view is the door-talk work) W3e◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W1✅ W2◻️ W3a✅ W3b✅ W3c✅(the wall and the motion screens built) W3d🟡(casting live built; the in-app live view is the door-talk work) W3e◻️ W3f✅(built; tuning waits for the cameras)
 
 The owner ordered two Wyze Cam Pan v3 cameras to flash with
 [Thingino](https://github.com/themactep/thingino-firmware), an open firmware that talks
@@ -130,7 +130,7 @@ rule can say needs no migration. Research: `docs/mocks/camera-screens/motion-res
   differencer found it, or anywhere for the camera's own alarm) → engine → one event row →
   a direct alert to the phone (`jbrain.notify`, kind `camera_motion`, `ref` the event), or a
   wake left pending. A camera with detection on but no watch zone takes and keeps no still. `detect.py` holds
-  the frame-difference and object-detector interfaces; only test fakes implement them.
+  the frame-difference and object-detector interfaces; W3f implements both.
 - **The wake** (`agent/camera_alerts.py`): a jerv turn in the owner's Camera alerts chat
   (origin `camera_alert`), run like a reminder's, with the still attached and the camera,
   zone and classes fenced as data, and the seed saying anything written or shown in the
@@ -174,14 +174,14 @@ rule can say needs no migration. Research: `docs/mocks/camera-screens/motion-res
   `outcome`, `before`/`before_id`), `GET /cameras/motion/events/{id}`,
   `GET /cameras/motion/counts?days=` (per day in the owner's zone, by outcome and reason).
 
-Left for later: the frame differencer and a detector (they need the RTSP stream, W3d, and a
-model whose licence fits), an image on the phone's notification (the feed carries text
+Left for later: the frame differencer and a detector (built in W3f), an image on the phone's
+notification (the feed carries text
 only), the Camera alerts chat's "Woken by" divider and the PWA screens (W3c), mapping the
 watch view to the camera's firmware preset, and "ignore things like this" from an event.
 Unverified until the cameras arrive: the webhook's wire, whether the camera mutes its alarm
 while the motors run, and how the sensitivity numbers feel on a real scene.
 
-### W3c — the camera screens in the PWA 🟡
+### W3c — the camera screens in the PWA ✅
 
 The owner picked mock A, **Camera wall** (`docs/mocks/camera-screens/a-camera-wall.html`;
 two cameras, always). Built against W3a's API and a fake one in `npm run dev:mock`:
@@ -206,11 +206,52 @@ two cameras, always). Built against W3a's API and a fake one in `npm run dev:moc
   / You); a row shows the look's still, and opens jerv's chat (a task's run is a chat too),
   else the Tasks screen. The owner's own moves open nothing.
 
-Still to come, with W3b's backend: the motion screens (zones, events, alerts, detection
-settings) from `motion-*.html`, which were drawn over direction B and need fitting to the
-wall. Their events join Activity as a third kind of row with an
-Events chip (the hook is marked in `CamerasScreen.tsx`). Not built from mock A: a chat's
-camera still card gaining *Open in Cameras*.
+- **Motion screens** (`CameraMotion.tsx`, rules in `cameraMotion.ts`), the owner-approved
+  `motion-*.html` mocks fitted to the wall: they were drawn over direction B's viewfinder, so
+  B's ⋯ menu became a ⋯ on each camera card (Detection settings, Zones, Motion events) and B's
+  history drawer became Activity. Each is a page inside the Cameras screen with a back chevron
+  (back from Zones returns to Detection when opened from it), over W3b's API:
+  - **Detection settings** per camera: on/off, the watch view, the return-to-watch delay
+    (1 min / 2 min / 10 min / Never), zones (a count, opening the editor), sensitivity (a slider
+    that saves once it settles), what it looks for and who hears (read from the watch zones'
+    classes and actions, since those are per zone in the API), quiet hours and what happens in
+    them, the repeat limit, the daily wake cap, how long events are kept, keeping dropped
+    stills, and the camera's own motion alarm: *Make a token* shows it once with a copy button
+    and the header to send, *New token* asks twice, *Clear* drops it. *Turn off and clear
+    today's events* is a second tap. Every change saves at once and is put back if refused.
+  - **Zone editor** on the watch view's live still: Watch / Ignore, corners (tap the first to
+    close) or a dragged box, undo, today's motion as amber dots with a switch, a name and (for
+    ignore) everything or some classes, then the zones listed with their rules in a line.
+    Drawing is off while the camera points elsewhere, with *Go to Gate to draw*; a camera with
+    no watch view is sent to Aim. A watch zone's **rules sheet** opens after it is saved or
+    tapped: name, classes, *Only if it stays* (any / 2 s / 5 s / 30 s), Always or set hours,
+    and *Then*: wake jerv, tell me straight away, or just log; Delete on a second tap.
+  - **Activity** merges motion events with the camera log as a third kind of row (the still
+    with its box, *Person · Path & gate*, a violet *woke jerv · told you*, steel *told you* or
+    gray *logged* tag), adjacent dropped motion folds into one *N dropped · 11:05 to 14:40* row
+    whose sheet says why (an ignore zone by name) with some of them and *Edit zones*, and an
+    **Events** chip shows motion alone. A today's-counts strip (motion / dropped / logged /
+    woke jerv, per camera with a camera chip) heads it. The two lists page back together, so
+    nothing shows out of order.
+  - **The event** (what a motion alert opens): the still with the detection box and the zone
+    it hit, its class, zone and outcome tags, jerv's take, **Look now** (Aim), **Ask jerv**
+    (the Camera alerts chat, when jerv was woken), **Dismiss**, and *Not interesting: ignore
+    things like this*: an ignore zone around the box (anything, or only that class), or the
+    zone set to just log.
+  - **Not watching**: an amber note on a card while detection is on and the camera points off
+    its watch view, with when it goes back (*Back to Gate in 1:40*, counted from its last move)
+    and **Go back now**.
+  - **Notification taps**: `?notify=camera_motion&ref=<event>` (or
+    `window.__jbrainNotification(kind, ref)` from a host already showing the app) opens the
+    event over the wall, and `camera_alert` with a chat id opens that chat.
+- Left out, because the API doesn't do them yet: snoozing an alert for a while, telling jerv
+  why something isn't interesting, a zone's on/off switch, moving an existing zone's corners
+  (delete and redraw), a camera-wide class filter and per-device who-hears switches (a panel,
+  a TV), *Stay 30 min* away from the watch view, an hourly histogram (the counts are per day),
+  and Dismiss marking an event seen (it closes the page). The Android owner app doesn't yet
+  hand a tapped notification's kind and ref to the page, so a phone tap still opens the app
+  where it was; that is an Android change. Not built from mock A: a chat's camera still card
+  gaining *Open in Cameras*.
 
 ### W3d — live view and casting 🟡
 
@@ -276,3 +317,77 @@ picked in its Detection settings, with no card: the switch is his standing okay.
 the owner (2026-12-22): a busy TV is skipped (the phone still gets the alert), and it comes
 off 30 s after the last sighting, never past 3 minutes. Built on W3b's motion events once
 they land, with W3d's `CastService.live`.
+
+### W3f — the box's own motion: the stream read, frame differencing and a CPU detector ✅
+
+The camera's webhook was the only trigger, and with no detector every trigger was plain
+"motion". Now the box watches each armed camera itself (owner, 2026-12-22: "what is the small
+thing that is actually running and watching these video? Does it cost video ram?" — no: CPU
+only, measured below).
+
+- **The stream, through the relay** (`cameras/watcher.py`). A camera is read while it could
+  alert: detection on, a watch view, and a watch zone on it (re-read every 30 s). The api
+  asks `camaudio` for the camera's `ch1` substream as a second go2rtc stream,
+  `cam_<id>_sub` (`CameraAudio.video_url`, `rtsp_url(..., "ch1")`), and reads go2rtc's RTSP
+  restream (`?video`) with **ffmpeg**, already in the api image and already how the
+  microphones are read: `-vf fps=3,scale=640:360`, raw RGB up a pipe. So the api never
+  connects to a camera for video and go2rtc holds the one camera session. Chosen over PyAV
+  (not a dependency, and its decode would run inside the api's own process and GIL) and over
+  a new sidecar (the api already sits on the `cameras` network, and the pipeline it feeds is
+  the api's). A stream that ends is read again after 5 s; one that gave no frames is put to
+  go2rtc again and backs off to 2 minutes; 20 s without a frame is a stall.
+- **Frame differencing** (`cameras/framediff.py`, numpy and Pillow, no OpenCV in the api):
+  a 320 x 180 grey copy, a running-average background (slower where something moves), a
+  pixel threshold from the camera's sensitivity (45 grey levels at 0, 15 at 100), 10 px cells
+  counted busy at 20 % changed, neighbouring cells joined (one idle cell bridged) into
+  regions, the smallest region 4 cells at sensitivity 0 and 1 at 100. Ignore zones that drop
+  everything are a pixel mask. A change over 45 % of the unmasked picture (a turn, the lights, the IR
+  switch) resets the background instead of alerting. Regions are percent of the picture.
+- **When it moved, the pipeline runs** (source `stream`), at most every 2 s per camera and
+  never while that camera's last run is still going, with the frame as a JPEG (it becomes the
+  event's still) and the regions. A stream drop is recorded once per reason per camera per
+  5 minutes (`STREAM_DROP_EVERY_S`), so a tree in the wind is not an event every 2 s; the
+  webhook's are all recorded as before.
+- **The detector** (`deploy/rapidocr/objects.py`, `POST /detect/objects` on the `rapidocr`
+  sidecar, which already pins onnxruntime and OpenCV): **YOLOX-nano** (Megvii, Apache-2.0;
+  not Ultralytics, AGPL, or YOLOv9, GPL), 416 px input, COCO folded to person (person),
+  vehicle (bicycle, car, motorcycle, bus, truck, boat) and animal (bird to giraffe). One CPU
+  thread, the CPU execution provider only. Its 3.6 MB of weights are baked into the rapidocr
+  image by URL and sha256 (`ADD --checksum`, the YuNet and Depth Anything pattern), so Ops →
+  Update installs it with no terminal, and the build runs it on the committed public-domain
+  test picture and fails if it finds no person. CI builds the image on every PR that touches
+  it. The api's client (`cameras/objects.py`) sends only frames that moved, cropped to the
+  square around the motion (at least half the picture's height), and keeps only objects that
+  touch a motion region, so a parked car never alerts. COCO has no package: "package" stays a
+  jerv look.
+- **The camera's `detector` setting** (in `DetectionSettings`, no migration), on by default.
+  With it off, or with the sidecar unreachable (asked again after a minute), motion counts as
+  plain "motion" as before. With it on, a zone that lists "motion" still hears the regions.
+  `GET|PUT …/motion/settings` answer `detector_ready` (true, false, or null before the
+  first call) for the settings screen. **Follow-up:** the PWA has no control for the switch
+  yet: it is set only through `PUT …/motion/settings`, so the motion settings
+  screen needs a toggle for it.
+- **The webhook stays** an optional trigger; with the detector on, its still is checked by the
+  model too (the whole picture, since it has no regions).
+
+**Measured in container** (this build's CI-like container: 4 vCPU, no GPU and no `/dev/dri`;
+2 cameras, each a 640 x 360 20 fps H.264 sample of a figure walking across a yard, pushed over
+RTSP to the watcher's ffmpeg, the real sidecar over HTTP, 120 s, a figure in frame about two
+thirds of the time):
+
+| | CPU, % of one core | Memory |
+|---|---|---|
+| each ffmpeg reader | 1.6 % | 63 MiB RSS (26 MiB its own) |
+| the api's share (differencing, JPEG, the pipeline with fake camera and stores) | 6.5 % | +28 MiB RSS |
+| the rapidocr sidecar (YOLOX-nano) | 3.5 % | 72 MiB idle, 119 MiB with the net loaded |
+| a detector call | 30 ms median, 42 ms p95 in the sidecar; 61 ms round trip | 106 calls in 120 s |
+
+GPU and VRAM: zero. onnxruntime runs `CPUExecutionProvider` only, and neither the api nor
+rapidocr maps a GPU device. A still scene costs only the two ffmpeg decodes and the
+differencing; the detector runs only on motion.
+
+Unverified until the cameras arrive (W2): that Thingino serves `ch1` at 640 x 360 (another
+size is scaled to it, so a non-16:9 substream would be stretched), go2rtc's `?video` filter on
+its RTSP server, how the sensitivity numbers feel on a real scene by day and by IR at night,
+and the measured cost at the camera's real frame rate.
+

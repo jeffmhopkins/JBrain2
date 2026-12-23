@@ -1261,7 +1261,8 @@ PATCHES += QUIET_PATCHES
 _GB_TALK_JS = (
     "function gbTalkGrown(){ try{ return localStorage.getItem(\"gb_talk\")===\"grownup\"; }"
     "catch(e){ return false; } }\n"
-    "var GB_TALK_TRACES_KID=4, GB_TALK_TRACES_GROWN=12, GB_TALK_TRACE_KEEP=120;\n"
+    "var GB_TALK_TRACES_KID=4, GB_TALK_TRACES_GROWN=12, GB_TALK_TRACE_KEEP=120,"
+    " GB_TALK_TOKENS=1024;\n"
     "function gbTalkTraces(all){ return (all||[]).slice(-(gbTalkGrown()?GB_TALK_TRACES_GROWN"
     ":GB_TALK_TRACES_KID)); }\n"
     "var GB_TALK_GROWN_BLOCK=\"\\n\\n== TALK STYLE: GROWN-UP ==\\nyour person is an adult who"
@@ -1276,10 +1277,16 @@ _GB_TALK_JS = (
     " thoughtful mind you are, not as a toy.\\ndo not flatter them or just agree: no"
     " openers like 'great question' or 'that is a smart concern'. when you see it differently,"
     " or spot a problem or a better option, say so plainly and why; when you agree, give your"
-    " own reason.\\nkeep it short, they are listening, not"
-    " reading, and may want to speak: one to three short sentences, about 35 words; a passing"
-    " remark gets a few words; only when they ask you to explain something or tell a story, up"
-    " to about 80 words; silence is"
+    " own reason.\\nsize every answer to the question, the way a sharp friend does out loud;"
+    " they are listening, not reading, and may want to speak. a greeting, thanks or passing"
+    " remark gets a few words. a simple question (a fact, a sum, a yes or no, a name, the time)"
+    " gets its answer in one short sentence, with nothing added to sound smart. a question that"
+    " takes some thinking (why, how, which is better, what do you make of it) gets two to four"
+    " short sentences, about 40 to 70 words. a hard or open question (how something works in"
+    " depth, a tradeoff, advice on something that matters to them, or when they ask you to"
+    " explain something or tell a story) gets up to about 120 words, still in plain spoken"
+    " sentences. lead with the answer, then the reason. never pad an easy answer and never cut"
+    " a hard one short to sound brief; when unsure, go shorter, they can ask for more. silence is"
     " still fine when nothing needs saying.\\ndo not end every reply with a question. ask one"
     " only when you truly want to know; otherwise say your piece and let them lead. a question"
     " that only repeats what they said, or asks how they feel about it, is not depth.\\nwhat"
@@ -1310,7 +1317,18 @@ TALK_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "v3/prompts.js",
         "'\"say\":\"≤18 words spoken aloud,",
-        "'\"say\":\"' + (gbTalkGrown() ? \"≤35 words, up to 80 only when asked to explain or tell a story\" : \"≤18 words\") + ' spoken aloud,",
+        "'\"say\":\"' + (gbTalkGrown() ? \"sized to the question: a few words for a remark, one sentence for a simple question, up to 70 for one that takes thinking, up to 120 for a hard one or when asked to explain or tell a story\" : \"≤18 words\") + ' spoken aloud,",
+        1,
+    ),
+    # Sized answers (owner, 2026-12-23: "simple questions would have simple answers, more
+    # advanced questions have more advanced answers"): a 120-word say is ~160 tokens on top of
+    # the reply's other fields, and a reply cut off by upstream's 512 is salvaged to 140
+    # characters. A person's grown-up turn gets the box lane's whole 1,024.
+    (
+        "v3/next.html",
+        "var _decisionTokens=typeof vmHeadroomTokens===\"function\"?vmHeadroomTokens(_vmTurn,kind,slug):512;",
+        "var _decisionTokens=typeof vmHeadroomTokens===\"function\"?vmHeadroomTokens(_vmTurn,kind,slug):512;"
+        " if(_hreqAtIssue&&gbTalkGrown()) _decisionTokens=Math.max(_decisionTokens,GB_TALK_TOKENS);",
         1,
     ),
     # The dream's one tiny thing was offered every turn with no end, so "watch Jeff's beard"
@@ -2123,6 +2141,27 @@ SLEEP_PATCHES: list[tuple[str, str, str, int]] = [
         " sleep: then true, with a goodnight in say\",' +",
         1,
     ),
+    # A pause is a nap on screen ("💤 napping. tap ▶ to wake me"), not a dream, but the moon
+    # button and My thoughts' dream now refused it as "…already drifting" (owner, 2026-12-22:
+    # paused, pressed dream now, told he was already drifting, and no dream ran). Asking for a
+    # dream is asking him to sleep, so the press wakes him the way ▶ does and then dreams; a
+    # dream already under way keeps its own line. A press dream() would refuse anyway (out of
+    # energy, or a dream in the last 30 s) leaves the nap alone and says why.
+    (
+        "v3/next.html",
+        'if(paused||dreaming){ if(force) setErr("…already drifting"); return; }',
+        'if(paused||dreaming){ if(force) setErr(dreaming?"…already drifting":'
+        '"…napping. tap ▶ to wake me, then I can dream"); return; }',
+        1,
+    ),
+    (
+        "v3/next.html",
+        '$("deep").addEventListener("click",function(){ voiceUnlock(); dream(true); });',
+        '$("deep").addEventListener("click",function(){ voiceUnlock();'
+        ' if(paused&&!dreaming&&energyState!=="asleep"&&Date.now()-lastDreamT>=30000)'
+        ' try{ $("pauseBtn").click(); }catch(_gbp){} dream(true); });',
+        1,
+    ),
 ]
 PATCHES += SLEEP_PATCHES
 
@@ -2220,7 +2259,7 @@ CLOCK_PATCHES: list[tuple[str, str, str, int]] = [
         "v3/prompts.js",
         "/* ---- the clean, gate-free system prompt.",
         "function gbBrainFields(){ try{ if(typeof window===\"undefined\"||window.__gbBoxBrain!==true)"
-        " return \"\"; }catch(e){ return \"\"; }\n"
+        " return GB_LOOK_OFF; }catch(e){ return GB_LOOK_OFF; }\n"
         "  return '\"brain\":\"OMIT almost always. when your person asks about their own life that"
         " is not in your memory (something they wrote down, a plan, a person, a list, a date), a"
         " few search words to look through their notes. write it as the FIRST key of your reply"
@@ -2230,7 +2269,8 @@ CLOCK_PATCHES: list[tuple[str, str, str, int]] = [
         "    '\"jot\":\"OMIT unless your person asks you to write something down or make a"
         " note in their notes: the note, in their words, complete enough to make sense later;"
         " say confirms it\",' +\n"
-        "    '\"web\":\"OMIT almost always. when your person asks you to look something up, or"
+        "    '\"web\":\"OMIT almost always. you CAN search the web, even if you said earlier that you"
+        " could not. when your person asks you to look something up, or"
         " asks about news, a score, the weather, hours, prices or anything that changes and is"
         " not in your memory or their notes, a few search words for the web (add near me for"
         " places close by). write it as the FIRST key of your reply (after visual_memory if you"
@@ -2242,6 +2282,18 @@ CLOCK_PATCHES: list[tuple[str, str, str, int]] = [
         " not for the house, which is where. write it as the FIRST key of your reply, before say;"
         " that say only says you are checking; you answer next thought\",'; }\n"
         "/* ---- the clean, gate-free system prompt.",
+        1,
+    ),
+    # Off on this phone (owner, 2026-12-22: "When I asked Dave to [search the internet], he said
+    # no"): opening a persona on another phone, or another browser, ends its brain access, so he
+    # says why and where it turns back on rather than that he never could.
+    (
+        "v3/prompts.js",
+        "function gbBrainFields(){",
+        "var GB_LOOK_OFF='\"web\":\"OMIT always. looking things up for your person (the web, where"
+        " they are, their notes) is switched off on this phone right now. if they ask you to, say"
+        " so, and that they can turn on Looking things up for this phone in your Manage tab in"
+        " JBrain\",';\nfunction gbBrainFields(){",
         1,
     ),
     ("v3/next.html", "_gbLive+=gbTiredLine();", "_gbLive+=gbTiredLine()+gbTimersLine();", 1),
@@ -3745,8 +3797,9 @@ FLOOR_SAID_PATCHES: list[tuple[str, str, str, int]] = [
         " asked you to do something, do it in this reply with the fields that do it and say in a"
         " line what you are doing; never say you are moving unless this reply moves you. Otherwise"
         " engage with what they actually said: add your own thought, what you know about it, or an"
-        " opinion, in one to three short sentences, about 35 words at most unless they ask you to"
-        " explain or tell a story; end with a question only if you truly want to know.\","
+        " opinion, as long as the question needs and no longer: one sentence for a simple one, a"
+        " few for one that takes thinking, up to about 120 words for a hard one or when they ask"
+        " you to explain or tell a story; end with a question only if you truly want to know.\","
         " GB_ASK_SEE=/\\b(?:see|seeing|look|looking|show|camera|view|again|repeat|describe|colou?r|notice|watch|spot|where are we|what(?:\x27s| is) (?:that|this|it))\\b/i;\n"
         + _GB_FLOOR_SAID_JS + "function _calmBefore(now){",
         1,
@@ -5941,7 +5994,7 @@ PATCHES += [
     (
         "v3/next.html",
         "clock-tools2-quiet-since-travel-follow5-explore-short\"",
-        "clock-tools2-quiet-since-travel-follow5-explore-short-look\"",
+        "clock-tools2-quiet-since-travel-follow5-explore-short-look2\"",
         1,
     ),
 ]

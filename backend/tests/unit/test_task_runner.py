@@ -447,7 +447,7 @@ async def test_allowances_become_grants_on_the_runs_own_chat_for_the_window() ->
     )
     await runner.run(OWNER, _allowing(), trigger="manual")
     assert grants.cast == [("sess-1", "kitchen", WINDOW_S), ("sess-1", "living", WINDOW_S)]
-    assert executor.hidden == [TOOL_GROUPS["radio"]]
+    assert executor.hidden == [TOOL_GROUPS["radio"] | {"shared_pads"}]
 
 
 class FakeCameras:
@@ -630,3 +630,69 @@ async def test_a_late_run_or_a_refused_grant_runs_without_a_pass() -> None:
         OWNER, _task(allowances=TaskAllowances(search_chats=True)), trigger="manual"
     )
     assert info.status == "done" and executor.passes == [None]
+
+
+class FakePads:
+    def __init__(self, opened: object = None) -> None:
+        self._opened = opened
+        self.opened: list[str] = []
+        self.closed: list[str] = []
+
+    async def open(self, ctx, task, chat_id):  # type: ignore[no-untyped-def]
+        self.opened.append(chat_id)
+        return self._opened
+
+    async def close(self, ctx, chat_id):  # type: ignore[no-untyped-def]
+        self.closed.append(chat_id)
+
+
+class PadsExecutor(FakeExecutor):
+    def __init__(self, boom: bool = False) -> None:
+        super().__init__(boom=boom)
+        self.passes: list[object] = []
+        self.briefs: list[str] = []
+
+    async def run_turn(self, *, shared_pads=None, conversation=(), **kw):  # type: ignore[no-untyped-def]
+        self.passes.append(shared_pads)
+        self.briefs += [getattr(m, "text", "") for m in conversation]
+        return await super().run_turn(**kw)
+
+
+def _pads_runner(pads: FakePads, executor: FakeExecutor) -> TaskRunner:
+    return TaskRunner(
+        sessions=FakeSessions(),  # type: ignore[arg-type]
+        runlog=FakeRunlog(),  # type: ignore[arg-type]
+        transcript=FakeTranscript(),  # type: ignore[arg-type]
+        runs=FakeRuns(),  # type: ignore[arg-type]
+        executor=executor,
+        pads=pads,  # type: ignore[arg-type]
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_task_using_pads_hands_its_run_the_pass_and_brief_then_closes_them() -> None:
+    granted = object()
+    pads, executor = (
+        FakePads((granted, "Shared pads: shared:task is this task's own pad")),
+        (PadsExecutor()),
+    )
+    task = _task(allowances=TaskAllowances(task_pad=True))
+    await _pads_runner(pads, executor).run(OWNER, task, trigger="manual")
+    assert pads.opened == ["sess-1"] and pads.closed == ["sess-1"]
+    assert executor.passes == [granted]
+    assert any("shared:task" in b for b in executor.briefs)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_run_still_closes_its_pads() -> None:
+    pads = FakePads((object(), ""))
+    task = _task(allowances=TaskAllowances(task_pad=True))
+    await _pads_runner(pads, PadsExecutor(boom=True)).run(OWNER, task, trigger="manual")
+    assert pads.closed == ["sess-1"]
+
+
+@pytest.mark.asyncio
+async def test_a_task_without_pads_runs_with_none_and_closes_nothing() -> None:
+    pads, executor = FakePads(None), PadsExecutor()
+    await _pads_runner(pads, executor).run(OWNER, _task(), trigger="manual")
+    assert executor.passes == [None] and pads.closed == []

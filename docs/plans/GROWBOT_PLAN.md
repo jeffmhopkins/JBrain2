@@ -1,6 +1,6 @@
 # GrowBot on the box — a LAN-only brain for the desk robot
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** G1✅ G2✅ (built; first real flash pending) G3◻️ G4✅ (G4a✅ G4b✅ G4c✅ G4d✅) G5◻️ · personas stand apart from the robot body (owner, 2026-11-10)
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** G1✅ G2✅ (built; first real flash pending) G3◻️ G4✅ (G4a✅ G4b✅ G4c✅ G4d✅) G5◻️ · personas stand apart from the robot body (owner, 2026-11-10)
 
 The owner's ask (2026-11-10): *"I want to run it similar to my local jpanel and jwall … I
 want everything in this repo under a sub dir"*, after *"I don't want to send data beyond my
@@ -426,8 +426,12 @@ the ear off is still a tap on the mic button (`MIC_PATCHES`).
 **Talk style (owner, 2026-11-12).** Upstream's creature is written for small children: ~18-word
 lines, its last 4 exchanges and 5 diary lines in view, and an adult could not hold a conversation
 with it. A persona's talk style (its `gb_talk` setting, picked on JBrain's persona page under
-Manage) is Kid, upstream's creature unchanged, or Grown-up: replies of one to three short sentences, about 35 words, and up to ~80 only when asked to explain or
-tell a story (it was ~80 for any substantial topic until the owner found him long-winded, 2026-12-22), its last
+Manage) is Kid, upstream's creature unchanged, or Grown-up: replies sized to the question, a
+few words for a remark, one sentence for a simple question, about 40 to 70 words for one that
+takes thinking, and up to ~120 for a hard one or when asked to explain or tell a story (it was
+~80 for any substantial topic until the owner found him long-winded, 2026-12-22, then a flat
+~35 until they found him too short for real questions, 2026-12-23; a person's grown-up turn
+now has a 1,024-token reply budget so a long answer is not cut off), its last
 12 exchanges replayed (the ring now keeps 16), and a standing ask to log what the person tells
 about their life as they say it. Older memory stays out of the turn: the owner wants it looked
 up when needed, not carried every turn. The page reads the setting every turn; the
@@ -568,7 +572,11 @@ there, and the follow-up is told to say only the part that was asked. Both follo
 like a notes search's (a web page's words are anyone's; where the owner is stays out of the
 soul), and since a web page can now reach it, a quiet turn also keeps no standing rule, reflex,
 mood, goal or identity proposal (security review, 2026-12-22). A persona may search the web 20 times in ten minutes and 300 a day. Both are in the call
-log as kind `brain`, model `web` or `where`. He says a short "let me look that up" line as he asks; a find
+log as kind `brain`, model `web` or `where`. Opening the persona on another phone or in another browser ends
+brain access (above), so with it off the schema carries one `web` field marked *OMIT always*
+that tells him to say looking things up is off on this phone and where to turn it on, rather
+than that he cannot; with it on, `web` says he can search even if he said earlier he could not
+(owner, 2026-12-22: *"When I asked Dave to do it, he said no"*). He says a short "let me look that up" line as he asks; a find
 still out after 3 s gets one more ("Hmm, still looking.", varied), said only while nothing else is
 talking and nobody has spoken again (owner, 2026-12-22: *"does he say something like 'let me
 look that up... hmm...' or does it just wait?"*). Not yet: drive times (the box has no router) and the

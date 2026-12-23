@@ -920,7 +920,7 @@ describe("SettingsScreen debug access", () => {
 
   // A stateful stub for the debug-token endpoints (plus the settings/feed loads
   // the screen does on mount). `mintStatus` lets a test force the 409 path.
-  function stubDebug(opts: { tokens?: unknown[]; mintStatus?: number } = {}) {
+  function stubDebug(opts: { tokens?: unknown[]; mintStatus?: number; mintDetail?: string } = {}) {
     const tokens = opts.tokens ?? [];
     const deletes: string[] = [];
     const suspends: string[] = [];
@@ -932,7 +932,7 @@ describe("SettingsScreen debug access", () => {
       if (path.startsWith("/api/feed/appointments")) return json({ enabled: false, token: null });
       if (path === "/api/settings/debug-tokens" && method === "GET") return json(tokens);
       if (path === "/api/settings/debug-tokens" && method === "POST") {
-        if (opts.mintStatus) return json({ detail: "off" }, opts.mintStatus);
+        if (opts.mintStatus) return json({ detail: opts.mintDetail ?? "off" }, opts.mintStatus);
         return json({ id: "t1", label: "Claude", expires_at: null, payload: "PASTE-ME" }, 201);
       }
       if (path.endsWith("/suspend") && method === "POST") {
@@ -979,20 +979,29 @@ describe("SettingsScreen debug access", () => {
     expect(await screen.findByText(/Debug access is off/)).toBeInTheDocument();
   });
 
+  it("says why a token made where the box has no public address is refused", async () => {
+    stubDebug({ mintStatus: 422, mintDetail: "Set the public address in Settings → Devices." });
+    setup("Access");
+    fireEvent.click(await screen.findByRole("button", { name: "Mint token" }));
+    expect(await screen.findByText(/Set the public address/)).toBeInTheDocument();
+  });
+
   it("lists an active token and revokes it on a confirmed tap", async () => {
     const { deletes } = stubDebug({ tokens: [tokenRow()] });
     setup("Access");
     expect(await screen.findByText("Phone debug")).toBeInTheDocument();
-    const revoke = screen.getByRole("button", { name: "Revoke" });
+    const revoke = screen.getByRole("button", { name: "Revoke Phone debug" });
     fireEvent.click(revoke); // first tap arms the inline confirm
-    fireEvent.click(screen.getByRole("button", { name: "Tap to confirm" }));
+    fireEvent.click(screen.getByRole("button", { name: "Revoke Phone debug? Tap to confirm" }));
     await waitFor(() => expect(deletes).toEqual(["abc"]));
   });
 
   it("suspends an active token", async () => {
     const { suspends } = stubDebug({ tokens: [tokenRow()] });
     setup("Access");
-    fireEvent.click(await screen.findByRole("button", { name: "Suspend" }));
+    const sw = await screen.findByRole("switch", { name: "Phone debug" });
+    expect(sw).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(sw);
     await waitFor(() => expect(suspends).toEqual(["abc"]));
   });
 
@@ -1001,10 +1010,42 @@ describe("SettingsScreen debug access", () => {
       tokens: [tokenRow({ suspended_at: "2026-06-22T01:00:00Z" })],
     });
     setup("Access");
-    // A suspended token shows its status and offers Resume instead of Suspend.
-    expect(await screen.findByText("suspended")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+    // A suspended token's switch is off, and its meta line says so.
+    const sw = await screen.findByRole("switch", { name: "Phone debug" });
+    expect(sw).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByText(/^off · expires in/)).toBeInTheDocument();
+    fireEvent.click(sw);
     await waitFor(() => expect(resumes).toEqual(["abc"]));
+  });
+
+  it("names a blank token for when it was made", async () => {
+    const posts: unknown[] = [];
+    stubDebug();
+    const base = vi.mocked(fetch).getMockImplementation();
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input) === "/api/settings/debug-tokens" && init?.method === "POST") {
+        posts.push(JSON.parse(String(init.body)));
+      }
+      if (!base) throw new Error("no stub");
+      return base(input, init);
+    });
+    setup("Access");
+    fireEvent.click(await screen.findByRole("button", { name: "7d" }));
+    fireEvent.click(screen.getByRole("button", { name: "Mint token" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({ ttl_hours: 168 });
+    expect((posts[0] as { label: string }).label).toMatch(/^Claude · /);
+  });
+
+  it("revokes every live token after a confirmed Revoke all", async () => {
+    const { deletes } = stubDebug({
+      tokens: [tokenRow({ id: "a", label: "One" }), tokenRow({ id: "b", label: "Two" })],
+    });
+    setup("Access");
+    expect(await screen.findByText("One")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Revoke all" }));
+    fireEvent.click(screen.getByRole("button", { name: "Tap to revoke all" }));
+    await waitFor(() => expect(deletes.sort()).toEqual(["a", "b"]));
   });
 
   it("lists only active/suspended tokens, hiding revoked and expired ones", async () => {

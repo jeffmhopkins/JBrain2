@@ -42,12 +42,31 @@ ADD --checksum=sha256:afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a
     https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model.onnx \
     /app/models/depth_anything_v2_small.onnx
 
+# YOLOX-nano (Megvii, Apache-2.0), the cameras' object detector behind /detect/objects
+# (docs/plans/LAN_CAMERAS_PLAN.md W3f): COCO at 416 px, 3.6 MB, CPU through the onnxruntime
+# above. Pinned to the upstream release asset and its checksum. Not Ultralytics (AGPL) or
+# YOLOv9 (GPL), whose licences would bind the box.
+ADD --checksum=sha256:c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d \
+    https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx \
+    /app/models/yolox_nano.onnx
+
 # OpenCV decodes up to 2^30 pixels by default, ~3 GB for one small, highly compressed PNG;
 # 50 MP is past any real photo and keeps a decode bomb under the container's memory cap.
 ENV OPENCV_IO_MAX_IMAGE_PIXELS=50000000
 
 WORKDIR /app
 COPY deploy/rapidocr/server.py ./server.py
+COPY deploy/rapidocr/objects.py ./objects.py
+
+# Fail the BUILD, not the first camera alert: the box builds this during Ops -> Update with
+# no terminal to read an error with (CLAUDE.md #10). The real model must find the person in
+# the committed public-domain test picture.
+COPY backend/tests/fixtures/cameras/person.jpg /tmp/smoke-person.jpg
+RUN python -c "import cv2, onnxruntime as ort, objects; \
+s = ort.InferenceSession('/app/models/yolox_nano.onnx', providers=['CPUExecutionProvider']); \
+f = objects.detect(s, cv2.imread('/tmp/smoke-person.jpg'), lambda i, w, h: cv2.resize(i, (w, h))); \
+assert f and f[0].cls == 'person' and f[0].score > 0.5, f; print('objects smoke ok', f[0])" \
+ && rm /tmp/smoke-person.jpg
 
 EXPOSE 8000
 
