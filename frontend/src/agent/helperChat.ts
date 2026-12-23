@@ -50,7 +50,14 @@ export function helperBrief(
         (task) =>
           task && typeof task === "object" && (task as { label?: unknown }).label === c.label,
       );
-      const brief = same.length === 1 ? (same[0] as { brief?: unknown }).brief : undefined;
+      // A reopened child's task often names no label (the backend makes up "X recheck 1"):
+      // a fan starts its children in task order, so the child's place picks its task.
+      const at = t.fan?.children.indexOf(c) ?? -1;
+      const byPlace =
+        same.length === 0 && tasks.length === t.fan?.children.length ? [tasks[at]] : [];
+      const one = same.length === 1 ? same : byPlace;
+      const brief =
+        one.length === 1 ? (one[0] as { brief?: unknown } | undefined)?.brief : undefined;
       return typeof brief === "string" && brief.trim() ? brief : null;
     }
   }

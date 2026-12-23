@@ -1,6 +1,6 @@
 # Pixel Watch voice app: a spoken back-and-forth with jerv light (in progress)
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W0🟡 W1🟡 W2🟡 W3◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W0🟡 W1✅ W2🟡 W3◻️
 
 The owner, 2026-12-23: *"Can we start pixel watch app too? With full interactive voice? So a growbot
 style conversation, but with a 'jerv light'?"* A Wear OS app for his Pixel Watch 3 (Wi-Fi and
@@ -17,7 +17,7 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   long-press menu) pairs with the watch over wireless debugging (Kadb), installs build 1, grants it
   the install right, and reads its results back into the trail (`android/README.md` "Watch test").
   Built; waiting on the owner's watch.
-- **W1 (box) 🟡** (jerv light, `agent.voice_turn` and the hand-off built first) jerv light (`agent/agents.py`, the five tools, no notes), its voice role and router
+- **W1 (box) ✅** (jerv light, `agent.voice_turn` and the hand-off built first) jerv light (`agent/agents.py`, the five tools, no notes), its voice role and router
   task, the voice route with resumable talks under the owner-device guard, the Watch chat, a watch
   reminder's tool-less turn, and the QR contents beside the picture from `/enroll/show`.
   **Built second: the voice route and the Watch chat** (`api/watch_talk.py`,
@@ -28,8 +28,14 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   `agent.voice_turn` at `VOICE_TURN_EFFORT` (`chat` picks both from the persona) into one
   rolling "Watch" chat (origin `watch`, migration 0375), and holds the worker's background work
   (`voice_awake_until`). Limits: a minute of speech a turn, 30 s idle, 20 min a talk, two talks
-  at once. Still to come in W1: the time, sums and reminders as reply fields, a watch reminder's
-  tool-less turn, and the QR contents.
+  at once. **Built third: the reply fields, a watch reminder's turn and the QR contents.**
+  `[[time]]`, `[[calc: …]]` and `[[remind: when | line]]` in jerv light's reply, filled in by the
+  box when the turn ends (`agent/reply_fields.py`, ASSISTANT.md `jerv_light`): the box's clock,
+  `calculate`'s grammar, and the `reminder` tool's own set with every limit, its prompt the
+  owner's heard words; each reminder set comes to the watch as a JT2 `REMINDER` chip
+  (`0x0B`, "6:00 PM · call Mum") before the ANSWER. A watch reminder's turn runs in the Watch
+  chat with no tools. `POST /api/owner-devices/enroll/show` returns `qr_text`, the QR's
+  contents, beside `qr_svg` for the phone app to pass to the watch.
 - **W2 (watch app) 🟡** The phone app's connection code moved into a shared module, the `android/watch`
   app (Wi-Fi first, pairing through the phone, the talk, the widget and complication). Its screens pass
   the GUI gate first: the owner picked mock D, the JBrain logo over scrolling captions (`../mocks/watch-app/`).

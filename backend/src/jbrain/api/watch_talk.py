@@ -7,9 +7,10 @@ forth until about twenty seconds of quiet, each thing the owner says one turn.
 THE WIRE. `POST /api/watch/talk?talk=<id>` per turn, the body the turn's speech as the watch
 records it, streamed up chunked: raw 16 kHz mono signed 16-bit little-endian PCM, sent as
 `Content-Type: audio/L16;rate=16000;channels=1`. The watch runs its own speech detector and
-sends only speech, so the box trims nothing. The answer is the desk panel's JT2 stream byte for
-byte (`panel_stream`: HEARD, a STEP_START/STEP_DONE pair per tool, the phase as STATUS, ALIVE
-through every quiet stretch, the ANSWER, then SPOKEN and PCM a sentence at a time, END), with
+sends only speech, so the box trims nothing. The answer is the desk panel's JT2 stream
+(`panel_stream`: HEARD, a STEP_START/STEP_DONE pair per tool, the phase as STATUS, ALIVE
+through every quiet stretch, a REMINDER chip for each reminder the reply set, the ANSWER, then
+SPOKEN and PCM a sentence at a time, END), with
 the talk's id in `X-Talk-Id` and whether this turn carried on an earlier one in
 `X-Talk-Resumed`. `DELETE /api/watch/talk/<id>` ends a talk (the tap, "thanks", the quiet).
 
@@ -413,8 +414,15 @@ async def talk_turn(
 
         return say
 
+    def chips(turn: panel_agent.Started) -> list[bytes]:
+        return [
+            panel_stream.reminder_record(int(r.fire_at.timestamp()), r.chip)
+            for r in getattr(turn.live, "reminders_set", None) or []
+        ]
+
     turn = panel_stream.Turn(
         transcribe=transcribe,
+        extras=chips,
         start=start,
         synth=synth,
         agent="jerv_light",

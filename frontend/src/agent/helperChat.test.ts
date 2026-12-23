@@ -155,6 +155,22 @@ describe("helperBrief", () => {
     expect(helperBrief(msgs, "nope")).toBeNull();
   });
 
+  it("reads a reopened helper's brief by its place when its task names no label", () => {
+    const msgs = [
+      turn({
+        tools: [
+          {
+            id: "sp",
+            name: "spawn_subagent",
+            args: { tasks: [{ reopen: "Proof", brief: "Fixed the caption." }] },
+            fan: { children: [child({ label: "Proof recheck 1" })], treeSpent: 0, treeBudget: 0 },
+          },
+        ],
+      }),
+    ];
+    expect(helperBrief(msgs, "k1")).toBe("Fixed the caption.");
+  });
+
   it("names no brief when two tasks share the helper's label", () => {
     const tasks = [
       { label: "100m", brief: "First." },

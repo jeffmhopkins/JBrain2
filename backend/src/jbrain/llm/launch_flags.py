@@ -258,12 +258,6 @@ class LaunchFlagError(ValueError):
 # way. Each is a serving knob that costs no memory the budget does not book:
 #   --speculative       mtp (the model's own head) or off (Gufo's word: it refuses `none`);
 #                       DFlash2 needs its drafter file (G5). Gufo ignores --draft-tokens.
-#   --mtp-draft-max     the MTP chain's ceiling, 1-7 (our patch 0007; default 7). The length
-#                       controller still picks each chain within it; a lower one uses
-#                       fewer logit rows.
-#   --mtp-gate, --mtp-alone-gate, --mtp-sampled-gate, --mtp-batch-drop
-#                       0007's confidence gates, each a probability: a chain ends after its
-#                       first draft below its gate (defaults 0.85 / 0.75 / 0.95 / 0.6)
 #   --reasoning-budget  the server-wide thinking-token cap
 #   --max-pending       queued requests before Gufo answers 429
 #   --stall-timeout-ms  how long a request may make no progress before it is failed
@@ -272,9 +266,6 @@ class LaunchFlagError(ValueError):
 #                       reads, and per-request lines that crowd them out of the log buffer
 # The cache sizes are left out: they are booked (`LocalModel.cache_ram_gb`), and G4 makes them
 # costed owner settings rather than free-form flags. The K/V type likewise (its own setting).
-_GUFO_MTP_GATES = ("--mtp-gate", "--mtp-alone-gate", "--mtp-sampled-gate", "--mtp-batch-drop")
-# A probability Gufo's own parse accepts: 0 to 1, at most four places.
-_PROBABILITY = re.compile(r"^(0(\.[0-9]{1,4})?|1(\.0{1,4})?)$")
 GUFO_EXTRA_ARG_FLAGS: frozenset[str] = frozenset(
     {
         "--speculative",
@@ -282,14 +273,10 @@ GUFO_EXTRA_ARG_FLAGS: frozenset[str] = frozenset(
         "--max-pending",
         "--stall-timeout-ms",
         "--log-level",
-        *_GUFO_MTP_GATES,
-        "--mtp-draft-max",
     }
 )
 _GUFO_EXTRA_ARG_VALUE: dict[str, re.Pattern[str]] = {
     "--speculative": re.compile(r"^(mtp|off)$"),
-    "--mtp-draft-max": re.compile(r"^[1-7]$"),
-    **dict.fromkeys(_GUFO_MTP_GATES, _PROBABILITY),
     "--reasoning-budget": _INT,
     "--max-pending": _INT,
     "--stall-timeout-ms": _INT,

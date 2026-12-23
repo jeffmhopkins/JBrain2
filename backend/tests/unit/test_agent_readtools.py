@@ -1928,10 +1928,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v12: and tracks (`music:<id>`), which a builder remixes and loops (B4b).
         # v13: five helpers run at once, not three (owner 2026-12-23).
         # v14: the reviewer role, and which role takes which `handover` keys.
+        # v15: `reopen` starts a finished child again on its brief and findings.
+        # v16: a builder takes made videos and narration too; text goes by the desk.
         "spawn_subagent.tool": (
             "spawn_subagent",
-            14,
-            "41ae5d905b3b278d16b155cc07defd1d0e0e606b1a91022f561339432a8c1453",
+            16,
+            "f6d7705224fd2a26f5890c038431329e84d1d40cf5d92708ae1e2adb773c8079",
         ),
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.

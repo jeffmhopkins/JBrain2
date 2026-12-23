@@ -1,6 +1,6 @@
 ---
 name: spawn_subagent
-version: 14
+version: 16
 permission: web
 cost_class: expensive
 params:
@@ -39,18 +39,29 @@ params:
               owner's location, personal facts, notes, or what they said about themselves.
           label:
             type: string
-            description: A short display name for this child (e.g. "HNSW tuning").
+            description: >-
+              A short display name for this child (e.g. "HNSW tuning"). Optional with
+              `reopen`, which names it "<earlier label> again".
+          reopen:
+            type: string
+            description: >-
+              Optional. The id or label of a helper, builder or reviewer of this turn that has
+              finished, to start it again in the same role: it gets its earlier brief and
+              what it handed back, and `brief` here says what changed and what to check (a
+              recheck after you fixed what a reviewer found). Hand it the new render in
+              `handover`.
           handover:
             type: array
             items: {type: string}
             description: >-
-              Optional, at most 8, and only when helpers run beside you. Pictures and tracks
-              from this chat the child may use, as `img:<id>` (an image, such as a canvas
-              render to check), `att:<id>` (a photo the owner attached) or `music:<id>` (a
-              track to remix or loop), with the full id. A reviewer takes pictures, a builder
-              takes pictures and tracks, and a plain helper takes none. A child reads only
-              what the crew made and what you hand it here; naming an id in the brief is not
-              enough.
+              Optional, at most 8, and only when helpers run beside you. Artifacts from
+              this chat the child may use, as `img:<id>` (an image, such as a canvas render
+              to check), `att:<id>` (a file the owner attached), `music:<id>` (a track to
+              remix or loop), `genvideo:<id>` (a made video) or `narr:<id>` (a narration
+              recording), with the full id. A reviewer takes pictures (`img:`, `att:`), a
+              builder takes every kind, and a plain helper takes none. A document or report
+              goes on the desk with `desk_share`, not here. A child reads only what the crew
+              made and what you hand it here; naming an id in the brief is not enough.
           effort:
             type: string
             enum: [none, low, medium, high]
@@ -61,7 +72,7 @@ params:
               deep or analytical brief. Prefer "low" for a quick lookup or "medium" for
               ordinary gathering. "none" skips the thinking trace. Ignored for a
               non-reasoning model. Omit to use the child's default.
-        required: [brief, label]
+        required: [brief]
     max_parallel:
       type: integer
       description: >-

@@ -868,9 +868,11 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         # v122: work to check goes to a reviewer, handed its pictures, not to a builder.
+        # v123: a recheck after a fix reopens the same reviewer (`reopen`).
+        # v124: a builder takes every artifact kind by `handover`; text goes on the desk.
         "jerv": (
-            "agent-jerv-v122",
-            "af58598c7589b78bf780fdd4c685abf632d22c1d710724e3b88261ecba8142fd",
+            "agent-jerv-v124",
+            "2375d380e096f3cbfb24b89f08da09f2f9ad953ca6e5802e170ce5bd86aa75bb",
         ),
         "archivist": (
             "agent-archivist-v16",
@@ -887,10 +889,11 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         ),
         # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
         # v10: a draft follows its desk file; a made video is watched before the summary; the
-        # JBFX catalogue comes from check_video reference=true.
+        # JBFX catalogue comes from check_video reference=true. v11: made videos and narration
+        # by key, and jerv's documents by the desk.
         "builder": (
-            "agent-builder-v10",
-            "f5d31d7c99d88a00038800da1c9b02e23b5aaf8747c362e95af8cbe12a2d498b",
+            "agent-builder-v11",
+            "2ac3fee1a26f7c21bee4258b7f10da5c35d59b9a97e23f7ae0f74c09dda32bbc",
         ),
         "intake": (
             "agent-intake-v2",
@@ -968,9 +971,11 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "d82366c2bb0f8e2b4c065980e171c0c857c92a2e477d64924e55b468093f0751",
         ),
         # jerv on the watch (WATCH_APP_PLAN.md W1): spoken answers, a look-up, a hand-off.
+        # v2: the time, sums and reminders as reply tags the box fills in.
+        # v3: no square brackets inside a tag; "tomorrow 9:00" and "in half an hour".
         "jerv_light": (
-            "agent-jerv-light-v1",
-            "58f237728d2af786fe97da3cd8a5c719d10cd527228d176f7bcd2be922812661",
+            "agent-jerv-light-v3",
+            "bab0336849781fa644392d8c98bf59771bc780f3ba0e787a20bf5a6fd2a25a56",
         ),
         # Never sent to a model: a Coder chat's turns run in its sandbox.
         "coder": (

@@ -682,3 +682,30 @@ def test_the_desk_panel_s_stream_hears_what_parakeet_heard(monkeypatch: pytest.M
     recs = parse(asyncio.run(go()))
     assert recs[0] == (panel_stream.HEARD, b"high tide")
     assert recs[-1] == (panel_stream.END, bytes([panel_stream.END_OK]))
+
+
+def test_a_reminder_record_is_its_time_and_its_chip_on_one_line() -> None:
+    ((kind, payload),) = parse(
+        panel_stream.MAGIC + panel_stream.reminder_record(1766530800, "6:00 PM ·\ncall Mum")
+    )
+    assert kind == panel_stream.REMINDER
+    assert struct.unpack("<Q", payload[:8])[0] == 1766530800
+    assert payload[8:].decode() == "6:00 PM · call Mum"
+    long = parse(panel_stream.MAGIC + panel_stream.reminder_record(-5, "x" * 200))[0][1]
+    assert struct.unpack("<Q", long[:8])[0] == 0 and len(long) - 8 == panel_stream.STEP_BYTES
+
+
+def test_extras_go_just_before_the_answer_and_a_broken_one_costs_only_itself() -> None:
+    turn = _turn(_Live([], _acc("Done.")), voice=False)
+    turn.extras = lambda started: [panel_stream.reminder_record(1, "chip")]
+    kinds = [k for k, _ in _run(turn)]
+    assert kinds[kinds.index(panel_stream.ANSWER) - 1] == panel_stream.REMINDER
+
+    def broken(started: panel_agent.Started) -> list[bytes]:
+        raise RuntimeError("no chips")
+
+    turn = _turn(_Live([], _acc("Done.")), voice=False)
+    turn.extras = broken
+    recs = _run(turn)
+    assert panel_stream.REMINDER not in [k for k, _ in recs]
+    assert recs[-1] == (panel_stream.END, bytes([panel_stream.END_OK]))

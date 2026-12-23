@@ -700,9 +700,23 @@ def test_the_code_comes_back_as_a_qr_when_no_tv_is_picked(box: _Box) -> None:
     assert box.tv.calls == []
 
 
+def test_the_qr_contents_come_back_beside_the_picture_for_a_watch(box: _Box) -> None:
+    # A watch has no camera: the phone app passes these on (WATCH_APP_PLAN.md W1). They are
+    # the window's own one-time code, and enroll a device exactly as a scan of the picture.
+    resp = box.show()
+    assert resp.status_code == 200
+    held = json.loads(resp.json()["qr_text"])
+    code = box.window.snapshot().code
+    assert code is not None
+    assert held["code"] == enrollment.b64url(code)
+    assert set(held) == {"v", "code", "ca", "lan", "lanRoot", "public"}
+    assert box.enroll(_csr()[0], code).status_code == 200
+
+
 def test_a_picked_tv_shows_the_code_and_the_pwa_does_not_get_it(box: _Box) -> None:
     resp = box.show(TV)
     assert resp.status_code == 200 and resp.json()["qr_svg"] is None
+    assert resp.json()["qr_text"] is None
     ((path, sent),) = box.tv.calls
     assert path == f"/tvs/{TV}/cast" and sent["seconds"] == 300
     assert base64.b64decode(sent["image_b64"]).startswith(b"\x89PNG")

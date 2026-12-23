@@ -12,7 +12,7 @@ narration only from this chat's own manifest; and an upload only under its chat'
 and only when it was uploaded into THIS chat, so a domain the chat cannot see stays out. Each
 kind is loaded only for a turn holding a tool that already works with that kind
 (`KIND_TOOLS`). Sizes are checked before a blob is read. Bytes come through the `BlobStore`.
-A crew member (a helper or builder) loads only within its crew's reach (`chat_images.crew_reach`).
+A crew member loads only within its crew's reach (`chat_images.crew_reach`).
 """
 
 from __future__ import annotations
@@ -203,12 +203,12 @@ def artifact_inputs(
     ) -> Fetched | str:
         """A child's load, held to its crew's reach (BUILDER_AGENTS_PLAN.md §4.3): a picture
         or track the crew stored or jerv handed over, and an upload only by hand-over, read in
-        jerv's chat where it was attached. Videos and narration wait for the video tools that
-        would make them a crew's (B4c)."""
-        if kind not in ("", "img", "att", "music"):
+        jerv's chat where it was attached; a made video the crew made or jerv handed over; and
+        narration only by hand-over, from jerv's chat's own recording."""
+        if kind not in ("", "img", "att", "music", "genvideo", "video", "narr"):
             return (
-                f"artifacts: a crew member loads only pictures (img:), tracks (music:) and"
-                f" handed-over files (att:) into run_python, not {ref}."
+                f"artifacts: a crew member loads only pictures (img:), tracks (music:), videos"
+                f" (genvideo:), narration (narr:) and handed-over files (att:), not {ref}."
             )
         try:
             if kind in ("", "img") and reach.chat is not None:
@@ -229,6 +229,26 @@ def artifact_inputs(
                 if track is not None:
                     data = await read(track.blob_sha256, limit)
                     return [(f"music-{str(track.id)[:8]}.{_ext(track.media_type)}", data)]
+            # Each kind only for a role that holds a tool for it, as for tracks: a reviewer's
+            # view_images must not open the turn's handed videos to its run_python.
+            videos_held = bool(KIND_TOOLS["video"] & held)
+            if kind in ("", "genvideo", "video") and reach.chat is not None and videos_held:
+                async with scoped_session(maker, ctx.session) as session:
+                    video = await videos.get_in_crew(
+                        session, prefix, chat=reach.chat, granted=reach.videos
+                    )
+                if video is not None:
+                    if not video.blob_sha256:
+                        return f"artifacts: video {ref} has no finished file yet ({video.status})."
+                    data = await read(video.blob_sha256, limit)
+                    return [(f"video-{str(video.id)[:8]}.mp4", data)]
+            if kind == "narr" and reach.chat is not None and KIND_TOOLS["narr"] & held:
+                whole = len(prefix) == 36
+                if whole and uuid.UUID(prefix) in reach.narration:
+                    async with scoped_session(maker, ctx.session) as session:
+                        return await _narration(
+                            ctx, session, ref, prefix, limit, chat=str(reach.chat)
+                        )
             # A hand-over names the whole id, so a shortened one is no grant's.
             granted = len(prefix) == 36 and uuid.UUID(prefix) in reach.attachments
             if kind in ("", "att") and reach.chat is not None and granted:
@@ -242,12 +262,19 @@ def artifact_inputs(
         return f"artifacts: {CREW_MISS}"
 
     async def _narration(
-        ctx: ToolContext, session: AsyncSession, ref: str, prefix: str, limit: int
+        ctx: ToolContext,
+        session: AsyncSession,
+        ref: str,
+        prefix: str,
+        limit: int,
+        *,
+        chat: str | None = None,
     ) -> Fetched | str:
         if len(prefix) != 36:
             return f"artifacts: give narration by its whole key (narr:<manifest id>), not {ref!r}."
         row = await assets.get(session, uuid.UUID(prefix))
-        sid = ctx.agent_session_id
+        # A crew member's handed narration is jerv's chat's recording, not its own.
+        sid = chat or ctx.agent_session_id
         if row is None or sid is None or str(row.agent_session_id) != sid:
             return f"artifacts: no narration {ref} in this chat."
         lines = row.manifest.get("narration") or []

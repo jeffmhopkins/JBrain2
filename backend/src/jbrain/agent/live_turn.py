@@ -97,6 +97,9 @@ class _LiveTurn:
         # Whether this turn may search the owner's past chats. A public link to its chat waits
         # for it to end (`api.chat_search.searching`).
         self.past_chats = False
+        # The reminders a jerv light reply set (`agent/reply_fields.py`), filled in when the
+        # turn ends: the watch's voice route sends each as a chip (`panel_stream` REMINDER).
+        self.reminders_set: list[Any] = []
 
     @property
     def frame_index(self) -> int:

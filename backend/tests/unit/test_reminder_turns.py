@@ -451,3 +451,41 @@ async def test_a_change_turn_that_could_not_start_keeps_its_changes() -> None:
     await asyncio.gather(*runner._turns)
     assert executor.calls == []
     assert [c.message for c in runner._changes["chat-1"]] == ["Oven"]
+
+
+@pytest.mark.asyncio
+async def test_a_watch_reminder_runs_with_no_tools_on_the_owners_own_words() -> None:
+    # Set from the watch (agent/reply_fields.py): its prompt is what the owner said, and its
+    # turn only says it, so it can reach neither the web nor the hand-off unattended.
+    class WatchSessions:
+        async def get(self, ctx, sid):
+            return SimpleNamespace(agent="jerv_light", domain_scopes=())
+
+    heard = "remind me at 6 to call Mum"
+    repo = Repo([replace(_reminder(prompt=heard), message="call Mum", depth=0)])
+    runner, _bus, executor, _runlog, transcript = _runner(repo)
+    runner.sessions = WatchSessions()  # type: ignore[assignment]
+
+    async def run_turn(**kwargs: Any):
+        executor.calls.append(kwargs)
+        result = SimpleNamespace(
+            text="Time to call Mum. It's [[time]].", stop_reason="end_turn", steps=1, cost_tokens=5
+        )
+        return SimpleNamespace(result=result, tools=[], reasoning="")
+
+    executor.run_turn = run_turn  # type: ignore[method-assign]
+    assert await runner.tick(now=NOW) == 1
+    await asyncio.gather(*runner._turns)
+    call = executor.calls[0]
+    assert call["profile"].name == "jerv_light"
+    assert call["profile"].tools == frozenset()
+    seed = call["conversation"][-1].text
+    assert 'source="owner-words"' in seed and heard in seed
+    assert "no tools" in seed and "not the owner's" not in seed
+    # A tag in a turn the owner didn't speak acts on nothing: its sentence goes.
+    assert transcript.answers[0]["assistant_text"] == "Time to call Mum."
+
+
+def test_a_watch_reminder_set_with_no_words_still_says_what_it_was_for() -> None:
+    text = reminder_conversation(_reminder(prompt=""), "", watch=True)[-1].text
+    assert "owner-words" not in text and "'Retrying images'" in text
