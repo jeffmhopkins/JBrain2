@@ -24,7 +24,9 @@ from sqlalchemy import (
     Integer,
     Text,
     delete,
+    false,
     func,
+    or_,
     select,
     update,
 )
@@ -33,6 +35,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
+from jbrain.models.agent import AgentSession
 from jbrain.models.core import Base
 
 
@@ -160,6 +163,30 @@ class GeneratedVideoRepo:
             .where(sa_cast(GeneratedVideo.id, Text).like(f"{prefix}%"))
             .limit(2)
         )
+        found = list(rows.scalars().all())
+        return found[0] if len(found) == 1 else None
+
+    async def get_in_crew(
+        self,
+        session: AsyncSession,
+        video_id: str,
+        *,
+        chat: uuid.UUID,
+        granted: frozenset[uuid.UUID],
+    ) -> GeneratedVideo | None:
+        """The row `video_id` (a full id or a unique prefix) names, only if a child session of
+        `chat` made it or jerv handed it over (`granted`): what a web-steered child may read
+        (`GeneratedImageRepo.get_in_crew`). Anything else reads as missing."""
+        children = select(AgentSession.id).where(AgentSession.parent_session_id == chat)
+        reach = or_(
+            GeneratedVideo.agent_session_id.in_(children),
+            GeneratedVideo.id.in_(granted) if granted else false(),
+        )
+        try:
+            match = GeneratedVideo.id == uuid.UUID(video_id)
+        except (ValueError, AttributeError):
+            match = sa_cast(GeneratedVideo.id, Text).like(f"{video_id}%")
+        rows = await session.execute(select(GeneratedVideo).where(match, reach).limit(2))
         found = list(rows.scalars().all())
         return found[0] if len(found) == 1 else None
 

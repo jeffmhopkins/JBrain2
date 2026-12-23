@@ -46,18 +46,22 @@ class CrewReach:
     images: frozenset[uuid.UUID] = frozenset()
     attachments: frozenset[uuid.UUID] = frozenset()
     music: frozenset[uuid.UUID] = frozenset()
+    # Made videos and narration recordings jerv handed over (a builder's only).
+    videos: frozenset[uuid.UUID] = frozenset()
+    narration: frozenset[uuid.UUID] = frozenset()
 
 
 # How jerv names what it hands a child (`handover` on a `spawn_subagent` task): the artifact
 # keys the shelf and `find_artifacts` already show, with the full id.
 _HANDOVER = re.compile(
-    r"(img|att|music):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+    r"(img|att|music|genvideo|narr)"
+    r":([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
 )
 
 
 def handover_key(value: object) -> str | None:
-    """`value` as a grant key (`img:<id>`, `att:<id>` or `music:<id>`, full id), or None if it
-    isn't one."""
+    """`value` as a grant key (`img:`, `att:`, `music:`, `genvideo:` or `narr:` and a full id),
+    or None if it isn't one."""
     if not isinstance(value, str):
         return None
     cleaned = value.strip().lower()
@@ -74,7 +78,8 @@ def crew_reach(ctx: ToolContext) -> CrewReach | None:
     if chat is None:
         return CrewReach(chat=None)
     granted = ctx.tree.handover if ctx.tree is not None else set()
-    sets: dict[str, set[uuid.UUID]] = {"img": set(), "att": set(), "music": set()}
+    kinds = ("img", "att", "music", "genvideo", "narr")
+    sets: dict[str, set[uuid.UUID]] = {k: set() for k in kinds}
     for key in granted:
         kind, _, raw = key.partition(":")
         sets[kind].add(uuid.UUID(raw))
@@ -83,6 +88,8 @@ def crew_reach(ctx: ToolContext) -> CrewReach | None:
         images=frozenset(sets["img"]),
         attachments=frozenset(sets["att"]),
         music=frozenset(sets["music"]),
+        videos=frozenset(sets["genvideo"]),
+        narration=frozenset(sets["narr"]),
     )
 
 

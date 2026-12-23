@@ -105,41 +105,53 @@ _MAX_HANDOVER = 8
 
 
 def _handover_for(given: object, role: str) -> list[str] | str:
-    """A `handover` argument as grant keys, each once, or why it is refused. A reviewer takes
-    pictures (`img:`, `att:`), which it looks at; a builder takes those and tracks
-    (`music:`); a plain helper holds no tool that reads either. A refusal names the exact
-    change, so one retry lands: jerv took three launches to hand a canvas render to a check
-    (2026-12-23), the first refusal saying only who may take one."""
+    """A `handover` argument as grant keys, each once, or why it is refused. A builder takes
+    every artifact a key names (owner 2026-12-23: "Builders should be able to take all
+    artifacts"): pictures (`img:`, `att:`), tracks (`music:`), made videos (`genvideo:`) and
+    narration (`narr:`); a reviewer takes pictures, which it looks at; a plain helper holds no
+    tool that reads any. A refusal names the exact change, so one retry lands: jerv took three
+    launches to hand a canvas render to a check (2026-12-23), the first refusal saying only
+    who may take one."""
     if not isinstance(given, list):
         return f"`handover` is a list of at most {_MAX_HANDOVER} keys."
     keys = [handover_key(k) for k in given]
     if None in keys:
         bad = next(k for k, ok in zip(given, keys, strict=True) if ok is None)
+        if isinstance(bad, str) and bad.strip().lower().startswith(_DESK_KINDS):
+            # A document, report or plan is text: the desk is how a child reads text of jerv's.
+            return (
+                f"{bad!r} is text, which a child reads from the desk: put it there with"
+                " desk_share and name the desk file in the brief, not in `handover`."
+            )
         return (
-            f"{bad!r} is no handover key; give `img:<id>`, `att:<id>` or `music:<id>` with the"
-            " full id."
+            f"{bad!r} is no handover key; give `img:`, `att:`, `music:`, `genvideo:` or `narr:`"
+            " and the full id."
         )
     granted = list(dict.fromkeys(k for k in keys if k is not None))
     if len(granted) > _MAX_HANDOVER:
         return f"`handover` is a list of at most {_MAX_HANDOVER} keys."
-    tracks = any(k.startswith("music:") for k in granted)
+    beyond_pictures = any(not k.startswith(("img:", "att:")) for k in granted)
     if role == "helper" and granted:
-        if tracks:
+        if beyond_pictures:
             return (
                 'a helper cannot read what is handed over: give this task `"role": "builder"`'
-                " to use a track."
+                " to use a track, video or narration."
             )
         return (
             'a helper cannot read what is handed over: give this task `"role": "reviewer"` to'
             ' check or proofread the pictures, or `"role": "builder"` to make something with'
             " them."
         )
-    if role == "reviewer" and tracks:
+    if role == "reviewer" and beyond_pictures:
         return (
             'a reviewer looks only at pictures: give this task `"role": "builder"` to use a'
-            " track, or leave the track out."
+            " track, video or narration, or leave it out."
         )
     return granted
+
+
+# Shelf keys for text artifacts, which go to a child by the desk rather than by `handover`.
+_DESK_KINDS = ("doc:", "report:", "plan:")
 
 
 # What a reopened child is shown of its earlier run: its whole summary, up to a long report.

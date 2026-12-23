@@ -869,9 +869,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         ),
         # v122: work to check goes to a reviewer, handed its pictures, not to a builder.
         # v123: a recheck after a fix reopens the same reviewer (`reopen`).
+        # v124: a builder takes every artifact kind by `handover`; text goes on the desk.
         "jerv": (
-            "agent-jerv-v123",
-            "c29517441430c5b3db43f49772fd0e4072216edff62cc656a8cbabcf2a1322ce",
+            "agent-jerv-v124",
+            "2375d380e096f3cbfb24b89f08da09f2f9ad953ca6e5802e170ce5bd86aa75bb",
         ),
         "archivist": (
             "agent-archivist-v16",
@@ -888,10 +889,11 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         ),
         # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
         # v10: a draft follows its desk file; a made video is watched before the summary; the
-        # JBFX catalogue comes from check_video reference=true.
+        # JBFX catalogue comes from check_video reference=true. v11: made videos and narration
+        # by key, and jerv's documents by the desk.
         "builder": (
-            "agent-builder-v10",
-            "f5d31d7c99d88a00038800da1c9b02e23b5aaf8747c362e95af8cbe12a2d498b",
+            "agent-builder-v11",
+            "86b237cbcbaa2728de7c79887c3df9af50385114a21885a5f83fd764d3b82596",
         ),
         "intake": (
             "agent-intake-v2",
