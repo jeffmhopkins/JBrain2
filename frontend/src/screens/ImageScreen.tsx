@@ -32,6 +32,7 @@ import {
   generatedImageUrl,
 } from "../api/client";
 import { EngineBanner } from "../components/EngineBanner";
+import { PickOne } from "../components/PickOne";
 import { TopBarVitals } from "../components/TopBarVitals";
 import { WriteHelp, type WriteHelpMode } from "../components/WriteHelp";
 import { ChevronLeftIcon, ImageIcon, PlusIcon, XIcon } from "../components/icons";
@@ -413,7 +414,10 @@ export function ImageScreen({
           >
             {TAB_LABEL[id]}
             {id === "gallery" && gallery.length > 0 && (
-              <span className="imgtabs-cnt"> {gallery.length}</span>
+              <>
+                {" "}
+                <span className="seg-n">{gallery.length}</span>
+              </>
             )}
           </button>
         ))}
@@ -466,18 +470,21 @@ export function ImageScreen({
                 onChange={(hd) => setGenCfg((c) => ({ ...c, hd }))}
               />
               <Knob label="aspect" hint="ratio of the frame">
-                <MiniSeg
-                  five
-                  options={ASPECTS.map((k) => ({ value: k, label: ASPECT[k].label }))}
+                <PickOne
+                  label="Aspect"
+                  className="imgseg"
+                  options={ASPECTS.map((k) => ({ key: k, label: ASPECT[k].label }))}
                   value={genCfg.aspect}
-                  onChange={(v) => setGenCfg((c) => ({ ...c, aspect: v }))}
+                  onPick={(aspect) => setGenCfg((c) => ({ ...c, aspect }))}
                 />
               </Knob>
               <Knob label="resolution" hint="medium = native ~1MP">
-                <MiniSeg
-                  options={RESOLUTIONS.map((k) => ({ value: k, label: k }))}
+                <PickOne
+                  label="Resolution"
+                  className="imgseg"
+                  options={RESOLUTIONS.map((k) => ({ key: k, label: k }))}
                   value={genCfg.resolution}
-                  onChange={(v) => setGenCfg((c) => ({ ...c, resolution: v }))}
+                  onPick={(resolution) => setGenCfg((c) => ({ ...c, resolution }))}
                 />
               </Knob>
               <Knob label="seed" hint="blank = random">
@@ -608,17 +615,21 @@ export function ImageScreen({
                 onChange={(hd) => setEditCfg((c) => ({ ...c, hd }))}
               />
               <Knob label="aspect" hint="inherited from source">
-                <div className="imgmseg">
-                  <button type="button" className="on" disabled>
-                    matches source image
-                  </button>
-                </div>
+                <PickOne
+                  label="Aspect"
+                  className="imgseg"
+                  options={[{ key: "source", label: "matches source image", disabled: true }]}
+                  value="source"
+                  onPick={() => {}}
+                />
               </Knob>
               <Knob label="resolution" hint="medium = native ~1MP">
-                <MiniSeg
-                  options={RESOLUTIONS.map((k) => ({ value: k, label: k }))}
+                <PickOne
+                  label="Resolution"
+                  className="imgseg"
+                  options={RESOLUTIONS.map((k) => ({ key: k, label: k }))}
                   value={editCfg.resolution}
-                  onChange={(v) => setEditCfg((c) => ({ ...c, resolution: v }))}
+                  onPick={(resolution) => setEditCfg((c) => ({ ...c, resolution }))}
                 />
               </Knob>
               <Knob label="seed" hint="blank = random">
@@ -737,52 +748,18 @@ function QualityKnob({
           : "HD is the 9B: finer detail, slower"
       }
     >
-      <div className="imgmseg">
-        {QUALITIES.map((q) => {
-          const on = (q.value === "hd") === hd;
-          return (
-            <button
-              key={q.value}
-              type="button"
-              className={on ? "on" : ""}
-              aria-pressed={on}
-              disabled={q.value === "hd" && hdReady === false}
-              onClick={() => onChange(q.value === "hd")}
-            >
-              {q.label}
-            </button>
-          );
-        })}
-      </div>
+      <PickOne
+        label="Model"
+        className="imgseg"
+        options={QUALITIES.map((q) => ({
+          key: q.value,
+          label: q.label,
+          disabled: q.value === "hd" && hdReady === false,
+        }))}
+        value={hd ? "hd" : "standard"}
+        onPick={(q) => onChange(q === "hd")}
+      />
     </Knob>
-  );
-}
-
-function MiniSeg<T extends string>({
-  options,
-  value,
-  onChange,
-  five = false,
-}: {
-  options: Array<{ value: T; label: string }>;
-  value: T;
-  onChange: (value: T) => void;
-  five?: boolean;
-}): ReactNode {
-  return (
-    <div className={`imgmseg${five ? " five" : ""}`}>
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          className={value === o.value ? "on" : ""}
-          aria-pressed={value === o.value}
-          onClick={() => onChange(o.value)}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
   );
 }
 

@@ -264,7 +264,7 @@ true: a phone away from home never reaches Caddy with a private address of its o
 ### 3.6 The Android app
 
 A separate **owner flavor** of the existing module (`applicationId` `com.jbrain.owner`), so it
-installs beside the current APK: the member dashboard, pairing and location engine on a phone
+installs beside the current APK: pairing and location engine on a phone
 are not wiped by the signing switch below. Built on `OwnerActivity`, `OwnerWebViewClient`,
 `NavigationPolicy`.
 
@@ -286,8 +286,7 @@ are not wiped by the signing switch below. Built on `OwnerActivity`, `OwnerWebVi
 - **Tunnel service.** A foreground-capable `Service`, not the activity, runs the loopback
   CONNECT proxy and the gateway client. Two consumers:
   - the WebView, through androidx.webkit `ProxyController` with a **reverse-bypass** rule so
-    only `owner.jbrain.home.arpa` is proxied (`setProxyOverride` is process-wide; without it the
-    member dashboard WebView would be routed too). New dependency `androidx.webkit`, gated on
+    only `owner.jbrain.home.arpa` is proxied (`setProxyOverride` is process-wide). New dependency `androidx.webkit`, gated on
     `WebViewFeature.isFeatureSupported`, set before the first `loadUrl`;
   - native HTTP (OkHttp) for the **notification relay**, downloads and anything else outside
     the WebView, with the same CA trust and Keystore key. `NotificationRelayService` moves onto
@@ -326,7 +325,7 @@ are not wiped by the signing switch below. Built on `OwnerActivity`, `OwnerWebVi
 | Cloudflare blocks or drops the connection | Outage | Still an outage (LAN path keeps working) |
 | GitHub compromise (box code, APK signing secret) | Trusted | Still trusted |
 
-Share links, intake links, the member dashboard, OwnTracks and panels keep using the public
+Share links, intake links, OwnTracks and panels keep using the public
 host as today; share links carry no owner privilege. jcode previews open in the external
 browser on the public host as today; they carry no owner session (the preview proxy reads no
 cookie).

@@ -851,7 +851,7 @@ describe("the APRS tab", () => {
     // poll. The tab still exists — there IS older traffic — it just does not claim a
     // number it did not count.
     const older = await screen.findByRole("button", { name: "Older" });
-    expect(older.querySelector(".seg-count")).toBeNull();
+    expect(older.querySelector(".seg-n")).toBeNull();
     expect(screen.getByRole("button", { name: /1 day, 12 packets/ })).toBeInTheDocument();
   });
 
@@ -1144,7 +1144,7 @@ describe("the screen's shell", () => {
     // And the roster's range control still REUSES a house control rather than cloning
     // one — the near-identical copy under a different class name is precisely what this
     // test was written against.
-    expect(container.querySelectorAll(".seg-tabs")).toHaveLength(1);
+    expect(container.querySelectorAll(".aprs-ranges.seg-row")).toHaveLength(1);
     expect(container.querySelector(".aprs-windows")).toBeNull();
   });
 });

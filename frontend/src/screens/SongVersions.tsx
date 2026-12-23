@@ -7,6 +7,7 @@
 
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { type GeneratedMusicOut, api } from "../api/client";
+import { PickOne } from "../components/PickOne";
 import { StarIcon } from "../components/icons";
 import { trackName } from "./MusicLibrary";
 import { TrackPlayButton, type TrackPlayer, fmtTime } from "./MusicPlayer";
@@ -141,19 +142,25 @@ export function VersionsTab({
     <div className="muversions">
       {pair && (
         <section className="muab" aria-label="Compare two versions">
-          <div className="seg-row muabswitch">
-            {[pair.a, pair.b].map((v, i) => (
-              <button
-                key={v.track.id}
-                type="button"
-                aria-pressed={pair.heard.track.id === v.track.id}
-                className={`seg${pair.heard.track.id === v.track.id ? " seg-on" : ""}`}
-                onClick={() => hear(v, [pair.a.track.id, pair.b.track.id])}
-              >
-                <b>{i === 0 ? "A" : "B"}</b> {v.tag} · {v.what}
-              </button>
-            ))}
-          </div>
+          {/* repick: the picked take is not always playing, and a tap on it starts it. */}
+          <PickOne
+            label="Version to hear"
+            className="mupick"
+            repick
+            options={[pair.a, pair.b].map((v, i) => ({
+              key: v.track.id,
+              label: (
+                <>
+                  <b>{i === 0 ? "A" : "B"}</b> {v.tag} · {v.what}
+                </>
+              ),
+            }))}
+            value={pair.heard.track.id}
+            onPick={(id) => {
+              const v = id === pair.a.track.id ? pair.a : pair.b;
+              hear(v, [pair.a.track.id, pair.b.track.id]);
+            }}
+          />
           <div className="muabrow">
             <TrackPlayButton track={pair.heard.track} player={player} />
             <span className="munote">

@@ -1,0 +1,584 @@
+/* Motion on the camera wall (CameraMotion.tsx; mocks docs/mocks/camera-screens/motion-*.html,
+   fitted to the wall). Builds on cameras.css: the same cards, chips, step rows and stills.
+   Watch zones are steel, ignore zones hatched gray, today's motion amber dots, jerv violet. */
+
+/* The screen is a column that scrolls: a long page's cards keep their height. */
+.cam-screen > * {
+  flex-shrink: 0;
+}
+
+.mo-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: -4px 0 0 -10px;
+}
+.mo-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* rows inside a card: a label and its control */
+.mo-list {
+  display: flex;
+  flex-direction: column;
+}
+.mo-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 14px;
+  min-height: 56px;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 0;
+  color: inherit;
+}
+.mo-row + .mo-row {
+  border-top: 1px solid var(--border);
+}
+button.mo-row {
+  color: inherit;
+}
+button.mo-row > svg:last-child {
+  color: var(--text-3);
+  flex: none;
+}
+.mo-row.mo-col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.mo-note-row {
+  min-height: 0;
+  padding-top: 8px;
+  padding-bottom: 10px;
+}
+.mo-row.mo-card-row {
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+.mo-row-t {
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  color: var(--text);
+}
+.mo-row-s {
+  display: block;
+  font-size: var(--fs-micro);
+  font-weight: 400;
+  color: var(--text-3);
+  margin-top: 2px;
+}
+.mo-row-t .mo-row-s {
+  display: inline;
+  margin-left: 4px;
+}
+.mo-val {
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+  flex: none;
+}
+.mo-ico {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--text-2);
+  background: var(--surface-2);
+}
+.mo-ico.violet {
+  color: var(--violet-text);
+  background: var(--violet-tint);
+}
+.mo-ico.steel {
+  color: var(--steel-text);
+  background: var(--steel-tint);
+}
+.mo-pad {
+  padding: 12px 14px;
+}
+.mo-help {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  line-height: 1.45;
+}
+.mo-pad .mo-help {
+  margin-top: 8px;
+}
+.mo-btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mo-grow-btn {
+  flex: 1;
+}
+/* The wall's pick-one rows tint steel, as its Cameras · Activity bar does. */
+.pick-one.cam-pick {
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
+  width: 100%;
+}
+
+/* the switch: the Home network screen's, in steel */
+.mo-switch {
+  appearance: none;
+  width: 52px;
+  height: 32px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  position: relative;
+  flex: none;
+  padding: 0;
+}
+.mo-switch::before {
+  content: "";
+  position: absolute;
+  inset: -6px -2px;
+}
+.mo-switch i {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--text-3);
+  transition: left 0.15s;
+}
+.mo-switch[aria-checked="true"] {
+  background: var(--steel-tint);
+  border-color: color-mix(in srgb, var(--steel) 45%, transparent);
+}
+.mo-switch[aria-checked="true"] i {
+  left: 23px;
+  background: var(--steel);
+}
+
+.mo-slider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mo-slider input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--steel);
+  min-height: 36px;
+}
+.mo-hours {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-direction: row;
+}
+.mo-time {
+  flex: 0 1 auto;
+  width: 120px;
+  font-family: var(--font-mono);
+  min-height: 40px;
+}
+.mo-token-box {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  padding: 4px 4px 4px 12px;
+}
+.mo-token-box code {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-micro);
+  word-break: break-all;
+  user-select: all;
+}
+.mo-danger {
+  color: var(--danger-text);
+}
+.mo-danger.armed {
+  background: var(--rose-tint);
+  border-color: transparent;
+}
+
+/* the zone editor */
+.mo-where {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+.mo-where b {
+  color: var(--text);
+  font-weight: 600;
+}
+.cam-pic.mo-draw,
+.cam-pic.mo-event-pic {
+  border-radius: var(--r-card);
+  border: 1px solid var(--border);
+}
+/* Zones, boxes and taps are percent of the picture, so the still fills the frame exactly: the
+   frame takes the still's own shape once it loads, and fill (not cover) keeps the two one
+   space even before then. */
+.cam-pic.mo-draw img,
+.cam-pic.mo-event-pic img,
+.mo-thumb img {
+  object-fit: fill;
+}
+.mo-draw img {
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.mo-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.mo-svg.still,
+.mo-svg.off {
+  pointer-events: none;
+}
+.mo-tools[hidden] {
+  display: none;
+}
+.mo-zone {
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.mo-zone.watch {
+  fill: color-mix(in srgb, var(--steel) 22%, transparent);
+  stroke: var(--steel);
+}
+.mo-zone.ignore {
+  fill: url(#mo-hatch);
+  stroke: var(--media-faint);
+  stroke-dasharray: 4 3;
+}
+.mo-zone.hi {
+  fill: color-mix(in srgb, var(--steel) 30%, transparent);
+}
+.mo-zone.draft {
+  stroke-width: 2.5;
+}
+.mo-zone.open {
+  fill: none;
+  stroke-dasharray: 5 4;
+}
+.mo-hatch-line {
+  fill: color-mix(in srgb, var(--media-chip-text) 32%, transparent);
+}
+.mo-corner {
+  fill: var(--media-bg);
+  stroke: var(--media-chip-text);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+.mo-dot {
+  fill: color-mix(in srgb, var(--amber) 80%, transparent);
+}
+.mo-zone-name {
+  position: absolute;
+  margin: 4px 0 0 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-micro);
+  white-space: nowrap;
+  pointer-events: none;
+  background: var(--media-chip);
+  color: var(--media-chip-text);
+}
+.mo-zone-name.watch {
+  box-shadow: inset 0 0 0 1px var(--steel);
+}
+.mo-tools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.mo-tools .mo-kind {
+  flex: 1;
+}
+.mo-tools .mo-shape {
+  width: auto;
+  flex: none;
+}
+.mo-tools .mo-shape .seg {
+  padding-inline: 14px;
+}
+/* An icon-only segment's name, read but not shown. */
+.mo-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.mo-pick-ic {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mo-tools .mo-undo {
+  align-self: stretch;
+}
+.mo-undo {
+  border: 1px solid var(--border);
+}
+.mo-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mo-dots-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 2px;
+}
+.mo-dot-key {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+  flex: none;
+}
+
+/* a zone's rules, and the other sheets */
+.mo-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mo-sheet > .cam-tag {
+  align-self: flex-start;
+}
+.cam-tag.mo-steel {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.mo-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mo-radio {
+  min-height: 60px;
+}
+.mo-radio:disabled {
+  opacity: 0.45;
+}
+.mo-radio-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.mo-radio-dot.on {
+  border-color: var(--steel);
+}
+.mo-radio-dot.on::after {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--steel);
+}
+
+/* motion in Activity */
+.mo-counts {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 12px 4px;
+}
+.mo-count {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 10px;
+  min-width: 0;
+}
+.mo-count + .mo-count {
+  border-left: 1px solid var(--border);
+}
+.mo-count b {
+  font-size: var(--fs-title);
+  font-weight: 600;
+  color: var(--text);
+}
+.mo-count span {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.mo-count.violet b {
+  color: var(--violet-text);
+}
+.mo-tag {
+  border-radius: var(--r-pill);
+  padding: 1px 8px;
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  white-space: nowrap;
+  flex: none;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.mo-tag.violet {
+  background: var(--violet-tint);
+  color: var(--violet-text);
+}
+.mo-tag.steel {
+  background: var(--steel-tint);
+  color: var(--steel-text);
+}
+.mo-tag.amber {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.mo-thumb {
+  position: relative;
+  flex: none;
+  display: block;
+  line-height: 0;
+}
+.mo-thumb i {
+  position: absolute;
+  border: 1.5px solid var(--amber);
+  border-radius: 2px;
+}
+.mo-why {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.mo-why-t {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-secondary);
+}
+.mo-bar {
+  display: block;
+  margin-top: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.mo-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--text-3);
+}
+
+/* the event */
+.mo-box {
+  position: absolute;
+  border: 2px solid var(--amber);
+  border-radius: 3px;
+  pointer-events: none;
+}
+.mo-box b {
+  position: absolute;
+  left: -2px;
+  bottom: 100%;
+  margin-bottom: 3px;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: var(--amber);
+  color: var(--media-bg);
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mo-event-tags {
+  align-items: center;
+}
+.mo-said {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mo-said-h {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--violet-text);
+  font-size: var(--fs-micro);
+}
+.mo-said p {
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: 1.45;
+}
+.mo-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+/* the card's note while the camera points away from its watch view */
+.mo-away {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 10px 10px;
+  padding: 10px 10px 10px 12px;
+  border-radius: var(--r-input);
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.mo-away > svg {
+  flex: none;
+}
+.mo-away .cam-grow {
+  font-size: var(--fs-micro);
+  color: var(--text-2);
+}
+.mo-away b {
+  color: var(--warn-text);
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+}
+.mo-away-btn {
+  flex: none;
+  min-height: 40px;
+  padding: 0 10px;
+}
+.cam-menu-ico {
+  width: 32px;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  flex: none;
+}
+.mo-fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}

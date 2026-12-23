@@ -331,25 +331,29 @@ export function CoderSessionScreen({
           />
         )}
       </header>
-      <div className="coder-tabs" role="tablist" aria-label="Session views">
+      <div className="seg-row coder-tabs" role="tablist" aria-label="Session views">
         <button
           type="button"
           role="tab"
           aria-selected={tab === "chat"}
-          className={tab === "chat" ? "on" : ""}
+          className={`seg${tab === "chat" ? " seg-on" : ""}`}
           onClick={() => setTab("chat")}
         >
-          <ChatIcon size={16} />
+          <span className="seg-ic">
+            <ChatIcon size={16} />
+          </span>
           Chat
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={tab === "term"}
-          className={tab === "term" ? "on" : ""}
+          className={`seg${tab === "term" ? " seg-on" : ""}`}
           onClick={() => setTab("term")}
         >
-          <TerminalIcon size={16} />
+          <span className="seg-ic">
+            <TerminalIcon size={16} />
+          </span>
           Terminal
         </button>
         {row.desktop && (
@@ -357,16 +361,20 @@ export function CoderSessionScreen({
             type="button"
             role="tab"
             aria-selected={tab === "desktop"}
-            className={tab === "desktop" ? "on" : ""}
+            className={`seg${tab === "desktop" ? " seg-on" : ""}`}
             onClick={() => setTab("desktop")}
           >
-            <MonitorIcon size={16} />
+            <span className="seg-ic">
+              <MonitorIcon size={16} />
+            </span>
             Desktop
           </button>
         )}
         {/* Preview lands with its hardening in a later C4 wave (CODER_SESSIONS_PLAN C4). */}
-        <button type="button" role="tab" aria-selected={false} className="ghost" disabled>
-          <EyeIcon size={16} />
+        <button type="button" role="tab" aria-selected={false} className="seg" disabled>
+          <span className="seg-ic">
+            <EyeIcon size={16} />
+          </span>
           Preview
           <span className="coder-soon">soon</span>
         </button>

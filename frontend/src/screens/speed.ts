@@ -1,6 +1,5 @@
-// Speed display + the speed→color ramp for trails, shared by the live map
-// (MemberDashboard), the owner console (LocationScreen / map), and the Leaflet glue
-// so the "moving" cutoff and the palette stay identical everywhere. Speeds are stored
+// Speed display + the speed→color ramp for trails, shared by the owner's
+// location screens and the Leaflet glue so the "moving" cutoff and the palette stay identical everywhere. Speeds are stored
 // in m/s; the UI shows mph.
 
 // Below this a fix reads as "not traveling" — GPS jitter shows a crawl at rest, so the

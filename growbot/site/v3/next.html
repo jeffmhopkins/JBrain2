@@ -3384,7 +3384,7 @@ function heardText(txt,meta,detectedLang){ if(meta&&meta.gbPiece&&meta.gbPiece.p
   txt=gbUnloop(txt);
   var nh=normSay(txt);                                                                              // ANTI-ECHO: if it closely matches what IT just said, it's hearing itself — drop it
   if(nh&&lastSaid&&Date.now()-lastSaidT<9000&&(nh===lastSaid||(nh.length>8&&(lastSaid.indexOf(nh)>=0||nh.indexOf(lastSaid)>=0)))){ _heardDrop("echo",meta); toast("…(that was my own voice)"); return; }
-  if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,txt,meta,detectedLang); return; }
+  if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,txt,meta,detectedLang); return; } if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(meta)) return;
   if(meta&&meta.soft&&!_bodyVet(txt,meta)) meta.soft=null;   // 0925 body sounds, signal 3 and the command veto (_bodyVet): every guard above has already run; a candidate that fails either is the person's turn below, exactly as before
   if(meta&&meta.soft){ _bodySound(txt,meta); sendTxtFrom(txt,meta); return; }   // 0925 body sounds (round 2): delivered as a sound THROUGH the one funnel, so a busy, paused or cooling creature queues it like any turn and every local command runs; only the "you:" line and the language evidence are skipped, as round 1 did
   _convLangSaw(detectedLang,txt,meta);
@@ -9238,7 +9238,7 @@ function _earWords(wav,m,ms,t){ if(!(m>=EAR_WORDS_THR)||!(ms<EAR_WORDS_MS)) retu
 var EAR_REACT_MS=60000,_earReactT=0;
 
 function _earReact(label,own){ try{ var n=Date.now(); label=String(label||"").replace(/[.!]+$/,"").trim(); if(!label) return 0;
-  if(n-_earReactT>=0&&n-_earReactT<EAR_REACT_MS) return 0;
+  if(n-_earReactT>=0&&n-_earReactT<EAR_REACT_MS) return 0; if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()) return 0;
   var _hold=n<vadHoldUntil&&!(own>0&&vadHoldUntil<=own);   // _personTalking() minus this clip's own hold, plus _sttBusy
   if(typeof think!=="function"||vadOn||_pcmLive||recording||_hold||window._sttBusy||(_humanT>0&&n-_humanT>=0&&n-_humanT<5000)||(typeof _speechBusy==="function"&&_speechBusy())||(typeof pendingUser!=="undefined"&&pendingUser)) return 0;
   var c0=callsSinceBoot; think("you just heard "+label+". respond in your own voice.","event"); if(callsSinceBoot===c0) return 0;
@@ -9576,7 +9576,7 @@ function _gbSend(p,buf,n){
     _sttLane="pcm"; _gbPieceNext=p; transcribe(new Blob([w],{type:"audio/wav"}),"audio/wav",Math.round(n/_pcmRate*1000)); }
     catch(e){ _gbPieceNext=null; _gbPiece(p,""); } },0); }
 function _gbPiece(p,txt,meta,lang){ if(p.peek){ if(p.got) gbPeekHeard("",{gbPiece:p}); return; } var g=_gbUtts[p.id];
-  if(!g){ if(txt&&!_gbDead[p.id]){ try{ logEv("stt_late",{}); }catch(e){} showYouSaid(txt); sendTxtFrom(txt,meta); } return; }
+  if(!g){ if(txt&&!_gbDead[p.id]&&!(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(meta))){ try{ logEv("stt_late",{}); }catch(e){} showYouSaid(txt); sendTxtFrom(txt,meta); } return; }
   if(p.seq&&GB_STRAY_RE.test(txt||"")&&g.text.some(Boolean)) txt="";
   g.text[p.seq]=txt||""; g.done[p.seq]=1; if(meta&&(p.fin||!g.meta)) g.meta=meta; if(lang) g.lang=lang; if(p.fin) g.fin=true;
   var said=g.text.filter(function(t){ return t; }).join(" ");
@@ -9591,7 +9591,7 @@ function _gbFlush(id,force){ var g=_gbUtts[id]; if(!g||(!g.fin&&!force)) return;
     return; }
   try{ logEv("stt_join",{n:g.n,ms:Date.now()-g.t0,force:force?1:0}); }catch(e){}
   try{ _convLangSaw(g.lang,txt,g.meta); }catch(e){}
-  showYouSaid(txt); sendTxtFrom(txt,g.meta); }
+  if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop(g.meta)) return; showYouSaid(txt); sendTxtFrom(txt,g.meta); }
 function _gbFinal(u,send,tailMs){ var id=u.gbId, g=_gbUtts[id];
   if(!send){ delete _gbUtts[id]; _gbDead[id]=1; try{ var el=document.getElementById("youSaid"); if(el) el.style.display="none"; }catch(e){} return; }
   var p={id:id,seq:g.n++,fin:true}, cut=Math.round(Math.max(0,(+tailMs||0))/1000*_pcmRate), n=Math.max(0,u.n-cut);
@@ -15164,6 +15164,10 @@ var lastBeatT=0, beatN=0, lastWatchT=0, lastSpokeT=-1e9, lastReplyT=0;   // [P6]
 var _dreamPt0=0, _dreamRetry=false;   // 1021: the person's turns when this dream started; turns taken while it ran count toward the next one (review 3). The plain retry keeps the first attempt's count (fix-check 1022)
 var _typedT=0;   // 1021: the last keystroke in #txt or the design bar's #gbkTxt (one capture listener on the document); maybeDream holds a dream while someone is typing
 var _typedLast="";   // 1125 OWNER GUARD: the exact words of the last message the person TYPED and sent (sendTxt); the owner write compares this turn's request to it
+var _gbDeafT=0, GB_DEAF_TAIL_MS=30000;
+function gbSleepDeaf(){ return gbSleepAllowed()||Date.now()-_gbDeafT<GB_DEAF_TAIL_MS; }
+function gbDeafDrop(m){ if(m&&m.gbSnap&&m.gbSnap.lane==="talk") return false;
+  try{ logEv("heard_drop",{why:"asleep"}); }catch(e){} return true; }
 var _gbSleepOK=false, _gbSleepAt=0, _gbDreamOnOpen=false, _gbSleepWhy="", _gbBootT=Date.now(),
   GB_SLEEP_IDLE_MS=300000, GB_OPEN_GAP_MS=600000, GB_LATER_GAP_MS=3900000, GB_TIRED_REPLIES=60, GB_TIRED_MIN=20,
   GB_TIRED_MS=1800000, GB_DREAM_SESS=80, GB_SLEEP_HOLD_MS=180000;
@@ -15276,7 +15280,7 @@ function maybeDream(){ try{ gbSleepEnds(); }catch(e){} var _od=false; try{ _od=_
      their last turn (_humanT, stamped in sendTxtFrom). DEFERRED, never dropped: callsSinceDream keeps counting, so the
      next reply after the lull dreams, and the cadence machine's idle dream is untouched. try: a harness slice of this
      function without these neighbours falls through to the gates above, as before. */
-  var _dw=_dw0; if(!_dw) try{ _dw=((typeof _wakeHeld!=="undefined"&&_wakeHeld)||(typeof woke!=="undefined"&&!woke&&!window._wakeGateUp))?"wake":inFlight?"flight":vadOn?"vad":_pcmLive?"pcm":(typeof recording!=="undefined"&&recording)?"rec":(typeof _micInFlight!=="undefined"&&_micInFlight)?"mic":(typeof _imitationCtl!=="undefined"&&_imitationCtl&&typeof _imitationCtl.holding==="function"&&_imitationCtl.holding())?"imit":window._sttBusy?"stt":Date.now()<vadHoldUntil?"hold":Date.now()-_humanT<DREAM_QUIET_MS&&!gbSleepAllowed()?"human":Date.now()-Math.max(lastSpokeT,speakingUntil)<DREAM_QUIET_MS&&!gbSleepAllowed()?"self":(!(_od&&(seekGoal||actOn))&&Date.now()-lastActT<DREAM_QUIET_MS)?"act":(typeof tapReflexT==="number"&&Date.now()-tapReflexT<DREAM_QUIET_MS)?"tap":Date.now()-_typedT<DREAM_QUIET_MS?"typing":""; }catch(e){}   /* 1026 review: "rec" (the talk button is held), "mic" (it was tapped and the mic is still opening, up to 12 s) and "imit" (a hum-back window is open) used to be covered only by "act", which an overdue activity now lifts, so they hold here themselves. 1021: 20 s now (DREAM_QUIET_MS). "self": the creature's own words count too, so it never dreams over the question it just asked. "act": any event thought (a tap, a beat, a turn) in the last 20 s. "typing": a key in the text box in the last 20 s (review: a typed answer often takes longer than 20 s, and _humanT is only stamped on send). 1026 (review): an overdue dream lifts "act" only while an activity owns the creature (its beats are event thoughts); with no activity a tap's thought still holds it. "tap": the person touched the creature in the last 20 s (tapReflexT, every tap), which holds even during an activity, so it never falls asleep under their finger */
+  var _dw=_dw0; if(!_dw) try{ _dw=((typeof _wakeHeld!=="undefined"&&_wakeHeld)||(typeof woke!=="undefined"&&!woke&&!window._wakeGateUp))?"wake":inFlight?"flight":vadOn&&!(typeof gbSleepAllowed==="function"&&gbSleepAllowed())?"vad":_pcmLive&&!(typeof gbSleepAllowed==="function"&&gbSleepAllowed())?"pcm":(typeof recording!=="undefined"&&recording)?"rec":(typeof _micInFlight!=="undefined"&&_micInFlight)?"mic":(typeof _imitationCtl!=="undefined"&&_imitationCtl&&typeof _imitationCtl.holding==="function"&&_imitationCtl.holding())?"imit":window._sttBusy&&!(typeof gbSleepAllowed==="function"&&gbSleepAllowed())?"stt":Date.now()<vadHoldUntil&&!(typeof gbSleepAllowed==="function"&&gbSleepAllowed())?"hold":Date.now()-_humanT<DREAM_QUIET_MS&&!gbSleepAllowed()?"human":Date.now()-Math.max(lastSpokeT,speakingUntil)<DREAM_QUIET_MS&&!gbSleepAllowed()?"self":(!(_od&&(seekGoal||actOn))&&Date.now()-lastActT<DREAM_QUIET_MS)?"act":(typeof tapReflexT==="number"&&Date.now()-tapReflexT<DREAM_QUIET_MS)?"tap":Date.now()-_typedT<DREAM_QUIET_MS?"typing":""; }catch(e){}   /* 1026 review: "rec" (the talk button is held), "mic" (it was tapped and the mic is still opening, up to 12 s) and "imit" (a hum-back window is open) used to be covered only by "act", which an overdue activity now lifts, so they hold here themselves. 1021: 20 s now (DREAM_QUIET_MS). "self": the creature's own words count too, so it never dreams over the question it just asked. "act": any event thought (a tap, a beat, a turn) in the last 20 s. "typing": a key in the text box in the last 20 s (review: a typed answer often takes longer than 20 s, and _humanT is only stamped on send). 1026 (review): an overdue dream lifts "act" only while an activity owns the creature (its beats are event thoughts); with no activity a tap's thought still holds it. "tap": the person touched the creature in the last 20 s (tapReflexT, every tap), which holds even during an activity, so it never falls asleep under their finger */
   var due=_dreamDue(Date.now());   // 1021: enough has happened (see DREAM PLAY CLOCK), not a count of replies
   /* 0925 S4 (review): THE DEFERRAL WROTE NO ROW, so a latch stuck true (vadOn, _sttBusy) held every auto dream back and
      the journal looked healthy (silent-absence law). Now a DUE dream that this gate holds back writes ONE dream_defer
@@ -15391,7 +15395,7 @@ function dream(force){
   if(_ra) force=false;   /* 1026 (review): an automatic dream's plain retry is called with force only so it clears these guards again (the catch below has just spent the first attempt). From here on it is the automatic dream it was: dream_start says trig:"auto" with the first attempt's od, and it stops no motion and silences nothing. Before the overdue rule no automatic dream ran inside an activity, so this retry used to release a held pose and cut its sounds there for the first time */
   if(force){stopMotion();silence();}
   _dreamDeferLogged=false; _dreamHoldSeen={}; if(!_retry) _dreamPt0=(_live&&_live.scratch&&+_live.scratch.pt)||0;   // 0925 S4: a dream actually starts here, so the next deferral episode may write its one dream_defer row
-  _dreamT0=Date.now(); if(_gbSleepOK||_gbDreamOnOpen) _gbSleepWhy=_gbSleepOK?"its person said it could sleep, after a long time together":"a new visit began and it had not slept since the last one"; _gbSleepOK=false; _gbDreamOnOpen=false;
+  _dreamT0=Date.now(); if(_gbSleepOK) _gbDeafT=Date.now(); if(_gbSleepOK||_gbDreamOnOpen) _gbSleepWhy=_gbSleepOK?"its person said it could sleep, after a long time together":"a new visit began and it had not slept since the last one"; _gbSleepOK=false; _gbDreamOnOpen=false;
   if(_gbPackGo) _gbSleepWhy="its person went away a while ago, and it fell asleep on its own"; logEv("dream_start",{trig:_gbPackGo?"later":_gbCannedGo?"box":force?"forced":"auto",csd:callsSinceDream,pt:(_live.scratch&&+_live.scratch.pt)||0,gate:window._wakeGateUp?1:0,od:_od?1:0,dp:Math.round((+(_live.scratch&&_live.scratch.dp)||0)/6000)/10,sinceLast:Math.round((Date.now()-lastDreamT)/1000),slug:brainOverride(orCfg.dream,true),plain:window._dreamPlain?1:0});   /* 0814: dream_start and dream_err recorded NO slug and NO params, so when a user's plain retry came back empty at 20s the journal could not say which brain, which reasoning mode, or which budget produced it — and reasoning-off kimi is clean in ~4s on every provider, so it was demonstrably none of the obvious causes. An event about a failure that cannot name its own inputs is the same class as nf/vs/model: it records that something happened, not what. slug is the RESOLVED dream brain (post-brainOverride), plain says whether this is the fallback attempt. */   // diagnose the field double-dream (two completions 10.7s apart on 0702 despite this guard)
   inFlight=true; _flightT=Date.now();
   /* 0807 LATCH PREVENTION (same shape as think()). A forged moodTrail bricked exactly this window

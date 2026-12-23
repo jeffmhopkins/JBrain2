@@ -20,9 +20,8 @@ const BUILD_SHA = gitSha();
 const BUILD_TIME = new Date().toISOString();
 
 export default defineConfig({
-  // Entries built into one /srv/www: the owner app (index.html), the member
-  // dashboard (dash.html, served at /dash inside the forked app's WebView), the
-  // owner debug console (debug-console.html, a token-authed standalone page). The
+  // Entries built into one /srv/www: the owner app (index.html) and the owner
+  // debug console (debug-console.html, a token-authed standalone page). The
   // Coder desktop viewer (coder-vnc.html) is built after these by vite.vnc.config.ts,
   // as one page with its script inlined.
   // Assets are shared and hash-named, so all pick up a new deploy.
@@ -30,7 +29,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: "index.html",
-        dash: "dash.html",
         "debug-console": "debug-console.html",
       },
     },

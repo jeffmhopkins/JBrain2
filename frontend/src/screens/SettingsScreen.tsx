@@ -18,6 +18,7 @@ import { ApiError, api } from "../api/client";
 import { BUILD_SHA, BUILD_TIME } from "../buildInfo";
 import { JControlCard } from "../components/JControlCard";
 import { PageLayer } from "../components/PageLayer";
+import { PickOne, type PickOption } from "../components/PickOne";
 import { SdrRadiosCard } from "../components/SdrRadiosCard";
 import {
   BotIcon,
@@ -108,6 +109,24 @@ const MODEL_LABEL: Record<ReadAloudModel, string> = {
   kokoro: "Kokoro",
   native: "Native",
 };
+
+type OnOff = "on" | "off";
+
+/** A boolean setting as a two-way pick; null (not loaded yet) picks neither. */
+function onOff(v: boolean | null | undefined): OnOff | null {
+  return v == null ? null : v ? "on" : "off";
+}
+
+function onOffOptions(disabled = false): PickOption<OnOff>[] {
+  return [
+    { key: "on", label: "On", disabled },
+    { key: "off", label: "Off", disabled },
+  ];
+}
+
+function retentionKey(days: number | null): string {
+  return days === null ? "forever" : String(days);
+}
 
 interface SettingsScreenProps {
   deviceLabel: string;
@@ -838,39 +857,26 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
             <>
               <section className="settings-card">
                 <h2 className="settings-label">Theme</h2>
-                <div className="theme-picker" aria-label="Theme">
-                  {THEME_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      aria-pressed={theme === opt.value}
-                      className={`seg${theme === opt.value ? " seg-on" : ""}`}
-                      onClick={() => pick(opt.value)}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                <PickOne
+                  label="Theme"
+                  value={theme}
+                  onPick={pick}
+                  options={THEME_OPTIONS.map((o) => ({ key: o.value, label: o.label }))}
+                />
               </section>
 
               <section className="settings-card">
                 <h2 className="settings-label">Text size</h2>
-                <div className="theme-picker" aria-label="Text size">
-                  {FONT_SCALES.map((scale) => (
-                    <button
-                      key={scale}
-                      type="button"
-                      aria-pressed={fontScale === scale}
-                      className={`seg${fontScale === scale ? " seg-on" : ""}`}
-                      onClick={() => {
-                        setFontScale(scale);
-                        setScale(scale);
-                      }}
-                    >
-                      {scale}%
-                    </button>
-                  ))}
-                </div>
+                <PickOne
+                  label="Text size"
+                  value={String(fontScale)}
+                  onPick={(k) => {
+                    const scale = Number(k) as FontScale;
+                    setFontScale(scale);
+                    setScale(scale);
+                  }}
+                  options={FONT_SCALES.map((scale) => ({ key: String(scale), label: `${scale}%` }))}
+                />
               </section>
             </>
           )}
@@ -885,20 +891,12 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
                   login — only turn it on when the display is the box's own monitor (or bound to
                   localhost), never an exposed LAN screen. off by default.
                 </p>
-                <div className="theme-picker" aria-label="Stream LLM to wall display">
-                  {[true, false].map((on) => (
-                    <button
-                      key={on ? "on" : "off"}
-                      type="button"
-                      aria-pressed={brainStream === on}
-                      className={`seg${brainStream === on ? " seg-on" : ""}`}
-                      disabled={brainStream === null}
-                      onClick={() => pickBrainStream(on)}
-                    >
-                      {on ? "On" : "Off"}
-                    </button>
-                  ))}
-                </div>
+                <PickOne
+                  label="Stream LLM to wall display"
+                  value={onOff(brainStream)}
+                  onPick={(k) => pickBrainStream(k === "on")}
+                  options={onOffOptions(brainStream === null)}
+                />
               </section>
 
               <section className="settings-card">
@@ -910,20 +908,12 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
                   shows its voice panel only while this is on and voices are installed. off by
                   default.
                 </p>
-                <div className="theme-picker" aria-label="Read wall display aloud">
-                  {[true, false].map((on) => (
-                    <button
-                      key={on ? "on" : "off"}
-                      type="button"
-                      aria-pressed={brainReadAloud === on}
-                      className={`seg${brainReadAloud === on ? " seg-on" : ""}`}
-                      disabled={brainReadAloud === null}
-                      onClick={() => pickBrainReadAloud(on)}
-                    >
-                      {on ? "On" : "Off"}
-                    </button>
-                  ))}
-                </div>
+                <PickOne
+                  label="Read wall display aloud"
+                  value={onOff(brainReadAloud)}
+                  onPick={(k) => pickBrainReadAloud(k === "on")}
+                  options={onOffOptions(brainReadAloud === null)}
+                />
               </section>
 
               <section className="settings-card">
@@ -934,20 +924,17 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
                   device's built-in voice. Kokoro falls back to native when the box can't be
                   reached.
                 </p>
-                <div className="theme-picker" aria-label="Read-aloud model">
-                  {models.map((model) => (
-                    <button
-                      key={model}
-                      type="button"
-                      aria-pressed={currentModel === model}
-                      className={`seg${currentModel === model ? " seg-on" : ""}`}
-                      disabled={brainEngine === null}
-                      onClick={() => pickModel(model)}
-                    >
-                      {MODEL_LABEL[model]}
-                    </button>
-                  ))}
-                </div>
+                <PickOne
+                  label="Read-aloud model"
+                  repick
+                  value={currentModel}
+                  onPick={pickModel}
+                  options={models.map((model) => ({
+                    key: model,
+                    label: MODEL_LABEL[model],
+                    disabled: brainEngine === null,
+                  }))}
+                />
                 {brainEngine !== "native" &&
                   (voices === null ? (
                     <div className="settings-value">…</div>
@@ -1047,7 +1034,7 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
                     />
                   </label>
                   {currentModel === "kokoro" && (
-                    <div className="theme-picker" aria-label="Voice character effects">
+                    <div className="seg-row" aria-label="Voice character effects">
                       <button
                         type="button"
                         aria-pressed={brainChorus === true}
@@ -1205,19 +1192,12 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
                   verbatim; full analysis adds a salient description the fact pipeline mines. either
                   way, capture never waits — vision runs after sync.
                 </p>
-                <div className="theme-picker" aria-label="Image analysis">
-                  {IMAGE_ANALYSIS_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      aria-pressed={imageMode === opt.value}
-                      className={`seg${imageMode === opt.value ? " seg-on" : ""}`}
-                      onClick={() => pickImageMode(opt.value)}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                <PickOne
+                  label="Image analysis"
+                  value={imageMode}
+                  onPick={pickImageMode}
+                  options={IMAGE_ANALYSIS_OPTIONS.map((o) => ({ key: o.value, label: o.label }))}
+                />
               </section>
 
               <section className="settings-card">
@@ -1226,22 +1206,15 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
                   tags notes with where they were written — only when a fresh fix exists; capture
                   never waits for GPS.
                 </p>
-                <div className="theme-picker" aria-label="Capture location">
-                  {[true, false].map((on) => (
-                    <button
-                      key={on ? "on" : "off"}
-                      type="button"
-                      aria-pressed={locationOn === on}
-                      className={`seg${locationOn === on ? " seg-on" : ""}`}
-                      onClick={() => {
-                        setLocationCaptureEnabled(on);
-                        setLocationOn(on);
-                      }}
-                    >
-                      {on ? "On" : "Off"}
-                    </button>
-                  ))}
-                </div>
+                <PickOne
+                  label="Capture location"
+                  value={onOff(locationOn)}
+                  onPick={(k) => {
+                    setLocationCaptureEnabled(k === "on");
+                    setLocationOn(k === "on");
+                  }}
+                  options={onOffOptions()}
+                />
               </section>
 
               <section className="settings-card">
@@ -1312,38 +1285,31 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
                 can change its own in its Settings tab. chats you already have keep theirs. forever
                 by default.
               </p>
-              <div className="theme-picker" aria-label="Keep new chats">
-                {RETENTION_DAYS.map((d) => (
-                  <button
-                    key={String(d)}
-                    type="button"
-                    aria-pressed={keepNew?.days === d}
-                    className={`seg${keepNew?.days === d ? " seg-on" : ""}`}
-                    disabled={keepNew === undefined}
-                    onClick={() =>
-                      keepNew &&
-                      // Forever forgets a Delete, as the server does.
-                      pickKeepNew({ days: d, action: d === null ? "archive" : keepNew.action })
-                    }
-                  >
-                    {d === null ? "Forever" : d === 365 ? "1 year" : `${d} days`}
-                  </button>
-                ))}
-              </div>
+              <PickOne
+                label="Keep new chats"
+                value={keepNew ? retentionKey(keepNew.days) : null}
+                onPick={(k) => {
+                  if (!keepNew) return;
+                  const d = RETENTION_DAYS.find((x) => retentionKey(x) === k) ?? null;
+                  // Forever forgets a Delete, as the server does.
+                  pickKeepNew({ days: d, action: d === null ? "archive" : keepNew.action });
+                }}
+                options={RETENTION_DAYS.map((d) => ({
+                  key: retentionKey(d),
+                  label: d === null ? "Forever" : d === 365 ? "1 year" : `${d} days`,
+                  disabled: keepNew === undefined,
+                }))}
+              />
               {keepNew && keepNew.days !== null && (
-                <div className="theme-picker" aria-label="When a new chat runs out">
-                  {(["archive", "delete"] as const).map((a) => (
-                    <button
-                      key={a}
-                      type="button"
-                      aria-pressed={keepNew.action === a}
-                      className={`seg${keepNew.action === a ? " seg-on" : ""}`}
-                      onClick={() => pickKeepNew({ ...keepNew, action: a })}
-                    >
-                      {a === "archive" ? "Archive it" : "Delete it"}
-                    </button>
-                  ))}
-                </div>
+                <PickOne
+                  label="When a new chat runs out"
+                  value={keepNew.action}
+                  onPick={(a) => pickKeepNew({ ...keepNew, action: a })}
+                  options={[
+                    { key: "archive", label: "Archive it" },
+                    { key: "delete", label: "Delete it" },
+                  ]}
+                />
               )}
             </section>
           )}
@@ -1370,20 +1336,12 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
                 approved the same way. the tap is what stops a web page from talking the assistant
                 into new work, so leave it off unless you watch the plans it runs. off by default.
               </p>
-              <div className="theme-picker" aria-label="Auto-approve plans">
-                {[true, false].map((on) => (
-                  <button
-                    key={on ? "on" : "off"}
-                    type="button"
-                    aria-pressed={plansAutoApprove === on}
-                    className={`seg${plansAutoApprove === on ? " seg-on" : ""}`}
-                    disabled={plansAutoApprove === null}
-                    onClick={() => pickPlansAutoApprove(on)}
-                  >
-                    {on ? "On" : "Off"}
-                  </button>
-                ))}
-              </div>
+              <PickOne
+                label="Auto-approve plans"
+                value={onOff(plansAutoApprove)}
+                onPick={(k) => pickPlansAutoApprove(k === "on")}
+                options={onOffOptions(plansAutoApprove === null)}
+              />
             </section>
           )}
           {category === "web" && (
@@ -1624,25 +1582,15 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
                   classic is the earlier one-step-at-a-time loop, kept as a fallback if fast gets a
                   site wrong. applies to the next browse.
                 </p>
-                <div className="theme-picker" aria-label="Browser agent">
-                  {(
-                    [
-                      ["fast", "Fast"],
-                      ["b1", "Classic"],
-                    ] as const
-                  ).map(([loop, label]) => (
-                    <button
-                      key={loop}
-                      type="button"
-                      aria-pressed={browseLoop === loop}
-                      className={`seg${browseLoop === loop ? " seg-on" : ""}`}
-                      disabled={browseLoop === null}
-                      onClick={() => pickBrowseLoop(loop)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
+                <PickOne
+                  label="Browser agent"
+                  value={browseLoop}
+                  onPick={pickBrowseLoop}
+                  options={[
+                    { key: "fast", label: "Fast", disabled: browseLoop === null },
+                    { key: "b1", label: "Classic", disabled: browseLoop === null },
+                  ]}
+                />
               </section>
             </>
           )}
@@ -1816,20 +1764,12 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
                   minutes at a stretch with a 10-minute catch-up after. the work picks up a few
                   minutes after the creature goes quiet. on by default.
                 </p>
-                <div className="theme-picker" aria-label="GrowBot priority">
-                  {[true, false].map((on) => (
-                    <button
-                      key={on ? "on" : "off"}
-                      type="button"
-                      aria-pressed={growbotPriority === on}
-                      className={`seg${growbotPriority === on ? " seg-on" : ""}`}
-                      disabled={growbotPriority === null}
-                      onClick={() => pickGrowbotPriority(on)}
-                    >
-                      {on ? "On" : "Off"}
-                    </button>
-                  ))}
-                </div>
+                <PickOne
+                  label="GrowBot priority"
+                  value={onOff(growbotPriority)}
+                  onPick={(k) => pickGrowbotPriority(k === "on")}
+                  options={onOffOptions(growbotPriority === null)}
+                />
               </section>
               <DevicesSettings />
               <CameraSettings />
@@ -1845,20 +1785,12 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
                 <section key={opt.key} className="settings-card">
                   <h2 className="settings-label">{opt.title}</h2>
                   <p className="settings-meta">{opt.meta}</p>
-                  <div className="theme-picker" aria-label={opt.title}>
-                    {[true, false].map((on) => (
-                      <button
-                        key={on ? "on" : "off"}
-                        type="button"
-                        aria-pressed={updateFlags?.[opt.key] === on}
-                        className={`seg${updateFlags?.[opt.key] === on ? " seg-on" : ""}`}
-                        disabled={updateFlags === null}
-                        onClick={() => pickUpdateFlag(opt.key, on)}
-                      >
-                        {on ? "On" : "Off"}
-                      </button>
-                    ))}
-                  </div>
+                  <PickOne
+                    label={opt.title}
+                    value={onOff(updateFlags?.[opt.key] ?? null)}
+                    onPick={(k) => pickUpdateFlag(opt.key, k === "on")}
+                    options={onOffOptions(updateFlags === null)}
+                  />
                 </section>
               ))}
               {updatesError && (

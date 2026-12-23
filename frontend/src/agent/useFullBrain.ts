@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, type ReasoningEffort, api } from "../api/client";
 import { freshCoords } from "../location";
+import { markChatOpened } from "../tasks/viewed";
 import { isForeground } from "../visibility";
 import { type AskedQuestion, answerList, openAsk, openQuestions, ownerTurnText } from "./asked";
 import { findHelper, helperBrief, helperTranscript } from "./helperChat";
@@ -28,6 +29,7 @@ import type {
   ChatEvent,
   ChatRequest,
   CoderMode,
+  LiveMeter,
   LiveRun,
   RunAnnouncement,
   SessionCreate,
@@ -82,6 +84,10 @@ interface LiveTurn {
   stopped?: boolean;
   /** A reattached turn that takes no mid-turn messages (a plan step, a reminder's turn). */
   noNotes?: boolean;
+  /** A reattached turn's meter from the snapshot: its later steps shade the base the turn
+   * opened on (not the first resumed step's prompt), and a smaller research child after the
+   * attach doesn't lower the research slot's peak. */
+  meter?: LiveMeter;
 }
 const IMAGE_TOOLS = new Set(["generate_image", "edit_image"]);
 function turnKind(buffer: TranscriptMessage[] | undefined): TurnKind {
@@ -774,6 +780,11 @@ export function useFullBrain(
   useEffect(() => {
     setOpenProposal(null);
   }, [activeId]);
+  // A future task's result is seen once its chat opens here: the Tasks tile badge stops
+  // counting it (tasks/viewed.ts).
+  useEffect(() => {
+    if (activeId !== null) markChatOpened(activeId);
+  }, [activeId]);
   // The visible transcript: the active chat's buffer (empty until loaded). A stable
   // empty array keeps the reference steady across renders when there's nothing to show.
   // Chats opened from inside a chat, oldest first; `linked` marks one that is no child of it.
@@ -1298,14 +1309,15 @@ export function useFullBrain(
     // NAME the questions has nothing to do with whether the server files the reply.
     const shownText =
       answers.length > 0 || ask.questions.length > 0 ? ownerTurnText(text, asked, draft) : text;
-    // A deferred-outcome turn is driven by a server-authored system notice, not owner
-    // input — so it appends NO user bubble (the answer stands on its own after the analysis
-    // card). Rendering the notice as an owner bubble is the "guest blurb"; the server
-    // likewise persists this turn answer-only. Every other send shows the owner's message.
+    // A deferred-outcome or approval-outcome turn is driven by server-authored text, not
+    // owner input — so it appends NO user bubble (the answer stands on its own after the
+    // analysis card or the approval's receipt). Rendering it as an owner bubble is the "guest
+    // blurb" ("Enacted nothing … 0 approvals" in the owner's voice, 2026-12-23); the server
+    // likewise persists these turns answer-only. Every other send shows the owner's message.
     // The send instant anchors the turn's total ("Thought for …" once it settles).
     const sentAt = Date.now();
     setSessionMessages(turnSessionId, (ms) =>
-      opts?.deferredOutcome || chatSearchAsk
+      opts?.deferredOutcome || opts?.proposalOutcome || chatSearchAsk
         ? [...ms, streamingAssistant(sentAt)]
         : [
             ...ms,
@@ -1424,12 +1436,12 @@ export function useFullBrain(
     // The turn's first usage event is its carried-forward floor (history + system +
     // new message, no tools yet); later steps in the same turn only stack transient
     // tool I/O on top. Captured once so the meter can shade base vs. transient.
-    let turnBase: number | null = null;
+    let turnBase: number | null = turn.meter?.base ?? null;
     // Whether the server's title for this chat arrived on the stream (`session_titled`).
     let titled = false;
     // The fullest research child this turn: children share one slot, so the slot's figure
     // is the one that came closest to its cap (the server files the same peak).
-    let researchPeak = -1;
+    let researchPeak = turn.meter?.slots.research?.used ?? -1;
     const { controller } = turn;
     let refusedAsk = false;
     // Fold one server event into the turn's own chat buffer (not whatever chat is on
@@ -1734,7 +1746,7 @@ export function useFullBrain(
     // live turn. A reattach never counts against the cap: the turn already runs server-side.
     if (turnsRef.current.has(turnSessionId)) return;
     const { runId, snapshot, frameIndex, elapsedMs, question, continuation, waitingNotes } = live;
-    const { takesNotes } = live;
+    const { takesNotes, usage: meter } = live;
     // The owner's words lead the in-flight turn: the stored transcript has them only once it
     // ends, and a turn started elsewhere (the desk panel) has no local bubble for them.
     const asked = question ? [userMessage(question)] : [];
@@ -1742,8 +1754,32 @@ export function useFullBrain(
       controller: new AbortController(),
       runId,
       ...(takesNotes ? {} : { noNotes: true }),
+      ...(meter ? { meter } : {}),
     };
     claimTurn(turnSessionId, turn);
+    // The stream resumes past the usage frames already sent, so the meter starts from the
+    // snapshot's figure, not 0 until the next step ends (minutes, on a slow fetch).
+    if (meter) {
+      const { slots, ...fill } = meter;
+      setUsageBySession((prev) => ({ ...prev, [turnSessionId]: fill }));
+      setLiveSlotsBySession((prev) => ({
+        ...prev,
+        [turnSessionId]: { ...prev[turnSessionId], ...slots },
+      }));
+      // A plan step's meter is the chat's own fill plus the step's growth (`chatHeadline`),
+      // which only a folded frame wrote: seeded too, or it reads the bare fill until then.
+      if (meter.slot && meter.slot !== "interactive") {
+        const grown = Math.max(meter.used - meter.base, 0);
+        const own = sessionsRef.current.find((x) => x.id === turnSessionId)?.context_slots
+          ?.interactive?.used;
+        setStepGrowthBySession((prev) => {
+          const was = prev[turnSessionId];
+          const runs = was && was.own === own ? was.runs : {};
+          if (was && was.own === own && grown <= (runs[runId] ?? 0)) return prev;
+          return { ...prev, [turnSessionId]: { own, runs: { ...runs, [runId]: grown } } };
+        });
+      }
+    }
     // The streaming bubble the reattached stream folds into — seeded from the snapshot (the
     // render accumulated so far) so the card/answer show at once, not a blank bubble waiting
     // on frames the buffer may have evicted. `streaming` stays true so the resumed stream

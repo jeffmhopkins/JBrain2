@@ -21,6 +21,7 @@ import { ApiError, api } from "../api/client";
 import { jobLabel, jobOf, sessionOn } from "../sdrJobs";
 import { type SdrRadio, type SdrRadios, labelFor } from "../sdrRadios";
 import { useSdrSession } from "../sdrSession";
+import { PickOne } from "./PickOne";
 import { RadioJob } from "./SdrRadiosTab";
 import { Sheet } from "./Sheet";
 
@@ -74,28 +75,26 @@ export function SdrRadiosSheet({ openOn, onOpenAprs, onClose }: Props) {
         // One tab per radio, each naming what it is doing. With a single radio the row
         // is nothing but chrome, so it is not drawn — the cost D was chosen with is
         // paid only where there is a choice to make.
-        <div className="radio-tabs">
-          {shown.map((radio) => {
+        <PickOne
+          label="Radio"
+          className="radio-pick"
+          value={here?.serial ?? null}
+          onPick={setAt}
+          options={shown.map((radio) => {
             const session = sessionOn(sdr, radio.serial);
             const job = session ? jobOf(session) : "idle";
-            return (
-              // Pressed buttons, not a `tablist`: the mock's shape, and honest ARIA —
-              // a real tablist owes arrow-key navigation and a labeled tabpanel, and
-              // half of one reads worse to a screen reader than a plain toggle.
-              <button
-                key={radio.serial}
-                type="button"
-                className="radio-tab"
-                aria-pressed={radio.serial === here?.serial}
-                onClick={() => setAt(radio.serial)}
-              >
-                <span className={`radio-dot job-${job}`} aria-hidden="true" />
-                <span className="radio-tab-name">{labelFor(radio)}</span>
-                <span className="radio-tab-job">{jobLabel(job)}</span>
-              </button>
-            );
+            return {
+              key: radio.serial,
+              label: (
+                <>
+                  <span className={`radio-dot job-${job}`} aria-hidden="true" />
+                  {labelFor(radio)}
+                </>
+              ),
+              sub: jobLabel(job),
+            };
           })}
-        </div>
+        />
       )}
       {error && (
         <p className="radio-error" role="alert">

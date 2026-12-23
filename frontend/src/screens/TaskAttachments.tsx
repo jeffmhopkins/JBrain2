@@ -18,6 +18,7 @@ import {
   api,
   taskAttachmentFileUrl,
 } from "../api/client";
+import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import {
   CheckIcon,
@@ -376,26 +377,16 @@ function AttachmentSheet({
           onChange={(e) => setNote(e.target.value)}
         />
         <span className="ted-lab">When Jerv reads it</span>
-        {/* biome-ignore lint/a11y/useSemanticElements: a pair of toggles, not a form field set */}
-        <div className="ted-seg" role="group" aria-label="When Jerv reads it">
-          <button
-            type="button"
-            aria-pressed={start}
-            disabled={startBlocked !== null && !start}
-            className={`ted-segbtn${start ? " on" : ""}`}
-            onClick={() => setStart(true)}
-          >
-            Read at start
-          </button>
-          <button
-            type="button"
-            aria-pressed={!start}
-            className={`ted-segbtn${!start ? " on" : ""}`}
-            onClick={() => setStart(false)}
-          >
-            When it needs it
-          </button>
-        </div>
+        <PickOne
+          label="When Jerv reads it"
+          className="ted-seg"
+          options={[
+            { key: "start", label: "Read at start", disabled: startBlocked !== null && !start },
+            { key: "need", label: "When it needs it" },
+          ]}
+          value={start ? "start" : "need"}
+          onPick={(k) => setStart(k === "start")}
+        />
         <p className="ted-hint">
           {startBlocked && !start
             ? startBlocked
@@ -537,30 +528,24 @@ function AttachPicker({
   return (
     <Sheet title="Add from Artifacts" onClose={onClose}>
       <div className="ted-sheet tat">
-        {/* biome-ignore lint/a11y/useSemanticElements: a row of toggles, not a form field set */}
-        <div className="ted-seg" role="group" aria-label="Where to look">
-          {(
+        <PickOne
+          label="Where to look"
+          className="ted-seg"
+          repick
+          options={(
             [
               ["runs", "This task's runs"],
               ["kept", "Kept"],
               ["chat", "All chats"],
             ] as [Source, string][]
-          ).map(([s, label]) => (
-            <button
-              type="button"
-              key={s}
-              aria-pressed={source === s}
-              className={`ted-segbtn${source === s ? " on" : ""}`}
-              onClick={() => {
-                setSource(s);
-                setChat(null);
-                setQuery("");
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+          ).map(([key, label]) => ({ key, label }))}
+          value={source}
+          onPick={(s) => {
+            setSource(s);
+            setChat(null);
+            setQuery("");
+          }}
+        />
         <input
           className="ted-input tat-search"
           aria-label="Search names"

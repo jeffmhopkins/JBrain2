@@ -867,6 +867,7 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "image_search",
         "web_fetch",
         "current_location",
+        "nearby_places",
         "weather",
         "archivist_memory_read",
         "archivist_memory_write",
@@ -945,6 +946,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "news_briefing",
         # reminder is `web`-classed (jerv-only): it starts a turn in the chat when it goes off.
         "reminder",
+        # alarm is `web`-classed (jerv-only): the owner's phone alarms and timers.
+        "alarm",
         # future_task is `web`-classed (jerv-only): work booked for a later turn in the chat.
         "future_task",
     }
@@ -1424,8 +1427,13 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         "current_location.tool": (
             "current_location",
-            6,
-            "430a0a9a9c1f31f3a2f8c826ff795f68093042657514776b4d44c84469f28b8b",
+            7,
+            "3c3afcf27074fbbf0f4b711f3480b891a78c36608217f74e7fc520bc3f46525e",
+        ),
+        "nearby_places.tool": (
+            "nearby_places",
+            1,
+            "46ee6808b9355d53fc61e92e1d9a9da66cb824b009ec4e06ba0be8b1f9768400",
         ),
         # v5: Tavily became the primary index, so the tool exposes its controls — `sites`,
         # `exclude_sites`, `exact`, `depth` — and teaches when to reach for each instead of
@@ -2014,17 +2022,23 @@ def test_sidecars_pinned_to_their_versions() -> None:
         ),
         # v3: `every_minutes` and `times` set one repeating reminder (migration 0336).
         # v4: never a promise to set a repeat again from an unattended turn.
-        # v5: work more than an hour out is a future task; past a day, a one-line prompt.
+        # v6: work more than an hour out is a future task; past a day, a one-line prompt; the
+        # owner's timers and alarms are the alarm tool's (OWNER_NOTIFICATIONS_PLAN N3).
         "reminder.tool": (
             "reminder",
-            5,
-            "c6093d1659208cd393fb2aed4ee299f9018ea16a8a779fb6e42725f105358fc5",
+            6,
+            "117f4db760d2cba3c74e30ca3d94d22ae01c75aa74faa78c7887f636ca618b21",
         ),
         # Work a chat books for later (FUTURE_TASKS_PLAN.md F1).
         "future_task.tool": (
             "future_task",
             1,
             "1ddbdbb4dbe59c00484195918811400ebc05a24925ee2d787ff792155f6718f8",
+        ),
+        "alarm.tool": (
+            "alarm",
+            1,
+            "d9f017a5a6be50aba7c46be873d049ffca5baf067861870cca6a8743c4b656b0",
         ),
         # v11: the one figure tool (FIGURE_TOOL_PLAN F2): it absorbed render_html (a page,
         # flowing or fixed, of id'd html components and marks) and show_canvas (`show`),

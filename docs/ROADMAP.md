@@ -699,8 +699,8 @@ are not swept up; a count of them and the owner's word come first.
 **In progress:** future tasks (build plan: `docs/plans/FUTURE_TASKS_PLAN.md`, waves F0–F5) — a chat books
 itself work for later, run as one turn in that chat when it comes due, once or a short repeat: only the owner's own
 turn books outright and any other turn asks, 3 per chat and 50 on the box, one at a time and never ahead of the
-owner, shown under *Upcoming* on the Tasks page. F1 (the model and the `future_task` tool) and F2 (the run lane) are built; the
-chat's cards and the Tasks page are next. Mocks: `docs/mocks/future-tasks/`.
+owner, shown under *Upcoming* on the Tasks page. F1 (the model and the `future_task` tool), F2 (the run lane), F3 (the chat's cards and its
+Settings section) and F4 (the Tasks page's Upcoming section and detail sheet) are built; the on-box sign-off is next. Mocks: `docs/mocks/future-tasks/`.
 
 **In progress:** task attachments and the task pad (build plan: `docs/plans/TASK_ATTACHMENTS_PLAN.md`,
 waves A1–A4) — a standing task holds up to 10 fixed files (a how-to guide, a template, last week's video),
@@ -740,7 +740,7 @@ notification store the plan depends on moved out as box-wide work of its own.
 
 **Scheduled:** New Android app (build plan: `docs/plans/ANDROID_APP_PLAN.md`, waves H, T, N, L) —
 the PWA in a phone shell, paired by scanning a code shown from Settings, direct at home and tunneled away, with
-notifications and location control. It replaces the old app and retires the family map.
+notifications and location control. It replaced the old app and the family map.
 
 **In progress:** Owner tunnel (build plan: `docs/plans/OWNER_TUNNEL_PLAN.md`, waves S0, A, E, F) —
 take Cloudflare out of the owner's trust path. Cloudflare terminates TLS and serves the PWA's

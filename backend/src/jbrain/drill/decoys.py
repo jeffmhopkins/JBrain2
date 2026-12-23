@@ -68,6 +68,7 @@ TOOL_KINDS: dict[str, str] = {
     "room_audio": LOOKUP,
     "current_time": CLOCK,
     "current_location": CLOCK,
+    "nearby_places": LOOKUP,
     # jerv's own: it speaks aloud on the owner's desk panel, in a room others share.
     "panel_notify": FAMILY,
     # A picture on a TV in a room others share.

@@ -31,7 +31,7 @@ This is the core subset. Other always-on services (`searxng` + `reader` for the
 web tools, `wall` for the display, `tts-stt` for speech, among others) run stock
 too, and an **opt-in fleet** lives behind compose profiles — the on-box model
 services (`gufo`, `comfyui`), the coding sandbox (`jcode`), the
-family-location spine (`mqtt` + `mqtt-ingest`), and the tunnel (`cloudflared`).
+phone-location spine (`mqtt` + `mqtt-ingest`), and the tunnel (`cloudflared`).
 `SERVICES.md` is the full inventory; this table deliberately isn't.
 
 Attachments are content-addressed blobs (sha256) on a disk volume behind a
@@ -103,9 +103,9 @@ The scope set is an *owner* narrowing, never a grant to anyone else: `app.has_do
 holds for the full owner, or for an owner narrowed (`owner_scoped`) to that domain, and for
 no other kind (security round 2, migration 0247). A non-owner kind's `domain_scopes` claim
 counts only where a policy names that kind through `app.has_kind_scope(kind, domain)`:
-`device_key` + `location` on the tables a phone's fixed queries touch (its own fixes and its
-family's, geofence state and fences, shared places, its FCM token, the who-saw-whom audit,
-and a SELECT-only arm on `events` for geofence crossings it may see), and `jmolt_observer` +
+`device_key` + `location` on the tables a phone's fixed queries touch (its own fixes, geofence
+state and fences; the retired family map's arms on `location_fixes`, `events` and its five
+tables stay until they are dropped), and `jmolt_observer` +
 `jmolt` on the five `jmolt_*_read` policies. So a phone reads and writes no location note,
 chunk, entity or fact, and a panel (a `device_key` with no scope) earns none of the location
 arms. `tests/integration/test_rls_catalog_pg.py` fails on any table in `app`/`public`
@@ -116,30 +116,29 @@ transitions are emitted owner-stamped, the device named in the payload.
 
 RLS protects rows, not the side effects around them (loading a model, spending an
 API key, writing a blob, reading a credential under an owner context), so the HTTP
-layer gates by principal kind as well. Only four kinds ever hold a session cookie —
-`owner` (login, which accepts the owner key alone), `device_key` (`/session/mint`),
+layer gates by principal kind as well. Only three kinds ever hold a session cookie —
+`owner` (login, which accepts the owner key alone),
 `jcode_share_link` and `intake_link` (their redeem routes) — and the cookie lookup
 admits no other. Owner surfaces are owner-only at the router (`owner_only`); a
-non-owner cookie reaches only the routes built for it (the member dashboard, the
-basemap tiles, the intake stepper, its own jcode session). The route-matrix test
+non-owner cookie reaches only the routes built for it (the
+intake stepper, its own jcode session). The route-matrix test
 (`backend/tests/unit/test_route_auth_matrix.py`) presents every non-owner kind to
 every route and fails on any (route, kind) pair not on its allow-list.
 
-A WebSocket authenticates on its handshake, so the long-lived ones (the live location
-feed, the jcode and jlaunch terminals) also re-resolve their handshake session every
+A WebSocket authenticates on its handshake, so the long-lived ones (the jcode and
+jlaunch terminals) also re-resolve their handshake session every
 ~30 s (`api/ws_reauth.py`), idle or not, without stamping `last_seen_at`, and close
 4401 once it is revoked or lapses (1011 if three checks in a row cannot be made; a single
 failed check, a DB blip, is retried on the next tick).
-The live feed re-asks `viewer_may_see` after each re-check, so a member taken out of a
-family group stops receiving that subject's fixes. Revoking a jcode share closes its
+Revoking a jcode share closes its
 open terminals at once and rotates the session's preview URL; the session's processes
 keep running, since the owner shares that shell.
 
 Phones and room panels are the same `device_key` kind; the device subject's `device_role`
 (migration 0211: `NULL` a phone, `jpet`/`display` a flashed panel) is what splits them, and the
 auth lookup filters on it. Panel routes (`PanelDep`) and the panel socket take only a role'd
-key; OwnTracks and `/session/mint` take only a role-less one, so a family phone cannot act as a
-bedroom panel and a panel lifted off a wall cannot open a member dashboard. MQTT takes either
+key; OwnTracks takes only a role-less one, so a phone cannot act as a bedroom panel and a panel
+lifted off a wall cannot post locations. MQTT takes either
 (both are held to the same ACL). The api logs `panel_auth.unroled_panels` at startup if a
 role-less key has ever reported panel status.
 
@@ -148,11 +147,11 @@ overwrites `X-Real-IP` with its peer, the api believes it only when the TCP peer
 container, and reads `Cf-Connecting-IP` only when that peer is the `cloudflared` container
 (both resolved by service name, off the request path). Anything else — a sandbox container
 reaching the api directly, a LAN client forging Cloudflare's header — is its socket address.
-Every per-client rate limit and the panel nudge key on it. A member's `/member/positions`
-read is audited ("viewed") only for a subject `viewer_may_see` admits, and never for itself.
-The database holds both ends of that: `viewer_may_see` and `visible_subjects` answer a non-owner
-only about its own subject, and `view_audit` refuses a member's row about a subject it may not see
-(migration 0243).
+Every per-client rate limit and the panel nudge key on it.
+
+The family map is gone, but its tables (`view_scope`, `family_group`, `place_share`, `fcm_token`,
+`view_audit`) and the functions `viewer_may_see` and `visible_subjects` stay until a later migration
+drops them; no code reads or writes them.
 
 The rare **public** surface (a report share link, `/api/research-share`) is not
 an exception to this — it is another RLS scope. A share visitor runs under an

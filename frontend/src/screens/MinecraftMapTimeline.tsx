@@ -365,13 +365,14 @@ export function TimelinePanel({
           All sessions
         </button>
       </div>
-      <div className="mc-seg mc-tl-range" role="radiogroup" aria-label="Range">
+      <div className="seg-row mc-seg mc-tl-range" role="radiogroup" aria-label="Range">
         {PRESETS.map((p) => (
           <button
             key={p.id}
             type="button"
             // biome-ignore lint/a11y/useSemanticElements: a styled segment; a native radio can't carry this 44px button layout.
             role="radio"
+            className={`seg${!tl.cur && tl.preset === p.id ? " seg-on" : ""}`}
             aria-checked={!tl.cur && tl.preset === p.id}
             aria-label={p.name}
             onClick={() => onPreset(p.id)}

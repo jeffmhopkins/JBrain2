@@ -127,6 +127,9 @@ class TreeState:
     # which every child's by-id read consults beside what the crew made
     # (`chat_images.crew_reach`). Turn-wide, so a builder can read what jerv gave another.
     handover: set[str] = field(default_factory=set)
+    # The root turn's fix. A helper runs with no position of its own, so the outward-tool gate
+    # checks its calls against this one (agent/position_gate.py).
+    guard_here: tuple[float, float] | None = None
     # The turn's one render slot and its line (agent/renderqueue.py), and what the crew has
     # rendered against its caps, by child session.
     render_lock: asyncio.Lock = field(default_factory=asyncio.Lock)

@@ -669,6 +669,34 @@ class AgentSessionRepo:
                     {"sid": session_id},
                 )
 
+    async def set_future_tasks(
+        self,
+        ctx: SessionContext,
+        session_id: str,
+        *,
+        policy: str | None = None,
+        listed: bool | None = None,
+    ) -> None:
+        """The Settings tab's two future-task controls: whether jerv may schedule work here
+        (`ask`, `yes` or `never`) and whether its tasks show on the Tasks page. A field left
+        None is left alone. Neither touches a task already booked: Never takes the tool away
+        and refuses an approval, and a hidden chat's tasks still run and still count."""
+        values: dict[str, object] = {}
+        if policy is not None:
+            if policy not in ("ask", "yes", "never"):
+                raise ValueError(f"unknown future-task policy: {policy!r}")
+            values["future_tasks_policy"] = policy
+        if listed is not None:
+            values["future_tasks_listed"] = listed
+        if not values:
+            return
+        async with scoped_session(self._maker, ctx) as session:
+            await session.execute(
+                update(AgentSession)
+                .where(AgentSession.id == uuid.UUID(session_id))
+                .values(**values)
+            )
+
     async def lapsed(self, ctx: SessionContext) -> Sequence[tuple[str, str]]:
         """Top-level chats whose retention ran out: `(id, action)`, archive only for one not
         archived yet. A sub agent goes with its parent, never on its own clock, and a chat with

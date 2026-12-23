@@ -191,7 +191,7 @@ class Rig:
         self.app.dependency_overrides[owner_only] = lambda: PrincipalInfo(
             id=OWNER, kind="owner", label="x"
         )
-        monkeypatch.setattr(vnc_bridge, "origin_allowed", lambda ws, s: origin_ok)
+        monkeypatch.setattr(vnc_bridge, "origin_allowed", lambda ws: origin_ok)
         monkeypatch.setattr(vnc_bridge.service, "authenticate", authenticate)
         monkeypatch.setattr(vnc_bridge, "session_token", lambda conn, s: "owner-token")
         monkeypatch.setattr(vnc_bridge, "device_key", lambda conn: self.device)

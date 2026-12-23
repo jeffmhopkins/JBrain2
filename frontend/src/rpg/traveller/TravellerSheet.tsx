@@ -62,14 +62,14 @@ export function TravellerSummary({
   if (!path.chars) return null;
   return (
     <>
-      <div className="tv-tabs" role="tablist">
+      <div className="seg-row tv-tabs" role="tablist">
         {(["stats", "skills", "career", "gear"] as const).map((t) => (
           <button
             key={t}
             type="button"
             role="tab"
             aria-selected={tab === t}
-            className={tab === t ? "on" : ""}
+            className={`seg${tab === t ? " seg-on" : ""}`}
             onClick={() => setTab(t)}
           >
             {t[0]?.toUpperCase()}

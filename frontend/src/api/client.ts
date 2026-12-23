@@ -21,6 +21,7 @@ import type {
   Decision,
   EnactResult,
   LinkedItem,
+  LiveMeter,
   LiveRun,
   PastChatAnswer,
   PastChatAsk,
@@ -141,6 +142,99 @@ export interface ChatReminder {
   every_minutes?: number | null;
   repeat_index?: number | null;
   repeat_count?: number | null;
+  /** `task` for a future task (listed with `kind=task`), with its title, jerv's note, and
+   * whether it still waits for the owner's OK. */
+  kind?: "reminder" | "task";
+  title?: string | null;
+  note?: string | null;
+  awaiting_approval?: boolean;
+}
+
+/** Where one future task stands now (FUTURE_TASKS_PLAN §8): what its card in the chat shows.
+ * A repeat is one booking: `id` is its series', `fire_at` its open run's. */
+export interface FutureTaskState {
+  id: string;
+  state: "asking" | "scheduled" | "expired" | "declined" | "canceled" | "ran";
+  title: string;
+  note: string;
+  fire_at: string;
+  every_minutes?: number | null;
+  repeat_count?: number | null;
+  runs_left: number;
+  outcome?: string | null;
+  /** Its chat shows its future tasks on the Tasks page. */
+  listed?: boolean;
+}
+
+/** A row's place on the Tasks page (FUTURE_TASKS_PLAN §7): due and waiting on its busy chat,
+ * queued in the lane, running, asking for the owner's OK, missed or failed with actions, or done. */
+export type FutureTaskRowState =
+  | "asking"
+  | "scheduled"
+  | "waiting"
+  | "queued"
+  | "running"
+  | "missed"
+  | "failed"
+  | "done";
+
+/** One future-task run on the Tasks page. A repeat shows only its open run (and a missed one). */
+export interface FutureTaskRow {
+  id: string;
+  series_id: string | null;
+  session_id: string;
+  chat_title: string;
+  agent: string;
+  domain: string;
+  title: string;
+  note: string;
+  fire_at: string;
+  state: FutureTaskRowState;
+  /** Its place in the lane's line while due; 1 is next. */
+  place: number | null;
+  /** 0 is *Skip it*; otherwise how many hours late it may still start. */
+  late_hours: number;
+  late_until: string | null;
+  notify_done: boolean;
+  every_minutes: number | null;
+  repeat_count: number | null;
+  repeat_index: number | null;
+  runs_left: number | null;
+  next_at: string | null;
+  last_at: string | null;
+  finished_at: string | null;
+  last_error: string | null;
+  set_by: string;
+  created_at: string | null;
+}
+
+export interface FutureTaskChat {
+  session_id: string;
+  title: string;
+  agent: string;
+  domain: string;
+  /** Off when the chat's Settings hide it from Tasks: its rows still run and count. */
+  listed: boolean;
+  rows: FutureTaskRow[];
+}
+
+/** `GET /api/future-tasks`: Upcoming by chat, what ran this week, the budget, the hidden count. */
+export interface FutureTaskBoard {
+  upcoming: FutureTaskChat[];
+  ran: FutureTaskRow[];
+  open: number;
+  max: number;
+  hidden: number;
+}
+
+/** The detail sheet's Save: only the fields that changed. */
+export interface FutureTaskEdit {
+  fire_at?: string;
+  title?: string;
+  note?: string;
+  late_hours?: number;
+  notify_done?: boolean;
+  repeat_count?: number;
 }
 
 /** One of a chat's pad files (agent/padtools.py): text the agent keeps and edits in place.
@@ -502,6 +596,8 @@ export interface SpeedPoint {
 }
 
 export interface TurnTool {
+  /** The model's call id, so a live result lands on its row. */
+  id: string;
   name: string;
   /** The argument that says what the call was about, and the start of what came back. */
   arg: string;
@@ -535,6 +631,9 @@ export interface TurnPeek {
   /** "live", "saved", or "calls" when no transcript holds the turn. */
   source: string;
   calls: ModelCall[];
+  /** A live turn's stream position when `rounds` was read: the sheet follows its events
+   *  from there. Null unless `source` is "live". */
+  frames: number | null;
 }
 
 /** One call's speed over its own duration (GET /api/ops/vitals/calls/{id}/trace). */
@@ -705,25 +804,6 @@ export interface PlaceGeofence {
   center: LatLon | null;
   radius_m: number | null;
   polygon: LatLon[] | null;
-}
-
-/** One subject a family member may see (GET /api/member/roster): its label, latest
- * activity, and the latest fix's coordinate so the map can pin everyone. `last_seen`
- * / `latitude` / `longitude` are null until the subject's first fix. Scoped to self +
- * family group by RLS. */
-export interface MemberSubject {
-  subject_id: string;
-  label: string;
-  last_seen: string | null;
-  battery_pct: number | null;
-  connection: string | null;
-  latitude: number | null;
-  longitude: number | null;
-  /** Latest speed (m/s), for the "current speed (if moving)" dock readout. */
-  velocity_mps: number | null;
-  /** True for the viewer's own device — the live map updates it on every fix while
-   * others coalesce to a slower cadence. */
-  is_self: boolean;
 }
 
 /** One bar on a day's place-track in the digest (L7a): a place name (null = a
@@ -2084,6 +2164,138 @@ export interface CameraActivity {
   ok: boolean;
   detail: string;
   created_at: string;
+}
+
+// Motion detection (docs/plans/LAN_CAMERAS_PLAN.md W3b): the shapes of
+// backend/src/jbrain/cameras/motion_rules.py and api/camera_motion.py. Zones are percent of
+// the picture (0-100, y down), drawn on the camera's watch view.
+export type ObjectClass = "person" | "vehicle" | "animal" | "package" | "motion";
+/** What a watch zone does with a hit: wake jerv with the still, tell the phone straight
+ *  away, or only log it. */
+export type MotionAction = "wake_jerv" | "notify" | "log";
+export type QuietMode = "jerv_decides" | "log_only" | "as_usual";
+export type ZoneKind = "watch" | "ignore";
+export type MotionOutcome = "dropped" | "logged" | "notify" | "wake";
+
+/** A daily window, `HH:MM` to `HH:MM`; an end before the start runs past midnight. */
+export interface MotionHours {
+  start: string;
+  end: string;
+}
+
+export interface WatchRule {
+  classes: ObjectClass[];
+  min_dwell_s: number;
+  hours: MotionHours | null;
+  action: MotionAction;
+}
+
+/** Null classes drop everything in the zone. */
+export interface IgnoreRule {
+  classes: ObjectClass[] | null;
+}
+
+export interface DetectionSettings {
+  enabled: boolean;
+  sensitivity: number;
+  quiet_hours: MotionHours | null;
+  quiet_mode: QuietMode;
+  repeat_s: number;
+  daily_wake_cap: number;
+  retention_days: number;
+  keep_dropped_stills: boolean;
+  history_days: number;
+  return_after_s: number | null;
+}
+
+export interface MotionSettingsOut {
+  camera_id: string;
+  settings: DetectionSettings;
+  has_webhook: boolean;
+}
+
+/** The webhook's token, shown this once: the box keeps only its hash. */
+export interface MotionWebhookToken {
+  token: string;
+  path: string;
+}
+
+export interface CameraZone {
+  id: string;
+  camera_id: string;
+  view_id: string;
+  name: string;
+  kind: ZoneKind;
+  points: [number, number][];
+  rule: WatchRule | IgnoreRule;
+}
+
+export interface CameraZones {
+  /** The view the zones are drawn on; null when the camera has no watch view yet. */
+  view_id: string | null;
+  zones: CameraZone[];
+}
+
+export interface CameraZoneIn {
+  name: string;
+  kind: ZoneKind;
+  points: [number, number][];
+  rule?: Partial<WatchRule> | IgnoreRule;
+  view_id?: string;
+}
+
+export interface CameraZonePatch {
+  name?: string;
+  points?: [number, number][];
+  rule?: Partial<WatchRule> | IgnoreRule;
+}
+
+/** A box in percent of the picture: left, top, width, height. */
+export interface MotionBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** One motion event (GET /api/cameras/motion/events), newest first. `reason` says why it was
+ *  dropped or only logged; `alert_state` is a woken jerv's progress (pending, running, sent,
+ *  quiet, expired, failed) or "sent" for a zone that told the phone. */
+export interface MotionEvent {
+  id: string;
+  camera_id: string;
+  camera_name: string;
+  source: string;
+  outcome: MotionOutcome;
+  reason: string;
+  zone_id: string | null;
+  zone_name: string | null;
+  classes: string[];
+  confidence: number | null;
+  box: MotionBox | null;
+  quiet: boolean;
+  image_id: string | null;
+  alert_state: string | null;
+  alert_session_id: string | null;
+  jerv_said: string;
+  created_at: string;
+}
+
+export interface MotionDay {
+  day: string;
+  motion: number;
+  dropped: number;
+  logged: number;
+  notify: number;
+  wake: number;
+  /** Why motion was dropped, or an alert only logged: reason → count. */
+  reasons: Record<string, number>;
+}
+
+export interface MotionCounts {
+  timezone: string;
+  /** Oldest first; today last. A day with no motion is left out. */
+  days: MotionDay[];
 }
 
 /** The Brave Search tier (GET /api/settings/brave) — web_search's metered middle tier. The API
@@ -6021,6 +6233,26 @@ export interface CastNotice {
   tvs: CastTvOutcome[];
 }
 
+/** GET /api/cast/now: one row per TV showing one of the box's casts (the floating cast
+ *  button, docs/mocks/cast-float/). */
+export interface CastNow {
+  notice_id: string;
+  tv_id: string;
+  tv_name: string;
+  sender: string;
+  title: string;
+  started_at: string;
+  until: string;
+  /** "live" for a camera's live picture; finer kinds may follow. */
+  kind: string;
+  /** The box's own check that the cast is still up on that TV, once it makes one; only
+   *  "unknown" (the TV can't be reached) changes what the row says. A cast seen to leave is
+   *  told by `ended_at`. */
+  on_screen?: string | null;
+  /** When the box saw it leave the TV, once it watches for that. */
+  ended_at?: string | null;
+}
+
 export interface CastNoticeList {
   notices: CastNotice[];
   kept_s: number;
@@ -6140,6 +6372,40 @@ export interface PanelAlarmIn {
   label: string;
   sound: AlarmSound;
 }
+
+/** The owner's phone alarms and timers (backend api/alarms.py), apart from the desk panel's:
+ * the phone rings them from its own clock. Days: bit 0 Monday … bit 6 Sunday; 0 rings once. */
+export type PhoneAlarmSound = "beacon" | "chime" | "rise";
+export const PHONE_ALARM_SOUNDS: PhoneAlarmSound[] = ["beacon", "chime", "rise"];
+export interface PhoneAlarm {
+  id: string;
+  kind: "alarm" | "timer";
+  label: string;
+  minute: number | null;
+  days: number;
+  zone: string;
+  duration_s: number | null;
+  fire_at: string | null;
+  ring_at: string | null;
+  sound: PhoneAlarmSound;
+  snooze_min: number;
+  enabled: boolean;
+  session_id: string | null;
+  last_event: string | null;
+  last_event_at: string | null;
+  version: number;
+  deleted: boolean;
+  next_ring: string | null;
+}
+export interface PhoneAlarmIn {
+  minute: number;
+  days: number;
+  zone: string;
+  label: string;
+  sound: PhoneAlarmSound;
+  snooze_min: number;
+}
+export type PhoneAlarmPatch = Partial<PhoneAlarmIn> & { enabled?: boolean };
 
 export interface PanelAlarm extends PanelAlarmIn {
   id: number;
@@ -7935,6 +8201,103 @@ export const api = {
     const qs = q.toString();
     const response = await request(`/api/cameras/activity${qs ? `?${qs}` : ""}`);
     return ((await response.json()) as { items: CameraActivity[] }).items;
+  },
+
+  // Motion detection (docs/plans/LAN_CAMERAS_PLAN.md W3b/W3c): one camera's settings, its
+  // webhook token, its zones, and the events and daily counts across cameras.
+  async motionSettings(id: string): Promise<MotionSettingsOut> {
+    const response = await request(`/api/cameras/${encodeURIComponent(id)}/motion/settings`);
+    return (await response.json()) as MotionSettingsOut;
+  },
+
+  async saveMotionSettings(id: string, settings: DetectionSettings): Promise<MotionSettingsOut> {
+    const response = await request(
+      `/api/cameras/${encodeURIComponent(id)}/motion/settings`,
+      jsonInit("PUT", settings),
+    );
+    return (await response.json()) as MotionSettingsOut;
+  },
+
+  /** A new webhook token; the old one stops working. */
+  async mintMotionWebhook(id: string): Promise<MotionWebhookToken> {
+    const response = await request(`/api/cameras/${encodeURIComponent(id)}/motion/webhook`, {
+      method: "POST",
+    });
+    return (await response.json()) as MotionWebhookToken;
+  },
+
+  async clearMotionWebhook(id: string): Promise<void> {
+    await request(`/api/cameras/${encodeURIComponent(id)}/motion/webhook`, { method: "DELETE" });
+  },
+
+  async clearMotionToday(id: string): Promise<number> {
+    const response = await request(`/api/cameras/${encodeURIComponent(id)}/motion/clear-today`, {
+      method: "POST",
+    });
+    return ((await response.json()) as { cleared: number }).cleared;
+  },
+
+  async cameraZones(id: string, viewId?: string): Promise<CameraZones> {
+    const qs = viewId ? `?view_id=${encodeURIComponent(viewId)}` : "";
+    const response = await request(`/api/cameras/${encodeURIComponent(id)}/zones${qs}`);
+    return (await response.json()) as CameraZones;
+  },
+
+  async createCameraZone(id: string, body: CameraZoneIn): Promise<CameraZone> {
+    const response = await request(
+      `/api/cameras/${encodeURIComponent(id)}/zones`,
+      jsonInit("POST", body),
+    );
+    return (await response.json()) as CameraZone;
+  },
+
+  async updateCameraZone(id: string, zoneId: string, body: CameraZonePatch): Promise<CameraZone> {
+    const response = await request(
+      `/api/cameras/${encodeURIComponent(id)}/zones/${encodeURIComponent(zoneId)}`,
+      jsonInit("PATCH", body),
+    );
+    return (await response.json()) as CameraZone;
+  },
+
+  async deleteCameraZone(id: string, zoneId: string): Promise<void> {
+    await request(`/api/cameras/${encodeURIComponent(id)}/zones/${encodeURIComponent(zoneId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  /** Newest first; page with the last row's `created_at` and `id`. */
+  async motionEvents(
+    opts: {
+      cameraId?: string;
+      outcome?: MotionOutcome;
+      before?: string;
+      beforeId?: string;
+      limit?: number;
+    } = {},
+  ): Promise<MotionEvent[]> {
+    const q = new URLSearchParams();
+    if (opts.cameraId) q.set("camera_id", opts.cameraId);
+    if (opts.outcome) q.set("outcome", opts.outcome);
+    if (opts.before) q.set("before", opts.before);
+    if (opts.beforeId) q.set("before_id", opts.beforeId);
+    if (opts.limit) q.set("limit", String(opts.limit));
+    const qs = q.toString();
+    const response = await request(`/api/cameras/motion/events${qs ? `?${qs}` : ""}`);
+    return ((await response.json()) as { items: MotionEvent[] }).items;
+  },
+
+  async motionEvent(eventId: string): Promise<MotionEvent> {
+    const response = await request(`/api/cameras/motion/events/${encodeURIComponent(eventId)}`);
+    return (await response.json()) as MotionEvent;
+  },
+
+  async motionCounts(opts: { cameraId?: string; days?: number } = {}): Promise<MotionCounts> {
+    const q = new URLSearchParams();
+    if (opts.cameraId) q.set("camera_id", opts.cameraId);
+    if (opts.days) q.set("days", String(opts.days));
+    const qs = q.toString();
+    const response = await request(`/api/cameras/motion/counts${qs ? `?${qs}` : ""}`);
+    return (await response.json()) as MotionCounts;
   },
 
   // The Brave Search tier. Status hides the key; saving a patch leaves omitted fields intact; the
@@ -10474,6 +10837,69 @@ export const api = {
     await request(path, { method: "DELETE" });
   },
 
+  /** This chat's open future tasks, asks included, soonest first (its Settings tab). */
+  async listFutureTasks(sessionId: string): Promise<ChatReminder[]> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/reminders?kind=task`;
+    return (await (await request(path)).json()) as ChatReminder[];
+  },
+
+  /** One future task as it stands now, for its card in the chat. */
+  async futureTask(sessionId: string, id: string): Promise<FutureTaskState> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/future-tasks/${encodeURIComponent(id)}`;
+    return (await (await request(path)).json()) as FutureTaskState;
+  },
+
+  /** The ask card's Schedule it, or with `fireAt` (offset included) Pick another time. */
+  async approveFutureTask(
+    sessionId: string,
+    id: string,
+    fireAt?: string,
+  ): Promise<FutureTaskState> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/future-tasks/${encodeURIComponent(id)}/approve`;
+    const body = fireAt ? { fire_at: fireAt } : {};
+    return (await (await request(path, jsonInit("POST", body))).json()) as FutureTaskState;
+  },
+
+  /** The ask card's Don't. */
+  async declineFutureTask(sessionId: string, id: string): Promise<FutureTaskState> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/future-tasks/${encodeURIComponent(id)}/decline`;
+    return (await (await request(path, { method: "POST" })).json()) as FutureTaskState;
+  },
+
+  /** Take back a future task before it runs; a repeat ends as a whole. */
+  async cancelFutureTask(sessionId: string, id: string): Promise<void> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/future-tasks/${encodeURIComponent(id)}`;
+    await request(path, { method: "DELETE" });
+  },
+
+  /** Every chat's future tasks, for the Tasks page's Upcoming section (owner only). */
+  async futureTaskBoard(): Promise<FutureTaskBoard> {
+    return (await (await request("/api/future-tasks")).json()) as FutureTaskBoard;
+  },
+
+  /** One future task by its id or its series' id, for the detail sheet. */
+  async futureTaskRow(id: string): Promise<FutureTaskRow> {
+    const path = `/api/future-tasks/${encodeURIComponent(id)}`;
+    return (await (await request(path)).json()) as FutureTaskRow;
+  },
+
+  /** The detail sheet's Save; a 409 carries the limit in the owner's words. */
+  async editFutureTask(id: string, body: FutureTaskEdit): Promise<FutureTaskRow> {
+    const path = `/api/future-tasks/${encodeURIComponent(id)}`;
+    return (await (await request(path, jsonInit("PATCH", body))).json()) as FutureTaskRow;
+  },
+
+  /** Cancel a future task (a repeat as a whole), or drop a missed one from the page. */
+  async removeFutureTask(id: string): Promise<void> {
+    await request(`/api/future-tasks/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  /** Run now: due at once, in the lane, behind any that runs. */
+  async runFutureTaskNow(id: string): Promise<FutureTaskRow> {
+    const path = `/api/future-tasks/${encodeURIComponent(id)}/run`;
+    return (await (await request(path, { method: "POST" })).json()) as FutureTaskRow;
+  },
+
   /** The chat's pad files, by name. */
   async listPad(sessionId: string): Promise<PadFile[]> {
     const path = `/api/sessions/${encodeURIComponent(sessionId)}/pad`;
@@ -10846,9 +11272,11 @@ export const api = {
         continuation?: TurnMarker | null;
         waiting_notes?: { id: string; text: string; sent_at: number }[];
         takes_notes?: boolean;
+        usage?: LiveMeter | null;
       };
       return {
         runId: body.run_id,
+        ...(body.usage ? { usage: body.usage } : {}),
         snapshot: body.snapshot ?? null,
         frameIndex: body.frame_index ?? 0,
         elapsedMs: body.elapsed_ms ?? 0,
@@ -11498,32 +11926,6 @@ export const api = {
 
   async deleteDevice(id: string): Promise<void> {
     await request(`/api/devices/${encodeURIComponent(id)}`, { method: "DELETE" });
-  },
-
-  // --- Member dashboard (JBrain360): the device-cookie-scoped family surface.
-  // The device key lives in the Android Keystore and is exchanged for the session
-  // cookie natively (POST /api/session/mint), so the web app never holds it — it
-  // only reads back what the cookie's subject + family group may see.
-
-  async memberRoster(): Promise<MemberSubject[]> {
-    const response = await request("/api/member/roster");
-    return (await response.json()) as MemberSubject[];
-  },
-
-  async memberPositions(subjectId: string, since: string, until: string): Promise<LocationFix[]> {
-    const params = new URLSearchParams({ subject_id: subjectId, since, until });
-    const response = await request(`/api/member/positions?${params}`);
-    return (await response.json()) as LocationFix[];
-  },
-
-  async memberPlaces(): Promise<PlaceGeofence[]> {
-    const response = await request("/api/member/places");
-    return (await response.json()) as PlaceGeofence[];
-  },
-
-  async memberTimeline(): Promise<TimelineEntry[]> {
-    const response = await request("/api/member/timeline");
-    return (await response.json()) as TimelineEntry[];
   },
 
   // --- Image launcher (Wave L1). Newest-first owner-only gallery + the direct,
@@ -12180,10 +12582,18 @@ export const api = {
     return (await (await request(`/api/cast/sent?limit=${limit}`)).json()) as CastNoticeList;
   },
 
-  async castStop(id: string): Promise<{ id: string; stopped: Record<string, boolean> }> {
+  async castNow(): Promise<CastNow[]> {
+    return ((await (await request("/api/cast/now")).json()) as { casts: CastNow[] }).casts;
+  },
+
+  /** Take a cast down, on every TV showing it or on `tvIds` alone. */
+  async castStop(
+    id: string,
+    tvIds?: string[],
+  ): Promise<{ id: string; stopped: Record<string, boolean> }> {
     const response = await request(
       `/api/cast/${encodeURIComponent(id)}/stop`,
-      jsonInit("POST", {}),
+      jsonInit("POST", tvIds ? { tv_ids: tvIds } : {}),
     );
     return (await response.json()) as { id: string; stopped: Record<string, boolean> };
   },
@@ -12222,6 +12632,33 @@ export const api = {
     await request(`/api/endpoint/panels/${encodeURIComponent(deviceId)}/alarms/${id}`, {
       method: "DELETE",
     });
+  },
+
+  async phoneAlarms(): Promise<PhoneAlarm[]> {
+    const response = await request("/api/alarms");
+    return (await response.json()) as PhoneAlarm[];
+  },
+
+  async addPhoneAlarm(body: PhoneAlarmIn): Promise<PhoneAlarm> {
+    const response = await request("/api/alarms", jsonInit("POST", body));
+    return (await response.json()) as PhoneAlarm;
+  },
+
+  async addPhoneTimer(seconds: number, label: string): Promise<PhoneAlarm> {
+    const response = await request("/api/alarms/timers", jsonInit("POST", { seconds, label }));
+    return (await response.json()) as PhoneAlarm;
+  },
+
+  async setPhoneAlarm(id: string, body: PhoneAlarmPatch): Promise<PhoneAlarm> {
+    const response = await request(
+      `/api/alarms/${encodeURIComponent(id)}`,
+      jsonInit("PATCH", body),
+    );
+    return (await response.json()) as PhoneAlarm;
+  },
+
+  async deletePhoneAlarm(id: string): Promise<void> {
+    await request(`/api/alarms/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   async panelSettings(deviceId: string): Promise<PanelSettingsOut> {

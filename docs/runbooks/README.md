@@ -8,7 +8,7 @@ surface changes.
 
 | Doc | What it covers |
 |---|---|
-| `OPERATIONS.md` | JBrain360 operator runbook: revoking a member, the encryption-at-rest compensating control, rotating the device Keystore key + the server's pinned cert. |
+| `OPERATIONS.md` | Phone location operations: revoking a phone, the encryption-at-rest compensating control, what to back up. |
 | `STRIX_HALO_SETUP.md` | End-to-end runbook for self-hosting the optional local models on an AMD Strix Halo box: distro → kernel → Vulkan → install → routing. |
 | `CLOUDFLARE_TUNNEL.md` | Reaching a home-network box from outside via Cloudflare Tunnel — the dynamic-IP / CGNAT path. |
 | `HOME_DNS.md` | The house's DNS on the box (AdGuard Home): pointing the router at it, what it blocks, reading which device asked for what. |

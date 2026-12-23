@@ -45,8 +45,9 @@ from jbrain.agent.desktoptools import JervDesktop, build_desktop_handlers
 from jbrain.agent.drawtools import build_canvas_handlers
 from jbrain.agent.externaltools import build_external_handlers
 from jbrain.agent.fetchtools import build_fetch_image_handlers
+from jbrain.agent.future_task_board import FutureTaskBoard
 from jbrain.agent.future_task_turns import FutureTaskLane
-from jbrain.agent.futuretasktools import FutureTaskLaneRepo
+from jbrain.agent.futuretasktools import FutureTaskLaneRepo, FutureTaskRepo
 from jbrain.agent.genmodeltools import build_generation_model_handlers
 from jbrain.agent.gmailtools import build_gmail_handlers
 from jbrain.agent.grabtools import build_grab_frame_handlers
@@ -114,6 +115,8 @@ from jbrain.agent.weatherhistorytools import build_weather_history_handlers
 from jbrain.agent.weathertools import build_weather_handlers, build_weather_umbrella
 from jbrain.agent.webtools import build_web_handlers
 from jbrain.agent.wikiwritetools import build_wiki_write_handlers
+from jbrain.alarms import signal as alarm_signal
+from jbrain.alarms.repo import SqlAlarmRepo
 from jbrain.analysis.converse import NOTE_CONVERSE_SPEC
 from jbrain.analysis.hygiene import ENTITY_HYGIENE_SPEC
 from jbrain.analysis.rebuild import GRAPH_REBUILD_SPEC
@@ -141,7 +144,6 @@ from jbrain.api import (
     debug_video,
     devices,
     external_llm,
-    family,
     feed,
     growbot,
     growbot_body,
@@ -174,10 +176,8 @@ from jbrain.api import (
     jshare,
     jshare_public,
     lan_ca,
-    live,
     llm_internal,
     locations,
-    member,
     minecraft_share,
     mqtt,
     music_assist,
@@ -202,12 +202,12 @@ from jbrain.api import (
     runs,
     sdr,
     search,
-    session_bridge,
     sessions,
     tiles,
     videos,
     wiki,
 )
+from jbrain.api import alarms as alarms_api
 from jbrain.api import (
     appointments as appointments_api,
 )
@@ -230,6 +230,7 @@ from jbrain.api import (
 from jbrain.api import (
     engine as engine_api,
 )
+from jbrain.api import future_tasks as future_tasks_api
 from jbrain.api import gmail_settings as gmail_settings_api
 from jbrain.api import image_settings as image_settings_api
 from jbrain.api import jcontrol as jcontrol_api
@@ -312,7 +313,6 @@ from jbrain.doortalk.store import DoorTalkRepo
 from jbrain.drill.runner import DrillRunner, web_searcher
 from jbrain.drill.store import SqlDrillRuns
 from jbrain.embed import TeiEmbedClient
-from jbrain.family import SqlFamilyRepo
 from jbrain.geocode import NominatimReverseClient
 from jbrain.gmail import GmailClientProvider
 from jbrain.gmail.triage import TRIAGE_INBOX_SPEC
@@ -372,10 +372,8 @@ from jbrain.llm.residency import (
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.warm_keeper import WarmKeeper
 from jbrain.locations import SqlLocationRepo
-from jbrain.locations.live import LiveBroadcaster, live_feeder
 from jbrain.locations.pairing import SqlPairingRepo
 from jbrain.locations.ratelimit import TokenBucket
-from jbrain.locations.viewscope import SqlViewScopeRepo
 from jbrain.media import ffmpeg_available
 from jbrain.minecraft.changelog import Changelog as MinecraftChangelog
 from jbrain.minecraft.door import DaveDoor, run_dave_door
@@ -387,6 +385,7 @@ from jbrain.models.telemetry import DeployHistoryRepo
 from jbrain.models.video import GeneratedVideoRepo, VideoAssetsRepo, VideoDraftRepo
 from jbrain.music.lyric_checker import LyricChecker
 from jbrain.music.stems import StemsClient
+from jbrain.nearbyplaces import OverpassClient
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.notify.outbox import SqlOwnerOutbox, prune_loop
@@ -395,7 +394,6 @@ from jbrain.owner_tunnel.devices import SqlOwnerDeviceRepo
 from jbrain.owner_tunnel.enrollment import EnrollmentWindow
 from jbrain.owner_tunnel.guard import OwnerDeviceGuard
 from jbrain.owner_tunnel.pairing_tv import PairingTv
-from jbrain.push import SqlFcmTokenRepo
 from jbrain.pysandbox import PySandboxClient
 from jbrain.queue import SYSTEM_CTX, PgJobQueue
 from jbrain.rpg.campaign import Campaigns, SettingLibrary
@@ -804,36 +802,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.intake_repo = SqlIntakeRepo(maker)
         app.state.device_repo = SqlDeviceRepo(maker)
         app.state.location_repo = SqlLocationRepo(maker)
-        app.state.view_scope_repo = SqlViewScopeRepo(maker)
         app.state.pairing_repo = SqlPairingRepo(maker)
-        app.state.fcm_token_repo = SqlFcmTokenRepo(maker)
-        app.state.family_repo = SqlFamilyRepo(maker)
-        # The content-free poke notifier (M6). None until a Firebase project +
-        # service-account credentials are configured (the FcmNotifier + its OAuth
-        # token provider are wired at deploy / with the Android receiver); a None
-        # notifier makes every crossing's poke a no-op.
-        app.state.push_notifier = None
         # Self-hosted owner notifications: the native app streams these over SSE and posts
         # them locally (task-ready, ...). Each is stored first, so a phone that was out of
         # reach catches up when it reconnects (OWNER_NOTIFICATIONS_PLAN.md N1).
         app.state.notify_outbox = SqlOwnerOutbox(maker, lambda: owner_principal_id(maker))
         app.state.notify_bus = NotifyBus(store=app.state.notify_outbox)
+        # The owner's phone alarms and timers; the phone syncs them and rings from its own
+        # clock (OWNER_NOTIFICATIONS_PLAN.md N3).
+        app.state.alarm_repo = SqlAlarmRepo(maker)
+        # Every alarm write, whoever made it, pings the phone to sync.
+        unwatch_alarms = alarm_signal.watch(alarm_signal.to_bus(app.state.notify_bus))
         # Anti-brute-force on the unauthenticated redeem endpoint: ~10 attempts
         # burst per source IP, refilling 1 every 10s.
         app.state.pairing_rate_limiter = TokenBucket(capacity=10, refill_per_sec=0.1)
-        # The live feed's in-process fan-out, fed by an MQTT subscriber that runs
-        # only when the ingest identity is configured (same gate as the M1 consumer)
-        # — so a stock deploy / the tests never open a broker connection.
-        app.state.live_broadcaster = LiveBroadcaster()
         # The proxy's and tunnel connector's addresses, kept resolved off the request path:
         # every limiter keys on the client `client_ip` reads through them (api/client_ip.py).
         client_ip_task = asyncio.create_task(client_ip_api.refresh_forever())
         unroled_task = asyncio.create_task(_warn_unroled_panels(maker))
-        live_task: asyncio.Task[None] | None = None
-        if settings.mqtt_ingest_secret:
-            live_task = asyncio.create_task(
-                live_feeder(settings, app.state.auth_repo, app.state.live_broadcaster)
-            )
         # Server-side basemap tile proxy/cache: the map's Leaflet layer fetches
         # tiles only from this box (api/tiles.py); the upstream is fetched once and
         # cached. One independent service per selectable scheme (dark/light), each
@@ -1317,6 +1303,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.artifact_labels = ArtifactLabelRepo(maker, AgentSessionRepo(maker))
         # A chat's pending reminders, for the strip pinned under its title (migration 0329).
         app.state.reminders = ReminderRepo(maker, AgentSessionRepo(maker))
+        # Its future tasks, for the chat's cards and its Settings tab (migration 0358).
+        app.state.future_tasks = FutureTaskRepo(maker, AgentSessionRepo(maker))
+        # Every chat's future tasks at once, for the Tasks page's Upcoming section.
+        app.state.future_task_board = FutureTaskBoard(maker, AgentSessionRepo(maker))
         # The 24h paywall/bot-wall skip list (docs/archive/DOMAIN_HEALTH_PLAN.md): global SYSTEM
         # reference data (app.blocked_domains), so it needs only the sessionmaker — it reads and
         # records under SYSTEM_CTX. web_fetch short-circuits a listed host and records a fresh
@@ -2010,6 +2000,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.city_geocoder,
             maker,
             external_reverse,
+            OverpassClient(settings.overpass_url),
             router=app.state.llm_router,
             settings=settings_store,
             # SearXNG, the URL fetcher and the feeds back the news briefing's deterministic gather
@@ -2190,7 +2181,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             transcript=app.state.agent_transcript,
             runs=app.state.task_runs,
             executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
-            push=app.state.push_notifier,
             notify=app.state.notify_bus,
             grants=app.state.settings_store,
             chat_search=ChatSearchAsks(maker),
@@ -2350,7 +2340,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             repo=app.state.task_repo,
             runner=app.state.task_runner,
             notify=app.state.notify_bus,
-            push=app.state.push_notifier,
         )
 
         async def _offer_to_commands(row: dict[str, Any]) -> None:
@@ -2802,8 +2791,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await asyncio.wait_for(
                 asyncio.gather(warm_keeper_task, return_exceptions=True), timeout=10.0
             )
-        if live_task is not None:
-            live_task.cancel()
         client_ip_task.cancel()
         unroled_task.cancel()
         tasks_loop_task.cancel()
@@ -2855,6 +2842,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # After the drains, which can still publish: a stopped writer sends straight out.
         for task in notify_tasks:
             task.cancel()
+        # A second app in one process (the tests) must not ping this one's bus.
+        unwatch_alarms()
         stranded_reaper_task.cancel()
         if vitals_sampler_task is not None:
             vitals_sampler_task.cancel()
@@ -3025,6 +3014,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(panel_messages.router, prefix="/api")
     # The desk panel's alarms: the PWA's editor and the panel's own sync and switch.
     app.include_router(panel_alarms.router, prefix="/api")
+    app.include_router(alarms_api.router, prefix="/api")
     # Its settings from the PWA (0.0.21): asked for here, taken by the panel, reported back.
     app.include_router(panel_settings.router, prefix="/api")
     # The panel's half of the debug relay. Mounted with or without debug access: with it
@@ -3048,7 +3038,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(dictate_api.router, prefix="/api")
     app.include_router(client_frames_api.router, prefix="/api")
     app.include_router(panel_ws_api.router, prefix="/api")
-    app.include_router(family.router, prefix="/api")
     app.include_router(feed.router, prefix="/api")
     app.include_router(growbot.router, prefix="/api")
     app.include_router(growbot_body.router, prefix="/api")
@@ -3131,8 +3120,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pet_api.router, prefix="/api")
     app.include_router(llm_settings_api.router, prefix="/api")
     app.include_router(locations.router, prefix="/api")
-    app.include_router(live.router, prefix="/api")
-    app.include_router(member.router, prefix="/api")
     # The MQTT broker's go-auth HTTP backend calls these on the internal network
     # only — NOT under /api (Caddy never routes /internal off-box) — with its own token.
     app.include_router(mqtt.router, prefix="/internal")
@@ -3169,8 +3156,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(runs.router, prefix="/api")
     app.include_router(sdr.router, prefix="/api")
     app.include_router(search.router, prefix="/api")
-    app.include_router(session_bridge.router, prefix="/api")
     app.include_router(sessions.router, prefix="/api")
+    app.include_router(future_tasks_api.router, prefix="/api")
     app.include_router(shared_pads_api.router, prefix="/api")
     app.include_router(chat_search_api.sessions_router, prefix="/api")
     app.include_router(chat_search_api.router, prefix="/api")
