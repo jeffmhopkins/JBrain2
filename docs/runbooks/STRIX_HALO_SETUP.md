@@ -1556,10 +1556,11 @@ peaking at 13.5 GB, and the next one 21 s; the encoder loaded in 3.4 s and the d
 4.4 s. The picture was byte for byte the one made before the change.
 
 **A slow spell after an Update.** The first five minutes after that Update were slower: the same cold
-picture took 66 s and peaked at 17.2 GB, and the 9B sampled at about 8 s a step instead of 4.1,
-even with Gufo idle and the GPU at 100%. About ten minutes after the Update, once the idle unload had
-freed ComfyUI, a fresh load of the same build ran at full speed. The cause is not known. Few free 2 MiB blocks
-(`huge_free_gib`, 0.4 while it sampled) does not explain it: the fast runs sampled at 0.4 too.
+picture took 66 s and peaked at 17.2 GB, the 9B sampled at about 8 s a step instead of 4.1 with the
+GPU at 100%, and an edit with Gufo idle ran at 7.7. About ten minutes after the Update, once the idle
+unload had freed ComfyUI, a fresh load of the same build ran at full speed. The cause is not known.
+Free 2 MiB blocks (`huge_free_gib`) don't tell the two apart: the slow load began with 10.9 free and
+the fast one with 7.8, and both sampled at 0.4.
 
 Before these changes, beside Gufo at 1024x1024: klein 4B took 45 s cold and 11 s warm, peaking at
 23.0 GB, and the 9B 48 s cold and 23 s warm, peaking at 20.1 GB.
