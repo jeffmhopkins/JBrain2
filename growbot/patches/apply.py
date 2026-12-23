@@ -2123,6 +2123,27 @@ SLEEP_PATCHES: list[tuple[str, str, str, int]] = [
         " sleep: then true, with a goodnight in say\",' +",
         1,
     ),
+    # A pause is a nap on screen ("💤 napping. tap ▶ to wake me"), not a dream, but the moon
+    # button and My thoughts' dream now refused it as "…already drifting" (owner, 2026-12-22:
+    # paused, pressed dream now, told he was already drifting, and no dream ran). Asking for a
+    # dream is asking him to sleep, so the press wakes him the way ▶ does and then dreams; a
+    # dream already under way keeps its own line. A press dream() would refuse anyway (out of
+    # energy, or a dream in the last 30 s) leaves the nap alone and says why.
+    (
+        "v3/next.html",
+        'if(paused||dreaming){ if(force) setErr("…already drifting"); return; }',
+        'if(paused||dreaming){ if(force) setErr(dreaming?"…already drifting":'
+        '"…napping. tap ▶ to wake me, then I can dream"); return; }',
+        1,
+    ),
+    (
+        "v3/next.html",
+        '$("deep").addEventListener("click",function(){ voiceUnlock(); dream(true); });',
+        '$("deep").addEventListener("click",function(){ voiceUnlock();'
+        ' if(paused&&!dreaming&&energyState!=="asleep"&&Date.now()-lastDreamT>=30000)'
+        ' try{ $("pauseBtn").click(); }catch(_gbp){} dream(true); });',
+        1,
+    ),
 ]
 PATCHES += SLEEP_PATCHES
 
