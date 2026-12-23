@@ -166,9 +166,10 @@ def test_the_library_reads_no_clock_and_no_unseeded_random() -> None:
 def test_the_library_stays_small() -> None:
     # Raised from 30 KB when scenes, captions, backgrounds and the shared utilities moved in,
     # then from 60 KB for the finish, camera, cut and kinetic-text helpers of v3, then from
-    # 90 KB for the lyric presets: one file a page loads with one tag beats a family of them
-    # Jerv must remember to load.
-    assert len((Path(ad.__file__).parent / "jb_fx.js").read_bytes()) < 100_000
+    # 90 KB for the lyric presets, then from 100 KB for the cold review's fixes (grain's blend
+    # layer, colour lists, cut names): one file a page loads with one tag beats a family of
+    # them Jerv must remember to load.
+    assert len((Path(ad.__file__).parent / "jb_fx.js").read_bytes()) < 105_000
 
 
 DRAWERS = """
@@ -889,9 +890,10 @@ console.log(JSON.stringify({all: all.map((l) => [l.el.children[0].textContent, l
 GL_STUB = r"""
 class WebGLRenderingContext {}
 global.WebGLRenderingContext = WebGLRenderingContext;
-const glLog = [];
-let uploads = 0;
+const glLog = [], sources = [], glCanvases = [];
+let uploads = 0, locs = 0;
 function makeGl(canvas) {
+  glCanvases.push(canvas);
   const quiet = new Set(["createShader", "shaderSource", "compileShader", "attachShader",
     "createProgram", "bindAttribLocation", "linkProgram", "createBuffer", "bindBuffer",
     "bufferData", "createTexture", "texParameteri", "enableVertexAttribArray",
@@ -901,13 +903,27 @@ function makeGl(canvas) {
       if (k === "canvas") return canvas;
       if (typeof k === "string" && /^[A-Z0-9_]+$/.test(k)) return k;
       if (k === "getShaderParameter" || k === "getProgramParameter") return () => true;
-      if (k === "getUniformLocation") return (p, n) => n;
-      if (k === "texImage2D") return () => { uploads++; };
+      if (k === "getUniformLocation") return (p, n) => { locs++; return n; };
+      if (k === "texImage2D") return (...a) => {
+        uploads++;
+        sources.push(a[5].tagName === "CANVAS" ? [a[5].width, a[5].height] : a[5].tagName);
+      };
       if (k === "getError") return () => "NO_ERROR";
       if (quiet.has(k)) return () => ({});
       return (...a) => { glLog.push([k, ...a.map((v) => (v && typeof v === "object" &&
         v.length > 1 ? Array.from(v).map(r) : r(v)))]); };
     },
+  });
+}
+// Each surface's 2D context: what it is handed to show, the shared frame or a picture.
+const c2Log = [];
+function make2d(canvas) {
+  return new Proxy({canvas}, {
+    get(t, k) {
+      if (k in t) return t[k];
+      return (...a) => { c2Log.push([k, ...a.map((v) => (v && v.tagName ? v.tagName : r(v)))]); };
+    },
+    set(t, k, v) { c2Log.push(["set", k, r(v)]); return true; },
   });
 }
 const rect = (x, y, w, h) => ({left: x, top: y, width: w, height: h, right: x + w, bottom: y + h});
@@ -937,8 +953,9 @@ function shot(id) {
 const realCreate = document.createElement;
 document.createElement = (tag) => {
   if (tag !== "canvas") return realCreate(tag);
-  const c = {tagName: "CANVAS", width: 0, height: 0, style: {}};
-  c.getContext = (kind) => (kind === "webgl" ? makeGl(c) : null);
+  const c = {tagName: "CANVAS", width: 0, height: 0, style: {}, on: {}};
+  c.addEventListener = (name, fn) => { c.on[name] = fn; };
+  c.getContext = (kind) => (kind === "webgl" ? makeGl(c) : kind === "2d" ? make2d(c) : null);
   c.getBoundingClientRect = () => rect(0, 0, 640, 360);
   return c;
 };
@@ -1360,3 +1377,362 @@ console.log(JSON.stringify({plain: run(["a", "b"].map((id) => makeEl("", id))),
     assert got["plain"] == got["fwd"] == on_top
     # A shot that comes in under the old one is shown at once while the old one fades away.
     assert got["rev"] == [["a", 1, 0, 0.001], ["b", 1, 4, 0.001], ["a", 0, 4, 0.6]]
+
+
+# ---- the cold review's fixes (2026-12-23)
+
+# Collects the library's warnings and errors instead of letting them reach stderr.
+CONSOLE = """
+const said = {warn: [], error: []};
+console.warn = (...a) => said.warn.push(a.join(" "));
+console.error = (...a) => said.error.push(String(a[0]));
+"""
+
+
+@needs_node
+def test_scramble_is_hashed_from_t_even_with_the_gsap_plugin_loaded(tmp_path: Path) -> None:
+    # The plugin draws from an unseeded random: each seek and each parallel worker showed
+    # different letters. A page that loaded it must still get the hashed fallback.
+    got = _run(
+        tmp_path,
+        """
+global.ScrambleTextPlugin = {};
+global.gsap = {registerPlugin() { throw new Error("the plugin was used"); }};
+function render(order) {
+  const tl = makeTl(4), e = makeEl("HELLO WORLD", "s");
+  JBFX.scramble(tl, e, {start: 0.5, duration: 2, seed: 3});
+  const seen = {};
+  for (const t of order) { tl.seek(t); seen[t] = e.textContent; }
+  return {seen, tweens: tl.tweens.length};
+}
+const a = render([0.4, 1, 1.5, 2.6]), b = render([2.6, 1.5, 0.4, 1, 1.5]);
+console.log(JSON.stringify({a, b}));
+""",
+        with_track=False,
+    )
+    a, b = got["a"], got["b"]
+    assert a["tweens"] == b["tweens"] == 0
+    for t in ("0.4", "1", "1.5", "2.6"):
+        assert a["seen"][t] == b["seen"][t], t
+    # Unsettled mid-way, settled by its end: `duration` reads as its `dur`.
+    assert a["seen"]["1"] != "HELLO WORLD" and a["seen"]["2.6"] == "HELLO WORLD"
+
+
+@needs_node
+def test_transition_names_ignore_case_and_an_unknown_one_crossfades_with_a_warning(
+    tmp_path: Path,
+) -> None:
+    got = _run(
+        tmp_path,
+        CONSOLE
+        + """
+const tl = makeTl(12), shots = ["a", "b", "c", "d", "e", "f"].map((id) => makeEl("", id));
+const p = JBFX.slides(tl, shots, {to: 12, kenBurns: false, duration: 0.5,
+  transition: ["fade", "Crossfade", "slide", "cut", "WIPE"]});
+console.log(JSON.stringify({kinds: p.slice(1).map((s) => s.kind), warn: said.warn}));
+""",
+        with_track=False,
+    )
+    assert got["kinds"] == ["crossfade", "crossfade", "crossfade", "cut", "wipe"]
+    assert len(got["warn"]) == 1 and '"slide"' in got["warn"][0]
+
+
+@needs_node
+def test_an_explicit_cut_swaps_the_shots_on_the_cut(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const tl = makeTl(8), shots = ["a", "b"].map((id) => makeEl("", id));
+JBFX.slides(tl, shots, {to: 8, kenBurns: false, transition: "cut"});
+console.log(JSON.stringify(tl.tweens.filter((x) => "autoAlpha" in x[1])
+  .map((x) => [x[3], x[1].autoAlpha, x[2], x[1].duration])));
+""",
+        with_track=False,
+    )
+    assert got == [["a", 1, 0, 0.001], ["b", 1, 4, 0.001], ["a", 0, 4, 0.001]]
+
+
+@needs_node
+def test_a_colour_list_option_takes_one_colour_string(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const stops = (name, o) => JSON.parse(draws(name, 1, o)).filter((c) => c[0] === "stop")
+  .map((c) => c[2]);
+const fills = (name, o) => JSON.parse(draws(name, 1, o)).filter((c) => c[0] === "set" &&
+  c[1] === "fillStyle" && typeof c[2] === "string" && c[2].startsWith("rgba")).map((c) => c[2]);
+console.log(JSON.stringify({
+  spectrum: [...new Set(stops("spectrum", {colors: "#ff00aa"}))],
+  color: [...new Set(stops("spectrum", {color: "#00ff00"}))],
+  sky: stops("synthGrid", {sky: "#000022", sun: false}).slice(0, 1),
+  noSky: stops("synthGrid", {sky: false, sun: false}).length === stops("synthGrid",
+    {sky: "#000022", sun: false}).length - 1,
+  particles: [...new Set(fills("particles", {kind: "snow", colors: "#ff0000"}).map((c) =>
+    c.split(",").slice(0, 3).join(",")))],
+  wash: draws("noiseWash", 1, {colors: "#336699"}).length > 0,
+}));
+""",
+        with_track=False,
+    )
+    assert got["spectrum"] == ["#ff00aa", "rgba(0,0,0,0)"]
+    assert got["color"] == ["#00ff00", "rgba(0,0,0,0)"]
+    assert got["sky"] == ["#000022"] and got["noSky"]
+    assert got["particles"] == ["rgba(255,0,0"]
+    assert got["wash"]
+
+
+@needs_node
+def test_a_throwing_drawer_spares_the_others_and_still_fails_the_page(tmp_path: Path) -> None:
+    # Only an uncaught throw reaches check_video as a page_error, so the frame's error must
+    # still escape onUpdate once the other drawers have drawn.
+    got = _run(
+        tmp_path,
+        CONSOLE
+        + """
+const tl = makeTl(4), ran = [];
+JBFX.drawLoop(tl, (t) => ran.push(["first", t]));
+let armed = false;
+JBFX.drawLoop(tl, (t) => { if (armed) throw new Error("bad colour"); });
+JBFX.drawLoop(tl, (t) => ran.push(["last", t]));
+ran.length = 0;
+armed = true;
+let thrown = null;
+try { tl.seek(2); } catch (e) { thrown = e.message; }
+console.log(JSON.stringify({ran, thrown, errors: said.error.length}));
+""",
+        with_track=False,
+    )
+    assert got == {"ran": [["first", 2], ["last", 2]], "thrown": "bad colour", "errors": 1}
+
+
+@needs_node
+def test_still_drawers_take_a_t_like_the_rest(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const o = {strength: 1, color: "#ff0000", alpha: 0.5, spacing: 4, divisions: 4, blur: 5};
+const same = {};
+for (const name of ["vignette", "scanlines", "graticule"]) {
+  log.length = 0;
+  JBFX[name](makeCanvas(640, 360).getContext(), o);
+  const plain = JSON.stringify(log);
+  log.length = 0;
+  JBFX[name](makeCanvas(640, 360).getContext(), 3.2, o);
+  same[name] = plain === JSON.stringify(log) && plain.includes("#ff0000");
+}
+const glowed = (args) => {
+  log.length = 0;
+  JBFX.glow(makeCanvas(64, 64).getContext(), ...args);
+  return JSON.stringify(log);
+};
+const draw = (c) => c.fillRect(0, 0, 1, 1);
+same.glow = glowed([draw, {blur: 5, color: "#00ff00"}]) ===
+  glowed([1.5, draw, {blur: 5, color: "#00ff00"}]);
+console.log(JSON.stringify(same));
+""",
+        with_track=False,
+    )
+    assert got == {"vignette": True, "scanlines": True, "graticule": True, "glow": True}
+
+
+@needs_node
+def test_dur_and_duration_name_one_option(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const n = makeEl("", "n"), m = makeEl("", "m"), a = makeTl(20), b = makeTl(20);
+JBFX.countUp(a, n, {to: 100, duration: 10, ease: "linear"});
+JBFX.countUp(b, m, {to: 100, dur: 10, ease: "linear"});
+a.seek(5);
+b.seek(5);
+const title = (k) => { const tl = makeTl(20); JBFX.titleCard(tl, makeEl("", "t"), {[k]: 6});
+  return tl.tweens.map((x) => x[2]); };
+const bars = (k) => { const tl = makeTl(20); JBFX.letterbox(tl, {[k]: 3});
+  return tl.tweens.map((x) => x[1].duration); };
+console.log(JSON.stringify({count: [n.textContent, m.textContent],
+  title: [title("duration"), title("dur")], bars: [bars("duration"), bars("dur")]}));
+""",
+        with_track=False,
+    )
+    assert got["count"] == ["50", "50"]
+    assert got["title"][0] == got["title"][1] and got["title"][0][-1] == 5.4
+    assert got["bars"] == [[3], [3]]
+
+
+GRAIN_DOM = """
+const rootBox = makeEl("", "root");
+rootBox.offsetWidth = 640;
+rootBox.getBoundingClientRect = () => ({left: 0, top: 0, width: 320, height: 180});
+document.querySelector = (sel) => (sel === "[data-composition-id]" ? rootBox : null);
+const styles = new Map();
+global.getComputedStyle = (e) => Object.assign({visibility: "visible", display: "block",
+  opacity: "1"}, styles.get(e) || {});
+const fx = makeEl("", "fx"), cv = makeCanvas(640, 360);
+cv.parentNode = fx;
+fx.parentNode = rootBox;
+fx.nodeType = cv.nodeType = 1;
+cv.getBoundingClientRect = () => ({left: 0, top: 0, width: 320, height: 180});
+"""
+
+
+@needs_node
+def test_grain_on_a_page_canvas_blends_with_the_frame_beneath(tmp_path: Path) -> None:
+    # In-canvas overlay over a transparent canvas lifted black by 10/255 in Chrome; on a root
+    # layer blended by CSS it lifts black by 0 and keeps the grain in the midtones.
+    got = _run(
+        tmp_path,
+        GRAIN_DOM
+        + """
+styles.set(fx, {opacity: "0.5"});
+const ctx = cv.getContext();
+log.length = 0;
+JBFX.grain(ctx, 1, {amount: 0.08});
+const layer = rootBox.children[0], onPage = log.filter((c) => c[0] === "set" &&
+  c[1] === "globalCompositeOperation").map((c) => c[2]);
+// The first visit also builds the frame's tile, which later ones reuse.
+const drawn = () => JSON.stringify(log.filter((c) => c[0] !== "tile"));
+const first = drawn();
+JBFX.grain(ctx, 2, {});
+log.length = 0;
+JBFX.grain(ctx, 1, {amount: 0.08});
+const same = first === drawn();
+log.length = 0;
+JBFX.clear(ctx);
+const cleared = log.filter((c) => c[0] === "clearRect").length;
+log.length = 0;
+JBFX.grain(makeCanvas(64, 64).getContext(), 1, {});
+const offPage = log.filter((c) => c[0] === "set" && c[1] === "globalCompositeOperation")
+  .map((c) => c[2]);
+console.log(JSON.stringify({layers: rootBox.children.length, blend: layer.style.cssText,
+  place: [layer.style.left, layer.style.width, layer.style.height, layer.style.opacity],
+  size: [layer.width, layer.height], onPage, offPage, same, cleared}));
+""",
+        with_track=False,
+    )
+    assert got["layers"] == 1 and "mix-blend-mode:overlay" in got["blend"]
+    # The root is drawn at half size, so its 320 px on screen are 640 px of layout.
+    assert got["place"] == ["0px", "640px", "360px", "0.5"]
+    assert got["size"] == [640, 360]
+    assert got["onPage"] == ["source-over"] and got["offPage"] == ["overlay"]
+    assert got["same"]
+    # The page's canvas and its grain layer.
+    assert got["cleared"] == 2
+
+
+@needs_node
+def test_scope_traces_and_beat_flashes_do_not_rebuild_per_point(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+let bandReads = 0, gridReads = 0;
+const bandsAt = JBAudio.bandsAt, downbeats = JBAudio.downbeats;
+JBAudio.bandsAt = (t) => { bandReads++; return bandsAt(t); };
+Object.defineProperty(JBAudio, "downbeats", {get() { gridReads++; return downbeats; }});
+draws("oscilloscope", 3, {persistence: 4});
+const perFrame = bandReads;
+gridReads = 0;
+for (const t of [1, 2, 3, 4, 5, 6]) draws("beatFlash", t, {});
+console.log(JSON.stringify({perFrame, gridReads}));
+""",
+        with_track=True,
+    )
+    # Five traces, each one bands() read (with its smoothing taps), not one per point.
+    assert got["perFrame"] < 100
+    # Built on the first frame only (one build reads the downbeats three times), not on all six.
+    assert got["gridReads"] == 3
+
+
+@needs_node
+def test_a_second_look_on_a_shot_is_skipped_with_a_warning(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + CONSOLE
+        + """
+const map = {tagName: "IMG", complete: true, naturalWidth: 768, naturalHeight: 432,
+  getAttribute: () => "d.png"};
+document.querySelectorAll = (sel) => (sel === "img[data-depth-map]" ? [map] : []);
+const tl = makeTl(6), a = shot("a");
+a.querySelector().getAttribute = (k) => (k === "data-depth" ? "d.png" : null);
+const first = JBFX.shaderLook(a, tl, {look: "crt"});
+const again = JBFX.shaderLook(a, tl, {look: "shockwave", at: [1]});
+const depth = JBFX.depthParallax(a, tl, {});
+glLog.length = 0;
+tl.seek(1.1);
+const drew = glLog.filter((x) => x[0] === "drawArrays").length;
+console.log(JSON.stringify({first, again, depth, warned: said.warn.length, drew}));
+""",
+        with_track=False,
+    )
+    assert got == {"first": True, "again": False, "depth": False, "warned": 2, "drew": 1}
+
+
+@needs_node
+def test_every_surface_shares_one_context_and_keeps_a_few_small_textures(
+    tmp_path: Path,
+) -> None:
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + """
+const tl = makeTl(6), shots = ["a", "b", "c", "d", "e", "f", "g", "h"].map(shot);
+// A 12 MP photo is cut to 1.25x what covers the 1920x1080 frame before it uploads.
+const big = shots[0].querySelector();
+big.naturalWidth = 4000;
+big.naturalHeight = 3000;
+JBFX.shaderLook(shots, tl, {look: "crt"});
+JBFX.glCut(tl, shots[0], shots[1], {start: 4, duration: 1});
+let deleted = 0;
+const count = () => {
+  deleted += glLog.filter((x) => x[0] === "deleteTexture").length;
+  glLog.length = 0;
+  return {uploads, deleted, locs};
+};
+const built = count();
+shots[6].style.visibility = shots[7].style.visibility = "hidden";
+tl.seek(1);
+const one = count();
+tl.seek(2);
+const two = count();
+console.log(JSON.stringify({contexts: glCanvases.length, built, one, two, first: sources[0]}));
+""",
+        with_track=False,
+    )
+    assert got["contexts"] == 1
+    assert got["first"] == [2400, 1800]
+    # Eight stills drawn as the looks are built keep the six newest. With two shots hidden,
+    # the six left swap in once, then every frame finds them held.
+    assert [got["built"]["uploads"], got["built"]["deleted"]] == [8, 2]
+    assert [got["one"]["uploads"], got["one"]["deleted"]] == [14, 8]
+    assert [got["two"]["uploads"], got["two"]["deleted"]] == [14, 8]
+    # Uniform locations are looked up once per program, not on every frame.
+    assert got["two"]["locs"] == got["one"]["locs"] == got["built"]["locs"]
+
+
+@needs_node
+def test_a_lost_context_draws_its_cut_as_a_crossfade(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + CONSOLE
+        + """
+const tl = makeTl(12), shots = ["a", "b"].map(shot);
+const p = JBFX.slides(tl, shots, {to: 12, kenBurns: false, duration: 1,
+  transition: "gl:CrossWarp"});
+glCanvases[0].on.webglcontextlost();
+function frame(t) {
+  glLog.length = c2Log.length = 0;
+  tl.seek(t);
+  return {gl: glLog.filter((x) => x[0] === "drawArrays").length,
+    alpha: c2Log.filter((x) => x[1] === "globalAlpha").map((x) => x[2]),
+    pics: c2Log.filter((x) => x[0] === "drawImage").map((x) => x[1])};
+}
+const mid = frame(6.25);
+console.log(JSON.stringify({kind: p[1].kind, mid, same: JSON.stringify(mid) ===
+  JSON.stringify(frame(6.25)), warned: said.warn.length}));
+""",
+        with_track=False,
+    )
+    assert got["kind"] == "gl:CrossWarp"
+    assert got["mid"] == {"gl": 0, "alpha": [1, 0.25], "pics": ["IMG", "IMG"]}
+    assert got["same"] and got["warned"] == 1

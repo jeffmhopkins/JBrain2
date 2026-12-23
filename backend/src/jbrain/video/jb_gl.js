@@ -78,13 +78,15 @@
     return null;
   }
 
-  // A WebGL canvas over the shots in `host`, one per host, hidden until a cut draws on it.
-  // Null where the browser has no WebGL (node, a GPU-less Chrome without SwiftShader). It goes
-  // straight after the last shot at the shots' own z-index, so it covers them and nothing the
-  // page put above them. Straight alpha: some shaders un-premultiply what they return.
-  function surface(host, above) {
-    if (host.__jbglSurface !== undefined) return host.__jbglSurface;
-    var doc = root.document, cv = doc.createElement("canvas"), gl = null;
+  // One WebGL context for the page, off screen, drawing for every surface in turn. A context
+  // per surface ran out at Chrome's 16: a 20-shot video with looks lost its oldest contexts,
+  // and with them its cuts, without a word. Programs, uniform locations and textures live
+  // here, so a picture two surfaces draw uploads once. Null without WebGL.
+  var G;
+
+  function shared() {
+    if (G !== undefined) return G;
+    var cv = root.document.createElement("canvas"), gl = null;
     try {
       gl = cv.getContext("webgl", { preserveDrawingBuffer: true, premultipliedAlpha: false,
         antialias: false });
@@ -92,15 +94,42 @@
       gl = null;
     }
     if (!gl || !root.WebGLRenderingContext || !(gl instanceof root.WebGLRenderingContext)) {
-      return (host.__jbglSurface = null);
+      return (G = null);
     }
-    cv.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;" +
-      "pointer-events:none;display:none";
     var buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    var sf = (host.__jbglSurface = { cv: cv, gl: gl, buf: buf, host: host, progs: {},
-      shown: false, tex: new WeakMap(), cuts: [], tls: [], shots: [] });
+    G = { cv: cv, gl: gl, buf: buf, progs: {}, locs: new WeakMap(), tex: new Map(), lost: false };
+    // From then on cuts are drawn as crossfades and looks leave their picture as it is.
+    if (cv.addEventListener) {
+      cv.addEventListener("webglcontextlost", function () {
+        if (!G.lost) U.warn("WebGL context lost: gl cuts play as crossfades, looks as none");
+        G.lost = true;
+      });
+    }
+    return G;
+  }
+
+  function lost() {
+    if (!G.lost && G.gl.isContextLost && G.gl.isContextLost()) {
+      U.warn("WebGL context lost: gl cuts play as crossfades, looks as none");
+      G.lost = true;
+    }
+    return G.lost;
+  }
+
+  // A 2D canvas over the shots in `host`, one per host, hidden until a cut draws on it: the
+  // shared context's frame is copied onto it. Null where the browser has no WebGL (node, a
+  // GPU-less Chrome without SwiftShader). It goes straight after the last shot at the shots'
+  // own z-index, so it covers them and nothing the page put above them.
+  function surface(host, above) {
+    if (host.__jbglSurface !== undefined) return host.__jbglSurface;
+    var cv = root.document.createElement("canvas"), c2 = shared() && cv.getContext("2d");
+    if (!c2) return (host.__jbglSurface = null);
+    cv.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;" +
+      "pointer-events:none;display:none";
+    var sf = (host.__jbglSurface = { cv: cv, c2: c2, host: host, shown: false, cuts: [],
+      tls: [], shots: [], look: null });
     stack(sf, above);
     return sf;
   }
@@ -123,9 +152,9 @@
     else if (cv.parentNode !== host) host.appendChild(cv);
   }
 
-  function compile(sf, key, src) {
-    if (key in sf.progs) return sf.progs[key];
-    var gl = sf.gl, p = gl.createProgram(), ok = true;
+  function compile(key, src) {
+    if (key in G.progs) return G.progs[key];
+    var gl = G.gl, p = gl.createProgram(), ok = true;
     [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, src]].forEach(function (s) {
       var sh = gl.createShader(s[0]);
       gl.shaderSource(sh, s[1]);
@@ -140,7 +169,15 @@
     gl.bindAttribLocation(p, 0, "a_p");
     gl.linkProgram(p);
     if (!ok || !gl.getProgramParameter(p, gl.LINK_STATUS)) p = null;
-    return (sf.progs[key] = p);
+    if (p) G.locs.set(p, {});
+    return (G.progs[key] = p);
+  }
+
+  // Looked up once per program and name: every uniform is still set on every draw.
+  function loc(prog, name) {
+    var m = G.locs.get(prog);
+    if (!(name in m)) m[name] = G.gl.getUniformLocation(prog, name);
+    return m[name];
   }
 
   function live(pic) {
@@ -158,14 +195,38 @@
     return pic.width && pic.height ? [pic.width, pic.height] : null;
   }
 
-  // A still picture uploads once per surface; a video or a canvas changes, so it uploads on
-  // every draw, which is what keeps the cut a function of t.
-  function texture(sf, pic, unit) {
-    var gl = sf.gl, held = sf.tex.get(pic);
+  // A still uploads once; a video or a canvas changes, so it uploads on every draw, which is
+  // what keeps the cut a function of t. A still is first scaled down to what the frame can
+  // show of it (with room for a push-in), and only the last few used are kept: full-size
+  // photos held for the page's life cost 48 MB each at 12 MP.
+  var KEEP = 6, ROOM = 1.25;
+
+  function upload(gl, pic) {
+    var n = natural(pic), fs = U.frameSize(), k = Math.min(1, ROOM * Math.max(fs[0] / n[0],
+      fs[1] / n[1]));
+    if (live(pic) || k >= 0.999) return gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA,
+      gl.UNSIGNED_BYTE, pic);
+    var sc = G.scratch || (G.scratch = root.document.createElement("canvas"));
+    sc.width = Math.max(1, Math.round(n[0] * k));
+    sc.height = Math.max(1, Math.round(n[1] * k));
+    var c = sc.getContext("2d");
+    c.imageSmoothingQuality = "high";
+    c.clearRect(0, 0, sc.width, sc.height);
+    c.drawImage(pic, 0, 0, sc.width, sc.height);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sc);
+  }
+
+  function texture(pic, unit) {
+    var gl = G.gl, held = G.tex.get(pic);
     gl.activeTexture(gl.TEXTURE0 + unit);
-    if (held && !live(pic)) {
-      gl.bindTexture(gl.TEXTURE_2D, held);
-      return true;
+    if (held) {
+      // Most recently used last, so eviction takes the one longest unused.
+      G.tex.delete(pic);
+      G.tex.set(pic, held);
+      if (!live(pic)) {
+        gl.bindTexture(gl.TEXTURE_2D, held);
+        return true;
+      }
     }
     if (!natural(pic)) return false;
     var tex = held || gl.createTexture();
@@ -175,16 +236,22 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     try {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, pic);
+      upload(gl, pic);
       // A picture past MAX_TEXTURE_SIZE sets an error rather than throwing.
       if (gl.getError() !== gl.NO_ERROR) throw new Error("upload");
     } catch (e) {
       // A cross-origin picture taints: it never uploads, so nothing is kept for it.
       gl.deleteTexture(tex);
-      sf.tex.delete(pic);
+      G.tex.delete(pic);
       return false;
     }
-    sf.tex.set(pic, tex);
+    G.tex.set(pic, tex);
+    // Never the one just bound: it is the newest, and this is the oldest.
+    while (G.tex.size > KEEP) {
+      var old = G.tex.keys().next().value;
+      gl.deleteTexture(G.tex.get(old));
+      G.tex.delete(old);
+    }
     return true;
   }
 
@@ -246,23 +313,40 @@
 
   function uniforms(gl, prog, types, params) {
     for (var k in types) {
-      var loc = gl.getUniformLocation(prog, k), v = params[k], ty = types[k];
-      if (!loc || v === undefined) continue;
+      var at = loc(prog, k), v = params[k], ty = types[k];
+      if (!at || v === undefined) continue;
       var a = numbers(v);
-      if (ty === "float") gl.uniform1f(loc, a[0]);
-      else if (ty === "int" || ty === "bool") gl.uniform1i(loc, a[0] | 0);
-      else if (ty === "ivec2") gl.uniform2i(loc, a[0] | 0, a[1] | 0);
-      else if (ty === "vec2") gl.uniform2f(loc, a[0], a[1]);
-      else if (ty === "vec3") gl.uniform3f(loc, a[0], a[1], a[2]);
-      else if (ty === "vec4") gl.uniform4f(loc, a[0], a[1], a[2], a[3]);
+      if (ty === "float") gl.uniform1f(at, a[0]);
+      else if (ty === "int" || ty === "bool") gl.uniform1i(at, a[0] | 0);
+      else if (ty === "ivec2") gl.uniform2i(at, a[0] | 0, a[1] | 0);
+      else if (ty === "vec2") gl.uniform2f(at, a[0], a[1]);
+      else if (ty === "vec3") gl.uniform3f(at, a[0], a[1], a[2]);
+      else if (ty === "vec4") gl.uniform4f(at, a[0], a[1], a[2], a[3]);
     }
   }
 
-  function fit(sf) {
+  // Sizes the surface to its host and the shared canvas to the surface, then starts a draw.
+  function begin(sf, prog) {
     var cv = sf.cv, w = sf.host.clientWidth || U.frameSize()[0];
-    var h = sf.host.clientHeight || U.frameSize()[1];
+    var h = sf.host.clientHeight || U.frameSize()[1], gl = G.gl;
     if (cv.width !== w) cv.width = w;
     if (cv.height !== h) cv.height = h;
+    if (G.cv.width !== w) G.cv.width = w;
+    if (G.cv.height !== h) G.cv.height = h;
+    gl.viewport(0, 0, w, h);
+    gl.useProgram(prog);
+  }
+
+  // Draws the quad and copies the frame onto the surface.
+  function finish(sf) {
+    var gl = G.gl, c2 = sf.c2;
+    gl.bindBuffer(gl.ARRAY_BUFFER, G.buf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    c2.clearRect(0, 0, sf.cv.width, sf.cv.height);
+    c2.drawImage(G.cv, 0, 0);
+    return true;
   }
 
   function hide(sf) {
@@ -282,22 +366,21 @@
   // One frame of cut `spec` between two shots at progress u; false (and the canvas hidden, so
   // the shots show through as a hard cut) when a picture is not ready to draw.
   function drawCut(spec, a, b, u) {
-    var sf = spec.sf, gl = sf.gl, prog = spec.prog, pa = pictureOf(a), pb = pictureOf(b);
+    var sf = spec.sf, gl = G.gl, prog = spec.prog, pa = pictureOf(a), pb = pictureOf(b);
     if (!natural(pa) || !natural(pb)) {
       hide(sf);
       return false;
     }
     // Shown before it is measured: a hidden canvas has no box to place the pictures in.
     show(sf);
-    fit(sf);
-    gl.viewport(0, 0, sf.cv.width, sf.cv.height);
-    gl.useProgram(prog);
-    if (!texture(sf, pa, 0) || !texture(sf, pb, 1)) {
+    if (lost()) return crossfade(sf, a, pa, b, pb, u);
+    begin(sf, prog);
+    if (!texture(pa, 0) || !texture(pb, 1)) {
       hide(sf);
       return false;
     }
     var fa = place(sf, pa, a), fb = place(sf, pb, b), L = function (n) {
-      return gl.getUniformLocation(prog, n);
+      return loc(prog, n);
     };
     gl.uniform1i(L("u_from"), 0);
     gl.uniform1i(L("u_to"), 1);
@@ -309,10 +392,27 @@
     gl.uniform1f(L("progress"), FX.clamp(u, 0, 1));
     gl.uniform1f(L("ratio"), sf.cv.width / sf.cv.height);
     uniforms(gl, prog, spec.types, spec.params);
-    gl.bindBuffer(gl.ARRAY_BUFFER, sf.buf);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return finish(sf);
+  }
+
+  // A cut whose context was lost, drawn in 2D on its surface: the incoming picture fading in
+  // over the outgoing one, each where its shot has it this frame. A hard cut otherwise.
+  function crossfade(sf, a, pa, b, pb, u) {
+    var c2 = sf.c2, w = sf.host.clientWidth || U.frameSize()[0];
+    var h = sf.host.clientHeight || U.frameSize()[1];
+    if (sf.cv.width !== w) sf.cv.width = w;
+    if (sf.cv.height !== h) sf.cv.height = h;
+    c2.clearRect(0, 0, w, h);
+    [[pa, a, 1], [pb, b, FX.clamp(u, 0, 1)]].forEach(function (x) {
+      var f = place(sf, x[0], x[1]);
+      c2.save();
+      c2.globalAlpha = x[2];
+      c2.beginPath();
+      c2.rect(f.clip[0], f.clip[1], f.clip[2] - f.clip[0], f.clip[3] - f.clip[1]);
+      c2.clip();
+      c2.drawImage(x[0], f.box[0], f.box[1], f.box[2], f.box[3]);
+      c2.restore();
+    });
     return true;
   }
 
@@ -328,10 +428,10 @@
     // A shot with no picture would leave the canvas empty: a crossfade suits it better.
     if (!key || !host || !pair.every(drawable)) return null;
     var sf = surface(host, shots);
-    if (!sf) return null;
+    if (!sf || lost()) return null;
     stack(sf, shots);
     var t = GLT[key], main = STRAIGHT[key] ? CUT_MAIN : CUT_MAIN_PREMUL;
-    var prog = compile(sf, key, CUT_HEAD + t.glsl + main);
+    var prog = compile(key, CUT_HEAD + t.glsl + main);
     if (!prog) return null;
     return { name: key, sf: sf, prog: prog, types: t.types,
       params: Object.assign({}, t.params, params || {}) };
@@ -552,7 +652,9 @@
     els.forEach(function (e, i) {
       var p = pictureOf(e);
       if (!drawable(e) || p === e || !p.parentNode) return;
-      var sf = surface(p.parentNode, [p]), prog = sf && compile(sf, "look:" + name, src);
+      var sf = surface(p.parentNode, [p]);
+      if (!sf || !claim(sf, "shaderLook " + name)) return;
+      var prog = compile("look:" + name, src);
       if (!prog) return;
       ok = true;
       var k = strength(o, tl, def[0] === "hit"), seed = U.opt(o, "seed", 1) + i * 17;
@@ -565,16 +667,25 @@
     return ok;
   }
 
+  // A shot's canvas holds one look: a second (shaderLook twice, or with depthParallax) drew
+  // over the first and hid it by turns. The first one asked for keeps it.
+  function claim(sf, what) {
+    if (!sf.look) {
+      sf.look = what;
+      return true;
+    }
+    U.warn(what + " skipped on a shot that already has " + sf.look + ": one look per shot");
+    return false;
+  }
+
   function drawLook(sf, prog, p, v, t, seed) {
-    var gl = sf.gl;
-    if (!natural(p)) return false;
+    var gl = G.gl;
+    if (!natural(p) || lost()) return false;
     show(sf);
-    fit(sf);
-    gl.viewport(0, 0, sf.cv.width, sf.cv.height);
-    gl.useProgram(prog);
-    if (!texture(sf, p, 0)) return false;
+    begin(sf, prog);
+    if (!texture(p, 0)) return false;
     var f = place(sf, p, null), L = function (n) {
-      return gl.getUniformLocation(prog, n);
+      return loc(prog, n);
     };
     gl.uniform1i(L("u_img"), 0);
     gl.uniform4fv(L("u_box"), f.box);
@@ -585,11 +696,7 @@
     gl.uniform1f(L("u_t"), t);
     gl.uniform1f(L("u_seed"), seed);
     gl.uniform1f(L("ratio"), sf.cv.width / sf.cv.height);
-    gl.bindBuffer(gl.ARRAY_BUFFER, sf.buf);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    return true;
+    return finish(sf);
   }
 
   // ---- depth parallax: a still picture as 2.5D, its depth map giving each pixel a layer
@@ -659,7 +766,7 @@
   // shaderLook's, whose picture is marked data-depth (a data-shots list marked data-depth
   // marks all of its pictures); a slides list item moves over its own time on screen.
   // Without a depth map (the build could not make one) or WebGL, the shot plays flat and this
-  // returns false. One canvas look per shot: a shaderLook on the same shot would fight it.
+  // returns false. One canvas look per shot: a second look on the same shot is skipped.
   function depthParallax(target, tl, o) {
     var name = U.opt(o, "move", "dolly"), move = MOVES[name];
     var amt = U.opt(o, "amount", 0.04), focus = U.opt(o, "focus", 0.5), ok = false;
@@ -679,7 +786,9 @@
       var e = it && it.el ? it.el : U.el(it), p = e && pictureOf(e);
       if (!e || p === e || p.tagName !== "IMG" || !p.parentNode) return;
       var map = depthMap(p);
-      var sf = map && surface(p.parentNode, [p]), prog = sf && compile(sf, "depth", DEPTH_SRC);
+      var sf = map && surface(p.parentNode, [p]);
+      if (!sf || !claim(sf, "depthParallax")) return;
+      var prog = compile("depth", DEPTH_SRC);
       if (!prog) return;
       ok = true;
       var given = it && it.el && typeof it.start === "number";
@@ -700,15 +809,13 @@
   }
 
   function drawDepth(sf, prog, p, map, m, guard, focus) {
-    var gl = sf.gl;
-    if (!natural(p) || !natural(map)) return false;
+    var gl = G.gl;
+    if (!natural(p) || !natural(map) || lost()) return false;
     show(sf);
-    fit(sf);
-    gl.viewport(0, 0, sf.cv.width, sf.cv.height);
-    gl.useProgram(prog);
-    if (!texture(sf, p, 0) || !texture(sf, map, 1)) return false;
+    begin(sf, prog);
+    if (!texture(p, 0) || !texture(map, 1)) return false;
     var f = place(sf, p, null), L = function (n) {
-      return gl.getUniformLocation(prog, n);
+      return loc(prog, n);
     };
     gl.uniform1i(L("u_img"), 0);
     gl.uniform1i(L("u_dep"), 1);
@@ -719,11 +826,7 @@
     gl.uniform1f(L("u_radial"), m[2]);
     gl.uniform1f(L("u_zoom"), guard * m[3]);
     gl.uniform1f(L("u_focus"), focus);
-    gl.bindBuffer(gl.ARRAY_BUFFER, sf.buf);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    return true;
+    return finish(sf);
   }
 
   // ---- the catalog (generated from gl-transitions.json; see the header)

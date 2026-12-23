@@ -51,6 +51,10 @@
     return (a + (b - a) * v) * 2 - 1;
   }
 
+  function warn(msg) {
+    if (root.console) root.console.warn("[JBFX] " + msg);
+  }
+
   function clamp(x, lo, hi) {
     return x < lo ? lo : x > hi ? hi : x;
   }
@@ -61,16 +65,26 @@
     return ctx;
   }
 
-  // An ignored `dur` ran a 7.5 s Ken Burns for the whole 140 s video (2026-12-17), so a helper
-  // that reads `duration` takes `dur` too. Not the other way: where a helper reads `dur` it can
-  // mean something else (a title's time on screen), and `duration` there stays ignored.
-  var ALIAS = { duration: "dur" };
+  // An ignored `dur` ran a 7.5 s Ken Burns for a 140 s video (2026-12-17), and an ignored
+  // `duration` ended countUp({duration: 10}) at 2 s: one option, as no helper reads both.
+  var ALIAS = { duration: "dur", dur: "duration" };
 
   function opt(o, k, d) {
     if (!o) return d;
     if (o[k] !== undefined && o[k] !== null) return o[k];
     var a = ALIAS[k];
     return a && o[a] !== undefined && o[a] !== null ? o[a] : d;
+  }
+
+  // A lone colour string was indexed per character ("#" as a gradient stop threw), so it is a
+  // one-colour list, as `color` is where `colors` is the option. False (no sky) stays.
+  function colorsOpt(o, k, d) {
+    var c = opt(o, k, null);
+    if (c === null && k === "colors") c = opt(o, "color", null);
+    if (c === null) return d;
+    if (c === false) return c;
+    var list = typeof c[0] === "number" ? [c] : [].concat(c);
+    return list.length ? list : d;
   }
 
   // ---- audio, real or synthetic
@@ -232,6 +246,8 @@
     if (color) ctx.fillRect(0, 0, w, h);
     else ctx.clearRect(0, 0, w, h);
     ctx.restore();
+    var g = ctx.canvas.__jbfxGrain;
+    if (g) g.getContext("2d").clearRect(0, 0, g.width, g.height);
     return ctx;
   }
 
@@ -275,7 +291,7 @@
 
   function spectrum(target, t, o) {
     var ctx = ctxOf(target), b = box(ctx, o), style = opt(o, "style", "bars");
-    var cols = opt(o, "colors", ["#8ad8ff", "#b48cff"]), c1 = cols[0], c2 = cols[1] || cols[0];
+    var cols = colorsOpt(o, "colors", ["#8ad8ff", "#b48cff"]), c1 = cols[0], c2 = cols[1] || cols[0];
     var sm = opt(o, "smoothing", 0.8), glow = opt(o, "glow", 1), mirror = opt(o, "mirror", true);
     var gn = opt(o, "gain", 1), fl = opt(o, "floor", 0.03);
     var lv = level(t), p = Math.exp(-5 * beatPhase(t)), U = b.u;
@@ -370,8 +386,9 @@
   // No raw samples reach the page, so the trace is rebuilt from the bands: one sine per band,
   // low bands slow across the screen and high bands fast, drifting in phase with t like a
   // scope that is not quite triggered, then soft-clipped so loud passages saturate gracefully.
-  function scopeWave(t, k, x) {
-    var v = bands(t, NB, 0.5), s = 0;
+  // v is bands(t, NB, 0.5), read once a trace: per point it cost 32 ms a frame.
+  function scopeWave(t, k, x, v) {
+    var s = 0;
     for (var j = 0; j < NB; j++) {
       var cyc = 2 * Math.pow(1.24, j), ph = t * TAU * (0.04 + 0.05 * j) + j * 1.7;
       s += (v[j] / (1 + Math.abs(j - 4) * 0.3)) * Math.sin(TAU * cyc * x + ph);
@@ -398,10 +415,10 @@
           pts.push(b.x + b.w / 2 + (lx / 1.3) * ax * sz, b.y + b.h / 2 + (ly / 1.3) * ay * sz);
         }
       } else {
-        var n = Math.max(200, Math.round(b.w / 3));
+        var n = Math.max(200, Math.round(b.w / 3)), vg = bands(tg, NB, 0.5);
         for (var s = 0; s <= n; s++) {
           var x = s / n;
-          pts.push(b.x + x * b.w, b.y + b.h / 2 - scopeWave(tg, 1.4 * gain, x) * b.h * 0.42);
+          pts.push(b.x + x * b.w, b.y + b.h / 2 - scopeWave(tg, 1.4 * gain, x, vg) * b.h * 0.42);
         }
       }
       var a = g ? 0.5 * Math.pow(0.55, g) : 1;
@@ -465,7 +482,7 @@
   // from the loudest of the last second and a half, all sampled back from t.
   function meter(target, t, o) {
     var ctx = ctxOf(target), b = box(ctx, o), vertical = opt(o, "vertical", b.h >= b.w);
-    var segs = opt(o, "segments", 24), cols = opt(o, "colors", ["#3dffa8", "#ffd23d", "#ff4d5e"]);
+    var segs = opt(o, "segments", 24), cols = colorsOpt(o, "colors", ["#3dffa8", "#ffd23d", "#ff4d5e"]);
     var glow = opt(o, "glow", 1), gain = opt(o, "gain", 1.15);
     var v = clamp(level(t, opt(o, "smoothing", 0.75)) * gain, 0, 1), f = fps(), peak = v;
     for (var k = 1; k < 1.5 * f; k++) {
@@ -496,6 +513,7 @@
   // ---- looks
 
   function glow(target, drawFn, o) {
+    if (typeof drawFn === "number") return glow(target, o, arguments[3]);
     var ctx = ctxOf(target);
     var color = opt(o, "color", typeof ctx.strokeStyle === "string" ? ctx.strokeStyle : "#ffffff");
     var blur = opt(o, "blur", 18), passes = Math.max(1, opt(o, "passes", 2));
@@ -512,8 +530,39 @@
 
   var grainTiles = {}, grainKeys = [];
 
-  // Film grain: one seeded noise tile per frame, laid over the picture in overlay mode, so a
-  // given frame always gets the same grain however the render is split.
+  // Overlay inside a canvas over the picture blends with its transparent pixels, leaving the
+  // tile's grey as a veil that lifted black ~10/255. So a page's canvas gets its grain on a
+  // root layer CSS blends with the frame beneath (beside the canvas it would blend only inside
+  // a host with a z-index), following the canvas's place, opacity and visibility.
+  function grainLayer(cv) {
+    var host = rootEl(), gs = root.getComputedStyle;
+    if (!cv || !cv.parentNode || !cv.getBoundingClientRect || !host || !gs) return null;
+    var g = cv.__jbfxGrain, op = 1, shown = gs(cv).visibility !== "hidden";
+    if (!g) {
+      g = cv.__jbfxGrain = root.document.createElement("canvas");
+      g.style.cssText = "position:absolute;pointer-events:none;mix-blend-mode:overlay;z-index:8500";
+      host.appendChild(g);
+    }
+    if (g.width !== cv.width) g.width = cv.width;
+    if (g.height !== cv.height) g.height = cv.height;
+    for (var e = cv; e && e !== host && e.nodeType === 1; e = e.parentNode) {
+      var cs = gs(e), a = parseFloat(cs.opacity);
+      op *= isNaN(a) ? 1 : a;
+      if (cs.display === "none") shown = false;
+    }
+    // The root may be scaled to fit the window.
+    var r = cv.getBoundingClientRect(), hr = host.getBoundingClientRect();
+    var k = host.offsetWidth ? hr.width / host.offsetWidth : 1;
+    set(g.style, { left: (r.left - hr.left) / k + "px", top: (r.top - hr.top) / k + "px",
+      width: r.width / k + "px", height: r.height / k + "px", opacity: String(op),
+      visibility: shown ? "visible" : "hidden" });
+    var gc = g.getContext("2d");
+    gc.clearRect(0, 0, g.width, g.height);
+    return gc;
+  }
+
+  // Film grain: one seeded noise tile per frame, the same however the render is split. Off the
+  // page (a canvas the picture is drawn into) it overlays the canvas itself.
   function grain(target, t, o) {
     var ctx = ctxOf(target), amount = opt(o, "amount", 0.07), seed = opt(o, "seed", 1);
     var size = opt(o, "size", 1.5), frame = Math.round(t * opt(o, "fps", fps()));
@@ -535,19 +584,21 @@
       grainKeys.push(key);
       if (grainKeys.length > 4) delete grainTiles[grainKeys.shift()];
     }
-    var off = rng(frame * 31 + seed);
-    ctx.save();
-    ctx.globalAlpha = amount;
-    ctx.globalCompositeOperation = "overlay";
-    ctx.fillStyle = ctx.createPattern(tile, "repeat");
-    ctx.translate(-off() * 192 * size, -off() * 192 * size);
-    ctx.scale(size, size);
-    ctx.fillRect(0, 0, ctx.canvas.width / size + 192, ctx.canvas.height / size + 192);
-    ctx.restore();
+    var off = rng(frame * 31 + seed), layer = grainLayer(ctx.canvas), gc = layer || ctx;
+    gc.save();
+    gc.globalAlpha = amount;
+    gc.globalCompositeOperation = layer ? "source-over" : "overlay";
+    gc.fillStyle = gc.createPattern(tile, "repeat");
+    gc.translate(-off() * 192 * size, -off() * 192 * size);
+    gc.scale(size, size);
+    gc.fillRect(0, 0, ctx.canvas.width / size + 192, ctx.canvas.height / size + 192);
+    gc.restore();
     return ctx;
   }
 
+  // These take no t, but a page calling them (ctx, t, {...}) lost its options to t.
   function scanlines(target, o) {
+    if (typeof o === "number") o = arguments[2];
     var ctx = ctxOf(target), b = box(ctx, o), sp = Math.max(2, opt(o, "spacing", 3));
     ctx.save();
     ctx.globalAlpha = opt(o, "alpha", 0.18);
@@ -560,6 +611,7 @@
   }
 
   function vignette(target, o) {
+    if (typeof o === "number") o = arguments[2];
     var ctx = ctxOf(target), b = box(ctx, o), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     var r = Math.sqrt(b.w * b.w + b.h * b.h) / 2;
     var g = ctx.createRadialGradient(cx, cy, r * opt(o, "inner", 0.45), cx, cy, r);
@@ -573,6 +625,7 @@
   }
 
   function graticule(target, o) {
+    if (typeof o === "number") o = arguments[2];
     var ctx = ctxOf(target), b = box(ctx, o), dv = opt(o, "divisions", 10);
     var cols = Array.isArray(dv) ? dv[0] : dv;
     var rows = Array.isArray(dv) ? dv[1] : Math.max(2, Math.round((cols * b.h) / b.w / 2) * 2);
@@ -710,10 +763,20 @@
     if (!list) {
       list = tl.__jbfxLoops = [];
       var prev = tl.eventCallback("onUpdate"), params = (tl.vars && tl.vars.onUpdateParams) || [];
+      // A drawer that throws must not blank the ones after it, but its error is rethrown once
+      // all have drawn: only an uncaught throw is a page_error to check_video.
       tl.eventCallback("onUpdate", function () {
         if (prev) prev.apply(tl, params);
-        var t = tl.time();
-        for (var i = 0; i < list.length; i++) list[i](t);
+        var t = tl.time(), err = null;
+        for (var i = 0; i < list.length; i++) {
+          try {
+            list[i](t);
+          } catch (x) {
+            if (root.console) root.console.error("[JBFX] a drawLoop drawer threw at t=" + t, x);
+            err = err || x;
+          }
+        }
+        if (err) throw err;
       });
     }
     list.push(fn);
@@ -857,7 +920,7 @@
   function particles(target, t, o) {
     var ctx = ctxOf(target), b = box(ctx, o), kind = KINDS[opt(o, "kind", "dust")] || KINDS.dust;
     var n = opt(o, "count", kind.n), seed = opt(o, "seed", 1), drift = opt(o, "drift", 1);
-    var cols = opt(o, "colors", kind.cols), react = opt(o, "react", 0), U = b.u;
+    var cols = colorsOpt(o, "colors", kind.cols), react = opt(o, "react", 0), U = b.u;
     var K = opt(o, "kind", "dust");
     var kick = 1 + react * (0.5 * Math.exp(-5 * beatPhase(t)) + level(t) - 0.4);
     ctx.save();
@@ -914,8 +977,8 @@
   // horizon, a striped sun sits on it, and the lines flare on the beat.
   function synthGrid(target, t, o) {
     var ctx = ctxOf(target), b = box(ctx, o), U = b.u, hor = b.y + b.h * opt(o, "horizon", 0.58);
-    var color = opt(o, "color", "#ff3df0"), sky = opt(o, "sky", ["#0b0221", "#2a0845", "#ff5e9c"]);
-    var sun = opt(o, "sun", ["#ffe66d", "#ff3d9a"]), floor = opt(o, "floor", "#0d0018");
+    var color = opt(o, "color", "#ff3df0"), sky = colorsOpt(o, "sky", ["#0b0221", "#2a0845", "#ff5e9c"]);
+    var sun = colorsOpt(o, "sun", ["#ffe66d", "#ff3d9a"]), floor = opt(o, "floor", "#0d0018");
     var p = opt(o, "pulse", true) ? Math.exp(-5 * beatPhase(t)) : 0, cx = b.x + b.w / 2;
     var speed = opt(o, "speed", 1.2), rows = opt(o, "rows", 16), cols = opt(o, "lines", 26);
     ctx.save();
@@ -1020,7 +1083,7 @@
   // up smoothly: cheap enough every frame, and a full-frame field would cost seconds.
   function noiseWash(target, t, o) {
     var ctx = ctxOf(target), b = box(ctx, o);
-    var cols = opt(o, "colors", ["#0b1d3a", "#3a1c71", "#d76d77", "#ffaf7b"]);
+    var cols = colorsOpt(o, "colors", ["#0b1d3a", "#3a1c71", "#d76d77", "#ffaf7b"]);
     var sc = opt(o, "scale", 2.2), sp = opt(o, "speed", 0.06), seed = opt(o, "seed", 7);
     var gw = opt(o, "res", 96), gh = Math.max(2, Math.round((gw * b.h) / b.w));
     var off = ctx.canvas.__jbfxWash;
@@ -1188,6 +1251,23 @@
     tl.fromTo(e, a, to, at);
   }
 
+  // An unknown name ("fade", "Crossfade", "slide") was a silent hard cut. Case is ignored,
+  // fade-like names and unknown ones (warned) are a crossfade, as an unknown gl: cut is, and
+  // "cut" is the hard cut.
+  var CUTS = { crossfade: 1, morph: 1, push: 1, whip: 1, wipe: 1, zoom: 1, dip: 1, flash: 1,
+    glitch: 1, dissolve: 1, iris: 1, cut: 1 };
+  var CUT_ALIAS = { fade: "crossfade", xfade: "crossfade", "cross-fade": "crossfade",
+    crossdissolve: "crossfade", "cross-dissolve": "crossfade", mix: "crossfade" };
+
+  function cutKind(k) {
+    var s = String(k).trim(), n = s.toLowerCase();
+    if (/^gl:/.test(n)) return s;
+    n = CUT_ALIAS[n] || n;
+    if (CUTS[n]) return n;
+    warn("slides: unknown transition \"" + k + "\", playing a crossfade");
+    return "crossfade";
+  }
+
   // A slideshow: every shot drifts (push-in and pull-back by turns), and each cut is a
   // transition that starts on the cut. Ken Burns moves the shot's picture (its first img,
   // video or canvas) and the transition moves the shot, so the two never fight over a
@@ -1200,7 +1280,7 @@
     for (var i = 0; i < list.length; i++) {
       var s = list[i], e = s.el, prev = i ? list[i - 1] : null;
       // A shot's own `transition` brings it in; otherwise a list of transitions takes turns.
-      var kind = (s.kind = s.cut || kinds[(i + kinds.length - 1) % kinds.length]);
+      var kind = (s.kind = cutKind(s.cut || kinds[(i + kinds.length - 1) % kinds.length]));
       var want = opt(o, "duration", kind === "flash" ? 0.5 : 0.8);
       var d = Math.min(want, s.dur * 0.45, prev ? prev.dur * 0.45 : 9);
       var pic = (e.querySelector && e.querySelector("img,video,canvas")) || e;
@@ -1257,6 +1337,10 @@
         continue;
       }
       tw(tl, e, FROM0, TO1, quick, c);
+      if (kind === "cut") {
+        tw(tl, a, TO1, FROM0, quick, c, "none", false);
+        continue;
+      }
       if (kind === "push" || kind === "whip") {
         var pe = kind === "whip" ? "expo.inOut" : "power3.inOut";
         tw(tl, e, { x: W }, { x: 0 }, d, c, pe);
@@ -1515,18 +1599,12 @@
     });
   }
 
-  // Letters settle left to right out of noise. GSAP's ScrambleTextPlugin when the page loaded
-  // it; otherwise a fallback whose noise is hashed from the frame, so any seek shows the same.
+  // Letters settle left to right out of noise hashed from the frame, the same in any worker.
+  // Never GSAP's ScrambleTextPlugin: its unseeded random changed the letters on every seek.
   function scramble(tl, target, o) {
     var e = el(target), text = opt(o, "text", e.textContent), start = opt(o, "start", 0);
     var dur = opt(o, "dur", 1.5), seed = opt(o, "seed", 1);
     var chars = opt(o, "chars", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#%&*");
-    if (root.ScrambleTextPlugin && root.gsap) {
-      root.gsap.registerPlugin(root.ScrambleTextPlugin);
-      e.textContent = "";
-      var st = { text: text, chars: chars };
-      return tl.to(e, { duration: dur, ease: "none", scrambleText: st }, start);
-    }
     var f = fps();
     return drawLoop(tl, function (t) {
       var p = (t - start) / dur, fr = Math.round(t * f), out = "";
@@ -1740,7 +1818,7 @@
   // Soft warm leaks of light drifting in from the sides, as film fogged at the gate.
   function lightLeak(target, t, o) {
     var ctx = ctxOf(target), b = box(ctx, o), n = opt(o, "count", 3), seed = opt(o, "seed", 2);
-    var cols = opt(o, "colors", ["#ff8a3d", "#ffc16b", "#ff4f6d"]), A = opt(o, "strength", 0.5);
+    var cols = colorsOpt(o, "colors", ["#ff8a3d", "#ffc16b", "#ff4f6d"]), A = opt(o, "strength", 0.5);
     var sp = opt(o, "speed", 1), lv = 1 + opt(o, "react", 0) * (level(t) - 0.4);
     ctx.save();
     ctx.globalCompositeOperation = "screen";
@@ -1944,10 +2022,24 @@
     return cells;
   }
 
+  // The grid was rebuilt to t every frame: each option set's is built once past the end (hitAt
+  // takes the latest hit at or before t, so later ones change nothing).
+  var flashGrids = {};
+
+  function flashHits(o, t) {
+    if (opt(o, "at", null) !== null) return hitList(o, null, "bar", t + 1e-6);
+    var key = [opt(o, "on", "bar"), opt(o, "every", 1), opt(o, "from", 0), opt(o, "to", Infinity),
+      !!track()].join("|"), g = flashGrids[key];
+    if (!g || g.upto <= t) {
+      var upto = Math.max(rootDuration(), t) + 60;
+      g = flashGrids[key] = { upto: upto, times: hitList(o, null, "bar", upto) };
+    }
+    return g.times;
+  }
+
   // A soft flash over the frame on each hit (bars by default), for a drawLoop.
   function beatFlash(target, t, o) {
-    var ctx = ctxOf(target), b = box(ctx, o), h = hitAt(hitList(o, null, "bar", t + 1e-6), t,
-      opt(o, "decay", 0.35));
+    var ctx = ctxOf(target), b = box(ctx, o), h = hitAt(flashHits(o, t), t, opt(o, "decay", 0.35));
     if (!h) return ctx;
     var a = opt(o, "strength", 0.35) * h[0], c = opt(o, "color", "#ffffff"), cx = b.x + b.w / 2;
     var cy = b.y + b.h / 2, g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.hypot(b.w, b.h) / 2);
@@ -2229,6 +2321,6 @@
     stutter: stutter,
     montage: montage,
     // For jb-gl.js, appended to this file: not part of the page-facing API.
-    _u: { el: el, opt: opt, frameSize: frameSize, hitList: hitList, hitAt: hitAt },
+    _u: { el: el, opt: opt, frameSize: frameSize, hitList: hitList, hitAt: hitAt, warn: warn },
   };
 })(typeof window !== "undefined" ? window : this);
