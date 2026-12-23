@@ -1,6 +1,7 @@
 package com.jbrain.app.notify
 
 import com.jbrain.app.OWNER_HOST
+import com.jbrain.app.Proof
 import java.io.BufferedInputStream
 import java.io.Closeable
 import java.io.IOException
@@ -132,23 +133,25 @@ class BoxLink(
         override fun chooseServerAlias(keyType: String?, issuers: Array<Principal>?, socket: Socket?): String? = null
     }
 
-    /** Whether the box is at the other end of [raw]. Its certificate says so in its first reply, so
+    /** Whether the box is at the other end of a socket. Its certificate says so in its first reply, so
      * this needs no identity of the phone's, which a stranger there has no business seeing. */
-    class Proof(ca: X509Certificate) : (Socket) -> Boolean {
+    class Prover(ca: X509Certificate) : (Socket) -> Proof {
         private val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(OwnerCa(ca)), SecureRandom()) }
 
-        override fun invoke(raw: Socket): Boolean {
+        override fun invoke(raw: Socket): Proof {
             raw.soTimeout = PROOF_MS
             val line = tls.socketFactory.createSocket(raw, OWNER_HOST, PORT, true) as SSLSocket
             try {
                 line.startHandshake()
             } catch (e: SSLHandshakeException) {
                 // The box takes only the post-quantum key exchange. A phone whose own TLS has none is
-                // turned away before it sees a certificate, though its WebView would be let in.
-                if (e.message.orEmpty().let { it.contains("alert", true) && it.contains("handshake", true) }) return true
-                throw e
+                // turned away before it sees a certificate, though its WebView would be let in. So may
+                // a stranger turn it away: the WebView's own try settles it ([BoxPath.hungUp]).
+                val told = e.message.orEmpty()
+                return if (told.contains("alert", true) && told.contains("handshake", true)) Proof.MAYBE else Proof.STRANGER
             }
-            return HttpsURLConnection.getDefaultHostnameVerifier().verify(OWNER_HOST, line.session)
+            val named = HttpsURLConnection.getDefaultHostnameVerifier().verify(OWNER_HOST, line.session)
+            return if (named) Proof.BOX else Proof.STRANGER
         }
     }
 

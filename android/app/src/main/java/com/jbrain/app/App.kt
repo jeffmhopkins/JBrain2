@@ -36,17 +36,12 @@ class App : Application() {
             ),
             away = { tunnel()?.let { it::dial } },
             lan = networks::lan,
-            proves = BoxLink.Proof(ownerCa),
-            found = { proxy.moveOver() },
+            proof = BoxLink.Prover(ownerCa),
         )
     }
 
-    private val networks: Networks by lazy { Networks(getSystemService(ConnectivityManager::class.java), ::moved) }
-
-    /** On another network, or told anew where the box is: what is open moves to the better road. */
-    fun moved() {
-        path.reset()
-        proxy.moveOver()
+    private val networks: Networks by lazy {
+        Networks(getSystemService(ConnectivityManager::class.java)) { path.reset() }
     }
 
     private fun tunnel(): Tunnel? {
@@ -58,7 +53,7 @@ class App : Application() {
     }
 
     /** Process-wide, as the WebView's proxy setting is. */
-    val proxy: BoxProxy by lazy { BoxProxy(OWNER_HOST) { path.dial() }.apply { start() } }
+    val proxy: BoxProxy by lazy { BoxProxy(OWNER_HOST, { path.hungUp(it) }) { path.dial() }.apply { start() } }
 
     /** The location tracker's own way to the box, with the same key and the same one CA. */
     val ownerSite: OwnerSite by lazy {

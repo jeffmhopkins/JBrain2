@@ -16,6 +16,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -68,29 +69,43 @@ class TunnelTest {
         getOutputStream().write(head + data)
     }
 
+    private fun InputStream.request(): String {
+        val head = StringBuilder()
+        while (!head.endsWith("\r\n\r\n")) head.append(read().toChar())
+        return head.toString()
+    }
+
+    private fun header(head: String, name: String): ByteArray =
+        Base64.getUrlDecoder().decode(head.lines().first { it.startsWith("x-jbrain-tunnel-$name: ") }.substringAfter(": "))
+
     /** The box's half, up to the open pipe, and then [after]. */
-    private fun gateway(status: String = "101 Switching Protocols", after: (Socket, InputStream) -> Unit) = thread(isDaemon = true) {
+    private fun gateway(upgrade: String = "101 Switching Protocols", nonces: String = "200 OK", after: (Socket, InputStream) -> Unit = { _, _ -> }) = thread(isDaemon = true) {
         server.accept().use { s ->
             val input = s.getInputStream()
-            val head = StringBuilder()
-            while (!head.endsWith("\r\n\r\n")) head.append(input.read().toChar())
-            request.complete(head.toString())
-            s.getOutputStream().write("HTTP/1.1 $status\r\nUpgrade: websocket\r\n\r\n".toByteArray())
-            if (!status.startsWith("101")) return@use
-            s.say(1, JSONObject().put("nonce", Base64.getUrlEncoder().withoutPadding().encodeToString(nonce)).toString().toByteArray())
-            val hello = JSONObject(input.frame().second.decodeToString())
-            assertArrayEquals(pair.public.encoded, Base64.getUrlDecoder().decode(hello.getString("key")))
+            val asked = input.request()
+            assertTrue(asked, asked.startsWith("GET /api/owner-tunnel/nonce HTTP/1.1\r\nHost: box.example\r\n"))
+            // In pieces, as Cloudflare sends it.
+            val body = JSONObject().put("nonce", Base64.getUrlEncoder().withoutPadding().encodeToString(nonce)).toString()
+            s.getOutputStream().write(
+                "HTTP/1.1 $nonces\r\nTransfer-Encoding: chunked\r\n\r\n${body.length.toString(16)}\r\n$body\r\n0\r\n\r\n".toByteArray(),
+            )
+            if (nonces != "200 OK") return@use
+            val head = input.request()
+            request.complete(head)
+            assertArrayEquals(pair.public.encoded, header(head, "key"))
+            assertArrayEquals(nonce, header(head, "nonce"))
             val good = Signature.getInstance("SHA384withECDSA").run {
                 initVerify(pair.public)
                 update("jbrain-tunnel hello\u0000".toByteArray() + nonce)
-                verify(Base64.getUrlDecoder().decode(hello.getString("sig")))
+                verify(header(head, "sig"))
             }
-            if (good) after(s, input)
+            if (!good) return@use
+            s.getOutputStream().write("HTTP/1.1 $upgrade\r\nUpgrade: websocket\r\n\r\n".toByteArray())
+            if (upgrade.startsWith("101")) after(s, input)
         }
     }
 
     private fun echo(s: Socket, input: InputStream) {
-        s.say(1, """{"ok":true}""".toByteArray())
         while (true) {
             val (kind, data) = input.frame()
             if (kind == 8) {
@@ -105,7 +120,7 @@ class TunnelTest {
     fun `carries a large upload whole and says goodbye`() {
         gateway(after = ::echo)
         val sent = ByteArray(3_000_000) { (it * 31).toByte() }
-        tunnel().dial().use { s ->
+        tunnel().dial().socket.use { s ->
             s.soTimeout = 20_000
             thread(isDaemon = true) { s.getOutputStream().write(sent) }
             assertArrayEquals(sent, s.getInputStream().readNBytes(sent.size))
@@ -119,13 +134,12 @@ class TunnelTest {
     fun `takes the box's larger pieces, answers its pings, and ends when it does`() {
         val pong = CompletableFuture<String>()
         gateway { s, input ->
-            s.say(1, """{"ok":true}""".toByteArray())
             s.say(9, "still there".toByteArray())
             s.say(2, ByteArray(65536) { 7 })
             pong.complete(input.frame().let { (kind, data) -> "$kind ${data.decodeToString()}" })
             s.say(8, ByteArray(0))
         }
-        tunnel().dial().use { s ->
+        tunnel().dial().socket.use { s ->
             s.soTimeout = 5_000
             assertArrayEquals(ByteArray(65536) { 7 }, s.getInputStream().readNBytes(65536))
             assertEquals("10 still there", pong.get(5, TimeUnit.SECONDS))
@@ -135,15 +149,24 @@ class TunnelTest {
 
     @Test
     fun `a phone the box won't have, or a box with no tunnel, is an error and not a dead line`() {
-        gateway { s, _ -> s.say(8, byteArrayOf(0x11, 0x33)) }
-        assertThrows(IOException::class.java) { tunnel().dial() }
-        gateway("403 Forbidden") { _, _ -> }
-        assertThrows(IOException::class.java) { tunnel().dial() }
-        gateway { s, _ -> s.say(1, "what".toByteArray()) }
-        assertThrows(IOException::class.java) { tunnel().dial() }
+        for (way in listOf<() -> Unit>({ gateway("403 Forbidden") }, { gateway(nonces = "403 Forbidden") })) {
+            way()
+            assertThrows(Tunnel.Refused::class.java) { tunnel().dial() }
+        }
+        for (way in listOf<() -> Unit>({ gateway("502 Bad Gateway") }, { gateway(nonces = "404 Not Found") })) {
+            way()
+            assertFalse(assertThrows(IOException::class.java) { tunnel().dial() } is Tunnel.Refused)
+        }
+    }
+
+    @Test
+    fun `nonsense from the far end ends the pipe`() {
         // A size no frame of the box's has.
         gateway { s, _ -> s.getOutputStream().write(byteArrayOf(0x82.toByte(), 127, 0x7f, 0, 0, 0, 0, 0, 0, 0)) }
-        assertThrows(IOException::class.java) { tunnel().dial() }
+        val pipe = tunnel().dial()
+        pipe.socket.soTimeout = 5_000
+        assertEquals(-1, pipe.socket.getInputStream().read())
+        assertFalse(pipe.open)
     }
 
     @Test

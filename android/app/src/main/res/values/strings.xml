@@ -24,6 +24,7 @@
     <string name="words_cancel">Start over</string>
     <string name="creature_failed">GrowBot didn\'t open. Try again in a moment.</string>
     <string name="lost_body">It isn\'t answering at home or over the internet. This phone is still paired.</string>
+    <string name="lost_refused">Your box isn\'t on this network, and its public address turned this phone away. If you removed the phone in Settings, open the app at home to pair it again.</string>
     <string name="lost_home">It isn\'t answering on the home network. Open the app there once, and from then on it works away from home too. This phone is still paired.</string>
     <string name="opening_title">Opening JBrain…</string>
     <string name="opening_body">Looking for your box on the home network.</string>

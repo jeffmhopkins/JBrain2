@@ -16,6 +16,9 @@ class Lan(val resolve: (String) -> List<InetAddress>, val socket: () -> Socket) 
     }
 }
 
+/** What a machine at one of the box's addresses showed of itself. */
+enum class Proof { BOX, MAYBE, STRANGER }
+
 /** Finds the box on the home network: over IPv4 first, by its name or at the [address] it gave,
  * then over IPv6, then at the address that last worked. IPv4 because the box's container network
  * relays IPv6 and so hides which phone is calling, and the box then refuses what it allows only
@@ -39,23 +42,31 @@ class HomePath(
         return (over4 + find(lan, address()) + over6 + find(lan, last())).distinct()
     }
 
-    /** The first address where the box [proves] itself, or null. On someone else's network these
-     * addresses may be another machine's. The one the box gave is tried beside its name, which can
-     * take seconds to look up where nothing answers to it. */
-    fun search(lan: Lan, on: Executor, proves: (Socket) -> Boolean): InetAddress? {
-        fun first(where: () -> List<InetAddress>) = where().firstOrNull { at ->
+    class Found(val at: InetAddress, val sure: Boolean)
+
+    /** Where the box gives [proof] of itself, or null. On someone else's network these addresses may
+     * be another machine's. The one the box gave is tried beside its name, which can take seconds to
+     * look up where nothing answers to it. */
+    fun search(lan: Lan, on: Executor, proof: (Socket) -> Proof): Found? {
+        fun first(where: () -> List<InetAddress>) = where().firstNotNullOfOrNull { at ->
             try {
-                dial(lan, at).use(proves)
+                when (dial(lan, at).use(proof)) {
+                    Proof.BOX -> Found(at, sure = true)
+                    Proof.MAYBE -> Found(at, sure = false)
+                    Proof.STRANGER -> null
+                }
             } catch (_: Exception) {
-                false
+                null
             }
         }
         val known = CompletableFuture.supplyAsync({ first { find(lan, address()) } }, on)
         val named = CompletableFuture.supplyAsync({ first { candidates(lan) } }, on)
-        val either = CompletableFuture<InetAddress?>()
-        for (one in listOf(known, named)) one.whenComplete { at, _ -> if (at != null) either.complete(at) }
-        CompletableFuture.allOf(known, named).whenComplete { _, _ -> either.complete(known.getNow(null) ?: named.getNow(null)) }
-        return either.join()?.also(::note)
+        val best = CompletableFuture<Found?>()
+        for (one in listOf(known, named)) one.whenComplete { found, _ -> if (found?.sure == true) best.complete(found) }
+        CompletableFuture.allOf(known, named).whenComplete { _, _ ->
+            best.complete(listOfNotNull(known.getNow(null), named.getNow(null)).maxByOrNull(Found::sure))
+        }
+        return best.join()?.also { if (it.sure) note(it.at) }
     }
 
     fun dial(lan: Lan, at: InetAddress): Socket {

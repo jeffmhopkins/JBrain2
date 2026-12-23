@@ -2997,6 +2997,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # opens a handful, and how many each phone holds now.
     app.state.owner_tunnel_rate_limiter = TokenBucket(capacity=120, refill_per_sec=2.0)
     app.state.owner_tunnels_open = {}
+    app.state.owner_tunnel_nonces = owner_tunnel.Nonces()
     # Per-IP bound on the public JShare reads (api/jshare_public.py): one zipped site's page
     # load asks for every script, style and picture it has at once.
     app.state.jshare_rate_limiter = TokenBucket(capacity=400, refill_per_sec=40.0)

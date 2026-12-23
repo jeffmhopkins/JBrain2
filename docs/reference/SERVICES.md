@@ -284,11 +284,12 @@ Owner-app screens, grouped:
 
 The web app in a phone shell (`com.jbrain.app`, Android 13+), for the owner's own phones
 (`../plans/ANDROID_APP_PLAN.md`, `android/README.md`). It pairs by scanning the code Settings → Devices
-shows, then loads the owner site in a WebView through a proxy inside the app that dials the box's `:8443`
-on the home network. The system back button drives the page's own layers through `window.__jbrainBack()`
+shows, then loads the owner site in a WebView through a proxy inside the app. That dials the box's `:8443` directly
+whenever the box is on the phone's network, and otherwise reaches the same port through Cloudflare and
+`/api/owner-tunnel`, its own TLS running end to end inside. The system back button drives the page's own layers through `window.__jbrainBack()`
 and does nothing when nothing is open. CI builds it unsigned; every update signs the latest with the box's
-own key, and Settings → Devices offers it for download and, inside the app, as an update. Away from home it can't reach the box yet, and it has no
-notifications or location reporting yet; those are later waves. No Google Play Services, no Firebase.
+own key, and Settings → Devices offers it for download and, inside the app, as an update. The same roads carry its
+notifications, alarms and location reports. No Google Play Services, no Firebase.
 
 It replaced JBrain360, the family location app; its code and the family map are deleted. A phone that still has the old app
 installed keeps reporting to `/api/owntracks` until it is revoked.

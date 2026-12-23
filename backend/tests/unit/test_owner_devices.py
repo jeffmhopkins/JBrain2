@@ -748,3 +748,10 @@ def test_the_app_learns_where_to_dial_the_box_at_home(
     assert client.get(path).json()["public_url"] == "https://brain.example"
     settings.public_base_url = "https://other.example"
     assert client.get(path).json()["public_url"] == "https://other.example"
+
+    async def stuck(*_: Any) -> str | None:
+        await asyncio.sleep(30)
+        return None
+
+    monkeypatch.setattr(owner_devices_api.growbot_flash, "_adguard_host", stuck)
+    assert client.get(path).json() == {"address": None, "public_url": "https://other.example"}

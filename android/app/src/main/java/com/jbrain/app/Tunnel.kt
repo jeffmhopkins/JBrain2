@@ -16,10 +16,29 @@ import java.util.Base64
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadLocalRandom
+import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import org.json.JSONException
 import org.json.JSONObject
+
+/** One connection through the tunnel. [socket] really is a socket, on this phone, because Android's TLS
+ * wants one of the system's own to wrap; [ends] are what is behind it. */
+class Pipe(val socket: Socket, private val ends: List<Closeable>) {
+    private val last = AtomicLong(System.nanoTime())
+    @Volatile var open = true
+        private set
+
+    fun moved() = last.set(System.nanoTime())
+
+    fun quietMs(): Long = (System.nanoTime() - last.get()) / 1_000_000
+
+    /** By closing alone: a goodbye written from here could wait on another thread's writing. */
+    fun close() {
+        open = false
+        ends.forEach { runCatching { it.close() } }
+    }
+}
 
 /** The way to the box from away: a WebSocket through its public address (Cloudflare) to the box's
  * gateway (`backend/src/jbrain/api/owner_tunnel.py`), which pipes it to the owner site. This
@@ -34,43 +53,47 @@ class Tunnel(
     /** This phone's key, to show the gateway that it is one the owner let in. */
     class Phone(val public: PublicKey, val sign: (ByteArray) -> ByteArray)
 
-    /** A socket whose other end is the box's owner site. It really is one, on this phone: Android's
-     * TLS wants a socket of the system's own to wrap. */
-    fun dial(): Socket {
+    /** The box, or something in front of it, won't have this phone. */
+    class Refused : IOException("turned away")
+
+    /** A pipe whose other end is the box's owner site. */
+    fun dial(): Pipe {
         val uri = URI(origin)
         val line = connect(uri.host, if (uri.port == -1) 443 else uri.port)
         try {
             line.soTimeout = GREET_MS
-            val ws = WebSocket.open(line, uri.rawAuthority, PATH, agent)
-            greet(ws)
+            val input = BufferedInputStream(line.getInputStream(), 64 * 1024)
+            val ws = greet(line, input, uri.rawAuthority)
             line.soTimeout = QUIET_MS
             val (caller, ours) = pair()
-            carry(ws, line, ours)
-            return caller
+            return Pipe(caller, listOf(ours, line)).also { carry(ws, ours, it) }
         } catch (e: Exception) {
             runCatching { line.close() }
             throw e as? IOException ?: IOException(e)
         }
     }
 
-    private fun greet(ws: WebSocket) {
-        val nonce = Base64.getUrlDecoder().decode(answer(ws).getString("nonce"))
-        val hello = JSONObject()
-            .put("key", encode(phone.public.encoded))
-            .put("sig", encode(phone.sign(LABEL + nonce)))
-        ws.send(WebSocket.TEXT, hello.toString().toByteArray())
-        if (!answer(ws).optBoolean("ok")) throw IOException("the box said no")
+    /** Asks for a nonce and signs it into the upgrade: the box opens nothing for a stranger. */
+    private fun greet(line: Socket, input: BufferedInputStream, host: String): WebSocket {
+        val about = "Host: $host\r\nUser-Agent: $agent\r\n"
+        val output = line.getOutputStream()
+        output.write("GET $PATH/nonce HTTP/1.1\r\n${about}Accept: application/json\r\n\r\n".toByteArray())
+        output.flush()
+        val answer = Http.read(input, MAX_ANSWER)
+        if (answer.status == 403) throw Refused()
+        if (answer.status != 200) throw IOException("no tunnel there: ${answer.status}")
+        val nonce = try {
+            JSONObject(answer.body).getString("nonce")
+        } catch (e: JSONException) {
+            throw IOException(e)
+        }
+        val signed = "x-jbrain-tunnel-nonce: $nonce\r\n" +
+            "x-jbrain-tunnel-key: ${encode(phone.public.encoded)}\r\n" +
+            "x-jbrain-tunnel-sig: ${encode(phone.sign(LABEL + Base64.getUrlDecoder().decode(nonce)))}\r\n"
+        return WebSocket.open(input, output, PATH, about + signed)
     }
 
-    private fun answer(ws: WebSocket): JSONObject = try {
-        JSONObject((ws.read() ?: throw IOException("the box won't have this phone")).decodeToString())
-    } catch (e: JSONException) {
-        throw IOException(e)
-    }
-
-    private fun carry(ws: WebSocket, line: Socket, ours: Socket) {
-        // The line by its close alone: a goodbye written from here could wait on the other thread.
-        fun over() = listOf<Closeable>(ours, line).forEach { runCatching { it.close() } }
+    private fun carry(ws: WebSocket, ours: Socket, pipe: Pipe) {
         workers.execute {
             try {
                 val buffer = ByteArray(CHUNK)
@@ -79,21 +102,25 @@ class Tunnel(
                     val n = from.read(buffer)
                     if (n < 0) break
                     ws.send(WebSocket.BINARY, buffer, n)
+                    pipe.moved()
                 }
                 ws.send(WebSocket.CLOSE, ByteArray(0))
             } catch (_: IOException) {
                 // Either end hanging up is how it ends.
             } finally {
-                over()
+                pipe.close()
             }
         }
         workers.execute {
             try {
                 val to = ours.getOutputStream()
-                while (true) to.write(ws.read() ?: break)
+                while (true) {
+                    to.write(ws.read() ?: break)
+                    pipe.moved()
+                }
             } catch (_: IOException) {
             } finally {
-                over()
+                pipe.close()
             }
         }
     }
@@ -108,6 +135,7 @@ class Tunnel(
          * Under the 100 seconds after which Cloudflare drops a silent one. */
         private const val QUIET_MS = 45_000
         private const val CHUNK = 32 * 1024
+        private const val MAX_ANSWER = 4 * 1024
         private val workers: ExecutorService =
             Executors.newCachedThreadPool { Thread(it, "tunnel").apply { isDaemon = true } }
 
@@ -223,30 +251,28 @@ internal class WebSocket private constructor(private val input: BufferedInputStr
 
     companion object {
         private const val CONTINUED = 0
-        const val TEXT = 1
+        private const val TEXT = 1
         const val BINARY = 2
         const val CLOSE = 8
         private const val PING = 9
         private const val PONG = 10
         private const val MAX_FRAME = 1L shl 20
 
-        /** Asks for the switch to WebSocket over [line], which stays the caller's to close. */
-        fun open(line: Socket, host: String, path: String, agent: String): WebSocket {
+        /** Asks for the switch to WebSocket, with [headers] of the caller's own. */
+        fun open(input: BufferedInputStream, output: OutputStream, path: String, headers: String): WebSocket {
             val key = Base64.getEncoder().encodeToString(ByteArray(16).also(SecureRandom()::nextBytes))
-            line.getOutputStream().run {
-                write(
-                    (
-                        "GET $path HTTP/1.1\r\nHost: $host\r\nUser-Agent: $agent\r\nUpgrade: websocket\r\n" +
-                            "Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: $key\r\n\r\n"
-                        ).toByteArray(),
-                )
-                flush()
-            }
-            val input = BufferedInputStream(line.getInputStream(), 64 * 1024)
+            output.write(
+                (
+                    "GET $path HTTP/1.1\r\n${headers}Upgrade: websocket\r\nConnection: Upgrade\r\n" +
+                        "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: $key\r\n\r\n"
+                    ).toByteArray(),
+            )
+            output.flush()
             val status = Http.line(input).split(" ").getOrNull(1)
+            if (status == "403") throw Tunnel.Refused()
             if (status != "101") throw IOException("no tunnel there: $status")
             while (Http.line(input).isNotEmpty()) Unit
-            return WebSocket(input, line.getOutputStream())
+            return WebSocket(input, output)
         }
     }
 }

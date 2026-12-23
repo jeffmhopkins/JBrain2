@@ -143,10 +143,11 @@ downgraded (WebView has offered it since Chromium 131; Python on OpenSSL 3.5 doe
 Caddy, not the api, terminates the inner TLS: the SPA is served by Caddy's `file_server`, and
 ending TLS in the api would mean in-process TLS, re-dispatch and static serving on one loop.
 
-- **Outer auth, anti-relay only.** The server sends a fresh nonce; the app answers with its public
-  key and a signature over a label and that nonce; the api checks the key against
-  `owner_devices`. An unknown, pending or removed phone is closed before any byte is pumped, so the
-  internet cannot use the box as a relay. This is not a confidentiality boundary: after a genuine
+- **Outer auth, anti-relay only.** The app asks `/api/owner-tunnel/nonce`, then sends the nonce, its public
+  key and its signature over a label and the nonce in the upgrade's headers; the api checks the key against
+  `owner_devices`. An unknown, pending or removed phone gets a 403 and no WebSocket, so the internet can neither
+  use the box as a relay nor make it buffer anything. A nonce is good for a minute and once, and the box keeps
+  only those a real phone has used. This is not a confidentiality boundary: after a genuine
   device authenticates, Cloudflare could inject bytes into the stream, which only reach
   `:8443`'s TLS handshake.
 - **Byte pump** to the proxy's `:8443`, one WebSocket per proxied connection (HTTP/2 keeps them few),

@@ -10,20 +10,16 @@ import android.net.NetworkRequest
 class Networks(private val system: ConnectivityManager, private val changed: () -> Unit) {
     // Read once here, so that the callbacks' first round, which repeats it, is no change.
     @Suppress("DEPRECATION")
-    @Volatile private var near: Network? = system.allNetworks.firstOrNull(::isNear)
+    private val near = system.allNetworks.filterTo(linkedSetOf(), ::isNear)
     @Volatile private var active: Network? = system.activeNetwork
 
-    private val nearby = object : ConnectivityManager.NetworkCallback() {
+    internal val nearby = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            if (network == near) return
-            near = network
-            changed()
+            if (synchronized(near) { near.add(network) }) changed()
         }
 
         override fun onLost(network: Network) {
-            if (network != near) return
-            near = null
-            changed()
+            if (synchronized(near) { near.remove(network) }) changed()
         }
     }
 
@@ -51,7 +47,9 @@ class Networks(private val system: ConnectivityManager, private val changed: () 
 
     /** Null on mobile data alone, which never leads to the box's home address. */
     fun lan(): Lan? {
-        near?.let { return Lan({ host -> it.getAllByName(host).toList() }, it.socketFactory::createSocket) }
+        // Of two, the one Android itself uses, or else the newest.
+        synchronized(near) { active?.takeIf(near::contains) ?: near.lastOrNull() }
+            ?.let { return Lan({ host -> it.getAllByName(host).toList() }, it.socketFactory::createSocket) }
         val now = system.getNetworkCapabilities(system.activeNetwork)
         // A VPN may lead home.
         return Lan.DEFAULT.takeIf { now?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }

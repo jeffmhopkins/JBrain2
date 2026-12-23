@@ -80,22 +80,23 @@ class BoxProxyTest {
     }
 
     @Test
-    fun `moving to another road waits for what is under way`() {
-        ask("CONNECT box.test:443 HTTP/1.1").use { busy ->
-            line(busy)
-            ask("CONNECT box.test:443 HTTP/1.1").use { idle ->
-                line(idle)
-                proxy.moveOver(quietMs = 400)
-                val until = System.nanoTime() + 1_200_000_000
-                while (System.nanoTime() < until) {
-                    busy.getOutputStream().write(1)
-                    assertEquals(1, busy.getInputStream().read())
-                    Thread.sleep(50)
+    fun `a far end that hangs up on the handshake is told of, and one that answers is not`() {
+        val told = java.util.concurrent.LinkedBlockingQueue<Int>()
+        for (size in listOf(7, 2_000)) {
+            ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { far ->
+                val one = BoxProxy("box.test", { told.add(size) }) { Socket(far.inetAddress, far.localPort) }.apply { start() }
+                val auth = Base64.getEncoder().encodeToString("${one.user}:${one.password}".toByteArray())
+                thread(isDaemon = true) { far.accept().use { it.getOutputStream().write(ByteArray(size)) } }
+                Socket(far.inetAddress, one.port).use { s ->
+                    s.getOutputStream().write("CONNECT box.test:443 HTTP/1.1\r\nProxy-Authorization: Basic $auth\r\n\r\n".toByteArray())
+                    line(s)
+                    assertEquals(size, s.getInputStream().readAllBytes().size)
                 }
-                assertEquals(-1, idle.getInputStream().read())
+                one.stop()
             }
-            assertEquals(-1, busy.getInputStream().read())
         }
+        assertEquals(7, told.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(told.isEmpty())
     }
 
     @Test

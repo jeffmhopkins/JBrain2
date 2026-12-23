@@ -13,22 +13,26 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
-import java.util.concurrent.atomic.AtomicLong
 
 /** The proxy the WebView reaches the box through. It answers CONNECT to the box's private host and
  * nothing else, and pipes bytes to wherever [dial] finds the box: the WebView's TLS ends at the
  * box, so this only ever carries ciphertext.
  *
+ * [hungUp] hears of a far end that answered with less than any box's handshake holds.
+ *
  * Any app on the phone can reach a loopback port, so it asks for a password made for this run. */
-class BoxProxy(private val host: String, private val dial: () -> Socket) {
+class BoxProxy(
+    private val host: String,
+    private val hungUp: (Socket) -> Unit = {},
+    private val dial: () -> Socket,
+) {
     private val server = ServerSocket(0, 50, InetAddress.getByName(ADDRESS))
     private val workers: ExecutorService = Executors.newCachedThreadPool { Thread(it).apply { isDaemon = true } }
     /** Connections that haven't given the password, oldest first. The page gives it at once, so when
      * there are too many the oldest is a stranger's, and that is the one hung up on. */
     private val unknown = ArrayDeque<Socket>()
     private val slots = Semaphore(MAX_CONNECTIONS)
-    /** Each connection to the box, and when it last carried anything. */
-    private val open = ConcurrentHashMap<Socket, AtomicLong>()
+    private val open: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
     val port: Int get() = server.localPort
     val user = "app"
     val password = secret()
@@ -67,26 +71,7 @@ class BoxProxy(private val host: String, private val dial: () -> Socket) {
     }
 
     /** Ends every connection to the box, so that the page's next one is dialed anew. */
-    fun hangUp() = open.keys.forEach { runCatching { it.close() } }
-
-    /** Ends today's connections to the box each once it is quiet, for the page to dial anew over a
-     * better road without losing what is under way. */
-    fun moveOver(quietMs: Long = QUIET_MS) {
-        val old = open.toMap()
-        workers.execute {
-            val until = System.nanoTime() + MOVE_MS * 1_000_000
-            try {
-                while (System.nanoTime() < until && old.keys.any(open::containsKey)) {
-                    for ((box, last) in old) {
-                        if (System.nanoTime() - last.get() > quietMs * 1_000_000) runCatching { box.close() }
-                    }
-                    Thread.sleep(quietMs / 4)
-                }
-            } catch (_: InterruptedException) {
-                // The proxy is stopping.
-            }
-        }
-    }
+    fun hangUp() = open.forEach { runCatching { it.close() } }
 
     private fun serve(client: Socket) {
         val out = client.getOutputStream()
@@ -118,25 +103,24 @@ class BoxProxy(private val host: String, private val dial: () -> Socket) {
         } catch (_: IOException) {
             return reply(out, "502 Bad Gateway")
         }
-        val last = AtomicLong(System.nanoTime())
-        open[box] = last
+        open += box
         try {
-            relay(client, out, box, last)
+            relay(client, out, box)
         } finally {
             open -= box
         }
     }
 
-    private fun relay(client: Socket, out: OutputStream, box: Socket, last: AtomicLong) {
+    private fun relay(client: Socket, out: OutputStream, box: Socket) {
         box.use {
             // Streams idle for as long as they like; the page's own keepalives notice a dead one.
             client.soTimeout = 0
             out.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray())
             val up = workers.submit {
-                pipe(client.getInputStream(), box.getOutputStream(), last)
+                pipe(client.getInputStream(), box.getOutputStream())
                 runCatching { box.shutdownOutput() }
             }
-            pipe(box.getInputStream(), out, last)
+            if (pipe(box.getInputStream(), out) in 1 until MIN_HANDSHAKE) hungUp(box)
             runCatching { client.shutdownOutput() }
             // The box has hung up: closing both ends is what ends the other direction.
             runCatching { client.close() }
@@ -164,29 +148,32 @@ class BoxProxy(private val host: String, private val dial: () -> Socket) {
         return head.trimEnd().split("\r\n")
     }
 
-    private fun pipe(from: InputStream, to: OutputStream, last: AtomicLong) {
+    /** How many bytes it carried. */
+    private fun pipe(from: InputStream, to: OutputStream): Long {
+        var carried = 0L
         try {
             val buffer = ByteArray(32 * 1024)
             while (true) {
                 val n = from.read(buffer)
                 if (n < 0) break
                 to.write(buffer, 0, n)
-                last.set(System.nanoTime())
+                carried += n
             }
         } catch (_: IOException) {
             // Either side closing ends the pipe.
         }
+        return carried
     }
 
     companion object {
         /** Spelled out: Android's getLoopbackAddress() is `::1`, where the WebView isn't sent. */
         const val ADDRESS = "127.0.0.1"
+        /** A TLS alert is 7 bytes; a server's first flight, certificate and all, over a thousand. */
+        private const val MIN_HANDSHAKE = 64L
         private const val MAX_HEAD = 8 * 1024
         private const val MAX_CONNECTIONS = 64
         private const val MAX_UNKNOWN = 128
         private const val HEAD_TIMEOUT_MS = 3_000
-        private const val QUIET_MS = 4_000L
-        private const val MOVE_MS = 5 * 60_000L
 
         private fun secret(): String =
             Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(24).also(SecureRandom()::nextBytes))

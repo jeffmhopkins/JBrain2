@@ -105,10 +105,10 @@ any owner session can fetch it.
    looks for the box once per network (`HomePath`: the IPv4 address the box gave beside its name, then IPv6, then the
    last address that worked) and gives that 1.2 s before using the tunnel; on mobile data alone it goes straight to the tunnel. An
    address counts as home only if a certificate from the owner CA answers there, so a stranger's machine on another
-   Wi-Fi does not cut the app off. A box that turns up late, or a change of network, moves the page's connections over
-   once each has gone quiet. Same origin on both paths, so cookies and storage carry over.
-   The box takes only the post-quantum key exchange, which the WebView has but the phone's own TLS may not: a box that
-   turns a handshake down for that still counts as home, so the page is unaffected, but notifications and location need it.
+   Wi-Fi does not cut the app off. When the box turns up late or the phone comes home,
+   every connection in the tunnel, the notification stream included, is ended once it has been quiet for six seconds, and is dialed again at home. Same origin on both paths, so cookies and storage carry over.
+   The box takes only the post-quantum key exchange, which the WebView has but the phone's own TLS may not: a machine
+   that turns a handshake down for that is taken for the box until it hangs up on the page as well. Notifications and location need it.
 5. **Native bridge.** Today no JS interface exists. Use `addWebMessageListener`, owner origin and main frame only,
    with a small fixed command list. "This phone" is a native screen; the page can only open it.
 6. **Notifications.** `NotifyBus` is memory-only and drops events when no phone is connected. Add a stored outbox

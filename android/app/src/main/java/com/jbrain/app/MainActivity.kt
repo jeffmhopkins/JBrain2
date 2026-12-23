@@ -355,12 +355,19 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
             askAgainSoon()
             return
         }
+        // With no tunnel, whatever answers there is taken for the box, and it may be another machine's
+        // by now, which would keep the box's other addresses untried.
+        if (pairing.awayUrl == null) pairing.homeAddress = null
         closePage()
         if (networkRefused()) return showNetworkRefused { signIn() }
         show(
             screens.message(
                 R.string.unreachable_title,
-                if (pairing.awayUrl == null) R.string.lost_home else R.string.lost_body,
+                when {
+                    pairing.awayUrl == null -> R.string.lost_home
+                    app.path.refused -> R.string.lost_refused
+                    else -> R.string.lost_body
+                },
                 Screens.Action(R.string.retry) { signIn() },
                 Screens.Action(R.string.wifi, quiet = true) { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
             ),

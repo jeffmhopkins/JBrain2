@@ -16,6 +16,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 import uvicorn
 from cryptography.hazmat.primitives import hashes, serialization
@@ -77,9 +78,19 @@ class _Box:
         settings = self.app.state.settings
         settings.owner_site_host, settings.owner_site_port = "127.0.0.1", port
 
-    def dial(self, headers: dict[str, str] | None = None) -> connect:
+    def nonce(self) -> str:
+        with httpx.Client(trust_env=False) as http:
+            url = f"http://127.0.0.1:{self.port}/api/owner-tunnel/nonce"
+            answer = http.get(url, headers=_PUBLIC)
+        assert answer.headers["cache-control"] == "no-store"
+        return answer.json()["nonce"]
+
+    def dial(self, key: Any, site: dict[str, str] = _PUBLIC) -> connect:
+        return self.knock({**site, **_hello(key, self.nonce())})
+
+    def knock(self, headers: dict[str, str]) -> connect:
         url = f"ws://127.0.0.1:{self.port}/api/owner-tunnel"
-        return connect(url, additional_headers=_PUBLIC if headers is None else headers)
+        return connect(url, additional_headers=headers, proxy=None)
 
 
 @pytest.fixture
@@ -110,7 +121,7 @@ def _phone(box: _Box, **kw: Any) -> tuple[ec.EllipticCurvePrivateKey, str]:
     return key, box.phones.add(keys.public_key_sha256(key.public_key()), **kw)
 
 
-def _hello(key: Any, nonce: str, label: bytes = owner_tunnel.HELLO_LABEL) -> str:
+def _hello(key: Any, nonce: str, label: bytes = owner_tunnel.HELLO_LABEL) -> dict[str, str]:
     message = label + enrollment.b64url_decode(nonce)
     der = key.public_key().public_bytes(
         serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
@@ -119,12 +130,19 @@ def _hello(key: Any, nonce: str, label: bytes = owner_tunnel.HELLO_LABEL) -> str
         sig = key.sign(message, ec.ECDSA(hashes.SHA384()))
     else:
         sig = key.sign(message)
-    return json.dumps({"key": enrollment.b64url(der), "sig": enrollment.b64url(sig)})
+    return {
+        owner_tunnel.NONCE_HEADER: nonce,
+        owner_tunnel.KEY_HEADER: enrollment.b64url(der),
+        owner_tunnel.SIG_HEADER: enrollment.b64url(sig),
+    }
 
 
-async def _open(ws: ClientConnection, key: Any) -> None:
-    await ws.send(_hello(key, json.loads(await ws.recv())["nonce"]))
-    assert json.loads(await ws.recv()) == {"ok": True}
+async def _refused(knock: connect) -> None:
+    """Turned away in the upgrade itself: no socket opens, so nothing sent is ever buffered."""
+    with pytest.raises(InvalidStatus) as caught:
+        async with knock:
+            pass
+    assert caught.value.response.status_code == 403
 
 
 async def _closed(ws: ClientConnection) -> int:
@@ -147,8 +165,7 @@ def test_a_confirmed_phone_gets_a_pipe_that_carries_large_uploads_whole(box: _Bo
     sent = bytes(range(256)) * 4096 * 24  # 24 MB, past every buffer on the way
 
     async def go() -> None:
-        async with _upstream(box) as up, box.dial() as ws:
-            await _open(ws, key)
+        async with _upstream(box) as up, box.dial(key) as ws:
 
             async def push() -> None:
                 for i in range(0, len(sent), 32768):
@@ -174,8 +191,7 @@ def test_the_site_hanging_up_closes_the_pipe(box: _Box) -> None:
     key, _ = _phone(box)
 
     async def go() -> None:
-        async with _upstream(box) as up, box.dial() as ws:
-            await _open(ws, key)
+        async with _upstream(box) as up, box.dial(key) as ws:
             await ws.send(b"x")
             assert await ws.recv() == b"x"
             up.conns[0].close()
@@ -191,88 +207,83 @@ def test_a_phone_the_owner_has_not_let_in_gets_no_pipe(box: _Box, state: str) ->
         key, _ = _phone(box, revoked=state == "revoked", confirmed=state != "pending")
 
     async def go() -> None:
-        async with _upstream(box) as up, box.dial() as ws:
-            await ws.send(_hello(key, json.loads(await ws.recv())["nonce"]))
-            assert await _closed(ws) == owner_tunnel.REFUSED
+        async with _upstream(box) as up:
+            await _refused(box.dial(key))
             assert up.conns == []
 
     _run(go)
 
 
-def test_a_hello_that_proves_nothing_gets_no_pipe(box: _Box) -> None:
+def test_a_hello_that_proves_nothing_gets_no_pipe(
+    box: _Box, monkeypatch: pytest.MonkeyPatch
+) -> None:
     key, _ = _phone(box)
     other = ec.generate_private_key(ec.SECP384R1())
-
-    def stolen(nonce: str) -> str:
+    n = box.nonce()
+    tampered = bytearray(enrollment.b64url_decode(n))
+    tampered[0] ^= 1
+    hellos: list[dict[str, str]] = [
+        {},
         # Someone else's public key, signed with their own.
-        return json.dumps(
-            json.loads(_hello(other, nonce)) | {"key": json.loads(_hello(key, nonce))["key"]}
-        )
-
-    hellos: list[Callable[[str], str | bytes]] = [
-        stolen,
-        lambda n: _hello(key, enrollment.b64url(bytes(32))),  # an old nonce
-        lambda n: _hello(key, n, label=b"another use\x00"),
-        lambda n: _hello(ec.generate_private_key(ec.SECP256R1()), n),
-        lambda n: _hello(ed25519.Ed25519PrivateKey.generate(), n),
-        lambda n: _hello(key, n) + " " * owner_tunnel.MAX_HELLO,
-        lambda n: "not json",
-        lambda n: "[]",
-        lambda n: "{}",
-        lambda n: json.dumps({"key": 1, "sig": 2}),
-        lambda n: json.dumps({"key": "AAAA", "sig": "AAAA"}),
-        lambda n: _hello(key, n).encode(),  # bytes before the pipe is open
+        _hello(other, n) | {owner_tunnel.KEY_HEADER: _hello(key, n)[owner_tunnel.KEY_HEADER]},
+        _hello(key, enrollment.b64url(bytes(56))),  # nonces this box never made
+        _hello(key, enrollment.b64url(bytes(3))),
+        _hello(key, enrollment.b64url(bytes(tampered))),
+        _hello(key, n, label=b"another use\x00"),
+        _hello(ec.generate_private_key(ec.SECP256R1()), n),
+        _hello(ed25519.Ed25519PrivateKey.generate(), n),
+        _hello(key, n) | {owner_tunnel.KEY_HEADER: "AAAA"},
+        _hello(key, n) | {owner_tunnel.SIG_HEADER: "not base64!"},
     ]
 
     async def go() -> None:
         async with _upstream(box) as up:
             for hello in hellos:
-                async with box.dial() as ws:
-                    await ws.send(hello(json.loads(await ws.recv())["nonce"]))
-                    assert await _closed(ws) == owner_tunnel.REFUSED
+                await _refused(box.knock(_PUBLIC | hello))
             assert up.conns == []
+            assert box.phones.touched == []
+            # Good once.
+            async with box.knock(_PUBLIC | _hello(key, n)):
+                pass
+            await _refused(box.knock(_PUBLIC | _hello(key, n)))
+            # And not for long.
+            late = _hello(key, box.nonce())
+            monkeypatch.setattr(owner_tunnel, "NONCE_S", -1.0)
+            await _refused(box.knock(_PUBLIC | late))
 
     _run(go)
-    assert box.phones.touched == [] or all(
-        k != keys.public_key_sha256(key.public_key()) for k, _ in box.phones.touched
-    )
 
 
-def test_a_silent_caller_is_not_waited_on(box: _Box, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(owner_tunnel, "HELLO_TIMEOUT_S", 0.05)
-
-    async def go() -> None:
-        async with box.dial() as ws:
-            assert await _closed(ws) == owner_tunnel.REFUSED
-        # One that leaves before saying anything is no error either.
-        async with box.dial() as ws:
-            await ws.recv()
-
-    _run(go)
+def test_one_nonce_sent_twice_at_once_opens_one_pipe() -> None:
+    nonces = owner_tunnel.Nonces()
+    n = nonces.make()
+    assert nonces.good(n)
+    assert nonces.spend(n)
+    assert not nonces.spend(n)
+    assert not owner_tunnel.Nonces().good(n)
 
 
 @pytest.mark.parametrize("ingress", ["lan", "owner-tunnel", "preview", "nonsense"])
 def test_only_the_public_site_has_a_tunnel(box: _Box, ingress: str) -> None:
-    async def go() -> None:
-        headers = {**_PUBLIC, "X-JBrain-Ingress": ingress}
-        with pytest.raises(InvalidStatus):
-            async with box.dial(headers):
-                pass
-
-    _run(go)
+    key, _ = _phone(box)
+    site = {**_PUBLIC, "X-JBrain-Ingress": ingress}
+    with httpx.Client(trust_env=False) as http:
+        url = f"http://127.0.0.1:{box.port}/api/owner-tunnel/nonce"
+        assert http.get(url, headers=site).status_code == 403
+    _run(lambda: _refused(box.dial(key, site)))
 
 
 def test_callers_are_limited_by_address(box: _Box) -> None:
     box.app.state.owner_tunnel_rate_limiter.capacity = 1
+    key, _ = _phone(box)
 
     async def go() -> None:
-        async with box.dial():
-            pass
-        with pytest.raises(InvalidStatus):
-            async with box.dial():
+        async with _upstream(box):
+            async with box.dial(key):
                 pass
-        async with box.dial({**_PUBLIC, "X-Real-IP": "203.0.113.10"}):
-            pass
+            await _refused(box.dial(key))
+            async with box.dial(key, {**_PUBLIC, "X-Real-IP": "203.0.113.10"}):
+                pass
 
     _run(go)
 
@@ -283,11 +294,10 @@ def test_one_phone_holds_only_so_many(box: _Box, monkeypatch: pytest.MonkeyPatch
     other, _ = _phone(box)
 
     async def go() -> None:
-        async with _upstream(box), box.dial() as ws, box.dial() as second, box.dial() as third:
-            await _open(ws, key)
-            await second.send(_hello(key, json.loads(await second.recv())["nonce"]))
-            assert await _closed(second) == owner_tunnel.TOO_MANY
-            await _open(third, other)
+        async with _upstream(box), box.dial(key):
+            await _refused(box.dial(key))
+            async with box.dial(other):
+                pass
 
     _run(go)
 
@@ -297,13 +307,8 @@ def test_no_owner_site_is_said(box: _Box) -> None:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         box.site(s.getsockname()[1])
-
-    async def go() -> None:
-        async with box.dial() as ws:
-            await ws.send(_hello(key, json.loads(await ws.recv())["nonce"]))
-            assert await _closed(ws) == owner_tunnel.NO_SITE
-
-    _run(go)
+    _run(lambda: _refused(box.dial(key)))
+    assert box.app.state.owner_tunnels_open == {}
 
 
 def test_removing_the_phone_cuts_its_pipes_at_once(box: _Box) -> None:
@@ -311,8 +316,7 @@ def test_removing_the_phone_cuts_its_pipes_at_once(box: _Box) -> None:
     key, device_id = _phone(box)
 
     async def go() -> None:
-        async with _upstream(box) as up, box.dial() as ws:
-            await _open(ws, key)
+        async with _upstream(box) as up, box.dial(key) as ws:
             await ws.send(b"x")
             assert await ws.recv() == b"x"
             # A re-check that still finds it leaves the pipe alone.
@@ -345,8 +349,7 @@ def test_a_check_that_fails_is_tried_again_but_not_forever(
 
     async def go() -> None:
         nonlocal fails
-        async with _upstream(box), box.dial() as ws:
-            await _open(ws, key)
+        async with _upstream(box), box.dial(key) as ws:
             fails = 2
             await asyncio.sleep(0.4)
             await ws.send(b"x")
@@ -375,8 +378,7 @@ def test_a_phones_tls_ends_at_the_real_owner_site(
     )
 
     async def go() -> None:
-        async with box.dial() as ws:
-            await _open(ws, key)
+        async with box.dial(key) as ws:
 
             async def drive(step: Callable[[], Any]) -> Any:
                 while True:
@@ -412,4 +414,6 @@ def test_the_app_signs_what_the_box_checks() -> None:
     label = owner_tunnel.HELLO_LABEL.decode().replace("\0", "\\u0000")
     assert f'LABEL = "{label}"' in tunnel
     assert 'PATH = "/api/owner-tunnel"' in tunnel
+    for header in (owner_tunnel.KEY_HEADER, owner_tunnel.NONCE_HEADER, owner_tunnel.SIG_HEADER):
+        assert header in tunnel
     assert "public_url" in (app / "StartPage.kt").read_text()
