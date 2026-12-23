@@ -828,6 +828,11 @@ function DoorCast({
             onChange={(on) => onPatch({ cast_live: on })}
           />
         </div>
+        {s.cast_live && s.cast_tvs.length === 0 && (
+          <div className="mo-row mo-note-row">
+            <span className="mo-row-s">Pick a TV below, or nothing is cast.</span>
+          </div>
+        )}
         {tvs === null ? (
           <div className="mo-row mo-note-row">
             <span className="mo-row-s">Finding the TVs…</span>

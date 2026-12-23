@@ -2813,6 +2813,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     asyncio.gather(camera_watch_task, return_exceptions=True), timeout=5.0
                 )
         camera_retention_task.cancel()
+        # After the watcher: no new visit can start. The cast's own time takes it down.
+        with suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(app.state.door_cast.aclose(), timeout=5.0)
         await app.state.camera_alert_runner.drain()
         relay_task.cancel()
         await app.state.relay_runner.drain()

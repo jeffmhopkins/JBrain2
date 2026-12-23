@@ -47,6 +47,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # The older settings model forbids unknown keys and reads a value it refuses as the
+    # defaults (detection off): strip the new ones so a rollback keeps every camera armed.
+    op.execute(
+        "UPDATE app.camera_motion_settings SET settings = settings - 'cast_live' - 'cast_tvs'"
+    )
     op.execute("DELETE FROM app.camera_activity WHERE kind = 'cast'")
     _kinds("'look', 'move'")
     op.execute("DELETE FROM app.cast_notice WHERE sender = 'motion'")

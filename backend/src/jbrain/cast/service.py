@@ -285,6 +285,7 @@ class CastService:
         tv_ids: list[str],
         meta: str = "",
         replace: str | bool | None = None,
+        actor: Actor | None = None,
     ) -> CastView:
         """A camera's live picture on each TV (LAN_CAMERAS_PLAN.md W3d): the sidecar relays the
         camera's restream, so the box sends only the stream's name. `poster` is the still the
@@ -341,15 +342,30 @@ class CastService:
                 casts=up,
                 tv_names={t.tv_id: t.name for t in view.tvs if t.tv_id in up},
             )
-        await self._log_live(view, camera_id, camera_name, seconds, extend=old is not None)
+        await self._log_live(
+            view,
+            camera_id,
+            camera_name,
+            seconds,
+            extend=old is not None and old.camera_id == camera_id,
+            actor=actor,
+        )
         return view
 
     async def _log_live(
-        self, view: CastView, camera_id: str, camera_name: str, seconds: int, *, extend: bool
+        self,
+        view: CastView,
+        camera_id: str,
+        camera_name: str,
+        seconds: int,
+        *,
+        extend: bool,
+        actor: Actor | None = None,
     ) -> None:
         """Every live cast, by hand, by jerv or by the door's own switch, is a row in the
         camera's Activity (the approved mock): the TVs it went up on, for how long, and the
-        ones that didn't take it. Never fails the cast."""
+        ones that didn't take it. `actor` is who did it when that is not the sender: the owner
+        giving the door's cast more time keeps its sender. Never fails the cast."""
         if self._activity is None:
             return
         up = [t.name for t in view.tvs if t.cast_id and t.outcome in UP]
@@ -363,7 +379,7 @@ class CastService:
                     camera_id=camera_id,
                     camera_name=camera_name,
                     kind="cast",
-                    actor=sender_actor(view.sender),
+                    actor=actor or sender_actor(view.sender),
                     action="extend" if extend else "live",
                     ok=bool(up),
                     detail="; ".join([said, *missed])[:500],

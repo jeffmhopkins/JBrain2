@@ -324,7 +324,8 @@ off 30 s after the last sighting, never past 3 minutes.
 - **What starts one** (`cameras/door_cast.py`): the pipeline hands every verdict to
   `DoorCast.on_hit` (`MotionPipeline(on_hit=…)`, called before the stream's drop limit and
   never allowed to fail the event). A visit starts on a person in a watch zone whose verdict
-  alerts (notify or wake), outside quiet hours. A sighting is any verdict naming a person in
+  alerts (notify or wake), unless quiet hours sent it to jerv (quiet hours set to alert as
+  usual cast as usual). A sighting is any verdict naming a person in
   a watch zone, whatever its outcome (held back by the repeat limit, or not stood long
   enough yet), and only keeps one up. A sound event (the door talk's knock or doorbell) is
   never a sighting. It does not touch the phone alert or jerv's wake, and it is not the door
@@ -335,15 +336,21 @@ off 30 s after the last sighting, never past 3 minutes.
   camera's next trigger. The sidecar's gate skips a busy TV as it does every cast. Every two
   seconds the visit checks that the person is still seen; 30 s without a sighting, it takes
   the cast down. At 3 minutes the sidecar quits it on its own time, even after a restart
-  (the visit is in memory). Stopped or given more time from the Cameras screen, it is the
-  owner's, and the visit lets go.
+  (the visit is in memory). Stopped or given more time from the Cameras screen, or covered
+  by jerv's own cast, it is no longer the visit's. Once its cast is over, for any reason,
+  the visit stays until the door has been empty 30 s, so a person still standing there
+  never brings it straight back after a Stop or the 3 minute cap. A still the frame code
+  can't read casts the plain card instead.
 - **Activity.** Every live cast (by hand, by jerv, or by this switch) writes a `cast` row in
   the camera's Activity: the TVs it went up on, for how long, and the ones that didn't take
-  it, with the reason (`CastService._log_live`). The door's visit adds a row when it comes
-  off, saying after how long and why. The `door_cast` migration lets `cast_notice.sender` say `motion`
+  it, with the reason (`CastService._log_live`). More time from the Cameras screen is the
+  owner's row, even on the door's cast. The door's visit adds a row when it comes off,
+  saying after how long and why. The `door_cast` migration lets `cast_notice.sender` say `motion`
   and `camera_activity.kind` say `cast`. A jerv cast's row doesn't link its chat yet:
   `casttools` doesn't pass one.
-- **Known limits.** The box sees a person only when the frame differencer triggers, so
+- **Known limits.** Only the verdict's own detection counts as a sighting: a car alerting
+  in one zone while a person stands in a log-only zone doesn't keep the cast up. The box
+  sees a person only when the frame differencer triggers, so
   someone standing very still for 30 s can see the TV go off. The TV gets the camera's
   sound too: a TV near the door while jerv talks through the camera could echo into its
   mic.

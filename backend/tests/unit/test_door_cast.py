@@ -170,7 +170,7 @@ async def test_taken_off_by_hand_is_left_to_the_owner() -> None:
     rig.door.on_hit(CTX, PORCH, ON, hit(), None)
     await rig.settle()
     assert rig.casts.stopped == []
-    assert rig.details()[0][3] == "Off the TV after 0:06: taken off or kept on by hand"
+    assert rig.details()[0][3] == "Off the TV after 0:06: taken off by hand"
 
 
 @pytest.mark.parametrize(
@@ -202,10 +202,16 @@ async def test_a_refusal_is_noted_and_no_tv_taking_it_ends_the_visit() -> None:
     assert rig.details() == [("cast", "refused", False, "Not cast: no_tvs")]
     assert not rig.door.up("porch")
 
+    # The person still there: no second try until the door has been empty 30 s.
     rig.casts.refuse = None
+    rig.door.on_hit(CTX, PORCH, ON, hit(), None)
+    assert len(rig.casts.sent) == 1 and rig.door._tasks == set()
+
+    rig.now += timedelta(seconds=GONE_AFTER_S)
     rig.casts.outcome = "skipped"  # the TV was busy: skipped, and the cast's own row says so
     rig.door.on_hit(CTX, PORCH, ON, hit(), None)
     await rig.settle()
+    assert len(rig.casts.sent) == 2
     assert len(rig.activity.entries) == 1 and rig.casts.stopped == []
     assert not rig.door.up("porch")
 
@@ -219,6 +225,7 @@ async def test_a_failure_never_escapes_and_a_dead_activity_log_costs_nothing() -
 
     rig.casts.boom = False
     rig.activity.fail = True
+    rig.now += timedelta(seconds=GONE_AFTER_S)
     rig.door.on_hit(CTX, PORCH, ON, hit(), None)
     await rig.settle()
     assert rig.casts.stopped == ["n2"] and not rig.door.up("porch")
@@ -277,3 +284,66 @@ async def test_every_live_cast_writes_one_activity_row() -> None:
     activity.fail = True
     await svc._log_live(view, "porch", "Porch", 300, extend=False)  # logged, never raised
     await CastService(None, None, _Sidecar())._log_live(view, "porch", "Porch", 5, extend=False)  # type: ignore[arg-type]
+
+
+async def test_a_stop_or_the_cap_is_not_undone_while_someone_is_still_there() -> None:
+    rig = Rig()
+
+    def stays() -> None:
+        rig.door.on_hit(CTX, PORCH, ON, hit("notify"), None)
+        if rig.now == NOW + timedelta(seconds=4):
+            rig.casts.up.clear()  # the owner pressed Stop
+
+    rig.tick = stays
+    rig.door.on_hit(CTX, PORCH, ON, hit(), None)
+    await rig.settle()
+    for _ in range(10):  # still at the door, alerting every 2 s
+        await rig.sleep(2)
+    assert len(rig.casts.sent) == 1 and rig.door._tasks == set()
+    rig.tick = lambda: None
+    rig.now += timedelta(seconds=GONE_AFTER_S)
+    rig.door.on_hit(CTX, PORCH, ON, hit(), None)  # a new visit, after the door was empty
+    assert rig.door.up("porch")
+    await rig.door.aclose()
+    assert rig.door._tasks == set()
+
+
+async def test_handed_on_by_hand_or_by_jerv_is_not_called_off() -> None:
+    rig = Rig()
+
+    def more_time() -> None:
+        rig.door.on_hit(CTX, PORCH, ON, hit("logged"), None)
+        if rig.now == NOW + timedelta(seconds=4):
+            old = rig.casts.up.pop("n1")
+            rig.casts.up["n9"] = LiveUp(**{**old.__dict__, "notice_id": "n9"})
+
+    rig.tick = more_time
+    rig.door.on_hit(CTX, PORCH, ON, hit(), None)
+    await rig.settle()
+    assert rig.activity.entries == [] and rig.casts.stopped == []
+
+
+async def test_a_still_that_will_not_draw_casts_the_plain_card() -> None:
+    rig = Rig()
+    real = rig.casts.live
+
+    async def picky(**kw: Any) -> CastView:
+        if kw["poster"] is not None:
+            rig.casts.sent.append(kw)
+            raise CastRefused("bad_picture", status=415)
+        return await real(**kw)
+
+    rig.casts.live = picky  # type: ignore[method-assign]
+    rig.door.on_hit(CTX, PORCH, ON, hit(), b"not a jpeg")
+    await rig.settle()
+    assert [k["poster"] for k in rig.casts.sent] == [b"not a jpeg", None]
+    assert rig.casts.stopped == ["n2"]
+
+
+async def test_the_owner_giving_the_door_more_time_is_the_owners_row() -> None:
+    activity = FakeActivity()
+    svc = CastService(None, None, _Sidecar(), activity=activity)  # type: ignore[arg-type]
+    up = [TvOutcome("a", "Living room TV", "shown", "", "c1")]
+    await svc._log_live(_view(up, "motion"), "porch", "Porch", 300, extend=True, actor="owner")
+    (row,) = activity.entries
+    assert (row.actor, row.action) == ("owner", "extend")

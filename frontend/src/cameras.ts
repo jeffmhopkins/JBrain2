@@ -60,7 +60,7 @@ export function whoOf(a: CameraActivity): Who {
 export function whoLabel(a: CameraActivity): string {
   const who = whoOf(a);
   if (who === "task") return a.task_name || "A task";
-  if (a.actor === "motion") return "door switch";
+  if (a.actor === "motion" && a.kind === "cast") return "door switch";
   return who;
 }
 
@@ -114,11 +114,18 @@ export function cardLine(rows: readonly CameraActivity[], cameraId: string, zone
   const a = rows.find((r) => r.camera_id === cameraId && r.ok);
   if (!a) return null;
   const who = whoOf(a);
-  const verb = a.kind === "look" ? "looked" : a.kind === "cast" ? "cast it live" : "moved it";
+  const verb =
+    a.kind === "look"
+      ? "looked"
+      : a.kind !== "cast"
+        ? "moved it"
+        : a.action === "off"
+          ? "took it off the TV"
+          : "cast it live";
   const name =
     who === "task"
       ? `${whoLabel(a)} task`
-      : a.actor === "motion"
+      : a.actor === "motion" && a.kind === "cast"
         ? "The door switch"
         : who === "you"
           ? "You"
