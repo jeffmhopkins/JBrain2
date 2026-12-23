@@ -25,6 +25,11 @@ class Pairing(context: Context) {
     fun waitedTooLong(now: Long = System.currentTimeMillis()): Boolean =
         now - prefs.getLong("at", 0) > CONFIRM_WITHIN_MS
 
+    /** The box's own IPv4 address at home, as the box last gave it. */
+    var homeAddress: String?
+        get() = prefs.getString("home4", null)
+        set(value) = prefs.edit { putString("home4", value) }
+
     /** Where the box last answered, for a network whose resolver has lost its name. */
     var lastAddress: String?
         get() = prefs.getString("address", null)

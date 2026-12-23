@@ -729,3 +729,16 @@ def test_the_app_is_offered_to_the_owner_alone(
     assert got.content == b"apk"
     assert got.headers["content-type"] == "application/vnd.android.package-archive"
     assert 'filename="jbrain.apk"' in got.headers["content-disposition"]
+
+
+def test_the_app_learns_where_to_dial_the_box_at_home(
+    client: TestClient, repo: FakeAuthRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def host(*_: Any) -> str | None:
+        return "192.168.4.2"
+
+    monkeypatch.setattr(owner_devices_api.growbot_flash, "_adguard_host", host)
+    path = "/api/owner-devices/home-address"
+    assert client.get(path).status_code == 401
+    client.cookies.set(_COOKIE, _owner_login(repo)[1])
+    assert client.get(path).json() == {"address": "192.168.4.2"}

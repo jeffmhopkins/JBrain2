@@ -113,7 +113,7 @@ describe("useBackGesture", () => {
     // A layer is open → back closes it and reports true.
     expect(window.__jbrainBack?.()).toBe(true);
     expect(onBack).toHaveBeenCalledTimes(1);
-    // Nothing open → reports false (the native host backgrounds the app instead of exiting).
+    // Nothing open → reports false (the native host then does nothing).
     rerender({ d: 0 });
     expect(window.__jbrainBack?.()).toBe(false);
     expect(onBack).toHaveBeenCalledTimes(1);

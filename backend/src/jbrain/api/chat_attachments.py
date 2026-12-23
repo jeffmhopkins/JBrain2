@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
@@ -26,6 +26,7 @@ from jbrain.agent.attachments import (
 from jbrain.agent.casttools import MEDIA_MAX_BYTES
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo
 from jbrain.analysis.clarify import NOTE_CONVERSE_AGENT
+from jbrain.api.blob_cache import blob_file
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import MAX_ATTACHMENT_BYTES, ctx_for
 from jbrain.coder.sessions import UPLOAD_MAX_BYTES
@@ -257,20 +258,23 @@ async def pending_shelf(
 @router.get("/{attachment_id}")
 async def download_chat_attachment(
     attachment_id: str,
+    request: Request,
     principal: PrincipalDep,
     repo: TurnAttachmentsDep,
     blobs: BlobStoreDep,
-) -> FileResponse:
+) -> Response:
     info = await repo.get(ctx_for(principal), attachment_id)
     if info is None:
         raise HTTPException(status_code=404, detail="attachment not found")
-    # A file jerv saved from the web (`save_file`) is a site's bytes: a browser must take
-    # the stored type as given, never sniff a text file into something it would run.
-    return FileResponse(
+    # A file jerv saved from the web (`save_file`) is a site's bytes: `blob_file` sends
+    # nosniff, so a browser takes the stored type as given. An attachment's sha is set once.
+    return blob_file(
+        request,
         blobs.path_for(info.sha256),
+        info.sha256,
         media_type=info.media_type,
+        immutable=True,
         filename=info.filename,
-        headers={"X-Content-Type-Options": "nosniff"},
     )
 
 
