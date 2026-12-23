@@ -170,8 +170,8 @@ class _ChildPlan:
     persona: str
     label: str
     brief_text: str
-    # The spawner's chosen reasoning effort for this child (None → the child model's
-    # resolved default; ignored by the router for a non-reasoning model).
+    # The spawner's chosen reasoning effort for this child (None → the resolved default: on
+    # the engine its one level; ignored by the router for a non-reasoning model).
     effort: str | None = None
 
 

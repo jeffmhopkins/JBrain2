@@ -92,6 +92,8 @@ async def test_the_agent_is_asked_on_its_task_and_a_bad_answer_is_still_an_answe
     [call] = router.calls
     assert call["task"] == P.TASK and call["json_schema"] == P.SCHEMA
     assert "no tools" in call["system"]
+    # One line of JSON for a visitor waiting live: thinking off, whatever the engine's level.
+    assert call["effort_override"] == "none"
 
 
 # --- the conversation ----------------------------------------------------------------

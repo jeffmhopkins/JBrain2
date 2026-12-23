@@ -37,6 +37,7 @@ from jbrain.agent.chat_images import (
     MODEL_VIEW_SIDE,
     PICTURE_LIFETIME,
     PROVENANCE_COMPARE,
+    VISION_READ_MAX_TOKENS,
     ImageTooLarge,
     UndecodableImage,
     chat_image_view,
@@ -304,6 +305,8 @@ def build_compare_handlers(
                 user_text=prompt,
                 images=images,
                 spec_override=vision_spec,
+                # The comparison thinks at the engine's one level; a full trace must leave room.
+                max_tokens=VISION_READ_MAX_TOKENS,
             )
         except LlmError as exc:
             log.warning("compare_images_failed", error=str(exc))

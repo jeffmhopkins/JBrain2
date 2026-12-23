@@ -10,10 +10,9 @@ from typing import Any
 
 from fastapi import Request
 
-from jbrain.llm import local_catalog
+from jbrain.llm import engine_effort, local_catalog
 from jbrain.llm.engine_effort import EngineEfforts
 from jbrain.llm.openai_compat import apply_local_reasoning
-from jbrain.llm.router import CODE_TIER
 
 
 async def engine_efforts(request: Request) -> EngineEfforts | None:
@@ -27,14 +26,10 @@ async def engine_efforts(request: Request) -> EngineEfforts | None:
         return None
 
 
-def engine_level(efforts: EngineEfforts | None, task: str, served: str) -> str | None:
-    """The owner's level for `task` on the engine `served` runs on — the role's row, else the
-    "code" tier's — or None: no row, and the request goes as grok sent it."""
-    engine = local_catalog.engine_of(served)
-    if efforts is None:
-        return None
-    level, _scope = efforts.resolve(engine, task, CODE_TIER)
-    return level
+def engine_level(efforts: EngineEfforts | None, served: str) -> str | None:
+    """The engine's one level (`engine_effort.level_on`), the same for code mode's roles as for
+    every other task, or None: a model with no levels, and the request goes as grok sent it."""
+    return engine_effort.level_on(efforts, local_catalog.engine_of(served))
 
 
 def apply_level(payload: dict[str, Any], level: str) -> None:

@@ -332,10 +332,10 @@ class Guardrails:
 # runaway.)
 STEPS_BY_EFFORT: dict[str, int] = {"high": 60, "medium": 50}
 # Keys are OUR levels; the Qwen3.8 card's `xhigh` is what "high" maps to on the wire, so it needs
-# no entry. Known gap, not fixed here: an UNSET effort on Flash-Next runs at the template default
-# (`xhigh`) yet sizes as the default 20 steps, because the effort reaching this table is the
-# routed one, before the engine resolves it. Closing it needs the resolved model's
-# `template_default_effort` at guardrail time (FLASH_NEXT_ENGINE_PLAN's open effort question).
+# no entry. On the engine every turn resolves to its one level (`engine_effort.level_on`), the
+# model's default unless the owner set one, so an unset turn that thinks at the template's
+# default now sizes as that level (Qwen4: medium, 50 steps) instead of the 20 it once got
+# while thinking just as hard. The 200k cost-token backstop still bounds it.
 
 # A SUPERVISED turn — one a foreground PWA client is up watching stream, able to Stop it at
 # any moment — earns a much larger per-turn budget: the human is the loop's anchor, so a long

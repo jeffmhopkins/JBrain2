@@ -21,9 +21,9 @@ log = structlog.get_logger()
 
 TASK = "music.title"
 _PROMPT = load_prompt(Path(__file__).parents[1] / "agent" / "prompts" / "music_title.prompt")
-# A short title plus a low-tier model's thinking trace. Qwen4's low trace on even a
-# one-line prompt can run several hundred tokens, and a cap it fills returns no title.
-_MAX_TOKENS = 1536
+# A short title plus the model's thinking trace, at the engine's one level (Qwen's full
+# thinking unless the owner set it lighter). A cap the trace fills returns no title.
+_MAX_TOKENS = 4096
 _STYLE_CAP = 600
 # The chorus usually sits inside the first verse or two; a whole song is wasted prefill.
 _LYRICS_CAP = 1500
