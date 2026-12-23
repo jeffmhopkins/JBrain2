@@ -1,7 +1,7 @@
 // The strip pinned under a chat's title while it has reminders waiting (owner's pick C of
 // `docs/mocks/reminder-strip/`). Reminders belong to the chat, not to the message that set
 // them, so they stay in view while the transcript scrolls: the soonest one with a live
-// countdown and every one listed with a pencil to change it and cancel. A tap or a swipe right
+// countdown and every one listed with a pencil to change or stop it. A tap or a swipe right
 // on the head folds it into a clock (the bell until the owner's pick of
 // `docs/mocks/timer-icon/`, 2026-12-21).
 
@@ -15,7 +15,7 @@ import {
   useState,
 } from "react";
 import { type ChatReminder, api } from "../api/client";
-import { ChevronRightIcon, ClockIcon, PencilIcon, RepeatIcon, XIcon } from "../components/icons";
+import { ChevronRightIcon, ClockIcon, PencilIcon, RepeatIcon } from "../components/icons";
 import { ReminderEditSheet } from "./ReminderEditSheet";
 
 interface Props {
@@ -335,13 +335,12 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
     onChanged?.();
   };
 
+  // From the edit sheet only, behind its confirm; the sheet shows a failure, so this rethrows.
   const cancel = async (r: ChatReminder) => {
     setBusy((b) => new Set(b).add(r.id));
     setError(null);
     try {
       await api.cancelReminder(sessionId, r.id);
-    } catch {
-      setError("Couldn't cancel that reminder.");
     } finally {
       await settle(r.id);
     }
@@ -521,19 +520,9 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
               className="rem-edit-btn"
               disabled={busy.has(r.id)}
               onClick={() => setEditing(r)}
-              aria-label={`Change the time of ${r.message}`}
+              aria-label={`Change or stop ${r.message}`}
             >
               <PencilIcon size={16} />
-            </button>
-            <button
-              type="button"
-              className="rem-cancel"
-              disabled={busy.has(r.id)}
-              onClick={() => void cancel(r)}
-              // The open occurrence is the whole rest of a series: canceling it stops the repeat.
-              aria-label={repeatLine(r) ? `Stop repeating ${r.message}` : `Cancel ${r.message}`}
-            >
-              <XIcon size={16} />
             </button>
           </li>
         ))}
@@ -550,6 +539,7 @@ export function ReminderStrip({ sessionId, refreshKey, onChanged }: Props): Reac
         <ReminderEditSheet
           reminder={editTarget}
           onMove={(fireAt) => move(editTarget, fireAt)}
+          onStop={() => cancel(editTarget)}
           onClose={() => setEditing(null)}
         />
       ) : null}
