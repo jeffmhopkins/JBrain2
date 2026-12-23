@@ -3500,18 +3500,7 @@ a.devices-primary {
      scroll instead. */
   flex: none;
 }
-.llm-high {
-  --llm-accent: var(--rose);
-  --llm-accent-tint: var(--rose-tint);
-}
-.llm-light {
-  --llm-accent: var(--green);
-  --llm-accent-tint: var(--green-tint);
-}
-.llm-vision {
-  --llm-accent: var(--amber);
-  --llm-accent-tint: var(--amber-tint);
-}
+
 .llm-jcode {
   --llm-accent: var(--steel);
   --llm-accent-tint: var(--steel-tint);
@@ -3543,17 +3532,7 @@ a.devices-primary {
   color: var(--text);
   cursor: pointer;
 }
-.llm-local-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: var(--r-pill);
-  background: var(--text-3);
-  flex: none;
-}
-.llm-local-dot.on {
-  background: var(--green);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 18%, transparent);
-}
+
 .llm-local-title {
   font-weight: 500;
 }
@@ -3573,107 +3552,7 @@ a.devices-primary {
 .llm-mem {
   margin: 2px 0 14px;
 }
-.llm-mem-bar {
-  display: flex;
-  height: 26px;
-  border-radius: 8px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  overflow: hidden;
-  /* Positioning context for the absolutely-placed keep-free floor marker, so it's
-     contained within the bar instead of escaping to the page. */
-  position: relative;
-}
-.llm-mem-seg {
-  height: 100%;
-  display: flex;
-  position: relative;
-  overflow: hidden;
-  transition: width 0.4s ease;
-  /* Keep the bar scaled to physical total: an over-subscribed preview must let the last
-     segment run off the edge (clipped by the bar), not shrink every segment to re-fit —
-     which would slide the fixed free-RAM floor marker left. */
-  flex-shrink: 0;
-}
-.llm-mem-seg + .llm-mem-seg {
-  box-shadow: -1px 0 0 var(--bg);
-}
-.llm-mem-w,
-.llm-mem-c {
-  height: 100%;
-  transition: width 0.4s ease;
-}
-.llm-mem-seg.staged::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: repeating-linear-gradient(45deg, rgba(0, 0, 0, 0.22) 0 4px, transparent 4px 8px);
-}
-.llm-mem-label {
-  position: absolute;
-  left: 8px;
-  right: 4px;
-  top: 0;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  color: #0d1016;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.18);
-  pointer-events: none;
-}
-.llm-mem-label .gb {
-  font-weight: 500;
-  opacity: 0.78;
-}
-.llm-mem-cap {
-  display: flex;
-  gap: 10px;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  margin-top: 5px;
-}
-.llm-mem-cap .staged-note {
-  color: var(--amber);
-}
-.llm-mem-cap .staged-note.over {
-  color: var(--rose);
-}
-.llm-mem-cap .total {
-  margin-left: auto;
-}
-/* Stage preview (transient): a resident segment the staged load would evict turns to a
-   rose hatch with a struck-through label; the keep-free floor marker shows where the
-   eviction line sits. Both are preview-only chrome layered over the meter above. */
-.llm-mem-seg.evicting .llm-mem-label {
-  text-decoration: line-through;
-  text-decoration-thickness: 1.5px;
-}
-.llm-mem-seg.evicting::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: repeating-linear-gradient(
-    45deg,
-    var(--rose) 0 5px,
-    color-mix(in srgb, var(--rose) 45%, #000) 5px 10px
-  );
-  opacity: 0.9;
-}
-.llm-mem-floor {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-left: 2px dashed var(--text);
-  z-index: 4;
-  pointer-events: none;
-}
+
 .llm-local-hint {
   font-size: var(--fs-micro);
   color: var(--text-2);
@@ -3687,80 +3566,26 @@ a.devices-primary {
   padding: 1px 6px;
   font-size: 0.92em;
 }
-/* A model row stacks: a head line (name + actions/state), the capability chips,
-   then the context-window control. */
-.llm-local-row {
-  padding: 14px 0;
-  border-top: 1px solid var(--border);
-}
-.llm-local-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-.llm-local-name {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fs-body);
-  font-weight: 500;
-  color: var(--text);
-}
-.llm-local-meta {
-  display: block;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  font-weight: 400;
-  margin-top: 1px;
-}
-.llm-local-topright {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: none;
-}
-.llm-local-act {
-  display: flex;
-  gap: 6px;
-}
-.llm-local-chips {
-  display: flex;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-}
+
 .llm-chip {
   font-size: var(--fs-micro);
   padding: 2px 8px;
   border-radius: var(--r-pill);
   font-weight: 500;
 }
-.llm-chip-vision {
-  color: var(--violet);
-  background: var(--violet-tint);
-}
-.llm-chip-reason {
-  color: var(--amber);
-  background: var(--amber-tint);
-}
-.llm-chip-tools {
-  color: var(--steel);
-  background: var(--steel-tint);
-}
+
 .llm-chip-imggen {
   color: var(--violet);
   background: var(--violet-tint);
 }
-.llm-chip-imgedit {
-  color: var(--amber);
-  background: var(--amber-tint);
-}
+
 .llm-chip-music {
   color: var(--teal);
   background: color-mix(in srgb, var(--teal) 14%, transparent);
 }
 
-/* The image service subsection — sits in the On-box models drawer beneath the LLM
-   rows, sharing the unified meter above. */
+/* The image service row: ComfyUI's state and its Free / Stop / Start, then the keep-loaded
+   select. */
 .llm-img {
   margin-top: 10px;
   padding-top: 12px;
@@ -3821,11 +3646,6 @@ a.devices-primary {
   align-items: center;
   gap: 8px;
 }
-.llm-img-keepwarm .llm-img-meta {
-  margin-left: 0;
-  text-align: left;
-  flex: 1;
-}
 .llm-img-download {
   display: flex;
   align-items: center;
@@ -3850,28 +3670,7 @@ a.devices-primary {
   color: var(--text-3);
   text-align: right;
 }
-/* The image segment's KV-less weight block fills the whole segment (no context split). */
-.llm-mem-img .llm-mem-w {
-  border-radius: inherit;
-}
-/* The system / other-containers segment: a muted, de-emphasized fill (it's not a model, just
-   the real OS + container usage the floor counts) so the models still read as the focus. */
-.llm-mem-sys .llm-mem-w {
-  border-radius: inherit;
-  background: color-mix(in srgb, var(--text-3) 42%, transparent);
-}
-/* Page cache: distinct from the system fill because it behaves differently — it is reclaimable
-   in principle, counts as used against the residency floor in practice, and on a `--no-mmap`
-   box it is mostly a second copy of model weights. Hatched rather than solid so it reads as
-   "occupied but recoverable" beside the flat system block. */
-.llm-mem-cache .llm-mem-w {
-  border-radius: inherit;
-  background: repeating-linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--text-3) 30%, transparent) 0 4px,
-    color-mix(in srgb, var(--text-3) 14%, transparent) 4px 8px
-  );
-}
+
 /* The gateway is serving flags that no longer match the saved settings. Amber, not red: the
    model is running and answering, it is just not at the settings this screen shows — a
    correctness gap in what the operator is told, not an outage. */
@@ -3885,22 +3684,6 @@ a.devices-primary {
   font-size: var(--fs-micro);
 }
 
-.llm-local-state {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-}
-.llm-local-state.on {
-  color: var(--green);
-}
-.llm-local-state.staged {
-  color: var(--amber);
-}
-.llm-local-state.avail {
-  color: var(--steel);
-}
-.llm-local-state.evicting {
-  color: var(--rose);
-}
 /* Lifecycle buttons: a hairline pill that tints to an accent on hover — Stage to
    steel, Load to green, and the default (Unstage/Unload) to the danger accent. */
 .llm-local-btn {
@@ -3934,55 +3717,14 @@ a.devices-primary {
   opacity: 0.5;
   cursor: default;
 }
-.llm-local-state.queued {
-  color: var(--steel);
-}
-/* "Available to install": the catalog models not yet on the box. A subtle header
-   separates them from the provisioned roster above; an Install row reuses the
-   model-row layout but adds a note and (while downloading) a progress bar. */
-.llm-local-avail-h {
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  margin: 16px 0 4px;
-}
-.llm-local-row.install.queued {
-  border-left: 2px solid var(--steel);
-  padding-left: 10px;
-  margin-left: -12px;
-}
+
 .llm-local-note {
   font-size: var(--fs-micro);
   color: var(--text-2);
   line-height: 1.5;
   margin: 8px 0 0;
 }
-/* Live download bar: a thin track that fills with the steel accent as the queued
-   model's on-disk bytes climb toward its catalog size. */
-.llm-local-dl {
-  margin-top: 10px;
-}
-.llm-local-dl-bar {
-  height: 6px;
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  overflow: hidden;
-}
-.llm-local-dl-bar i {
-  display: block;
-  height: 100%;
-  background: var(--steel);
-  transition: width 0.4s ease;
-}
-.llm-local-dl-cap {
-  display: block;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  margin-top: 5px;
-}
+
 /* Sticky-feeling action bar shown while models are queued: the download tally and
    the "Update & install now" button that kicks the provisioning update. */
 .llm-local-queue {
@@ -4029,26 +3771,6 @@ a.devices-primary {
 .llm-local-ctx-label {
   font-size: var(--fs-micro);
   color: var(--text-2);
-}
-.llm-local-ctx-select {
-  font: inherit;
-  font-size: var(--fs-micro);
-  color: var(--text);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  padding: 4px 10px;
-  cursor: pointer;
-}
-.llm-local-ctx-select:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-.llm-local-ctx-meta,
-.llm-local-ctx-hint {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  margin-left: auto;
 }
 
 /* A pool model's KV pool (DESIGN.md "KV pool view", GUI gate F3b variant C): one quiet row
@@ -4275,191 +3997,6 @@ a.devices-primary {
   font-weight: 500;
 }
 
-/* ---- On-box models redesign: one card, a shared always-visible meter, and two
-   independently-collapsible sections (On-box LLMs / Image models). Reuses the
-   .llm-mem* meter chrome and the .llm-local-* row internals; only the card shell,
-   section toggles, and omnibox tabs are new. */
-.onbox-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  margin-bottom: 12px;
-  overflow: hidden;
-  /* Same hazard as .llm-group: .settings is the scroll container and a flex column,
-     so pin natural height and let the body scroll instead of being clipped. */
-  flex: none;
-}
-.onbox-head {
-  padding: 13px 16px;
-}
-.onbox-status {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.onbox-status-title {
-  font-weight: 500;
-}
-.onbox-status-sub {
-  margin-left: auto;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-}
-/* The shared meter sits in the head, always visible (not gated by a collapse). */
-.onbox-head .llm-mem {
-  margin: 12px 0 2px;
-}
-.onbox-mem-empty {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  margin: 10px 0 2px;
-}
-/* Box-wide residency free-RAM floor control, under the meter (hosting on only). Mirrors the
-   per-model context-window select's look. */
-.onbox-freeram {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 12px 0 2px;
-}
-.onbox-freeram-label {
-  font-size: var(--fs-micro);
-  font-weight: 500;
-  color: var(--text-2);
-}
-.onbox-freeram-select {
-  font: inherit;
-  font-size: var(--fs-micro);
-  color: var(--text);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  padding: 4px 10px;
-  cursor: pointer;
-}
-.onbox-freeram-select:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-.onbox-freeram-reset {
-  font: inherit;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  background: none;
-  border: none;
-  padding: 2px 4px;
-  cursor: pointer;
-  text-decoration: underline;
-}
-.onbox-freeram-reset:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-.onbox-freeram-hint {
-  flex-basis: 100%;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-}
-/* The end-of-turn restore switch, sharing the free-RAM row's layout. Sized to the touch
-   target the design system asks of every control on a phone-first screen. */
-.onbox-autorestore-toggle {
-  width: 20px;
-  height: 20px;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-.onbox-autorestore-toggle:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-/* The image-VRAM key swatch in the meter caption (violet, matching the segment). */
-.onbox-mem-key {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--text-3);
-}
-.onbox-mem-sw {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-  background: var(--violet);
-}
-/* The muted swatch for the system / other-containers key (matches the .llm-mem-sys fill). */
-.onbox-mem-sw.sys {
-  background: color-mix(in srgb, var(--text-3) 42%, transparent);
-}
-/* Matches the .llm-mem-cache hatched fill. */
-.onbox-mem-sw.cache {
-  background: repeating-linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--text-3) 30%, transparent) 0 4px,
-    color-mix(in srgb, var(--text-3) 14%, transparent) 4px 8px
-  );
-}
-/* The amber "staged" dot state on the shared meter's status light. */
-.onbox-status .llm-local-dot.amber {
-  background: var(--amber);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--amber) 18%, transparent);
-}
-
-/* Section header buttons: an accent rail (steel / violet), the section name, a live
-   meta count, and a caret that rotates open. */
-.onbox-sec-toggle {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  background: transparent;
-  border: 0;
-  border-top: 1px solid var(--border);
-  color: var(--text);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 500;
-  padding: 12px 16px;
-  cursor: pointer;
-}
-.onbox-rail {
-  width: 3px;
-  height: 15px;
-  border-radius: 2px;
-  flex: none;
-}
-.onbox-sec-toggle.llm .onbox-rail {
-  background: var(--steel);
-}
-.onbox-sec-toggle.img .onbox-rail {
-  background: var(--violet);
-}
-.onbox-sec-meta {
-  margin-left: auto;
-  color: var(--text-3);
-  font-size: var(--fs-micro);
-  font-weight: 400;
-}
-.onbox-sec-toggle .llm-exp-caret {
-  color: var(--text-3);
-  margin-left: 8px;
-}
-
-/* Collapsible section body. Each body sets the ambient --mode/--mode-tint so its
-   active omnibox tab fills with the section accent (steel / violet) — and, by NOT
-   living under .llm-group, never inherits that selector's inset ring. */
-.onbox-body {
-  border-top: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface) 92%, #000);
-  padding-bottom: 8px;
-}
-.onbox-llm {
-  --mode: var(--steel);
-  --mode-tint: var(--steel-tint);
-}
-.onbox-img {
-  --mode: var(--violet);
-  --mode-tint: var(--violet-tint);
-}
 /* The omnibox tabs reuse .seg-row/.seg; just give them the card's side gutter. */
 .onbox-tabs {
   margin: 12px 16px 0;
@@ -4471,22 +4008,7 @@ a.devices-primary {
   height: 1em;
   display: block;
 }
-.onbox-list {
-  padding: 0 16px;
-}
-.onbox-tab-hint {
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  line-height: 1.5;
-  margin: 10px 2px 2px;
-}
-.onbox-tab-hint code {
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 1px 6px;
-  font-size: 0.92em;
-}
+
 /* The image service control row sits flush at the top of the image body. */
 .onbox-svc {
   margin: 12px 16px 0;
@@ -4511,21 +4033,7 @@ a.devices-primary {
   background: var(--rose-tint);
   font-weight: 600;
 }
-.llm-local-state.removing {
-  color: var(--rose);
-}
-.llm-local-row.removing,
-.llm-local-row.evicting {
-  border-left: 2px solid var(--rose);
-  padding-left: 10px;
-  margin-left: -12px;
-}
-/* The row currently being staged (its Load / Cancel are inline) — an amber rail. */
-.llm-local-row.staged {
-  border-left: 2px solid var(--amber);
-  padding-left: 10px;
-  margin-left: -12px;
-}
+
 /* The stage commit bar reuses .llm-local-queue; rose when the load forces an eviction. */
 .llm-local-queue.evict {
   border-color: var(--rose);
@@ -4599,23 +4107,6 @@ a.devices-primary {
   margin: 0;
 }
 
-/* Expandable per-task overrides, divided from the head by a hairline. */
-.llm-expand {
-  border-top: 1px solid var(--border);
-}
-.llm-exp-toggle {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 11px 16px;
-  background: transparent;
-  border: none;
-  font-family: inherit;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  cursor: pointer;
-}
 .llm-exp-caret {
   transition: transform 200ms ease-out;
 }
@@ -4623,9 +4114,6 @@ a.devices-primary {
   transform: rotate(90deg);
 }
 
-.llm-members {
-  background: var(--surface-2);
-}
 .llm-member {
   display: flex;
   align-items: center;
@@ -4640,26 +4128,7 @@ a.devices-primary {
   min-width: 0;
   font-size: var(--fs-secondary);
 }
-.llm-member-id {
-  display: block;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.llm-member-controls {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-}
-.llm-member-select {
-  width: auto;
-  flex: none;
-  padding: 5px 7px;
-  font-size: var(--fs-micro);
-}
+
 /* Single-letter (N/L/M/H) segments: a fixed compact width keeps the four
    buttons legible and inside the card, beside the provider select. */
 .llm-member-seg {
@@ -35868,18 +35337,6 @@ button.wf-sigpill {
   max-height: 150px;
 }
 
-/* LLM settings: an off-engine model's Stage is disabled with its reason; a remapped
-   task pick says where it really runs. */
-.llm-local-blocked {
-  margin: 8px 0 0;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  line-height: 1.4;
-  background: var(--surface-2);
-  border-radius: 10px;
-  padding: 8px 10px;
-}
-
 .llm-local-error {
   color: var(--danger);
 }
@@ -35931,52 +35388,7 @@ button.wf-sigpill {
   --llm-accent: var(--steel);
   --llm-accent-tint: var(--steel-tint);
 }
-.llm-fxc-head {
-  width: 100%;
-  display: block;
-  text-align: left;
-  background: none;
-  border: none;
-  border-left: 3px solid var(--steel);
-  padding: 14px 16px 12px;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-.llm-fxc-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.llm-fxc-desc {
-  display: block;
-  margin: 4px 0 0;
-}
-.llm-fxc-desc b {
-  color: var(--text-2);
-  font-weight: 500;
-}
-.llm-fxc-sum {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 10px;
-  min-height: 20px;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-}
-.llm-fx-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--r-pill);
-  background: currentColor;
-  flex: none;
-}
-.llm-fxb {
-  border-top: 1px solid var(--border);
-  padding-top: 12px;
-}
+
 .llm-fx-notice {
   margin: 0 16px 12px;
   padding: 10px 12px;
@@ -44710,4 +44122,112 @@ span.cm-link {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+
+/* ---- LLM Settings: Engine, Images and music, Models (owner, 2026-12-23) ---- */
+.llm-card {
+  padding-bottom: 6px;
+}
+.llm-card-title {
+  margin: 0;
+  padding: 14px 16px 6px;
+  font-size: var(--fs-title);
+  font-weight: 500;
+}
+.llm-card-sub {
+  margin: 6px 0 0;
+  padding: 10px 16px 8px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-micro);
+  font-weight: 500;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+/* The Ops engine section, inside this card: no card of its own, padded like the rows. */
+.llm-card .engine-compact {
+  padding: 0 16px 12px;
+}
+.llm-card > .onbox-svc {
+  margin-top: 0;
+  padding: 0 16px 8px;
+  border-top: 0;
+}
+.llm-models-tabs {
+  margin: 4px 16px 0;
+}
+.llm-models-filter {
+  margin: 10px 16px 4px;
+}
+.llm-models-list {
+  padding: 0 16px 8px;
+}
+/* One row shape for every model: name and kind, one line of size under it, the control on
+   the right, centred against both lines. */
+.llm-img-row.llm-model-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name ctl" "meta ctl" "err err";
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 2px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+.llm-model-row:first-child {
+  border-top: 0;
+}
+.llm-model-row > .llm-img-name {
+  grid-area: name;
+  min-width: 0;
+}
+.llm-model-row > .llm-img-meta {
+  grid-area: meta;
+  margin-left: 0;
+  text-align: left;
+}
+.llm-model-ctl {
+  grid-area: ctl;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.llm-model-row > :last-child:not(.llm-model-ctl) {
+  grid-area: err;
+}
+.llm-chip-text {
+  color: var(--steel);
+  background: var(--steel-tint);
+}
+.llm-row-lock {
+  font-size: var(--fs-micro);
+  color: var(--text-3);
+}
+.llm-card .llm-fx-replay {
+  padding-left: 0;
+  padding-right: 0;
+}
+.llm-card > .llm-fx-replay,
+.llm-card > .llm-fx-notice {
+  padding-left: 16px;
+  padding-right: 16px;
+}
+/* In a model row the run's button sits in the control column; its idle note is the confirm's
+   job, and a live or failed line wraps under the button instead of widening the column. */
+.llm-model-ctl .llm-img-download {
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.llm-model-ctl .llm-img-download-note {
+  max-width: 180px;
+  white-space: normal;
+  text-align: right;
+}
+.llm-model-ctl .llm-img-download-note.idle {
+  display: none;
+}
+.llm-card-pool {
+  padding: 0 16px 8px;
 }

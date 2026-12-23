@@ -97,14 +97,14 @@ describe("Gufo's Sheet", () => {
     expect(sheet).toHaveTextContent("Serving Qwen4 35B-A3B · 14 sessions.");
   });
 
-  it("points at On-box models when Gufo isn't installed", async () => {
+  it("points at LLM Settings when Gufo isn't installed", async () => {
     stub(gufoServing({ installed: { gufo: false }, running: [] }));
     const models = vi.fn();
     render(<LocalEngineSection />);
     setEngineNavigator({ ops: () => {}, models });
     const sheet = await openSheet();
     expect(sheet).toHaveTextContent("not installed");
-    fireEvent.click(within(sheet).getByRole("button", { name: "Install in On-box models" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Download in LLM Settings" }));
     expect(models).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -439,12 +439,33 @@ describe("Gufo's model choice", () => {
     expect(calls.puts).toEqual([{ path: fnPoolPath, body: { context_window: 524288 } }]);
   });
 
-  it("offers an uninstalled model only as a pointer to On-box models", async () => {
+  it("offers an uninstalled model only as a pointer to LLM Settings", async () => {
     stub(twoModels({ gufo_models: [GUFO, { ...GUFO_FN, installed: false }] }));
     render(<LocalEngineSection />);
     const sheet = await openSheet();
     expect(within(sheet).getByRole("radio", { name: /^Qwen3\.8 Flash-Next/ })).toBeDisabled();
-    expect(within(sheet).getByText(/install it under On-box models/)).toBeInTheDocument();
+    expect(within(sheet).getByText(/download it in LLM Settings/)).toBeInTheDocument();
+  });
+
+  it("leaves out a model switched off in Settings, unless it is the one serving", async () => {
+    stub(twoModels({ gufo_models: [GUFO, { ...GUFO_FN, switched_off: true }] }));
+    render(<LocalEngineSection />);
+    const sheet = await openSheet();
+    expect(within(sheet).queryByRole("radio", { name: /^Qwen3\.8 Flash-Next/ })).toBeNull();
+    expect(sheet).not.toHaveTextContent("Flash-Next");
+    expect(sheet).toHaveTextContent("Qwen4 35B-A3B");
+  });
+
+  it("still names the serving model when it is switched off", async () => {
+    stub(
+      twoModels({
+        gufo_model: GUFO_FN.id,
+        gufo_models: [GUFO, { ...GUFO_FN, switched_off: true }],
+      }),
+    );
+    render(<LocalEngineSection />);
+    const sheet = await openSheet();
+    expect(within(sheet).getByRole("radio", { name: /^Qwen3\.8 Flash-Next/ })).toBeChecked();
   });
 
   it("names the models while a model change runs", async () => {

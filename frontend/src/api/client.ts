@@ -2665,6 +2665,9 @@ export interface GufoModel {
   /** System memory the engine's prompt cache takes as served, on top of `load_gb` and never GTT;
    * set where the size is fixed too. A choice's `host_gb` is what it would take. */
   cache_host_gb?: number | undefined;
+  /** Switched off in LLM Settings: installed, but kept out of Change (a switch to it is a 409).
+   * Absent from an older server. */
+  switched_off?: boolean | undefined;
 }
 
 export interface EngineState {

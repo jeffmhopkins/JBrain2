@@ -37,7 +37,7 @@ export function gufoModel(s: EngineState): GufoModel | null {
 function gufoPicked(s: EngineState): string | null {
   const g = gufoModel(s);
   if (g?.installed) return g.id;
-  return (s.gufo_models ?? []).find((m) => m.installed)?.id ?? g?.id ?? null;
+  return (s.gufo_models ?? []).find((m) => m.installed && !m.switched_off)?.id ?? g?.id ?? null;
 }
 
 function defaultKv(m: GufoModel): string | null {
@@ -110,7 +110,8 @@ export function EngineSheet({
   onClose: () => void;
   onContinue: (choice: EngineChoice) => void;
 }) {
-  const models = s.gufo_models ?? [];
+  // A model switched off in LLM Settings stays out of the choice, unless it is the one serving.
+  const models = (s.gufo_models ?? []).filter((x) => !x.switched_off || x.id === gufoModel(s)?.id);
   // The pick, and each model's own pool and K/V type, set before anything is sent.
   const [picked, setPicked] = useState<string | null>(() => gufoPicked(s));
   const [pools, setPools] = useState<Record<string, number>>(() =>
@@ -155,7 +156,7 @@ export function EngineSheet({
                   openOnBoxModels();
                 }}
               >
-                Install in On-box models
+                Download in LLM Settings
               </button>
             </div>
           </div>

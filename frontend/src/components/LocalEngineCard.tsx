@@ -222,7 +222,9 @@ export function engineGlance(
   return { word: engineLabel(s.effective), tone: "" };
 }
 
-export function LocalEngineSection() {
+/** Ops → Engine's section. `compact` is the LLM Settings Engine card's: the engine, its
+ * Change and the memory bar, without Ops's decode, smoke and log rows. */
+export function LocalEngineSection({ compact = false }: { compact?: boolean } = {}) {
   useEnginePolling();
   const snap = useEngineSnapshot();
   const s = snap.state;
@@ -480,7 +482,7 @@ export function LocalEngineSection() {
   }
 
   return (
-    <section className="ops-card engine-anchor">
+    <section className={compact ? "engine-anchor engine-compact" : "ops-card engine-anchor"}>
       {s === null ? (
         <p className="muted ops-vrow-empty">{snap.error ?? "Reading the engine…"}</p>
       ) : (
@@ -499,6 +501,7 @@ export function LocalEngineSection() {
           failed={failed}
           posting={posting}
           postError={postError}
+          compact={compact}
           watched={watched}
           copied={copied}
           onArm={arm}
@@ -543,6 +546,7 @@ function EngineBody({
   failed,
   posting,
   postError,
+  compact,
   watched,
   copied,
   onArm,
@@ -566,6 +570,7 @@ function EngineBody({
   failed: boolean;
   posting: boolean;
   postError: string | null;
+  compact: boolean;
   watched: string | null;
   copied: boolean;
   onArm: (e: EngineId) => void;
@@ -756,61 +761,66 @@ function EngineBody({
           )}
         </div>
       </div>
-      <div className="ops-vrow">
-        <span className="ops-vk">Decode</span>
-        <div className="ops-vmid">
-          <span className="ops-vv">
-            {!inFlight && typeof s.decode_tps === "number"
-              ? `${s.decode_tps.toFixed(1)} tok/s`
-              : DASH}
-          </span>
-          <span className="ops-vsub">
-            {inFlight
-              ? "no engine serving right now"
-              : typeof s.decode_tps === "number"
-                ? "last local turn"
-                : "the engine reports no tok/s reading yet"}
-          </span>
-        </div>
-      </div>
-      <div className="ops-vrow">
-        <span className="ops-vk">Last smoke</span>
-        <div className="ops-vmid">
-          {sw && sw.smoke.length > 0 ? (
-            <>
+      {!compact && (
+        <>
+          <div className="ops-vrow">
+            <span className="ops-vk">Decode</span>
+            <div className="ops-vmid">
               <span className="ops-vv">
-                {sw.smoke.every((x) => x.ok) ? "passed" : "failed"}{" "}
-                <small>
-                  · {engineLabel(sw.target)}
-                  {sw.model ? ` · ${sw.model}` : ""} · {hhmm(sw.ended_at ?? sw.updated_at) ?? DASH}
-                </small>
+                {!inFlight && typeof s.decode_tps === "number"
+                  ? `${s.decode_tps.toFixed(1)} tok/s`
+                  : DASH}
               </span>
-              <SmokeChips sw={sw} />
-            </>
-          ) : (
-            <span className="ops-vv">{DASH}</span>
-          )}
-        </div>
-      </div>
-      <div className="ops-vrow engine-logrow">
-        <div className="engine-loghead">
-          <span className="ops-vk">Engine log</span>
-          {logs.length > 0 && (
-            <button
-              type="button"
-              className="engine-btn ghost"
-              onClick={() => onCopy(logs.join("\n"))}
-            >
-              {copied ? "Copied" : "Copy"}
-            </button>
-          )}
-        </div>
-        {logs.length > 0 ? (
-          <pre className="ops-update-log engine-log">{logs.slice(-8).join("\n")}</pre>
-        ) : (
-          <span className="muted">No change recorded yet.</span>
-        )}
-      </div>
+              <span className="ops-vsub">
+                {inFlight
+                  ? "no engine serving right now"
+                  : typeof s.decode_tps === "number"
+                    ? "last local turn"
+                    : "the engine reports no tok/s reading yet"}
+              </span>
+            </div>
+          </div>
+          <div className="ops-vrow">
+            <span className="ops-vk">Last smoke</span>
+            <div className="ops-vmid">
+              {sw && sw.smoke.length > 0 ? (
+                <>
+                  <span className="ops-vv">
+                    {sw.smoke.every((x) => x.ok) ? "passed" : "failed"}{" "}
+                    <small>
+                      · {engineLabel(sw.target)}
+                      {sw.model ? ` · ${sw.model}` : ""} ·{" "}
+                      {hhmm(sw.ended_at ?? sw.updated_at) ?? DASH}
+                    </small>
+                  </span>
+                  <SmokeChips sw={sw} />
+                </>
+              ) : (
+                <span className="ops-vv">{DASH}</span>
+              )}
+            </div>
+          </div>
+          <div className="ops-vrow engine-logrow">
+            <div className="engine-loghead">
+              <span className="ops-vk">Engine log</span>
+              {logs.length > 0 && (
+                <button
+                  type="button"
+                  className="engine-btn ghost"
+                  onClick={() => onCopy(logs.join("\n"))}
+                >
+                  {copied ? "Copied" : "Copy"}
+                </button>
+              )}
+            </div>
+            {logs.length > 0 ? (
+              <pre className="ops-update-log engine-log">{logs.slice(-8).join("\n")}</pre>
+            ) : (
+              <span className="muted">No change recorded yet.</span>
+            )}
+          </div>
+        </>
+      )}
     </>
   );
 }

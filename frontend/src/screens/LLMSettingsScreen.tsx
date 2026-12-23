@@ -1,165 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type {
   EngineEffortInfo,
   ImageModelInfo,
   ImageProvisionStatus,
   ImageSettings,
   JcodeModelInfo,
-  LlmProviderId,
+  KvPool,
   LlmSettings,
-  LlmTask,
-  LoadPlan,
   LocalModelInfo,
   ReasoningEffort,
 } from "../api/client";
 import { ApiError, api } from "../api/client";
 import { KvPoolLine } from "../components/KvPoolSheet";
-import { PickOne } from "../components/PickOne";
-import { AlertTriangleIcon, LockIcon } from "../components/icons";
+import { LocalEngineSection } from "../components/LocalEngineCard";
+import { AlertTriangleIcon } from "../components/icons";
+import { useEngineSnapshot } from "../engineState";
 import { useForeground } from "../visibility";
 import { AiUsageCard } from "./aiUsage";
-
-// Strategy C — tasks are tiered by role. The grouping lives in the frontend
-// (the wire is a flat task list); any task the API returns outside these
-// tiers lands in a synthesized "Other" group so nothing is silently dropped.
-interface GroupDef {
-  key: string;
-  /** Accent class flips the group's left rail (docs/reference/DESIGN.md accents). */
-  accent: "high" | "light" | "vision";
-  name: string;
-  desc: string;
-  taskIds: string[];
-}
-
-// Groups are the reasoning-effort buckets (backend `TASK_REASONING_BUCKET`): each
-// bucket's default is correct for every task in it, so the box is right by default
-// and a per-task override reads as a deliberate deviation (the card shows "mixed").
-// High = async, reasoning-bound, correctness-critical (the knowledge-graph arbiters:
-// integrate.note, fact.adjudicate, the Phase-6 wiki.ground verifier, and the wiki_lint
-// contradiction/stale verifiers). Low =
-// deterministic one-shots (entity.disambiguate/session.title/triage.classify).
-// Medium = everything else that thinks (agent.turn, the extractors, video.summarize,
-// wiki.rewrite, intake.materialize). Vision has no reasoning channel. Keep this in
-// sync with the backend map; a task the API returns outside these defs lands in a
-// synthesized "Other" group, so new routable tasks are never silently dropped.
-const GROUP_DEFS: GroupDef[] = [
-  {
-    key: "high",
-    accent: "high",
-    name: "High reasoning",
-    desc: "Async, correctness-critical judgment — worth the deepest thinking.",
-    taskIds: [
-      "integrate.note",
-      "fact.adjudicate",
-      "wiki.ground",
-      "wiki.lint.contradiction",
-      "wiki.lint.stale",
-    ],
-  },
-  {
-    key: "medium",
-    accent: "high",
-    name: "Medium reasoning",
-    desc: "The default — interactive turns, extraction, and summaries.",
-    taskIds: [
-      "agent.turn",
-      "note.extract",
-      "correction_note.extract",
-      "video.summarize",
-      "wiki.rewrite",
-      "intake.materialize",
-    ],
-  },
-  {
-    key: "low",
-    accent: "light",
-    name: "Low reasoning",
-    desc: "Cheap, frequent one-shots — classify & extract.",
-    taskIds: ["entity.disambiguate", "triage.classify"],
-  },
-  {
-    key: "vision",
-    accent: "vision",
-    name: "Vision",
-    desc: "Anything that reads or describes images.",
-    taskIds: ["vision.ocr", "vision.caption", "agent.vision"],
-  },
-];
-
-const REASONING_LABEL: Record<ReasoningEffort, string> = {
-  none: "None",
-  low: "Low",
-  medium: "Med",
-  high: "High",
-};
-
-// Per-task override rows are tight (name + provider + reasoning on one line), so
-// the override control uses single-letter labels to stay inside the card.
-const REASONING_ABBR: Record<ReasoningEffort, string> = {
-  none: "N",
-  low: "L",
-  medium: "M",
-  high: "H",
-};
-
-interface ResolvedGroup extends GroupDef {
-  tasks: LlmTask[];
-}
-
-// Partition the flat task list into the tier defs, in def order, with leftover
-// tasks appended to a single fallback group. A def with no live tasks drops out.
-function groupTasks(tasks: LlmTask[]): ResolvedGroup[] {
-  const byId = new Map(tasks.map((t) => [t.id, t]));
-  const claimed = new Set<string>();
-  const groups: ResolvedGroup[] = [];
-  for (const def of GROUP_DEFS) {
-    const members = def.taskIds.flatMap((id) => {
-      const task = byId.get(id);
-      if (!task) return [];
-      claimed.add(id);
-      return [task];
-    });
-    if (members.length > 0) groups.push({ ...def, tasks: members });
-  }
-  const leftover = tasks.filter((t) => !claimed.has(t.id));
-  if (leftover.length > 0) {
-    groups.push({
-      key: "other",
-      accent: "light",
-      name: "Other",
-      desc: "Tasks not yet sorted into a tier.",
-      taskIds: leftover.map((t) => t.id),
-      tasks: leftover,
-    });
-  }
-  return groups;
-}
-
-// A group's provider/reasoning are shared when its tasks agree, else "mixed":
-// the per-task overrides have diverged and the group controls show that.
-type GroupProvider = LlmProviderId | "mixed";
-type GroupReasoning = ReasoningEffort | "mixed";
-
-function sharedProvider(tasks: LlmTask[]): GroupProvider {
-  const first = tasks[0]?.provider;
-  return first !== undefined && tasks.every((t) => t.provider === first) ? first : "mixed";
-}
-
-function sharedReasoning(
-  tasks: LlmTask[],
-  reasons: (provider: LlmProviderId) => boolean,
-): GroupReasoning {
-  const reasoning = tasks.filter((t) => reasons(t.provider));
-  if (reasoning.length === 0) return "mixed";
-  const first = reasoning[0]?.reasoning_effort;
-  return first != null && reasoning.every((t) => t.reasoning_effort === first) ? first : "mixed";
-}
 
 export function LLMSettingsScreen() {
   const [settings, setSettings] = useState<LlmSettings | null>(null);
   // The on-box image service, surfaced in the same drawer (shared meter). Fetched
   // alongside the LLM settings; null until it loads / when the feature is absent.
   const [image, setImage] = useState<ImageSettings | null>(null);
+  const engineSnap = useEngineSnapshot();
 
   useEffect(() => {
     let stale = false;
@@ -179,24 +43,6 @@ export function LLMSettingsScreen() {
       stale = true;
     };
   }, []);
-
-  // Which tiers have their per-task overrides expanded.
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  // The On-box card's two independently-collapsible sections + their omnibox tabs.
-  // LLMs open by default (the common case); the image section opens on demand.
-  // Collapsed by default: the model list is long and rarely the reason the screen was opened.
-  // Remembered per device once toggled; storage can be missing or throw (private mode).
-  const [llmOpen, setLlmOpen] = useState(readLlmOpen);
-  const [imgOpen, setImgOpen] = useState(false);
-  // Reversed order (live first, broadest last): Resident · Available · Catalog. The
-  // Available tab is the default — it's where staging (the load preview) lives.
-  const [llmTab, setLlmTab] = useState<LlmTab>("available");
-  const [imgTab, setImgTab] = useState<ImgTab>("installed");
-  // The transient stage preview: the model whose load we're previewing, and the server's
-  // dry-run eviction plan for it. Staging is no longer a stored state — it lives only here
-  // until the operator commits (Load) or cancels.
-  const [stagedId, setStagedId] = useState<string | null>(null);
-  const [plan, setPlan] = useState<LoadPlan | null>(null);
   // Catalog ids with a per-model action (stage/load/unload/window) in flight — the
   // row's controls show a pending state and lock out a second concurrent action.
   const [busy, setBusy] = useState<Set<string>>(new Set());
@@ -219,11 +65,6 @@ export function LLMSettingsScreen() {
   // Bumped when an engine-level write is sent AND when it settles: a poll read that began
   // before either may predate the write, so it must not replace the levels the write returned.
   const fxEpoch = useRef(0);
-
-  // The engine-reasoning card: open per engine once the owner toggles it (until then it
-  // follows whether that engine serves), and the card a link (the Code mode card's) just
-  // jumped to.
-  const [fxOpen, setFxOpen] = useState<Record<string, boolean>>({});
   const [fxTarget, setFxTarget] = useState<string | null>(null);
   useEffect(() => {
     if (fxTarget === null) return;
@@ -246,9 +87,8 @@ export function LLMSettingsScreen() {
   const imageEnabled = image?.enabled ?? false;
   const foreground = useForeground();
   useEffect(() => {
-    // Poll while either section is open (the shared meter is always visible, but a
-    // collapsed card needs no live refresh).
-    if ((!llmOpen && !imgOpen) || !foreground || (!hostingEnabled && !imageEnabled)) return;
+    // The Models list shows live download and remove progress, so it polls while in view.
+    if (!foreground || (!hostingEnabled && !imageEnabled)) return;
     let stop = false;
     const tick = () => {
       if (hostingEnabled) {
@@ -330,7 +170,7 @@ export function LLMSettingsScreen() {
       stop = true;
       clearInterval(id);
     };
-  }, [llmOpen, imgOpen, hostingEnabled, imageEnabled, foreground]);
+  }, [hostingEnabled, imageEnabled, foreground]);
 
   const mark = (id: string) => setBusy((s) => new Set(s).add(id));
   const unmark = (id: string) =>
@@ -339,94 +179,6 @@ export function LLMSettingsScreen() {
       next.delete(id);
       return next;
     });
-
-  // load/unload return just the resident set; reconcile the loaded flags in place
-  // (a poll-style merge) so an in-flight task edit isn't clobbered.
-  function reconcileLoaded(res: { loaded: string[] }) {
-    const loaded = new Set(res.loaded);
-    setSettings((prev) =>
-      prev
-        ? {
-            ...prev,
-            local_models: prev.local_models.map((m) => ({ ...m, loaded: loaded.has(m.id) })),
-          }
-        : prev,
-    );
-  }
-
-  function clearPreview() {
-    setStagedId(null);
-    setPlan(null);
-  }
-
-  function unloadModel(id: string) {
-    mark(id);
-    // Unloading changes what's resident, so any open preview is now stale.
-    if (stagedId !== null) clearPreview();
-    api
-      .unloadLocalModel(id)
-      .then(reconcileLoaded)
-      .catch(() => {})
-      .finally(() => unmark(id));
-  }
-
-  // Commit a staged load: the endpoint evicts to fit (exactly what the preview showed) then
-  // warms the model. Reconcile the resident set and clear the preview.
-  function loadModel(id: string) {
-    mark(id);
-    setRowError(id, null);
-    api
-      .loadLocalModel(id)
-      .then((res) => {
-        reconcileLoaded(res);
-        clearPreview();
-      })
-      .catch((err: unknown) => setRowError(id, err))
-      .finally(() => unmark(id));
-  }
-
-  // Stage = preview the load: ask the server what loading this model would evict right now,
-  // and hold it as the transient preview. No side effects until the operator commits.
-  function previewStage(id: string) {
-    mark(id);
-    setRowError(id, null);
-    api
-      .planLoadLocalModel(id)
-      .then((p) => {
-        setStagedId(id);
-        setPlan(p);
-      })
-      .catch((err: unknown) => setRowError(id, err))
-      .finally(() => unmark(id));
-  }
-
-  // Pin (or unpin) a model as keep-resident: the evictor takes pinned models LAST. Nothing
-  // loads or unloads — this only changes the ORDER victims are chosen in.
-  function setKeepLoaded(id: string, keep: boolean) {
-    mark(id);
-    const seq = ++putSeq.current;
-    api
-      .setLocalKeepLoaded(id, keep)
-      .then((s) => {
-        if (seq === putSeq.current) setSettings(s);
-      })
-      .catch(() => {})
-      .finally(() => unmark(id));
-  }
-
-  // Set (or clear, with null) the model's --image-min-tokens floor: how much of an image the
-  // model actually gets to see. The knob for small text in a photo.
-  function setImageMinTokens(id: string, tokens: number | null) {
-    mark(id);
-    const seq = ++putSeq.current;
-    api
-      .setLocalImageMinTokens(id, tokens)
-      .then((s) => {
-        if (seq === putSeq.current) setSettings(s);
-      })
-      .catch(() => {})
-      .finally(() => unmark(id));
-  }
 
   // Set (or clear, with null) the box-wide residency free-RAM floor. Keyed on a fixed busy
   // id (not a model id) since it's a global knob, not a per-row action.
@@ -456,18 +208,18 @@ export function LLMSettingsScreen() {
       .finally(() => unmark("auto-restore"));
   }
 
-  // Toggle a provisioned model available/unavailable to the router (keeps the weights). A
-  // model made unavailable can't be staged, so drop any open preview of it.
+  // Switch a model on or off for the engine (keeps the weights). The box refuses the model it
+  // serves (409), and says why under the row.
   function setAvailable(id: string, on: boolean) {
     mark(id);
-    if (!on && stagedId === id) clearPreview();
+    setRowError(id, null);
     const seq = ++putSeq.current;
     api
       .setLocalAvailable(id, on)
       .then((s) => {
         if (seq === putSeq.current) setSettings(s);
       })
-      .catch(() => {})
+      .catch((err: unknown) => setRowError(id, err))
       .finally(() => unmark(id));
   }
 
@@ -603,97 +355,12 @@ export function LLMSettingsScreen() {
       .catch(() => {});
   }
 
-  const groups = useMemo(() => (settings ? groupTasks(settings.tasks) : []), [settings]);
-
   if (settings === null) {
     return (
       <main className="screen-body settings">
         <p className="settings-meta">Loading…</p>
       </main>
     );
-  }
-
-  const providers = settings.providers;
-  const efforts = settings.reasoning_efforts;
-  const defaultEffort = settings.reasoning_default;
-
-  // Vision tasks may only run on vision-capable models — a text-only model can't read
-  // images.
-  const visionProviders = providers.filter((p) => p.supports_vision);
-  const providersFor = (isVision: boolean) => (isVision ? visionProviders : providers);
-  const isVisionTask = (taskId: string) =>
-    taskId.startsWith("vision.") || taskId === "agent.vision";
-  const byId = new Map(providers.map((p) => [p.id, p]));
-  // Reasoning is a per-model capability, read from the wire flag rather than a hardcoded
-  // id list so a newly installed reasoning model works.
-  const reasonOn = (id: string) => byId.get(id)?.supports_reasoning ?? false;
-  // Snapshot the tasks past the null guard so the wire-builder closure below
-  // reads them without TS re-widening the `settings` state back to nullable.
-  const currentTasks = settings.tasks;
-
-  // Apply a patch optimistically, then PUT only the touched tasks and reconcile
-  // from the response. A task on a reasoning-capable model (gpt-oss, GLM, Qwen) carries its
-  // reasoning level; off one it drops.
-  function applyTasks(updates: Map<string, LlmTaskPatchLocal>) {
-    setSettings((prev) => {
-      if (prev === null) return prev;
-      return {
-        ...prev,
-        tasks: prev.tasks.map((t) => {
-          const u = updates.get(t.id);
-          if (!u) return t;
-          const provider = u.provider ?? t.provider;
-          const effort = reasonOn(provider)
-            ? (u.reasoning_effort ?? t.reasoning_effort ?? defaultEffort)
-            : null;
-          return { ...t, provider, reasoning_effort: effort };
-        }),
-      };
-    });
-
-    const wire: Record<string, { provider: LlmProviderId; reasoning_effort?: ReasoningEffort }> =
-      {};
-    for (const [id, u] of updates) {
-      const task = currentTasks.find((t) => t.id === id);
-      const provider = u.provider ?? task?.provider;
-      if (provider === undefined) continue;
-      wire[id] = reasonOn(provider)
-        ? {
-            provider,
-            reasoning_effort: u.reasoning_effort ?? task?.reasoning_effort ?? defaultEffort,
-          }
-        : { provider };
-    }
-    const seq = ++putSeq.current;
-    void api
-      .updateLlmSettings({ tasks: wire })
-      .then((s) => {
-        if (seq === putSeq.current) setSettings(s);
-      })
-      .catch(() => {});
-  }
-
-  function setGroupProvider(group: ResolvedGroup, provider: LlmProviderId) {
-    const updates = new Map<string, LlmTaskPatchLocal>();
-    for (const t of group.tasks) updates.set(t.id, { provider });
-    applyTasks(updates);
-  }
-
-  function setGroupReasoning(group: ResolvedGroup, effort: ReasoningEffort) {
-    const updates = new Map<string, LlmTaskPatchLocal>();
-    // Only reasoning-capable tasks carry a level; others are untouched.
-    for (const t of group.tasks) {
-      if (reasonOn(t.provider)) updates.set(t.id, { reasoning_effort: effort });
-    }
-    applyTasks(updates);
-  }
-
-  function setTaskProvider(taskId: string, provider: LlmProviderId) {
-    applyTasks(new Map([[taskId, { provider }]]));
-  }
-
-  function setTaskReasoning(taskId: string, effort: ReasoningEffort) {
-    applyTasks(new Map([[taskId, { reasoning_effort: effort }]]));
   }
 
   // Every engine-level write returns the whole snapshot, but only its levels are taken: the
@@ -726,53 +393,33 @@ export function LLMSettingsScreen() {
     writeEngineEffort(fxRowKey(engine, "replay", "on"), () => api.setEngineReplay(engine, on));
   }
 
-  // Open the engine card, then jump to it.
+  // Jump to the engine card.
   function goToFx(engine: string) {
-    setFxOpen((prev) => ({ ...prev, [engine]: true }));
     setFxTarget(fxCardId(engine));
   }
 
   const engineEfforts = Object.entries(settings.engine_efforts ?? {});
-  // While Gufo serves every local task, the routing cards only describe picks it does not read;
-  // its reasoning card is the one that applies (owner, 2026-10-03).
-  const flashServing = engineEfforts.some(([, info]) => info.active);
+  // The model the engine serves: locked on the Models list (switching it off would unload every
+  // task's model, and the box refuses it).
+  const servingLlmId = engineSnap.state?.gufo_model ?? null;
   // Code mode runs on that engine's model too, at its one level, so its card names it instead
   // of offering picks (owner, 2026-10-04).
   const servingFx = engineEfforts.find(([, info]) => info.active);
 
-  function toggleExpanded(key: string) {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  }
-
   return (
     <main className="screen-body settings">
-      <p className="settings-meta">
-        Tasks are grouped by role. Set the provider and reasoning once per tier; expand a tier to
-        fine-tune individual tasks that should diverge.
-      </p>
-
-      <OnBoxModelsCard
-        llmOpen={llmOpen}
-        imgOpen={imgOpen}
-        onToggleLlm={() =>
-          setLlmOpen((v) => {
-            writeLlmOpen(!v);
-            return !v;
-          })
-        }
-        onToggleImg={() => setImgOpen((v) => !v)}
-        llmTab={llmTab}
-        imgTab={imgTab}
-        onLlmTab={setLlmTab}
-        onImgTab={setImgTab}
+      {/* One page for what runs on the box (owner, 2026-12-23; binding mock
+          docs/mocks/llm-settings-refresh/v2-one-level.html): the engine and how hard it
+          thinks, the image and music service, then every model in one list. */}
+      <EngineCard
+        info={engineEfforts[0]?.[1] ?? null}
+        engine={engineEfforts[0]?.[0] ?? null}
+        busy={busy}
+        errors={rowErrors}
+        onSetLevel={setEngineThinking}
+        onSetReplay={setEngineReplay}
         hostingEnabled={settings.local_hosting_enabled}
-        models={settings.local_models}
-        hostMemory={settings.host_memory}
+        pool={settings.local_models.find((m) => m.id === servingLlmId)?.kv_pool ?? null}
         gatewayConfigError={settings.gateway_config_error ?? null}
         freeRam={settings.free_ram}
         onSetFreeRam={setFreeRam}
@@ -780,216 +427,35 @@ export function LLMSettingsScreen() {
         autoRestore={settings.auto_restore}
         onSetAutoRestore={setAutoRestore}
         autoRestoreBusy={busy.has("auto-restore")}
-        soleEngineServing={flashServing}
+      />
+
+      {image && (
+        <ImagesMusicCard
+          image={image}
+          onFree={freeImage}
+          onStart={startImageService}
+          onStop={stopImageService}
+          onRefresh={refreshImage}
+        />
+      )}
+
+      <ModelsCard
+        hostingEnabled={settings.local_hosting_enabled}
+        models={settings.local_models}
+        servingId={servingLlmId}
         image={image}
         busy={busy}
         rowErrors={rowErrors}
-        stagedId={stagedId}
-        plan={plan}
-        onUnload={unloadModel}
-        onLoad={loadModel}
-        onStage={previewStage}
-        onCancelStage={clearPreview}
-        onSetKeepLoaded={setKeepLoaded}
-        onSetImageFloor={setImageMinTokens}
         onSetAvailable={setAvailable}
         onInstall={queueInstall}
         onUninstall={queueUninstall}
         onDownload={startDownload}
         downloadState={downloadState}
         downloadTail={downloadTail}
-        onFreeImage={freeImage}
-        onStartImageService={startImageService}
-        onStopImageService={stopImageService}
         onImageRefresh={refreshImage}
       />
 
-      {engineEfforts.map(([engine, info]) => (
-        <EngineEffortCard
-          key={engine}
-          engine={engine}
-          info={info}
-          modelLabel={info.model_label ? engineModelName(info.model_label) : null}
-          open={fxOpen[engine] ?? info.active}
-          onToggle={() =>
-            setFxOpen((prev) => ({ ...prev, [engine]: !(prev[engine] ?? info.active) }))
-          }
-          busy={busy}
-          errors={rowErrors}
-          onSetLevel={(level) => setEngineThinking(engine, level)}
-          onSetReplay={(on) => setEngineReplay(engine, on)}
-        />
-      ))}
-
-      {!flashServing &&
-        groups.map((group) => {
-          const provider = sharedProvider(group.tasks);
-          const reasoning = sharedReasoning(group.tasks, reasonOn);
-          const reasoningOn = provider !== "mixed" && reasonOn(provider);
-          const isOpen = expanded.has(group.key);
-          const groupVision = group.accent === "vision";
-          // The current provider may not be in the (filtered) option list — e.g. a
-          // task pinned to a local model after hosting was turned off. Surface it as
-          // a disabled option so the select shows the truth and can't be silently
-          // overwritten (mirrors the `mixed` handling).
-          const optMissing =
-            provider !== "mixed" && !providersFor(groupVision).some((p) => p.id === provider);
-          // A non-reasoning model gets the note; reasoning-capable or mixed → none.
-          const naNote =
-            reasoningOn || provider === "mixed" ? null : "This model takes no reasoning level.";
-
-          return (
-            <section key={group.key} className={`llm-group llm-${group.accent}`}>
-              <div className="llm-group-head">
-                <div className="llm-group-title">
-                  <span className="llm-group-name">{group.name}</span>
-                  <span className="llm-group-count">{group.tasks.length} tasks</span>
-                </div>
-                <p className="llm-group-desc">{group.desc}</p>
-
-                <span className="llm-field-tag">Provider</span>
-                <select
-                  className="llm-select"
-                  aria-label={`${group.name} provider`}
-                  value={provider}
-                  onChange={(e) => setGroupProvider(group, e.target.value as LlmProviderId)}
-                >
-                  {provider === "mixed" && (
-                    <option value="mixed" disabled>
-                      Mixed
-                    </option>
-                  )}
-                  {optMissing && (
-                    <option value={provider} disabled>
-                      {provider} (unavailable)
-                    </option>
-                  )}
-                  {providersFor(groupVision).map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-
-                {(() => {
-                  // The engine remaps picks without rewriting them; say so where the pick shows.
-                  const remapped = group.tasks.filter((t) => t.remapped && t.remap_note);
-                  const note = remapped[0]?.remap_note;
-                  if (!note) return null;
-                  return (
-                    <p className="llm-remap">
-                      {note}
-                      {remapped.length < group.tasks.length
-                        ? ` · ${remapped.length} of ${group.tasks.length} tasks`
-                        : ""}
-                    </p>
-                  );
-                })()}
-
-                <span className="llm-field-tag">Reasoning</span>
-                {reasoningOn ? (
-                  <PickOne
-                    label={`${group.name} reasoning`}
-                    value={reasoning === "mixed" ? null : reasoning}
-                    // A tap on the level already shown still sets it on every task, which is
-                    // how a group clears its per-task overrides.
-                    repick
-                    onPick={(effort) => setGroupReasoning(group, effort)}
-                    options={efforts.map((effort) => ({
-                      key: effort,
-                      label: REASONING_LABEL[effort],
-                    }))}
-                  />
-                ) : (
-                  <p className="llm-na-note">{naNote}</p>
-                )}
-              </div>
-
-              <div className="llm-expand">
-                <button
-                  type="button"
-                  className="llm-exp-toggle"
-                  aria-expanded={isOpen}
-                  onClick={() => toggleExpanded(group.key)}
-                >
-                  <span>Per-task overrides</span>
-                  <span
-                    className={`llm-exp-caret${isOpen ? " llm-exp-open" : ""}`}
-                    aria-hidden="true"
-                  >
-                    ›
-                  </span>
-                </button>
-                {isOpen && (
-                  <div className="llm-members">
-                    {group.tasks.map((task) => {
-                      const taskReasons = reasonOn(task.provider);
-                      const taskOpts = providersFor(isVisionTask(task.id));
-                      const taskMissing = !taskOpts.some((p) => p.id === task.provider);
-                      return (
-                        <div key={task.id} className="llm-member">
-                          <div className="llm-member-name">
-                            {task.label}
-                            <span className="llm-member-id">{task.id}</span>
-                            {task.remapped && task.remap_note && (
-                              <span className="llm-remap">{task.remap_note}</span>
-                            )}
-                          </div>
-                          <div className="llm-member-controls">
-                            <select
-                              className="llm-select llm-member-select"
-                              aria-label={`${task.label} provider`}
-                              value={task.provider}
-                              onChange={(e) =>
-                                setTaskProvider(task.id, e.target.value as LlmProviderId)
-                              }
-                            >
-                              {taskMissing && (
-                                <option value={task.provider} disabled>
-                                  {task.provider} (unavailable)
-                                </option>
-                              )}
-                              {taskOpts.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.label}
-                                </option>
-                              ))}
-                            </select>
-                            {taskReasons ? (
-                              <fieldset
-                                className="seg-row llm-member-seg"
-                                aria-label={`${task.label} reasoning`}
-                              >
-                                {efforts.map((effort) => (
-                                  <button
-                                    key={effort}
-                                    type="button"
-                                    className={`seg${task.reasoning_effort === effort ? " seg-on" : ""}`}
-                                    aria-pressed={task.reasoning_effort === effort}
-                                    aria-label={REASONING_LABEL[effort]}
-                                    title={REASONING_LABEL[effort]}
-                                    onClick={() => setTaskReasoning(task.id, effort)}
-                                  >
-                                    {REASONING_ABBR[effort]}
-                                  </button>
-                                ))}
-                              </fieldset>
-                            ) : (
-                              <span className="llm-member-na">n/a</span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </section>
-          );
-        })}
-
-      {/* Code mode sits at the bottom, under the role tiers (it's a single-model
-          choice, not a per-task tier), styled to match them. */}
+      {/* Code mode sits at the bottom, under the models (a single-model choice). */}
       {settings.jcode.enabled && (
         <JcodeModelCard
           jcode={settings.jcode}
@@ -1050,17 +516,13 @@ function FxError({ text }: { text: string | undefined }) {
   );
 }
 
-// One card per engine with levels of its own (only Gufo). The engine's model is fixed and
-// fast, so every task runs at ONE level: its own recommended thinking unless the owner picks
-// lighter (owner, 2026-12-23). A per-call level (a chat turn's pick, GrowBot's dial) still
-// wins. Always present — open and "In use" while the engine serves, collapsed and "Next time
-// it serves" otherwise — so the level can be set ahead of a switch.
-function EngineEffortCard({
+// The engine's one thinking level and its replay switch. The model is fixed and fast, so every
+// task runs at ONE level: its own recommended thinking unless the owner picks lighter (owner,
+// 2026-12-23). A per-call level (a chat turn's pick, GrowBot's dial) still wins.
+function ThinkingRows({
   engine,
   info,
   modelLabel,
-  open,
-  onToggle,
   busy,
   errors,
   onSetLevel,
@@ -1069,21 +531,12 @@ function EngineEffortCard({
   engine: string;
   info: EngineEffortInfo;
   modelLabel: string | null;
-  open: boolean;
-  onToggle: () => void;
   busy: Set<string>;
   errors: Map<string, string>;
   onSetLevel: (level: ReasoningEffort | null) => void;
   onSetReplay: (on: boolean) => void;
 }) {
-  const ids = {
-    body: `fx-${engine}-body`,
-    title: `fx-${engine}-title`,
-    badge: `fx-${engine}-badge`,
-    desc: `fx-${engine}-desc`,
-    thinking: `fx-${engine}-thinking`,
-    replay: `fx-${engine}-replay`,
-  };
+  const ids = { thinking: `fx-${engine}-thinking`, replay: `fx-${engine}-replay` };
   const levelKey = fxRowKey(engine, "thinking", "all");
   const replayKey = fxRowKey(engine, "replay", "on");
   const level = info.level ?? null;
@@ -1094,7 +547,6 @@ function EngineEffortCard({
   if (level !== null && !offered.includes(level)) offered.push(level);
   const replayOn = info.replay_reasoning ?? true;
   const replaySupported = info.replay_supported ?? false;
-  const modelName = modelLabel ?? ENGINE_MODEL;
   const subject = modelLabel ?? "The engine's model";
   const short = modelLabel?.split(" ")[0] ?? "the model";
   const thinkingHint =
@@ -1108,110 +560,64 @@ function EngineEffortCard({
     : replayOn
       ? `${subject} sees its own reasoning from earlier steps.`
       : "Off: earlier steps go back to the model without their thinking.";
-
   return (
-    <section
-      className="llm-group llm-fxcard"
-      id={fxCardId(engine)}
-      aria-label={`${info.label} reasoning`}
-    >
-      <button
-        type="button"
-        className="llm-fxc-head"
-        aria-expanded={open}
-        aria-controls={open ? ids.body : undefined}
-        aria-labelledby={`${ids.title} ${ids.badge}`}
-        aria-describedby={ids.desc}
-        onClick={onToggle}
-      >
-        <span className="llm-fxc-title">
-          <span className="llm-group-name" id={ids.title}>
-            {info.label} reasoning
+    <>
+      {!info.active && (
+        <p className="llm-fx-notice">
+          {info.label} isn't serving. This level is kept and applies the next time it does.
+        </p>
+      )}
+      <div className="llm-fx-replay">
+        <span className="llm-fx-replay-text">
+          <span className="llm-member-name" id={ids.thinking}>
+            Thinking
           </span>
-          {info.active ? (
-            <span className="badge info" id={ids.badge}>
-              <span className="llm-fx-dot" aria-hidden="true" />
-              In use
-            </span>
-          ) : (
-            <span className="badge off" id={ids.badge}>
-              Next time it serves
-            </span>
-          )}
+          <span className="llm-fx-replay-hint">{thinkingHint}</span>
         </span>
-        <span className="llm-group-desc llm-fxc-desc" id={ids.desc}>
-          While {info.label} serves, every task runs on <b>{modelName}</b>, all at one thinking
-          level, code mode included.
-        </span>
-        <span className="llm-fxc-sum">
-          {level === null ? `${short}'s default` : THINKING_NAME[level]}
-          <span className={`llm-exp-caret${open ? " llm-exp-open" : ""}`} aria-hidden="true">
-            ›
-          </span>
-        </span>
-      </button>
-      {open && (
-        <div className="llm-fxb" id={ids.body}>
-          {!info.active && (
-            <p className="llm-fx-notice">
-              {info.label} isn't serving. This level is kept and applies the next time it does.
-            </p>
-          )}
+        <select
+          className={`llm-select llm-fx-select${level ? " llm-fx-set" : ""}`}
+          aria-labelledby={ids.thinking}
+          value={level ?? "default"}
+          disabled={busy.has(levelKey)}
+          onChange={(e) =>
+            onSetLevel(e.target.value === "default" ? null : (e.target.value as ReasoningEffort))
+          }
+        >
+          <option value="default">{short}'s default</option>
+          {offered.map((l) => (
+            <option key={l} value={l}>
+              {THINKING_NAME[l]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <FxError text={errors.get(levelKey)} />
+      {/* An older server sends no toggle; it always replayed where the template allowed. */}
+      {info.replay_reasoning !== undefined && (
+        <>
           <div className="llm-fx-replay">
             <span className="llm-fx-replay-text">
-              <span className="llm-member-name" id={ids.thinking}>
-                Thinking
+              <span className="llm-member-name" id={ids.replay}>
+                Keep earlier thinking
               </span>
-              <span className="llm-fx-replay-hint">{thinkingHint}</span>
+              <span className="llm-fx-replay-hint">{replayHint}</span>
             </span>
-            <select
-              className={`llm-select llm-fx-select${level ? " llm-fx-set" : ""}`}
-              aria-labelledby={ids.thinking}
-              value={level ?? "default"}
-              disabled={busy.has(levelKey)}
-              onChange={(e) =>
-                onSetLevel(
-                  e.target.value === "default" ? null : (e.target.value as ReasoningEffort),
-                )
-              }
+            <button
+              type="button"
+              role="switch"
+              aria-labelledby={ids.replay}
+              aria-checked={replayOn}
+              className={`settings-switch${replayOn ? " on" : ""}`}
+              disabled={busy.has(replayKey) || !replaySupported}
+              onClick={() => onSetReplay(!replayOn)}
             >
-              <option value="default">{short}'s default</option>
-              {offered.map((l) => (
-                <option key={l} value={l}>
-                  {THINKING_NAME[l]}
-                </option>
-              ))}
-            </select>
+              <span className="knob" />
+            </button>
           </div>
-          <FxError text={errors.get(levelKey)} />
-          {/* An older server sends no toggle; it always replayed where the template allowed. */}
-          {info.replay_reasoning !== undefined && (
-            <>
-              <div className="llm-fx-replay">
-                <span className="llm-fx-replay-text">
-                  <span className="llm-member-name" id={ids.replay}>
-                    Keep earlier thinking
-                  </span>
-                  <span className="llm-fx-replay-hint">{replayHint}</span>
-                </span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-labelledby={ids.replay}
-                  aria-checked={replayOn}
-                  className={`settings-switch${replayOn ? " on" : ""}`}
-                  disabled={busy.has(replayKey) || !replaySupported}
-                  onClick={() => onSetReplay(!replayOn)}
-                >
-                  <span className="knob" />
-                </button>
-              </div>
-              <FxError text={errors.get(replayKey)} />
-            </>
-          )}
-        </div>
+          <FxError text={errors.get(replayKey)} />
+        </>
       )}
-    </section>
+    </>
   );
 }
 
@@ -1267,14 +673,14 @@ function JcodeModelCard({
 
         {servingOn ? (
           <p className="llm-remap llm-jcode-serving">
-            Runs on {servingOn.model} while {servingOn.engine} serves — set its reasoning in{" "}
+            Runs on {servingOn.model} while {servingOn.engine} serves, at the thinking set in{" "}
             <button
               type="button"
               className="llm-fx-link"
               aria-label={`Set code mode reasoning on ${servingOn.engine}`}
               onClick={servingOn.onGo}
             >
-              {servingOn.engine} reasoning ↑
+              Engine ↑
             </button>
           </p>
         ) : hasChoices ? (
@@ -1331,65 +737,6 @@ function JcodeModelCard({
     </section>
   );
 }
-
-// A local patch shape: either field may be absent (a provider-only or
-// reasoning-only change). applyTasks reconciles the omitted field from state.
-interface LlmTaskPatchLocal {
-  provider?: LlmProviderId;
-  reasoning_effort?: ReasoningEffort;
-}
-
-// Capability chips for a local model — same muted register as the rest of the
-// chrome (docs/reference/DESIGN.md), keyed by what the model can do.
-function capabilityChips(m: LocalModelInfo) {
-  const chips: { key: string; label: string; cls: string }[] = [];
-  if (m.supports_vision) chips.push({ key: "vision", label: "vision", cls: "vision" });
-  if (m.tiers.includes("high")) chips.push({ key: "reason", label: "reasoning", cls: "reason" });
-  if (m.supports_tools) chips.push({ key: "tools", label: "tools", cls: "tools" });
-  return chips;
-}
-
-// Positional bar palette: a segment's color comes from its SLOT on the memory bar
-// (1st green, 2nd yellow, 3rd orange, …), not the model identity, so colors stay
-// stable by position as models load/unload. [h, s, l]; weights sit at the base
-// lightness and the context (KV) block a lighter tint, each block sweeping the hue
-// ±HUE_SPREAD for a little depth.
-const BAR_PALETTE: [number, number, number][] = [
-  [138, 34, 58],
-  [46, 50, 63],
-  [28, 48, 62],
-  [14, 50, 60],
-];
-const HUE_SPREAD = 14;
-function slotGradient(slot: number, lighten = 0): string {
-  const [h, s, l] = BAR_PALETTE[slot % BAR_PALETTE.length] ?? [0, 0, 50];
-  const lt = Math.min(l + lighten, 88);
-  return `linear-gradient(90deg, hsl(${h - HUE_SPREAD} ${s}% ${lt}%), hsl(${h + HUE_SPREAD} ${s}% ${lt}%))`;
-}
-
-// The image model's bar segment — a distinct violet (the "generate" accent), so it
-// reads apart from the LLM slot palette (greens/oranges) on the shared meter.
-const IMG_GRADIENT = "linear-gradient(90deg, hsl(265 35% 64%), hsl(284 35% 64%))";
-// ComfyUI reports VRAM, not a per-model load flag; treat a draw above this as "a
-// model is resident" so the bar shows it. An estimate — tune on the box.
-const IMG_ACTIVE_GB = 4;
-
-// A million-token count reads "1M", not "1000k".
-const fmtTokens = (n: number) => {
-  if (n >= 1_000_000) return `${Math.round(n / 100_000) / 10}M`;
-  return n % 1024 === 0 ? `${n / 1024}k` : `${Math.round(n / 1000)}k`;
-};
-const barName = (m: LocalModelInfo) => m.label.split(" ")[0];
-// Weights a load pins: the server's figure leaves out what the engine maps from disk (Flash-Next's
-// engram table), which the GPU never holds; older servers lack it.
-const weightsGbOf = (m: LocalModelInfo) => m.resident_weights_gb ?? m.disk_gb ?? m.size_gb;
-const residentGbOf = (m: LocalModelInfo) => weightsGbOf(m) + m.kv_gb;
-
-// The On-box LLM section's omnibox tabs (reversed order: Resident · Available · Catalog)
-// and the image section's; both reuse the shared `.seg-row` segmented control, accented per
-// section (steel / violet).
-type LlmTab = "resident" | "available" | "catalogue";
-type ImgTab = "installed" | "catalog";
 
 // Small inline glyphs for the omnibox tabs: a memory chip for resident, swap arrows for
 // available, a check for installed (image), a grid for the catalog(ue).
@@ -1457,64 +804,13 @@ function OmniTabs<T extends string>({
   );
 }
 
-export const LLM_OPEN_KEY = "jbrain.llmSettings.onboxLlmsOpen";
-
-function readLlmOpen(): boolean {
-  try {
-    return localStorage.getItem(LLM_OPEN_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeLlmOpen(open: boolean): void {
-  try {
-    localStorage.setItem(LLM_OPEN_KEY, open ? "1" : "0");
-  } catch {
-    // Not remembered; the section still toggles.
-  }
-}
-
-// One section header in the card: an accent rail, its name, a live meta count, and
-// a caret that rotates open. The two sections share this chrome (steel / violet).
-function SectionToggle({
-  accent,
-  name,
-  meta,
-  open,
-  onToggle,
-}: {
-  accent: "llm" | "img";
-  name: string;
-  meta: string;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      className={`onbox-sec-toggle ${accent}${open ? " open" : ""}`}
-      aria-expanded={open}
-      onClick={onToggle}
-    >
-      <span className="onbox-rail" aria-hidden="true" />
-      <span className="onbox-sec-name">{name}</span>
-      <span className="onbox-sec-meta">{meta}</span>
-      <span className={`llm-exp-caret${open ? " llm-exp-open" : ""}`} aria-hidden="true">
-        ›
-      </span>
-    </button>
-  );
-}
-
 // Presets for the residency free-RAM floor (fraction kept free). 12.5% / 15% are the tuned
 // runbook values; the wider band lets a box trade co-residence room against freeze safety.
 const FREE_RAM_PRESETS = [0.05, 0.1, 0.125, 0.15, 0.2, 0.25, 0.3];
 const freeRamPct = (f: number) => `${+(f * 100).toFixed(1)}%`;
 
-// The box-wide free-RAM headroom control shown under the memory meter (hosting on only). The
-// evictor keeps this fraction of RAM free before every local load; lowering it lets more
-// models co-reside, raising it keeps more margin against the kernel-reclaim freeze.
+// How much RAM a load keeps free: the evictor holds this fraction free before every local
+// load. Lower fits more models at once; higher keeps more room against the kernel-reclaim freeze.
 function FreeRamControl({
   freeRam,
   busy,
@@ -1530,16 +826,24 @@ function FreeRamControl({
     new Set([...FREE_RAM_PRESETS, freeRam.fraction, freeRam.default]),
   ).sort((a, b) => a - b);
   return (
-    <div className="onbox-freeram">
-      <label className="onbox-freeram-label" htmlFor="free-ram-select">
-        Free-RAM headroom
-      </label>
+    <div className="llm-fx-replay">
+      <span className="llm-fx-replay-text">
+        <span className="llm-member-name" id="free-ram-label">
+          Keep free before a load
+        </span>
+        <span className="llm-fx-replay-hint">
+          Lower fits more models at once. Higher keeps more room against a freeze.
+        </span>
+      </span>
       <select
-        id="free-ram-select"
-        className="onbox-freeram-select"
+        aria-labelledby="free-ram-label"
+        className="llm-select llm-fx-select"
         value={String(freeRam.fraction)}
         disabled={busy}
-        onChange={(e) => onChange(Number(e.target.value))}
+        onChange={(e) => {
+          const next = Number(e.target.value);
+          onChange(next === freeRam.default ? null : next);
+        }}
       >
         {options.map((f) => (
           <option key={f} value={f}>
@@ -1548,79 +852,62 @@ function FreeRamControl({
           </option>
         ))}
       </select>
-      {freeRam.override !== null && (
-        <button
-          type="button"
-          className="onbox-freeram-reset"
-          disabled={busy}
-          onClick={() => onChange(null)}
-        >
-          Reset
-        </button>
-      )}
-      <span className="onbox-freeram-hint">
-        kept free before each model load — lower to co-reside more, raise for freeze safety
-      </span>
     </div>
   );
 }
 
-// The end-of-turn restore switch, shown beside the free-RAM floor (hosting on only). ON is
-// the long-standing behavior: after a displacement (an image render, a code session) the box
-// puts the displaced models back when the turn ends, so it settles at a steady state instead
-// of cold-loading next turn. OFF stops that — nothing loads until a turn needs it, which is
-// what you want while diagnosing the box. It is a SURPRISE control, not a safety one: every
-// load is guarded against device memory either way.
+// The end-of-turn restore switch. ON is the long-standing behavior: after a displacement (an
+// image render, a code session) the box puts the displaced models back when the turn ends, so
+// it settles at a steady state instead of cold-loading next turn. OFF stops that, which is
+// what you want while diagnosing the box. A SURPRISE control, not a safety one: every load is
+// guarded against device memory either way, and the engine's model stays loaded regardless.
 function AutoRestoreControl({
   enabled,
   busy,
-  keptLoaded,
   onChange,
 }: {
   enabled: boolean;
   busy: boolean;
-  keptLoaded: boolean;
   onChange: (enabled: boolean) => void;
 }) {
   return (
-    <div className="onbox-freeram">
-      <label className="onbox-freeram-label" htmlFor="auto-restore-toggle">
-        Auto-restore models
-      </label>
-      <input
-        id="auto-restore-toggle"
-        type="checkbox"
-        className="onbox-autorestore-toggle"
-        checked={enabled}
-        disabled={busy}
-        onChange={(e) => onChange(e.target.checked)}
-      />
-      <span className="onbox-freeram-hint">
-        {enabled
-          ? "displaced models come back when a turn ends"
-          : keptLoaded
-            ? "off — the engine's model still stays loaded (the only model on its engine)"
-            : "off — models load only when a turn needs one"}
+    <div className="llm-fx-replay">
+      <span className="llm-fx-replay-text">
+        <span className="llm-member-name" id="auto-restore-label">
+          Put models back after a turn
+        </span>
+        <span className="llm-fx-replay-hint">
+          {enabled
+            ? "A model moved aside for a render comes back when the turn ends."
+            : "Off: a model moved aside loads again only when a turn needs it."}
+        </span>
       </span>
+      <button
+        type="button"
+        role="switch"
+        aria-labelledby="auto-restore-label"
+        aria-checked={enabled}
+        className={`settings-switch${enabled ? " on" : ""}`}
+        disabled={busy}
+        onClick={() => onChange(!enabled)}
+      >
+        <span className="knob" />
+      </button>
     </div>
   );
 }
 
-// One card, a shared always-visible unified-memory meter, then two independently
-// collapsible sections (On-box LLMs / Image models). The meter is fed BOTH the LLM
-// (loaded + staged) and the image-VRAM segments since the box shares one RAM pool.
-function OnBoxModelsCard({
-  llmOpen,
-  imgOpen,
-  onToggleLlm,
-  onToggleImg,
-  llmTab,
-  imgTab,
-  onLlmTab,
-  onImgTab,
+// The Engine card: what serves every AI task and Change (the Ops engine section, compact), how
+// hard it thinks, and the memory rules for a load. One card, since Gufo serves one model.
+function EngineCard({
+  info,
+  engine,
+  busy,
+  errors,
+  onSetLevel,
+  onSetReplay,
   hostingEnabled,
-  models,
-  hostMemory,
+  pool,
   gatewayConfigError,
   freeRam,
   onSetFreeRam,
@@ -1628,40 +915,15 @@ function OnBoxModelsCard({
   autoRestore,
   onSetAutoRestore,
   autoRestoreBusy,
-  soleEngineServing,
-  image,
-  busy,
-  rowErrors,
-  stagedId,
-  plan,
-  onUnload,
-  onLoad,
-  onStage,
-  onCancelStage,
-  onSetKeepLoaded,
-  onSetImageFloor,
-  onSetAvailable,
-  onInstall,
-  onUninstall,
-  onDownload,
-  downloadState,
-  downloadTail,
-  onFreeImage,
-  onStartImageService,
-  onStopImageService,
-  onImageRefresh,
 }: {
-  llmOpen: boolean;
-  imgOpen: boolean;
-  onToggleLlm: () => void;
-  onToggleImg: () => void;
-  llmTab: LlmTab;
-  imgTab: ImgTab;
-  onLlmTab: (tab: LlmTab) => void;
-  onImgTab: (tab: ImgTab) => void;
+  info: EngineEffortInfo | null;
+  engine: string | null;
+  busy: Set<string>;
+  errors: Map<string, string>;
+  onSetLevel: (engine: string, level: ReasoningEffort | null) => void;
+  onSetReplay: (engine: string, on: boolean) => void;
   hostingEnabled: boolean;
-  models: LocalModelInfo[];
-  hostMemory: LlmSettings["host_memory"];
+  pool: KvPool | null;
   gatewayConfigError: string | null;
   freeRam: { fraction: number; default: number; override: number | null };
   onSetFreeRam: (fraction: number | null) => void;
@@ -1669,712 +931,420 @@ function OnBoxModelsCard({
   autoRestore: boolean;
   onSetAutoRestore: (enabled: boolean) => void;
   autoRestoreBusy: boolean;
-  // An engine with a single model (Gufo) serves: the box keeps it loaded regardless.
-  soleEngineServing: boolean;
+}) {
+  const modelLabel = info?.model_label ? engineModelName(info.model_label) : null;
+  return (
+    <section
+      className="llm-group llm-fxcard llm-card"
+      id={engine ? fxCardId(engine) : undefined}
+      aria-label="Engine"
+    >
+      <h2 className="llm-card-title">Engine</h2>
+      <LocalEngineSection compact />
+      {/* The pool is set from Change, so the card shows it read-only. */}
+      {pool && (
+        <div className="llm-card-pool">
+          <KvPoolLine pool={pool} title="KV pool" />
+        </div>
+      )}
+      {/* The gateway is serving flags that no longer match the saved settings: the re-stamp
+          happens once, just before a load, and is best-effort, so without this the only trace
+          is a log line nobody reads. */}
+      {gatewayConfigError && (
+        <output className="llm-local-note llm-config-stale">
+          <span className="ico-inline">
+            <AlertTriangleIcon />
+          </span>
+          The gateway is serving stale flags: a model may be running at settings other than the ones
+          shown. It re-applies on the next load of that model.{" "}
+          <span className="llm-config-stale-why">{gatewayConfigError}</span>
+        </output>
+      )}
+      {info && engine && (
+        <ThinkingRows
+          engine={engine}
+          info={info}
+          modelLabel={modelLabel}
+          busy={busy}
+          errors={errors}
+          onSetLevel={(level) => onSetLevel(engine, level)}
+          onSetReplay={(on) => onSetReplay(engine, on)}
+        />
+      )}
+      {hostingEnabled && (
+        <>
+          <h3 className="llm-card-sub">Loading models</h3>
+          <FreeRamControl freeRam={freeRam} busy={freeRamBusy} onChange={onSetFreeRam} />
+          <AutoRestoreControl
+            enabled={autoRestore}
+            busy={autoRestoreBusy}
+            onChange={onSetAutoRestore}
+          />
+        </>
+      )}
+    </section>
+  );
+}
+
+// The Images and music card: ComfyUI's Free/Stop/Start, a missing recommended set's
+// download, and how long a model stays loaded after a render.
+function ImagesMusicCard({
+  image,
+  onFree,
+  onStart,
+  onStop,
+  onRefresh,
+}: {
+  image: ImageSettings;
+  onFree: () => void;
+  onStart: () => void;
+  onStop: () => void;
+  onRefresh: () => void;
+}) {
+  return (
+    <section className="llm-group llm-card" aria-label="Images and music">
+      <h2 className="llm-card-title">Images and music</h2>
+      <ImageServiceRow
+        image={image}
+        onFree={onFree}
+        onStart={onStart}
+        onStop={onStop}
+        onRefresh={onRefresh}
+      />
+      {!image.enabled && (
+        <p className="llm-local-hint">
+          Image generation is off on this box, so there is nothing to start.
+        </p>
+      )}
+    </section>
+  );
+}
+
+type ModelsTab = "box" | "catalog";
+type ModelsFilter = "all" | "text" | "image" | "music";
+const MODEL_FILTERS: [ModelsFilter, string][] = [
+  ["all", "All"],
+  ["text", "Text"],
+  ["image", "Image"],
+  ["music", "Music"],
+];
+
+interface ModelRowSpec {
+  key: string;
+  name: string;
+  kind: Exclude<ModelsFilter, "all">;
+  meta: string;
+  control: ReactNode;
+}
+
+function kindOf(m: ImageModelInfo): "image" | "music" {
+  return m.kind === "music" ? "music" : "image";
+}
+
+// klein's generate and edit are one set of files used two ways: on the box each has its own
+// switch, while Catalog shows the pair as one row, and its Remove takes both (the box sends
+// the twin with it). The edit twin is the generate id with "-edit".
+function catalogImageModels(models: ImageModelInfo[]): ImageModelInfo[] {
+  const ids = new Set(models.map((m) => m.id));
+  return models.filter((m) => !(m.kind === "edit" && ids.has(m.id.replace(/-edit$/, ""))));
+}
+
+function pairName(m: ImageModelInfo, models: ImageModelInfo[]): string {
+  const twin = models.some((x) => x.id === `${m.id}-edit`);
+  return twin ? (m.label.split(" · ")[0] ?? m.label) : m.label;
+}
+
+function LlmSwitch({
+  model: m,
+  busy,
+  onSetAvailable,
+}: {
+  model: LocalModelInfo;
+  busy: boolean;
+  onSetAvailable: (id: string, on: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={m.available}
+      aria-label={`${engineModelName(m.label)} on`}
+      className={`settings-switch${m.available ? " on" : ""}`}
+      disabled={busy || m.remove_queued}
+      onClick={() => onSetAvailable(m.id, !m.available)}
+    >
+      <span className="knob" />
+    </button>
+  );
+}
+
+// An LLM's Catalog control: Download (queued for the next sync, which starts at once), its
+// progress and a Cancel while queued, Remove with a second tap to confirm, Keep while a remove
+// waits. The model the engine serves can't be removed.
+function LlmCatalogControl({
+  model: m,
+  serving,
+  busy,
+  onInstall,
+  onUninstall,
+}: {
+  model: LocalModelInfo;
+  serving: boolean;
+  busy: boolean;
+  onInstall: (id: string, on: boolean) => void;
+  onUninstall: (id: string, on: boolean) => void;
+}) {
+  if (serving) return <span className="llm-row-lock">Serving</span>;
+  if (m.enabled && m.remove_queued)
+    return (
+      <button
+        type="button"
+        className="llm-local-btn"
+        disabled={busy}
+        onClick={() => onUninstall(m.id, false)}
+      >
+        Keep
+      </button>
+    );
+  if (m.enabled)
+    return <ConfirmButton label="Remove" busy={busy} onConfirm={() => onUninstall(m.id, true)} />;
+  if (m.queued)
+    return (
+      <button
+        type="button"
+        className="llm-local-btn"
+        disabled={busy}
+        onClick={() => onInstall(m.id, false)}
+      >
+        Cancel
+      </button>
+    );
+  return (
+    <button
+      type="button"
+      className="llm-local-btn load"
+      disabled={busy}
+      onClick={() => onInstall(m.id, true)}
+    >
+      Download
+    </button>
+  );
+}
+
+function llmMeta(m: LocalModelInfo, tab: ModelsTab): string {
+  const size = m.disk_gb != null ? `${m.disk_gb} GB` : `~${m.size_gb} GB`;
+  const parts = [m.quant, size];
+  if (m.queued) {
+    const own = m.own_size_gb ?? m.size_gb;
+    parts.push(
+      m.download_gb != null
+        ? `downloading ${Math.min(100, Math.round((m.download_gb / own) * 100))}%`
+        : "queued",
+    );
+  } else if (m.remove_queued) parts.push("removing on the next update");
+  else if (tab === "box" && !m.available) parts.push("switched off");
+  else if (tab === "catalog") parts.push(m.enabled ? "on the box" : "not on the box");
+  return parts.filter(Boolean).join(" · ");
+}
+
+function imageMeta(m: ImageModelInfo, tab: ModelsTab): string {
+  const size = `${m.disk_gb == null ? "~" : ""}${m.disk_gb ?? m.size_gb} GB`;
+  if (tab === "box") return `${size} · ~${m.vram_gb} GB loaded${m.off ? " · switched off" : ""}`;
+  return `${size} · ${m.enabled ? "on the box" : "not on the box"}`;
+}
+
+// Every model in one list, one row shape: name, a kind chip, one line of size, the control on
+// the right. On the box: a switch for every model (the one the engine serves is locked).
+// Catalog: Download or Remove for every model, FLUX's generate and edit as one row.
+function ModelsCard({
+  hostingEnabled,
+  models,
+  servingId,
+  image,
+  busy,
+  rowErrors,
+  onSetAvailable,
+  onInstall,
+  onUninstall,
+  onDownload,
+  downloadState,
+  downloadTail,
+  onImageRefresh,
+}: {
+  hostingEnabled: boolean;
+  models: LocalModelInfo[];
+  servingId: string | null;
   image: ImageSettings | null;
   busy: Set<string>;
   rowErrors: Map<string, string>;
-  stagedId: string | null;
-  plan: LoadPlan | null;
-  onUnload: (id: string) => void;
-  onLoad: (id: string) => void;
-  onStage: (id: string) => void;
-  onCancelStage: () => void;
-  onSetKeepLoaded: (id: string, keep: boolean) => void;
-  onSetImageFloor: (id: string, tokens: number | null) => void;
   onSetAvailable: (id: string, on: boolean) => void;
   onInstall: (id: string, on: boolean) => void;
   onUninstall: (id: string, on: boolean) => void;
   onDownload: () => void;
   downloadState: "idle" | "running" | "failed";
   downloadTail: string;
-  onFreeImage: () => void;
-  onStartImageService: () => void;
-  onStopImageService: () => void;
   onImageRefresh: () => void;
 }) {
-  // "Available" is the router's swap roster (effective-available, m.available); "resident"
-  // is loaded now. `enabled` (provisioned-on-box) still drives the Catalog install rows.
-  const available = models.filter((m) => m.available);
-  const loaded = models.filter((m) => m.loaded);
-  // The transient stage preview: the model whose load we're previewing (projected onto the
-  // bar) and the set of resident models the server says it would evict.
-  const stagedModel = stagedId !== null ? (models.find((m) => m.id === stagedId) ?? null) : null;
-  const stagedProjected = stagedModel !== null && !stagedModel.loaded ? stagedModel : null;
-  const victimIds = new Set((plan?.victims ?? []).map((v) => v.id));
-  // Catalog models not on the box: the install rows. Queued ones carry an in-flight
-  // download the sync one-shot is pulling.
-  const notEnabled = hostingEnabled ? models.filter((m) => !m.enabled) : [];
-  const queued = notEnabled.filter((m) => m.queued);
-  const queuedGb = queued.reduce((sum, m) => sum + m.size_gb, 0);
-  // Provisioned models queued for removal — they apply through the same sync one-shot
-  // as installs, so a pending uninstall surfaces the download bar too (otherwise a
-  // queued removal would have no in-app control to apply it).
-  const removing = hostingEnabled ? models.filter((m) => m.enabled && m.remove_queued) : [];
-  // The catalog's estimate (weights + KV) for everything actually loaded. An ESTIMATE: the
-  // bar caps it at what the box really holds below, and only the projection uses it raw.
-  const residentEstGb = loaded.reduce((sum, m) => sum + residentGbOf(m), 0);
-  const stagedGb = stagedProjected !== null ? residentGbOf(stagedProjected) : 0;
-
-  // The image service's own pool shares the meter. ComfyUI has no per-model "loaded" flag, so
-  // a non-trivial pool stands in for "a model is resident". Never `total - free`: ComfyUI reads
-  // free memory device-wide, so that figure includes the LLM's models and drew them twice.
-  const imgMem = image?.memory ?? null;
-  const imgReportedGb = image?.reachable ? (imgMem?.process_gb ?? 0) : 0;
-  const imgName =
-    (image?.models?.find((m) => m.enabled) ?? image?.models?.[0])?.label.split(" ")[0] ?? "Image";
-
-  // Real system memory pressure the residency floor is enforced against (/proc/meminfo used,
-  // page cache INCLUDED) — what the evictor actually sees, and the same "used" Ops shows. The bar MUST show it: the
-  // per-model segments alone omit the OS + the other on-box containers (postgres/api/worker/
-  // embed…), so without this the bar looks half-empty while a load still evicts.
-  const usedGb = hostMemory?.used_gb ?? null;
-  // A zero reading (the probe mid-load, no amdgpu) is "unknown", not "the GPU is empty".
-  const gpuGb = hostMemory?.gpu_used_gb ? hostMemory.gpu_used_gb : null;
-  // The used memory the per-model + image segments don't account for: OS + other containers,
-  // plus any drift between catalog footprints and real RSS. Drawn as its own segment so the
-  // bar fills to the SAME `used` the floor budgets against — a staged eviction then lines up
-  // with the bar instead of looking like free room. Clamped at 0 (estimates can run over RSS).
-  // Page cache, measured (/proc/meminfo `Cached`), which `used` INCLUDES. Split out of the
-  // system segment because it is neither the OS nor a container: the gateway serves `--no-mmap`,
-  // so every model load leaves a second copy of the weights here (39.4 GiB measured on one
-  // gpt-oss-120b load). Before this it was drawn inside "System + other containers", so the
-  // segment labeled OS/database/services grew by tens of GB whenever a model loaded and the
-  // operator had no way to see why from the meter.
-  const cacheGb = Math.min(hostMemory?.cache_gb ?? 0, usedGb ?? 0);
-  // Every segment is cut from MEASURED memory, so the bar always adds up to `used`. The models
-  // and the image service share what the GPU really holds (GTT + VRAM); when that can't be read,
-  // what `used` leaves after the cache. A catalog estimate larger than that room is scaled down
-  // to it: the bar once drew a 63 GB estimate beside a 49 GB device-wide image figure and an
-  // 8 GB cache, 120 GB of segments against 75 GB used.
-  const roomGb = Math.max((usedGb ?? Number.POSITIVE_INFINITY) - cacheGb, 0);
-  const deviceGb = Math.min(gpuGb ?? Number.POSITIVE_INFINITY, roomGb);
-  const imgUsedGb = Math.min(imgReportedGb, deviceGb);
-  const imgActive = imgUsedGb > IMG_ACTIVE_GB;
-  const llmRoomGb = Math.max(deviceGb - imgUsedGb, 0);
-  const llmScale = residentEstGb > llmRoomGb ? llmRoomGb / residentEstGb : 1;
-  const residentGb = residentEstGb * llmScale;
-  // True when a resident model's bar figure is NOT its catalog estimate.
-  const capped = llmScale < 1;
-  const cappedBy = gpuGb !== null ? "what the GPU holds" : "measured used memory";
-  const shownGbOf = (m: LocalModelInfo) => residentGbOf(m) * llmScale;
-  const systemGb = usedGb !== null ? Math.max(usedGb - residentGb - imgUsedGb - cacheGb, 0) : 0;
-  // Honest "used" for the caption: measured used when we have it, else what we can see.
-  const shownUsedGb = usedGb ?? residentGb + imgUsedGb;
-
-  const anyOn = hostingEnabled || (image?.reachable ?? false);
-  const summary = [
-    hostingEnabled
-      ? `${loaded.length} resident${stagedProjected !== null ? " · previewing" : ""}`
-      : "",
-    image?.reachable ? (imgActive ? "image resident" : "image idle") : "",
-    anyOn ? `${Math.round(shownUsedGb)} GB` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
-  // Loaded segments first (resident), then the staged (projected) preview — colored by slot.
-  const onBar = stagedProjected !== null ? [...loaded, stagedProjected] : loaded;
-  // The bar is ALWAYS scaled to physical total (100% = the box), so the free-RAM floor
-  // marker sits at a fixed ceiling/total regardless of the preview. When a preview
-  // over-subscribes (resident + staged > total) the incoming segment simply runs off the
-  // right edge (clipped) — an honest "it won't fit", reinforced by the "⚠ over" caption.
-  const total = hostMemory?.total_gb ?? imgMem?.total_gb ?? 0;
-  // Projected footprint after the load: the server's dry-run when measured, else a local
-  // estimate (resident + staged − evicted).
-  const victimGb = (plan?.victims ?? []).reduce((sum, v) => sum + v.gb, 0);
-  const projectedGb =
-    plan?.measured === true ? plan.projected_gb : residentEstGb + stagedGb - victimGb;
-  const over = plan?.over ?? false;
-  const meterShown = total > 0 && (onBar.length > 0 || imgActive);
-
-  const llmMeta = hostingEnabled
-    ? `${available.length} available · ${loaded.length} resident`
-    : "off";
-  const imgMeta = image?.reachable
-    ? imgActive
-      ? "running · resident"
-      : "running"
-    : image?.enabled
-      ? "stopped"
-      : "off";
-
-  // LLM tab filtering (reversed order): resident (loaded) · available (roster) · catalog (all).
-  const llmRows = llmTab === "resident" ? loaded : llmTab === "available" ? available : models;
-
-  return (
-    <section className="onbox-card" aria-label={`On-box models — ${anyOn ? summary : "off"}`}>
-      {/* Shared, always-visible unified-memory meter (LLM + image). */}
-      <div className="onbox-head">
-        <div className="onbox-status">
-          <span
-            className={`llm-local-dot${loaded.length > 0 || imgActive ? " on" : stagedProjected !== null ? " amber" : ""}`}
-            aria-hidden="true"
+  const [tab, setTab] = useState<ModelsTab>("box");
+  const [filter, setFilter] = useState<ModelsFilter>("all");
+  const imgs = image?.models ?? [];
+  const imgHosting = image?.enabled ?? false;
+  const llms = hostingEnabled ? models : [];
+  const rows: ModelRowSpec[] = [];
+  if (tab === "box") {
+    for (const m of llms.filter((x) => x.enabled)) {
+      rows.push({
+        key: m.id,
+        name: engineModelName(m.label),
+        kind: "text",
+        meta: llmMeta(m, tab),
+        control:
+          m.id === servingId ? (
+            <span className="llm-row-lock">Serving</span>
+          ) : (
+            <LlmSwitch model={m} busy={busy.has(m.id)} onSetAvailable={onSetAvailable} />
+          ),
+      });
+    }
+    for (const m of imgs.filter((x) => x.enabled)) {
+      rows.push({
+        key: m.id,
+        name: m.label,
+        kind: kindOf(m),
+        meta: imageMeta(m, tab),
+        control: m.switchable ? <ModelSwitch model={m} onDone={onImageRefresh} /> : null,
+      });
+    }
+  } else {
+    for (const m of llms) {
+      rows.push({
+        key: m.id,
+        name: engineModelName(m.label),
+        kind: "text",
+        meta: llmMeta(m, tab),
+        control: (
+          <LlmCatalogControl
+            model={m}
+            serving={m.id === servingId}
+            busy={busy.has(m.id)}
+            onInstall={onInstall}
+            onUninstall={onUninstall}
           />
-          <span className="onbox-status-title">On-box memory</span>
-          <span className="onbox-status-sub">{anyOn ? summary : "off"}</span>
-        </div>
-        {/* llama-swap is serving flags that no longer match the saved settings. The re-stamp
-            happens once, immediately before a load, and is best-effort — so a failed write
-            leaves a model running at a window this screen claims it is not. Without this the
-            only trace is a log line nobody reads until the model "behaves oddly" weeks on. */}
-        {gatewayConfigError && (
-          <output className="llm-local-note llm-config-stale">
-            <span className="ico-inline">
-              <AlertTriangleIcon />
-            </span>
-            The gateway is serving stale flags — a model may be running at settings other than the
-            ones shown. It re-applies on the next load of that model.{" "}
-            <span className="llm-config-stale-why">{gatewayConfigError}</span>
-          </output>
-        )}
-        {meterShown ? (
-          <div className="llm-mem" aria-label="unified memory in use">
-            <div className="llm-mem-bar">
-              {/* The OS + non-LLM containers the evictor counts but the model segments don't —
-                  drawn first so the bar's fill matches the real `used` the floor budgets on.
-                  Its label no longer claims to be ONLY that: whatever a resident model costs
-                  beyond its catalog estimate lands here too, and tonight's measurements put that
-                  drift at up to 2.68 GB on one model. Naming the residual honestly is the point
-                  — a segment that says "OS" while holding page cache and estimate error sends
-                  you looking in the wrong place. */}
-              {systemGb > 0.5 && (
-                <div
-                  className="llm-mem-seg llm-mem-sys"
-                  style={{ width: `${(systemGb / total) * 100}%` }}
-                  title={`System + unaccounted — ${Math.round(systemGb)} GB (OS, database, on-box services, plus any gap between a resident model's real cost and its catalog estimate)`}
-                >
-                  <div className="llm-mem-w" style={{ width: "100%" }} />
-                  <span className="llm-mem-label">
-                    system <span className="gb">{Math.round(systemGb)}G</span>
-                  </span>
-                </div>
-              )}
-              {/* Page cache — measured, and counted as used by the residency floor, so it really
-                  does take room from the next load. Mostly a second copy of model weights on a
-                  `--no-mmap` box; Postgres and logs are in here too, which is why the tooltip
-                  does not claim it is all weights. Reclaim it from the console with
-                  `debug-connect.sh drop-cache`. */}
-              {cacheGb > 0.5 && (
-                <div
-                  className="llm-mem-seg llm-mem-cache"
-                  style={{ width: `${(cacheGb / total) * 100}%` }}
-                  title={`Page cache — ${Math.round(cacheGb)} GB. Counts as used against the residency floor. With --no-mmap each model load leaves a second copy of its weights here; Postgres and logs also live in it.`}
-                >
-                  <div className="llm-mem-w" style={{ width: "100%" }} />
-                  <span className="llm-mem-label">
-                    cache <span className="gb">{Math.round(cacheGb)}G</span>
-                  </span>
-                </div>
-              )}
-              {onBar.map((m, i) => {
-                const weights = weightsGbOf(m);
-                const est = weights + m.kv_gb;
-                const isStaged = stagedProjected !== null && m.id === stagedProjected.id;
-                const isVictim = victimIds.has(m.id);
-                // A staged model isn't loaded yet, so its segment is the projection, uncapped.
-                const res = isStaged ? est : shownGbOf(m);
-                const cost = `${weights} GB weights + ${m.kv_gb} GB KV`;
-                return (
-                  <div
-                    key={m.id}
-                    className={`llm-mem-seg${isStaged ? " staged" : ""}${isVictim ? " evicting" : ""}`}
-                    style={{ width: `${(res / total) * 100}%` }}
-                    title={`${m.label} — ${
-                      !isStaged && capped
-                        ? `${Math.round(res)} GB, capped at ${cappedBy} (catalog estimate ${Math.round(est)} GB: ${cost})`
-                        : cost
-                    }${isStaged ? " (staged)" : isVictim ? " (would be evicted)" : ""}`}
-                  >
-                    <div
-                      className="llm-mem-w"
-                      style={{ width: `${(weights / est) * 100}%`, background: slotGradient(i) }}
-                    />
-                    <div
-                      className="llm-mem-c"
-                      style={{
-                        width: `${(m.kv_gb / est) * 100}%`,
-                        background: slotGradient(i, 18),
-                      }}
-                    />
-                    <span className="llm-mem-label">
-                      {barName(m)} <span className="gb">{Math.round(res)}G</span>
-                    </span>
-                  </div>
-                );
-              })}
-              {imgActive && (
-                <div
-                  className="llm-mem-seg llm-mem-img"
-                  style={{ width: `${(imgUsedGb / total) * 100}%` }}
-                  title={`ComfyUI image — ${Math.round(imgUsedGb)} GB in its own GPU pool`}
-                >
-                  <div className="llm-mem-w" style={{ width: "100%", background: IMG_GRADIENT }} />
-                  <span className="llm-mem-label">
-                    {imgName} <span className="gb">{Math.round(imgUsedGb)}G</span>
-                  </span>
-                </div>
-              )}
-              {/* The keep-free floor marker — only while previewing a measured load, when it
-                  explains the eviction. */}
-              {stagedProjected !== null && plan?.measured === true && (
-                <div
-                  className="llm-mem-floor"
-                  style={{ left: `${(plan.ceiling_gb / total) * 100}%` }}
-                  aria-hidden="true"
-                />
-              )}
+        ),
+      });
+    }
+    for (const m of catalogImageModels(imgs)) {
+      rows.push({
+        key: m.id,
+        name: pairName(m, imgs),
+        kind: kindOf(m),
+        meta: imageMeta(m, tab),
+        control: imgHosting ? (
+          <ImageDownloadRow
+            onDone={onImageRefresh}
+            follows={(t) => {
+              const [verb, ...ids] = t.split(" ");
+              return (verb === "download" || verb === "remove") && ids.includes(m.id);
+            }}
+            action={(own) => optInAction(m, own)}
+          />
+        ) : null,
+      });
+    }
+  }
+  const shown = rows.filter((r) => filter === "all" || r.kind === filter);
+  const queued = llms.filter((m) => !m.enabled && m.queued);
+  const removing = llms.filter((m) => m.enabled && m.remove_queued);
+  const queuedGb = queued.reduce((sum, m) => sum + m.size_gb, 0);
+  const pending = queued.length > 0 || removing.length > 0 || downloadState !== "idle";
+  return (
+    <section className="llm-group llm-card" aria-label="Models">
+      <h2 className="llm-card-title">Models</h2>
+      <div className="llm-models-tabs">
+        <OmniTabs
+          label="Models"
+          active={tab}
+          onTab={setTab}
+          tabs={[
+            { id: "box", label: "On the box", icon: "installed" },
+            { id: "catalog", label: "Catalog", icon: "catalog" },
+          ]}
+        />
+      </div>
+      <fieldset className="seg-row llm-models-filter" aria-label="Show">
+        {MODEL_FILTERS.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={`seg${filter === id ? " seg-on" : ""}`}
+            aria-pressed={filter === id}
+            onClick={() => setFilter(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </fieldset>
+      <div className="llm-models-list">
+        {shown.map((r) => (
+          <div key={r.key} className="llm-img-row llm-model-row">
+            <div className="llm-img-name">
+              {r.name}
+              <span
+                className={`llm-chip llm-chip-${r.kind === "text" ? "text" : r.kind === "music" ? "music" : "imggen"}`}
+              >
+                {r.kind}
+              </span>
             </div>
-            <div className="llm-mem-cap">
-              <span>{Math.round(shownUsedGb)} GB used</span>
-              {systemGb > 0.5 && (
-                <span className="onbox-mem-key">
-                  <span className="onbox-mem-sw sys" />
-                  system {Math.round(systemGb)} GB
-                </span>
-              )}
-              {cacheGb > 0.5 && (
-                <span className="onbox-mem-key">
-                  <span className="onbox-mem-sw cache" />
-                  cache {Math.round(cacheGb)} GB
-                </span>
-              )}
-              {imgActive && (
-                <span className="onbox-mem-key">
-                  <span className="onbox-mem-sw" />
-                  image {Math.round(imgUsedGb)} GB
-                </span>
-              )}
-              {stagedProjected !== null &&
-                (victimIds.size > 0 ? (
-                  <span className="staged-note over">
-                    evicts {(plan?.victims ?? []).map((v) => v.label.split(" ")[0]).join(", ")} →{" "}
-                    {Math.round(projectedGb)} GB{over ? " · still over" : ""}
-                  </span>
-                ) : (
-                  <span className="staged-note">
-                    +{Math.round(stagedGb)} GB staged → {Math.round(projectedGb)} GB
-                  </span>
-                ))}
-              <span className="total">{Math.round(total)} GB total</span>
-            </div>
+            <div className="llm-img-meta">{r.meta}</div>
+            <div className="llm-model-ctl">{r.control}</div>
+            <FxError text={rowErrors.get(r.key)} />
           </div>
-        ) : (
-          <p className="onbox-mem-empty">
-            Nothing resident — load a model, or run image generation, to fill the bar.
+        ))}
+        {shown.length === 0 && (
+          <p className="llm-local-hint">
+            {tab === "box" ? "No models of this kind on the box." : "No models of this kind."}
           </p>
         )}
-        {hostingEnabled && (
-          <>
-            <FreeRamControl freeRam={freeRam} busy={freeRamBusy} onChange={onSetFreeRam} />
-            <AutoRestoreControl
-              enabled={autoRestore}
-              busy={autoRestoreBusy}
-              keptLoaded={soleEngineServing}
-              onChange={onSetAutoRestore}
-            />
-          </>
+        {!hostingEnabled && (filter === "all" || filter === "text") && (
+          <p className="llm-local-hint">On-box language models are off on this box.</p>
         )}
       </div>
-
-      {/* Section 1: On-box LLMs */}
-      <SectionToggle
-        accent="llm"
-        name="On-box LLMs"
-        meta={llmMeta}
-        open={llmOpen}
-        onToggle={onToggleLlm}
-      />
-      {llmOpen && (
-        <div className="onbox-body onbox-llm open">
-          <OmniTabs
-            label="On-box LLM models"
-            active={llmTab}
-            onTab={onLlmTab}
-            tabs={[
-              { id: "resident", label: "Resident", icon: "resident" },
-              { id: "available", label: "Available", icon: "available" },
-              { id: "catalogue", label: "Catalog", icon: "catalog" },
-            ]}
-          />
-          <div className="onbox-list">
-            {!hostingEnabled && (
-              <p className="llm-local-hint">
-                Self-hosting is off, so this box has no models and no AI task can run (every model
-                runs on the box). Turn it on on the server with{" "}
-                <code>jbrain enable-local-models</code>; models you enable there become selectable
-                in the tiers above.
-              </p>
-            )}
-            {hostingEnabled && llmTab === "resident" && loaded.length === 0 && (
-              <p className="onbox-tab-hint">
-                Nothing resident. Stage an available model to load one — staging previews whether it
-                would evict anything first.
-              </p>
-            )}
-            {hostingEnabled && llmTab === "available" && (
-              <p className="onbox-tab-hint">
-                {stagedProjected !== null
-                  ? "Previewing a stage — Load to commit, or Cancel. The memory bar shows what it evicts."
-                  : "Installed models the router may swap in. Stage previews whether loading one evicts something."}
-              </p>
-            )}
-            {hostingEnabled && llmTab === "available" && available.length === 0 && (
-              <p className="llm-local-hint">
-                No models available yet — install one, or switch one on, from the Catalog tab.
-              </p>
-            )}
-            {hostingEnabled && llmTab === "catalogue" && (
-              <p className="onbox-tab-hint">
-                Every catalog model. Install pulls the weights; make an installed model available to
-                let the router swap it in.
-              </p>
-            )}
-            {hostingEnabled &&
-              llmRows.map((m) =>
-                llmTab === "catalogue" ? (
-                  m.enabled ? (
-                    <UninstallRow
-                      key={m.id}
-                      model={m}
-                      busy={busy.has(m.id)}
-                      onUninstall={onUninstall}
-                      onSetAvailable={onSetAvailable}
-                    />
-                  ) : (
-                    <InstallRow
-                      key={m.id}
-                      model={m}
-                      busy={busy.has(m.id)}
-                      onInstall={onInstall}
-                      onUninstall={onUninstall}
-                    />
-                  )
-                ) : (
-                  <LlmModelRow
-                    key={m.id}
-                    model={m}
-                    busy={busy.has(m.id)}
-                    error={rowErrors.get(m.id) ?? null}
-                    staged={stagedId === m.id}
-                    isVictim={victimIds.has(m.id)}
-                    previewing={stagedId !== null}
-                    plan={stagedId === m.id ? plan : null}
-                    residentGb={m.loaded ? shownGbOf(m) : null}
-                    onUnload={onUnload}
-                    onStage={onStage}
-                    onLoad={onLoad}
-                    onCancelStage={onCancelStage}
-                    onSetKeepLoaded={onSetKeepLoaded}
-                    onSetImageFloor={onSetImageFloor}
-                  />
-                ),
-              )}
+      {tab === "catalog" && pending && (
+        <div className="llm-local-queue">
+          <div className="llm-local-queue-text">
+            <b>
+              {[
+                queued.length > 0 && `${queued.length} to download · ${Math.round(queuedGb)} GB`,
+                removing.length > 0 && `${removing.length} to remove`,
+              ]
+                .filter(Boolean)
+                .join(" · ") || "Language models"}
+            </b>
+            <span>
+              {downloadState === "running"
+                ? downloadTail || "Downloading weights…"
+                : downloadState === "failed"
+                  ? `Download failed: ${downloadTail || "check the Ops screen"}`
+                  : "Starts on Download; tap again to retry."}
+            </span>
           </div>
-          {llmTab !== "resident" &&
-            (queued.length > 0 || removing.length > 0 || downloadState !== "idle") && (
-              <div className="llm-local-queue">
-                <div className="llm-local-queue-text">
-                  <b>
-                    {[
-                      queued.length > 0 &&
-                        `${queued.length} to download · ${Math.round(queuedGb)} GB`,
-                      removing.length > 0 && `${removing.length} to remove`,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ") || "Local models"}
-                  </b>
-                  <span>
-                    {downloadState === "running"
-                      ? downloadTail || "Downloading weights…"
-                      : downloadState === "failed"
-                        ? `Download failed — ${downloadTail || "check the Ops screen"}`
-                        : "Starts on install; tap Download to retry."}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="llm-local-btn load"
-                  disabled={downloadState === "running"}
-                  onClick={onDownload}
-                >
-                  {downloadState === "running"
-                    ? "Working…"
-                    : queued.length > 0
-                      ? "Download now"
-                      : "Apply now"}
-                </button>
-              </div>
-            )}
-        </div>
-      )}
-
-      {/* Section 2: Image models */}
-      <SectionToggle
-        accent="img"
-        name="Image models"
-        meta={imgMeta}
-        open={imgOpen}
-        onToggle={onToggleImg}
-      />
-      {imgOpen && image && (
-        <div className="onbox-body onbox-img open">
-          <ImageServiceRow
-            image={image}
-            onFree={onFreeImage}
-            onStart={onStartImageService}
-            onStop={onStopImageService}
-            onRefresh={onImageRefresh}
-          />
-          <OmniTabs
-            label="Image models"
-            active={imgTab}
-            onTab={onImgTab}
-            tabs={[
-              { id: "installed", label: "Installed", icon: "installed" },
-              { id: "catalog", label: "Catalog", icon: "catalog" },
-            ]}
-          />
-          <div className="onbox-list">
-            {imgTab === "catalog" && (
-              <p className="onbox-tab-hint">
-                Image catalog. Provision the weights on the box with <code>comfyui-setup.sh</code>.
-                One model is resident at a time.
-              </p>
-            )}
-            {(image.models ?? [])
-              .filter((m) => imgTab === "catalog" || m.enabled)
-              .map((m) => imageRow(m, image.enabled, onImageRefresh))}
-            {!image.enabled && (
-              <p className="llm-local-hint">
-                Image generation is off. Provision on the box with <code>comfyui-setup.sh</code>.
-              </p>
-            )}
-          </div>
+          <button
+            type="button"
+            className="llm-local-btn load"
+            disabled={downloadState === "running"}
+            onClick={onDownload}
+          >
+            {downloadState === "running"
+              ? "Working…"
+              : queued.length > 0
+                ? "Download now"
+                : "Apply now"}
+          </button>
         </div>
       )}
     </section>
   );
 }
-
-// One provisioned LLM in the Resident/Available tabs. Resident → Unload; an available model
-// → Stage (previews the load's eviction) or, if it's the one being previewed, shows "staged".
-// A row the current preview would evict is flagged "will evict". Plus capability chips and the
-// live context-window picker (locked while resident).
-function LlmModelRow({
-  model: m,
-  busy: isBusy,
-  error,
-  staged,
-  isVictim,
-  previewing,
-  plan,
-  residentGb,
-  onUnload,
-  onStage,
-  onLoad,
-  onCancelStage,
-  onSetKeepLoaded,
-  onSetImageFloor,
-}: {
-  model: LocalModelInfo;
-  busy: boolean;
-  // The server's refusal for this row's last Stage/Load, verbatim (its 409 detail).
-  error: string | null;
-  // This row is the model currently being previewed (transient stage).
-  staged: boolean;
-  // This resident model would be evicted by the current preview.
-  isVictim: boolean;
-  // A stage preview is open (for some model) — disable Stage on other rows meanwhile.
-  previewing: boolean;
-  // The dry-run plan for THIS row when it's the staged one (null otherwise).
-  plan: LoadPlan | null;
-  // What the memory bar shows this resident model holding (its estimate, capped at what the box
-  // really holds), so the row and the bar never disagree. Null when it isn't loaded.
-  residentGb: number | null;
-  onUnload: (id: string) => void;
-  onStage: (id: string) => void;
-  onLoad: (id: string) => void;
-  onCancelStage: () => void;
-  onSetKeepLoaded: (id: string, keep: boolean) => void;
-  onSetImageFloor: (id: string, tokens: number | null) => void;
-}) {
-  // The server says whether a load can work right now (hosting off, the engine is switching)
-  // and why — the same sentence its 409 carries — so the control is disabled with
-  // a reason rather than offered and refused. An older server omits it: loadable.
-  const blocked =
-    m.loadable_now === false ? (m.blocked_reason ?? "Can't be loaded right now") : null;
-  const footprint = m.disk_gb ?? m.size_gb;
-  const sizeText = `${m.disk_gb == null ? "~" : ""}${footprint} GB`;
-  const stateText = isVictim
-    ? "will evict"
-    : m.loaded
-      ? "resident"
-      : staged
-        ? "staged"
-        : blocked !== null
-          ? "unavailable"
-          : "available";
-  const stateCls = isVictim
-    ? " evicting"
-    : m.loaded
-      ? " on"
-      : staged
-        ? " staged"
-        : blocked !== null
-          ? ""
-          : " avail";
-  // When this row is staged, the load's consequence (from the server dry-run) shown inline
-  // beside its Load / Cancel — a too-big model can't be loaded (the server would 409).
-  const tooBig = staged && plan?.over_box === true;
-  const stagedNote = !staged
-    ? null
-    : tooBig
-      ? `Too big for this box — needs ~${Math.round(plan?.projected_gb ?? 0)} GB but only ${Math.round(
-          plan?.total_gb ?? 0,
-        )} GB exists. Loading it would crash the box.`
-      : plan?.measured === false
-        ? "Ready to load — couldn't measure the box for an eviction preview."
-        : (plan?.victims.length ?? 0) > 0
-          ? `Evicts ${(plan?.victims ?? [])
-              .map((v) => v.label)
-              .join(", ")} → ${Math.round(plan?.projected_gb ?? 0)} GB resident.`
-          : `Fits — no eviction. → ${Math.round(plan?.projected_gb ?? 0)} GB resident.`;
-  const editable = !m.loaded; // available (not resident) — no live process to disrupt
-  return (
-    <div className={`llm-local-row on${isVictim ? " evicting" : staged ? " staged" : ""}`}>
-      <div className="llm-local-head">
-        <div className="llm-local-name">
-          {m.label}
-          <span className="llm-local-meta">
-            {m.quant} · {sizeText}
-            {m.loaded && residentGb !== null ? ` · ${Math.round(residentGb)} GB resident` : ""}
-          </span>
-        </div>
-        <div className="llm-local-topright">
-          <div className="llm-local-act">
-            {m.loaded ? (
-              <button
-                type="button"
-                className="llm-local-btn"
-                disabled={isBusy}
-                onClick={() => onUnload(m.id)}
-              >
-                {isBusy ? "…" : "Unload"}
-              </button>
-            ) : staged ? (
-              // The previewed row drives Load / Cancel inline, right where Stage was.
-              <>
-                <button
-                  type="button"
-                  className="llm-local-btn load"
-                  disabled={isBusy || tooBig}
-                  onClick={() => onLoad(m.id)}
-                >
-                  {isBusy ? "…" : tooBig ? "Can't load" : "Load now"}
-                </button>
-                <button type="button" className="llm-local-btn" onClick={onCancelStage}>
-                  Cancel
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                className="llm-local-btn stage"
-                disabled={isBusy || previewing || blocked !== null}
-                aria-describedby={blocked !== null ? `why-${m.id}` : undefined}
-                onClick={() => onStage(m.id)}
-              >
-                {isBusy ? "…" : "Stage"}
-              </button>
-            )}
-          </div>
-          <span className={`llm-local-state${stateCls}`}>{stateText}</span>
-        </div>
-      </div>
-      {stagedNote && <p className="llm-local-note">{stagedNote}</p>}
-      {blocked !== null && !m.loaded && (
-        <p className="llm-local-blocked" id={`why-${m.id}`}>
-          {blocked}
-        </p>
-      )}
-      {error && (
-        <p className="llm-local-note llm-local-error" role="alert">
-          {error}
-        </p>
-      )}
-      <div className="llm-local-chips">
-        {capabilityChips(m).map((c) => (
-          <span key={c.key} className={`llm-chip llm-chip-${c.cls}`}>
-            {c.label}
-          </span>
-        ))}
-      </div>
-      {/* Gufo's pool is set from Ops → Engine, so the row shows it read-only. */}
-      {m.kv_pool && <KvPoolLine pool={m.kv_pool} title="KV pool" />}
-      <div className="llm-local-ctx">
-        <label className="llm-local-ctx-label" htmlFor={`keep-${m.id}`}>
-          keep loaded
-        </label>
-        <select
-          id={`keep-${m.id}`}
-          className="llm-local-ctx-select"
-          value={m.keep_loaded ? "on" : "off"}
-          disabled={isBusy}
-          title="When the box needs room, models are evicted in order — and this puts a model at the BACK of that queue. Set it on the model you always want ready. It is not a lock: something big enough that nothing else frees the room will still take it, so a pin can never leave you unable to load what you asked for."
-          onChange={(e) => onSetKeepLoaded(m.id, e.target.value === "on")}
-        >
-          <option value="off">off (evict normally)</option>
-          <option value="on">on (evict last)</option>
-        </select>
-        {m.keep_loaded && <span className="llm-local-ctx-meta">others go first</span>}
-      </div>
-      {/* Vision entries only. A floor on a text-only model would never be read, so the row is
-          absent rather than present-and-inert — the drawer should not offer a dead control. */}
-      {m.image_min_tokens !== null && (
-        <div className="llm-local-ctx">
-          <label className="llm-local-ctx-label" htmlFor={`imgmin-${m.id}`}>
-            image detail
-          </label>
-          <select
-            id={`imgmin-${m.id}`}
-            className="llm-local-ctx-select"
-            value={String(m.image_min_tokens)}
-            disabled={!editable || isBusy}
-            title="The floor an image is encoded to. Raise it when small text comes back garbled — a curved bottle label, a receipt, a screenshot of a table. Costs prefill time and KV, not weights, so it does not change how much memory the model needs to load."
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              // Storing the catalog's own floor as an override would persist a redundant row,
-              // so match the context-window control and send null for it.
-              onSetImageFloor(m.id, v === m.image_min_tokens_default ? null : v);
-            }}
-          >
-            {IMAGE_FLOOR_OPTS.map((t) => (
-              <option key={t} value={t}>
-                {fmtTokens(t)}
-                {t === m.image_min_tokens_default ? " (default)" : ""}
-              </option>
-            ))}
-          </select>
-          {m.loaded ? (
-            <span className="llm-local-ctx-hint">
-              <span className="ico-inline">
-                <LockIcon />
-              </span>
-              unload to change
-            </span>
-          ) : (
-            <span className="llm-local-ctx-meta">higher = small text stays legible</span>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// llama.cpp caps this projector family at 4096 (`set_limit_image_tokens(8, 4096)`), so the
-// list stops there — offering more would promise detail the engine will not deliver.
-const IMAGE_FLOOR_OPTS = [256, 512, 1024, 2048, 4096];
 
 // A destructive action button that requires a second tap to confirm — replaces a
 // browser confirm() dialog for the weight-deleting Uninstall/Remove. First tap arms it
@@ -2420,178 +1390,6 @@ function ConfirmButton({
   );
 }
 
-// A provisioned model in the Catalog tab: an Available switch (make it routable / take it
-// out of the roster without deleting weights), its state chip, and a tap-to-confirm
-// "Uninstall" (queues the removal + kicks the sync one-shot; "Keep" backs out while queued).
-function UninstallRow({
-  model: m,
-  busy,
-  onUninstall,
-  onSetAvailable,
-}: {
-  model: LocalModelInfo;
-  busy: boolean;
-  onUninstall: (id: string, on: boolean) => void;
-  onSetAvailable: (id: string, on: boolean) => void;
-}) {
-  const footprint = m.disk_gb ?? m.size_gb;
-  const sizeText = `${m.disk_gb == null ? "~" : ""}${footprint} GB`;
-  const state = m.loaded ? "resident" : m.available ? "available" : "unavailable";
-  const stateCls = m.remove_queued ? " removing" : m.available || m.loaded ? " avail" : "";
-  return (
-    <div className={`llm-local-row on ${state}${m.remove_queued ? " removing" : ""}`}>
-      <div className="llm-local-head">
-        <div className="llm-local-name">
-          {m.label}
-          <span className="llm-local-meta">
-            {m.quant} · {sizeText}
-          </span>
-        </div>
-        <div className="llm-local-topright">
-          <div className="llm-local-act">
-            {m.remove_queued ? (
-              <button
-                type="button"
-                className="llm-local-btn"
-                disabled={busy}
-                onClick={() => onUninstall(m.id, false)}
-              >
-                {busy ? "…" : "Keep"}
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className={`llm-local-btn${m.available ? "" : " stage"}`}
-                  disabled={busy}
-                  onClick={() => onSetAvailable(m.id, !m.available)}
-                >
-                  {busy ? "…" : m.available ? "Make unavailable" : "Make available"}
-                </button>
-                <ConfirmButton
-                  label="Uninstall"
-                  busy={busy}
-                  onConfirm={() => onUninstall(m.id, true)}
-                />
-              </>
-            )}
-          </div>
-          <span className={`llm-local-state${stateCls}`}>
-            {m.remove_queued ? "uninstalling" : state}
-          </span>
-        </div>
-      </div>
-      <div className="llm-local-chips">
-        {capabilityChips(m).map((c) => (
-          <span key={c.key} className={`llm-chip llm-chip-${c.cls}`}>
-            {c.label}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-// A catalog model that is NOT in the enabled roster. Two shapes:
-//   • not on disk → a plain Install (queues the download; a live progress bar follows
-//     download_gb / size_gb once the sync pulls it, so the weight pull needs no shell);
-//   • on disk but disabled (dropped from LOCAL_MODELS — an orphaned alt) → Enable
-//     re-adds it to the roster with NO re-download, and Remove reclaims its weights.
-// Enable rides the same install queue as a download (instant when the weights exist);
-// Remove rides the uninstall queue + the sync's guarded prune.
-function InstallRow({
-  model,
-  busy,
-  onInstall,
-  onUninstall,
-}: {
-  model: LocalModelInfo;
-  busy: boolean;
-  onInstall: (id: string, on: boolean) => void;
-  onUninstall: (id: string, on: boolean) => void;
-}) {
-  const onDisk = model.disk_gb != null;
-  const downloading = model.queued && model.download_gb != null;
-  const downloadSize = model.own_size_gb ?? model.size_gb;
-  const pct = downloading
-    ? Math.min(100, Math.round(((model.download_gb ?? 0) / downloadSize) * 100))
-    : 0;
-  const sizeText = onDisk ? `${model.disk_gb} GB on disk` : `~${model.size_gb} GB`;
-  return (
-    <div
-      className={`llm-local-row install${model.queued ? " queued" : ""}${
-        model.remove_queued ? " removing" : ""
-      }`}
-    >
-      <div className="llm-local-head">
-        <div className="llm-local-name">
-          {model.label}
-          <span className="llm-local-meta">
-            {model.quant} · {sizeText}
-          </span>
-        </div>
-        <div className="llm-local-topright">
-          <div className="llm-local-act">
-            {model.remove_queued ? (
-              // Removal queued/applying — offer only "Keep" to back out before the prune.
-              <button
-                type="button"
-                className="llm-local-btn"
-                disabled={busy}
-                onClick={() => onUninstall(model.id, false)}
-              >
-                {busy ? "…" : "Keep"}
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className={`llm-local-btn${model.queued ? "" : " load"}`}
-                  disabled={busy}
-                  onClick={() => onInstall(model.id, !model.queued)}
-                >
-                  {busy ? "…" : model.queued ? "Cancel" : onDisk ? "Enable" : "Install"}
-                </button>
-                {/* On disk but disabled: reclaim its weights without enabling first. */}
-                {onDisk && !model.queued && (
-                  <ConfirmButton
-                    label="Remove"
-                    busy={busy}
-                    onConfirm={() => onUninstall(model.id, true)}
-                  />
-                )}
-              </>
-            )}
-          </div>
-          {model.remove_queued ? (
-            <span className="llm-local-state removing">uninstalling</span>
-          ) : model.queued ? (
-            <span className="llm-local-state queued">queued</span>
-          ) : null}
-        </div>
-      </div>
-      <div className="llm-local-chips">
-        {capabilityChips(model).map((c) => (
-          <span key={c.key} className={`llm-chip llm-chip-${c.cls}`}>
-            {c.label}
-          </span>
-        ))}
-      </div>
-      {model.note && <p className="llm-local-note">{model.note}</p>}
-      {downloading && (
-        <div className="llm-local-dl">
-          <div className="llm-local-dl-bar">
-            <i style={{ width: `${pct}%` }} />
-          </div>
-          <span className="llm-local-dl-cap">
-            {model.download_gb} / {downloadSize} GB · {pct}%
-          </span>
-        </div>
-      )}
-    </div>
-  );
-}
-
 // How long the image model stays loaded after a render. "Never" is for an RPG
 // session's run of scene art: it holds ~16 GB until Free, Stop or a shorter time.
 const KEEP_WARM_CHOICES: Array<[number, string]> = [
@@ -2616,10 +1414,15 @@ function KeepWarmRow() {
   if (seconds === null) return null;
   const known = KEEP_WARM_CHOICES.some(([v]) => v === seconds);
   return (
-    <div className="llm-img-keepwarm">
-      <span className="llm-img-meta">keep loaded after a render</span>
+    <div className="llm-fx-replay llm-img-keepwarm">
+      <span className="llm-fx-replay-text">
+        <span className="llm-member-name">Keep loaded after a render</span>
+        <span className="llm-fx-replay-hint">
+          Longer makes the next picture quicker; shorter gives the memory back sooner.
+        </span>
+      </span>
       <select
-        className="llm-select"
+        className="llm-select llm-fx-select"
         aria-label="Keep the image model loaded after a render"
         value={seconds}
         onChange={(e) => {
@@ -2783,7 +1586,7 @@ function ImageDownloadRow({
       >
         {running ? busy : armed ? "Confirm?" : failed ? retry : idle}
       </button>
-      <span className="llm-img-download-note">
+      <span className={`llm-img-download-note${running || failed ? "" : " idle"}`}>
         {running
           ? lastLine(status.log_tail) || "Starting…"
           : failed
@@ -2866,8 +1669,8 @@ function optInAction(m: ImageModelInfo, own: ImageProvisionStatus | null): Provi
         // klein's generate and edit are one set of files, so they go and come back together.
         note:
           m.kind === "generate" || m.kind === "edit"
-            ? `Deletes its files, and ${m.kind === "edit" ? "generate" : "edit"}'s with it, keeping any another model reads; Download brings both back.`
-            : "Deletes its files, keeping any another model reads; Download brings it back.",
+            ? `Deletes its files, and ${m.kind === "edit" ? "generate" : "edit"}'s with it, keeping any file another model reads; Download brings both back.`
+            : "Deletes its files, keeping any file another model reads; Download brings it back.",
         stopped: "The remove stopped",
         danger: true,
       }
@@ -2924,41 +1727,5 @@ function ModelSwitch({ model, onDone }: { model: ImageModelInfo; onDone: () => v
         <span className="knob" />
       </button>
     </span>
-  );
-}
-
-function imageRow(m: ImageModelInfo, hosting: boolean, onRefresh: () => void) {
-  const footprint = m.disk_gb ?? m.size_gb;
-  const sizeText = `${m.disk_gb == null ? "~" : ""}${footprint} GB`;
-  return (
-    <div key={m.id} className="llm-img-row">
-      <div className="llm-img-name">
-        {m.label}
-        <span
-          className={`llm-chip llm-chip-${m.kind === "edit" ? "imgedit" : m.kind === "music" ? "music" : "imggen"}`}
-        >
-          {m.kind}
-        </span>
-      </div>
-      <div className="llm-img-meta">
-        {sizeText} · {m.enabled ? "provisioned" : "not provisioned"}
-        {m.enabled ? ` · ~${m.vram_gb} GB resident` : ""}
-        {m.switchable && m.off ? " · switched off" : ""}
-      </div>
-      {m.switchable && <ModelSwitch model={m} onDone={onRefresh} />}
-      {/* Every model has its own Download and Remove (owner, 2026-12-22). A run names the
-          model's file siblings too (klein's generate and edit), so a row follows any run that
-          names it. */}
-      {hosting && (
-        <ImageDownloadRow
-          onDone={onRefresh}
-          follows={(t) => {
-            const [verb, ...ids] = t.split(" ");
-            return (verb === "download" || verb === "remove") && ids.includes(m.id);
-          }}
-          action={(own) => optInAction(m, own)}
-        />
-      )}
-    </div>
   );
 }
