@@ -164,8 +164,11 @@ class HelperCrew:
     stir: asyncio.Event = field(default_factory=asyncio.Event)
     # The crew's shared findings, (who, what), every helper reads the ones it hasn't seen.
     board: list[tuple[str, str]] = field(default_factory=list)
-    # Each member's crew role ("helper" or "builder"), by child id.
+    # Each member's crew role ("helper", "builder" or "reviewer"), by child id.
     roles: dict[str, str] = field(default_factory=dict)
+    # Each member's plan (spawn's `_ChildPlan`: persona, label, brief, effort), so a finished one
+    # can be started again on its brief and what it handed back (`reopen` on a spawn task).
+    plans: dict[str, Any] = field(default_factory=dict)
     # What each helper saved on the desk this turn: name to "version N, size".
     _desk: dict[str, dict[str, str]] = field(default_factory=dict)
 
@@ -202,6 +205,13 @@ class HelperCrew:
 
     def running(self) -> list[str]:
         return [cid for cid, h in self.helpers.items() if not h.task.done()]
+
+    def finished_result(self, child_id: str) -> Any | None:
+        """What a finished member handed back, or None while it runs (or if it never ended)."""
+        h = self.helpers.get(child_id)
+        if h is None or not h.task.done() or h.task.cancelled():
+            return None
+        return h.task.result() if h.task.exception() is None else None
 
     def label(self, child_id: str) -> str:
         return self.helpers[child_id].label
@@ -436,5 +446,5 @@ class HelperLink:
     emit: Callable[[Any], None] | None = None
     # jerv's chat, whose pad holds the desk the helper reads and stashes on.
     chat: str | None = None
-    # Its crew role ("helper" or "builder"), which sets what of the desk it may save.
+    # Its crew role ("helper", "builder" or "reviewer"), which sets what of the desk it may save.
     role: str = "helper"

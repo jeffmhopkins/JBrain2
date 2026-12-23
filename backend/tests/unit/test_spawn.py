@@ -1440,3 +1440,63 @@ async def test_a_handover_that_names_no_picture_is_refused_unstarted(handover: o
     out = await svc.spawn_fan(_crew_ctx(tree), {"tasks": [task]})
     assert "refused" in out.lower() and "handover" in out
     assert not tree.handover and tree.agents_spawned == 0
+
+
+# --- reopening a finished child (owner 2026-12-23: "reopen a finished helper ... recheck") --
+
+
+async def _reviewed(svc: SpawnService, ctx: ToolContext) -> str:
+    task = {"role": "reviewer", "brief": "proofread the spread", "label": "Proof"}
+    await _fan(svc, ctx, [task])
+    assert ctx.crew is not None
+    (cid,) = ctx.crew.helpers
+    return cid
+
+
+async def test_a_finished_reviewer_reopens_with_its_brief_and_findings(
+    service: SpawnService,
+) -> None:
+    svc, tree = _beside(), TreeState()
+    ctx = _crew_ctx(tree)
+    cid = await _reviewed(svc, ctx)
+    _FakeLoop.calls = []
+    again = {"reopen": "proof", "brief": "fixed the caption", "handover": [f"img:{_IMG}"]}
+    out = await _fan(svc, ctx, [again])
+    assert "refused" not in out.lower()
+    text = _FakeLoop.calls[-1]["conversation"][-1].text
+    assert text.startswith("proofread the spread\n\nYou worked this brief before")
+    assert f"<<<\nsummary for {cid}\n>>>" in text
+    assert "What jerv says since: fixed the caption" in text
+    assert f"(Handed to you by jerv: img:{_IMG}.)" in text
+    sessions: _FakeSessions = svc._sessions  # type: ignore[assignment]
+    assert sessions.created[-1]["agent"] == "reviewer"
+    assert ctx.crew is not None
+    assert [h.label for h in ctx.crew.helpers.values()] == ["Proof", "Proof again"]
+    assert tree.agents_spawned == 2  # a reopen is a start like any other, within the caps
+
+
+@pytest.mark.parametrize(
+    ("task", "why"),
+    [
+        ({"reopen": "nobody", "brief": "x"}, "names a finished helper of this turn"),
+        ({"reopen": "Proof", "brief": " "}, "says what changed since"),
+        ({"reopen": "Proof", "brief": "x", "role": "builder"}, "keeps its role, reviewer"),
+    ],
+)
+async def test_a_reopen_that_cannot_run_is_refused(
+    service: SpawnService, task: dict, why: str
+) -> None:
+    svc, tree = _beside(), TreeState()
+    ctx = _crew_ctx(tree)
+    await _reviewed(svc, ctx)
+    out = await svc.spawn_fan(ctx, {"tasks": [task]})
+    assert out.startswith("Spawn refused: task 0: ") and why in out
+    assert tree.agents_spawned == 1
+
+
+async def test_a_message_to_a_finished_helper_names_the_reopen(service: SpawnService) -> None:
+    svc, ctx = _beside(), _crew_ctx()
+    cid = await _reviewed(svc, ctx)
+    out = await svc.message_helper(ctx, {"id": cid, "text": "look again"})
+    assert isinstance(out, ToolOutput) and out.failed
+    assert f'{{"reopen": "{cid}", "brief":' in out

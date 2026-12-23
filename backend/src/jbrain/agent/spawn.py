@@ -142,6 +142,50 @@ def _handover_for(given: object, role: str) -> list[str] | str:
     return granted
 
 
+# What a reopened child is shown of its earlier run: its whole summary, up to a long report.
+_REOPEN_SUMMARY_MAX = 6000
+
+
+def _reopened(ctx: ToolContext, task: dict) -> dict | str:
+    """A `reopen` task as the ordinary task it stands for, or why it can't be one.
+
+    A finished child of this turn starts again as a new child in the same role, its brief
+    the earlier one plus what it handed back and what jerv says changed: a recheck after a fix
+    keeps what the first pass found (owner 2026-12-23, "reopen a finished helper ... and want
+    to recheck"), without its whole earlier context. Its handover keys are the turn's
+    already, and its earlier brief names them, so the new run reads what the first did."""
+    crew = ctx.crew
+    ref = task.get("reopen")
+    cid = crew.resolve(ref) if crew is not None and isinstance(ref, str) else None
+    if crew is None or cid is None:
+        roster = _roster(crew) if crew is not None else "none"
+        return f"`reopen` names a finished helper of this turn by id or label; they are: {roster}."
+    result, plan = crew.finished_result(cid), crew.plans.get(cid)
+    if result is None or plan is None:
+        return f"{crew.label(cid)} has not finished; send it direction with message_helper instead."
+    note = task.get("brief")
+    if not isinstance(note, str) or not note.strip():
+        return "a `reopen` task's brief says what changed since and what to check again."
+    if task.get("role") not in (None, role_for(plan.persona).name):
+        return f"a reopened {crew.label(cid)} keeps its role, {role_for(plan.persona).name}."
+    summary = result.summary.strip()
+    if len(summary) > _REOPEN_SUMMARY_MAX:
+        summary = summary[:_REOPEN_SUMMARY_MAX] + " [cut]"
+    brief = (
+        f"{plan.brief_text}\n\nYou worked this brief before, earlier this turn. What you handed"
+        f" back then (your own words, quoted):\n<<<\n{summary}\n>>>\n\nWhat jerv says since:"
+        f" {note.strip()}\n\nWork it again from there: keep what still holds, say plainly what"
+        " is now fixed, what is still wrong, and anything new."
+    )
+    return {
+        **{k: v for k, v in task.items() if k not in ("reopen", "persona")},
+        "role": role_for(plan.persona).name,
+        "label": task.get("label") or f"{plan.label} again",
+        "brief": brief,
+        "effort": task.get("effort", plan.effort),
+    }
+
+
 # The working word each persona shows while running (the live status word; a neutral
 # tag carries the persona itself — see DESIGN.md "Sub-agent spawning surfaces").
 _PHASE = {
@@ -410,6 +454,11 @@ class SpawnService:
         for i, task in enumerate(tasks):
             if not isinstance(task, dict):
                 return _refuse(f"task {i} is not an object.")
+            if task.get("reopen") is not None:
+                again = _reopened(ctx, task)
+                if isinstance(again, str):
+                    return _refuse(f"task {i}: {again}")
+                task = again
             persona = task.get("persona")
             label = task.get("label")
             # `role` picks the kind (helper by default, so a brief written before builders
@@ -621,6 +670,7 @@ class SpawnService:
 
         for plan, child in minted:
             crew.roles[child.id] = role_for(plan.persona).name
+            crew.plans[child.id] = plan
             crew.start(child.id, plan.label, _run(plan, child), emit=_stamped)
         lines = "\n".join(f"- {child.id}: {plan.label}" for plan, child in minted)
         n = len(minted)
@@ -744,7 +794,13 @@ class SpawnService:
             text = f"(Handed to you by jerv: {', '.join(granted)}.) {text}"
         refused = crew.send(cid, text, sender="jerv")
         if refused:
-            return f"Not sent: {refused}."
+            if crew.finished_result(cid) is not None:
+                # The recheck after a fix (owner 2026-12-23): name the call that does it.
+                refused += (
+                    "; to have it work again from where it ended, start it with spawn_subagent"
+                    f' and a task {{"reopen": "{cid}", "brief": "<what changed, what to check>"}}'
+                )
+            return ToolOutput(f"Not sent: {refused}.", failed=True, result_brief="not sent")
         # On the spawn's own stream: jerv's sink would stamp it with this call's id instead.
         # Granted only once the message is on its way: a refused send hands nothing over.
         if granted and ctx.tree is not None:

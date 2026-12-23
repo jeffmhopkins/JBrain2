@@ -868,9 +868,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
         # v122: work to check goes to a reviewer, handed its pictures, not to a builder.
+        # v123: a recheck after a fix reopens the same reviewer (`reopen`).
         "jerv": (
-            "agent-jerv-v122",
-            "af58598c7589b78bf780fdd4c685abf632d22c1d710724e3b88261ecba8142fd",
+            "agent-jerv-v123",
+            "c29517441430c5b3db43f49772fd0e4072216edff62cc656a8cbabcf2a1322ce",
         ),
         "archivist": (
             "agent-archivist-v16",
