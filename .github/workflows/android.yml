@@ -41,6 +41,8 @@ jobs:
     defaults:
       run:
         working-directory: android
+    outputs:
+      sum: ${{ steps.aside.outputs.sum }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v4
@@ -60,6 +62,7 @@ jobs:
       # `source` is what the app is made of. Publishing only when it changes is what keeps a
       # change to its tests, docs or CI from asking the owner to install the same app again.
       - name: Set the build aside with its description
+        id: aside
         working-directory: .
         run: |
           mkdir out
@@ -68,6 +71,7 @@ jobs:
             android/build.gradle.kts android/gradle android/gradle.properties | sha256sum | cut -d' ' -f1)
           printf '{"version": %s, "sha256": "%s", "source": "%s"}\n' "$GITHUB_RUN_NUMBER" \
             "$(sha256sum out/jbrain-unsigned.apk | cut -d' ' -f1)" "$source" > out/jbrain-unsigned.json
+          echo "sum=$(cat out/jbrain-unsigned.apk out/jbrain-unsigned.json | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: app
@@ -173,6 +177,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: app
+      # Any job of the run can replace an artifact, but not another job's output.
+      - name: Check these are the files the build made
+        env:
+          SUM: ${{ needs.android.outputs.sum }}
+        run: |
+          test -n "$SUM"
+          test "$(cat jbrain-unsigned.apk jbrain-unsigned.json | sha256sum | cut -d' ' -f1)" = "$SUM"
       - run: |
           gh release view android-latest >/dev/null 2>&1 \
             || gh release create android-latest --prerelease --title "JBrain Android app" --notes ""
