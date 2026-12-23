@@ -141,6 +141,79 @@ TAKES_REFS = frozenset(
 )
 
 
+# An inline argument this long is moved to the pad before the tool runs (owner 2026-12-23).
+# jerv still wrote whole pages and diagrams into one call however the tool text asked, and
+# every fix typed the lot out again: 14k chars a figure, minutes a revision. Moving it there
+# makes the pad the copy that exists, so the next change is a pad_edit and a `pad:` name.
+# The tool still runs on what it was sent; only the next revision gets cheaper.
+LONG_INLINE_CHARS = 3_000
+# Those that take a pad file but whose text is the work's input, not the work: a long sum or
+# a plan step is not something anyone revises by find-and-replace.
+_NEVER_STASHED = frozenset({"pad_write", "calculate", "plan", "update_task"})
+_STASH_EXT = {"html": ".html", "markdown": ".md", "code": ".py", "css": ".css", "svg": ".svg"}
+ArgPath = tuple[str | int, ...]
+
+
+def _long_inline(value: object, path: ArgPath, found: list[ArgPath]) -> None:
+    if isinstance(value, str):
+        if (
+            len(value) >= LONG_INLINE_CHARS
+            and _ref(value) is None
+            and not SHARED_REF.fullmatch(value)
+        ):
+            found.append(path)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            if key != PAD_SOURCE:
+                _long_inline(item, (*path, str(key)), found)
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            _long_inline(item, (*path, index), found)
+
+
+def _stash_name(tool: str, path: ArgPath) -> str:
+    """A stable name per tool and argument, so the next long value for the same place is a new
+    version of one file rather than another file filling the pad: `canvas-ops2-html.html`."""
+    parts = [tool]
+    for part in path:
+        if isinstance(part, int):
+            parts[-1] += str(part + 1)
+        else:
+            parts.append(re.sub(r"[^A-Za-z0-9_]", "", part) or "arg")
+    last = next((p for p in reversed(path) if isinstance(p, str)), "")
+    ext = _STASH_EXT.get(last, ".txt")
+    return "-".join(parts)[: 64 - len(ext)] + ext
+
+
+def _get(value: Any, path: ArgPath) -> Any:
+    for part in path:
+        value = value[part]
+    return value
+
+
+def _put(value: Any, path: ArgPath, new: str) -> Any:
+    if not path:
+        return new
+    head, rest = path[0], path[1:]
+    if isinstance(value, dict):
+        return {**value, head: _put(value[head], rest, new)}
+    copy = list(value)
+    copy[head] = _put(copy[head], rest, new)  # type: ignore[index]
+    return copy
+
+
+def with_note(out: Any, note: str) -> Any:
+    """`out` with a sentence after it, keeping a ToolOutput's cards, images and the rest."""
+    if not isinstance(out, str):
+        return out
+    joined = f"{out}\n\n{note}" if out else note
+    if not isinstance(out, ToolOutput):
+        return joined
+    kept = ToolOutput(joined)
+    kept.__dict__.update(out.__dict__)
+    return kept
+
+
 # The tools told which pad file their `html` came from, under this key: check_video keeps a
 # draft tied to that file so its edits land there too, never in a second copy that a later
 # pad_edit would silently undo. Only the wrapper sets it; a model's own value is dropped.
@@ -321,6 +394,50 @@ def with_pad_refs(
     async def run(arguments: dict, ctx: ToolContext) -> Any:
         if name in _KEEPS_SOURCE:
             arguments = {k: v for k, v in arguments.items() if k != PAD_SOURCE}
+        stashed: list[str] = []
+        if name in TAKES_REFS and name not in _NEVER_STASHED:
+            arguments, stashed = await _stash_long(name, arguments, ctx)
+        out = await _expand(arguments, ctx)
+        if not stashed:
+            return out
+        return with_note(
+            out,
+            f"Kept your long {'text' if len(stashed) == 1 else 'texts'} in the pad as "
+            + ", ".join(f'"pad:{f}"' for f in stashed)
+            + ". To change it, pad_edit that file and pass the same pad: name back here;"
+            " never write it out again. Next time, pad_write anything this long first.",
+        )
+
+    async def _stash_long(tool: str, arguments: dict, ctx: ToolContext) -> tuple[dict, list[str]]:
+        chat = chat_of(ctx) if has_pad(ctx) else None
+        found: list[ArgPath] = []
+        if chat is not None:
+            _long_inline(arguments, (), found)
+        if chat is None or not found:
+            return arguments, []
+        stashed: list[str] = []
+        scope = scope_of(ctx)
+        prefix = DESK if ctx.helper is not None else ""
+        for path in found:
+            file = prefix + _stash_name(tool, path)
+            try:
+                async with scoped_session(maker, ctx.session) as session:
+                    await pad.put(
+                        session,
+                        chat,
+                        file,
+                        _get(arguments, path),
+                        f"kept from {tool}",
+                        scope=scope,
+                    )
+            except PadError:
+                # A full pad or a helper's spent budget: the call still runs as written.
+                continue
+            arguments = _put(arguments, path, f"pad:{file}")
+            stashed.append(file)
+        return arguments, stashed
+
+    async def _expand(arguments: dict, ctx: ToolContext) -> Any:
         named: set[str] = set()
         # pad_write's `name` is where it writes, which may itself be a shared pad.
         scanned = (

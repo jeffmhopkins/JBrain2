@@ -425,9 +425,19 @@ def _edit_one(
 ) -> tuple[list[Element], str]:
     """`move`, `resize`, `set` and `edit`: each rewrites exactly one element by id."""
     target = str(raw.get("id", "")).strip()
+    if not target and name == "edit" and (found := _holder_of_find(elements, raw)):
+        # Live, jerv left `id` off every edit of a batch, read "edit needs `id`" six calls
+        # running, and rebuilt the figure believing it had sent one (owner 2026-12-23). An
+        # edit's `find` already names its component when exactly one holds it exactly once.
+        target = found
+        notes.append(
+            f"no `id` was sent; edited {found}, the one component whose markup holds `find`"
+        )
     if not target:
         known = ", ".join(e.id for e in elements) or "none"
-        raise _OpRejected(f"{name} needs `id`: one of this figure's elements ({known})")
+        raise _OpRejected(
+            f"{name} needs `id`: one of this figure's elements ({known}). {_keys_sent(raw)}"
+        )
     index = next((i for i, e in enumerate(elements) if e.id == target), None)
     if index is None:
         raise _OpRejected(_missing(elements, target, name))
@@ -453,11 +463,27 @@ def _edit_one(
     return out, f"{verb} {target}"
 
 
+def _holder_of_find(elements: list[Element], raw: dict[str, Any]) -> str | None:
+    find = raw.get("find")
+    if not isinstance(find, str) or not find:
+        return None
+    holders = [e.id for e in elements if e.kind == "html" and e.html.count(find) == 1]
+    return holders[0] if len(holders) == 1 else None
+
+
+def _keys_sent(raw: dict[str, Any]) -> str:
+    """What the op carried, said back: a model sure it sent a field reads its own list."""
+    keys = ", ".join(sorted(k for k, v in raw.items() if v not in (None, ""))) or "none"
+    return f"This op carried: {keys}."
+
+
 def _delete(elements: list[Element], raw: dict[str, Any]) -> tuple[list[Element], str]:
     target = str(raw.get("id", "")).strip()
     if not target:
         known = ", ".join(e.id for e in elements) or "none"
-        raise _OpRejected(f"delete needs `id`: one of this figure's elements ({known})")
+        raise _OpRejected(
+            f"delete needs `id`: one of this figure's elements ({known}). {_keys_sent(raw)}"
+        )
     kept = [e for e in elements if e.id != target]
     if len(kept) == len(elements):
         raise _OpRejected(_missing(elements, target, "delete"))
@@ -597,12 +623,23 @@ def _edit(element: Element, raw: dict[str, Any]) -> Element:
             f"`find` matched {count} times in {element.id} — it must match exactly once;"
             " quote more of the surrounding markup"
             if count
-            else f"`find` was not found in {element.id}'s markup — copy it exactly"
+            else _not_found(element, find, replacement)
         )
     markup = element.html.replace(find, replacement).strip()
     if not markup:
         raise _OpRejected("that edit would leave no markup — delete the component instead")
     return replace(element, html=markup)
+
+
+def _not_found(element: Element, find: str, replacement: str) -> str:
+    # Live, an edit that landed was sent twice more and refused as "not found", read as a
+    # typo, when the markup already said what it asked for.
+    if replacement and replacement in element.html:
+        return (
+            f"`find` is no longer in {element.id}'s markup, which already holds `replace`:"
+            " this change was made by an earlier call, so there is nothing to do"
+        )
+    return f"`find` was not found in {element.id}'s markup — copy it exactly"
 
 
 def _build(
@@ -650,7 +687,9 @@ def _build(
     elif kind == "html":
         markup = str(raw.get("html", "") or "").strip()
         if not markup:
-            raise _OpRejected("html needs `html` — the markup to render in the box")
+            raise _OpRejected(
+                f"html needs `html` — the markup to render in the box. {_keys_sent(raw)}"
+            )
         html = markup
         # A flowing page stacks components in order, so they carry no position.
         at = {} if frame.flowing else _box(raw, frame, notes)

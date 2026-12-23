@@ -754,3 +754,40 @@ def test_an_inner_id_is_named_as_inside_its_component(name: str) -> None:
     reason = _skipped(report)
     assert "'weight' is an id inside e2's html, not a mark" in reason
     assert "edit" in reason and "on e2 with `find`" in reason
+
+
+def test_an_edit_with_no_id_lands_on_the_one_component_holding_its_find() -> None:
+    # Live (2026-12-23): six calls of edits with no `id`, each refused, then a full rebuild.
+    scene, _ = apply_ops(
+        _flowing(),
+        [
+            {"op": "html", "html": "<h1>Gifts</h1>"},
+            {"op": "html", "html": "<img src='jbrain-image:old'><p>Photo: Toy Insider</p>"},
+        ],
+    )
+    scene, report = apply_ops(
+        scene,
+        [
+            {"op": "edit", "find": "jbrain-image:old", "replace": "jbrain-image:new", "text": ""},
+            {"op": "edit", "find": "<", "replace": "["},
+        ],
+    )
+    assert scene.elements[1].html == "<img src='jbrain-image:new'><p>Photo: Toy Insider</p>"
+    assert report.applied == ["edited e2"]
+    assert any("no `id` was sent; edited e2" in n for n in report.notes)
+    # A find that more than one component holds still needs the id, and says what was sent.
+    assert "edit needs `id`" in report.skipped[0]
+    assert "This op carried: find, op, replace." in report.skipped[0]
+
+
+def test_an_edit_already_made_says_so_instead_of_not_found() -> None:
+    scene, _ = apply_ops(_flowing(), [{"op": "html", "html": "<p>a <b>b</b></p>"}])
+    edit = {"op": "edit", "id": "e1", "find": "<b>b</b>", "replace": "<i>b</i>"}
+    scene, _ = apply_ops(scene, [edit])
+    _, report = apply_ops(scene, [edit])
+    assert "made by an earlier call" in _skipped(report)
+
+
+def test_an_html_op_with_no_markup_says_what_it_carried() -> None:
+    _, report = apply_ops(_flowing(), [{"op": "html", "text": "hi"}])
+    assert "This op carried: op, text." in _skipped(report)
