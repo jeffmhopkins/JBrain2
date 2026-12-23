@@ -1,6 +1,6 @@
 # Keep images, artifacts and long chats on the phone, inside a size limit
 
-> **Status:** In progress · **Last verified:** 2026-12-23 — C1 built (`api/blob_cache.py`); 2 GB per device by default (owner, via the coordinator, 2026-12-23); the private-domain rule is still open · **Waves:** C1✅ C2◻️ C3◻️ C4◻️ C5◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 — C1 built (`api/blob_cache.py`), C2 built (`api/small_versions.py`); 2 GB per device by default (owner, via the coordinator, 2026-12-23); health, finance and location files are cached like the rest (owner, 2026-12-23) · **Waves:** C1✅ C2✅ C3◻️ C4◻️ C5◻️
 
 Jeff (2026-12-22): "I think maybe we need to look into image or artifact caching now that we'll have
 the Android app as well. We should keep a certain amount of artifacts cache so it opens up faster,
@@ -39,17 +39,27 @@ terms, and sign-out in the browser leaves it in place.
 
 ## 2. The design
 
-**Small versions everywhere a list or a chat shows a picture.** One small version per blob: a WebP
-640 px wide at most, never upscaled, EXIF-upright, not cropped (a tile crops it with CSS; a chat
-shows it whole). Made on the box on first ask from the blob's own bytes, so photos and files
-already on the box get one the first time they are shown, with no backfill job, and stored in the
-blob store under its own sha so a restart never makes it again. The route is per thing, never by
-sha (`/api/chat-attachments/{id}/small`, `/api/kept/{id}/small`, the existing generated-image
-`/thumb`), so the domain firewall still decides who sees it. A still upload and a generated image
-get one; a video upload gets its first frame (ffmpeg, the same way `analyze_video` makes frames);
-anything that won't decode answers 404 and the tile keeps its glyph card. Chats, the Artifacts
-dock, the Kept shelf and the TV previews show the small version; the full file is fetched only
-when it is opened (the lightbox, the player, a download).
+**Small versions everywhere a list or a chat shows a picture.** Two widths per blob and no
+more: 640 px for a list tile, 1280 px for a chat card (a card is a phone's whole width, about
+1,200 device pixels). A WebP, never upscaled, EXIF-upright, not cropped (a tile crops with CSS; a
+chat shows it whole, a long screenshot fitted in six widths). Made on the box on first ask from
+the blob's own bytes, so photos already on the box get one the first time they are shown with no
+backfill job, and stored by the source blob's digest (`storage.FsDerivedStore`, under the blob
+volume's `ns-derived/`) so a restart never makes it again. The route is per thing, never by sha
+(`/api/chat-attachments/{id}/small/{w}`, `/api/kept/{id}/small/{w}`,
+`/api/images/generated/{id}/small/{w}`), so the domain firewall still decides who sees it. A still
+gets one; a video gets its most typical early frame (ffmpeg's `thumbnail` filter); anything else,
+or bytes that won't decode, answers 404 and the tile keeps its glyph card. The chat's image card,
+the Artifacts dock, the Kept shelf, the linked-work list and the TV previews show the small
+version; the full file loads only when opened (the full-screen viewer, the player, a download).
+A GIF is left whole (a still would stop it moving), and a tile whose small version fails
+falls back to the full file. Deleting a blob (`FsBlobStore.delete`) deletes its small versions with
+it, so a deleted photo leaves no copies. A video's frame is read with a video-only demuxer
+allowlist, from frames scaled down first; a file past 50 MB called a picture is not read. A busy
+box (an ffmpeg timeout) answers 503 and is asked again, never remembered as a file with none.
+A bare video upload's tile keeps its paused clip, because the clip's header is the only place its
+length is known, but wears the small first frame as its poster. The gallery keeps its cropped
+`/thumb`.
 
 **One budget, owned by the PWA.** A runtime route in the service worker keeps id-addressed bytes in
 Cache Storage (`jbrain-media-v1`), with a small IndexedDB index of each entry's size and last-opened
@@ -94,8 +104,9 @@ way.
   names its bytes forever (chat attachments, kept files, a music track's audio);
   `private, no-cache` where they can change under the same id (a music cover, stems, a video's
   stream and poster, a narration line), so the phone keeps its copy and the check costs no body.
-- **C2 — small versions.** The stored small version, the per-thing routes, a video's first frame,
-  and the PWA's chats, dock, Kept shelf and TV previews switched to them; full files only on open.
+- **C2 — small versions. Built.** `api/small_versions.py`, `storage.FsDerivedStore`,
+  `media.first_frame`, the three `/small/{w}` routes, and the PWA's chat card, dock, Kept shelf,
+  linked-work list and TV previews switched to them; full files only on open.
 - **C3 — the media cache.** The worker route, the byte-limited index, eviction, the Range slice,
   sign-out and delete clearing. Tests: a fake Cache Storage and IndexedDB, eviction order, the
   limit, never caching an error.
@@ -107,5 +118,5 @@ way.
 ## 4. Open questions for the owner
 
 1. ~~The default limit~~ — 2 GB per device, changeable in Settings (2026-12-23).
-2. Whether health, finance and location files are kept on the phone at all, or always fetched
-   (card 2, after card 1).
+2. ~~Private domains~~ — health, finance and location files are cached like everything else;
+   sign-out and unpairing wipe them with the rest (owner, 2026-12-23).
