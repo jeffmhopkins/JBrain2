@@ -483,6 +483,59 @@ describe("Cast", () => {
     expect(screen.getByText("Couldn't open that one to edit.")).toBeInTheDocument();
   });
 
+  it("asks for the whole week, opens only the newest day, and folds repeats", async () => {
+    const hour = 3_600_000;
+    const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+    const jerv = { sender: "jerv", title: "A video from Jerv" };
+    const read = vi.spyOn(api, "castSent").mockResolvedValue({
+      notices: [
+        // The same instant, so the two share a day however close it is to midnight.
+        sent({ id: "v2", created_at: ago(0), ...jerv }),
+        sent({ id: "v1", created_at: ago(0), ...jerv }),
+        sent({ id: "old", created_at: ago(30 * hour), title: "Lunch" }),
+      ],
+      kept_s: 604800,
+    });
+    render(<CastScreen />);
+    fireEvent.click(screen.getByRole("button", { name: "Sent" }));
+    const run = await screen.findByRole("button", { name: /^A video from Jerv/ });
+    expect(read).toHaveBeenCalledWith(500);
+    expect(screen.getByText("×2")).toBeInTheDocument();
+    // The older day is one folded line until it is opened.
+    expect(screen.queryByText("Lunch")).toBeNull();
+    const older = screen
+      .getAllByRole("button", { expanded: false })
+      .find((b) => b.classList.contains("cast-day-head"));
+    fireEvent.click(older as HTMLElement);
+    expect(screen.getByText("Lunch")).toBeInTheDocument();
+
+    // Opening the run lists each send, and each opens its own sheet.
+    expect(run).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(run);
+    expect(run).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getAllByRole("button", { name: /^Edit A video from Jerv from / })).toHaveLength(
+      2,
+    );
+  });
+
+  it("shows a busy day's first rows, then the rest on asking", async () => {
+    const notices = Array.from({ length: 11 }, (_, i) =>
+      sent({
+        id: `n${i}`,
+        title: `Cast ${i}`,
+        created_at: new Date(Date.now() - i * 1000).toISOString(),
+      }),
+    );
+    vi.spyOn(api, "castSent").mockResolvedValue({ notices, kept_s: 604800 });
+    render(<CastScreen />);
+    fireEvent.click(screen.getByRole("button", { name: "Sent" }));
+    await screen.findByText("Cast 0");
+    expect(screen.queryByText("Cast 8")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "3 more" }));
+    expect(screen.getByText("Cast 10")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "3 more" })).toBeNull();
+  });
+
   it("says when nothing was cast this week", async () => {
     vi.spyOn(api, "castSent").mockResolvedValue({ notices: [], kept_s: 604800 });
     render(<CastScreen />);

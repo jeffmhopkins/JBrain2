@@ -34,8 +34,11 @@ import {
   readyCount,
   removeLayer,
   resultTitle,
+  runSendSummary,
+  runSummary,
   scaleLayer,
   secondsLabel,
+  sentDays,
   sentSummary,
   setStyle,
   setWords,
@@ -189,6 +192,96 @@ describe("the result", () => {
         "UTC",
       ),
     ).toMatch(/from Morning · on no TV · 1 skipped/);
+  });
+});
+
+describe("Sent by day", () => {
+  const now = new Date("2026-12-22T20:00:00Z");
+  const at = (id: string, iso: string, over: Partial<CastNotice> = {}) =>
+    notice({ id, created_at: iso, ...over });
+
+  it("splits sends into days, naming today and yesterday and dating the rest", () => {
+    const days = sentDays(
+      [
+        at("a", "2026-12-22T19:31:00Z"),
+        at("b", "2026-12-21T08:00:00Z", { title: "Lunch" }),
+        at("c", "2026-12-20T08:00:00Z"),
+      ],
+      now,
+      "UTC",
+    );
+    expect(days.map((d) => [d.label, d.count])).toEqual([
+      ["Today", 1],
+      ["Yesterday", 1],
+      [
+        new Date("2026-12-20T12:00:00Z").toLocaleDateString([], {
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+          timeZone: "UTC",
+        }),
+        1,
+      ],
+    ]);
+  });
+
+  it("folds the same send repeated within the hour into one run, and no further", () => {
+    const jerv = { sender: "jerv", title: "A video from Jerv" };
+    const days = sentDays(
+      [
+        at("v4", "2026-12-22T10:28:00Z", jerv),
+        at("v3", "2026-12-22T09:55:00Z", jerv),
+        at("v2", "2026-12-22T09:45:00Z", jerv),
+        // Over an hour after the next one: a run of its own.
+        at("v1", "2026-12-22T08:40:00Z", jerv),
+        // Same title, but the owner sent it.
+        at("o", "2026-12-22T08:39:00Z", { title: "A video from Jerv" }),
+        at("p", "2026-12-22T08:38:00Z", { sender: "jerv", title: "A picture from Jerv" }),
+      ],
+      now,
+      "UTC",
+    );
+    expect(days).toHaveLength(1);
+    expect(days[0]?.count).toBe(6);
+    expect(days[0]?.runs.map((r) => r.notices.map((n) => n.id))).toEqual([
+      ["v4", "v3", "v2"],
+      ["v1"],
+      ["o"],
+      ["p"],
+    ]);
+  });
+
+  it("never runs a send across midnight", () => {
+    const days = sentDays(
+      [at("a", "2026-12-22T00:10:00Z"), at("b", "2026-12-21T23:50:00Z")],
+      now,
+      "UTC",
+    );
+    expect(days.map((d) => d.runs.length)).toEqual([1, 1]);
+  });
+
+  it("sums a run up as its span, who sent it, every TV it reached and what it missed", () => {
+    const run = {
+      key: "b",
+      notices: [
+        at("b", "2026-12-22T19:31:00Z", {
+          sender: "jerv",
+          tvs: [{ tv_id: "a", name: "Parents", outcome: "shown", why: "" }],
+        }),
+        at("a", "2026-12-22T19:30:00Z", {
+          sender: "jerv",
+          tvs: [{ tv_id: "a", name: "Parents", outcome: "skipped", why: "busy" }],
+        }),
+      ],
+    };
+    expect(runSummary(run, "UTC")).toBe("19:30 – 19:31 · from Jerv · Parents · 1 skipped");
+    const one = { key: "b", notices: run.notices.slice(0, 1) };
+    expect(runSummary(one, "UTC")).toBe("19:31 · from Jerv · Parents");
+    expect(runSummary({ key: "x", notices: [] })).toBe("");
+    // Inside an opened run, the row above already says who sent it.
+    expect(runSendSummary(run.notices[1] as CastNotice, "UTC")).toBe(
+      "19:30 · on no TV · 1 skipped",
+    );
   });
 });
 

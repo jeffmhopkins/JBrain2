@@ -11,16 +11,20 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 import { ApiError, type CastNotice, type CastTv, api, castFrameUrl } from "../api/client";
 import {
   type CastDraft,
+  DAY_ROWS,
   type Layer,
   PHOTO_WORKING_MAX,
   type Rect,
   SECONDS_DEFAULT,
+  type SentDay,
+  type SentRun,
   TV_H,
   TV_W,
   type TimeUnit,
@@ -47,9 +51,11 @@ import {
   outcomeSub,
   removeLayer,
   resultTitle,
+  runSendSummary,
+  runSummary,
   scaleLayer,
   secondsLabel,
-  sentSummary,
+  sentDays,
   setStyle,
   setWords,
   skipReason,
@@ -62,6 +68,8 @@ import { Sheet } from "../components/Sheet";
 import {
   CastIcon,
   CheckIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
   FitIcon,
   ImageIcon,
   MonitorIcon,
@@ -1001,6 +1009,11 @@ function tvCount(n: number): string {
   return n === 1 ? "1 TV" : `${n} TVs`;
 }
 
+/** How many sends Sent asks for: the whole kept week (SENT_MAX, jbrain/api/cast_notices.py). */
+const SENT_LIMIT = 500;
+/** Thumbnails on a folded day's line. */
+const STRIP_MAX = 6;
+
 function SentTab({
   onOpen,
   onEdit,
@@ -1015,7 +1028,7 @@ function SentTab({
   useEffect(() => {
     let stale = false;
     api
-      .castSent()
+      .castSent(SENT_LIMIT)
       .then((out) => {
         if (!stale) setNotices(out.notices);
       })
@@ -1027,40 +1040,140 @@ function SentTab({
     };
   }, []);
 
+  const days = useMemo(() => (notices ? sentDays(notices) : []), [notices]);
+
   if (error) return <p className="cast-error">Couldn't read what was sent.</p>;
   if (notices === null) return <p className="muted">Loading…</p>;
   if (notices.length === 0) {
     return <p className="muted cast-empty">Nothing cast this week.</p>;
   }
+  const edit = (n: CastNotice) => {
+    setEditFailed(false);
+    onEdit(n).catch(() => setEditFailed(true));
+  };
   return (
     <>
-      <section className="cast-card">
-        {notices.map((n) => (
-          <div key={n.id} className="cast-sent-row">
-            <button type="button" className="cast-sent" onClick={() => onOpen(n)}>
-              <img className="cast-mini" src={castFrameUrl(n.id)} alt="" loading="lazy" />
-              <span className="cast-tv-meta">
-                <span className="cast-tv-name">{n.title}</span>
-                <span className="cast-tv-sub">{sentSummary(n)}</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className="cast-ghost cast-again"
-              aria-label={`Edit ${n.title} again`}
-              onClick={() => {
-                setEditFailed(false);
-                onEdit(n).catch(() => setEditFailed(true));
-              }}
-            >
-              <PencilIcon size={18} />
-            </button>
-          </div>
-        ))}
-      </section>
       {editFailed && <p className="cast-error">Couldn't open that one to edit.</p>}
+      {days.map((d, i) => (
+        <SentDayCard key={d.key} day={d} startOpen={i === 0} onOpen={onOpen} onEdit={edit} />
+      ))}
       <p className="muted cast-hint">Kept for a week.</p>
     </>
+  );
+}
+
+/** One day of Sent. Only the newest day starts open: the rest fold to one line each, so a busy
+ *  week still fits on a screen. */
+function SentDayCard({
+  day,
+  startOpen,
+  onOpen,
+  onEdit,
+}: {
+  day: SentDay;
+  startOpen: boolean;
+  onOpen: (n: CastNotice) => void;
+  onEdit: (n: CastNotice) => void;
+}) {
+  const [open, setOpen] = useState(startOpen);
+  const [all, setAll] = useState(false);
+  const shown = all ? day.runs : day.runs.slice(0, DAY_ROWS);
+  const hidden = day.runs.length - shown.length;
+  return (
+    <section className="cast-card cast-day">
+      <button
+        type="button"
+        className="cast-day-head"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className="cast-tv-meta cast-day-meta">
+          <span className="cast-tv-name">{day.label}</span>
+          <span className="cast-tv-sub">{day.count === 1 ? "1 cast" : `${day.count} casts`}</span>
+        </span>
+        {!open && (
+          <span className="cast-day-strip" aria-hidden="true">
+            {day.runs.slice(0, STRIP_MAX).map((r) => (
+              <img key={r.key} src={castFrameUrl(r.key)} alt="" loading="lazy" />
+            ))}
+          </span>
+        )}
+        {open ? <ChevronUpIcon size={18} /> : <ChevronDownIcon size={18} />}
+      </button>
+      {open && shown.map((r) => <SentRunRow key={r.key} run={r} onOpen={onOpen} onEdit={onEdit} />)}
+      {open && hidden > 0 && (
+        <button type="button" className="cast-day-more" onClick={() => setAll(true)}>
+          {hidden} more
+        </button>
+      )}
+    </section>
+  );
+}
+
+/** A send, or a run of the same one sent again and again, folded to one row with its count
+ *  until it is opened. */
+function SentRunRow({
+  run,
+  onOpen,
+  onEdit,
+}: {
+  run: SentRun;
+  onOpen: (n: CastNotice) => void;
+  onEdit: (n: CastNotice) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const newest = run.notices[0];
+  if (!newest) return null;
+  const many = run.notices.length > 1;
+  return (
+    <div className="cast-run">
+      <div className="cast-sent-row">
+        <button
+          type="button"
+          className="cast-sent"
+          aria-expanded={many ? open : undefined}
+          onClick={() => (many ? setOpen((o) => !o) : onOpen(newest))}
+        >
+          <img className="cast-mini" src={castFrameUrl(newest.id)} alt="" loading="lazy" />
+          <span className="cast-tv-meta">
+            <span className="cast-tv-name">{newest.title}</span>
+            <span className="cast-tv-sub">{runSummary(run)}</span>
+          </span>
+          {many && <span className="cast-run-count">×{run.notices.length}</span>}
+        </button>
+        <button
+          type="button"
+          className="cast-ghost cast-again"
+          aria-label={`Edit ${newest.title} again`}
+          onClick={() => onEdit(newest)}
+        >
+          <PencilIcon size={18} />
+        </button>
+      </div>
+      {many && open && (
+        <div className="cast-run-sends">
+          {run.notices.map((n) => {
+            const line = runSendSummary(n);
+            return (
+              <div key={n.id} className="cast-sent-row">
+                <button type="button" className="cast-sent" onClick={() => onOpen(n)}>
+                  <img className="cast-mini" src={castFrameUrl(n.id)} alt="" loading="lazy" />
+                  <span className="cast-tv-sub">{line}</span>
+                </button>
+                <button
+                  type="button"
+                  className="cast-ghost cast-again"
+                  aria-label={`Edit ${n.title} from ${line} again`}
+                  onClick={() => onEdit(n)}
+                >
+                  <PencilIcon size={18} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
