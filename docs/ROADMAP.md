@@ -290,7 +290,7 @@ The location + family + intake slices shipped; build records are under
   Cameras with a Test. W2 checks the driver on the real cameras; W3 a live view, motion events
   and casting.
 
-- **Door talk** — In progress, A1 and A1b shipped (`plans/DOOR_TALK_PLAN.md`) — jerv hears and speaks
+- **Door talk** — In progress, A1, A1b and A3 shipped (`plans/DOOR_TALK_PLAN.md`) — jerv hears and speaks
   through the cameras (`camera_say`, `camera_listen`, through a `camaudio` go2rtc sidecar), only in
   a chat the owner lends a camera to for a set time; then a conversation with visitors at the front
   door that the owner can take over from the motion alert.

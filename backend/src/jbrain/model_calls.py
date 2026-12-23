@@ -124,6 +124,7 @@ _TASK_LABELS: dict[str, str] = {
     "session.title": "naming a chat",
     "music.title": "naming a song",
     "music.lyrics": "checking a song's lyrics",
+    "door.reply": "answering the door",
     "agent.script_repair": "fixing a word in the wrong language",
     "pet.turn": "pet answering",
     "pet.thought": "pet daydreaming",

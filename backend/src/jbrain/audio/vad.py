@@ -49,6 +49,11 @@ class Endpointer:
         self._quiet_ms = 0
         self._started_ms = 0
 
+    @property
+    def at_ms(self) -> int:
+        """How much audio it has been fed."""
+        return self._at_ms
+
     def _voiced(self, level: float) -> bool:
         return level >= max(MIN_VOICE_DBFS, self.floor + MARGIN_DB)
 
