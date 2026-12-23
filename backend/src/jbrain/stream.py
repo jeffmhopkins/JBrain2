@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote_plus, urlsplit
 
 import structlog
 from PIL import Image, ImageStat
@@ -99,6 +100,8 @@ _SINGLE_SEEK_PREROLL_S = 0.5
 _BLACK_RETRY_DELTA_S = 1.0
 _BLACK_LUMA_THRESHOLD = 12.0  # mean luma (0–255) at/under which a frame reads as black
 _RESOLVE_TIMEOUT_S = 30
+# A flat listing is one page fetch; a socket that stalls longer than this is a dead one.
+_LIST_TIMEOUT_S = 15
 # ffmpeg gets the window plus generous slack for network + decode, then is killed —
 # a slow-loris media host cannot hang the turn.
 _FFMPEG_SLACK_S = 60
@@ -269,18 +272,29 @@ def guard_public_host_or_stream(url: str, *, skip_dns: bool) -> None:
 
 @dataclass(frozen=True)
 class ChannelVideo:
-    """One upload from a channel listing — ids + title only (a flat extraction, no
-    per-video resolve). The watch URL is derived from the id so it matches what a later
-    `resolve_stream`/persist would key on."""
+    """One video from a flat listing (a channel tab or a search) — ids + title only, no
+    per-video resolve. The watch URL is derived from the id so it matches what a later
+    `resolve_stream`/persist would key on. `live_status` is yt-dlp's (`is_live`,
+    `is_upcoming`, `was_live`, or "" for a plain upload); `channel` is "" on a channel's own
+    tab, where every entry is that channel's."""
 
     video_id: str
     title: str
     url: str
+    live_status: str = ""
+    channel: str = ""
 
 
 # The channel-uploads lister, injectable so `check_channel` is testable without yt-dlp or a
 # real network (a fake returns canned ChannelVideos).
 ChannelLister = Callable[..., list["ChannelVideo"]]
+
+#: YouTube's own "Live" search filter (the `sp` a results page carries once Live is picked).
+_LIVE_FILTER = "EgJAAQ%3D%3D"
+#: The channel pages that read as "what does it stream": its home, /live and /streams. Its
+#: other tabs (videos, about, …) are not channel refs, so a fetch of one reads that page.
+_CHANNEL_TABS = frozenset({"live", "streams", "featured"})
+_YOUTUBE_SITE = frozenset({"youtube.com", "www.youtube.com", "m.youtube.com"})
 
 
 def valid_channel_id(channel_id: str) -> bool:
@@ -292,23 +306,50 @@ def valid_channel_id(channel_id: str) -> bool:
     return all(c.isalnum() or c in "_-.@" for c in cid)
 
 
-def list_channel_uploads(
-    channel_id: str, *, limit: int = 10, skip_guard: bool = False
-) -> list[ChannelVideo]:
-    """List a channel's most recent uploads via yt-dlp flat extraction (ids + titles, no
-    per-video resolve — cheap). `channel_id` is a validated id/@handle, never a URL. Blocking
-    (yt-dlp does network I/O) — the caller runs it off the event loop. Raises `StreamError`
-    on an invalid id or an unlistable channel."""
+def channel_ref(link: str) -> str | None:
+    """The channel a link or handle names, as `@handle` or a `UC…` id: `@NASA`,
+    youtube.com/@NASA, its /live or /streams page, youtube.com/channel/UC…. None for anything
+    else (a video, a search, another site), so a caller can tell a channel from a video."""
+    link = link.strip()
+    if link.startswith("@"):
+        handle, _, tab = link.partition("/")
+        if tab.strip("/") and tab.strip("/") not in _CHANNEL_TABS:
+            return None
+        return handle if valid_channel_id(handle) else None
+    parsed = urlsplit(link if "//" in link else f"https://{link}")
+    if (parsed.hostname or "").lower() not in _YOUTUBE_SITE:
+        return None
+    parts = [p for p in parsed.path.split("/") if p]
+    rest: list[str] = []
+    if parts and parts[0].startswith("@"):
+        ref, rest = parts[0], parts[1:]
+    elif len(parts) >= 2 and parts[0] == "channel" and parts[1].startswith("UC"):
+        ref, rest = parts[1], parts[2:]
+    else:
+        return None
+    if rest and rest[0] not in _CHANNEL_TABS:
+        return None
+    return ref if valid_channel_id(ref) else None
+
+
+def _channel_url(channel_id: str, tab: str) -> str:
     cid = channel_id.strip()
     if not valid_channel_id(cid):
         raise StreamError("that doesn't look like a channel id (expected a UC… id or @handle)")
     path = cid if cid.startswith("@") else f"channel/{cid}"
-    url = f"https://www.youtube.com/{path}/videos"
-    guard_public_host_or_stream(url, skip_dns=skip_guard)  # the constructed URL must be public
+    return f"https://www.youtube.com/{path}/{tab}"
+
+
+def flat_list(url: str, *, limit: int, skip_guard: bool = False) -> list[ChannelVideo]:
+    """A YouTube listing page (a channel tab, a search) as its videos, by yt-dlp flat
+    extraction: one page fetch, no per-video resolve, so it answers in about a second where a
+    full resolve of the same page resolves every video on it. Blocking (yt-dlp does network
+    I/O) — the caller runs it off the event loop. Raises `StreamError` when it can't be read."""
+    guard_public_host_or_stream(url, skip_dns=skip_guard)
     try:
         import yt_dlp
     except ImportError as exc:  # pragma: no cover - env without the dep
-        raise StreamError("channel listing is unavailable (yt-dlp not installed)") from exc
+        raise StreamError("YouTube listing is unavailable (yt-dlp not installed)") from exc
 
     opts: Any = {
         "quiet": True,
@@ -316,7 +357,7 @@ def list_channel_uploads(
         "skip_download": True,
         "extract_flat": "in_playlist",
         "playlistend": max(1, limit),
-        "socket_timeout": _RESOLVE_TIMEOUT_S,
+        "socket_timeout": _LIST_TIMEOUT_S,
         "retries": 1,
         "extractor_retries": 1,
         "cachedir": False,
@@ -326,15 +367,12 @@ def list_channel_uploads(
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
     except Exception as exc:  # noqa: BLE001 - yt-dlp raises a wide, unstable set
-        log.warning("stream.channel_list_failed", channel_id=cid, error=repr(exc))
-        raise StreamError("that channel couldn't be listed") from exc
+        log.warning("stream.list_failed", url=url, error=repr(exc))
+        raise StreamError("that YouTube page couldn't be listed") from exc
 
-    entries = (info or {}).get("entries") or []
     out: list[ChannelVideo] = []
-    for entry in entries:
-        if not entry:
-            continue
-        vid = str(entry.get("id") or "")
+    for entry in (info or {}).get("entries") or []:
+        vid = str((entry or {}).get("id") or "")
         if not vid:
             continue
         out.append(
@@ -342,11 +380,40 @@ def list_channel_uploads(
                 video_id=vid,
                 title=str(entry.get("title") or ""),
                 url=f"https://www.youtube.com/watch?v={vid}",
+                live_status=str(entry.get("live_status") or ""),
+                channel=str(entry.get("channel") or entry.get("uploader") or ""),
             )
         )
         if len(out) >= limit:
             break
     return out
+
+
+def list_channel_uploads(
+    channel_id: str, *, limit: int = 10, skip_guard: bool = False
+) -> list[ChannelVideo]:
+    """A channel's most recent uploads. `channel_id` is a validated id/@handle, never a URL.
+    Blocking; raises `StreamError` on an invalid id or an unlistable channel."""
+    return flat_list(_channel_url(channel_id, "videos"), limit=limit, skip_guard=skip_guard)
+
+
+def list_channel_streams(
+    channel_id: str, *, limit: int = 15, skip_guard: bool = False
+) -> list[ChannelVideo]:
+    """A channel's streams tab, newest first: what is live now and upcoming, then its past
+    broadcasts, each marked by `live_status`. Blocking; raises `StreamError`."""
+    return flat_list(_channel_url(channel_id, "streams"), limit=limit, skip_guard=skip_guard)
+
+
+def search_live(query: str, *, limit: int = 10, skip_guard: bool = False) -> list[ChannelVideo]:
+    """Videos live now that match `query`, from YouTube's search with its Live filter, each
+    with its channel's name, so a name that fits more than one channel ("NASA space flight":
+    NASA, NASASpaceflight) shows both. Blocking; raises `StreamError`."""
+    words = " ".join(query.split())[:200]
+    if not words:
+        raise StreamError("nothing to search for")
+    url = f"https://www.youtube.com/results?search_query={quote_plus(words)}&sp={_LIVE_FILTER}"
+    return flat_list(url, limit=limit, skip_guard=skip_guard)
 
 
 @dataclass(frozen=True)

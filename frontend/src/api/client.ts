@@ -4587,6 +4587,22 @@ export function chatAttachmentUrl(id: string): string {
   return `/api/chat-attachments/${encodeURIComponent(id)}`;
 }
 
+/** The two widths the box makes small versions at: a list tile and a chat card. */
+export type SmallWidth = 640 | 1280;
+
+/** A photo or video upload's small WebP, made on the box (MEDIA_CACHE_PLAN C2); 404s for a
+ * file that isn't a picture. Lists and chats show this; the full file loads only on open. */
+export function chatAttachmentSmallUrl(id: string, width: SmallWidth = 640): string {
+  if (MOCK_MODE) return chatAttachmentUrl(id);
+  return `/api/chat-attachments/${encodeURIComponent(id)}/small/${width}`;
+}
+
+/** A kept photo or video's small WebP, for the shelf's tile. */
+export function keptSmallUrl(id: string, width: SmallWidth = 640): string {
+  if (MOCK_MODE) return keptFileUrl(id);
+  return `/api/kept/${encodeURIComponent(id)}/small/${width}`;
+}
+
 /** A frame thumbnail from a chat attachment's analyze_video result. The backend
  * validates `thumbId` against the attachment's stored frames under the firewall. */
 export function chatAttachmentThumbUrl(id: string, thumbId: string): string {
@@ -4768,6 +4784,13 @@ export function youtubeThumbUrl(id: string): string | null {
 export function generatedImageThumbUrl(id: string): string {
   if (MOCK_MODE) return generatedImageUrl(id);
   return `/api/images/generated/${encodeURIComponent(id)}/thumb`;
+}
+
+/** A generated image's whole, uncropped small WebP: what a chat card (1280) or the Artifacts
+ * dock and Kept shelf (640) show. The lightbox keeps the full `generatedImageUrl`. */
+export function generatedImageSmallUrl(id: string, width: SmallWidth = 640): string {
+  if (MOCK_MODE) return generatedImageUrl(id);
+  return `/api/images/generated/${encodeURIComponent(id)}/small/${width}`;
 }
 
 /** Source ("before") URL for an edit: the original bytes the edit started from,
