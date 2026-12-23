@@ -1,6 +1,6 @@
 # Home-network access via Cloudflare Tunnel
 
-> **Status:** Living · **Last verified:** 2026-11-11
+> **Status:** Living · **Last verified:** 2026-12-23
 
 This is the recommended way to reach JBrain from outside your house when the box
 sits on a home network with a **dynamic IP** and possibly **CGNAT** (carrier-grade
@@ -92,7 +92,7 @@ env and never creates the `cloudflared` container or re-reads the changed
 `JBRAIN_SITE_ADDR`). Complete the Cloudflare dashboard steps above first.
 
 > ⚠️ This `.env` edit + `jbrain up` is a **host-shell step** the owner cannot run
-> remotely (CLAUDE.md non-negotiable #10) — as is `enable-jcode-preview` below.
+> remotely (CLAUDE.md non-negotiable #10) — as is setting the wildcard's base host below.
 > Access-mode changes are first-time/host-migration work by nature, but the
 > terminal dependency is still a gap to design out, not a workflow to hand the
 > owner.
@@ -121,72 +121,40 @@ env and never creates the `cloudflared` container or re-reads the changed
   the same network during an outage, also enable LAN access — see
   `docs/runbooks/LOCAL_ACCESS.md`.
 
-## Per-session web preview (jcode host mode)
+## The wildcard route (GrowBot away from home)
 
-`docs/archive/JCODE_PREVIEW_HOST_PLAN.md` serves each jcode session's dev server at its own
-**`<slug>-preview.<host>`** under *this same tunnel* — no per-session TryCloudflare
-quick-tunnel. The api proxies the preview by slug to the internal control server
-(`/__jcode_preview/{slug}` → jcode `/preview/{slug}`, HTTP + the HMR WebSocket), so the
-sandbox stays isolated. That hop carries a preview-only bearer, `HMAC-SHA256(JCODE_TOKEN,
-"jcode-preview")`, derived on both sides (nothing to configure): the control server's
-preview routes accept only it, and its session API and terminal refuse it. The api 404s
-any preview path with a `.`/`..` segment (in any percent-encoding), a backslash, a control
-character, a `?`/`#` or an encoded slash, and any path that would leave `/preview/{slug}/`
-once normalized; dotted names such as `main.js` and `node_modules/.vite/…` are untouched.
-The control server proxies only while every socket listening on the session's port belongs
-to that session's own uid — another session squatting the port gets the preview a 404, and
-with nothing listening it answers 502 without connecting.
-
-The Caddy side is rendered automatically from the env (below); the one thing you do by hand
-is the Cloudflare wildcard:
+One wildcard published hostname, `*.<host>`, lets the box serve names of its own under this
+same tunnel. Today it carries one: the GrowBot creature's away-from-home site,
+`growbot.<host>` (`growbot/README.md` "Away from home"). It was first built for jcode's
+per-session previews (`docs/archive/JCODE_PREVIEW_HOST_PLAN.md`), which retired with jcode in
+`docs/plans/CODER_SESSIONS_PLAN.md` C5, so the `.env` key that names `<host>` is still
+`JBRAIN_JCODE_PREVIEW_BASE_HOST`.
 
 1. **One wildcard published hostname.** In **Networks → Connectors → your tunnel →
    Published application routes**, add **Subdomain `*`, Domain `<your-host>`**, Service
-   **`http://proxy:80`** (the same origin as the main app), Path empty. That routes
-   `*.<your-host>` to the box — one rule covers every session. *Cloudflare wildcards are
-   full-label only* (`*.<host>`), so a partial `*-preview.<host>` is **not** valid — the
-   full `*.<host>` wildcard catches the previews and Caddy (below) filters out the
-   `-preview` ones. If your main app is at the **apex** (`<host>`), the wildcard sits
-   cleanly beside it; if it's a subdomain, its exact route still wins.
+   **`http://proxy:80`** (the same origin as the main app), Path empty. *Cloudflare wildcards
+   are full-label only* (`*.<host>`). If your main app is at the **apex** (`<host>`), the
+   wildcard sits cleanly beside it; if it's a subdomain, its exact route still wins.
 
    > **Two gotchas that cost real time** — both about *this* screen:
    > - **A wildcard route does NOT auto-create its DNS record** (you'll see a yellow
-   >   "this domain contains a wildcard, so no DNS record will be created" warning — a
-   >   *specific* hostname auto-creates DNS, a wildcard doesn't). So add it by hand:
-   >   **DNS → Records → Add record → CNAME, Name `*`, Target `<tunnel-id>.cfargotunnel.com`
-   >   (copy it from your apex record), Proxied.** Until that exists, `*.<host>` is
-   >   NXDOMAIN and the preview never resolves. (Proxied wildcards are fine on the free
-   >   plan — that's not the blocker.)
+   >   "this domain contains a wildcard, so no DNS record will be created" warning). So add
+   >   it by hand: **DNS → Records → Add record → CNAME, Name `*`, Target
+   >   `<tunnel-id>.cfargotunnel.com` (copy it from your apex record), Proxied.** Until that
+   >   exists, `*.<host>` is NXDOMAIN.
    > - **Keep `*` in the *Subdomain* field.** Re-saving this route can silently clear the
-   >   `*`, turning it into a second `<host>` (apex) route — then every preview falls
+   >   `*`, turning it into a second `<host>` (apex) route — then every subdomain falls
    >   through to the connector's `http_status:404` catch-all (a `cf-ray` 404 that never
-   >   reaches the box). If previews 404 after an edit, check the Subdomain still reads `*`.
-2. **TLS — free, because the slug is one label deep.** `<slug>-preview.<host>` is a
-   single label under the zone, so Cloudflare's free **Universal SSL `*.<host>`** already
-   covers it — no Advanced Certificate Manager. (A nested `*.preview.<host>` would be a
-   two-level wildcard needing paid ACM; the flattened `<slug>-preview` form the control
-   server mints avoids it.)
-3. **Caddy — automatic.** Setting `JCODE_PREVIEW_BASE_HOST` (step 4) makes the proxy
-   entrypoint render a `http://*.<host>` site (`deploy/proxy-preview-conf.sh`) that
-   routes ONLY `<slug>-preview.<host>` to the api's `/__jcode_preview/<slug>` and 404s
-   every other subdomain; the app sites already 404 `/__jcode_preview*`, so a sandbox dev
-   app can only ever be served on its own subdomain. Defense in depth: the api also
-   rejects in-process any request whose Host isn't `<slug>-preview.<base>`. Nothing to
-   hand-edit; unset the var to tear the site back down. The same file renders the GrowBot
-   creature's away-from-home site, `growbot.<host>` (`growbot/README.md` "Away from
-   home"), which rides this wildcard too.
-4. **Enable preview.** Run **`sudo jbrain enable-jcode-preview`** — it sets
-   `JCODE_PREVIEW_BASE_HOST` (defaulting to your `JBRAIN_DOMAIN`; pass an apex explicitly
-   — `sudo jbrain enable-jcode-preview <apex>` — for a subdomain deploy) and recreates
-   the stack so the change takes effect (a `.env` change isn't picked up by `restart`).
-   Host-served preview is the only mode (the per-session cloudflared quick-tunnel was
-   retired); a base host is all it needs. Turn on **debug access**
-   (`docs/runbooks/DEBUG_ACCESS.md`) first so the control server's verbose logs
-   (`GET /api/debug/jcode/logs`)
-   show `preview proxy → :port` per request. Start a dev server in a session on `$PORT`,
-   open its `<slug>-preview.<host>` → the page loads and HMR live-reloads; open a second
-   session to confirm concurrency.
-
-   *Host preview assumes tunnel mode (TLS at the Cloudflare edge); the rendered site is
-   plain HTTP on `:80` like the main site. On the first `jbrain up` after enabling it,
-   check `docker compose logs proxy` for a clean Caddy start.*
+   >   reaches the box).
+2. **TLS — free, one label deep.** `growbot.<host>` is a single label under the zone, so
+   Cloudflare's free **Universal SSL `*.<host>`** covers it.
+3. **Caddy — automatic.** With `JBRAIN_JCODE_PREVIEW_BASE_HOST` set, the proxy entrypoint
+   renders `growbot.<host>` and a `http://*.<host>` site that 404s every other subdomain
+   (`deploy/proxy-preview-conf.sh`). Unset the var to tear both down. They assume tunnel mode
+   (TLS at the Cloudflare edge), so they are plain HTTP on `:80` like the main site, and are
+   skipped in direct mode.
+4. **Set the base host.** The key lives in `/opt/jbrain2/.env` and is read when the stack is
+   recreated (`jbrain up`, or the next Ops → Update). This is a **host-shell step** the owner
+   cannot run remotely (CLAUDE.md #10): the shell helper that set it,
+   `jbrain enable-jcode-preview`, went with jcode, and a PWA setting for it is an open
+   `docs/ROADMAP.md` item.

@@ -141,8 +141,8 @@ def test_script_ensures_searxng_secret(name: str) -> None:
     assert "SEARXNG_SECRET" in text, f"{name} must ensure SEARXNG_SECRET is set"
 
 
-# jcode is retired (CODER_SESSIONS_PLAN.md C5): no update path may build or start it again,
-# and coder-runtime.sh is what clears what compose leaves behind.
+# jcode is retired (CODER_SESSIONS_PLAN.md C5): no update path may build or start it
+# again, and coder-runtime.sh is what clears what compose leaves behind.
 def test_no_update_path_builds_or_starts_jcode() -> None:
     for name in ("update-inner.sh", "jbrain"):
         text = (DEPLOY / name).read_text()
@@ -170,7 +170,8 @@ docker() {{
   echo "docker $*" >> {tmp_path}/calls
   case "$1 $2" in
     "volume inspect" | "image inspect") return {0 if present else 1} ;;
-    "network inspect") [ -n "{"1" if present else ""}" ] && [ "$3" = jbrain_jcode_fenced ] ;;
+    "network inspect")
+      [ -n "{"1" if present else ""}" ] && [ "$3" = jbrain_jcode_fenced ] ;;
   esac
 }}
 jcode_retire
@@ -3339,8 +3340,9 @@ def test_the_setup_scripts_name_no_retired_model() -> None:
 
 
 def test_every_coder_model_default_is_the_backend_s() -> None:
-    """A box whose .env lacks JCODE_MODEL falls back to this. A retired id there is a model no
-    install path brings back, so the External LLM endpoint would ask for nothing it serves."""
+    """A box whose .env lacks JCODE_MODEL falls back to this. A retired id there is a
+    model no install path brings back, so the External LLM endpoint would ask for
+    nothing it serves."""
     root = DEPLOY.parent
     want = re.search(
         r'^JCODE_DEFAULT_MODEL = "([^"]+)"',

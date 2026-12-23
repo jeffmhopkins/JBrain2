@@ -1,6 +1,6 @@
 # Tool-use review — the nightly read of every agent conversation
 
-> **Status:** Living · **Last verified:** 2026-12-16
+> **Status:** Living · **Last verified:** 2026-12-23
 
 A job on the box's own model that reads every agent conversation for tool-calling mistakes
 (wrong tool, wrong arguments, failed calls retried blindly, loops, needless calls) and writes
@@ -36,7 +36,7 @@ Ops → Runs shows one run for the whole night with its live progress, open unti
 A run-now during a night's run merges into it rather than starting a second chain. A stretch
 that would need more than two read windows is cut at a whole turn, and the rest becomes the
 conversation's next stretch, read with this one's summary as context. A run stops when nothing
-is left, at its deadline, when the box is held (jcode or a jmolt night; its next job waits in
+is left, at its deadline, when the box is held (an image render or a jmolt night; its next job waits in
 the queue until the hold lifts), when the automation is switched off on Ops, or when the route
 leaves the box, each checked before every model call, and a read cut short stores nothing. Like
 any enabled nightly schedule, it keeps engine switches out of the window around its start

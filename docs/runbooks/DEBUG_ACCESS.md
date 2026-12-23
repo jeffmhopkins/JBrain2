@@ -197,7 +197,7 @@ console, instead of needing a catalog edit, a release and an Ops → Update per 
   model. Per-request and unpersisted — no reload, and nothing outlives the call. A mistyped key
   is a 422, never a silent drop.
 - `POST /api/debug/complete` (and `/complete-async`), `/tool-probe` and `/replay` take an optional
-  `slot_role` (`interactive`, `ingest`, `scheduled`, `research`, `jcode`, `workshop`, `pet`,
+  `slot_role` (`interactive`, `ingest`, `scheduled`, `research`, `jcode` (Coder and External LLM; the role keeps the retired name), `workshop`, `pet`,
   `small`): on a pooled model (Flash-Next's shared KV pool) it names the slot the call is pinned
   to and the cap it is held to. Without it the task's own role applies — except that a task
   whose role is `interactive` (`agent.turn`) runs in `workshop` instead, because a console probe
@@ -207,7 +207,7 @@ console, instead of needing a catalog edit, a release and an Ops → Update per 
   its own earlier thinking on each step (`true` turns it back on, the default). The owner's route
   (`PUT /api/settings/llm/engine-replay/{engine}`) with the same validation and write.
 - `PUT /api/debug/llm/engine-thinking/gufo` `{"level": "low"}` — the one reasoning level every
-  task on the engine runs at, code mode's roles included (`null` is the model's own default,
+  task on the engine runs at, Coder's included (`null` is the model's own default,
   Qwen's recommended level). The owner's route (`PUT /api/settings/llm/engine-thinking/{engine}`)
   with the same validation and one write, which also clears the per-task and per-tier rows an
   older screen set. A per-call level (an agent turn's pick, GrowBot's dial) still wins. 422,
@@ -303,9 +303,9 @@ console, instead of needing a catalog edit, a release and an Ops → Update per 
   chat model** and the auto-restore toggle is ON, `WarmKeeper` finds it cold within 60 s and
   reloads it through `ensure_room` — which can evict the model you just primed and corrupt the
   measurement mid-experiment. Check the toggle before a run: with it OFF (its state on this box
-  at the time of writing) nothing reloads behind you, which is what you want while measuring. If it takes code mode's reserved model, it says so: grep
-  `residency.evicted_held_model` in `GET /api/debug/logs/api`, and the vitals row names it as
-  code mode's. The load is allowed to win — you pressed it — but a code session that suddenly
+  at the time of writing) nothing reloads behind you, which is what you want while measuring. If it takes a held model (an image render's hold), it says so: grep
+  `residency.evicted_held_model` in `GET /api/debug/logs/api`, and the vitals row names the
+  hold. The load is allowed to win — you pressed it — but a render that suddenly
   lost its model is explained by that line, not by the box misbehaving. Both operator warms admit through the same evict-to-fit path; neither records a
   restore, because nothing on the debug-console path fires one (a restore is driven by a
   finished agent turn or by code-mode power-off). That is deliberate — a recorded-but-undrained
@@ -394,7 +394,6 @@ Two gates protect the surface, both fail-closed:
 | `GET /logs/{service}` | Tail a container's logs, proxied to the supervisor (the single owner of docker access), mirroring the owner ops surface. In `api`, `client.stream_frames` is how smoothly the owner's phone drew each streamed reply: turns in the chat, median, 95th-percentile and worst frame, and the count past 50 ms. Secret URL parameters (the calendar feed's `token`) read `[hidden]`, in every service's log. |
 | `GET /phone-logs?device=&event=&since=&limit=500` | **The Android app's own trail** (`jbrain/phone_trail.py`): what its listening service, sign-in, notification stream and location uploads did, one line each (`event`, the phone's `at`, a few scalar `fields`), as the phones last sent them with `POST /api/app/logs`. The phone keeps every line in a file until the box has it and sends it whenever the box next answers it, so a stretch away from home shows up once the phone gets through again. `event` matches a prefix (`notify.`, `stream.`, `session.`, `location.`, `app.`); `phones` lists each phone that sent any, with `lost`, the lines its own cap dropped before the box heard them. Links and long tokens read `<link>` and `<token>`, scrubbed on the phone and again on the box. Held in memory, so a box update starts it empty. |
 | `POST /notify-test?channel=replies` | **One test notification to the owner's phones**, down the same stream real ones take, live only (never stored, so it can't crowd real ones out of a phone's catch-up). Returns `{channel, listening}`: `listening` is how many notification streams were open to take it, so `0` means no phone is connected right now. Any channel but `alarms`. The owner's twin is Settings → Devices → "Send a test notification". Pair it with `GET /phone-logs?event=notify.`. |
-| `GET /jcode/logs` | All **code-mode** logs in one pull — the jcode control server and its model gateway, each tailed and labeled. A not-running service is noted, not fatal, so it works mid-bring-up. |
 | `GET /llm/gateway-logs` | **Engine-aware**: Gufo, the only engine, answers at the `local-llm` network alias, so this reads it; the `X-JBrain-Engine` response header names the engine, and a 502 names its container log (`/logs/gufo`). Same for `upstream-logs` below and for `GET /jcode/logs`, which tails the engine's container, not a hardcoded `local-llm`. Tail **llama-swap's** buffered log — swap decisions, health checks, and the slot lifecycle, where a slot is acquired on a request and **released** when its generation ends. The read that answers whether a Stop/disconnect halts decoding or the engine runs on. It does **not** carry llama.cpp's own output (that's the next row). 502 if the gateway is unreachable. |
 | `GET /llm/upstream-logs` | Tail **llama-server's** own stdout, which `gateway-logs` cannot show: the slot lifecycle, per-request prompt-eval throughput, context-checkpoint evictions, and a failed load's reason. Reads the history burst llama-swap replays on `/logs/stream/{stream}`; `stream` defaults to `upstream` (all models interleaved) or takes a served model id to isolate one. **It does not carry a load's per-buffer memory breakdown** — verified 2026-08-19: the model loader prints nothing at the default verbosity 3, so a load reads as a ~1.4 s silent gap here *and* in the `local-llm` container log. Use the `local_gateway.footprint_measured` event (the device delta) for a load's memory. An empty body means the engine has printed nothing since llama-swap started — usually no load since boot, not a fault. |
 | `GET /llm/cache-trace` | `?hours=` (default 6, at most 168), `?model=`, `?ref=`. Every settled on-box call in the window, oldest first, grouped by stream (a chat or sub-agent by its ref), each with its prompt, cached and fresh tokens, prefill time and the engine's cache verdict (`cache`: Gufo's `cache_hit`, `cache_miss_reason`, `cache_common_prefix_tokens`, `cache_checkpoint_tokens`, restore bytes and ms, `cache_disk_hit`, which tier served it (`reuse`: `live`, `ram`, `disk`, `none`) and how deep each tier held the prompt (`deepest_live_tokens`, `deepest_ram_tokens`, `deepest_disk_tokens`), queue and shared-prefix waits; `null` on an engine that sends none). `by_reason` totals fresh tokens per miss reason (`hit`, `no_checkpoint`, `no_compatible_boundary`, `prefix_changed`, `input_changed`, `disabled`, `unreported`): a large `cache_common_prefix_tokens` on a `no_compatible_boundary` miss is an evicted checkpoint, a small one a prompt that changed early. |

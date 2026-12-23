@@ -527,8 +527,8 @@ else the model's own default put on the wire as a level (Qwen's recommended thin
 2026-12-23: the model is fast enough that a lighter level for a title, a click or a caption
 bought nothing but a worse answer). It replaces the Standard bucket's effort above, so the low
 bucket no longer runs light on the engine; a per-call `effort_override` (an agent turn's picked
-level, GrowBot's dial) still wins, and code mode's two roles carry the same level through the
-jcode proxy, which replaces any reasoning field grok sent. The pick is the `tier`-scoped row
+level, GrowBot's dial) still wins, and a Coder session carries the same level through its
+model route (`coder/llm_route.py`), which replaces any reasoning field the sandbox sent. The pick is the `tier`-scoped row
 keyed `all` in `app.llm_engine_effort` (owner-only RLS, jmolt denied), read through a
 5-second cache the api's own writes invalidate (`jbrain.llm.engine_effort.level_on`); a stored
 level the model no longer takes reads as unset. The per-task and per-tier rows that table also

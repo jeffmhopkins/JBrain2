@@ -274,7 +274,7 @@ JBrain server unreachable — retrying…"*. Auto-dismisses on recovery. Never
 use modals for connectivity.
 The **engine banner** (`components/EngineBanner.tsx`) is the same strip for the on-box
 engine, and it rides **every** screen: under every `TopBar`, and under the own header of
-each full-screen overlay that brings one (Automations, Image, Radio, Tasks, jcode,
+each full-screen overlay that brings one (Automations, Image, Radio, Tasks, Coder,
 jlaunch, pet Control, jpanel, Room endpoints) — a switch pauses local AI on all of them,
 so "only on the screens with the shared bar" would hide it exactly where a long-running
 local job lives. Like the status banner it is for problems and transitions only — the
@@ -560,7 +560,7 @@ fast it read and wrote.
   which reads as stuck), and none on a settled row — "loaded gpt-oss-120b 100%" would put a
   progress figure on a row whose point is that it is over.
 - **Every model call is listed and describes itself** [decided, owner 2026-11-18, extended
-  2026-12-13]. Creature thinks, code mode, Coder sessions, the worker's jobs and every
+  2026-12-13]. Creature thinks, Coder sessions, the worker's jobs and every
   feature that runs through the generic `agent.turn` task (campaigns, research, briefings,
   tasks) reach the model with no agent turn around them, so the page once said *assistant
   turn* or *No agent turns* at 98% busy. Each call now carries, from an ambient scope its
@@ -1060,7 +1060,7 @@ refuses changes to them (409), so the row has no per-model selects. The API send
   only the label). No warm-slot chip, chat-pair holds or overflow link: Gufo places no slot
   for a role.
 - **Role hues pair by job family** — steel for you (interactive), amber for background
-  work (ingest, scheduled), violet for agents (research, jcode), green for writing
+  work (ingest, scheduled), violet for agents (research, Coder), green for writing
   (workshop, pet), gray for small. An unknown role reads gray rather than failing.
 - **The overcommit is a light footer, not a warning**: the caps add up to more than the
   pool, because not every job runs at once, and when a request needs room Gufo reclaims idle
@@ -1081,7 +1081,7 @@ its legend.
 **LLM Settings: one page for what runs on the box** (owner, 2026-12-23: the old page was "all
 over the place"; "combine LLM and engine into one common GUI"; binding mock
 `docs/mocks/llm-settings-refresh/v2-one-level.html`, round record in its README). Three cards,
-then Code mode and AI usage:
+then AI usage (the mock's Code mode card went with jcode, CODER_SESSIONS_PLAN C5):
 
 - **Engine.** Ops → Engine's section, compact (the Engine row with *Change*, the Memory bar),
   the served model's KV pool line, then **Thinking** and **Keep earlier thinking**, then
@@ -1112,9 +1112,9 @@ suits every task). The level is stored apart from the routing picks (`engine_eff
 LLM snapshot).
 
 - **It names the model the engine serves**, never the first catalog entry on it: the
-  Thinking default (*Qwen4's default*), the Keep earlier thinking hint and the Code mode line
+  Thinking default (*Qwen4's default*) and the Keep earlier thinking hint
   read the server's `model_label`, cut to its name and build (*Qwen4 35B-A3B Q8 engram*). An
-  older server that sends none gets *the model's default* and *the engine's model*.
+  older server that sends none gets *the model's default*.
 - **One Thinking select.** The model's own recommended level (`model_default`) first, offered
   once, then the other levels it honors (`levels`) by what they do: *Off* (none), *Light*
   (low), and *Medium* / *High* where a model takes more. The hint says what runs (*Every task
@@ -1122,9 +1122,6 @@ LLM snapshot).
   wins.*). A stored level the model no longer takes stays listed so the select can show it;
   the box runs the default meanwhile. While Gufo isn't serving, a note says the level applies
   the next time it does, and the level can still be set.
-- **The Code mode card drops its picks while Gufo serves**: one line, *Runs on Qwen4 35B-A3B
-  while Gufo serves, at the thinking set in **Engine ↑***. The link scrolls to the Engine card
-  and flashes it once (no flash under reduced motion). The stored picks are kept.
 - **No optimistic state.** Every write returns the whole snapshot. Only its `engine_efforts`
   is taken. A select is locked while its own write is out. A refusal (422) shows under it.
 - **The live poll refreshes the levels too.** A read is dropped for the levels if any write
@@ -1207,7 +1204,7 @@ worth of scrolling). The same pattern as the Settings grid:
   Restart and Stop/Start. *Restart all* sits at the foot of this page. There is no
   per-service Rebuild: Update rebuilds everything.
 - **Off is gray, never a fault.** A service that is stopped and opt-in (a compose profile:
-  comfyui, jcode, sdr, mqtt, the engine not chosen, the one-shot jobs) reads **off** — gray
+  comfyui, sdr, mqtt, the engine not chosen, the one-shot jobs) reads **off** — gray
   dot, an *off* badge, a Start button — and never counts against its group, the banner or
   the tile; a group of nothing but off services reads *off*. The chosen engine stopping is
   still a failure. Before this, AI and "AI - Optional" sat amber and rose for good and the
@@ -2269,6 +2266,12 @@ with seconds, and a text-only Suspend beside a large Revoke (`screens/DebugAcces
 - **The one-time payload sits under its own row**, which bleeds to the card's edges in a
   green wash: *New. Copy it now; it's shown once and can't be recovered.*, the payload,
   then **Copy** · **Open console** · **Hide**.
+- **External LLM** (moved from jcode's launcher in CODER_SESSIONS_PLAN C5, no mock round: it
+  reuses this page's parts) is a third card under the tokens: a name field and **Create
+  endpoint**, then one row per endpoint (name over *on · N req · N tok*, a chevron). A new
+  endpoint, or a tapped row, opens the full-screen endpoint screen (`ExternalSessionScreen`):
+  the on/off switch, the one-time secret right after creation, the URL and its wire-up
+  recipes, usage, and Delete. Back, or the phone's back gesture, returns to Settings.
 
 ### Full Brain lateral shortcuts (Sessions ← chat → Artifacts · Settings · Sub agents)
 
@@ -4481,46 +4484,20 @@ The swipe-rail Phones tab and its re-pair codes (reference mocks
 `docs/mocks/phone-management/`) are gone with the JBrain app, which pairs in Settings →
 Devices. Older trackers are managed from the sharing sheet above.
 
-## jcode — code mode (GUI gate settled; build plan `docs/archive/JCODE_PLAN.md`, Wave J3)
+## jcode — code mode (retired 2026-12-23)
 
-Code mode is a sandboxed coding session fronted by the PWA (a launcher tile →
-launcher → live session). The two surfaces went through the mock-first gate
-(three variants each; rivals retained under `docs/mocks/jcode-*`):
-
-- **Launcher — `jcode-launcher-b-resume-first.html` [chosen].** The **session list is
-  the hero**, reusing the **Chats-picker paradigm** (`Today/Older/Archived` segmented
-  buckets, ~44px micro rows with a scope/live dot, repo `@ branch · when`, turn count,
-  and the bouncing-dots live-turn glyph for an in-flight turn). A single prominent
-  **New session** button opens setup as a **bottom sheet** (workspace = clone-repo /
-  scratch, work branch, the pinned on-box model card, Start). Chosen over A
-  (compose-first form always open) and C (a `New·Sessions` toggle) for consistency with
-  the settled Chats picker — you resume far more than you start.
-- **Session — `jcode-session-2tab-a-fullbleed.html` [chosen, supersedes the 4-view
-  `jcode-session-c-tabbed.html`].** Code mode was gutted to a **terminal-first** session
-  (owner decision, build plan `docs/archive/JCODE_2TAB_PLAN.md`): the PWA chat, the diff
-  placeholder, and the read-only terminal-log view are gone. One session, **two views:
-  Terminal · Preview**. The Terminal is the workhorse — a real shell in the sandbox
-  (xterm.js) where the owner runs `grok` against the on-box coder; Preview is the
-  ephemeral tunnel. **Variant A — full-bleed** maximizes the terminal: a slim one-line
-  header (back · status dot · `repo @ branch` · model chip `qwen3-coder · 256k · on-box`),
-  owner actions (Reset / Share / **Stop** / Delete) in a `⋯` menu, two compact labeled
-  tabs, then the terminal fills everything to the bottom with the mobile key row docked
-  beneath it. The coder loads at its **full native 256k context**, and switching to an
-  already-resident coder never reloads it. **Exiting the shell pauses the session**
-  (processes killed, checkout kept); it shows a **Restart** prompt and can be restarted
-  from the launcher (a paused row reads `stopped`). Share recipients get both tabs.
-  Chosen over B (tabs-in-header) and C (bottom tab bar) for the cleanest, most
-  terminal-maximizing chrome; rivals retained under `docs/mocks/jcode-session-2tab-*`.
-
-Both reuse settled paradigms (Chats picker, segmented control, the preview tunnel), so
-they implement rather than re-litigate them.
+jcode's launcher and terminal-first session (build plans `docs/archive/JCODE_PLAN.md` and
+`docs/archive/JCODE_2TAB_PLAN.md`, mocks kept under `docs/mocks/jcode-*`) were removed in
+`docs/plans/CODER_SESSIONS_PLAN.md` C5; Coder below replaces them. Its External LLM endpoints
+moved to Settings → Access, and the endpoint screen keeps jcode's full-screen chrome
+(the `jcode-*` classes).
 
 ## Coder — sessions in a sandbox (binding mock `docs/mocks/coder-session/a-own-screen.html`; build plan `docs/plans/CODER_SESSIONS_PLAN.md` C4)
 
 The owner picked mock **A, "Own screen, two tabs"** on 2026-12-12 (rivals B "cockpit strip"
 and C "inside jerv's Chats" kept beside it under `docs/mocks/coder-session/`). A Coder
-session is OpenCode in its own gVisor sandbox, its turns rendered like jerv's. It runs beside
-jcode, which keeps its own **Code** tile until C5 retires it.
+session is OpenCode in its own gVisor sandbox, its turns rendered like jerv's. It replaced
+jcode, whose **Code** tile went in C5.
 
 - **The list** — the **Coder** launcher tile (code glyph) opens a full-screen overlay
   (`CoderScreen`): Back + "Coder", a **Today | Older** segmented control (by the owner's
@@ -4587,7 +4564,7 @@ jcode, which keeps its own **Code** tile until C5 retires it.
   *Stopped · the disk is kept*, a line on what starting again does, and **Start again**,
   which polls until the sandbox runs. Starting, lost and erasing get the same card with
   their own words (a lost session points at Delete…).
-- **Terminal** is the shared xterm pane (`jcode/TerminalPane.tsx`, generalized from jcode's
+- **Terminal** is the shared xterm pane (`terminal/TerminalPane.tsx`, generalized from the retired jcode
   terminal by its socket URL and resize-frame shape) dialed at the relay's `/pty`, mounted
   only while the session runs and kept mounted across tabs; a refusal close names itself
   (too many terminals) and offers Reconnect.
@@ -4606,7 +4583,7 @@ jcode, which keeps its own **Code** tile until C5 retires it.
   tab away.
 
 **Departures from the mock.** The list opens from its own **Coder** tile, not from the
-Code tile, which stays jcode's until C5. No *Archived* bucket: the api has no archive, so the list is
+Code tile, which went with jcode. No *Archived* bucket: the api has no archive, so the list is
 Today | Older. A **lost** row offers no Start again (the api starts only a stopped session).
 *Download changes* is a disabled menu item until its wave lands, and the delete confirm has
 no *Download changes first*. **Preview** is a disabled tab marked *soon*. The plan card sits

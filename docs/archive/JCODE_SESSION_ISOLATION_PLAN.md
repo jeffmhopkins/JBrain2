@@ -1,6 +1,6 @@
 # jcode session isolation — per-session network namespace (and the path to a real sandbox)
 
-> **Status:** Parked (after the Wave P1 spike; P0 substrate reverted) · **Last verified:** 2026-08-23
+> **Status:** Superseded 2026-12 · **Superseded-by:** `../plans/CODER_SESSIONS_PLAN.md` (Coder gives each session its own gVisor container and network; jcode retired in its C5)
 
 Why parked (owner decision, after the Wave P1 spike): the minimal-privilege path
 can _create_ per-session namespaces but cannot give them usable _networking_ without

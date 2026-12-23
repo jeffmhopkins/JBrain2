@@ -1,6 +1,6 @@
 # jcode grok Internet Access — Design Spec
 
-> **Status:** In progress · **Last verified:** 2026-10-12 · **Waves:** S1✅ S2✅ S3✅ S4✅ S5✅ E1◻️ (S1–S4 = SearXNG search for grok, shipped; S5 = the AGENTS.md/CLAUDE.md discovery hook so grok/claude actually reach for the shell helpers — the on-box banner alone didn't. CI covers the bridge/helpers/plumbing with fakes + a localhost stub; since security plan S2.1 the control server writes the file as root to `/work` and seeds each session's `~/.grok/AGENTS.md` + `~/.claude/CLAUDE.md` (grok reads its global file, not a checkout's parent) — confirm on the next deploy that grok picks the home copy up. E1 = raw-egress toggle, deferred: the shared-container caveat in §6 has no live resolution path — the UI toggle ships disabled)
+> **Status:** Superseded 2026-12 · S1–S5 shipped (#971, #981), E1 never built · **Superseded-by:** `../plans/CODER_SESSIONS_PLAN.md` (Coder's per-session network modes and MCP web tools; jcode retired in its C5)
 
 > Reconciled with the root `CLAUDE.md` non-negotiables: the search bridge runs
 > the same on-box SearXNG discipline jerv already uses (invariant #9 — no owner

@@ -568,40 +568,10 @@ model's KV (the meter and the residency eviction budget both account for it), so
 resident (a running process can't add a slot live); the change unloads it so the next request
 reloads with the new `-np`.
 
-**Code mode reserves the box (exclusive while ON).** Two ~60 GB models — gpt-oss-120b and the
-Qwen3-Coder-Next coder — can't safely co-reside on 128 GB, and the swap between them has a
-load/unload memory transient the 15% floor doesn't cover. A background deep-research load
-contending with a freshly-opened jcode session drove the box past physical RAM and earlyoom
-took down a process. So while **code mode is ON**, it reserves the box for code mode's own
-models: the jcode power toggle writes a `code_mode_hold_name` flag holding the served names of
-**both** the coder (executor) **and** the plan subagent's model (so jcode's own plan↔execute
-swap isn't refused). While it is set (1) `residency.ensure_room` **refuses to load any model
-outside that set** unless already resident — nothing evicts code mode's models or co-loads a
-second large model — and (2) the **worker pauses** its job loop and scheduler tick, so no
-autonomous research/ingestion starts and contends. Chat, vision, and background jobs are
-declined with "code mode is holding the box — turn it off" until you toggle code mode OFF, which
-clears the flag and re-warms the general hot set (gpt-oss + vision). This makes the
-contention/OOM impossible by construction rather than relying on the swap transient staying
-under the floor. The flag is **cleared at API startup** so a crash/reboot mid-session (earlyoom,
-a redeploy) can't strand it — a stale hold would otherwise wedge the box (all loads refused,
-worker paused) while the launcher, which reads live service state, shows code mode OFF. Both the
-residency and worker reads **fail open** (a settings-read hiccup lifts the reservation rather
-than wedging on it), so a full DB outage — which also stops the job queue — is the only case
-that drops protection.
-
-The reservation stops *new* contention, but a report can already be **mid-generation** on
-gpt-oss when you open code mode. Warming the coder unloads gpt-oss out from under it, so the
-launcher surfaces that turn instead of killing it silently: `/jcode/power` reports `active_turn`
-— true when a worker job is **running** AND a non-coder model is **resident** (precisely the turn
-the coder swap would end; a job on the separate embed/TEI service leaves nothing reasoning-resident
-and isn't flagged). When it's set, toggling code mode **on** holds at a confirm gate ("a
-`<kind>` turn is running … activating code mode ends it") before starting anything. On confirm,
-`set_power` **cancels** that turn — `queue.cancel_running` marks it terminally failed with
-`attempts` forced to the ceiling, so the worker's own mid-call failure handling can't requeue it
-(`queue.fail` has no `status='running'` guard). A canceled report does **not** resurrect (matching
-the deliberate "end it" choice); self-healing kinds (ingest/embed/integration) are re-enqueued by
-their reconcile sweeps regardless. Cancel is scoped to the disruptive turn only, so a background
-embed/ingest job on the TEI service is left to finish.
+**Code mode's box reservation is gone** with jcode (`docs/plans/CODER_SESSIONS_PLAN.md` C5,
+2026-12-23). jcode's power switch reserved the box for its coder and planner models and paused
+the worker; Coder instead reserves its memory in the model ledger before a sandbox starts. The
+remaining holds are the nightly jmolt run and an image render's.
 
 ✅ **Checkpoint:** `jbrain status` shows `local-llm` running; `jbrain logs
 local-llm` shows llama-swap listening and the resident models loaded.
