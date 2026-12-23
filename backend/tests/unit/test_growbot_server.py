@@ -1706,7 +1706,8 @@ def test_fish_tts_says_the_owners_respellings(run: _Running) -> None:
     assert len(asked) == 1 and asked[0]["auth"] == f"Bearer {_TOKEN}"
     rows = _logged("tts", 2)
     assert rows[0]["text"] == "Bluey and bluey's mate, not Blueys"
-    assert rows[0]["detail"]["said"] == "Blue ee and Blue ee's mate, not Blueys"
+    assert rows[0]["detail"]["respelled"] is True
+    assert "Blue ee" not in json.dumps(rows[0])
 
 
 def test_fish_tts_keeps_the_last_good_respellings_through_an_api_blip(run: _Running) -> None:
@@ -1721,7 +1722,7 @@ def test_fish_tts_keeps_the_last_good_respellings_through_an_api_blip(run: _Runn
 def test_fish_tts_speaks_plain_when_there_is_no_list(run: _Running) -> None:
     assert _spoken(run, "Bluey") == "Bluey"
     (row,) = _logged("tts")
-    assert "said" not in row["detail"]
+    assert row["detail"]["respelled"] is False
 
 
 def test_fish_tts_down_is_503_never_401_or_402(run: _Running) -> None:

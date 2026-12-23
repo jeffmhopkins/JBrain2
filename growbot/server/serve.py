@@ -3100,8 +3100,13 @@ class GrowBot:
                 "model": "kokoro",
                 "error": "" if ok else f"tts HTTP {up.status} {up.why}".strip(),
                 "text": text,
-                "detail": {"voice": params.get("voice", ""), "audio_bytes": len(up.body)}
-                | ({"said": spoken_text} if spoken_text != text else {}),
+                # Only whether a respelling applied, never the respelled words: the brain
+                # log's name scrub would miss a name written as it sounds.
+                "detail": {
+                    "voice": params.get("voice", ""),
+                    "audio_bytes": len(up.body),
+                    "respelled": spoken_text != text,
+                },
                 "timings": {"upstream_ms": took}
                 | ({"audio_s": round(spoken, 2)} if spoken is not None else {}),
                 **self._who(req),
