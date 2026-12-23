@@ -649,7 +649,7 @@ the visit owed, so a quick return still has them.
 
 A pause is a nap, not a dream: the screen says *napping* and nothing runs. The moon button and
 My thoughts' **dream now** used to refuse a paused creature as *"…already drifting"* (owner,
-2026-12-22, with no dream under way); now the press wakes him the way ▶ does and dreams, and
+2026-12-22, with no dream under way); now the press wakes him the way ▶ does and dreams (unless he is out of energy or dreamed in the last 30 s, when the nap stays and he says why), and
 *"…already drifting"* is said only while a dream really is under way.
 
 | Route | Answer |

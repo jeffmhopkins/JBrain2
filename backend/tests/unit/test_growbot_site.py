@@ -7799,13 +7799,14 @@ def _nap_page(script: str) -> dict[str, Any]:
     click = page.index('$("deep").addEventListener("click",')
     deep = page[click : page.index("\n", click)]
     harness = (
-        "var window={},_gbCannedGo=false,paused=false,dreaming=false,inFlight=false,orCfg={},"
+        "var window={},_gbCannedGo=false,energyState='ok',lastDreamT=0,clicks=0,"
+        "paused=false,dreaming=false,inFlight=false,orCfg={},"
         "_live={},errs=[],ran=[],"
         "handlers={},_dreamRetry=false,_dreamOd=false,_dreamRetryAuto=0;"
         "function soulOwned(){return true;} function setErr(t){errs.push(t);}"
         "function voiceUnlock(){} function setPaused(p){paused=!!p;}"
         "function $(id){return {addEventListener:function(k,f){handlers[id]=f;},"
-        "click:function(){ if(id==='pauseBtn') setPaused(!paused,true); }};}"
+        "click:function(){ if(id==='pauseBtn'){ clicks++; setPaused(!paused,true); } }};}"
     )
     body = f"{harness}\nvar _realDream=({head}\n ran.push(force); }});\n"
     body += f"function dream(f){{ return _realDream(f); }}\n{deep}\n{script}"
@@ -7821,12 +7822,21 @@ def test_dream_now_while_napping_wakes_him_and_dreams() -> None:
     dream already under way still says it is drifting, and a direct call while paused says
     he is napping, never that he is dreaming."""
     got = _nap_page(
-        "var r={};paused=true;handlers.deep();r.woke=!paused;r.ran=ran.slice();r.errs=errs.slice();"
-        "ran=[];errs=[];paused=false;dreaming=true;handlers.deep();r.mid=errs.slice();r.midRan=ran.length;"
-        "errs=[];dreaming=false;paused=true;_realDream(true);r.direct=errs.slice();r.stillPaused=paused;"
+        "var r={};paused=true;handlers.deep();r.woke=!paused;r.clicks=clicks;"
+        "r.ran=ran.slice();r.errs=errs.slice();"
+        "ran=[];errs=[];clicks=0;paused=true;dreaming=true;handlers.deep();"
+        "r.mid=errs.slice();r.midRan=ran.length;r.midClicks=clicks;r.midPaused=paused;"
+        "errs=[];dreaming=false;paused=true;_realDream(true);"
+        "r.direct=errs.slice();r.stillPaused=paused;"
+        "clicks=0;paused=true;energyState='asleep';handlers.deep();r.tired=[clicks,paused];"
+        "energyState='ok';lastDreamT=Date.now()-5000;handlers.deep();r.recent=[clicks,paused];"
         "console.log(JSON.stringify(r));"
     )
-    assert got["woke"] is True and got["ran"] == [True] and got["errs"] == []
+    assert got["woke"] is True and got["clicks"] == 1
+    assert got["ran"] == [True] and got["errs"] == []
     assert got["mid"] == ["…already drifting"] and got["midRan"] == 0
+    assert got["midClicks"] == 0 and got["midPaused"] is True
     assert got["direct"] == ["…napping. tap ▶ to wake me, then I can dream"]
     assert got["stillPaused"] is True
+    # A press dream() refuses anyway leaves the nap alone rather than waking him for nothing.
+    assert got["tired"] == [0, True] and got["recent"] == [0, True]

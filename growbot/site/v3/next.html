@@ -17661,7 +17661,7 @@ function bootOwned(){
     var t=e.target, typing=t&&(t.tagName==="INPUT"||t.tagName==="TEXTAREA"||t.tagName==="SELECT");
     if((e.key===" "||e.key==="Spacebar")&&!typing){ e.preventDefault(); setPaused(true,true); if(_brainOn) _bpWasRunning=false; }   // Space = freeze, unless typing in a field; survives panel close (K3 F6)
   });
-  $("deep").addEventListener("click",function(){ voiceUnlock(); if(paused&&!dreaming) try{ $("pauseBtn").click(); }catch(_gbp){} dream(true); });
+  $("deep").addEventListener("click",function(){ voiceUnlock(); if(paused&&!dreaming&&energyState!=="asleep"&&Date.now()-lastDreamT>=30000) try{ $("pauseBtn").click(); }catch(_gbp){} dream(true); });
   $("modeToggle").addEventListener("click",function(){ var ed=document.body.classList.toggle("editing");
     $("modeToggle").textContent=ed?"‹ back":"⚙ edit brain";
     $("modeHint").textContent=ed?"editing the brain — changes save instantly":"tap the creature to pet it · type then tap talk";
