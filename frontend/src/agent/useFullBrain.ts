@@ -1759,6 +1759,19 @@ export function useFullBrain(
         ...prev,
         [turnSessionId]: { ...prev[turnSessionId], ...slots },
       }));
+      // A plan step's meter is the chat's own fill plus the step's growth (`chatHeadline`),
+      // which only a folded frame wrote: seeded too, or it reads the bare fill until then.
+      if (meter.slot && meter.slot !== "interactive") {
+        const grown = Math.max(meter.used - meter.base, 0);
+        const own = sessionsRef.current.find((x) => x.id === turnSessionId)?.context_slots
+          ?.interactive?.used;
+        setStepGrowthBySession((prev) => {
+          const was = prev[turnSessionId];
+          const runs = was && was.own === own ? was.runs : {};
+          if (was && was.own === own && grown <= (runs[runId] ?? 0)) return prev;
+          return { ...prev, [turnSessionId]: { own, runs: { ...runs, [runId]: grown } } };
+        });
+      }
     }
     // The streaming bubble the reattached stream folds into — seeded from the snapshot (the
     // render accumulated so far) so the card/answer show at once, not a blank bubble waiting

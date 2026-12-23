@@ -1732,4 +1732,33 @@ describe("useFullBrain — the meter of a turn it attaches to", () => {
     expect(result.current.usage?.base).toBe(52_000);
     expect(result.current.usage?.slots?.research?.used).toBe(90_000);
   });
+
+  it("adds an attached plan step's growth to the chat's own fill at once", async () => {
+    const sessionLiveRun = vi.fn(async () => ({
+      runId: "step-1",
+      snapshot: null,
+      frameIndex: 12,
+      elapsedMs: 30_000,
+      usage: {
+        used: 66_000,
+        base: 60_000,
+        window: 1_048_576,
+        slot: "scheduled",
+        slots: { scheduled: { used: 66_000, window: 1_048_576 } },
+      },
+    }));
+    const chatResume = vi.fn(async function* (): AsyncGenerator<ChatEvent> {
+      await new Promise<void>(() => {});
+    });
+    const stored = session({
+      id: "A",
+      last_run_status: "running",
+      context_tokens: 226_000,
+      context_window: 1_048_576,
+      context_slots: { interactive: { used: 226_000, window: 1_048_576 } },
+    });
+    const d = deps({ sessionLiveRun, chatResume, listSessions: vi.fn(async () => [stored]) });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.usage?.used).toBe(232_000));
+  });
 });
