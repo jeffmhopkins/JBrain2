@@ -8,6 +8,7 @@ import { useState } from "react";
 import type { EngineState, GufoModel } from "../api/client";
 import { openOnBoxModels } from "../engineState";
 import { GufoModelOptions, gufoModelName, poolLabel } from "./GufoModelOptions";
+import { PickOne } from "./PickOne";
 import { Sheet } from "./Sheet";
 
 /** A model, pool, K/V cache type and checkpoint memory for Gufo to serve. */
@@ -256,25 +257,30 @@ function GufoSettings({
   return (
     <div className="eng-more">
       {showPool && m.pool_choices.length > 1 && (
-        <fieldset className="fmodel-pool" aria-label="Gufo pool">
+        <div className="fmodel-pool">
           <span className="fmodel-pl">Pool</span>
-          {m.pool_choices.map((c) => (
-            <button key={c} type="button" aria-pressed={pool === c} onClick={() => onPool(c)}>
-              {poolLabel(c)}
-            </button>
-          ))}
-        </fieldset>
+          <PickOne
+            label="Gufo pool"
+            options={m.pool_choices.map((c) => ({ key: String(c), label: poolLabel(c) }))}
+            value={String(pool)}
+            onPick={(c) => onPool(Number(c))}
+          />
+        </div>
       )}
       {types.length > 1 && (
-        <fieldset className="fmodel-pool" aria-label="Gufo K/V cache">
+        <div className="fmodel-pool">
           <span className="fmodel-pl">K/V cache</span>
-          {types.map((t) => (
-            <button key={t} type="button" aria-pressed={kv === t} onClick={() => onKv(t)}>
-              {t}
-              {t === m.default_kv_type ? " · default" : ""}
-            </button>
-          ))}
-        </fieldset>
+          <PickOne
+            label="Gufo K/V cache"
+            options={types.map((t) => ({
+              key: t,
+              label: t,
+              sub: t === m.default_kv_type ? "(default)" : undefined,
+            }))}
+            value={kv}
+            onPick={onKv}
+          />
+        </div>
       )}
       {ram !== null && (m.cache_ram_choices?.length ?? 0) > 1 && (
         <label className="eng-ram">

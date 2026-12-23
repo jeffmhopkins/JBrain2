@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { edgePath } from "../../analysis/format";
+import { PickOne } from "../../components/PickOne";
 import { matchBand } from "../payload";
 import type { ReviewBlock } from "./types";
 
@@ -111,19 +112,13 @@ export const ClaimInference: ReviewBlock = ({ ctx }) => {
       )}
 
       {pending && parsed.enumValues.length > 0 && (
-        <div className="rinf-enum">
-          {parsed.enumValues.map((v) => (
-            <button
-              key={v}
-              type="button"
-              className={`rinf-enum-chip${editValue === v ? " on" : ""}`}
-              aria-pressed={editValue === v}
-              onClick={() => setEditValue(v)}
-            >
-              {v}
-            </button>
-          ))}
-        </div>
+        <PickOne
+          label="value"
+          className="rinf-enum-pick"
+          options={parsed.enumValues.map((v) => ({ key: v, label: v }))}
+          value={editValue}
+          onPick={setEditValue}
+        />
       )}
       {/* ── modality (the assertion stance) ── */}
       {pending && (
