@@ -377,7 +377,7 @@ class HelperCrew:
 
     def step_done(self, child_id: str, step: str, title: str, result: str) -> None:
         """A member finished a step of its plan: news for jerv, once per step (the caller
-        keeps `steps_announced`), so bounded by the plan's size."""
+        keeps `steps_announced` and its cap), so bounded per helper."""
         h = self.helpers.get(child_id)
         if h is None:
             return

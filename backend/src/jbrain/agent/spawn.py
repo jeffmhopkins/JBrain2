@@ -173,6 +173,7 @@ _PLAN_BRIEF = (
     " the plan back with your summary.\n"
 )
 _STEP_NOTES_MAX = 6
+_STEP_NEWS_MAX = 30
 _STEP_RESULT_MAX = 300
 # The worked plan rides on the child's summary; past this it is cut, the summary kept whole.
 _WORKED_PLAN_MAX = 6000
@@ -1013,10 +1014,14 @@ class SpawnService:
         if isinstance(args.get("note"), str) and args["note"].strip():
             notes = link.crew.step_notes.setdefault(link.child_id, {}).setdefault(step["id"], [])
             notes[:] = [*notes, clip(args["note"])][-_STEP_NOTES_MAX:]
-        # jerv hears of a step once, the first time it is done: toggling it back and forth
-        # adds no news, so a plan's news stays bounded by its size.
+        # jerv hears of a step once, the first time it is done, and of at most
+        # _STEP_NEWS_MAX steps: the child mints its own sub-steps, so without the cap a
+        # chatty or web-steered one would hold other helpers' news behind its backlog.
+        # Past it the steps still come back in the worked plan.
         announced = link.crew.steps_announced.setdefault(link.child_id, set())
-        finished = status == "done" and step["id"] not in announced
+        finished = (
+            status == "done" and step["id"] not in announced and len(announced) < _STEP_NEWS_MAX
+        )
         if status is not None:
             step["status"] = status
         if finished:

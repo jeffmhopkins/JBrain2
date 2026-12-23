@@ -1614,6 +1614,22 @@ async def test_a_step_done_again_tells_jerv_once(service: SpawnService) -> None:
     assert ctx.crew is not None and ctx.crew.news().count("finished step t1") == 1
 
 
+async def test_a_child_s_own_sub_steps_cannot_flood_jerv_s_news(service: SpawnService) -> None:
+    from jbrain.agent.spawn import _STEP_NEWS_MAX
+
+    svc, ctx = _beside(), _crew_ctx()
+    child = await _with_plan(svc, ctx, ["One", "Two", "Three"])
+    for top in ("t1", "t2", "t3"):
+        await svc.work_step(child, {"step": top, "add_substeps": ["x"] * 15})
+        for j in range(1, 16):
+            await svc.work_step(child, {"step": f"{top}.{j}", "status": "done"})
+    assert ctx.crew is not None
+    told = 0
+    while news := ctx.crew.news():
+        told += news.count("finished step")
+    assert told == _STEP_NEWS_MAX
+
+
 @pytest.mark.parametrize(
     ("args", "why"),
     [
@@ -1664,7 +1680,7 @@ async def test_a_recheck_is_briefed_without_the_old_plan(service: SpawnService) 
     _FakeLoop.calls = []
     await _fan(svc, ctx, [{"reopen": "Proof", "brief": "again", "plan": ["New step"]}])
     text = _FakeLoop.calls[-1]["conversation"][-1].text
-    assert text.count("jerv gave you this plan") == 1 and "Old step\n" not in text
+    assert text.count("jerv gave you this plan") == 1 and "t1 Old step" not in text
     assert "- [todo] t1 New step" in text
 
 
