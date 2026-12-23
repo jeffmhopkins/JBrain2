@@ -397,6 +397,9 @@ GROWBOT_AWAKE_S = 180.0
 # access"). Pairings live in the jcontrol sidecar and survive it being off. Absent is on;
 # only an explicit `true` keeps it on once set, so a junk value reads as off.
 JCONTROL_ENABLED_KEY = "jcontrol_enabled"
+# Whether a finished turn in a chat the owner wrote in pops up on his phone (notify/replies.py).
+# Absent is on; only an explicit `false` turns it off.
+NOTIFY_REPLIES_KEY = "notify_replies"
 # Read only (look) or read and write (click, type, keys). Read only until the owner says
 # otherwise, and only an explicit `true` is write.
 JCONTROL_WRITE_KEY = "jcontrol_write"
@@ -1307,6 +1310,14 @@ class SqlSettingsStore:
         await self.upsert(
             ctx, GROWBOT_AWAKE_UNTIL_KEY, (time.time() if now is None else now) + GROWBOT_AWAKE_S
         )
+
+    async def notify_replies(self, ctx: SessionContext) -> bool:
+        """Whether "jerv answered" notifications go to the phone. On until the owner turns
+        them off."""
+        return await self.get(ctx, NOTIFY_REPLIES_KEY, True) is not False
+
+    async def set_notify_replies(self, ctx: SessionContext, on: bool) -> None:
+        await self.upsert(ctx, NOTIFY_REPLIES_KEY, on)
 
     async def jcontrol_enabled(self, ctx: SessionContext) -> bool:
         """Whether Jerv's `jcontrol` tool may run. On until the owner turns it off."""

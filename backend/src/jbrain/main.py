@@ -2762,6 +2762,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     maker,
                     app.state.notify_bus,
                     lambda: owner_principal_id(maker),
+                    enabled=app.state.settings_store.notify_replies,
                 ).run()
             ),
         ]

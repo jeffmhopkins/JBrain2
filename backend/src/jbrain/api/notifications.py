@@ -22,6 +22,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from jbrain.api.deps import OwnerDep
+from jbrain.api.notes import ctx_for
+from jbrain.api.settings import SettingsStoreDep
 from jbrain.notify.bus import Notification, NotifyBus
 from jbrain.notify.channels import CHANNELS, routed
 from jbrain.notify.outbox import OwnerMissing, SqlOwnerOutbox
@@ -190,6 +192,24 @@ async def notifications_test(
 ) -> TestOut:
     """Settings' "Send a test notification"."""
     return send_test(_bus(request), (body or TestIn()).channel)
+
+
+class NotifySettings(BaseModel):
+    # "jerv answered" pop-ups for chats the owner wrote in; questions to him go regardless.
+    replies: bool
+
+
+@router.get("/notifications/settings")
+async def notification_settings(principal: OwnerDep, store: SettingsStoreDep) -> NotifySettings:
+    return NotifySettings(replies=await store.notify_replies(ctx_for(principal)))
+
+
+@router.put("/notifications/settings")
+async def set_notification_settings(
+    principal: OwnerDep, store: SettingsStoreDep, body: NotifySettings
+) -> NotifySettings:
+    await store.set_notify_replies(ctx_for(principal), body.replies)
+    return NotifySettings(replies=await store.notify_replies(ctx_for(principal)))
 
 
 class AckIn(BaseModel):

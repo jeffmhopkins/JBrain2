@@ -157,6 +157,28 @@ function WaitingPhone({
 export function TestNotification() {
   const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
+  // null until read: the switch shows no state it doesn't know.
+  const [replies, setReplies] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .notificationSettings()
+      .then((s) => {
+        if (live) setReplies(s.replies);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  const toggleReplies = async () => {
+    if (replies === null) return;
+    try {
+      setReplies((await api.setNotificationSettings({ replies: !replies })).replies);
+    } catch {
+      setMsg({ text: "Couldn't save that.", error: true });
+    }
+  };
   const send = async () => {
     setBusy(true);
     try {
@@ -178,6 +200,22 @@ export function TestNotification() {
   return (
     <section className="settings-card">
       <h2 className="settings-label">Notifications</h2>
+      <div className="settings-switch-row">
+        <span className="settings-meta" style={{ margin: 0 }}>
+          When jerv answers in a chat you wrote in. Questions for you always come.
+        </span>
+        <button
+          type="button"
+          role="switch"
+          aria-label="Notify when jerv answers"
+          aria-checked={replies === true}
+          className={`settings-switch${replies ? " on" : ""}`}
+          disabled={replies === null}
+          onClick={() => void toggleReplies()}
+        >
+          <span className="knob" />
+        </button>
+      </div>
       <button type="button" className="devices-primary" disabled={busy} onClick={() => void send()}>
         Send a test notification
       </button>
