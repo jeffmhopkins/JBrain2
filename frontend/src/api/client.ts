@@ -2178,7 +2178,16 @@ export interface CameraActivity {
 // Motion detection (docs/plans/LAN_CAMERAS_PLAN.md W3b): the shapes of
 // backend/src/jbrain/cameras/motion_rules.py and api/camera_motion.py. Zones are percent of
 // the picture (0-100, y down), drawn on the camera's watch view.
-export type ObjectClass = "person" | "vehicle" | "animal" | "package" | "motion";
+export type ObjectClass =
+  | "person"
+  | "vehicle"
+  | "animal"
+  | "package"
+  | "motion"
+  // What the camera's microphone hears (DOOR_TALK_PLAN.md A2): a watch zone only, no dwell.
+  | "knock"
+  | "doorbell"
+  | "speech";
 /** What a watch zone does with a hit: wake jerv with the still, tell the phone straight
  *  away, or only log it. */
 export type MotionAction = "wake_jerv" | "notify" | "log";
@@ -2197,6 +2206,9 @@ export interface WatchRule {
   min_dwell_s: number;
   hours: MotionHours | null;
   action: MotionAction;
+  /** The door agent may answer an alert from this zone, on a camera whose `answer_door` is
+   *  on (DOOR_TALK_PLAN.md A3b). Absent from an older box. */
+  answer?: boolean;
 }
 
 /** Null classes drop everything in the zone. */
@@ -2213,6 +2225,32 @@ export interface PackageRule {
   gone_after_s: number;
   still_out_after_h: number | null;
   tell_taken: boolean;
+}
+
+/** A pan/tilt camera following what it sees from its watch view, then going back
+ *  (LAN_CAMERAS_PLAN.md W3h). Off until switched on. */
+export type FollowClass = "person" | "vehicle" | "animal";
+export interface FollowRule {
+  enabled: boolean;
+  classes: FollowClass[];
+  /** smooth: small moves keep it centred; views: a jump to the nearest saved view. */
+  mode: "smooth" | "views";
+  max_follow_s: number;
+  /** Nothing followed seen for this long: back to the watch view. */
+  return_after_s: number;
+  move_every_s: number;
+  settle_s: number;
+  slow_move_s: number;
+  dead_zone_pct: number;
+  fov_pan_pct: number;
+  fov_tilt_pct: number;
+}
+
+/** The camera's follow now: how it follows (views once its moves proved too slow) and why. */
+export interface FollowStatus {
+  following: boolean;
+  mode: "smooth" | "views";
+  note: string;
 }
 
 export interface DetectionSettings {
@@ -2237,6 +2275,8 @@ export interface DetectionSettings {
   /** The door agent answers an alert from a zone that asks it to, after `answer_wait_s`. */
   answer_door?: boolean;
   answer_wait_s?: number;
+  /** Absent from an older box. */
+  follow?: FollowRule;
 }
 
 /** What the front-door screen opens on (GET /api/cameras/{id}/door, DOOR_TALK_PLAN.md A4). */
@@ -2282,6 +2322,8 @@ export interface MotionSettingsOut {
   /** Whether the box reads the cameras' streams (the camaudio relay is set up): a package
    *  visit's before still comes only from the stream. Absent from an older box. */
   stream_ready?: boolean;
+  /** Null on a box with no follow; absent from an older one. */
+  follow?: FollowStatus | null;
 }
 
 /** One visit to a camera's door (GET /api/cameras/motion/packages/{id}): visit, pending,

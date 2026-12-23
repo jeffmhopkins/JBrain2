@@ -9,6 +9,7 @@ import {
   type PackageVisit,
   api,
 } from "../api/client";
+import { DEFAULT_FOLLOW } from "../cameraMotion";
 import {
   DetectionPage,
   DroppedSheet,
@@ -223,6 +224,55 @@ describe("the detection settings page", () => {
       expect.objectContaining({ cast_tvs: [] }),
     );
     expect(screen.getByText("Couldn't reach the TVs right now.")).toBeTruthy();
+  });
+
+  it("turns following on and saves how it follows", async () => {
+    detection();
+    const sw = await screen.findByRole("switch", { name: "Follow what it sees" });
+    expect(screen.getByText("Off: the camera stays on its watch view")).toBeTruthy();
+    fireEvent.click(sw);
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
+      "porch",
+      expect.objectContaining({ follow: expect.objectContaining({ enabled: true }) }),
+    );
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "How it moves" })).getByText("By saved views"),
+    );
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
+      "porch",
+      expect.objectContaining({
+        follow: expect.objectContaining({ enabled: true, mode: "views" }),
+      }),
+    );
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Follow for at most" })).getByText("3 min"),
+    );
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
+      "porch",
+      expect.objectContaining({ follow: expect.objectContaining({ max_follow_s: 180 }) }),
+    );
+    // The last class can't be taken away: a follow needs something to follow.
+    fireEvent.click(within(screen.getByRole("group", { name: "Follow" })).getByText("Person"));
+    await flush();
+    expect(api.saveMotionSettings).toHaveBeenLastCalledWith(
+      "porch",
+      expect.objectContaining({ follow: expect.objectContaining({ classes: ["person"] }) }),
+    );
+  });
+
+  it("says when a slow camera follows by saved views instead", async () => {
+    vi.mocked(api.motionSettings).mockResolvedValue({
+      camera_id: "porch",
+      settings: { ...SETTINGS, follow: { ...DEFAULT_FOLLOW, enabled: true } },
+      has_webhook: false,
+      detector_ready: true,
+      follow: { following: false, mode: "views", note: "Too slow to follow smoothly" },
+    });
+    detection();
+    expect(await screen.findByText("Too slow to follow smoothly")).toBeTruthy();
   });
 
   it("puts a setting back when the box refuses it", async () => {
@@ -656,6 +706,34 @@ describe("a zone's rules", () => {
     expect(onDone).toHaveBeenCalledWith("Saved Path & gate");
   });
 
+  it("offers the door's sounds and the answer switch to a watch zone only", async () => {
+    vi.spyOn(api, "updateCameraZone").mockResolvedValue(PATH);
+    render(<ZoneRulesSheet camera={PORCH} zone={PATH} onDone={vi.fn()} />);
+    expect(
+      await screen.findByText(/Does nothing yet: this camera's door is set to Just alert me/),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Knock" }));
+    expect(screen.getByText(/heard by the camera's microphone/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: "Answer at the door" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await flush();
+    expect(api.updateCameraZone).toHaveBeenCalledWith("porch", "z-path", {
+      name: "Path & gate",
+      rule: expect.objectContaining({ classes: ["person", "knock"], answer: true }),
+    });
+  });
+
+  it("says what answering does once the camera's door answers", async () => {
+    vi.mocked(api.motionSettings).mockResolvedValue({
+      camera_id: "porch",
+      settings: { ...SETTINGS, answer_door: true },
+      has_webhook: false,
+      detector_ready: true,
+    });
+    render(<ZoneRulesSheet camera={PORCH} zone={PATH} onDone={vi.fn()} />);
+    expect(await screen.findByText(/jerv talks to whoever it is/)).toBeTruthy();
+  });
+
   it("can't save a watch zone that alerts on nothing", () => {
     render(<ZoneRulesSheet camera={PORCH} zone={PATH} onDone={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Person" }));
@@ -666,6 +744,7 @@ describe("a zone's rules", () => {
     vi.spyOn(api, "updateCameraZone").mockResolvedValue(STREET);
     render(<ZoneRulesSheet camera={PORCH} zone={STREET} onDone={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Only some things" }));
+    expect(screen.queryByRole("button", { name: "Knock" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Animal" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await flush();

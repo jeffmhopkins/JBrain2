@@ -102,11 +102,13 @@ def build_camera_handlers(
     camera_factory: CameraFactory = _default_factory,
     chat_origin: ChatOrigin | None = None,
     gate: ChatCameraGate | None = None,
+    on_aim: Callable[[str], None] | None = None,
 ) -> dict[str, ToolHandler]:
     """The camera tools. `store` is read at call time (main.py swaps app.state's store
     after startup); `camera_factory` lets tests hand in a driver on a fake camera, and
-    `chat_origin` a stand-in for the chat lookup. `gate` is the chat's per-camera switch
-    (`agent.camerachat`): a camera switched off asks first."""
+    `chat_origin` a stand-in for the chat lookup. `on_aim` hears a camera id before a move
+    goes out, so a camera following someone gives way at once (`cameras.follow`). `gate` is
+    the chat's per-camera switch (`agent.camerachat`): a camera switched off asks first."""
 
     async def _origin(ctx: ToolContext) -> str | None:
         if not ctx.agent_session_id:
@@ -256,6 +258,8 @@ def build_camera_handlers(
             return await _save_view(camera, arguments, ctx)
         look_after = arguments.get("look_after") is True and action != "where"
         saved = await _views(ctx, camera)
+        if on_aim is not None and action != "where":
+            on_aim(camera.id)
         try:
             async with camera_factory(camera) as cam:
                 motors = await cam.motor_range()

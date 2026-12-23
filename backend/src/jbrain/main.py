@@ -277,6 +277,7 @@ from jbrain.cameras.chat_switches import ChatCameras, RunCameraOpener
 from jbrain.cameras.config import CameraConfig, load_cameras
 from jbrain.cameras.door_cast import DoorCast
 from jbrain.cameras.ear import Ear, run_ear_loop
+from jbrain.cameras.follow import CameraFollow
 from jbrain.cameras.motion import MotionPipeline, run_return_loop
 from jbrain.cameras.motion_store import MotionEvent, MotionEventRepo, MotionSettingsRepo, ZoneRepo
 from jbrain.cameras.objects import ObjectDetectClient
@@ -689,6 +690,12 @@ def _notify_heard(bus: NotifyBus | None, note: Notification) -> bool:
     """Notify the owner and say whether any device was connected to hear it."""
     notify_owner(bus, note)
     return bus is not None and bus.subscriber_count > 0
+
+
+def _yield_follow(app: FastAPI, camera_id: str) -> None:
+    follow = getattr(app.state, "camera_follow", None)
+    if follow is not None:
+        follow.yield_now(camera_id)
 
 
 def _mint_growbot_secret(store: InternalSecrets) -> None:
@@ -1770,6 +1777,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             maker,
             views=app.state.camera_views,
             activity=app.state.camera_activity,
+            # A camera following someone gives way before jerv's move (W3h); read late,
+            # since the follow is made after the tools.
+            on_aim=lambda camera_id: _yield_follow(app, camera_id),
             gate=ChatCameraGate(
                 lambda: app.state.settings_store,
                 app.state.camera_chat_switches,
@@ -2549,6 +2559,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     wait_s=wait_s,
                 )
 
+        # A pan/tilt camera following what it sees from its watch view, and back (W3h).
+        app.state.camera_follow = CameraFollow(
+            settings=app.state.camera_motion_settings,
+            views=app.state.camera_views,
+            activity=app.state.camera_activity,
+            camera_factory=lambda c: ThinginoCamera(c.host, c.user, c.password),
+            detector=app.state.camera_detector,
+            packages=app.state.package_watch,
+        )
         app.state.motion_pipeline = MotionPipeline(
             settings=app.state.camera_motion_settings,
             zones=app.state.camera_zones,
@@ -2567,6 +2586,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             on_hit=app.state.door_cast.on_hit,
             on_answer=_answer_door,
             packages=app.state.package_watch,
+            follow=app.state.camera_follow,
         )
         # The box's own motion trigger (W3f): each armed camera's substream, read from the
         # camaudio relay and differenced. Only with the relay: the api never reads a camera's
@@ -2906,6 +2926,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # After the watcher: no new visit can start. The cast's own time takes it down.
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(app.state.door_cast.aclose(), timeout=5.0)
+        with suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(app.state.camera_follow.stop(), timeout=5.0)
         await app.state.camera_alert_runner.drain()
         relay_task.cancel()
         await app.state.relay_runner.drain()

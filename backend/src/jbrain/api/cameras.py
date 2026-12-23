@@ -305,6 +305,9 @@ async def camera_move(
     camera = await _camera(store, ctx, camera_id)
     saved = await views.list(ctx, camera.id)
     _status_cache(request).pop(camera.id, None)
+    if body.action != "where":
+        # A camera following someone gives way before the owner's move goes out (W3h).
+        yield_follow(request, camera.id)
 
     def entry(**kw: object) -> ActivityEntry:
         return ActivityEntry(
@@ -351,6 +354,13 @@ async def camera_move(
         tilt_pct=to_tilt,
         view=at.name if at else None,
     )
+
+
+def yield_follow(request: Request, camera_id: str) -> None:
+    pipeline = getattr(request.app.state, "motion_pipeline", None)
+    follow = getattr(pipeline, "follow", None)
+    if follow is not None:
+        follow.yield_now(camera_id)
 
 
 def _pct_or_none(position: Position | None, motors: MotorRange) -> tuple[int | None, int | None]:

@@ -246,8 +246,13 @@ class MotionWatcher:
             return None
         zones = [z.as_zone() for z in await self._zones.list(self._ctx, camera.id, watch.id)]
         # A package rule watches the door with no zone to alert on (its door area may be
-        # the whole picture), so it alone arms the read.
-        if not any(z.kind == "watch" for z in zones) and not settings.packages.enabled:
+        # the whole picture), so it alone arms the read; so does following (W3h).
+        follows = settings.follow.enabled and self._pipeline.follow is not None
+        if (
+            not any(z.kind == "watch" for z in zones)
+            and not settings.packages.enabled
+            and not follows
+        ):
             return None
         masks = [
             z.points
@@ -298,6 +303,15 @@ class MotionWatcher:
     def frame(self, watched: _Watched, rgb: np.ndarray) -> None:
         """One frame through the differencer, and a pipeline run if it moved and the camera
         is due one. The run is its own task, so frames keep being read meanwhile."""
+        follow = self._pipeline.follow
+        camera_id = watched.camera.id
+        if follow is not None and (follow.following(camera_id) or follow.settling(camera_id)):
+            # The camera is turning to follow someone (W3h): its own movement is not
+            # motion, no zone of the watch view applies, and no calm frame is kept, so the
+            # background starts over once it is home and still.
+            follow.offer(camera_id, lambda: jpeg(rgb))
+            watched.diff.reset()
+            return
         regions = watched.diff.regions(to_gray(rgb))
         if not regions:
             if watched.packages and watched.diff.settled and self._packages is not None:

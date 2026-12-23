@@ -324,3 +324,20 @@ def test_the_status_cache_lives_on_the_app() -> None:
 
     cache = cameras_api._status_cache(Req())  # type: ignore[arg-type]  # noqa: SLF001
     assert cache == {} and cameras_api._status_cache(Req()) is cache  # type: ignore[arg-type]  # noqa: SLF001
+
+
+def test_a_move_from_the_pwa_stops_a_follow_before_it_goes(rig: Rig) -> None:
+    yielded: list[str] = []
+
+    class Follow:
+        def yield_now(self, camera_id: str) -> None:
+            yielded.append(camera_id)
+
+    class Pipeline:
+        follow = Follow()
+
+    rig.app.state.motion_pipeline = Pipeline()
+    rig.client.post("/api/cameras/porch/move", json={"action": "where"})
+    assert yielded == []
+    rig.client.post("/api/cameras/porch/move", json={"action": "home"})
+    assert yielded == ["porch"]

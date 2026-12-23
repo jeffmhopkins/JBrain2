@@ -38,6 +38,8 @@ from jbrain.cameras.activity import ActivityLog
 from jbrain.cameras.aim import pct_of, view_at
 from jbrain.cameras.config import CameraConfig
 from jbrain.cameras.detect import DetectorUnavailable, ObjectDetector
+from jbrain.cameras.follow import ACTOR as FOLLOW_ACTOR
+from jbrain.cameras.follow import ROUND_TRIP_ACTIONS
 from jbrain.cameras.framediff import changed_between, mask_of, to_gray
 from jbrain.cameras.motion_rules import (
     Box,
@@ -314,6 +316,12 @@ class PackageWatch:
         open_ = await self._store.visit_of(ctx, camera_id)
         return open_ is not None and open_.view_id is not None and open_.view_id != watch_id
 
+    async def open_view(self, ctx: SessionContext, camera_id: str) -> str | None:
+        """The door view of the camera's open visit, if one is open: a follow ends there
+        (`cameras.follow`), so the after still is taken from where the before was."""
+        open_ = await self._store.visit_of(ctx, camera_id)
+        return open_.view_id if open_ is not None else None
+
     async def at_door(
         self,
         ctx: SessionContext,
@@ -338,8 +346,16 @@ class PackageWatch:
         kept.append((now, jpeg()))
 
     async def _last_move(self, ctx: SessionContext, camera_id: str) -> datetime | None:
-        moves = await self._activity.list(ctx, camera_id=camera_id, kind="move", limit=1)
-        return moves[0].created_at if moves else None
+        """The last move that changed what the stream's calm frames show. A follow that
+        went out and came back home is not one: it starts only at the watch view, the
+        watcher keeps no calm frame while it runs, and its way back lands where it began
+        (`follow.ROUND_TRIP_ACTIONS`). A follow that ended at a door view is."""
+        moves = await self._activity.list(ctx, camera_id=camera_id, kind="move", limit=20)
+        for m in moves:
+            if m.actor == FOLLOW_ACTOR and m.action in ROUND_TRIP_ACTIONS:
+                continue
+            return m.created_at
+        return None
 
     async def sighted(
         self, ctx: SessionContext, camera: CameraConfig, view: CameraView

@@ -174,6 +174,31 @@ def test_settings_say_whether_the_detector_answers(rig: Rig) -> None:
     assert put["detector_ready"] is True and put["settings"]["detector"] is False
 
 
+def test_settings_say_how_the_camera_follows(rig: Rig) -> None:
+    from jbrain.cameras.follow import CameraFollow
+
+    path = "/api/cameras/porch/motion/settings"
+    assert rig.client.get(path).json()["follow"] is None  # this rig's pipeline has none
+    follow = CameraFollow(
+        settings=rig.motion,
+        views=rig.views,
+        activity=rig.activity,
+        camera_factory=lambda c: None,  # type: ignore[arg-type, return-value]
+        detector=None,
+    )
+    rig.app.state.motion_pipeline._follow = follow
+    got = rig.client.get(path).json()["follow"]
+    assert got == {"following": False, "mode": "smooth", "note": ""}
+    follow._slow["porch"] = 6.0
+    follow._slow_notes["porch"] = "Too slow"
+    body = {**DetectionSettings().model_dump(), "follow": {"enabled": True, "mode": "smooth"}}
+    put = rig.client.put(path, json=body).json()
+    assert put["follow"] == {"following": False, "mode": "views", "note": "Too slow"}
+    assert put["settings"]["follow"]["enabled"] is True
+    bad = {**body, "follow": {"enabled": True, "classes": ["knock"]}}
+    assert rig.client.put(path, json=bad).status_code == 422
+
+
 def test_the_webhook_token_is_shown_once_and_kept_hashed(rig: Rig) -> None:
     made = rig.client.post("/api/cameras/porch/motion/webhook").json()
     assert made["path"] == "/api/cameras/porch/motion-hook" and len(made["token"]) > 30

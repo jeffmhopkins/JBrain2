@@ -322,7 +322,7 @@ async def test_the_camera_log_pages_on_time_and_id_and_takes_the_motion_actor(
     owner = await _owner(maker)
     log = CameraActivityRepo(maker)
     cam = _cam()
-    for actor in ("jerv", "owner", "motion"):
+    for actor in ("jerv", "owner", "motion", "follow"):
         await log.record(
             owner,
             ActivityEntry(camera_id=cam, camera_name="Porch", kind="move", actor=actor),  # type: ignore[arg-type]
@@ -339,10 +339,10 @@ async def test_the_camera_log_pages_on_time_and_id_and_takes_the_motion_actor(
     rest = await log.list(
         owner, camera_id=cam, before=page[-1].created_at, before_id=page[-1].id, limit=3
     )
-    assert len(page) == 3 and len(rest) == 1
+    assert len(page) == 3 and len(rest) == 2
     assert {r.id for r in page} | {r.id for r in rest} == {r.id for r in page + rest}
     moves = await log.list(owner, camera_id=cam, kind="move")
-    assert sorted(r.actor for r in moves) == ["jerv", "motion", "owner"]
+    assert sorted(r.actor for r in moves) == ["follow", "jerv", "motion", "owner"]
     async with scoped_session(maker, owner) as session:
         with pytest.raises(DBAPIError):
             await session.execute(

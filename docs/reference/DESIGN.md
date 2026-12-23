@@ -6349,7 +6349,13 @@ cameras so that probably works best"*), so every camera is on screen at once. St
     *Door view* (Watch view (Gate) · each saved view), *Door area* (All watch zones · each
     watch zone on that view), *Gone after* (30 s · 1 min · 2 min · 5 min) and *Still there
     after* (Don't tell · 2 h · 4 h · 8 h), each a `PickOne` bar, then *Tell me when it's
-    taken* with a switch, and an amber note while the object model is off; *Quiet hours* (two times and a switch, then jerv decides · Log only
+    taken* with a switch, and an amber note while the object model is off; then *Follow*
+    (W3h): *Follow what it sees* with a switch and a line saying what it does or why not (amber
+    while the object model is off or the camera proved too slow and follows by views), and once
+    on *Follow* chips (Person, Vehicle, Animal; the last can't be unpicked), *How it moves*
+    (Smoothly · By saved views), *Follow for at most* (30 s · 1 min · 90 s · 3 min), *Back home*
+    after out of sight for (5 s · 10 s · 30 s) and *Turn at most once every* (1 s · 2 s · 4 s),
+    each a `PickOne` bar, and a quiet line that the zones pause while it follows; *Quiet hours* (two times and a switch, then jerv decides · Log only
     · As usual as a `PickOne` bar); *Limits* (same zone again, wake jerv at most, keep events,
     keep stills of dropped motion; each pick a `PickOne` bar, steel as `.cam-pick`); *The
     camera's own motion alarm* (a token shown once in mono with a copy button and the header to
@@ -6362,9 +6368,13 @@ cameras so that probably works best"*), so every camera is on screen at once. St
     Discard. The still is not drawn on while the camera points elsewhere: *Go to Gate to draw*
     instead. Then *Today's motion · N* with a switch, and the zones as rows (*Watch · Person,
     Package · stays 2 s · wakes jerv*). A row opens its **rules Sheet**: name, *Alert on* chips
-    with a check, *Only if it stays* Any · 2 s · 5 s · 30 s, Always · Set hours, *Then* as Wake
-    jerv · Tell me · Just log (each of those a `PickOne` bar, the picked action's line under
-    it), Delete (a second tap) and Save.
+    with a check (on a watch zone also *Knock*, *Doorbell* and *Speech*, the door's sounds, with
+    a line that a sound alerts at once), *Only if it stays* Any · 2 s · 5 s · 30 s, Always · Set
+    hours, *Then* as Wake jerv · Tell me · Just log (each of those a `PickOne` bar, the picked
+    action's line under it), *Answer at the door* with a switch (its line amber while the
+    camera's door is set to just alert, since it does nothing then), Delete (a second tap) and
+    Save. In Activity a follow's rows are the owner's, named *follow*: *Started following* with
+    Porch, *Followed* with Porch to pan 57 · tilt 50, and the way back as a move to the view.
   - **In Activity**: an **⚡ Events** chip after the cameras; today's counts as a four-cell strip
     (*motion*, *dropped*, *logged*, *woke jerv* in violet) heading the list whenever motion is
     in it. A motion row is the still with its box, **Person** · Path & gate, and a tag (violet

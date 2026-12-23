@@ -137,6 +137,23 @@ describe("activity rows", () => {
     expect(whoLabel(back)).toBe("jerv");
   });
 
+  it("names a camera's own follow as the owner's switch, with its turns and the way back", () => {
+    const start = row({ kind: "move", actor: "follow", action: "follow_start", detail: "x" });
+    expect([whoOf(start), whoLabel(start)]).toEqual(["you", "follow"]);
+    expect(activityTitle(start)).toEqual({ verb: "Started following", rest: "with Porch" });
+    const turn = row({ kind: "move", actor: "follow", action: "follow", to_pan: 57, to_tilt: 50 });
+    expect(activityTitle(turn)).toEqual({
+      verb: "Followed",
+      rest: "with Porch to pan 57 · tilt 50",
+    });
+    const home = row({ kind: "move", actor: "follow", action: "return", view_name: "Gate" });
+    expect(activityTitle(home)).toEqual({ verb: "Moved", rest: "Porch to Gate" });
+    expect(activitySub({ ...home, detail: "back: lost them for 10 s" }, "UTC")).toBe(
+      "14:36 · back: lost them for 10 s",
+    );
+    expect(cardLine([home], "porch", "UTC")).toBe("Follow moved it 14:36");
+  });
+
   it("opens jerv's chat, else the task, else nothing", () => {
     expect(opensTo(row({ session_id: "s", task_id: "t" }))).toEqual({ session: "s" });
     expect(opensTo(row({ task_id: "t" }))).toEqual({ task: "t" });

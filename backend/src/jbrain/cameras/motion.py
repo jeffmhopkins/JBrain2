@@ -29,6 +29,7 @@ from jbrain.cameras.activity import ActivityEntry, ActivityLog
 from jbrain.cameras.aim import Aimed, aim, pct_of, view_at
 from jbrain.cameras.config import CameraConfig
 from jbrain.cameras.detect import DetectorUnavailable, ObjectDetector
+from jbrain.cameras.follow import CameraFollow
 from jbrain.cameras.motion_rules import (
     Box,
     Detection,
@@ -78,6 +79,9 @@ OnHit = Callable[[SessionContext, CameraConfig, DetectionSettings, Verdict, byte
 
 class MotionCamera(Protocol):
     """The driver calls the pipeline makes (`ThinginoCamera`, or a test double)."""
+
+    # How long the last move took, command to stop (None before one).
+    last_move_s: float | None
 
     async def __aenter__(self) -> MotionCamera: ...
 
@@ -146,8 +150,10 @@ class MotionPipeline:
         on_hit: OnHit | None = None,
         on_answer: AnswerDoor | None = None,
         packages: PackageWatch | None = None,
+        follow: CameraFollow | None = None,
     ) -> None:
         self._packages = packages
+        self._follow = follow
         self._settings = settings
         self._zones = zones
         self._events = events
@@ -172,6 +178,13 @@ class MotionPipeline:
     @property
     def detector(self) -> ObjectDetector | None:
         return self._detector
+
+    @property
+    def follow(self) -> CameraFollow | None:
+        return self._follow
+
+    def following(self, camera_id: str) -> bool:
+        return self._follow is not None and self._follow.following(camera_id)
 
     def busy(self, camera_id: str) -> bool:
         return camera_id in self._busy
@@ -248,7 +261,12 @@ class MotionPipeline:
                     now=now,
                     tz=tz,
                     has_watch_view=watch is not None,
-                    at_watch_view=at is not None and watch is not None and at.id == watch.id,
+                    # A camera following someone has left its watch view in all but the
+                    # motors' last step: the zones drawn there are paused (W3h).
+                    at_watch_view=at is not None
+                    and watch is not None
+                    and at.id == watch.id
+                    and not self.following(camera.id),
                     moving=moving,
                     woken_today=await self._events.woken_since(
                         ctx, camera.id, local_midnight(now, tz)
@@ -266,7 +284,11 @@ class MotionPipeline:
                         ctx, camera, source, settings, Verdict("dropped", stopped), None
                     )
                 door_only = not any(z.kind == "watch" for z in zones)
-                if door_only and not self._door_looks(settings):
+                if (
+                    door_only
+                    and not self._door_looks(settings)
+                    and not self._follow_looks(settings)
+                ):
                     # Nothing to alert on: no still is taken, and one sent with the alarm
                     # is not kept.
                     return await self._record(
@@ -286,6 +308,7 @@ class MotionPipeline:
             if heard is None and (not regions or motion_in_view(regions, zones)):
                 found = await self._detect(camera, frame, regions, settings, zones)
                 await self._door_seen(ctx, camera, settings, views, at, found)
+                self._spot(ctx, camera, settings, found)
             return await self._record(
                 ctx, camera, source, settings, Verdict("dropped", "no_zones"), None
             )
@@ -297,8 +320,33 @@ class MotionPipeline:
             detections = await self._detect(camera, frame, regions, settings, zones)
             verdict = evaluate(detections, zones, settings, situation)
             await self._door_seen(ctx, camera, settings, views, at, detections)
+            self._spot(ctx, camera, settings, detections)
         self._presence[camera.id] = dict(verdict.presence)
         return await self._record(ctx, camera, source, settings, verdict, frame)
+
+    def _follow_looks(self, settings: DetectionSettings) -> bool:
+        return (
+            self._follow is not None
+            and settings.follow.enabled
+            and self._detector is not None
+            and settings.detector
+        )
+
+    def _spot(
+        self,
+        ctx: SessionContext,
+        camera: CameraConfig,
+        settings: DetectionSettings,
+        found: Sequence[Detection],
+    ) -> None:
+        """What the detector saw at the watch view, for a follow to start on (W3h). Never
+        fails the trigger."""
+        if self._follow is None:
+            return
+        try:
+            self._follow.spotted(ctx, camera, settings, found)
+        except Exception:  # noqa: BLE001
+            log.warning("camera.follow_start_failed", camera_id=camera.id, exc_info=True)
 
     def _door_looks(self, settings: DetectionSettings) -> bool:
         return (
@@ -476,6 +524,9 @@ class MotionPipeline:
     async def _return_one(self, ctx: SessionContext, camera: CameraConfig, now: datetime) -> bool:
         settings = await self._settings.get(ctx, camera.id)
         if not settings.enabled or settings.return_after_s is None:
+            return False
+        if self.following(camera.id):
+            # The follow brings it back itself, and its moves are its own.
             return False
         views = await self._views.list(ctx, camera.id)
         watch = _watch(views)

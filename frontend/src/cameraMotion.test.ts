@@ -8,6 +8,7 @@ import type {
   PackageVisit,
 } from "./api/client";
 import {
+  DEFAULT_FOLLOW,
   backLine,
   boxFrom,
   buildFeed,
@@ -19,6 +20,7 @@ import {
   dropSummary,
   eventTitle,
   feedFloor,
+  followLine,
   hasArea,
   lookingFor,
   notWatching,
@@ -310,6 +312,26 @@ describe("zones on the picture", () => {
       ]),
     ).toBe(false);
     expect(hasArea([[0, 0]])).toBe(false);
+  });
+
+  it("says what the follow does, or why it can't", () => {
+    const on = { ...DEFAULT_FOLLOW, enabled: true };
+    expect(followLine(DEFAULT_FOLLOW, null, true)).toMatch(/^Off/);
+    expect(followLine(on, null, false)).toMatch(/object model/);
+    expect(followLine(on, null, true)).toBe("Turns to keep them in the picture, then goes back");
+    expect(followLine(on, { following: true, mode: "smooth", note: "" }, true)).toBe(
+      "Following now",
+    );
+    const slow = { following: false, mode: "views" as const, note: "Too slow" };
+    expect(followLine(on, slow, true)).toBe("Too slow");
+  });
+
+  it("counts a sound a zone listens for, and says a zone answers the door", () => {
+    const knock = zone({
+      rule: { classes: ["knock"], min_dwell_s: 0, hours: null, action: "notify", answer: true },
+    });
+    expect(lookingFor([knock])).toEqual(["knock"]);
+    expect(zoneSummary(knock)).toBe("Watch · Knock · tells you · answers the door");
   });
 
   it("sums a zone up in its row's line", () => {

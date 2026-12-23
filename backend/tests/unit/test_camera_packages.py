@@ -689,3 +689,33 @@ async def test_the_way_back_to_the_watch_view_waits_for_a_visit_at_the_door_view
     assert await pipeline.return_to_watch(CTX) == 0
     await rig.store.update(CTX, rig.store.rows[0].id, state="skipped")
     assert await pipeline.return_to_watch(CTX) == 1
+
+
+async def test_a_follow_that_came_home_keeps_the_before_still_and_one_at_a_door_does_not() -> None:
+    from jbrain.cameras.activity import ActivityEntry
+
+    def move(actor: str, action: str) -> ActivityEntry:
+        return ActivityEntry("porch", "Porch", "move", actor, action)  # type: ignore[arg-type]
+
+    rig = Rig()
+    view = await rig.arm()
+    rig.now = NOW - timedelta(seconds=30)
+    rig.watch.calm("porch", lambda: BEFORE)
+    # A follow went out and came back home after the calm frame (`cameras.follow`).
+    rig.now = NOW - timedelta(seconds=5)
+    for action in ("follow_start", "follow", "return"):
+        await rig.activity.record(CTX, move("follow", action))
+    rig.now = NOW
+    row = await rig.watch.sighted(CTX, PORCH, view)
+    assert row is not None and row.before_image_id is not None
+    assert await rig.watch.open_view(CTX, "porch") == view.id
+    await rig.store.update(CTX, row.id, state="none")
+    assert await rig.watch.open_view(CTX, "porch") is None
+    # One that ended at a door view changed what the stream shows.
+    rig.now = NOW + timedelta(minutes=5)
+    rig.watch.calm("porch", lambda: BEFORE)
+    rig.now = NOW + timedelta(minutes=5, seconds=5)
+    await rig.activity.record(CTX, move("follow", "door"))
+    rig.now = NOW + timedelta(minutes=5, seconds=10)
+    second = await rig.watch.sighted(CTX, PORCH, view)
+    assert second is not None and second.before_image_id is None

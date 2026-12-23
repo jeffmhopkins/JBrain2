@@ -171,6 +171,44 @@ class PackageRule(BaseModel):
     tell_taken: bool = False
 
 
+FollowClass = Literal["person", "vehicle", "animal"]
+FollowMode = Literal["smooth", "views"]
+
+
+class FollowRule(BaseModel):
+    """A pan/tilt camera following what it sees from its watch view, then going back
+    (W3h, `cameras.follow`). Off until the owner turns it on. The motor numbers are guesses
+    until the cameras arrive (W2): the Pan v3's step speed is known only second-hand, so the
+    pace is slow and a camera measured slower than `slow_move_s` follows by saved views."""
+
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = False
+    classes: list[FollowClass] = Field(default_factory=lambda: ["person"], min_length=1)
+    # smooth: small moves that keep the box near the middle; views: a jump to the saved view
+    # nearest where it is.
+    mode: FollowMode = "smooth"
+    max_follow_s: int = Field(default=90, ge=10, le=600)
+    # Nothing followed seen for this long: back to the watch view.
+    return_after_s: int = Field(default=10, ge=3, le=120)
+    move_every_s: float = Field(default=2.0, ge=0.5, le=10)
+    # After a move, frames are not read for this long: the picture is still swinging.
+    settle_s: float = Field(default=1.5, ge=0.3, le=10)
+    # A move that takes longer than this, start to stop, makes the camera follow by views.
+    slow_move_s: float = Field(default=4.0, ge=1, le=20)
+    # The box's centre may sit this far from the middle (percent of the picture, each axis)
+    # before the camera moves.
+    dead_zone_pct: float = Field(default=15, ge=5, le=40)
+    # How much of each axis's travel one picture spans: the Pan v3 is about 360 degrees of
+    # pan and 180 of tilt behind a lens of roughly 90 by 50.
+    fov_pan_pct: float = Field(default=25, ge=5, le=100)
+    fov_tilt_pct: float = Field(default=30, ge=5, le=100)
+
+    @field_validator("classes")
+    @classmethod
+    def _once(cls, value: list[FollowClass]) -> list[FollowClass]:
+        return list(dict.fromkeys(value))
+
+
 class DetectionSettings(BaseModel):
     """One camera's detection settings. Everything the PWA's settings page sets."""
 
@@ -206,6 +244,7 @@ class DetectionSettings(BaseModel):
     # Send the camera back to its watch view after this long without a move (None: never).
     return_after_s: int | None = Field(default=120, ge=30, le=3600)
     packages: PackageRule = Field(default_factory=PackageRule)
+    follow: FollowRule = Field(default_factory=FollowRule)
     # A person in a watch zone puts this camera live on these TVs, with no card: the switch
     # is the owner's standing okay (LAN_CAMERAS_PLAN.md W3e, `cameras.door_cast`).
     cast_live: bool = False
