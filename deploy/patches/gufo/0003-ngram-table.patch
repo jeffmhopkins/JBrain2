@@ -68,10 +68,10 @@ index 88d1831c..da7a049d 100644
        &error);
    if (model == nullptr) {
 diff --git a/src/families/qwen/qwen4exp_engine/engine.cpp b/src/families/qwen/qwen4exp_engine/engine.cpp
-index 201e50a0..18cfa61c 100644
+index e37a1993..a7a0e592 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.cpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.cpp
-@@ -146,12 +146,17 @@ std::shared_ptr<Model> Model::Load(
+@@ -147,12 +147,17 @@ std::shared_ptr<Model> Model::Load(
                                 " MTP supports at most seven draft tokens");
      return nullptr;
    }
@@ -91,10 +91,10 @@ index 201e50a0..18cfa61c 100644
                        : std::make_unique<ext::qwen::qwen4exp::Stages>();
    m->prefill_chunk_ = m->source_->PreferredPrefillChunk();
 diff --git a/src/families/qwen/qwen4exp_engine/engine.hpp b/src/families/qwen/qwen4exp_engine/engine.hpp
-index c5d12772..540cc3c0 100644
+index d1190e61..84554ef4 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.hpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.hpp
-@@ -96,6 +96,10 @@ struct ModelOptions {
+@@ -98,6 +98,10 @@ struct ModelOptions {
    /// of the split weights and every forward sums the split blocks with the
    /// peer. Null runs the whole model on one host.
    std::shared_ptr<gufo::distributed::TpCommunicator> tp_communicator;
@@ -106,10 +106,10 @@ index c5d12772..540cc3c0 100644
  
  class Session;
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index 5cb62e11..b6dbc090 100644
+index 7b9f19a5..74dfb6e2 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
-@@ -1128,6 +1128,13 @@ namespace {
+@@ -1127,6 +1127,13 @@ namespace {
  
  using Fingerprints = Qwen4expCacheIdentities;
  
@@ -123,7 +123,7 @@ index 5cb62e11..b6dbc090 100644
  /// What the GGUF and non-GGUF entry points share once the artifact's native
  /// context and draft path are known. `fingerprints` fills the disk cache
  /// identities the options leave empty, after the model has loaded.
-@@ -1169,6 +1176,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1168,6 +1175,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
      }
      shared_state_tokens = static_cast<std::size_t>(*tokens);
    }
@@ -131,7 +131,7 @@ index 5cb62e11..b6dbc090 100644
    const bool use_mtp =
        options.speculative.backend == ext::TextSpeculativeBackend::kMtp;
    const bool use_dflash =
-@@ -1207,6 +1215,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1206,6 +1214,7 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
            .traits = &traits,
            .ops = &ops,
            .tp_communicator = std::move(tp_communicator),
@@ -139,7 +139,7 @@ index 5cb62e11..b6dbc090 100644
        },
        std::move(stages), std::move(weights), &load_error);
    if (!model) {
-@@ -1356,9 +1365,27 @@ std::shared_ptr<ext::TextModelRunner> CreateGgufRunner(
+@@ -1355,9 +1364,27 @@ std::shared_ptr<ext::TextModelRunner> CreateGgufRunner(
                                       std::string* fingerprint_error) {
      std::string* model_fingerprint = &ids->model;
      std::string* draft_fingerprint = &ids->draft;
@@ -386,7 +386,7 @@ index 62b7b673..4e78813b 100644
    ],
    "targets": {
 diff --git a/tests/families/qwen/qwen4exp/CMakeLists.txt b/tests/families/qwen/qwen4exp/CMakeLists.txt
-index bd5461bb..1f4579ed 100644
+index 4802fed6..bc059788 100644
 --- a/tests/families/qwen/qwen4exp/CMakeLists.txt
 +++ b/tests/families/qwen/qwen4exp/CMakeLists.txt
 @@ -25,6 +25,14 @@ set_tests_properties(qwen4exp.weight_source PROPERTIES

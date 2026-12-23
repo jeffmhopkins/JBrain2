@@ -33,7 +33,7 @@ image larger than the whole cap is refused as permanent, not retryable.
  16 files changed, 340 insertions(+), 21 deletions(-)
 
 diff --git a/src/families/qwen/qwen4exp_engine/engine.cpp b/src/families/qwen/qwen4exp_engine/engine.cpp
-index e4dc2527..201e50a0 100644
+index 4b1f9eba..e37a1993 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.cpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.cpp
 @@ -534,11 +534,15 @@ std::size_t Model::ResidentBytes() const noexcept {
@@ -57,10 +57,10 @@ index e4dc2527..201e50a0 100644
    // session, grammar forced tokens in an autoregressive one.
    return executor_->SessionBytes(mode, context, executor_->max_verify() - 1) +
 diff --git a/src/families/qwen/qwen4exp_engine/engine.hpp b/src/families/qwen/qwen4exp_engine/engine.hpp
-index 17b84832..c5d12772 100644
+index d978ad37..d1190e61 100644
 --- a/src/families/qwen/qwen4exp_engine/engine.hpp
 +++ b/src/families/qwen/qwen4exp_engine/engine.hpp
-@@ -223,6 +223,10 @@ public:
+@@ -225,6 +225,10 @@ public:
    [[nodiscard]] std::size_t DemandMappedBytes(core::SessionMode mode,
                                                std::uint32_t context) const;
    [[nodiscard]] std::size_t DeferredScratchBytes() const;
@@ -71,19 +71,19 @@ index 17b84832..c5d12772 100644
    /// Caps wide copy verification (Executor::LimitCopyRows); call before any
    /// session is created.
    void LimitCopyRows(std::uint32_t rows) noexcept;
-@@ -266,6 +270,7 @@ private:
+@@ -268,6 +272,7 @@ private:
    std::unique_ptr<rocm::DeviceModel> device_;
    std::unique_ptr<rocm::Executor> executor_;
    std::shared_ptr<qwen::vision::Encoder> vision_;
 +  bool vision_per_image_{false};
    MtpBatchController batch_policy_;
+   MaskBuilder mask_builder_;
    /// MTP drafts may use the small head (draft_vocab.hpp).
-   bool draft_subset_{false};
 diff --git a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
-index f5540cfa..69d7f081 100644
+index 552588aa..3f30ffb7 100644
 --- a/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
 +++ b/src/families/qwen/qwen4exp_engine/rocm/executor.cpp
-@@ -1487,11 +1487,10 @@ std::unique_ptr<Session> Executor::CreateSession(core::SessionMode mode,
+@@ -1463,11 +1463,10 @@ std::unique_ptr<Session> Executor::CreateSession(core::SessionMode mode,
    s->index_capacity_ = IndexerCapacity(c, options_.max_batch, max_context);
    s->linear_.resize(c.num_layers);
    s->attention_.resize(c.num_layers);
@@ -99,7 +99,7 @@ index f5540cfa..69d7f081 100644
    const SessionStateLayout layout = DeclareSessionState(mode, max_context);
    if (layout.frontier_bytes) {
      if (!Check(s->frontier_storage_.Allocate(
-@@ -1974,15 +1973,26 @@ bool Executor::EnsureKv(Session& session, std::uint32_t trunk_end,
+@@ -1951,15 +1950,26 @@ bool Executor::EnsureKv(Session& session, std::uint32_t trunk_end,
      }
      return true;
    };
@@ -132,7 +132,7 @@ index f5540cfa..69d7f081 100644
  }
  
  void Executor::MapKvAhead(Session& session, std::uint32_t trunk_end,
-@@ -1991,6 +2001,12 @@ void Executor::MapKvAhead(Session& session, std::uint32_t trunk_end,
+@@ -1968,6 +1978,12 @@ void Executor::MapKvAhead(Session& session, std::uint32_t trunk_end,
      region->MapAhead(trunk_end + kKvAheadRows);
    for (const auto& region : session.mtp_kv_regions_)
      region->MapAhead(mtp_end + kKvAheadRows);
@@ -145,7 +145,7 @@ index f5540cfa..69d7f081 100644
  }
  
  bool Executor::UnshareKv(Session& session, bool draft, std::uint32_t first,
-@@ -2033,7 +2049,7 @@ Executor::SessionStateLayout Executor::DeclareSessionState(
+@@ -2010,7 +2026,7 @@ Executor::SessionStateLayout Executor::DeclareSessionState(
      ids.k = state.Context({.row_bytes = row_bytes, .rows = max_context});
      ids.v = state.Context({.row_bytes = row_bytes, .rows = max_context});
      ids.index_k = state.Fixed(index_bytes);
@@ -155,7 +155,7 @@ index f5540cfa..69d7f081 100644
    };
    layout.layers.resize(c.num_layers);
 diff --git a/src/families/qwen/qwen4exp_engine/runner.cpp b/src/families/qwen/qwen4exp_engine/runner.cpp
-index 43a0d88b..5cb62e11 100644
+index 02840213..7b9f19a5 100644
 --- a/src/families/qwen/qwen4exp_engine/runner.cpp
 +++ b/src/families/qwen/qwen4exp_engine/runner.cpp
 @@ -35,6 +35,7 @@
@@ -177,7 +177,7 @@ index 43a0d88b..5cb62e11 100644
    }
    [[nodiscard]] std::optional<std::size_t> SharedStateCapBytes(
        gufo::core::SessionMode mode) const {
-@@ -1271,6 +1276,9 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
+@@ -1270,6 +1275,9 @@ std::shared_ptr<ext::TextModelRunner> CreateRunner(
          std::max<std::size_t>(1, options.session_count);
      // Under --shared-state-tokens the sessions hold their fixed state plus
      // one shared cap, which may be more than every session at full context.
@@ -474,7 +474,7 @@ index d38bcb76..dee73173 100644
    // A frontier that a disk write still reads in place goes last, and stays
    // while the write is younger than `write_wait`: dropping it would fail
 diff --git a/src/serving/text/text_generation_scheduler.cpp b/src/serving/text/text_generation_scheduler.cpp
-index bc062cbd..f0c6d418 100644
+index 547a60f9..a415532f 100644
 --- a/src/serving/text/text_generation_scheduler.cpp
 +++ b/src/serving/text/text_generation_scheduler.cpp
 @@ -26,6 +26,7 @@
@@ -485,7 +485,7 @@ index bc062cbd..f0c6d418 100644
  #include "src/runtime/mem/ledger.hpp"
  #include "src/runtime/model/prompt_too_long.hpp"
  #include "src/runtime/sched/policy.hpp"
-@@ -884,6 +885,15 @@ struct TextGenerationScheduler::Impl {
+@@ -891,6 +892,15 @@ struct TextGenerationScheduler::Impl {
          std::rethrow_exception(failure);
        } catch (const TextGenerationError&) {
          return failure;
@@ -502,7 +502,7 @@ index bc062cbd..f0c6d418 100644
          reason = error.what();
        } catch (...) {
 diff --git a/src/serving/text/text_model_runner.cpp b/src/serving/text/text_model_runner.cpp
-index e300dcd9..41dbe7e2 100644
+index ccae88fc..9756ce93 100644
 --- a/src/serving/text/text_model_runner.cpp
 +++ b/src/serving/text/text_model_runner.cpp
 @@ -362,6 +362,33 @@ ValidatedRunner ValidateRunner(std::shared_ptr<TextModelRunner> runner,
