@@ -54,6 +54,8 @@ function code(text: string, path: string): string {
 }
 
 function hitsIn(text: string, path: string): string[] {
+  // Most files hold no candidate at all; parsing every one of them ran past the test timeout on CI.
+  if (!EMOJI.test(text)) return [];
   return code(text, path)
     .split("\n")
     .flatMap((line, i) => {
