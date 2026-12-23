@@ -16,14 +16,14 @@ location source" and "quickly set my location settings as available or not avail
   `owner_last_fix`: only a full owner holding the location scope.
 
 Revision ID: 0368
-Revises: 0366
+Revises: 0367
 Create Date: 2026-12-23
 """
 
 from alembic import op
 
 revision = "0368"
-down_revision = "0366"
+down_revision = "0367"
 branch_labels = None
 depends_on = None
 
