@@ -304,11 +304,17 @@ async def fill_reply_fields(
         setter = set_one
     # Only the final round's tags act: the words said before a tool call are already spoken
     # and stored as their round, so their tags just go.
-    final = acc.final_text()
-    if final and text.endswith(final):
-        prior = reply_fields.strip_tags(text[: len(text) - len(final)]).strip()
+    final = (acc.final_text() or "").rstrip()
+    body_text = text.rstrip()
+    if final and body_text.endswith(final):
+        prior = reply_fields.strip_tags(body_text[: len(body_text) - len(final)]).strip()
+    elif acc.final_text() is None:
+        prior, final = "", body_text
     else:
-        prior, final = "", text
+        # The final round's words aren't where the answer ends: fill nothing rather than let
+        # an earlier round's tags act or the final round's record take the whole answer.
+        acc.refill(reply_fields.strip_tags(text), final=reply_fields.strip_tags(final))
+        return
     filled = await reply_fields.fill(
         final, tz=owner_tz, set_reminder=setter, owner_words=body.message
     )

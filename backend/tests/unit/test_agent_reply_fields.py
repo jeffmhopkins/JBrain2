@@ -101,3 +101,13 @@ async def test_words_said_before_a_tool_call_are_not_replayed_twice() -> None:
     assert wire["final"]["text"].startswith("Okay, I'll remind you at ")
     assert "Let me look" not in wire["final"]["text"]
     assert acc.answer_text.startswith("Let me look. Okay, I'll remind you at ")
+
+
+@pytest.mark.asyncio
+async def test_a_final_round_that_is_not_where_the_answer_ends_acts_on_nothing() -> None:
+    from jbrain.agent.transcript_accumulator import RoundRecord
+
+    repo, request, body, session, acc, live = _parts()
+    acc.record_round(RoundRecord("Something else.", "", "m"))
+    await _fill(request, body, session, acc, live)
+    assert repo.rows == [] and "[[" not in acc.answer_text

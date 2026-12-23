@@ -66,6 +66,8 @@ async def test_a_big_or_tiny_sum_is_said_about_and_never_fails() -> None:
     )
     # An exact whole answer, eight digits or fifteen, is said as it is.
     assert (await _fill("It's [[calc: 12345678*2]].")).text == "It's 24,691,356."
+    assert (await _fill("It's [[calc: 10**15-1]].")).text == "It's 999,999,999,999,999."
+    assert (await _fill("It's [[calc: 10**15]].")).text == "It's about 1 times 10 to the 15."
     assert (await _fill("It's [[calc: 1/30000]].")).text == (
         "It's about 3.33 times 10 to the minus 5."
     )

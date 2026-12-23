@@ -754,7 +754,7 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   a reminder is set even when the watch's stream was cut off). `[[time]]` is the box's clock in
   the owner's zone ("6:42 PM"), never the model's; `[[calc: 17*23]]` is worked out by
   `calculate`'s own restricted grammar (`agent/mathtools.py` `evaluate`, off the event loop under
-  its timeout) and said rounded to six digits, a whole number under ten million exactly and
+  its timeout) and said rounded to six digits, a whole number under a quadrillion exactly and
   anything bigger (or under a thousandth) as "about 1.18 times 10 to the 21", a result that
   isn't real (`sqrt(-4)`) refused; `[[remind: 18:00 | call Mum]]` sets a one-off
   reminder in the Watch chat through the **`reminder` tool's own set**
