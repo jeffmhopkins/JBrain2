@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-23 (a queued render waits while the one ahead makes progress, not a flat 10 minutes; a busy job nothing follows is dropped at the next start; a page over 900 s or with an odd side is refused at the check; one root reader for every quoting, §V1 hardening; prior: each capture worker has its own encoder and 8 workers are the default, §Render speed; prior: narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 (JBFX names what it could not do: an unknown option (checked against each helper's keys, with the nearest name), look, style, kind, transition, gl cut, param or colour, a second look on a shot, a lost WebGL context, each once in `JBFX.issues` and on the console, and `check_video` lists them under `JBFX issues`; the JBFX catalogue left the every-turn `check_video` text for `check_video reference=true`, §V2 `check_video`; prior: a queued render waits while the one ahead makes progress, not a flat 10 minutes; a busy job nothing follows is dropped at the next start; a page over 900 s or with an odd side is refused at the check; one root reader for every quoting, §V1 hardening; prior: each capture worker has its own encoder and 8 workers are the default, §Render speed; prior: narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -340,6 +340,18 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    pictures on a seeing model, or are described on a text-only one. An edit is
    `{draft_id, find, replace}` (one or more pairs), so a fix never regenerates the page.
    Recipe output can be turned into a draft too, so a recipe video can be hand-tuned.
+   JBFX fell back without a word on a misspelt option (`durration`), an unknown look or
+   style, a param a gl cut has no uniform for, or a colour it could not read, so a video came
+   out plainer than asked and nothing said why. Each helper now checks its options against
+   its own keys (a table in `jb_fx.js`) and each named choice against its list, and says what
+   it used instead, once, in `JBFX.issues` and as a `JBFX issue: ...` console warning.
+   `hyperframes check` reports console warnings, and `lint_report` hands those back apart as
+   `jbfx_issues`, which `check_video` lists under `JBFX issues` beside the lint. They never
+   hold back stills or `make_video`: the page renders, with the default. The full JBFX
+   catalogue (every helper's options, the transitions and looks, a worked page,
+   `jbrain/video/jb_fx_reference.txt`) is not in the tool text, which every turn of every
+   chat carries (about 10.9 KB, now about 6.4 KB): `check_video reference=true` answers it,
+   once a chat before the first page, and the tool keeps the page rules and helper names.
 4. **`read_video`**: returns a stored video's outline (scenes, times, assets) and a fresh
    `draft_id` of its page. It does not return the page itself, so it doesn't pour 8k tokens
    back into context.
@@ -652,7 +664,8 @@ HyperFrames seeks frames in parallel and in any order: afterglow samples the tra
 t - k/fps rather than keeping state, grain is seeded per frame, and canvas work runs through
 `JBFX.drawLoop`, which composes with the timeline's own `onUpdate`. Without a track the drawers
 move gently from t on a 120 BPM grid. The page loads the file itself; nothing injects it.
-`check_video` lists the libraries with a short example page, and Jerv's prompt says to reach
+`check_video` lists the libraries (the full reference and an example page come from
+`check_video reference=true`), and Jerv's prompt says to reach
 for them before hand-writing effects. The prompt also has Jerv paint a video's set of pictures
 from its first one (`edit_image` with the first as source, keeping characters and style), the
 way RPG scenes keep their faces, since separate `generate_image` calls drew different girls. A hand-written song page that left out its `<audio>` rendered mute, so `build_project` now adds

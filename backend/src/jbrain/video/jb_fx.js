@@ -51,8 +51,68 @@
     return (a + (b - a) * v) * 2 - 1;
   }
 
+  // ---- issues: what a page asked for that JBFX could not do, each said once
+  // A misspelt option or an unknown name fell back without a word, so a video came out plain
+  // and nothing told the model why. Each one lands in JBFX.issues and on the console as
+  // "JBFX issue: ...", which the renderer's check passes back to check_video.
+  var issues = [], said = {}, MAX_ISSUES = 30, calling = null;
+
   function warn(msg) {
-    if (root.console) root.console.warn("[JBFX] " + msg);
+    var m = String(msg);
+    var own = calling && m.indexOf(calling) === 0 && /[:\s]/.test(m.charAt(calling.length));
+    if (calling && !own) m = calling + ": " + m;
+    m = m.slice(0, 220);
+    if (said[m] || issues.length > MAX_ISSUES) return;
+    said[m] = 1;
+    if (issues.length === MAX_ISSUES) m = "more issues than these; fix these first";
+    issues.push(m);
+    if (root.console) root.console.warn("JBFX issue: " + m);
+  }
+
+  function dist(a, b) {
+    var row = [], i, j;
+    for (j = 0; j <= b.length; j++) row[j] = j;
+    for (i = 1; i <= a.length; i++) {
+      var prev = row[0];
+      row[0] = i;
+      for (j = 1; j <= b.length; j++) {
+        var was = row[j];
+        row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+        prev = was;
+      }
+    }
+    return row[b.length];
+  }
+
+  // ' (did you mean "dur"?)' for the closest of `names`, or "" when none is close.
+  function near(v, names) {
+    var s = String(v).toLowerCase(), best = null, bd = Infinity;
+    for (var i = 0; i < names.length; i++) {
+      var n = String(names[i]), l = n.toLowerCase(), d = dist(s, l);
+      if (l.length >= 3 && (s.indexOf(l) === 0 || l.indexOf(s) === 0)) d = Math.min(d, 1.5);
+      if (d < bd) {
+        bd = d;
+        best = n;
+      }
+    }
+    return best !== null && bd <= Math.max(2, s.length / 3) ? " (did you mean \"" + best + "\"?)" : "";
+  }
+
+  // A name from a short list ("bars ring wave"), or the default, said.
+  function oneOf(v, list, what, d) {
+    var ok = list.split(" ");
+    if (v === undefined || v === null || ok.indexOf(v) >= 0) return v === undefined ? d : v;
+    warn("unknown " + what + " \"" + v + "\", used \"" + d + "\"" + near(v, ok));
+    return d;
+  }
+
+  // A named choice (a look, a style, a kind): the table's entry, or the default's, said.
+  function named(table, what, v, d) {
+    if (v !== undefined && v !== null && !Object.prototype.hasOwnProperty.call(table, v)) {
+      warn("unknown " + what + " \"" + v + "\", used \"" + d + "\"" + near(v, Object.keys(table)));
+      return table[d];
+    }
+    return table[v === undefined || v === null ? d : v];
   }
 
   function clamp(x, lo, hi) {
@@ -86,6 +146,12 @@
     if (c === null) return d;
     if (c === false) return c;
     var list = typeof c[0] === "number" ? [c] : [].concat(c);
+    // A canvas takes colour strings only: an [r, g, b] list (0-255) was dropped without a word.
+    list = list.map(function (x) {
+      if (Array.isArray(x)) return rgba(x);
+      if (typeof x !== "string") warn(k + ": " + JSON.stringify(x) + " is not a colour");
+      return x;
+    });
     return list.length ? list : d;
   }
 
@@ -292,7 +358,7 @@
   // ---- audio drawers
 
   function spectrum(target, t, o) {
-    var ctx = ctxOf(target), b = box(ctx, o), style = opt(o, "style", "bars");
+    var ctx = ctxOf(target), b = box(ctx, o), style = oneOf(opt(o, "style", "bars"), "bars ring wave", "style", "bars");
     var cols = colorsOpt(o, "colors", ["#8ad8ff", "#b48cff"]), c1 = cols[0], c2 = cols[1] || cols[0];
     var sm = opt(o, "smoothing", 0.8), glow = opt(o, "glow", 1), mirror = opt(o, "mirror", true);
     var gn = opt(o, "gain", 1), fl = opt(o, "floor", 0.03);
@@ -404,7 +470,7 @@
     var ctx = ctxOf(target), b = box(ctx, o), color = opt(o, "color", "#5dffa0");
     var glow = opt(o, "glow", 1), th = opt(o, "thickness", Math.max(1.5, b.u * 0.35));
     var gain = opt(o, "gain", 1), ghosts = Math.max(0, Math.min(12, opt(o, "persistence", 4) | 0));
-    var mode = opt(o, "mode", "wave"), dt = 1 / fps();
+    var mode = oneOf(opt(o, "mode", "wave"), "wave lissajous", "mode", "wave"), dt = 1 / fps();
     for (var g = ghosts; g >= 0; g--) {
       var tg = t - g * dt, pts = [];
       if (mode === "lissajous") {
@@ -673,6 +739,7 @@
 
   function grid(kind, every, from, to, tl) {
     var A = track(), times = [];
+    kind = oneOf(kind, "bar beat", "on", "beat");
     if (A && kind === "bar" && A.downbeats && A.downbeats.length) {
       times = A.downbeats;
     } else if (A && A.beats && A.beats.length) {
@@ -861,7 +928,7 @@
 
   // ease(x, name) clamps x to [0, 1]; each curve is also JBFX.ease.<name>.
   function ease(x, name) {
-    return (EASES[name] || EASES.inOut)(clamp(x, 0, 1));
+    return (name === undefined ? EASES.inOut : named(EASES, "ease", name, "inOut"))(clamp(x, 0, 1));
   }
   for (var en in EASES) ease[en] = EASES[en];
 
@@ -891,6 +958,8 @@
       var p = m[1].split(/[\s,/]+/).filter(Boolean).map(parseFloat);
       return [p[0], p[1], p[2], p[3] === undefined ? 1 : p[3]];
     }
+    // A name ("red") or hsl() mixed as white: only the three forms here are read.
+    warn("colour " + JSON.stringify(c) + " is not #hex, rgb() or [r, g, b]; used white");
     return [255, 255, 255, 1];
   }
 
@@ -926,7 +995,7 @@
   // Every particle's place is a function of its index, the seed and t: it wraps around the
   // box rather than being moved along frame by frame.
   function particles(target, t, o) {
-    var ctx = ctxOf(target), b = box(ctx, o), kind = KINDS[opt(o, "kind", "dust")] || KINDS.dust;
+    var ctx = ctxOf(target), b = box(ctx, o), kind = named(KINDS, "kind", opt(o, "kind", "dust"), "dust");
     var n = opt(o, "count", kind.n), seed = opt(o, "seed", 1), drift = opt(o, "drift", 1);
     var cols = colorsOpt(o, "colors", kind.cols), react = opt(o, "react", 0), U = b.u;
     var K = opt(o, "kind", "dust");
@@ -1272,7 +1341,7 @@
     if (/^gl:/.test(n)) return s;
     n = CUT_ALIAS[n] || n;
     if (CUTS[n]) return n;
-    warn("slides: unknown transition \"" + k + "\", playing a crossfade");
+    warn("slides: unknown transition \"" + k + "\", playing a crossfade" + near(n, Object.keys(CUTS)));
     return "crossfade";
   }
 
@@ -1494,7 +1563,8 @@
   }
 
   function captions(tl, lines, o) {
-    var d = root.document, fs = frameSize(), host = rootEl(), style = opt(o, "style", "box");
+    var d = root.document, fs = frameSize(), host = rootEl();
+    var style = oneOf(opt(o, "style", "box"), "box shadow none", "style", "box");
     var mine = opt(o, "bottom", null) === null;
     var made = lines.map(function (ln) {
       if (!ln || ln.text === undefined) return ln;
@@ -1539,7 +1609,7 @@
 
   // A title (its children in a stagger when it has several), held until dur ends if given.
   function titleCard(tl, target, o) {
-    var e = el(target), st = TITLE[opt(o, "style", "rise")] || TITLE.rise, start = opt(o, "start", 0);
+    var e = el(target), st = named(TITLE, "style", opt(o, "style", "rise"), "rise"), start = opt(o, "start", 0);
     var kids = e.children && e.children.length > 1 ? Array.prototype.slice.call(e.children) : e;
     var to = Object.assign({ duration: st[3], ease: st[2], stagger: 0.15 }, st[1]);
     tl.fromTo(kids, st[0], to, start);
@@ -1781,7 +1851,7 @@
   // A colour grade on an element (the root grades everything): curves per channel and
   // saturation, `strength` of the way from untouched.
   function grade(target, o) {
-    var e = el(target), L = LOOKS[opt(o, "look", "warm")] || LOOKS.warm;
+    var e = el(target), L = named(LOOKS, "look", opt(o, "look", "warm"), "warm");
     var s = clamp(opt(o, "strength", 1), 0, 1.5);
     var fn = function (c, i) {
       var tv = L[i].map(function (v, k) { return +lerp(k / 4, v, s).toFixed(3); }).join(" ");
@@ -1997,7 +2067,7 @@
   // cell popping in on its own beat (all at start with on: null) and pushing in slowly. Cells
   // copy the pictures (an img's src), so the shots underneath keep their own moves.
   function montage(tl, pics, o) {
-    var d = root.document, g = GRIDS[opt(o, "layout", "2x2")] || GRIDS["2x2"], n = g[0] * g[1];
+    var d = root.document, g = named(GRIDS, "layout", opt(o, "layout", "2x2"), "2x2"), n = g[0] * g[1];
     var start = opt(o, "start", 0), dur = opt(o, "dur", 4), host = rootEl();
     var src = typeof pics === "string" ? Array.prototype.slice.call(d.querySelectorAll(pics))
       : [].concat(pics).map(function (x) { return el(x && x.el ? x.el : x); });
@@ -2100,7 +2170,7 @@
   function band(t, name, smoothing) {
     var sm = smoothing === undefined ? 0.6 : smoothing;
     if (name === "level") return clamp(level(t, sm), 0, 1);
-    var r = BANDS[name] || BANDS.bass, v = bands(t, NB, sm, 1, 0), s = 0;
+    var r = named(BANDS, "band", name, "bass"), v = bands(t, NB, sm, 1, 0), s = 0;
     for (var i = r[0]; i < r[1]; i++) s += v[i];
     return s / (r[1] - r[0]);
   }
@@ -2109,7 +2179,10 @@
 
   // Binds a property of an element to a band of the track, frame by frame.
   function react(target, tl, o) {
-    var e = el(target), prop = opt(o, "prop", "scale"), name = opt(o, "band", "bass");
+    var e = el(target), name = opt(o, "band", "bass");
+    var prop = oneOf(opt(o, "prop", "scale"), "scale brightness glow opacity blur contrast saturate",
+      "prop", "scale");
+    if (name !== "level") named(BANDS, "band", name, "bass");
     var sm = opt(o, "smoothing", 0.6), amt = opt(o, "amount", REACT[prop] || 0.1);
     var col = opt(o, "color", "rgba(255,255,255,0.85)"), key = "react-" + prop;
     // Keyed by prop, so a glow and a brightness on one element both hold.
@@ -2188,7 +2261,7 @@
 
   // Text that animates in letter by letter (or word by word), out again after `dur` if given.
   function kinetic(target, tl, o) {
-    var e = el(target), st = KINETIC[opt(o, "style", "pop")] || KINETIC.pop, start = opt(o, "start", 0);
+    var e = el(target), st = named(KINETIC, "style", opt(o, "style", "pop"), "pop"), start = opt(o, "start", 0);
     var hold = opt(o, "dur", 0), on = opt(o, "on", null);
     // On the beat it is a word a beat, whatever the style: letters a beat would take a line
     // longer than it is on screen.
@@ -2225,7 +2298,7 @@
   function karaoke(target, tl, o) {
     var e = el(target), words = split(e, "words"), times = opt(o, "times", []);
     var hl = opt(o, "color", "#ffd84a"), base = opt(o, "base", "#ffffff"), dim = opt(o, "dim", 0.6);
-    if (opt(o, "style", "light") === "sweep") return sweep(tl, words, times, hl, base, o);
+    if (oneOf(opt(o, "style", "light"), "light sweep", "style", "light") === "sweep") return sweep(tl, words, times, hl, base, o);
     for (var i = 0; i < words.length; i++) {
       var w = words[i], at = times[i];
       w.style.opacity = String(dim);
@@ -2259,8 +2332,95 @@
     return words;
   }
 
-  root.JBFX = {
+  // Each helper's option keys, so one misspelt or misplaced ("durration", `params` on slides)
+  // is named instead of ignored. `duration` also takes `dur`, `colors` also `color`.
+  var BOX = "x y w h ", HITS = "on at every from to ", CUES = "cuts on from to ";
+  var KEYS = {
+    canvas: "width height",
+    spectrum: BOX + "style colors smoothing glow mirror gain floor bands radius",
+    oscilloscope: BOX + "color glow thickness gain persistence mode",
+    waveform: BOX + "window_s color fill glow mirror gain head",
+    meter: BOX + "vertical segments colors smoothing glow gain",
+    glow: "color blur passes",
+    grain: "amount seed size fps",
+    scanlines: BOX + "spacing alpha color",
+    vignette: BOX + "inner color strength",
+    graticule: BOX + "divisions color",
+    kenBurns: "from to duration start zoom ease",
+    onBeats: "every from to",
+    onBars: "every from to",
+    pulse: "on scale every from to decay",
+    fitText: "min max",
+    typewriter: "start cps cursor cursorColor",
+    particles: BOX + "kind count seed drift colors react",
+    synthGrid: BOX + "horizon color sky sun floor glow lines pulse rows speed sunSize",
+    beams: BOX + "count seed alpha angle color react speed spread",
+    noiseWash: BOX + "alpha colors res scale seed speed",
+    spin: "duration start ease turns zoom",
+    hueCycle: "duration period saturate start",
+    cutTimes: "from to on",
+    slides: CUES + "transition duration drift seed kenBurns dipColor color",
+    fadeOut: "duration color in",
+    fadeIn: "duration color start",
+    captions: CUES + "style bottom z color size css gap kinetic",
+    lyrics: CUES + "style bottom z color size css gap kinetic lead hold sections",
+    titleCard: "style start dur",
+    endCard: "style dur",
+    lowerThird: "start dur",
+    countUp: "from to start duration decimals separator prefix suffix ease",
+    scramble: "text start duration seed chars",
+    grade: "look strength",
+    bloom: "strength threshold radius",
+    lightLeak: BOX + "count seed colors strength speed react",
+    filmLook: BOX + "seed dust scratches grain grainSize flicker weave weaveAmount",
+    letterbox: "ratio at duration until color",
+    shake: HITS + "amount decay rotate seed freq",
+    chromatic: HITS + "amount decay slice seed",
+    zoomPunch: HITS + "amount decay flash",
+    stutter: HITS + "amount len rate seed",
+    montage: "layout start dur on gap color z",
+    beatFlash: BOX + HITS + "decay strength color",
+    parallax: "start zoom duration x y cover ease",
+    focusPull: "from to start duration ease breathe",
+    react: "prop band smoothing amount color",
+    kinetic: "style start dur on by stagger until",
+    karaoke: "times color base dim style last",
+    glCut: "name start duration params",
+    shaderLook: HITS + "look seed amount band decay smoothing",
+    depthParallax: "move amount focus start dur",
+  };
+
+  // `fn` with its options (its last declared argument; one later when a t or a callback sits
+  // there, as the still drawers' (ctx, t, o) and glow's (ctx, t, draw, o) forms have it) checked against KEYS[name]. Issues raised while
+  // it runs are named for it.
+  function checked(name, fn) {
+    var ok = {}, list = KEYS[name].split(" ").filter(Boolean), at = fn.length - 1;
+    list.forEach(function (k) {
+      ok[k] = 1;
+      if (k === "duration") ok.dur = 1;
+      if (k === "colors") ok.color = 1;
+    });
+    var names = Object.keys(ok);
+    return function () {
+      var o = arguments[at], prev = calling;
+      if (typeof o === "function" || typeof o === "number") o = arguments[at + 1];
+      calling = name;
+      try {
+        if (o && typeof o === "object" && !Array.isArray(o)) {
+          for (var k in o) {
+            if (!ok[k]) warn("unknown option \"" + k + "\"" + near(k, names) + ", ignored");
+          }
+        }
+        return fn.apply(this, arguments);
+      } finally {
+        calling = prev;
+      }
+    };
+  }
+
+  var api = (root.JBFX = {
     version: 3,
+    issues: issues,
     rng: rng,
     noise1: noise1,
     noise2: noise2,
@@ -2329,6 +2489,8 @@
     stutter: stutter,
     montage: montage,
     // For jb-gl.js, appended to this file: not part of the page-facing API.
-    _u: { el: el, opt: opt, frameSize: frameSize, hitList: hitList, hitAt: hitAt, warn: warn },
-  };
+    _u: { el: el, opt: opt, frameSize: frameSize, hitList: hitList, hitAt: hitAt, warn: warn,
+      near: near, checked: checked },
+  });
+  for (var kn in KEYS) if (api[kn]) api[kn] = checked(kn, api[kn]);
 })(typeof window !== "undefined" ? window : this);

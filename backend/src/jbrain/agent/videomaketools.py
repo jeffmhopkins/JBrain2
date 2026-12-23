@@ -60,7 +60,7 @@ from jbrain.models.video import (
 )
 from jbrain.storage import BlobStore
 from jbrain.video import page_root
-from jbrain.video.audio_data import gl_transitions
+from jbrain.video.audio_data import gl_transitions, jb_fx_reference
 from jbrain.video.recipes import (
     RECIPES,
     RecipeError,
@@ -824,6 +824,10 @@ def build_video_make_handlers(
         if chat is None:
             return _NO_CHAT
         modes = [k for k in ("html", "draft_id", "recipe") if arguments.get(k)]
+        if arguments.get("reference") is True:
+            if modes:
+                return "reference goes alone: it answers the JBFX reference and stores nothing."
+            return ToolOutput(jb_fx_reference(), result_brief="JBFX reference")
         # draft_id with html is a revision that replaces the draft's whole page, so a page kept
         # in the pad ("pad:video.html") revises its draft without being typed out again.
         replacing = set(modes) == {"draft_id", "html"}
@@ -945,6 +949,16 @@ def build_video_make_handlers(
             parts.append(f"Lint: {errors} error(s), {warnings} warning(s):\n" + "\n".join(lines))
         else:
             parts.append("Lint is clean.")
+        # What jb-fx.js could not do as written (the sidecar hears it from the page's console):
+        # the page still renders, but with a default where the model asked for something else.
+        listed = report.get("jbfx_issues")
+        issues = [str(i)[:240] for i in listed[:_MAX_FINDINGS]] if isinstance(listed, list) else []
+        if issues:
+            parts.append(
+                "JBFX issues (each fell back to what it names; fix the page, and see"
+                " check_video reference=true for every helper's options):\n"
+                + "\n".join(f"- {i}" for i in issues)
+            )
         for hint in (jbfx_hint(page), gl_cut_hint(page), crossfade_gap_hint(page)):
             if hint:
                 parts.append(hint)
@@ -978,6 +992,8 @@ def build_video_make_handlers(
                 "Next: make_video with this draft_id, or check_video with draft_id and edits."
             )
         brief = f"{errors} errors" if errors else "lint clean"
+        if issues:
+            brief += f" · {len(issues)} JBFX issues"
         if images:
             brief += f" · {len(images)} stills"
         return ToolOutput("\n".join(parts), result_brief=brief, images=tuple(images))

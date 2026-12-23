@@ -549,6 +549,12 @@ def gl_transitions() -> frozenset[str]:
     return frozenset(re.findall(r"^    (\w+): \{ by: ", src, re.M))
 
 
+def jb_fx_reference() -> str:
+    """Every JBFX helper's options, the transitions and looks, and a worked page: what
+    `check_video reference=true` answers, kept out of the tool text every turn carries."""
+    return (Path(__file__).parent / "jb_fx_reference.txt").read_text(encoding="utf-8")
+
+
 def jb_fx_js() -> bytes:
     """The vendored drawing and motion helpers the api ships as `JB_FX_PATH`: jb_fx.js with
     jb_gl.js (the WebGL shaders) appended, so a page still loads JBFX with one tag."""

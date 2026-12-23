@@ -1746,10 +1746,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v23: drawers all take t, `colors` takes one colour, a `duration` option takes `dur`
         # (and a length's `dur` takes `duration`), and transition names are forgiving (an
         # explicit hard `cut`).
+        # v24: the JBFX catalogue moved to `reference=true` (helper names only here), and a
+        # page's unknown options and names come back as `JBFX issues`.
         "check_video.tool": (
             "check_video",
-            23,
-            "c168e97ea29ca5342166e31173deb45ae15163225a5d0ecacffd9e4a8e9d9b12",
+            24,
+            "7f5d57f589ceae896c1c58549522b70fcd96ac453ff1da2191e0ccd4df20b0ed",
         ),
         "read_video.tool": (
             "read_video",
