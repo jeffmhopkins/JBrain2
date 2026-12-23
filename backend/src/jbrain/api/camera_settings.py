@@ -163,6 +163,13 @@ async def update_cameras(
             await views.forget_cameras(ctx, [c.id for c in cameras])
         except Exception:  # noqa: BLE001 — the cameras are saved; stale views are harmless
             log.warning("camera.forget_views_failed", exc_info=True)
+    # And its detection settings and webhook token (its zones went with its views).
+    motion = getattr(request.app.state, "camera_motion_settings", None)
+    if motion is not None:
+        try:
+            await motion.forget_cameras(ctx, [c.id for c in cameras])
+        except Exception:  # noqa: BLE001 — the cameras are saved; a stale row matches nothing
+            log.warning("camera.forget_motion_failed", exc_info=True)
     return _out(cameras)
 
 
