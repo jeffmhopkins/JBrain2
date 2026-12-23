@@ -21,10 +21,11 @@ from dataclasses import dataclass, field
 # brief-laundering surface); multi-step work is a `plan`.
 MAX_DEPTH = 1
 MAX_CHILDREN_PER_PARENT = 6  # the largest fan a single spawn call may launch
-# The most children running at once across a whole root turn: three, so jerv's own stream makes
-# four (owner, 2026-12-19: "4 agents at a time including the coordinator jerv";
-# docs/plans/JERV_HELPERS_PLAN.md).
-MAX_PARALLEL = 3
+# The most children running at once across a whole root turn: five, so jerv's own stream makes
+# six (owner, 2026-12-23: "maybe we can go to 5x helpers", raised from 2026-12-19's three). Six
+# stays under the eight sessions Gufo batches per decode step, leaving room for a Dave call;
+# docs/plans/JERV_HELPERS_PLAN.md.
+MAX_PARALLEL = 5
 MAX_TOTAL_AGENTS_PER_TREE = 12  # every child across the whole root turn, all depths
 
 # Per-child RUNTIME bounds. The original tight caps (10 steps / 180s) were sized for a
@@ -67,7 +68,8 @@ def child_steps_for(effort: str | None) -> int:
 # the top so the root can always synthesize even after a fan drains the children's
 # pool; and a fan is admitted only if each child could get a viable slice of what's
 # left. Sized generously (~15M children pool with jerv's 1.2M root cap) so the runtime
-# caps above — not budget exhaustion — are what stop a child.
+# caps above — not budget exhaustion — are what stop a child. A full crew of five with two
+# builders can reach the pool first (2 × 4.8M + 3 × 2.4M); the total stays bounded.
 SPAWN_MULTIPLIER = 50.0 / 3.0  # tree_budget = base_max_cost_tokens × this (~20M for jerv).
 # The 50/3 means the children pool (tree_budget − the 25% root reserve, i.e. × 0.75, which
 # cancels the /3) is 12.5× the root cap: 10.0M at jerv's former 800k, 15.0M at its 1.2M (6×).

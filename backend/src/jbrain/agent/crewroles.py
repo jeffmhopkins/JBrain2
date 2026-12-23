@@ -136,7 +136,7 @@ HELPER = CrewRole(
     desk_tools=DESK_TOOLS,
 )
 # The helper extended (§4.1): the making tools, longer loops, and fewer of them. Its output is
-# output-heavy (a 20 KB page is ~5k tokens), so at most two of the crew's three streams and
+# output-heavy (a 20 KB page is ~5k tokens), so at most two of the crew's five streams and
 # four a turn, each admitted only while the tree's pool still holds a builder's worth.
 BUILDER = HELPER.extend(
     name="builder",
