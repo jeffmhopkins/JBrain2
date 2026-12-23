@@ -18,11 +18,13 @@ IMMUTABLE = "private, max-age=31536000, immutable"
 REVALIDATE = "private, no-cache"
 
 
-def _matches(if_none_match: str, etag: str) -> bool:
-    if if_none_match.strip() == "*":
+def if_none_match(request: Request, etag: str) -> bool:
+    """Whether the request already holds `etag`, so a 304 answers it."""
+    sent = request.headers.get("if-none-match", "")
+    if sent.strip() == "*":
         return True
     # A weak validator compares equal to the strong one for a GET (RFC 9110 §13.1.2).
-    return any(t.strip().removeprefix("W/") == etag for t in if_none_match.split(","))
+    return any(t.strip().removeprefix("W/") == etag for t in sent.split(","))
 
 
 def blob_file(
@@ -40,6 +42,6 @@ def blob_file(
         "ETag": etag,
         "Cache-Control": IMMUTABLE if immutable else REVALIDATE,
     }
-    if _matches(request.headers.get("if-none-match", ""), etag):
+    if if_none_match(request, etag):
         return Response(status_code=304, headers=headers)
     return FileResponse(path, media_type=media_type, filename=filename, headers=headers)

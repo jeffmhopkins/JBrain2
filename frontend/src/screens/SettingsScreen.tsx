@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { SharedPadsSheet } from "../agent/SharedPads";
 import { type ReadAloudPatch, emitReadAloudSettings } from "../agent/readAloudBus";
 import { RETENTION_DAYS, type RetentionAction } from "../agent/types";
 import type {
@@ -132,6 +133,7 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
   const [growbotPriority, setGrowbotPriority] = useState<boolean | null>(null);
   const [browseLoop, setBrowseLoop] = useState<"fast" | "b1" | null>(null);
   const [plansAutoApprove, setPlansAutoApprove] = useState<boolean | null>(null);
+  const [padsOpen, setPadsOpen] = useState(false);
   // New chats' retention; undefined until loaded (null days is forever).
   const [keepNew, setKeepNew] = useState<
     { days: number | null; action: RetentionAction } | undefined
@@ -1415,6 +1417,20 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
                   ))}
                 </div>
               )}
+            </section>
+          )}
+          {category === "assistant" && (
+            <section className="settings-card">
+              <h2 className="settings-label">Shared pads</h2>
+              <p className="settings-meta">
+                notes several chats share: running lists, decisions, project state. a chat uses none
+                until you turn them on in its Settings tab. open them here to read, edit, see
+                history or bring one back.
+              </p>
+              <button type="button" className="plan-mini" onClick={() => setPadsOpen(true)}>
+                All pads
+              </button>
+              {padsOpen && <SharedPadsSheet onClose={() => setPadsOpen(false)} />}
             </section>
           )}
           {category === "assistant" && (

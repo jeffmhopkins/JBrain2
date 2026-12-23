@@ -6,6 +6,7 @@
 // docs/mocks/compaction/ (owner-approved 2026-12-06).
 
 import { type ReactNode, useEffect, useState } from "react";
+import { PadContextLines } from "../agent/SharedPads";
 import type { ContextUsage } from "../agent/useFullBrain";
 import {
   type CompactionView,
@@ -117,6 +118,7 @@ export function ContextSheet({
         }
       />
       {failed && view === null && <p className="ctxs-empty">The box didn't answer. Retrying…</p>}
+      <PadContextLines sessionId={sessionId} />
     </Sheet>
   );
 }

@@ -1810,7 +1810,7 @@ through a Proposal (#7).
 
 ## Memory model
 
-Two tiers, **distinct jobs, no overlap.** *Long-term memory* is the existing
+Two tiers, **distinct jobs, no overlap**, and a third the owner shares out. *Long-term memory* is the existing
 knowledge graph (facts/entities/wiki in Postgres+pgvector) — the durable, cited,
 RLS-scoped store of **what is true about the owner's life**. *Working memory* is a
 small set of agent-authored Markdown blocks — the durable store of **how the agent
@@ -1831,6 +1831,7 @@ it, every time.
 | **Semantic (self)** — behavioral learnings | `agent_memory` topic blocks, lazy-loaded | Owner-confirmed; seeded by owner corrections | No | **Owner-confirmed only** |
 | **Episodic** — conversation/task traces, tool logs | `agent_episodes` rows + segregated-namespace embeddings; pointers to fact/entity IDs | Agent (auto-append) | No | Auto-write; fail-closed domain scope; nightly decay |
 | **Semantic (world)** — facts about the owner's life | **NOT agent memory** — `facts`/`entities`, cited to chunks | Extraction pipeline, from **notes** | **Yes** | Pipeline + review inbox |
+| **Shared pads** — running lists, decisions, project state across chats (`../archive/SHARED_PADS_PLAN.md`) | `shared_pads` rows with versions; a scheduled task's own pad carries between its runs | Jerv in the chats the owner switched them on in (Off / Read / Edit per pad), and the owner | No; lines written after reading outside text are marked | Off in every chat until the owner turns it on; never the domain personas or helpers |
 | **Prose knowledge** — articles | **NOT agent memory** — the wiki | Machine-only wiki builder | Yes (citation FKs) | Auto build; split/merge gated |
 
 **MD files are rows, not paths.** There is no `MEMORY.md` on a disk the agent

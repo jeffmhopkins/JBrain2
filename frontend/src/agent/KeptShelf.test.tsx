@@ -110,6 +110,34 @@ describe("KeptShelf", () => {
     expect(await screen.findByText(/Nothing kept yet/)).toBeInTheDocument();
   });
 
+  it("shows a kept photo or render by its small version", async () => {
+    vi.spyOn(api, "keptArtifacts").mockResolvedValue([
+      kept({
+        id: "k4",
+        key: "att:p1",
+        kind: "image",
+        title: "beach.jpg",
+        view: null,
+        has_file: true,
+        filename: "beach.jpg",
+        media_type: "image/jpeg",
+      }),
+      kept({
+        id: "k5",
+        key: "img:g9",
+        kind: "image",
+        title: "a fox",
+        view: { view: "generated_image", surface: "inline", refs: [], data: { image_id: "g9" } },
+      }),
+    ]);
+    const { container } = render(<Harness />);
+    await screen.findByRole("button", { name: "beach.jpg · from Storm prep" });
+    const srcs = [...container.querySelectorAll("img.kept-pic")].map((i) => i.getAttribute("src"));
+    expect(srcs).toEqual(["/api/kept/k4/small/640", "/api/images/generated/g9/small/640"]);
+    fireEvent.error(container.querySelector("img.kept-pic") as HTMLImageElement);
+    expect(container.querySelector("img.kept-pic")).toHaveAttribute("src", "/api/kept/k4/file");
+  });
+
   it("opens a kept picture in the full-screen zoomable viewer", async () => {
     vi.spyOn(api, "keptArtifacts").mockResolvedValue([
       kept({
