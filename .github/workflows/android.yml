@@ -114,7 +114,7 @@ jobs:
           restore-keys: android-downloads-v1-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/build.gradle.kts') }}-
       # testDebugUnitTest runs the JVM suite, screens included (Robolectric); lintDebug fails
       # on errors only. On-device (emulator) tests need KVM and are out of CI scope.
-      - run: ./gradlew testDebugUnitTest lintDebug --no-daemon
+      - run: ./gradlew testDebugUnitTest lintDebug :watch-spike:lintFirstDebug --no-daemon
       # Named after the files in it, so a run that fetched nothing new saves nothing. A failed
       # run saves too: one cut short by a 429 leaves the next that much less to fetch.
       - name: List the downloads

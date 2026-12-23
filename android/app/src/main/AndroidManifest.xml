@@ -60,6 +60,7 @@
             android:name=".watch.WatchSetupActivity"
             android:exported="true"
             android:label="@string/watch_shortcut"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
 
         <service

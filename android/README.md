@@ -60,7 +60,11 @@ mic and speaker; then **Read the results** on the phone puts them in the trail t
 The phone keeps its debugging key in `noBackupFilesDir`, so the watch's Wireless debugging list shows one paired phone.
 
 Kadb pairs with SPAKE2 from `spake2-java` (GPL-3.0), which is only on JitPack; `settings.gradle.kts` lets that one
-module, and nothing else, come from there.
+module, and nothing else, come from there. Kadb also brings BouncyCastle, which puts about 3 MB on the phone app; the
+whole screen goes when the Add a watch walkthrough (wave 3) replaces it.
+
+The debugging key is a lasting shell on the watch. When the test is done, revoke it on the watch (Developer options →
+Revoke debugging authorizations) and turn Wireless debugging off.
 
 ## The owner CA
 

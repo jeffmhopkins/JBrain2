@@ -86,6 +86,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         unregisterReceiver(installAnswers)
+        wifi?.let(getSystemService(ConnectivityManager::class.java)::unregisterNetworkCallback)
         super.onDestroy()
     }
 
@@ -178,12 +179,17 @@ class MainActivity : Activity() {
         )
         say("Talk for 3 seconds…")
         thread {
-            val pcm = record()
-            val peak = pcm.maxOfOrNull { abs(it.toInt()) } ?: 0
-            results.put("mic_peak", peak.toString())
-            say("Playing it back…")
-            play(pcm)
-            say("Did you hear yourself? Tell Claude, or it is in the results either way.")
+            runCatching {
+                val pcm = record()
+                val peak = pcm.maxOfOrNull { abs(it.toInt()) } ?: 0
+                results.put("mic_peak", peak.toString())
+                say("Playing it back…")
+                play(pcm)
+                say("Did you hear yourself? Tell Claude, or it is in the results either way.")
+            }.onFailure {
+                results.put("mic", "failed ${it.javaClass.simpleName} ${it.message}")
+                say("The mic or speaker failed. It is in the results.")
+            }
         }
     }
 

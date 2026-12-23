@@ -41,9 +41,12 @@ object WatchLink {
     /** A debug build lets the shell read its files, which is how the answers come back. */
     const val READ_RESULTS = "run-as $PACKAGE cat files/results.txt"
 
+    // The watch side is not authenticated on connect, so whatever answers is held to the watch's own cap.
+    private const val MAX_VALUE = 200
+
     /** The results file's `key=value` lines; anything else is dropped. */
     fun results(text: String): Map<String, String> =
         text.lineSequence().mapNotNull { line ->
-            line.indexOf('=').takeIf { it > 0 }?.let { line.substring(0, it).trim() to line.substring(it + 1).trim() }
+            line.indexOf('=').takeIf { it > 0 }?.let { line.substring(0, it).trim() to line.substring(it + 1).trim().take(MAX_VALUE) }
         }.filter { (k, _) -> k.matches(Regex("[a-z_]{1,32}")) }.toMap()
 }

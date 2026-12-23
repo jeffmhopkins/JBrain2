@@ -118,8 +118,9 @@ class WatchSetupActivity : Activity() {
         nsd.resolveService(info, object : NsdManager.ResolveListener {
             override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) = Unit
             override fun onServiceResolved(found: NsdServiceInfo) {
-                val host = found.host?.hostAddress ?: return
-                val at = WatchLink.Endpoint(host.substringBefore('%'), found.port).toString()
+                // A link-local v6 address loses its scope here and would not connect; the v4 one does.
+                val host = (found.host as? java.net.Inet4Address)?.hostAddress ?: return
+                val at = WatchLink.Endpoint(host, found.port).toString()
                 runOnUiThread {
                     box.setText(at)
                     say(getString(R.string.watch_found))
@@ -155,6 +156,9 @@ class WatchSetupActivity : Activity() {
                 val apk = File(cacheDir, "watch-spike.apk")
                 assets.open(WatchLink.ASSET).use { input -> apk.outputStream().use(input::copyTo) }
                 Kadb.create(at.host, at.port, CONNECT_MS, SOCKET_MS).use { watch ->
+                    // Each CI run signs the test build with a fresh debug key, so a newer phone build
+                    // could not install over the old one.
+                    runCatching { watch.uninstall(WatchLink.PACKAGE) }
                     watch.install(apk)
                     val grant = watch.shell(WatchLink.GRANT_INSTALL)
                     trail.note("watch.installed", "grant_exit" to grant.exitCode, "grant" to grant.allOutput.take(80))
