@@ -2141,10 +2141,12 @@ describe("ToolView registry", () => {
     expect(queryByText("Overview")).toBeNull();
     fireEvent.click(getByText("Show report"));
     expect(getByText("Overview")).toBeInTheDocument();
-    // The report's [^1] renders as a tappable favicon citation linking to the real URL
+    // The report's [^1] renders as a favicon pill whose box opens the real URL
     // (web_sources[0]) — citations tracked end-to-end, the favicon standard.
-    const cite = container.querySelector('a[href="https://example.com/hnsw"]');
+    fireEvent.click(container.querySelector(".md-webcite-btn") as HTMLElement);
+    const cite = document.querySelector('.md-linkpop a[href="https://example.com/hnsw"]');
     expect(cite).not.toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
     // The roster is collapsed until toggled.
     expect(queryByText("graph structure")).toBeNull();
     fireEvent.click(getByText(/1 sub-agent/));

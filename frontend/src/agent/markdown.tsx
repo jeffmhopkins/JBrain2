@@ -668,7 +668,17 @@ function placePop(r: DOMRect): PopPlace {
  *
  * The short form is a span rather than a `<button>`, so a long label wraps with its sentence;
  * bold and underlined with a link icon, in the prose's color rather than link-blue. */
-function ExtLink({ href, label }: { href: string; label?: string | undefined }): ReactNode {
+function ExtLink({
+  href,
+  label,
+  chip,
+}: {
+  href: string;
+  label?: string | undefined;
+  /** In place of the short text, a source pill (WebCite) opens the same box; `label` then
+   * only titles the box. */
+  chip?: ReactNode;
+}): ReactNode {
   const [place, setPlace] = useState<PopPlace | null>(null);
   const [copied, setCopied] = useState(false);
   const short = useRef<HTMLSpanElement>(null);
@@ -739,7 +749,15 @@ function ExtLink({ href, label }: { href: string; label?: string | undefined }):
       role="button"
       ref={short}
       tabIndex={0}
-      className={open ? "md-link-short md-link-short-on" : "md-link-short"}
+      className={
+        chip !== undefined
+          ? open
+            ? "md-webcite-btn md-webcite-btn-on"
+            : "md-webcite-btn"
+          : open
+            ? "md-link-short md-link-short-on"
+            : "md-link-short"
+      }
       title={href}
       aria-haspopup="dialog"
       aria-expanded={open}
@@ -748,10 +766,14 @@ function ExtLink({ href, label }: { href: string; label?: string | undefined }):
         if (e.key === "Enter" || e.key === " ") toggle(e);
       }}
     >
-      {label ?? shortLink(href)}
-      <span className="md-link-icon">
-        <LinkIcon size={14} />
-      </span>
+      {chip ?? (
+        <>
+          {label ?? shortLink(href)}
+          <span className="md-link-icon">
+            <LinkIcon size={14} />
+          </span>
+        </>
+      )}
     </span>
   );
   return (
@@ -825,7 +847,8 @@ function ExtLink({ href, label }: { href: string; label?: string | undefined }):
  * footnote number, so the icon gives at-a-glance provenance while the number keeps the
  * source nameable ("see [3]") and matchable to the roster. The favicon is served on-box
  * (`faviconUrl`); if it 404s or fails to load, the pill keeps just the number so neither
- * the link nor the reference is ever lost. */
+ * the link nor the reference is ever lost. A tap opens the same Open/Copy box as a short
+ * link (owner 2026-12-23), so a stray touch on a pill no longer leaves the chat. */
 function WebCite({ n, url, title }: { n: number; url: string; title: string }): ReactNode {
   const host = useMemo(() => {
     try {
@@ -837,18 +860,24 @@ function WebCite({ n, url, title }: { n: number; url: string; title: string }): 
   const [failed, setFailed] = useState(false);
   return (
     <sup className="md-cite md-webcite">
-      <a href={url} target="_blank" rel="noreferrer noopener" title={title || url}>
-        {host && !failed && (
-          <img
-            className="md-favicon"
-            src={faviconUrl(host)}
-            alt=""
-            aria-hidden="true"
-            onError={() => setFailed(true)}
-          />
-        )}
-        <span className="md-cite-n">{n}</span>
-      </a>
+      <ExtLink
+        href={url}
+        label={title || undefined}
+        chip={
+          <>
+            {host && !failed && (
+              <img
+                className="md-favicon"
+                src={faviconUrl(host)}
+                alt=""
+                aria-hidden="true"
+                onError={() => setFailed(true)}
+              />
+            )}
+            <span className="md-cite-n">{n}</span>
+          </>
+        }
+      />
     </sup>
   );
 }

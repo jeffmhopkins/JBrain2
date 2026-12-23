@@ -72,10 +72,12 @@ describe("ResearchDetailScreen", () => {
     );
     await screen.findByText(/Estimates range 17M to 100M/);
     // The stored `sources` list is passed as positional cites, so [^1] resolves to a web
-    // target — a tappable favicon link that opens the source — rather than a bare chip.
-    const cite = container.querySelector<HTMLAnchorElement>(".md-webcite a");
+    // target — a favicon pill whose tap opens the source's Open/Copy box — not a bare chip.
+    const cite = container.querySelector<HTMLElement>(".md-webcite .md-webcite-btn");
     expect(cite).not.toBeNull();
-    expect(cite?.getAttribute("href")).toBe("https://example.org");
+    fireEvent.click(cite as HTMLElement);
+    const go = document.querySelector<HTMLAnchorElement>(".md-linkpop a.md-linkpop-go");
+    expect(go?.getAttribute("href")).toBe("https://example.org");
     expect(container.querySelector(".md-cite button")).toBeNull();
   });
 

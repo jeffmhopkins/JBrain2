@@ -1718,8 +1718,9 @@ second tap on the link closes it (`ExtLink` in
 clicked, they expand to their full version", then design D of the four mocked, "make sure the
 whole URL stays visible unless actually super long"). The popover is portaled to the body,
 so no bubble clips it, and its taps never reach a row it sits in (a plan task's head). A web
-citation chip (`[^n]` with a web source) still opens on one tap, since its favicon and number
-already are the short form. An untrusted surface still names the host beside the link.
+citation chip (`[^n]` with a web source) keeps its favicon and number as the short form and
+opens the same popover, titled with the source's page title (`WebCite`; owner 2026-12-23:
+"little source icons should also be the same pop-up"). An untrusted surface still names the host beside the link.
 
 **The chat's YouTube link cards — a second bounded exception to #9.** A reply that links a
 YouTube video (`watch?v=`, `youtu.be/`, `/shorts/`, `/live/`, `/embed/`; bare or as a
