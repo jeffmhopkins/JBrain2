@@ -29,9 +29,23 @@ kinetic line's or montage's `dur` is its time on screen, never `duration`.
   slides already drifts its shots), `shake(el, tl, {on, at, amount, decay, seed})`,
   `parallax([back..front], tl, {x, y, zoom})`, `focusPull(el, tl, {from, to, start, dur})`,
   `letterbox(tl, {ratio: 2.39, at, until})`, `spin(el, tl, {turns, zoom})`, `coverScale`;
-- finish: `grade(el, {look: warm|teal-orange|noir|vintage|vivid|cool, strength})`,
-  `bloom(el, {strength})`, `chromatic(el, tl, {on, at, amount})`; drawers `filmLook(ctx, t,
-  {weave: el})`, `lightLeak`, `beatFlash(ctx, t, {on})`, `grain`, `vignette`, `scanlines`;
+- finish, whole frame: the root's `data-finish` JSON, applied by FFmpeg at the encode (nearly
+  free; an in-page whole-frame grade, grain or vignette slows every frame): `{"grade": G,
+  "grain": 0-1, "vignette": 0-1}`, G a preset (neutral, warm, cool, teal-orange, mono, faded,
+  punchy; noir, vintage, vivid also) or `{preset, strength: 0-1, contrast, saturation,
+  brightness, warmth, tint, lift, gamma, gain}` (lift/gamma/gain also [r, g, b]); during a
+  gl cut too;
+- finish, one layer: on an element, a selector (every match) or a list, each with `strength`
+  0-1 (out of range is clamped and an issue): `grade(el, {look: warm|teal-orange|noir|vintage|
+  vivid|cool, strength})` (a filter; up to 1.5 overdrives), `vignette(el, {strength, inner,
+  color})` and `grain(el, {strength, size, seed})` (a static overlay inside the element; grain
+  picks a seeded tile per frame from `window.__timelines.main`, or `grain(el, tl, {...})`).
+  Put them on the shots' box ("#shots") to keep them through gl cuts; on a shot itself they
+  go, with its grade, while a gl cut draws its bare picture. `bloom(el, {strength})`,
+  `chromatic(el, tl, {on, at, amount})`; drawers `filmLook(ctx, t, {weave: el})`, `lightLeak`,
+  `beatFlash(ctx, t, {on})`, `grain(ctx, t, {amount})`, `vignette(ctx, {strength})`,
+  `scanlines`. Vignette on the background shots only, under a clean title:
+  `JBFX.vignette("#shots", {strength: 0.6}); JBFX.grain("#shots", {strength: 0.3});`;
 - beat cuts: `zoomPunch(el, tl, {on, at, amount, decay, flash})`, `stutter(el, tl, {on, at,
   len, rate, amount})`, `montage(tl, pictures, {layout: split|3col|2x2|3x3, start, dur, on})`;
 - shader looks: `shaderLook(shots, tl, {look, on, every, at, decay, band, amount})` on a shot
@@ -59,13 +73,14 @@ kinetic line's or montage's `dur` is its time on screen, never `duration`.
   `noise2`, `hash`, `rng(seed)`.
 
     <script src="vendor/gsap.min.js"></script><script src="vendor/jb-fx.js"></script>
-    ... <div id="shots" data-shots="p1.png p2.png p3.png"></div><div id="fx"></div>
+    ... <div id="root" ... data-finish='{"grade": {"preset": "warm", "strength": 0.6}}'>
+    <div id="shots" data-shots="p1.png p2.png p3.png"></div><div id="fx"></div>
     <audio id="track" src="assets/song.mp3" data-start="0" data-duration="30"
     data-volume="1" data-fade-out="2"></audio>
     <script>const tl = gsap.timeline({paused: true}); window.__timelines = {main: tl};
     tl.to({}, {duration: 30}, 0); const cuts = JBFX.cutTimes(3, {to: 30});
     JBFX.slides(tl, "#shots", {transition: "crossfade", cuts: [{}, {transition: "dip"}, {}]});
     JBFX.captions(tl, [{text: "Six a.m.", start: cuts[0] + 0.5, dur: 4}]);
-    JBFX.grade("#root", {look: "warm", strength: 0.7}); JBFX.fadeIn(tl); JBFX.fadeOut(tl);
+    JBFX.vignette("#shots", {strength: 0.5}); JBFX.fadeIn(tl); JBFX.fadeOut(tl);
     const fx = JBFX.canvas("#fx"); JBFX.drawLoop(tl, (t) => { JBFX.clear(fx);
-      JBFX.filmLook(fx, t); JBFX.vignette(fx); });</script>
+      JBFX.particles(fx, t, {kind: "dust"}); });</script>

@@ -42,6 +42,7 @@ function makeCtx(canvas) {
     putImageData(img) {
       let s = 0;
       for (const v of img.data) s = (s * 31 + v) % 1000003;
+      canvas.sum = s;
       log.push(["tile", s]);
     },
   };
@@ -63,12 +64,13 @@ function makeCtx(canvas) {
 function makeCanvas(w, h) {
   const c = { width: w, height: h, style: {} };
   c.getContext = () => makeCtx(c);
+  c.toDataURL = () => "data:tile/" + c.sum;
   return c;
 }
 function makeEl(text, id) {
   return {
     id, textContent: text, style: {}, children: [], attrs: {},
-    appendChild(c) { this.children.push(c); },
+    appendChild(c) { this.children.push(c); c.parentNode = this; },
     setAttribute(k, v) { this.attrs[k] = String(v); },
     querySelector() { return null; },
   };
@@ -178,8 +180,9 @@ def test_the_library_stays_small() -> None:
     # then from 60 KB for the finish, camera, cut and kinetic-text helpers of v3, then from
     # 90 KB for the lyric presets, then from 100 KB for the cold review's fixes (grain's blend
     # layer, colour lists, cut names), then from 105 KB for the option-key table and issues
-    # list: one file a page loads with one tag beats a family of them Jerv must remember.
-    assert len((Path(ad.__file__).parent / "jb_fx.js").read_bytes()) < 112_000
+    # list, then from 112 KB for the looks on one layer (an element's vignette and grain): one
+    # file a page loads with one tag beats a family of them Jerv must remember.
+    assert len((Path(ad.__file__).parent / "jb_fx.js").read_bytes()) < 117_000
 
 
 DRAWERS = """
@@ -941,6 +944,8 @@ global.getComputedStyle = (e) => ({zIndex: "auto", objectFit: e.fit || "fill",
   objectPosition: "50% 50%"});
 const host = makeEl("", "host");
 host.insertBefore = (c, before) => {
+  // As the DOM does, a node put before itself stays where it is.
+  if (before === c) before = host.children[host.children.indexOf(c) + 1] || null;
   const kids = host.children.filter((x) => x !== c), at = kids.indexOf(before);
   if (at < 0) kids.push(c); else kids.splice(at, 0, c);
   host.children = kids;
@@ -1912,6 +1917,10 @@ console.log(JSON.stringify(JBFX.issues));
 REFERENCE_DRAWERS = """
 const tl = makeTl(30), e = (id) => makeEl("Words here", id);
 const ctx = makeCanvas(640, 360).getContext();
+JBFX.vignette([e("v1"), e("v2")], {strength: 0.5, inner: 0.4, color: "#000"});
+JBFX.grain(e("gr"), tl, {strength: 0.3, size: 1.5, seed: 2});
+window.__timelines = {main: tl};
+JBFX.grain(e("g2"), {strength: 0.2});
 JBFX.drawLoop(tl, (t) => {
   JBFX.clear(ctx);
   JBFX.palette(["#102", "rgb(20, 40, 90)", [200, 30, 90]], t / 30);
@@ -1948,3 +1957,159 @@ def test_a_page_written_from_the_reference_raises_no_issue(
 ) -> None:
     assert _run(tmp_path, GL_STUB + REFERENCE_PAGE, with_track=with_track) == []
     assert _run(tmp_path, REFERENCE_DRAWERS, with_track=with_track) == []
+
+
+# --- A look on one layer: an element's vignette and grain ------------------------
+
+LAYER_DOM = """
+const rootBox = makeEl("", "root"), bg = makeEl("", "bg"), title = makeEl("Title", "title");
+rootBox.appendChild(bg);
+rootBox.appendChild(title);
+const untouched = () => JSON.stringify([title.style, title.children, rootBox.style,
+  rootBox.children.length, document.body.children.length]);
+const before = untouched();
+"""
+
+
+@needs_node
+def test_an_element_vignette_is_one_static_overlay_inside_it(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        LAYER_DOM
+        + """
+const tl = makeTl(10);
+// Called from a draw loop it is still one overlay, restyled to the same thing every frame.
+JBFX.drawLoop(tl, () => JBFX.vignette(bg, {strength: 0.4, inner: 0.5, color: "#102030"}));
+const ov = bg.children[0], first = JSON.stringify(ov.style);
+for (const t of [7, 0.5, 3, 9.9]) tl.seek(t);
+const strong = makeEl("", "s"), weak = makeEl("", "w");
+JBFX.vignette(strong, {strength: 0.9});
+JBFX.vignette(weak, {strength: 0.1});
+// A picture holds no children: its shot takes the overlay.
+const shotEl = makeEl("", "shot"), pic = {tagName: "IMG", style: {}};
+shotEl.appendChild(pic);
+JBFX.vignette(pic, {});
+console.log(JSON.stringify({kids: bg.children.length, same: JSON.stringify(ov.style) === first,
+  style: ov.style.cssText, opacity: ov.style.opacity, bg: ov.style.background,
+  host: bg.style.isolation, scale: [strong.children[0].style.opacity,
+  weak.children[0].style.opacity], shot: shotEl.children.length, outside: untouched() === before}));
+""",
+        with_track=False,
+    )
+    assert got["kids"] == 1 and got["same"]
+    assert "pointer-events:none" in got["style"] and "position:absolute" in got["style"]
+    assert got["opacity"] == "0.4"
+    assert got["bg"] == (
+        "radial-gradient(ellipse farthest-corner at 50% 50%, rgba(0,0,0,0) 50.0%, #102030 100%)"
+    )
+    # Isolated, so the overlay's z-index and blend stay inside the element.
+    assert got["host"] == "isolate"
+    assert got["scale"] == ["0.9", "0.1"]
+    assert got["shot"] == 2
+    assert got["outside"]
+
+
+@needs_node
+def test_element_grain_is_the_same_frame_under_any_seek_order(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        LAYER_DOM
+        + """
+const tl = makeTl(10);
+window.__timelines = {main: tl};
+JBFX.grain(bg, {strength: 0.5, seed: 3, size: 1.5});
+const other = makeEl("", "o"), own = makeTl(10);
+JBFX.grain(other, own, {strength: 0.2});
+const ov = bg.children[0], at = (t) => { tl.seek(t); return ov.style.backgroundImage + " " +
+  ov.style.backgroundPosition; };
+const first = at(3), seen = new Set();
+for (const t of [7.1, 0.2, 5.5, 3 - 1 / 30, 1, 9.9, 4.4]) seen.add(at(t));
+console.log(JSON.stringify({same: at(3) === first, frames: seen.size,
+  tiles: new Set([...seen].map((x) => x.split(" ")[0])).size, kids: bg.children.length,
+  blend: ov.style.mixBlendMode, size: ov.style.backgroundSize,
+  opacity: [ov.style.opacity, other.children[0].style.opacity],
+  follows: (own.seek(2), other.children[0].style.backgroundImage !== ""),
+  outside: untouched() === before}));
+""",
+        with_track=False,
+    )
+    assert got["same"] and got["frames"] >= 6 and got["tiles"] >= 3
+    assert got["kids"] == 1 and got["blend"] == "overlay" and got["size"] == "192px 192px"
+    assert got["opacity"] == ["0.5", "0.2"]
+    assert got["follows"] and got["outside"]
+
+
+@needs_node
+def test_layer_looks_go_on_every_shot_and_keep_their_box_over_a_gl_cut(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + """
+const tl = makeTl(8);
+window.__timelines = {main: tl};
+const a = shot("a"), b = shot("b");
+// Each shot its own overlay, before slides lists the box's children: none is taken for a shot.
+JBFX.vignette([a, b], {strength: 0.5});
+JBFX.vignette(host, {strength: 0.3});
+const list = JBFX.slides(tl, host, {to: 8, kenBurns: false, transition: "gl:CrossWarp"});
+for (const t of [3.9, 1, 4.2, 6]) tl.seek(t);
+const kinds = host.children.map((c) => c.tagName || (c.__jbfxOverlay ? "overlay" : c.id));
+console.log(JSON.stringify({shots: list.length, kinds,
+  own: [a.children.length, b.children.length]}));
+""",
+        with_track=False,
+    )
+    assert got["shots"] == 2
+    assert got["own"] == [1, 1]
+    # The box's vignette sits after the cut's canvas (and above it, z-index 99999), so it stays on
+    # through the cut; a shot's own overlay is inside the shot, which the cut's canvas covers.
+    assert got["kinds"] == ["a", "b", "CANVAS", "overlay"]
+
+
+@needs_node
+def test_a_strength_out_of_range_is_clamped_and_said(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        LAYER_DOM
+        + """
+JBFX.vignette(bg, {strength: 1.7});
+JBFX.grain(title, {strength: -1});
+JBFX.vignette(makeCanvas(64, 64).getContext(), {strength: "lots"});
+JBFX.grade(makeEl("", "g"), {look: "warm", strength: 2});
+JBFX.vignette("#nothing", {strength: 0.5});
+console.log(JSON.stringify({issues: JBFX.issues, op: [bg.children[0].style.opacity,
+  title.children[0].style.opacity]}));
+""",
+        with_track=False,
+        issues=True,
+    )
+    assert got["op"] == ["1", "0"]
+    assert got["issues"] == [
+        "vignette: strength 1.7 is outside 0-1, used 1",
+        "grain: strength -1 is outside 0-1, used 0",
+        "grain: no timeline to follow, so the grain holds still: set window.__timelines.main"
+        " first or call grain(el, tl, {...})",
+        'vignette: strength "lots" is not a number, used 0.55',
+        "grade: strength 2 is outside 0-1.5, used 1.5",
+        "vignette: no element matches #nothing",
+    ]
+
+
+@needs_node
+def test_a_static_host_is_placed_so_its_overlay_covers_it(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+global.getComputedStyle = (e) => ({position: e.pos || "static"});
+const box = makeEl("", "shots"), para = makeEl("", "p"), shot = makeEl("", "s");
+para.offsetHeight = 120;
+shot.pos = "absolute";
+JBFX.vignette([box, para, shot], {});
+const place = (e) => [e.style.position, e.style.width, e.style.height];
+console.log(JSON.stringify([place(box), place(para), place(shot)]));
+""",
+        with_track=False,
+    )
+    # A bare data-shots box holds only positioned shots, so it has no height: it fills its
+    # containing block. Text in the flow keeps its place; a positioned element is left alone.
+    assert got == [["absolute", "100%", "100%"], ["relative", None, None], [None, None, None]]

@@ -31,6 +31,8 @@ GRADE_RANGES: dict[str, tuple[float, float]] = {
     "gain": (0.2, 3.0),
 }
 GRADE_CHANNELS = frozenset({"lift", "gamma", "gain"})
+# How far from neutral toward the grade's params it goes; out of range is clamped too.
+GRADE_STRENGTH_RANGE = (0.0, 1.0)
 PRESETS = ("neutral", "warm", "cool", "teal-orange", "mono", "faded", "punchy")
 # JBFX.grade's look names, so a page moving its grade here keeps its word.
 ALIASES = {"noir": "mono", "vintage": "faded", "vivid": "punchy"}
@@ -59,10 +61,11 @@ def _grade(value: object) -> None:
         raise FinishError(
             f"finish grade preset {preset!r} is unknown; the presets are {', '.join(PRESETS)}"
         )
-    unknown = sorted(str(k) for k in value if k != "preset" and k not in GRADE_RANGES)
+    own = ("preset", "strength")
+    unknown = sorted(str(k) for k in value if k not in own and k not in GRADE_RANGES)
     if unknown:
         raise FinishError(
-            f"finish grade does not take {', '.join(unknown)}; it takes preset, "
+            f"finish grade does not take {', '.join(unknown)}; it takes preset, strength, "
             + ", ".join(GRADE_RANGES)
         )
     for name, v in value.items():

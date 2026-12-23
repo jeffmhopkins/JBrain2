@@ -505,6 +505,9 @@ GRADE_RANGES: dict[str, tuple[float, float, float]] = {
     "gain": (0.2, 3.0, 1.0),
 }
 GRADE_CHANNELS = frozenset({"lift", "gamma", "gain"})
+# A grade's `strength` takes every param that far from neutral toward its value, so a preset
+# can be dialled down ("warm" at 0.4) without spelling out its params.
+GRADE_STRENGTH_RANGE = (0.0, 1.0)
 GRADE_PRESETS: dict[str, dict[str, object]] = {
     "neutral": {},
     "warm": {"warmth": 0.45, "saturation": 1.08, "lift": 0.02},
@@ -562,6 +565,7 @@ def parse_grade(value: object) -> dict[str, float | tuple[float, float, float]]:
         raise FinishError("finish grade must be a preset name or an object of grade params")
     params = dict(value)
     preset = params.pop("preset", None)
+    strength = _amount(params.pop("strength", 1.0), "grade strength", *GRADE_STRENGTH_RANGE)
     if preset is not None:
         name = GRADE_ALIASES.get(str(preset), str(preset))
         if not isinstance(preset, str) or name not in GRADE_PRESETS:
@@ -573,10 +577,23 @@ def parse_grade(value: object) -> dict[str, float | tuple[float, float, float]]:
     unknown = sorted(str(k) for k in params if k not in GRADE_RANGES)
     if unknown:
         raise FinishError(
-            f"finish grade does not take {', '.join(unknown)}; it takes preset, "
+            f"finish grade does not take {', '.join(unknown)}; it takes preset, strength, "
             + ", ".join(GRADE_RANGES)
         )
-    return {k: _grade_value(k, v) for k, v in params.items()}
+    return {k: _toward(k, _grade_value(k, v), strength) for k, v in params.items()}
+
+
+def _toward(
+    name: str, value: float | tuple[float, float, float], strength: float
+) -> float | tuple[float, float, float]:
+    """`value` `strength` of the way from the param's neutral."""
+    if strength == 1.0:
+        return value
+    n = GRADE_RANGES[name][2]
+    if isinstance(value, tuple):
+        r, g, b = (n + (c - n) * strength for c in value)
+        return r, g, b
+    return n + (value - n) * strength
 
 
 @dataclass(frozen=True)

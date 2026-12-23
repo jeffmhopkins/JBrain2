@@ -1754,10 +1754,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # page's unknown options and names come back as `JBFX issues`, a draft follows its pad
         # file, its one copy, and a whole-frame grade, grain or vignette is the root's
         # data-finish, applied as the frames are encoded.
+        # v25: a look on one layer is JBFX.grade/vignette/grain on that element, each with a
+        # 0-1 strength; data-finish's presets and keys moved to the reference's finish section.
         "check_video.tool": (
             "check_video",
-            24,
-            "9278e12593e4411acc6779d0b6ed5e7ca147c1f26008b115af2fea0c09fbb72a",
+            25,
+            "a765873f8c8ea59de5dffae5289887386c0c6473d1e748a0f45f86d259f1e0c7",
         ),
         # v2: names the pad file the draft follows (video-<id8>.html).
         "read_video.tool": (

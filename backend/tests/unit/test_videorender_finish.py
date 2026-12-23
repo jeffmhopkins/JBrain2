@@ -65,6 +65,20 @@ def test_numbers_are_clamped_into_range() -> None:
     assert look == srv.Finish(grade={"contrast": 3.0, "lift": (-0.5, 0.1, 0.5)}, grain=1.0)
 
 
+def test_a_grade_strength_takes_it_that_far_from_neutral() -> None:
+    half = srv.parse_finish({"grade": {"preset": "teal-orange", "strength": 0.5}})
+    assert half is not None
+    assert half.grade["contrast"] == pytest.approx(1.05)
+    assert half.grade["lift"] == pytest.approx((-0.015, 0.005, 0.03))
+    full = srv.parse_finish({"grade": {"preset": "warm", "strength": 1}})
+    assert full == srv.parse_finish({"grade": "warm"})
+    # Clamped like every other number, and nothing at all at 0.
+    assert srv.parse_finish({"grade": {"preset": "warm", "strength": 3}}) == full
+    assert srv.parse_finish({"grade": {"preset": "punchy", "strength": 0}}) is None
+    with pytest.raises(srv.FinishError, match="grade strength must be a number"):
+        srv.parse_finish({"grade": {"preset": "warm", "strength": "half"}})
+
+
 def test_a_finish_that_changes_nothing_is_none() -> None:
     assert srv.parse_finish({}) is None
     assert srv.parse_finish({"grade": "neutral", "grain": 0, "vignette": 0}) is None
@@ -217,6 +231,7 @@ def test_the_api_refuses_what_the_sidecar_refuses() -> None:
     assert api_finish.ALIASES == srv.GRADE_ALIASES
     assert {k: v[:2] for k, v in srv.GRADE_RANGES.items()} == api_finish.GRADE_RANGES
     assert api_finish.GRADE_CHANNELS == srv.GRADE_CHANNELS
+    assert api_finish.GRADE_STRENGTH_RANGE == srv.GRADE_STRENGTH_RANGE
 
 
 # --- With FFmpeg: the chain runs and does what it says --------------------------
@@ -277,6 +292,14 @@ def test_the_grade_moves_colour_the_way_it_says(tmp_path: Path) -> None:
     mono = _frames(_encode({"grade": "mono"}, tmp_path / "m.mp4"))
     pixels = [mono[i : i + 3] for i in range(0, len(mono), 3)]
     assert max(max(p) - min(p) for p in pixels) <= 6  # chroma subsampling's rounding only
+
+
+@needs_ffmpeg
+def test_a_weaker_grade_moves_colour_less(tmp_path: Path) -> None:
+    plain = _mean(_frames(_encode(None, tmp_path / "p.mp4")), 0)
+    full = _mean(_frames(_encode({"grade": {"warmth": 1}}, tmp_path / "f.mp4")), 0)
+    half = _frames(_encode({"grade": {"warmth": 1, "strength": 0.5}}, tmp_path / "h.mp4"))
+    assert plain < _mean(half, 0) < full
 
 
 @needs_ffmpeg

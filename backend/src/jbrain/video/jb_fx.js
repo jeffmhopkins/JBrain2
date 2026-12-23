@@ -630,9 +630,134 @@
     return gc;
   }
 
+  // ---- a look on one layer: a static overlay div inside each target element
+
+  // A 0-1 strength, clamped, and said when it was out of range or not a number.
+  function amount01(o, d, hi) {
+    var v = opt(o, "strength", d), top = hi || 1;
+    if (typeof v !== "number" || v !== v) {
+      warn("strength " + JSON.stringify(v) + " is not a number, used " + d);
+      return d;
+    }
+    if (v < 0 || v > top) warn("strength " + v + " is outside 0-" + top + ", used " + clamp(v, 0, top));
+    return clamp(v, 0, top);
+  }
+
+  // The elements an element-scoped look goes on, or null for a drawer's (ctx, t, o) form: a 2D
+  // context, a canvas, or a drawer's host (an element JBFX.canvas already drew into).
+  function layers(target) {
+    if (!target || target.fillRect) return null;
+    var d = root.document, list = typeof target === "string" ? d.querySelectorAll
+      ? d.querySelectorAll(target) : [el(target)] : target;
+    list = list && typeof list.length === "number" && !list.tagName
+      ? Array.prototype.slice.call(list) : [list];
+    list = list.map(function (x) { return x && x.el ? x.el : x; }).filter(Boolean);
+    if (!list.length) warn("no element matches " + target);
+    if (list.some(function (e) { return e.getContext || e.__jbfxCanvas; })) return null;
+    return list.map(function (e) {
+      if (!/^(IMG|VIDEO)$/.test(e.tagName || "")) return e;
+      // A picture holds no children: its own shot (the element around it) takes the layer.
+      var p = e.parentNode;
+      if (p && p.children && p.children.length === 1) return p;
+      warn("an <" + e.tagName.toLowerCase() + "> holds no overlay: give the element around it");
+      return null;
+    }).filter(Boolean);
+  }
+
+  // One overlay per host and kind, built once and then only restyled: it is DOM above the
+  // host's picture, so it follows the host's visibility, transforms and slides' cuts, and costs
+  // no drawing per frame. The host isolates it, so it reaches nothing outside the host.
+  function layerOf(e, kind) {
+    var key = "__jbfx" + kind, ov = e[key];
+    if (ov) return ov;
+    var gs = root.getComputedStyle, cs = gs ? gs(e) : null;
+    // A static box of positioned shots (a bare data-shots div) has no height of its own:
+    // made to fill its containing block, it holds them where they were and the overlay too.
+    if (cs && cs.position === "static") {
+      if (e.offsetHeight) e.style.position = "relative";
+      else set(e.style, { position: "absolute", left: "0", top: "0", width: "100%", height: "100%" });
+    }
+    e.style.isolation = "isolate";
+    ov = e[key] = root.document.createElement("div");
+    ov.__jbfxOverlay = true;
+    ov.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;" +
+      "pointer-events:none;z-index:99999";
+    e.appendChild(ov);
+    return ov;
+  }
+
+  function vignetteLayer(hosts, o) {
+    var s = amount01(o, 0.55), inner = clamp(opt(o, "inner", 0.45), 0, 0.99);
+    var c = opt(o, "color", "#000000");
+    c = Array.isArray(c) ? rgba(c) : c;
+    hosts.forEach(function (e) {
+      set(layerOf(e, "Vignette").style, { opacity: String(s), background: "radial-gradient(" +
+        "ellipse farthest-corner at 50% 50%, rgba(0,0,0,0) " + (inner * 100).toFixed(1) + "%, " +
+        c + " 100%)" });
+    });
+    return hosts;
+  }
+
+  var GRAIN_N = 8, GRAIN_T = 128, grainSets = {};
+
+  // Eight seeded noise tiles, made once per seed as images CSS repeats.
+  function grainSet(seed) {
+    if (grainSets[seed]) return grainSets[seed];
+    var out = [];
+    for (var n = 0; n < GRAIN_N; n++) {
+      var cv = root.document.createElement("canvas");
+      cv.width = cv.height = GRAIN_T;
+      var c = cv.getContext("2d"), img = c.createImageData(GRAIN_T, GRAIN_T);
+      var r = rng(hash(n, seed, 313) * 4294967296);
+      for (var i = 0; i < img.data.length; i += 4) {
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = clamp(128 + (r() + r() + r() - 1.5) * 80, 0, 255);
+        img.data[i + 3] = 255;
+      }
+      c.putImageData(img, 0, 0);
+      out.push("url(" + cv.toDataURL() + ")");
+    }
+    return (grainSets[seed] = out);
+  }
+
+  // Each frame shows a tile and an offset hashed from its frame number, so a seek in any order
+  // lands on the same grain; the overlay blends with the host's picture alone.
+  function grainLayerOn(hosts, tl, o) {
+    var s = amount01(o, 0.3), seed = opt(o, "seed", 1), px = GRAIN_T * opt(o, "size", 1);
+    var tiles = grainSet(seed), rate = opt(o, "fps", 0);
+    var ovs = hosts.map(function (e) {
+      var ov = layerOf(e, "GrainEl");
+      set(ov.style, { opacity: String(s), mixBlendMode: "overlay", backgroundSize: px + "px " + px + "px" });
+      return ov;
+    });
+    var at = function (t) {
+      var f = Math.round(t * (rate || fps())), k = Math.floor(hash(f, seed, 29) * GRAIN_N);
+      var pos = Math.floor(hash(f, seed, 31) * px) + "px " + Math.floor(hash(f, seed, 37) * px) + "px";
+      ovs.forEach(function (ov) {
+        if (ov.style.backgroundImage !== tiles[k]) ov.style.backgroundImage = tiles[k];
+        ov.style.backgroundPosition = pos;
+      });
+    };
+    if (tl) drawLoop(tl, at);
+    else {
+      warn("no timeline to follow, so the grain holds still: set window.__timelines.main first" +
+        " or call grain(el, tl, {...})");
+      at(0);
+    }
+    return hosts;
+  }
+
   // Film grain: one seeded noise tile per frame, the same however the render is split. Off the
-  // page (a canvas the picture is drawn into) it overlays the canvas itself.
+  // page (a canvas the picture is drawn into) it overlays the canvas itself. Given an element
+  // or selector and no t, it grains that layer alone (grainLayerOn).
   function grain(target, t, o) {
+    if (typeof t !== "number") {
+      var hosts = layers(target);
+      if (hosts) {
+        var tl = t && t.eventCallback ? t : null;
+        var tls = root.__timelines;
+        return grainLayerOn(hosts, tl || (tls && tls.main) || null, tl ? o : t);
+      }
+    }
     var ctx = ctxOf(target), amount = opt(o, "amount", 0.07), seed = opt(o, "seed", 1);
     var size = opt(o, "size", 1.5), frame = Math.round(t * opt(o, "fps", fps()));
     var key = seed + ":" + frame, tile = grainTiles[key];
@@ -679,14 +804,18 @@
     return ctx;
   }
 
+  // On a 2D context or canvas (or with a t) a drawer; on any other element or selector a
+  // static overlay inside each match (vignetteLayer).
   function vignette(target, o) {
+    var hosts = typeof o === "number" ? null : layers(target);
+    if (hosts) return vignetteLayer(hosts, o);
     if (typeof o === "number") o = arguments[2];
     var ctx = ctxOf(target), b = box(ctx, o), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     var r = Math.sqrt(b.w * b.w + b.h * b.h) / 2;
     var g = ctx.createRadialGradient(cx, cy, r * opt(o, "inner", 0.45), cx, cy, r);
     stops(g, 0, CLEAR, 1, opt(o, "color", "#000000"));
     ctx.save();
-    ctx.globalAlpha = clamp(opt(o, "strength", 0.55), 0, 1);
+    ctx.globalAlpha = amount01(o, 0.55);
     ctx.fillStyle = g;
     ctx.fillRect(b.x, b.y, b.w, b.h);
     ctx.restore();
@@ -1276,7 +1405,10 @@
       if (!box || !box.children || !box.children.length) {
         throw new Error("slides: no shots in " + items);
       }
-      items = Array.prototype.slice.call(box.children);
+      // A look's overlay on the shots' box is not a shot.
+      items = Array.prototype.slice.call(box.children).filter(function (c) {
+        return !c.__jbfxOverlay;
+      });
     }
     var cuts = opt(o, "cuts", []);
     var list = items.map(function (it, i) {
@@ -1852,7 +1984,7 @@
   // saturation, `strength` of the way from untouched.
   function grade(target, o) {
     var e = el(target), L = named(LOOKS, "look", opt(o, "look", "warm"), "warm");
-    var s = clamp(opt(o, "strength", 1), 0, 1.5);
+    var s = amount01(o, 1, 1.5);
     var fn = function (c, i) {
       var tv = L[i].map(function (v, k) { return +lerp(k / 4, v, s).toFixed(3); }).join(" ");
       return ["feFunc" + c, { type: "table", tableValues: tv }];
@@ -2342,7 +2474,7 @@
     waveform: BOX + "window_s color fill glow mirror gain head",
     meter: BOX + "vertical segments colors smoothing glow gain",
     glow: "color blur passes",
-    grain: "amount seed size fps",
+    grain: "amount strength seed size fps",
     scanlines: BOX + "spacing alpha color",
     vignette: BOX + "inner color strength",
     graticule: BOX + "divisions color",
@@ -2404,6 +2536,10 @@
     return function () {
       var o = arguments[at], prev = calling;
       if (typeof o === "function" || typeof o === "number") o = arguments[at + 1];
+      // grain's layer form, (el, {...}), has no t before its options.
+      else if (o === undefined && name === "grain" && arguments[1] && !arguments[1].eventCallback) {
+        o = arguments[1];
+      }
       calling = name;
       try {
         if (o && typeof o === "object" && !Array.isArray(o)) {

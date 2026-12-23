@@ -18,6 +18,7 @@ def test_a_good_finish_passes() -> None:
     finish.check({"grade": "teal-orange", "grain": 0.3, "vignette": 0.4})
     finish.check({"grade": {"preset": "vintage", "lift": [0, 0.02, 0.05], "contrast": 1.1}})
     finish.check({"grade": None, "grain": 7})  # out of range is the sidecar's to clamp
+    finish.check({"grade": {"preset": "warm", "strength": 0.4}, "vignette": 0.2})
 
 
 @pytest.mark.parametrize(
@@ -28,6 +29,8 @@ def test_a_good_finish_passes() -> None:
         ({"grade": {"hue": 1}}, "does not take hue"),
         ({"grade": {"gain": [1, 1]}}, "one number or three"),
         ({"grade": {"warmth": [1, 1, 1]}}, "warmth must be a number"),
+        ({"grade": {"preset": "warm", "strength": [1]}}, "grade strength must be a number"),
+        ({"grade": {"glow": 1}}, "it takes preset, strength, contrast"),
         ({"grain": "0.3"}, "grain must be a number"),
         ({"grain": 10**400}, "grain must be a number"),
         ({"vignette": float("inf")}, "vignette must be a number"),
