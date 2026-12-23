@@ -311,6 +311,21 @@ async def test_a_visit_right_after_another_takes_no_before_from_the_first() -> N
     assert second is not None and second.before_image_id is None
 
 
+async def test_the_last_real_move_is_found_past_a_long_follow() -> None:
+    from jbrain.cameras.activity import ActivityEntry
+
+    rig = Rig()
+    await rig.arm()
+    rig.now = NOW - timedelta(minutes=5)
+    await rig.activity.record(CTX, ActivityEntry("porch", "Porch", "move", "owner", "view"))
+    # A follow of 180 s turning every 0.5 s: more rows than one page of the log.
+    for i in range(362):
+        rig.now = NOW - timedelta(seconds=180) + timedelta(seconds=i / 2)
+        action = "follow_start" if i == 0 else "return" if i == 361 else "follow"
+        await rig.activity.record(CTX, ActivityEntry("porch", "Porch", "move", "follow", action))
+    assert await rig.watch._last_move(CTX, "porch") == NOW - timedelta(minutes=5)
+
+
 async def test_a_box_left_behind_waits_for_jervs_look_and_tells_nothing_yet() -> None:
     rig = Rig()
     view = await rig.arm()

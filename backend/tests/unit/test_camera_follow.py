@@ -501,6 +501,26 @@ async def test_a_follow_that_crashes_sends_the_camera_home() -> None:
     assert not rig.follow.following("porch") and not rig.start(_box(90))
 
 
+async def test_a_camera_that_stops_answering_mid_follow_is_sent_home_and_rests() -> None:
+    rig = Rig(Script([]))
+
+    class Breaks(Script):
+        async def detect(
+            self, frame: bytes, regions: Sequence[Box] | None = None
+        ) -> list[Detection]:
+            rig.fake.snapshot_body = b"not a jpeg"
+            return await super().detect(frame, regions)
+
+    rig.detector = rig.follow._detector = Breaks([_box(90)] * 5)  # type: ignore[assignment]
+    await rig.arm()
+    assert rig.start(_box(90))
+    await rig.run()
+    assert any(e.action == "follow" for e in rig.follow_rows())
+    assert (rig.fake.x, rig.fake.y) == HOME
+    assert "not a JPEG" in rig.follow.status("porch", RULE).note
+    assert not rig.start(_box(90))
+
+
 async def test_stopping_the_box_sends_a_following_camera_home() -> None:
     rule = FollowRule(enabled=True, move_every_s=0.5, settle_s=0.3)
     rig = Rig(Script([_box(90)] * 200), rule=rule)
@@ -653,7 +673,14 @@ async def test_a_knock_while_it_follows_is_still_heard() -> None:
     await rig.zones.create(
         CTX, "porch", view.id, "Door", "watch", GROUND, WatchRule(classes=["person", "knock"])
     )
+    # The follow's own turns are logged as moves just now, by the pipeline's clock.
+    rig.activity.clock = lambda: NOW + timedelta(hours=1)
     assert rig.start(_box(90))
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert rig.follow_rows()
+    seen = await rig.pipeline.trigger(CTX, PORCH, source="webhook")
+    assert seen is not None and seen.verdict.reason == "camera_moving"
     knock = [Detection("knock", 0.6, None)]
     heard = await rig.pipeline.trigger(CTX, PORCH, source="sound", heard=knock)
     assert heard is not None and heard.verdict.outcome == "wake"
@@ -673,6 +700,15 @@ async def test_a_camera_a_follow_left_away_is_sent_home_at_once() -> None:
     assert await rig.pipeline._return_one(CTX, PORCH, NOW)
     assert (rig.fake.x, rig.fake.y) == HOME
     assert "a follow left it away" in rig.activity.entries[-1].detail
+    # A move the owner tried since, even one that failed, leaves it to the owner's setting.
+    await rig.activity.record(
+        CTX, ActivityEntry("porch", "Porch", "move", "follow", "follow", to_pan=0, to_tilt=50)
+    )
+    rig.fake.x = 0
+    await rig.activity.record(
+        CTX, ActivityEntry("porch", "Porch", "move", "owner", "nudge", ok=False, detail="x")
+    )
+    assert not await rig.pipeline._return_one(CTX, PORCH, NOW + timedelta(hours=9))
     # The owner's own move left there waits for the owner's setting, here never.
     await rig.activity.record(
         CTX, ActivityEntry("porch", "Porch", "move", "owner", "goto", to_pan=0, to_tilt=50)

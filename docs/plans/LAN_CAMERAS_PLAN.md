@@ -538,8 +538,11 @@ position."
   differencer, resets the background and keeps no calm frame. The follow reads the newest
   frame once the settle is over, or a still when the stream has none. The pipeline treats a
   following camera as off its watch view, so the zones are paused and a webhook trigger drops
-  as `off_watch_view`, but not for what the microphone heard (`heard`): a knock or the
-  doorbell during a follow still goes through the zones. The box's way back
+  as `off_watch_view` (or `camera_moving` just after a turn), but not for what the
+  microphone heard (`heard`): a knock or the doorbell during a follow skips both and still
+  goes through the zones. A watch zone's `min_dwell_s` is not met while it follows (the
+  pipeline never sees the person again until the camera is home), a trade-off the runbook
+  states. The box's way back
   (`return_to_watch`) leaves a following camera alone.
 - **The package watch while it follows**: each look's detections also go to
   `PackageWatch.looked` (the same door-view check, door area and `sighted` the pipeline's
@@ -551,15 +554,17 @@ position."
   activity log is read before every follow move and before the way back as a backstop (a
   move by anyone but `follow` or `motion` since it began ends it the same way). It starts
   only from the watch view: the follow reads the position first and rests if it is elsewhere.
-- **Failing safe**: a follow that raises anything but a cancel (the yield) tries once, on a
+- **Failing safe**: a follow that raises anything but a cancel (the yield), a `CameraError`
+  included, rests and tries once, on a
   fresh connection, to put the camera on its watch view (logged as `follow` `return`); the
   box's `return_to_watch` sends home at once, whatever `return_after_s` says, a camera whose
-  last move was the follow's and not at the watch view. `CameraFollow.stop()` at shutdown
+  last move (ok or not) was the follow's and not at the watch view. `CameraFollow.stop()` at shutdown
   ends each follow and sends its camera home within `STOP_HOME_S` (5 s).
 - **Going back**: lost for `return_after_s`, or `max_follow_s` up: to the watch view, or, with
   a package visit open (`PackageWatch.open_view`), to that visit's door view, where
   `return_to_watch` already waits while the visit is open there. `PackageWatch._last_move`
-  skips the follow's round trip (`follow_start`, `follow`, `return`), since a follow starts at
+  skips the follow's round trip (`follow_start`, `follow`, `return`), paging the log past a
+  long one, since a follow starts at
   the watch view, keeps no calm frame and lands back where it began, so a visit opening right
   after still gets the before still from before the follow; a follow ended at a door view
   (`door`) counts as a real move.

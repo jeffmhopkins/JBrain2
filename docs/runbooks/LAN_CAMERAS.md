@@ -127,8 +127,10 @@ out of sight for *Back home* (10 s unless changed) or after *Follow for at most*
 never more than 180 s); someone still standing there isn't followed again for as long. *Turn
 at most once every* (2 s) keeps it from twitching. **While it follows, the watch view's zones
 are paused:** nothing there alerts until it is home (the camera's own turning is never counted
-as motion, and the picture is left to settle after each turn). A knock or the doorbell the
-microphone hears still alerts as usual. Aiming it yourself, or asking jerv to, stops the
+as motion, and the picture is left to settle after each turn). That includes a zone with a
+*stay at least* wait: someone the camera is following is not timed by it, so on a camera
+with Follow on, a zone that should alert on someone lingering alerts only once the camera is
+back. A knock or the doorbell the microphone hears still alerts as usual. Aiming it yourself, or asking jerv to, stops the
 follow at once; it starts again only once the camera is back at its watch view.
 
 **A follow and the package drop-off.** What the camera sees while it follows still counts for

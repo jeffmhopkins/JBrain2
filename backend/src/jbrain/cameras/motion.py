@@ -247,7 +247,10 @@ class MotionPipeline:
         tz = await self._tz(ctx)
         views = await self._views.list(ctx, camera.id)
         watch = _watch(views)
-        moving = await self._moving(ctx, camera.id, now)
+        # A follow's own turns are the camera moving, but not for what the microphone heard:
+        # a knock is the same sound wherever the camera points.
+        hearing_a_follow = heard is not None and self.following(camera.id)
+        moving = not hearing_a_follow and await self._moving(ctx, camera.id, now)
         presence = self._presence.get(camera.id, {})
         zones = (
             [z.as_zone() for z in await self._zones.list(ctx, camera.id, watch.id)]
@@ -264,11 +267,10 @@ class MotionPipeline:
                     has_watch_view=watch is not None,
                     # A camera following someone has left its watch view in all but the
                     # motors' last step: the zones drawn there are paused (W3h). Not for
-                    # what the microphone heard: a knock is heard wherever the camera
-                    # points, and the follow went out from the watch view.
+                    # what the microphone heard: the follow went out from the watch view.
                     at_watch_view=watch is not None
                     and (
-                        (heard is not None and self.following(camera.id))
+                        hearing_a_follow
                         or (at is not None and at.id == watch.id and not self.following(camera.id))
                     ),
                     moving=moving,
@@ -539,7 +541,8 @@ class MotionPipeline:
             return False
         # A follow that is over but left the camera away (it failed before its own way
         # back) is due home now, whatever the owner's own wait says: nobody aimed it there.
-        stranded = last.actor == FOLLOW_ACTOR
+        # Not once anyone else has tried a move since, even one that failed.
+        stranded = last.actor == FOLLOW_ACTOR and moves[0] is last
         if not stranded and (
             settings.return_after_s is None
             or (now - last.created_at).total_seconds() < settings.return_after_s

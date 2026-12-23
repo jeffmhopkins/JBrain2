@@ -567,13 +567,18 @@ class CameraFollow:
                     boxes = followed(found, rule, settings.min_confidence)
         except CameraError as exc:
             log.info("camera.follow_unreachable", camera_id=camera.id, error=str(exc))
-            self._notes[camera.id] = f"Stopped following: {exc}"
+            await self._failed(ctx, camera, f"Stopped following: {exc}")
         except Exception as exc:  # noqa: BLE001 — not CancelledError: a yield stays put
             log.warning("camera.follow_crashed", camera_id=camera.id, exc_info=True)
-            self._notes[camera.id] = f"Stopped following: {exc!r}"
-            self._rest(camera.id)
-            if not await self._moved_by_someone_else(ctx, camera.id):
-                await self._send_home(ctx, camera, "the follow failed")
+            await self._failed(ctx, camera, f"Stopped following: {exc!r}")
+
+    async def _failed(self, ctx: SessionContext, camera: CameraConfig, note: str) -> None:
+        """A follow that ended on an error: it rests, so a flaky camera isn't followed over
+        and over, and tries once to go home unless someone else has aimed it."""
+        self._notes[camera.id] = note
+        self._rest(camera.id)
+        if not await self._moved_by_someone_else(ctx, camera.id):
+            await self._send_home(ctx, camera, "the follow failed")
 
     async def _move(
         self,

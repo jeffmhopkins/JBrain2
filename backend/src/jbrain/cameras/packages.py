@@ -34,7 +34,7 @@ import numpy as np
 import structlog
 from PIL import Image
 
-from jbrain.cameras.activity import ActivityLog
+from jbrain.cameras.activity import MAX_PAGE, ActivityLog
 from jbrain.cameras.aim import pct_of, view_at
 from jbrain.cameras.config import CameraConfig
 from jbrain.cameras.detect import DetectorUnavailable, ObjectDetector
@@ -73,6 +73,9 @@ BEFORE_GAP_S = 1.0
 BEFORE_MAX_AGE_S = 30 * 60
 # A camera moved this recently is still swinging (as `motion.MOVE_SETTLE_S`).
 MOVE_SETTLE_S = 8.0
+# Pages of the move log `_last_move` reads past a follow's round trip: a follow of at most
+# 180 s at a turn every 0.5 s writes under 400 rows, so three reach past any one.
+MOVE_PAGES = 3
 # Someone seen at the door for this long is not a drop-off (a gardener, a party). Also how
 # long a visit that is over waits for the camera to be back at its door view.
 MAX_VISIT_S = 30 * 60
@@ -372,11 +375,26 @@ class PackageWatch:
         went out and came back home is not one: it starts only at the watch view, the
         watcher keeps no calm frame while it runs, and its way back lands where it began
         (`follow.ROUND_TRIP_ACTIONS`). A follow that ended at a door view is."""
-        moves = await self._activity.list(ctx, camera_id=camera_id, kind="move", limit=20)
-        for m in moves:
-            if m.actor == FOLLOW_ACTOR and m.action in ROUND_TRIP_ACTIONS:
-                continue
-            return m.created_at
+        before: datetime | None = None
+        before_id: str | None = None
+        # Paged: one long follow at its quickest pace writes hundreds of round-trip rows,
+        # and the move before them is the one that counts.
+        for _ in range(MOVE_PAGES):
+            moves = await self._activity.list(
+                ctx,
+                camera_id=camera_id,
+                kind="move",
+                before=before,
+                before_id=before_id,
+                limit=MAX_PAGE,
+            )
+            for m in moves:
+                if m.actor == FOLLOW_ACTOR and m.action in ROUND_TRIP_ACTIONS:
+                    continue
+                return m.created_at
+            if len(moves) < MAX_PAGE:
+                return None
+            before, before_id = moves[-1].created_at, moves[-1].id
         return None
 
     async def sighted(
