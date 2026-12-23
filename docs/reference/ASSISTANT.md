@@ -734,7 +734,11 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   **current date/time** as ambient context (non-personal). `current_location` is the
   one owner-approved exception: a `web`-gated, jerv-only on-box read of the owner's
   **coarse, coordinate-free presence** (a place name + freshness), which jerv's prompt
-  forbids volunteering or sending to the web. See the sandbox bound below.
+  forbids volunteering or sending to the web. See the sandbox bound below. A turn nobody
+  typed (a reminder, a future or scheduled task, a plan step, a relayed message) carries no
+  position, so it answers from the newest fix the box holds from either source, the PWA's
+  cached one or the phone tracker's (`locations/turnposition.py`), labelled with its age;
+  the owner's switch and the `location` scope hold exactly as for a typed turn.
   **Plans and tasks** (`plan` / `update_task`, `web`-gated jerv-only) give jerv a
   per-conversation plan of tasks with one level of sub-tasks, each with a status, a one-line
   result and server-stamped times; `update_task` with a `note` appends a task's findings (the `task_note` tool before T1), and `plan` with nothing to save reads the plan back (was `read_plan`). Jerv may write and

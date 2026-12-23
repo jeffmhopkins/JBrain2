@@ -30,6 +30,9 @@ class SamplingPolicyTest {
         val params = p.onFix(base.first, base.second, atMs = 120_000)
         assertEquals(Motion.STATIONARY, p.motion)
         assertEquals(p.stationaryParams, params)
+        // Still a fix each heartbeat, however still: a distance floor would send none at all.
+        assertEquals(15 * 60 * 1000L, params.intervalMs)
+        assertEquals(0f, params.displacementM)
     }
 
     @Test

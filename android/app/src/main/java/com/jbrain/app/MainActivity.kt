@@ -548,6 +548,8 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
         }
     }
 
+    override fun openAppSettings() = appSettings()
+
     private fun appSettings() =
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
 

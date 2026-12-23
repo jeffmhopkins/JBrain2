@@ -38,6 +38,7 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         fun openOutside(uri: Uri)
         fun pickFiles(params: WebChromeClient.FileChooserParams, done: (Array<Uri>?) -> Unit)
         fun ask(permissions: List<String>, done: (Set<String>) -> Unit)
+        fun openAppSettings()
         fun fullscreen(view: View?)
     }
 
@@ -163,7 +164,14 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
             if (granted.isEmpty()) return@ask
             host.ask(listOf(android.Manifest.permission.POST_NOTIFICATIONS)) {
                 LocationService.start(app, fromForeground = true)
-                host.ask(listOf(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)) { LocationService.start(app, fromForeground = true) }
+                val askedAt = android.os.SystemClock.elapsedRealtime()
+                host.ask(listOf(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION)) { allowed ->
+                    LocationService.start(app, fromForeground = true)
+                    // Once refused, Android answers the ask itself without showing a thing, and the
+                    // tracker dies with the app; only the app's own settings page can allow it now.
+                    val unseen = android.os.SystemClock.elapsedRealtime() - askedAt < SILENT_ASK_MS
+                    if (allowed.isEmpty() && unseen) host.openAppSettings()
+                }
             }
         }
     }
@@ -310,6 +318,8 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
     companion object {
         private const val ME = "/api/auth/me"
         private const val CHECK_MS = 1_000L
+        // Faster than anyone can read a dialog or a settings page: Android answered by itself.
+        private const val SILENT_ASK_MS = 400L
 
         /** Whether this phone's WebView has what the app can't do without. */
         fun supported() = listOf(

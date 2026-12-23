@@ -377,15 +377,11 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
           }}
         />
         {sharing && (
-          <button
-            type="button"
-            className="lr-chip"
-            aria-label={`Location sharing: ${CHIP_LABEL[effectiveState(sharing, d.now())]}`}
-            onClick={() => setSheet("share")}
-          >
-            <span className={`lr-dot lr-dot-${effectiveState(sharing, d.now())}`} />
-            {CHIP_LABEL[effectiveState(sharing, d.now())]}
-          </button>
+          <SharingChip
+            state={effectiveState(sharing, d.now())}
+            trouble={phoneTrouble(phone)}
+            onOpen={() => setSheet("share")}
+          />
         )}
       </div>
 
@@ -792,6 +788,59 @@ function SpanView({ span, visits, range }: { span: Span; visits: Visit[]; range:
 
 const CHIP_LABEL: Record<SharingState, string> = { on: "Sharing", paused: "Paused", off: "Off" };
 
+/** Why a phone set to share isn't really reaching the box, or null. The owner, 2026-12-23: the
+ * chip read a green "Sharing" for an hour while the phone, without leave to use location in the
+ * background, recorded nothing once the app closed. */
+export type Trouble = "no_permission" | "foreground_only" | "silent";
+
+export function phoneTrouble(phone: DeviceSummary | null): Trouble | null {
+  if (!phone || phone.revoked) return null;
+  if (phone.app?.tracking === "no_permission") return "no_permission";
+  if (phone.app?.background_ok === false) return "foreground_only";
+  if (phone.silent) return "silent";
+  return null;
+}
+
+const TROUBLE_CHIP: Record<Trouble, string> = {
+  no_permission: "No location leave",
+  foreground_only: "Only while open",
+  silent: "No positions",
+};
+
+const TROUBLE_LINE: Record<Trouble, string> = {
+  no_permission:
+    "Sharing is on, but the phone isn't allowed to use location, so it records nothing.",
+  foreground_only:
+    "Sharing is on, but the phone records only while the app is open. Allow location all the time so jerv can see where you are.",
+  silent:
+    "Sharing is on, but no positions have arrived lately. Open the app on the phone to wake it.",
+};
+
+function SharingChip({
+  state,
+  trouble,
+  onOpen,
+}: {
+  state: SharingState;
+  trouble: Trouble | null;
+  onOpen: () => void;
+}) {
+  // Only "on" can be let down by the phone; paused and off record nothing by choice.
+  const warn = state === "on" ? trouble : null;
+  const label = warn ? `Sharing, but ${TROUBLE_CHIP[warn].toLowerCase()}` : CHIP_LABEL[state];
+  return (
+    <button
+      type="button"
+      className={`lr-chip${warn ? " lr-chip-warn" : ""}`}
+      aria-label={`Location sharing: ${label}`}
+      onClick={onOpen}
+    >
+      {warn ? <AlertTriangleIcon size={16} /> : <span className={`lr-dot lr-dot-${state}`} />}
+      {warn ? TROUBLE_CHIP[warn] : CHIP_LABEL[state]}
+    </button>
+  );
+}
+
 /** A pause that has run out reads as on, as the box does on read. */
 export function effectiveState(s: LocationSharing, now: number): SharingState {
   if (s.state === "paused" && s.until && new Date(s.until).getTime() <= now) return "on";
@@ -849,9 +898,12 @@ function SharingSheet({
     }
   }
 
+  const trouble = state === "on" ? phoneTrouble(phone) : null;
   const line =
     state === "on"
-      ? "Your phone is recording. jerv can see where you are."
+      ? trouble
+        ? TROUBLE_LINE[trouble]
+        : "Your phone is recording. jerv can see where you are."
       : state === "paused"
         ? `Your phone stops recording until ${clock(new Date(sharing.until ?? now).getTime())}, then turns back on by itself. jerv says your location is paused.`
         : "Your phone records nothing until you turn this back on. Your past history stays.";
@@ -901,6 +953,20 @@ function SharingSheet({
             )}
           </button>
         )}
+      {trouble === "foreground_only" &&
+        (canTrack && appPhones <= 1 && !starting ? (
+          <button type="button" className="lr-btn lr-btn-row lr-warn" onClick={onTrack}>
+            <AlertTriangleIcon size={18} />
+            <span className="lr-grow">Allow location all the time</span>
+            <ChevronRightIcon size={18} />
+          </button>
+        ) : (
+          !canTrack && (
+            <p className="loc-sheet-note">
+              On the phone, open the JBrain app and allow location all the time.
+            </p>
+          )
+        ))}
       {phone && <PhoneCard phone={phone} now={now} />}
       {others > 0 && (
         <button type="button" className="lr-btn lr-btn-row" onClick={onTrackers}>

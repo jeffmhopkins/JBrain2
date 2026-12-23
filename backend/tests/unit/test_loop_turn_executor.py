@@ -302,3 +302,53 @@ async def test_run_turn_pins_its_slot_role_on_the_loop_and_the_window(
     )
     assert _FakeLoop.init_kwargs.get("slot_role") == role
     assert _window_roles == [role]
+
+
+async def test_a_background_turn_gets_the_owners_position_from_its_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A reminder that says "tell me my position" runs here with no fix sent along, so the
+    # executor asks its position source and hands the answer to the loop.
+    from datetime import UTC, datetime
+
+    from jbrain.locations.turnposition import TurnPosition
+
+    at = datetime(2026, 12, 23, 16, 45, tzinfo=UTC)
+    asked: list[tuple[SessionContext, object]] = []
+
+    async def position(read_ctx: SessionContext, scopes: object) -> TurnPosition:
+        asked.append((read_ctx, scopes))
+        return TurnPosition(here=(35.2271, -80.8431), as_of=at)
+
+    monkeypatch.setattr(runner_mod, "AgentLoop", _FakeLoop)
+    executor = LoopTurnExecutor(router=_router(), registry=object(), position=position)  # type: ignore[arg-type]
+    await executor.run_turn(
+        profile=agent_for("jerv"),
+        read_ctx=OWNER,
+        read_scopes=("location",),
+        conversation=[],
+        timezone=None,
+        recorder=object(),
+        agent_session_id="sess-1",
+        acc=_FakeAcc(),  # type: ignore[arg-type]
+    )
+    assert asked == [(OWNER, ("location",))]
+    assert _FakeLoop.seen_kwargs["here"] == (35.2271, -80.8431)
+    assert _FakeLoop.seen_kwargs["here_as_of"] == at
+    assert _FakeLoop.seen_kwargs["location_note"] is None
+
+
+async def test_a_turn_with_no_position_source_gets_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner_mod, "AgentLoop", _FakeLoop)
+    executor = LoopTurnExecutor(router=_router(), registry=object())  # type: ignore[arg-type]
+    await executor.run_turn(
+        profile=agent_for("jerv"),
+        read_ctx=OWNER,
+        read_scopes=("location",),
+        conversation=[],
+        timezone=None,
+        recorder=object(),
+        agent_session_id="sess-1",
+        acc=_FakeAcc(),  # type: ignore[arg-type]
+    )
+    assert _FakeLoop.seen_kwargs["here"] is None and _FakeLoop.seen_kwargs["location_note"] is None
