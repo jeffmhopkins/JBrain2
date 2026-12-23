@@ -1354,6 +1354,8 @@ def test_a_finished_sentence_is_asked_at_the_first_pause() -> None:
         "Can you?",
         "How about?",
         "How can?",
+        "Why don't?",
+        "What have?",
         "",
     ],
 )
@@ -7717,6 +7719,9 @@ def test_a_reply_that_dies_on_its_full_stop_still_says_its_second_half() -> None
     ]
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert "else if(_streamSaid&&said&&gbHalfSaid()) gbBrainRest(said,said," in page
+    # The landing's copy of a broken reply is no longer cut mid-word at 140 characters.
+    salvage = page[page.index("function tryParse(") :][:9000]
+    assert "slice(0,140),emotion" not in salvage and salvage.count("slice(0,1200),emotion") == 2
 
 
 def test_a_reply_that_broke_off_after_its_first_piece_is_asked_again() -> None:

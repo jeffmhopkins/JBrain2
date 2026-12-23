@@ -5443,6 +5443,15 @@ BRAIN_STREAM_PATCHES: list[tuple[str, str, str, int]] = [
         "      var _gaveWords=!!(said||(_streamSaid&&!gbHalfSaid())||phoneDir);",
         1,
     ),
+    # A reply whose JSON broke was cut to 140 characters, mid-word. The words are said now that its
+    # first piece may already be out, and grown-up talk runs far longer than that.
+    ("v3/next.html", "return {say:unq(sm[1]).slice(0,140),", "return {say:unq(sm[1]).slice(0,1200),", 1),
+    (
+        "v3/next.html",
+        "return {say:body.slice(0,cut).trim().slice(0,140),",
+        "return {say:body.slice(0,cut).trim().slice(0,1200),",
+        1,
+    ),
     # The stream only ends a sentence at the space after it, so one that dies on the full stop has its
     # second half owed; without the get-up ability this branch only wrote the caption.
     (
@@ -5756,8 +5765,9 @@ var GB_OPEN_END_RE=/\b(?:and|but|or|so|because|cause|if|when|while|then|than|whi
 /* Whole answers in one or two words, and two-word questions like "why not?". Left to the old silence: what a noise is
    often heard as ("thank you", "yeah"), and what tends to open something longer (his name, "okay"). */
 var GB_SHORT_DONE_RE=/^(?:yes|yep|yup|no|nope|sure|goodbye|stop|halt|freeze)(?:,? please)?[.!]$/i;
+var GB_SHORT_ASK_RE=/^(?:why not|how (?:come|so|much|many|long|far|old)|(?:what|who|where|when|how)['\u2019]s (?:that|this|it|there|he|she|up|new|next)|what (?:time|else|now|next|day)|who else|which one|where to)\?$/i;
 function gbSaysDone(t){ t=String(t||"").trim();
-  if(GB_SHORT_DONE_RE.test(t)||(/^(?:why|what|who|where|when|how)(?:['\u2019]\w+)? (?!(?:about|do|did|does|can|could|would|will|should|you|we|they|he|she)\b)\S+\?$/i.test(t)&&!GB_OPEN_END_RE.test(t.slice(0,-1)))) return true;
+  if(GB_SHORT_DONE_RE.test(t)||GB_SHORT_ASK_RE.test(t)) return true;
   if(t.split(/\s+/).length<3||!/[.!?]["'\u201d\u2019)]*$/.test(t)||/\.\.\.["'\u201d\u2019)]*$/.test(t)) return false;
   var last=t.replace(/([.!?]["\u201d]?)\s+/g,"$1\u0001").split("\u0001").pop();
   return !GB_OPEN_END_RE.test(last)&&!/^(?:and |but |so )?(?:if|when|because|while|since)\b[^,?]*$/i.test(last); }

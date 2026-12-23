@@ -8727,7 +8727,7 @@ function tryParse(s){ var o=jparse(s); if(o&&typeof o.say==="string") return o; 
   /* 0919: both salvage matches are escape-aware and JSON-unescaped. The old closed match was non-greedy on a bare
      quote, so a say containing \"quoted\" words was cut at its first escaped quote and spoken with a stray backslash. */
   var unq=function(t){ try{ return JSON.parse('"'+t+'"'); }catch(e){ return t; } };
-  var sm=String(s).match(/"say"\s*:\s*"((?:[^"\\]|\\.)*)"/); if(sm) return {say:unq(sm[1]).slice(0,140),emotion:"curious"};
+  var sm=String(s).match(/"say"\s*:\s*"((?:[^"\\]|\\.)*)"/); if(sm) return {say:unq(sm[1]).slice(0,1200),emotion:"curious"};
   /* 0919 FIELD (two creatures, two devices, two networks, same day): the stream can die INSIDE the say string --
      transport "malformed", finish "unknown", NOT a budget cut. The match above needs a closing quote, so the partial
      was thrown away and the creature went silent holding a whole readable sentence. Same policy as the length path
@@ -8738,7 +8738,7 @@ function tryParse(s){ var o=jparse(s); if(o&&typeof o.say==="string") return o; 
      died EXACTLY on "together!" or "yes." had no boundary and stayed silent — the most complete partial there is. A space
      is appended only when the final terminator follows a LETTER, so "it was 3." (a cut decimal) still has no boundary and
      "J." still reads as an initial. Same 140 cap as the closed match. */
-  if(un){ var body=unq(un[1]), cut=lastSentenceEnd(/[A-Za-z][.!?…]$/.test(body)?body+" ":body); if(cut>0) return {say:body.slice(0,cut).trim().slice(0,140),emotion:"curious",salvaged:{kept:cut,of:body.length}}; }
+  if(un){ var body=unq(un[1]), cut=lastSentenceEnd(/[A-Za-z][.!?…]$/.test(body)?body+" ":body); if(cut>0) return {say:body.slice(0,cut).trim().slice(0,1200),emotion:"curious",salvaged:{kept:cut,of:body.length}}; }
   var plain=String(s||"").replace(/```[a-z]*|```/gi,"").trim();   // [0708 field fix] SALVAGE: kimi sometimes returns plain prose (no JSON) — speak it verbatim instead of throwing away its best line as dead-air "…"
   if(plain && !/^[\{\[]/.test(plain) && plain.length<=300) return {say:plain.slice(0,180),emotion:"curious"};
   return {say:"",emotion:"curious"}; }   // truly unrecoverable (e.g. truncated JSON) → genuine silence, never a fake "…"
@@ -9494,8 +9494,9 @@ var GB_OPEN_END_RE=/\b(?:and|but|or|so|because|cause|if|when|while|then|than|whi
 /* Whole answers in one or two words, and two-word questions like "why not?". Left to the old silence: what a noise is
    often heard as ("thank you", "yeah"), and what tends to open something longer (his name, "okay"). */
 var GB_SHORT_DONE_RE=/^(?:yes|yep|yup|no|nope|sure|goodbye|stop|halt|freeze)(?:,? please)?[.!]$/i;
+var GB_SHORT_ASK_RE=/^(?:why not|how (?:come|so|much|many|long|far|old)|(?:what|who|where|when|how)['\u2019]s (?:that|this|it|there|he|she|up|new|next)|what (?:time|else|now|next|day)|who else|which one|where to)\?$/i;
 function gbSaysDone(t){ t=String(t||"").trim();
-  if(GB_SHORT_DONE_RE.test(t)||(/^(?:why|what|who|where|when|how)(?:['\u2019]\w+)? (?!(?:about|do|did|does|can|could|would|will|should|you|we|they|he|she)\b)\S+\?$/i.test(t)&&!GB_OPEN_END_RE.test(t.slice(0,-1)))) return true;
+  if(GB_SHORT_DONE_RE.test(t)||GB_SHORT_ASK_RE.test(t)) return true;
   if(t.split(/\s+/).length<3||!/[.!?]["'\u201d\u2019)]*$/.test(t)||/\.\.\.["'\u201d\u2019)]*$/.test(t)) return false;
   var last=t.replace(/([.!?]["\u201d]?)\s+/g,"$1\u0001").split("\u0001").pop();
   return !GB_OPEN_END_RE.test(last)&&!/^(?:and |but |so )?(?:if|when|because|while|since)\b[^,?]*$/i.test(last); }
