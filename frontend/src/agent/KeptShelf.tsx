@@ -13,6 +13,7 @@ import {
   keptFileUrl,
   keptSmallUrl,
 } from "../api/client";
+import { PinIcon } from "../components/icons";
 import { Lightbox } from "./views/Lightbox";
 import { DocumentCard } from "./views/documentCard";
 import { ToolView } from "./views/registry";
@@ -30,7 +31,7 @@ const KIND: Record<KeptArtifact["kind"], string> = {
 const GLYPH: Record<KeptArtifact["kind"], string> = {
   image: "▧",
   audio: "♪",
-  video: "▶",
+  video: "▶\uFE0E",
   report: "⌕",
   document: "¶",
   plan: "☰",
@@ -114,7 +115,7 @@ export function KeptShelf({
           <p className="panel-empty">Loading…</p>
         ) : items.length === 0 ? (
           <p className="panel-empty">
-            Nothing kept yet. Tag an artifact 📌 Keep and it stays here when its chat is deleted.
+            Nothing kept yet. Tag an artifact Keep and it stays here when its chat is deleted.
           </p>
         ) : (
           <div className="art-grid kept-grid">
@@ -193,7 +194,10 @@ function KeptViewer({
       </div>
       <div className="panel-body art-viewer">
         <p className="kept-meta">
-          📌 Kept from <b>{k.chat_title || "a deleted chat"}</b> · {DAY.format(new Date(k.kept_at))}
+          <span className="ico-inline">
+            <PinIcon />
+          </span>
+          Kept from <b>{k.chat_title || "a deleted chat"}</b> · {DAY.format(new Date(k.kept_at))}
         </p>
         {k.note && <p className="art-label-text">{k.note}</p>}
         {/* A kept file plays from the shelf's own copy; its card would read the chat's. */}

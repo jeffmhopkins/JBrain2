@@ -68,7 +68,9 @@ describe("ArtifactsPanel", () => {
         }),
     );
     render(<ArtifactsPanel messages={[]} sessionId="s1" onClose={vi.fn()} />);
-    expect(screen.getByText(/Add puts a file here without sending it to jerv/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Tap \+ to put a file here without sending it to jerv/),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add a file to Artifacts" }));
     const input = screen.getByTestId("art-add-input");
     const film = new File(["abcd"], "beach.mp4", { type: "video/mp4" });
@@ -149,10 +151,10 @@ describe("ArtifactsPanel", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("by Heron page · draft")).toBeInTheDocument();
     // The Crew chip narrows the shelf to the crew's work.
-    fireEvent.click(screen.getByRole("button", { name: "▣ Crew" }));
+    fireEvent.click(screen.getByRole("button", { name: "Crew" }));
     expect(screen.queryByRole("button", { name: /^a fox · / })).toBeNull();
     expect(screen.getByRole("button", { name: /^a heron · / })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "▣ Crew" }));
+    fireEvent.click(screen.getByRole("button", { name: "Crew" }));
     expect(
       screen.getByRole("button", { name: /^a fox · .*made in this chat/ }),
     ).toBeInTheDocument();
@@ -451,7 +453,7 @@ describe("ArtifactsPanel", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     fireEvent.contextMenu(still);
     // The plan's own Final, and the picture's in its menu.
-    expect(screen.getAllByRole("button", { name: "☆ Final" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Final", pressed: false })).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(document.querySelector(".fb-lightbox")).not.toBeNull();
     fireEvent.click(within(work).getByText("Fox dens"));
@@ -830,7 +832,7 @@ describe("ArtifactsPanel", () => {
       expect(screen.queryByRole("button", { name: /^Fox hero/ })).toBeNull();
 
       fireEvent.change(screen.getByLabelText("Search artifacts"), { target: { value: "" } });
-      fireEvent.click(screen.getByRole("button", { name: "★ Finals" }));
+      fireEvent.click(screen.getByRole("button", { name: "Finals" }));
       expect(screen.getByRole("button", { name: /^Fox hero/ })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^memo\.m4a/ })).toBeNull();
 
@@ -841,8 +843,8 @@ describe("ArtifactsPanel", () => {
     it("says when neither finals nor sources exist with both chips on", async () => {
       vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
       render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
-      fireEvent.click(await screen.findByRole("button", { name: "★ Finals" }));
-      fireEvent.click(screen.getByRole("button", { name: "◆ Sources" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Finals" }));
+      fireEvent.click(screen.getByRole("button", { name: "Sources" }));
       expect(screen.getByText(/^No finals or sources yet\./)).toBeInTheDocument();
     });
 
@@ -858,11 +860,13 @@ describe("ArtifactsPanel", () => {
       render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
       fireEvent.click(await screen.findByRole("button", { name: /^a fox · / }));
 
-      fireEvent.click(screen.getByRole("button", { name: "☆ Final" }));
+      fireEvent.click(screen.getByRole("button", { name: "Final", pressed: false }));
       expect(set).toHaveBeenLastCalledWith("s1", { key: "img:g1", role: "final" });
-      expect(await screen.findByRole("button", { name: "★ Final" })).toBeInTheDocument();
+      expect(
+        await screen.findByRole("button", { name: "Final", pressed: true }),
+      ).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole("button", { name: "✎ Name" }));
+      fireEvent.click(screen.getByRole("button", { name: "Name" }));
       fireEvent.change(screen.getByLabelText("Name"), { target: { value: " Fox hero " } });
       fireEvent.change(screen.getByLabelText("Note"), { target: { value: "base" } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -886,10 +890,10 @@ describe("ArtifactsPanel", () => {
       const keptBtn = await screen.findByRole("button", { name: "Kept" });
       expect(keptBtn).toHaveAttribute("aria-pressed", "true");
       // Final stays its own tag.
-      expect(screen.getByRole("button", { name: "☆ Final" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Final", pressed: false })).toBeInTheDocument();
       // The shelf's tile under the viewer wears the tag too.
       await waitFor(() =>
-        expect(document.querySelector(".art-tile-kept")?.textContent).toBe("📌 Kept"),
+        expect(document.querySelector(".art-tile-kept")?.textContent).toBe("Kept"),
       );
     });
 
@@ -911,28 +915,30 @@ describe("ArtifactsPanel", () => {
         await screen.findByRole("button", { name: /^Why foxes\? · .* · final$/ }),
       ).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole("button", { name: "◆ Sources" }));
+      fireEvent.click(screen.getByRole("button", { name: "Sources" }));
       expect(screen.getByRole("button", { name: /^memo\.m4a.* · source$/ })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^Why foxes\?/ })).toBeNull();
       // Finals on too shows both, the final with its source.
-      fireEvent.click(screen.getByRole("button", { name: "★ Finals" }));
+      fireEvent.click(screen.getByRole("button", { name: "Finals" }));
       expect(screen.getByRole("button", { name: /^memo\.m4a.* · source$/ })).toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: /^Why foxes\? · .* · final$/ }),
       ).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^a fox · / })).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "★ Finals" }));
-      fireEvent.click(screen.getByRole("button", { name: "◆ Sources" }));
+      fireEvent.click(screen.getByRole("button", { name: "Finals" }));
+      fireEvent.click(screen.getByRole("button", { name: "Sources" }));
 
       // With one final in the chat, Source on a still links it there at once.
       fireEvent.click(screen.getByRole("button", { name: /^a fox · / }));
-      fireEvent.click(screen.getByRole("button", { name: "◇ Source" }));
+      fireEvent.click(screen.getByRole("button", { name: "Source", pressed: false }));
       expect(set).toHaveBeenLastCalledWith("s1", {
         key: "img:g1",
         role: "source",
         source_for: final,
       });
-      expect(await screen.findByRole("button", { name: "◆ Source" })).toBeInTheDocument();
+      expect(
+        await screen.findByRole("button", { name: "Source", pressed: true }),
+      ).toBeInTheDocument();
       expect(screen.getByRole("combobox")).toHaveValue(final);
       fireEvent.change(screen.getByRole("combobox"), { target: { value: "" } });
       expect(set).toHaveBeenLastCalledWith("s1", { key: "img:g1", source_for: "" });
@@ -971,14 +977,14 @@ describe("ArtifactsPanel", () => {
         <ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />,
       );
       fireEvent.click(await screen.findByRole("button", { name: /^Why foxes\?/ }));
-      fireEvent.click(screen.getByRole("button", { name: "☆ Final" }));
+      fireEvent.click(screen.getByRole("button", { name: "Final", pressed: false }));
       expect(set).toHaveBeenCalledWith("s1", { key: "report:Why foxes?:21", role: "final" });
       unmount();
 
       render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
       expect(screen.queryByLabelText("Search artifacts")).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: /^Why foxes\?/ }));
-      expect(screen.queryByRole("button", { name: "☆ Final" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Final", pressed: false })).toBeNull();
     });
 
     it("lets the newest Final tap win when replies arrive out of order", async () => {
@@ -992,13 +998,13 @@ describe("ArtifactsPanel", () => {
       );
       render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
       fireEvent.click(await screen.findByRole("button", { name: /^Why foxes\?/ }));
-      fireEvent.click(screen.getByRole("button", { name: "☆ Final" }));
-      fireEvent.click(screen.getByRole("button", { name: "★ Final" }));
+      fireEvent.click(screen.getByRole("button", { name: "Final", pressed: false }));
+      fireEvent.click(screen.getByRole("button", { name: "Final", pressed: true }));
       await act(async () => {
         replies[1]?.(undefined);
         replies[0]?.(undefined);
       });
-      expect(screen.getByRole("button", { name: "☆ Final" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Final", pressed: false })).toBeInTheDocument();
     });
 
     it("keeps a Final whose save landed before an older read came back", async () => {
@@ -1018,10 +1024,10 @@ describe("ArtifactsPanel", () => {
       }));
       render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
       fireEvent.click(screen.getByRole("button", { name: /^Why foxes\?/ }));
-      fireEvent.click(screen.getByRole("button", { name: "☆ Final" }));
+      fireEvent.click(screen.getByRole("button", { name: "Final", pressed: false }));
       await act(async () => {});
       await act(async () => read([]));
-      expect(screen.getByRole("button", { name: "★ Final" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Final", pressed: true })).toBeInTheDocument();
     });
 
     it("says why a refused save didn't stick, and puts back the box's value", async () => {
@@ -1031,9 +1037,9 @@ describe("ArtifactsPanel", () => {
       );
       render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
       fireEvent.click(await screen.findByRole("button", { name: /^Why foxes\?/ }));
-      fireEvent.click(screen.getByRole("button", { name: "☆ Final" }));
+      fireEvent.click(screen.getByRole("button", { name: "Final", pressed: false }));
       expect(await screen.findByRole("alert")).toHaveTextContent(/no longer has/);
-      expect(screen.getByRole("button", { name: "☆ Final" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Final", pressed: false })).toBeInTheDocument();
     });
 
     it("opens a tile's Final / Source / Name menu on a long press, and the tap after it is eaten", async () => {
@@ -1057,7 +1063,7 @@ describe("ArtifactsPanel", () => {
         fireEvent.click(tile);
         const sheet = screen.getByRole("dialog");
         expect(sheet).toHaveAccessibleName("Why foxes?");
-        fireEvent.click(within(sheet).getByRole("button", { name: "☆ Final" }));
+        fireEvent.click(within(sheet).getByRole("button", { name: "Final", pressed: false }));
         expect(set).toHaveBeenCalledWith("s1", { key: "report:Why foxes?:21", role: "final" });
         fireEvent.click(within(sheet).getByRole("button", { name: "Open" }));
         expect(screen.queryByRole("dialog")).toBeNull();
@@ -1103,7 +1109,7 @@ describe("ArtifactsPanel", () => {
       vi.spyOn(api, "listArtifactLabels").mockResolvedValue([]);
       render(<ArtifactsPanel messages={messages} sessionId="s1" onClose={vi.fn()} />);
       fireEvent.contextMenu(await screen.findByRole("button", { name: /^Why foxes\?/ }));
-      fireEvent.click(screen.getByRole("button", { name: "✎ Name" }));
+      fireEvent.click(screen.getByRole("button", { name: "Name" }));
       fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Escape" });
       expect(screen.queryByLabelText("Name")).toBeNull();
       expect(screen.getByRole("dialog")).toBeInTheDocument();
@@ -1130,7 +1136,7 @@ describe("ArtifactsPanel", () => {
       ];
       render(<ArtifactsPanel messages={two} sessionId="s1" onClose={vi.fn()} />);
       fireEvent.click(await screen.findByRole("button", { name: /^pic g2 · / }));
-      fireEvent.click(screen.getByRole("button", { name: "✎ Name" }));
+      fireEvent.click(screen.getByRole("button", { name: "Name" }));
       fireEvent.change(screen.getByLabelText("Name"), { target: { value: "draft" } });
       fireEvent.click(screen.getByRole("button", { name: "Next image" }));
       expect(screen.queryByLabelText("Name")).toBeNull();

@@ -32,14 +32,19 @@ import {
 import { Sheet } from "../components/Sheet";
 import {
   CheckSquareIcon,
+  DiamondIcon,
   FileIcon,
   ImageIcon,
   MicIcon,
   MusicIcon,
   NoteIcon,
   PersonSolidIcon,
+  PinIcon,
   PlaySolidIcon,
+  PlusIcon,
   SpeakerIcon,
+  StarIcon,
+  UsersIcon,
   VideoIcon,
 } from "../components/icons";
 import { ArtifactLabelBar, type FinalRef, type LabelChange } from "./ArtifactLabelBar";
@@ -827,11 +832,11 @@ export function ArtifactsPanel({
                 2026-12-22): a long video to cast costs the conversation one line. */}
             <button
               type="button"
-              className="art-find-keep art-find-add"
+              className="art-find-add"
               aria-label="Add a file to Artifacts"
               onClick={() => pickRef.current?.click()}
             >
-              ＋ Add
+              <PlusIcon size={22} />
             </button>
             <input
               ref={pickRef}
@@ -862,7 +867,10 @@ export function ArtifactsPanel({
                   aria-pressed={roles.includes("final")}
                   onClick={() => toggleRole("final")}
                 >
-                  ★ Finals
+                  <span className="ico-inline">
+                    <StarIcon filled />
+                  </span>
+                  Finals
                 </button>
                 <button
                   type="button"
@@ -870,7 +878,10 @@ export function ArtifactsPanel({
                   aria-pressed={roles.includes("source")}
                   onClick={() => toggleRole("source")}
                 >
-                  ◆ Sources
+                  <span className="ico-inline">
+                    <DiamondIcon filled />
+                  </span>
+                  Sources
                 </button>
                 {hasCrew && (
                   <button
@@ -879,7 +890,10 @@ export function ArtifactsPanel({
                     aria-pressed={crewOnly}
                     onClick={() => setCrewOnly((on) => !on)}
                   >
-                    ▣ Crew
+                    <span className="ico-inline">
+                      <UsersIcon />
+                    </span>
+                    Crew
                   </button>
                 )}
               </>
@@ -892,10 +906,10 @@ export function ArtifactsPanel({
               ? "Nothing the crew made matches."
               : roles.length === 1 && !query
                 ? roles[0] === "final"
-                  ? "No finals yet. Tap ☆ Final on a finished piece to mark it."
-                  : "No sources yet. Tap ◇ Source on a part a final was built from."
+                  ? "No finals yet. Tap Final on a finished piece to mark it."
+                  : "No sources yet. Tap Source on a part a final was built from."
                 : roles.length === 2 && !query
-                  ? "No finals or sources yet. Tap ☆ Final or ◇ Source in a piece's viewer."
+                  ? "No finals or sources yet. Tap Final or Source in a piece's viewer."
                   : "Nothing matches."}
           </div>
         )}
@@ -908,7 +922,7 @@ export function ArtifactsPanel({
             <div className="panel-empty">
               Nothing here yet. Images, music, reports, documents, plans and the files you attach in
               this chat collect here.
-              {labelled && " ＋ Add puts a file here without sending it to jerv."}
+              {labelled && " Tap + to put a file here without sending it to jerv."}
             </div>
           )}
         {(artifacts.length > 0 || shelf.uploading.length > 0) && (
@@ -1240,7 +1254,10 @@ function ArtifactTile({
       )}
       {mark?.kept && (
         <span className={`art-tile-kept${src && !thumb ? "" : " art-tile-kept-card"}`}>
-          📌 Kept
+          <span className="ico-inline">
+            <PinIcon />
+          </span>
+          Kept
         </span>
       )}
     </>

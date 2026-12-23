@@ -1926,6 +1926,26 @@ export interface CameraStatus {
   watch_view: string | null;
 }
 
+/** One camera in a chat's Settings tab (GET /api/cameras/chat/{id}, DOOR_TALK_PLAN.md A1b). */
+export interface ChatCamera {
+  id: string;
+  name: string;
+  /** Stills and moves without asking in this chat. */
+  on: boolean;
+  /** A task run's window (epoch seconds); null: on until switched off. */
+  until: number | null;
+  /** This chat holds the microphone and speaker until then (epoch seconds). */
+  talk_until: number | null;
+  /** Another chat holds them now. */
+  talk_elsewhere: boolean;
+}
+
+export interface ChatCameras {
+  cameras: ChatCamera[];
+  /** Whether this box can hear and speak through a camera at all. */
+  audio: boolean;
+}
+
 /** A camera live on TVs (GET /api/cameras/live-casts, LAN_CAMERAS_PLAN.md W3d): the TVs that
  * took it and when the box takes it down. */
 export interface CameraLiveCast {
@@ -8049,6 +8069,28 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ proposal_id: proposalId, minutes }),
+    });
+  },
+
+  async chatCameras(chatId: string): Promise<ChatCameras> {
+    const response = await request(`/api/cameras/chat/${encodeURIComponent(chatId)}`, {
+      cache: "no-store",
+    });
+    return (await response.json()) as ChatCameras;
+  },
+
+  /** Switch a camera on or off in one chat; off also takes back its microphone and speaker. */
+  async switchChatCamera(chatId: string, cameraId: string, on: boolean): Promise<void> {
+    await request(
+      `/api/cameras/chat/${encodeURIComponent(chatId)}/${encodeURIComponent(cameraId)}`,
+      jsonInit("PUT", { on }),
+    );
+  },
+
+  /** Take a camera's microphone and speaker back from whichever chat holds them. */
+  async releaseCameraTalk(cameraId: string): Promise<void> {
+    await request(`/api/cameras/${encodeURIComponent(cameraId)}/talk/release`, {
+      method: "POST",
     });
   },
 
