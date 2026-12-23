@@ -1,6 +1,6 @@
 # Pixel Watch voice app: a spoken back-and-forth with jerv light (in progress)
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W0🟡 W1◻️ W2◻️ W3◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W0🟡 W1🟡 W2◻️ W3◻️
 
 The owner, 2026-12-23: *"Can we start pixel watch app too? With full interactive voice? So a growbot
 style conversation, but with a 'jerv light'?"* A Wear OS app for his Pixel Watch 3 (Wi-Fi and
@@ -17,14 +17,14 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   long-press menu) pairs with the watch over wireless debugging (Kadb), installs build 1, grants it
   the install right, and reads its results back into the trail (`android/README.md` "Watch test").
   Built; waiting on the owner's watch.
-- **W1 (box) ◻️** jerv light (`agent/agents.py`, the five tools, no notes), its voice role and router
+- **W1 (box) 🟡** (jerv light, `agent.voice_turn` and the hand-off built first) jerv light (`agent/agents.py`, the five tools, no notes), its voice role and router
   task, the voice route with resumable talks under the owner-device guard, the Watch chat, a watch
   reminder's tool-less turn, and the QR contents beside the picture from `/enroll/show`.
 - **W2 (watch app) ◻️** The phone app's connection code moved into a shared module, the `android/watch`
   app (Wi-Fi first, pairing through the phone, the talk, the widget and complication). Its screens pass
-  the GUI gate first: three mocks for the owner to pick from.
-- **W3 (walkthrough and updates) ◻️** Add a watch, the step-by-step walkthrough in the phone app (GUI
-  gate too), CI building the watch app and the box signing it, and the watch's own updates from the box
+  the GUI gate first: the owner picked mock D, the JBrain logo over scrolling captions (`../mocks/watch-app/`).
+- **W3 (walkthrough and updates) ◻️** Add a watch, the step-by-step walkthrough in the phone app (mock D's
+  one step per screen), CI building the watch app and the box signing it, and the watch's own updates from the box
   with the wireless-debugging fallback.
 
 ## Owner decisions (2026-12-23)
