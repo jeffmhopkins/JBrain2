@@ -202,4 +202,7 @@ def test_scrub_leaves_plain_words_alone() -> None:
     assert scrub("stream answered 502") == "stream answered 502"
     assert scrub("192.168.1.20:8443 timed out") == "192.168.1.20:8443 timed out"
     assert scrub('Unable to resolve host "box.example.org"') == 'Unable to resolve host "<host>"'
+    assert scrub("java.net.SocketTimeoutException: timeout") == (
+        "java.net.SocketTimeoutException: timeout"
+    )
     assert len(scrub("a b " * 200)) == 200

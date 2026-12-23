@@ -71,14 +71,17 @@ class Trail(
                 return false
             }
             synchronized(lock) {
-                when (answer.status) {
-                    204, 200 -> lost = (lost - told).coerceAtLeast(0)
+                if (answer.status !in setOf(200, 204, 413, 422)) return false
+                // The cap may have trimmed the front while the batch was on its way, counting those
+                // as lost: drop only what is still there, and uncount what the box did get.
+                val left = sent(lines.peek(batch.size), batch)
+                lost = if (answer.status == 413 || answer.status == 422) {
                     // A batch the box will never take would wedge every line behind it; its loss is told next.
-                    413, 422 -> lost += batch.size
-                    else -> return false
+                    lost + left
+                } else {
+                    (lost - told - (batch.size - left)).coerceAtLeast(0)
                 }
-                // The cap may have trimmed the front while the batch was on its way: drop only what was sent.
-                lines.drop(sent(lines.peek(batch.size), batch))
+                lines.drop(left)
             }
             if (batch.size < BATCH) return true
         }
@@ -100,7 +103,7 @@ class Trail(
             return front.takeWhile { it in sent }.size
         }
 
-        private val HOST = Regex("""\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b""")
+        private val HOST = Regex("""\b(?:[A-Za-z0-9-]+\.)+[a-z]{2,}\b(?!\.[A-Za-z])""")
         private val LINK = Regex("""[a-zA-Z][a-zA-Z0-9+.-]*://\S+""")
         private val TOKEN = Regex("""[A-Za-z0-9_\-+/=%]{24,}""")
 

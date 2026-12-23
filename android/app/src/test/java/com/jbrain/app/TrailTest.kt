@@ -60,6 +60,8 @@ class TrailTest {
         assertEquals("stream answered 502", Trail.scrub("stream answered 502"))
         assertEquals("192.168.1.20:8443 timed out", Trail.scrub("192.168.1.20:8443 timed out"))
         assertEquals("Unable to resolve host \"<host>\"", Trail.scrub("Unable to resolve host \"box.example.org\""))
+        assertEquals("java.net.SocketTimeoutException: timeout", Trail.scrub("java.net.SocketTimeoutException: timeout"))
+        assertEquals("<host>:8443 refused", Trail.scrub("box.example.org:8443 refused"))
         assertEquals(Trail.MAX_TEXT, Trail.scrub("ab ".repeat(500)).length)
     }
 
@@ -146,8 +148,8 @@ class TrailTest {
         val left = box.bodies.single().getJSONArray("lines")
         assertEquals("new", left.getJSONObject(0).getString("event"))
         assertEquals(1, left.length())
-        // The two trimmed had been sent, but the box can't know; the count says so.
-        assertEquals(2, box.bodies.single().getInt("lost"))
+        // The two trimmed were in the batch the box took: nothing was lost.
+        assertEquals(0, box.bodies.single().getInt("lost"))
     }
 
     @Test

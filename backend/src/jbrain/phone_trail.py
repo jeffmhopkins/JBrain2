@@ -27,7 +27,8 @@ MAX_TEXT = 200
 
 _LINK = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://\S+")
 _TOKEN = re.compile(r"[A-Za-z0-9_\-+/=%]{24,}")
-_HOST = re.compile(r"\b(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b")
+# Lowercase last label, and not followed by more: `java.net.SocketTimeoutException` is a clue.
+_HOST = re.compile(r"\b(?:[A-Za-z0-9-]+\.)+[a-z]{2,}\b(?!\.[A-Za-z])")
 
 
 def scrub(text: str) -> str:
