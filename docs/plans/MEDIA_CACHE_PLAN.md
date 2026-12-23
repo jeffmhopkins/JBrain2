@@ -72,7 +72,9 @@ not bytes.
   the cut is served from the cached copy with a range slice made in the worker.
 - **Fresh opens.** A hit is answered from the phone with no network round trip. A miss fetches,
   shows, and stores in the background.
-- **Clearing.** Signing out of the PWA deletes `jbrain-media-v1` and the index. Unpairing the
+- **Clearing.** Signing out of the PWA deletes `jbrain-media-v1`, `jbrain-small-v1` and the index,
+  and the sign-out reply sends `Clear-Site-Data: "cache"` so the HTTP cache's year-long copies
+  (C1) go too. Unpairing the
   Android app already wipes the WebView's HTTP cache, service worker and Cache Storage
   (`MainActivity.forget`, `WebStorageCompat.deleteBrowsingData`), so the app shell needs no change.
   Deleting an attachment, a kept file, a video or a chat drops its entries on that device;
