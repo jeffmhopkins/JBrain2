@@ -22212,7 +22212,64 @@ button.auto-sect[aria-expanded="true"] > svg {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
+  /* The global button padding would squeeze the 44px box and push the icon off-center. */
+  padding: 0;
   cursor: pointer;
+}
+.lr-mbtn svg {
+  display: block;
+}
+/* Leaflet's zoom buttons, in the screen's own surfaces rather than its white squares. */
+.lr-canvas .leaflet-bar.leaflet-control {
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  box-shadow: none;
+  overflow: hidden;
+}
+.lr-canvas .leaflet-bar a,
+.lr-canvas .leaflet-bar a:hover,
+.lr-canvas .leaflet-bar a:focus {
+  background: var(--surface);
+  color: var(--text);
+  border-bottom-color: var(--border);
+}
+.lr-canvas .leaflet-bar a.leaflet-disabled {
+  background: var(--surface);
+  color: var(--text-2);
+}
+/* The tiles' credit: quiet text on load, then a small "i" (see addQuietCredit). */
+.lr-canvas .leaflet-control-attribution.lr-credit {
+  margin: 0 0 6px 6px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+  line-height: 1.4;
+  cursor: pointer;
+}
+.lr-canvas .leaflet-control-attribution.lr-credit-folded {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  font-size: 0;
+  /* Flex, not grid: the zero-size credit text would take a grid row and lift the "i". */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.lr-canvas .leaflet-control-attribution.lr-credit-folded::before {
+  content: "i";
+  font-size: var(--fs-micro);
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-2);
+}
+.lr-credit-line {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: var(--fs-micro);
 }
 .lr-below {
   display: flex;

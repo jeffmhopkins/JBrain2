@@ -24,7 +24,7 @@ export type MapMode = "live" | "trail" | "heat";
 // tool-views can share them (including the cache-bust token); re-exported here so
 // existing `./leafletMap` importers keep working.
 export { type TileScheme, readTileScheme, writeTileScheme } from "./tileScheme";
-import { type TileScheme, readTileScheme, tileUrl } from "./tileScheme";
+import { MAP_CREDIT, type TileScheme, readTileScheme, tileUrl } from "./tileScheme";
 
 /** A person's current-location pin (the member map's switcher targets). Color is a
  * palette class (`loc-pin-c*`) so it stays tokens-only; the initial is drawn in the
@@ -130,6 +130,41 @@ function drawMetricTrail(
   flush();
 }
 
+/** How long the map's credit shows before it folds into its "i". */
+export const CREDIT_SHOW_MS = 5000;
+
+// OpenStreetMap's guideline wants the credit seen on load without a tap, and CARTO's free
+// tiles want it on the map; the owner wanted Leaflet's white bar gone (2026-12-23). So the
+// credit shows as quiet text on load, folds to a small "i" a few seconds later, and a tap
+// on the "i" opens it again.
+function addQuietCredit(map: L.Map): void {
+  const credit = L.control.attribution({ prefix: false, position: "bottomleft" });
+  credit.addTo(map);
+  credit.addAttribution(MAP_CREDIT);
+  const box = credit.getContainer();
+  if (!box) return;
+  box.classList.add("lr-credit");
+  box.setAttribute("role", "button");
+  box.setAttribute("tabindex", "0");
+  box.setAttribute("aria-label", `Map credit: ${MAP_CREDIT}`);
+  box.setAttribute("aria-expanded", "true");
+  const setFolded = (folded: boolean) => {
+    box.classList.toggle("lr-credit-folded", folded);
+    box.setAttribute("aria-expanded", String(!folded));
+  };
+  L.DomEvent.disableClickPropagation(box);
+  const toggle = () => setFolded(!box.classList.contains("lr-credit-folded"));
+  box.addEventListener("click", toggle);
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      toggle();
+    }
+  });
+  const fold = setTimeout(() => setFolded(true), CREDIT_SHOW_MS);
+  map.on("unload", () => clearTimeout(fold));
+}
+
 /** `onSelect` fires when a person pin is tapped (the switcher follows a map tap);
  * `onPointSelect` fires with the nearest fix when the trail is tapped, or with null
  * when empty map is tapped (so a tap off the trail deselects the inspected point). */
@@ -141,16 +176,16 @@ export function createLocationMap(
 ): LocationMapHandle {
   // Zoom moves to the bottom-right so the floating control bar owns the top edge.
   const map = L.map(container, {
-    attributionControl: true,
+    attributionControl: false,
     zoomControl: false,
   }).setView([20, 0], 2);
   L.control.zoom({ position: "bottomright" }).addTo(map);
+  addQuietCredit(map);
   // A tap on the basemap (not on the trail/pins — Leaflet doesn't bubble those to the
   // map) clears the inspected point.
   if (onPointSelect) map.on("click", () => onPointSelect(null));
   const tiles = L.tileLayer(tileUrl(scheme), {
     maxZoom: 19,
-    attribution: "© OpenStreetMap contributors © CARTO",
   }).addTo(map);
   let currentScheme = scheme;
   let overlay = L.layerGroup().addTo(map);

@@ -654,6 +654,8 @@ describe("LocationScreen, map options and places", () => {
     render(<LocationScreen deps={d} />);
     await screen.findByText("Office");
     fireEvent.click(screen.getByRole("button", { name: "Map options" }));
+    // The tiles' credit lives here as well as folded on the map.
+    expect(screen.getByText(/Map data © OpenStreetMap contributors © CARTO/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Light" }));
     expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("switch", { name: "Show saved places" }));
