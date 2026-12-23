@@ -1,4 +1,4 @@
-// The phone's copy of the chats it opened (docs/plans/MEDIA_CACHE_PLAN.md C5), so reopening a
+// The phone's copy of the chats it opened (docs/archive/MEDIA_CACHE_PLAN.md C5), so reopening a
 // long chat draws it at once from the last copy, then swaps in the box's answer (an empty 304
 // when nothing changed: the route tags its reply). Bounded by count and size, least recently
 // opened first; cleared with the media cache at sign-out (mediaCacheClient.ts).
@@ -254,4 +254,15 @@ export async function clearTranscripts(): Promise<void> {
   await live()
     ?.clear()
     .catch(() => {});
+}
+
+/** What the saved chats hold on this device, in bytes (two per UTF-16 unit), for Settings. */
+export async function transcriptBytes(): Promise<number> {
+  const s = live();
+  if (!s) return 0;
+  try {
+    return (await s.metas()).reduce((n, m) => n + m.units * 2, 0);
+  } catch {
+    return 0;
+  }
 }

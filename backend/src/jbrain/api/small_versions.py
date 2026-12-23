@@ -1,4 +1,4 @@
-"""Small versions of the pictures a chat or a list shows (docs/plans/MEDIA_CACHE_PLAN.md C2).
+"""Small versions of the pictures a chat or a list shows (docs/archive/MEDIA_CACHE_PLAN.md C2).
 
 A phone photo is megabytes; the dock tile it fills needs tens of KB. Each small version is
 made on the box the first time it is asked for, from the blob's own bytes, so files that

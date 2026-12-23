@@ -1,4 +1,4 @@
-// The phone's own copy of the box's pictures, artifacts and music (docs/plans/MEDIA_CACHE_PLAN.md
+// The phone's own copy of the box's pictures, artifacts and music (docs/archive/MEDIA_CACHE_PLAN.md
 // C3). The service worker answers a GET for a file whose URL names its bytes forever from Cache
 // Storage, so reopening a chat, the Artifacts dock or a track fetches nothing. The Android app is
 // this same PWA in a WebView, so one cache covers both.

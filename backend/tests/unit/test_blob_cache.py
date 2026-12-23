@@ -1,4 +1,4 @@
-"""The 304 and cache headers every blob route shares (docs/plans/MEDIA_CACHE_PLAN.md C1)."""
+"""The 304 and cache headers every blob route shares (docs/archive/MEDIA_CACHE_PLAN.md C1)."""
 
 from pathlib import Path
 

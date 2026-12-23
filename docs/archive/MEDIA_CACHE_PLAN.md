@@ -1,6 +1,6 @@
 # Keep images, artifacts and long chats on the phone, inside a size limit
 
-> **Status:** In progress · **Last verified:** 2026-12-23 — C1, C2, C3 and C5 built; C4 (the Settings view) waits on its mocks; 2 GB per device by default (owner, via the coordinator, 2026-12-23); health, finance and location files are cached like the rest (owner, 2026-12-23) · **Waves:** C1✅ C2✅ C3✅ C4◻️ C5✅
+> **Status:** Shipped 2026-12 · no migrations · C1 #2633, C2 #2640, C3 #2661, C4 and C5 in one PR after them; 2 GB per device by default, changeable in Settings → Devices → *This device* (owner, 2026-12-23); health, finance and location files are cached like the rest (owner, 2026-12-23)
 
 Jeff (2026-12-22): "I think maybe we need to look into image or artifact caching now that we'll have
 the Android app as well. We should keep a certain amount of artifacts cache so it opens up faster,
@@ -128,10 +128,20 @@ settled turn or a label rewrites earlier ones.) Deleting a chat drops its copy; 
   `vite.sw.config.ts` into `media-cache-sw.js` and loaded by Workbox's `importScripts`; sign-out
   and delete clearing from the page; `Clear-Site-Data` on sign-out. Checked in Chromium: the
   second open of a tile is answered by the worker with no request to the box.
-- **C4 — Settings → *This device*.** Used / limit, the limit picker, *Clear*. Three mocks first
-  (`PROCESS.md`).
+- **C4 — Settings → *This device*. Built.** The owner picked mock A of three
+  (`../mocks/media-cache-settings/`, 2026-12-23): one card at the top of Settings → Devices with
+  the bytes kept against the limit, the limit as a segmented row (500 MB to 10 GB, applied and
+  trimmed at once), and *Clear this device* behind a confirm sheet
+  (`src/screens/ThisDeviceCard.tsx`, `deviceStorage` / `setDeviceLimit` / `clearDevice` in
+  `src/mediaCacheClient.ts`). It says so when the browser allows less than the pick.
 - **C5 — long chats. Built.** The transcript route's tag and 304 (`api/sessions.py`), the saved
   copy and its bounds, the open-from-copy path in `useFullBrain`, delete and sign-out clearing.
+  The copy is kept as the reply's own text under the signed-in principal's id, so a different
+  one never reads it; an unchanged answer writes nothing and draws nothing twice. A send while
+  the chat still shows the copy waits up to 3 s for the box, and otherwise stays in the box with
+  a reason rather than building on a copy that may be turns behind. A chat the box answers 404
+  or 403 for drops its copy. The browser's own HTTP cache answers the 304 (the page always sees
+  a body).
 
 ## 4. Open questions for the owner
 

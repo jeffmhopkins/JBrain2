@@ -420,7 +420,7 @@ async def session_transcript(
 ) -> Response:
     """Replay a session's stored conversation so reopening it shows the same chat.
 
-    Tagged by a hash of the reply itself (docs/plans/MEDIA_CACHE_PLAN.md C5): a long chat the
+    Tagged by a hash of the reply itself (docs/archive/MEDIA_CACHE_PLAN.md C5): a long chat the
     phone already holds comes back as an empty 304, so reopening it costs a round trip, not
     the whole transcript. `no-cache`, so a new turn is always seen."""
     turns = await get_agent_transcript(request).load(ctx_for(principal), session_id)

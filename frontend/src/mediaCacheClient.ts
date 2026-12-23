@@ -3,8 +3,18 @@
 // with no message to a worker that may not be running. Every call is best-effort and bounded:
 // none may hold up a sign-out.
 
-import { clearTranscripts } from "./agent/transcriptCache";
-import { type MediaIndex, clearAll, createIdbIndex, forget, signedInAs } from "./sw/mediaCache";
+import { clearTranscripts, transcriptBytes } from "./agent/transcriptCache";
+import {
+  DEFAULT_LIMIT_BYTES,
+  type Deps,
+  type MediaIndex,
+  clearAll,
+  createIdbIndex,
+  forget,
+  signedInAs,
+  trim,
+  usage,
+} from "./sw/mediaCache";
 
 let index: MediaIndex | null = null;
 function deps(): { caches: CacheStorage; index: MediaIndex } | null {
@@ -51,4 +61,56 @@ export function mediaCacheSignedIn(principalId: string): Promise<void> {
     await signedInAs(d, principalId);
     if (was !== undefined && was !== principalId) await clearTranscripts();
   });
+}
+
+function fullDeps(d: { caches: CacheStorage; index: MediaIndex }): Deps {
+  return {
+    ...d,
+    // Settings only reads and trims; nothing here fetches.
+    fetch: (req) => fetch(req),
+    quota: async () => (await navigator.storage?.estimate?.())?.quota,
+    now: () => Date.now(),
+    origin: location.origin,
+  };
+}
+
+export interface DeviceStorage {
+  /** Files and saved chats this device holds now. */
+  used: number;
+  /** The owner's pick (the default until they make one). */
+  chosen: number;
+  /** What is in force: the pick, or less when the browser allows this site less. */
+  limit: number;
+}
+
+/** What Settings → Devices shows for this device, or null where there is no cache here. */
+export async function deviceStorage(): Promise<DeviceStorage | null> {
+  const d = deps();
+  if (!d) return null;
+  try {
+    const full = fullDeps(d);
+    const [u, chats, chosen] = await Promise.all([usage(full), transcriptBytes(), d.index.limit()]);
+    return {
+      used: u.small + u.full + chats,
+      chosen: chosen ?? DEFAULT_LIMIT_BYTES,
+      limit: u.limit,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** The owner picked a new limit: keep it, and make room now if this device is over it. */
+export async function setDeviceLimit(bytes: number): Promise<void> {
+  const d = deps();
+  if (!d) return;
+  await d.index.setLimit(bytes);
+  await trim(fullDeps(d));
+}
+
+/** The owner's Clear: everything this device kept, files and chats; all of it is still on the
+ * box. */
+export async function clearDevice(): Promise<void> {
+  const d = deps();
+  await Promise.all([d ? clearAll(d) : Promise.resolve(), clearTranscripts()]);
 }
