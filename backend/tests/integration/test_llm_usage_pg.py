@@ -35,12 +35,12 @@ async def test_cached_tokens_round_trip_into_every_bucket(maker: async_sessionma
 
     summary = await usage_summary(maker, USAGE_CTX, {})
 
-    # Other tests share this database: their rows only ever add to the totals, and the
-    # tasks above are this test's own, so their by-task figures are exact.
+    # The module's database is its own fresh copy of the migrated template, so the figures
+    # are exact: the 9,999 reported against 500 read is stored as 500.
     by_task = {t["task"]: t for t in summary["by_task"]}
     assert by_task["cache.test.a"]["cached_tokens"] == 900 + 500
     assert by_task["cache.test.a"]["input_tokens"] == 1_500
     assert by_task["cache.test.b"]["cached_tokens"] == 0
     for bucket in ("today", "month", "all_time"):
-        assert summary[bucket]["cached_tokens"] >= 1_400
-        assert summary[bucket]["cached_tokens"] <= summary[bucket]["input_tokens"]
+        assert summary[bucket]["cached_tokens"] == 1_400
+        assert summary[bucket]["input_tokens"] == 1_700

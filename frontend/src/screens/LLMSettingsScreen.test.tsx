@@ -1270,6 +1270,12 @@ describe("AI usage token counts", () => {
     expect(fmtUsageTokens(1_687_100_000)).toBe("1.69B");
     expect(fmtUsageTokens(1_500_000_000)).toBe("1.5B");
     expect(fmtUsageTokens(2_000_000_000)).toBe("2B");
+    // A count that would round up to 1000 of its tier reads in the next one.
+    expect(fmtUsageTokens(999_499)).toBe("999k");
+    expect(fmtUsageTokens(999_500)).toBe("1M");
+    expect(fmtUsageTokens(999_949_999)).toBe("999.9M");
+    expect(fmtUsageTokens(999_950_000)).toBe("1B");
+    expect(fmtUsageTokens(999_999_999)).toBe("1B");
   });
 });
 

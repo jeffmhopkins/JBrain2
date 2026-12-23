@@ -5,8 +5,10 @@ import { type LlmUsage, type UsageTotals, api } from "../api/client";
  * shows per-run token spend in the same register. B keeps two places because a lifetime
  * total moves slowly there, and one place would hide a month's spend. */
 export function fmtTokens(n: number): string {
-  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2).replace(/\.?0+$/, "")}B`;
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  // Each tier starts where the one below would round up to 1000 of itself (999.95M is 1B,
+  // not "1000M").
+  if (n >= 999_950_000) return `${(n / 1_000_000_000).toFixed(2).replace(/\.?0+$/, "")}B`;
+  if (n >= 999_500) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
   if (n >= 1000) return `${Math.round(n / 1000)}k`;
   return String(n);
 }
