@@ -126,7 +126,8 @@ export function camerasTile(
 
 export interface ActivityFilter {
   camera: string | null;
-  who: Who | null;
+  /** A who chip shows only the camera log's rows by them; "events" only motion. */
+  who: Who | "events" | null;
 }
 
 export const NO_FILTER: ActivityFilter = { camera: null, who: null };

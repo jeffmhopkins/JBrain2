@@ -1,6 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type CameraActivity, type CameraStatus, type CastTv, api } from "../api/client";
+import {
+  type CameraActivity,
+  type CameraStatus,
+  type CastTv,
+  type DetectionSettings,
+  type MotionEvent,
+  api,
+} from "../api/client";
 import { CamerasScreen } from "./CamerasScreen";
 
 function cam(over: Partial<CameraStatus> = {}): CameraStatus {
@@ -71,6 +78,42 @@ const VIEWS = [
   { id: "v2", camera_id: "porch", name: "Driveway", pan_pct: 92, tilt_pct: 45, is_watch: false },
 ];
 
+const DETECT: DetectionSettings = {
+  enabled: true,
+  sensitivity: 50,
+  quiet_hours: null,
+  quiet_mode: "jerv_decides",
+  repeat_s: 300,
+  daily_wake_cap: 20,
+  retention_days: 7,
+  keep_dropped_stills: true,
+  history_days: 30,
+  return_after_s: 120,
+};
+
+function ev(over: Partial<MotionEvent> = {}): MotionEvent {
+  return {
+    id: "e1",
+    camera_id: "porch",
+    camera_name: "Porch",
+    source: "detector",
+    outcome: "wake",
+    reason: "",
+    zone_id: "z1",
+    zone_name: "Path & gate",
+    classes: ["person"],
+    confidence: 0.9,
+    box: null,
+    quiet: false,
+    image_id: null,
+    alert_state: "sent",
+    alert_session_id: "s-alerts",
+    jerv_said: "",
+    created_at: new Date(Date.now() - 2 * 60_000).toISOString(),
+    ...over,
+  };
+}
+
 async function flush() {
   await act(async () => {
     for (let i = 0; i < 6; i++) await Promise.resolve();
@@ -92,6 +135,14 @@ beforeEach(() => {
   vi.spyOn(api, "cameraStill").mockResolvedValue(new Blob(["jpeg"], { type: "image/jpeg" }));
   vi.spyOn(api, "cameraViews").mockResolvedValue(VIEWS);
   vi.spyOn(api, "cameraLiveCasts").mockResolvedValue([]);
+  // Motion is off on both until a test says otherwise, so the wall reads as it did before it.
+  vi.spyOn(api, "motionSettings").mockImplementation(async (id) => ({
+    camera_id: id,
+    settings: { ...DETECT, enabled: false },
+    has_webhook: false,
+  }));
+  vi.spyOn(api, "motionEvents").mockResolvedValue([]);
+  vi.spyOn(api, "motionCounts").mockResolvedValue({ timezone: "UTC", days: [] });
 });
 
 afterEach(() => {
@@ -682,5 +733,167 @@ describe("casting a camera live", () => {
     const card = await screen.findByRole("region", { name: "Porch" });
     expect(within(card).queryByText("LIVE ON TV")).toBeNull();
     expect(within(card).getByRole("button", { name: "Cast Porch" })).toBeTruthy();
+  });
+});
+
+describe("motion", () => {
+  async function openActivity() {
+    const props = renderScreen();
+    await screen.findByRole("region", { name: "Porch" });
+    fireEvent.click(screen.getByRole("button", { name: /^Activity/ }));
+    await screen.findByText("Today");
+    return props;
+  }
+
+  const DROPS = [
+    ev({ id: "d1", outcome: "dropped", reason: "ignore_zone", zone_name: "Street" }),
+    ev({ id: "d2", outcome: "dropped", reason: "ignore_zone", zone_name: "Street" }),
+    ev({ id: "d3", outcome: "dropped", reason: "nothing_found", zone_name: null }),
+  ];
+
+  it("adds events to Activity, folds dropped motion, and heads it with today's counts", async () => {
+    vi.mocked(api.motionEvents).mockResolvedValue([ev(), ...DROPS]);
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC" }).format(new Date());
+    vi.mocked(api.motionCounts).mockResolvedValue({
+      timezone: "UTC",
+      days: [{ day: today, motion: 4, dropped: 3, logged: 0, notify: 0, wake: 1, reasons: {} }],
+    });
+    await openActivity();
+    const strip = screen.getByRole("region", { name: "Today's motion" });
+    expect(within(strip).getByText("woke jerv")).toBeTruthy();
+    expect(within(strip).getByText("3")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /Person · Path & gate woke jerv · told you/ }),
+    ).toBeTruthy();
+    const fold = screen.getByRole("button", { name: /3 dropped/ });
+    expect(within(fold).getByText("Street 2 · nothing found 1")).toBeTruthy();
+    fireEvent.click(fold);
+    expect(await screen.findByText("Street (ignore zone)")).toBeTruthy();
+  });
+
+  it("filters to motion alone with Events, and to the log alone with a who", async () => {
+    vi.mocked(api.motionEvents).mockResolvedValue([ev()]);
+    await openActivity();
+    const bar = screen.getByRole("toolbar", { name: "Filter activity" });
+    fireEvent.click(within(bar).getByRole("button", { name: "Events" }));
+    expect(screen.getByRole("button", { name: /Person · Path & gate/ })).toBeTruthy();
+    expect(screen.queryByText("Porch to Gate")).toBeNull();
+    fireEvent.click(within(bar).getByRole("button", { name: "You" }));
+    expect(screen.queryByRole("button", { name: /Person · Path & gate/ })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Today's motion" })).toBeNull();
+    fireEvent.click(within(bar).getByRole("button", { name: "Living room" }));
+    await flush();
+    expect(api.motionCounts).toHaveBeenLastCalledWith({ cameraId: "living", days: 1 });
+  });
+
+  it("opens a motion row's event, and back returns to Activity", async () => {
+    vi.mocked(api.motionEvents).mockResolvedValue([ev()]);
+    vi.spyOn(api, "motionEvent").mockResolvedValue(ev({ jerv_said: "TELL: Someone at the gate." }));
+    vi.spyOn(api, "cameraZones").mockResolvedValue({ view_id: "v1", zones: [] });
+    await openActivity();
+    fireEvent.click(screen.getByRole("button", { name: /Person · Path & gate/ }));
+    expect(await screen.findByText("Someone at the gate.")).toBeTruthy();
+    expect(api.motionEvent).toHaveBeenCalledWith("e1");
+    fireEvent.click(screen.getByRole("button", { name: "Back a page" }));
+    expect(await screen.findByRole("toolbar", { name: "Filter activity" })).toBeTruthy();
+  });
+
+  it("pages events and the log back together, without showing rows out of order", async () => {
+    const evPage = Array.from({ length: 50 }, (_, i) =>
+      ev({ id: `e${i}`, created_at: new Date(Date.now() - (60 + i) * 60_000).toISOString() }),
+    );
+    vi.mocked(api.motionEvents).mockResolvedValue(evPage);
+    await openActivity();
+    // The log's rows are newer than the events' oldest; the events' page sets the floor.
+    vi.mocked(api.motionEvents).mockResolvedValueOnce([
+      ev({ id: "older", created_at: new Date(Date.now() - 300 * 60_000).toISOString() }),
+    ]);
+    fireEvent.click(await screen.findByRole("button", { name: "Show older" }));
+    await flush();
+    const last = evPage[49] as MotionEvent;
+    expect(api.motionEvents).toHaveBeenLastCalledWith({
+      before: last.created_at,
+      beforeId: last.id,
+      limit: 50,
+    });
+    expect(api.cameraActivity).not.toHaveBeenCalledWith(
+      expect.objectContaining({ before: expect.anything() }),
+    );
+  });
+
+  it("notes a camera aimed off its watch view, and sends it back", async () => {
+    vi.mocked(api.camerasStatus).mockResolvedValue([
+      cam({ view: "Driveway", pan_pct: 92, tilt_pct: 45 }),
+      // No watch view: nothing to be away from.
+      { ...(TWO[1] as CameraStatus), watch_view: null },
+    ]);
+    vi.mocked(api.motionSettings).mockImplementation(async (id) => ({
+      camera_id: id,
+      settings: DETECT,
+      has_webhook: false,
+    }));
+    vi.spyOn(api, "moveCamera").mockResolvedValue({
+      ok: true,
+      detail: "",
+      pan_pct: 46,
+      tilt_pct: 20,
+      view: "Gate",
+    });
+    renderScreen();
+    const porch = await screen.findByRole("region", { name: "Porch" });
+    expect(await within(porch).findByText("Not watching")).toBeTruthy();
+    expect(within(porch).getByText(/At Driveway, so alerts are paused/)).toBeTruthy();
+    expect(
+      within(screen.getByRole("region", { name: "Living room" })).queryByText("Not watching"),
+    ).toBeNull();
+    fireEvent.click(within(porch).getByRole("button", { name: "Go back now" }));
+    await flush();
+    expect(api.moveCamera).toHaveBeenCalledWith("porch", { action: "view", view: "Gate" });
+    expect(within(porch).queryByText("Not watching")).toBeNull();
+  });
+
+  it("opens detection settings and zones from the card's menu", async () => {
+    vi.spyOn(api, "cameraZones").mockResolvedValue({ view_id: "v1", zones: [] });
+    renderScreen();
+    fireEvent.click(await screen.findByRole("button", { name: "More for Porch" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Detection settings/ }));
+    expect(await screen.findByText("Porch · Detection")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Zones/ }));
+    expect(await screen.findByText("Zones · Porch")).toBeTruthy();
+    // Back from Zones returns to Detection, not the wall.
+    fireEvent.click(screen.getByRole("button", { name: "Back a page" }));
+    expect(await screen.findByText("Porch · Detection")).toBeTruthy();
+  });
+
+  it("opens the menu's Motion events as Activity filtered to the camera's events", async () => {
+    vi.mocked(api.motionEvents).mockResolvedValue([ev()]);
+    renderScreen();
+    fireEvent.click(await screen.findByRole("button", { name: "More for Living room" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Motion events/ }));
+    const bar = await screen.findByRole("toolbar", { name: "Filter activity" });
+    expect(
+      within(bar).getByRole("button", { name: "Living room" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(within(bar).getByRole("button", { name: "Events" }).getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+  });
+
+  it("opens the event a notification names", async () => {
+    vi.spyOn(api, "motionEvent").mockResolvedValue(ev({ jerv_said: "QUIET: Just the wind." }));
+    vi.spyOn(api, "cameraZones").mockResolvedValue({ view_id: "v1", zones: [] });
+    const done = vi.fn();
+    render(
+      <CamerasScreen
+        onOpenSession={vi.fn()}
+        onOpenTasks={vi.fn()}
+        onOpenSettings={vi.fn()}
+        openEvent="e9"
+        onOpenEventDone={done}
+      />,
+    );
+    expect(await screen.findByText("Just the wind.")).toBeTruthy();
+    expect(api.motionEvent).toHaveBeenCalledWith("e9");
+    expect(done).toHaveBeenCalled();
   });
 });
