@@ -172,6 +172,13 @@ def test_upload_download_delete_roundtrip(
     assert down.status_code == 200
     assert down.content == b"\x89PNG fake"
     assert down.headers["content-type"].startswith("image/png")
+    # An attachment's bytes never change, so the phone keeps them and a revalidation is a 304.
+    assert down.headers["cache-control"] == "private, max-age=31536000, immutable"
+    assert down.headers["x-content-type-options"] == "nosniff"
+    again = c.get(
+        f"/api/chat-attachments/{att['id']}", headers={"If-None-Match": down.headers["etag"]}
+    )
+    assert again.status_code == 304 and again.content == b""
 
     assert c.delete(f"/api/chat-attachments/{att['id']}").status_code == 204
     assert c.get(f"/api/chat-attachments/{att['id']}").status_code == 404

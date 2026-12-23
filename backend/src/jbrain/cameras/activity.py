@@ -21,7 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain.db.session import SessionContext, scoped_session
 
 Kind = Literal["look", "move"]
-Actor = Literal["jerv", "task", "owner"]
+# "motion" is the box itself, sending a camera back to its watch view (W3b).
+Actor = Literal["jerv", "task", "owner", "motion"]
 MAX_DETAIL_CHARS = 500
 MAX_PAGE = 200
 
@@ -76,6 +77,8 @@ class ActivityLog(Protocol):
         *,
         camera_id: str | None = None,
         before: datetime | None = None,
+        before_id: str | None = None,
+        kind: Kind | None = None,
         limit: int = 50,
     ) -> list[ActivityRow]: ...
 
@@ -126,7 +129,12 @@ _SELECT = """
     LEFT JOIN app.agent_sessions s ON s.id = a.session_id
     LEFT JOIN app.tasks t ON t.id = a.task_id
     WHERE (CAST(:camera_id AS text) IS NULL OR a.camera_id = :camera_id)
-      AND (CAST(:before AS timestamptz) IS NULL OR a.created_at < :before)
+      AND (CAST(:kind AS text) IS NULL OR a.kind = :kind)
+      AND (CAST(:before AS timestamptz) IS NULL
+           OR a.created_at < CAST(:before AS timestamptz)
+           OR (CAST(:before_id AS uuid) IS NOT NULL
+               AND a.created_at = CAST(:before AS timestamptz)
+               AND a.id < CAST(:before_id AS uuid)))
     ORDER BY a.created_at DESC, a.id DESC
     LIMIT :limit
 """
@@ -165,6 +173,8 @@ class CameraActivityRepo:
         *,
         camera_id: str | None = None,
         before: datetime | None = None,
+        before_id: str | None = None,
+        kind: Kind | None = None,
         limit: int = 50,
     ) -> list[ActivityRow]:
         async with scoped_session(self._maker, ctx) as session:
@@ -173,6 +183,8 @@ class CameraActivityRepo:
                 {
                     "camera_id": camera_id,
                     "before": before,
+                    "before_id": _uuid(before_id),
+                    "kind": kind,
                     "limit": max(1, min(MAX_PAGE, limit)),
                 },
             )
