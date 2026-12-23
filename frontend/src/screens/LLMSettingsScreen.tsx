@@ -16,6 +16,7 @@ import type {
 import { ApiError, api } from "../api/client";
 import { KvPoolLine } from "../components/KvPoolSheet";
 import { PickOne } from "../components/PickOne";
+import { AlertTriangleIcon, LockIcon } from "../components/icons";
 import { useForeground } from "../visibility";
 import { AiUsageCard } from "./aiUsage";
 
@@ -2111,7 +2112,10 @@ function OnBoxModelsCard({
             only trace is a log line nobody reads until the model "behaves oddly" weeks on. */}
         {gatewayConfigError && (
           <output className="llm-local-note llm-config-stale">
-            ⚠ The gateway is serving stale flags — a model may be running at settings other than the
+            <span className="ico-inline">
+              <AlertTriangleIcon />
+            </span>
+            The gateway is serving stale flags — a model may be running at settings other than the
             ones shown. It re-applies on the next load of that model.{" "}
             <span className="llm-config-stale-why">{gatewayConfigError}</span>
           </output>
@@ -2237,7 +2241,7 @@ function OnBoxModelsCard({
                 (victimIds.size > 0 ? (
                   <span className="staged-note over">
                     evicts {(plan?.victims ?? []).map((v) => v.label.split(" ")[0]).join(", ")} →{" "}
-                    {Math.round(projectedGb)} GB{over ? " ⚠ still over" : ""}
+                    {Math.round(projectedGb)} GB{over ? " · still over" : ""}
                   </span>
                 ) : (
                   <span className="staged-note">
@@ -2645,7 +2649,12 @@ function LlmModelRow({
             ))}
           </select>
           {m.loaded ? (
-            <span className="llm-local-ctx-hint">🔒 unload to change</span>
+            <span className="llm-local-ctx-hint">
+              <span className="ico-inline">
+                <LockIcon />
+              </span>
+              unload to change
+            </span>
           ) : (
             <span className="llm-local-ctx-meta">higher = small text stays legible</span>
           )}

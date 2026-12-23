@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { ApiError, api } from "../api/client";
 import { PickOne } from "../components/PickOne";
+import { ShieldIcon } from "../components/icons";
 import { DOMAIN_TITLE } from "../notes/modes";
 import { intakeShareUrl } from "./share";
 import type { IntakeConfigPatch, IntakeMintResult } from "./types";
@@ -337,7 +338,9 @@ export function IntakeLinkProposalEditor({ proposalId, node, onClose, onMinted, 
                 </div>
               )}
               <div className="ipv-consent">
-                <span aria-hidden="true">🛡️</span>
+                <span className="ico-lead">
+                  <ShieldIcon size={15} />
+                </span>
                 <span>
                   {discloseOwner
                     ? "Sent privately to the person who asked, for their own records, and reviewed before anything is kept."
