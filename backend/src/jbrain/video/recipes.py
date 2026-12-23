@@ -28,8 +28,8 @@ from html.parser import HTMLParser
 from string import Template
 from typing import Any, TypeGuard
 
+from jbrain.video import finish, page_root
 from jbrain.video import narration as speech
-from jbrain.video import page_root
 
 RECIPES: tuple[str, ...] = (
     "slideshow",
@@ -1592,12 +1592,30 @@ def build_recipe(
         raise RecipeError("The video size must be between 64 and 4096 pixels a side.")
     frame = _Frame(width, height, min(width, height) / 100)
     assets = _assets(manifest)
-    params = params or {}
+    if params is not None and not isinstance(params, dict):
+        raise RecipeError(f"params for {recipe} must be an object.")
+    params = dict(params or {})
+    look = params.pop("finish", None)
     if recipe in ("slideshow", "parallax"):
         page, length = _slideshow(recipe, params, assets, frame)
     else:
         page, length = _BUILDERS[recipe](params, assets, frame)
+    if look is not None:
+        page = _with_finish(page, look)
     return RecipePage(html=page, duration_s=length, outline=outline_from_html(page))
+
+
+def _with_finish(page: str, look: object) -> str:
+    """Every recipe takes `finish`, the look the renderer applies as it encodes: written on
+    the root as the page's own `data-finish`, so a hand-tuned draft keeps it."""
+    if not isinstance(look, dict):
+        raise RecipeError('finish must be an object, e.g. {"grade": "warm", "grain": 0.2}.')
+    try:
+        attr = finish.attribute(look)
+    except finish.FinishError as exc:
+        raise RecipeError(f"{exc}.") from None
+    at = page.index('<div id="root"') + len("<div")
+    return page[:at] + attr + page[at:]
 
 
 class _Outliner(HTMLParser):

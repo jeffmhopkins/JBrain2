@@ -1,6 +1,6 @@
 ---
 name: make_video
-version: 7
+version: 8
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -14,7 +14,7 @@ params:
       description: "A built-in video, no HTML needed: slideshow (photos, cut to the track), title_card, lyrics, spectrum (the track drawn as bars, a ring or a wave), parallax (photos with depth) or chart_story. Give this or draft_id, not both."
     params:
       type: object
-      description: "The recipe's options; every recipe takes seconds (5-900). slideshow: order (picture names), transition (crossfade, cut, push, zoom), cut_on (bar, beat, 4bars, even), motion (none, gentle, strong), captions, title, narration (true/false), fit (cover, contain), beat_pulse. parallax: slideshow's, but no fit. title_card: title (required), subtitle, background (a color or picture name), style (clean, bold, cinematic). lyrics: lines (required; strings, or {text, at} with at in seconds), background (picture names), style (clean, bold, cinematic). spectrum: style (bars, ring, wave), background, color (one, or two to blend: \"purple and cyan\"), title. chart_story: steps (required; each {title, labels, values, unit?, note?}, at most 12 bars), narration (true/false). Leave it out for the defaults."
+      description: "The recipe's options; every recipe takes seconds (5-900). slideshow: order (picture names), transition (crossfade, cut, push, zoom), cut_on (bar, beat, 4bars, even), motion (none, gentle, strong), captions, title, narration (true/false), fit (cover, contain), beat_pulse. parallax: slideshow's, but no fit. title_card: title (required), subtitle, background (a color or picture name), style (clean, bold, cinematic). lyrics: lines (required; strings, or {text, at} with at in seconds), background (picture names), style (clean, bold, cinematic). spectrum: style (bars, ring, wave), background, color (one, or two to blend: \"purple and cyan\"), title. chart_story: steps (required; each {title, labels, values, unit?, note?}, at most 12 bars), narration (true/false). Every recipe also takes finish, the look the renderer adds as it encodes: {grade, grain, vignette} as a page's data-finish takes it (check_video). Leave it out for the defaults."
     draft_id:
       type: string
       description: A draft_id check_video or read_video gave in this chat (its first 8+ characters are enough), to render that page as it now stands.
@@ -31,6 +31,7 @@ examples:
   - {recipe: "slideshow"}
   - {recipe: "slideshow", params: {transition: "push", cut_on: "beat", title: "Beach Day"}, title: "Beach Day"}
   - {recipe: "title_card", params: {title: "Summer 2026", style: "cinematic"}, aspect: "portrait"}
+  - {recipe: "slideshow", params: {finish: {grade: "warm", grain: 0.2, vignette: 0.3}}}
   - {draft_id: "6f1c2a9e-0000-4000-8000-000000000001", quality: "draft"}
 ---
 Render a video on the owner's box and show it in the chat as a player card. It uses the

@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-23 (a queued render waits while the one ahead makes progress, not a flat 10 minutes; a busy job nothing follows is dropped at the next start; a page over 900 s or with an odd side is refused at the check; one root reader for every quoting, §V1 hardening; prior: each capture worker has its own encoder and 8 workers are the default, §Render speed; prior: narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 (a page's grade, grain and vignette are its root's `data-finish`, applied by FFmpeg in each worker's encoder and on check_video's stills instead of drawn in the page, §Finish at the encode; prior: a queued render waits while the one ahead makes progress, not a flat 10 minutes; a busy job nothing follows is dropped at the next start; a page over 900 s or with an odd side is refused at the check; one root reader for every quoting, §V1 hardening; prior: each capture worker has its own encoder and 8 workers are the default, §Render speed; prior: narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -578,6 +578,43 @@ busy:
   sandbox). 21 of the last 100 renders needed it. The chip's hardware encoder would save most
   of that, but it means giving a GPU device to the container that runs model-written pages.
 - The job's `timings` and the probe's give the wall seconds of each stage.
+
+**Finish at the encode (2026-12-23).** A look over the whole frame is declared on the root,
+`data-finish='{"grade": "teal-orange", "grain": 0.3, "vignette": 0.4}'`, and never drawn in the
+page. Every recipe takes the same object as its `finish` param.
+
+- `grade` is a preset (neutral, warm, cool, teal-orange, mono, faded, punchy; JBFX's noir,
+  vintage and vivid name the last three) or `{preset?, contrast, saturation, brightness,
+  warmth, tint, lift, gamma, gain}`, with lift, gamma and gain also as `[r, g, b]` for split
+  toning. `grain` and `vignette` run 0-1. A number out of range is clamped. An unknown key or
+  preset, or a value that is not a number, is refused by check_video and make_video
+  (`jbrain.video.finish`) and again by the sidecar, each with a sentence naming what it takes.
+- The sidecar reads the attribute from the page text (`page_root.canonical_root` writes it
+  double-quoted) and builds the filters from clamped numbers and fixed names only. The image
+  patches HyperFrames so its encoders put `JB_FINISH_RGB` (the tone curve, one `lutrgb`) ahead
+  of the RGB to BT.709 conversion and `JB_FINISH_YUV` after it: saturation as a chroma LUT
+  (Rec. 709 luma-keeping saturation exactly), `vignette`, and `noise` on luma alone with a
+  fixed seed. A finished page renders SDR, because HyperFrames' HDR path skips that conversion.
+  The direct path that overlays a BT.709 clip is off while a finish is set, so a clip is graded
+  too.
+- That is the one encode per worker the render already has, so drafts get it too. A draft's
+  grain is the full render's scaled by the draft scale: a draft pixel averages nine full ones.
+  Each encoder's stretch starts the noise sequence again. That cannot be seen in moving grain,
+  and two renders of one page are the same bytes (pinned by a real encode in
+  `test_videorender_finish.py` and checked through the real CLI with 2 workers).
+- check_video's stills and the live card's filmstrip are snapshots, which never pass through
+  an encoder. The sidecar runs the same chain over each PNG with FFmpeg, so a still shows the
+  look the render will have, and a still FFmpeg cannot finish is returned as taken.
+- Measured on a 4-core sandbox, shared and loaded, 6 s of 1080p30 on one worker with the
+  pinned headless shell, best of three runs: capture took 21.0 s for the plain page, 35.7 s
+  with a teal-orange SVG grade on the root, a canvas vignette and JBFX grain, and 18.6 s with
+  the same look as `data-finish`, the same as plain within the noise. Most of the in-page cost
+  was the grain; the grade and vignette alone took 21.6 s. In FFmpeg on one thread at 1080p
+  the tone curve costs ~6 ms a frame, the vignette ~10 and the grain ~3. Saturation as an RGB
+  matrix took 10 ms and the vignette 22 ms in RGB, which is why both run in YUV.
+- Grain is noise the encoder has to keep, whichever side draws it. The 6 s page came out 85 MB
+  with grain against 1.6 MB without (92 MB with JBFX's in-page grain), so a grained render
+  takes the delivery pass.
 
 V0 is done (2026-12-15): the owner gave the go and skipped the 8-workers-against-4 and
 carved-narration checks; both move to V3 tuning.

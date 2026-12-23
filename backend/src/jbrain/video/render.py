@@ -55,7 +55,7 @@ from jbrain.models.video import (
 )
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.storage import BlobStore
-from jbrain.video import page_root
+from jbrain.video import finish, page_root
 from jbrain.video.audio_data import (
     AUDIO_DATA_PATH,
     JB_AUDIO_PATH,
@@ -429,6 +429,10 @@ def _check_page(html: str) -> None:
             f"the page's root declares {size[0]}x{size[1]}, and the encoder needs both sides"
             " even; make data-width and data-height even numbers"
         )
+    try:
+        finish.check_page(html)
+    except finish.FinishError as exc:
+        raise VideoProjectError(str(exc)) from None
     remote = remote_references(html)
     if remote:
         raise VideoProjectError(
