@@ -1,6 +1,6 @@
 # Pixel Watch voice app: a spoken back-and-forth with jerv light (in progress)
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W0🟡 W1🟡 W2◻️ W3◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W0🟡 W1🟡 W2🟡 W3◻️
 
 The owner, 2026-12-23: *"Can we start pixel watch app too? With full interactive voice? So a growbot
 style conversation, but with a 'jerv light'?"* A Wear OS app for his Pixel Watch 3 (Wi-Fi and
@@ -30,9 +30,21 @@ repo and the Wear OS docs before the build started; the owner's choices are in "
   (`voice_awake_until`). Limits: a minute of speech a turn, 30 s idle, 20 min a talk, two talks
   at once. Still to come in W1: the time, sums and reminders as reply fields, a watch reminder's
   tool-less turn, and the QR contents.
-- **W2 (watch app) ◻️** The phone app's connection code moved into a shared module, the `android/watch`
+- **W2 (watch app) 🟡** The phone app's connection code moved into a shared module, the `android/watch`
   app (Wi-Fi first, pairing through the phone, the talk, the widget and complication). Its screens pass
   the GUI gate first: the owner picked mock D, the JBrain logo over scrolling captions (`../mocks/watch-app/`).
+  **Built; waiting on the owner's watch** (`android/README.md` "The watch app"). `android/boxlink` holds
+  what both apps speak to the box with (BoxTls and Conscrypt, the owner CA, BoxPath, Tunnel, pairing, the
+  Keystore key); the phone app uses it unchanged. `android/watch` (Wear OS 7, API 37) is mock D's talk
+  in a while-in-use mic and playback service: speech found on the watch by loudness against the room (an
+  energy endpointer, not Silero, which would bring ONNX Runtime's native code for a first version), the
+  mic muted from the end of a question until jerv stops speaking, 20 s of quiet, "thanks" or a tap to
+  end, Wi-Fi asked for at the tap with the Add network screen offered when it never comes, each turn's
+  line bound to its network and resumed on a new one with `X-Talk-Id`, and REMINDER chips when the box
+  sends them. It pairs from a code the phone app leaves through its `HandoverDrop` provider
+  (`content write`, the code on standard input) and shows the six words. A complication and a tile start
+  a talk; a Wear Widget waits until a tile is not enough. The phone's half of the hand-over is one call
+  (`WatchHandOver`) for W3's walkthrough to make.
 - **W3 (walkthrough and updates) ◻️** Add a watch, the step-by-step walkthrough in the phone app (mock D's
   one step per screen), CI building the watch app and the box signing it, and the watch's own updates from the box
   with the wireless-debugging fallback.
