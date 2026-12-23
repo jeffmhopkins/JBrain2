@@ -40,6 +40,9 @@ debug_router = APIRouter(prefix="/debug/cast")
 
 #: A phone photo, base64; the frame is drawn from it, so a bigger one buys nothing.
 PICTURE_MAX = 8 * 1024 * 1024
+#: Sent reads the whole kept week in one go, folded by day on the phone; a busy week of
+#: scheduled casts runs to a few hundred, and each is a row plus a line per TV.
+SENT_MAX = 500
 
 
 def service(request: Request) -> CastService:
@@ -183,7 +186,7 @@ async def owner_send(body: CastIn, request: Request, _o: OwnerDep) -> CastOut:
 
 @router.get("/sent")
 async def owner_sent(
-    request: Request, _o: OwnerDep, limit: Annotated[int, Query(ge=1, le=100)] = 30
+    request: Request, _o: OwnerDep, limit: Annotated[int, Query(ge=1, le=SENT_MAX)] = 30
 ) -> CastList:
     """What was cast, newest first, each with how every TV took it. Kept a week."""
     return await sent(request, limit)
@@ -286,7 +289,7 @@ async def debug_send(body: CastIn, request: Request, _p: DebugDep) -> CastOut:
 
 @debug_router.get("/sent")
 async def debug_sent(
-    request: Request, _p: DebugDep, limit: Annotated[int, Query(ge=1, le=100)] = 30
+    request: Request, _p: DebugDep, limit: Annotated[int, Query(ge=1, le=SENT_MAX)] = 30
 ) -> CastList:
     request.state.debug_detail = "cast sent"
     return await sent(request, limit)

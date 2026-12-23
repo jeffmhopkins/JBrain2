@@ -114,7 +114,10 @@ unless the call sets `show`.
 **Shipped (K2a):** the **Cast** launcher tile with a badge counting the TVs that would take a
 notice now; the TV list with each verdict in plain words ("Showing a notice" for our own card);
 Send, every TV that would take it picked to start with and an in-use one struck through; the
-per-TV result sheet with Take it down; and Sent, per send. After the first real cast the owner
+per-TV result sheet with Take it down; and Sent, the whole kept week in one read (`GET /cast/sent`
+up to 500), by day with only the newest day open and each earlier one folded to a line, and the
+same title from the same sender sent again within the hour folded to one row with its count
+(2026-12-23, owner: "needs to handle a larger amount"). After the first real cast the owner
 asked for Send to compose like the panel composer, the picture always under the words (2026-10-15):
 the photo fills a 16:9 canvas (drag, pinch, zoom) and the words are dragged into place and sized
 over it in the panel's four styles. The phone draws the 1920×1080 frame and sends it whole

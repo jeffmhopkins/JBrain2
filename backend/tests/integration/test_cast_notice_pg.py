@@ -240,6 +240,9 @@ def test_each_tv_takes_the_notice_as_the_sidecar_found_it(box: Box) -> None:
     sent = box.as_owner().get("/api/cast/sent").json()
     assert [n["id"] for n in sent["notices"]] == [notice["id"]]
     assert sent["kept_s"] == 7 * 24 * 3600
+    # Sent asks for the whole kept week at once; past that it is a refusal, not a slow read.
+    assert box.as_owner().get("/api/cast/sent?limit=500").status_code == 200
+    assert box.as_owner().get("/api/cast/sent?limit=501").status_code == 422
 
 
 def test_take_it_down_asks_only_for_the_casts_that_are_ours(box: Box) -> None:
