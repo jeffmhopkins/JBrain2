@@ -161,24 +161,71 @@ def test_upcoming_groups_by_chat_with_the_lane_states_and_the_budget(
     got = client.get("/api/future-tasks").json()
     assert (got["open"], got["max"], got["hidden"]) == (46, 50, 1)
     chats = [(c["title"], c["domain"], c["listed"]) for c in got["upcoming"]]
+    # By each chat's soonest live run: the chat holding only yesterday's miss goes last.
     assert chats == [
-        ("Health check-ins", "health", True),
         ("Refund for the blender", "general", True),
         ("Garden plan", "general", True),
         ("Quiet chat", "general", False),
+        ("Health check-ins", "health", True),
     ]
-    blender = got["upcoming"][1]["rows"]
-    assert [(r["state"], r["place"]) for r in blender] == [("waiting", 1), ("scheduled", None)]
+    blender = got["upcoming"][0]["rows"]
+    # The lane skips the busy chat, so its due task holds no place in the line.
+    assert [(r["state"], r["place"]) for r in blender] == [("waiting", None), ("scheduled", None)]
     # A *Skip it* window reads as 0 hours.
     assert blender[1]["late_hours"] == 0
-    assert got["upcoming"][2]["rows"][0]["state"] == "queued"
-    assert got["upcoming"][2]["rows"][0]["place"] == 2
-    assert got["upcoming"][0]["rows"][0]["state"] == "missed"
+    assert got["upcoming"][1]["rows"][0]["state"] == "queued"
+    assert got["upcoming"][1]["rows"][0]["place"] == 1
+    assert got["upcoming"][3]["rows"][0]["state"] == "missed"
     [ran] = got["ran"]
     assert ran["state"] == "done" and ran["chat_title"] == "Garden plan"
     # A repeat that ran shows the runs left after it and when the next is due.
     assert (ran["runs_left"], ran["repeat_count"]) == (2, 4)
     assert datetime.fromisoformat(ran["next_at"]) > NOW
+
+
+def test_a_live_run_due_later_still_tops_an_older_miss(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    board: FakeBoard,
+) -> None:
+    login(client, repo)
+    # The garden chat's soonest row is an old failure, but its live run is days out.
+    board.rows.append(
+        (
+            _task(
+                7,
+                GARDEN,
+                fire_at=NOW - timedelta(days=3),
+                finished_at=NOW - timedelta(days=2),
+                outcome="failed",
+            ),
+            GARDEN,
+        )
+    )
+    board.rows = [x for x in board.rows if x[0].id != _id(2)]
+    board.rows.append((_task(8, GARDEN, fire_at=NOW + timedelta(days=9)), GARDEN))
+    got = client.get("/api/future-tasks").json()
+    titles = [c["title"] for c in got["upcoming"]]
+    assert titles == ["Refund for the blender", "Quiet chat", "Garden plan", "Health check-ins"]
+
+
+def test_one_row_reads_its_place_over_the_whole_board(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    board: FakeBoard,
+) -> None:
+    login(client, repo)
+    board.rows.append((_task(9, GARDEN, fire_at=NOW - timedelta(minutes=1)), GARDEN))
+    # Blender and garden are both due ahead of row 9: it is third in line.
+    row = client.get(f"/api/future-tasks/{_id(9)}").json()
+    assert (row["state"], row["place"]) == ("queued", 3)
+    assert client.patch(f"/api/future-tasks/{_id(9)}", json={"title": "x"}).json()["place"] == 3
+    assert client.post(f"/api/future-tasks/{_id(9)}/run").json()["place"] == 3
+    # With the blender chat busy, its due task is skipped, not counted ahead.
+    client.app.state.live_turns = {"run": _LiveTurn(session_id=BLENDER.id)}  # type: ignore[attr-defined]
+    assert client.get(f"/api/future-tasks/{_id(9)}").json()["place"] == 2
+    waiting = client.get(f"/api/future-tasks/{_id(1)}").json()
+    assert (waiting["state"], waiting["place"]) == ("waiting", None)
 
 
 def test_one_row_by_its_id_or_its_series(

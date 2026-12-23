@@ -4381,10 +4381,9 @@ function mockFtBoard(): FutureTaskBoard {
   const rows: FutureTaskRow[] = [
     mockFtRow("ft-1", blender, "Check whether the blender refund landed", due, {
       state: "waiting",
-      place: 1,
       note: "Look at the order page for order 5521 and read the refund line.",
     }),
-    mockFtRow("ft-2", garden, "Which seeds to start indoors", due, { state: "queued", place: 2 }),
+    mockFtRow("ft-2", garden, "Which seeds to start indoors", due, { state: "queued", place: 1 }),
     mockFtRow("ft-3", health, "Ask how the new shoes feel", at(-1, 15), {
       state: "missed",
       late_until: new Date(at(-1, 21)).toISOString(),
@@ -4407,13 +4406,14 @@ function mockFtBoard(): FutureTaskBoard {
     }),
     mockFtRow("ft-7", quiet, "Birthday gift shortlist", at(40, 10)),
   ].filter((r) => !MOCK_FT_DROPPED.has(r.id));
+  // As the server orders them: by soonest live run, a chat with only a miss last.
   const chats: { id: string; title: string; domain?: string }[] = [
-    health,
     blender,
     garden,
-    fair,
     swim,
+    fair,
     quiet,
+    health,
   ];
   const upcoming = chats
     .map((c) => ({

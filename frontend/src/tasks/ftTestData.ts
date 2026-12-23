@@ -61,10 +61,7 @@ export function ftBoard(over: Partial<FutureTaskBoard> = {}): FutureTaskBoard {
         agent: "jerv",
         domain: "general",
         listed: true,
-        rows: [
-          ftRow({ id: "r-wait", fire_at: due, state: "waiting", place: 1 }),
-          ftRow({ id: "r-later" }),
-        ],
+        rows: [ftRow({ id: "r-wait", fire_at: due, state: "waiting" }), ftRow({ id: "r-later" })],
       },
       {
         session_id: "c-garden",

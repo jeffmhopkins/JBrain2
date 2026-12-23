@@ -140,6 +140,7 @@ class FutureTaskBoardOut(BaseModel):
 
 
 _FINISHED: dict[str, RowState] = {"done": "done", "failed": "failed"}
+_LIVE: frozenset[RowState] = frozenset({"waiting", "queued", "running", "scheduled", "asking"})
 
 
 def _busy(request: Request, sid: str) -> bool:
@@ -167,9 +168,14 @@ def _states(
         elif r.awaiting_approval:
             state = "asking"
         elif r.fire_at <= now:
-            line += 1
-            place = line
-            state = "waiting" if _busy(request, r.session_id) else "queued"
+            # The lane skips a busy chat's due task rather than waiting on it, so only the
+            # ones it can take hold places in its line.
+            if _busy(request, r.session_id):
+                state = "waiting"
+            else:
+                line += 1
+                place = line
+                state = "queued"
         else:
             state = "scheduled"
         out[r.id] = (state, place)
@@ -207,16 +213,29 @@ async def list_future_tasks(request: Request, principal: PrincipalDep) -> Future
         group.rows.append(row)
     ran.sort(key=lambda x: x.finished_at or x.fire_at, reverse=True)
     return FutureTaskBoardOut(
-        upcoming=list(chats.values()), ran=ran, open=board.open, hidden=hidden
+        upcoming=sorted(chats.values(), key=_chat_order), ran=ran, open=board.open, hidden=hidden
     )
 
 
+def _chat_order(chat: FutureTaskChat) -> tuple[bool, datetime]:
+    """By the chat's soonest run still to come; a chat holding only missed or failed runs goes
+    after every live one, so an old miss never tops the list (mock I)."""
+    live = [r.fire_at for r in chat.rows if r.state in _LIVE]
+    return (not live, min(live or [r.fire_at for r in chat.rows]))
+
+
 async def _row_out(request: Request, principal: Any, task_id: str) -> FutureTaskRow:
-    found = await _board(request).find(ctx_for(principal), task_id)
+    ctx = ctx_for(principal)
+    found = await _board(request).find(ctx, task_id)
     if found is None:
         raise HTTPException(status_code=404, detail="no such future task")
     r, chat = found
-    state, place = _states(request, [found], datetime.now(UTC))[r.id]
+    # Its place in the lane is counted over the whole board, as the list reads it.
+    now = datetime.now(UTC)
+    rows = (await _board(request).board(ctx, now=now)).rows
+    if not any(x.id == r.id for x, _ in rows):
+        rows = [*rows, found]
+    state, place = _states(request, rows, now)[r.id]
     return FutureTaskRow.of(r, chat, state, place)
 
 
