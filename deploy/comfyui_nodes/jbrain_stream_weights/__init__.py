@@ -14,7 +14,8 @@ GGUF files (klein 9B) are mapped by the gguf package and ComfyUI-GGUF gives a la
 itself as its weight, to be moved to the GPU later. The render's watchdog drops their page cache
 meanwhile, and one cold load read the diffusion file about twice (2026-12-23). Here each such weight
 goes from disk to the GPU as the model is assembled. The gguf reader is also quicker: it walked
-klein 9B's 300,000 tokenizer strings one numpy call at a time, for about 7 s of every cold load.
+the 300,000 tokenizer strings of klein 9B's text encoder one numpy call at a time, about 5 s an open
+on a 4-core machine, and ComfyUI-GGUF opens each file twice.
 """
 
 import json
