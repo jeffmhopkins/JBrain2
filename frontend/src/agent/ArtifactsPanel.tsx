@@ -50,6 +50,7 @@ import {
 } from "../components/icons";
 import { ArtifactLabelBar, type FinalRef, type LabelChange } from "./ArtifactLabelBar";
 import { PadFileView, PadShelf, usePadFiles } from "./PadFiles";
+import { SharedPadShelf } from "./SharedPads";
 import {
   type Artifact,
   collectArtifacts,
@@ -548,6 +549,7 @@ export function ArtifactsPanel({
   // The chat's pad files, read again as the chat moves on (a turn that edited one).
   const [padFiles, rereadPad] = usePadFiles(sessionId, shown, messages.length);
   const [padOpen, setPadOpen] = useState<string | null>(null);
+  const [sharedPads, setSharedPads] = useState(0);
   // What is open, as a trail: a plan opens over the shelf, and a thing its steps made opens
   // over the plan, so Back from that thing returns to the plan rather than the shelf.
   const [trail, setTrail] = useState<Artifact[]>([]);
@@ -988,10 +990,17 @@ export function ArtifactsPanel({
                   : "Nothing matches."}
           </div>
         )}
+        <SharedPadShelf
+          sessionId={sessionId}
+          shown={shown}
+          stamp={messages.length}
+          onCount={setSharedPads}
+        />
         <PadShelf files={padFiles} onOpen={setPadOpen} />
         <LinkedShelf items={linked} onOpenChat={onOpenChat} onUnlink={unlink} />
         {everything.length === 0 &&
           padFiles.length === 0 &&
+          sharedPads === 0 &&
           linked.length === 0 &&
           shelf.uploading.length === 0 && (
             <div className="panel-empty">

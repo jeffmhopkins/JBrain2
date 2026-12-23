@@ -847,8 +847,10 @@ function ChatsTab({ chats }: { chats: SharedPadChat[] }): ReactNode {
 
 // ---- The receipt card -------------------------------------------------------------------
 
-/** A pad change in the chat: what changed, the version, View and Undo. A pad Jerv just made
- * (its first version) offers Rename, and its Undo deletes it: Recently deleted keeps it. */
+/** A pad change in the chat: what changed, the version, Open and Undo. Open reads the pad,
+ * where it is renamed too; a pad Jerv just made (its first version) is undone by deleting it,
+ * which Recently deleted keeps. One word for both, because "Rename" on a just-made pad hid that
+ * it opened the pad at all (owner, 2026-12-23). */
 export function SharedPadReceipt({ data }: { data: Record<string, unknown> }): ReactNode {
   const padId = typeof data.pad_id === "string" ? data.pad_id : "";
   const name = typeof data.name === "string" ? data.name : "a pad";
@@ -886,7 +888,7 @@ export function SharedPadReceipt({ data }: { data: Record<string, unknown> }): R
       </span>
       {padId && !undone && (
         <button type="button" className="plan-mini" onClick={() => setViewing(true)}>
-          {made ? "Rename" : "View"}
+          Open
         </button>
       )}
       {padId && undoable && undone === null && (
@@ -895,6 +897,80 @@ export function SharedPadReceipt({ data }: { data: Record<string, unknown> }): R
         </button>
       )}
       {viewing && <SharedPadsSheet padId={padId} onClose={() => setViewing(false)} />}
+    </div>
+  );
+}
+
+// ---- The Artifacts tab's shelf ----------------------------------------------------------
+
+/** The shared pads this chat may use, on the chat's Artifacts tab, so a pad it made or reads
+ * is a tap away rather than three sheets deep in Settings (owner, 2026-12-23). A pad that is
+ * Off here, or every pad while the chat's switch is off, isn't this chat's and stays out. */
+export function SharedPadShelf({
+  sessionId,
+  shown,
+  stamp,
+  onCount,
+  load = api.chatSharedPads,
+}: {
+  sessionId: string | undefined;
+  shown: boolean;
+  /** Re-read when it moves: a turn that made or changed a pad. */
+  stamp: number;
+  /** How many rows it shows, for the panel's empty line. */
+  onCount?: ((n: number) => void) | undefined;
+  load?: (sessionId: string) => Promise<ChatSharedPads>;
+}): ReactNode {
+  const [st, setSt] = useState<ChatSharedPads | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: stamp and tick only trigger a re-read
+  useEffect(() => {
+    if (!sessionId || !shown) return;
+    let live = true;
+    load(sessionId).then(
+      (got) => {
+        if (live) setSt(got);
+      },
+      () => {
+        if (live) setSt(null);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [load, sessionId, shown, stamp, tick]);
+  const pads = st?.on ? st.pads.filter((p) => p.mode !== "off") : [];
+  const count = pads.length;
+  useEffect(() => {
+    onCount?.(count);
+  }, [onCount, count]);
+  if (count === 0) return null;
+  return (
+    <div className="art-pad art-spad">
+      <div className="art-plan-work-head">Shared pads · {count}</div>
+      <ul className="art-pad-list">
+        {pads.map((p) => (
+          <li key={p.id}>
+            <button type="button" className="art-pad-row" onClick={() => setOpen(p.id)}>
+              <Initial name={p.name} mode={p.mode} />
+              <span className="art-pad-name">{p.name}</span>
+              <span className="art-pad-meta">
+                {p.mode === "edit" ? "Edit" : "Read"} · {fmtSize(p.size)}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {open && (
+        <SharedPadsSheet
+          padId={open}
+          onClose={() => {
+            setOpen(null);
+            setTick((t) => t + 1);
+          }}
+        />
+      )}
     </div>
   );
 }
