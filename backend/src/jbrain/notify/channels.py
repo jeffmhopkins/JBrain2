@@ -1,7 +1,7 @@
 """Where each notification lands on the phone and what a tap opens.
 
 The phone keeps one Android channel per entry in `CHANNELS`, so the owner tunes each one's
-sound under App info → Notifications (docs/plans/OWNER_NOTIFICATIONS_PLAN.md, "Channels").
+sound under App info → Notifications (docs/archive/OWNER_NOTIFICATIONS_PLAN.md, "Channels").
 A subsystem may name its channel and tap target on the `Notification`; when it doesn't, the
 kind's default here decides, so the older publishers need no change.
 """

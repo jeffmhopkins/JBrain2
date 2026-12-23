@@ -2,7 +2,7 @@
 
 > **Status:** Decided: Alarms A, List first; Ring B, Slide to stop (owner, 2026-12-22) · **Last verified:** 2026-12-23
 
-The GUI gate for wave N5 of `docs/plans/OWNER_NOTIFICATIONS_PLAN.md`. The phone rings its own
+The GUI gate for wave N5 of `docs/archive/OWNER_NOTIFICATIONS_PLAN.md`. The phone rings its own
 alarms and timers, separate from the desk panel's. Each page shows phones at 412 × 915 (Pixel 10 Pro),
 in dark and light, and every control works: switches toggle, add opens a sheet, Stop and Snooze
 respond. The mock clock starts at Tue 11:18 PM, 7 h 12 min before the first alarm.

@@ -1,6 +1,6 @@
 # New Android app: the PWA in a phone shell, paired by a scanned code, direct at home (scheduled)
 
-> **Status:** Scheduled · **Last verified:** 2026-12-23 · **Waves:** H◻️ T◻️ N◻️ L◻️
+> **Status:** Scheduled · **Last verified:** 2026-12-23 · **Waves:** H◻️ T◻️ N✅ L◻️
 
 The owner, 2026-12-22: delete the current Android app and build a new one that embeds the PWA;
 show a pairing code and scan it; a direct connection on the home network, a
@@ -16,9 +16,9 @@ enrollment) it builds on. Waves E and F stay there. Direction boards: `../mocks/
   owner CA in the build, signed installs and updates. The family map's code and pages are gone too. Left: dropping its tables.
 - **T (tunnel) ◻️** The gateway of `OWNER_TUNNEL_PLAN.md` §3.3, automatic switching between paths,
   and a throughput check on large uploads.
-- **N (notifications) ◻️** In detail in `OWNER_NOTIFICATIONS_PLAN.md`: the stored outbox with
-  per-phone acks (built), channels and replies (built), the phone's own alarm system, and the
-  app's side. Battery and delay measured for a week.
+- **N (notifications) ✅** In detail in `archive/OWNER_NOTIFICATIONS_PLAN.md`: the stored outbox with
+  per-phone acks, channels and replies, the phone's own alarm system, and the app's side, all
+  built. Battery and delay are still to be measured for a week.
 - **L (location) ◻️** Modes, pause, on-demand precise fixes, history switch, place reminders. Then
   the last box support for the old app goes. Built on the box (owner 2026-12-23: "have this Android app as the location
   source", "quickly set my location settings as available or not"): one switch, `app.location_sharing` (on, paused

@@ -13,6 +13,7 @@ import { setEngineNavigator, useEnginePolling } from "./engineState";
 import { closeHomeBackLayer, useHomeBackDepth } from "./homeBack";
 import { type MapIntent, setMapOpener } from "./minecraftMapNav";
 import { setSongOpener } from "./musicSongNav";
+import { type OpenTarget, useNativeOpen } from "./nativeOpen";
 import { useNoteActions } from "./notes/useNoteActions";
 import { type StreamAttachment, type StreamItem, useNotes } from "./notes/useNotes";
 import { useNotificationLinks } from "./notificationLinks";
@@ -676,6 +677,41 @@ export function App() {
   }
 
   useBackGesture(overlayDepth, closeTopLayer);
+
+  // A notification tap from the native app: whatever was on screen gives way to its
+  // target, so back from it lands home rather than on a card the owner never opened.
+  // Only the latest tap's persona lookup may open a chat: an older one landing late would
+  // pull the owner away from where the newer tap took them.
+  const tapSeq = useRef(0);
+  function openFromNotification(target: OpenTarget) {
+    const seq = ++tapSeq.current;
+    setSettingsCategory(undefined);
+    setSessionBackTo(null);
+    setRunsOpen(false);
+    setNoteView(null);
+    setEntityView(null);
+    setListView(null);
+    setWikiArticle(null);
+    setTalkArticle(null);
+    setResearchDetail(null);
+    if (target.kind === "chat") {
+      dropToHome();
+      // The tap carries no persona; the session list does. jerv is every reply's
+      // default host, so a list miss (or a failed read) still opens the chat.
+      void api
+        .listSessions()
+        .then((all) => all.find((s) => s.id === target.id)?.agent ?? "jerv")
+        .catch(() => "jerv")
+        .then((agent) => {
+          if (seq === tapSeq.current) setOpenSession({ id: target.id, agent });
+        });
+      return;
+    }
+    const next: Card | null =
+      target.kind === "task" ? "tasks" : target.kind === "camera" ? "cameras" : target.screen;
+    applyNav({ card: next, trail: [], launcher: false });
+  }
+  useNativeOpen(session.status === "in", openFromNotification);
 
   // The engine banner under every top bar reads one shared store; the shell keeps it fed
   // (idle beat, fast while a switch runs) and tells it how to reach Ops and On-box models.
