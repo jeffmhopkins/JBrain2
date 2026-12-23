@@ -17,6 +17,10 @@ from datetime import datetime
 # asks "is this fix fresh enough to report a place", silence asks "has the tracker
 # stopped", and the latter wants to avoid crying wolf over a short outage.
 SILENT_AFTER_SECONDS = 60 * 60.0
+# The JBrain app (version 99 on) sends a fix every 15 minutes even while still, so two missed
+# fixes and some slack is already a stopped tracker. An hour left the location screen green beside
+# "No signal" for 49 minutes (owner, 2026-12-23).
+APP_SILENT_AFTER_SECONDS = 35 * 60.0
 
 
 def fix_age_seconds(last_seen: datetime | None, now: datetime) -> float | None:
