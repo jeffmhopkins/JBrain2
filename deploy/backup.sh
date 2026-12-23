@@ -304,6 +304,21 @@ blobs_archived_since() { # DIR NOW_EPOCH MAX_AGE_S
   _ge "$(_stamp_num "$_last")" "$(_stamp_at $(($2 - $3)))"
 }
 
+# Give back the page cache the attachment copies left. Each file is read and written once, so
+# caching it helps nobody, and on this box cache is not free memory: the api counts it as used
+# (host_metrics.read_memory_gb), and 40 GB of it left 1 GB of room for a picture beside Gufo
+# until the next update (2026-12-23). The kernel can only drop the whole cache here, which is
+# what an update does too. Best effort: it never costs the backup.
+drop_copied_cache() {
+  _drop="${JBRAIN_DROP_CACHES:-/proc/sys/vm/drop_caches}"
+  # Tried rather than tested: in a container /proc/sys is read-only, and busybox's `-w` tells
+  # root it is writable all the same.
+  { { sync && echo 3 > "$_drop"; } || docker run --rm --privileged --network none alpine \
+    sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches' >/dev/null
+  } 2>/dev/null || { echo "warning: could not clear the backup's page cache" >&2; return 0; }
+  echo "page cache cleared"
+}
+
 # Sourced by the tests for the functions above; nothing below runs.
 if [ "${BACKUP_LIB_ONLY:-}" = 1 ]; then
   return 0 2>/dev/null || exit 0
@@ -340,6 +355,7 @@ docker compose exec -T db pg_dump -U jbrain -Fc jbrain > "$DUMP_TMP"
 # with no blob volume, which restore leaves alone.
 PAIRED=none
 SYNC_FAILED=""
+COPIED=0
 # The update's own backup is the database and the pairing keys (BACKUP_DB_ONLY=1). An update
 # changes the schema and never the attachments, and re-compressing every attachment cost 11-15 minutes
 # of each update (measured 2026-12-21); the nightly backup still archives them. "db-only"
@@ -384,6 +400,12 @@ printf '%s\n' "$PAIRED" > "backups/jbrain-$STAMP.blobs"
 mv "$DUMP_TMP" "backups/jbrain-$STAMP.dump"
 
 prune_backups backups "$(date +%s)" "$KEEP_DAYS"
+
+# Also after a sync that failed partway, which says nothing about how much it copied. An
+# update's backup leaves it to the update, which drops the cache before anything heavy.
+if [ "${BACKUP_DB_ONLY:-}" != 1 ] && { [ -n "$SYNC_FAILED" ] || [ "${COPIED:-0}" != 0 ]; }; then
+  drop_copied_cache
+fi
 
 echo "backup complete: $STAMP (blobs: $PAIRED)"
 [ -z "$SYNC_FAILED" ] || { echo "error: attachments were not backed up" >&2; exit 1; }

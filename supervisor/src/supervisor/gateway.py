@@ -352,6 +352,47 @@ class ContainerMemory:
     mem_bytes: int
 
 
+# What a secret is called, at the END of a flag, variable or parameter name, so
+# `--max-tokens 4096` and `--password-store=basic` stay readable.
+_SECRET_NAME = (
+    r"(?:token|passw(?:or)?d|passphrase|requirepass|(?<![a-z])pass|dbpass"
+    r"|secret|credentials?|bearer"
+    r"|(?:api|access|private|secret|auth|encryption|master|signing)[-_]?key)"
+)
+# Best effort: `ps` drops the quoting, so a secret holding a space is only half hidden.
+_COMMAND_SECRETS = (
+    # Whole header values, up to the next flag.
+    re.compile(
+        r"(?i)\b((?:(?:proxy-)?authorization|cookie)\s*[:=]\s*)\S.*?(?=\s-|\n|$)"
+    ),
+    re.compile(r"(?i)((?<![\w=-])(?:bearer|basic)\s+)[\w.~+/=-]{8,}"),
+    # curl's cookies are name=X; llama-server's -b is a batch size.
+    re.compile(r"((?<!\S)(?:-b|--cookie)(?:\s+|=)(?=[^\s=]+=))\S+"),
+    # --token X, --api-key=X. Anchored at the flag's start: free to begin at any dash it
+    # is quadratic, and a sandbox can put 100 KB of dashes on a command line.
+    re.compile(rf"(?i)((?<![\w-])--?[\w-]*{_SECRET_NAME}(?:\s+|=))\S+"),
+    # -u name:X, but not docker's -u 1000:1000
+    re.compile(
+        r"((?<!\S)(?:-u\s*|--user(?:\s+|=))(?!\d+:\d+(?:\s|$))[^\s:]+:)(?!//)\S+"
+    ),
+    # TUNNEL_TOKEN=X, ?password=X, X-Api-Key: X, "secret":"X"
+    re.compile(rf"(?i)({_SECRET_NAME}[\"']?\s*[:=]\s*[\"']?)[^\s&\"']+"),
+    # rtsp://user:pass@host. To the last @ before the path: a password may hold one.
+    re.compile(r"(\w://)[^\s/]+(?=@)"),
+    # Tokens known by their shape: JSON-based (a JWT, a tunnel token) and by vendor.
+    re.compile(r"()\beyJ[\w.+/=-]{16,}"),
+    re.compile(r"\b(hf_|sk-|gh[pousr]_|github_pat_|xox[a-z]-)[\w-]{12,}"),
+)
+
+
+def redact_command(command: str) -> str:
+    """A command line with its secrets blanked. The process list reaches the debug
+    console and the PWA, and a Cloudflare tunnel token was read there (2026-12-23)."""
+    for pattern in _COMMAND_SECRETS:
+        command = pattern.sub(r"\1[hidden]", command)
+    return command
+
+
 @dataclass(frozen=True, slots=True)
 class ProcessMemory:
     """RSS of one process running inside a compose container.
@@ -583,7 +624,7 @@ class ComposeDockerGateway:
                         service=service,
                         pid=pid,
                         rss_bytes=rss_kib * 1024,
-                        command=row[cmd_i],
+                        command=redact_command(row[cmd_i]),
                     )
                 )
         return procs

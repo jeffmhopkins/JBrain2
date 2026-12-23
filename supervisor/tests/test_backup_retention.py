@@ -159,6 +159,10 @@ case "$1" in
     exit 0
     ;;
   run)
+    case "$*" in *drop_caches*)
+      echo "$*" >> "$FAKE_DROP_LOG"
+      exit "${FAKE_DROP_RC:-0}" ;;
+    esac
     case "$*" in *jbrain_owner_keys*)
       [ -n "${FAKE_KEYS_FAIL:-}" ] && exit 1
       [ -z "${FAKE_KEYS:-}" ] && { echo none; exit 0; }
@@ -195,6 +199,10 @@ def _backup(root: Path, **fake: str) -> subprocess.CompletedProcess[str]:
     env = {k: v for k, v in ENV.items() if k != "BACKUP_LIB_ONLY"}
     env.update(fake)
     env["JBRAIN_DIR"] = str(root)
+    # Never the real one: a test must not empty the machine's cache.
+    drop = root / "drop_caches"
+    drop.write_text("")
+    env.setdefault("JBRAIN_DROP_CACHES", str(drop))
     env["PATH"] = f"{bindir}:{env['PATH']}"
     return subprocess.run(
         ["sh", str(DEPLOY / "backup.sh")],
@@ -276,6 +284,53 @@ def test_the_next_backup_copies_only_what_is_new(tmp_path: Path) -> None:
     backups = tmp_path / "backups"
     assert _store(backups) == {"ab/cd/abcd1": "one", "ef/gh/efgh2": "two"}
     assert len(_names(backups, "blobs-", ".list")) == 2
+
+
+def _dropped(root: Path) -> bool:
+    return (root / "drop_caches").read_text() == "3\n"
+
+
+def test_the_nightly_gives_back_the_cache_its_copies_left(tmp_path: Path) -> None:
+    vol = _volume(tmp_path, {"ab/cd/abcd1": "one"})
+    assert "page cache cleared" in _backup(tmp_path, FAKE_VOLUME=str(vol)).stdout
+    assert _dropped(tmp_path)
+
+    time.sleep(1.1)  # a fresh stamp for the second backup
+    # Nothing new was copied, so there is nothing to give back.
+    assert _backup(tmp_path, FAKE_VOLUME=str(vol)).returncode == 0
+    assert not _dropped(tmp_path)
+
+
+def test_a_failed_sync_gives_its_cache_back_too(tmp_path: Path) -> None:
+    run = _backup(tmp_path, FAKE_VOLUME=str(tmp_path), FAKE_SYNC_FAIL="1")
+    assert run.returncode == 1 and _dropped(tmp_path)
+
+
+def test_an_updates_backup_leaves_the_cache_to_the_update(tmp_path: Path) -> None:
+    vol = _volume(tmp_path, {"ab/cd/abcd1": "one"})
+    run = _backup(tmp_path, FAKE_VOLUME=str(vol), BACKUP_DB_ONLY="1")
+    assert run.returncode == 0 and "1 new or changed" in run.stdout
+    assert not _dropped(tmp_path)
+
+
+@pytest.mark.parametrize("rc", ["0", "1"])
+def test_in_a_container_the_cache_is_dropped_by_a_helper(
+    tmp_path: Path, rc: str
+) -> None:
+    vol = _volume(tmp_path, {"ab/cd/abcd1": "one"})
+    log = tmp_path / "drops"
+    run = _backup(
+        tmp_path,
+        FAKE_VOLUME=str(vol),
+        JBRAIN_DROP_CACHES=str(tmp_path / "read-only" / "drop_caches"),
+        FAKE_DROP_LOG=str(log),
+        FAKE_DROP_RC=rc,
+    )
+    assert "--privileged --network none" in log.read_text()
+    # A helper that cannot run costs a warning, never the backup.
+    assert run.returncode == 0, run.stderr
+    assert ("could not clear" in run.stderr) is (rc == "1")
+    assert "backup complete" in run.stdout
 
 
 def test_the_store_drops_what_no_kept_manifest_names(tmp_path: Path) -> None:

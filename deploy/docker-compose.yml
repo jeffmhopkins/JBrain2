@@ -92,7 +92,10 @@ services:
     # older releases still trust the eight compromised eMudhra (emSign) intermediates.
     image: cloudflare/cloudflared:2026.10.3
     restart: unless-stopped
-    command: ["tunnel", "--no-autoupdate", "run", "--token", "${CLOUDFLARE_TUNNEL_TOKEN:-}"]
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      # Never `--token`: a command line is readable by every process list on the host.
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
     networks: [edge]
     depends_on: [proxy]
 
