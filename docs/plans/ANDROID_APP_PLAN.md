@@ -13,7 +13,7 @@ enrollment) it builds on. Waves E and F stay there. Direction boards: `../mocks/
 - **H (home) ◻️** The new app with the PWA embedded, pairing by code, the direct connection at home,
   signed installs and updates from the box. The old app's code and the family map are deleted.
   Built: pairing, :8443, and the app itself (`android/README.md`); the old app's code is gone. Also built: the box's own
-  owner CA in the build, signed installs and updates. The family map's code and pages are gone too. Left: dropping its tables.
+  owner CA in the build, signed installs and updates. The family map's code, pages and tables are gone too.
 - **T (tunnel) ◻️** The gateway of `OWNER_TUNNEL_PLAN.md` §3.3, automatic switching between paths,
   and a throughput check on large uploads.
 - **N (notifications) ◻️** In detail in `OWNER_NOTIFICATIONS_PLAN.md`: the stored outbox with
@@ -154,12 +154,8 @@ returns to the app).
 ## Removing the old app and the family map
 Owner, 2026-12-22: "The whole family map and family apps are being deprecated."
 
-**Done.** The old app and its CI jobs; the family map's pages, API, live feed and Google push.
-
-**Left: the tables.** `view_scope`, `family_group`, `place_share`, `fcm_token`, `view_audit`, and the functions
-`app.visible_subjects()` and `app.viewer_may_see()`. Nothing reads or writes them any more. First drop the two policies
-that call them: `location_fixes_view_scope` on `location_fixes` and `events_device_geofence_read` on `events`. The
-migration lands after the one from the location rebuild.
+**Done.** The old app and its CI jobs; the family map's pages, API, live feed and Google push; its tables, functions
+and the two policies that used them (migration 0369).
 
 `LocationScreen` stays whole: it has no family controls, only phone pair, rename, revoke and delete, which the owner's
 phone may need until wave L. The map options and styles only the dashboard used (`leafletMap.ts` pins and selection,
@@ -180,7 +176,7 @@ touches the family tables; device keys for room panels (`api/endpoint.py`, `api/
 
 **History.** Dropping family code erases nothing in `location_fixes`. Deleting a phone does: `subjects` cascades to
 its fixes and geofence state. No migration or cleanup may delete a family subject. Erasing family history is a
-separate step that needs the owner's explicit yes. Dropping `view_audit` erases the who-looked-at-whom log; tell the owner.
+separate step that needs the owner's explicit yes. Dropping `view_audit` erased the who-looked-at-whom log; the owner was told first.
 Revoking (not deleting) a phone makes the old app clear its key and stop tracking at its next upload.
 
 ## Gates

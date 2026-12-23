@@ -1,6 +1,6 @@
 # JBrain2 — Architecture
 
-> **Status:** Living · **Last verified:** 2026-12-22 — Gufo is the only on-box LLM engine (`../plans/GUFO_ONLY_ENGINE_PLAN.md`). Prior: the nightly backs attachments up differentially (SERVICES.md Backups). Prior: 2026-12-21 — an update backs up the database alone, stops services in parallel and keeps its build cache (Updates). Prior: 2026-12-19
+> **Status:** Living · **Last verified:** 2026-12-23 — the family map's tables are dropped (migration 0369). Prior: 2026-12-22 — Gufo is the only on-box LLM engine (`../plans/GUFO_ONLY_ENGINE_PLAN.md`). Prior: the nightly backs attachments up differentially (SERVICES.md Backups). Prior: 2026-12-21 — an update backs up the database alone, stops services in parallel and keeps its build cache (Updates). Prior: 2026-12-19
 
 A personal knowledge system: notes go in, a RAG pipeline indexes them, and an
 LLM maintains a wiki built **exclusively from notes as primary sources**. Around
@@ -104,8 +104,7 @@ holds for the full owner, or for an owner narrowed (`owner_scoped`) to that doma
 no other kind (security round 2, migration 0247). A non-owner kind's `domain_scopes` claim
 counts only where a policy names that kind through `app.has_kind_scope(kind, domain)`:
 `device_key` + `location` on the tables a phone's fixed queries touch (its own fixes, geofence
-state and fences; the retired family map's arms on `location_fixes`, `events` and its five
-tables stay until they are dropped), and `jmolt_observer` +
+state and fences), and `jmolt_observer` +
 `jmolt` on the five `jmolt_*_read` policies. So a phone reads and writes no location note,
 chunk, entity or fact, and a panel (a `device_key` with no scope) earns none of the location
 arms. `tests/integration/test_rls_catalog_pg.py` fails on any table in `app`/`public`
@@ -148,10 +147,6 @@ container, and reads `Cf-Connecting-IP` only when that peer is the `cloudflared`
 (both resolved by service name, off the request path). Anything else — a sandbox container
 reaching the api directly, a LAN client forging Cloudflare's header — is its socket address.
 Every per-client rate limit and the panel nudge key on it.
-
-The family map is gone, but its tables (`view_scope`, `family_group`, `place_share`, `fcm_token`,
-`view_audit`) and the functions `viewer_may_see` and `visible_subjects` stay until a later migration
-drops them; no code reads or writes them.
 
 The rare **public** surface (a report share link, `/api/research-share`) is not
 an exception to this — it is another RLS scope. A share visitor runs under an
