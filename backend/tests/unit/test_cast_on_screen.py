@@ -29,7 +29,7 @@ def _tv(on_screen: object, state: str = "idle", found: float = FOUND_BEFORE) -> 
         ({"id": "t", "state": "idle"}, ("unknown", "")),
         # Found after the cast went up: the sidecar restarted and lost track of it.
         (_tv(None, "busy", SENT.timestamp() + 5), ("unknown", "")),
-        (_tv(None, "standby"), ("no", "turned off")),
+        (_tv(None, "standby"), ("no", "turned off or closed")),
         (_tv(None, "busy"), ("no", "something else took over")),
         (_tv(None, "idle"), ("no", "closed on the TV")),
         (_tv("c2", "busy"), ("no", "replaced by another cast")),

@@ -17,7 +17,7 @@ import json
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +37,7 @@ from sqlalchemy.pool import NullPool
 
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
+from jbrain.cast import service as cast_service
 from jbrain.cast import sidecar as cast_sidecar
 from jbrain.cast.service import CastService
 from jbrain.cast.sidecar import Sidecar
@@ -882,7 +883,9 @@ def test_stopping_every_tv_one_by_one_closes_the_notice(box: Box) -> None:
     assert box.as_owner().get("/api/cast/now").json()["casts"] == []
 
 
-def test_now_ends_a_cast_the_remote_took_off_and_never_revives_it(box: Box) -> None:
+def test_now_ends_a_cast_the_remote_took_off_and_never_revives_it(
+    box: Box, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The floating button hides a row once `ended_at` is set: the sidecar no longer reads
     our cast on that TV, here because somebody turned it off."""
     box.as_owner().post("/api/cast/send", json={"tv_ids": [IDLE], "title": "Bed time"})
@@ -890,8 +893,12 @@ def test_now_ends_a_cast_the_remote_took_off_and_never_revives_it(box: Box) -> N
     assert (row["on_screen"], row["ended_at"], row["ended_why"]) == ("yes", None, None)
 
     box.sidecar.screen[IDLE] = (None, "standby")
+    # One reading gone is not enough: an ad break or a reconnect reads so for a moment.
     (row,) = box.as_owner().get("/api/cast/now").json()["casts"]
-    assert row["on_screen"] == "no" and row["ended_why"] == "turned off"
+    assert (row["on_screen"], row["ended_at"]) == ("yes", None)
+    monkeypatch.setattr(cast_service, "END_AFTER", timedelta(0))
+    (row,) = box.as_owner().get("/api/cast/now").json()["casts"]
+    assert row["on_screen"] == "no" and row["ended_why"] == "turned off or closed"
     ended = row["ended_at"]
     assert ended is not None
 

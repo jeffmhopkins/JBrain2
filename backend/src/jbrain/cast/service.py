@@ -125,6 +125,11 @@ class NowUp:
     ended_why: str | None = None
 
 
+#: How long a cast must read gone from its TV before the floating cast button is told it
+#: ended (the phone reads every few seconds while it shows one).
+END_AFTER = timedelta(seconds=10)
+
+
 def _on_screen(tv: dict[str, Any] | None, row: Any) -> tuple[str, str]:
     """Is this record's cast still on that TV, by the sidecar's reading: `("yes" | "no" |
     "unknown", why it ended)`. A TV the sidecar found only after the cast went up (it
@@ -144,7 +149,8 @@ def _on_screen(tv: dict[str, Any] | None, row: Any) -> tuple[str, str]:
         return "no", "replaced by another cast"
     state = tv.get("state")
     if state == "standby":
-        return "no", "turned off"
+        # Not "turned off" alone: the house's Philips sets read standby while lit.
+        return "no", "turned off or closed"
     if state == "busy":
         return "no", "something else took over"
     return "no", "closed on the TV"
@@ -166,6 +172,8 @@ class CastService:
         self._ended: set[tuple[str, str]] = set()
         #: (notice, TV) -> when and how the sidecar first saw it gone from the screen.
         self._gone: dict[tuple[str, str], tuple[datetime, str]] = {}
+        #: The same, first seen gone but not for long enough yet to say so.
+        self._doubt: dict[tuple[str, str], tuple[datetime, str]] = {}
 
     async def tvs(self) -> dict[str, Any]:
         return await self.screens.list()
@@ -560,8 +568,16 @@ class CastService:
             if r.stopped_at is not None or r.until <= at or key in self._ended:
                 continue
             seen, why = _on_screen(screens.get(r.tv_id) if screens else None, r)
-            if seen == "no" and key not in self._gone:
-                self._gone[key] = (at, why)
+            if seen != "no":
+                self._doubt.pop(key, None)
+            elif key not in self._gone:
+                # One reading is not enough: an ad break, a reconnect or a slow load can
+                # each read gone for a moment, and an ended row never comes back.
+                first = self._doubt.setdefault(key, (at, why))
+                if at - first[0] >= END_AFTER:
+                    self._gone[key] = self._doubt.pop(key)
+                else:
+                    seen = "yes"
             gone = self._gone.get(key)
             out.append(
                 NowUp(
@@ -583,6 +599,7 @@ class CastService:
         newest = {(str(r.id), r.tv_id) for r in rows}
         self._ended &= newest
         self._gone = {k: v for k, v in self._gone.items() if k in newest}
+        self._doubt = {k: v for k, v in self._doubt.items() if k in newest}
         return sorted(out, key=lambda u: u.started_at, reverse=True)
 
     async def _screens_now(self) -> dict[str, dict[str, Any]] | None:

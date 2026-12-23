@@ -127,10 +127,12 @@ class Tv:
     #: ones recently taken down: none is ever resent as lost.
     opened: str | None = None
     stopped: deque[str] = field(default_factory=lambda: deque(maxlen=OURS_KEPT))
+    #: The last cast whose own media the TV was seen playing, and when the box last
+    #: handed one over: until it is seen, a cast loading still reads as up, a while.
+    shown: str | None = None
+    cast_at: float = 0.0
     #: When the connection was last seen to drop: a cast waits for a reconnect only
     #: while one may still come, not on a TV gone for hours.
-    #: When the box last sent a cast here, for the grace while it loads.
-    cast_at: float = 0.0
     #: A TV just found counts as a fresh drop: its first connection may still come.
     lost_at: float | None = field(default_factory=time.monotonic)
 
@@ -159,6 +161,7 @@ class _Listen(CastStatusListener, MediaStatusListener, ConnectionStatusListener)
         casting = self._tv.casting
         if casting is not None and status.content_id == casting[1]:
             self._tv.opened = casting[0]
+            self._tv.shown = casting[0]
         self._on_change()
 
     def load_media_failed(self, queue_item_id: int, error_code: int) -> None:
@@ -494,8 +497,8 @@ class Fleet:
             url=content,
             cast_id=cast_id,
         )
-        tv.casting = (cast_id, content, app_id)
         tv.cast_at = time.monotonic()
+        tv.casting = (cast_id, content, app_id)
         tv.ours.append(content)
         tv.foreign = False
         try:
@@ -528,6 +531,8 @@ class Fleet:
                     name="cast-receiver-close",
                 ).start()
             raise
+        # Timed from when it was handed over: a YouTube launch alone can take a minute.
+        tv.cast_at = time.monotonic()
         threading.Thread(
             target=self._end,
             args=(tv, seconds, cast_id, kind, state, start),
@@ -764,6 +769,7 @@ class Fleet:
             tv.history.note(f"{kind}_resent", why=why)
             try:
                 start()
+                tv.cast_at = time.monotonic()
             except Exception as exc:  # noqa: BLE001 - the quit at its end still runs
                 tv.history.note(f"{kind}_resend_failed", error=type(exc).__name__)
 
@@ -828,18 +834,29 @@ class Fleet:
         its cast id, "unknown" while the TV can't be read, or None for none of ours.
         A cast still loading counts as up, for as long as the box itself gives it.
         Standby is not read: the house's Philips sets report it while lit."""
-        r = reading(tv)
-        if not r.connected or not r.has_status:
+        # Never waits: a cast launching holds the lock, and until it is up or has failed
+        # (and put the old one back) nobody can honestly say which is on the screen.
+        if not tv.lock.acquire(blocking=False):
             return "unknown"
-        casting = tv.casting
-        if casting is None:
+        try:
+            r = reading(tv)
+            if not r.connected or not r.has_status:
+                return "unknown"
+            casting = tv.casting
+            if casting is None:
+                return None
+            if self._ours_on_screen(tv):
+                return casting[0]
+            loading = time.monotonic() - tv.cast_at < LOADING_GRACE_S
+            if loading and tv.shown != casting[0] and not tv.foreign:
+                return casting[0]
+            # Our app still up with no media status (a reconnect resets it until the
+            # TV answers again): not known to be gone.
+            if r.app_id == casting[2] and not tv.cc.media_controller.status.content_id:
+                return "unknown"
             return None
-        if self._ours_on_screen(tv):
-            return casting[0]
-        loading = time.monotonic() - tv.cast_at < LOADING_GRACE_S
-        if loading and tv.opened != casting[0] and not tv.foreign:
-            return casting[0]
-        return None
+        finally:
+            tv.lock.release()
 
     def _ours_on_screen(self, tv: Tv) -> bool:
         # The app id alone is not enough: a photo cast from a phone uses the same

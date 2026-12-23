@@ -104,8 +104,8 @@ class NowOut(BaseModel):
     #: "yes", "no" (it ended: `ended_at` says when) or "unknown" (the TV can't be read).
     on_screen: str
     ended_at: datetime | None
-    #: "turned off", "something else took over", "replaced by another cast" or "closed
-    #: on the TV".
+    #: "turned off or closed", "something else took over", "replaced by another cast" or
+    #: "closed on the TV".
     ended_why: str | None
 
 
