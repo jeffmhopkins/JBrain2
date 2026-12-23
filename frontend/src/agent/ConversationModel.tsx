@@ -1,8 +1,8 @@
 // The chat's reasoning level: a row of its panel's Settings tab whose sheet holds the pick
 // (long-pressing the omnibox's Research / Full Brain tab opens the tab). The model list that
-// sat above it is gone (owner 2026-12-22: a chat runs on the default route), so this is the one per-chat pick. It rides every turn of the
-// open chat (useFullBrain's per-session override) and clears on reload; it never changes the
-// global task routing in Settings.
+// sat above it is gone (owner 2026-12-22: a chat runs on the default route), so this is the
+// one per-chat pick. It rides every turn of the open chat (useFullBrain's per-session
+// override) and clears on reload; it never changes the global task routing in Settings.
 
 import { type ReactNode, useEffect, useState } from "react";
 import type { ReasoningEffort } from "../api/client";

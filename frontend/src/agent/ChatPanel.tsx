@@ -4,8 +4,8 @@
 // archive, delete) as one line per setting whose sheet holds its choices (owner's pick A of
 // docs/mocks/chat-settings/, 2026-12-23), and Sub agents lists the helpers and builders this
 // chat started, and under Other chats the messages it sent other chats (↗) or was sent (↙)
-// (option A, docs/mocks/cross-chat/). Every control here saves at once through the same calls the Chats rail
-// makes, so the two never disagree.
+// (option A, docs/mocks/cross-chat/). Every control here saves at once through the same calls
+// the Chats rail makes, so the two never disagree.
 
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ApiError, type DeletePreview, api } from "../api/client";
@@ -150,6 +150,11 @@ const DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" 
 function keepLabel(days: number | null): string {
   if (days === null) return "Forever";
   return days === 365 ? "1 year" : `${days} days`;
+}
+
+/** "Archives Jan 5" read mid-line, the month keeping its capital. */
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
 /** When the sweep will act, counted from the last message as the server counts it. */
@@ -348,7 +353,7 @@ function ChatSettings({
               value={
                 days === null
                   ? "Forever"
-                  : `${keepLabel(days)} · ${nextLapse(chat, days, action).toLowerCase()}`
+                  : `${keepLabel(days)} · ${lowerFirst(nextLapse(chat, days, action))}`
               }
               onOpen={() => setSheet("keep")}
             />

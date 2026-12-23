@@ -1,7 +1,8 @@
 // A chat's cameras, a row of its Settings tab whose sheet holds the switches
-// (docs/plans/DOOR_TALK_PLAN.md A1b, mock 8 in docs/mocks/door-talk/mock.html). A camera switched on here gets stills and moves without
-// asking in this chat; hearing and speaking always go through the timed card, and the chat
-// holding a camera's microphone and speaker says so on the row, its sheet holding the Stop.
+// (docs/plans/DOOR_TALK_PLAN.md A1b, mock 8 in docs/mocks/door-talk/mock.html). A camera
+// switched on here gets stills and moves without asking in this chat; hearing and speaking
+// always go through the timed card, and the chat holding a camera's microphone and speaker
+// says so on the row, its sheet holding the Stop.
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { ApiError, type ChatCameras, api } from "../api/client";
 import { SettingRow, SettingSheet } from "./SettingRow";
