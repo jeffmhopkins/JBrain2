@@ -439,6 +439,8 @@ async def test_shutdown_stops_every_conversation_and_finishes_its_record() -> No
     talk = rig.repo.rows[live.talk.id]
     assert talk.state == "ended" and talk.end_reason == "stopped"
     assert rig.talks.live_on(CAM.id) is None
+    with pytest.raises(CameraAudioError):
+        await rig.talks.start(CTX, CAM, started_by="motion")
 
 
 async def test_two_starts_at_once_get_one_conversation() -> None:

@@ -62,10 +62,10 @@ def _request(turns: list[Any] | None = None, service: bool = True) -> Any:
     )
     req = SimpleNamespace(app=SimpleNamespace(state=state), body_data=b"", headers={})
 
-    async def body() -> bytes:
-        return req.body_data
+    async def stream() -> Any:
+        yield req.body_data
 
-    req.body = body
+    req.stream = stream
     return req
 
 
@@ -206,6 +206,7 @@ async def test_debug_reaches_only_a_lent_camera() -> None:
         await api.debug_end(owners.id, req, OWNER, CTX)
     assert err.value.status_code == 403
     await req.app.state.door_talks.close()
+    req = _request()
     state = req.app.state
     await state.camera_talk_grants.grant(state.settings_store, CTX, CAM_ID, "chat-1", 15)
     talk = await api.debug_start(CAM_ID, api.StartIn(), req, OWNER, CTX)

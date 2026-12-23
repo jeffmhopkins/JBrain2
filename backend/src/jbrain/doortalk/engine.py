@@ -129,6 +129,7 @@ class DoorTalks:
         self._clock = clock
         self._live: dict[str, Live] = {}
         self._starting: set[str] = set()
+        self._closed = False
 
     def live_on(self, camera_id: str) -> Live | None:
         return self._live.get(camera_id)
@@ -149,6 +150,8 @@ class DoorTalks:
         recording notice is still said, then the owner has the speaker."""
         # The camera is claimed before the first await, so two starts at once (a double tap,
         # a tap racing motion) can't both get it.
+        if self._closed:
+            raise CameraAudioError("the box is shutting down")
         if camera.id in self._live or camera.id in self._starting:
             raise DoorTalkBusy(camera.name)
         self._starting.add(camera.id)
@@ -299,6 +302,8 @@ class DoorTalks:
             try:
                 pcm = await live.listening
             except asyncio.CancelledError:
+                if _cancelling():
+                    raise
                 if live.ending:
                     return "ended"
                 if not live.interrupted or _cancelling():
@@ -401,6 +406,7 @@ class DoorTalks:
 
     async def close(self) -> None:
         """Shutdown: stop every conversation, each finishing its record."""
+        self._closed = True
         tasks = [x.task for x in self._live.values() if x.task is not None]
         for task in tasks:
             task.cancel()
@@ -410,5 +416,5 @@ class DoorTalks:
                 await task
         # A task cancelled before it first ran never reached its own finish.
         for live in list(self._live.values()):
-            del self._live[live.camera.id]
-            await self._finish(live, "stopped")
+            if self._live.pop(live.camera.id, None) is live:
+                await self._finish(live, "stopped")

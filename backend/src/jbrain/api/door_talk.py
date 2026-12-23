@@ -136,6 +136,8 @@ async def _start(request: Request, ctx: SessionContext, camera_id: str, body: St
         )
     except DoorTalkBusy:
         raise HTTPException(409, f"{camera.name} is already in a conversation") from None
+    except CameraAudioError as exc:
+        raise HTTPException(503, str(exc)) from exc
     return _out(live.talk, live)
 
 
@@ -214,6 +216,17 @@ async def owner_say(talk_id: str, body: SayIn, request: Request, principal: Owne
     return SaidOut(seconds=round(seconds, 2))
 
 
+async def _capped_body(request: Request) -> bytes:
+    """The body, read no further than one byte past the cap (a chunked upload declares no
+    length)."""
+    out = bytearray()
+    async for chunk in request.stream():
+        out += chunk
+        if len(out) > MAX_CLIP_BYTES:
+            break
+    return bytes(out)
+
+
 @router.post("/door-talks/{talk_id}/clip")
 async def owner_clip(talk_id: str, request: Request, principal: OwnerDep) -> SaidOut:
     """The owner's own voice, held-to-talk in the PWA, as a WAV body."""
@@ -222,7 +235,7 @@ async def owner_clip(talk_id: str, request: Request, principal: OwnerDep) -> Sai
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > MAX_CLIP_BYTES:
         raise HTTPException(413, "that clip is too long")
-    wav = await request.body()
+    wav = await _capped_body(request)
     if not wav or len(wav) > MAX_CLIP_BYTES:
         raise HTTPException(413, "that clip is empty or too long")
     try:
