@@ -557,8 +557,8 @@ busy:
   12 saves two more seconds and leaves less CPU for everything else.
 - A render shares the CPU with speech. While 8 workers rendered, a read-aloud's sentences took
   two to three times as long to synthesise (about 2 to 6 s for 3 to 13 s of audio) and still
-  kept ahead of playback; the 60 s render took 19 to 21 s instead of 15. Chat speed during a render
-  has not been measured.
+  kept ahead of playback; the 60 s render took 19 to 21 s instead of 15. Chat
+  speed during a render was only measured at 4 workers with one encoder (above).
 - Lowering the capture's JPEG quality also relieves the decoder, but the noise it adds made
   the MP4 28% (q95) and 65% (q90) larger, so captures stay at 100.
 - 8 workers failed on long videos, most likely on the container's thread limit. A 10-minute probe
@@ -573,8 +573,8 @@ busy:
   and HyperFrames redoes a render on one worker if its Chromes pass 75% of the limit.
 - With one encoder, a capture that stalls resumes from the first unwritten frame; with one per
   worker HyperFrames starts the capture over.
-- The delivery pass took 12.8 s for 60 s of a page where every pixel changes, against 34 s of
-  capture, so about 2 minutes for a 10-minute video (the 0.5-0.9 s a second below is a 4-core
+- The delivery pass took 14 s for 60 s of a page where every pixel changes, against 17 s of
+  capture at 8 workers, so about 2 minutes for a 10-minute video (the 0.5-0.9 s a second below is a 4-core
   sandbox). 21 of the last 100 renders needed it. The chip's hardware encoder would save most
   of that, but it means giving a GPU device to the container that runs model-written pages.
 - The job's `timings` and the probe's give the wall seconds of each stage.
