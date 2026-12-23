@@ -3,9 +3,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
+
+from tests import route_cache
 
 # Off for the WHOLE suite, before any Settings is constructed. The vitals sampler writes a
 # reading into the ring once a second for the life of the process, so any test that seeds
@@ -28,6 +30,7 @@ os.environ.setdefault(
     "JBRAIN_JCONTROL_SECRETS_DIR", tempfile.mkdtemp(prefix="jbrain-jcontrol-secrets-")
 )
 
+route_cache.install()
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -39,9 +42,14 @@ if TYPE_CHECKING:
 
 def docker_available() -> bool:
     """Integration tests need a daemon; Claude Code web sessions lack one."""
-    if shutil.which("docker") is None:
-        return False
-    return subprocess.run(["docker", "info"], capture_output=True, check=False).returncode == 0
+    found = (
+        shutil.which("docker") is not None
+        and subprocess.run(["docker", "info"], capture_output=True, check=False).returncode == 0
+    )
+    # In CI a shard whose daemon is down would otherwise skip every test it holds and pass.
+    if not found and os.environ.get("JBRAIN_REQUIRE_DOCKER"):
+        raise RuntimeError("no docker daemon answers but JBRAIN_REQUIRE_DOCKER is set")
+    return found
 
 
 def _free_host_postgres_port() -> None:
@@ -207,3 +215,23 @@ def yue2_probe_only(monkeypatch: pytest.MonkeyPatch) -> None:
     yue2 = catalog.get("yue2-3b")
     assert yue2 is not None
     monkeypatch.setitem(catalog._BY_ID, "yue2-3b", dataclasses.replace(yue2, probe_only=True))  # pyright: ignore[reportPrivateUsage]
+
+
+# Dealt out test by test under `--dist loadscope`, which otherwise gives a module to ONE worker:
+# these spend their time waiting on real walks in node, over two minutes of it in a row, while
+# the other workers finish and idle. Only for a module with no module-scoped fixture or state.
+_SPLIT_MODULES = frozenset({"tests/unit/test_growbot_site.py"})
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_make_scheduler(config: pytest.Config, log: Any) -> Any:
+    if config.getvalue("dist") != "loadscope":
+        return None
+    from xdist.scheduler import LoadScopeScheduling
+
+    class SplitScheduling(LoadScopeScheduling):
+        def _split_scope(self, nodeid: str) -> str:
+            scope = super()._split_scope(nodeid)
+            return nodeid if scope in _SPLIT_MODULES else scope
+
+    return SplitScheduling(config, log)

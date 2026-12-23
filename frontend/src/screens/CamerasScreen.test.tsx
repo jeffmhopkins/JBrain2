@@ -89,6 +89,8 @@ const DETECT: DetectionSettings = {
   keep_dropped_stills: true,
   history_days: 30,
   return_after_s: 120,
+  cast_live: false,
+  cast_tvs: [],
 };
 
 function ev(over: Partial<MotionEvent> = {}): MotionEvent {

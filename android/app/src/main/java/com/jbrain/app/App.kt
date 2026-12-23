@@ -3,6 +3,8 @@ package com.jbrain.app
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import com.jbrain.app.notify.BoxLink
+import com.jbrain.app.notify.BoxSession
 import java.security.cert.X509Certificate
 
 /** The box's private name. It resolves nowhere; only this app's own proxy knows the way. */
@@ -20,7 +22,8 @@ class App : Application() {
         resources.openRawResource(R.raw.owner_ca).use { Enrollment.certificate(it.readBytes().decodeToString()) }
     }
 
-    private val home by lazy {
+    /** The road to the box, for the WebView's proxy and the notification stream alike. */
+    val home: HomePath by lazy {
         HomePath(
             name = { pairing.homeHost },
             address = { pairing.homeAddress },
@@ -58,5 +61,16 @@ class App : Application() {
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
+    }
+
+    /** The app's own signed-in line to the box, for its notifications and alarms. */
+    val box: BoxSession by lazy { BoxSession(BoxLink(home::dial, ::identity, ownerCa)) }
+
+    /** This phone's key and certificate, once the box has let it in. */
+    fun identity(): BoxLink.Identity? {
+        if (!pairing.confirmed) return null
+        val key = pairing.keyAlias?.let(DeviceKey::load) ?: return null
+        val cert = pairing.certificate ?: return null
+        return BoxLink.Identity(key.private, arrayOf(cert))
     }
 }

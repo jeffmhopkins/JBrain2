@@ -271,7 +271,7 @@ The location + family + intake slices shipped; build records are under
   (migrations 0067/0075). *Deferred:* the M7c ops runbook. (Push notifications
   shipped **self-hosted** over an SSE connection to `/api/notifications/stream`,
   now backed by a stored outbox with per-phone catch-up; the new app's side and the
-  phone's own alarms are `plans/OWNER_NOTIFICATIONS_PLAN.md`. The earlier "Android FCM
+  phone's own alarms are `archive/OWNER_NOTIFICATIONS_PLAN.md`. The earlier "Android FCM
   registration hardening" line is moot.)
 - **Location assistant** ✅ (`archive/LOCATION_ASSISTANT_PLAN.md`) — owner-only
   `where_is`/dwell/`save_place` tools. *Deferred:* the L5 dwell segmenter (waits
@@ -715,7 +715,7 @@ between its runs, and use shared pads for 30 minutes from each run's start. Mock
 
 **In progress:** images, artifacts and long chats kept on the phone (build plan:
 `docs/plans/MEDIA_CACHE_PLAN.md`, waves C1–C5; C1, sha ETags with 304s and immutable headers on the
-blob routes, and C2, small versions, are built) — small versions made on the box for every picture a chat or list shows, the
+blob routes, C2, small versions, and C3, the phone's own 2 GB cache, are built) — small versions made on the box for every picture a chat or list shows, the
 full file only on open, a 2 GB per-device cache in the PWA's service worker (which covers the Android
 app) that clears the least recently opened first and keeps small versions last, a Settings view of it,
 and long chats that open from a saved copy and fetch only new turns.

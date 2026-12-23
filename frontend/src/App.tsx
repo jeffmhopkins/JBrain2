@@ -11,8 +11,10 @@ import { PresenceToast } from "./components/PresenceToast";
 import { TopBar } from "./components/TopBar";
 import { setEngineNavigator, useEnginePolling } from "./engineState";
 import { closeHomeBackLayer, useHomeBackDepth } from "./homeBack";
+import { clearMediaCache, mediaCacheSignedIn } from "./mediaCacheClient";
 import { type MapIntent, setMapOpener } from "./minecraftMapNav";
 import { setSongOpener } from "./musicSongNav";
+import { type OpenTarget, useNativeOpen } from "./nativeOpen";
 import { useNoteActions } from "./notes/useNoteActions";
 import { type StreamAttachment, type StreamItem, useNotes } from "./notes/useNotes";
 import { useNotificationLinks } from "./notificationLinks";
@@ -282,7 +284,11 @@ export function App() {
 
   // Any 401 from the API means the cookie expired or was revoked.
   useEffect(() => {
-    setUnauthorizedHandler(() => setSession({ status: "anonymous" }));
+    setUnauthorizedHandler(() => {
+      // An expired or revoked session takes this device's cached photos and files with it.
+      void clearMediaCache();
+      setSession({ status: "anonymous" });
+    });
     return () => setUnauthorizedHandler(null);
   }, []);
 
@@ -292,6 +298,11 @@ export function App() {
       .then((principal) => setSession({ status: "in", principal }))
       .catch(() => setSession({ status: "anonymous" }));
   }, []);
+
+  const principalId = session.status === "in" ? session.principal.principal_id : "";
+  useEffect(() => {
+    if (principalId) void mediaCacheSignedIn(principalId);
+  }, [principalId]);
 
   // A tapped notification: a motion alert opens its event over the camera wall, a woken
   // jerv's line its Camera alerts chat. It arrives as the page's address on a cold start
@@ -683,8 +694,43 @@ export function App() {
 
   useBackGesture(overlayDepth, closeTopLayer);
 
+  // A notification tap from the native app: whatever was on screen gives way to its
+  // target, so back from it lands home rather than on a card the owner never opened.
+  // Only the latest tap's persona lookup may open a chat: an older one landing late would
+  // pull the owner away from where the newer tap took them.
+  const tapSeq = useRef(0);
+  function openFromNotification(target: OpenTarget) {
+    const seq = ++tapSeq.current;
+    setSettingsCategory(undefined);
+    setSessionBackTo(null);
+    setRunsOpen(false);
+    setNoteView(null);
+    setEntityView(null);
+    setListView(null);
+    setWikiArticle(null);
+    setTalkArticle(null);
+    setResearchDetail(null);
+    if (target.kind === "chat") {
+      dropToHome();
+      // The tap carries no persona; the session list does. jerv is every reply's
+      // default host, so a list miss (or a failed read) still opens the chat.
+      void api
+        .listSessions()
+        .then((all) => all.find((s) => s.id === target.id)?.agent ?? "jerv")
+        .catch(() => "jerv")
+        .then((agent) => {
+          if (seq === tapSeq.current) setOpenSession({ id: target.id, agent });
+        });
+      return;
+    }
+    const next: Card | null =
+      target.kind === "task" ? "tasks" : target.kind === "camera" ? "cameras" : target.screen;
+    applyNav({ card: next, trail: [], launcher: false });
+  }
+  useNativeOpen(session.status === "in", openFromNotification);
+
   // The engine banner under every top bar reads one shared store; the shell keeps it fed
-  // (idle beat, fast while a switch runs) and tells it how to reach Ops and On-box models.
+  // (idle beat, fast while a switch runs) and tells it how to reach Ops and LLM Settings.
   useEnginePolling(session.status === "in");
   useEffect(() => {
     setEngineNavigator({

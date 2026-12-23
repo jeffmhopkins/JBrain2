@@ -203,6 +203,22 @@ def test_a_job_renders_reports_progress_and_serves_the_video(
     assert not (job_dir / "tmp").exists()
 
 
+def test_a_job_that_reads_done_has_already_dropped_its_files(
+    client: TestClient, server: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wipe = server._wipe
+
+    def slow_wipe(path: Path) -> None:
+        time.sleep(0.2)
+        wipe(path)
+
+    monkeypatch.setattr(server, "_wipe", slow_wipe)
+    job = _wait(client, client.post("/jobs", content=_project()).json()["id"])
+    assert job["state"] == "done"
+    left = {p.name for p in (server.SCRATCH / job["id"]).iterdir()}
+    assert not left & {"project", "tmp", "home"}
+
+
 def test_a_job_says_how_long_each_stage_took(server: types.ModuleType, tmp_path: Path) -> None:
     """Which part of a slow render was slow: capture and encode overlap, so a stage the CLI
     comes back to adds up, and a job that stops mid-stage still counts that stage."""

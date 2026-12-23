@@ -46,3 +46,6 @@ async def delete_session(
     # Both names: a browser mid-migration may hold either, and a stale one left behind
     # would quietly sign it back in.
     delete_session_cookies(response, settings)
+    # The year-long copies of photos and files the box marked immutable (api/blob_cache.py)
+    # leave with the session; the PWA clears its own media cache itself (mediaCacheClient.ts).
+    response.headers["Clear-Site-Data"] = '"cache"'

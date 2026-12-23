@@ -14,8 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import yaml
-
+from jbrain import fastyaml
 from jbrain.schema.models import (
     EntityType,
     Facet,
@@ -109,7 +108,7 @@ def _build_normalization(facets: dict[str, Facet], types: dict[str, EntityType])
 def _read_yaml(path: Path) -> dict[str, Any]:
     if not path.is_file():
         raise SchemaError(f"missing schema file {path}")
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data = fastyaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         raise SchemaError(f"{path}: top level must be a mapping")
     return data
