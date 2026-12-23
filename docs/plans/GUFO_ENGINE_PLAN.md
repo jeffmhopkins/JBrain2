@@ -569,8 +569,8 @@ the update, since the box builds only from main.
 passes):** 102.7 tok/s against 97.5 (+5%), all output tokens over all decode time. The gain is on short
 prompts, 106.9 against 97.4 (+10%, twelve answers against six); with 60k tokens of context there
 was none, 96.7 against 97.5 (eight against four). One answer varies by about 10%, and live calls
-overlapped three of the twenty. Reading from scratch is unchanged at about 2,800 tok/s. Saved chats
-restored from disk after the reload and the log had no errors. Still owed: Gufo's GPU tests, which
+overlapped three of the twenty. Reading from scratch is unchanged at about 2,800 tok/s. The primed
+prefix restored from disk after the reload (chats are read again, §G4) and the log had no errors. Still owed: Gufo's GPU tests, which
 take local replies down while they run.
 
 **Patch 0013, a long chat's pictures (2026-12-23).** Traces of 30 hours showed chats past 256k
