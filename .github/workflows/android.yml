@@ -71,7 +71,7 @@ jobs:
             android/build.gradle.kts android/gradle android/gradle.properties | sha256sum | cut -d' ' -f1)
           printf '{"version": %s, "sha256": "%s", "source": "%s"}\n' "$GITHUB_RUN_NUMBER" \
             "$(sha256sum out/jbrain-unsigned.apk | cut -d' ' -f1)" "$source" > out/jbrain-unsigned.json
-          echo "sum=$(cat out/jbrain-unsigned.apk out/jbrain-unsigned.json | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "sum=$(cd out && sha256sum jbrain-unsigned.apk jbrain-unsigned.json | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: app
@@ -183,7 +183,7 @@ jobs:
           SUM: ${{ needs.android.outputs.sum }}
         run: |
           test -n "$SUM"
-          test "$(cat jbrain-unsigned.apk jbrain-unsigned.json | sha256sum | cut -d' ' -f1)" = "$SUM"
+          test "$(sha256sum jbrain-unsigned.apk jbrain-unsigned.json | sha256sum | cut -d' ' -f1)" = "$SUM"
       - run: |
           gh release view android-latest >/dev/null 2>&1 \
             || gh release create android-latest --prerelease --title "JBrain Android app" --notes ""
