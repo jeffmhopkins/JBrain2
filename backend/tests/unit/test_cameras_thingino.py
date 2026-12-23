@@ -241,3 +241,26 @@ async def test_home_recalibrates_then_goes_to_pos_0() -> None:
         {"d": "r"},
         {"d": "x", "x": str(HOME[0]), "y": str(HOME[1])},
     ]
+
+
+async def test_a_move_is_timed_from_its_command_to_its_stop() -> None:
+    fake = FakeThingino(lag_reads=2)
+    now = [0.0]
+
+    async def sleep(s: float) -> None:
+        now[0] += s
+
+    async with ThinginoCamera(
+        "192.168.1.40",
+        "root",
+        "hunter2",
+        transport=fake.transport(),
+        sleep=sleep,
+        clock=lambda: now[0],
+    ) as cam:
+        assert cam.last_move_s is None
+        await cam.settle()
+        assert cam.last_move_s is None  # no move to time
+        await cam.move_to(100, 100)
+        await cam.settle(Position(100, 100))
+        assert cam.last_move_s is not None and cam.last_move_s >= 0.8

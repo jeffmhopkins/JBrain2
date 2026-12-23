@@ -319,7 +319,15 @@ async def camera_move(
     try:
         async with open_camera(request, camera) as cam:
             motors = await cam.motor_range()
-            moved = await aim(cam, motors, body.model_dump(exclude_none=True), body.action, saved)
+            # A camera following someone gives way as the owner's move goes out (W3h).
+            moved = await aim(
+                cam,
+                motors,
+                body.model_dump(exclude_none=True),
+                body.action,
+                saved,
+                on_send=lambda: yield_follow(request, camera.id),
+            )
     except CameraError as exc:
         if body.action != "where":
             await record_activity(activity, ctx, entry(ok=False, detail=str(exc)))
@@ -351,6 +359,13 @@ async def camera_move(
         tilt_pct=to_tilt,
         view=at.name if at else None,
     )
+
+
+def yield_follow(request: Request, camera_id: str) -> None:
+    pipeline = getattr(request.app.state, "motion_pipeline", None)
+    follow = getattr(pipeline, "follow", None)
+    if follow is not None:
+        follow.yield_now(camera_id)
 
 
 def _pct_or_none(position: Position | None, motors: MotorRange) -> tuple[int | None, int | None]:

@@ -17,6 +17,9 @@ import {
   type CameraZones,
   type CastTv,
   type DetectionSettings,
+  type FollowClass,
+  type FollowRule,
+  type FollowStatus,
   type IgnoreRule,
   type MotionEvent,
   type MotionWebhookToken,
@@ -36,7 +39,12 @@ import {
   CLASSES,
   CLASS_LABEL,
   CLASS_PLURAL,
+  DEFAULT_FOLLOW,
   DWELL_CHOICES,
+  FOLLOW_CLASSES,
+  FOLLOW_FOR_CHOICES,
+  FOLLOW_LOST_CHOICES,
+  FOLLOW_PACE_CHOICES,
   GONE_CHOICES,
   MAX_ZONE_NAME,
   MAX_ZONE_POINTS,
@@ -45,6 +53,7 @@ import {
   REPEAT_CHOICES,
   RETENTION_CHOICES,
   RETURN_CHOICES,
+  SOUND_CLASSES,
   STILL_OUT_CHOICES,
   type TodayCounts,
   boxFrom,
@@ -55,6 +64,7 @@ import {
   dropReasons,
   dropSummary,
   eventTitle,
+  followLine,
   footOf,
   hasArea,
   lookingFor,
@@ -181,18 +191,20 @@ function Choices<T extends string | number | null>({
   );
 }
 
-function ClassChips({
+function ClassChips<C extends ObjectClass>({
   picked,
   onToggle,
   label,
+  options = CLASSES as readonly C[],
 }: {
-  picked: readonly ObjectClass[];
-  onToggle: (c: ObjectClass) => void;
+  picked: readonly C[];
+  onToggle: (c: C) => void;
   label: string;
+  options?: readonly C[];
 }) {
   return (
     <fieldset className="cam-chips wrap mo-fieldset" aria-label={label}>
-      {CLASSES.map((c) => {
+      {options.map((c) => {
         const on = picked.includes(c);
         return (
           <button
@@ -310,6 +322,7 @@ export function DetectionPage({
   const [hasHook, setHasHook] = useState(false);
   const [detectorReady, setDetectorReady] = useState<boolean | null>(null);
   const [streamReady, setStreamReady] = useState<boolean | undefined>(undefined);
+  const [follow, setFollow] = useState<FollowStatus | null | undefined>(undefined);
   const [views, setViews] = useState<CameraView[]>([]);
   const [doorZones, setDoorZones] = useState<CameraZone[]>([]);
   const [zones, setZones] = useState<CameraZone[] | null>(null);
@@ -348,6 +361,7 @@ export function DetectionPage({
         setHasHook(out.has_webhook);
         setDetectorReady(out.detector_ready);
         setStreamReady(out.stream_ready);
+        setFollow(out.follow);
       })
       .catch((e) => live && setLoadError(errorText(e)));
     api
@@ -388,6 +402,7 @@ export function DetectionPage({
         onSettings(out.settings);
         setDetectorReady(out.detector_ready);
         setStreamReady(out.stream_ready);
+        setFollow(out.follow);
       }
       return true;
     } catch (e) {
@@ -410,6 +425,10 @@ export function DetectionPage({
 
   function patchPackages(p: Partial<PackageRule>) {
     if (shown.current) patch({ packages: { ...shown.current.packages, ...p } });
+  }
+
+  function patchFollow(p: Partial<FollowRule>) {
+    if (shown.current) patch({ follow: { ...(shown.current.follow ?? DEFAULT_FOLLOW), ...p } });
   }
 
   // The door area is drawn on the door view: the watch view's zones are already here, and
@@ -620,6 +639,14 @@ export function DetectionPage({
               />
             </div>
           </section>
+
+          <FollowSection
+            rule={s.follow ?? DEFAULT_FOLLOW}
+            status={follow}
+            detector={s.detector}
+            savedViews={views.length}
+            onPatch={patchFollow}
+          />
 
           <h3 className="cam-sec">Packages at the door</h3>
           <section className="cam-card mo-list">
@@ -953,6 +980,121 @@ export function DetectionPage({
         </>
       )}
     </Page>
+  );
+}
+
+/** A pan/tilt camera following what it sees from its watch view, then going back
+ *  (LAN_CAMERAS_PLAN.md W3h). The motor pace and the field of view stay the box's defaults
+ *  until the cameras are measured; only what the owner would choose is here. */
+function FollowSection({
+  rule,
+  status,
+  detector,
+  savedViews,
+  onPatch,
+}: {
+  rule: FollowRule;
+  status: FollowStatus | null | undefined;
+  detector: boolean;
+  savedViews: number;
+  onPatch: (p: Partial<FollowRule>) => void;
+}) {
+  const slowed = status?.mode === "views" && rule.mode === "smooth";
+  return (
+    <>
+      <h3 className="cam-sec">Follow</h3>
+      <section className="cam-card mo-list">
+        <div className="mo-row">
+          <span className="cam-grow">
+            <span className="mo-row-t">Follow what it sees</span>
+            <span className={`mo-row-s${rule.enabled && (!detector || slowed) ? " cam-warn" : ""}`}>
+              {followLine(rule, status, detector)}
+            </span>
+          </span>
+          <Switch
+            on={rule.enabled}
+            label="Follow what it sees"
+            onChange={(on) => onPatch({ enabled: on })}
+          />
+        </div>
+        {rule.enabled && (
+          <>
+            <div className="mo-row mo-col">
+              <span className="mo-row-t">Follow</span>
+              <ClassChips<FollowClass>
+                label="Follow"
+                options={FOLLOW_CLASSES}
+                picked={rule.classes}
+                onToggle={(c) => {
+                  const next = toggled(rule.classes, c);
+                  if (next.length) onPatch({ classes: next });
+                }}
+              />
+            </div>
+            <div className="mo-row mo-col">
+              <span className="mo-row-t">
+                How it moves{" "}
+                <span className="mo-row-s">
+                  {rule.mode === "views"
+                    ? savedViews >= 2
+                      ? "jumps to the saved view nearest them"
+                      : "needs a saved view or two besides the watch view"
+                    : "small turns keep them in the middle"}
+                </span>
+              </span>
+              <Choices
+                label="How it moves"
+                value={rule.mode}
+                options={["smooth", "views"] as const}
+                word={(m) => (m === "smooth" ? "Smoothly" : "By saved views")}
+                onPick={(m) => onPatch({ mode: m })}
+              />
+            </div>
+            <div className="mo-row mo-col">
+              <span className="mo-row-t">Follow for at most</span>
+              <Choices
+                label="Follow for at most"
+                value={rule.max_follow_s}
+                options={withValue(FOLLOW_FOR_CHOICES, rule.max_follow_s)}
+                word={seconds}
+                onPick={(v) => onPatch({ max_follow_s: v })}
+              />
+            </div>
+            <div className="mo-row mo-col">
+              <span className="mo-row-t">
+                Back home <span className="mo-row-s">once they're out of sight for</span>
+              </span>
+              <Choices
+                label="Back home after"
+                value={rule.return_after_s}
+                options={withValue(FOLLOW_LOST_CHOICES, rule.return_after_s)}
+                word={seconds}
+                onPick={(v) => onPatch({ return_after_s: v })}
+              />
+            </div>
+            <div className="mo-row mo-col">
+              <span className="mo-row-t">
+                Turn at most <span className="mo-row-s">once every</span>
+              </span>
+              <Choices
+                label="Turn at most once every"
+                value={rule.move_every_s}
+                options={withValue(FOLLOW_PACE_CHOICES, rule.move_every_s)}
+                word={(v) => `${v} s`}
+                onPick={(v) => onPatch({ move_every_s: v })}
+              />
+            </div>
+            <div className="mo-row mo-note-row">
+              <span className="mo-row-s">
+                Starts only from the watch view. While it follows, the watch view&apos;s zones are
+                paused; you or jerv aiming it stops it, and with a package visit open it ends at the
+                door view.
+              </span>
+            </div>
+          </>
+        )}
+      </section>
+    </>
   );
 }
 
@@ -1579,6 +1721,21 @@ export function ZoneRulesSheet({
   const [arming, setArming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // Whether the camera's door answering is on: the zone's Answer switch does nothing without.
+  const [answerDoor, setAnswerDoor] = useState<boolean | null>(null);
+  const isWatch = watch !== null;
+  useEffect(() => {
+    if (!isWatch) return;
+    let live = true;
+    api
+      .motionSettings(camera.id)
+      .then((out) => live && setAnswerDoor(!!out.settings.answer_door))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [camera.id, isWatch]);
+  const sounds = rule.classes.filter((c) => SOUND_CLASSES.includes(c));
 
   async function save() {
     setBusy(true);
@@ -1625,9 +1782,16 @@ export function ZoneRulesSheet({
             <span className="cam-label">Alert on</span>
             <ClassChips
               label="Alert on"
+              options={[...CLASSES, ...SOUND_CLASSES]}
               picked={rule.classes}
               onToggle={(c) => setRule({ ...rule, classes: toggled(rule.classes, c) })}
             />
+            {sounds.length > 0 && (
+              <p className="mo-help">
+                {sounds.map(classLabel).join(", ")}: heard by the camera&apos;s microphone, so it
+                alerts at once, with no wait and no sureness check.
+              </p>
+            )}
             <span className="cam-label">Only if it stays</span>
             <Choices
               label="Only if it stays"
@@ -1693,6 +1857,23 @@ export function ZoneRulesSheet({
                 ? `No jerv, just “Person at ${name || zone.name}”`
                 : ACTIONS.find((a) => a.action === rule.action)?.sub}
             </p>
+            <div className="mo-row">
+              <span className="cam-grow">
+                <span className="mo-row-t">Answer at the door</span>
+                <span
+                  className={`mo-row-s${rule.answer && answerDoor === false ? " cam-warn" : ""}`}
+                >
+                  {answerDoor === false
+                    ? "Does nothing yet: this camera's door is set to Just alert me (its door page, At the door)"
+                    : "jerv talks to whoever it is, after the camera's wait if you haven't picked"}
+                </span>
+              </span>
+              <Switch
+                on={!!rule.answer}
+                label="Answer at the door"
+                onChange={(on) => setRule({ ...rule, answer: on })}
+              />
+            </div>
           </>
         ) : (
           <>

@@ -116,6 +116,38 @@ alerts need the `camaudio` relay (the same one the microphones and live casts us
 hears only the camera's own alarm (the webhook) skips every visit as *there was no still from
 before*, and the Detection page says the relay is missing.
 
+**Following someone, then going home.** On a camera's Detection page, *Follow* (off until
+switched on, and it needs the Object model) turns a pan/tilt camera to keep a person (or a
+vehicle or an animal, as picked) in the picture, then sends it back to its watch view. It
+starts only when the camera sits at its watch view and the model sees what it follows there,
+so the Amazon driver walking up from the street is followed to the door. *How it moves* is
+*Smoothly* (small turns that keep them near the middle) or *By saved views* (jumps to the
+saved view nearest them, so save a view or two in Aim first). It goes back once they've been
+out of sight for *Back home* (10 s unless changed) or after *Follow for at most* (90 s, and
+never more than 180 s); someone still standing there isn't followed again for as long. *Turn
+at most once every* (2 s) keeps it from twitching. **While it follows, the watch view's zones
+are paused:** nothing there alerts until it is home (the camera's own turning is never counted
+as motion, and the picture is left to settle after each turn). That includes a zone with a
+*stay at least* wait: someone the camera is following is not timed by it, so on a camera
+with Follow on, a zone that should alert on someone lingering alerts only once the camera is
+back. A knock or the doorbell the microphone hears still alerts as usual. Aiming it yourself, or asking jerv to, stops the
+follow at once; it starts again only once the camera is back at its watch view.
+
+**A follow and the package drop-off.** What the camera sees while it follows still counts for
+the package watch: a driver first seen out by the street and followed to the Door view opens
+a visit there, just as if the camera had been sitting at the door, so the drop-off is caught
+even though the zones were paused. With a package visit open, the follow ends at the Door
+view instead of going home, so the after still is taken from the same place as the before.
+Every start, turn and return is in Activity as *follow*. If a follow fails part way (the
+camera stops answering, or the box hits an error), it tries to send the camera home at once,
+and if that fails too the box's own way back sends it home on its next round, whatever *Back
+to the watch view after* is set to. A restart of the box sends a following camera home too.
+
+The cameras' motor speed is only known second-hand, so the turns are slow on purpose. The box
+times each turn; a camera whose turns keep taking longer than 4 s follows by saved views
+instead, and the Follow line says so (*Too slow to follow smoothly … following by saved
+views*). That lasts until the box restarts.
+
 **A task that reviews the motion.** Make a scheduled task with its **Cameras** tool group on,
 and jerv can read the motion history with `camera_events` (every event in the window: time,
 zone, what it was, what happened to it, and a few stills it picks to look at). A finished run
@@ -166,6 +198,11 @@ playing something is never covered: it is skipped and the reply says so.
   leave it at its watch view. *there was no still from before* means the stream had no calm
   frame from just before (the box restarted, or the camera had just moved). *Nothing was left*
   means the before and after looked the same over the door area: widen the Door area.
+- **The camera doesn't follow:** check Follow and the Object model are on, that the camera was
+  at its watch view when the person came, and the Follow line on the Detection page: it says
+  if the camera was aimed by hand or by jerv (that stops it), proved too slow (it then follows
+  by views, which needs saved views), or didn't answer. A follow that just ended rests 30 s
+  (a full *Follow for at most* after one that ran out of time) before another starts.
 - **Too many or too few alerts:** sensitivity moves both the picture comparison (how big a
   change counts) and the model's confidence and size limits. A repeated drop from the stream
   is written once per reason every 5 minutes, so the events list stays readable.

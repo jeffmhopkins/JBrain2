@@ -32,6 +32,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import ipaddress
+import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -139,8 +140,14 @@ class ThinginoCamera:
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = DEFAULT_TIMEOUT_S,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._sleep = sleep
+        self._clock = clock
+        self._moved_at: float | None = None
+        # How long the last move took, from its command to settle() seeing the motors stop:
+        # the follow's measure of whether this camera is quick enough to track smoothly.
+        self.last_move_s: float | None = None
         self._user = user
         self._password = password
         self._client = httpx.AsyncClient(
@@ -246,9 +253,11 @@ class ThinginoCamera:
         return Position(x=_int(body, "xpos"), y=_int(body, "ypos"))
 
     async def move_by(self, dx: int, dy: int) -> None:
+        self._moved_at = self._clock()
         await self._json(MOTOR_PATH, {"d": "g", "x": dx, "y": dy})
 
     async def move_to(self, x: int, y: int) -> None:
+        self._moved_at = self._clock()
         await self._json(MOTOR_PATH, {"d": "x", "x": x, "y": y})
 
     async def settle(self, target: Position | None = None) -> Position:
@@ -263,9 +272,16 @@ class ThinginoCamera:
             now = await self.position()
             begun = target is None or now == target or now != start
             if now == last and begun:
+                self._timed()
                 return now
             last = now
+        self._timed()
         return last
+
+    def _timed(self) -> None:
+        if self._moved_at is not None:
+            self.last_move_s = self._clock() - self._moved_at
+            self._moved_at = None
 
     async def home(self, motors: MotorRange) -> Position:
         """Recalibrate, then go to the configured home, as the web UI does: `d=r` runs the

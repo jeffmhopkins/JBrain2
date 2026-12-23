@@ -34,10 +34,12 @@ import numpy as np
 import structlog
 from PIL import Image
 
-from jbrain.cameras.activity import ActivityLog
+from jbrain.cameras.activity import MAX_PAGE, ActivityLog
 from jbrain.cameras.aim import pct_of, view_at
 from jbrain.cameras.config import CameraConfig
 from jbrain.cameras.detect import DetectorUnavailable, ObjectDetector
+from jbrain.cameras.follow import ACTOR as FOLLOW_ACTOR
+from jbrain.cameras.follow import ROUND_TRIP_ACTIONS
 from jbrain.cameras.framediff import changed_between, mask_of, to_gray
 from jbrain.cameras.motion_rules import (
     Box,
@@ -71,6 +73,9 @@ BEFORE_GAP_S = 1.0
 BEFORE_MAX_AGE_S = 30 * 60
 # A camera moved this recently is still swinging (as `motion.MOVE_SETTLE_S`).
 MOVE_SETTLE_S = 8.0
+# Pages of the move log `_last_move` reads past a follow's round trip: a follow of at most
+# 180 s at a turn every 0.5 s writes under 400 rows, so three reach past any one.
+MOVE_PAGES = 3
 # Someone seen at the door for this long is not a drop-off (a gardener, a party). Also how
 # long a visit that is over waits for the camera to be back at its door view.
 MAX_VISIT_S = 30 * 60
@@ -314,6 +319,12 @@ class PackageWatch:
         open_ = await self._store.visit_of(ctx, camera_id)
         return open_ is not None and open_.view_id is not None and open_.view_id != watch_id
 
+    async def open_view(self, ctx: SessionContext, camera_id: str) -> str | None:
+        """The door view of the camera's open visit, if one is open: a follow ends there
+        (`cameras.follow`), so the after still is taken from where the before was."""
+        open_ = await self._store.visit_of(ctx, camera_id)
+        return open_.view_id if open_ is not None else None
+
     async def at_door(
         self,
         ctx: SessionContext,
@@ -328,6 +339,28 @@ class PackageWatch:
         zones = await self._zones.list(ctx, camera_id, door.id)
         return at_door(found, settings, *door_zones(zones, settings.packages))
 
+    async def looked(
+        self,
+        ctx: SessionContext,
+        camera: CameraConfig,
+        views: Sequence[CameraView],
+        at: CameraView | None,
+        found: Sequence[Detection],
+        settings: DetectionSettings,
+    ) -> bool:
+        """What the detector saw with the camera sitting at `at`: a person at the door area
+        of the door view opens or extends a visit (True). The pipeline's looks and a
+        follow's both come here, so a person followed to the door still counts."""
+        if not settings.packages.enabled or at is None:
+            return False
+        door = door_view(views, settings.packages)
+        if door is None or door.id != at.id:
+            return False
+        if not await self.at_door(ctx, camera.id, door, found, settings):
+            return False
+        await self.sighted(ctx, camera, door)
+        return True
+
     def calm(self, camera_id: str, jpeg: Callable[[], bytes]) -> None:
         """A settled frame with no motion in it, from the stream; `jpeg` encodes it only when
         it is kept."""
@@ -338,8 +371,31 @@ class PackageWatch:
         kept.append((now, jpeg()))
 
     async def _last_move(self, ctx: SessionContext, camera_id: str) -> datetime | None:
-        moves = await self._activity.list(ctx, camera_id=camera_id, kind="move", limit=1)
-        return moves[0].created_at if moves else None
+        """The last move that changed what the stream's calm frames show. A follow that
+        went out and came back home is not one: it starts only at the watch view, the
+        watcher keeps no calm frame while it runs, and its way back lands where it began
+        (`follow.ROUND_TRIP_ACTIONS`). A follow that ended at a door view is."""
+        before: datetime | None = None
+        before_id: str | None = None
+        # Paged: one long follow at its quickest pace writes hundreds of round-trip rows,
+        # and the move before them is the one that counts.
+        for _ in range(MOVE_PAGES):
+            moves = await self._activity.list(
+                ctx,
+                camera_id=camera_id,
+                kind="move",
+                before=before,
+                before_id=before_id,
+                limit=MAX_PAGE,
+            )
+            for m in moves:
+                if m.actor == FOLLOW_ACTOR and m.action in ROUND_TRIP_ACTIONS:
+                    continue
+                return m.created_at
+            if len(moves) < MAX_PAGE:
+                return None
+            before, before_id = moves[-1].created_at, moves[-1].id
+        return None
 
     async def sighted(
         self, ctx: SessionContext, camera: CameraConfig, view: CameraView

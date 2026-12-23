@@ -128,6 +128,24 @@ class SettingsOut(BaseModel):
     # Whether the box reads the cameras' streams (the camaudio relay is set up): a package
     # visit's before still comes only from the stream, so without it none is ever checked.
     stream_ready: bool = False
+    # The camera's follow now (W3h): None on a box that has no follow (no pipeline).
+    follow: FollowOut | None = None
+
+
+class FollowOut(BaseModel):
+    following: bool
+    # How it follows: the setting, or views once its moves proved too slow for smooth.
+    mode: str
+    note: str
+
+
+def _follow(request: Request, camera_id: str, settings: DetectionSettings) -> FollowOut | None:
+    pipeline = getattr(request.app.state, "motion_pipeline", None)
+    follow = pipeline.follow if isinstance(pipeline, MotionPipeline) else None
+    if follow is None:
+        return None
+    now = follow.status(camera_id, settings.follow)
+    return FollowOut(following=now.following, mode=now.mode, note=now.note)
 
 
 def _stream_ready(request: Request) -> bool:
@@ -294,12 +312,14 @@ async def get_settings(
 ) -> SettingsOut:
     ctx = ctx_for(principal)
     camera = await _camera(store, ctx, camera_id)
+    settings = await motion.get(ctx, camera.id)
     return SettingsOut(
         camera_id=camera.id,
-        settings=await motion.get(ctx, camera.id),
+        settings=settings,
         has_webhook=await motion.webhook_hash(ctx, camera.id) is not None,
         detector_ready=_detector_ready(request),
         stream_ready=_stream_ready(request),
+        follow=_follow(request, camera.id, settings),
     )
 
 
@@ -337,6 +357,7 @@ async def put_settings(
         has_webhook=await motion.webhook_hash(ctx, camera.id) is not None,
         detector_ready=_detector_ready(request),
         stream_ready=_stream_ready(request),
+        follow=_follow(request, camera.id, saved),
     )
 
 
