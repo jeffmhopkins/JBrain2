@@ -4457,6 +4457,46 @@ const MOCK_CASTS: CastNotice[] = [
   },
 ];
 
+// A busy week behind it, so Sent shows days that fold and a schedule's repeats folded to a run:
+// Jerv re-casting the same video through each morning, and one picture a day from the owner.
+for (let day = 0; day < 6; day++) {
+  const base = new Date();
+  base.setHours(8, 30, 0, 0);
+  base.setDate(base.getDate() - day);
+  const tvs = [
+    {
+      tv_id: "c0000000-0000-4000-8000-000000000002",
+      name: "Parents",
+      outcome: "shown" as const,
+      why: "",
+    },
+  ];
+  const morning = [0, 6, 20, 35, 65, 118].slice(0, 3 + (day % 4));
+  for (const m of morning) {
+    MOCK_CASTS.push({
+      id: `mock-cast-${day}-${m}`,
+      sender: "jerv",
+      title: "A video from Jerv",
+      body: "",
+      seconds: 120,
+      created_at: new Date(base.getTime() - m * 60_000 + 3 * 3_600_000).toISOString(),
+      stopped_at: null,
+      tvs,
+    });
+  }
+  MOCK_CASTS.push({
+    id: `mock-cast-${day}-pic`,
+    sender: "owner",
+    title: day % 2 ? "Bus is here" : "Bedtime in 10",
+    body: "",
+    seconds: 30,
+    created_at: new Date(base.getTime() - 60_000).toISOString(),
+    stopped_at: null,
+    tvs,
+  });
+}
+MOCK_CASTS.sort((a, b) => b.created_at.localeCompare(a.created_at));
+
 const MOCK_CAST_FRAMES = new Map<string, string>();
 
 const MOCK_FRAME_SVG =
