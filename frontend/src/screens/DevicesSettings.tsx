@@ -27,20 +27,28 @@ function appVersion(): number | null {
 
 declare global {
   interface Window {
-    /** Set by the Android app (android PageBridge.kt): opens its watch test screen. */
+    /** Set by the Android app (android PageBridge.kt): opens its Add a watch walkthrough. */
+    __jbrainAddWatch?: (() => void) | undefined;
+    /** The same, as an app from before Add a watch names it: its watch test screen. */
     __jbrainWatchTest?: (() => void) | undefined;
   }
 }
 
-/** The app's watch test (docs/plans/WATCH_APP_PLAN.md W0), until Add a watch replaces it. */
-function WatchTest() {
-  const open = typeof window === "undefined" ? undefined : window.__jbrainWatchTest;
+/** Add a watch (docs/plans/WATCH_APP_PLAN.md W3): the app's step-by-step walkthrough, which also
+ *  updates the watch over wireless debugging. Only inside the app, which does the work. */
+function AddWatch() {
+  const open =
+    typeof window === "undefined"
+      ? undefined
+      : (window.__jbrainAddWatch ?? window.__jbrainWatchTest);
   if (typeof open !== "function") return null;
   return (
     <div className="devices-app">
       <div className="devices-row-main">
-        <span className="devices-name">Watch test</span>
-        <p className="settings-meta">Pair the watch and install the test build on it.</p>
+        <span className="devices-name">Add a watch</span>
+        <p className="settings-meta">
+          Put jerv on your Pixel Watch and pair it, step by step, or update it.
+        </p>
       </div>
       <button type="button" className="devices-app-get" onClick={() => open()}>
         Open
@@ -504,7 +512,7 @@ export function DevicesSettings() {
             <h2 className="settings-label">Add a phone</h2>
             {/* First, because the app has to be there before it can scan. */}
             <AppLink />
-            <WatchTest />
+            <AddWatch />
             <p className="settings-meta">
               Show a code, then scan it with the JBrain app on your home Wi-Fi.
             </p>

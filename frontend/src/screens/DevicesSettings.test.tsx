@@ -490,18 +490,34 @@ describe("the Android app", () => {
     expect(await screen.findByText("Up to date · version 7")).toBeInTheDocument();
   });
 
-  it("opens the watch test from inside the app only", async () => {
+  it("opens Add a watch from inside the app only", async () => {
     fakeBox({ app: { version: 7, size: 1 } });
     const { unmount } = render(<DevicesSettings />);
     await screen.findByRole("link", { name: "Get the Android app" });
-    expect(screen.queryByText("Watch test")).not.toBeInTheDocument();
+    expect(screen.queryByText("Add a watch")).not.toBeInTheDocument();
     unmount();
     const open = vi.fn();
-    window.__jbrainWatchTest = open;
+    window.__jbrainAddWatch = open;
     try {
       inApp(7);
       render(<DevicesSettings />);
       await screen.findByText("Up to date · version 7");
+      expect(screen.getByText("Add a watch")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Open" }));
+      expect(open).toHaveBeenCalledOnce();
+    } finally {
+      window.__jbrainAddWatch = undefined;
+    }
+  });
+
+  it("opens an older app's watch test under the new name", async () => {
+    const open = vi.fn();
+    window.__jbrainWatchTest = open;
+    try {
+      fakeBox({ app: { version: 7, size: 1 } });
+      inApp(7);
+      render(<DevicesSettings />);
+      await screen.findByText("Add a watch");
       fireEvent.click(screen.getByRole("button", { name: "Open" }));
       expect(open).toHaveBeenCalledOnce();
     } finally {
