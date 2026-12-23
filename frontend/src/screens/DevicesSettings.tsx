@@ -25,6 +25,30 @@ function appVersion(): number | null {
   return found ? Number(found[1]) : null;
 }
 
+declare global {
+  interface Window {
+    /** Set by the Android app (android PageBridge.kt): opens its watch test screen. */
+    __jbrainWatchTest?: (() => void) | undefined;
+  }
+}
+
+/** The app's watch test (docs/plans/WATCH_APP_PLAN.md W0), until Add a watch replaces it. */
+function WatchTest() {
+  const open = typeof window === "undefined" ? undefined : window.__jbrainWatchTest;
+  if (typeof open !== "function") return null;
+  return (
+    <div className="devices-app">
+      <div className="devices-row-main">
+        <span className="devices-name">Watch test</span>
+        <p className="settings-meta">Pair the watch and install the test build on it.</p>
+      </div>
+      <button type="button" className="devices-app-get" onClick={() => open()}>
+        Open
+      </button>
+    </div>
+  );
+}
+
 /** Where to get the app; inside it, whether there is a newer one. The app hands a tap on this
  *  file to Android's installer (android Updater.kt). */
 function AppLink() {
@@ -480,6 +504,7 @@ export function DevicesSettings() {
             <h2 className="settings-label">Add a phone</h2>
             {/* First, because the app has to be there before it can scan. */}
             <AppLink />
+            <WatchTest />
             <p className="settings-meta">
               Show a code, then scan it with the JBrain app on your home Wi-Fi.
             </p>
