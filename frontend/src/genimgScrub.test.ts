@@ -15,8 +15,7 @@ describe("edit card compare", () => {
     // .fb-chat already pads by --dock-h and --status-room, and a sticky box stops at that
     // padding: offsetting by them too floated the bar over the picture while scrolling.
     const scrub = rule(".fb-shell .tv-genimg-scrub");
-    const bottom = scrub.match(/\n\s*bottom:\s*([^;]+);/)?.[1] ?? "";
-    expect(bottom).not.toMatch(/--dock-h|--status-room/);
+    expect(scrub.match(/\n\s*bottom:\s*([^;]+);/)?.[1]).toBe("8px");
   });
 
   it("zeroes the global button padding on the icon-only Compare / Edited toggle", () => {
