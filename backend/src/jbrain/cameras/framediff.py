@@ -82,14 +82,20 @@ class FrameDiff:
         self.mask = mask
         self._background: np.ndarray | None = None
         self._seen = 0
+        # Whether the last frame was a settled scene: past the warm-up and not a whole-picture
+        # change. A frame with no regions is only a calm one (a "before" still for a package
+        # check, `packages.PackageWatch.calm`) when this holds.
+        self.settled = False
 
     def reset(self) -> None:
         self._background = None
         self._seen = 0
+        self.settled = False
 
     def regions(self, gray: np.ndarray) -> list[Box]:
         """The boxes where `gray` (WORK_H x WORK_W) moved against the background, biggest
         first; none while learning or for a whole-picture change."""
+        self.settled = False
         if self._background is None or self._background.shape != gray.shape:
             self._background = gray.astype(np.float32, copy=True)
             self._seen = 1
@@ -109,7 +115,26 @@ class FrameDiff:
         self._background += rate * (gray - self._background)
         if self._seen <= WARMUP:
             return []
+        self.settled = True
         return _boxes(changed, min_cells(self.sensitivity))
+
+
+def changed_between(
+    before: np.ndarray, after: np.ndarray, sensitivity: int, area: np.ndarray | None = None
+) -> tuple[float, list[Box]]:
+    """Two grey frames (WORK_H x WORK_W) of the same view compared once, not against a
+    background: the share of `area` (True where it counts; None, everywhere) that changed,
+    and the regions, biggest first. The after frame's brightness is first matched to the
+    before's by the median difference over the whole picture, so a cloud or a lamp shifts
+    nothing on its own, while a box filling most of a small area still counts."""
+    where = np.ones(before.shape, dtype=bool) if area is None else area
+    count = int(np.count_nonzero(where))
+    if count == 0:
+        return 0.0, []
+    shift = float(np.median(before - after))
+    changed = (np.abs(before - (after + shift)) > threshold(sensitivity)) & where
+    share = float(np.count_nonzero(changed)) / count
+    return share, _boxes(changed, min_cells(sensitivity))
 
 
 def _boxes(changed: np.ndarray, smallest: int) -> list[Box]:

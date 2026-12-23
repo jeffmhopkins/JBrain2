@@ -249,6 +249,7 @@ _AUTHORS_BRIEF = {
     "gmail_sender_breakdown",
     "grab_frame",
     "camera_look",
+    "camera_events",
     "camera_move",
     "camera_say",
     "camera_listen",

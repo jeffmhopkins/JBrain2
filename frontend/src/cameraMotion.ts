@@ -14,6 +14,7 @@ import type {
   MotionCounts,
   MotionEvent,
   ObjectClass,
+  PackageVisit,
   QuietMode,
   WatchRule,
 } from "./api/client";
@@ -98,6 +99,48 @@ export const RETURN_CHOICES = [60, 120, 600, null] as const;
 export const REPEAT_CHOICES = [0, 60, 300, 900] as const;
 export const RETENTION_CHOICES = [3, 7, 30] as const;
 export const CAP_CHOICES = [5, 10, 20, 50] as const;
+
+// --- the object model and packages at the door (W3g)
+
+/** How long nobody at the door ends a visit. */
+export const GONE_CHOICES = [30, 60, 120, 300] as const;
+/** Hours a package may stay out before a second line; null is never. */
+export const STILL_OUT_CHOICES = [null, 2, 4, 8] as const;
+
+/** The object model's row: what it does, or why it does nothing now. */
+export function detectorLine(on: boolean, ready: boolean | null): string {
+  if (!on) return "Off: everything that moves counts as plain motion";
+  if (ready === false) return "Not answering: Ops → Update brings it; until then, plain motion";
+  if (ready === null) return "Tells people, vehicles and animals apart; not asked yet";
+  return "Tells people, vehicles and animals apart, on the box";
+}
+
+const PACKAGE_STATES: Record<string, string> = {
+  visit: "Someone is at the door",
+  pending: "Waiting for jerv to look",
+  running: "jerv is looking",
+  left: "Package left",
+  taken: "Taken",
+  none: "Nothing was left",
+  failed: "jerv couldn't look",
+};
+
+const SKIP_REASONS: Record<string, string> = {
+  off_door_view: "the camera pointed away from the door",
+  no_door_view: "the door view is gone",
+  no_before_still: "there was no still from before",
+  unreachable: "the camera didn't answer",
+  person_stayed: "someone stayed too long",
+  disabled: "package alerts were switched off",
+  camera_moving: "the camera was moving",
+};
+
+/** A package visit's state in words: *Package left*, *Skipped: the camera pointed away…*. */
+export function packageState(v: PackageVisit): string {
+  if (v.state === "skipped") return `Not checked: ${SKIP_REASONS[v.reason] ?? v.reason}`;
+  if (v.state === "left" && v.closed_at === null && v.reminded_at) return "Still there";
+  return PACKAGE_STATES[v.state] ?? v.state;
+}
 
 /** "2 s", "1 min", "15 min", "1 h"; null is "Never". */
 export function seconds(s: number | null): string {
@@ -456,10 +499,12 @@ const NOTIFICATION_REF = /^[A-Za-z0-9_-]{1,64}$/;
 export type NotificationTarget =
   | { event: string }
   | { session: string }
+  | { package: string }
   | { door: { camera: string; talk: string } };
 
 /** Where a tapped notification goes: a motion alert to its event, a woken jerv's line to its
- *  Camera alerts chat, a door conversation's word to that camera's live view. Other kinds keep
+ *  Camera alerts chat, a package alert to its visit (the after still), a door conversation's
+ *  word to that camera's live view. Other kinds keep
  *  opening the app as they did. */
 export function notificationTarget(kind: string, ref: string): NotificationTarget | null {
   // A conversation at the door opens that camera's live view (DOOR_TALK_PLAN.md A4).
@@ -469,6 +514,7 @@ export function notificationTarget(kind: string, ref: string): NotificationTarge
   if (!NOTIFICATION_REF.test(ref)) return null;
   if (kind === "camera_motion") return { event: ref };
   if (kind === "camera_alert") return { session: ref };
+  if (kind === "camera_package") return { package: ref };
   return null;
 }
 

@@ -44,6 +44,15 @@ const SETTINGS: DetectionSettings = {
   listen: false,
   answer_door: true,
   answer_wait_s: 20,
+  detector: true,
+  packages: {
+    enabled: false,
+    view_id: null,
+    zone_id: null,
+    gone_after_s: 60,
+    still_out_after_h: null,
+    tell_taken: false,
+  },
 };
 
 function talk(over: Partial<DoorTalk> = {}): DoorTalk {
@@ -91,6 +100,7 @@ beforeEach(() => {
     camera_id: CAM.id,
     settings: SETTINGS,
     has_webhook: false,
+    detector_ready: true,
   });
   recorder.stop.mockReset();
   recorder.cancel.mockReset();
@@ -309,6 +319,7 @@ describe("the door's settings", () => {
       camera_id: CAM.id,
       settings: s,
       has_webhook: false,
+      detector_ready: true,
     }));
     renderPage();
     const listen = await screen.findByRole("switch", { name: "Listen at the door" });

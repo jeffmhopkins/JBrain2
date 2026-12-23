@@ -314,6 +314,8 @@ export function App() {
   // that is already showing the app; either is handled once signed in.
   const [cameraEvent, setCameraEvent] = useState<string | null>(null);
   const clearCameraEvent = useCallback(() => setCameraEvent(null), []);
+  const [cameraPackage, setCameraPackage] = useState<string | null>(null);
+  const clearCameraPackage = useCallback(() => setCameraPackage(null), []);
   // A conversation at the door opens that camera's live view (DOOR_TALK_PLAN.md A4).
   const [cameraDoor, setCameraDoor] = useState<{ camera: string; talk: string } | null>(null);
   const clearCameraDoor = useCallback(() => setCameraDoor(null), []);
@@ -324,6 +326,9 @@ export function App() {
     setSessionBackTo(null);
     if ("event" in to) {
       setCameraEvent(to.event);
+      applyNav({ card: "cameras", trail: [], launcher: false });
+    } else if ("package" in to) {
+      setCameraPackage(to.package);
       applyNav({ card: "cameras", trail: [], launcher: false });
     } else if ("door" in to) {
       setCameraDoor(to.door);
@@ -872,6 +877,8 @@ export function App() {
               <CamerasScreen
                 openEvent={cameraEvent}
                 onOpenEventDone={clearCameraEvent}
+                openPackage={cameraPackage}
+                onOpenPackageDone={clearCameraPackage}
                 openDoor={cameraDoor}
                 onOpenDoorDone={clearCameraDoor}
                 onOpenSession={(sessionId) => {

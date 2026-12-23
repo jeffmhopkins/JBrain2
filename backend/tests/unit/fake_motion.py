@@ -28,6 +28,7 @@ from jbrain.cameras.motion_store import (
     zone_name,
     zone_points,
 )
+from jbrain.cameras.package_store import CHECK_EXPIRES_S, CameraPackage
 from jbrain.db.session import SessionContext
 
 
@@ -175,13 +176,21 @@ class FakeEvents:
         before: datetime | None = None,
         before_id: str | None = None,
         limit: int = 50,
+        since: datetime | None = None,
+        outcomes: Sequence[str] | None = None,
     ) -> list[MotionEvent]:
         rows = [
             e
             for e in reversed(self.rows)
             if (camera_id is None or e.camera_id == camera_id)
             and (outcome is None or e.outcome == outcome)
-            and (before is None or e.created_at < before)
+            and (outcomes is None or e.outcome in outcomes)
+            and (
+                before is None
+                or e.created_at < before
+                or (before_id is not None and e.created_at == before and e.id < before_id)
+            )
+            and (since is None or e.created_at >= since)
         ]
         return rows[:limit]
 
@@ -293,3 +302,132 @@ class FakeMotionFinder:
 
     def regions(self, gray: object) -> Sequence[Box]:
         return self.script.pop(0) if self.script else []
+
+
+class FakePackages:
+    """`package_store.PackageStore` in memory; the SQL is covered in
+    `tests/integration/test_camera_packages_pg.py`."""
+
+    def __init__(self, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
+        self.rows: list[CameraPackage] = []
+        self.clock = clock
+        self.claimed_at: dict[str, datetime] = {}
+
+    def _set(self, package_id: str, **kw: object) -> CameraPackage:
+        found = next(p for p in self.rows if p.id == package_id)
+        new = replace(found, **kw)  # type: ignore[arg-type]
+        self.rows = [new if p.id == package_id else p for p in self.rows]
+        return new
+
+    async def open_visit(
+        self,
+        ctx: SessionContext,
+        *,
+        camera_id: str,
+        camera_name: str,
+        view_id: str | None,
+        before_image_id: str | None,
+        now: datetime,
+        state: str = "visit",
+        reason: str = "",
+    ) -> CameraPackage | None:
+        if state == "visit" and any(
+            p.camera_id == camera_id and p.state == "visit" for p in self.rows
+        ):
+            return None
+        row = CameraPackage(
+            id=str(uuid.uuid4()),
+            camera_id=camera_id,
+            camera_name=camera_name,
+            view_id=view_id,
+            state=state,
+            reason=reason,
+            before_image_id=before_image_id,
+            after_image_id=None,
+            box=None,
+            started_at=now,
+            last_seen_at=now,
+            checked_at=None,
+            told_at=None,
+            reminded_at=None,
+            looked_at=None,
+            closed_at=None,
+            alert_session_id=None,
+            jerv_said="",
+            created_at=now,
+        )
+        self.rows.append(row)
+        return row
+
+    async def visit_of(self, ctx: SessionContext, camera_id: str) -> CameraPackage | None:
+        return next((p for p in self.rows if p.camera_id == camera_id and p.state == "visit"), None)
+
+    async def seen(self, ctx: SessionContext, package_id: str, now: datetime) -> None:
+        found = next(p for p in self.rows if p.id == package_id)
+        if found.state == "visit":
+            self._set(package_id, last_seen_at=max(found.last_seen_at, now))
+
+    async def open_rows(self, ctx: SessionContext) -> list[CameraPackage]:
+        return [p for p in self.rows if p.state in ("visit", "left") and p.closed_at is None]
+
+    async def update(self, ctx: SessionContext, package_id: str, **kw: object) -> None:
+        box = kw.pop("box", None)
+        changes = {k: v for k, v in kw.items() if v is not None}
+        if box is not None:
+            changes["box"] = {"x": box.x, "y": box.y, "w": box.w, "h": box.h}  # type: ignore[attr-defined]
+        self._set(package_id, **changes)
+
+    async def claim_check(self, ctx: SessionContext, *, now: datetime) -> CameraPackage | None:
+        cutoff = now - timedelta(seconds=CHECK_EXPIRES_S)
+        pending = [
+            p
+            for p in self.rows
+            if p.state == "pending" and (p.checked_at or p.created_at) >= cutoff
+        ]
+        if not pending:
+            return None
+        self.claimed_at[pending[0].id] = now
+        return self._set(pending[0].id, state="running")
+
+    async def reap_checks(
+        self,
+        ctx: SessionContext,
+        *,
+        now: datetime,
+        running_for_s: float,
+        skip: Collection[str] = (),
+    ) -> list[CameraPackage]:
+        gone: list[CameraPackage] = []
+        for p in list(self.rows):
+            if p.state == "pending" and (p.checked_at or p.created_at) < now - timedelta(
+                seconds=CHECK_EXPIRES_S
+            ):
+                gone.append(self._set(p.id, state="failed", reason="expired"))
+            elif p.state == "running" and p.id not in skip:
+                since = self.claimed_at.get(p.id, p.created_at)
+                if since < now - timedelta(seconds=running_for_s):
+                    gone.append(self._set(p.id, state="failed", reason="turn_lost"))
+        return gone
+
+    async def finish_check(
+        self,
+        ctx: SessionContext,
+        package_id: str,
+        *,
+        state: str,
+        session_id: str | None,
+        said: str,
+        told_at: datetime | None,
+    ) -> None:
+        self._set(
+            package_id, state=state, alert_session_id=session_id, jerv_said=said, told_at=told_at
+        )
+
+    async def get(self, ctx: SessionContext, package_id: str) -> CameraPackage | None:
+        return next((p for p in self.rows if p.id == package_id), None)
+
+    async def list(
+        self, ctx: SessionContext, *, camera_id: str | None = None, limit: int = 50
+    ) -> list[CameraPackage]:
+        rows = [p for p in reversed(self.rows) if camera_id is None or p.camera_id == camera_id]
+        return rows[:limit]

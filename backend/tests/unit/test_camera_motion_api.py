@@ -19,14 +19,14 @@ from jbrain.agent import chat_images
 from jbrain.api import camera_motion
 from jbrain.auth import service as auth_service
 from jbrain.cameras.motion import MotionPipeline
-from jbrain.cameras.motion_rules import DetectionSettings
+from jbrain.cameras.motion_rules import DetectionSettings, WatchRule
 from jbrain.cameras.motion_store import NewEvent, hash_token
 from jbrain.cameras.thingino import ThinginoCamera
 from jbrain.config import Settings
 from jbrain.db.session import SessionContext
 from jbrain.settings_store import CAMERAS_KEY
 from tests.unit.fake_cameras import FakeActivity, FakeViews
-from tests.unit.fake_motion import FakeEvents, FakeMotionSettings, FakeZones
+from tests.unit.fake_motion import FakeEvents, FakeMotionSettings, FakePackages, FakeZones
 from tests.unit.fake_thingino import FakeThingino, jpeg
 from tests.unit.fakes import FakeAuthRepo, FakeSettingsStore
 
@@ -70,6 +70,8 @@ class Rig:
         app.state.camera_motion_settings = self.motion
         app.state.camera_zones = self.zones
         app.state.camera_motion_events = self.events
+        self.packages = FakePackages()
+        app.state.camera_packages = self.packages
 
         async def keep(_ctx: SessionContext, _cam: Any, frame: bytes) -> str:
             self.kept.append(frame)
@@ -135,6 +137,8 @@ def test_every_owner_route_needs_the_owner() -> None:
             ("get", "/api/cameras/motion/events"),
             ("get", "/api/cameras/motion/events/e"),
             ("get", "/api/cameras/motion/counts"),
+            ("get", "/api/cameras/motion/packages"),
+            ("get", "/api/cameras/motion/packages/p"),
         ]:
             assert getattr(anon, method)(path).status_code == 401, path
 
@@ -472,3 +476,58 @@ def test_event_times_are_aware(rig: Rig) -> None:
     (item,) = rig.client.get("/api/cameras/motion/events").json()["items"]
     assert datetime.fromisoformat(item["created_at"]).tzinfo is not None
     assert datetime.now(UTC) >= datetime.fromisoformat(item["created_at"])
+
+
+def test_package_visits_list_and_open(rig: Rig) -> None:
+    now = datetime(2026, 12, 23, 14, 0, tzinfo=UTC)
+    made = asyncio.run(
+        rig.packages.open_visit(
+            CTX,
+            camera_id="porch",
+            camera_name="Porch",
+            view_id=None,
+            before_image_id="img-1",
+            now=now,
+        )
+    )
+    assert made is not None
+    items = rig.client.get("/api/cameras/motion/packages?camera_id=porch").json()["items"]
+    assert [(i["id"], i["state"], i["before_image_id"]) for i in items] == [
+        (made.id, "visit", "img-1")
+    ]
+    one = rig.client.get(f"/api/cameras/motion/packages/{made.id}").json()
+    assert one["camera_name"] == "Porch" and "looked_at" not in one
+    assert rig.client.get("/api/cameras/motion/packages/nope").status_code == 404
+    assert rig.client.get("/api/cameras/motion/packages?camera_id=garage").json()["items"] == []
+
+
+def test_the_package_rule_must_name_this_cameras_view_and_zone(rig: Rig) -> None:
+    path = "/api/cameras/porch/motion/settings"
+    view = asyncio.run(rig.views.create(CTX, "porch", "Door", 50, 50, watch=True))
+    zone = asyncio.run(
+        rig.zones.create(CTX, "porch", view.id, "Step", "watch", GROUND, WatchRule())
+    )
+    base = DetectionSettings().model_dump()
+    rule = {"enabled": True, "view_id": view.id, "zone_id": zone.id, "still_out_after_h": 3}
+    put = rig.client.put(path, json={**base, "packages": rule})
+    assert put.status_code == 200 and put.json()["settings"]["packages"]["zone_id"] == zone.id
+    assert rig.motion.rows["porch"].packages.still_out_after_h == 3
+    for bad in [{"view_id": "other"}, {"zone_id": "other"}, {"gone_after_s": 1}]:
+        r = rig.client.put(path, json={**base, "packages": {**rule, **bad}})
+        assert r.status_code == 422, bad
+    # A zone of this camera's drawn on another view is no door area for the door view.
+    gate = asyncio.run(rig.views.create(CTX, "porch", "Gate", 10, 50))
+    elsewhere = asyncio.run(
+        rig.zones.create(CTX, "porch", gate.id, "Lawn", "watch", GROUND, WatchRule())
+    )
+    r = rig.client.put(path, json={**base, "packages": {**rule, "zone_id": elsewhere.id}})
+    assert r.status_code == 422 and "door view" in r.json()["detail"]
+    named = {**rule, "view_id": gate.id, "zone_id": elsewhere.id}
+    assert rig.client.put(path, json={**base, "packages": named}).status_code == 200
+    # No camaudio relay in this app: the settings say package checks have no stream.
+    assert put.json()["stream_ready"] is False
+    rig.client.app.state.camera_audio = object()  # type: ignore[attr-defined]
+    assert rig.client.get(path).json()["stream_ready"] is True
+    # Settings saved before W3g read as the rule's defaults.
+    rig.motion.rows.clear()
+    assert rig.client.get(path).json()["settings"]["packages"]["enabled"] is False

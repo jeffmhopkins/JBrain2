@@ -14,7 +14,7 @@ import numpy as np
 
 from jbrain.cameras.config import CameraConfig
 from jbrain.cameras.framediff import WARMUP, FrameDiff
-from jbrain.cameras.motion_rules import DetectionSettings, IgnoreRule, WatchRule
+from jbrain.cameras.motion_rules import DetectionSettings, IgnoreRule, PackageRule, WatchRule
 from jbrain.cameras.watcher import (
     FRAME_H,
     FRAME_W,
@@ -120,6 +120,15 @@ async def test_only_a_camera_that_could_alert_is_read() -> None:
     )
     await watcher.refresh()
     assert watcher.watching == []  # an ignore zone alone alerts on nothing
+    # A package rule watches the door with no watch zone (its door area the whole picture).
+    await rig.settings.put(
+        CTX, "porch", DetectionSettings(enabled=True, packages=PackageRule(enabled=True))
+    )
+    await watcher.refresh()
+    assert watcher.watching == ["porch"] and watcher._watched["porch"].packages
+    await rig.settings.put(CTX, "porch", DetectionSettings(enabled=True))
+    await watcher.refresh()
+    assert watcher.watching == []
     await rig.zones.create(
         CTX,
         "porch",
@@ -290,3 +299,42 @@ async def test_stopping_does_not_swallow_the_callers_own_cancel() -> None:
 
 def test_a_frame_encodes_as_a_jpeg() -> None:
     assert jpeg(still())[:2] == b"\xff\xd8"
+
+
+class Calm:
+    def __init__(self) -> None:
+        self.kept: list[tuple[str, bytes]] = []
+
+    def calm(self, camera_id: str, encode: object) -> None:
+        self.kept.append((camera_id, encode()))  # type: ignore[operator]
+
+
+async def test_quiet_frames_feed_the_package_check_only_when_its_rule_is_on() -> None:
+    from jbrain.cameras.motion_rules import PackageRule
+
+    rig = Rig()
+    await rig.arm()
+    held = Script([still()])
+    held.gate.clear()
+    watcher, _ = _watcher(rig, held)
+    calm = Calm()
+    watcher._packages = calm  # type: ignore[assignment]
+    await watcher.refresh()
+    watched = watcher._watched["porch"]
+    for _ in range(WARMUP + 2):
+        watcher.frame(watched, still())
+    assert calm.kept == []  # The rule is off.
+    await rig.settings.put(
+        CTX, "porch", DetectionSettings(enabled=True, packages=PackageRule(enabled=True))
+    )
+    await watcher.refresh()
+    watched.diff.reset()
+    for _ in range(WARMUP):
+        watcher.frame(watched, still())
+    assert calm.kept == []  # Still learning the scene: not yet a settled frame.
+    watcher.frame(watched, still())
+    assert [c for c, _ in calm.kept] == ["porch"] and calm.kept[0][1].startswith(b"\xff\xd8")
+    watcher.frame(watched, moved())
+    assert len(calm.kept) == 1  # A frame that moved is no "before".
+    await asyncio.gather(*watched.pending)
+    await watcher.stop()

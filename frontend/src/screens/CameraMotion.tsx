@@ -12,6 +12,7 @@ import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } 
 import {
   ApiError,
   type CameraStatus,
+  type CameraView,
   type CameraZone,
   type CameraZones,
   type CastTv,
@@ -20,6 +21,8 @@ import {
   type MotionEvent,
   type MotionWebhookToken,
   type ObjectClass,
+  type PackageRule,
+  type PackageVisit,
   type WatchRule,
   type ZoneKind,
   api,
@@ -34,6 +37,7 @@ import {
   CLASS_LABEL,
   CLASS_PLURAL,
   DWELL_CHOICES,
+  GONE_CHOICES,
   MAX_ZONE_NAME,
   MAX_ZONE_POINTS,
   type Pt,
@@ -41,11 +45,13 @@ import {
   REPEAT_CHOICES,
   RETENTION_CHOICES,
   RETURN_CHOICES,
+  STILL_OUT_CHOICES,
   type TodayCounts,
   boxFrom,
   boxLabel,
   classLabel,
   closesAt,
+  detectorLine,
   dropReasons,
   dropSummary,
   eventTitle,
@@ -53,6 +59,7 @@ import {
   hasArea,
   lookingFor,
   outcomeTag,
+  packageState,
   pctOf,
   seconds,
   svgPoints,
@@ -301,6 +308,10 @@ export function DetectionPage({
 }) {
   const [settings, setSettings] = useState<DetectionSettings | null>(null);
   const [hasHook, setHasHook] = useState(false);
+  const [detectorReady, setDetectorReady] = useState<boolean | null>(null);
+  const [streamReady, setStreamReady] = useState<boolean | undefined>(undefined);
+  const [views, setViews] = useState<CameraView[]>([]);
+  const [doorZones, setDoorZones] = useState<CameraZone[]>([]);
   const [zones, setZones] = useState<CameraZone[] | null>(null);
   const [today, setToday] = useState<TodayCounts | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -335,8 +346,14 @@ export function DetectionPage({
         show(out.settings);
         saved.current = out.settings;
         setHasHook(out.has_webhook);
+        setDetectorReady(out.detector_ready);
+        setStreamReady(out.stream_ready);
       })
       .catch((e) => live && setLoadError(errorText(e)));
+    api
+      .cameraViews(id)
+      .then((v) => live && setViews(v))
+      .catch(() => {});
     api
       .cameraZones(id)
       .then((z) => live && setZones(z.zones))
@@ -369,6 +386,8 @@ export function DetectionPage({
       if (n === saveSeq.current) {
         show(out.settings);
         onSettings(out.settings);
+        setDetectorReady(out.detector_ready);
+        setStreamReady(out.stream_ready);
       }
       return true;
     } catch (e) {
@@ -388,6 +407,28 @@ export function DetectionPage({
     const now = shown.current;
     if (now) void save({ ...now, ...(typeof p === "function" ? p(now) : p) });
   }
+
+  function patchPackages(p: Partial<PackageRule>) {
+    if (shown.current) patch({ packages: { ...shown.current.packages, ...p } });
+  }
+
+  // The door area is drawn on the door view: the watch view's zones are already here, and
+  // another view's are read when it is picked.
+  const doorViewId = settings?.packages.view_id ?? null;
+  useEffect(() => {
+    let live = true;
+    if (doorViewId === null) {
+      setDoorZones([]);
+      return;
+    }
+    api
+      .cameraZones(id, doorViewId)
+      .then((z) => live && setDoorZones(z.zones))
+      .catch(() => live && setDoorZones([]));
+    return () => {
+      live = false;
+    };
+  }, [id, doorViewId]);
 
   // The slider saves once it settles, not on every step of a drag, and then only its own
   // value on top of whatever is shown by then: other changes may have landed meanwhile.
@@ -463,6 +504,9 @@ export function DetectionPage({
   }
 
   const s = settings;
+  const areaZones = (doorViewId === null ? (zones ?? []) : doorZones).filter(
+    (z) => z.kind === "watch" || z.id === s?.packages.zone_id,
+  );
   const looking = lookingFor(zones ?? []);
   const hears = whoHears(zones ?? []);
   return (
@@ -557,6 +601,138 @@ export function DetectionPage({
             </span>
             <ChevronRightIcon size={18} />
           </button>
+
+          <h3 className="cam-sec">What sees it</h3>
+          <section className="cam-card mo-list">
+            <div className="mo-row">
+              <span className="cam-grow">
+                <span className="mo-row-t">Object model</span>
+                <span
+                  className={`mo-row-s${s.detector && detectorReady === false ? " cam-warn" : ""}`}
+                >
+                  {detectorLine(s.detector, detectorReady)}
+                </span>
+              </span>
+              <Switch
+                on={s.detector}
+                label="Object model"
+                onChange={(on) => patch({ detector: on })}
+              />
+            </div>
+          </section>
+
+          <h3 className="cam-sec">Packages at the door</h3>
+          <section className="cam-card mo-list">
+            <div className="mo-row">
+              <span className="cam-grow">
+                <span className="mo-row-t">Package alerts</span>
+                <span className="mo-row-s">
+                  Someone leaves something and goes: jerv checks the stills from before and after,
+                  and you get one line, <em>Package left at {camera.name}</em>.
+                </span>
+              </span>
+              <Switch
+                on={s.packages.enabled}
+                label="Package alerts"
+                onChange={(on) => patchPackages({ enabled: on })}
+              />
+            </div>
+            {s.packages.enabled && (
+              <>
+                {!s.detector && (
+                  <div className="mo-row mo-note-row">
+                    <span className="mo-row-s cam-warn">
+                      Needs the object model on: it is how the box knows someone came and went.
+                    </span>
+                  </div>
+                )}
+                {streamReady === false && (
+                  <div className="mo-row mo-note-row">
+                    <span className="mo-row-s cam-warn">
+                      Needs the box to read the camera&apos;s stream (the camaudio relay), which
+                      this box doesn&apos;t have: the still from before a visit comes only from it,
+                      so no visit is checked. The camera&apos;s own alarm can&apos;t stand in.
+                    </span>
+                  </div>
+                )}
+                <div className="mo-row mo-col">
+                  <span className="mo-row-t">
+                    Door view{" "}
+                    <span className="mo-row-s">
+                      a pan/tilt camera checks only here, and while a visit is open there it waits
+                      there instead of going back to the watch view
+                    </span>
+                  </span>
+                  <Choices
+                    label="Door view"
+                    value={s.packages.view_id}
+                    options={[null, ...views.filter((v) => !v.is_watch).map((v) => v.id)]}
+                    word={(v) =>
+                      v === null
+                        ? `Watch view${camera.watch_view ? ` (${camera.watch_view})` : ""}`
+                        : (views.find((x) => x.id === v)?.name ?? "Gone")
+                    }
+                    onPick={(v) => patchPackages({ view_id: v, zone_id: null })}
+                  />
+                </div>
+                <div className="mo-row mo-col">
+                  <span className="mo-row-t">Door area</span>
+                  <Choices
+                    label="Door area"
+                    value={s.packages.zone_id}
+                    options={[null, ...areaZones.map((z) => z.id)]}
+                    word={(v) =>
+                      v === null
+                        ? areaZones.length
+                          ? "All watch zones"
+                          : "The whole picture"
+                        : (areaZones.find((z) => z.id === v)?.name ?? "Gone")
+                    }
+                    onPick={(v) => patchPackages({ zone_id: v })}
+                  />
+                </div>
+                <div className="mo-row mo-col">
+                  <span className="mo-row-t">
+                    Gone after <span className="mo-row-s">nobody seen at the door for</span>
+                  </span>
+                  <Choices
+                    label="Gone after"
+                    value={s.packages.gone_after_s}
+                    options={withValue(GONE_CHOICES, s.packages.gone_after_s)}
+                    word={seconds}
+                    onPick={(v) => patchPackages({ gone_after_s: v })}
+                  />
+                </div>
+                <div className="mo-row mo-col">
+                  <span className="mo-row-t">Still there after</span>
+                  <Choices
+                    label="Still there after"
+                    value={s.packages.still_out_after_h}
+                    options={
+                      STILL_OUT_CHOICES.includes(
+                        s.packages.still_out_after_h as (typeof STILL_OUT_CHOICES)[number],
+                      )
+                        ? [...STILL_OUT_CHOICES]
+                        : [...STILL_OUT_CHOICES, s.packages.still_out_after_h]
+                    }
+                    word={(v) => (v === null ? "Don't tell" : `${v} h`)}
+                    onPick={(v) => patchPackages({ still_out_after_h: v })}
+                  />
+                </div>
+                <div className="mo-row">
+                  <span className="cam-grow">
+                    <span className="mo-row-t">Tell me when it's taken</span>
+                    <span className="mo-row-s">checked every 10 minutes for a day</span>
+                  </span>
+                  <Switch
+                    on={s.packages.tell_taken}
+                    label="Tell me when it's taken"
+                    onChange={(on) => patchPackages({ tell_taken: on })}
+                  />
+                </div>
+              </>
+            )}
+          </section>
 
           <h3 className="cam-sec">Quiet hours</h3>
           <section className="cam-card mo-list">
@@ -1893,6 +2069,140 @@ export function EventPage({
             onZones(event.camera_id);
           }}
         />
+      )}
+    </Page>
+  );
+}
+
+/** A package visit (what a package alert opens): the after still with what changed boxed,
+ *  the before beside it, what came of it, and jerv's words. */
+export function PackagePage({
+  packageId,
+  onBack,
+  onOpenSession,
+  onAim,
+}: {
+  packageId: string;
+  onBack: () => void;
+  onOpenSession: (sessionId: string) => void;
+  onAim: (cameraId: string) => void;
+}) {
+  const [visit, setVisit] = useState<PackageVisit | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [broken, setBroken] = useState<Record<string, boolean>>({});
+  const [frame, onStill] = useStillShape();
+
+  useEffect(() => {
+    let live = true;
+    setVisit(null);
+    setProblem(null);
+    api
+      .packageVisit(packageId)
+      .then((v) => live && setVisit(v))
+      .catch((e) => {
+        if (!live) return;
+        setProblem(
+          e instanceof ApiError && e.status === 404
+            ? "That visit is gone: visits are kept as long as the camera's events."
+            : errorText(e),
+        );
+      });
+    return () => {
+      live = false;
+    };
+  }, [packageId]);
+
+  const title = visit ? `${visit.camera_name} · ${clock(visit.started_at)}` : "Package";
+  const after = visit?.after_image_id ?? null;
+  const before = visit?.before_image_id ?? null;
+  const said = visit?.jerv_said.replace(/^(PACKAGE|NONE):\s*/, "").trim() ?? "";
+  return (
+    <Page title={title} onBack={onBack}>
+      {problem ? (
+        <div className="cam-banner bad">
+          <div className="cam-banner-t">Couldn't open that visit</div>
+          <p>{problem}</p>
+        </div>
+      ) : !visit ? (
+        <p className="cam-empty">Loading…</p>
+      ) : (
+        <>
+          <div className="cam-pic mo-event-pic" style={after && !broken.after ? frame : undefined}>
+            {after && !broken.after ? (
+              <img
+                src={generatedImageUrl(after)}
+                alt={`${visit.camera_name} after the visit`}
+                onLoad={onStill}
+                onError={() => setBroken((b) => ({ ...b, after: true }))}
+              />
+            ) : (
+              <div className="cam-pic-empty">
+                <EyeOffIcon size={28} />
+                <span>{after ? "The still is gone" : "No after still yet"}</span>
+              </div>
+            )}
+            {visit.box && after && !broken.after && (
+              <span
+                className="mo-box"
+                style={{
+                  left: `${visit.box.x}%`,
+                  top: `${visit.box.y}%`,
+                  width: `${visit.box.w}%`,
+                  height: `${visit.box.h}%`,
+                }}
+              >
+                <b>New</b>
+              </span>
+            )}
+            <span className="cam-badge bl">After</span>
+            {visit.checked_at && (
+              <span className="cam-badge tr cam-mono">{clock(visit.checked_at)}</span>
+            )}
+          </div>
+          {before && !broken.before && (
+            <div className="mo-before">
+              <img
+                src={generatedImageThumbUrl(before)}
+                alt={`${visit.camera_name} before the visit`}
+                onError={() => setBroken((b) => ({ ...b, before: true }))}
+              />
+              <span className="mo-row-s">Before · {clock(visit.started_at)}</span>
+            </div>
+          )}
+          <div className="cam-chips wrap mo-event-tags">
+            <span className={`mo-tag ${visit.state === "left" ? "amber" : "gray"}`}>
+              {packageState(visit)}
+            </span>
+            <span className="cam-faint">{dayLabel(visit.started_at)}</span>
+          </div>
+          {said && (
+            <section className="cam-card mo-pad mo-said">
+              <span className="mo-said-h">
+                <BotIcon size={14} /> jerv looked
+              </span>
+              <p>{said}</p>
+            </section>
+          )}
+          <div className="mo-actions">
+            <button type="button" className="cam-btn pri" onClick={() => onAim(visit.camera_id)}>
+              <MoveIcon size={18} />
+              Look now
+            </button>
+            {visit.alert_session_id && (
+              <button
+                type="button"
+                className="cam-btn"
+                onClick={() => onOpenSession(visit.alert_session_id as string)}
+              >
+                <MessageIcon size={18} />
+                Ask jerv
+              </button>
+            )}
+            <button type="button" className="cam-btn" onClick={onBack}>
+              Dismiss
+            </button>
+          </div>
+        </>
       )}
     </Page>
   );

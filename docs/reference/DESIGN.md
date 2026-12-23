@@ -6343,7 +6343,13 @@ cameras so that probably works best"*), so every camera is on screen at once. St
     today's counts under it; *Where*: the watch view, *Go back after aiming* (1 min · 2 min · 10
     min · Never as a `PickOne` bar), *Zones* (*2 watch · 1 ignore*, Edit); *How touchy*, a
     Low–High slider; *Look for* and *Who hears about it* (jerv, Your phone), read from the watch
-    zones and opening them; *Quiet hours* (two times and a switch, then jerv decides · Log only
+    zones and opening them; after *Look for*, *What sees it*: *Object model* with a switch and
+    a line saying what it does or why it does nothing now (*Not answering: Ops → Update brings
+    it* in amber); then *Packages at the door*: *Package alerts* with a switch and, once on,
+    *Door view* (Watch view (Gate) · each saved view), *Door area* (All watch zones · each
+    watch zone on that view), *Gone after* (30 s · 1 min · 2 min · 5 min) and *Still there
+    after* (Don't tell · 2 h · 4 h · 8 h), each a `PickOne` bar, then *Tell me when it's
+    taken* with a switch, and an amber note while the object model is off; *Quiet hours* (two times and a switch, then jerv decides · Log only
     · As usual as a `PickOne` bar); *Limits* (same zone again, wake jerv at most, keep events,
     keep stills of dropped motion; each pick a `PickOne` bar, steel as `.cam-pick`); *The
     camera's own motion alarm* (a token shown once in mono with a copy button and the header to
@@ -6371,6 +6377,11 @@ cameras so that probably works best"*), so every camera is on screen at once. St
     (only when jerv was woken), **Dismiss**, then *Not interesting: ignore things like this*,
     a Sheet of radio rows: *Anything in this spot*, *People in this spot*, *Path & gate: just
     log*, each dimmed when it can't apply, Save, and *Draw it myself in Zones*.
+  - **A package visit** (what a *Package left at Front door* alert opens): the after still
+    with what is new in an amber box marked *New*, an *After* badge and the check's time, the
+    before still as a thumbnail with *Before · 14:41*, the visit's state as a tag (amber
+    *Package left*, gray otherwise, a skipped one *Not checked:* and why), *jerv looked*, then
+    **Look now**, **Ask jerv** (when jerv looked) and **Dismiss**, as on the event.
   - **Not watching**: under a card whose camera points off its watch view with detection on,
     an amber-tint note, eye-off, **Not watching** and *At Driveway, so alerts are paused. Back
     to Gate in 1:40.*, with **Go back now**.

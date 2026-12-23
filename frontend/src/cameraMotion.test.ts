@@ -5,6 +5,7 @@ import type {
   CameraZone,
   DetectionSettings,
   MotionEvent,
+  PackageVisit,
 } from "./api/client";
 import {
   backLine,
@@ -13,6 +14,7 @@ import {
   byTime,
   closesAt,
   dayKeyIn,
+  detectorLine,
   dropReasons,
   dropSummary,
   eventTitle,
@@ -23,6 +25,7 @@ import {
   notificationFromUrl,
   notificationTarget,
   outcomeTag,
+  packageState,
   pctOf,
   seconds,
   timeSpan,
@@ -114,6 +117,15 @@ const SETTINGS: DetectionSettings = {
   keep_dropped_stills: true,
   history_days: 30,
   return_after_s: 120,
+  detector: true,
+  packages: {
+    enabled: false,
+    view_id: null,
+    zone_id: null,
+    gone_after_s: 60,
+    still_out_after_h: null,
+    tell_taken: false,
+  },
   cast_live: false,
   cast_tvs: [],
 };
@@ -372,6 +384,7 @@ describe("notifications", () => {
   it("open a motion alert's event and a woken jerv's chat, and nothing else", () => {
     expect(notificationTarget("camera_motion", "e1")).toEqual({ event: "e1" });
     expect(notificationTarget("camera_alert", "s1")).toEqual({ session: "s1" });
+    expect(notificationTarget("camera_package", "p1")).toEqual({ package: "p1" });
     expect(notificationTarget("reminder", "s1")).toBeNull();
     expect(notificationTarget("camera_motion", "")).toBeNull();
     expect(notificationTarget("camera_motion", "0b6c1f0e-2a4d-4f7e-9c11-3d5e7a9b1c2d")).toEqual({
@@ -395,5 +408,46 @@ describe("notifications", () => {
     });
     expect(notificationFromUrl("?notify=camera_motion")).toBeNull();
     expect(notificationFromUrl("")).toBeNull();
+  });
+});
+
+describe("packages at the door", () => {
+  const visit = (over: Partial<PackageVisit> = {}): PackageVisit => ({
+    id: "p1",
+    camera_id: "porch",
+    camera_name: "Front door",
+    view_id: "v1",
+    state: "left",
+    reason: "",
+    before_image_id: "b1",
+    after_image_id: "a1",
+    box: null,
+    started_at: ago(30),
+    last_seen_at: ago(29),
+    checked_at: ago(28),
+    told_at: ago(28),
+    reminded_at: null,
+    closed_at: null,
+    alert_session_id: null,
+    jerv_said: "PACKAGE",
+    created_at: ago(30),
+    ...over,
+  });
+
+  it("names a visit's state, and why one was not checked", () => {
+    expect(packageState(visit())).toBe("Package left");
+    expect(packageState(visit({ reminded_at: ago(1) }))).toBe("Still there");
+    expect(packageState(visit({ state: "taken", closed_at: ago(1) }))).toBe("Taken");
+    expect(packageState(visit({ state: "skipped", reason: "off_door_view" }))).toBe(
+      "Not checked: the camera pointed away from the door",
+    );
+    expect(packageState(visit({ state: "skipped", reason: "odd" }))).toBe("Not checked: odd");
+  });
+
+  it("says what the object model does, or why it does nothing", () => {
+    expect(detectorLine(false, true)).toMatch(/^Off/);
+    expect(detectorLine(true, false)).toMatch(/^Not answering/);
+    expect(detectorLine(true, null)).toMatch(/not asked yet/);
+    expect(detectorLine(true, true)).toMatch(/on the box/);
   });
 });

@@ -72,6 +72,7 @@ import type {
   NoteAnalysis,
   NoteOut,
   OwnerDevice,
+  PackageVisit,
   PanelAlarm,
   PanelAlarmIn,
   PanelNoticeIn,
@@ -5062,6 +5063,15 @@ const MOCK_MOTION_SETTINGS: Record<string, DetectionSettings> = {
     keep_dropped_stills: true,
     history_days: 30,
     return_after_s: 120,
+    detector: true,
+    packages: {
+      enabled: false,
+      view_id: null,
+      zone_id: null,
+      gone_after_s: 60,
+      still_out_after_h: null,
+      tell_taken: false,
+    },
     cast_live: false,
     cast_tvs: [],
     listen: true,
@@ -5079,11 +5089,40 @@ const MOCK_MOTION_SETTINGS: Record<string, DetectionSettings> = {
     keep_dropped_stills: true,
     history_days: 30,
     return_after_s: 120,
+    detector: true,
+    packages: {
+      enabled: false,
+      view_id: null,
+      zone_id: null,
+      gone_after_s: 60,
+      still_out_after_h: null,
+      tell_taken: false,
+    },
     cast_live: false,
     cast_tvs: [],
   },
 };
 const MOCK_MOTION_HOOKS = new Set<string>(["cam-porch"]);
+const MOCK_PACKAGE: PackageVisit = {
+  id: "pkg-1",
+  camera_id: "cam-porch",
+  camera_name: "Porch",
+  view_id: "v-gate",
+  state: "left",
+  reason: "",
+  before_image_id: "still-porch-now",
+  after_image_id: "still-porch-package",
+  box: { x: 44, y: 72, w: 9, h: 10 },
+  started_at: new Date(Date.now() - 50 * 60_000).toISOString(),
+  last_seen_at: new Date(Date.now() - 48 * 60_000).toISOString(),
+  checked_at: new Date(Date.now() - 47 * 60_000).toISOString(),
+  told_at: new Date(Date.now() - 46 * 60_000).toISOString(),
+  reminded_at: null,
+  closed_at: null,
+  alert_session_id: null,
+  jerv_said: "PACKAGE: a brown box on the step\nA courier left it and walked back to the van.",
+  created_at: new Date(Date.now() - 50 * 60_000).toISOString(),
+};
 const MOCK_ZONES: CameraZone[] = [
   {
     id: "z-path",
@@ -5251,6 +5290,11 @@ function mockMotion(path: string, method: string, url: URL, init?: RequestInit):
     );
     return json({ items: rows.slice(0, limit) });
   }
+  const visit = path.match(/^\/api\/cameras\/motion\/packages\/([^/]+)$/);
+  if (visit && method === "GET") {
+    if (visit[1] !== MOCK_PACKAGE.id) return json({ detail: "no such package visit" }, 404);
+    return json(MOCK_PACKAGE);
+  }
   const one = path.match(/^\/api\/cameras\/motion\/events\/([^/]+)$/);
   if (one && method === "GET") {
     const e = mockEvents.find((x) => x.id === one[1]);
@@ -5297,6 +5341,8 @@ function mockMotion(path: string, method: string, url: URL, init?: RequestInit):
       camera_id: cam.id,
       settings: MOCK_MOTION_SETTINGS[cam.id],
       has_webhook: MOCK_MOTION_HOOKS.has(cam.id),
+      detector_ready: true,
+      stream_ready: true,
     });
   }
   if (what === "motion/webhook") {
