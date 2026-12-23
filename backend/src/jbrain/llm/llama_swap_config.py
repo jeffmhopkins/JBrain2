@@ -301,6 +301,10 @@ def _gufo_cache_ram_gb(m: Mapping[str, object]) -> float:
 
 
 _GUFO_MAX_REQUEST_BYTES = 128 * 1024 * 1024
+# llama-swap answers 429 past 10 requests at once unless told otherwise, status reads through
+# `/upstream` included, so a fourteen-session engine refused its eleventh reply (measured
+# 2026-12-23). Gufo keeps its own bound, its sessions plus 16 queued, and this stays above it.
+_GUFO_SWAP_CONCURRENCY = 64
 
 
 # Gufo's disk prompt cache, on the `gufo_cache` volume beside its weight-digest cache: the one
@@ -394,6 +398,7 @@ def _render_gufo(
         lines.append(f"  {m['served_model']}:")
         lines.append(f"    proxy: http://127.0.0.1:{port}")
         lines.append("    checkEndpoint: /ready")
+        lines.append(f"    concurrencyLimit: {_GUFO_SWAP_CONCURRENCY}")
         lines.append("    cmd: >")
         lines.append("      " + " ".join(cmd))
     return "\n".join(lines) + "\n"
