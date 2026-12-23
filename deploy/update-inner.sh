@@ -824,6 +824,13 @@ sh src/deploy/prune-orphans.sh || echo "[update] orphan sweep skipped"
 # the bounded build instead.
 if grep -q '^COMFYUI_ENABLED=true' .env; then
   _comfy_base="$(sed -n 's/^ARG COMFYUI_BASE=//p' src/deploy/Dockerfile.comfyui)"
+  # A new base is 22 GB pulled and unpacked with the whole stack still up: never beside Gufo.
+  if [ -n "$JBRAIN_ENGINE_KEPT" ] && [ -n "$_comfy_base" ] \
+    && ! docker image inspect "$_comfy_base" >/dev/null 2>&1; then
+    echo "[update] the ComfyUI base changed — unloading Gufo before pulling it"
+    JBRAIN_ENGINE_KEPT=""
+    take_engine_down
+  fi
   [ -n "$_comfy_base" ] && { docker pull -q "$_comfy_base" >/dev/null \
     || echo "[update] could not prefetch the ComfyUI base — the build will pull it"; }
 fi
@@ -1028,6 +1035,11 @@ sh src/deploy/local-models-sync.sh \
 # lands in the update that pulls it. After `up -d` and the unquiesce, beside the model sync,
 # because nothing in it needs the stack down. It reports "[coder] runtime missing (reason)"
 # and exits 0 on any failure; the `||` is for a script that cannot even start.
+# Its image builds run beside the whole stack, so a kept Gufo is checked again before them,
+# but only when one is due: with the stack up, 30 GB is often not free.
+if [ -n "$JBRAIN_ENGINE_KEPT" ] && sh src/deploy/coder-runtime.sh --images-due; then
+  keep_engine_or_take_it_down
+fi
 sh src/deploy/coder-runtime.sh || echo "[update] coder runtime step skipped (will retry next update)"
 
 # Self-recovery from a hard hang: reboot on a kernel panic or lockup, and the chipset's

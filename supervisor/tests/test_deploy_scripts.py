@@ -4573,15 +4573,74 @@ def test_the_weekly_rebuild_on_fresh_bases_takes_gufo_down(tmp_path: Path) -> No
 
 def test_a_kept_engine_is_checked_after_the_quiesce_and_never_rebuilt() -> None:
     lines = _update_lines()
-    checks = [i for i, ln in enumerate(lines) if ln == "keep_engine_or_take_it_down"]
+    checks = [
+        i for i, ln in enumerate(lines) if ln.strip() == "keep_engine_or_take_it_down"
+    ]
     quiesce = _call_idx(lines, "quiesce_stack")
     build = _cmd_idx(lines, "compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build")
     select = _cmd_idx(lines, "  local_engine_select")
     assert quiesce is not None and build is not None and select is not None
     comfy = _cmd_idx(lines, "--profile comfyui build comfyui")
-    assert comfy is not None and len(checks) == 3
+    assert comfy is not None and len(checks) == 4
     assert quiesce < checks[0] < build < checks[1] < comfy < checks[2] < select
     assert '[ -z "$JBRAIN_ENGINE_KEPT" ]' in lines[select - 1]
+    # The Coder images build with the whole stack back up, outside the quiesced checks.
+    coder = _cmd_idx(lines, "sh src/deploy/coder-runtime.sh ||")
+    assert coder is not None and checks[2] < checks[3] < coder
+    assert "coder-runtime.sh --images-due" in lines[checks[3] - 1]
+
+
+@pytest.mark.parametrize(("present", "kept"), [("0", "1"), ("1", "")])
+def test_a_new_comfyui_base_is_never_pulled_beside_gufo(
+    tmp_path: Path, present: str, kept: str
+) -> None:
+    text = (DEPLOY / "update-inner.sh").read_text()
+    block = text[text.index("if grep -q '^COMFYUI_ENABLED=true' .env; then") :]
+    block = block[: block.index("\nfi\n") + 4]
+    assert "docker pull" in block
+    deploy = tmp_path / "src" / "deploy"
+    deploy.mkdir(parents=True)
+    (deploy / "Dockerfile.comfyui").write_text("ARG COMFYUI_BASE=base@sha256:1\n")
+    env = _keep_box(tmp_path)
+    (tmp_path / ".env").write_text("COMFYUI_ENABLED=true\n")
+    out = _run_keep(
+        tmp_path,
+        "docker() {\n"
+        f'  case "$1" in image) return {present} ;; pull) echo pulled ;; esac\n'
+        "}\n"
+        "take_engine_down() { echo down; }\n"
+        f'JBRAIN_ENGINE_KEPT=1\n{block}\necho "kept:$JBRAIN_ENGINE_KEPT."',
+        env,
+    )
+    assert out.returncode == 0, out.stderr
+    assert f"kept:{kept}." in out.stdout
+    assert ("down\n" in out.stdout) is (not kept)
+
+
+@pytest.mark.parametrize("stale", ["", "coder:", "coder-gw:", "coder-desktop:"])
+def test_coder_images_are_due_when_any_label_is_not_the_trees(
+    tmp_path: Path, stale: str
+) -> None:
+    script = f"""
+CODER_RUNTIME_SOURCED=1
+CODER_SRC={DEPLOY.parent}
+. {DEPLOY}/coder-runtime.sh
+plain="$(coder_build_hash)"
+desktop="$(coder_desktop_build_hash)"
+docker() {{
+  for tag in "$@"; do :; done
+  case "$tag" in
+    *"-{stale or "none"}"*) echo old ;;
+    *-desktop:*) echo "$desktop" ;;
+    *) echo "$plain" ;;
+  esac
+}}
+if coder_images_due; then echo due; else echo current; fi
+"""
+    out = subprocess.run(
+        ["sh", "-c", script], cwd=tmp_path, capture_output=True, text=True, check=True
+    )
+    assert out.stdout.strip() == ("due" if stale else "current")
 
 
 @pytest.mark.parametrize(

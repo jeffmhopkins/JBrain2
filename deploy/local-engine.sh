@@ -351,7 +351,8 @@ LOCAL_ENGINE_GRAFT_OWED="${LOCAL_ENGINE_GRAFT_OWED:-.jbrain-gufo-graft-owed}"
 # GB that must be free, with the stack quiesced and the page cache dropped, to build images
 # beside a loaded Gufo. Enough that a build has no reason to reclaim. A Gufo that dies or
 # reloads meanwhile is loaded again only through the api's own admission, which wants its
-# whole footprint free first.
+# whole footprint free first. A kept Gufo can still fill more of its K/V pool as chats go on
+# (about 1.6 GB for a 128k-token chat), which the 30 leaves room for but nothing bounds.
 LOCAL_ENGINE_KEEP_MIN_GB="${LOCAL_ENGINE_KEEP_MIN_GB:-30}"
 # Everything that decides what Gufo is and how it is launched: its image's sources, the MTP
 # graft on its weights, and the catalog and launch line its config is rendered from.
