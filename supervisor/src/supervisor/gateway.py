@@ -359,12 +359,10 @@ _SECRET_NAME = (
     r"|secret|credentials?|bearer"
     r"|(?:api|access|private|secret|auth|encryption|master|signing)[-_]?key)"
 )
-# Best effort: `ps` drops the quoting, so a secret with a space in it is only half hidden.
+# Best effort: `ps` drops the quoting, so a secret holding a space is only half hidden.
 _COMMAND_SECRETS = (
     # Whole header values, up to the next flag.
-    re.compile(
-        r"(?i)\b((?:(?:proxy-)?authorization|cookie)\s*[:=]\s*)\S.*?(?=\s-|$)"
-    ),
+    re.compile(r"(?i)\b((?:(?:proxy-)?authorization|cookie)\s*[:=]\s*)\S.*?(?=\s-|$)"),
     re.compile(r"(?i)((?<![\w=-])(?:bearer|basic)\s+)[\w.~+/=-]{8,}"),
     re.compile(r"((?<!\S)(?:-b|--cookie)(?:\s+|=))\S+"),
     # --token X, --api-key=X. Anchored at the flag's start: free to begin at any dash it
