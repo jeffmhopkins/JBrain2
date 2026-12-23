@@ -683,7 +683,9 @@ export function HomeScreen({
         // A horizontal swipe across the omnibox, in EVERY conversation mode. The two
         // directions mean one thing each, and the same thing everywhere: right reaches
         // the PICKER — which conversation am I in — and left reaches the DETAIL about
-        // the one I am in. The opposite swipe sends an open panel back.
+        // the one I am in. Nothing swipes an open panel back: it covers the whole screen,
+        // this box included, so the back gesture and the panel's own chevron close it
+        // (owner, 2026-12-23).
         //
         // ⟲ Entry was excluded, on the reasoning that its picker was "one back-tap away"
         // so the gesture had nothing to shuttle. The owner reversed it on 2026-09-15:
@@ -715,8 +717,6 @@ export function HomeScreen({
                 if (fb.openProposal !== null) {
                   if (dx > 0) fb.setOpenProposal(null);
                 } else if (fb.panel === "none") fb.setPanel(dx > 0 ? "sessions" : "artifacts");
-                else if (fb.panel === "sessions" && dx < 0) fb.setPanel("none");
-                else if (fb.panel === "artifacts" && dx > 0) fb.setPanel("none");
               }
             : undefined
         }

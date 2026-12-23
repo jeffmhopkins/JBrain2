@@ -31,6 +31,7 @@ from jbrain.cameras.config import CameraConfig
 from jbrain.cast.service import CastRefused, CastView, TvOutcome
 from jbrain.db.session import SessionContext
 from jbrain.settings_store import SqlSettingsStore
+from jbrain.stream import ChannelVideo, StreamError
 
 PARENTS, BIG, TWINS, DEN = "tv-parents", "tv-big", "tv-twins", "tv-den"
 TVS = [
@@ -172,6 +173,8 @@ def _tool(
     speak: Any = None,
     youtube: Any = None,
     cameras: Any = None,
+    live_streams: Any = None,
+    live_search: Any = None,
 ) -> Any:
     async def meta() -> str:
         return "Jerv · via jbrain · 13:05"
@@ -189,8 +192,14 @@ def _tool(
         speak=speak,
         youtube=youtube,
         cameras=cameras,
+        live_streams=live_streams or _no_lookup,
+        live_search=live_search or _no_lookup,
     )
     return handlers["cast_to_tv"]
+
+
+def _no_lookup(_target: str) -> list[ChannelVideo]:
+    raise AssertionError("no live lookup expected")
 
 
 def _ctx(chat: str | None = CHAT) -> ToolContext:
@@ -1108,7 +1117,8 @@ async def test_a_video_youtube_wont_describe_still_casts(kept: list[bytes], fetc
 @pytest.mark.parametrize(
     ("args", "said"),
     [
-        ({"youtube": "https://www.youtube.com/@NASASpaceflight/live"}, "own watch link"),
+        ({"youtube": "https://www.youtube.com/playlist?list=PL1"}, "isn't a YouTube video"),
+        ({"youtube": "https://vimeo.com/123"}, "isn't a YouTube video"),
         ({"youtube": STREAM, "image_id": "img-1"}, "give `youtube` alone"),
         ({"youtube": STREAM, "say": "Liftoff"}, "give `youtube` alone"),
         ({"youtube": STREAM, "seconds": "soon"}, "whole number"),
@@ -1283,3 +1293,171 @@ async def test_a_camera_update_over_a_still_replaces_whatever_is_up(no_db: None)
         OWNER_CTX, *_card(camera=PORCH.id, camera_name="Porch", replace=True)
     )
     assert casts.sent[0]["replace"] is True
+
+
+def _live(vid: str, title: str, status: str = "is_live", channel: str = "") -> ChannelVideo:
+    return ChannelVideo(vid, title, f"https://www.youtube.com/watch?v={vid}", status, channel)
+
+
+@pytest.mark.parametrize(
+    "channel", ["@NASASpaceflight", "https://www.youtube.com/@NASASpaceflight/live"]
+)
+async def test_a_channel_casts_the_one_stream_it_has_live(kept: list[bytes], channel: str) -> None:
+    asked: list[str] = []
+
+    def streams(ref: str) -> list[ChannelVideo]:
+        asked.append(ref)
+        return [_live(STREAM, "Starbase Live"), _live("Past0000001", "Old", "was_live")]
+
+    casts = FakeCasts()
+    tool = _tool(casts, grants=Grants((CHAT, BIG)), youtube=FakeYouTube(), live_streams=streams)
+    out = await tool({"tv": "Big TV", "youtube": channel}, _ctx())
+    assert asked == ["@NASASpaceflight"]
+    assert "playing on Big TV" in _text(out)
+    assert casts.sent[0]["video_id"] == STREAM
+
+
+async def test_a_channel_with_several_streams_lists_them(kept: list[bytes]) -> None:
+    def streams(_ref: str) -> list[ChannelVideo]:
+        return [_live("ISSlive0001", "ISS"), _live("ISSlivHD001", "ISS in HD")]
+
+    casts, proposals = FakeCasts(), FakeProposals()
+    out = _text(
+        await _tool(casts, proposals=proposals, live_streams=streams)(
+            {"tv": "Big TV", "youtube": "@NASA"}, _ctx()
+        )
+    )
+    assert "@NASA has 2 streams live now" in out
+    assert "https://www.youtube.com/watch?v=ISSlivHD001" in out
+    assert casts.sent == [] and proposals.staged == []
+
+
+async def test_a_quiet_channel_says_nothing_is_live_and_what_is_next(kept: list[bytes]) -> None:
+    def streams(_ref: str) -> list[ChannelVideo]:
+        return [
+            _live("Crew14laun1", "Crew-14 Launch", "is_upcoming"),
+            _live("Old00000001", "Old", "was_live"),
+        ]
+
+    out = _text(await _tool(live_streams=streams)({"tv": "Big TV", "youtube": "@NASA"}, _ctx()))
+    assert "nothing is live on @NASA right now" in out
+    assert "Crew-14 Launch" in out and "Old" not in out.split("Coming up")[1]
+
+
+async def test_words_list_live_streams_with_their_channels(kept: list[bytes]) -> None:
+    asked: list[str] = []
+
+    def search(words: str) -> list[ChannelVideo]:
+        asked.append(words)
+        return [
+            _live("Spacelive01", "Starbase Live", channel="NASASpaceflight"),
+            _live("ISSlive0001", "ISS", channel="NASA"),
+            _live("Replay00001", "Replay", "was_live", "Someone"),
+        ]
+
+    casts = FakeCasts()
+    out = _text(
+        await _tool(casts, live_search=search)(
+            {"tv": "Big TV", "youtube": "NASA space flight"}, _ctx()
+        )
+    )
+    assert asked == ["NASA space flight"]
+    assert "Starbase Live · NASASpaceflight · https://www.youtube.com/watch?v=Spacelive01" in out
+    assert "ISS · NASA" in out and "Replay" not in out
+    assert "ask which" in out and casts.sent == []
+
+
+async def test_words_nothing_live_matches(kept: list[bytes]) -> None:
+    out = _text(
+        await _tool(live_search=lambda _w: [])({"tv": "Big TV", "youtube": "quiet thing"}, _ctx())
+    )
+    assert 'nothing live on YouTube matches "quiet thing"' in out
+
+
+async def test_a_live_lookup_youtube_refuses_says_so(kept: list[bytes]) -> None:
+    def down(_ref: str) -> list[ChannelVideo]:
+        raise StreamError("that YouTube page couldn't be listed")
+
+    out = _text(await _tool(live_streams=down)({"tv": "Big TV", "youtube": "@NASA"}, _ctx()))
+    assert "YouTube wouldn't list @NASA's streams" in out and "no such channel" in out
+
+
+async def test_a_live_lookup_that_stalls_gives_up(
+    kept: list[bytes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time
+
+    monkeypatch.setattr(C, "LIVE_LOOKUP_S", 0.05)
+
+    def slow(_ref: str) -> list[ChannelVideo]:
+        time.sleep(0.3)
+        return []
+
+    out = _text(await _tool(live_streams=slow)({"tv": "Big TV", "youtube": "@NASA"}, _ctx()))
+    assert "YouTube didn't answer within 0.05 s" in out
+
+
+async def test_a_failed_search_says_youtube_couldnt_be_searched(kept: list[bytes]) -> None:
+    def down(_w: str) -> list[ChannelVideo]:
+        raise StreamError("that YouTube page couldn't be listed")
+
+    out = _text(await _tool(live_search=down)({"tv": "Big TV", "youtube": "nasa live"}, _ctx()))
+    assert "YouTube couldn't be searched just now" in out
+
+
+@pytest.mark.parametrize("words", ["BBC News 24/7", "Dr. Phil live"])
+async def test_words_with_a_dot_or_slash_are_still_words(kept: list[bytes], words: str) -> None:
+    asked: list[str] = []
+
+    def search(w: str) -> list[ChannelVideo]:
+        asked.append(w)
+        return []
+
+    await _tool(live_search=search)({"tv": "Big TV", "youtube": words}, _ctx())
+    assert asked == [words]
+
+
+async def test_a_one_word_name_youtube_has_no_video_under_is_searched(kept: list[bytes]) -> None:
+    casts = FakeCasts()
+
+    def search(w: str) -> list[ChannelVideo]:
+        assert w == "SkyNewsLive"
+        return [_live(STREAM, "Sky News Live", channel="Sky News")]
+
+    tool = _tool(
+        casts, grants=Grants((CHAT, BIG)), youtube=FakeYouTube(title=None), live_search=search
+    )
+    out = _text(await tool({"tv": "Big TV", "youtube": "SkyNewsLive"}, _ctx()))
+    assert "Sky News Live · Sky News" in out and casts.sent == []
+    assert "cast youtube.com/watch?v=SkyNewsLive instead" in out
+
+
+async def test_a_bare_id_nothing_live_matches_still_casts_as_the_id(kept: list[bytes]) -> None:
+    # oEmbed also misses a real video whose embedding is off: with nothing live by that name,
+    # it is cast as the id it is.
+    casts = FakeCasts()
+    tool = _tool(
+        casts,
+        grants=Grants((CHAT, BIG)),
+        youtube=FakeYouTube(title=None),
+        live_search=lambda _w: [],
+    )
+    out = _text(await tool({"tv": "Big TV", "youtube": "AbCdEfGhIjK"}, _ctx()))
+    assert "playing" in out and casts.sent[0]["video_id"] == "AbCdEfGhIjK"
+
+
+async def test_a_bare_id_is_cast_when_the_search_is_down(kept: list[bytes]) -> None:
+    def down(_w: str) -> list[ChannelVideo]:
+        raise StreamError("that YouTube page couldn't be listed")
+
+    casts = FakeCasts()
+    tool = _tool(
+        casts, grants=Grants((CHAT, BIG)), youtube=FakeYouTube(title=None), live_search=down
+    )
+    out = _text(await tool({"tv": "Big TV", "youtube": "AbCdEfGhIjK"}, _ctx()))
+    assert "playing" in out and casts.sent[0]["video_id"] == "AbCdEfGhIjK"
+
+
+async def test_a_handle_with_another_tab_is_refused(kept: list[bytes]) -> None:
+    out = _text(await _tool()({"tv": "Big TV", "youtube": "@NASA/videos"}, _ctx()))
+    assert "isn't a YouTube video, channel or search" in out

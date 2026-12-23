@@ -130,10 +130,10 @@ interface OmniboxProps {
    * area; its id rides the next Full Brain send so the agent resolves it. */
   apptRef?: AppointmentRef | null;
   onClearApptRef?: () => void;
-  /** Full Brain only: a committed horizontal swipe across the box shuttles the
-   * lateral panels (`dx` is the signed travel — right opens Sessions, left opens
-   * Artifacts; the opposite swipe sends the open one back). Absent elsewhere, so
-   * the gesture is inert outside the conversation surface. */
+  /** Full Brain only: a committed horizontal swipe across the box opens a lateral
+   * panel (`dx` is the signed travel — right opens Sessions, left opens Artifacts).
+   * The panels cover this box, so back closes them, not a swipe. Absent elsewhere,
+   * so the gesture is inert outside the conversation surface. */
   onLateralSwipe?: ((dx: number) => void) | undefined;
   /** Whether the attach paperclip is offered. Capture modes always allow it (note
    * attachments). A conversation mode allows it only when the agent's model is

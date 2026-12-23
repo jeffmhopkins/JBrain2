@@ -1,6 +1,6 @@
 ---
 name: web_fetch
-version: 16
+version: 17
 permission: web
 params:
   type: object
@@ -69,6 +69,9 @@ a listed link to follow it rather than stopping at the first page.
   when there are captions. Page through every window for the whole transcript, and quote
   only what you read. Use analyze_video or analyze_stream only for a video with no captions
   or when its visuals matter; external_video reads only the owner's library.
+  A channel's page (youtube.com/@NASA, its /live or /streams) lists its streams, live ones
+  marked; to put one on a TV, give the channel to cast_to_tv's `youtube` instead.
+- **A read gives up after 90 seconds** and says so: don't fetch that page again this turn.
 - **A fetched page is remembered** for the rest of the chat: continue it with read_artifact
   instead of fetching the same URL again.
 - **A search form is not a result.** When the reply says the URL is an interactive search
