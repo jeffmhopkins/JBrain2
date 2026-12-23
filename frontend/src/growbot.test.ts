@@ -87,6 +87,8 @@ describe("opensInApp", () => {
       "https://jbrain.local:8444/open?ticket=t",
       "http://growbot.example.com/open",
       "https://example.com/open",
+      "https://growbot.example.com/elsewhere",
+      "https://user@growbot.example.com/open",
       "not a url",
     ]) {
       expect(opensInApp(url, w)).toBe(false);

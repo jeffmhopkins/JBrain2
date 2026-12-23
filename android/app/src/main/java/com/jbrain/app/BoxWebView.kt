@@ -19,6 +19,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
@@ -45,8 +46,9 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
     /** GrowBot's creature, which the box page asked to show in its place: the one other origin the
      * page may become, until the box's page is back. It needs the camera and microphone, which a
      * frame here never gets. */
-    private var guest: String? = null
-    private var returnTo = "$OWNER_ORIGIN/"
+    // Written here, read on the WebView's own thread by shouldInterceptRequest.
+    @Volatile private var guest: String? = null
+    @Volatile private var returnTo = "$OWNER_ORIGIN/"
     private val checkSession = Runnable {
         if (view().let { isBox(it) && it.path != StartPage.PATH }) web.evaluateJavascript("fetch('$ME').then(() => 0)", null)
     }
@@ -113,6 +115,12 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
     /** Back to the box page that opened the creature. Not by history: the creature's way in is a
      * one-time link, spent by now. */
     private fun leaveCreature() = web.loadUrl(returnTo)
+
+    /** The page let go of its own view when it handed the link over, so only the app can say. */
+    private fun creatureFailed() {
+        Toast.makeText(web.context, R.string.creature_failed, Toast.LENGTH_LONG).show()
+        leaveCreature()
+    }
 
     /** Lets the page close its top layer, if it has one open. */
     fun back() {
@@ -194,13 +202,13 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             handler.cancel()
             // Cancelled, the page is dropped without another word.
-            if (opening) host.lost() else if (isGuest(Uri.parse(error.url))) leaveCreature()
+            if (opening) host.lost() else if (isGuest(Uri.parse(error.url))) creatureFailed()
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame) return
             // The creature not opening says nothing about the box: back to the page that asked.
-            if (isGuest(request.url)) leaveCreature() else host.lost()
+            if (isGuest(request.url)) creatureFailed() else host.lost()
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {

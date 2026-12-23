@@ -757,7 +757,17 @@ export function opensInApp(url: string, here: Window = window): boolean {
   } catch {
     return false;
   }
-  if (u.protocol !== "https:" || u.port !== "" || !u.hostname.startsWith("growbot.")) return false;
+  // The app's own rule (android NavigationPolicy.creatureOrigin): a link it refuses would leave
+  // the phone with nothing open.
+  const fine =
+    u.protocol === "https:" &&
+    u.port === "" &&
+    !u.username &&
+    !u.password &&
+    u.hostname.startsWith("growbot.") &&
+    u.hostname.length > "growbot.".length &&
+    u.pathname === "/open";
+  if (!fine) return false;
   open(url);
   return true;
 }
