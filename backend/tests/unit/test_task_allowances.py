@@ -11,10 +11,10 @@ from jbrain.agent.chat_search_asks import TASK_WINDOW
 from jbrain.tasks.allowances import TOOL_GROUPS, WINDOW_S, TaskAllowances, parse, validate
 
 
-def test_the_empty_document_allows_nothing_and_hides_nothing() -> None:
+def test_the_empty_document_allows_nothing_and_hides_only_the_pad_tool() -> None:
     allow = parse({})
     assert allow == TaskAllowances()
-    assert allow.hidden_tools() == frozenset()
+    assert allow.hidden_tools() == frozenset({"shared_pads"})
 
 
 @pytest.mark.parametrize(
@@ -132,3 +132,35 @@ def test_the_databases_window_is_the_runners() -> None:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert module.TASK_WINDOW == TASK_WINDOW == f"{WINDOW_S // 60} minutes"
+
+
+_PAD = "6f1c2d3e-0000-4000-8000-000000000001"
+
+
+def test_shared_pads_round_trip_and_unused_pads_hide_the_pad_tool() -> None:
+    allow = TaskAllowances(shared_pads=((_PAD, "read"),), task_pad=True)
+    assert parse(allow.to_json()) == allow
+    assert allow.uses_pads() and "shared_pads" not in allow.hidden_tools()
+    assert "shared_pads" in TaskAllowances().hidden_tools()
+    assert parse({"task_pad": True}).uses_pads()
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"task_pad": "true"},
+        {"shared_pads": [_PAD]},
+        {"shared_pads": {"not-a-uuid": "read"}},
+        {"shared_pads": {_PAD: "owner"}},
+    ],
+)
+def test_validate_refuses_bad_pad_choices(raw: dict) -> None:
+    with pytest.raises(ValueError):
+        validate(raw)
+    assert parse(raw).shared_pads == () and parse(raw).task_pad is False
+
+
+def test_validate_refuses_more_than_twelve_pads() -> None:
+    pads = {f"6f1c2d3e-0000-4000-8000-{i:012d}": "read" for i in range(13)}
+    with pytest.raises(ValueError):
+        validate({"shared_pads": pads})

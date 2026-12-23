@@ -26,7 +26,7 @@ const MAX_PADS = 12;
 const MAX_TOP_LINES = 40;
 const DEFAULT_TOP_LINES = 3;
 
-const MODES: { key: SharedPadMode; label: string }[] = [
+export const MODES: { key: SharedPadMode; label: string }[] = [
   { key: "off", label: "Off" },
   { key: "read", label: "Read" },
   { key: "edit", label: "Edit" },
@@ -65,7 +65,10 @@ function failure(err: unknown): string {
   return "The box didn't answer. Try again.";
 }
 
-function Initial({ name, mode = "edit" }: { name: string; mode?: SharedPadMode }): ReactNode {
+export function Initial({
+  name,
+  mode = "edit",
+}: { name: string; mode?: SharedPadMode }): ReactNode {
   return (
     <span className={`spad-initial ${mode}`} aria-hidden="true">
       {name.charAt(0).toUpperCase()}
@@ -228,9 +231,12 @@ export function SharedPadsSection({
 /** Every pad, and one pad opened; `padId` opens straight to that pad (a receipt's View). */
 export function SharedPadsSheet({
   padId,
+  task = false,
   onClose,
 }: {
   padId?: string | undefined;
+  /** `padId` is a scheduled task's own pad: no chat holds it, so it has no Chats tab. */
+  task?: boolean;
   onClose: () => void;
 }): ReactNode {
   const [open, setOpen] = useState<string | null>(padId ?? null);
@@ -241,6 +247,7 @@ export function SharedPadsSheet({
         {open ? (
           <PadView
             padId={open}
+            task={task}
             onTitle={setTitle}
             onBack={padId ? undefined : () => setOpen(null)}
             onGone={() => (padId ? onClose() : setOpen(null))}
@@ -399,11 +406,13 @@ type Tab = "text" | "history" | "chats";
 
 function PadView({
   padId,
+  task,
   onTitle,
   onBack,
   onGone,
 }: {
   padId: string;
+  task: boolean;
   onTitle: (title: string) => void;
   onBack?: (() => void) | undefined;
   onGone: () => void;
@@ -419,7 +428,11 @@ function PadView({
   useEffect(() => {
     let live = true;
     // The list route is the one that carries a pad's facts; one pad is one row of it.
-    Promise.all([api.sharedPads(), api.sharedPadVersions(padId), api.sharedPadChats(padId)]).then(
+    Promise.all([
+      api.sharedPads(false, task),
+      api.sharedPadVersions(padId),
+      task ? Promise.resolve([]) : api.sharedPadChats(padId),
+    ]).then(
       ([all, kept, held]) => {
         if (!live) return;
         const found = all.find((p) => p.id === padId) ?? null;
@@ -436,7 +449,7 @@ function PadView({
     return () => {
       live = false;
     };
-  }, [padId, stamp]);
+  }, [padId, task, stamp]);
 
   const changed = () => setStamp((s) => s + 1);
   if (pad === null) return error ? <p className="pc-error">{error}</p> : null;
@@ -455,7 +468,7 @@ function PadView({
           [
             ["text", "Text", null],
             ["history", "History", versions.length],
-            ["chats", "Chats", chats.length],
+            ...(task ? [] : ([["chats", "Chats", chats.length]] as const)),
           ] as const
         ).map(([key, label, n]) => (
           <button

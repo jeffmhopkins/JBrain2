@@ -10,12 +10,15 @@
 // Reflects live state — cards come from /api/tasks, buckets from /api/task-groups.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Initial, MODES, SharedPadsSheet } from "../agent/SharedPads";
 import {
   ApiError,
   type CastTv,
   type CommandKey,
   type ScheduleFreq,
   type ScheduleKind,
+  type SharedPad,
+  type SharedPadMode,
   type Task,
   type TaskAgent,
   type TaskAttachment,
@@ -473,6 +476,9 @@ interface Draft {
   castTvs: string[];
   searchChats: boolean;
   toolsOff: ToolGroup[];
+  /** Shared pads its runs may use, by id; a pad left out is Off. */
+  sharedPads: Record<string, "read" | "edit">;
+  taskPad: boolean;
 }
 
 function tomorrowISODate(): string {
@@ -505,6 +511,8 @@ function draftFrom(task: Task | null): Draft {
       castTvs: [],
       searchChats: false,
       toolsOff: [],
+      sharedPads: {},
+      taskPad: false,
     };
   }
   return {
@@ -534,6 +542,8 @@ function draftFrom(task: Task | null): Draft {
     castTvs: task.allowances?.cast_tvs ?? [],
     searchChats: task.allowances?.search_chats ?? false,
     toolsOff: task.allowances?.tools_off ?? [],
+    sharedPads: task.allowances?.shared_pads ?? {},
+    taskPad: task.allowances?.task_pad ?? false,
   };
 }
 
@@ -572,8 +582,14 @@ function draftToInput(d: Draft): TaskInput {
     // to the curator and back starts from nothing allowed rather than from a forgotten grant.
     allowances:
       d.agent === "jerv"
-        ? { cast_tvs: d.castTvs, search_chats: d.searchChats, tools_off: d.toolsOff }
-        : { cast_tvs: [], search_chats: false, tools_off: [] },
+        ? {
+            cast_tvs: d.castTvs,
+            search_chats: d.searchChats,
+            tools_off: d.toolsOff,
+            shared_pads: d.sharedPads,
+            task_pad: d.taskPad,
+          }
+        : { cast_tvs: [], search_chats: false, tools_off: [], shared_pads: {}, task_pad: false },
   };
   if (d.kind === "repeat") {
     base.schedule_freq = d.freq;
@@ -598,7 +614,7 @@ function draftToInput(d: Draft): TaskInput {
   return base;
 }
 
-type EditorSheet = "agent" | "schedule" | "allowed" | "tools" | "attachments" | "after";
+type EditorSheet = "agent" | "schedule" | "allowed" | "tools" | "pads" | "attachments" | "after";
 
 type ToolGroup =
   | "web"
@@ -694,6 +710,121 @@ function allowedSummary(d: Draft, tvs: CastTv[] | null): string {
 function toolsSummary(d: Draft): string {
   const on = TOOL_GROUPS.length - d.toolsOff.length;
   return on === TOOL_GROUPS.length ? "All tools" : `${on} of ${TOOL_GROUPS.length} groups`;
+}
+
+function padsSummary(d: Draft): string {
+  const n = Object.keys(d.sharedPads).length;
+  const parts = [d.taskPad && "Its own pad", n > 0 && `${n} shared`].filter(Boolean);
+  return parts.length ? parts.join(", ") : "None";
+}
+
+/** Which shared pads a task's runs may use, and its own pad (docs/plans/SHARED_PADS_PLAN.md
+ * S4). The choices are the draft's, saved with the task; only the own pad's text is read here. */
+function PadsFields({
+  draft,
+  set,
+}: {
+  draft: Draft;
+  set: (patch: Partial<Draft>) => void;
+}) {
+  const [pads, setPads] = useState<SharedPad[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [own, setOwn] = useState<SharedPad | null>(null);
+  const [viewing, setViewing] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.sharedPads().then(
+      (all) => {
+        if (live) setPads(all);
+      },
+      () => {
+        if (live) setFailed(true);
+      },
+    );
+    if (draft.id) {
+      api.taskPad(draft.id).then(
+        (r) => {
+          if (live) setOwn(r.pad);
+        },
+        () => undefined,
+      );
+    }
+    return () => {
+      live = false;
+    };
+  }, [draft.id]);
+  function pick(id: string, mode: SharedPadMode): void {
+    const next = { ...draft.sharedPads };
+    if (mode === "off") delete next[id];
+    else next[id] = mode;
+    set({ sharedPads: next });
+  }
+  // A stored pad the list no longer holds (deleted since) stays, so it can be set Off.
+  const listed = pads ?? [];
+  const gone = Object.keys(draft.sharedPads).filter((id) => !listed.some((p) => p.id === id));
+  return (
+    <div className="ted-sheet">
+      <div className="ted-deliv">
+        <DeliveryRow
+          title="Its own pad"
+          desc="A pad only this task's runs write, kept from one run to the next: what it did last time, what to look at next."
+          on={draft.taskPad}
+          onToggle={() => set({ taskPad: !draft.taskPad })}
+        />
+      </div>
+      {own && (
+        <button type="button" className="plan-mini ted-padopen" onClick={() => setViewing(true)}>
+          Open {own.name}
+        </button>
+      )}
+      {draft.taskPad && !own && (
+        <p className="ted-hint">Saving the task makes the pad, empty, for its first run to fill.</p>
+      )}
+      <span className="ted-lab ted-sublab">Shared pads</span>
+      {failed ? (
+        <p className="ted-hint">Couldn't read the shared pads.</p>
+      ) : pads === null ? (
+        <p className="ted-hint">Reading the shared pads…</p>
+      ) : listed.length + gone.length === 0 ? (
+        <p className="ted-hint">No shared pads yet. Settings, Assistant, Shared pads makes one.</p>
+      ) : (
+        <div className="ted-deliv">
+          {[
+            ...listed.map((p) => [p.id, p.name] as const),
+            ...gone.map((id) => [id, "A deleted pad"] as const),
+          ].map(([id, name]) => {
+            const mode: SharedPadMode = draft.sharedPads[id] ?? "off";
+            return (
+              <div key={id} className="spad-mode-row">
+                <Initial name={name} mode={mode} />
+                <span className="cp-meta">
+                  <b>{name}</b>
+                </span>
+                <fieldset className="spad-seg" aria-label={`${name} on this task's runs`}>
+                  {MODES.map((m) => (
+                    <button
+                      key={m.key}
+                      type="button"
+                      aria-pressed={mode === m.key}
+                      className={m.key}
+                      onClick={() => pick(id, m.key)}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </fieldset>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <p className="ted-warn ted-window">
+        Only in this task's own runs, and only for 30 minutes from when a run starts. A run never
+        deletes or renames a pad, and never its own pad either.
+      </p>
+      {viewing && own && <SharedPadsSheet padId={own.id} task onClose={() => setViewing(false)} />}
+    </div>
+  );
 }
 
 function deliverySummary(d: Draft): string {
@@ -1028,6 +1159,14 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
               onOpen={() => setSheet("tools")}
             />
           )}
+          {draft.agent === "jerv" && (
+            <SummaryRow
+              icon={<PencilIcon size={16} />}
+              title="Pads"
+              value={padsSummary(draft)}
+              onOpen={() => setSheet("pads")}
+            />
+          )}
           <SummaryRow
             icon={<ClipIcon size={16} />}
             title="Attachments"
@@ -1315,6 +1454,12 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
       {sheet === "allowed" && (
         <Sheet title="Without asking" onClose={closeSheet}>
           <AllowedFields draft={draft} tvs={tvs} set={set} />
+          <SheetDone onDone={closeSheet} />
+        </Sheet>
+      )}
+      {sheet === "pads" && (
+        <Sheet title="Pads" onClose={closeSheet}>
+          <PadsFields draft={draft} set={set} />
           <SheetDone onDone={closeSheet} />
         </Sheet>
       )}

@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from jbrain.agent.agents import OWNER_AGENTS
 from jbrain.api.deps import owner_only
 from jbrain.api.notes import ctx_for
+from jbrain.api.shared_pads import ensure_task_pad
 from jbrain.auth.service import PrincipalInfo
 from jbrain.sdr.command import MAX_FAILURES, key_to_text, new_key
 from jbrain.tasks.allowances import TaskAllowances
@@ -474,6 +475,7 @@ async def create_task(request: Request, principal: OwnerDep, body: TaskBody) -> 
         command_once=body.command_once,
         allowances=_allowances_for(body),
     )
+    await _own_pad(request, principal, created)
     return TaskOut.of(created)
 
 
@@ -519,8 +521,15 @@ async def replace_task(
     )
     if updated is None:
         raise HTTPException(status_code=404, detail="no such task")
+    await _own_pad(request, principal, updated)
     latest = await get_task_runs(request).latest_per_task(ctx, [updated.id])
     return TaskOut.of(updated, latest.get(updated.id), running=_running(request, updated.id))
+
+
+async def _own_pad(request: Request, principal: PrincipalInfo, task: TaskInfo) -> None:
+    """The task's own pad exists once its switch is on, so the owner can open it at once."""
+    if task.agent == "jerv" and task.allowances.task_pad:
+        await ensure_task_pad(request, principal, task.id, task.name)
 
 
 @router.patch("/tasks/{task_id}")

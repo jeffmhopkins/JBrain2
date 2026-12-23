@@ -512,7 +512,13 @@ def test_allowances_are_validated_not_trimmed() -> None:
     with pytest.raises(ValidationError):
         TaskBody(prompt="x", allowances={"auto_approve_all": True})
     ok = TaskBody(prompt="x", allowances={"cast_tvs": ["kitchen"]})
-    assert ok.allowances == {"cast_tvs": ["kitchen"], "search_chats": False, "tools_off": []}
+    assert ok.allowances == {
+        "cast_tvs": ["kitchen"],
+        "search_chats": False,
+        "tools_off": [],
+        "shared_pads": {},
+        "task_pad": False,
+    }
     with pytest.raises(ValidationError):
         TaskBody(prompt="x", allowances={"search_chats": "yes"})
     searching = TaskBody(prompt="x", allowances={"search_chats": True})
@@ -563,3 +569,19 @@ async def test_another_agents_task_stores_no_allowances() -> None:
     body = TaskBody(prompt="x", agent="teacher")
     await tasks_api.replace_task(_request(repo), PRINCIPAL, "task-1", body)  # type: ignore[arg-type]
     assert repo.fields["allowances"] == TaskAllowances()
+
+
+@pytest.mark.asyncio
+async def test_saving_a_task_with_its_pad_on_makes_the_pad(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    made: list[tuple[str, str]] = []
+
+    async def ensure(request, principal, task_id, title):  # type: ignore[no-untyped-def]
+        made.append((task_id, title))
+
+    monkeypatch.setattr(tasks_api, "ensure_task_pad", ensure)
+    repo = RecordingRepo()
+    await tasks_api.create_task(_request(repo), PRINCIPAL, TaskBody(prompt="x"))  # type: ignore[arg-type]
+    assert made == []
+    body = TaskBody(prompt="x", allowances={"task_pad": True})
+    out = await tasks_api.create_task(_request(repo), PRINCIPAL, body)  # type: ignore[arg-type]
+    assert made == [("task-2", out.name)] and out.allowances["task_pad"] is True

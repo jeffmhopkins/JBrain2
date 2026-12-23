@@ -180,7 +180,17 @@ export function mockSharedPads(url: URL, method: string, body: unknown): Respons
   }
   if (path === "/api/shared-pads" && method === "GET") {
     const gone = url.searchParams.get("deleted") === "true";
-    return json(pads.filter((h) => Boolean(h.pad.deleted_at) === gone).map((h) => h.pad));
+    const tasks = url.searchParams.get("tasks") === "true";
+    return json(
+      pads
+        .filter((h) => Boolean(h.pad.deleted_at) === gone && Boolean(h.pad.task_id) === tasks)
+        .map((h) => h.pad),
+    );
+  }
+  const taskPad = path.match(/^\/api\/tasks\/([^/]+)\/pad$/);
+  if (taskPad && method === "GET") {
+    const own = pads.find((h) => h.pad.task_id === taskPad[1]);
+    return json({ on: Boolean(own), pad: own?.pad ?? null });
   }
   if (path === "/api/shared-pads" && method === "POST") {
     const name = (body as { name: string }).name;

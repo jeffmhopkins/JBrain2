@@ -3492,6 +3492,11 @@ export interface SharedPad {
   last_writer_title?: string;
 }
 
+export interface TaskPad {
+  on: boolean;
+  pad: SharedPad | null;
+}
+
 /** A source block: lines a chat wrote after reading outside text, 1-based and inclusive. */
 export interface SharedPadMark {
   from: number;
@@ -3876,6 +3881,10 @@ export interface TaskAllowances {
   cast_tvs: string[];
   /** Search past chats without the card, for the same window. */
   search_chats?: boolean;
+  /** Shared pads its runs may use, by pad id, for the same window. */
+  shared_pads?: Record<string, "read" | "edit">;
+  /** The task's own pad, which only its runs write, kept between runs. */
+  task_pad?: boolean;
   tools_off: (
     | "web"
     | "cast"
@@ -10378,10 +10387,18 @@ export const api = {
 
   // ----- Shared pads (owner routes, api/shared_pads.py) -----
 
-  async sharedPads(deleted = false): Promise<SharedPad[]> {
+  async sharedPads(deleted = false, tasks = false): Promise<SharedPad[]> {
+    const q = new URLSearchParams();
+    if (deleted) q.set("deleted", "true");
+    if (tasks) q.set("tasks", "true");
+    const qs = q.toString();
+    return (await (await request(`/api/shared-pads${qs ? `?${qs}` : ""}`)).json()) as SharedPad[];
+  },
+  /** A task's own pad and its switch; the pad is null until the switch was first saved on. */
+  async taskPad(taskId: string): Promise<TaskPad> {
     return (await (
-      await request(`/api/shared-pads${deleted ? "?deleted=true" : ""}`)
-    ).json()) as SharedPad[];
+      await request(`/api/tasks/${encodeURIComponent(taskId)}/pad`)
+    ).json()) as TaskPad;
   },
 
   async createSharedPad(name: string, body = ""): Promise<SharedPad> {

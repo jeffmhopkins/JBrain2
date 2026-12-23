@@ -1,7 +1,8 @@
 """What one turn may do with shared pads (docs/plans/SHARED_PADS_PLAN.md S2).
 
-Only `/chat` makes a pass, for a root Jerv chat whose owner switched shared pads on; every other
-loop leaves `ToolContext.shared_pads` at None, and a `shared:` name refuses there. The pass also
+`/chat` makes a pass for a root Jerv chat whose owner switched shared pads on, and a scheduled
+task's run for its own chat when the task uses pads (`agent/task_pads.py`); every other loop
+leaves `ToolContext.shared_pads` at None, and a `shared:` name refuses there. The pass also
 carries whether this chat has read outside text, set from the chat at the turn's start and by
 the loop as each result comes in, so a write later in the same turn is marked. The database is
 still the firewall: the pass only decides what the tools offer and what they mark. Imports
@@ -30,6 +31,8 @@ class SharedPadPass:
     # The version of each pad this turn last read whole or wrote, by pad id: a whole-text write
     # (a tidy or a merge) lands only over the version Jerv saw.
     seen: dict[uuid.UUID, int] = field(default_factory=dict)
+    # A task run's own pad, which its tools call `shared:task`; None everywhere else.
+    task_pad: uuid.UUID | None = None
     _persisted: bool = field(default=False, init=False)
 
     def __post_init__(self) -> None:

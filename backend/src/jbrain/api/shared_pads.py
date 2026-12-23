@@ -465,3 +465,31 @@ async def set_chat_pad(
         except SharedPadError as exc:
             raise _refused(exc) from exc
         return await _chat_pads(repo, db, chat)
+
+
+class TaskPadOut(BaseModel):
+    on: bool
+    pad: PadOut | None
+
+
+async def ensure_task_pad(
+    request: Request, principal: PrincipalDep, task_id: str, title: str
+) -> None:
+    """Make a task's own pad the first time its switch is saved on; the tasks routes call this,
+    so the owner can open it before the task's first run."""
+    async with _db(request, principal) as db:
+        await SharedPadRepo().ensure_task_pad(db, _key(task_id, "task"), title)
+
+
+@router.get("/tasks/{task_id}/pad")
+async def task_pad(request: Request, principal: PrincipalDep, task_id: str) -> TaskPadOut:
+    """A task's own pad and its switch: the pad is null until the switch was first on, and
+    stays when it goes off. Its text, history and restore are the shared-pad routes by its id."""
+    key = _key(task_id, "task")
+    task = await request.app.state.task_repo.get(ctx_for(principal), task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="no such task")
+    async with _db(request, principal) as db:
+        held = await SharedPadRepo().task_pad(db, key)
+    on = task.agent == "jerv" and task.allowances.task_pad
+    return TaskPadOut(on=on, pad=PadOut.of(held) if held is not None else None)

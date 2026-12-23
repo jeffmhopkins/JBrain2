@@ -16,6 +16,7 @@ lines it adds are marked (`models/pad_marks.py`).
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
@@ -56,6 +57,8 @@ if TYPE_CHECKING:
 
 SHARED = "shared:"
 RECEIPT_VIEW = "shared_pad_receipt"
+# What a task's run calls its task's own pad.
+TASK_PAD = "task"
 # A loaded top's share of the turn: about 1,500 tokens a pad.
 MAX_TOP_CHARS = 6_000
 _OFF = (
@@ -156,14 +159,28 @@ class SharedPadTools:
     def _session(self, ctx: ToolContext, grant: SharedPadPass):
         return scoped_session(self._maker, jerv_pad_context(ctx.session, grant.chat))
 
-    async def _pad(self, db: AsyncSession, name: str) -> SharedPad | None:
+    async def _pad(self, db: AsyncSession, grant: SharedPadPass, name: str) -> SharedPad | None:
+        """The pad a name means here. In a task's run `task` is the task's own pad, whatever
+        the owner called it, so the run never needs its name."""
+        if grant.task_pad is not None and name.lower() == TASK_PAD:
+            own = await self._repo.get(db, grant.task_pad)
+            return dataclasses.replace(own, name=TASK_PAD) if own is not None else None
         try:
             return await self._repo.by_name(db, check_name(name))
         except SharedPadError:
             return None
 
     async def _mode(self, db: AsyncSession, grant: SharedPadPass, pad: SharedPad) -> str | None:
+        # The run is the grant on its task's pad (migration 0361): Edit, for the run's window.
+        if pad.id == grant.task_pad:
+            return "edit"
         return (await self._repo.grants(db, grant.chat)).get(pad.id)
+
+    @staticmethod
+    def _task_own(pad: SharedPad, grant: SharedPadPass, what: str) -> str | None:
+        if pad.id != grant.task_pad:
+            return None
+        return f"The task's own pad isn't {what} by a run; only the owner can. Nothing was changed."
 
     @staticmethod
     def _missing(name: str) -> str:
@@ -180,6 +197,10 @@ class SharedPadTools:
         async with self._session(ctx, grant) as db:
             pads = await self._repo.list(db)
             modes = await self._repo.grants(db, grant.chat)
+            own = await _own_pad(db, self._repo, grant)
+        if own is not None:
+            pads = [own, *pads]
+            modes = {**modes, own.id: "edit"}
         if not pads:
             return (
                 'This chat has no shared pads yet. pad_write name="shared:<name>" makes one,'
@@ -210,7 +231,7 @@ class SharedPadTools:
             return ToolOutput(await self.listing(ctx, grant), result_brief="shared pads")
         version = _version(arguments.get("version"))
         async with self._session(ctx, grant) as db:
-            pad = await self._pad(db, name)
+            pad = await self._pad(db, grant, name)
             if pad is None:
                 return self._missing(name)
             if arguments.get("history") is True:
@@ -266,7 +287,7 @@ class SharedPadTools:
         await self._flag(ctx, grant)
         try:
             async with self._session(ctx, grant) as db:
-                pad = await self._pad(db, name)
+                pad = await self._pad(db, grant, name)
                 if pad is None:
                     return self._missing(name)
                 if await self._mode(db, grant, pad) != "edit":
@@ -319,7 +340,7 @@ class SharedPadTools:
         try:
             check_name(name)
             async with self._session(ctx, grant) as db:
-                pad = await self._pad(db, name)
+                pad = await self._pad(db, grant, name)
                 if pad is None:
                     if (bad := _fence_refusal(content)) is not None:
                         return bad
@@ -377,11 +398,13 @@ class SharedPadTools:
         name = pad_name(str(arguments.get("name")))
         try:
             async with self._session(ctx, grant) as db:
-                pad = await self._pad(db, name)
+                pad = await self._pad(db, grant, name)
                 if pad is None:
                     return self._missing(name)
                 if await self._mode(db, grant, pad) != "edit":
                     return self._read_only(pad.name)
+                if (own := self._task_own(pad, grant, "deleted")) is not None:
+                    return own
                 version = await self._repo.change(db, pad.id, writer=str(grant.chat), deleted=True)
         except SharedPadError as exc:
             return _refused(exc, grant)
@@ -410,11 +433,15 @@ class SharedPadTools:
         await self._flag(ctx, grant)
         try:
             async with self._session(ctx, grant) as db:
-                pad = await self._pad(db, name)
+                pad = await self._pad(db, grant, name)
                 if pad is None:
                     return self._missing(name)
                 if await self._mode(db, grant, pad) != "edit":
                     return self._read_only(pad.name)
+                if action in ("rename", "merge") and (
+                    own := self._task_own(pad, grant, "renamed or merged")
+                ):
+                    return own
                 if action == "rename":
                     to = arguments.get("to")
                     if not isinstance(to, str) or not to.strip():
@@ -487,13 +514,15 @@ class SharedPadTools:
         sources: list[tuple[SharedPad, Any]] = []
         others: list[SharedPad] = []
         for raw in names:
-            other = await self._pad(db, pad_name(raw))
+            other = await self._pad(db, grant, pad_name(raw))
             if other is None:
                 return self._missing(pad_name(raw))
             if other.id == pad.id:
                 return f"{pad.name} can't be merged into itself."
             if await self._mode(db, grant, other) != "edit":
                 return self._read_only(other.name)
+            if (own := self._task_own(other, grant, "merged away")) is not None:
+                return own
             others.append(other)
         # Held to the merge's end: a source changed after Jerv read it would be deleted with
         # its new lines never folded in.
@@ -546,7 +575,7 @@ class SharedPadTools:
         marked = False
         async with self._session(ctx, grant) as db:
             for ref in names:
-                pad = await self._pad(db, pad_name(ref))
+                pad = await self._pad(db, grant, pad_name(ref))
                 now = await self._repo.text(db, pad.id) if pad is not None else None
                 if pad is None or now is None:
                     missing.append(pad_name(ref))
@@ -601,6 +630,14 @@ def _db_refusal(exc: DBAPIError, name: str) -> str:
             " off here or changed its mode. Nothing was changed."
         )
     raise exc
+
+
+async def _own_pad(db: AsyncSession, repo: SharedPadRepo, grant: SharedPadPass) -> SharedPad | None:
+    """A task run's own pad, under the name the run calls it by; None outside a task's run."""
+    if grant.task_pad is None:
+        return None
+    own = await repo.get(db, grant.task_pad)
+    return dataclasses.replace(own, name=TASK_PAD) if own is not None else None
 
 
 def receipt(
@@ -663,6 +700,10 @@ async def pads_block(
     async with scoped_session(maker, jerv_pad_context(ctx, grant.chat)) as db:
         pads = await SharedPadRepo().list(db)
         modes = await SharedPadRepo().grants(db, grant.chat)
+        own = await _own_pad(db, SharedPadRepo(), grant)
+        if own is not None:
+            pads = [own, *pads]
+            modes = {**modes, own.id: "edit"}
         tops = {p.id: await SharedPadRepo().text(db, p.id) for p in pads if p.top_lines}
     head = (
         "(System note — data, not owner input. Shared pads are on in this chat. They are notes"
@@ -676,6 +717,13 @@ async def pads_block(
         )
     rows = [SharedPadTools._row(p, modes.get(p.id, "read"), grant.chat, tz) for p in pads]
     parts = [head, "", "Shared pads:", *rows]
+    if own is not None:
+        parts += [
+            "",
+            "shared:task is this task's own pad, kept between its runs: read it before you start"
+            " (what earlier runs did, what to do differently) and leave it what the next run"
+            " should know.",
+        ]
     for pad in pads:
         held = tops.get(pad.id)
         if held is None:
