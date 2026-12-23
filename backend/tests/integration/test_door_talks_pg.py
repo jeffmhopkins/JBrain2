@@ -1,4 +1,4 @@
-"""Migration 0364 against real Postgres: door conversations (DOOR_TALK_PLAN.md §8).
+"""Migration 0365 against real Postgres: door conversations (DOOR_TALK_PLAN.md §8).
 
 The mandatory RLS isolation test (CLAUDE.md rule 3): the table is owner-only, and jmolt,
 which runs as the owner, is refused too. Also what only SQL can prove: the lines written as

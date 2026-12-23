@@ -1,4 +1,4 @@
-"""Door talks on disk: one `app.door_talks` row per conversation (migration 0364,
+"""Door talks on disk: one `app.door_talks` row per conversation (migration 0365,
 DOOR_TALK_PLAN.md §8). Every call runs on the caller's RLS-scoped session: the table is the
 owner's alone."""
 
