@@ -67,7 +67,6 @@ from jbrain.llm.router import (
     _split_spec,
 )
 from jbrain.settings_store import (
-    JCODE_PLANNER_SAME,
     LLM_TASK_OVERRIDES_KEY,
     SqlSettingsStore,
 )
@@ -503,36 +502,6 @@ class FreeRamInfo(BaseModel):
     override: float | None
 
 
-class JcodeModelChoice(BaseModel):
-    id: str
-    label: str
-
-
-class JcodeModelInfo(BaseModel):
-    """The code-mode (jcode) agent's model selector. The card is shown only when
-    code mode is enabled; the dropdown offers installed, tool-capable local models
-    (jcode is a tool-using agent on the on-box gateway)."""
-
-    enabled: bool
-    # The effective EXECUTOR model id the agent runs (grok's `[models] default`): the
-    # stored override, else the config default.
-    model: str
-    # The JBRAIN_JCODE_MODEL config default — the value when no override is stored.
-    default: str
-    # The PLANNER selection (grok's `plan` subagent): a model id, or the "same" sentinel
-    # meaning single-model (planner == executor, no separate model). The stored override
-    # resolved against the config default; the card renders "Same as executor" for the
-    # sentinel and marks `planner_default` as the suggested split model.
-    planner: str
-    # The JBRAIN_JCODE_PLANNER_MODEL config default — the split planner the card suggests
-    # (gpt-oss-120b) and the value when nothing is stored.
-    planner_default: str
-    # The single-model sentinel value the planner select uses for its "Same as executor"
-    # option — surfaced so the client and server agree on the one magic string.
-    planner_same: str = JCODE_PLANNER_SAME
-    options: list[JcodeModelChoice]
-
-
 class LlmSettingsOut(BaseModel):
     providers: list[ProviderInfo]
     reasoning_efforts: list[str]
@@ -558,9 +527,6 @@ class LlmSettingsOut(BaseModel):
     # only when a turn actually needs one. The owner's "nothing loads unless I ask" control
     # while diagnosing the box, reachable from the PWA because the owner has no terminal.
     auto_restore: bool = True
-    # Code mode's model selector (the dropdown card). Always present; `enabled`
-    # gates whether the screen renders it.
-    jcode: JcodeModelInfo
     # The client-side ceiling on a local call, in seconds (`JBRAIN_LOCAL_LLM_TIMEOUT`).
     # REPORTED, not settable: it is env-only, so an operator cannot change it without a host
     # step. Surfaced because it is otherwise invisible and it masquerades as a hung model — a
@@ -732,7 +698,6 @@ async def _snapshot(
             override=free_ram_override,
         ),
         auto_restore=auto_restore,
-        jcode=await _jcode_info(settings, store, ctx, engine),
         local_llm_timeout_s=settings.local_llm_timeout,
         engine_efforts=await _engine_efforts_info(settings, store, ctx, engine),
     )
@@ -768,43 +733,6 @@ async def _engine_efforts_info(
             replay_supported=engine_effort.replay_supported(engine),
         )
     return out
-
-
-def _jcode_options(settings: Settings, engine: engines.Engine) -> list[JcodeModelChoice]:
-    """Installed, tool-capable local models the jcode dropdown offers — jcode is a
-    tool-using agent on the on-box gateway, so non-tool or uninstalled models are
-    excluded. Empty when local hosting is off (nothing is installed to serve). Shares the
-    one source of truth with the sandbox's grok `/model` list + the residency-aware proxy
-    (jbrain.llm.local_catalog.jcode_models)."""
-    return [
-        JcodeModelChoice(id=m.id, label=m.label)
-        for m in local_catalog.jcode_models(
-            settings.local_llm_enabled, settings.local_models, engine
-        )
-    ]
-
-
-async def _jcode_info(
-    settings: Settings, store: SqlSettingsStore, ctx: SessionContext, engine: engines.Engine
-) -> JcodeModelInfo:
-    stored = await store.jcode_model(ctx)
-    stored_planner = await store.jcode_planner_model(ctx)
-    # The sentinel is preserved as-is (single-model); otherwise the stored override wins
-    # and "" falls back to the config default — same rule as the executor.
-    planner = (
-        stored_planner
-        if stored_planner == JCODE_PLANNER_SAME
-        else (stored_planner or settings.jcode_planner_model)
-    )
-    return JcodeModelInfo(
-        enabled=settings.jcode_enabled,
-        # The stored override wins; "" falls back to the config default.
-        model=stored or settings.jcode_model,
-        default=settings.jcode_model,
-        planner=planner,
-        planner_default=settings.jcode_planner_model,
-        options=_jcode_options(settings, engine),
-    )
 
 
 def _disk_gb(settings: Settings, model_id: str) -> float | None:
@@ -1399,69 +1327,6 @@ async def read_llm_settings(
     gateway: LocalGatewayDep,
 ) -> LlmSettingsOut:
     return await _snapshot(settings, store, ctx_for(principal), gateway)
-
-
-class JcodeModelIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    # "" reverts to the JBRAIN_JCODE_MODEL default; any other value must be an
-    # installed, tool-capable local model id (validated server-side below).
-    model: str
-
-
-@router.put("/settings/llm/jcode-model")
-async def set_jcode_model(
-    body: JcodeModelIn,
-    principal: PrincipalDep,
-    settings: SettingsDep,
-    store: SettingsStoreDep,
-    gateway: LocalGatewayDep,
-) -> LlmSettingsOut:
-    """Choose the model the code-mode (jcode) agent runs. "" reverts to the config
-    default; any other value must be an installed, tool-capable local model (422
-    otherwise) — the same set the dropdown shows. New jcode sessions pick up the
-    change; an in-flight session keeps the model it started with."""
-    ctx = ctx_for(principal)
-    valid = {c.id for c in _jcode_options(settings, await store.llm_local_engine_effective(ctx))}
-    if body.model and body.model not in valid:
-        raise HTTPException(
-            status_code=422, detail="model must be an installed, tool-capable local model"
-        )
-    await store.set_jcode_model(ctx, body.model)
-    return await _snapshot(settings, store, ctx, gateway)
-
-
-class JcodePlannerIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    # "" reverts to the JBRAIN_JCODE_PLANNER_MODEL default; the "same" sentinel means
-    # single-model (planner == executor); any other value must be an installed,
-    # tool-capable local model id (validated server-side below).
-    planner: str
-
-
-@router.put("/settings/llm/jcode-planner")
-async def set_jcode_planner(
-    body: JcodePlannerIn,
-    principal: PrincipalDep,
-    settings: SettingsDep,
-    store: SettingsStoreDep,
-    gateway: LocalGatewayDep,
-) -> LlmSettingsOut:
-    """Choose the PLANNER model for code mode's grok `plan` subagent. "" reverts to the
-    config default (the split planner); "same" collapses the card to a single model (the
-    executor plans too); any other value must be an installed, tool-capable local model
-    (422 otherwise) — the same set the executor dropdown shows. New jcode sessions pick up
-    the change; an in-flight session keeps the planner it started with."""
-    ctx = ctx_for(principal)
-    valid = {c.id for c in _jcode_options(settings, await store.llm_local_engine_effective(ctx))}
-    if body.planner and body.planner != JCODE_PLANNER_SAME and body.planner not in valid:
-        raise HTTPException(
-            status_code=422,
-            detail="planner must be an installed, tool-capable local model or 'same'",
-        )
-    await store.set_jcode_planner_model(ctx, body.planner)
-    return await _snapshot(settings, store, ctx, gateway)
 
 
 @router.post("/settings/llm/local-models/{model_id}/unload")
@@ -2463,11 +2328,11 @@ async def _admit_or_409(residency: ResidencyCoordinator | None, served_model: st
     A prime is the measurement instrument for prefill experiments, so `ensure_room` looks
     right — record the victim, put it back afterwards. It is not, because on this path there
     is no afterwards: `schedule_restore` fires only from a finished agent turn
-    (`api/agent.py`) and from code-mode power-off (`api/jcode.py`), and the debug console is
-    neither. `ensure_room` here would record a displacement nothing ever drains, so victims
-    would accumulate across an experiment and then reload EN MASSE during whatever unrelated
-    chat turn happened next — plausibly evicting the model the owner had just primed, which
-    corrupts the measurement they ran the instrument for. A prime therefore evicts like a
+    (`api/agent.py`), and the debug console is not one. `ensure_room` here would record a
+    displacement nothing ever drains, so victims would accumulate across an experiment and
+    then reload EN MASSE during whatever unrelated chat turn happened next — plausibly
+    evicting the model the owner had just primed, which corrupts the measurement they ran the
+    instrument for. A prime therefore evicts like a
     load, and DEBUG_ACCESS.md says to reload afterwards.
 
     Note what this does NOT protect against: if the victim is the primary local chat model and

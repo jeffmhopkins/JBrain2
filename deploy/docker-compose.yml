@@ -9,7 +9,7 @@ name: jbrain
 # filesystem as the database, the blob store, the backups and ~91 GB of model weights.
 # The stack has natural floods: llama-swap's access log (its own in-process ring is
 # bounded, the Docker sink it drains into is not), jlaunch's multi-hour job output, the
-# wall's 1 Hz vitals loop, and jcode/jlaunch at DEBUG — which is exactly when the owner is
+# wall's 1 Hz vitals loop, and jlaunch at DEBUG — which is exactly when the owner is
 # investigating a problem. Nothing else reclaims them: the update prunes images and caps
 # the builder cache, but container logs are neither.
 #
@@ -59,10 +59,9 @@ services:
       # empty value in .env passes through as empty (so blanking actually
       # disables it); only an absent/unset var falls back to the default.
       JBRAIN_LAN_ADDR: ${JBRAIN_LAN_ADDR-https://jbrain.local}
-      # Host-mode jcode web preview (docs/archive/JCODE_PREVIEW_HOST_PLAN.md): when set, the
-      # entrypoint renders a wildcard *.<host> Caddy site that routes <slug>-preview.<host>
-      # to the api's /__jcode_preview/<slug>. Shares the .env var with the api + jcode
-      # services; empty (the default) leaves the preview site unrendered.
+      # The tunnel wildcard zone (deploy/proxy-preview-conf.sh): when set, the entrypoint renders
+      # growbot.<host> and a catch-all that 404s every other name under it. Shares the .env
+      # var with the api; empty (the default) leaves the sites unrendered.
       JBRAIN_JCODE_PREVIEW_BASE_HOST: ${JCODE_PREVIEW_BASE_HOST:-}
     volumes:
       - caddy_data:/data
@@ -159,13 +158,8 @@ services:
       # empty falls back to the built-in default list (env_ignore_empty). A solver miss still
       # falls back to the normal path, so a byparr outage degrades rather than hard-fails.
       JBRAIN_SOLVER_FIRST_DOMAINS: ${SOLVER_FIRST_DOMAINS:-}
-      # Code mode (docs/archive/JCODE_PLAN.md) — OFF unless the operator opts in via
-      # scripts/jcode-setup.sh. When enabled, points the api at the internal jcode
-      # control server (Wave J2 proxies it to the owner); the shared token authenticates
-      # those calls. Empty URL = feature off (fail-closed): no jcode routes, no tile.
-      JBRAIN_JCODE_URL: ${JCODE_URL:-}
-      JBRAIN_JCODE_ENABLED: ${JCODE_ENABLED:-false}
-      JBRAIN_JCODE_TOKEN: ${JCODE_TOKEN:-}
+      # The model the External LLM endpoint pins (api.external_llm). The key outlived code
+      # mode (jcode), which CODER_SESSIONS_PLAN C5 retired.
       JBRAIN_JCODE_MODEL: ${JCODE_MODEL:-qwen4-35b-a3b-q8e-gufo}
       # The job launcher (docs/plans/JLAUNCH_PLAN.md): the api proxies its control server and
       # streams its artifact into the blob store at share time. ON BY DEFAULT (single-user
@@ -200,18 +194,11 @@ services:
       # this rather than the owner's browser address is what it should be given.
       JBRAIN_LAN_ADDR: ${JBRAIN_LAN_ADDR-https://jbrain.local}
       JBRAIN_SDR_URL: ${SDR_URL:-}
-      # Host-mode web preview (docs/archive/JCODE_PREVIEW_HOST_PLAN.md): the zone previews hang
-      # under. The api's preview proxy enforces the request Host is <slug>-preview.<this>
-      # before forwarding, so a sandbox dev app can't be served on the owner origin.
-      # Shares the .env var with the jcode service; empty fail-closes the proxy.
+      # The tunnel wildcard zone GrowBot away from home serves under (growbot.<this>), and one
+      # of the owner hostnames coder-egress refuses. Empty: no away link.
       JBRAIN_JCODE_PREVIEW_BASE_HOST: ${JCODE_PREVIEW_BASE_HOST:-}
       # Read with the base host above: the GrowBot away name is rendered only in tunnel mode.
       JBRAIN_SITE_ADDR: ${JBRAIN_SITE_ADDR:-${JBRAIN_DOMAIN}}
-      # The external-LLM proxy (owner-minted public endpoints exposing the on-box coder)
-      # forwards straight to the local-llm gateway's OpenAI endpoint (JBRAIN_LOCAL_LLM_URL
-      # above) — the api already reaches it on `internal`. Off the jcode profile
-      # the coder isn't resident, so the proxy fail-closes (no external sessions connect).
-      JBRAIN_JCODE_GATEWAY_TOKEN: ${JCODE_GATEWAY_TOKEN:-}
       # Shared secret for the MQTT ingest service identity (JBrain360 M1): the API
       # validates it in /internal/mqtt-auth and the consumer connects with it. Empty
       # disables the identity (fail-closed). Only meaningful with the `mqtt` profile.
@@ -304,12 +291,8 @@ services:
       # secret is an HMAC under it, so a container holding it could forge any session's.
       # The api alone mounts it, and the api alone mints and checks those secrets.
       - coder_secrets:/var/lib/jbrain/coder_secrets
-    # `jcode_fenced`: the api proxies the owner's code-mode control surface to the jcode
-    # control server (http://jcode:9100), which lives ONLY on that fenced network — so
-    # the api must join it or every /api/jcode/* call 502s (Wave J2). On a stock deploy
-    # only the api and egress sit on it (no jcode profile); the api's jcode client stays
-    # fail-closed. `fetchers` is the same shape for the web_fetch renderers (reader, byparr):
-    # the api calls them there, and their only way out is the egress proxy.
+    # `fetchers`: the fenced network of the web_fetch renderers (reader, byparr): the api
+    # calls them there, and their only way out is the egress proxy.
     # `render`: the egress-free network the htmlrender sidecar sits on. The api is its
     # only caller, and joining an `internal: true` network costs the api nothing — it
     # keeps its own egress through `edge`/`internal`. `sandbox` is the same shape for
@@ -329,7 +312,6 @@ services:
     networks:
       edge:
       internal:
-      jcode_fenced:
       jlaunch:
       render:
       radio:
@@ -872,135 +854,6 @@ services:
       - ./src/deploy/tts-stt:/tts:ro
     networks: [internal, growbot_lane]
 
-  # OPT-IN code mode (docs/archive/JCODE_PLAN.md): a sandboxed coding-session
-  # service running xAI's Grok Build (`grok`) against an ON-BOX coder model, fronted
-  # by the PWA. Guarded by the `jcode` compose profile so it NEVER starts on a stock
-  # deploy — `scripts/jcode-setup.sh` provisions it and flips the profile on. It reads
-  # NO knowledge base and holds NO owner data: its only state is per-session git
-  # checkouts on the `jcode_work` volume. The model is local — `grok` reaches the
-  # local-llm gateway over an OpenAI-compatible base_url (the api's residency-aware
-  # jcode proxy), so no code leaves the box. It has NO published port and mounts NO
-  # Docker socket.
-  #
-  # ISOLATION: the sandbox runs arbitrary agent-driven shell (and a share-link recipient
-  # drives it), so it sits on its OWN `jcode_fenced` network — NOT the shared `internal` —
-  # and is unable to reach `db`, `supervisor` (which holds the docker socket), `worker`,
-  # `embed`, the model servers or the blob store. Its only peers are the `api` (which
-  # proxies the control surface and serves its models, web tools and OCR) and the squid
-  # `egress` proxy (docs/archive/SECURITY_REVIEW_FIXES_PLAN.md S2.4).
-  # EGRESS IS FENCED: `jcode_fenced` is `internal: true`, so there is no NAT route out — the
-  # proxy env below sends git/npm/pip/curl/Node fetch through squid, which serves public
-  # http/https on 80/443 and refuses the LAN, the host, metadata and every compose name
-  # (deploy/egress/squid.conf). Lost by design: git over ssh and any non-80/443 outbound.
-  # HARDENING (Wave J5): resource caps (below) bound CPU/memory/PIDs; the control server
-  # GC-reaps idle sessions.
-  jcode:
-    logging: *logbound
-    profiles: [jcode]
-    image: jbrain2-jcode:local
-    build:
-      context: ./src/jcode
-    restart: unless-stopped
-    # Session shells run as unprivileged uids (security plan S2.1); no exec of a setuid
-    # or file-capability binary may lift one back up. The control server's own drop is a
-    # root setuid(), which no_new_privs doesn't restrict.
-    security_opt:
-      - no-new-privileges:true
-    # An init reaps the orphans a closed terminal or deleted session leaves behind.
-    # Uvicorn as PID 1 never does, so they would sit as zombies against pids_limit — a
-    # share recipient could fill it for every session by forking, deleting, repeating.
-    init: true
-    environment:
-      # Bearer token the api presents on every control call (fail-closed: an unset or
-      # empty token and the service refuses to start). Shared with the api via
-      # JBRAIN_JCODE_TOKEN.
-      JCODE_TOKEN: ${JCODE_TOKEN:-}
-      JCODE_MODEL: ${JCODE_MODEL:-qwen4-35b-a3b-q8e-gufo}
-      # Logged only (the ctl never calls it): grok reaches its models through the api.
-      JCODE_MODEL_BASE_URL: ${JCODE_MODEL_URL:-http://api:8000/api/jcode/llm/v1}
-      # Grok Build (`grok`, xAI's official CLI) is the session harness. A login-shell hook
-      # (/etc/profile.d/grok-config.sh) renders ~/.grok/config.toml from these vars so
-      # `grok` targets the on-box models over an OpenAI-compatible base_url. base_url
-      # points at the api's residency-aware jcode proxy (NOT the gateway directly): the
-      # hook fetches every installed tool-capable model from its /models endpoint so
-      # `grok`'s `/model` switches between them live, and every completion flows through it
-      # so a plan↔execute switch evicts-to-budget (cold swap) instead of stacking two large
-      # models and freezing the box. GROK_API_KEY is the shared jcode token the proxy
-      # checks (sent as Authorization: Bearer). GROK_MODEL is the session's DEFAULT model;
-      # the interactive terminal pins it per session with the owner's selection.
-      GROK_MODELS_BASE_URL: ${JCODE_GROK_MODELS_URL:-http://api:8000/api/jcode/llm/v1}
-      GROK_API_KEY: ${JCODE_GATEWAY_TOKEN:-sk-jcode-local}
-      GROK_MODEL: ${JCODE_MODEL:-qwen4-35b-a3b-q8e-gufo}
-      # The coder's served context window, written into ~/.grok/config.toml — without it
-      # Grok Build assumes 200k for a custom model and compacts early. Default 262144 = the
-      # coder's native 256k (the gateway serves it at full native context); override if a
-      # different served `-c` is configured.
-      GROK_CONTEXT_WINDOW: ${JCODE_GROK_CONTEXT_WINDOW:-262144}
-      # Mark the container as a genuine sandbox — fenced `jcode_fenced` network (no host,
-      # db, or notes) + a throwaway per-session checkout — for CLIs that check it. Sessions
-      # no longer run as root (each has its own uid, security plan S2.1); kept so a CLI
-      # that keys other sandbox behavior off it is unchanged.
-      IS_SANDBOX: "1"
-      # Per-session web preview: the capability flag for the host-served preview
-      # (JCODE_PREVIEW_BASE_HOST below) — a session's dev server is reachable at
-      # <slug>-preview.<host> through the box's own tunnel + the api↔jcode proxy. ON
-      # whenever code mode is — this whole profile is opt-in, so enabling jcode already
-      # opts into preview; no second env var to set. The flag only gates the capability;
-      # nothing is exposed until the owner opens a preview on a session (and only if a
-      # base host is configured). Set JCODE_PREVIEW_ENABLED=false to withhold it. (The
-      # legacy per-session cloudflared quick-tunnel was retired at the Wave P5b cutover.)
-      JCODE_PREVIEW_ENABLED: ${JCODE_PREVIEW_ENABLED:-true}
-      # Host-served per-session web preview (docs/archive/JCODE_PREVIEW_HOST_PLAN.md): the zone
-      # previews hang under, served at <slug>-preview.<JCODE_PREVIEW_BASE_HOST> through the
-      # box's own tunnel + the api↔jcode proxy. Empty (the default) fail-closes preview;
-      # set it with `jbrain enable-jcode-preview`. (The legacy per-session cloudflared
-      # quick-tunnel was retired at the Wave P5b cutover.)
-      JCODE_PREVIEW_BASE_HOST: ${JCODE_PREVIEW_BASE_HOST:-}
-      # Session GC (Wave J5): reap a session (checkout + tunnel) after this many idle
-      # seconds (default 24h; 0 disables). An open terminal keeps a session fresh; a
-      # deliberately-paused (stopped) session is never reaped.
-      JCODE_SESSION_TTL_SECONDS: ${JCODE_SESSION_TTL_SECONDS:-86400}
-      JCODE_REAP_INTERVAL_SECONDS: ${JCODE_REAP_INTERVAL_SECONDS:-600}
-      # Control-server log verbosity: INFO (session + terminal lifecycle, errors) or
-      # DEBUG. Pull the logs via the owner debug console (/debug/logs/jcode or
-      # /debug/jcode/logs). Flip to DEBUG to chase a failure.
-      JCODE_LOG_LEVEL: ${JCODE_LOG_LEVEL:-INFO}
-      # Verbose by association: when debug access is on (the owner is investigating the
-      # box), jcode forces DEBUG so the per-request + cloudflared-tunnel detail is in the
-      # logs the debug console pulls — no separate switch. Shares the api's flag; takes
-      # effect on the same `jbrain up` that enables debug access.
-      JCODE_DEBUG_ACCESS_ENABLED: ${DEBUG_ACCESS_ENABLED:-false}
-      # The sandbox's ONLY way out (S2.4): `jcode_fenced` has no gateway, so these are not a
-      # preference but the route. Both spellings, because curl (and so git) reads only the
-      # lowercase `http_proxy`, while npm/pip read either. JCODE_EGRESS_PROXY still overrides
-      # when the owner sets it, but it must be reachable ON `jcode_fenced` — a proxy on the
-      # LAN or the host is not, so pointing it there leaves sessions with no outbound at all.
-      # An EMPTY value falls back to squid.
-      HTTP_PROXY: ${JCODE_EGRESS_PROXY:-http://egress:3128}
-      HTTPS_PROXY: ${JCODE_EGRESS_PROXY:-http://egress:3128}
-      http_proxy: ${JCODE_EGRESS_PROXY:-http://egress:3128}
-      https_proxy: ${JCODE_EGRESS_PROXY:-http://egress:3128}
-      # Never proxy the on-box peer: `api` serves grok's models (the residency-aware jcode
-      # proxy), the web tools and OCR, and squid refuses compose names anyway. `::1` too:
-      # a dev server bound to IPv6 loopback must not be sent to the proxy.
-      NO_PROXY: ${JCODE_NO_PROXY:-api,localhost,127.0.0.1,::1}
-      no_proxy: ${JCODE_NO_PROXY:-api,localhost,127.0.0.1,::1}
-      # Node's built-in fetch ignores the proxy env without this (Node >= 22.21).
-      NODE_USE_ENV_PROXY: "1"
-    volumes:
-      # The per-session git checkouts — sandbox scratch, NEVER a JBrain blob/note.
-      - jcode_work:/work
-    # Its only way out; egress is stock stack, so a profiled service may depend on it.
-    depends_on: [egress]
-    networks: [jcode_fenced]
-    # Resource caps (Wave J5): an arbitrary-code sandbox must not be able to starve the
-    # box. Tunable; sane ceilings for a coding session. pids_limit blunts fork bombs. It
-    # must exceed every session at its own RLIMIT_NPROC (max_sessions × SESSION_NPROC in
-    # jcode_ctl) plus the root server's headroom, or two busy sessions starve the rest.
-    mem_limit: ${JCODE_MEM_LIMIT:-4g}
-    cpus: ${JCODE_CPUS:-2.0}
-    pids_limit: ${JCODE_PIDS_LIMIT:-2560}
-
   # The job launcher (docs/plans/JLAUNCH_PLAN.md): runs a registered long-running one-shot
   # computation (the Erdos-Straus census is the first spec) as a supervised job with a live
   # terminal, start/stop/kill, and a collectable artifact the api shares publicly. DEFAULT-ON
@@ -1034,7 +887,7 @@ services:
       - jlaunch_work:/work
       - jlaunch_artifacts:/artifacts
     networks: [jlaunch]
-    # DELIBERATELY UNCAPPED cpu/mem (unlike jcode's tight sandbox): a census run is meant
+    # DELIBERATELY UNCAPPED cpu/mem (unlike a Coder sandbox's caps): a census run is meant
     # to saturate the box for hours — the owner opted in and accepts it competing with
     # chat/code-mode while it runs. pids_limit still blunts a fork bomb; it counts
     # threads, and up to three training runs (each pinned to its own cores) share it.
@@ -1059,9 +912,8 @@ services:
   # gated service would just leave jerv reporting "unavailable". It needs its own
   # egress to query upstream engines, so it sits on `internal` (api/worker reach it
   # there at http://searxng:8080). Callers hold no owner data: jerv (no knowledge-base
-  # tools), and the api's jcode search bridge on behalf of the sandbox CLIs (the sandbox
-  # can't reach searxng directly) — so no personal context ever rides a query
-  # (docs/plans/JCODE_GROK_INTERNET_PLAN.md).
+  # tools), and the api's Coder MCP route on behalf of a sandbox (which can't reach searxng
+  # directly) — so no personal context ever rides a query.
   #
   # PINNED to a dated build, not `latest`: the update never re-pulls a floating tag, so
   # `latest` froze at whatever the box first pulled. Builds before 2026-09-04 query engines
@@ -1198,7 +1050,7 @@ services:
   #   one Chromium flag the CLI cannot: WebRTC may not send UDP around the proxy.
   # - ACCEPTED RISK: the api is on `browser` too (it has to reach :8931), so a COMPROMISED
   #   Chromium — it runs `--no-sandbox` — could open TCP to api:8000 directly, past Caddy. The
-  #   same shape as `pysandbox`/`jcode`, which also share a network with the api. A page cannot
+  #   same shape as `pysandbox`, which also shares a network with the api. A page cannot
   #   do it (every request goes through the proxy, which refuses private addresses); it takes
   #   a browser exploit first. B2 removes it with an MCP-only relay or a network the api reaches
   #   the browser through without being reachable back (BROWSER_AGENT_PLAN.md §2).
@@ -1256,8 +1108,8 @@ services:
   # The fenced networks' only route off the box: Squid, resolving DNS itself and refusing RFC1918,
   # loopback, link-local (169.254/16, the metadata endpoint), CGNAT, IPv6 ULA/link-local,
   # single-label hosts and every compose service name (deploy/egress/squid.conf). It is the
-  # single way out of every fenced network — `browser`, `fetchers` (reader, byparr) and
-  # `jcode_fenced` (code mode) — and reaches the internet over `browser_out`. It never joins
+  # single way out of every fenced network — `browser` and `fetchers` (reader, byparr) — and
+  # reaches the internet over `browser_out`. It never joins
   # `internal`, so it has no route to db or the model servers either. Built on the box from a
   # digest-pinned base, with a build-time `squid -k parse` so a broken config fails the
   # update rather than the proxy.
@@ -1273,7 +1125,7 @@ services:
     cap_drop: [ALL]
     cap_add: [SETUID, SETGID]
     security_opt: [no-new-privileges:true]
-    networks: [browser, fetchers, jcode_fenced, browser_out]
+    networks: [browser, fetchers, browser_out]
 
   # Coder sessions' only route off the box (docs/plans/CODER_SESSIONS_PLAN.md §3 Egress): a
   # Squid of its own, built with OpenSSL so it can peek at TLS SNI. On `coder_core` with the
@@ -1308,8 +1160,7 @@ services:
   # Deterministic CPU OCR (docs/plans/RAPIDOCR_PLAN.md): a RapidOCR (PP-OCR / ONNX) sidecar,
   # the swap-free counterpart to the VLM `vision.ocr` path. The api reaches it at
   # http://rapidocr:8000 (JBRAIN_RAPIDOCR_URL default) to cross-validate the model's text
-  # extraction and to serve the direct `ocr` tools (jerv + the jcode sandbox — the sandbox
-  # can't reach it directly, the api bridges). Part of the stock stack (no profile) like
+  # extraction and to serve jerv's direct `ocr` tool. Part of the stock stack (no profile) like
   # searxng/reader, so it comes up on every deploy; empty JBRAIN_RAPIDOCR_URL degrades to
   # VLM-only OCR. It holds NO owner data and reasons about nothing but pixels, so it sits on
   # `internal`. The engine LAZY-loads on first call and idle-unloads (server.py), so an idle
@@ -1419,7 +1270,7 @@ services:
   # Python code in, stdout + final value + error out (docs/archive/EXACT_MATH_TOOLS_PLAN.md).
   # The `run_python` tool's executor, and the reason ASSISTANT.md's "no code execution in the
   # agent" survives the tool existing: the api PROXIES a snippet here, exactly as it proxies a
-  # render to htmlrender or a session to jcode. The agent loop never executes anything.
+  # render to htmlrender. The agent loop never executes anything.
   #
   # Every line below is a containment control, so none of them is optional:
   # - `sandbox` is declared `internal: true`, so there is no route off the box; only
@@ -1743,15 +1594,6 @@ services:
 networks:
   edge:
   internal:
-  # The opt-in coding sandbox (`jcode` profile), EGRESS-FENCED (S2.4): only `jcode`, `api`
-  # and `egress` join it, so the arbitrary-code sandbox has no route to
-  # db/supervisor/worker/embed/blobs or the model servers, and no gateway — its outbound is
-  # squid's public http(s) or nothing. A NEW name rather than flipping the old `jcode`
-  # network to internal: compose cannot change an existing network's `internal` flag in
-  # place, so a fresh name is created on the next update with no host step. The old
-  # `jcode` network is left as an orphan on boxes that had it; nothing joins it.
-  jcode_fenced:
-    internal: true
   # EGRESS-FREE by declaration: only the Gufo probe's servers (stock and patched) and its
   # client join it (GUFO_ENGINE_PLAN G0, G1).
   gufo_probe:
@@ -1863,9 +1705,6 @@ volumes:
   caddy_config:
   embed_models:
   tiles:
-  # Per-session coding sandboxes (opt-in `jcode` profile) — scratch checkouts,
-  # kept out of backups (no owner data lives here).
-  jcode_work:
   # The job launcher's per-job checkouts + ~15 GB scratch, and its collected artifacts —
   # scratch/deliverables, kept out of backups.
   jlaunch_work:

@@ -18,7 +18,6 @@ from pydantic import ValidationError
 from jbrain.api import rpg_seat_links
 from jbrain.api.auth import LoginRequest
 from jbrain.api.intake import RedeemRequest as IntakeRedeem
-from jbrain.api.jcode_share import RedeemRequest as ShareRedeem
 from jbrain.api.pairing import RedeemRequest as PairingRedeem
 from jbrain.auth import keys
 from tests.unit.test_route_auth_matrix import COOKIE_EXEMPT
@@ -76,7 +75,6 @@ def test_real_credentials_fit_the_bounds() -> None:
     LoginRequest(owner_key=keys.generate_owner_key(), device_label="Jeff's phone")
     LoginRequest(owner_key=keys.generate_owner_key(), device_label="d" * 200)
     IntakeRedeem(secret=keys.generate_capability_key())
-    ShareRedeem(token=keys.generate_capability_key())
     PairingRedeem(code="a" * 256)
 
 
@@ -85,7 +83,6 @@ def test_real_credentials_fit_the_bounds() -> None:
     [
         (LoginRequest, "owner_key"),
         (IntakeRedeem, "secret"),
-        (ShareRedeem, "token"),
         (PairingRedeem, "code"),
         (LoginRequest, "device_label"),
     ],

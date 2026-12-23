@@ -18,7 +18,7 @@ fixed and every step is checked before the next:
   done      persist the target as DESIRED too, reopen admission
 
 The whole run holds the supervisor's switch hold (`/engine-switch/hold`), so nothing else —
-the Ops toggle, a restart, jcode's power-on, an update — can start an engine or a one-shot
+the Ops toggle, a restart, an update — can start an engine or a one-shot
 under it, and the api refuses its own engine-affecting routes while `busy`.
 
 Any failure after the target was touched: stop it, wait until it is CONFIRMED down, restart
@@ -879,7 +879,7 @@ class EngineSwitcher:
 
     async def _in_flight(self, gateway: SwitchGateway | None) -> list[str]:
         """Models the gateway is still working for — loading, or a slot mid-request. It sees the
-        calls of EVERY process (api, worker, jcode), which no in-process counter could. A slot
+        calls of EVERY process (api, worker), which no in-process counter could. A slot
         read that fails counts as busy: guessing "idle" is what cuts a call."""
         if gateway is None:
             return []

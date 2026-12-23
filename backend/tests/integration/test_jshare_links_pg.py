@@ -93,10 +93,6 @@ async def _mint_one_of_each(maker: async_sessionmaker, owner: SessionContext) ->
     )
     _, jl = await jlaunch_shares.mint_share(maker, owner, run_id=run, label=None)
 
-    _, jcode = await auth_service.mint_jcode_share(
-        SqlAuthRepo(maker), "sess-a", "for Sam", ttl_hours=24
-    )
-
     subject = str(uuid.uuid4())
     await _exec(
         maker,
@@ -125,7 +121,6 @@ async def _mint_one_of_each(maker: async_sessionmaker, owner: SessionContext) ->
         "research": research.id,
         "minecraft": mc.id,
         "jlaunch": jl.id,
-        "jcode": jcode.id,
         "intake": intake.id,
     }
 
@@ -133,16 +128,7 @@ async def _mint_one_of_each(maker: async_sessionmaker, owner: SessionContext) ->
 async def test_every_kind_is_listed_and_revoked_in_one_place(maker: async_sessionmaker) -> None:
     owner = await _owner_ctx(maker)
     ids = await _mint_one_of_each(maker, owner)
-    revoked_jcode: list[tuple[str, str]] = []
-    auth = SqlAuthRepo(maker)
-
-    async def revoke_jcode(sid: str, share_id: str) -> bool:
-        revoked_jcode.append((sid, share_id))
-        return await auth.revoke_jcode_share(share_id, sid)
-
-    src = links.Sources(
-        maker=maker, auth_repo=auth, intake_repo=SqlIntakeRepo(maker), revoke_jcode=revoke_jcode
-    )
+    src = links.Sources(maker=maker, intake_repo=SqlIntakeRepo(maker))
 
     found, failed = await links.list_links(src, owner)
     assert failed == []
@@ -152,7 +138,6 @@ async def test_every_kind_is_listed_and_revoked_in_one_place(maker: async_sessio
     assert by_kind["research"].title == "Why is the sky blue?"
     assert by_kind["minecraft"].title == "castle map"
     assert by_kind["jlaunch"].title == "census"
-    assert by_kind["jcode"].title == "for Sam"
     assert by_kind["intake"].title == "phone number"
 
     for kind, link_id in ids.items():
@@ -160,45 +145,17 @@ async def test_every_kind_is_listed_and_revoked_in_one_place(maker: async_sessio
         assert not await links.revoke(src, owner, kind, link_id), f"{kind} revoked twice"
 
     assert await links.list_links(src, owner) == ([], [])
-    # jcode went through the route's own revoke, with the link's session.
-    assert revoked_jcode == [("sess-a", ids["jcode"])]
     # And each feature's own list agrees.
     assert await mc_shares.list_shares(maker, owner) == []
     assert await research_shares.list_shares(maker, owner) == []
-    assert await auth.list_jcode_shares("sess-a") == []
 
 
 async def test_unknown_kinds_and_ids_revoke_nothing(maker: async_sessionmaker) -> None:
     owner = await _owner_ctx(maker)
-    auth = SqlAuthRepo(maker)
-
-    async def never(_sid: str, _share_id: str) -> bool:
-        raise AssertionError("no jcode link should reach the revoker")
-
-    src = links.Sources(
-        maker=maker, auth_repo=auth, intake_repo=SqlIntakeRepo(maker), revoke_jcode=never
-    )
+    src = links.Sources(maker=maker, intake_repo=SqlIntakeRepo(maker))
     assert not await links.revoke(src, owner, "nope", str(uuid.uuid4()))
+    # The retired jcode kind is no longer one the list knows.
+    assert not await links.revoke(src, owner, "jcode", str(uuid.uuid4()))
     for kind in links.KINDS:
         assert not await links.revoke(src, owner, kind, "not-a-uuid"), kind
         assert not await links.revoke(src, owner, kind, str(uuid.uuid4())), kind
-
-
-async def test_the_jcode_kind_revokes_only_jcode_links(maker: async_sessionmaker) -> None:
-    """Every link here is a principal row; the jcode kind must not reach another kind's."""
-    owner = await _owner_ctx(maker)
-    ids = await _mint_one_of_each(maker, owner)
-    auth = SqlAuthRepo(maker)
-
-    async def never(_sid: str, _share_id: str) -> bool:
-        raise AssertionError("only a jcode link should reach the revoker")
-
-    src = links.Sources(
-        maker=maker, auth_repo=auth, intake_repo=SqlIntakeRepo(maker), revoke_jcode=never
-    )
-    for kind in ("intake", "chat"):
-        assert not await links.revoke(src, owner, "jcode", ids[kind]), kind
-    assert not await links.revoke(src, owner, "jcode", str(owner.principal_id))
-    # The module shares one database, so check this test's own links, not the whole list.
-    found, _ = await links.list_links(src, owner)
-    assert set(ids.values()) <= {link.id for link in found}

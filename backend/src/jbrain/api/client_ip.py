@@ -8,7 +8,7 @@ What can be trusted, and why:
 
 - **`X-Real-IP`, only when the TCP peer is the proxy.** Caddy sets it from its own peer
   (`header_up X-Real-IP {remote_host}` in `deploy/Caddyfile`), overwriting whatever the client
-  sent. Anything else that reaches the api directly — a jcode or pysandbox container on its
+  sent. Anything else that reaches the api directly — a pysandbox container on its
   own network — can forge the header, so for any other peer the socket address is the answer.
 - **`Cf-Connecting-IP`, only when `X-Real-IP` is the `cloudflared` container.** In tunnel mode
   Caddy's peer is the connector, and Cloudflare's edge sets the header. In direct mode a LAN
@@ -140,7 +140,7 @@ def via_tunnel(conn: HTTPConnection) -> bool:
 
 #: The ingress names Caddy stamps on every request it forwards (`X-JBrain-Ingress`,
 #: docs/plans/OWNER_TUNNEL_PLAN.md §3.2). Each site sets its own, overwriting the client's.
-INGRESSES = frozenset({"public", "lan", "owner-tunnel", "preview"})
+INGRESSES = frozenset({"public", "lan", "owner-tunnel"})
 _DEVICE_RE = re.compile(r"^[0-9a-f]{64}$")
 
 

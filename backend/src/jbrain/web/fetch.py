@@ -417,14 +417,13 @@ def _looks_like_js_app(html: str, text: str) -> bool:
     )
 
 
-# What a model is told when a fetch came back as an un-rendered shell (`FetchResult.js_shell`).
-# It lives here, beside the detector and next to `_SEARCH_FORM_MESSAGE`, because BOTH fetch
-# surfaces need it — jerv's `web_fetch` tool and the jcode sandbox's `web-fetch` bridge — and
-# two copies of a message this specific would drift. Two jobs, both learned from watching a
-# real miss: say WHY the page looks empty, so "no readable text" isn't read as "this topic has
-# no page"; and say what the fetcher ALREADY tried (the whole direct → reader → solver → Tavily
-# ladder ran before this message existed), so the next call goes to another source instead of
-# re-fetching the same URL in the hope of shaking content loose.
+# What a model is told when a fetch came back as an un-rendered shell (`FetchResult.js_shell`). It
+# lives here, beside the detector and next to `_SEARCH_FORM_MESSAGE`, because BOTH of jerv's fetch
+# paths in `agent/webtools.py` need it, and two copies of a message this specific would drift. Two
+# jobs, both learned from watching a real miss: say WHY the page looks empty, so "no readable text"
+# isn't read as "this topic has no page"; and say what the fetcher ALREADY tried (the whole direct →
+# reader → solver → Tavily ladder ran before this message existed), so the next call goes to another
+# source instead of re-fetching the same URL in the hope of shaking content loose.
 JS_SHELL_MESSAGE = (
     "That page ({url}) is a JavaScript app: its HTML carries no readable content — the text is"
     " painted by scripts in a browser. It was already retried through a headless renderer and a"

@@ -33,27 +33,11 @@
 (app) {
 	encode zstd gzip
 
-	# No other origin may frame the app: a jcode preview (same site, different origin)
-	# must not be able to overlay a framed owner page and click through it. Only the app
-	# sites import this snippet; the preview wildcard site deliberately does not, so a dev
-	# app can still be framed by the PWA's preview pane.
+	# No other origin may frame the app: a page on a sibling subdomain (same site, different
+	# origin) must not be able to overlay a framed owner page and click through it. Only the app
+	# sites import this snippet; the tunnel wildcard site deliberately does not.
 	header Content-Security-Policy "frame-ancestors 'self'"
 	header X-Frame-Options "SAMEORIGIN"
-
-	# The host-mode jcode preview is served ONLY on its own <slug>-preview.<host>
-	# subdomain (the preview site below). 404 the internal prefix on every app surface
-	# (public + LAN) so a sandbox-run dev app can never be served on the owner origin.
-	handle /__jcode_preview* {
-		respond 404
-	}
-
-	# The jcode gateway bridge (models, completions, web, OCR) is for the jcode
-	# container alone, which reaches the api directly at http://api:8000. Routed
-	# publicly, its shared key — readable by every session — would keep working from
-	# the internet after a share is revoked.
-	handle /api/jcode/llm* {
-		respond 404
-	}
 
 	# The Coder model and MCP routes, for the per-session gateways alone: they reach the api
 	# over `coder_core`, and the api refuses any other peer. Never routed publicly, so a
@@ -73,7 +57,7 @@
 		# its token is checked, so its moves are capped the same.
 		@unauthed_post {
 			method POST
-			path /api/auth/session /api/intake/redeem /api/jcode/share/redeem /api/pairing/redeem /api/owner-devices/session /api/owner-devices/enroll /api/rpg-seat/*
+			path /api/auth/session /api/intake/redeem /api/pairing/redeem /api/owner-devices/session /api/owner-devices/enroll /api/rpg-seat/*
 		}
 		request_body @unauthed_post {
 			max_size 64KB
@@ -165,10 +149,10 @@
 # See docs/runbooks/LOCAL_ACCESS.md.
 import /etc/caddy/lan/*.caddy
 
-# Optional host-mode jcode web preview: when JBRAIN_JCODE_PREVIEW_BASE_HOST is set the
-# entrypoint renders a wildcard site here that routes <slug>-preview.<host> to the api's
-# /__jcode_preview/<slug> (docs/archive/JCODE_PREVIEW_HOST_PLAN.md). Unset -> the glob matches
-# nothing, so a stock deploy is unaffected.
+# Optional tunnel wildcard site: when JBRAIN_JCODE_PREVIEW_BASE_HOST is set the entrypoint
+# renders growbot.<host> (GrowBot away from home) and a catch-all that 404s every other name
+# under <host> (deploy/proxy-preview-conf.sh). Unset -> the glob matches nothing, so a stock
+# deploy is unaffected.
 import /etc/caddy/preview/*.caddy
 
 # The owner site (docs/plans/OWNER_TUNNEL_PLAN.md §3.2): the owner app's private origin,

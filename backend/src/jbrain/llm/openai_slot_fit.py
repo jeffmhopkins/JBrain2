@@ -1,7 +1,7 @@
 """Caps and Gufo's shape for raw OpenAI-shape requests that bypass the router.
 
-The proxies that forward a client's own chat-completions body to the gateway (the jcode
-sandbox proxy, the external remote-coder proxy, GrowBot's) cannot go through `LlmRouter`, so
+The proxies that forward a client's own chat-completions body to the gateway (the Coder
+model route, the external remote-coder proxy, GrowBot's) cannot go through `LlmRouter`, so
 they hold the body to its role's cap here instead. The client never chooses: any slot,
 parallel-choice or generation-length field it sent is dropped first, or one request could grow
 past its cap.

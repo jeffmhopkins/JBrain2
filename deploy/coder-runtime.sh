@@ -155,8 +155,8 @@ site_host() {
 
 # coder-egress refuses the owner's own hostnames as suffixes (CODER_SESSIONS_PLAN.md §3
 # Egress), so a sandbox cannot reach his sites from his own address: the site's host, the
-# owner tunnel's (it rides the same public host) and every name under the jcode preview
-# base host. Written each update from .env, the keys the proxy's site renderers use,
+# owner tunnel's (it rides the same public host) and every name under the tunnel wildcard
+# base host (JCODE_PREVIEW_BASE_HOST). Written each update from .env, the keys the proxy's site renderers use,
 # through the container's own fixed `coder-acl` command, which validates again and reloads
 # Squid. compose has just started coder-egress, so it is normally running; if it is not,
 # its entrypoint has the deny-all and the next update writes the names.
@@ -519,9 +519,62 @@ coder_runtime_main() {
   return 0
 }
 
+# jcode is retired (CODER_SESSIONS_PLAN.md C5). The update's orphan sweep removes its container;
+# this removes what compose leaves behind, since the owner has no terminal to. The network and
+# image go at once (a revert rebuilds them). The `jcode_work` volume, the session checkouts, is
+# the one thing a revert could not bring back, so it waits JCODE_GRACE_DAYS after the first
+# update that ran this, timed by a marker in the state folder. Never fails the update.
+JCODE_GRACE_DAYS=30
+JCODE_IMAGE="jbrain2-jcode:local"
+
+jcode_retire() {
+  _marker="$CODER_STATE_DIR/jcode-retired-at"
+  _now="$(date +%s)"
+  if [ ! -s "$_marker" ]; then
+    mkdir -p "$CODER_STATE_DIR" 2>/dev/null
+    printf '%s\n' "$_now" > "$_marker" 2>/dev/null \
+      || echo "[coder] jcode: could not write $_marker; its files are kept"
+  fi
+  # `jcode` is the network an older compose file used; nothing has joined it since.
+  for _net in jcode_fenced jcode; do
+    _name="${COMPOSE_PROJECT}_$_net"
+    docker network inspect "$_name" >/dev/null 2>&1 || continue
+    if docker network rm "$_name" >/dev/null 2>&1; then
+      echo "[coder] jcode: removed the $_name network"
+    else
+      echo "[coder] jcode: the $_name network is still in use; will retry next update"
+    fi
+  done
+  if docker image inspect "$JCODE_IMAGE" >/dev/null 2>&1; then
+    docker image rm "$JCODE_IMAGE" >/dev/null 2>&1 \
+      && echo "[coder] jcode: removed the $JCODE_IMAGE image"
+  fi
+  _volume="${COMPOSE_PROJECT}_jcode_work"
+  docker volume inspect "$_volume" >/dev/null 2>&1 || return 0
+  _since="$(cat "$_marker" 2>/dev/null)"
+  case "$_since" in
+    "" | *[!0-9]*)
+      echo "[coder] jcode: no readable retirement date; the $_volume volume is kept"
+      return 0
+      ;;
+  esac
+  _left=$(((_since + JCODE_GRACE_DAYS * 86400 - _now + 86399) / 86400))
+  if [ "$_left" -gt 0 ]; then
+    echo "[coder] jcode: the $_volume volume is kept $_left more day(s), then removed"
+    return 0
+  fi
+  if docker volume rm "$_volume" >/dev/null 2>&1; then
+    echo "[coder] jcode: removed the $_volume volume ($JCODE_GRACE_DAYS days after retirement)"
+  else
+    echo "[coder] jcode: could not remove the $_volume volume; will retry next update"
+  fi
+  return 0
+}
+
 # Sourced by the tests to drive the steps against a temporary tree; run, by the update.
 if [ -z "${CODER_RUNTIME_SOURCED:-}" ]; then
   if [ "${1:-}" = --images-due ]; then coder_images_due; exit $?; fi
+  jcode_retire
   coder_runtime_main
   exit 0
 fi

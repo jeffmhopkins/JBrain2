@@ -141,29 +141,83 @@ def test_script_ensures_searxng_secret(name: str) -> None:
     assert "SEARXNG_SECRET" in text, f"{name} must ensure SEARXNG_SECRET is set"
 
 
-# Both update paths must keep the opt-in code-mode sandbox (jcode) turnkey: once the
-# operator has enabled it (a one-time scripts/jcode-setup.sh), the PWA update and the
-# host `jbrain update` keep it built/current with no CLI.
-# `jbrain` delegates its update to update-inner.sh, so the shared script is the only
-# place this can be asserted — listing both would re-pin the duplication that let
-# them drift.
-JCODE_TURNKEY_SCRIPTS = ["update-inner.sh"]
+# jcode is retired (CODER_SESSIONS_PLAN.md C5): no update path may build or start it again,
+# and coder-runtime.sh is what clears what compose leaves behind.
+def test_no_update_path_builds_or_starts_jcode() -> None:
+    for name in ("update-inner.sh", "jbrain"):
+        text = (DEPLOY / name).read_text()
+        assert "--profile jcode" not in text and "JCODE_ENABLED" not in text, name
+    compose = yaml.safe_load((DEPLOY / "docker-compose.yml").read_text())
+    assert "jcode" not in compose["services"]
+    assert "jcode_fenced" not in compose["networks"]
+    assert "jcode_work" not in compose["volumes"]
+    runtime = (DEPLOY / "coder-runtime.sh").read_text()
+    run = runtime[runtime.index('if [ -z "${CODER_RUNTIME_SOURCED:-}" ]; then') :]
+    # Before the runtime steps, which return early on a host without gVisor.
+    assert run.index("jcode_retire") < run.index("coder_runtime_main")
 
 
-@pytest.mark.parametrize("name", JCODE_TURNKEY_SCRIPTS)
-def test_update_keeps_jcode_turnkey_when_enabled(name: str) -> None:
-    # Gated on JCODE_ENABLED=true so a stock stack never builds or starts the
-    # arbitrary-code sandbox; when on, activate the `jcode` profile (so the rebuild +
-    # recreate include it) and self-heal the api<->jcode bearer (so enabling it never
-    # requires re-running the setup script).
-    text = (DEPLOY / name).read_text()
-    assert "JCODE_ENABLED=true" in text, f"{name} must gate jcode on JCODE_ENABLED=true"
-    assert "--profile jcode" in text, (
-        f"{name} must activate the jcode profile when enabled so update rebuilds it"
+def _jcode_retire(tmp_path: Path, marker: str | None, present: bool) -> str:
+    state = tmp_path / "state"
+    if marker is not None:
+        state.mkdir()
+        (state / "jcode-retired-at").write_text(marker)
+    script = f"""
+CODER_RUNTIME_SOURCED=1
+CODER_STATE_DIR={state}
+. {DEPLOY}/coder-runtime.sh
+docker() {{
+  echo "docker $*" >> {tmp_path}/calls
+  case "$1 $2" in
+    "volume inspect" | "image inspect") return {0 if present else 1} ;;
+    "network inspect") [ -n "{"1" if present else ""}" ] && [ "$3" = jbrain_jcode_fenced ] ;;
+  esac
+}}
+jcode_retire
+"""
+    out = subprocess.run(
+        ["sh", "-c", script], cwd=tmp_path, capture_output=True, text=True, check=True
     )
-    assert "JCODE_TOKEN" in text, (
-        f"{name} must backfill the api<->jcode token so enable stays CLI-free"
-    )
+    calls = tmp_path / "calls"
+    return out.stdout + (calls.read_text() if calls.exists() else "")
+
+
+def test_jcode_retire_keeps_the_volume_for_thirty_days(tmp_path: Path) -> None:
+    out = _jcode_retire(tmp_path, None, present=True)
+    # The first run dates the retirement and takes only what a revert rebuilds.
+    assert (tmp_path / "state" / "jcode-retired-at").read_text().strip().isdigit()
+    assert "docker network rm jbrain_jcode_fenced" in out
+    assert "docker network rm jbrain_jcode\n" not in out
+    assert "docker image rm jbrain2-jcode:local" in out
+    assert "volume rm" not in out
+    assert "kept 30 more day(s)" in out
+
+
+def test_jcode_retire_removes_the_volume_after_thirty_days(tmp_path: Path) -> None:
+    then = int(datetime.now(UTC).timestamp()) - 30 * 86400
+    out = _jcode_retire(tmp_path, f"{then}\n", present=True)
+    assert "docker volume rm jbrain_jcode_work" in out
+    # The marker is never rewritten, so the clock cannot restart.
+    assert (tmp_path / "state" / "jcode-retired-at").read_text() == f"{then}\n"
+
+
+@pytest.mark.parametrize("marker", ["", "garbage\n"])
+def test_jcode_retire_keeps_the_volume_without_a_readable_date(
+    tmp_path: Path, marker: str
+) -> None:
+    out = _jcode_retire(tmp_path, marker, present=True)
+    assert "volume rm" not in out
+    if marker == "":
+        # An empty marker is rewritten with today, starting the 30 days now.
+        assert "kept 30 more day(s)" in out
+    else:
+        assert "no readable retirement date" in out
+
+
+def test_jcode_retire_is_quiet_once_everything_is_gone(tmp_path: Path) -> None:
+    then = int(datetime.now(UTC).timestamp()) - 40 * 86400
+    out = _jcode_retire(tmp_path, f"{then}\n", present=False)
+    assert " rm " not in out
 
 
 # The job launcher (jlaunch) is DEFAULT-ON (single-user box): a base-stack service, not
@@ -247,8 +301,8 @@ def test_update_frees_llm_gateway_memory_before_recreate() -> None:
         return next((i for i, ln in enumerate(lines) if needle in ln), None)
 
     stop = idx("rm -sf gufo")
-    build = idx("compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build")
-    up = idx("compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE up -d")
+    build = idx("compose $TUNNEL_PROFILE $SDR_PROFILE build")
+    up = idx("compose $TUNNEL_PROFILE $SDR_PROFILE up -d")
     assert "LOCAL_LLM_ENABLED=true" in text, (
         "the gateway stop/restart must be gated on LOCAL_LLM_ENABLED so a stock "
         "cloud stack (no local-llm) is never touched"
@@ -1151,7 +1205,7 @@ def test_update_releases_models_and_removes_the_gateway_before_building() -> Non
 
     unload = idx("local_engine_unload_for_update")
     remove = idx("rm -sf gufo")
-    build = idx("docker compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build")
+    build = idx("docker compose $TUNNEL_PROFILE $SDR_PROFILE build")
 
     assert unload < remove < build, "release models, then remove the engine, then build"
     # `stop` is not enough: a stopped container is one stray `up -d` away from
@@ -1268,9 +1322,9 @@ def test_update_quiesces_the_stack_around_the_build_and_the_model_load() -> None
     lines = _update_lines()
 
     quiesce = _call_idx(lines, "quiesce_stack")
-    build = _cmd_idx(lines, "compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build")
+    build = _cmd_idx(lines, "compose $TUNNEL_PROFILE $SDR_PROFILE build")
     engine = _cmd_idx(lines, "local_engine_select")
-    up = _cmd_idx(lines, "compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE up -d")
+    up = _cmd_idx(lines, "compose $TUNNEL_PROFILE $SDR_PROFILE up -d")
     unquiesce = _call_idx(lines, "unquiesce_stack")
 
     assert quiesce is not None, "the update must quiesce the stack for the heavy phase"
@@ -1502,7 +1556,7 @@ def test_migrations_run_next_to_the_recreate_not_before_the_engine_work() -> Non
 
     migrate = _cmd_idx(lines, "run --rm migrate")
     engine = _cmd_idx(lines, "local_engine_select")
-    up = _cmd_idx(lines, "compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE up -d")
+    up = _cmd_idx(lines, "compose $TUNNEL_PROFILE $SDR_PROFILE up -d")
 
     assert migrate is not None and engine is not None and up is not None
     assert engine < migrate < up, (
@@ -1522,7 +1576,7 @@ def test_reclaim_hardening_runs_before_the_memory_heavy_phase_on_both_paths() ->
 
     harden = _cmd_idx(lines, "oom-hardening.sh")
     knobs = _cmd_idx(lines, "host_kernel_write vm/min_free_kbytes")
-    build = _cmd_idx(lines, "compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build")
+    build = _cmd_idx(lines, "compose $TUNNEL_PROFILE $SDR_PROFILE build")
     engine = _cmd_idx(lines, "local_engine_select")
 
     assert harden is not None and knobs is not None and build is not None
@@ -2040,8 +2094,8 @@ def test_the_sdr_profile_reaches_both_the_build_and_the_recreate() -> None:
     # Order among profiles is meaningless to compose; what matters is that the radio
     # reaches BOTH commands. A profile in `build` but not `up -d` builds an image
     # nothing starts.
-    assert "compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build" in body
-    assert "compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE up -d" in body
+    assert "compose $TUNNEL_PROFILE $SDR_PROFILE build" in body
+    assert "compose $TUNNEL_PROFILE $SDR_PROFILE up -d" in body
 
 
 def test_the_host_cli_activates_the_same_profile() -> None:
@@ -2832,7 +2886,7 @@ def test_the_update_releases_and_removes_the_engine_before_the_build() -> None:
     remove = _cmd_idx(lines, "docker compose --profile gufo rm -sf gufo")
     wait = _cmd_idx(lines, "docker compose --profile gufo ps -q gufo")
     retire = _call_idx(lines, "local_engine_retire")
-    build = _cmd_idx(lines, "compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build")
+    build = _cmd_idx(lines, "compose $TUNNEL_PROFILE $SDR_PROFILE build")
     assert None not in (unload, remove, wait, retire, build)
     assert unload < remove < wait < retire < build  # type: ignore[operator]
 
@@ -2894,8 +2948,8 @@ def test_the_update_selects_after_the_image_build_and_before_the_recreate() -> N
     select = next(
         i for i, ln in enumerate(lines) if ln.strip() == "local_engine_select"
     )
-    build = _cmd_idx(lines, "compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build")
-    up = _cmd_idx(lines, "compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE up -d")
+    build = _cmd_idx(lines, "compose $TUNNEL_PROFILE $SDR_PROFILE build")
+    up = _cmd_idx(lines, "compose $TUNNEL_PROFILE $SDR_PROFILE up -d")
     assert build is not None and up is not None
     assert build < select < up, (
         "select after the api image is rebuilt (it answers the catalog reads), inside "
@@ -3273,7 +3327,7 @@ def test_the_first_enable_with_nothing_recommended_asks_for_an_id(
 
 
 def test_the_setup_scripts_name_no_retired_model() -> None:
-    for name in ("local-llm-setup.sh", "jcode-setup.sh"):
+    for name in ("local-llm-setup.sh",):
         text = (DEPLOY.parent / "scripts" / name).read_text()
         for retired in (
             "qwen3.5-0.8b",
@@ -3285,8 +3339,8 @@ def test_the_setup_scripts_name_no_retired_model() -> None:
 
 
 def test_every_coder_model_default_is_the_backend_s() -> None:
-    """A box whose .env lacks JCODE_MODEL falls back to these. A retired id there is a
-    model no install path brings back, so code mode would ask for nothing it serves."""
+    """A box whose .env lacks JCODE_MODEL falls back to this. A retired id there is a model no
+    install path brings back, so the External LLM endpoint would ask for nothing it serves."""
     root = DEPLOY.parent
     want = re.search(
         r'^JCODE_DEFAULT_MODEL = "([^"]+)"',
@@ -3295,19 +3349,7 @@ def test_every_coder_model_default_is_the_backend_s() -> None:
     )
     assert want is not None
     defaults = re.findall(r"\$\{JCODE_MODEL:-([^}]+)\}", COMPOSE.read_text())
-    defaults += re.findall(
-        r"\$\{GROK_MODEL:-([^}]+)\}", (root / "jcode" / "grok-config.sh").read_text()
-    )
-    defaults += re.findall(
-        r'^    model: str = "([^"]+)"',
-        (root / "jcode" / "src" / "jcode_ctl" / "config.py").read_text(),
-        re.M,
-    )
-    defaults += re.findall(
-        r'JCODE_MODEL="\$\{JCODE_MODEL:-([^}]+)\}"',
-        (root / "scripts" / "jcode-setup.sh").read_text(),
-    )
-    assert len(defaults) == 6 and set(defaults) == {want[1]}, defaults
+    assert defaults == [want[1]], defaults
 
 
 def test_the_host_cli_never_names_a_retired_engine_profile() -> None:
@@ -3558,7 +3600,7 @@ def _run_refresh(
     state = tmp_path / ".jbrain-base-refresh"
     state.unlink(missing_ok=True)
     script = (
-        "set -eu\nJCODE_PROFILE= TUNNEL_PROFILE= SDR_PROFILE= JBRAIN_GIT_DESCRIBE=t\n"
+        "set -eu\nTUNNEL_PROFILE= SDR_PROFILE= JBRAIN_GIT_DESCRIBE=t\n"
         "BASE_REFRESH_TIMEOUT_S=1 TOGGLE_TIMEOUT_S=1 BUILD_RETRY_WAIT_S=0\n"
         'run_bounded() { shift; "$@"; }\n'
         f"{rules + text[start:end]}\n"
@@ -4577,7 +4619,7 @@ def test_a_kept_engine_is_checked_after_the_quiesce_and_never_rebuilt() -> None:
         i for i, ln in enumerate(lines) if ln.strip() == "keep_engine_or_take_it_down"
     ]
     quiesce = _call_idx(lines, "quiesce_stack")
-    build = _cmd_idx(lines, "compose $JCODE_PROFILE $TUNNEL_PROFILE $SDR_PROFILE build")
+    build = _cmd_idx(lines, "compose $TUNNEL_PROFILE $SDR_PROFILE build")
     select = _cmd_idx(lines, "  local_engine_select")
     assert quiesce is not None and build is not None and select is not None
     comfy = _cmd_idx(lines, "--profile comfyui build comfyui")

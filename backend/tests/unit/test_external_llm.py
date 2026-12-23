@@ -107,7 +107,6 @@ def app_repo() -> Iterator[tuple[FastAPI, FakeAuthRepo]]:
             session_cookie=_COOKIE,
             jcode_model="qwen4-35b-a3b-q8e-gufo",
             local_llm_url="http://gw:8080/v1",
-            jcode_gateway_token="sk-test",
             public_base_url="https://box.example",
         )
     )

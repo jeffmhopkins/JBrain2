@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from jbrain.api import llm_settings
 from jbrain.auth import service as auth_service
-from jbrain.config import JCODE_DEFAULT_MODEL, Settings
+from jbrain.config import Settings
 from jbrain.llm import gpu_guard, llama_swap_config, local_catalog, local_gateway
 from jbrain.llm.residency import ResidencyCoordinator, ResidencyWiring
 from jbrain.llm.router import TASK_DEFAULTS
@@ -102,78 +102,12 @@ def test_no_memory_meter_and_no_models_when_hosting_is_off(
     assert body["providers"] == []
 
 
-def test_jcode_section_defaults_disabled(
+def test_the_retired_code_mode_card_is_gone(
     client: tuple[TestClient, FakeSettingsStore],
 ) -> None:
-    # Code mode off (default settings) → the card is hidden (enabled False) and the
-    # dropdown is empty, but the config default is still reported.
     c, _ = client
-    jc = c.get("/api/settings/llm").json()["jcode"]
-    assert jc["enabled"] is False
-    assert jc["options"] == []
-    assert jc["default"] == JCODE_DEFAULT_MODEL
-    assert jc["model"] == JCODE_DEFAULT_MODEL
-    # The planner half defaults to the config split default; the "same"
-    # sentinel the card uses for its single-model option is surfaced so client + server agree.
-    assert jc["planner"] == JCODE_DEFAULT_MODEL
-    assert jc["planner_default"] == JCODE_DEFAULT_MODEL
-    assert jc["planner_same"] == "same"
-
-
-def test_jcode_model_selector_lists_installed_tool_capable_and_round_trips() -> None:
-    # Hosting on with one installed tool-capable model (qwen4-35b-a3b-q8-gufo) → it's the sole
-    # dropdown option; the default (Gufo's Qwen4, not installed) is the effective
-    # model until the owner picks one.
-    c, _ = _authed_client(
-        _settings(
-            jcode_enabled=True, local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8-gufo"]
-        )
-    )
-    jc = c.get("/api/settings/llm").json()["jcode"]
-    assert jc["enabled"] is True
-    assert {o["id"] for o in jc["options"]} == {"qwen4-35b-a3b-q8-gufo"}
-    assert jc["model"] == JCODE_DEFAULT_MODEL  # default, no override yet
-
-    picked = c.put("/api/settings/llm/jcode-model", json={"model": "qwen4-35b-a3b-q8-gufo"})
-    assert picked.status_code == 200
-    assert picked.json()["jcode"]["model"] == "qwen4-35b-a3b-q8-gufo"
-
-    # An id that isn't an installed, tool-capable model is rejected.
-    assert c.put("/api/settings/llm/jcode-model", json={"model": "nope"}).status_code == 422
-
-    # "" reverts to the config default.
-    reset = c.put("/api/settings/llm/jcode-model", json={"model": ""})
-    assert reset.json()["jcode"]["model"] == JCODE_DEFAULT_MODEL
-
-
-def test_jcode_planner_selector_round_trips_and_takes_the_same_sentinel() -> None:
-    # The planner half of the card: it offers the same installed set plus the "same"
-    # single-model sentinel, defaults to the config split planner, and round-trips.
-    c, _ = _authed_client(
-        _settings(
-            jcode_enabled=True, local_llm_enabled=True, local_models=["qwen4-35b-a3b-q8-gufo"]
-        )
-    )
-    jc = c.get("/api/settings/llm").json()["jcode"]
-    # No override yet → the config split default (even if not installed).
-    assert jc["planner"] == JCODE_DEFAULT_MODEL
-
-    # Pick an installed model as the planner.
-    picked = c.put("/api/settings/llm/jcode-planner", json={"planner": "qwen4-35b-a3b-q8-gufo"})
-    assert picked.status_code == 200
-    assert picked.json()["jcode"]["planner"] == "qwen4-35b-a3b-q8-gufo"
-
-    # The "same" sentinel is accepted (single-model — the executor plans too) and preserved.
-    same = c.put("/api/settings/llm/jcode-planner", json={"planner": "same"})
-    assert same.status_code == 200
-    assert same.json()["jcode"]["planner"] == "same"
-
-    # A junk id (neither installed nor the sentinel) is rejected.
-    assert c.put("/api/settings/llm/jcode-planner", json={"planner": "nope"}).status_code == 422
-
-    # "" reverts to the config split default.
-    reset = c.put("/api/settings/llm/jcode-planner", json={"planner": ""})
-    assert reset.json()["jcode"]["planner"] == JCODE_DEFAULT_MODEL
+    assert "jcode" not in c.get("/api/settings/llm").json()
+    assert c.put("/api/settings/llm/jcode-model", json={"model": ""}).status_code in (404, 405)
 
 
 def test_free_ram_fraction_defaults_to_config_and_round_trips(

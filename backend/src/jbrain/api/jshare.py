@@ -16,7 +16,6 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from jbrain import public_base
-from jbrain.api import jcode_share
 from jbrain.api.deps import OwnerDep, SettingsDep
 from jbrain.db.session import SessionContext
 from jbrain.jshare import links, store
@@ -34,7 +33,6 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-    from jbrain.auth.service import AuthRepo
     from jbrain.config import Settings
     from jbrain.intake.service import IntakeRepo
     from jbrain.storage import BlobStore
@@ -225,23 +223,15 @@ class SharedLinksOut(BaseModel):
 
 def _sources(request: Request) -> links.Sources:
     state = request.app.state
-
-    async def revoke_jcode(sid: str, share_id: str) -> bool:
-        return await jcode_share.revoke_link(
-            request.app, cast("AuthRepo", state.auth_repo), sid, share_id
-        )
-
     return links.Sources(
         maker=_maker(request),
-        auth_repo=cast("AuthRepo", state.auth_repo),
         intake_repo=cast("IntakeRepo", state.intake_repo),
-        revoke_jcode=revoke_jcode,
     )
 
 
 @router.get("/jshare/links")
 async def list_links(owner: OwnerDep, request: Request) -> SharedLinksOut:
-    """Every other live share link on the box (chats, research, maps, results, jcode,
+    """Every other live share link on the box (chats, research, maps, results,
     intake), so the owner can see and revoke all of them in one place."""
     found, failed = await links.list_links(_sources(request), _ctx(owner.id))
     return SharedLinksOut(

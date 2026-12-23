@@ -229,9 +229,7 @@ def test_owner_gate_rejects_non_owner() -> None:
     # Every route depends on `owner_only` (proven applied by the 401 test above); this
     # covers its 403 branch — an authenticated non-owner (a device/member cookie) is
     # refused before any corpus read or delete runs.
-    device = PrincipalInfo(
-        id="d1", kind="device_key", label="phone", subject_id="s1", jcode_session_id=""
-    )
+    device = PrincipalInfo(id="d1", kind="device_key", label="phone", subject_id="s1")
     with pytest.raises(HTTPException) as excinfo:
         asyncio.run(owner_only(device))
     assert excinfo.value.status_code == 403

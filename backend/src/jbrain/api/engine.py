@@ -322,7 +322,7 @@ class HttpSupervisor:
 
 def refuse_while_switching(request: Request, what: str) -> None:
     """409 for an engine-affecting operation (an update, a refresh, an engine start or
-    restart, jcode's power-on, a probe) while an engine switch runs in this api.
+    restart, a probe) while an engine switch runs in this api.
     The supervisor's switch hold refuses the same operations for any caller; this is the
     api's own, immediate answer with the sentence the PWA shows."""
     existing = getattr(request.app.state, "engine_switcher", None)
