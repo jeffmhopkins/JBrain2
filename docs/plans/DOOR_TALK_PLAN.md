@@ -1,6 +1,6 @@
 # Door talk: jerv hears and speaks through the cameras, and talks to visitors at the door
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** A0✅ A1✅ A1b✅ A1c◻️ A2◻️ A3◻️ A4◻️ A5◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** A0✅ A1✅ A1b✅ A1c◻️ A2◻️ A3✅ A3b◻️ A4◻️ A5◻️
 
 Jeff (2026-12-22): *"We want tools for audio for both the back end and for agents. I'm
 thinking motion is detected at the front door, jerv prompts the pedestrian, who responds and
@@ -131,9 +131,11 @@ what the visitor said, fenced as untrusted data, and answers with JSON (`say`, `
 the agent; speak. Listening is muted while the speaker plays, so the camera does not hear
 itself. At most 8 exchanges or 3 minutes. Silence twice ends it.
 
-**The owner hears about it at once:** when the conversation starts, a push names the camera
-and has **Listen** and **Take over**. When it ends, a summary ("A delivery driver left a
-package by the door"), with the transcript on the event.
+**The owner hears about it at once:** when the conversation starts, a notification names the
+camera; a tap opens it (no buttons, §7). When the agent has something for the owner
+(`tell_owner`), that is the notification's new text; when it ends, a summary ("A delivery
+driver left a package by the door"). One notification per conversation, on the phone's camera
+channel, each word replacing the last. The transcript and the recording stay with it.
 
 ## 6b. Outside and inside cameras
 
@@ -177,7 +179,7 @@ some states, so the agent says up front that the conversation is recorded.
 
 This doc.
 
-### A1 — the audio toolkit, `camaudio`, and the two tools ◻️
+### A1 — the audio toolkit, `camaudio`, and the two tools ✅
 
 `jbrain/audio/`, the go2rtc sidecar and its seam, `camera_say` and `camera_listen`, the timed
 camera card (migration: the `camera-talk` proposal kind) and its foot in the chat, the owner
@@ -185,8 +187,8 @@ and debug routes, all against a fake go2rtc. go2rtc's API is also published on t
 loopback, behind `camaudio.token`, for the cast thread's live view of a camera on a TV (over
 go2rtc's HLS); go2rtc's stream list is checked each minute and a missing `cam_<id>` is put
 back, so that view can count on it. Sayings and
-listens are not in the camera activity log yet (its `kind` CHECK is look and move); A3's
-migration adds them with the door conversations.
+listens are not in the camera activity log (its `kind` CHECK is look and move); a door
+conversation is its own record (A3).
 
 ### A1b — chat camera switches ✅
 
@@ -222,9 +224,41 @@ cameras thread is building (`LAN_CAMERAS_PLAN.md`), so it lands after them.
 The always-on listener, sound events into the motion pipeline (agreed with the LAN cameras
 thread, which owns that pipeline), and the switch in Settings → Cameras.
 
-### A3 — the door conversation ◻️
+### A3 — the door conversation ✅
 
-The door persona, the turn loop, the start rules, the alerts and the summary.
+Built:
+
+- `doortalk/persona.py` and `prompts/door_reply.prompt`: the door agent on its own router
+  task, `door.reply` (the small slot, low effort, following the primary model, hidden from
+  the model picker). No tools; the visitor's words fenced; JSON out, held to its caps. A bad
+  answer or a failed call still gives the visitor a sentence.
+- `cameras/audio.py` `listen_turn`: the camera's audio streamed through the endpointer, a
+  little pre-roll so the first word is whole, the stream let go of the moment the turn ends;
+  nobody speaking by the wait (8 s) is no turn.
+- `doortalk/engine.py`: one conversation per camera. The fixed greeting with the recording
+  notice, every time, also before the owner speaks; then listen, Parakeet, the agent, speak,
+  never listening while the speaker plays. Ends on the agent's goodbye, two silences, 8
+  exchanges or 3 minutes (a goodbye said for the last two). Taken over: the agent stops
+  answering (an answer it was thinking about is dropped), the owner's typed words (in the
+  read-aloud voice) or held-to-talk clip play through the speaker, the visitor's words keep
+  coming, only End or 10 minutes stop it; handing back lets jerv answer again.
+- `app.door_talks` (migration `0365_door_talks.py`): the lines as they go, then the summary
+  and one WAV of both sides (a blob in `blob_refs`). Owner-only, refused to jmolt. Swept with
+  its camera's motion events (`cameras/retention.py`); a live one never. A restart ends what
+  was live.
+- Owner routes (`api/door_talk.py`): `POST /api/cameras/{camera}/door` (`mode` jerv or owner,
+  the alert's `event_id`), `GET /api/cameras/door-talks[?camera_id]`,
+  `GET /api/cameras/door-talks/{id}` (live lines while it runs), `take-over`, `hand-back`,
+  `end`, `say` (text), `clip` (a WAV body), `audio.wav`. Debug routes under
+  `/api/debug/door-talk/` start, read and end one on a camera the owner has lent to a chat,
+  so a session can try the real door with no terminal.
+
+### A3b — starting by itself ◻️
+
+The start rules: the motion pipeline's *talk* action for a person who stays at the door, and
+A2's knock, doorbell and speech events, each calling the engine with `started_by` motion or
+sound; the front door's greet-at-once or wait setting (default: wait 20 seconds for the
+owner's choice, then jerv answers); a quick drop-off with no knock stays quiet.
 
 ### A4 — taking over ◻️
 

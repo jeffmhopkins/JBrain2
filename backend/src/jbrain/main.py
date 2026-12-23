@@ -219,6 +219,7 @@ from jbrain.api import chat_search as chat_search_api
 from jbrain.api import client_frames as client_frames_api
 from jbrain.api import client_ip as client_ip_api
 from jbrain.api import dictate as dictate_api
+from jbrain.api import door_talk as door_talk_api
 from jbrain.api import drills as drills_api
 from jbrain.api import (
     endpoint as endpoint_api,
@@ -261,6 +262,7 @@ from jbrain.api.research_service import ResearchLibrary
 from jbrain.api.same_site import SameSiteGuard
 from jbrain.appointments.repo import SqlAppointmentsRepo
 from jbrain.audio.tagger import SoundTagger
+from jbrain.audio.tts import speak_wav
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.cameras.activity import CameraActivityRepo
@@ -300,6 +302,8 @@ from jbrain.connectors.repo import SqlConnectorCache
 from jbrain.connectors.service import ConnectorService
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.devices.repo import SqlDeviceRepo, count_unroled_reporting_devices
+from jbrain.doortalk.engine import DoorTalks
+from jbrain.doortalk.store import DoorTalkRepo
 from jbrain.drill.runner import DrillRunner, web_searcher
 from jbrain.drill.store import SqlDrillRuns
 from jbrain.embed import TeiEmbedClient
@@ -2531,7 +2535,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # restarted camaudio, or a camera just added, has its `cam_<id>` back for the cast
         # sidecar's live view as well as for jerv's audio tools.
         camera_audio_sync_task: asyncio.Task[None] | None = None
+        # The conversation at the door (DOOR_TALK_PLAN.md §6): the door agent on the router,
+        # the read-aloud voice, Parakeet, and the record of each one.
+        app.state.door_talk_repo = DoorTalkRepo(maker)
+        app.state.door_talks = None
+        # A restart left nothing talking, with camera audio or without: any row still live
+        # ends. A box whose database is not up yet keeps them until the next start.
+        with suppress(Exception):
+            door_owner = await owner_principal_id(maker)
+            if door_owner is not None:
+                await app.state.door_talk_repo.end_stale(
+                    SessionContext(principal_id=door_owner, principal_kind="owner")
+                )
         if app.state.camera_audio is not None:
+
+            async def _door_voice(words: str) -> bytes:
+                owner_id = await owner_principal_id(maker)
+                voice = (
+                    await panel_agent.owner_voice(
+                        settings_store,
+                        SessionContext(principal_id=owner_id, principal_kind="owner"),
+                    )
+                    if owner_id is not None
+                    else None
+                )
+                return await speak_wav(settings.brain_tts_url, panel_agent.tts_params(voice, words))
+
+            app.state.door_talks = DoorTalks(
+                audio=app.state.camera_audio,
+                repo=app.state.door_talk_repo,
+                router=app.state.llm_router,
+                speak=_door_voice,
+                stt=app.state.camera_stt,
+                blobs=app.state.blob_store,
+                notify=app.state.notify_bus,
+            )
 
             async def _owner_cameras() -> list[CameraConfig]:
                 owner_id = await owner_principal_id(maker)
@@ -2720,6 +2758,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         jpanel_retention_task.cancel()
         if camera_audio_sync_task is not None:
             camera_audio_sync_task.cancel()
+        if app.state.door_talks is not None:
+            await app.state.door_talks.close()
         chat_retention_task.cancel()
         tool_review_task.cancel()
         reminder_task.cancel()
@@ -2868,6 +2908,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(home_network.debug_router, prefix="/api")
         app.include_router(jcontrol_api.debug_router, prefix="/api")
         app.include_router(camera_audio_api.debug_router, prefix="/api")
+        app.include_router(door_talk_api.debug_router, prefix="/api")
         app.include_router(cast_notices.debug_router, prefix="/api")
         app.include_router(debug_panel.router, prefix="/api")
         app.include_router(panel_agent.debug_router, prefix="/api")
@@ -3056,6 +3097,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(brave_settings_api.router, prefix="/api")
     app.include_router(camera_settings_api.router, prefix="/api")
     app.include_router(camera_audio_api.router, prefix="/api")
+    app.include_router(door_talk_api.router, prefix="/api")
     # A camera's live picture on a TV (LAN_CAMERAS_PLAN.md W3d), over the cast service.
     app.include_router(camera_cast_api.router, prefix="/api")
     app.include_router(cameras_api.router, prefix="/api")
