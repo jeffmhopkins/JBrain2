@@ -2097,9 +2097,9 @@ arrange the grid themselves):
   cluster became the vitals chart — the bolt icon that used to open it is gone).
   The chart itself is tappable, but it opens the vitals detail card, never the
   launcher: one gesture, one destination.
-- Slides up over the home screen; dismissed by the **explicit ✕ button or
-  tapping the handle row** (primary paths — gestures proved unreliable on
-  real devices and are an enhancement only), swipe down, or Escape. It is a
+- Slides up over the home screen; dismissed by the **✕ button, tapping the
+  handle row, the back gesture, or Escape** — never a swipe down (owner,
+  2026-12-23). It is a
   navigation surface, not a modal — no scrim-tap dismissal needed, it owns
   the whole screen.
 - Every overlay surface must have a visible, tappable exit; a gesture is
