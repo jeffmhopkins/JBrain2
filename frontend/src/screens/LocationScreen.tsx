@@ -105,7 +105,8 @@ interface Range {
   until: number;
 }
 
-// The fixes endpoint's page size: a window that fills it is cut short at its oldest end.
+// The fixes endpoint's page size. It returns oldest first, so a window that fills it is
+// cut short at its newest end.
 const FIX_PAGE = 20_000;
 const NONE: never[] = [];
 
@@ -183,14 +184,15 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   const useBoxVisits = followed?.id === phone?.id;
 
   // A pause that runs out turns the chip back to Sharing without waiting for a render.
-  const [, setTick] = useState(0);
+  const [tick, setTick] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `tick` re-arms a pause longer than one timer can wait
   useEffect(() => {
     if (sharing?.state !== "paused" || !sharing.until) return;
     const wait = new Date(sharing.until).getTime() - d.now();
     if (wait <= 0) return;
     const timer = setTimeout(() => setTick((n) => n + 1), Math.min(wait + 500, 2 ** 31 - 1));
     return () => clearTimeout(timer);
-  }, [sharing, d]);
+  }, [sharing, d, tick]);
 
   const range: Range = useMemo(() => {
     const now = d.now();
@@ -236,7 +238,8 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       .slice(0, GEOCODE_MAX);
     if (unnamed.length === 0) return;
     for (const s of unnamed) geocoded.current.add(nameKey(s));
-    let stale = false;
+    // No stale guard: answers are keyed by stop, so one landing after the view moved on
+    // still names that stop, and a stop asked once is never left unnamed.
     Promise.all(
       unnamed.map((s) =>
         d
@@ -245,16 +248,12 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
           .catch(() => [nameKey(s), null] as const),
       ),
     ).then((found) => {
-      if (stale) return;
       setNames((prev) => {
         const next = new Map(prev);
         for (const [k, a] of found) next.set(k, a ?? "");
         return next;
       });
     });
-    return () => {
-      stale = true;
-    };
   }, [visits, span, d]);
 
   const named = useMemo(

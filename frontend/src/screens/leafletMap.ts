@@ -155,6 +155,7 @@ export function createLocationMap(
   let currentScheme = scheme;
   let overlay = L.layerGroup().addTo(map);
   let pick = L.layerGroup().addTo(map);
+  let lastPins: MapPin[] = [];
   // The data bounds last auto-fitted, so a redraw that doesn't change them leaves
   // the owner's manual zoom/pan untouched.
   let lastFit: L.LatLngBounds | null = null;
@@ -311,7 +312,8 @@ export function createLocationMap(
 
     // The tapped/scrubbed trail point: a permanent callout ("J: 35 mph"), tinted by
     // the active metric. Not added to `bounds` — selecting must not re-frame.
-    drawPick(state.selected ?? null, state.pins ?? []);
+    lastPins = state.pins ?? [];
+    drawPick(state.selected ?? null, lastPins);
 
     if (bounds.length > 0 && (state.autoFit ?? true)) {
       // Auto-fit only when the framed area actually changes (new device, range,
@@ -340,7 +342,7 @@ export function createLocationMap(
       map.panTo([lat, lon], { animate: true, duration: 0.6 });
       lastFit = null;
     },
-    select: (sel) => drawPick(sel, []),
+    select: (sel) => drawPick(sel, lastPins),
     setScheme: (next) => {
       if (next === currentScheme) return;
       currentScheme = next;

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeviceSummary, LocationFix, LocationSharing, PlaceGeofence } from "../api/client";
 import { placeNoteBody } from "./LocationPlaces";
@@ -211,14 +212,57 @@ describe("LocationScreen, day", () => {
     expect(lastMap().fitTo).toBe(framed);
   });
 
-  it("asks the geocoder once per stop", async () => {
+  it("names a stop even when the first lookup is cut off (StrictMode runs effects twice)", async () => {
+    const d = deps({ listFixes: vi.fn(async () => [fix(600, 41, -75), fix(640, 41, -75)]) });
+    render(
+      <StrictMode>
+        <LocationScreen deps={d} />
+      </StrictMode>,
+    );
+    expect(await screen.findByText("12 Market St")).toBeInTheDocument();
+    expect(d.reverseGeocode).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks the geocoder once per stop, a few per day, and never for Week", async () => {
+    // Ten unnamed stops, each 20 minutes long and 2 km apart.
+    const many: LocationFix[] = [];
+    for (let k = 0; k < 10; k++) {
+      many.push(fix(60 + k * 60, 41 + k * 0.02, -75), fix(80 + k * 60, 41 + k * 0.02, -75));
+    }
+    const d = deps({ listFixes: vi.fn(async () => many) });
+    render(<LocationScreen deps={d} />);
+    await waitFor(() => expect(d.reverseGeocode).toHaveBeenCalledTimes(8));
+    fireEvent.click(screen.getByRole("button", { name: "Week" }));
+    await screen.findByText("Where the time went");
+    fireEvent.click(screen.getByRole("button", { name: "Day" }));
+    await screen.findByRole("slider", { name: "Time of day" });
+    // Back on the day the last two are asked; the first eight are not asked again.
+    await waitFor(() => expect(d.reverseGeocode).toHaveBeenCalledTimes(10));
+  });
+
+  it("does not geocode in Week", async () => {
     const d = deps({ listFixes: vi.fn(async () => [fix(600, 41, -75), fix(640, 41, -75)]) });
     render(<LocationScreen deps={d} />);
-    await screen.findByText("12 Market St");
-    fireEvent.change(screen.getByRole("slider", { name: "Time of day" }), {
-      target: { value: String(T0 + 620 * MIN) },
-    });
-    expect(d.reverseGeocode).toHaveBeenCalledTimes(1);
+    await screen.findByRole("slider", { name: "Time of day" });
+    (d.reverseGeocode as ReturnType<typeof vi.fn>).mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Week" }));
+    await screen.findByText("Where the time went");
+    expect(d.reverseGeocode).not.toHaveBeenCalled();
+  });
+
+  it("never loads a day still to come from a typed date", async () => {
+    const d = deps();
+    render(<LocationScreen deps={d} />);
+    const picker = await screen.findByLabelText("Pick a date");
+    const input = picker.querySelector("input") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "2027-01-05" } });
+    await waitFor(() =>
+      expect(d.listFixes).toHaveBeenLastCalledWith(
+        "d1",
+        new Date(T0).toISOString(),
+        new Date(NOW).toISOString(),
+      ),
+    );
   });
 
   it("says when a window has more fixes than one view holds", async () => {
@@ -348,6 +392,23 @@ describe("LocationScreen, sharing", () => {
     );
     await waitFor(() => expect(d.setSharing).toHaveBeenCalledWith("off", null));
     expect(await screen.findByText(/records nothing/)).toBeInTheDocument();
+  });
+
+  it("turns the chip back to Sharing when a pause runs out", async () => {
+    let now = NOW;
+    const paused: LocationSharing = {
+      state: "paused",
+      until: new Date(NOW + 20).toISOString(),
+      changed_at: "",
+    };
+    render(
+      <LocationScreen deps={deps({ getSharing: vi.fn(async () => paused), now: () => now })} />,
+    );
+    await screen.findByRole("button", { name: "Location sharing: Paused" });
+    now = NOW + 1000;
+    expect(
+      await screen.findByRole("button", { name: "Location sharing: Sharing" }, { timeout: 3000 }),
+    ).toBeInTheDocument();
   });
 
   it("says so when the switch can't change", async () => {
