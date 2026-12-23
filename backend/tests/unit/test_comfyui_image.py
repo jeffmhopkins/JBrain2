@@ -105,3 +105,17 @@ def test_comfyui_runs_without_pinned_memory() -> None:
     # integrated GPU pinning buys nothing, so the flag stays until the base turns it off itself.
     cmd = yaml.safe_load(_COMPOSE.read_text())["services"]["comfyui"]["command"]
     assert "--disable-pinned-memory" in cmd
+
+
+def test_comfyui_keeps_one_copy_of_its_weights() -> None:
+    # GPU and CPU memory are the same RAM on this box: offloading to the CPU copied the weights
+    # there on every free, and only a restart gave them back (2026-12-21).
+    cmd = yaml.safe_load(_COMPOSE.read_text())["services"]["comfyui"]["command"]
+    assert "--gpu-only" in cmd
+
+
+def test_comfyui_never_pins_weights_to_copy_them() -> None:
+    # This base's ROCm pins mmap-backed weights to copy them to the GPU, which crawls on
+    # gfx1151. The value is in MiB, so it must exceed any single weight to mean "never".
+    env = yaml.safe_load(_COMPOSE.read_text())["services"]["comfyui"]["environment"]
+    assert int(env["GPU_PINNED_MIN_XFER_SIZE"]) >= 65536

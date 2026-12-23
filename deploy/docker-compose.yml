@@ -623,9 +623,13 @@ services:
     # nothing. A track's audio decoder load partially unloaded ACE-Step into pinned memory and
     # the GPU faulted on a page there ("Page not present"), killing ComfyUI mid-render
     # (2026-12-21). Newer ComfyUI turns pinning off on integrated GPUs on its own.
+    # --gpu-only: every model's offload device is the GPU rather than the CPU. The two are the
+    # same RAM here, so offloading only copied the weights: a free left 6-9 GB of them in
+    # ComfyUI's own RAM and only a restart gave that back (image_gen/comfyui_restart.py). With
+    # it a free drops the one copy there is.
     command:
       ["python", "/opt/ComfyUI/main.py", "--listen", "0.0.0.0", "--port", "8188",
-       "--preview-method", "auto", "--disable-pinned-memory"]
+       "--preview-method", "auto", "--disable-pinned-memory", "--gpu-only"]
     devices:
       - /dev/kfd:/dev/kfd
       - /dev/dri:/dev/dri
@@ -637,6 +641,12 @@ services:
       # cap plus one. The default (4) leaves Gufo (3) and ComfyUI (5) at the ceiling and no
       # room for a third ROCm process (YuE2); one stream is all ComfyUI's PyTorch uses.
       GPU_MAX_HW_QUEUES: "1"
+      # In MiB: copies to the GPU smaller than this go through ROCm's staging buffer instead of
+      # pinning the source pages. This image's ROCm (July 2026) pins from 64 KiB up, which is
+      # very slow for weights read through mmap on this chip; later ROCm never pins on gfx1151
+      # (rocsettings.cpp, ROCM-28901). 64 GiB is "never" for any one weight. Drop it once the
+      # base carries that change.
+      GPU_PINNED_MIN_XFER_SIZE: "65536"
     # Join the HOST's video/render GIDs to open /dev/dri/renderD128 — the setup
     # script writes the numeric host GIDs (shared with the local-llm gateway).
     group_add:
