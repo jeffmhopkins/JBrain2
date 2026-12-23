@@ -570,7 +570,7 @@ export const ZapIcon = (p: IconProps) => (
   </Icon>
 );
 
-// Code mode (jcode) — Wave J3: the launcher tile and the session view tabs.
+// The Coder launcher tile.
 export const CodeIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M16 18l6-6-6-6M8 6l-6 6 6 6" />

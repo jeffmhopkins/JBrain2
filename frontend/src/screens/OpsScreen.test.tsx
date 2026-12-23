@@ -706,14 +706,14 @@ describe("OpsScreen", () => {
   });
 
   it("shows a service switched off on purpose as gray 'off', never as down", async () => {
-    // comfyui and jcode are opt-in; local-llm is a retired engine's leftover container.
+    // comfyui and sdr are opt-in; local-llm is a retired engine's leftover container.
     setEngineState(engineState());
     serveContainers([
       container("api"),
       container("gufo"),
       container("local-llm", "exited"),
       container("comfyui", "exited"),
-      container("jcode", "exited"),
+      container("sdr", "exited"),
     ]);
     render(<OpsScreen />);
 
@@ -726,7 +726,7 @@ describe("OpsScreen", () => {
     expect(models).toHaveTextContent("2 off");
     expect(models).toHaveTextContent("all up");
     // A group of nothing but switched-off extras reads "off", not "all up".
-    expect(screen.getByRole("button", { name: /^Assistant tools/ })).toHaveTextContent("off");
+    expect(screen.getByRole("button", { name: /^Devices/ })).toHaveTextContent("off");
     fireEvent.click(models);
     const card = models.closest("section") as HTMLElement;
     expect(within(card).getAllByText("off")).toHaveLength(2);

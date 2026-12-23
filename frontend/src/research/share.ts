@@ -1,5 +1,5 @@
 // Public report-share URL helpers, isolated so the parse is unit-testable (App reads the live
-// location; tests pass strings). Unlike the jcode share, the token IS the path (the owner chose
+// location; tests pass strings). Unlike the intake link, the token IS the path (the owner chose
 // a plain token-in-URL) — no #t= fragment, no redeem. The shell-less ResearchShareApp mounts on
 // this path and fetches the report(s) straight from the public /api/research-share endpoint.
 

@@ -6,14 +6,12 @@ import { parseChatSharePath } from "./agent/chatShare";
 import { initFontScale } from "./fontScale";
 import { GuidedIntakeApp } from "./intake/GuidedIntakeApp";
 import { parseIntakePath } from "./intake/share";
-import { parseSharePath } from "./jcode/share";
 import { parseJlaunchSharePath } from "./jlaunch/share";
 import { initLocationCapture } from "./location";
 import { parseMcSharePath } from "./minecraftMapSource";
 import { parseResearchSharePath } from "./research/share";
 import { parseSeatPath } from "./rpg/seat/link";
 import { ChatShareApp } from "./screens/ChatShareApp";
-import { JcodeShareApp } from "./screens/JcodeShareApp";
 import { JlaunchShareApp } from "./screens/JlaunchShareApp";
 import { McShareApp } from "./screens/McShareApp";
 import { ResearchShareApp } from "./screens/ResearchShareApp";
@@ -45,16 +43,12 @@ registerSW({
 const container = document.getElementById("root");
 if (!container) throw new Error("Missing #root element");
 
-// A share-link PATH (/jcode/s/{sid}, with or without the #t=token secret) mounts the
-// scoped share app instead of the full owner app — the recipient sees only that one
-// session. Matching on the path alone (not the secret) means a reload after the secret
-// is stripped from the URL still opens the session via the redeemed cookie, rather than
-// dropping to the owner login.
-// A /jcode/s/{sid} path mounts the scoped code-share app; an /intake path mounts the
-// guided-intake recipient stepper (it redeems the #t= fragment secret). Neither is the
-// owner app — a recipient sees only that one scoped surface.
+// A share-link path mounts its scoped recipient app instead of the full owner app, so a
+// recipient sees only that one shared thing. Matching on the path alone (not a #t= secret)
+// means a reload after the secret is stripped still opens it via the redeemed cookie,
+// rather than dropping to the owner login. An /intake path mounts the guided-intake
+// stepper, which redeems the #t= fragment secret.
 function pickRoot(): JSX.Element {
-  if (parseSharePath()) return <JcodeShareApp />;
   if (parseResearchSharePath()) return <ResearchShareApp />;
   if (parseJlaunchSharePath()) return <JlaunchShareApp />;
   // A /mc/s/{token} path is a shared Minecraft map: view-only, nothing else on the box.

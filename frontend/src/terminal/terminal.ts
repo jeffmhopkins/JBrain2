@@ -3,23 +3,17 @@
 // The browser sends the session cookie automatically on the same-origin handshake —
 // the api authenticates the owner and proxies to the sandbox shell.
 
-/** The owner's terminal WebSocket for a session (proxied to the jcode PTY). */
-export function terminalWsUrl(sid: string): string {
-  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${window.location.host}/api/jcode/sessions/${encodeURIComponent(sid)}/terminal`;
-}
-
 /** The owner's terminal WebSocket for a Coder session (the relay's PTY, through the api). */
 export function coderPtyUrl(sid: string): string {
   const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${window.location.host}/api/coder/sessions/${encodeURIComponent(sid)}/pty`;
 }
 
-/** How a terminal's new size goes over the wire. The two shells' servers disagree: jcode's
+/** How a terminal's new size goes over the wire. The two shells' servers disagree: jlaunch's
  * wants it nested under `resize`, the Coder relay (`coder_relay.set_winsize`) reads top-level
  * keys, and a frame in the wrong shape is ignored, leaving the PTY at its first size. */
 export type ResizeEncoder = (size: { cols: number; rows: number }) => string;
-export const jcodeResize: ResizeEncoder = ({ cols, rows }) =>
+export const nestedResize: ResizeEncoder = ({ cols, rows }) =>
   JSON.stringify({ resize: { rows, cols } });
 export const coderResize: ResizeEncoder = ({ cols, rows }) => JSON.stringify({ cols, rows });
 
@@ -142,7 +136,7 @@ export function attachTerminal(
   term: TermLike,
   ws: SocketLike,
   onModifierChange?: (mod: Modifier | null) => void,
-  encodeResize: ResizeEncoder = jcodeResize,
+  encodeResize: ResizeEncoder = nestedResize,
 ): TerminalHandle {
   ws.binaryType = "arraybuffer";
   const encoder = new TextEncoder();

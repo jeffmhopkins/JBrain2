@@ -604,7 +604,7 @@ const RECORDED_LABELS: Record<string, string> = {
   research: "Research agents",
   browse: "Browser",
   workshop: "Workshop",
-  jcode: "jcode",
+  jcode: "Coder",
 };
 
 function RecordedSlots({ usage }: { usage: ContextUsage }) {

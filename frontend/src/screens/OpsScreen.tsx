@@ -137,7 +137,6 @@ const OPT_IN_SERVICES = new Set([
   "flash-next",
   "gufo",
   "comfyui",
-  "jcode",
   "sdr",
   "mqtt",
   "mqtt-ingest",
@@ -193,7 +192,6 @@ const SERVICE_GROUPS: { label: string; services: string[] }[] = [
       "htmlrender",
       "pysandbox",
       "videorender",
-      "jcode",
     ],
   },
   // Hardware and screens around the house, and the phones' location feed.
@@ -231,7 +229,6 @@ const SERVICE_WHAT: Record<string, string> = {
   htmlrender: "HTML to image",
   pysandbox: "runs Python",
   videorender: "HTML to video",
-  jcode: "code mode",
   wall: "wall display",
   endpoint: "panel and robot flasher",
   growbot: "desk robots",
@@ -1222,7 +1219,6 @@ const MEM_GROUPS: { services: string[]; cls: string }[] = [
     services: ["flash-next", "gufo", "local-llm", "embed", "comfyui", "tts-stt", "rapidocr"],
     cls: "ai",
   },
-  { services: ["jcode"], cls: "code" },
   { services: ["api", "worker", "supervisor", "db", "postgres", "web"], cls: "core" },
 ];
 function memGroup(service: string): string {

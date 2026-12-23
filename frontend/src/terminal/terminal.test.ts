@@ -9,20 +9,7 @@ import {
   guardMobileInput,
   isReplacementInput,
   keySequence,
-  terminalWsUrl,
 } from "./terminal";
-
-describe("terminalWsUrl", () => {
-  it("builds the owner's terminal endpoint from the page origin", () => {
-    // ws: off the same-origin host (http page → ws, https → wss).
-    expect(terminalWsUrl("abc123")).toBe(
-      `ws://${window.location.host}/api/jcode/sessions/abc123/terminal`,
-    );
-  });
-  it("encodes the session id", () => {
-    expect(terminalWsUrl("a/b")).toContain("/sessions/a%2Fb/terminal");
-  });
-});
 
 class FakeTerm implements TermLike {
   dataCb: ((d: string) => void) | null = null;
@@ -71,7 +58,7 @@ describe("attachTerminal", () => {
     expect(ws.sent[1]).toBe(JSON.stringify({ resize: { rows: 40, cols: 120 } }));
   });
 
-  it("sends a Coder resize as the relay's top-level cols/rows, not jcode's nested shape", () => {
+  it("sends a Coder resize as the relay's top-level cols/rows, not jlaunch's nested shape", () => {
     const term = new FakeTerm();
     const ws = fakeSocket();
     attachTerminal(term, ws, undefined, coderResize);

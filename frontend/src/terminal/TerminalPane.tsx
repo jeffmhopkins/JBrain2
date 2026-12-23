@@ -1,6 +1,6 @@
-// The interactive terminal both code surfaces share: jcode's session and the Coder session.
-// They differ only in where the shell's socket is and the shape of its resize frame, so
-// those are props and the xterm lifecycle and the mobile key row live here once.
+// The Coder session's interactive terminal: the xterm lifecycle and the mobile key row. Where
+// the shell's socket is and the shape of its resize frame are props, because the PTY servers
+// behind it disagree on that shape (see `ResizeEncoder`).
 
 import "@xterm/xterm/css/xterm.css";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
@@ -11,7 +11,7 @@ import {
   type TerminalHandle,
   attachTerminal,
   guardMobileInput,
-  jcodeResize,
+  nestedResize,
 } from "./terminal";
 
 // The bottom helper row for the interactive terminal: keys a soft keyboard can't send on
@@ -88,7 +88,7 @@ export function TerminalPane({
   url,
   visible,
   onClosed,
-  encodeResize = jcodeResize,
+  encodeResize = nestedResize,
 }: {
   url: string;
   visible: boolean;

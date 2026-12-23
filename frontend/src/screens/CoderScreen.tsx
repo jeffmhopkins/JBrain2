@@ -2,7 +2,7 @@
 // "A · Own screen, two tabs", the owner's pick on 2026-12-12). Each row is one session's
 // sandbox: repo · branch, its state, its network mode, and Start again when it is stopped.
 // "+ New session" opens the setup sheet; a row opens the session, which stacks over this
-// list as its own full-screen overlay. A self-contained overlay like jcode's.
+// list as its own full-screen overlay.
 
 import "./coder.css";
 import { type ReactNode, useCallback, useEffect, useState } from "react";

@@ -51,10 +51,10 @@ import {
   MoreIcon,
   TerminalIcon,
 } from "../components/icons";
-import { TerminalPane } from "../jcode/TerminalPane";
-import { coderPtyUrl, coderResize } from "../jcode/terminal";
 import type { SegState } from "../notes/modes";
 import type { SyncStatus } from "../notes/useNotes";
+import { TerminalPane } from "../terminal/TerminalPane";
+import { coderPtyUrl, coderResize } from "../terminal/terminal";
 
 // How often the session is re-read while it is starting or being erased, or while a turn
 // is live (so a hold shows within a beat of the runner knowing it).
