@@ -209,7 +209,12 @@ def build_alarm_handlers(
             # A turn the owner didn't vouch for sets a few, not a night of 3 am alarms.
             if trusted:
                 return True
-            mine = [a for a in await repo.live(owner) if a.session_id == ctx.agent_session_id]
+            # Only what will still ring counts: a one-off that rang, or a timer done, waits no more.
+            mine = [
+                a
+                for a in await repo.live(owner)
+                if a.session_id == ctx.agent_session_id and next_ring(a, now) is not None
+            ]
             return ctx.agent_session_id is not None and len(mine) < _UNTRUSTED_MAX
 
         if action == "list":
@@ -297,6 +302,8 @@ def build_alarm_handlers(
         if action == "delete":
             await repo.delete(owner, target.id)
             return ToolOutput(f"Deleted {target.kind} {target.id[:8]}.", result_brief="deleted")
+        if action == "on" and not await room_left():
+            return _TOO_MANY_HERE
         if action in ("on", "off"):
             await repo.update(owner, target.id, enabled=action == "on")
             return ToolOutput(

@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from jbrain.agent.loop import ToolContext
+from jbrain.agent.loop import INSIDE_TOOLS, ToolContext
 from jbrain.agent.remindertools import owner_turn, reminder_depth
 from jbrain.alarms.repo import Alarm, TooMany, next_ring
 from jbrain.alarms.tools import build_alarm_handlers, days_words, parse_days, parse_time
@@ -350,11 +350,18 @@ async def test_untrusted_never_touches_a_repeating_alarm_even_from_its_own_chat(
 
 async def test_untrusted_sets_only_a_few() -> None:
     repo = _Repo()
-    repo.rows = [replace(BASE, id=f"{i}" * 8, session_id="chat-1") for i in range(3)]
+    later = datetime(2100, 1, 1, tzinfo=UTC)
+    waiting = [replace(BASE, id=f"{i}" * 8, session_id="chat-1", ring_at=later) for i in range(3)]
+    # One that already rang waits no more and doesn't count.
+    repo.rows = [*waiting, replace(BASE, id="9" * 8, session_id="chat-1")]
     token = reminder_depth.set(1)
     try:
         assert "only the owner can set more" in await _call(repo, action="timer", minutes=5)
         assert "only the owner can set more" in await _call(repo, action="set", at="6:30")
+        # Nor can it switch the rung one back on to get past the limit.
+        assert "only the owner can set more" in await _call(
+            repo, None, None, action="on", id="99999999"
+        )
     finally:
         reminder_depth.reset(token)
     assert repo.calls == []
@@ -367,3 +374,9 @@ async def test_a_huge_timer_is_refused_not_a_crash() -> None:
     repo = _Repo()
     assert "24 hours" in await _call(repo, action="timer", minutes=1e308)
     assert repo.calls == []
+
+
+def test_the_alarm_tool_does_not_mark_its_own_turn_as_outside() -> None:
+    # The loop marks a turn as having read outside text before a tool outside this set runs;
+    # were `alarm` outside it, the owner's own first call would already be untrusted.
+    assert "alarm" in INSIDE_TOOLS
