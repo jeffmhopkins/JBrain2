@@ -19140,57 +19140,117 @@ button.small {
   font-size: var(--fs-secondary);
 }
 
-/* ===== Inline approval card (agent/InlineProposal; docs/mocks/inline-approvals/
-   d-one-tree.html) — one staged Proposal acted on IN the answer bubble: per-leaf
-   approve/decline-with-reason/correct-in-place and one double-tap Enact. ===== */
+/* ===== Inline approval card (agent/InlineProposal; the question card, binding mock
+   docs/mocks/approval-cards/a-question-card.html, owner's pick 2026-12-23) — the past-chats
+   ask's shape for every approval: icon tile, the question and a Needs your OK chip, the
+   thing itself, one green yes, the shared pick-one bar, a plain no. ===== */
 .fb-shell .fb-inline-prop {
   margin-top: calc(10px * var(--font-scale));
+  display: flex;
+  flex-direction: column;
+  gap: calc(12px * var(--font-scale));
+  padding: calc(14px * var(--font-scale));
   background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, var(--border));
+  border-radius: var(--r-card);
 }
 .fb-shell .fb-inline-prop.loading {
-  padding: calc(12px * var(--font-scale)) calc(13px * var(--font-scale));
   color: var(--text-3);
   font-size: var(--fs-secondary);
+  border-color: var(--border);
 }
+/* The receipt an answered card folds to: one line, a tinted mark, at most one action. */
 .fb-shell .fb-inline-prop.done {
-  display: flex;
-  align-items: flex-start;
-  gap: calc(9px * var(--font-scale));
-  padding: calc(12px * var(--font-scale)) calc(13px * var(--font-scale));
-  color: var(--ok);
-  font-size: var(--fs-secondary);
-  line-height: 1.45;
+  flex-direction: row;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  padding: calc(11px * var(--font-scale)) calc(12px * var(--font-scale));
+  border-color: var(--border);
+  font-size: var(--fs-note);
+  line-height: 1.35;
 }
-.fb-shell .fb-inline-prop.done .ip-check {
+.fb-shell .fb-inline-prop.done.bad {
+  border-color: color-mix(in srgb, var(--rose) 45%, var(--border));
+}
+.fb-shell .ip-mark {
   flex: none;
+  width: calc(28px * var(--font-scale));
+  height: calc(28px * var(--font-scale));
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.fb-shell .done.ok .ip-mark {
+  background: var(--green-tint);
+  color: var(--ok-text);
+}
+.fb-shell .done.no .ip-mark {
+  background: var(--surface);
+  color: var(--text-2);
+}
+.fb-shell .done.bad .ip-mark {
+  background: var(--rose-tint);
+  color: var(--danger-text);
+}
+.fb-shell .ip-done-text {
+  flex: 1;
+  min-width: 0;
 }
 .fb-shell .fb-inline-prop .ip-sub {
   display: block;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--fs-micro);
   margin-top: calc(2px * var(--font-scale));
+}
+.fb-shell .ip-again {
+  flex: none;
+  min-height: 44px;
+  padding: 0 calc(4px * var(--font-scale)) 0 calc(10px * var(--font-scale));
+  border: none;
+  background: none;
+  color: var(--steel-text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  cursor: pointer;
 }
 .fb-shell .ip-head {
   display: flex;
   align-items: center;
-  gap: calc(8px * var(--font-scale));
-  padding: calc(11px * var(--font-scale)) calc(12px * var(--font-scale));
-  border-bottom: 1px solid var(--border);
+  gap: calc(10px * var(--font-scale));
+}
+.fb-shell .ip-icon {
+  flex: none;
+  width: calc(34px * var(--font-scale));
+  height: calc(34px * var(--font-scale));
+  border-radius: 10px;
+  background: var(--amber-tint);
+  color: var(--amber);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .fb-shell .ip-title {
   flex: 1;
   min-width: 0;
-  font-size: var(--fs-secondary);
+  font-size: var(--fs-title);
   font-weight: 600;
+  line-height: 1.25;
 }
-.fb-shell .ip-domain {
+.fb-shell .ip-chip {
   flex: none;
+  font-size: var(--fs-micro);
+  color: var(--warn-text);
+  background: var(--amber-tint);
+  border-radius: var(--r-pill);
+  padding: calc(4px * var(--font-scale)) calc(9px * var(--font-scale));
 }
 .fb-shell .ip-tree {
-  padding: calc(4px * var(--font-scale)) calc(8px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface);
+  padding: 0 calc(4px * var(--font-scale)) 0 calc(8px * var(--font-scale));
 }
 .fb-shell .ip-group-head {
   padding: calc(8px * var(--font-scale)) calc(6px * var(--font-scale)) calc(4px * var(--font-scale));
@@ -19208,8 +19268,13 @@ button.small {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: calc(6px * var(--font-scale)) calc(8px * var(--font-scale));
-  padding: calc(8px * var(--font-scale)) calc(6px * var(--font-scale));
-  align-items: start;
+  padding: calc(6px * var(--font-scale)) calc(2px * var(--font-scale));
+  align-items: center;
+}
+/* The card's only leaf is the card's body: no tick column, no row padding. */
+.fb-shell .ip-leaf.solo {
+  display: block;
+  padding: 0;
 }
 .fb-shell .ip-leaf + .ip-leaf {
   border-top: 1px solid var(--border);
@@ -19219,7 +19284,7 @@ button.small {
   min-width: 0;
 }
 .fb-shell .ip-leaf-label {
-  font-size: var(--fs-head);
+  font-size: var(--fs-note);
   color: var(--text);
 }
 /* A merge leaf is one row of chips: center it on the 44px controls beside it. Other
@@ -19319,13 +19384,17 @@ button.small {
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+.fb-shell .ip-cast-what {
+  font-size: var(--fs-note);
+  color: var(--text);
+}
 .fb-shell .ip-cast-plays {
   color: var(--text-2);
-  font-size: calc(12px * var(--font-scale));
+  font-size: var(--fs-secondary);
 }
 .fb-shell .ip-cast-note {
-  color: var(--warn);
-  font-size: calc(12px * var(--font-scale));
+  color: var(--warn-text);
+  font-size: var(--fs-secondary);
 }
 .fb-shell .ip-leaf.corrected .ip-value-text {
   border-color: var(--warn);
@@ -19354,16 +19423,10 @@ button.small {
   padding: calc(2px * var(--font-scale)) calc(8px * var(--font-scale));
   border-radius: var(--r-pill);
 }
-.fb-shell .ip-ctl {
+/* A many-leaf card's tick: a 44px hit area (DESIGN.md's floor, never scaled) round a
+   26px box, filled green when the leaf is in (amber once corrected). */
+.fb-shell .ip-tick {
   grid-column: 2;
-  display: flex;
-  align-items: center;
-  gap: calc(6px * var(--font-scale));
-}
-/* A square 44px hit area (DESIGN.md's floor, never scaled) with the icon dead center.
-   The global `button` padding is zeroed here: left in, it widened the 30px box and
-   pushed the glyph off-center toward the bottom-right. */
-.fb-shell .ip-ctl button {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -19371,30 +19434,30 @@ button.small {
   width: 44px;
   height: 44px;
   padding: 0;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-3);
-  line-height: 0;
+  border: none;
+  background: none;
   cursor: pointer;
-  transition: background 0.13s, color 0.13s, border-color 0.13s;
 }
-.fb-shell .ip-ctl button svg {
-  display: block;
+.fb-shell .ip-tick-box {
+  width: calc(26px * var(--font-scale));
+  height: calc(26px * var(--font-scale));
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--text-3);
+  color: transparent;
+  line-height: 0;
+  transition: background 0.13s, border-color 0.13s, color 0.13s;
 }
-.fb-shell .ip-ok.on {
+.fb-shell .ip-tick.on .ip-tick-box {
   background: var(--ok);
   border-color: var(--ok);
-  color: var(--bg);
+  color: #0e0f11;
 }
-.fb-shell .ip-ok.on.corrected {
+.fb-shell .ip-tick.on.corrected .ip-tick-box {
   background: var(--warn);
   border-color: var(--warn);
-}
-.fb-shell .ip-no.on {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: var(--bg);
 }
 .fb-shell .ip-reason {
   grid-column: 1 / -1;
@@ -19416,73 +19479,63 @@ button.small {
   font-size: var(--fs-micro);
   color: var(--text);
 }
-.fb-shell .ip-foot {
-  display: flex;
-  align-items: center;
-  gap: calc(10px * var(--font-scale));
-  padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
-  border-top: 1px solid var(--border);
-}
-.fb-shell .ip-tally {
-  flex: 1;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-}
-.fb-shell .ip-tally b {
-  color: var(--text);
-}
-.fb-shell .ip-no {
-  color: var(--danger);
-}
-.fb-shell .ip-held {
-  color: var(--warn);
-}
-.fb-shell .ip-enact {
-  flex: none;
-  min-height: 44px;
-  padding: calc(10px * var(--font-scale)) calc(16px * var(--font-scale));
-  border: none;
-  border-radius: 11px;
-  background: var(--accent);
-  color: var(--bg);
-  font-size: var(--fs-secondary);
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.14s;
-}
-.fb-shell .ip-enact.armed {
-  background: var(--ok);
-}
 /* A JControl card's text keeps its line breaks, each shown as the Enter it presses. */
 .fb-shell .ip-leaf .ip-value-text {
   white-space: pre-wrap;
 }
+/* Dark ink on the pastel green in BOTH themes: light's --bg on it measured ~2:1. */
+.fb-shell .ip-yes {
+  min-height: max(44px, calc(50px * var(--font-scale)));
+  border: none;
+  border-radius: var(--r-input);
+  background: var(--ok);
+  color: #0e0f11;
+  font: inherit;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  cursor: pointer;
+}
+.fb-shell .ip-nope {
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: none;
+  color: var(--danger-text);
+  font: inherit;
+  font-size: var(--fs-note);
+  cursor: pointer;
+}
+.fb-shell .ip-yes:disabled,
+.fb-shell .ip-nope:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.fb-shell .ip-pick {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--font-scale));
+}
+.fb-shell .ip-pick-label {
+  font-size: var(--fs-micro);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.fb-shell .ip-pick .seg {
+  font-size: var(--fs-secondary);
+  padding: 0.6em 0.4em;
+  line-height: 1.2;
+}
+.fb-shell .ip-pick .seg-on {
+  background: var(--steel-tint);
+}
 .fb-shell .ip-grant-note {
-  flex-basis: 100%;
-  order: 2;
+  margin: 0;
   font-size: var(--fs-micro);
   color: var(--text-2);
 }
-/* A JControl card's four approvals: they wrap under the tally on a phone. */
-.fb-shell .ip-foot:has(.ip-grants) {
-  flex-wrap: wrap;
-}
-.fb-shell .ip-grants {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: calc(6px * var(--font-scale));
-}
-.fb-shell .ip-grants .ip-enact {
-  padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
-}
-.fb-shell .ip-enact:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
 @media (prefers-reduced-motion: reduce) {
-  .fb-shell .ip-ctl button,
-  .fb-shell .ip-enact {
+  .fb-shell .ip-tick-box {
     transition: none;
   }
 }

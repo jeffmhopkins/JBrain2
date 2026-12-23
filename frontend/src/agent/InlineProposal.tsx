@@ -1,14 +1,32 @@
-// The inline approval card (docs/mocks/inline-approvals/d-one-tree.html): one staged
-// Proposal, acted on IN the conversation. Each leaf is approved, declined with a reason,
-// or corrected in place; one double-tap Enact runs the approved, prerequisite-satisfied
-// leaves and sends a single server-authored outcome back to the assistant so it follows
-// up (docs/reference/ASSISTANT.md "Acting on a Proposal inline"). The chat is the only
-// place a chat's proposal is acted on: the Proposals side panel was retired for the
-// Artifacts panel (owner, 2026-12-14).
+// The inline approval card: one staged Proposal, acted on IN the conversation, drawn as
+// the question card (owner's pick A of the approval-card mocks, 2026-12-23; binding mock
+// docs/mocks/approval-cards/a-question-card.html). A one-leaf ask (cast, camera, JControl,
+// a removal, a rule) is a question, the thing itself, one green yes, the shared pick-one bar
+// for how long it lasts, and a plain no. A many-leaf one lists its leaves with a tick each,
+// corrected in place or unticked with a reason, and one tap runs the ticked ones. Either
+// folds to a one-line receipt that says what happened, a refusal at enact included, and
+// sends one server-authored outcome back to the assistant (docs/reference/ASSISTANT.md
+// "Acting on a Proposal inline").
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, generatedImageSmallUrl } from "../api/client";
-import { CheckIcon, XIcon } from "../components/icons";
+import {
+  AlertTriangleIcon,
+  CalendarIcon,
+  CastIcon,
+  CheckIcon,
+  CubeIcon,
+  GlobeIcon,
+  type IconProps,
+  ListIcon,
+  MicIcon,
+  MonitorIcon,
+  NoteIcon,
+  PencilIcon,
+  TrashIcon,
+  UsersIcon,
+  XIcon,
+} from "../components/icons";
 import { MergeHead } from "./ProposalTree";
 import type { Decision, EnactResult, ProposalDetail, ProposalNode } from "./types";
 
@@ -52,8 +70,10 @@ const CAMERA_TALK_GRANTS: { label: string; minutes: 15 | 60 | 240 | null }[] = [
   { label: "This chat", minutes: null },
 ];
 
+const CAMERA_HOUR = { label: "1 hour", minutes: 60 as const };
+
 const JCONTROL_GRANTS: { label: string; minutes: 5 | 30 | null | undefined }[] = [
-  { label: "Just once", minutes: undefined },
+  { label: "Ask again", minutes: undefined },
   { label: "5 min", minutes: 5 },
   { label: "30 min", minutes: 30 },
   { label: "This chat", minutes: null },
@@ -110,11 +130,12 @@ export function InlineProposal({
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [editing, setEditing] = useState<string | null>(null);
-  const [armed, setArmed] = useState(false);
+  const [castForChat, setCastForChat] = useState(false);
+  const [cameraFor, setCameraFor] = useState<15 | 60 | 240 | null>(60);
+  const [jcontrolFor, setJcontrolFor] = useState<5 | 30 | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [resolved, setResolved] = useState<{ result: EnactResult; sent: boolean } | null>(null);
-  const armTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  // Set synchronously the instant an enact starts, so a rapid third tap can't slip
+  // Set synchronously the instant an enact starts, so a rapid second tap can't slip
   // through the pre-flush window and fire the decide→enact→outcome sequence twice.
   const enacting = useRef(false);
   // The edit session that owns the current commit — guards the input's onBlur from
@@ -129,17 +150,17 @@ export function InlineProposal({
       // Default every leaf to approved — the mock's starting point; the owner declines
       // or corrects the exceptions, then enacts once.
       const init: Record<string, LeafState> = {};
+      // A one-leaf card has no tick to show a no, so its leaf starts in whatever it was;
+      // its own no button declines it.
+      const one = d.nodes.filter((n) => n.type === "leaf").length === 1;
       for (const n of d.nodes)
-        if (n.type === "leaf") init[n.id] = n.status === "rejected" ? "out" : "in";
+        if (n.type === "leaf") init[n.id] = n.status === "rejected" && !one ? "out" : "in";
       setState(init);
     });
     return () => {
       live = false;
     };
   }, [proposalId, getProposal]);
-
-  // Clear the arm timer if the card unmounts mid-arm.
-  useEffect(() => () => clearTimeout(armTimer.current), []);
 
   const nodes = detail?.nodes;
   const leaves = useMemo(() => (nodes ?? []).filter((n) => n.type === "leaf"), [nodes]);
@@ -162,15 +183,7 @@ export function InlineProposal({
     [byId, state],
   );
 
-  const readyCount = leaves.filter((n) => state[n.id] === "in" && !held(n.id)).length;
-
-  function disarm(): void {
-    setArmed(false);
-    if (armTimer.current) clearTimeout(armTimer.current);
-  }
-
   function toggle(id: string, next: LeafState): void {
-    disarm();
     setState((s) => ({ ...s, [id]: next }));
   }
 
@@ -197,82 +210,40 @@ export function InlineProposal({
     if (next && next !== original.trim()) setState((s) => ({ ...s, [id]: "in" }));
   }
 
-  async function enact(): Promise<void> {
-    if (busy || chatBusy || readyCount === 0 || enacting.current) return;
-    if (!armed) {
-      setArmed(true);
-      if (armTimer.current) clearTimeout(armTimer.current);
-      armTimer.current = setTimeout(() => setArmed(false), 3000);
-      return;
-    }
-    enacting.current = true;
-    await run();
-  }
-
-  // One tap on a JControl card is the approval: the label says exactly what runs, and the
-  // grant (if any) lands first so it is in force for whatever Jerv does next.
-  async function approveJControl(minutes: 5 | 30 | null | undefined): Promise<void> {
+  // One tap is the approval (owner, 2026-12-23: the double tap read as a misclick). The
+  // card names exactly what runs, and a grant lands first so it is in force for whatever
+  // Jerv does next; a grant that fails runs nothing and leaves the card for another tap.
+  async function approve(grant?: () => Promise<void>): Promise<void> {
     if (busy || chatBusy || enacting.current) return;
     enacting.current = true;
-    if (minutes !== undefined && readyCount > 0) {
+    if (grant) {
       setBusy(true);
       try {
-        await grantJControl(proposalId, minutes);
-      } catch {
-        // The grant didn't land: nothing runs, and the card stays for another tap.
-        enacting.current = false;
-        setBusy(false);
-        return;
-      }
-    }
-    await run();
-  }
-
-  // The same one tap on a cast card; "This chat" lets Jerv cast to that TV again in this
-  // chat without a card (owner, 2026-12-20), landing first like a JControl grant.
-  async function approveCast(forChat: boolean): Promise<void> {
-    if (busy || chatBusy || enacting.current) return;
-    enacting.current = true;
-    if (forChat && readyCount > 0) {
-      setBusy(true);
-      try {
-        await grantCast(proposalId);
+        await grant();
       } catch {
         enacting.current = false;
         setBusy(false);
         return;
       }
     }
-    await run();
+    await run(state);
   }
 
-  // A camera card's time choice lands first, like a JControl grant; Decline (nothing ready)
-  // skips it and the enact declines the card.
-  async function approveCameraTalk(minutes: 15 | 60 | 240 | null | undefined): Promise<void> {
+  // A one-leaf card's no: the leaf is declined and the enact settles the card.
+  async function declineAll(): Promise<void> {
     if (busy || chatBusy || enacting.current) return;
     enacting.current = true;
-    if (minutes !== undefined && readyCount > 0) {
-      setBusy(true);
-      try {
-        await grantCameraTalk(proposalId, minutes);
-      } catch {
-        enacting.current = false;
-        setBusy(false);
-        return;
-      }
-    }
-    await run();
+    await run(Object.fromEntries(leaves.map((n) => [n.id, "out" as LeafState])));
   }
 
   // The decide-then-enact sequence; the caller has already set `enacting`.
-  async function run(): Promise<void> {
-    disarm();
+  async function run(picked: Record<string, LeafState>): Promise<void> {
     setBusy(true);
     try {
       // Per leaf: an edit lands before its approve (both while the proposal is still
       // 'staged', so the executor reads the corrected preview.body at enact).
       for (const n of leaves) {
-        if (state[n.id] === "out") {
+        if (picked[n.id] === "out") {
           await decideNode(proposalId, n.id, "reject", reasons[n.id]?.trim() || undefined);
         } else {
           const edit = edits[n.id];
@@ -292,74 +263,65 @@ export function InlineProposal({
     }
   }
 
+  // Try again after a refusal: the proposal is still staged and its refused leaves can be
+  // approved again, so the card asks once more. Only those come back ticked; a leaf the
+  // owner unticked stays his no.
+  function retry(failed: string[]): void {
+    setResolved(null);
+    setState((s) => ({ ...s, ...Object.fromEntries(failed.map((id) => [id, "in" as LeafState])) }));
+  }
+
   if (detail === null) {
     return <output className="fb-inline-prop loading">Loading proposal…</output>;
   }
 
   // A card settled before this render (the chat reopened): say how, never offer it again.
   if (resolved === null && (detail.status === "enacted" || detail.status === "rejected")) {
-    return (
-      <output className="fb-inline-prop done">
-        <span className="ip-check" aria-hidden="true">
-          {detail.status === "enacted" ? "✓" : "✕"}
-        </span>
-        <span>
-          {detail.title}
-          <span className="ip-sub">{detail.status === "enacted" ? "approved" : "declined"}</span>
-        </span>
-      </output>
-    );
-  }
-
-  if (
-    resolved !== null &&
-    resolved.result.enacted.length === 0 &&
-    resolved.result.held.length === 0
-  ) {
-    return (
-      <output className="fb-inline-prop done">
-        <span className="ip-check" aria-hidden="true">
-          ✕
-        </span>
-        <span>
-          Declined
-          <span className="ip-sub">
-            {resolved.sent
-              ? "one message sent to the assistant"
-              : "the assistant will hear this after the current reply"}
-          </span>
-        </span>
-      </output>
+    return detail.status === "enacted" ? (
+      <Receipt tone="ok" title={detail.title} sub="You said yes" />
+    ) : (
+      <Receipt tone="no" title={detail.title} sub="You said no" />
     );
   }
 
   if (resolved !== null) {
-    return (
-      <output className="fb-inline-prop done">
-        <span className="ip-check" aria-hidden="true">
-          ✓
-        </span>
-        <span>
-          Enacted {resolved.result.enacted.length} operation
-          {resolved.result.enacted.length === 1 ? "" : "s"}
-          {resolved.result.held.length > 0 && ` · ${resolved.result.held.length} held`}
-          <span className="ip-sub">
-            {resolved.sent
-              ? "one message sent to the assistant"
-              : "the assistant will hear this after the current reply"}
-          </span>
-        </span>
-      </output>
-    );
+    const { result, sent } = resolved;
+    const told = sent ? "Jerv was told" : "Jerv hears this after the current reply";
+    const failed = result.failed ?? [];
+    const why = failed.map((f) => f.reason || f.label).join("; ");
+    if (result.enacted.length === 0 && failed.length > 0) {
+      return (
+        <Receipt
+          tone="bad"
+          title={`Didn't work: ${detail.title}`}
+          sub={`${why ? `${capital(why)}. ` : ""}Nothing ran. ${told}.`}
+          action={{ label: "Try again", onClick: () => retry(failed.map((f) => f.id)) }}
+        />
+      );
+    }
+    if (result.enacted.length === 0 && result.held.length > 0) {
+      return (
+        <Receipt
+          tone="bad"
+          title={`Nothing ran: ${detail.title}`}
+          sub={`${result.held.length} waited on something you said no to. ${told}.`}
+        />
+      );
+    }
+    if (result.enacted.length === 0) {
+      return <Receipt tone="no" title={detail.title} sub={`You said no · ${told}`} />;
+    }
+    const parts = [
+      leaves.length > 1 ? `${result.enacted.length} of ${leaves.length} done` : "You said yes",
+      failed.length > 0 ? `${failed.length} didn't work (${why})` : "",
+      result.held.length > 0 ? `${result.held.length} waited on a no` : "",
+      told,
+    ].filter(Boolean);
+    return <Receipt tone="ok" title={detail.title} sub={parts.join(" · ")} />;
   }
 
   const topLevel = detail.nodes.filter((n) => n.parent_id === null);
-  // A camera card is either the timed microphone-and-speaker card or the one that switches a
-  // camera on in this chat (op camera_chat_on), which has no time to pick: the plain buttons.
-  const cameraTalk =
-    detail.kind === "camera-talk" && detail.nodes.some((n) => n.op === "camera_talk_grant");
-  const declinedCount = leaves.filter((n) => state[n.id] === "out").length;
-  const heldCount = leaves.filter((n) => state[n.id] === "in" && held(n.id)).length;
+  const solo = leaves.length === 1 && topLevel.length === 1 ? leaves[0] : undefined;
   const handlers: LeafHandlers = {
     onToggle: toggle,
     onStartEdit: startEdit,
@@ -367,164 +329,266 @@ export function InlineProposal({
     onReason: (id, v) => setReasons((r) => ({ ...r, [id]: v })),
   };
   const maps = { state, edits, reasons, editing, held, busy };
+  const stop = busy || chatBusy;
+  const waitTitle = chatBusy ? "Wait for the running reply to finish" : undefined;
+  const words = askWords(detail, solo);
+  const cameraPick = CAMERA_TALK_GRANTS.find((g) => g.minutes === cameraFor) ?? CAMERA_HOUR;
+
+  // A camera card is either the timed microphone-and-speaker card or the one that switches a
+  // camera on in this chat (op camera_chat_on), which has no time to pick: a plain yes.
+  const cameraTalk =
+    detail.kind === "camera-talk" && detail.nodes.some((n) => n.op === "camera_talk_grant");
+  let yes = words.yes;
+  let grant: (() => Promise<void>) | undefined;
+  let pick: ReactNode = null;
+  let grantNote: string | null = null;
+  if (detail.kind === "cast") {
+    grant = castForChat ? () => grantCast(proposalId) : undefined;
+    pick = (
+      <PickOne
+        label="Next time"
+        options={[
+          { key: "ask", label: "Ask me again" },
+          { key: "chat", label: "Don't ask in this chat" },
+        ]}
+        value={castForChat ? "chat" : "ask"}
+        disabled={stop}
+        onPick={(k) => setCastForChat(k === "chat")}
+      />
+    );
+  } else if (cameraTalk) {
+    grant = () => grantCameraTalk(proposalId, cameraPick.minutes);
+    yes = cameraPick.minutes === null ? "Allow for this chat" : `Allow for ${cameraPick.label}`;
+    pick = (
+      <PickOne
+        label="For how long"
+        options={CAMERA_TALK_GRANTS.map((g) => ({ key: String(g.minutes), label: g.label }))}
+        value={String(cameraPick.minutes)}
+        disabled={stop}
+        onPick={(k) => setCameraFor(k === "null" ? null : (Number(k) as 15 | 60 | 240))}
+      />
+    );
+    grantNote = "Another chat that has this camera loses it.";
+  } else if (detail.kind === "jcontrol") {
+    const minutes = jcontrolFor;
+    grant = minutes === undefined ? undefined : () => grantJControl(proposalId, minutes);
+    pick = (
+      <PickOne
+        label="Next time"
+        options={JCONTROL_GRANTS.map((g) => ({ key: String(g.minutes), label: g.label }))}
+        value={String(minutes)}
+        disabled={stop}
+        onPick={(k) =>
+          setJcontrolFor(
+            k === "undefined" ? undefined : k === "null" ? null : (Number(k) as 5 | 30),
+          )
+        }
+      />
+    );
+    if (minutes !== undefined)
+      grantNote =
+        "Until then Jerv can click, type anything and use shortcuts like Win+R in this chat without asking, including when a screen tells it to.";
+  }
+
+  const Glyph = kindIcon(detail.kind);
+  const readyCount = leaves.filter((n) => state[n.id] === "in" && !held(n.id)).length;
+  const yesLabel = solo ? yes : `Approve ${readyCount}`;
 
   return (
     <section className="fb-inline-prop" aria-label={`Proposal: ${detail.title}`}>
       <div className="ip-head">
-        <span className="ip-title">{detail.title}</span>
-        <span className={`ip-domain pill ${detail.domain}`}>{detail.domain}</span>
-      </div>
-      <div className="ip-tree">
-        {topLevel.map((n) =>
-          n.type === "group" ? (
-            <Group key={n.id} group={n} nodes={detail.nodes} {...maps} {...handlers} />
-          ) : (
-            <Leaf
-              key={n.id}
-              node={n}
-              state={state[n.id] ?? "in"}
-              edited={edits[n.id]}
-              reason={reasons[n.id] ?? ""}
-              editing={editing === n.id}
-              held={held(n.id)}
-              busy={busy}
-              {...handlers}
-            />
-          ),
-        )}
-      </div>
-      <div className="ip-foot">
-        <span className="ip-tally" aria-live="polite">
-          <b>{readyCount}</b> of {leaves.length} ready
-          {declinedCount > 0 && <span className="ip-no"> · {declinedCount} declined</span>}
-          {heldCount > 0 && <span className="ip-held"> · {heldCount} held</span>}
+        <span className="ip-icon" aria-hidden="true">
+          <Glyph size={18} />
         </span>
-        {detail.kind === "jcontrol" && readyCount > 0 && (
-          <span className="ip-grant-note">
-            5 min, 30 min and This chat also let Jerv click, type anything and use shortcuts like
-            Win+R in this chat without asking, including when a screen tells it to.
-          </span>
-        )}
-        {cameraTalk && readyCount > 0 && (
-          <span className="ip-grant-note">
-            Jerv can talk and listen through this camera in this chat until the time runs out.
-            Another chat that had it loses it.
-          </span>
-        )}
-        {detail.kind === "cast" ? (
-          <span className="ip-grants">
-            {readyCount === 0 ? (
-              <button
-                type="button"
-                className="ip-enact"
-                disabled={busy || chatBusy}
-                title={chatBusy ? "Wait for a running reply to finish" : undefined}
-                onClick={() => void approveCast(false)}
-              >
-                Decline
-              </button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="ip-enact"
-                  disabled={busy || chatBusy}
-                  title={chatBusy ? "Wait for a running reply to finish" : undefined}
-                  aria-label="Cast just once"
-                  onClick={() => void approveCast(false)}
-                >
-                  Just once
-                </button>
-                <button
-                  type="button"
-                  className="ip-enact"
-                  disabled={busy || chatBusy}
-                  title={chatBusy ? "Wait for a running reply to finish" : undefined}
-                  aria-label="Cast, and don't ask again for this TV in this chat"
-                  onClick={() => void approveCast(true)}
-                >
-                  This chat
-                </button>
-              </>
-            )}
-          </span>
-        ) : cameraTalk ? (
-          <span className="ip-grants">
-            {readyCount === 0 ? (
-              <button
-                type="button"
-                className="ip-enact"
-                disabled={busy || chatBusy}
-                title={chatBusy ? "Wait for a running reply to finish" : undefined}
-                onClick={() => void approveCameraTalk(undefined)}
-              >
-                Decline
-              </button>
-            ) : (
-              CAMERA_TALK_GRANTS.map((g) => (
-                <button
-                  key={g.label}
-                  type="button"
-                  className="ip-enact"
-                  disabled={busy || chatBusy}
-                  title={chatBusy ? "Wait for a running reply to finish" : undefined}
-                  aria-label={
-                    g.minutes === null
-                      ? "Lend the camera to this chat"
-                      : `Lend the camera to this chat for ${g.label}`
-                  }
-                  onClick={() => void approveCameraTalk(g.minutes)}
-                >
-                  {g.label}
-                </button>
-              ))
-            )}
-          </span>
-        ) : detail.kind === "jcontrol" ? (
-          <span className="ip-grants">
-            {readyCount === 0 ? (
-              <button
-                type="button"
-                className="ip-enact"
-                disabled={busy || chatBusy}
-                title={chatBusy ? "Wait for a running reply to finish" : undefined}
-                onClick={() => void approveJControl(undefined)}
-              >
-                Decline
-              </button>
-            ) : (
-              JCONTROL_GRANTS.map((g) => (
-                <button
-                  key={g.label}
-                  type="button"
-                  className="ip-enact"
-                  disabled={busy || chatBusy}
-                  title={chatBusy ? "Wait for a running reply to finish" : undefined}
-                  aria-label={
-                    g.minutes === undefined
-                      ? "Approve just once"
-                      : `Approve, and don't ask again ${g.minutes === null ? "in this chat" : `for ${g.minutes} minutes`}`
-                  }
-                  onClick={() => void approveJControl(g.minutes)}
-                >
-                  {g.label}
-                </button>
-              ))
-            )}
-          </span>
-        ) : (
-          <button
-            type="button"
-            className={`ip-enact${armed ? " armed" : ""}`}
-            disabled={busy || chatBusy || readyCount === 0}
-            title={chatBusy ? "Wait for a running reply to finish" : undefined}
-            onClick={() => void enact()}
-          >
-            {armed ? `Tap to enact ${readyCount}` : `Enact${readyCount ? ` ${readyCount}` : ""}`}
-          </button>
-        )}
+        <span className="ip-title">{asQuestion(detail.title)}</span>
+        <span className="ip-chip">Needs your OK</span>
       </div>
+      {solo ? (
+        <Leaf
+          node={solo}
+          hideLabel={solo.label.trim() === detail.title.trim()}
+          state="in"
+          edited={edits[solo.id]}
+          reason=""
+          editing={editing === solo.id}
+          held={false}
+          busy={busy}
+          solo
+          {...handlers}
+        />
+      ) : (
+        <div className="ip-tree">
+          {topLevel.map((n) =>
+            n.type === "group" ? (
+              <Group key={n.id} group={n} nodes={detail.nodes} {...maps} {...handlers} />
+            ) : (
+              <Leaf
+                key={n.id}
+                node={n}
+                state={state[n.id] ?? "in"}
+                edited={edits[n.id]}
+                reason={reasons[n.id] ?? ""}
+                editing={editing === n.id}
+                held={held(n.id)}
+                busy={busy}
+                {...handlers}
+              />
+            ),
+          )}
+        </div>
+      )}
+      <button
+        type="button"
+        className="ip-yes"
+        disabled={stop || readyCount === 0}
+        title={waitTitle}
+        onClick={() => void approve(grant)}
+      >
+        {busy ? "Working…" : yesLabel}
+      </button>
+      {pick}
+      {grantNote && <p className="ip-grant-note">{grantNote}</p>}
+      <button
+        type="button"
+        className="ip-nope"
+        disabled={stop}
+        title={waitTitle}
+        onClick={() => void declineAll()}
+      >
+        {words.no}
+      </button>
     </section>
+  );
+}
+
+function capital(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// A proposal's title is Jerv's label for the change ("Play YouTube on Parents"); the card
+// asks it as a question.
+function asQuestion(title: string): string {
+  const t = title.trim();
+  return /[?.!…]$/.test(t) ? t : `${t}?`;
+}
+
+// The green yes and the plain no, in words for what the card does.
+function askWords(
+  detail: ProposalDetail,
+  solo: ProposalNode | undefined,
+): { yes: string; no: string } {
+  const tv = typeof solo?.preview.tv_name === "string" ? solo.preview.tv_name : "";
+  switch (detail.kind) {
+    case "cast":
+      return { yes: tv ? `Cast to ${tv}` : "Cast it", no: "Don't cast" };
+    case "camera-talk":
+      return { yes: "Allow", no: "Don't allow" };
+    case "jcontrol":
+      return { yes: "Do it", no: "Don't" };
+    case "remove-library-video":
+    case "remove-research-report":
+      return { yes: "Remove it", no: "Keep it" };
+    case "minecraft":
+      return { yes: "Run it", no: "Don't run it" };
+    case "egress":
+      return { yes: "Send it", no: "Don't send" };
+    default:
+      return { yes: "Approve", no: solo ? "Decline" : "Decline all" };
+  }
+}
+
+function kindIcon(kind: string): (p: IconProps) => ReactNode {
+  switch (kind) {
+    case "cast":
+      return CastIcon;
+    case "camera-talk":
+      return MicIcon;
+    case "jcontrol":
+      return MonitorIcon;
+    case "minecraft":
+      return CubeIcon;
+    case "egress":
+      return GlobeIcon;
+    case "remove-library-video":
+    case "remove-research-report":
+      return TrashIcon;
+    case "owner-prefs":
+      return ListIcon;
+    case "appointment":
+      return CalendarIcon;
+    case "merge":
+      return UsersIcon;
+    case "correction":
+      return PencilIcon;
+    default:
+      return NoteIcon;
+  }
+}
+
+// The shared pick-one bar (DESIGN.md: the Reasoning row's `.seg-row`), for how long a yes
+// lasts.
+function PickOne({
+  label,
+  options,
+  value,
+  disabled,
+  onPick,
+}: {
+  label: string;
+  options: { key: string; label: string }[];
+  value: string;
+  disabled: boolean;
+  onPick: (key: string) => void;
+}): ReactNode {
+  return (
+    <div className="ip-pick">
+      <span className="ip-pick-label">{label}</span>
+      <div className="seg-row">
+        {options.map((o) => (
+          <button
+            key={o.key}
+            type="button"
+            className={`seg${o.key === value ? " seg-on" : ""}`}
+            aria-pressed={o.key === value}
+            disabled={disabled}
+            onClick={() => onPick(o.key)}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// What an answered card folds to: one line, its mark, what happened, and at most one action.
+function Receipt({
+  tone,
+  title,
+  sub,
+  action,
+}: {
+  tone: "ok" | "no" | "bad";
+  title: string;
+  sub: string;
+  action?: { label: string; onClick: () => void };
+}): ReactNode {
+  const Mark = tone === "ok" ? CheckIcon : tone === "no" ? XIcon : AlertTriangleIcon;
+  return (
+    <output className={`fb-inline-prop done ${tone}`}>
+      <span className="ip-mark" aria-hidden="true">
+        <Mark size={16} />
+      </span>
+      <span className="ip-done-text">
+        {title}
+        <span className="ip-sub">{sub}</span>
+      </span>
+      {action && (
+        <button type="button" className="ip-again" onClick={action.onClick}>
+          {action.label}
+        </button>
+      )}
+    </output>
   );
 }
 
@@ -588,6 +652,8 @@ function Leaf({
   editing,
   held,
   busy,
+  solo = false,
+  hideLabel = false,
   onToggle,
   onStartEdit,
   onCommitEdit,
@@ -600,6 +666,10 @@ function Leaf({
   editing: boolean;
   held: boolean;
   busy: boolean;
+  /** The card's only leaf: its yes and no are the card's own buttons, so it has no tick. */
+  solo?: boolean;
+  /** The label only repeats the card's question. */
+  hideLabel?: boolean;
 } & LeafHandlers): ReactNode {
   const body = typeof node.preview.body === "string" ? node.preview.body : "";
   // A standing-instruction leaf carries its rule as `text` (a removal: the rule it removes,
@@ -610,16 +680,24 @@ function Leaf({
   const isMerge = node.op === "merge_entities";
   const out = state === "out";
   const corrected = edited !== undefined;
-  const cls = `ip-leaf${out ? " out" : ""}${corrected ? " corrected" : ""}${held ? " held" : ""}`;
+  const cls = `ip-leaf${solo ? " solo" : ""}${out ? " out" : ""}${corrected ? " corrected" : ""}${held ? " held" : ""}`;
   return (
     <div className={cls}>
       <div className="ip-leaf-main">
-        <div className="ip-leaf-label">
-          {/* A merge reads as its two entity chips (never a uuid sentence), same as the
-              panel; every other leaf shows its label. */}
-          {isMerge ? <MergeHead preview={node.preview} /> : node.label || node.op}
-          {corrected && <span className="ip-edited"> · edited</span>}
-        </div>
+        {(isMerge || !hideLabel || corrected) && (
+          <div className="ip-leaf-label">
+            {/* A merge reads as its two entity chips (never a uuid sentence), same as the
+                panel; every other leaf shows its label. */}
+            {isMerge ? (
+              <MergeHead preview={node.preview} />
+            ) : hideLabel ? (
+              ""
+            ) : (
+              node.label || node.op
+            )}
+            {corrected && <span className="ip-edited"> · edited</span>}
+          </div>
+        )}
         {value && (
           <div className="ip-value">
             {editing ? (
@@ -656,33 +734,25 @@ function Leaf({
         )}
         {node.op === "jcontrol_act" && <ClickSpot preview={node.preview} label={node.label} />}
         {node.op === "cast_frame" && <CastFrame preview={node.preview} label={node.label} />}
-        {held && <span className="ip-held-badge">held — a prerequisite is declined</span>}
+        {held && <span className="ip-held-badge">Waits on one you unticked</span>}
       </div>
-      <div className="ip-ctl">
+      {!solo && (
         <button
           type="button"
-          className={`ip-ok${!out ? " on" : ""}${corrected ? " corrected" : ""}`}
-          aria-label={`Approve ${node.label}`}
+          className={`ip-tick${!out ? " on" : ""}${corrected ? " corrected" : ""}`}
           aria-pressed={!out}
-          disabled={busy}
-          onClick={() => onToggle(node.id, "in")}
-        >
-          <CheckIcon size={18} />
-        </button>
-        <button
-          type="button"
-          className={`ip-no${out ? " on" : ""}`}
-          aria-label={`Decline ${node.label}`}
-          aria-pressed={out}
+          aria-label={`Include ${node.label}`}
           disabled={busy}
           onClick={() => onToggle(node.id, out ? "in" : "out")}
         >
-          <XIcon size={18} />
+          <span className="ip-tick-box">
+            <CheckIcon size={16} />
+          </span>
         </button>
-      </div>
+      )}
       {out && (
         <div className="ip-reason">
-          <span className="ip-reason-label">Why decline? The assistant learns from this.</span>
+          <span className="ip-reason-label">Why not? Jerv learns from this.</span>
           <input
             className="ip-reason-input"
             aria-label={`Reason for declining ${node.label}`}
@@ -714,6 +784,9 @@ function CastFrame({
         src={generatedImageSmallUrl(preview.image, 1280)}
         alt={`What goes on the TV: ${label}`}
       />
+      {typeof preview.title === "string" && preview.title && (
+        <span className="ip-cast-what">{preview.title}</span>
+      )}
       {plays && <span className="ip-cast-plays">{plays}</span>}
       {preview.woke === true && (
         <span className="ip-cast-note">The TV is off: this turns it on, and it stays on.</span>

@@ -589,6 +589,24 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     await waitFor(() => expect(result.current.activeTurns).toEqual([]));
   });
 
+  it("shows no owner bubble for an approval's outcome, only Jerv's answer", async () => {
+    // The outcome is server text: as a bubble it read as the owner saying "Enacted nothing
+    // … 0 approvals" (2026-12-23).
+    async function* chat(): AsyncGenerator<ChatEvent> {
+      yield { type: "run", run_id: "r1" };
+      yield { type: "text_delta", text: "It's up on the TV." };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const d = deps({ chat });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("Enacted 1 of 1.", { proposalOutcome: true });
+    });
+    await waitFor(() => expect(result.current.messages.at(-1)?.streaming).toBe(false));
+    expect(result.current.messages.map((m) => m.role)).toEqual(["assistant"]);
+  });
+
   it("keeps a thinking turn (reasoning, no answer yet) across a chat switch", async () => {
     // Same scoping, but a turn that's mid-THOUGHT rather than rendering: the live
     // reasoning/thinking state must survive A→B→A just like an image render does.

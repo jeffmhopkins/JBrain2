@@ -700,7 +700,8 @@ async def _record_transcript(
                 tools=tools,
                 reasoning=reasoning,
                 wire=wire,
-                # The finished analysis it answers from is a transcript or a page's text.
+                # The finished analysis it answers from is a transcript or a page's text, and
+                # an approval's outcome can carry a device's own words (a TV's refusal).
                 outside=True,
             )
             return
@@ -1808,9 +1809,10 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     attach_text = content.extra_text
     # What the owner put on the shelf since the last turn: named here, never loaded, and bound
     # to this turn's user row as it is recorded. A turn that records no owner message (an
-    # analysis resume, a chat-search answer) leaves them for the next one that does.
+    # analysis resume, a chat-search answer, an approval's outcome) leaves them for the next
+    # one that does.
     shelved: list[AttachmentInfo] = []
-    if not body.deferred_outcome and body.chat_search_ask is None:
+    if body.owner_authored:
         # Best-effort, like the attachments above: a failed read leaves them for the next
         # turn rather than failing this one with its run already open.
         try:
@@ -2080,7 +2082,10 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     if "location" in session.domain_scopes:
         here, here_as_of = await _resolve_here(request, owner_ctx, here)
 
-    answer_only = body.deferred_outcome or body.chat_search_ask is not None
+    # An inline approval's outcome is server text too: recorded as the owner's turn it
+    # replayed as a bubble in his voice ("Enacted nothing … 0 approvals", owner 2026-12-23).
+    # The card's own receipt says what happened; the answer stands after it.
+    answer_only = body.deferred_outcome or body.proposal_outcome or body.chat_search_ask is not None
 
     async def drive_turn(live: _LiveTurn) -> None:
         stop_reason = "error"
