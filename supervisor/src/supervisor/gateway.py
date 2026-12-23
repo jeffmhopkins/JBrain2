@@ -355,20 +355,25 @@ class ContainerMemory:
 # What a secret is called, at the END of a flag, variable or parameter name, so
 # `--max-tokens 4096` and `--password-store=basic` stay readable.
 _SECRET_NAME = (
-    r"(?:token|passw(?:or)?d|passphrase|secret|credentials?"
-    r"|(?:api|access|private|secret|auth)[-_]?key|bearer)"
+    r"(?:token|passw(?:or)?d|passphrase|requirepass|(?<![a-z])(?:pass|pwd)"
+    r"|secret|credentials?|(?:api|access|private|secret|auth)[-_]?key|bearer)"
 )
+# Best effort: `ps` drops the quoting, so a secret with a space in it is only half hidden.
 _COMMAND_SECRETS = (
-    # --token X, --api-key=X
-    re.compile(rf"(?i)(--?[\w-]*{_SECRET_NAME}(?:\s+|=))\S+"),
+    # Whole header values, up to the next flag.
+    re.compile(r"(?i)\b((?:(?:proxy-)?authorization|cookie)\s*[:=]\s*)\S.*?(?=\s-|$)"),
+    # --token X, --api-key=X. Anchored at the flag's start: free to begin at any dash it
+    # is quadratic, and a sandbox can put 100 KB of dashes on a command line.
+    re.compile(rf"(?i)((?<![\w-])--?[\w-]*{_SECRET_NAME}(?:\s+|=))\S+"),
+    # -u name:X, but not docker's -u 1000:1000
+    re.compile(r"((?<![\w-])(?:-u|--user)(?:\s+|=)(?!\d+:\d+(?:\s|$))[^\s:]+:)\S+"),
     # TUNNEL_TOKEN=X, ?password=X, X-Api-Key: X, "secret":"X"
-    re.compile(rf"(?i)((?:\b|_){_SECRET_NAME}[\"']?\s*[:=]\s*[\"']?)[^\s&\"']+"),
-    # Authorization: Bearer X
-    re.compile(r"(?i)(\b(?:bearer|basic)\s+)[\w.~+/=-]{8,}"),
+    re.compile(rf"(?i)({_SECRET_NAME}[\"']?\s*[:=]\s*[\"']?)[^\s&\"']+"),
     # rtsp://user:pass@host. To the last @ before the path: a password may hold one.
     re.compile(r"(\w://)[^\s/]+(?=@)"),
-    # A bare JSON-shaped token (a JWT, a tunnel token) under any name at all.
+    # Tokens known by their shape: JSON-based (a JWT, a tunnel token) and by vendor.
     re.compile(r"()\beyJ[\w.+/=-]{16,}"),
+    re.compile(r"\b(hf_|sk-|gh[pousr]_|github_pat_|xox[a-z]-)[\w-]{12,}"),
 )
 
 

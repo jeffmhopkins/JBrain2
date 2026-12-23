@@ -47,8 +47,9 @@ fi
 # to the listener above it, and the conf's own line is in the right section.
 umask 077
 tmp="$CONF_OUT.$$"
-awk -v tok="$token" '
-  $1 == "auth_opt_http_user_agent" { print "auth_opt_http_user_agent " tok; next }
+# The token by environment: `-v` would put it on a command line.
+MQTT_AUTH_TOKEN="$token" awk '
+  $1 == "auth_opt_http_user_agent" { print $1 " " ENVIRON["MQTT_AUTH_TOKEN"]; next }
   { print }
 ' "$CONF_SRC" > "$tmp"
 # A config reload (SIGHUP) re-reads the conf after the privilege drop.

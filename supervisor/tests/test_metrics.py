@@ -1,5 +1,6 @@
 """Host metrics parsing and the /metrics route."""
 
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -434,10 +435,12 @@ def test_processes_route(client: TestClient) -> None:
         ("env TUNNEL_TOKEN=s3cr3t x", "env TUNNEL_TOKEN=[hidden] x"),
         ("curl -H X-Api-Key: s3cr3t u", "curl -H X-Api-Key: [hidden] u"),
         ('x {"password":"s3cr3t","a":1}', 'x {"password":"[hidden]","a":1}'),
-        (
-            "curl Authorization: Bearer s3cr3t-abc",
-            "curl Authorization: Bearer [hidden]",
-        ),
+        ("x Authorization: Bearer s3cr3t -v", "x Authorization: [hidden] -v"),
+        ("curl -u me:s3cr3t u", "curl -u me:[hidden] u"),
+        ("redis --requirepass s3cr3t", "redis --requirepass [hidden]"),
+        ("env PGPASSWORD=s3cr3t psql", "env PGPASSWORD=[hidden] psql"),
+        ("x authToken=s3cr3t&b=1", "x authToken=[hidden]&b=1"),
+        ("x hf_s3cr3ts3cr3ts3cr3t", "x hf_[hidden]"),
         ("ffmpeg -i rtsp://me:s3@cr3t@cam/1", "ffmpeg -i rtsp://[hidden]@cam/1"),
         ("get http://cam/?user=me&password=s3cr3t&ch=1", None),
         ("x eyJhbGciOiJzM2NyM3QifQ.s3cr3t", "x [hidden]"),
@@ -455,8 +458,10 @@ def test_secrets_on_a_command_line_are_hidden(command: str, shown: str | None) -
 @pytest.mark.parametrize(
     "command",
     [
-        "gufo serve llm --shared-state-tokens 2097152 --draft-tokens 6 --kv-type q8_fit",
-        "x11vnc --password-store=basic",
+        "gufo serve llm --shared-state-tokens 2097152 --kv-type q8_fit",
+        "chrome --password-store=basic --use-mock-keychain",
+        "docker run -u 1000:1000 alpine",
+        "x --bypass 4 compass=north",
         "uvicorn jbrain.main:app --host 0.0.0.0 --port 8000",
         "postgres: jbrain_app jbrain 172.21.0.10(34760) idle",
         "ffmpeg -i http://camaudio:1984/api/stream.mp4?src=cam_1",
@@ -464,6 +469,15 @@ def test_secrets_on_a_command_line_are_hidden(command: str, shown: str | None) -
 )
 def test_an_ordinary_command_line_is_left_alone(command: str) -> None:
     assert redact_command(command) == command
+
+
+@pytest.mark.parametrize("unit", ["-", "-a", "-token", "a", "token ", "x://", "pass"])
+def test_a_hostile_command_line_does_not_stall_the_supervisor(unit: str) -> None:
+    long = unit * (120_000 // len(unit))
+    start = time.monotonic()
+    redact_command(long)
+    # Quadratic took minutes at this size, holding the GIL; linear is far under a second.
+    assert time.monotonic() - start < 5
 
 
 def test_the_process_list_is_redacted_at_its_source() -> None:
