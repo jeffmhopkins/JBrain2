@@ -765,7 +765,8 @@ def test_the_renderer_is_locked_down_at_the_container_level() -> None:
     assert spec["read_only"] is True
     assert spec["cap_drop"] == ["ALL"]
     assert "no-new-privileges:true" in spec["security_opt"]
-    assert spec["pids_limit"] > 0
+    # Bounded, and above what 8 workers and two checks need (compose says how it was measured).
+    assert 1400 <= spec["pids_limit"] <= 4096
     assert any(mount.startswith("/tmp:") for mount in spec["tmpfs"])
 
 
@@ -1057,6 +1058,7 @@ def test_a_delivery_file_that_cannot_take_its_place_puts_the_render_back(
     assert not (server.SCRATCH / job["id"] / "source.mp4").exists()
 
 
+@needs_ffmpeg
 def test_the_poster_step_is_killable(
     server: types.ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1076,6 +1078,12 @@ def test_the_poster_step_is_killable(
         assert job.proc.returncode is not None
 
     asyncio.run(go())
+
+
+def test_the_default_worker_count_stays_within_the_cores(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(os, "cpu_count", lambda: 2)
+    monkeypatch.delenv("VIDEORENDER_WORKERS", raising=False)
+    assert _load_server().WORKERS == 2
 
 
 def test_the_disk_watch_ends_with_the_process_it_started_beside(

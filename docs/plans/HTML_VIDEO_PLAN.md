@@ -147,7 +147,7 @@ no terminal step.
     here, because that is what would make a token mean something.
 - **Container hardening.** Root filesystem `read_only`, `init: true` (uvicorn reaps
   nothing), `cap_drop: ALL`, `no-new-privileges`, a non-root user, `pids_limit`,
-  `shm_size: 2gb`, `logging: *logbound`, and env-overridable `${VIDEORENDER_MEM_LIMIT:-10g}`.
+  `shm_size: 2gb`, `logging: *logbound`, and env-overridable `${VIDEORENDER_MEM_LIMIT:-20g}`.
   The CLI runs in its own process group, and a cancel or timeout kills the whole group
   (Chrome workers and ffmpeg included). At most two lint or snapshot runs beside a render.
 - **Leaving the language model room.** `nice` 10 and `VIDEORENDER_WORKERS` (8) by default; a job may ask for 1 to 12 workers
@@ -545,9 +545,15 @@ busy:
   the encoder. The full render at 8 workers on the box is still to be measured.
 - Lowering the capture's JPEG quality also relieves the decoder, but the noise it adds made
   the MP4 28% (q95) and 65% (q90) larger, so captures stay at 100.
-- 8 workers need more memory than the old 10 GB limit: a 10-minute probe on 8 fell to the
-  speed of one worker, which is what HyperFrames does when its Chromes pass 75% of the
-  limit. The limit is 20 GB.
+- 8 workers were stopped by the container's thread limit on long videos. A 10-minute probe
+  fell to one worker within seconds and took 932 s; 6 workers, or 8 on 4 minutes, did not.
+  Reproduced off the box at 32 reported CPUs: 8 workers peak near 980 threads while a long
+  track is mixed (840 for a short one), and at the limit threads are refused and the render
+  degrades or fails. `pids_limit` went from 1024 to 2048. To confirm on the box after deploy.
+- The memory limit went from 10 to 20 GB as headroom: 8 workers used about 3 GB on 4 minutes,
+  and HyperFrames redoes a render on one worker if its Chromes pass 75% of the limit.
+- With one encoder, a capture that stalls resumes from the first unwritten frame; with one per
+  worker HyperFrames starts the capture over.
 - The delivery pass took 12.8 s for 60 s of a page where every pixel changes, against 34 s of
   capture, so about 2 minutes for a 10-minute video (the 0.5-0.9 s a second below is a 4-core
   sandbox). 21 of the last 100 renders needed it. The chip's hardware encoder would save most

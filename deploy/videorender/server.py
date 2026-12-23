@@ -44,13 +44,13 @@ from pydantic import BaseModel
 
 SCRATCH = Path(os.environ.get("VIDEORENDER_SCRATCH", "/scratch"))
 CLI = os.environ.get("VIDEORENDER_CLI", "/app/node_modules/.bin/hyperframes")
-# 8, measured on the box (2026-12-23, 85 W): a 60 s draft took 25 s on 4 workers, 14 s on 8
-# and no less on 12.
-WORKERS = int(os.environ.get("VIDEORENDER_WORKERS", "8"))
 # A caller may ask for more or fewer capture workers per job (the debug probe measures them
 # on the box without a .env edit); bounded so one job cannot start dozens of Chromes, nor more
 # than the container has cores. 12 is mirrored in jbrain.api.debug_video.ProbeRequest.
 MAX_WORKERS = min(12, os.cpu_count() or 4)
+# 8, measured on the box (2026-12-23, 85 W): a 60 s draft took 25 s on 4 workers, 14 s on 8
+# and no less on 12.
+WORKERS = min(MAX_WORKERS, int(os.environ.get("VIDEORENDER_WORKERS", "8")))
 # The project as uploaded: pictures, audio and clips included.
 MAX_PROJECT_BYTES = int(os.environ.get("VIDEORENDER_MAX_PROJECT_MB", "1024")) * 1024 * 1024
 MAX_PROJECT_FILES = 2000
