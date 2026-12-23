@@ -4035,7 +4035,8 @@ Named notes several chats share, all in `frontend/src/agent/SharedPads.tsx`.
 
 - **A chat's row.** A root Jerv chat's Settings tab has a *Shared pads* row (*Off*, or *On · N in
   use*) whose sheet holds a switch, off by
-  default and disabled under a public link. On, a row per pad gives its initial, size and an
+  default and disabled under a public link. Turning it on gives every pad without a mode here
+  Edit; a pad made later starts Off. On, a row per pad gives its initial, size and an
   **Off · Read · Edit** `PickOne` bar ("Pick-one control"), its initial coloured by the mode
   (Edit green, Read steel, Off muted), then *All pads · Open*.
 - **All pads sheet.** It opens from that row, from Settings → Assistant → *Shared pads*,

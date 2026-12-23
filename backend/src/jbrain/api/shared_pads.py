@@ -436,15 +436,24 @@ async def chat_pads(request: Request, principal: PrincipalDep, session_id: str) 
 async def switch_chat_pads(
     request: Request, principal: PrincipalDep, session_id: str, body: ChatPadsSwitch
 ) -> ChatPadsOut:
-    """Turn a chat's shared pads on or off. Refused for a chat that may not hold them: not a
-    root Jerv chat, read past `general`, or shared by a public link."""
+    """Turn a chat's shared pads on or off; on gives every pad without a mode here Edit.
+    Refused for a chat that may not hold them: not a root Jerv chat, read past `general`, or
+    shared by a public link."""
     chat = _key(session_id, "chat")
     repo = SharedPadRepo()
     async with _db(request, principal) as db:
-        if await repo.switch(db, chat) is None:
+        was = await repo.switch(db, chat)
+        if was is None:
             raise HTTPException(status_code=404, detail="no such chat")
         try:
             await repo.set_switch(db, chat, body.on)
+            if body.on and not was:
+                # Turning pads on means using them: every pad starts at Edit (owner,
+                # 2026-12-23), and a mode the owner already picked here stands.
+                grants = await repo.grants(db, chat)
+                for p in await repo.list(db):
+                    if p.id not in grants:
+                        await repo.set_grant(db, chat, p.id, "edit")
         except SharedPadError as exc:
             raise _refused(exc) from exc
         return await _chat_pads(repo, db, chat)
