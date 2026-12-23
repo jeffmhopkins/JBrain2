@@ -248,6 +248,8 @@ _AUTHORS_BRIEF = {
     "grab_frame",
     "camera_look",
     "camera_move",
+    "camera_say",
+    "camera_listen",
     "home_status",
     "jmolt_observe",
     "journal",
@@ -354,6 +356,7 @@ _AUTHORS_BRIEF = {
     "pad_write",
     "pad_edit",
     "pad_delete",
+    "shared_pads",
 }
 
 # Tools that need no authored brief, because their result is already STRUCTURED and

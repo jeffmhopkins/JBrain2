@@ -10,6 +10,7 @@ the pages over `tokens.css` (lifted from `frontend/src/styles/tokens.css`) and `
 | File | Direction |
 |---|---|
 | `a-camera-wall.html` | **A · Camera wall. Picked.** A Cameras launcher tile opening on every camera's still, Aim in a sheet, an Activity tab. |
+| `live-cast.html` | **Live cast (W3d). Approved 2026-12-22.** Cast opens on Live, a LIVE ON TV card with +5 min and Stop, jerv casting a camera on its card, and the door-visit switch (W3e). |
 | `b-viewfinder.html` | **B · Viewfinder.** One camera full width, tap-to-aim on the picture or a range strip, history drawer, landscape live view. Was recommended; not picked. |
 | `c-folded-in.html` | **C · Folded in.** No new screen: the chat card is the remote; Settings and Cast gain camera bits. |
 | `overview.html` | The first screen of each, side by side. |

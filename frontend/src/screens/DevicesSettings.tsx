@@ -77,8 +77,8 @@ function saveError(e: unknown): string {
   return "Could not save.";
 }
 
-/** A phone waiting to be let in. It holds its own key, error and busy state: with two phones
- *  waiting, one of them may be a stranger's, and a key typed for one must not arm the other. */
+/** A phone waiting to be let in. It holds its own error and busy state: with two phones
+ *  waiting, one of them may be a stranger's. */
 function WaitingPhone({
   device: d,
   onConfirmed,
@@ -88,7 +88,6 @@ function WaitingPhone({
   onConfirmed: () => void;
   onReject: () => void;
 }) {
-  const [ownerKey, setOwnerKey] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -96,7 +95,7 @@ function WaitingPhone({
     setError(null);
     setBusy(true);
     void api
-      .confirmOwnerDevice(d.id, d.needs_key ? ownerKey.trim() : "")
+      .confirmOwnerDevice(d.id)
       .then(onConfirmed)
       .catch((e) => {
         setBusy(false);
@@ -124,29 +123,9 @@ function WaitingPhone({
             <li key={i}>{w}</li>
           ))}
         </ul>
-        {d.needs_key && (
-          <label className="devices-key">
-            <span className="settings-meta">
-              Type your owner key to let it in. Once a phone is paired, you can confirm the next one
-              from it.
-            </span>
-            <input
-              type="password"
-              autoComplete="off"
-              maxLength={1024}
-              value={ownerKey}
-              onChange={(e) => setOwnerKey(e.currentTarget.value)}
-            />
-          </label>
-        )}
         {error && <p className="settings-meta settings-error">{error}</p>}
         <div className="devices-actions">
-          <button
-            type="button"
-            className="devices-go"
-            disabled={busy || (d.needs_key && ownerKey.trim() === "")}
-            onClick={confirm}
-          >
+          <button type="button" className="devices-go" disabled={busy} onClick={confirm}>
             Confirm
           </button>
           <button type="button" className="btn-destructive" onClick={onReject}>

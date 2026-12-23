@@ -230,6 +230,11 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "pad_write",
         "pad_edit",
         "pad_delete",
+        # Shared pads (docs/plans/SHARED_PADS_PLAN.md): notes that outlast the chat, reached
+        # through the pad tools as `shared:<pad>`; offered always, and the turn's pass decides
+        # what they may do, since a tool offered only once the owner switches pads on was
+        # denied by the chats that began without it (the lesson of search_chats).
+        "shared_pads",
         # Name, note or mark (final / source) a chat's artifact, and search them by name
         # (migration 0316): a long chat's renders stay findable without hunting for ids.
         "name_artifact",
@@ -310,6 +315,10 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # points and the next move undoes it (LAN_CAMERAS_PLAN.md).
         "camera_look",
         "camera_move",
+        # Speaking and hearing through a camera (agent/cameraaudiotools.py,
+        # DOOR_TALK_PLAN.md): only in a chat the owner has lent the camera, on a timed card.
+        "camera_say",
+        "camera_listen",
         # Per-conversation plans as tasks (JERV_PLANS_AND_TASKS_PLAN.md P1): `plan` writes the
         # whole task list (sub-tasks, statuses, one-line results), `update_task` moves one task
         # (status, a progress line, new sub-tasks) and with a `note` appends its findings, and

@@ -168,6 +168,8 @@ _TEMPLATES = {
 }
 # Keeps its own HMAC bearer (api/llm_internal.py, tested in test_llm_internal.py).
 _OWN_BEARER = {"/internal/llm/regen-gateway-config"}
+# camaudio's Basic `camaudio.token`, tested in test_camera_audio_api.py.
+_CAMAUDIO = {"/internal/camaudio/clip/{token}.wav"}
 
 
 class _YesBodyRepo:
@@ -220,7 +222,12 @@ def test_every_internal_route_refuses_a_request_without_a_token(
         for m in r.methods
     ]
     routes = WALL_ROUTES + MQTT_ROUTES + ENROLL_ROUTES + GROWBOT_ROUTES
-    gated = {_TEMPLATES.get(p, p) for _, p, _, _ in routes} | {"/internal/pet"} | _OWN_BEARER
+    gated = (
+        {_TEMPLATES.get(p, p) for _, p, _, _ in routes}
+        | {"/internal/pet"}
+        | _OWN_BEARER
+        | _CAMAUDIO
+    )
     # A new /internal route fails here until it is given a caller.
     assert {p for _, p in internal} == gated
     for method, path in internal:

@@ -1,6 +1,6 @@
 ---
 name: pad_edit
-version: 1
+version: 2
 permission: web
 params:
   type: object
@@ -26,3 +26,6 @@ writing the rest again. Copy each `find` from the file as it is (pad_read it fir
 enough nearby text that it matches exactly once. If any find is missing or matches more than
 once, nothing changes and you are told which, so a fix never lands half-done. To delete text,
 replace it with "". The result says which lines changed.
+
+A name `shared:<pad>` (for example `shared:Trip plans`) works on a shared pad instead of
+a file of this chat's; see shared_pads.

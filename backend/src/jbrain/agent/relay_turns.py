@@ -442,6 +442,7 @@ class RelayRunner:
                     assistant_text=QUESTION_SHOWN,
                     tools=[],
                     continuation=question_marker(shown),
+                    outside=True,
                 )
             except Exception:  # noqa: BLE001 — its message's card still holds it
                 log.warning("chat_relay.question_unshown", exc_info=True)
@@ -637,6 +638,8 @@ class RelayRunner:
                         tools=executed.tools,
                         reasoning=executed.reasoning,
                         continuation=marker,
+                        # Another chat's message: outside text (agent/outside_text.py).
+                        outside=True,
                     )
             except asyncio.CancelledError:
                 current = asyncio.current_task()
@@ -656,6 +659,7 @@ class RelayRunner:
                             tools=acc.tool_steps(),
                             reasoning=acc.reasoning_text,
                             continuation=marker,
+                            outside=True,
                         )
                 live.finish()
             with contextlib.suppress(Exception):

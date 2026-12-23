@@ -295,11 +295,8 @@ def test_the_phone_cookie_lives_as_long_as_the_idle_window(
 # --- the owner's list ------------------------------------------------------------------
 
 
-def _as_owner(client: TestClient, repo: FakeAuthRepo) -> str:
-    """Signs in and returns the owner key it did so with."""
-    key, token = _owner_login(repo)
-    client.cookies.set(_COOKIE, token)
-    return key
+def _as_owner(client: TestClient, repo: FakeAuthRepo) -> None:
+    client.cookies.set(_COOKIE, _owner_token(repo))
 
 
 def test_owner_lists_phones(
@@ -573,17 +570,15 @@ def test_the_owner_confirms_a_phone_and_it_gets_in(
     client: TestClient, repo: FakeAuthRepo, phones: FakeOwnerDeviceRepo
 ) -> None:
     did = phones.add(PHONE, confirmed=False)
-    owner_key = _as_owner(client, repo)
+    _as_owner(client, repo)
     (listed,) = client.get("/api/owner-devices").json()
     assert listed["confirmed"] is False
     assert listed["words"] == list(enrollment.fingerprint(PHONE, did))
-    assert listed["needs_key"] is True
-    key = {"owner_key": owner_key}
-    assert client.post(f"/api/owner-devices/{did}/confirm", json=key).status_code == 204
+    assert client.post(f"/api/owner-devices/{did}/confirm").status_code == 204
     assert phones.ctxs[-1].principal_kind == "owner"
     # Once only, and never a revoked or unknown phone.
-    assert client.post(f"/api/owner-devices/{did}/confirm", json=key).status_code == 404
-    assert client.post("/api/owner-devices/nope/confirm", json=key).status_code == 404
+    assert client.post(f"/api/owner-devices/{did}/confirm").status_code == 404
+    assert client.post("/api/owner-devices/nope/confirm").status_code == 404
     client.cookies.clear()
     token = _phone_session(client, PHONE)
     assert _me(client, token, _site(PHONE)) == 200
@@ -593,37 +588,17 @@ def test_a_revoked_phone_cannot_be_confirmed(
     client: TestClient, repo: FakeAuthRepo, phones: FakeOwnerDeviceRepo
 ) -> None:
     did = phones.add(PHONE, revoked=True, confirmed=False)
-    owner_key = _as_owner(client, repo)
-    key = {"owner_key": owner_key}
-    assert client.post(f"/api/owner-devices/{did}/confirm", json=key).status_code == 404
-
-
-def test_a_session_alone_cannot_confirm_a_phone(
-    client: TestClient, repo: FakeAuthRepo, phones: FakeOwnerDeviceRepo
-) -> None:
-    did = phones.add(PHONE, confirmed=False)
     _as_owner(client, repo)
-    url = f"/api/owner-devices/{did}/confirm"
-    # A device header off the owner site is not a phone's word: only the guard sets one.
-    lan = {"x-jbrain-ingress": "lan", "x-jbrain-device": OTHER}
-    assert client.post(url).status_code == 403
-    assert client.post(url, headers=lan).status_code == 403
-    assert client.post(url, json={"owner_key": "  "}).status_code == 403
-    assert client.post(url, json={"owner_key": "not the key"}).status_code == 403
-    assert client.post(url, json={"owner_key": "x" * 1025}).status_code == 422
-    assert phones.devices[0].confirmed_at is None
+    assert client.post(f"/api/owner-devices/{did}/confirm").status_code == 404
 
 
-def test_a_confirmed_phone_confirms_the_next_without_the_key(
+def test_a_waiting_phone_cannot_let_itself_in(
     client: TestClient, repo: FakeAuthRepo, phones: FakeOwnerDeviceRepo
 ) -> None:
     _owner_token(repo)
     phones.add(PHONE)
     did = phones.add(OTHER, "Second", confirmed=False)
     client.cookies.set(_COOKIE, _phone_session(client, PHONE))
-    listed = client.get("/api/owner-devices", headers=_site(PHONE)).json()
-    assert [d["needs_key"] for d in listed] == [False, False]
-    # The waiting phone cannot let itself in.
     url = f"/api/owner-devices/{did}/confirm"
     assert client.post(url, headers=_site(OTHER)).status_code == 403
     assert client.post(url, headers=_site(PHONE)).status_code == 204

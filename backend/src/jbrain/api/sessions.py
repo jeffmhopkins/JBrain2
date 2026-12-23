@@ -379,6 +379,8 @@ class TurnAttachmentOut(BaseModel):
     size_bytes: int
     # Added on the Artifacts shelf, not sent: the chat shows an "added" line, not a chip.
     shelved: bool = False
+    # A run's read-only copy of one of its task's attachments: "Brought from the task".
+    from_task: bool = False
 
 
 class TurnOut(BaseModel):
@@ -1037,6 +1039,7 @@ def turn_out(t: TurnRecord) -> TurnOut:
                 media_type=a.media_type,
                 size_bytes=a.size_bytes,
                 shelved=a.shelved,
+                from_task=a.from_task is not None,
             )
             for a in t.attachments
         ],

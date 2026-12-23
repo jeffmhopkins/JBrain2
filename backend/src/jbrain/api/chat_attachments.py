@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator
 from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
@@ -26,6 +26,7 @@ from jbrain.agent.attachments import (
 from jbrain.agent.casttools import MEDIA_MAX_BYTES
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo
 from jbrain.analysis.clarify import NOTE_CONVERSE_AGENT
+from jbrain.api.blob_cache import blob_file
 from jbrain.api.deps import PrincipalDep, SettingsDep, owner_only
 from jbrain.api.notes import MAX_ATTACHMENT_BYTES, ctx_for
 from jbrain.coder.sessions import UPLOAD_MAX_BYTES
@@ -66,6 +67,9 @@ class AttachmentOut(BaseModel):
     has_extracts: bool = False
     has_description: bool = False
     shelved: bool = False
+    # A standing task's copy, handed to its run read only: the shelf tags it as the task's,
+    # not as something the owner sent, while it waits for the run's turn to hold it.
+    from_task: bool = False
 
 
 def _out(att: AttachmentInfo) -> AttachmentOut:
@@ -77,6 +81,7 @@ def _out(att: AttachmentInfo) -> AttachmentOut:
         has_extracts=att.has_extracts,
         has_description=att.has_description,
         shelved=att.shelved,
+        from_task=att.from_task is not None,
     )
 
 
@@ -253,20 +258,23 @@ async def pending_shelf(
 @router.get("/{attachment_id}")
 async def download_chat_attachment(
     attachment_id: str,
+    request: Request,
     principal: PrincipalDep,
     repo: TurnAttachmentsDep,
     blobs: BlobStoreDep,
-) -> FileResponse:
+) -> Response:
     info = await repo.get(ctx_for(principal), attachment_id)
     if info is None:
         raise HTTPException(status_code=404, detail="attachment not found")
-    # A file jerv saved from the web (`save_file`) is a site's bytes: a browser must take
-    # the stored type as given, never sniff a text file into something it would run.
-    return FileResponse(
+    # A file jerv saved from the web (`save_file`) is a site's bytes: `blob_file` sends
+    # nosniff, so a browser takes the stored type as given. An attachment's sha is set once.
+    return blob_file(
+        request,
         blobs.path_for(info.sha256),
+        info.sha256,
         media_type=info.media_type,
+        immutable=True,
         filename=info.filename,
-        headers={"X-Content-Type-Options": "nosniff"},
     )
 
 

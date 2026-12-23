@@ -418,6 +418,12 @@ fi
 # by path and its pyright typechecks them (CLAUDE.md #11). No compose runs here, so there is
 # nothing else to set up. Mentioned per rule #8; see deploy/cast/README.md.
 
+# --- Camera audio / `camaudio` (stock stack, NOT bootstrapped here) ---
+# deploy/camaudio/ runs go2rtc from a digest-pinned image (deploy/Dockerfile.camaudio) for the
+# cameras' microphones and speakers; the api reaches it over HTTP and RTSP and its tests use a
+# fake, so nothing here installs go2rtc. Mentioned per rule #8; see
+# docs/plans/DOOR_TALK_PLAN.md §2.
+
 # --- The house's DNS / `adguard` (stock stack, NOT bootstrapped here) ---
 # deploy/adguard/ runs AdGuard Home from a digest-pinned image (deploy/Dockerfile.adguard)
 # with apache2-utils for bcrypt; nothing here installs it. Its config pinning (pin.awk) is

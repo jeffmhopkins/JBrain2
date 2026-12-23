@@ -39,6 +39,9 @@ MAX_MEDIA_S = 1800
 #: no length the box knows. This is only the ceiling on when the box quits it (if it is
 #: still our video on the screen): a launch's coverage runs for hours.
 MAX_YOUTUBE_S = 12 * 3600
+#: A camera's live picture has no end of its own: "until I stop" is bounded here, so a
+#: forgotten porch never holds a TV all night (LAN_CAMERAS_PLAN.md W3d).
+MAX_LIVE_S = 2 * 3600
 
 #: pychromecast's cast_type for a device with a screen. "audio" is a speaker, and
 #: "group" a speaker group, which can look idle while a member is busy: neither is ever
@@ -64,6 +67,10 @@ def clamp_media_seconds(seconds: int) -> int:
 
 def clamp_youtube_seconds(seconds: int) -> int:
     return max(MIN_TEST_S, min(MAX_YOUTUBE_S, seconds))
+
+
+def clamp_live_seconds(seconds: int) -> int:
+    return max(MIN_TEST_S, min(MAX_LIVE_S, seconds))
 
 
 @dataclass(frozen=True)
