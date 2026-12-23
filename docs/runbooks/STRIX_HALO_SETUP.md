@@ -1503,15 +1503,20 @@ mid-render (2026-12-21). Newer ComfyUI turns pinning off on integrated GPUs by i
 **ComfyUI keeps one copy of its weights** (`--gpu-only`, `GPU_PINNED_MIN_XFER_SIZE=65536`). Both
 come from GPU and CPU memory being the same RAM here:
 
-- By default ComfyUI "offloads" a freed model to the CPU, which on this box copied 6-9 GB into
-  its own RAM and left it there until a restart. With `--gpu-only` there is nowhere to copy to, so
-  a free drops the weights. The restart after a free that still holds more than 3 GB
-  (`image_gen/comfyui_restart.py`) stays as the backstop.
-- This image's ROCm (July 2026) pins the source pages of any copy of 64 KiB or more. For weights
-  read through mmap that is very slow on gfx1151, and later ROCm never pins on this chip. The
-  variable (in MiB) sends every weight through the staging buffer instead. On 2026-12-22, before
-  it, a cold klein 4B picture took 45-66 s and a warm edit 18-25 s, so most of a cold picture was
-  loading. Drop it when the base image's ROCm carries the change.
+- By default ComfyUI offloads models to the CPU, and here a free left 6-9 GB in its own RAM until
+  a restart. With `--gpu-only` there is no CPU copy to keep, which should let a free give the
+  memory back (not yet measured). The restart (`image_gen/comfyui_restart.py`) stays for a free
+  that still leaves 3 GB or more, and reads ComfyUI's GPU pool as well as its container's RAM,
+  since the container's figure leaves GPU memory out. The cost is that ComfyUI can no longer shed
+  a model in the middle of a render, so a long XL track leans on admission and the floor watch.
+- This image's ROCm (July 2026) pins the host pages of any copy of 64 KiB or more; later ROCm
+  never pins on gfx1151, because its authors found the staged copy faster (ROCM-28901). The
+  variable (in MiB) sends every weight through the staging buffer. Drop it when the base image's
+  ROCm carries the change.
+
+Before both, beside Gufo on 2026-12-23 at 1024x1024: klein 4B took 45 s cold and 11 s warm, peaking
+at 23.0 GB, and the 9B 48 s cold and 23 s warm, peaking at 20.1 GB. Switching from the 9B to the
+4B took 67 s, 19 s of it a ComfyUI restart because 3.3 GB was still held.
 
 **Renders beside Gufo follow the kernel.** On a kernel with the fixes (Ops' `kernel` row green)
 renders run beside a loaded Gufo like any other engine: on 7.3.9 they ran clean with Gufo never

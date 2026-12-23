@@ -1,12 +1,13 @@
 """ComfyUI's process as the render core sees it when its own `/free` falls short: how much
-memory its container holds, and a restart through the supervisor (the only holder of the
-Docker socket).
+memory it still holds, and a restart through the supervisor (the only holder of the Docker
+socket).
 
-On this box ComfyUI's offload device is the CPU, so its `/free` moves the weights out of GPU
-memory into its own RAM, and they stay there. Its container sat at 0.7 GB fresh and at 8-9 GB
-after every unload on 2026-12-21 (the Ops memory samples), and a picture was refused 0.6 GB
-short beside Gufo with 8.8 GB held and nothing loaded (the 8 GB refusal of 2026-12-19 was the
-same). A restart is the only thing that gives that memory back."""
+A `/free` has not always given the memory back. ComfyUI's container sat at 0.7 GB fresh and at
+8-9 GB after every unload on 2026-12-21 (the Ops memory samples), and a picture was refused
+0.6 GB short beside Gufo with 8.8 GB held and nothing loaded (the 8 GB refusal of 2026-12-19 was
+the same). ComfyUI then offloaded models to the CPU, so what it kept was its container's own RAM.
+Since `--gpu-only` its models stay in GPU memory, which the container's figure leaves out (1.5 GB
+with a warm klein 4B, 2026-12-23), so its torch pool is read too."""
 
 from __future__ import annotations
 
@@ -32,8 +33,8 @@ _READY_POLL_S = 1.0
 
 class ComfyUiProcess(Protocol):
     async def held_gb(self) -> float | None:
-        """The memory ComfyUI's container holds, or None when it can't be read (or there is
-        no container)."""
+        """The memory ComfyUI holds, in its container's RAM or its GPU pool (the larger), or
+        None when neither can be read (or there is no container)."""
         ...
 
     async def restart(self) -> bool:
@@ -72,9 +73,11 @@ class SupervisorComfyUi:
         for row in payload.get("containers") or []:
             if isinstance(row, dict) and row.get("service") == COMFYUI_SERVICE:
                 try:
-                    return float(row["mem_bytes"]) / _GB
+                    ram: float | None = float(row["mem_bytes"]) / _GB
                 except (KeyError, TypeError, ValueError):
-                    return None
+                    ram = None
+                pool = (await self._gateway.status()).process_gb
+                return max((gb for gb in (ram, pool) if gb is not None), default=None)
         return None
 
     async def restart(self) -> bool:

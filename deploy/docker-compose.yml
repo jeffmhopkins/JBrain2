@@ -624,9 +624,9 @@ services:
     # the GPU faulted on a page there ("Page not present"), killing ComfyUI mid-render
     # (2026-12-21). Newer ComfyUI turns pinning off on integrated GPUs on its own.
     # --gpu-only: every model's offload device is the GPU rather than the CPU. The two are the
-    # same RAM here, so offloading only copied the weights: a free left 6-9 GB of them in
-    # ComfyUI's own RAM and only a restart gave that back (image_gen/comfyui_restart.py). With
-    # it a free drops the one copy there is.
+    # same RAM here, so offloading only copies weights, and ComfyUI held 6-9 GB of its own RAM
+    # after a free until a restart (image_gen/comfyui_restart.py, which stays: it reads the GPU
+    # pool too). The cost: ComfyUI can no longer shed a model in the middle of a render.
     command:
       ["python", "/opt/ComfyUI/main.py", "--listen", "0.0.0.0", "--port", "8188",
        "--preview-method", "auto", "--disable-pinned-memory", "--gpu-only"]
@@ -641,11 +641,11 @@ services:
       # cap plus one. The default (4) leaves Gufo (3) and ComfyUI (5) at the ceiling and no
       # room for a third ROCm process (YuE2); one stream is all ComfyUI's PyTorch uses.
       GPU_MAX_HW_QUEUES: "1"
-      # In MiB: copies to the GPU smaller than this go through ROCm's staging buffer instead of
-      # pinning the source pages. This image's ROCm (July 2026) pins from 64 KiB up, which is
-      # very slow for weights read through mmap on this chip; later ROCm never pins on gfx1151
-      # (rocsettings.cpp, ROCM-28901). 64 GiB is "never" for any one weight. Drop it once the
-      # base carries that change.
+      # In MiB: copies to or from the GPU smaller than this go through ROCm's staging buffer
+      # instead of pinning the host pages. This image's ROCm (July 2026) pins from 64 KiB up;
+      # later ROCm never pins on gfx1151, calling the staged path faster (rocsettings.cpp,
+      # ROCM-28901). 64 GiB is "never" for any one weight. Drop it once the base carries that
+      # change.
       GPU_PINNED_MIN_XFER_SIZE: "65536"
     # Join the HOST's video/render GIDs to open /dev/dri/renderD128 — the setup
     # script writes the numeric host GIDs (shared with the local-llm gateway).

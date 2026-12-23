@@ -16,14 +16,17 @@ async def _no_wait(_: float) -> None:
     return None
 
 
-def _comfyui(answers: list[bool]) -> ComfyUiGatewayClient:
+def _comfyui(answers: list[bool], pool_bytes: float | None = None) -> ComfyUiGatewayClient:
     """A ComfyUI that answers `/system_stats` per `answers` in turn, then as the last."""
+    device: dict[str, float] = {"vram_total": 1, "vram_free": 1}
+    if pool_bytes is not None:
+        device["torch_vram_total"] = pool_bytes
 
     def handle(_: httpx.Request) -> httpx.Response:
         up = answers.pop(0) if len(answers) > 1 else answers[0]
         if not up:
             return httpx.Response(502)
-        return httpx.Response(200, json={"devices": [{"vram_total": 1, "vram_free": 1}]})
+        return httpx.Response(200, json={"devices": [device]})
 
     return ComfyUiGatewayClient("http://comfyui:8188", transport=httpx.MockTransport(handle))
 
@@ -52,6 +55,18 @@ async def test_held_reads_comfyuis_container_from_the_metrics() -> None:
     )
     proc = SupervisorComfyUi(lambda: client, _TOKEN, _comfyui([True]))
     assert await proc.held_gb() == 8.8
+
+
+async def test_held_reads_what_comfyui_kept_in_gpu_memory() -> None:
+    """The container's figure leaves GPU memory out, so weights a free left there show only in
+    ComfyUI's own pool."""
+    client = _supervisor(_metrics([{"service": "comfyui", "mem_bytes": 1.5e9}]))
+    kept = _comfyui([True], pool_bytes=8 * 1024**3)
+    assert await SupervisorComfyUi(lambda: client, _TOKEN, kept).held_gb() == 8.0
+    empty = _comfyui([True], pool_bytes=0)
+    assert await SupervisorComfyUi(lambda: client, _TOKEN, empty).held_gb() == 1.5
+    down = _comfyui([False])
+    assert await SupervisorComfyUi(lambda: client, _TOKEN, down).held_gb() == 1.5
 
 
 async def test_held_is_unknown_without_a_comfyui_container_or_a_supervisor() -> None:
