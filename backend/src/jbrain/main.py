@@ -2772,6 +2772,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         camera_return_task.cancel()
         if camera_watch_task is not None:
             camera_watch_task.cancel()
+            # Its finally stops every ffmpeg and in-flight pipeline run, and a run writes
+            # through the pool, so it must finish before the engine is disposed below.
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(
+                    asyncio.gather(camera_watch_task, return_exceptions=True), timeout=5.0
+                )
         camera_retention_task.cancel()
         await app.state.camera_alert_runner.drain()
         relay_task.cancel()

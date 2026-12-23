@@ -13,6 +13,12 @@ only by the pipeline, only when the differencer found motion, at most every
 A camera is read only while it could alert: detection on, a watch view saved and a watch
 zone drawn on it. Every `REFRESH_S` the list is read again, so a camera switched on in the
 PWA is watched within a minute and one switched off stops being read.
+
+The relay's URL carries the camaudio token as userinfo, so it sits in each long-running
+ffmpeg's argv, readable in /proc by anything else in the api container. That is accepted:
+the token only reaches go2rtc on the box's internal network, everything that can read the
+api's /proc can already read the token from the api's own settings, and what ffmpeg writes
+to stderr is redacted before it is logged.
 """
 
 from __future__ import annotations
@@ -21,6 +27,7 @@ import asyncio
 import contextlib
 import io
 import re
+from collections import deque
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -50,6 +57,8 @@ RETRY_S = 5.0
 RETRY_MAX_S = 120.0
 # No frame for this long: the stream is stalled, so ffmpeg is stopped and the read retried.
 STALL_S = 20.0
+# The last lines of ffmpeg's stderr kept for the exit log; the rest are dropped as they come.
+STDERR_LINES = 20
 JPEG_QUALITY = 85
 
 _USERINFO = re.compile(rb"://[^/@\s]*@")
@@ -78,6 +87,10 @@ class FfmpegFrames:
             "error",
             "-rtsp_transport",
             "tcp",
+            # One decode thread: a 640 x 360 substream at 3 fps needs no more, and ffmpeg's
+            # default of one per core would spread every camera over the whole CPU.
+            "-threads",
+            "1",
             *self._input_args,
             "-i",
             url,
@@ -93,6 +106,10 @@ class FfmpegFrames:
             stderr=asyncio.subprocess.PIPE,
         )
         assert proc.stdout is not None and proc.stderr is not None
+        # Drained the whole time: a stream that keeps complaining would otherwise fill the
+        # pipe, block ffmpeg on its next write to stderr and so stall the frames too.
+        tail: deque[bytes] = deque(maxlen=STDERR_LINES)
+        drain = asyncio.create_task(_drain(proc.stderr, tail))
         try:
             while True:
                 try:
@@ -104,14 +121,34 @@ class FfmpegFrames:
                     break
                 yield np.frombuffer(raw, np.uint8).reshape(FRAME_H, FRAME_W, 3)
         finally:
-            if proc.returncode is None:
-                proc.kill()
-            with contextlib.suppress(Exception):
-                err = await asyncio.wait_for(proc.stderr.read(), 2)
-                if err:
-                    # go2rtc's RTSP URL carries camaudio.token: redact before cutting.
-                    log.info("camera.stream_ended", err=_USERINFO.sub(b"://***@", err)[-300:])
-            await proc.wait()
+            try:
+                if proc.returncode is None:
+                    with contextlib.suppress(ProcessLookupError):
+                        proc.kill()
+                await proc.wait()
+                # ffmpeg is gone, so the drain sees the end of the pipe; the timeout and the
+                # cancel are for a pipe some child of it still holds open.
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(asyncio.shield(drain), 2)
+            finally:
+                drain.cancel()
+                await asyncio.gather(drain, return_exceptions=True)
+            err = b"".join(tail)
+            if err:
+                # go2rtc's RTSP URL carries camaudio.token: redact before cutting.
+                log.info("camera.stream_ended", err=_USERINFO.sub(b"://***@", err)[-300:])
+
+
+async def _drain(stream: asyncio.StreamReader, tail: deque[bytes]) -> None:
+    while True:
+        try:
+            line = await stream.readline()
+        except ValueError:
+            # A line past the reader's limit: readline dropped it and the next one follows.
+            continue
+        if not line:
+            return
+        tail.append(line)
 
 
 def jpeg(rgb: np.ndarray) -> bytes:
@@ -217,16 +254,16 @@ class MotionWatcher:
         tasks = [t for t in (watched.task, *watched.pending) if t is not None]
         for task in tasks:
             task.cancel()
-        for task in tasks:
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await task
+        # gather collects the tasks' own CancelledErrors as results, but raises if the caller
+        # itself is cancelled meanwhile, so a shutdown that cancels refresh() still stops.
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     async def stop(self) -> None:
         for camera_id in list(self._watched):
             await self._stop(camera_id)
 
     async def _read(self, watched: _Watched) -> None:
-        wait = RETRY_S
+        fails = 0
         again = False
         while True:
             got = 0
@@ -244,9 +281,10 @@ class MotionWatcher:
             watched.diff.reset()
             # A stream that gave frames ended for its own reasons; one that gave none may be
             # one go2rtc forgot, so it is put again next time.
-            wait = RETRY_S if got else min(wait * 2, RETRY_MAX_S)
+            fails = 0 if got else fails + 1
             again = got == 0
-            await self._sleep(wait)
+            # RETRY_S after a stream that ran and after the first that did not, then doubling.
+            await self._sleep(min(RETRY_S * 2 ** min(max(fails - 1, 0), 16), RETRY_MAX_S))
 
     def frame(self, watched: _Watched, rgb: np.ndarray) -> None:
         """One frame through the differencer, and a pipeline run if it moved and the camera

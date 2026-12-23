@@ -95,10 +95,14 @@ class FrameDiff:
             self._seen = 1
             return []
         changed = np.abs(gray - self._background) > threshold(self.sensitivity)
+        # The share is of the pixels that can count: with most of the picture masked, a
+        # light going on still changes nearly all that is left.
+        watched = changed.size
         if self.mask is not None:
             changed &= ~self.mask
+            watched -= int(np.count_nonzero(self.mask))
         self._seen += 1
-        if changed.mean() > GLOBAL_SHARE:
+        if watched > 0 and np.count_nonzero(changed) > GLOBAL_SHARE * watched:
             self._background = gray.astype(np.float32, copy=True)
             return []
         rate = np.where(changed, LEARN_MOVING, LEARN).astype(np.float32)

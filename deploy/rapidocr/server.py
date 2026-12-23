@@ -323,24 +323,54 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(lifespan=lifespan)
 
+# Refusing an oversized body before (or while) reading it keeps several large ones from
+# stacking up against the container's memory cap while one call runs. The api sends depth
+# pictures of at most 25 MB; OCR and faces take whatever a note attached, so theirs is a
+# ceiling well past any real scan or photo rather than a size the api promises.
+_DEPTH_MAX_BODY = 25 * 1024 * 1024
+_IMAGE_MAX_BODY = 64 * 1024 * 1024
+# A camera frame is a substream JPEG of tens of KB; anything near this is not one.
+_OBJECTS_MAX_BODY = 4 * 1024 * 1024
+
+
+def _error(message: str, status: int) -> Response:
+    return Response(
+        content=json.dumps({"error": message}), status_code=status, media_type="application/json"
+    )
+
+
+async def _body(request: Request, cap: int) -> bytes | Response:
+    """The request body, or the error to answer with: 413 past `cap`, 400 when empty.
+
+    A declared Content-Length over the cap is refused before reading; without one (a chunked
+    upload) the body is streamed with a running total and refused as soon as it passes."""
+    try:
+        declared = int(request.headers.get("content-length", "0"))
+    except ValueError:
+        declared = 0
+    if declared > cap:
+        return _error("picture too large", 413)
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > cap:
+            return _error("picture too large", 413)
+        chunks.append(chunk)
+    if not total:
+        return _error("empty body", 400)
+    return b"".join(chunks)
+
 
 @app.post("/ocr")
 async def ocr(request: Request) -> Response:
-    data = await request.body()
-    if not data:
-        return Response(
-            content=json.dumps({"error": "empty body"}),
-            status_code=400,
-            media_type="application/json",
-        )
+    data = await _body(request, _IMAGE_MAX_BODY)
+    if isinstance(data, Response):
+        return data
     try:
         result = await engine.run(data)
     except ValueError as exc:
-        return Response(
-            content=json.dumps({"error": str(exc)}),
-            status_code=400,
-            media_type="application/json",
-        )
+        return _error(str(exc), 400)
     return Response(content=json.dumps(result), media_type="application/json")
 
 
@@ -348,13 +378,9 @@ async def ocr(request: Request) -> Response:
 async def detect_faces(request: Request) -> Response:
     """Deterministic face boxes for the crop lane. Returns [] honestly when there are
     none — an empty list is a real answer, unlike a model's silent undercount."""
-    data = await request.body()
-    if not data:
-        return Response(
-            content=json.dumps({"error": "empty body"}),
-            status_code=400,
-            media_type="application/json",
-        )
+    data = await _body(request, _IMAGE_MAX_BODY)
+    if isinstance(data, Response):
+        return data
     try:
         min_score = float(request.query_params.get("min_score", "0.6"))
     except ValueError:
@@ -362,16 +388,8 @@ async def detect_faces(request: Request) -> Response:
     try:
         result = await faces_engine.run(data, min_score)
     except ValueError as exc:
-        return Response(
-            content=json.dumps({"error": str(exc)}),
-            status_code=400,
-            media_type="application/json",
-        )
+        return _error(str(exc), 400)
     return Response(content=json.dumps(result), media_type="application/json")
-
-
-# A camera frame is a substream JPEG of tens of KB; anything near this is not one.
-_OBJECTS_MAX_BODY = 4 * 1024 * 1024
 
 
 def _floats(raw: str | None) -> list[float] | None:
@@ -388,23 +406,9 @@ def _floats(raw: str | None) -> list[float] | None:
 async def detect_objects(request: Request) -> Response:
     """People, vehicles and animals in one camera frame, boxes in its own pixels. `crop`
     (x,y,w,h in percent) sends only that window to the net; `min_score` is a floor."""
-    try:
-        declared = int(request.headers.get("content-length", "0"))
-    except ValueError:
-        declared = 0
-    if declared > _OBJECTS_MAX_BODY:
-        return Response(
-            content=json.dumps({"error": "picture too large"}),
-            status_code=413,
-            media_type="application/json",
-        )
-    data = await request.body()
-    if not data or len(data) > _OBJECTS_MAX_BODY:
-        return Response(
-            content=json.dumps({"error": "empty body" if not data else "picture too large"}),
-            status_code=400 if not data else 413,
-            media_type="application/json",
-        )
+    data = await _body(request, _OBJECTS_MAX_BODY)
+    if isinstance(data, Response):
+        return data
     try:
         min_score = float(request.query_params.get("min_score", "0.25"))
     except ValueError:
@@ -414,47 +418,20 @@ async def detect_objects(request: Request) -> Response:
             data, _floats(request.query_params.get("crop")), min_score
         )
     except ValueError as exc:
-        return Response(
-            content=json.dumps({"error": str(exc)}),
-            status_code=400,
-            media_type="application/json",
-        )
+        return _error(str(exc), 400)
     return Response(content=json.dumps(result), media_type="application/json")
-
-
-# The api sends pictures of at most 25 MB; refusing more before reading keeps several large
-# bodies from stacking up against the container's memory cap while one map runs.
-_DEPTH_MAX_BODY = 25 * 1024 * 1024
 
 
 @app.post("/depth")
 async def depth(request: Request) -> Response:
     """A grayscale PNG depth map for one picture, nearer brighter, long side 768."""
-    try:
-        declared = int(request.headers.get("content-length", "0"))
-    except ValueError:
-        declared = 0
-    if declared > _DEPTH_MAX_BODY:
-        return Response(
-            content=json.dumps({"error": "picture too large"}),
-            status_code=413,
-            media_type="application/json",
-        )
-    data = await request.body()
-    if not data:
-        return Response(
-            content=json.dumps({"error": "empty body"}),
-            status_code=400,
-            media_type="application/json",
-        )
+    data = await _body(request, _DEPTH_MAX_BODY)
+    if isinstance(data, Response):
+        return data
     try:
         png = await depth_engine.run(data)
     except ValueError as exc:
-        return Response(
-            content=json.dumps({"error": str(exc)}),
-            status_code=400,
-            media_type="application/json",
-        )
+        return _error(str(exc), 400)
     return Response(content=png, media_type="image/png")
 
 

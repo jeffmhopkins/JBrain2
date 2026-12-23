@@ -97,6 +97,18 @@ def test_a_whole_picture_change_resets_rather_than_alerts() -> None:
     assert diff.regions(lights_on) == []
 
 
+def test_a_whole_picture_change_counts_only_the_unmasked_part() -> None:
+    # Two thirds masked: the lights going on change every pixel left, which is a third of
+    # the frame, so it is still a new picture there and not a region the size of it.
+    third = WORK_W // 3
+    mask = np.zeros((WORK_H, WORK_W), bool)
+    mask[:, third:] = True
+    diff = _learnt(FrameDiff(mask=mask))
+    assert diff.regions(np.full((WORK_H, WORK_W), BG + 80, np.float32)) == []
+    # The background took the new picture, so the next still frame of it is quiet too.
+    assert diff.regions(np.full((WORK_H, WORK_W), BG + 80, np.float32)) == []
+
+
 def test_nothing_is_reported_while_learning() -> None:
     diff = FrameDiff()
     assert diff.regions(_scene()) == []

@@ -300,7 +300,7 @@ only, measured below).
   pixel threshold from the camera's sensitivity (45 grey levels at 0, 15 at 100), 10 px cells
   counted busy at 20 % changed, neighbouring cells joined (one idle cell bridged) into
   regions, the smallest region 4 cells at sensitivity 0 and 1 at 100. Ignore zones that drop
-  everything are a pixel mask. A change over 45 % of the picture (a turn, the lights, the IR
+  everything are a pixel mask. A change over 45 % of the unmasked picture (a turn, the lights, the IR
   switch) resets the background instead of alerting. Regions are percent of the picture.
 - **When it moved, the pipeline runs** (source `stream`), at most every 2 s per camera and
   never while that camera's last run is still going, with the frame as a JPEG (it becomes the
@@ -323,7 +323,9 @@ only, measured below).
   With it off, or with the sidecar unreachable (asked again after a minute), motion counts as
   plain "motion" as before. With it on, a zone that lists "motion" still hears the regions.
   `GET|PUT …/motion/settings` answer `detector_ready` (true, false, or null before the
-  first call) for the settings screen.
+  first call) for the settings screen. **Follow-up:** the PWA has no control for the switch
+  yet: it is set only through `PUT …/motion/settings`, so the motion settings
+  screen needs a toggle for it.
 - **The webhook stays** an optional trigger; with the detector on, its still is checked by the
   model too (the whole picture, since it has no regions).
 

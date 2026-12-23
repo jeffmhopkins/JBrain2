@@ -9,6 +9,7 @@ may raise an alert. The sidecar's base URL is pinned config, never model-supplie
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable, Sequence
 
@@ -150,6 +151,10 @@ def _parse(body: object) -> list[Detection] | None:
         try:
             x1, y1, x2, y2 = (float(v) for v in box)
         except (TypeError, ValueError):
+            continue
+        # NaN fails every comparison below and inf survives them, so neither is caught there
+        # (and a NaN score would clamp to 1).
+        if not all(math.isfinite(v) for v in (x1, y1, x2, y2, float(score))):
             continue
         if x2 <= x1 or y2 <= y1:
             continue

@@ -13,7 +13,7 @@ from datetime import timedelta
 import numpy as np
 
 from jbrain.cameras.config import CameraConfig
-from jbrain.cameras.framediff import WARMUP
+from jbrain.cameras.framediff import WARMUP, FrameDiff
 from jbrain.cameras.motion_rules import DetectionSettings, IgnoreRule, WatchRule
 from jbrain.cameras.watcher import (
     FRAME_H,
@@ -21,6 +21,7 @@ from jbrain.cameras.watcher import (
     RETRY_S,
     TRIGGER_EVERY_S,
     MotionWatcher,
+    _Watched,
     jpeg,
     run_watch_loop,
 )
@@ -222,7 +223,7 @@ async def test_a_stream_that_gives_nothing_is_put_again_and_backs_off() -> None:
     await watcher.refresh()
     await _settle(60)
     assert asked[:3] == [("porch", False), ("porch", True), ("porch", True)]
-    assert slept[:2] == [RETRY_S * 2, RETRY_S * 4]
+    assert slept[:2] == [RETRY_S, RETRY_S * 2]
     await watcher.stop()
     assert watcher.watching == []
 
@@ -261,6 +262,30 @@ async def test_the_loop_refreshes_and_stops_every_read() -> None:
     with contextlib.suppress(asyncio.CancelledError):
         await task
     assert watcher.watching == [] and source.closed == 1
+
+
+async def test_stopping_does_not_swallow_the_callers_own_cancel() -> None:
+    rig = Rig()
+    await rig.arm()
+    watcher, _ = _watcher(rig, Script())
+    release = asyncio.Event()
+
+    async def slow_to_stop() -> None:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            await release.wait()
+
+    stubborn = asyncio.create_task(slow_to_stop())
+    watcher._watched["porch"] = _Watched(rig.cameras[0], FrameDiff(), task=stubborn)
+    stopper = asyncio.create_task(watcher._stop("porch"))
+    await _settle()
+    stopper.cancel()
+    await _settle()
+    release.set()
+    await _settle()
+    assert stopper.cancelled()
+    assert stubborn.done()
 
 
 def test_a_frame_encodes_as_a_jpeg() -> None:

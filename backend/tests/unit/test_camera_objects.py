@@ -93,6 +93,21 @@ async def test_odd_rows_are_skipped_and_scores_clamped() -> None:
     assert [(d.cls, d.confidence) for d in found] == [("animal", 1.0)]
 
 
+async def test_boxes_and_scores_that_are_not_finite_are_skipped() -> None:
+    # Python's json reads NaN and Infinity, so a broken net's output parses; it must not
+    # become a box (NaN passes no comparison, inf passes them all) or a score of 1.
+    body = (
+        '{"width": 640, "height": 360, "objects": ['
+        '{"cls": "person", "score": 0.9, "box": [NaN, 0, 10, 10]},'
+        '{"cls": "person", "score": 0.9, "box": [0, 0, Infinity, 10]},'
+        '{"cls": "person", "score": 0.9, "box": [-Infinity, 0, 10, 10]},'
+        '{"cls": "person", "score": NaN, "box": [0, 0, 10, 10]},'
+        '{"cls": "vehicle", "score": 0.8, "box": [0, 0, 64, 36]}]}'
+    )
+    found = await _client(Sidecar(body=body)).detect(b"j")
+    assert [(d.cls, d.confidence) for d in found] == [("vehicle", 0.8)]
+
+
 @pytest.mark.parametrize(
     "side",
     [
