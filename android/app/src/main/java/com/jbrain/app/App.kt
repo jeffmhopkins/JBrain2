@@ -9,6 +9,7 @@ import android.os.UserManager
 import com.jbrain.app.notify.BoxLink
 import com.jbrain.app.notify.BoxSession
 import com.jbrain.app.notify.NotifyService
+import com.jbrain.app.notify.OnScreen
 import java.security.cert.X509Certificate
 
 /** The box's private name. It resolves nowhere; only this app's own proxy knows the way. */
@@ -86,6 +87,7 @@ class App : Application() {
         // foreground service may start while an activity is showing, and not from the background.
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
+                OnScreen.resumed()
                 LocationService.start(this@App, fromForeground = true)
                 // Listening too, if it stopped while the app stayed open (the box refused it, or
                 // the system ended it): opening the app is the one moment it may surely start.
@@ -97,7 +99,7 @@ class App : Application() {
             }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
             override fun onActivityStarted(activity: Activity) = Unit
-            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = OnScreen.paused()
             override fun onActivityStopped(activity: Activity) = Unit
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
