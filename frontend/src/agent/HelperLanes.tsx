@@ -43,6 +43,9 @@ const TOOL_WORD: Record<string, string> = {
   image_search: "Finding photos",
   fetch_image: "Keeping a photo",
   save_file: "Keeping a file",
+  // What a reviewer (or a builder) looks at.
+  view_images: "Looking",
+  analyze_image: "Looking",
 };
 
 export function isBuilder(c: SubagentChild): boolean {
@@ -417,7 +420,7 @@ export function HelperLanes({
         {children.map((c) => {
           const builder = isBuilder(c);
           const file = laneFile(c);
-          const kind = builder ? "builder" : "helper";
+          const kind = builder ? "builder" : c.persona === "reviewer" ? "reviewer" : "helper";
           const state = c.status === "running" ? c.phase || "running" : c.status;
           return (
             <button

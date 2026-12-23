@@ -105,13 +105,13 @@ _MAX_HANDOVER = 8
 
 
 def _handover_for(given: object, role: str) -> list[str] | str:
-    """A `handover` argument as grant keys, each once, or why it is refused. Only a builder
-    takes one: it holds the picture tools a grant opens, and a helper told of pictures could
-    never read them."""
+    """A `handover` argument as grant keys, each once, or why it is refused. A reviewer takes
+    pictures (`img:`, `att:`), which it looks at; a builder takes those and tracks
+    (`music:`); a plain helper holds no tool that reads either. A refusal names the exact
+    change, so one retry lands: jerv took three launches to hand a canvas render to a check
+    (2026-12-23), the first refusal saying only who may take one."""
     if not isinstance(given, list):
         return f"`handover` is a list of at most {_MAX_HANDOVER} keys."
-    if given and role != "builder":
-        return "only a builder takes a `handover`."
     keys = [handover_key(k) for k in given]
     if None in keys:
         bad = next(k for k, ok in zip(given, keys, strict=True) if ok is None)
@@ -122,6 +122,23 @@ def _handover_for(given: object, role: str) -> list[str] | str:
     granted = list(dict.fromkeys(k for k in keys if k is not None))
     if len(granted) > _MAX_HANDOVER:
         return f"`handover` is a list of at most {_MAX_HANDOVER} keys."
+    tracks = any(k.startswith("music:") for k in granted)
+    if role == "helper" and granted:
+        if tracks:
+            return (
+                'a helper cannot read what is handed over: give this task `"role": "builder"`'
+                " to use a track."
+            )
+        return (
+            'a helper cannot read what is handed over: give this task `"role": "reviewer"` to'
+            ' check or proofread the pictures, or `"role": "builder"` to make something with'
+            " them."
+        )
+    if role == "reviewer" and tracks:
+        return (
+            'a reviewer looks only at pictures: give this task `"role": "builder"` to use a'
+            " track, or leave the track out."
+        )
     return granted
 
 
@@ -130,6 +147,7 @@ def _handover_for(given: object, role: str) -> list[str] | str:
 _PHASE = {
     "research": "researching",
     "builder": "building",
+    "reviewer": "reviewing",
 }
 
 
@@ -271,7 +289,7 @@ def _crew_line(link: HelperLink, steps: int) -> str:
     """What a helper or builder running beside jerv is told about its crew and budget."""
     others = [h.label for cid, h in link.crew.helpers.items() if cid != link.child_id]
     beside = f" The others in the crew are: {', '.join(others)}." if others else ""
-    kind = "builders" if link.role == "builder" else "helpers"
+    kind = f"{link.role}s"
     return (
         f"\n\n(You are one of jerv's {kind}, running beside it. You have about {steps} steps."
         f"{beside} `ask_jerv` if the brief is unclear, `report_progress` with a finding jerv "
@@ -322,10 +340,12 @@ def _partial(stats: HelperStats | None, reason: str) -> str:
     return head + " It had not written anything yet."
 
 
-def _refuse(reason: str) -> str:
+def _refuse(reason: str) -> ToolOutput:
     """A refused spawn is a normal observation (is_error=False so it does not trip
-    the consecutive-error guardrail) the model can read and act on."""
-    return f"Spawn refused: {reason}"
+    the consecutive-error guardrail) the model can read and act on, shown to the owner as a
+    failed step: a ticked "Spawned sub-agents" over a launch that never happened read as
+    a helper that started and then vanished."""
+    return ToolOutput(f"Spawn refused: {reason}", failed=True, result_brief="refused")
 
 
 class SpawnService:
@@ -396,7 +416,7 @@ class SpawnService:
             # means what it did); `persona` alone still names one, and the two must agree.
             asked = task.get("role")
             if asked is None:
-                asked = "builder" if persona == "builder" else "helper"
+                asked = role_for(persona).name if persona in SUBAGENT_PERSONAS else "helper"
             role = ROLES.get(asked) if isinstance(asked, str) else None
             if role is None:
                 return _refuse(f"task {i}: unknown role {asked!r}; choose one of {sorted(ROLES)}.")
@@ -426,9 +446,7 @@ class SpawnService:
                     f"choose one of {sorted(REASONING_EFFORTS)}."
                 )
             # What jerv hands this child by key, never read out of the brief's text (§4.3).
-            granted = _handover_for(
-                task.get("handover", []), "builder" if persona == "builder" else "helper"
-            )
+            granted = _handover_for(task.get("handover", []), role.name)
             if isinstance(granted, str):
                 return _refuse(f"task {i} ({label}): {granted}")
             handover.update(granted)
@@ -446,6 +464,20 @@ class SpawnService:
             return _refuse(
                 "builders run only beside you, and this turn's helpers run one at a time; "
                 "make the thing yourself, or start helpers alone."
+            )
+        # A reviewer checks what it is handed and what is on the desk, neither of which a
+        # blocking fan's child can reach: it would be a helper that cannot do its brief.
+        if wanted.get("reviewer") and not beside:
+            return _refuse(
+                "reviewers run only beside you, and this turn's helpers run one at a time; "
+                "check the work yourself (view_images), or start helpers alone."
+            )
+        # A child reads a handed-over id through its crew (`chat_images.crew_reach`), which a
+        # blocking fan's child has none of: the grant would reach nothing.
+        if handover and not beside:
+            return _refuse(
+                "this turn's helpers run one at a time, and a helper reads pictures only "
+                "beside you; look at it yourself, or drop `handover`."
             )
         for name, n in sorted(wanted.items()):
             role = ROLES[name]
@@ -706,7 +738,7 @@ class SpawnService:
             return "Give the message as non-empty `text`."
         granted = _handover_for(args.get("handover", []), crew.roles.get(cid, "helper"))
         if isinstance(granted, str):
-            return f"Not sent: {granted}"
+            return ToolOutput(f"Not sent: {granted}", failed=True, result_brief="not sent")
         if granted:
             # First, since the crew clips a long message: the keys must reach the builder.
             text = f"(Handed to you by jerv: {', '.join(granted)}.) {text}"

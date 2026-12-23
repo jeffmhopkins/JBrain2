@@ -13,6 +13,7 @@ from jbrain.agent.agents import (
     BUILD_TOOLS,
     BUILDER_TOOLS,
     CITES_COMPUTATIONS,
+    CREW_ONLY_PERSONAS,
     DEFAULT_AGENT,
     ENGINE_ONLY_PERSONAS,
     GMAIL_TOOLS,
@@ -27,6 +28,7 @@ from jbrain.agent.agents import (
     OWNER_AGENTS,
     RESEARCH_TOOLS,
     RETIRED_PERSONAS,
+    REVIEW_TOOLS,
     SPAWN_TOOL,
     STORABLE_OWNER_AGENTS,
     SUBAGENT_PERSONAS,
@@ -54,6 +56,7 @@ def test_fourteen_agents_are_defined() -> None:
                 "archivist",
                 "research",
                 "builder",
+                "reviewer",
                 "intake",
                 "jmolt",
                 "jmolt_observer",
@@ -336,11 +339,11 @@ def test_subagent_persona_is_web_sandboxed_and_kb_less() -> None:
     assert SPAWN_TOOL not in (research.tools or frozenset())
 
 
-def test_spawn_set_is_the_research_and_builder_personas() -> None:
-    """The closed spawn set is the two child personas — `spawn_subagent` validates against
+def test_spawn_set_is_the_research_builder_and_reviewer_personas() -> None:
+    """The closed spawn set is the three child personas — `spawn_subagent` validates against
     it BEFORE agent_for (which would otherwise resolve an unknown name to the KB-capable
     curator). review and summarize went with the feeding waves."""
-    assert frozenset({"research", "builder"}) == SUBAGENT_PERSONAS
+    assert frozenset({"research", "builder", "reviewer"}) == SUBAGENT_PERSONAS
     assert SUBAGENT_PERSONAS <= AGENT_NAMES
     assert all(AGENTS[p].reads_knowledge_base is False for p in SUBAGENT_PERSONAS)
 
@@ -366,6 +369,19 @@ def test_builder_persona_is_research_plus_the_making_tools() -> None:
     # Only jerv starts one: no owner opens a builder chat, yet its sessions are storable.
     assert "builder" in ENGINE_ONLY_PERSONAS and not is_owner_agent("builder")
     assert "builder" in STORABLE_OWNER_AGENTS
+
+
+def test_reviewer_persona_is_research_plus_the_picture_reads() -> None:
+    """A reviewer reads the web like a helper and looks at handed pictures; it makes nothing,
+    never reads the knowledge base, never holds the location, and cannot spawn."""
+    reviewer = AGENTS["reviewer"]
+    assert reviewer.tools == REVIEW_TOOLS == RESEARCH_TOOLS | {"view_images", "analyze_image"}
+    assert not REVIEW_TOOLS & (BUILD_TOOLS - {"view_images", "analyze_image"})
+    assert reviewer.reads_knowledge_base is False
+    assert "current_location" not in REVIEW_TOOLS
+    assert SPAWN_TOOL not in REVIEW_TOOLS
+    assert "reviewer" in ENGINE_ONLY_PERSONAS and not is_owner_agent("reviewer")
+    assert "reviewer" in CREW_ONLY_PERSONAS and "reviewer" in STORABLE_OWNER_AGENTS
 
 
 def test_intake_is_a_capture_only_non_owner_persona() -> None:
@@ -851,11 +867,10 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "agent-teacher-v4",
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
-        # v121: a video draft follows its pad file, a made video is watched before it is
-        # reported done, and the JBFX catalogue comes from check_video reference=true.
+        # v122: work to check goes to a reviewer, handed its pictures, not to a builder.
         "jerv": (
-            "agent-jerv-v121",
-            "6c3b2432a5759091ccd031a9f3e1e0dc52a578d679b97a0c2106b46f016774aa",
+            "agent-jerv-v122",
+            "af58598c7589b78bf780fdd4c685abf632d22c1d710724e3b88261ecba8142fd",
         ),
         "archivist": (
             "agent-archivist-v16",
@@ -864,6 +879,11 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
         "research": (
             "agent-research-v23",
             "cbde2e871b52e90810eaf365763be3739a9d722bb13133a424324ce1e7a9bdf0",
+        ),
+        # A helper that looks at handed pictures and reports, never edits (owner 2026-12-23).
+        "reviewer": (
+            "agent-reviewer-v1",
+            "13ecfd6cdb78b9c44c2112d85c7cc846176109432364dde394ad44744b93992f",
         ),
         # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
         # v10: a draft follows its desk file; a made video is watched before the summary; the

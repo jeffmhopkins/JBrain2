@@ -3,7 +3,7 @@
 A child's shape had been spread over its persona profile, `tree.py`'s per-child constants and
 the crew's never-list. A `CrewRole` holds all of it: the exact tools the role may hold (before
 the parent⊆child clamp), its step, time and token caps, and how many may run. The helper is the
-base; the builder (B2) is the helper extended.
+base; the builder (B2) and the reviewer are the helper extended.
 
 `NEVER_CREW_TOOLS` is the backstop every role is stripped of after the clamp, whatever its
 persona lists or its parent holds. It is listed by name, never a pattern, so a new tool reaches
@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
-from jbrain.agent.agents import BUILDER_TOOLS, GMAIL_TOOLS, RESEARCH_TOOLS
+from jbrain.agent.agents import BUILDER_TOOLS, GMAIL_TOOLS, RESEARCH_TOOLS, REVIEW_TOOLS
 from jbrain.agent.crew import JERV_CREW_TOOLS
 from jbrain.agent.tree import (
     CHILD_MAX_COST_TOKENS,
@@ -152,7 +152,16 @@ BUILDER = HELPER.extend(
     desk_tools=BUILDER_DESK_TOOLS,
 )
 
-ROLES: Mapping[str, CrewRole] = {r.name: r for r in (HELPER, BUILDER)}
+# The helper extended with eyes: it looks at the pictures jerv hands it and reads the desk, and
+# writes nothing there, so a review can never change the work it checks. A helper's caps.
+REVIEWER = HELPER.extend(
+    name="reviewer",
+    persona="reviewer",
+    tools=REVIEW_TOOLS,
+    desk_tools=frozenset({"pad_read"}),
+)
+
+ROLES: Mapping[str, CrewRole] = {r.name: r for r in (HELPER, BUILDER, REVIEWER)}
 _BY_PERSONA: Mapping[str, CrewRole] = {r.persona: r for r in ROLES.values()}
 
 
