@@ -1429,6 +1429,7 @@ async def test_a_one_word_name_youtube_has_no_video_under_is_searched(kept: list
     )
     out = _text(await tool({"tv": "Big TV", "youtube": "SkyNewsLive"}, _ctx()))
     assert "Sky News Live · Sky News" in out and casts.sent == []
+    assert "cast youtube.com/watch?v=SkyNewsLive instead" in out
 
 
 async def test_a_bare_id_nothing_live_matches_still_casts_as_the_id(kept: list[bytes]) -> None:
@@ -1443,3 +1444,20 @@ async def test_a_bare_id_nothing_live_matches_still_casts_as_the_id(kept: list[b
     )
     out = _text(await tool({"tv": "Big TV", "youtube": "AbCdEfGhIjK"}, _ctx()))
     assert "playing" in out and casts.sent[0]["video_id"] == "AbCdEfGhIjK"
+
+
+async def test_a_bare_id_is_cast_when_the_search_is_down(kept: list[bytes]) -> None:
+    def down(_w: str) -> list[ChannelVideo]:
+        raise StreamError("that YouTube page couldn't be listed")
+
+    casts = FakeCasts()
+    tool = _tool(
+        casts, grants=Grants((CHAT, BIG)), youtube=FakeYouTube(title=None), live_search=down
+    )
+    out = _text(await tool({"tv": "Big TV", "youtube": "AbCdEfGhIjK"}, _ctx()))
+    assert "playing" in out and casts.sent[0]["video_id"] == "AbCdEfGhIjK"
+
+
+async def test_a_handle_with_another_tab_is_refused(kept: list[bytes]) -> None:
+    out = _text(await _tool()({"tv": "Big TV", "youtube": "@NASA/videos"}, _ctx()))
+    assert "isn't a YouTube video, channel or search" in out

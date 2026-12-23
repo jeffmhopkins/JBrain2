@@ -129,6 +129,7 @@ def youtube_id(link: str) -> str | None:
 #: listing answers in about a second; a stall past this is YouTube or the network, not the page.
 LIVE_LOOKUP_S = 25.0
 NOTHING_LIVE_MATCHES = "Not cast: nothing live on YouTube matches"
+LIVE_MATCHES = "Not cast yet: live on YouTube now for"
 #: The most live streams a lookup lists back for the model to choose from.
 LIVE_LIST_MAX = 6
 LiveLister = Callable[[str], list[ChannelVideo]]
@@ -151,7 +152,7 @@ async def find_live(target: str, *, streams: LiveLister, search: LiveLister) -> 
     answer as it is: the list, "nothing is live", or why YouTube couldn't be asked."""
     target = " ".join(target.split())
     ref = channel_ref(target)
-    if ref is None and (not target or _URLISH.match(target)):
+    if ref is None and (not target or target.startswith("@") or _URLISH.match(target)):
         return (
             "Not cast: that isn't a YouTube video, channel or search. Give the video's link, the"
             " channel (@handle or its link) to cast what it is streaming now, or a few words to"
@@ -192,7 +193,7 @@ async def find_live(target: str, *, streams: LiveLister, search: LiveLister) -> 
     if not live:
         return f'{NOTHING_LIVE_MATCHES} "{target}" right now. Tell the owner.'
     return (
-        f'Not cast yet: live on YouTube now for "{target}" (title · channel · link):\n'
+        f'{LIVE_MATCHES} "{target}" (title · channel · link):\n'
         f"{_live_lines(live[:LIVE_LIST_MAX])}\nThese come from any channel. Cast the one from"
         " the channel the owner named by giving its link as `youtube`. When their words fit"
         " two channels equally, ask which they mean."
@@ -651,13 +652,15 @@ def build_cast_handlers(
             video_id = live.video_id
         elif video_id == raw.strip() and video_id.isalpha() and await _unknown(video_id):
             # A one-word name can look like an id ("SkyNewsLive" is 11 letters). One YouTube
-            # has no video under is searched as words; if nothing live matches, it is cast as
-            # the id it may still be (oEmbed also misses a video whose embedding is off).
+            # has no video under is searched as words, and the matches go back to pick from;
+            # any other answer (none live, an outage) casts it as the id it may still be, since
+            # oEmbed also misses a real video whose embedding is off.
             live = await find_live(raw, streams=live_streams, search=live_search)
-            if isinstance(live, ChannelVideo):
-                video_id = live.video_id
-            elif not live.startswith(NOTHING_LIVE_MATCHES):
-                return live
+            if isinstance(live, str) and live.startswith(LIVE_MATCHES):
+                return (
+                    f"{live}\nIf {video_id} was a video id, not a name, cast"
+                    f" youtube.com/watch?v={video_id} instead."
+                )
         found_title, author, thumb = await youtube_still(youtube, video_id)
         title = str(arguments.get("title") or "").strip() or found_title
         if len(title.encode()) > TITLE_MAX:
