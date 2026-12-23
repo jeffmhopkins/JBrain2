@@ -7786,3 +7786,47 @@ def test_saying_travel_mode_is_off_turns_it_off() -> None:
         check=True,
     )
     assert json.loads(run.stdout) == [want for *_, want in cases]
+
+
+def _nap_page(script: str) -> dict[str, Any]:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    guard = "if(paused||dreaming){ if(force) setErr("
+    i = page.index(guard)
+    head = page[page.index("function dream(force){") : page.index("\n", i)]
+    click = page.index('$("deep").addEventListener("click",')
+    deep = page[click : page.index("\n", click)]
+    harness = (
+        "var window={},_gbCannedGo=false,paused=false,dreaming=false,inFlight=false,orCfg={},"
+        "_live={},errs=[],ran=[],"
+        "handlers={},_dreamRetry=false,_dreamOd=false,_dreamRetryAuto=0;"
+        "function soulOwned(){return true;} function setErr(t){errs.push(t);}"
+        "function voiceUnlock(){} function setPaused(p){paused=!!p;}"
+        "function $(id){return {addEventListener:function(k,f){handlers[id]=f;},"
+        "click:function(){ if(id==='pauseBtn') setPaused(!paused,true); }};}"
+    )
+    body = f"{harness}\nvar _realDream=({head}\n ran.push(force); }});\n"
+    body += f"function dream(f){{ return _realDream(f); }}\n{deep}\n{script}"
+    out = subprocess.run([node, "-e", body], capture_output=True, text=True, check=True)
+    got = json.loads(out.stdout)
+    assert isinstance(got, dict)
+    return got
+
+
+def test_dream_now_while_napping_wakes_him_and_dreams() -> None:
+    """Owner, 2026-12-22: paused (the screen says napping), pressed dream now, was told
+    "…already drifting", and no dream ran. The press now wakes him as ▶ does and dreams; a
+    dream already under way still says it is drifting, and a direct call while paused says
+    he is napping, never that he is dreaming."""
+    got = _nap_page(
+        "var r={};paused=true;handlers.deep();r.woke=!paused;r.ran=ran.slice();r.errs=errs.slice();"
+        "ran=[];errs=[];paused=false;dreaming=true;handlers.deep();r.mid=errs.slice();r.midRan=ran.length;"
+        "errs=[];dreaming=false;paused=true;_realDream(true);r.direct=errs.slice();r.stillPaused=paused;"
+        "console.log(JSON.stringify(r));"
+    )
+    assert got["woke"] is True and got["ran"] == [True] and got["errs"] == []
+    assert got["mid"] == ["…already drifting"] and got["midRan"] == 0
+    assert got["direct"] == ["…napping. tap ▶ to wake me, then I can dream"]
+    assert got["stillPaused"] is True
