@@ -6,6 +6,7 @@ import {
   loadForChat,
   modelLoadStatus,
   planWaitingStatus,
+  stopNote,
 } from "./status";
 import { type TranscriptMessage, applyEvent } from "./transcript";
 
@@ -358,5 +359,19 @@ describe("loadForChat", () => {
   it("is null with no load", () => {
     expect(loadForChat(null, "s1")).toBeNull();
     expect(loadForChat(undefined, "s1")).toBeNull();
+  });
+});
+
+describe("stopNote", () => {
+  it("names a failure the turn ended on, so the turn itself can say it", () => {
+    expect(stopNote("kv_pool_busy")).toMatch(/memory is busy/);
+    expect(stopNote("error")).toBe("Something went wrong");
+    expect(stopNote("turn_timeout")).toMatch(/time limit/);
+  });
+
+  it("says nothing for a finish, a Stop, or a loop its own note reports", () => {
+    for (const r of [undefined, "end_turn", "stopped", "repetition", "refused", "disconnected"]) {
+      expect(stopNote(r)).toBeNull();
+    }
   });
 });

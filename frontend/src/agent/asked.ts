@@ -322,9 +322,9 @@ export function askStep(message: TranscriptMessage): TurnAsk {
 /** The ask a thread is sitting on: the LAST message's, when that message is the ask
  * itself. Read-only steps included — `answerable` says which.
  *
- * "Is it last" is the whole test, and it is deliberately not `stop_reason`: a persisted
- * turn replays no stop reason (`fromTurn`), so a reopened waiting thread would look
- * settled. A turn the owner has answered has their reply after it; one they have not is
+ * "Is it last" is the whole test, and it is deliberately not `stop_reason`: a live snapshot
+ * carries none, and a turn's stop says only how it ended, never whether the owner has since
+ * answered it. A turn the owner has answered has their reply after it; one they have not is
  * the end of the transcript. That holds live and on reopen, and a thread that asked
  * twice freezes the older block and arms the newer one with no extra state. */
 export function openAsk(messages: readonly TranscriptMessage[]): TurnAsk {

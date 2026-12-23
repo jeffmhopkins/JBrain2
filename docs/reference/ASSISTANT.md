@@ -752,9 +752,11 @@ with `offset`** and names the next offset, rather than advising a `limit` it can
   turn: it stops on 20 steps, 3M tokens or 3 hours (60 steps, 12M tokens or 24 hours when
   the owner chose **Run in background** at Approve; `ChainLimits`), pauses 10 s between
   steps it runs on its own while the owner watches and 60 s otherwise, and an Approve that
-  names an older write than the stored one is refused (409). A step the owner is watching
-  may write as much per round as a chat turn (to its slot's room, though it
-  runs in the scheduled slot), and a step that fails or is stopped still records what it did
+  names an older write than the stored one is refused (409). Every step may write as
+  much per round as a chat turn (to its slot's room, though it runs in the scheduled slot),
+  watched or not, since the owner approved the plan; a step runs under the chat's hard
+  wall-clock, and one that hits it, or that the engine has no memory for (`kv_pool_busy`),
+  does not re-arm the loop. And a step that fails or is stopped still records what it did
   (its tools, thinking and any answer), as a chat turn does, so a reload or a Continue sees
   that work. In every streamed turn, a round the output cap cuts off inside a tool call's
   arguments (`LlmToolArgumentsError`) runs again once with a note to write in smaller calls
