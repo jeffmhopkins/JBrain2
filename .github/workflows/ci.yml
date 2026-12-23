@@ -98,6 +98,11 @@ jobs:
               # loads deploy/videorender/server.py by path and asserts its compose fence.
               - 'deploy/videorender/**'
               - 'deploy/Dockerfile.videorender'
+              # The rapidocr sidecar's object detector (LAN_CAMERAS_PLAN.md W3f), the same
+              # arrangement: test_camera_objects.py and test_object_detector_model.py load
+              # deploy/rapidocr/objects.py by path, and its image is built below.
+              - 'deploy/rapidocr/**'
+              - 'deploy/Dockerfile.rapidocr'
               - 'deploy/chrome/**'
               # The speech service, the same arrangement: test_tts_server.py and
               # test_stt_parakeet.py load deploy/tts-stt/*.py by path, and both pin the
@@ -275,7 +280,7 @@ jobs:
   backend-checks:
     needs: changes
     runs-on: ubuntu-latest
-    timeout-minutes: 10  # ~1m observed
+    timeout-minutes: 15  # ~4m observed, plus the rapidocr image's build
     defaults:
       run:
         working-directory: backend
@@ -331,6 +336,12 @@ jobs:
       - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
         working-directory: .
         run: docker build -f deploy/Dockerfile.videorender .
+      # The rapidocr sidecar's image, gated for the same reason: its build fetches the pinned
+      # YOLOX-nano and runs it on the committed test picture, so weights that moved or a
+      # detector that finds no person fail here, not on the owner's Ops -> Update.
+      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
+        working-directory: .
+        run: docker build -f deploy/Dockerfile.rapidocr .
       # The browser's egress proxy, built as a PR gate for the same reason: the box builds it
       # during Ops -> Update, and its `squid -k parse` step is what rejects a deny list Squid
       # cannot read before it becomes a crash-looping proxy and a browser with no way out.

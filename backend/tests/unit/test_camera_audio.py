@@ -324,3 +324,17 @@ async def test_release_and_junk_rows() -> None:
     assert await grants.release(store, CTX, "w")
     assert not await grants.release(store, CTX, "w")
     assert store.values[CAMERA_TALK_KEY] == {}
+
+
+async def test_the_motion_detector_reads_the_substream_through_the_relay() -> None:
+    audio, go, _ = _rig()
+    url = await audio.video_url(CAM)
+    assert url == f"rtsp://jbrain:{TOKEN}@camaudio:8554/cam_a1b2c3d4e5f6_sub?video"
+    assert go.streams == {"cam_a1b2c3d4e5f6_sub": rtsp_url(CAM.host, CAM.user, CAM.password, "ch1")}
+    assert go.streams["cam_a1b2c3d4e5f6_sub"].endswith(":554/ch1")
+    await audio.video_url(CAM)
+    assert go.puts == 1
+    await audio.video_url(CAM, again=True)
+    assert go.puts == 2
+    with pytest.raises(ValueError):
+        rtsp_url(CAM.host, CAM.user, CAM.password, "ch2")
