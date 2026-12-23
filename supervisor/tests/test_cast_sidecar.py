@@ -1902,3 +1902,106 @@ def test_an_update_whose_app_never_speaks_leaves_our_own_cast_up(
     with pytest.raises(tvs.AppNotReady):
         fleet.cast(TV, "http://x/2.png", 30, "Two", replace=True)
     assert cc.quits == 0 and fleet._get(TV).casting[0] == first["cast_id"]
+
+
+def test_the_snapshot_says_which_of_our_casts_each_tv_shows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The floating cast button's ground truth: our cast while it plays, unknown while
+    the TV can't be read, and nothing once the remote took it off."""
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    cc.cast_info = SimpleNamespace(
+        friendly_name="Big TV",
+        model_name="m",
+        manufacturer="x",
+        cast_type="cast",
+        host="10.0.0.9",
+    )
+    assert fleet.snapshot()[0]["on_screen"] is None
+    out = fleet.cast(TV, "http://x/1.png", 30, "One")
+    tvs._Listen(lambda: None, tv).new_media_status(cc.media_controller.status)
+    assert fleet.snapshot()[0]["on_screen"] == out["cast_id"]
+    tv.connected = False
+    assert fleet.snapshot()[0]["on_screen"] == "unknown"
+    tv.connected = True
+    # Turned off with the remote: the receiver closed.
+    tvs._Listen(lambda: None, tv).new_cast_status(cc.status)
+    cc.status.app_id = None
+    assert fleet.snapshot()[0]["on_screen"] is None
+
+
+def test_a_cast_still_loading_reads_as_on_screen_until_the_box_gives_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    out = fleet.cast(TV, "http://x/1.png", 30, "One")
+    cc.status.app_id = None
+    cc.media_controller.status.content_id = None
+    assert fleet._on_screen(tv) == out["cast_id"]
+    tv.cast_at -= tvs.LOADING_GRACE_S + 1
+    assert fleet._on_screen(tv) is None
+
+
+def test_a_receiver_open_before_our_media_loads_still_reads_as_ours(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The app opening is not the cast showing: until our media is seen, it loads."""
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    out = fleet.cast(TV, "http://x/1.png", 30, "One")
+    cc.media_controller.status.content_id = None
+    tvs._Listen(lambda: None, tv).new_cast_status(cc.status)
+    assert tv.opened == out["cast_id"]
+    assert fleet._on_screen(tv) == out["cast_id"]
+
+
+def test_a_tv_mid_launch_reads_as_unknown_not_as_either_cast() -> None:
+    fleet, _ = _fleet_with_tv()
+    tv = fleet._get(TV)
+    tv.casting = ("new", "http://x/2.png", tvs.APP_MEDIA_RECEIVER)
+    held = threading.Event()
+    done = threading.Event()
+
+    def launching() -> None:
+        with tv.lock:
+            held.set()
+            done.wait(2)
+
+    t = threading.Thread(target=launching)
+    t.start()
+    held.wait(2)
+    try:
+        assert fleet._on_screen(tv) == "unknown"
+    finally:
+        done.set()
+        t.join()
+
+
+def test_our_app_up_with_its_media_status_reset_is_unknown_not_gone() -> None:
+    """A reconnect resets the media status until the TV answers again."""
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    tv.casting = ("c1", "http://x/1.png", tvs.APP_MEDIA_RECEIVER)
+    tv.shown = "c1"
+    cc.status.app_id = tvs.APP_MEDIA_RECEIVER
+    cc.media_controller.status.content_id = None
+    assert fleet._on_screen(tv) == "unknown"
+
+
+def test_our_youtube_video_idle_between_an_ad_and_it_still_reads_as_ours() -> None:
+    """The box's own watch decides when a YouTube video has ended, not one idle look."""
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    tv.casting = ("y1", "abcdefghijk", tvs.APP_YOUTUBE)
+    tv.shown = "y1"
+    cc.status.app_id = tvs.APP_YOUTUBE
+    cc.media_controller.status.content_id = "abcdefghijk"
+    cc.media_controller.status.player_state = "IDLE"
+    assert fleet._on_screen(tv) == "y1"
+    cc.media_controller.status.content_id = "theirVideo1"
+    assert fleet._on_screen(tv) is None

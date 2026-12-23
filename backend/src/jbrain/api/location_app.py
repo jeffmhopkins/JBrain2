@@ -1,0 +1,250 @@
+"""The Android app's location routes, and the owner's sharing switch.
+
+docs/plans/ANDROID_APP_PLAN.md wave L (`locations/appsource.py`).
+
+`/locations/app/*` is the phone's own: it answers only on the owner site, where
+`OwnerDeviceGuard` has matched the request's client certificate to an enrolled, confirmed,
+unrevoked phone and left it in the scope. No session is involved, as with the sign-in mint:
+the phone's key is the owner's credential in the app, and its background tracker has no
+cookie. Each call then works as the owner, the one principal the phone stands for; the fix
+writes themselves run subject-pinned (`device_context`) as the OwnTracks ingest's do.
+
+`/locations/sharing` is the owner's, from any signed-in owner session.
+"""
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any, Literal, cast
+
+import structlog
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from jbrain.api.deps import AuthRepoDep, OwnerDep
+from jbrain.api.notes import ctx_for
+from jbrain.db.session import SessionContext
+from jbrain.locations import SqlLocationRepo
+from jbrain.locations.appsource import Sharing, SqlAppSource
+from jbrain.locations.ingest import OwnTracksLocation, ingest_location
+from jbrain.locations.ratelimit import TokenBucket
+from jbrain.owner_tunnel.devices import OwnerDeviceInfo
+from jbrain.owner_tunnel.guard import STATE_KEY
+
+log = structlog.get_logger()
+
+phone_router = APIRouter(prefix="/locations/app")
+owner_router = APIRouter(prefix="/locations")
+
+MAX_BATCH = 100
+MAX_BODY_BYTES = 256 * 1024
+# The longest pause the switch takes; past it, "off" says what is meant.
+MAX_PAUSE = timedelta(days=7)
+
+
+def get_app_source(request: Request) -> SqlAppSource:
+    return cast(SqlAppSource, request.app.state.location_app_source)
+
+
+AppSourceDep = Annotated[SqlAppSource, Depends(get_app_source)]
+
+
+class SharingOut(BaseModel):
+    state: Literal["on", "paused", "off"]
+    until: str | None
+    changed_at: str | None
+
+    @classmethod
+    def of(cls, s: Sharing) -> "SharingOut":
+        return cls(
+            state=s.state,
+            until=s.until.isoformat() if s.until else None,
+            changed_at=s.changed_at.isoformat() if s.changed_at else None,
+        )
+
+
+class SharingIn(BaseModel):
+    state: Literal["on", "paused", "off"]
+    until: datetime | None = None
+
+    @model_validator(mode="after")
+    def _until_only_for_a_pause(self) -> "SharingIn":
+        if (self.state == "paused") != (self.until is not None):
+            raise ValueError("until is given for a pause, and only for one")
+        if self.until is not None and self.until.tzinfo is None:
+            raise ValueError("until needs a time zone")
+        return self
+
+
+def _checked_until(body: SharingIn, now: datetime) -> datetime | None:
+    if body.until is None:
+        return None
+    until = body.until.astimezone(UTC)
+    if until <= now:
+        raise HTTPException(status_code=422, detail="until is in the past")
+    if until - now > MAX_PAUSE:
+        raise HTTPException(status_code=422, detail="a pause is at most 7 days; use off")
+    return until
+
+
+@owner_router.get("/sharing")
+async def get_sharing(owner: OwnerDep, source: AppSourceDep) -> SharingOut:
+    return SharingOut.of(await source.sharing(ctx_for(owner), datetime.now(UTC)))
+
+
+@owner_router.put("/sharing")
+async def put_sharing(body: SharingIn, owner: OwnerDep, source: AppSourceDep) -> SharingOut:
+    now = datetime.now(UTC)
+    until = _checked_until(body, now)
+    return SharingOut.of(await source.set_sharing(ctx_for(owner), body.state, until, now))
+
+
+class LinkIn(BaseModel):
+    subject_id: uuid.UUID | None
+
+
+@owner_router.put("/app/phones/{owner_device_id}/history", status_code=204)
+async def relink_phone(
+    owner_device_id: uuid.UUID, body: LinkIn, owner: OwnerDep, source: AppSourceDep
+) -> None:
+    """Point an app phone at another phone's history, or at none (it starts a new one)."""
+    subject_id = str(body.subject_id) if body.subject_id is not None else None
+    if not await source.relink(ctx_for(owner), str(owner_device_id), subject_id):
+        raise HTTPException(status_code=404, detail="no such phone or free phone history")
+
+
+# ---- the phone's own -------------------------------------------------------------------
+
+
+class AppReport(BaseModel):
+    """What the phone says about its own tracking. All optional: an older app sends less."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    background_ok: bool | None = None
+    precise_ok: bool | None = None
+    battery_saver: bool | None = None
+    tracking: Literal["on", "paused", "off", "no_permission"] | None = None
+    queued: int | None = Field(default=None, ge=0, le=1_000_000)
+    app_version: int | None = Field(default=None, ge=0)
+
+
+class FixesIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    fixes: list[dict[str, Any]] = Field(default_factory=list, max_length=MAX_BATCH)
+    report: AppReport | None = None
+
+
+class FixesOut(BaseModel):
+    sharing: SharingOut
+    stored: int
+    dropped: int
+
+
+async def _phone_owner(request: Request, auth: AuthRepoDep) -> tuple[OwnerDeviceInfo, str]:
+    device = cast(OwnerDeviceInfo | None, request.scope.get("state", {}).get(STATE_KEY))
+    if device is None or not device.confirmed:
+        raise HTTPException(status_code=403, detail="only from an enrolled phone")
+    owner = await auth.find_active_owner()
+    if owner is None:
+        raise HTTPException(status_code=409, detail="no owner")
+    return device, owner.id
+
+
+PhoneDep = Annotated[tuple[OwnerDeviceInfo, str], Depends(_phone_owner)]
+
+
+def _owner_ctx(owner_id: str) -> SessionContext:
+    return SessionContext(principal_id=owner_id, principal_kind="owner")
+
+
+@phone_router.get("/sharing")
+async def phone_sharing(phone: PhoneDep, source: AppSourceDep) -> SharingOut:
+    _, owner_id = phone
+    return SharingOut.of(await source.sharing(_owner_ctx(owner_id), datetime.now(UTC)))
+
+
+def _from_the_tracker(request: Request) -> None:
+    """The phone's key also rides any request the app's WebView makes to the box, a guest page's
+    too, and a certificate isn't held back the way a SameSite cookie is. A JSON content type
+    forces a page's request through a preflight this route never answers, and any page announces
+    itself with Origin or Sec-Fetch-Site, which the tracker never sends."""
+    kind = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if kind != "application/json":
+        raise HTTPException(status_code=415, detail="json only")
+    if "origin" in request.headers or "sec-fetch-site" in request.headers:
+        raise HTTPException(status_code=403, detail="not the tracker")
+
+
+async def _capped_body(request: Request) -> bytes:
+    """The body, refused once it passes MAX_BODY_BYTES: counted as it arrives, since a
+    chunked upload has no length to check first."""
+    clen = request.headers.get("content-length")
+    if clen is not None and clen.isdigit() and int(clen) > MAX_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="payload too large")
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > MAX_BODY_BYTES:
+            raise HTTPException(status_code=413, detail="payload too large")
+    return bytes(data)
+
+
+@phone_router.put("/sharing")
+async def phone_set_sharing(body: SharingIn, phone: PhoneDep, source: AppSourceDep) -> SharingOut:
+    """The notification's Pause and Resume. The phone's key is the owner's own credential (as
+    `mint_session` treats it), so the owner may flip their switch from it as from the PWA."""
+    device, owner_id = phone
+    now = datetime.now(UTC)
+    until = _checked_until(body, now)
+    log.info("location.app_sharing", device=device.id, state=body.state)
+    return SharingOut.of(await source.set_sharing(_owner_ctx(owner_id), body.state, until, now))
+
+
+@phone_router.post("/fixes")
+async def phone_fixes(request: Request, phone: PhoneDep, source: AppSourceDep) -> FixesOut:
+    """Store a batch of the phone's fixes (oldest first, OwnTracks-shaped) and answer with
+    the switch, so a phone learns of a pause on its next upload. A batch is validated
+    whole before anything is written, and each fix stores idempotently, so a retry after a
+    lost answer dedups."""
+    device, owner_id = phone
+    limiter = cast(TokenBucket, request.app.state.location_rate_limiter)
+    if not limiter.allow(f"app:{device.id}"):
+        raise HTTPException(status_code=429, detail="rate limited")
+    _from_the_tracker(request)
+    raw = await _capped_body(request)
+    try:
+        body = FixesIn.model_validate_json(raw)
+        checked = [OwnTracksLocation.model_validate(item) for item in body.fixes]
+    except (ValueError, ValidationError) as exc:
+        raise HTTPException(status_code=422, detail="invalid batch") from exc
+    if len(body.fixes) > 1 and not limiter.allow(f"app:{device.id}", cost=len(body.fixes) - 1):
+        raise HTTPException(status_code=429, detail="rate limited")
+    ctx = _owner_ctx(owner_id)
+    now = datetime.now(UTC)
+    sharing = await source.sharing(ctx, now)
+    if body.report is not None:
+        await source.save_report(ctx, device.id, body.report.model_dump(exclude_none=True), now)
+    kept = [
+        item
+        for item, fix in zip(body.fixes, checked, strict=True)
+        if sharing.allows(datetime.fromtimestamp(fix.tst, UTC))
+    ]
+    stored = 0
+    if kept:
+        subject_id = await source.subject_for(ctx, device.id, device.label)
+        repo = cast(SqlLocationRepo, request.app.state.location_repo)
+        maker = request.app.state.session_maker
+        for item in kept:
+            # `_type` is the OwnTracks marker the ingest core keys on; the app sends plain fixes.
+            if await ingest_location(
+                repo,
+                maker,
+                principal_id=owner_id,
+                subject_id=subject_id,
+                body={**item, "_type": "location"},
+            ):
+                stored += 1
+    dropped = len(body.fixes) - len(kept)
+    log.info("location.app_fixes", device=device.id, stored=stored, dropped=dropped)
+    return FixesOut(sharing=SharingOut.of(sharing), stored=stored, dropped=dropped)

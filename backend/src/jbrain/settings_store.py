@@ -386,8 +386,11 @@ GROWBOT_PRIORITY_DEFAULT = True
 PLANS_AUTO_APPROVE_KEY = "plans_auto_approve"
 # How long a new chat is kept after its last message, and what then (owner 2026-12-21, the chat
 # panel's Settings tab): {"days": 7 | 30 | 90 | 365 | null, "action": "archive" | "delete"}.
-# Absent or malformed is forever, so nothing goes away unless the owner chose it.
+# Absent is 90 days then archive (owner 2026-12-23: "Default chat retention should be changed to
+# 90 days"); archive, not delete, so an unchosen default never loses a chat. A stored null is the
+# owner's Forever and malformed reads as forever, so a bad row can't start a policy.
 CHAT_RETENTION_DEFAULT_KEY = "chat_retention_default"
+CHAT_RETENTION_DEFAULT = (90, "archive")
 GROWBOT_AWAKE_UNTIL_KEY = "growbot_awake_until"
 GROWBOT_AWAKE_S = 180.0
 # Whether Jerv may use JControl at all (owner, 2026-12-08: "keep it paired but disable tool
@@ -753,8 +756,10 @@ def _is_time(value: Any) -> bool:
 
 
 def parse_chat_retention(raw: object) -> tuple[int | None, str]:
-    """The stored new-chat retention as `(days, action)`; anything unrecognised reads as forever,
-    so a bad row can never start deleting chats."""
+    """The stored new-chat retention as `(days, action)`. Nothing stored is the default; anything
+    unrecognised reads as forever, so a bad row can never start deleting chats."""
+    if raw is None:
+        return CHAT_RETENTION_DEFAULT
     if not isinstance(raw, dict):
         return (None, "archive")
     days, action = raw.get("days"), raw.get("action")
@@ -1281,7 +1286,8 @@ class SqlSettingsStore:
         return await self.get(ctx, GROWBOT_PRIORITY_KEY, GROWBOT_PRIORITY_DEFAULT) is not False
 
     async def chat_retention_default(self, ctx: SessionContext) -> tuple[int | None, str]:
-        """New chats' retention: `(days, action)`, `(None, "archive")` for forever."""
+        """New chats' retention: `(days, action)`, `(None, "archive")` for forever. Only new
+        chats take it: a chat is stamped as it is created, so a change never touches old ones."""
         return parse_chat_retention(await self.get(ctx, CHAT_RETENTION_DEFAULT_KEY, None))
 
     async def plans_auto_approve(self, ctx: SessionContext) -> bool:

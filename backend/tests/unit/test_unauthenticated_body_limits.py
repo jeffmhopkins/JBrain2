@@ -41,13 +41,18 @@ def _capped_paths(snippet: str) -> set[str]:
     return set(paths)
 
 
+# Session-less but not anonymous: the owner-site guard refuses a request without an enrolled,
+# confirmed phone key before any route reads the body, and the route caps its own body.
+_GUARDED = {"/api/locations/app/fixes"}
+
+
 def test_caddy_caps_every_unauthenticated_post_and_nothing_else() -> None:
     snippet = _snippet()
     # Bearer-credentialed routes refuse an anonymous request before reading the body.
     unauthenticated = {
         path
         for (method, path) in COOKIE_EXEMPT
-        if method == "POST" and not path.startswith("/api/ext/")
+        if method == "POST" and not path.startswith("/api/ext/") and path not in _GUARDED
     }
     assert _capped_paths(snippet) == unauthenticated | {_SEAT_GLOB}
     # Every POST a seat-link guest can make falls under that one glob.

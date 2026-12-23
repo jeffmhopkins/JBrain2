@@ -22,7 +22,7 @@ from jbrain.agent.contracts import (
 from jbrain.agent.crew import HelperCrew, HelperLink
 from jbrain.agent.loop import AgentLoop, AgentResult, ToolContext, _Live, _with_live
 from jbrain.agent.spawn import SpawnService
-from jbrain.agent.tree import TreeState
+from jbrain.agent.tree import MAX_PARALLEL, TreeState
 from jbrain.llm import LlmTurn, LlmUsage, TextChunk, ToolCall, ToolResultMessage, UserMessage
 from tests.unit.test_agent_loop import OWNER, make_tool, registry_with, stream_router_with
 from tests.unit.test_spawn import (
@@ -202,7 +202,7 @@ async def test_one_semaphore_caps_helpers_across_every_fan_of_the_turn(
     await svc.spawn_fan(ctx, {"tasks": tasks})
     await svc.spawn_fan(ctx, {"tasks": tasks})
     await crew.collect()
-    assert peak == 3
+    assert peak == MAX_PARALLEL
 
 
 async def test_a_serial_engine_blocks_the_fan_instead(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -780,10 +780,12 @@ async def test_a_helper_stopped_while_queued_still_hands_back_a_result(
     )
     crew = HelperCrew(call_id="spawn-1")
     ctx = _crew_ctx(crew, [])
-    tasks = [{"persona": "research", "brief": f"q{i}", "label": f"L{i}"} for i in range(4)]
+    # One more than the cap, so the last helper is still queued on the semaphore.
+    n = MAX_PARALLEL + 1
+    tasks = [{"persona": "research", "brief": f"q{i}", "label": f"L{i}"} for i in range(n)]
     await svc.spawn_fan(ctx, {"tasks": tasks})
     await asyncio.sleep(0.01)
-    out = await svc.stop_helper(ctx, {"id": "L3", "reason": "not needed"})
+    out = await svc.stop_helper(ctx, {"id": f"L{n - 1}", "reason": "not needed"})
     assert "stopped before it started: not needed" in str(out)
     gate.set()
     await crew.aclose()
