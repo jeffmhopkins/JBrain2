@@ -393,7 +393,7 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
 # jerv light, the watch's spoken jerv (docs/plans/WATCH_APP_PLAN.md W1): a quick answer in a
 # few spoken words, so a short closed list keeps its prompt small and its prefix cheap to keep
 # primed. Like jerv it reads and writes no notes (owner, 2026-12-23). The web look-up jerv uses,
-# and the hand-off that starts a new jerv chat for anything bigger (agent/handofftools.py).
+# and the hand-off that starts a new jerv chat for anything bigger (agent/handoff.py).
 # The time, sums and reminders come later as fields of its reply, not as agent-loop calls, so
 # a plain answer costs one model call.
 JERV_LIGHT_AGENT = "jerv_light"

@@ -155,7 +155,9 @@ class KvPool:
 # (cache_idx_k_l3) in a buffer (Vulkan0) that cannot run the operation (SET_ROWS)", the same
 # sparse-attention indexer buffer limit a 3M pool hits at 11 — so Flash-Next stays at the eleven
 # that load; Qwen4's own measured count is `QWEN4_POOL_SLOTS`. `-np` is in the disk store's
-# fingerprint, so any change orphans saved prefix and conversation files once.
+# fingerprint, so any change orphans saved prefix and conversation files once. Since jerv light's
+# role, eleven is also Flash-Next's role count: no slot is spare, so the next role needs a slot
+# (`KvPool` refuses fewer slots than roles).
 POOL_SLOTS: Final = 11
 # 512k cells by default, not the 1M first shipped: a unified pool allocates all its cells at
 # load, and on the box the 1M load drove host free memory to 5.3 GB, under the load guard's
@@ -188,7 +190,8 @@ FLASH_NEXT_POOL: Final = KvPool(
         # The desk robot's creature (docs/plans/GROWBOT_PLAN.md G1). A turn is ~9k tokens of
         # prompt, up to ~16k of the day's talk and the looks he has kept since his last dream,
         # ~45k in all, so a pet-sized cap doubled for the images. The owner gave it priority
-        # (2026-11-11): his warm slot is freed only after every other role's but jerv's.
+        # (2026-11-11): his warm slot is freed after every other role's but jerv's and jerv
+        # light's.
         RoleReservation(SlotRole.GROWBOT, 65_536, 8, "GrowBot", stable_prefix=True),
         # jerv light on the watch (docs/plans/WATCH_APP_PLAN.md W1): a short persona with three
         # tools and a talk of a few spoken turns, so the pet's cap holds it. Its own role so its

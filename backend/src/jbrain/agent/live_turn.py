@@ -82,6 +82,10 @@ class _LiveTurn:
         # runner, C3). Coder turns have their own budget and never count toward jerv's
         # concurrent-turn cap (`counts_toward_agent_cap`).
         self.kind = "agent"
+        # A turn registered so its chat reads busy but still waiting for a place under the cap
+        # (a hand-off from the watch, agent/handoff.py). It takes no place until it starts, or
+        # waiting turns would hold the owner's own /chat turns, and each other, out.
+        self.waiting = False
         # The turn's helpers, once its loop made a crew: the helper chat's Stop reaches one
         # helper through it (`POST /chat/runs/{id}/helpers/{child}/stop`). Untyped here, as
         # the accumulator is, to keep this module free of the agent loop's imports.
@@ -165,5 +169,10 @@ class _LiveTurn:
 
 def counts_toward_agent_cap(live: object) -> bool:
     """Whether a live turn takes one of jerv's `_MAX_CONCURRENT_TURNS` slots: a running
-    turn of the agent loop, never a Coder session's (CODER_SESSIONS_PLAN §3 step 7)."""
-    return not getattr(live, "done", True) and getattr(live, "kind", "agent") != "coder"
+    turn of the agent loop, never a Coder session's (CODER_SESSIONS_PLAN §3 step 7) nor one
+    still waiting to start."""
+    return (
+        not getattr(live, "done", True)
+        and getattr(live, "kind", "agent") != "coder"
+        and not getattr(live, "waiting", False)
+    )

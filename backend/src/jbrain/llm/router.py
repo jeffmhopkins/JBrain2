@@ -288,8 +288,9 @@ _MIN_CALIBRATION_TOKENS = 2048
 AGENT_TURN_TASK = "agent.turn"
 # jerv light's turn, and the level every one of its calls carries. The engine runs every task
 # at one level (`engine_effort`), chosen for chats; a spoken answer wants its first word in about
-# two seconds, so the voice turn passes this as its per-call override, as GrowBot's dial does.
-# The keeper primes with it too: the level is in the rendered prompt.
+# two seconds, so the voice route (a later wave) passes this as its per-call override, as
+# GrowBot's dial does. Until then only the keeper sends it, priming with it because the level is
+# in the rendered prompt.
 VOICE_TURN_TASK = "agent.voice_turn"
 VOICE_TURN_EFFORT = "low"
 
