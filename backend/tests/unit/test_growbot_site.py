@@ -2173,7 +2173,11 @@ def test_the_talk_style_shapes_the_prompt() -> None:
     static = body[body.index("var _gbStatic = ") : body.index("buildSystem.live = ")]
     assert 'person + (gbTalkGrown() ? GB_TALK_GROWN_BLOCK : "")' in static
     assert "var diary = soul.log.slice(-5).map(" in body
-    cap = "≤35 words, up to 80 only when asked to explain or tell a story"
+    cap = (
+        "sized to the question: a few words for a remark, one sentence for a simple question,"
+        " up to 70 for one that takes thinking, up to 120 for a hard one or when asked to"
+        " explain or tell a story"
+    )
     assert f'(gbTalkGrown() ? "{cap}" : "≤18 words")' in prompts
     assert "≤18 words spoken aloud" not in prompts
     assert "try it once; after that, let it go" in prompts
@@ -2181,10 +2185,19 @@ def test_the_talk_style_shapes_the_prompt() -> None:
     block = json.loads(
         _talk_in_node("grownup", "console.log(JSON.stringify(GB_TALK_GROWN_BLOCK));")
     )
-    assert "about 35 words" in block and "80 words" in block
+    assert "size every answer to the question" in block and "about 35 words" not in block
+    for tier in ("a few words", "one short sentence", "40 to 70 words", "about 120 words"):
+        assert tier in block
+    assert "never pad an easy answer and never cut a hard one short" in block
     assert "fact field" in block and "go in depth" in block
 
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
+    assert "about 35 words at most" not in page and "up to about 120 words for a hard one" in page
+    budget = (
+        "if(_hreqAtIssue&&gbTalkGrown()) _decisionTokens=Math.max(_decisionTokens,GB_TALK_TOKENS);"
+    )
+    assert budget in page
+    assert "GB_TALK_TOKENS=1024;" in prompts
     assert "var tr=gbTalkTraces(_live.scratch.traces), msgs=[],i;" in page
     assert "var tr=_live.scratch.traces.slice(-4), msgs" not in page
     assert page.count("if(_live.scratch.traces.length>GB_TALK_TRACE_KEEP)") == 2

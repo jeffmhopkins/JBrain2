@@ -3539,6 +3539,85 @@ export interface MintedChatShare extends ChatShareLink {
   token: string;
 }
 
+// ===== Shared pads: named notes several chats share (docs/archive/SHARED_PADS_PLAN.md) =====
+
+/** One shared pad, as the All pads page lists it. */
+export interface SharedPad {
+  id: string;
+  name: string;
+  version: number;
+  size: number;
+  lines: number;
+  /** How many of its first lines load into each chat that may use it; 0 for none. */
+  top_lines: number;
+  updated_at: string;
+  deleted_at: string | null;
+  task_id: string | null;
+  /** "owner", or the id of the chat that made the last change. */
+  last_writer: string;
+  last_kind: string;
+  /** How many chats may use it. */
+  chats: number;
+  /** The last change's chat by title; empty for the owner or a chat deleted since. */
+  last_writer_title?: string;
+}
+
+export interface TaskPad {
+  on: boolean;
+  pad: SharedPad | null;
+}
+
+/** A source block: lines a chat wrote after reading outside text, 1-based and inclusive. */
+export interface SharedPadMark {
+  from: number;
+  to: number;
+  at: string;
+}
+
+export interface SharedPadText {
+  id: string;
+  version: number;
+  content: string;
+  /** Set when `content` is the unified diff from this version to `version`. */
+  diff_from?: number | null;
+  marks: SharedPadMark[];
+}
+
+export interface SharedPadVersion {
+  version: number;
+  writer: string;
+  kind: string;
+  note: string;
+  size: number;
+  created_at: string;
+  marked: boolean;
+  writer_title?: string;
+}
+
+export interface SharedPadChat {
+  id: string;
+  title: string;
+  mode: "read" | "edit";
+  /** Whether that chat's shared pads switch is on. */
+  on: boolean;
+}
+
+export type SharedPadMode = "off" | "read" | "edit";
+
+/** A chat's Shared pads section: its switch and each pad's mode there. */
+export interface ChatSharedPads {
+  on: boolean;
+  pads: {
+    id: string;
+    name: string;
+    size: number;
+    top_lines: number;
+    mode: SharedPadMode;
+    /** What its top costs this chat each turn, in characters; 0 when it loads none. */
+    top_chars?: number;
+  }[];
+}
+
 /** What a chat-share visitor reads: the header and every turn as of this load. */
 export interface SharedChat {
   title: string;
@@ -3872,6 +3951,10 @@ export interface TaskAllowances {
   cast_tvs: string[];
   /** Search past chats without the card, for the same window. */
   search_chats?: boolean;
+  /** Shared pads its runs may use, by pad id, for the same window. */
+  shared_pads?: Record<string, "read" | "edit">;
+  /** The task's own pad, which only its runs write, kept between runs. */
+  task_pad?: boolean;
   tools_off: (
     | "web"
     | "cast"
@@ -3952,6 +4035,14 @@ export interface AttachableGroup {
   title: string;
   at: string | null;
   items: AttachableItem[];
+}
+
+/** The task whose run opened a chat, for its shelf's *Add to the task*. */
+export interface ChatTask {
+  task_id: string;
+  name: string;
+  /** How many files the task holds now, so a full one is said before a refusal. */
+  count: number;
 }
 
 export interface AttachPick {
@@ -10183,6 +10274,26 @@ export const api = {
     );
   },
 
+  /** The task that ran this chat, or null for a chat no task's run opened. */
+  async chatTask(sessionId: string): Promise<ChatTask | null> {
+    try {
+      const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/task`);
+      return (await response.json()) as ChatTask;
+    } catch {
+      return null;
+    }
+  },
+
+  /** Copy one of a run's artifacts into the task that ran it. */
+  async addToTask(sessionId: string, key: string): Promise<TaskAttachment> {
+    const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/add-to-task`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key }),
+    });
+    return (await response.json()) as TaskAttachment;
+  },
+
   async taskAttachable(
     taskId: string,
     from: "runs" | "kept" | "chat",
@@ -10415,6 +10526,113 @@ export const api = {
   async getTranscript(sessionId: string): Promise<TranscriptTurn[]> {
     const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/transcript`);
     return (await response.json()) as TranscriptTurn[];
+  },
+
+  // ----- Shared pads (owner routes, api/shared_pads.py) -----
+
+  async sharedPads(deleted = false, tasks = false): Promise<SharedPad[]> {
+    const q = new URLSearchParams();
+    if (deleted) q.set("deleted", "true");
+    if (tasks) q.set("tasks", "true");
+    const qs = q.toString();
+    return (await (await request(`/api/shared-pads${qs ? `?${qs}` : ""}`)).json()) as SharedPad[];
+  },
+  /** A task's own pad and its switch; the pad is null until the switch was first saved on. */
+  async taskPad(taskId: string): Promise<TaskPad> {
+    return (await (
+      await request(`/api/tasks/${encodeURIComponent(taskId)}/pad`)
+    ).json()) as TaskPad;
+  },
+
+  async createSharedPad(name: string, body = ""): Promise<SharedPad> {
+    const init = jsonInit("POST", { name, body });
+    return (await (await request("/api/shared-pads", init)).json()) as SharedPad;
+  },
+
+  /** A pad as it stands, one kept `version`, or with `diff` what changed from that version. */
+  async readSharedPad(id: string, version?: number, diff?: number): Promise<SharedPadText> {
+    const q = new URLSearchParams();
+    if (version !== undefined) q.set("version", String(version));
+    if (diff !== undefined) q.set("diff", String(diff));
+    const query = q.toString();
+    const tail = query ? `?${query}` : "";
+    return (await (
+      await request(`/api/shared-pads/${encodeURIComponent(id)}${tail}`)
+    ).json()) as SharedPadText;
+  },
+
+  /** The owner's own edit; 409 (ApiError) when the pad moved past `baseVersion`. */
+  async writeSharedPad(id: string, body: string, baseVersion: number): Promise<SharedPad> {
+    const init = jsonInit("PUT", { body, base_version: baseVersion });
+    return (await (
+      await request(`/api/shared-pads/${encodeURIComponent(id)}`, init)
+    ).json()) as SharedPad;
+  },
+
+  async changeSharedPad(
+    id: string,
+    change: { name?: string; top_lines?: number },
+  ): Promise<SharedPad> {
+    const init = jsonInit("PATCH", change);
+    return (await (
+      await request(`/api/shared-pads/${encodeURIComponent(id)}`, init)
+    ).json()) as SharedPad;
+  },
+
+  async deleteSharedPad(id: string): Promise<void> {
+    await request(`/api/shared-pads/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  async undeleteSharedPad(id: string): Promise<SharedPad> {
+    const path = `/api/shared-pads/${encodeURIComponent(id)}/undelete`;
+    return (await (await request(path, { method: "POST" })).json()) as SharedPad;
+  },
+
+  async sharedPadVersions(id: string): Promise<SharedPadVersion[]> {
+    const path = `/api/shared-pads/${encodeURIComponent(id)}/versions`;
+    return (await (await request(path)).json()) as SharedPadVersion[];
+  },
+
+  async restoreSharedPad(id: string, version: number): Promise<SharedPad> {
+    const path = `/api/shared-pads/${encodeURIComponent(id)}/restore`;
+    return (await (await request(path, jsonInit("POST", { version }))).json()) as SharedPad;
+  },
+
+  /** A receipt's Undo: takes back that one version's change, keeping every later one. */
+  async undoSharedPad(id: string, version: number): Promise<SharedPad> {
+    const path = `/api/shared-pads/${encodeURIComponent(id)}/undo`;
+    return (await (await request(path, jsonInit("POST", { version }))).json()) as SharedPad;
+  },
+
+  async clearSharedPadMark(id: string, line: number, baseVersion: number): Promise<SharedPad> {
+    const path = `/api/shared-pads/${encodeURIComponent(id)}/clear-mark`;
+    const init = jsonInit("POST", { line, base_version: baseVersion });
+    return (await (await request(path, init)).json()) as SharedPad;
+  },
+
+  async sharedPadChats(id: string): Promise<SharedPadChat[]> {
+    const path = `/api/shared-pads/${encodeURIComponent(id)}/chats`;
+    return (await (await request(path)).json()) as SharedPadChat[];
+  },
+
+  async chatSharedPads(sessionId: string): Promise<ChatSharedPads> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/shared-pads`;
+    return (await (await request(path)).json()) as ChatSharedPads;
+  },
+
+  /** 409 (ApiError) for a chat that may not hold pads, such as one with a public link. */
+  async switchChatSharedPads(sessionId: string, on: boolean): Promise<ChatSharedPads> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/shared-pads`;
+    return (await (await request(path, jsonInit("PUT", { on }))).json()) as ChatSharedPads;
+  },
+
+  async setChatSharedPad(
+    sessionId: string,
+    padId: string,
+    mode: SharedPadMode,
+  ): Promise<ChatSharedPads> {
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}/shared-pads/${encodeURIComponent(padId)}`;
+    return (await (await request(path, jsonInit("PUT", { mode }))).json()) as ChatSharedPads;
   },
 
   /** Mint a public read link to a chat. The token is returned ONCE; build the URL with

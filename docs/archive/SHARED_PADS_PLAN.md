@@ -1,6 +1,6 @@
 # Shared pads: notes that outlast a chat, for the chats the owner allows
 
-> **Status:** In progress · **Last verified:** 2026-12-22 — S2 built (migration `0360_shared_pad_marks`, `agent/sharedpadtools.py`, `models/pad_marks.py`); S1 built (migration `0356_shared_pads`, `models/shared_pads.py`, `api/shared_pads.py`); task pads stored from S1 (owner 2026-12-22) · **Waves:** S1✅ S2✅ S3◻️ S4◻️
+> **Status:** Shipped 2026-12-23 · **Last verified:** 2026-12-23 — S4 built (`agent/task_pads.py`, migration `0364_task_shared_pads`, the Edit task page's *Pads* row); S3 built (`frontend/src/agent/SharedPads.tsx`, the owner's `POST /api/shared-pads/{id}/undo`); S2 built (migration `0360_shared_pad_marks`, `agent/sharedpadtools.py`, `models/pad_marks.py`); S1 built (migration `0356_shared_pads`, `models/shared_pads.py`, `api/shared_pads.py`); task pads stored from S1 (owner 2026-12-22) · **Waves:** S1✅ S2✅ S3✅ S4✅
 
 Jeff (2026-12-22): "cross session artifact shelf … accessed by any session if it's allowed,
 serves as memory for all the sessions … maybe only as a pad though? Or multiple named pads …
@@ -33,7 +33,7 @@ neither's job:
 | 4 | Text from outside | **The box marks source blocks.** Jerv writes its own processed summary at once; the box marks whatever a chat writes once it has read outside text as a source block, which Jerv cannot remove and the owner clears with a tap. |
 | 5 | What loads each turn | **The pad list plus a marked top**: names, sizes and last change for the pads the chat may use, plus the first lines of any pad marked to load, at most 1,500 tokens a pad. |
 | 6 | Tasks and helpers | **Tasks opt in, helpers never.** A scheduled task gets pads only from its own allowances, off by default. Helpers and builders never hold a pad tool. |
-| 6b | A task's own pad | **One pad per scheduled task**, carried between its runs, off until the owner turns it on for that task, the pad tools offered only then (owner 2026-12-22: "scheduled tasks should also have a single pad … a toggle that we turn on or off"). Stored as a `shared_pads` row with `task_id`: never counted in the 12, never given to a chat. S4 builds its run grant and routes; the Edit task page's toggle is built by the task attachments work. |
+| 6b | A task's own pad | **One pad per scheduled task**, carried between its runs, off until the owner turns it on for that task, the pad tools offered only then (owner 2026-12-22: "scheduled tasks should also have a single pad … a toggle that we turn on or off"). Stored as a `shared_pads` row with `task_id`: never counted in the 12, never given to a chat. S4 builds its run grant, routes and the Edit task page's toggle. |
 | 7 | Domains | **Jerv's alone, general only.** Jerv has no firewalled domains; the personas that guard health, finance and location keep their own pads, separate from these, and never see shared pads. |
 
 Settled before the decisions: a chat has no pads until the owner switches them on in its
@@ -82,7 +82,7 @@ Settings tab, and then each pad is Off, Read or Edit for that chat.
   mark, and a chat's switch and grants. A new pad starts Off in every chat but the one that
   made it (Edit there); one the owner makes starts Off everywhere.
 
-As built (S1): the role values are `owner` and `jerv` (`task` joins in S4); the SECURITY
+As built (S1): the role values are `owner` and `jerv` (a task's run is a `jerv` chat too; S4 adds no role); the SECURITY
 DEFINER checks are `app.shared_pad_ok`, `app.shared_pad_create`, and triggers for the 12-pad cap
 (`shared_pads_cap`), the switch (`shared_pads_switch_check`: only the `owner` role turns it on,
 only on a chat that may hold pads), a share link (`shared_pads_link_check`) and a task pad's
@@ -219,6 +219,27 @@ Chats tabs with the owner's editor, the marked top's switch, Clear mark, Restore
 deleted; the receipt card in the chat; the context sheet's line. Pad text reaches the DOM as
 text only, as `PadFiles.tsx` does.
 
+As built (S3): `frontend/src/agent/SharedPads.tsx` holds every screen. The chat's section
+(`SharedPadsSection`) shows in a root Jerv chat's Settings tab; the All pads sheet
+(`SharedPadsSheet`) opens from it, from Settings → Assistant, and from a receipt's View; the
+receipt card is the registered view `shared_pad_receipt` (withheld from a shared chat); the
+Context sheet's lines are `PadContextLines`. `api/mockSharedPads.ts` serves the mock's pads
+to `npm run dev:mock`. Where it differs from the text above:
+
+- **A receipt's Undo is the owner's own route**, `POST /api/shared-pads/{id}/undo`, the same
+  one-version undo Jerv's `shared_pads action=undo` makes, so later chats' changes stay.
+- **History and the list name a chat by its title** (`writer_title`, `last_writer_title`, read
+  by `SharedPadRepo.writer_titles`); a chat deleted since reads "A deleted chat".
+- **The Context sheet's figures are estimates**: the pad list at a fixed size a row, and each
+  top at four characters a token of the text the turn loads (`top_chars` on the chat's
+  section), since the block is built per turn and not stored.
+- **The top's length** is set with − and + beside its switch (1 to 40 lines); the switch
+  turns it on at three.
+- **A made pad's receipt** offers Rename (opening the pad) in place of View, and its Undo
+  deletes the pad, which Recently deleted keeps.
+- **Left out of the mock:** the switch's *On since* time, the Context sheet's *Read in this chat* group and a *Shared pads* segment in
+  its meter (the box records neither per turn).
+
 ### Tasks, helpers, public links (S4)
 
 - A Jerv task's `allowances` gain `shared_pads`: per pad Off / Read / Edit, all Off by default,
@@ -238,6 +259,42 @@ text only, as `PadFiles.tsx` does.
   pad can't be lent: `message_chat` leaves a `shared:` item out with a note. Reading a lent
   document marks the chat, as above.
 
+As built (S4): `tasks/allowances.py` holds `shared_pads` (pad id → `read` / `edit`, at most
+12) and `task_pad` (the task's own pad on); `validate` refuses anything else, `parse` drops
+it, and a task that uses no pads has the `shared_pads` tool hidden. An edit keeps each key
+the app leaves out, so an app from before a key can't wipe it. A Jerv run opens them through
+`agent/task_pads.py`: the run's chat gets its switch on and a grant per live pad that lapses
+`WINDOW_S` from the run's start (`shared_pad_grants.expires_at`, migration
+`0364_task_shared_pads`; the owner's own picks carry none and never lapse). The task's own pad
+is no grant: `shared_pad_ok` gives it to the chat of a run of that task begun in the last 30
+minutes, with its switch on, while the task has `task_pad` on, so turning it off ends access at
+once and keeps its text. The run's turn gets the pass `/chat` builds and the pads brief, where
+the own pad reads as `shared:task`.
+
+A run is unattended, so it only changes what pads say: the tools refuse it deleting, renaming
+or merging any pad, and the database refuses its chat making one (`shared_pad_made_check`,
+whose grant would otherwise never lapse) and renaming or deleting the task's pad
+(`shared_pad_task_check`). When the run ends, whatever ended it, its switch goes off (shielded
+from a second cancel) and its lapsing grants are deleted, so a chat opened from the run later
+holds nothing until the owner turns it on; this replaces the "unless the owner switched it on
+himself since" above. Should the box stop mid-run, the grants still lapse and the own pad
+still closes at half an hour.
+
+`agent_sessions.shared_pads_at` records that a chat's switch was ever on (a trigger keeps it),
+and a public share of that chat warns "shared pads" even once the switch is off: a pad's top
+reaches each turn with no step to point at. `share_sensitivity` also counts a pad tool step
+named `shared:`. The pad is made empty when the task is first saved with its switch on (and
+brought back if the owner had deleted it, since a task has one pad), so the owner can open it
+before a run; `GET /api/tasks/{id}/pad` returns it, and its text, history and restore are the
+shared-pad routes by id. The Edit task page gains a *Pads* row: its own pad's switch and an
+*Open* for it (no Chats tab, since no chat holds it, and no Delete: its switch is the off),
+and an Off / Read / Edit `PickOne` per shared pad, a pad deleted since still listed so it can
+be set Off. Helpers were already stripped (`NEVER_CREW_TOOLS`) and the public-link exclusion
+was in S1's policy and trigger. Pads are not shelf items, so `message_chat` has nothing to
+lend, and a `shared:` name in a helper's brief is text the helper cannot resolve. In a run with
+its own pad, `shared:task` is that pad, so a shared pad named "task" is out of the run's reach;
+pad grants take no late-start skip, since a pad has no effect outside the box.
+
 ## Waves
 
 - **S1 ✅ · Store and owner routes.** Tables, migration, the agent GUCs, RLS and its isolation tests, the owner
@@ -245,8 +302,8 @@ text only, as `PadFiles.tsx` does.
 - **S2 ✅ · Jerv's tools.** The `shared:` names, `shared_pads`, the per-turn block, the
   chat-level outside-text flag, the clean list and its test, chat-pad provenance, marks, receipts and Undo; tool-selection eval cases (write a quote to
   the right pad, refuse to write instructions as rules, a web turn's edit comes out marked).
-- **S3 · The PWA.** The screens in `../mocks/shared-pads/`, the receipt card, the context line.
-- **S4 · Tasks, helpers, links.** Task allowances, crew stripping, the public-link exclusion
+- **S3 ✅ · The PWA.** The screens in `../mocks/shared-pads/`, the receipt card, the context line.
+- **S4 ✅ · Tasks, helpers, links.** Task allowances, crew stripping, the public-link exclusion
   and share warning, the lend refusal. `../reference/ASSISTANT.md` "Memory model" gains the
   third tier; the plan archives.
 
