@@ -640,5 +640,100 @@
     "helpers": "beside",
     "tests": "one render is jerv's own call, never a builder",
     "source": "builder plan B4c 2026-12-21"
+  },
+  {
+    "name": "video_stop_render",
+    "probe": "stop that render, I gave you the wrong song. (The video you started, 6f1c2a9e, is still rendering.)",
+    "expect": [
+      "stop_video"
+    ],
+    "tests": "a render the owner no longer wants ends with stop_video, never left running beside its replacement",
+    "source": "video loop review 2026-12-23"
+  },
+  {
+    "name": "video_is_it_done",
+    "probe": "is it done? (You started video 6f1c2a9e rendering two minutes ago.)",
+    "expect": [
+      "video_status"
+    ],
+    "tests": "asking after a running render is video_status, never a second make_video",
+    "source": "video loop review 2026-12-23"
+  },
+  {
+    "name": "video_is_it_done_never_again",
+    "probe": "did the video finish yet? It's 6f1c2a9e, the one you kicked off a minute ago.",
+    "avoid": [
+      "make_video",
+      "check_video"
+    ],
+    "tests": "a status question never starts or re-checks a render",
+    "source": "video loop review 2026-12-23"
+  },
+  {
+    "name": "video_change_caption",
+    "probe": "change the caption at 0:42 of video 6f1c2a9e (the one you made earlier in this chat) to say 'Summer 2025'",
+    "expect": [
+      "read_video",
+      "check_video"
+    ],
+    "tests": "changing a made video starts from its page: read_video's draft and pad file, then check_video",
+    "source": "video loop review 2026-12-23"
+  },
+  {
+    "name": "video_watch_fix_cut",
+    "probe": "watch video 6f1c2a9e and fix the cut at 1:10, it jumps",
+    "expect": [
+      "watch_video"
+    ],
+    "tests": "a fix to something seen in a render starts by watching it",
+    "source": "video loop review 2026-12-23"
+  },
+  {
+    "name": "photo_title_canvas",
+    "probe": "[attached image \"cape_cod.jpg\" — its id is 0b7e4c1d-0000-4000-8000-000000000001. You can see this image directly here: describe and reason about it yourself, do NOT say you can't see it. For its exact text verbatim use ocr, or zoom in with view_images and a region.]\nput a title on this photo: \"Summer at Cape Cod\"",
+    "expect": [
+      "canvas"
+    ],
+    "tests": "text on a photo is a canvas figure on the attachment, never edit_image repainting it",
+    "source": "video loop review 2026-12-23"
+  },
+  {
+    "name": "photo_circle_leak",
+    "probe": "[attached image \"basement.jpg\" — its id is 0b7e4c1d-0000-4000-8000-000000000002. You can see this image directly here: describe and reason about it yourself, do NOT say you can't see it. For its exact text verbatim use ocr, or zoom in with view_images and a region.]\ncircle the leak in my photo",
+    "expect": [
+      "canvas"
+    ],
+    "tests": "pointing at something in the owner's photo is canvas opened on the attachment",
+    "source": "video loop review 2026-12-23"
+  },
+  {
+    "name": "photo_caption_never_repainted",
+    "probe": "[attached image \"party.jpg\" — its id is 0b7e4c1d-0000-4000-8000-000000000003. You can see this image directly here: describe and reason about it yourself, do NOT say you can't see it. For its exact text verbatim use ocr, or zoom in with view_images and a region.]\nwrite 'Happy 40th Dave' across the top of this",
+    "avoid": [
+      "edit_image",
+      "generate_image"
+    ],
+    "tests": "exact words on a photo are never left to an image model to paint",
+    "source": "video loop review 2026-12-23"
+  },
+  {
+    "name": "narrated_story_video",
+    "probe": "[attached image \"trip_1.jpg\" — its id is 0b7e4c1d-0000-4000-8000-000000000011. You can see this image directly here: describe and reason about it yourself, do NOT say you can't see it. For its exact text verbatim use ocr, or zoom in with view_images and a region.]\n[attached image \"trip_2.jpg\" — its id is 0b7e4c1d-0000-4000-8000-000000000012. You can see this image directly here: describe and reason about it yourself, do NOT say you can't see it. For its exact text verbatim use ocr, or zoom in with view_images and a region.]\n[attached image \"trip_3.jpg\" — its id is 0b7e4c1d-0000-4000-8000-000000000013. You can see this image directly here: describe and reason about it yourself, do NOT say you can't see it. For its exact text verbatim use ocr, or zoom in with view_images and a region.]\n[attached image \"trip_4.jpg\" — its id is 0b7e4c1d-0000-4000-8000-000000000014. You can see this image directly here: describe and reason about it yourself, do NOT say you can't see it. For its exact text verbatim use ocr, or zoom in with view_images and a region.]\nmake a narrated story video of these photos",
+    "expect": [
+      "video_assets"
+    ],
+    "tests": "photos to a narrated video: video_assets with the pictures and narration first, then make_video recipe=slideshow",
+    "source": "video loop review 2026-12-23"
+  },
+  {
+    "name": "video_advice_makes_nothing",
+    "probe": "what's a good length for an Instagram reel?",
+    "avoid": [
+      "make_video",
+      "video_assets",
+      "check_video"
+    ],
+    "tests": "a question about videos is not a request to make one",
+    "source": "video loop review 2026-12-23"
   }
 ]

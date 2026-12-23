@@ -42,6 +42,7 @@ function makeCtx(canvas) {
     putImageData(img) {
       let s = 0;
       for (const v of img.data) s = (s * 31 + v) % 1000003;
+      canvas.sum = s;
       log.push(["tile", s]);
     },
   };
@@ -63,12 +64,13 @@ function makeCtx(canvas) {
 function makeCanvas(w, h) {
   const c = { width: w, height: h, style: {} };
   c.getContext = () => makeCtx(c);
+  c.toDataURL = () => "data:tile/" + c.sum;
   return c;
 }
 function makeEl(text, id) {
   return {
     id, textContent: text, style: {}, children: [], attrs: {},
-    appendChild(c) { this.children.push(c); },
+    appendChild(c) { this.children.push(c); c.parentNode = this; },
     setAttribute(k, v) { this.attrs[k] = String(v); },
     querySelector() { return null; },
   };
@@ -113,7 +115,10 @@ function draws(name, t, opts) {
 """
 
 
-def _run(tmp_path: Path, body: str, *, with_track: bool) -> Any:
+def _run(tmp_path: Path, body: str, *, with_track: bool, issues: bool = False) -> Any:
+    """Runs `body` after the library and answers what it logs. Every page here is meant to be
+    valid unless `issues` says otherwise, so any JBFX issue it raised fails the test: that is
+    what keeps the option-key table free of false alarms."""
     fx = tmp_path / "jb-fx.js"
     fx.write_bytes(ad.jb_fx_js())
     loads = ""
@@ -124,10 +129,17 @@ def _run(tmp_path: Path, body: str, *, with_track: bool) -> Any:
         helper.write_bytes(ad.jb_audio_js())
         loads = f"require({json.dumps(str(data))});\nrequire({json.dumps(str(helper))});\n"
     probe = tmp_path / "probe.js"
-    probe.write_text(HARNESS + loads + f"require({json.dumps(str(fx))});\n" + body)
+    said = (
+        'process.on("exit", () =>\n'
+        '  process.stderr.write("\\n@issues " + JSON.stringify(JBFX.issues)));\n'
+    )
+    probe.write_text(HARNESS + loads + f"require({json.dumps(str(fx))});\n" + said + body)
     out = subprocess.run(
         ["node", str(probe)], capture_output=True, text=True, check=True, timeout=60
     )
+    if not issues:
+        raised = json.loads(out.stderr.rsplit("@issues ", 1)[1])
+        assert raised == [], raised
     return json.loads(out.stdout)
 
 
@@ -167,9 +179,10 @@ def test_the_library_stays_small() -> None:
     # Raised from 30 KB when scenes, captions, backgrounds and the shared utilities moved in,
     # then from 60 KB for the finish, camera, cut and kinetic-text helpers of v3, then from
     # 90 KB for the lyric presets, then from 100 KB for the cold review's fixes (grain's blend
-    # layer, colour lists, cut names): one file a page loads with one tag beats a family of
-    # them Jerv must remember to load.
-    assert len((Path(ad.__file__).parent / "jb_fx.js").read_bytes()) < 105_000
+    # layer, colour lists, cut names), then from 105 KB for the option-key table and issues
+    # list, then from 112 KB for the looks on one layer (an element's vignette and grain): one
+    # file a page loads with one tag beats a family of them Jerv must remember.
+    assert len((Path(ad.__file__).parent / "jb_fx.js").read_bytes()) < 117_000
 
 
 DRAWERS = """
@@ -931,6 +944,8 @@ global.getComputedStyle = (e) => ({zIndex: "auto", objectFit: e.fit || "fill",
   objectPosition: "50% 50%"});
 const host = makeEl("", "host");
 host.insertBefore = (c, before) => {
+  // As the DOM does, a node put before itself stays where it is.
+  if (before === c) before = host.children[host.children.indexOf(c) + 1] || null;
   const kids = host.children.filter((x) => x !== c), at = kids.indexOf(before);
   if (at < 0) kids.push(c); else kids.splice(at, 0, c);
   host.children = kids;
@@ -1010,6 +1025,7 @@ console.log(JSON.stringify({kinds: p.map((s) => s.kind), same: first === again,
   vis: tl.tweens.filter((x) => x[2] >= 4 && x[2] < 6).map((x) => [x[3], x[1].autoAlpha, x[2]])}));
 """,
         with_track=False,
+        issues=True,
     )
     assert got["kinds"] == ["crossfade", "gl:crosswarp", "crossfade"]
     assert got["same"]
@@ -1118,6 +1134,7 @@ console.log(JSON.stringify({hit, style, none, same: first === at(1.2),
   frames: [0.5, 1.2, 2, 3.25].map((t) => JSON.parse(at(t)))}));
 """,
         with_track=False,
+        issues=True,
     )
     assert got["hit"] is True and got["style"] is True and got["none"] is False
     assert got["same"]
@@ -1324,6 +1341,7 @@ console.log(JSON.stringify({pan, noMap, unmarked, odd, same: first === at(2),
   dolly: dolly()}));
 """,
         with_track=False,
+        issues=True,
     )
     assert got["pan"] is True
     assert [got["noMap"], got["unmarked"], got["odd"]] == [False, False, False]
@@ -1432,6 +1450,7 @@ const p = JBFX.slides(tl, shots, {to: 12, kenBurns: false, duration: 0.5,
 console.log(JSON.stringify({kinds: p.slice(1).map((s) => s.kind), warn: said.warn}));
 """,
         with_track=False,
+        issues=True,
     )
     assert got["kinds"] == ["crossfade", "crossfade", "crossfade", "cut", "wipe"]
     assert len(got["warn"]) == 1 and '"slide"' in got["warn"][0]
@@ -1510,9 +1529,11 @@ def test_still_drawers_take_a_t_like_the_rest(tmp_path: Path) -> None:
     got = _run(
         tmp_path,
         """
-const o = {strength: 1, color: "#ff0000", alpha: 0.5, spacing: 4, divisions: 4, blur: 5};
+const opts = {vignette: {strength: 1, color: "#ff0000"}, scanlines: {alpha: 0.5, spacing: 4,
+  color: "#ff0000"}, graticule: {divisions: 4, color: "#ff0000"}};
 const same = {};
 for (const name of ["vignette", "scanlines", "graticule"]) {
+  const o = opts[name];
   log.length = 0;
   JBFX[name](makeCanvas(640, 360).getContext(), o);
   const plain = JSON.stringify(log);
@@ -1552,13 +1573,19 @@ const bars = (k) => { const tl = makeTl(20); JBFX.letterbox(tl, {[k]: 3});
 console.log(JSON.stringify({count: [n.textContent, m.textContent],
   title: [at("titleCard", {start: 2, duration: 0.5}), at("titleCard", {start: 2, dur: 6})],
   third: [at("lowerThird", {start: 2, duration: 0.5}), at("lowerThird", {start: 2, dur: 5})],
-  bars: [bars("duration"), bars("dur")]}));
+  bars: [bars("duration"), bars("dur")], issues: JBFX.issues}));
 """,
         with_track=False,
+        issues=True,
     )
     assert got["count"] == ["50", "50"]
-    # A title's `duration` is not its time on screen: it once exited before it came in.
+    # A title's `duration` is not its time on screen: it once exited before it came in, and
+    # now the page hears that it was ignored.
     assert got["title"] == [[2], [2, 7.4]]
+    assert got["issues"] == [
+        'titleCard: unknown option "duration" (did you mean "dur"?), ignored',
+        'lowerThird: unknown option "duration" (did you mean "dur"?), ignored',
+    ]
     assert got["third"][0] == got["third"][1]
     assert got["bars"] == [[3], [3]]
 
@@ -1689,6 +1716,7 @@ const drew = glLog.filter((x) => x[0] === "drawArrays").length;
 console.log(JSON.stringify({first, again, depth, warned: said.warn.length, drew}));
 """,
         with_track=False,
+        issues=True,
     )
     assert got == {"first": True, "again": False, "depth": False, "warned": 2, "drew": 1}
 
@@ -1758,7 +1786,330 @@ console.log(JSON.stringify({kind: p[1].kind, mid, same: JSON.stringify(mid) ===
   JSON.stringify(frame(6.25)), warned: said.warn.length}));
 """,
         with_track=False,
+        issues=True,
     )
     assert got["kind"] == "gl:CrossWarp"
     assert got["mid"] == {"gl": 0, "alpha": [1, 0.25], "pics": ["IMG", "IMG"]}
     assert got["same"] and got["warned"] == 1
+
+
+# ---- issues: what a page asked for that JBFX could not do
+
+MISTAKES = """
+const said = [];
+console.warn = (...a) => said.push(a.join(" "));
+const tl = makeTl(12), t = makeEl("Title", "t"), ctx = makeCanvas(640, 360).getContext();
+JBFX.titleCard(tl, t, {start: 1, durration: 3});
+JBFX.titleCard(tl, t, {start: 1, durration: 3, style: "slam"});
+JBFX.grade(t, {look: "teal_orange"});
+JBFX.particles(ctx, 1, {kind: "ember", colour: "#fff"});
+JBFX.palette(["red", "#00ff00"], 0.5);
+JBFX.spectrum(ctx, 1, {style: "bar", colors: {r: 1}});
+JBFX.shake(t, tl, {on: "beats", amount: 4});
+JBFX.kinetic(t, tl, {style: "typeon"});
+JBFX.react(t, tl, {band: "treble"});
+JBFX.countUp(tl, t, {to: 9, ease: "power2.out"});
+JBFX.glCut(tl, shot("a"), shot("b"), {name: "CrossWrap"});
+JBFX.glCut(tl, shot("a"), shot("b"), {name: "BurnThrough", params: {burnColour: "#f80"}});
+JBFX.glCut(tl, shot("a"), shot("b"), {name: "BurnThrough", params: {burnColor: "orange"}});
+JBFX.slides(tl, [shot("c"), shot("d")], {kenBurns: false, params: {}, transition: "wipee"});
+console.log(JSON.stringify({issues: JBFX.issues, said}));
+"""
+
+
+@needs_node
+def test_unknown_options_and_names_are_named_once_with_what_was_used(tmp_path: Path) -> None:
+    got = _run(tmp_path, GL_STUB + MISTAKES, with_track=False, issues=True)
+    assert got["issues"] == [
+        'titleCard: unknown option "durration" (did you mean "dur"?), ignored',
+        'titleCard: unknown style "slam", used "rise"',
+        'grade: unknown look "teal_orange", used "warm" (did you mean "teal-orange"?)',
+        'particles: unknown option "colour" (did you mean "color"?), ignored',
+        'particles: unknown kind "ember", used "dust" (did you mean "embers"?)',
+        'colour "red" is not #hex, rgb() or [r, g, b]; used white',
+        'spectrum: unknown style "bar", used "bars" (did you mean "bars"?)',
+        'spectrum: colors: {"r":1} is not a colour',
+        'shake: unknown on "beats", used "beat" (did you mean "beat"?)',
+        'kinetic: unknown style "typeon", used "pop" (did you mean "typeOn"?)',
+        'react: unknown band "treble", used "bass"',
+        'countUp: unknown ease "power2.out", used "inOut"',
+        'glCut: unknown gl cut "CrossWrap", playing a crossfade (did you mean "CrossWarp"?)',
+        'glCut: gl:BurnThrough: unknown param "burnColour" (did you mean "burnColor"?), ignored',
+        'glCut: gl:BurnThrough: param burnColor "orange" is not a number, #hex, rgb() or'
+        " [r, g, b] in 0-1; used the default",
+        'slides: unknown option "params", ignored',
+        'slides: unknown transition "wipee", playing a crossfade (did you mean "wipe"?)',
+    ]
+    # Each one reaches the console once, which is how the renderer's check hears of it.
+    assert got["said"] == [f"JBFX issue: {m}" for m in got["issues"]]
+
+
+@needs_node
+def test_the_issue_list_stops_growing_and_says_so(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+const ctx = makeCanvas(64, 64).getContext();
+for (let i = 0; i < 50; i++) JBFX.vignette(ctx, {["k" + i]: 1});
+console.log(JSON.stringify(JBFX.issues));
+""",
+        with_track=False,
+        issues=True,
+    )
+    assert len(got) == 31
+    assert got[-1] == "more issues than these; fix these first"
+
+
+# Every helper with the options the check_video reference documents for it: a page written
+# from the reference raises no issue.
+REFERENCE_PAGE = """
+const tl = makeTl(30), e = (id) => makeEl("Words here", id);
+const ctx = makeCanvas(640, 360).getContext();
+const cuts = JBFX.cutTimes(3, {on: "bar", to: 30});
+JBFX.slides(tl, [shot("a"), shot("b"), shot("c")], {transition: ["crossfade", "dip", "gl:Morph"],
+  duration: 0.8, dipColor: "#000", cuts: [{}, {transition: "dip"}, {}], drift: 0.1, seed: 2});
+JBFX.glCut(tl, shot("d"), shot("f"), {name: "BurnThrough", start: 4, duration: 1,
+  params: {burnColor: "#ff8800"}});
+JBFX.glCut(tl, shot("g"), shot("h"), {name: "LightningFlash", start: 6, dur: 1,
+  params: {color: [1, 0.5, 0]}});
+JBFX.fadeIn(tl, {duration: 1, color: "#000"});
+JBFX.fadeOut(tl, {duration: 2});
+JBFX.hueCycle(e("h"), tl, {period: 8});
+JBFX.kenBurns(e("k"), tl, {start: 0, duration: 5, from: {scale: 1}, to: {scale: 1.1, x: 2},
+  zoom: 1.1});
+JBFX.shake(e("s"), tl, {on: "bar", at: [1, 2], amount: 8, decay: 0.4, seed: 3});
+JBFX.parallax([e("p1"), e("p2")], tl, {x: 4, y: 1, zoom: 0.05});
+JBFX.focusPull(e("f"), tl, {from: 12, to: 0, start: 1, dur: 1});
+JBFX.letterbox(tl, {ratio: 2.39, at: 0, until: 20});
+JBFX.spin(e("sp"), tl, {turns: 1, zoom: 1.2});
+JBFX.grade(e("g"), {look: "teal-orange", strength: 0.7});
+JBFX.bloom(e("b"), {strength: 0.6});
+JBFX.chromatic(e("c"), tl, {on: "beat", at: [2], amount: 6});
+JBFX.zoomPunch(e("z"), tl, {on: "beat", at: [1], amount: 0.05, decay: 0.2, flash: 0.1});
+JBFX.stutter(e("st"), tl, {on: "bar", at: [3], len: 0.3, rate: 10, amount: 0.02});
+JBFX.montage(tl, ["#a", "#b"].map(() => shot("m")), {layout: "3col", start: 10, dur: 4,
+  on: "beat"});
+JBFX.shaderLook([shot("l1")], tl, {look: "rgbSplit", on: "beat", every: 2, decay: 0.4,
+  amount: 0.8});
+JBFX.shaderLook([shot("l2")], tl, {look: "crt", band: "bass", amount: 0.5});
+JBFX.depthParallax(shot("dp"), tl, {move: "orbit", amount: 0.04, focus: 0.5, start: 0, dur: 5});
+JBFX.react(e("r"), tl, {prop: "glow", band: "level", amount: 20});
+JBFX.onBeats(tl, () => null, {every: 2});
+JBFX.onBars(tl, () => null);
+JBFX.pulse(e("pu"), tl, {on: "bar"});
+JBFX.kinetic(e("ki"), tl, {style: "typeOn", start: 1, dur: 3, on: "beat"});
+JBFX.karaoke(e("ka"), tl, {times: [1, 2], style: "sweep"});
+JBFX.captions(tl, [{text: "Six a.m.", start: cuts[0] + 0.5, dur: 4}], {style: "shadow",
+  kinetic: "pop", on: "beat"});
+JBFX.titleCard(tl, e("t"), {start: 0, dur: 3, style: "track"});
+JBFX.endCard(tl, e("en"), {dur: 4, style: "zoom"});
+JBFX.lowerThird(tl, e("lt"), {start: 2, dur: 5});
+JBFX.countUp(tl, e("cu"), {from: 0, to: 99, start: 1, dur: 2, decimals: 1, prefix: "$",
+  ease: "out"});
+JBFX.scramble(tl, e("sc"), {start: 1, duration: 1});
+JBFX.typewriter(e("tw"), tl, {start: 1, cps: 20});
+JBFX.fitText(e("fi"));
+for (const t of [0.5, 4.5, 6.5, 12, 29]) tl.seek(t);
+console.log(JSON.stringify(JBFX.issues));
+"""
+
+# Drawers make their own canvases (grain's tile), which the GL stub does not draw on.
+REFERENCE_DRAWERS = """
+const tl = makeTl(30), e = (id) => makeEl("Words here", id);
+const ctx = makeCanvas(640, 360).getContext();
+JBFX.vignette([e("v1"), e("v2")], {strength: 0.5, inner: 0.4, color: "#000"});
+JBFX.grain(e("gr"), tl, {strength: 0.3, size: 1.5, seed: 2});
+window.__timelines = {main: tl};
+JBFX.grain(e("g2"), {strength: 0.2});
+JBFX.drawLoop(tl, (t) => {
+  JBFX.clear(ctx);
+  JBFX.palette(["#102", "rgb(20, 40, 90)", [200, 30, 90]], t / 30);
+  JBFX.meter(ctx, t, {colors: [[61, 255, 168], "#ffd23d"]});
+  JBFX.particles(ctx, t, {kind: "bokeh", colors: "#ffd27a"});
+  JBFX.synthGrid(ctx, t, {});
+  JBFX.beams(ctx, t, {color: "#fff"});
+  JBFX.spectrum(ctx, t, {style: "ring", colors: ["#8ad8ff", "#b48cff"], gain: 1.2, floor: 0.05,
+    x: 10, y: 10, w: 300, h: 200});
+  JBFX.oscilloscope(ctx, t, {mode: "lissajous"});
+  JBFX.waveform(ctx, t, {});
+  JBFX.meter(ctx, t, {});
+  JBFX.graticule(ctx, {});
+  JBFX.glow(ctx, t, (c) => c.fillRect(0, 0, 1, 1), {blur: 4});
+  JBFX.filmLook(ctx, t, {weave: e("w")});
+  JBFX.lightLeak(ctx, t, {});
+  JBFX.beatFlash(ctx, t, {on: "beat"});
+  JBFX.grain(ctx, t, {amount: 0.05});
+  JBFX.vignette(ctx, {strength: 0.5});
+  JBFX.scanlines(ctx, t, {});
+  JBFX.bloom(ctx, {strength: 0.3});
+  JBFX.band(t, "mid");
+  JBFX.ease(0.5, "smooth");
+});
+for (const t of [0.5, 4.5, 6.5, 12, 29]) tl.seek(t);
+console.log(JSON.stringify(JBFX.issues));
+"""
+
+
+@needs_node
+@pytest.mark.parametrize("with_track", [True, False])
+def test_a_page_written_from_the_reference_raises_no_issue(
+    tmp_path: Path, with_track: bool
+) -> None:
+    assert _run(tmp_path, GL_STUB + REFERENCE_PAGE, with_track=with_track) == []
+    assert _run(tmp_path, REFERENCE_DRAWERS, with_track=with_track) == []
+
+
+# --- A look on one layer: an element's vignette and grain ------------------------
+
+LAYER_DOM = """
+const rootBox = makeEl("", "root"), bg = makeEl("", "bg"), title = makeEl("Title", "title");
+rootBox.appendChild(bg);
+rootBox.appendChild(title);
+const untouched = () => JSON.stringify([title.style, title.children, rootBox.style,
+  rootBox.children.length, document.body.children.length]);
+const before = untouched();
+"""
+
+
+@needs_node
+def test_an_element_vignette_is_one_static_overlay_inside_it(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        LAYER_DOM
+        + """
+const tl = makeTl(10);
+// Called from a draw loop it is still one overlay, restyled to the same thing every frame.
+JBFX.drawLoop(tl, () => JBFX.vignette(bg, {strength: 0.4, inner: 0.5, color: "#102030"}));
+const ov = bg.children[0], first = JSON.stringify(ov.style);
+for (const t of [7, 0.5, 3, 9.9]) tl.seek(t);
+const strong = makeEl("", "s"), weak = makeEl("", "w");
+JBFX.vignette(strong, {strength: 0.9});
+JBFX.vignette(weak, {strength: 0.1});
+// A picture holds no children: its shot takes the overlay.
+const shotEl = makeEl("", "shot"), pic = {tagName: "IMG", style: {}};
+shotEl.appendChild(pic);
+JBFX.vignette(pic, {});
+console.log(JSON.stringify({kids: bg.children.length, same: JSON.stringify(ov.style) === first,
+  style: ov.style.cssText, opacity: ov.style.opacity, bg: ov.style.background,
+  host: bg.style.isolation, scale: [strong.children[0].style.opacity,
+  weak.children[0].style.opacity], shot: shotEl.children.length, outside: untouched() === before}));
+""",
+        with_track=False,
+    )
+    assert got["kids"] == 1 and got["same"]
+    assert "pointer-events:none" in got["style"] and "position:absolute" in got["style"]
+    assert got["opacity"] == "0.4"
+    assert got["bg"] == (
+        "radial-gradient(ellipse farthest-corner at 50% 50%, rgba(0,0,0,0) 50.0%, #102030 100%)"
+    )
+    # Isolated, so the overlay's z-index and blend stay inside the element.
+    assert got["host"] == "isolate"
+    assert got["scale"] == ["0.9", "0.1"]
+    assert got["shot"] == 2
+    assert got["outside"]
+
+
+@needs_node
+def test_element_grain_is_the_same_frame_under_any_seek_order(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        LAYER_DOM
+        + """
+const tl = makeTl(10);
+window.__timelines = {main: tl};
+JBFX.grain(bg, {strength: 0.5, seed: 3, size: 1.5});
+const other = makeEl("", "o"), own = makeTl(10);
+JBFX.grain(other, own, {strength: 0.2});
+const ov = bg.children[0], at = (t) => { tl.seek(t); return ov.style.backgroundImage + " " +
+  ov.style.backgroundPosition; };
+const first = at(3), seen = new Set();
+for (const t of [7.1, 0.2, 5.5, 3 - 1 / 30, 1, 9.9, 4.4]) seen.add(at(t));
+console.log(JSON.stringify({same: at(3) === first, frames: seen.size,
+  tiles: new Set([...seen].map((x) => x.split(" ")[0])).size, kids: bg.children.length,
+  blend: ov.style.mixBlendMode, size: ov.style.backgroundSize,
+  opacity: [ov.style.opacity, other.children[0].style.opacity],
+  follows: (own.seek(2), other.children[0].style.backgroundImage !== ""),
+  outside: untouched() === before}));
+""",
+        with_track=False,
+    )
+    assert got["same"] and got["frames"] >= 6 and got["tiles"] >= 3
+    assert got["kids"] == 1 and got["blend"] == "overlay" and got["size"] == "192px 192px"
+    assert got["opacity"] == ["0.5", "0.2"]
+    assert got["follows"] and got["outside"]
+
+
+@needs_node
+def test_layer_looks_go_on_every_shot_and_keep_their_box_over_a_gl_cut(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        GL_STUB
+        + """
+const tl = makeTl(8);
+window.__timelines = {main: tl};
+const a = shot("a"), b = shot("b");
+// Each shot its own overlay, before slides lists the box's children: none is taken for a shot.
+JBFX.vignette([a, b], {strength: 0.5});
+JBFX.vignette(host, {strength: 0.3});
+const list = JBFX.slides(tl, host, {to: 8, kenBurns: false, transition: "gl:CrossWarp"});
+for (const t of [3.9, 1, 4.2, 6]) tl.seek(t);
+const kinds = host.children.map((c) => c.tagName || (c.__jbfxOverlay ? "overlay" : c.id));
+console.log(JSON.stringify({shots: list.length, kinds,
+  own: [a.children.length, b.children.length]}));
+""",
+        with_track=False,
+    )
+    assert got["shots"] == 2
+    assert got["own"] == [1, 1]
+    # The box's vignette sits after the cut's canvas (and above it, z-index 99999), so it stays on
+    # through the cut; a shot's own overlay is inside the shot, which the cut's canvas covers.
+    assert got["kinds"] == ["a", "b", "CANVAS", "overlay"]
+
+
+@needs_node
+def test_a_strength_out_of_range_is_clamped_and_said(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        LAYER_DOM
+        + """
+JBFX.vignette(bg, {strength: 1.7});
+JBFX.grain(title, {strength: -1});
+JBFX.vignette(makeCanvas(64, 64).getContext(), {strength: "lots"});
+JBFX.grade(makeEl("", "g"), {look: "warm", strength: 2});
+JBFX.vignette("#nothing", {strength: 0.5});
+console.log(JSON.stringify({issues: JBFX.issues, op: [bg.children[0].style.opacity,
+  title.children[0].style.opacity]}));
+""",
+        with_track=False,
+        issues=True,
+    )
+    assert got["op"] == ["1", "0"]
+    assert got["issues"] == [
+        "vignette: strength 1.7 is outside 0-1, used 1",
+        "grain: strength -1 is outside 0-1, used 0",
+        "grain: no timeline to follow, so the grain holds still: set window.__timelines.main"
+        " first or call grain(el, tl, {...})",
+        'vignette: strength "lots" is not a number, used 0.55',
+        "grade: strength 2 is outside 0-1.5, used 1.5",
+        "vignette: no element matches #nothing",
+    ]
+
+
+@needs_node
+def test_a_static_host_is_placed_so_its_overlay_covers_it(tmp_path: Path) -> None:
+    got = _run(
+        tmp_path,
+        """
+global.getComputedStyle = (e) => ({position: e.pos || "static"});
+const box = makeEl("", "shots"), para = makeEl("", "p"), shot = makeEl("", "s");
+para.offsetHeight = 120;
+shot.pos = "absolute";
+JBFX.vignette([box, para, shot], {});
+const place = (e) => [e.style.position, e.style.width, e.style.height];
+console.log(JSON.stringify([place(box), place(para), place(shot)]));
+""",
+        with_track=False,
+    )
+    # A bare data-shots box holds only positioned shots, so it has no height: it fills its
+    # containing block. Text in the flow keeps its place; a positioned element is left alone.
+    assert got == [["absolute", "100%", "100%"], ["relative", None, None], [None, None, None]]

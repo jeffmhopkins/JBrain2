@@ -1710,18 +1710,23 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # starts, and points at video_status. v6: a draft is a third the size and much
         # faster, offered first for a long video's review. v7: every recipe's params in full,
         # the 15-minute ceiling, and the measured render speed (~1.3 s per second of video).
+        # v8: every recipe takes `finish`, the grade, grain and vignette added at the encode;
+        # span re-renders only the changed seconds of a revised page, spliced into the earlier
+        # full-quality video (into_video_id names it), or as a draft clip alone. v9: the earlier
+        # video is this page's (into_video_id when two fit), and a changed root renders whole.
         "make_video.tool": (
             "make_video",
-            7,
-            "69baa9e1a0a6ea3f91363ac3a75a1c72bb2a857474b68bafae286e07a6ecd33e",
+            9,
+            "975e07926bb772cb108256b3b1b87bcc4898210f4bad51590a6b4244b698bac1",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,
-        # true peak, notes) and what to do when it's off.
+        # true peak, notes) and what to do when it's off. v4: the automatic checks' flags, and
+        # watch a made video once before telling the owner it is done.
         "video_status.tool": (
             "video_status",
-            3,
-            "37c20c38d98ce57ff3447a88ad2df17514216e7c36ef89fef6f8ea667c86fd93",
+            4,
+            "9721ed9d5d0e66968c25d3a10eb1071a4229efbae70be92302319d4b50654d5d",
         ),
         # Stop a render the turn no longer wants (a stale page), freeing the renderer.
         "stop_video.tool": (
@@ -1746,15 +1751,22 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v23: drawers all take t, `colors` takes one colour, a `duration` option takes `dur`
         # (and a length's `dur` takes `duration`), and transition names are forgiving (an
         # explicit hard `cut`).
+        # v24: the JBFX catalogue moved to `reference=true` (helper names only here), a
+        # page's unknown options and names come back as `JBFX issues`, a draft follows its pad
+        # file, its one copy, and a whole-frame grade, grain or vignette is the root's
+        # data-finish, applied as the frames are encoded.
+        # v25: a look on one layer is JBFX.grade/vignette/grain on that element, each with a
+        # 0-1 strength; data-finish's presets and keys moved to the reference's finish section.
         "check_video.tool": (
             "check_video",
-            23,
-            "c168e97ea29ca5342166e31173deb45ae15163225a5d0ecacffd9e4a8e9d9b12",
+            25,
+            "a765873f8c8ea59de5dffae5289887386c0c6473d1e748a0f45f86d259f1e0c7",
         ),
+        # v2: names the pad file the draft follows (video-<id8>.html).
         "read_video.tool": (
             "read_video",
-            1,
-            "d6c71f487ffb9703645e3815dacbcf2ca6e2e8f772171365ef4376f73f1cfd1d",
+            2,
+            "28a723471b63bc0adb0ef31fbf38e20705f6d54f083914ae553c696cf70e8d88",
         ),
         # Watch a render or an attached video, a span at a time. v3: also as pictures, for a
         # model that sees images but takes no video.

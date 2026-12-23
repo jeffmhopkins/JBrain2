@@ -15,6 +15,7 @@ import re
 import uuid
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -24,6 +25,7 @@ from PIL import Image
 from jbrain.agent import videomaketools
 from jbrain.agent.crew import HelperCrew
 from jbrain.agent.loop import ToolContext, ToolOutput
+from jbrain.agent.padtools import with_pad_refs
 from jbrain.agent.videomaketools import _NO_DRAFT as NO_DRAFT
 from jbrain.agent.videomaketools import (
     apply_edits,
@@ -32,12 +34,14 @@ from jbrain.agent.videomaketools import (
     declared_duration,
     gl_cut_hint,
     jbfx_hint,
+    page_source,
     snapshot_times,
     video_watch,
 )
 from jbrain.db.session import SessionContext
 from jbrain.models.video import VideoAssets, VideoDraft
 from jbrain.video import render
+from jbrain.video.audio_data import jb_fx_reference
 from jbrain.video.recipes import RecipeError, RecipePage
 from jbrain.video.render import VideoBusyError, VideoRenderService
 from jbrain.videorender import VideoRenderClient
@@ -127,6 +131,7 @@ class Sidecar(FakeSidecar):
     """The render API plus /lint and /snapshots, scripted."""
 
     findings: list[dict[str, Any]] = field(default_factory=list)
+    jbfx_issues: list[str] = field(default_factory=list)
     lint_status: int = 200
     snapshot_calls: list[str] = field(default_factory=list)
     snapshot_spare: list[str | None] = field(default_factory=list)
@@ -135,7 +140,8 @@ class Sidecar(FakeSidecar):
         if request.url.path == "/lint":
             if self.lint_status != 200:
                 return httpx.Response(self.lint_status, json={"detail": "lint broke"})
-            return httpx.Response(200, json={"ok": True, "findings": self.findings})
+            report = {"ok": True, "findings": self.findings, "jbfx_issues": self.jbfx_issues}
+            return httpx.Response(200, json=report)
         if request.url.path == "/snapshots":
             at = request.url.params["at"]
             self.snapshot_calls.append(at)
@@ -461,6 +467,54 @@ async def test_video_status_says_where_a_render_stands(recipe_calls: list) -> No
     await rig.service.close()
 
 
+async def test_a_made_video_is_watched_before_it_is_reported_with_its_flags_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from jbrain.video import qc
+
+    rig = _rig()
+    page_sha = await rig.blobs.put(PAGE.encode())  # declares 12 s
+    blob = await rig.blobs.put(b"mp4")
+    loud = {
+        "lufs": -15.8,
+        "true_peak_dbtp": 0.4,
+        "target_lufs": -16.0,
+        "ok": False,
+        "notes": ["peaks at 0.4 dBTP, over -1"],
+    }
+    row = rig.videos.add(
+        html_sha256=page_sha,
+        blob_sha256=blob,
+        status="ready",
+        duration_s=8.0,
+        audio_check=loud,
+    )
+
+    async def black(sha: str, path: Any, duration: float) -> tuple[float, float]:
+        assert sha == blob and duration == 8.0
+        return (1.5, 0.0)
+
+    monkeypatch.setattr(qc, "black_ends", black)
+    watching = replace(rig.ctx(), agent_tools=frozenset({"pad_read", "watch_video"}))
+    out = await rig.tools["video_status"]({"video_id": str(row.id)}, watching)
+    assert "Before you say it is done, watch it with watch_video at its defaults" in out
+    assert "only when the owner asked not to wait" in out
+    assert "Sound: -15.8 LUFS (aiming for -16), peaks 0.4 dBTP." in out
+    assert (
+        "The automatic checks found: peaks at 0.4 dBTP, over -1; it runs 8 s, but its page"
+        " declares 12 s; the first 1.5 s are black. Fix or flag each one." in out
+    )
+    # A clean one says the checks passed; a model that cannot watch is not told to.
+    rig.videos.rows[row.id].audio_check = {**loud, "true_peak_dbtp": -1.5, "ok": True, "notes": []}
+    rig.videos.rows[row.id].duration_s = 12.0
+    monkeypatch.setattr(qc, "black_ends", lambda *_: asyncio.sleep(0, (0.0, 0.0)))
+    clean = await rig.call("video_status", {"video_id": str(row.id)})
+    assert "found nothing" in clean and "You cannot watch it" in clean
+    assert "Before you say it is done" not in clean
+
+
 async def test_video_status_waits_until_the_render_ends(recipe_calls: list) -> None:
     rig = _rig()
     rig.sidecar.scripts.append([{"state": "running", "done": 30, "total": 900}, *_done()])
@@ -715,6 +769,53 @@ async def test_lint_errors_are_listed_and_hold_back_the_stills() -> None:
     assert isinstance(out, ToolOutput) and out.result_brief == "1 errors"
 
 
+async def test_jbfx_issues_are_listed_beside_the_lint_and_keep_the_stills() -> None:
+    rig = _rig()
+    rig.sidecar.jbfx_issues = [
+        'titleCard: unknown option "durration" (did you mean "dur"?), ignored',
+        'grade: unknown look "teal_orange", used "warm" (did you mean "teal-orange"?)',
+    ]
+    out = await rig.call("check_video", {"html": PAGE})
+    assert "Lint is clean." in out
+    assert (
+        "JBFX issues (each fell back to what it names; fix the page, and see"
+        " check_video reference=true for every helper's options):\n"
+        '- titleCard: unknown option "durration" (did you mean "dur"?), ignored\n'
+        '- grade: unknown look "teal_orange"'
+    ) in out
+    # A fallback is not a lint error: the stills are still taken and make_video offered.
+    assert len(rig.sidecar.snapshot_calls) == 1 and "Next: make_video" in out
+    assert (
+        isinstance(out, ToolOutput) and out.result_brief == "lint clean · 2 JBFX issues · 4 stills"
+    )
+
+
+async def test_the_jbfx_reference_is_answered_on_request_and_stores_nothing() -> None:
+    rig = _rig()
+    out = await rig.call("check_video", {"reference": True})
+    assert isinstance(out, ToolOutput) and out.result_brief == "JBFX reference"
+    assert "slides(tl, shots" in out and "LightningFlash" in out and "JBFX.drawLoop" in out
+    assert rig.drafts.rows == {} and rig.sidecar.snapshot_calls == []
+    mixed = await rig.call("check_video", {"reference": True, "html": PAGE})
+    assert "reference goes alone" in mixed and rig.drafts.rows == {}
+
+
+def test_the_reference_names_every_helper_the_library_checks() -> None:
+    js = (Path(videomaketools.__file__).parents[1] / "video" / "jb_fx.js").read_text()
+    table = js[js.index("var KEYS = {") : js.index("};", js.index("var KEYS = {"))]
+    helpers = re.findall(r"^\s+(\w+): ", table, re.M)
+    assert len(helpers) > 40
+    reference = jb_fx_reference()
+    assert [h for h in helpers if h not in reference] == []
+
+
+def test_check_video_tool_text_stays_small() -> None:
+    # The JBFX catalogue moved to `reference=true` (2026-12-23): the tool text rides on every
+    # turn of every chat, so it holds the page rules and the helper names only.
+    tool = Path(videomaketools.__file__).parent / "tools" / "check_video.tool"
+    assert len(tool.read_bytes()) < 7_000
+
+
 async def test_editor_only_warnings_are_counted_in_one_line_not_listed() -> None:
     rig = _rig()
     rig.sidecar.findings = [
@@ -832,11 +933,11 @@ async def test_a_recipe_becomes_a_draft_for_hand_tuning(recipe_calls: list) -> N
     rig = _rig()
     out = await rig.call("check_video", {"recipe": "slideshow", "aspect": "square"})
     (draft,) = rig.drafts.rows.values()
-    assert rig.blobs.data[draft.html_sha256].decode() == PAGE
+    name = "recipe-slideshow.html"
+    assert page_source(rig.blobs.data[draft.html_sha256].decode()) == (PAGE, name)
     assert recipe_calls[0]["size"] == (1080, 1080)
     assert "Lint is clean." in out
-    name = "recipe-slideshow.html"
-    assert rig.pad.files[CHAT][name] == PAGE and f'html="pad:{name}"' in out
+    assert rig.pad.files[CHAT][name] == PAGE and f"pad_edit {name}" in out
     # Trying the recipe again is a version of the same file, not another file.
     await rig.call("check_video", {"recipe": "slideshow", "aspect": "square"})
     assert list(rig.pad.files[CHAT]) == [name]
@@ -887,6 +988,112 @@ async def test_check_video_failures_on_the_way_are_sentences() -> None:
     assert out == "The draft's page cannot be read: the page is no longer stored."
 
 
+# ---- one copy of each page: the draft follows its pad file ---------------------------------
+
+
+def _from_pad(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """check_video as the registry wraps it, so `pad:` references resolve as in a turn."""
+    from jbrain.agent import padtools
+
+    monkeypatch.setattr(padtools, "scoped_session", fake_scoped)
+    return with_pad_refs("check_video", rig.tools["check_video"], None, rig.pad)  # type: ignore[arg-type]
+
+
+def _draft_page(rig: Rig, draft_id: uuid.UUID) -> tuple[str, str | None]:
+    return page_source(rig.blobs.data[rig.drafts.rows[draft_id].html_sha256].decode())
+
+
+async def test_edits_land_in_the_pad_file_so_a_later_pad_edit_never_undoes_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = _rig()
+    check = _from_pad(rig, monkeypatch)
+    rig.pad.files[CHAT] = {"video.html": PAGE}
+    first = await check({"html": "pad:video.html"}, rig.ctx())
+    (draft,) = rig.drafts.rows.values()
+    assert "from the pad file video.html" in first and "pad_edit video.html" in first
+    await check(
+        {"draft_id": str(draft.id), "edits": [{"find": ">two<", "replace": ">TWO<"}]}, rig.ctx()
+    )
+    assert ">TWO<" in rig.pad.files[CHAT]["video.html"]
+    # A pad_edit after the edits, then the revision the prompt teaches: both changes stand.
+    rig.pad.files[CHAT]["video.html"] = rig.pad.files[CHAT]["video.html"].replace(
+        "</body>", "<!-- later --></body>"
+    )
+    await check({"draft_id": str(draft.id), "html": "pad:video.html"}, rig.ctx())
+    page, source = _draft_page(rig, draft.id)
+    assert ">TWO<" in page and "<!-- later -->" in page and source == "video.html"
+    # Edits always start from the file as it stands, never the stored copy.
+    rig.pad.files[CHAT]["video.html"] = page.replace(">TWO<", ">THREE<")
+    await check(
+        {"draft_id": str(draft.id), "edits": [{"find": "later", "replace": "last"}]}, rig.ctx()
+    )
+    page, _ = _draft_page(rig, draft.id)
+    assert ">THREE<" in page and "<!-- last -->" in page
+    assert rig.pad.files[CHAT]["video.html"] == page
+    # draft_id alone reads its own file again.
+    rig.pad.files[CHAT]["video.html"] = page.replace(">THREE<", ">FOUR<")
+    again = await check({"draft_id": str(draft.id)[:8]}, rig.ctx())
+    assert ">FOUR<" in _draft_page(rig, draft.id)[0] and "Lint is clean." in again
+
+
+async def test_make_video_refuses_a_draft_whose_pad_file_moved_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = _rig()
+    check = _from_pad(rig, monkeypatch)
+    rig.pad.files[CHAT] = {"video.html": PAGE}
+    await check({"html": "pad:video.html"}, rig.ctx())
+    (draft,) = rig.drafts.rows.values()
+    rig.pad.files[CHAT]["video.html"] = PAGE.replace(">two<", ">TWO<")
+    stale = await rig.call("make_video", {"draft_id": str(draft.id)})
+    assert isinstance(stale, str) and "has changes check_video has not stored" in stale
+    assert not rig.videos.rows
+    await check({"draft_id": str(draft.id)}, rig.ctx())
+    started = await rig.call("make_video", {"draft_id": str(draft.id)})
+    assert isinstance(started, ToolOutput) and len(rig.videos.rows) == 1
+    await rig.service.close()
+
+
+async def test_a_read_videos_draft_follows_the_file_read_video_named_not_video_html(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = _rig()
+    check = _from_pad(rig, monkeypatch)
+    sha = await rig.blobs.put(PAGE.encode())
+    row = rig.videos.add(html_sha256=sha, status="ready", width=1920, height=1080)
+    rig.pad.files[CHAT] = {"video.html": "<html>an older page</html>"}
+    out = await rig.call("read_video", {"video_id": str(row.id)})
+    name = f"video-{str(row.id)[:8]}.html"
+    assert f"the pad file {name}" in out and f"pad_edit {name}" in out
+    draft = list(rig.drafts.rows.values())[-1]
+    rig.pad.files[CHAT][name] = PAGE.replace(">two<", ">fixed<")
+    await check({"draft_id": str(draft.id)}, rig.ctx())
+    assert ">fixed<" in _draft_page(rig, draft.id)[0]
+    # Switching the draft to another file is said, never silent.
+    switched = await check({"draft_id": str(draft.id), "html": "pad:video.html"}, rig.ctx())
+    assert f"now follows the pad file video.html, not {name}" in switched
+
+
+async def test_a_draft_with_no_pad_file_needs_edits_or_html() -> None:
+    rig = _rig()
+    await rig.call("check_video", {"html": PAGE})
+    (draft,) = rig.drafts.rows.values()
+    assert _draft_page(rig, draft.id) == (PAGE, None)
+    out = await rig.call("check_video", {"draft_id": str(draft.id)})
+    assert out == (
+        f"Draft {draft.id} has no pad file to read: give edits to change its page, or html to"
+        " replace it."
+    )
+    edited = await rig.call(
+        "check_video", {"draft_id": str(draft.id), "edits": [{"find": ">two<", "replace": ">2<"}]}
+    )
+    assert "Or check_video draft_id + edits." in edited and not rig.pad.files
+    # A mark typed into inline html is never taken as the draft's file.
+    await rig.call("check_video", {"html": PAGE + "\n<!-- jbrain pad: video.html -->\n"})
+    assert _draft_page(rig, list(rig.drafts.rows)[-1]) == (PAGE, None)
+
+
 # ---- read_video -------------------------------------------------------------------------------
 
 
@@ -910,19 +1117,24 @@ async def test_read_video_gives_an_outline_and_a_fresh_draft_never_the_page() ->
     assert "Outline (2 scenes):" in out and "- 0.0-6.0 s: div\n" in out
     assert "Assets: p1.jpg, track.mp3" in out
     (draft,) = rig.drafts.rows.values()
-    assert draft.agent_session_id == CHAT and draft.html_sha256 == sha
+    name = f"video-{str(row.id)[:8]}.html"
+    assert draft.agent_session_id == CHAT
+    assert page_source(rig.blobs.data[draft.html_sha256].decode()) == (PAGE, name)
     assert draft.manifest_id == manifest.id
     assert f"Draft {draft.id}" in out
     assert isinstance(out, ToolOutput) and out.result_brief == "2 scenes"
-    # The page is not poured into the context, but it is in the pad to read and edit.
-    name = f"video-{str(row.id)[:8]}.html"
-    assert rig.pad.files[CHAT][name] == PAGE
+    # The page is not poured into the context, but it is in the pad to read and edit, and
+    # the result names that file.
+    assert rig.pad.files[CHAT][name] == PAGE and f"the pad file {name}" in out
     # Reading it again is the same file, not another one filling the pad, and fixes made
     # there are kept, not laid over by the rendered page.
     rig.pad.files[CHAT][name] = PAGE + "<!-- fixed -->"
     again = await rig.call("read_video", {"video_id": str(row.id)[:8]})
     assert list(rig.pad.files[CHAT]) == [name] and "with changes made there" in again
     assert rig.pad.files[CHAT][name].endswith("<!-- fixed -->")
+    # The new draft is the file as it stands, fixes and all.
+    newest = list(rig.drafts.rows.values())[-1]
+    assert page_source(rig.blobs.data[newest.html_sha256].decode())[0].endswith("<!-- fixed -->")
 
 
 async def test_read_video_keeps_to_this_chat() -> None:
@@ -1222,4 +1434,4 @@ async def test_a_builders_recipe_page_goes_on_the_desk(recipe_calls: list) -> No
         {"recipe": "slideshow", "aspect": "square"}, _builder_ctx(rig, TreeState())
     )
     name = "desk/recipe-slideshow.html"
-    assert rig.pad.files[JERV_CHAT][name] == PAGE and f'html="pad:{name}"' in out
+    assert rig.pad.files[JERV_CHAT][name] == PAGE and f"pad_edit {name}" in out

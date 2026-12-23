@@ -99,21 +99,27 @@ _SHAPES: dict[str, Callable[[int], str]] = {
 
 
 def _seconds(read: Callable[[str], object], page: str) -> float:
-    started = time.perf_counter()
-    read(page)
-    return time.perf_counter() - started
+    """The best of three reads: a busy runner (pytest -n 8) only ever adds time, so the
+    fastest read is the nearest to the scan's own cost."""
+    best = float("inf")
+    for _ in range(3):
+        started = time.perf_counter()
+        read(page)
+        best = min(best, time.perf_counter() - started)
+    return best
 
 
 @pytest.mark.parametrize("shape", list(_SHAPES))
 def test_a_pathological_page_reads_in_linear_time(shape: str) -> None:
     # Pages run to 2 MB and are read on the api's event loop: a backtracking scan took 4.9 s
-    # over 16 000 openers and grew fourfold per doubling. Held to linear growth, judged by
-    # the ratio rather than a wall-clock limit a slow runner would trip.
+    # over 16 000 openers and grew fourfold per doubling. Judged by growth rather than a
+    # wall-clock limit a slow runner would trip: four times the page is ~4x the time when
+    # linear and ~16x when quadratic, so 10x leaves noise room and still catches the latter.
     build = _SHAPES[shape]
+    small_page, large_page = build(250_000), build(1_000_000)
     for read in (page_root.find_root, page_root.canonical_root):
-        small, large = _seconds(read, build(250_000)), _seconds(read, build(1_000_000))
-        assert large < 3.0
-        assert large < 8 * small + 0.05
+        small, large = _seconds(read, small_page), _seconds(read, large_page)
+        assert large < 10 * small + 0.05, (shape, small, large)
 
 
 def test_a_root_after_a_quote_that_never_closes_is_still_found() -> None:

@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-23 (a queued render waits while the one ahead makes progress, not a flat 10 minutes; a busy job nothing follows is dropped at the next start; a page over 900 s or with an odd side is refused at the check; one root reader for every quoting, §V1 hardening; prior: each capture worker has its own encoder and 8 workers are the default, §Render speed; prior: narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 (a span splices only into a video of the same page, with the same root look, §Span renders; prior: a vignette, grain or grade can go on one layer, such as the background shots, as a static JBFX overlay inside it, each with a 0-1 strength, and data-finish's grade takes a strength, §Finish at the encode; prior: a revision that changed only part of a page renders that span alone and splices it into the earlier full-quality video, or as a draft is a short clip of it, §Span renders; prior: a page's grade, grain and vignette are its root's `data-finish`, applied by FFmpeg in each worker's encoder and on check_video's stills instead of drawn in the page, §Finish at the encode; prior: a draft follows its pad file, its one copy: edits are saved there, `check_video draft_id` alone reads it again, make_video refuses a draft whose file moved on, and read_video names the file it wrote, §V2 `check_video`; a made video's `video_status` names what cheap automatic checks found (silent, loud, length, black ends) and asks Jerv to watch it before saying it is done, §V2 `make_video`; prior: JBFX names what it could not do: an unknown option (checked against each helper's keys, with the nearest name), look, style, kind, transition, gl cut, param or colour, a second look on a shot, a lost WebGL context, each once in `JBFX.issues` and on the console, and `check_video` lists them under `JBFX issues`; the JBFX catalogue left the every-turn `check_video` text for `check_video reference=true`, §V2 `check_video`; prior: a queued render waits while the one ahead makes progress, not a flat 10 minutes; a busy job nothing follows is dropped at the next start; a page over 900 s or with an odd side is refused at the check; one root reader for every quoting, §V1 hardening; prior: each capture worker has its own encoder and 8 workers are the default, §Render speed; prior: narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -177,6 +177,8 @@ receives owner images", and V0 corrects them. The network fence is why this is a
   `GET /jobs/{id}/source` the render's own file when the delivery pass re-encoded it
   (`has_source` in the job).
 - `DELETE /jobs/{id}` stops a job and wipes it.
+- `POST /jobs?start_s=&end_s=` renders only that span: spliced into the earlier render the
+  tarball carries at `_jb_base.mp4`, or with none as a clip of its own (§Span renders).
 - `POST /lint` and `POST /snapshots` answer in one call each.
 
 **Output encoding.** H.264 High, yuv420p, BT.709 tags, AAC 192k and `+faststart`, so iOS
@@ -309,7 +311,14 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    renders (owner, 2026-12-20: a 4-minute wait had handed over mid-render, the live view
    swapped for the plain card, and the turn ended on a promise to watch the video later).
    `video_status` says where a render stands, as text with no second card; to have the
-   finished video before going on, Jerv waits with `wait` and checks again. `stop_video`
+   finished video before going on, Jerv waits with `wait` and checks again. A made video's
+   answer carries its loudness and what checks that need no model found (`video/qc.py`):
+   silent, off target or clipping (the mix's own `audio_check`), a rendered length off the
+   page's declared one, and black for a second or more at the start or end (one ffmpeg
+   `blackdetect` pass over the stream's first and last 2 s, remembered by sha). When Jerv can
+   watch, it is told to watch the video at `watch_video`'s defaults and fix or flag what it
+   finds before telling the owner it is done, unless the owner asked it not to wait (owner,
+   2026-12-23). `stop_video`
    ends a render Jerv no longer wants (owner, 2026-12-21: Jerv rendered a stale page, saw it,
    and could only start the right one beside it): the render leaves the queue or its sidecar
    job is deleted, the row is kept as failed with "the render was stopped before it
@@ -340,8 +349,33 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    pictures on a seeing model, or are described on a text-only one. An edit is
    `{draft_id, find, replace}` (one or more pairs), so a fix never regenerates the page.
    Recipe output can be turned into a draft too, so a recipe video can be hand-tuned.
+   JBFX fell back without a word on a misspelt option (`durration`), an unknown look or
+   style, a param a gl cut has no uniform for, or a colour it could not read, so a video came
+   out plainer than asked and nothing said why. Each helper now checks its options against
+   its own keys (a table in `jb_fx.js`) and each named choice against its list, and says what
+   it used instead, once, in `JBFX.issues` and as a `JBFX issue: ...` console warning.
+   `hyperframes check` reports console warnings, and `lint_report` hands those back apart as
+   `jbfx_issues`, which `check_video` lists under `JBFX issues` beside the lint. They never
+   hold back stills or `make_video`: the page renders, with the default. The full JBFX
+   catalogue (every helper's options, the transitions and looks, a worked page,
+   `jbrain/video/jb_fx_reference.txt`) is not in the tool text, which every turn of every
+   chat carries (about 10.9 KB, now about 6.4 KB): `check_video reference=true` answers it,
+   once a chat before the first page, and the tool keeps the page rules and helper names.
+
+   A draft follows one pad file, its only copy (2026-12-23: edits changed the stored page but
+   not the file, so a later `pad_edit` and `html="pad:video.html"` undid them, and
+   read_video's `video-<id8>.html` beside the taught `video.html` let Jerv render an old
+   page). The file is the one `html="pad:<name>"` came from (the pad wrapper tells
+   check_video, `PAD_SOURCE`), the recipe's `recipe-<name>.html` or read_video's
+   `video-<id8>.html`. It is kept in the draft's stored page as a comment after `</html>`,
+   since `video_drafts` has no column for it and a comment there costs no migration. Edits
+   start from the file as it stands and are saved to it; `draft_id` alone checks the file
+   again; a revision from another file is said aloud; `make_video` refuses a draft whose file
+   has changes no check has stored. `edits` stay, because recipe and read_video drafts and
+   small fixes lean on them and they no longer fork the page.
 4. **`read_video`**: returns a stored video's outline (scenes, times, assets) and a fresh
-   `draft_id` of its page. It does not return the page itself, so it doesn't pour 8k tokens
+   `draft_id` of its page, which follows the pad file it names (`video-<id8>.html`, a file
+   already there kept with its fixes). It does not return the page itself, so it doesn't pour 8k tokens
    back into context.
 
 **The loop is Jerv's to end.** `check_video` sets no count of revisions, new drafts or
@@ -579,6 +613,112 @@ busy:
   of that, but it means giving a GPU device to the container that runs model-written pages.
 - The job's `timings` and the probe's give the wall seconds of each stage.
 
+**Finish at the encode (2026-12-23).** A look over the whole frame is declared on the root,
+`data-finish='{"grade": "teal-orange", "grain": 0.3, "vignette": 0.4}'`, and never drawn in the
+page. Every recipe takes the same object as its `finish` param.
+
+- `grade` is a preset (neutral, warm, cool, teal-orange, mono, faded, punchy; JBFX's noir,
+  vintage and vivid name the last three) or `{preset?, contrast, saturation, brightness,
+  warmth, tint, lift, gamma, gain}`, with lift, gamma and gain also as `[r, g, b]` for split
+  toning. `grain` and `vignette` run 0-1. A number out of range is clamped. An unknown key or
+  preset, or a value that is not a number, is refused by check_video and make_video
+  (`jbrain.video.finish`) and again by the sidecar, each with a sentence naming what it takes.
+- The sidecar reads the attribute from the page text (`page_root.canonical_root` writes it
+  double-quoted) and builds the filters from clamped numbers and fixed names only. The image
+  patches HyperFrames so its encoders put `JB_FINISH_RGB` (the tone curve, one `lutrgb`) ahead
+  of the RGB to BT.709 conversion and `JB_FINISH_YUV` after it: saturation as a chroma LUT
+  (Rec. 709 luma-keeping saturation exactly), `vignette`, and `noise` on luma alone with a
+  fixed seed. A finished page renders SDR, because HyperFrames' HDR path skips that conversion.
+  The direct path that overlays a BT.709 clip is off while a finish is set, so a clip is graded
+  too.
+- That is the one encode per worker the render already has, so drafts get it too. A draft's
+  grain is the full render's scaled by the draft scale: a draft pixel averages nine full ones.
+  Each encoder's stretch starts the noise sequence again. That cannot be seen in moving grain,
+  and two renders of one page are the same bytes (pinned by a real encode in
+  `test_videorender_finish.py` and checked through the real CLI with 2 workers).
+- check_video's stills and the live card's filmstrip are snapshots, which never pass through
+  an encoder. The sidecar runs the same chain over each PNG with FFmpeg, so a still shows the
+  look the render will have, and a still FFmpeg cannot finish is returned as taken.
+- Measured on a 4-core sandbox, shared and loaded, 6 s of 1080p30 on one worker with the
+  pinned headless shell, best of three runs: capture took 21.0 s for the plain page, 35.7 s
+  with a teal-orange SVG grade on the root, a canvas vignette and JBFX grain, and 18.6 s with
+  the same look as `data-finish`, the same as plain within the noise. Most of the in-page cost
+  was the grain; the grade and vignette alone took 21.6 s. In FFmpeg on one thread at 1080p
+  the tone curve costs ~6 ms a frame, the vignette ~10 and the grain ~3. Saturation as an RGB
+  matrix took 10 ms and the vignette 22 ms in RGB, which is why both run in YUV.
+- Grain is noise the encoder has to keep, whichever side draws it. The 6 s page came out 85 MB
+  with grain against 1.6 MB without (92 MB with JBFX's in-page grain), so a grained render
+  takes the delivery pass.
+- `grade` also takes `strength` 0-1, which takes every param that far from neutral toward its
+  value (a preset dialled down, `{"preset": "warm", "strength": 0.4}`); clamped like the rest.
+- **A look on one layer** (the owner, 2026-12-23: a vignette on the background pictures only,
+  or on the whole frame, each with a strength) is JBFX on that element, a selector (every
+  match) or a list: `grade(el, {look, strength})` (an SVG filter), `vignette(el, {strength,
+  inner, color})` and `grain(el, {strength, size, seed})`. The vignette is one
+  radial-gradient div inside the element, built once and restyled only. The grain is the same
+  kind of div with `mix-blend-mode: overlay` and eight seeded 128 px noise tiles made once;
+  each frame shows the tile and offset hashed from its frame number, from a draw loop on
+  `window.__timelines.main` (or `grain(el, tl, {...})`), so any seek order lands on the same
+  grain and no frame draws a canvas. The host gets `isolation: isolate`, so the overlay's
+  z-index and blend reach nothing outside it; a static host is made `relative`, or, when it has
+  no height (a bare data-shots box of absolute shots), made to fill its containing block. A
+  picture takes its overlay on its one-child wrapper; slides never takes an overlay for a shot.
+  Strength is 0-1 (grade's 0-1.5), clamped, with a `JBFX issue` when out of range. The
+  canvas-drawer forms, `grain(ctx, t, {amount})` and `vignette(ctx, {...})`, are unchanged: a
+  2D context, a canvas, a drawer's host or a t picks them.
+- With gl cuts: a shot's own overlay (and its grade) is inside the shot, which the cut's
+  canvas covers, so it drops out while the shader draws the bare pictures, as text inside a
+  shot does. An overlay on the shots' box sits after the cut's canvas at z-index 99999, so it
+  stays on through the cut; the reference says to put background looks there.
+
+**Span renders (2026-12-23).** A page's frames are a function of time, so a revision that
+changed one part of a video renders that part again and splices it into the earlier render.
+`make_video` takes `span=[from_s, to_s]` with a `draft_id` (and `into_video_id` to name the
+earlier video); Jerv knows what it edited, so nothing is guessed from the page.
+
+- **Which earlier video.** The chat's newest ready full-quality video of the page's size, frame
+  rate and length (to half a frame), whose every asset is still the same bytes under its name
+  and whose track is the same track (`render.assets_kept`; a new picture is fine). Its own file
+  (`source_sha256` when the delivery pass re-encoded it, else the video) goes in the project
+  tarball. It must be this page's: its stored page has the same text or is a draft of the same
+  pad file (the pad mark after `</html>`), and one of another pad file is never taken; a fitting
+  video whose page cannot be told apart is taken only when it is the one that fits, and two
+  such need `into_video_id`. Its root must declare the same id, size, length, `data-finish` and
+  `data-mix` (`render.root_misfit`), since those show outside the span. None that fits, or one
+  over the 1 GB project cap with it, renders the page whole, and the tool's answer says why. The result is a new video and card, as Render full quality
+  makes one; the earlier video is untouched. No migration: the span lives on the in-memory
+  render, not the row.
+- **The sidecar.** HyperFrames' own `--start`/`--end` render the span (they round to the nearest
+  frame, and turn off the streaming encoder, so a span takes the disk route with one encoder).
+  The span is widened to the base's keyframes on each side, read with ffprobe, so the base is
+  cut by copy: FFmpeg's concat demuxer takes the base up to the keyframe's decoding time, the
+  span, and the base from the next keyframe, each stretch stating its length so B-frames shift
+  nothing. The span renders `--sdr`, and a base that is not 8-bit H.264, or not the page's size,
+  rate and frame count, renders whole (`span_note`). A span encoded unlike the base (its
+  avcC differs) fails the job rather than join badly, as does a joined file whose frame count
+  is not the base's. The sound is cut at the same frame times and encoded once over the whole
+  video (AAC 192k), a side without sound filled with silence. The delivery pass and poster run
+  on the joined file as on any render.
+- **Measured (4-core sandbox, a 60 s 1080p30 GSAP page with a stereo track, 4 workers).** A full
+  render took 123-137 s; the span 20-30 s, widened to 15-30 s by the base's keyframes, took
+  46-48 s in all (probe 3.5 s, capture and encode 36 s, splice 4.5 s). Every frame outside the
+  span was bit-identical to the earlier video; against a full render of the revised page the
+  whole video measured PSNR 64 dB (two encodes of one capture), and the sound differed only by
+  AAC's re-encode, with nothing at the seams. As a draft, the 10 s clip took 18 s against 55 s
+  for the whole page's draft.
+- **Keyframes set the cost.** With 8 workers each encoding its own stretch, a 60 s video has a
+  keyframe at least every 7.5 s (8.3 s, x264's default interval, within a stretch), so a span
+  can grow by that much on each side. `--keyframe-interval 2` did not change the keyframes on
+  the per-worker path, so renders were left as they are.
+- **A draft span** (`quality="draft"`) renders the span alone as a short clip, at a third the
+  size, to check one section's motion; its card is a video of that length. The card's stills
+  are of the span, timed from its start; a splice's wait on the sidecar's plan, and are of the
+  whole page when it renders whole. `video_status` checks a draft clip's length against its
+  span while the api remembers it (in memory; a restart forgets it).
+- The image's build renders one second of the smoke page with `--start 1 --end 2` and checks
+  that it starts on a keyframe and is encoded as a full render is, so a CLI pin that breaks
+  splicing fails the build.
+
 V0 is done (2026-12-15): the owner gave the go and skipped the 8-workers-against-4 and
 carved-narration checks; both move to V3 tuning.
 
@@ -652,7 +792,8 @@ HyperFrames seeks frames in parallel and in any order: afterglow samples the tra
 t - k/fps rather than keeping state, grain is seeded per frame, and canvas work runs through
 `JBFX.drawLoop`, which composes with the timeline's own `onUpdate`. Without a track the drawers
 move gently from t on a 120 BPM grid. The page loads the file itself; nothing injects it.
-`check_video` lists the libraries with a short example page, and Jerv's prompt says to reach
+`check_video` lists the libraries (the full reference and an example page come from
+`check_video reference=true`), and Jerv's prompt says to reach
 for them before hand-writing effects. The prompt also has Jerv paint a video's set of pictures
 from its first one (`edit_image` with the first as source, keeping characters and style), the
 way RPG scenes keep their faces, since separate `generate_image` calls drew different girls. A hand-written song page that left out its `<audio>` rendered mute, so `build_project` now adds

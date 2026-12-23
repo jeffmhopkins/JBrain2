@@ -34,8 +34,10 @@ import signal
 import tarfile
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
+from fractions import Fraction
+from html import unescape as html_unescape
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -69,6 +71,7 @@ CHECK_ARGS = [
 # The runtime findings `check` raises because of the page itself; the rest of its errors are
 # its own stops, not the page's (`lint_report`).
 PAGE_RUNTIME_ERRORS = frozenset({"page_error"})
+JBFX_ISSUE = "JBFX issue: "
 SNAPSHOT_TIMEOUT_S = 240.0
 MAX_SNAPSHOTS = 8
 # The page declares its own length, so the sidecar bounds it: a page saying ten hours would
@@ -219,6 +222,12 @@ class Job:
     log_tail: list[str] = field(default_factory=list)
     timings: dict[str, float] = field(default_factory=dict)
     stage_since: float = field(default_factory=time.monotonic)
+    # A span render (`_plan_span`): the seconds asked for, the seconds rendered once snapped
+    # to the base video's keyframes, whether they were spliced into it, and why not.
+    span_ask: tuple[float, float] | None = None
+    span: tuple[float, float] | None = None
+    splice: SpliceBase | None = None
+    span_note: str = ""
 
     def enter(self, stage: str) -> None:
         """Move to `stage`, adding the time since the last move to the stage being left. A
@@ -241,6 +250,11 @@ class Job:
     def poster(self) -> Path:
         return self.dir / "poster.jpg"
 
+    @property
+    def base(self) -> Path:
+        """The earlier render a span is spliced into, moved out of the project on arrival."""
+        return self.dir / "base.mp4"
+
 
 class JobOut(BaseModel):
     id: str
@@ -257,6 +271,11 @@ class JobOut(BaseModel):
     # Wall seconds in each stage so far, so a slow render says which part was slow: the frame
     # capture and its encode run together, the delivery pass after them.
     timings: dict[str, float] = {}
+    # The seconds a span job rendered, whether it spliced them into the base video, and why
+    # it rendered the whole page or only the clip instead.
+    span: list[float] | None = None
+    spliced: bool = False
+    span_note: str = ""
 
 
 log = logging.getLogger("videorender")
@@ -461,6 +480,271 @@ def draft_scale(html: str) -> float | None:
     return (low + high) / 2 if low < high else None
 
 
+# ---------------------------------------------------------------------------------------------
+# The finish: a grade, a vignette and grain the page declares on its root as
+# `data-finish='{"grade": "warm", "grain": 0.3, "vignette": 0.4}'` and FFmpeg applies as the
+# frames are encoded. Drawn in the page, Chrome's software renderer pays for them on every
+# frame (a grade, vignette and grain took a 1080p capture from 117 to 198 ms a frame); here
+# they run in each worker's encoder, the one encode every frame already goes through, drafts
+# too, beside the capture (~20 ms a frame on one thread). The image's patch of HyperFrames
+# (Dockerfile.videorender) puts FINISH_RGB_ENV ahead of its RGB->BT.709 conversion and
+# FINISH_YUV_ENV after it. Read from the page text, never by running it; every filter is built
+# here from clamped numbers and fixed names, so nothing a page writes reaches a filtergraph.
+FINISH_RGB_ENV = "JB_FINISH_RGB"
+FINISH_YUV_ENV = "JB_FINISH_YUV"
+FINISH_KEYS = ("grade", "grain", "vignette")
+# name -> (low, high, neutral). lift, gamma and gain also take [r, g, b], for split toning.
+GRADE_RANGES: dict[str, tuple[float, float, float]] = {
+    "contrast": (0.0, 3.0, 1.0),
+    "saturation": (0.0, 3.0, 1.0),
+    "brightness": (-1.0, 1.0, 0.0),
+    "warmth": (-1.0, 1.0, 0.0),
+    "tint": (-1.0, 1.0, 0.0),
+    "lift": (-0.5, 0.5, 0.0),
+    "gamma": (0.2, 5.0, 1.0),
+    "gain": (0.2, 3.0, 1.0),
+}
+GRADE_CHANNELS = frozenset({"lift", "gamma", "gain"})
+# A grade's `strength` takes every param that far from neutral toward its value, so a preset
+# can be dialled down ("warm" at 0.4) without spelling out its params.
+GRADE_STRENGTH_RANGE = (0.0, 1.0)
+GRADE_PRESETS: dict[str, dict[str, object]] = {
+    "neutral": {},
+    "warm": {"warmth": 0.45, "saturation": 1.08, "lift": 0.02},
+    "cool": {"warmth": -0.4, "saturation": 0.95, "gain": 0.98},
+    # Teal shadows and warm highlights, the blockbuster look.
+    "teal-orange": {
+        "contrast": 1.1, "saturation": 1.15, "lift": [-0.03, 0.01, 0.06],
+        "gain": [1.06, 0.99, 0.88],
+    },
+    "mono": {"saturation": 0.0, "contrast": 1.15},
+    # Lifted blacks, softened whites and muted colour, as an old print.
+    "faded": {"lift": [0.1, 0.08, 0.1], "gain": [0.95, 0.92, 0.85], "saturation": 0.78,
+              "contrast": 0.92},
+    "punchy": {"contrast": 1.2, "saturation": 1.35},
+}  # fmt: skip
+# The names JBFX.grade already uses, so a page moving its grade here keeps its word.
+GRADE_ALIASES = {"noir": "mono", "vintage": "faded", "vivid": "punchy"}
+# Luma noise at grain 1; the full-size render's strength, which a draft scales down (below).
+GRAIN_STRENGTH = 30
+GRAIN_SEED = 1847
+STILL_FINISH_TIMEOUT_S = 30.0
+_FINISH_ATTR = re.compile(r"""\sdata-finish\s*=\s*(?:"([^"]*)"|'([^']*)')""")
+
+
+class FinishError(ValueError):
+    """A page's finish that cannot be applied; the message says what to write instead."""
+
+
+def _amount(value: object, name: str, low: float, high: float) -> float:
+    number = None
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        with contextlib.suppress(OverflowError):  # a 400-digit JSON integer
+            number = float(value)
+    if number is None or not math.isfinite(number):
+        raise FinishError(f"finish {name} must be a number from {low:g} to {high:g}")
+    return min(high, max(low, number))
+
+
+def _grade_value(name: str, value: object) -> float | tuple[float, float, float]:
+    low, high, _ = GRADE_RANGES[name]
+    if name in GRADE_CHANNELS and isinstance(value, list):
+        if len(value) != 3:
+            raise FinishError(f"finish grade {name} takes one number or three, [r, g, b]")
+        r, g, b = (_amount(v, f"grade {name}", low, high) for v in value)
+        return r, g, b
+    return _amount(value, f"grade {name}", low, high)
+
+
+def parse_grade(value: object) -> dict[str, float | tuple[float, float, float]]:
+    """A grade preset's name, or its params as an object (optionally on top of a `preset`),
+    clamped into range."""
+    if isinstance(value, str):
+        value = {"preset": value}
+    if not isinstance(value, dict):
+        raise FinishError("finish grade must be a preset name or an object of grade params")
+    params = dict(value)
+    preset = params.pop("preset", None)
+    strength = _amount(params.pop("strength", 1.0), "grade strength", *GRADE_STRENGTH_RANGE)
+    if preset is not None:
+        name = GRADE_ALIASES.get(str(preset), str(preset))
+        if not isinstance(preset, str) or name not in GRADE_PRESETS:
+            raise FinishError(
+                f"finish grade preset {preset!r} is unknown; the presets are "
+                + ", ".join(GRADE_PRESETS)
+            )
+        params = {**GRADE_PRESETS[name], **params}
+    unknown = sorted(str(k) for k in params if k not in GRADE_RANGES)
+    if unknown:
+        raise FinishError(
+            f"finish grade does not take {', '.join(unknown)}; it takes preset, strength, "
+            + ", ".join(GRADE_RANGES)
+        )
+    return {k: _toward(k, _grade_value(k, v), strength) for k, v in params.items()}
+
+
+def _toward(
+    name: str, value: float | tuple[float, float, float], strength: float
+) -> float | tuple[float, float, float]:
+    """`value` `strength` of the way from the param's neutral."""
+    if strength == 1.0:
+        return value
+    n = GRADE_RANGES[name][2]
+    if isinstance(value, tuple):
+        r, g, b = (n + (c - n) * strength for c in value)
+        return r, g, b
+    return n + (value - n) * strength
+
+
+@dataclass(frozen=True)
+class Finish:
+    grade: dict[str, float | tuple[float, float, float]]
+    grain: float = 0.0
+    vignette: float = 0.0
+
+
+def parse_finish(value: object) -> Finish | None:
+    """The finish an object declares, or None when it changes nothing."""
+    if not isinstance(value, dict):
+        raise FinishError('data-finish must be a JSON object, e.g. {"grade": "warm"}')
+    unknown = sorted(str(k) for k in value if k not in FINISH_KEYS)
+    if unknown:
+        raise FinishError(
+            f"data-finish does not take {', '.join(unknown)}; it takes {', '.join(FINISH_KEYS)}"
+        )
+    grade = parse_grade(value["grade"]) if value.get("grade") is not None else {}
+    finish = Finish(
+        grade=grade,
+        grain=_amount(value.get("grain", 0), "grain", 0.0, 1.0),
+        vignette=_amount(value.get("vignette", 0), "vignette", 0.0, 1.0),
+    )
+    neutral = all(_channels(k, v) == (GRADE_RANGES[k][2],) * 3 for k, v in grade.items())
+    return None if neutral and not finish.grain and not finish.vignette else finish
+
+
+def page_finish(index_html: str) -> Finish | None:
+    """The root's `data-finish`; the api writes it double-quoted (page_root.canonical_root)."""
+    root = _ROOT_TAG.search(index_html)
+    found = _FINISH_ATTR.search(root.group(0)) if root else None
+    if found is None:
+        return None
+    text = html_unescape(found.group(1) if found.group(1) is not None else found.group(2))
+    try:
+        value = json.loads(text)
+    except (ValueError, RecursionError) as exc:
+        # Nesting deep enough to exhaust the parser is no finish either.
+        raise FinishError(f"data-finish is not JSON: {exc}") from None
+    return parse_finish(value)
+
+
+def _channels(name: str, value: float | tuple[float, float, float]) -> tuple[float, ...]:
+    return tuple(value) if isinstance(value, tuple) else (value,) * 3
+
+
+def _n(x: float) -> str:
+    return f"{x:.5f}".rstrip("0").rstrip(".") or "0"
+
+
+def tone_curve(grade: dict[str, float | tuple[float, float, float]]) -> str:
+    """The grade's per-channel tone curve: lutrgb, 256 entries a channel, so free per frame.
+    Lift and gain set where black and white land, gamma bends the mids, contrast turns about
+    mid grey, brightness offsets, and warmth and tint lean red against blue and green against
+    magenta. '' when the curve is a straight line."""
+    p = {k: _channels(k, grade[k]) if k in grade else (v[2],) * 3 for k, v in GRADE_RANGES.items()}
+    if all(p[k] == (GRADE_RANGES[k][2],) * 3 for k in GRADE_RANGES if k != "saturation"):
+        return ""
+    warmth, tint = p["warmth"][0], p["tint"][0]
+    lean = (1 + 0.12 * warmth + 0.05 * tint, 1 - 0.1 * tint, 1 - 0.12 * warmth + 0.05 * tint)
+    curves = []
+    for c, name in enumerate("rgb"):
+        lift, gain, gamma = p["lift"][c], p["gain"][c], p["gamma"][c]
+        x = f"max(val/255*{_n(gain - lift)}+{_n(lift)},0)"
+        y = f"(pow({x},{_n(1 / gamma)})-0.5)*{_n(p['contrast'][0])}+0.5+{_n(p['brightness'][0])}"
+        curves.append(f"{name}='clip(255*({y})*{_n(lean[c])},0,255)'")
+    return "lutrgb=" + ":".join(curves)
+
+
+def finish_filters(finish: Finish | None, scale: float = 1.0) -> tuple[str, str]:
+    """(RGB part, YUV part) of the finish's filter chain, each '' when it has none.
+
+    Only the tone curve needs RGB. The rest runs on the encoder's BT.709 YUV, where it is
+    cheapest (measured at 1080p on one thread: a saturation matrix in RGB 10 ms a frame, the
+    same as a chroma LUT ~0; a vignette 22 ms in RGB, 9 in 4:2:0): saturation scales the
+    chroma about neutral, which is the Rec. 709 luma-keeping saturation exactly; the
+    vignette; and grain on luma alone. `scale` is a draft's: each of its pixels stands for
+    1/scale^2 of the full frame's, so its grain is the full render's averaged down, 1/scale
+    weaker, rather than grains three times as big."""
+    if finish is None:
+        return "", ""
+    yuv = []
+    sat = finish.grade.get("saturation", 1.0)
+    if isinstance(sat, float) and sat != 1.0:
+        # Luma as it is: lutyuv's default clips it to TV range, greying a full-range still.
+        chroma = f"'clip((val-128)*{_n(sat)}+128,0,255)'"
+        yuv.append(f"lutyuv=y=val:u={chroma}:v={chroma}")
+    if finish.vignette:
+        # The corners darken by `vignette`: FFmpeg's falls off as cos^4 of the angle out.
+        angle = math.acos(max(0.0, 1 - finish.vignette) ** 0.25)
+        yuv.append(f"vignette=angle={_n(angle)}")
+    if finish.grain and (strength := round(finish.grain * GRAIN_STRENGTH * scale)) > 0:
+        # Seeded, so the same page makes the same grain: each encoder's stretch starts the
+        # sequence again, which is invisible in moving noise and the same on every render.
+        yuv.append(f"noise=c0s={strength}:c0f=t:c0_seed={GRAIN_SEED}")
+    return tone_curve(finish.grade), ",".join(yuv)
+
+
+def finish_env(index_html: str, scale: float | None) -> dict[str, str]:
+    """The render's environment for the page's finish; raises FinishError for a bad one."""
+    rgb, yuv = finish_filters(page_finish(index_html), scale or 1.0)
+    return {k: v for k, v in ((FINISH_RGB_ENV, rgb), (FINISH_YUV_ENV, yuv)) if v}
+
+
+def still_finish_filter(finish: Finish | None) -> str | None:
+    """The same finish over a PNG still, so check_video's stills look as the render will."""
+    rgb, yuv = finish_filters(finish)
+    if not rgb and not yuv:
+        return None
+    chain = ["format=gbrp", *([rgb] if rgb else [])]
+    if yuv:
+        chain += [
+            "scale=out_color_matrix=bt709:out_range=pc", "format=yuv444p", yuv,
+            "scale=in_color_matrix=bt709:in_range=pc",
+        ]  # fmt: skip
+    return ",".join([*chain, "format=rgb24"])
+
+
+def _still_look(index_html: Path) -> str | None:
+    try:
+        return still_finish_filter(page_finish(index_html.read_text(errors="replace")))
+    except (OSError, FinishError, RecursionError):
+        return None  # a still without its finish beats none; the render refuses a bad one
+
+
+async def finish_still(png: bytes, look: str | None, work: Path) -> bytes:
+    """`png` with the page's finish on it, or as it was when there is none or FFmpeg fails."""
+    if look is None:
+        return png
+    proc = await _spawn(
+        [
+            FFMPEG, "-nostdin", "-loglevel", "error", "-f", "png_pipe", "-i", "-", "-vf", look,
+            "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-",
+        ],
+        work,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )  # fmt: skip
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(png), timeout=STILL_FINISH_TIMEOUT_S)
+    except TimeoutError:
+        await _kill_group(proc)
+        return png
+    if proc.returncode != 0 or not out:
+        log.warning("videorender.still_finish_failed: %s", _brief(err.decode(errors="replace")))
+        return png
+    return out
+
+
 async def _run_job(job: Job) -> None:
     project = job.dir / "project"
     html = (project / "index.html").read_text(errors="replace")
@@ -483,10 +767,21 @@ async def _run_job(job: Job) -> None:
         cmd.append("--sdr")
     watchdog: asyncio.Task[None] | None = None
     try:
+        env = finish_env(html, scale)
+        if env and not scale:
+            # The finish rides the SDR conversion; HDR output would leave it off.
+            cmd.append("--sdr")
+        if scale:
+            env[DRAFT_SCALE_ENV] = f"{scale:.9f}"
+        if job.span_ask is not None:
+            # A span renders SDR too, so a finish's `--sdr` may already be there.
+            cmd += [a for a in await _plan_span(job, html) if not (a == "--sdr" and a in cmd)]
+            if job.state == "cancelled":
+                return
         job.proc = await _spawn(
             cmd,
             job.dir,
-            extra_env={DRAFT_SCALE_ENV: f"{scale:.9f}"} if scale else None,
+            extra_env=env,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
         )
@@ -505,6 +800,10 @@ async def _run_job(job: Job) -> None:
             job.state = "failed"
             job.error = _brief("\n".join(job.log_tail[-12:])) or f"render exited {code}"
             return
+        if job.splice is not None:
+            await _splice(job)
+            if job.state != "running":
+                return
         await _deliver(job, deadline=job.started + timeout + DELIVERY_GRACE_S)
         if job.state == "cancelled":
             return
@@ -522,6 +821,9 @@ async def _run_job(job: Job) -> None:
         if job.state != "cancelled":
             job.state = "failed"
             job.error = f"render took over {int(timeout)} s and was stopped"
+    except FinishError as exc:  # the api refuses these first; this is the sidecar's own word
+        job.state = "failed"
+        job.error = str(exc)
     except Exception as exc:  # noqa: BLE001 - a job's failure is reported, never the server's
         await _kill(job)
         if job.state != "cancelled":
@@ -535,6 +837,8 @@ async def _run_job(job: Job) -> None:
             # Not in a thread: the state above already says the job ended, and awaiting here
             # would let a caller see that while the owner's files are still on disk.
             _wipe(job.dir / name)
+        for name in SPAN_SCRATCH:
+            (job.dir / name).unlink(missing_ok=True)
         if job.state == "cancelled":
             # The delete wiped it already, but it raced the dying group; this runs after.
             _wipe(job.dir)
@@ -791,6 +1095,341 @@ async def _make_poster(job: Job) -> None:
     await job.proc.wait()
 
 
+# --- Span renders -----------------------------------------------------------------------
+#
+# A page's frames are a function of time alone, so after a revision that changed only part
+# of a video, only that part is rendered again and spliced into the earlier render. The api
+# sends the earlier render's own file inside the project tarball (SPLICE_BASE) with the span
+# in seconds; with no base, the span is rendered alone, as a short clip to review. The span
+# is widened to the base's keyframes on either side, so the base is cut by copy and every
+# frame outside the span is the base's own, bit for bit. The sound is cut at the same frame
+# times and encoded once over the whole video (seconds of work), so no AAC frame straddles
+# a seam.
+
+SPLICE_BASE = "_jb_base.mp4"
+SPAN_SCRATCH = ("base.mp4", "span.mp4", "splice.txt", "spliced.mp4")
+SPLICE_TIMEOUT_S = 300.0
+_SPLICE_AUDIO = "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
+SPLICE_MISMATCH = (
+    "the span came out encoded unlike the earlier video, so it could not be spliced into it;"
+    " render the page whole"
+)
+
+
+@dataclass(frozen=True)
+class SpliceBase:
+    """The earlier render, as much of it as a splice needs: its frames, which of them are
+    keyframes and at what exact time, and what its stream looks like."""
+
+    frames: int
+    # Frame index -> the keyframe's presentation and decoding times in seconds, exactly.
+    keyframes: dict[int, tuple[Fraction, Fraction]]
+    width: int
+    height: int
+    fps: Fraction
+    pix_fmt: str
+    codec: str
+    extradata: str
+    has_audio: bool
+
+
+async def _probe_output(cmd: list[str], job: Job, path: Path) -> bytes | None:
+    """An ffprobe as the job's current process, so a cancel or the timeout ends it."""
+    proc = await _spawn(
+        cmd, job.dir, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+    )
+    job.proc = proc
+    if job.state == "cancelled":
+        await _kill_group(proc)
+        return None
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=PROBE_TIMEOUT_S)
+    except TimeoutError:
+        await _kill_group(proc)
+        return None
+    return out if proc.returncode == 0 else None
+
+
+def _streams_cmd(path: Path) -> list[str]:
+    return [
+        FFPROBE, "-v", "error", "-of", "json", "-show_data", "-show_entries",
+        "stream=codec_type,codec_name,width,height,r_frame_rate,time_base,pix_fmt,extradata",
+        str(path),
+    ]  # fmt: skip
+
+
+def _packets_cmd(path: Path) -> list[str]:
+    return [
+        FFPROBE, "-v", "error", "-select_streams", "v:0", "-of", "csv=p=0",
+        "-show_entries", "packet=pts,dts,flags", str(path),
+    ]  # fmt: skip
+
+
+def read_streams(out: bytes) -> dict[str, object] | None:
+    """The video stream's shape and whether there is sound, from `_streams_cmd`'s JSON."""
+    try:
+        streams = json.loads(out).get("streams", [])
+        video = next(s for s in streams if s.get("codec_type") == "video")
+        return {
+            "codec": str(video.get("codec_name", "")),
+            "width": int(video["width"]),
+            "height": int(video["height"]),
+            "fps": Fraction(str(video["r_frame_rate"])),
+            "time_base": Fraction(str(video["time_base"])),
+            "pix_fmt": str(video.get("pix_fmt", "")),
+            "extradata": str(video.get("extradata", "")),
+            "has_audio": any(s.get("codec_type") == "audio" for s in streams),
+        }
+    except (ValueError, KeyError, TypeError, StopIteration, ZeroDivisionError):
+        return None
+
+
+def read_keyframes(
+    out: bytes, time_base: Fraction, fps: Fraction
+) -> tuple[int, dict[int, tuple[Fraction, Fraction]]] | None:
+    """The frame count and each keyframe's index and exact times, from `_packets_cmd`. One
+    packet per frame; an index is its time in frames, since packets come in decode order."""
+    keys: dict[int, tuple[Fraction, Fraction]] = {}
+    frames = 0
+    try:
+        for row in out.decode().split():
+            pts, dts, flags = row.split(",")[:3]
+            frames += 1
+            if "K" in flags:
+                at = int(pts) * time_base
+                keys[round(at * fps)] = (at, int(dts) * time_base)
+    except ValueError:
+        return None
+    return (frames, keys) if frames and 0 in keys else None
+
+
+async def probe_base(path: Path, job: Job) -> SpliceBase | None:
+    streams = await _probe_output(_streams_cmd(path), job, path)
+    info = read_streams(streams) if streams is not None else None
+    if info is None or job.state == "cancelled":
+        return None
+    fps, time_base = info["fps"], info["time_base"]
+    assert isinstance(fps, Fraction) and isinstance(time_base, Fraction)
+    packets = await _probe_output(_packets_cmd(path), job, path)
+    counted = read_keyframes(packets, time_base, fps) if packets is not None else None
+    if counted is None:
+        return None
+    return SpliceBase(
+        frames=counted[0],
+        keyframes=counted[1],
+        width=int(str(info["width"])),
+        height=int(str(info["height"])),
+        fps=fps,
+        pix_fmt=str(info["pix_fmt"]),
+        codec=str(info["codec"]),
+        extradata=str(info["extradata"]),
+        has_audio=bool(info["has_audio"]),
+    )
+
+
+def base_mismatch(base: SpliceBase, html: str, fps: int) -> str:
+    """Why `base` cannot be the earlier render of this page at this frame rate, or "" when
+    it can: a splice into a video of another size, rate or length would be a broken file."""
+    match = _ROOT_TAG.search(html)
+    size = (
+        (_dimension(match.group(0), "data-width"), _dimension(match.group(0), "data-height"))
+        if match
+        else (None, None)
+    )
+    if base.codec != "h264" or base.pix_fmt != "yuv420p":
+        return f"the earlier video is {base.codec} {base.pix_fmt}, not 8-bit H.264"
+    if size != (base.width, base.height):
+        return f"the earlier video is {base.width}x{base.height} and the page is not"
+    if base.fps != fps:
+        return f"the earlier video runs at {base.fps} fps, this render at {fps}"
+    frames = round(video_seconds(html) * fps)
+    if base.frames != frames:
+        return f"the earlier video has {base.frames} frames and the page {frames}"
+    return ""
+
+
+def snap_span(keyframes: Iterable[int], frames: int, first: int, last: int) -> tuple[int, int]:
+    """Frames [first, last) widened to the base's keyframes: a cut by copy can only begin a
+    stretch of the base at a keyframe, and the span's own encode begins with one."""
+    keys = sorted(keyframes)
+    start = max(k for k in keys if k <= first)
+    end = min((k for k in keys if k >= last), default=frames)
+    return start, min(end, frames)
+
+
+def span_args(first: int, last: int, fps: int) -> list[str]:
+    # HyperFrames rounds a time to its nearest frame, so six places land on the frame meant.
+    return ["--start", f"{first / fps:.6f}", "--end", f"{last / fps:.6f}"]
+
+
+def _us(at: Fraction, *, up: bool) -> str:
+    """A time in whole microseconds, the concat demuxer's resolution, rounded to the side
+    that keeps the keyframe at `at` out of the stretch before it and in the one after."""
+    micros = max(0, math.ceil(at * 1_000_000) if up else math.floor(at * 1_000_000))
+    return f"{micros // 1_000_000}.{micros % 1_000_000:06d}"
+
+
+def concat_list(base: SpliceBase, first: int, last: int) -> str:
+    """The concat demuxer's script: the base up to the span, the span, the base after it.
+
+    The demuxer ends a file at a decoding time, and with B-frames a keyframe decodes before
+    it shows, so the base's first stretch ends at the keyframe's decoding time. Each stretch
+    states its length in frames, or the demuxer would take it from those cut points and
+    shift what follows by the B-frame delay."""
+    lines = ["ffconcat version 1.0"]
+    if first > 0:
+        lines += [
+            "file base.mp4",
+            f"outpoint {_us(base.keyframes[first][1], up=False)}",
+            f"duration {_us(first / base.fps, up=False)}",
+        ]
+    lines += ["file span.mp4", f"duration {_us((last - first) / base.fps, up=False)}"]
+    if last < base.frames:
+        lines += ["file base.mp4", f"inpoint {_us(base.keyframes[last][0], up=True)}"]
+    return "\n".join(lines) + "\n"
+
+
+def _seconds(at: Fraction) -> str:
+    return f"{float(at):.6f}"
+
+
+def splice_audio_graph(
+    base: SpliceBase, span_has_audio: bool, first: int, last: int
+) -> str | None:
+    """The sound of the spliced video as a filter graph over inputs 1 (base) and 2 (span),
+    cut at the frame times the picture is cut at; None when neither has any. A side without
+    sound is silence for its stretch, so a page that gained or lost its track still lines up."""
+    if not base.has_audio and not span_has_audio:
+        return None
+    fps = base.fps
+    pieces: list[tuple[str | None, Fraction, Fraction]] = []
+    if first > 0:
+        pieces.append(("1:a" if base.has_audio else None, Fraction(0), first / fps))
+    pieces.append(("2:a" if span_has_audio else None, Fraction(0), (last - first) / fps))
+    if last < base.frames:
+        pieces.append(("1:a" if base.has_audio else None, last / fps, base.frames / fps))
+    chains = []
+    for n, (source, start, end) in enumerate(pieces):
+        length = _seconds(end - start)
+        head = (
+            f"[{source}]atrim=start={_seconds(start)}:end={_seconds(end)},asetpts=PTS-STARTPTS"
+            if source
+            else f"anullsrc=r=48000:cl=stereo,atrim=duration={length}"
+        )
+        chains.append(f"{head},{_SPLICE_AUDIO},apad=whole_dur={length}[s{n}]")
+    joined = "".join(f"[s{n}]" for n in range(len(pieces)))
+    return ";".join(chains) + f";{joined}concat=n={len(pieces)}:v=0:a=1[a]"
+
+
+def splice_command(job_dir: Path, graph: str | None, target: Path) -> list[str]:
+    audio = (
+        ["-filter_complex", graph, "-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
+        if graph
+        else ["-an"]
+    )
+    return [
+        "nice", "-n", "10", FFMPEG, "-nostdin", "-loglevel", "error", "-y",
+        "-f", "concat", "-i", str(job_dir / "splice.txt"),
+        "-i", str(job_dir / "base.mp4"), "-i", str(job_dir / "span.mp4"),
+        "-map", "0:v:0", "-c:v", "copy", *audio, "-movflags", "+faststart", str(target),
+    ]  # fmt: skip
+
+
+def span_query(start_s: object, end_s: object) -> tuple[float, float] | None:
+    given = [float(t) for t in (start_s, end_s) if isinstance(t, int | float)]
+    if not given:
+        return None
+    if len(given) == 1 or given[1] <= given[0]:
+        raise HTTPException(422, "a span is start_s and end_s, end after start")
+    return given[0], given[1]
+
+
+def _take_base(job: Job) -> None:
+    """Move a sent base video out of the project, where the page's file server would serve it
+    and the CLI would count it as the page's own."""
+    sent = job.dir / "project" / SPLICE_BASE
+    if not sent.exists():
+        return
+    if not sent.is_file() or job.span_ask is None or job.quality != "standard":
+        raise HTTPException(422, "a base video comes with a span, at standard quality")
+    os.replace(sent, job.base)
+
+
+async def _plan_span(job: Job, html: str) -> list[str]:
+    """The CLI's range flags for a span job, and whether it splices. A base that cannot take
+    the span renders the whole page instead, saying why in `span_note`."""
+    assert job.span_ask is not None
+    fps = job.fps
+    first, last = (round(t * fps) for t in job.span_ask)
+    last = min(max(last, first + 1), round(video_seconds(html) * fps))
+    if not job.base.is_file():
+        job.span = (first / fps, last / fps)
+        return span_args(first, last, fps)
+    job.enter("probe")
+    base = await probe_base(job.base, job)
+    why = "the earlier video could not be read" if base is None else base_mismatch(base, html, fps)
+    if base is None or why:
+        job.span_note = f"rendered whole: {why}"
+        return []
+    first, last = snap_span(base.keyframes, base.frames, first, last)
+    if first == 0 and last >= base.frames:
+        job.span_note = "rendered whole: the span reached the video's first and last keyframes"
+        return []
+    job.splice, job.span = base, (first / fps, last / fps)
+    # The base was checked as SDR; the span must be too, or the two will not join.
+    return [*span_args(first, last, fps), "--sdr"]
+
+
+async def _splice(job: Job) -> None:
+    """Join the rendered span into the base, or fail the job: the span alone is not the
+    video that was asked for."""
+    base = job.splice
+    assert base is not None and job.span is not None
+    job.enter("splice")
+    span, target = job.dir / "span.mp4", job.dir / "spliced.mp4"
+    first, last = (round(t * job.fps) for t in job.span)
+    os.replace(job.output, span)
+    streams = await _probe_output(_streams_cmd(span), job, span)
+    if job.state == "cancelled":
+        return
+    info = read_streams(streams) if streams is not None else None
+    if info is None or info["extradata"] != base.extradata or info["fps"] != base.fps:
+        job.state, job.error = "failed", SPLICE_MISMATCH
+        return
+    (job.dir / "splice.txt").write_text(concat_list(base, first, last))
+    graph = splice_audio_graph(base, bool(info["has_audio"]), first, last)
+    job.proc = await _spawn(
+        splice_command(job.dir, graph, target),
+        job.dir,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    if job.state == "cancelled":
+        await _kill(job)
+        return
+    try:
+        _, err = await asyncio.wait_for(job.proc.communicate(), timeout=SPLICE_TIMEOUT_S)
+    except TimeoutError:
+        await _kill(job)
+        job.state, job.error = "failed", f"the splice took over {int(SPLICE_TIMEOUT_S)} s"
+        return
+    if job.state == "cancelled":
+        return
+    if job.proc.returncode != 0 or not target.is_file():
+        job.state = "failed"
+        job.error = _brief(err.decode(errors="replace")) or "the splice failed"
+        return
+    # Every frame of the base's length, or a seam dropped or doubled one.
+    packets = await _probe_output(_packets_cmd(target), job, target)
+    if job.state == "cancelled":
+        return
+    if packets is None or len(packets.split()) != base.frames:
+        job.state, job.error = "failed", SPLICE_MISMATCH
+        return
+    os.replace(target, job.output)
+    job.done = job.total = base.frames
+
+
 def _timings(job: Job, end: float) -> dict[str, float]:
     spent = dict(job.timings)
     if job.stage != "done":  # the stage it is in, or the one it stopped in
@@ -814,6 +1453,9 @@ def _out(job: Job) -> JobOut:
         source_bytes=source,
         has_source=source is not None,
         timings=_timings(job, end),
+        span=list(job.span) if job.span else None,
+        spliced=job.splice is not None and job.span is not None,
+        span_note=job.span_note,
     )
 
 
@@ -831,9 +1473,12 @@ async def start_job(
     fps: int = Query(30, ge=1, le=60),
     quality: str = Query("standard"),
     workers: int | None = Query(None, ge=1, le=MAX_WORKERS),
+    start_s: float | None = Query(None, ge=0, le=MAX_VIDEO_SECONDS),
+    end_s: float | None = Query(None, gt=0, le=MAX_VIDEO_SECONDS),
 ) -> JobOut:
     if quality not in QUALITIES:
         raise HTTPException(422, f"quality must be one of {sorted(QUALITIES)}")
+    span = span_query(start_s, end_s)
     async with _lock:
         if _busy() is not None:
             raise HTTPException(409, "a render is already running")
@@ -842,11 +1487,13 @@ async def start_job(
         job = Job(
             id=job_id, dir=SCRATCH / job_id, fps=fps, quality=quality, workers=workers or WORKERS
         )
+        job.span_ask = span
         try:
             await _receive(request, job.dir / "project.tar")
             # Off the event loop: a project can be 1 GB, and the loop is what drains a
             # running CLI's output and answers its status.
             await asyncio.to_thread(unpack, job.dir / "project.tar", job.dir / "project")
+            _take_base(job)
         except BaseException:
             # A refusal, a dropped upload or a full disk: none may leave the files behind.
             _wipe(job.dir)
@@ -929,6 +1576,9 @@ async def _one_shot(
     try:
         await _receive(request, work / "project.tar")
         await asyncio.to_thread(unpack, work / "project.tar", work / "project")
+        # A span job's earlier render rides in the project for the splice alone; a check or a
+        # still must not serve it to the page or count it as the page's.
+        (work / "project" / SPLICE_BASE).unlink(missing_ok=True)
         outs = []
         for tail in cmd_tails:
             cmd = ["nice", "-n", "10", CLI, tail[0], str(work / "project"), *tail[1:]]
@@ -983,6 +1633,15 @@ def lint_report(lint_out: str, check_out: str) -> dict[str, object]:
         if isinstance(f, dict) and f.get("code") in PAGE_RUNTIME_ERRORS
     ]
     findings.extend(thrown)
+    # jb-fx.js says what it could not do (an unknown option or name, a lost WebGL context) as
+    # "JBFX issue: ..." console warnings; they come back apart, as the page's own warnings.
+    report["jbfx_issues"] = [
+        f["message"].removeprefix(JBFX_ISSUE).split(" (repeated ")[0]
+        for f in (listed if isinstance(listed, list) else [])
+        if isinstance(f, dict)
+        and f.get("code") == "console_warning"
+        and str(f.get("message", "")).startswith(JBFX_ISSUE)
+    ]
     if thrown:
         report["ok"] = False
         report["errorCount"] = int(report.get("errorCount") or 0) + len(thrown)
@@ -1031,6 +1690,7 @@ async def snapshots(
         keep_free=1 if spare else 0,
     )
     try:
+        look = _still_look(work / "project" / "index.html")
         found = []
         for t in times:
             name = f"at-{t:g}s.png"
@@ -1038,7 +1698,8 @@ async def snapshots(
             if not path.is_file():
                 path = work / "project" / shots / name
             if path.is_file():
-                found.append({"t": t, "png_base64": base64.b64encode(path.read_bytes()).decode()})
+                png = await finish_still(path.read_bytes(), look, work)
+                found.append({"t": t, "png_base64": base64.b64encode(png).decode()})
         if not found:
             raise HTTPException(502, "snapshot wrote no stills")
         return {"stills": found}

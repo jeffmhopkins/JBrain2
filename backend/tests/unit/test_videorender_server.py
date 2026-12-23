@@ -92,6 +92,10 @@ elif cmd == "check":
             "code": "page_error", "severity": "error", "message": "SyntaxError: '#cd1.5'",
             "sourceFile": str(project / "index.html"),
         })
+    if "FXISSUE" in page:
+        runtime.append({"code": "console_warning", "severity": "warning",
+                        "message": 'JBFX issue: grade: unknown look "teal" (repeated 3 times)'})
+        runtime.append({"code": "console_warning", "severity": "warning", "message": "other"})
     print("Checking...")
     print(json.dumps({
         "ok": False,
@@ -100,6 +104,9 @@ elif cmd == "check":
     }))
     sys.exit(1)
 elif cmd == "snapshot":
+    Path(os.environ["VR_TEST_OUT"], "snapshot-files.json").write_text(
+        json.dumps(sorted(p.name for p in project.iterdir()))
+    )
     times = args[args.index("--at") + 1].split(",")
     shots = Path(args[args.index("-o") + 1])
     shots.mkdir(parents=True, exist_ok=True)
@@ -695,6 +702,13 @@ def test_a_check_that_hangs_times_out_and_frees_its_slot(
     assert client.post("/lint", content=_project()).status_code == 200
 
 
+def test_jbfx_issues_come_back_apart_from_the_findings(client: TestClient) -> None:
+    report = client.post("/lint", content=_project("FXISSUE")).json()
+    assert report["jbfx_issues"] == ['grade: unknown look "teal"']
+    assert report["ok"] is True and [f["code"] for f in report["findings"]] == ["w"]
+    assert client.post("/lint", content=_project()).json()["jbfx_issues"] == []
+
+
 def test_a_check_that_fails_whole_leaves_lints_report(client: TestClient) -> None:
     report = client.post("/lint", content=_project("CHECKFAIL")).json()
     assert report["ok"] is True
@@ -713,6 +727,19 @@ def test_snapshots_return_one_still_per_time(client: TestClient, server: types.M
     assert [s["t"] for s in stills] == [0.5, 2.0]
     assert all(s["png_base64"] for s in stills)
     assert [p.name for p in server.SCRATCH.iterdir() if p.name.startswith("q-")] == []
+
+
+def test_a_span_base_never_reaches_a_still_or_a_check(
+    client: TestClient, server: types.ModuleType, tmp_path: Path
+) -> None:
+    # The earlier render rides in a span job's project for the splice; the page must not
+    # fetch it, nor HyperFrames count it as the page's, while stills are taken.
+    project = _tar(
+        {"index.html": _PAGE.format(""), "img/a.png": b"\x89PNG", server.SPLICE_BASE: b"mp4"}
+    )
+    client.post("/snapshots?at=0.5", content=project).raise_for_status()
+    seen = json.loads((tmp_path / "snapshot-files.json").read_text())
+    assert server.SPLICE_BASE not in seen and "index.html" in seen
 
 
 @pytest.mark.parametrize("at", ["", "a,b", "-1", ",".join(["1"] * 9)])
