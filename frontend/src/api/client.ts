@@ -705,15 +705,22 @@ export interface DeviceSummary {
   source?: "app" | "owntracks";
   /** The app phone's own report of whether it CAN track; null for a legacy tracker. */
   app?: DeviceAppReport | null;
+  /** The app install behind an app phone, for moving it onto another history. */
+  owner_device_id?: string | null;
 }
 
+/** The app phone's own word on its tracking. Every field is null when an older app didn't
+ * send it. */
 export interface DeviceAppReport {
-  background_ok: boolean;
-  precise_ok: boolean;
-  battery_saver: boolean;
+  background_ok: boolean | null;
+  precise_ok: boolean | null;
+  battery_saver: boolean | null;
+  /** What the tracker is doing, as the app reports it. */
+  tracking: "on" | "paused" | "off" | "no_permission" | null;
   /** Fixes the phone holds that have not reached the box yet. */
-  queued: number;
-  reported_at: string;
+  queued: number | null;
+  app_version: number | null;
+  reported_at: string | null;
 }
 
 /** The owner's one location-sharing switch (GET/PUT /api/locations/sharing). Every app
