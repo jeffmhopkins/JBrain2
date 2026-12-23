@@ -1,8 +1,11 @@
 package com.jbrain.app
 
+import android.app.DownloadManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ResolveInfo
 import android.net.Uri
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,6 +42,8 @@ class DownloadNoteTest {
         assertFalse(shown().extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE))
 
         val file = Uri.parse("content://media/external/downloads/7")
+        val player = ResolveInfo().apply { activityInfo = ActivityInfo().apply { packageName = "player"; name = "Play" } }
+        shadowOf(context.packageManager).addResolveInfoForIntent(Intent(Intent.ACTION_VIEW).setDataAndType(file, "video/mp4"), player)
         note.done(file, "video/mp4")
         val done = shown()
         assertEquals(0, done.flags and Notification.FLAG_ONGOING_EVENT)
@@ -48,6 +53,12 @@ class DownloadNoteTest {
         assertEquals(file, open.data)
         assertEquals("video/mp4", open.type)
         assertTrue(open.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+    }
+
+    @Test
+    fun `a file nothing opens opens the Downloads list`() {
+        DownloadNote(context, "x.bin", 0).done(Uri.parse("content://media/external/downloads/8"), "application/x-odd")
+        assertEquals(DownloadManager.ACTION_VIEW_DOWNLOADS, shadowOf(shown().contentIntent).savedIntent.action)
     }
 
     @Test
