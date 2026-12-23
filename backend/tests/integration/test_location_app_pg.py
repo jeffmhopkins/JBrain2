@@ -235,6 +235,9 @@ async def test_the_app_phone_is_one_of_the_owners_devices(maker: async_sessionma
     sid = await SqlAppSource(maker).subject_for(owner, phone, "Pixel")
     # Operated by nothing in the graph, it is still the owner's, for jerv's self tools.
     assert sid in await SqlDeviceRepo(maker).owner_device_subjects(owner)
+    # A narrowed session isn't handed the phone's history.
+    narrowed = read_context(owner.principal_id, ("health",))
+    assert sid not in await SqlDeviceRepo(maker).owner_device_subjects(narrowed)
 
 
 async def test_an_old_tracker_follows_the_owners_switch(maker: async_sessionmaker) -> None:

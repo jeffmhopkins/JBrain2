@@ -38,6 +38,11 @@ def upgrade() -> None:
             ADD COLUMN location_report_at timestamptz
         """
     )
+    # One phone to a history: two phones sending their first fix at once can't both take it.
+    op.execute(
+        "CREATE UNIQUE INDEX owner_devices_location_subject ON app.owner_devices"
+        " (location_subject_id) WHERE location_subject_id IS NOT NULL"
+    )
     op.execute(
         """
         CREATE TABLE app.location_sharing (
@@ -67,6 +72,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("DROP TABLE app.location_sharing")
+    op.execute("DROP INDEX app.owner_devices_location_subject")
     op.execute(
         """
         ALTER TABLE app.owner_devices

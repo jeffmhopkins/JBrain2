@@ -508,7 +508,7 @@ async def place_digest(
             )
             for s in named
         ]
-        if visits
+        if named
         else await _owner_dwells(repo, devices, ctx, since=since, until=now)
     )
     tz = await get_settings_store(request).owner_timezone(ctx)

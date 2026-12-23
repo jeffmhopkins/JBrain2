@@ -54,7 +54,7 @@ object Http {
             val size = line(input).substringBefore(";").trim().takeIf { it.all(Char::isLetterOrDigit) }
                 ?.toIntOrNull(16)?.takeIf { it >= 0 } ?: throw IOException("bad chunk")
             if (size == 0) break
-            if (out.size() + size > max) throw IOException("too long")
+            if (size > max - out.size()) throw IOException("too long")
             out.write(exactly(input, size))
             line(input)
         }

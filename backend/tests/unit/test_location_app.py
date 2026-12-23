@@ -213,6 +213,20 @@ def test_a_flooding_phone_is_rate_limited(client: TestClient, owner_key: str) ->
     )
 
 
+def test_a_page_riding_the_phones_key_cannot_post_fixes(
+    client: TestClient, owner_key: str, sink: FakeFixSink
+) -> None:
+    body = json.dumps({"fixes": [_fix(NOW)]})
+    url = "/api/locations/app/fixes"
+    # A no-preflight cross-site write is text/plain; a page also says where it came from.
+    plain = {**_site(PHONE), "content-type": "text/plain"}
+    assert client.post(url, content=body, headers=plain).status_code == 415
+    for page in ({"origin": "https://growbot.example"}, {"sec-fetch-site": "cross-site"}):
+        headers = {**_site(PHONE), "content-type": "application/json", **page}
+        assert client.post(url, content=body, headers=headers).status_code == 403
+    assert sink.stored == []
+
+
 def test_the_phone_reads_the_switch(client: TestClient, owner_key: str) -> None:
     resp = client.get("/api/locations/app/sharing", headers=_site(PHONE))
     assert resp.status_code == 200 and resp.json()["state"] == "on"

@@ -274,3 +274,23 @@ def test_digest_counts_drives_and_hours_from_the_fixes(
     assert out["places"] == [{"name": "Home", "hours": 1.83, "visits": 1}]
     assert out["unnamed_stays"] == 1
     assert locs.dwells_calls == []
+
+
+def test_stays_outside_every_saved_place_fall_back_to_crossings(
+    client: TestClient, repo: FakeAuthRepo, locs: FakeLocationRepo, devices: FakeDeviceRepo
+) -> None:
+    """Fixes that make only unnamed stays mustn't blank the place hours the crossings show."""
+    from datetime import UTC, datetime, timedelta
+
+    login(client, repo)
+    devices.subs = ["sub-1"]
+    now = datetime.now(UTC)
+    t0 = now - timedelta(hours=3)
+    locs.place_rows = [PlaceGeofence("p-home", "Home", True, (41.0, -75.0), 150.0, None)]
+    locs.fix_rows = [
+        FixPoint(t0 + timedelta(minutes=m), 40.0, -74.0, 10.0, 80) for m in range(0, 60, 5)
+    ]
+    locs.dwell_rows = [Dwell("p-home", "Home", t0, t0 + timedelta(hours=1), 3600.0)]
+    out = client.get("/api/locations/digest", params={"period": "week"}).json()
+    assert out["unnamed_stays"] == 1
+    assert locs.dwells_calls != []

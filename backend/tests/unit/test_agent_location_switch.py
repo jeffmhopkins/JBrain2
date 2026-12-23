@@ -49,7 +49,7 @@ async def test_the_now_tools_say_the_switch_and_the_past_ones_answer() -> None:
     async def answer(arguments: dict, ctx: object) -> str:
         return "you are at Home"
 
-    held = _paused_now(answer)  # type: ignore[arg-type]
+    held = _paused_now(answer, None)  # type: ignore[arg-type]
     paused = SimpleNamespace(location_note="paused until 18:00")
     assert await held({}, paused) == "paused until 18:00"  # type: ignore[arg-type]
     assert await held({}, SimpleNamespace(location_note=None)) == "you are at Home"  # type: ignore[arg-type]
@@ -67,3 +67,27 @@ async def test_the_handlers_hold_the_now_tools() -> None:
     )
     # Never reaches a repo: the switch answers first.
     assert await handlers["where_was_i"]({}, ctx) == "off"  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_a_task_with_no_turn_note_still_reads_the_switch() -> None:
+    from jbrain.agent.locationtools import _paused_now
+
+    async def answer(arguments: dict, ctx: object) -> str:
+        return "you are at Home"
+
+    now = datetime.now(UTC)
+    paused = FakeAppSource(
+        state=Sharing("paused", now + timedelta(hours=1), now, last_pause_from=now)
+    )
+    ctx = SimpleNamespace(location_note=None, session=OWNER)
+    out = await _paused_now(answer, paused)({}, ctx)  # type: ignore[arg-type]
+    assert "paused location sharing" in out
+
+    class Broken:
+        async def sharing(self, ctx: SessionContext, now: datetime) -> Sharing:
+            raise RuntimeError("db down")
+
+    assert "couldn't check" in await _paused_now(answer, Broken())({}, ctx)  # type: ignore[arg-type]
+    on = await _paused_now(answer, FakeAppSource())({}, ctx)  # type: ignore[arg-type]
+    assert on == "you are at Home"

@@ -138,7 +138,6 @@ from jbrain.analysis.repo import SqlAnalysisRepo
 from jbrain.analysis.thirdparty import conversation_is_third_party
 from jbrain.api import chat_search as chat_search_api
 from jbrain.api.deps import owner_only
-from jbrain.api.location_app import get_app_source
 from jbrain.api.notes import ctx_for
 from jbrain.api.research_service import ResearchLibrary
 from jbrain.api.settings import get_settings_store
@@ -163,6 +162,7 @@ from jbrain.llm.errors import LlmContextOverflowError
 from jbrain.llm.providers import REASONING_EFFORTS
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.locations import LocationToolRefusal, SqlLocationRepo
+from jbrain.locations.appsource import switch_note
 from jbrain.locations.presence import presence_block, read_owner_presence
 from jbrain.minecraft import guide as minecraft_guide
 from jbrain.models.agent import TURN_WALL_CLOCK
@@ -615,22 +615,12 @@ _LAST_FIX_MAX_AGE_SECONDS = 6 * 60 * 60.0
 
 
 async def _location_note(request: Request, owner_ctx: SessionContext) -> str | None:
-    """What to say instead of a position while the owner's location switch isn't on, or None.
-    A switch that can't be read counts as not on: the owner may have just turned it off."""
-    try:
-        sharing = await get_app_source(request).sharing(owner_ctx, datetime.now(UTC))
-    except Exception as exc:  # noqa: BLE001 - the switch read must not break the turn
-        log.warning("agent.location_sharing_read_failed", error=repr(exc))
+    """What to say instead of a position while the owner's location switch isn't on, or None."""
+    source = getattr(request.app.state, "location_app_source", None)
+    if source is None:
+        # Not wired (a box mid-start): nothing can say the switch is on.
         return "The box couldn't check the owner's location switch just now, so no position."
-    if sharing.state == "off":
-        return "The owner has turned location sharing off, so their position isn't available."
-    if sharing.state == "paused" and sharing.until is not None:
-        return (
-            "The owner has paused location sharing until"
-            f" {sharing.until.isoformat(timespec='minutes')} (say it in their time zone),"
-            " so their position isn't available until then."
-        )
-    return None
+    return await switch_note(source, owner_ctx, datetime.now(UTC))
 
 
 async def _resolve_here(

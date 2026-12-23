@@ -18,10 +18,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
 
+import structlog
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.db.session import SessionContext, scoped_session
+
+log = structlog.get_logger(__name__)
 
 SharingState = Literal["on", "paused", "off"]
 
@@ -147,9 +150,10 @@ class SqlAppSource:
     async def subject_for(self, ctx: SessionContext, device_id: str, label: str) -> str:
         """The subject this phone's fixes go under, linking one on its first fix."""
         async with scoped_session(self._maker, ctx) as session:
+            # One lock for every phone, not one each: two phones linking at once would
+            # otherwise both pick the same free history (a batch takes it once, so it's cheap).
             await session.execute(
-                text("SELECT pg_advisory_xact_lock(hashtext('owner_device_loc:' || :d))"),
-                {"d": device_id},
+                text("SELECT pg_advisory_xact_lock(hashtext('owner_device_loc'))")
             )
             linked = (
                 await session.execute(
@@ -314,9 +318,35 @@ async def owner_allows(
     now: datetime,
 ) -> bool:
     """Whether the owner's switch lets a fix captured then be stored, for the ingest paths that
-    don't come from the app (an OwnTracks key, MQTT). A box with no owner has no switch."""
+    don't come from the app (an OwnTracks key, MQTT). Every key follows it: the family's keys
+    were revoked with the family map, so the keys left are the owner's. A box with no owner has
+    no switch."""
     owner = await auth.find_active_owner()
     if owner is None:
         return True
     ctx = SessionContext(principal_id=owner.id, principal_kind="owner")
     return (await SqlAppSource(maker).sharing(ctx, now)).allows(captured_at)
+
+
+class ReadsSharing(Protocol):
+    async def sharing(self, ctx: SessionContext, now: datetime) -> Sharing: ...
+
+
+async def switch_note(source: ReadsSharing, ctx: SessionContext, now: datetime) -> str | None:
+    """What to say instead of the owner's position while their switch isn't on, or None. One
+    wording for every reader (jerv's turn, its tools, GrowBot). A switch that can't be read
+    counts as not on: the owner may have just turned it off."""
+    try:
+        sharing = await source.sharing(ctx, now)
+    except Exception as exc:  # noqa: BLE001 - the switch read must not break the caller
+        log.warning("location.sharing_read_failed", error=repr(exc))
+        return "The box couldn't check the owner's location switch just now, so no position."
+    if sharing.state == "off":
+        return "The owner has turned location sharing off, so their position isn't available."
+    if sharing.state == "paused" and sharing.until is not None:
+        return (
+            "The owner has paused location sharing until"
+            f" {sharing.until.isoformat(timespec='minutes')} (say it in their time zone),"
+            " so their position isn't available until then."
+        )
+    return None

@@ -40,6 +40,7 @@ from jbrain.locations import (
     SqlLocationRepo,
     require_full_owner,
 )
+from jbrain.locations.appsource import ReadsSharing, switch_note
 from jbrain.locations.trail import build_trail, trail_view_data
 
 log = structlog.get_logger()
@@ -564,6 +565,7 @@ def build_location_handlers(
     devices: SqlDeviceRepo,
     entities: EntityResolver,
     proposals: ProposalStager | None = None,
+    sharing: ReadsSharing | None = None,
 ) -> dict[str, ToolHandler]:
     """The location read tools, each bound with the registration-time full-owner
     wrapper so a narrowed/`owner_scoped`/non-owner session is refused BEFORE any
@@ -927,7 +929,7 @@ def build_location_handlers(
         "save_place": save_place_tool,
     }
     return {
-        name: _owner_only(_paused_now(handler) if name in _NOW_TOOLS else handler)
+        name: _owner_only(_paused_now(handler, sharing) if name in _NOW_TOOLS else handler)
         for name, handler in handlers.items()
     }
 
@@ -938,10 +940,16 @@ def build_location_handlers(
 _NOW_TOOLS = frozenset({"where_is", "where_was_i", "home_status", "nearby_now", "save_place"})
 
 
-def _paused_now(handler: ToolHandler) -> ToolHandler:
+def _paused_now(handler: ToolHandler, sharing: ReadsSharing | None) -> ToolHandler:
+    """A chat turn has read the switch already (`ctx.location_note`); a scheduled task or a
+    plan step hasn't, so the switch is read here, failing closed."""
+
     async def held(arguments: dict, ctx: ToolContext) -> str:
-        if ctx.location_note is not None:
-            return ctx.location_note
+        note = ctx.location_note
+        if note is None and sharing is not None:
+            note = await switch_note(sharing, ctx.session, datetime.now(UTC))
+        if note is not None:
+            return note
         return await handler(arguments, ctx)
 
     return held

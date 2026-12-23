@@ -164,6 +164,18 @@ async def phone_sharing(phone: PhoneDep, source: AppSourceDep) -> SharingOut:
     return SharingOut.of(await source.sharing(_owner_ctx(owner_id), datetime.now(UTC)))
 
 
+def _from_the_tracker(request: Request) -> None:
+    """The phone's key also rides any request the app's WebView makes to the box, a guest page's
+    too, and a certificate isn't held back the way a SameSite cookie is. A JSON content type
+    forces a page's request through a preflight this route never answers, and any page announces
+    itself with Origin or Sec-Fetch-Site, which the tracker never sends."""
+    kind = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if kind != "application/json":
+        raise HTTPException(status_code=415, detail="json only")
+    if "origin" in request.headers or "sec-fetch-site" in request.headers:
+        raise HTTPException(status_code=403, detail="not the tracker")
+
+
 async def _capped_body(request: Request) -> bytes:
     """The body, refused once it passes MAX_BODY_BYTES: counted as it arrives, since a
     chunked upload has no length to check first."""
@@ -199,6 +211,7 @@ async def phone_fixes(request: Request, phone: PhoneDep, source: AppSourceDep) -
     limiter = cast(TokenBucket, request.app.state.location_rate_limiter)
     if not limiter.allow(f"app:{device.id}"):
         raise HTTPException(status_code=429, detail="rate limited")
+    _from_the_tracker(request)
     raw = await _capped_body(request)
     try:
         body = FixesIn.model_validate_json(raw)

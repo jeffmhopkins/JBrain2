@@ -389,7 +389,8 @@ class SqlDeviceRepo:
                         # The app's phones link a subject of their own, which may operate
                         # nothing in the graph (a box that never had an OwnTracks phone).
                         " UNION SELECT o.location_subject_id::text FROM app.owner_devices o"
-                        " WHERE o.location_subject_id IS NOT NULL"
+                        # owner_devices admits a narrowed owner; this list is a full owner's.
+                        " WHERE o.location_subject_id IS NOT NULL AND app.is_full_owner()"
                     )
                 )
             ).all()
