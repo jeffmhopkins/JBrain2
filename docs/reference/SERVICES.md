@@ -218,7 +218,7 @@ opted in. Full runbook: `../runbooks/STRIX_HALO_SETUP.md`; prompting behavior:
   were retired on 2026-12-22.
 - **`comfyui`** — ROCm (needs both `/dev/kfd` and `/dev/dri`, plus
   `HSA_OVERRIDE_GFX_VERSION`). Its image, `jbrain2-comfyui:local`, is kyuz0's pinned by digest
-  with one file rebuilt: the ROCm runtime, carrying Gufo's queue-residency patch so a render
+  with a newer pinned ComfyUI and one library rebuilt: the ROCm runtime, carrying Gufo's queue-residency patch so a render
   beside Gufo keeps its GPU queues resident (`deploy/Dockerfile.comfyui`); Ops → Update builds
   it while image generation is on. It runs with `GPU_MAX_HW_QUEUES=1` (two of the GPU's eight compute queues, leaving room beside Gufo). Serving FLUX.2 [klein] 4B for generate and edit,
   co-loaded beside the LLM under a memory budget and a floor watchdog, kept warm

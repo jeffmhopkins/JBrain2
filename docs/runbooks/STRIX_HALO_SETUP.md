@@ -1,6 +1,6 @@
 # Running JBrain's local models on an AMD Strix Halo box
 
-> **Status:** Living · **Last verified:** 2026-12-23 — ComfyUI keeps one copy of its weights: `--gpu-only`, and no pinning to copy them ("Image generation"). Prior: Every image model can be removed from Settings, and Update remembers a removed recommended model instead of downloading it again ("Image generation"). Prior: Every memory figure counts page cache as used and the meter's segments add up to it ("Memory" fixes, 2026-08-19 bullet). Prior: Gufo is the only on-box engine: the Standard and Pooled engines, their llama.cpp builds and the small Qwen3.5 models are retired, with no fallback ("Gufo — the box's only engine"). Prior: The NSFW LoRA pair is retired: the next update's image sync deletes its file, and the 9B stays ("Image generation"). Prior: ComfyUI runs with `--disable-pinned-memory`, after a GPU fault in pinned memory killed a music render ("Image generation"). Prior: The installer no longer asks for cloud keys, and offers on-box models by default. Prior: A render that is short of room frees what ComfyUI and YuE2 hold before it is refused ("Memory"). Prior: Renders run beside Gufo full time on a kernel with the queue-eviction fixes, and pause again on an older one ("Image generation"). Prior: The box runs mainline 7.3.9 (the GPU queue-eviction fixes) with `ttm.pages_limit` at 105 GiB, and a watched render beside Gufo is opened from the debug API ("Image generation"). Prior: Gufo serves four models, each with its own pool, picked in the engine sheet ("Gufo"). Prior: The kernel, MES firmware and BIOS carve-out are checked on Ops, and `GET /api/debug/gpu` reads GPU queue evictions ("Image generation"). Prior: the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
+> **Status:** Living · **Last verified:** 2026-12-23 — ComfyUI is v0.49.3 over the pinned base ("Image generation"). Prior: ComfyUI keeps one copy of its weights: `--gpu-only`, and no pinning to copy them ("Image generation"). Prior: Every image model can be removed from Settings, and Update remembers a removed recommended model instead of downloading it again ("Image generation"). Prior: Every memory figure counts page cache as used and the meter's segments add up to it ("Memory" fixes, 2026-08-19 bullet). Prior: Gufo is the only on-box engine: the Standard and Pooled engines, their llama.cpp builds and the small Qwen3.5 models are retired, with no fallback ("Gufo — the box's only engine"). Prior: The NSFW LoRA pair is retired: the next update's image sync deletes its file, and the 9B stays ("Image generation"). Prior: ComfyUI runs with `--disable-pinned-memory`, after a GPU fault in pinned memory killed a music render ("Image generation"). Prior: The installer no longer asks for cloud keys, and offers on-box models by default. Prior: A render that is short of room frees what ComfyUI and YuE2 hold before it is refused ("Memory"). Prior: Renders run beside Gufo full time on a kernel with the queue-eviction fixes, and pause again on an older one ("Image generation"). Prior: The box runs mainline 7.3.9 (the GPU queue-eviction fixes) with `ttm.pages_limit` at 105 GiB, and a watched render beside Gufo is opened from the debug API ("Image generation"). Prior: Gufo serves four models, each with its own pool, picked in the engine sheet ("Gufo"). Prior: The kernel, MES firmware and BIOS carve-out are checked on Ops, and `GET /api/debug/gpu` reads GPU queue evictions ("Image generation"). Prior: the ComfyUI image is built on the box from a digest-pinned base, its ROCm runtime patched like Gufo's ("Image generation"). Prior: An opt-in image model has its own Download and Remove in Settings → Image models. Prior: Ops → Update's image-weight sync keeps installed opt-in models (YuE2) besides the recommended set, and re-fetches a pinned model when its revision changes. Prior: every Update now applies self-recovery from a hard hang: reboot on a kernel panic or hard lockup, and the chipset's hardware watchdog ("Self-recovery from a hard hang"). Prior: Gufo, a third switchable engine for Qwen4, is installed and switched from the PWA (`docs/plans/GUFO_ENGINE_PLAN.md` G2).
 
 End-to-end runbook for self-hosting the optional local models (docs/reference/ANALYSIS.md,
 "Self-hosted local models") on a **Ryzen AI Max+ 395 / 128 GB** (gfx1151,
@@ -1472,7 +1472,8 @@ Prereqs are the same gfx1151 floor as the rest of this runbook: **kernel ≥
 ROCm treats the iGPU as gfx1151 — without it the stack silently CPU-falls-back.
 
 **The image is built on the box.** `jbrain2-comfyui:local` (`deploy/Dockerfile.comfyui`) is
-kyuz0's `amd-strix-halo-comfyui` pinned by digest, with one file replaced: its ROCm runtime
+kyuz0's `amd-strix-halo-comfyui` pinned by digest, with ComfyUI itself moved to a newer pinned
+release (below) and one library replaced: its ROCm runtime
 (`libhsa-runtime64`), rebuilt from the exact rocm-systems commit the base's TheRock manifest
 names, carrying Gufo's queue-residency patch (`deploy/patches/comfyui-rocr/`). Without it,
 host memory compaction moving ComfyUI's queue save areas evicts all of its GPU queues, and
@@ -1484,6 +1485,17 @@ onto the new image without starting if it was off. Ops → Rebuild refuses `comf
 reason. It narrows the two-ROCm-process exposure; the kernel's own eviction
 races need 6.18.68 / 7.3.8 or later.
 
+**ComfyUI is newer than the base's.** The base carries ComfyUI 0.31.0 (August 2026); the image
+checks out v0.49.3 over it (`COMFYUI_COMMIT`) with the three packages that release pins newer
+(`deploy/comfyui-requirements.txt`), installed without dependencies so the base's ROCm torch is
+never touched. It is there for speed: the FLUX.2 VAE decode runs through comfy-kitchen's fused
+fp16 kernels on this chip (the gain is not yet measured). The build starts ComfyUI on the CPU
+and fails if it or any custom node does not load, and Update then keeps the previous image.
+It can't try the GPU kernels, so after an upgrade look at one picture and one edit per model and
+listen to a song; `COMFY_KITCHEN_DISABLE_HIP=1` in the compose service turns those kernels off. A
+seed repeats its picture exactly only within one ComfyUI version. `--gpu-only` also keeps its "dynamic VRAM" loader off, which newer ComfyUI turns on for this
+ROCm and which still has open hang and wrong-output reports on AMD (comfy-aimdo#131, #156).
+
 **Watching ComfyUI share the GPU with Gufo.** Ops' host-settings list now has rows for the
 kernel (whether it has the queue-eviction fixes: 6.18.68+, 7.3.8+ or 7.4+), the GPU scheduler
 (MES) firmware (not linux-firmware 20251125's `0x83`) and the BIOS carve-out (the smallest UMA
@@ -1494,11 +1506,12 @@ climbs during the render means host compaction evicted that process. ComfyUI run
 `GPU_MAX_HW_QUEUES=1` (2 of gfx1151's 8 compute queues), and Gufo gets no compose memory cap:
 a cgroup `memory.max` makes Gufo cap its budget at free GTT (gufo#2159).
 
-**ComfyUI runs without pinned memory** (`--disable-pinned-memory`). The pinned build pins host
+**ComfyUI runs without pinned memory** (`--disable-pinned-memory`). ComfyUI 0.31 pinned host
 RAM for offloaded weights even on an integrated GPU (it reported 111 GB), where the GPU's
 memory is host RAM anyway. When a long track's audio decoder loaded, ComfyUI partly unloaded
 ACE-Step into that pinned memory, the GPU faulted on a page there and ComfyUI aborted
-mid-render (2026-12-21). Newer ComfyUI turns pinning off on integrated GPUs by itself.
+mid-render (2026-12-21). The ComfyUI we ship now turns pinning off on
+integrated GPUs by itself; the flag stays so that does not depend on its detection.
 
 **ComfyUI keeps one copy of its weights** (`--gpu-only`, `GPU_PINNED_MIN_XFER_SIZE=65536`). Both
 come from GPU and CPU memory being the same RAM here:

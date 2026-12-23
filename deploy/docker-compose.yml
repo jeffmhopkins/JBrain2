@@ -602,8 +602,8 @@ services:
   # and HSA_OVERRIDE_GFX_VERSION so ROCm treats the iGPU as gfx1151 (without it the
   # stack CPU-falls-back). The api reaches it at http://comfyui:8188 (internal
   # only, no host port). Weights bind-mount read-only from the host.
-  # The image is kyuz0's, pinned by digest in deploy/Dockerfile.comfyui, with its ROCm runtime
-  # rebuilt carrying Gufo's queue-residency patch (the Dockerfile says why). An update builds
+  # The image is kyuz0's, pinned by digest in deploy/Dockerfile.comfyui, with a newer pinned
+  # ComfyUI and its ROCm runtime rebuilt carrying Gufo's queue-residency patch (the Dockerfile says why). An update builds
   # it when image generation is on. A new base is a Dockerfile change, never an .env one: the
   # SDK hash and rocm-systems commit there must move with it.
   comfyui:
@@ -618,15 +618,20 @@ services:
     # the live-generation pipeline relays to the chat as a progressive preview
     # (docs/archive/IMAGE_GEN_LIVE_PLAN.md). Cheap/low-fidelity; taesd is sharper but loads
     # a small decoder.
-    # --disable-pinned-memory: this build pins host RAM for offloaded weights (it reported
+    # --disable-pinned-memory: ComfyUI 0.31 pinned host RAM for offloaded weights (it reported
     # 111 GB) even on an integrated GPU, where the GPU's memory IS host RAM, so pinning buys
     # nothing. A track's audio decoder load partially unloaded ACE-Step into pinned memory and
     # the GPU faulted on a page there ("Page not present"), killing ComfyUI mid-render
-    # (2026-12-21). Newer ComfyUI turns pinning off on integrated GPUs on its own.
+    # (2026-12-21). The ComfyUI we ship now turns pinning off on integrated GPUs on its own;
+    # the flag keeps that from depending on its detection.
     # --gpu-only: every model's offload device is the GPU rather than the CPU. The two are the
     # same RAM here, so offloading only copies weights, and ComfyUI held 3-9 GB of its own RAM
     # after a free until a restart (image_gen/comfyui_restart.py, which stays: it reads the GPU
-    # pool too). The cost: ComfyUI can no longer shed a model in the middle of a render.
+    # pool too). The cost: ComfyUI can no longer shed a model in the middle of a render. It also
+    # keeps "dynamic VRAM" off, which this ComfyUI otherwise turns on for our ROCm and which has
+    # open hang and wrong-output reports on AMD (comfy-aimdo#131, #156).
+    # If pictures or songs come out wrong after a ComfyUI upgrade, COMFY_KITCHEN_DISABLE_HIP=1
+    # below turns its fused GPU kernels off, and their speed with them.
     command:
       ["python", "/opt/ComfyUI/main.py", "--listen", "0.0.0.0", "--port", "8188",
        "--preview-method", "auto", "--disable-pinned-memory", "--gpu-only"]

@@ -173,6 +173,7 @@ jobs:
               # test_comfyui_image.py pins the ComfyUI image's base, SDK and runtime patch.
               - 'deploy/patches/comfyui-rocr/**'
               - 'deploy/Dockerfile.comfyui'
+              - 'deploy/comfyui-requirements.txt'
               - '.github/workflows/ci.yml'
             gufo_music:
               - 'deploy/gufo-music/**'

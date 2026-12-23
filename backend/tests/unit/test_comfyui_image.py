@@ -13,6 +13,7 @@ import yaml
 
 _ROOT = Path(__file__).resolve().parents[3]
 _DOCKERFILE = _ROOT / "deploy" / "Dockerfile.comfyui"
+_REQUIREMENTS = _ROOT / "deploy" / "comfyui-requirements.txt"
 _COMPOSE = _ROOT / "deploy" / "docker-compose.yml"
 _UPDATE = _ROOT / "deploy" / "update-inner.sh"
 _PATCH = _ROOT / "deploy" / "patches" / "comfyui-rocr" / "rocr-fixed-cwsr.patch"
@@ -36,6 +37,29 @@ def test_base_and_its_inputs_are_pinned() -> None:
     assert re.fullmatch(r"docker\.io/kyuz0/amd-strix-halo-comfyui@sha256:[0-9a-f]{64}", base)
     assert re.fullmatch(r"[0-9a-f]{64}", _arg("ROCM_SDK_DEVEL_SHA256"))
     assert re.fullmatch(r"[0-9a-f]{40}", _arg("ROCM_SYSTEMS_COMMIT"))
+    assert re.fullmatch(r"[0-9a-f]{40}", _arg("COMFYUI_COMMIT"))
+
+
+def test_the_newer_comfyui_cannot_replace_the_bases_torch() -> None:
+    # PyPI's torch is a CUDA build: one pulled in as a dependency would leave no ROCm.
+    text = _DOCKERFILE.read_text()
+    assert "pip install --no-cache-dir --no-deps --require-hashes" in text
+    pins = [ln for ln in _REQUIREMENTS.read_text().splitlines() if ln and ln[0] != "#"]
+    assert [re.split("==", p)[0] for p in pins] == [
+        "comfy-aimdo",
+        "comfy-kitchen",
+        "comfyui-frontend-package",
+    ]
+    for pin in pins:
+        assert re.fullmatch(r"[a-z-]+==[0-9.]+ --hash=sha256:[0-9a-f]{64}", pin), pin
+
+
+def test_the_build_refuses_a_comfyui_that_does_not_start_with_its_nodes() -> None:
+    # A node that fails to import only logs, and klein 9B is unusable without ComfyUI-GGUF.
+    text = _DOCKERFILE.read_text()
+    assert "python main.py --cpu --quick-test-for-ci" in text
+    assert "grep -q 'custom_nodes/ComfyUI-GGUF$' /tmp/boot.log" in text
+    assert "! grep 'IMPORT FAILED' /tmp/boot.log" in text
 
 
 def test_compose_builds_the_patched_image_on_the_same_base() -> None:
@@ -112,6 +136,9 @@ def test_comfyui_keeps_one_copy_of_its_weights() -> None:
     # there on every free, and only a restart gave them back (2026-12-21).
     cmd = yaml.safe_load(_COMPOSE.read_text())["services"]["comfyui"]["command"]
     assert "--gpu-only" in cmd
+    # It also keeps ComfyUI's dynamic VRAM off, which ROCm 7.14 and later get by default and
+    # which has open hang and wrong-output reports there (comfy-aimdo#131, #156).
+    assert "--enable-dynamic-vram" not in cmd
 
 
 def test_comfyui_never_pins_weights_to_copy_them() -> None:

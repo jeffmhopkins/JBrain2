@@ -1,5 +1,6 @@
-# OPT-IN on-box image generation: kyuz0's ROCm ComfyUI for Strix Halo with ONE file replaced,
-# its ROCm runtime (libhsa-runtime64), rebuilt from the same source with Gufo's patch
+# OPT-IN on-box image generation: kyuz0's ROCm ComfyUI for Strix Halo with ComfyUI moved to a
+# newer release and ONE library replaced, its ROCm runtime (libhsa-runtime64), rebuilt from the
+# same source with Gufo's patch
 # (deploy/patches/comfyui-rocr/rocr-fixed-cwsr.patch). Gufo carries that patch because host
 # memory compaction migrating a movable queue save area (CWSR) or a runtime arena evicts every
 # GPU queue of the process; the stock runtime ComfyUI ships keeps those areas movable. With
@@ -7,7 +8,11 @@
 # (2026-12-18). Patching ComfyUI's runtime gives both ROCm processes the same protection. It
 # narrows the exposure; the kernel's own eviction races are fixed only by a newer kernel.
 #
-# Everything else stays the base image's: same torch, same TheRock ROCm, same ComfyUI.
+# ComfyUI is moved past the base's 0.31.0 (August 2026) for its FLUX.2 speedups, above all a
+# fused VAE decode for RDNA3; the decode was about half of a warm klein 4B picture on the box
+# (2026-12-23).
+#
+# Everything else stays the base image's: same torch, same TheRock ROCm, same custom nodes.
 
 # kyuz0/amd-strix-halo-comfyui pinned by digest (pushed 2026-08-19; TheRock ROCm
 # 7.15.0a20260721, torch 2.14.0a0). The runtime is rebuilt at the exact rocm-systems commit
@@ -93,6 +98,19 @@ RUN set -euxo pipefail; \
     cat /out/jbrain-rocr.txt
 
 FROM ${COMFYUI_BASE}
+# ComfyUI v0.49.3, by commit. Its Python pins move with it in comfyui-requirements.txt; the
+# last RUN refuses a pair that disagrees. Raising it: check that every node and input in
+# backend/src/jbrain/image_gen/workflows/ still exists, and that ComfyUI-GGUF still loads.
+ARG COMFYUI_REPO=https://github.com/Comfy-Org/ComfyUI
+ARG COMFYUI_COMMIT=a75193d3fb7218b5bc53d8be6f2542a6cbcc5def
+COPY deploy/comfyui-requirements.txt /opt/comfyui-requirements.txt
+# In place over the base's clone: its custom nodes are git-ignored there, so they stay.
+# --no-deps so nothing here can swap the base's ROCm torch for PyPI's.
+RUN set -eux; \
+    git -C /opt/ComfyUI fetch -q --depth 1 "${COMFYUI_REPO}" "${COMFYUI_COMMIT}"; \
+    git -C /opt/ComfyUI checkout -q --detach FETCH_HEAD; \
+    pip install --no-cache-dir --no-deps --require-hashes -r /opt/comfyui-requirements.txt; \
+    pip check
 COPY --from=rocr /out/libhsa-runtime64.so.1 /opt/venv/lib/python3.13/site-packages/_rocm_sdk_core/lib/libhsa-runtime64.so.1
 # Names the patched runtime and its hash, so the box can check that the library a running
 # ComfyUI maps (/proc/<pid>/maps) is this one.
@@ -110,4 +128,18 @@ got = hashlib.sha256(open(mapped.pop(), "rb").read()).hexdigest()
 assert got == want, f"torch loaded an unpatched runtime ({got})"
 print("patched ROCm runtime loads:", got)
 EOF
+# ComfyUI must start with these packages and every custom node (klein 9B needs ComfyUI-GGUF), or
+# the build fails here and Update keeps the previous image. A node that fails to import only
+# logs, so its log is read. The packages are compared with ComfyUI's own pins for them.
+RUN set -eu; cd /opt/ComfyUI; \
+    sed -n 's/^\([a-z-]*==[0-9.]*\).*/\1/p' /opt/comfyui-requirements.txt > /tmp/pins; \
+    [ -s /tmp/pins ]; \
+    while read -r pin; do grep -qxF "$pin" requirements.txt \
+        || { echo "FATAL: this ComfyUI does not pin $pin"; exit 1; }; done < /tmp/pins; \
+    python main.py --cpu --quick-test-for-ci > /tmp/boot.log 2>&1 \
+        || { cat /tmp/boot.log; echo "FATAL: ComfyUI does not start"; exit 1; }; \
+    grep -q 'custom_nodes/ComfyUI-GGUF$' /tmp/boot.log \
+        && ! grep 'IMPORT FAILED' /tmp/boot.log \
+        || { cat /tmp/boot.log; echo "FATAL: a custom node does not load"; exit 1; }; \
+    rm -rf /tmp/pins /tmp/boot.log
 # The base's ENTRYPOINT/CMD carry over; compose sets the command.
