@@ -16,7 +16,7 @@ import struct
 from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -644,3 +644,41 @@ def test_a_repeated_progress_label_is_said_once() -> None:
     assert st.feed(tick) == []  # the next preview frame of the same phase
     nxt = _frame({"type": "tool_progress", "tool_call_id": "a", "label": "Revising"})
     assert st.feed(nxt) == [panel_stream.step_start_record(0, "web_search · Revising")]
+
+
+def test_the_desk_panel_s_stream_hears_what_parakeet_heard(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`endpoint._agent_stream` hands the transcript on as it is: it unpacked a tuple the
+    transcriber never returned, so every JT2 turn ended "the box could not hear"."""
+    from jbrain.api import endpoint
+
+    async def transcribe(settings: Any, audio: bytes) -> str:
+        return "high tide"
+
+    async def start_turn(*_a: Any, **_k: Any) -> panel_agent.Started:
+        s = panel_agent.Started(
+            panel_agent.SessionContext(), "s", asyncio.get_running_loop().time()
+        )
+        s.early = s.answer("At four.", "end_turn")
+        return s
+
+    monkeypatch.setattr(endpoint, "_panel_transcribe", transcribe)
+    monkeypatch.setattr(panel_agent, "start_turn", start_turn)
+    state = SimpleNamespace(settings=SimpleNamespace(), settings_store=None, session_maker=None)
+    request: Any = SimpleNamespace(app=SimpleNamespace(state=state))
+    principal: Any = SimpleNamespace()
+
+    async def go() -> bytes:
+        resp = endpoint._agent_stream(  # noqa: SLF001
+            principal,
+            request,
+            b"\x00\x00" * 800,
+            0.0,
+            agent="jerv",
+            voice=False,
+            fresh=False,
+        )
+        return b"".join([cast(bytes, c) async for c in resp.body_iterator])
+
+    recs = parse(asyncio.run(go()))
+    assert recs[0] == (panel_stream.HEARD, b"high tide")
+    assert recs[-1] == (panel_stream.END, bytes([panel_stream.END_OK]))

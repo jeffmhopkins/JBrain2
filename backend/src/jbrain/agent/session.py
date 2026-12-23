@@ -39,6 +39,8 @@ OWNER_ORIGINS = ("pwa", "panel", TASK_ORIGIN)
 # The Camera alerts chat (agent/camera_alerts.py, migration 0362): opened by the box for a
 # motion wake, never by the owner, so it is in none of the lists above.
 CAMERA_ALERT_ORIGIN = "camera_alert"
+# The owner's watch (`api/watch_talk.py`): its one rolling jerv-light Watch chat (migration 0375).
+WATCH_ORIGIN = "watch"
 # The chats whose turns start with the owner typing: where a tool that must not run
 # unattended may act.
 INTERACTIVE_ORIGINS = ("pwa", "panel")

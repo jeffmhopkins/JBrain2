@@ -430,9 +430,11 @@ class Turn:
     transcribe: Callable[[], Awaitable[str]]
     start: Callable[[str], Awaitable[panel_agent.Started]]
     synth: Callable[[panel_agent.Started], Awaitable[Synth | None]]
-    agent: panel_agent.PanelAgent
+    agent: panel_agent.SpokenAgent
     voice: bool
     cap_s: float = panel_agent.AGENT_STREAM_CAP_S
+    #: What is said when `cap_s` passes with the turn still going: where its answer will land.
+    still_working: str = panel_agent.STILL_WORKING_STREAM
     #: The panel asked for STEP records (`steps=1`, firmware-c6 0.0.14).
     steps: bool = False
     #: The question's and the answer's `seq` once the turn has filed them (IDS, 0.0.21).
@@ -554,7 +556,7 @@ async def agent_turn(turn: Turn) -> AsyncGenerator[bytes, None]:
                 answer.stop_reason,
                 answer.session_id,
                 answer.waited_ms,
-                panel_agent.STILL_WORKING_STREAM,
+                turn.still_working,
             )
     stats["agent_ms"] = answer.waited_ms
     stats["stop_reason"] = answer.stop_reason
