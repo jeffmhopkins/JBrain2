@@ -23,6 +23,8 @@ from jbrain.agent.brainevents import (
 )
 from jbrain.agent.browse import BrowseAgent
 from jbrain.agent.browsetools import build_browse_handlers
+from jbrain.agent.camera_alerts import CameraAlertRunner, run_camera_alert_loop
+from jbrain.agent.cameraaudiotools import build_camera_audio_handlers
 from jbrain.agent.cameratools import build_camera_handlers
 from jbrain.agent.casttools import build_cast_handlers, cast_artifacts
 from jbrain.agent.chat_media import ChatMediaReaper
@@ -209,6 +211,9 @@ from jbrain.api import (
     appointments as appointments_api,
 )
 from jbrain.api import brave_settings as brave_settings_api
+from jbrain.api import camera_audio as camera_audio_api
+from jbrain.api import camera_cast as camera_cast_api
+from jbrain.api import camera_motion as camera_motion_api
 from jbrain.api import camera_settings as camera_settings_api
 from jbrain.api import cameras as cameras_api
 from jbrain.api import chat_relays as chat_relays_api
@@ -247,6 +252,9 @@ from jbrain.api import rpg_voice as rpg_voice_api
 from jbrain.api import settings as settings_api
 from jbrain.api import shared_pads as shared_pads_api
 from jbrain.api import (
+    task_attachments as task_attachments_api,
+)
+from jbrain.api import (
     tasks as tasks_api,
 )
 from jbrain.api import tavily_settings as tavily_settings_api
@@ -254,9 +262,19 @@ from jbrain.api.debug_activity import DebugActivity
 from jbrain.api.research_service import ResearchLibrary
 from jbrain.api.same_site import SameSiteGuard
 from jbrain.appointments.repo import SqlAppointmentsRepo
+from jbrain.audio.tagger import SoundTagger
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.cameras.activity import CameraActivityRepo
+from jbrain.cameras.audio import CameraAudio, ClipShelf, Go2rtcApi
+from jbrain.cameras.audio import sync_loop as camera_audio_sync_loop
+from jbrain.cameras.config import CameraConfig, load_cameras
+from jbrain.cameras.motion import MotionPipeline, run_return_loop
+from jbrain.cameras.motion_store import MotionEventRepo, MotionSettingsRepo, ZoneRepo
+from jbrain.cameras.retention import camera_retention_loop
+from jbrain.cameras.stills import camera_still_keeper, camera_still_loader
+from jbrain.cameras.talk_grants import TalkGrants
+from jbrain.cameras.thingino import ThinginoCamera
 from jbrain.cameras.views import CameraViewRepo
 from jbrain.captions import fetch_caption_transcript
 from jbrain.cast.service import CastService, meta_line
@@ -393,6 +411,7 @@ from jbrain.settings_store import (
 )
 from jbrain.storage import FsBackupShelf, FsBlobStore, FsInternalSecrets, InternalSecrets
 from jbrain.stream import resolve_stream, ytdlp_available
+from jbrain.tasks.attachments import ArtifactCopier, RunFiles, TaskAttachmentRepo
 from jbrain.tasks.repo import TaskGroupRepo, TaskRepo, TaskRunRepo
 from jbrain.tasks.runner import LoopTurnExecutor, TaskRunner
 from jbrain.tasks.scheduler import _owner_principal_id, run_tasks_loop
@@ -667,6 +686,14 @@ def _mint_jcontrol_secret(store: InternalSecrets) -> None:
         structlog.get_logger().error("jcontrol_secrets.mint_failed", error=repr(exc))
 
 
+def _mint_camaudio_secret(store: InternalSecrets) -> None:
+    """Best-effort, like the others: without it go2rtc's API and the clip route refuse."""
+    try:
+        store.ensure(internal_auth.CAMAUDIO)
+    except OSError as exc:
+        structlog.get_logger().error("camaudio_secrets.mint_failed", error=repr(exc))
+
+
 async def _warn_unroled_panels(maker: async_sessionmaker[AsyncSession]) -> None:
     """Log the live device keys with no `device_role` that have reported as panels.
 
@@ -701,6 +728,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         _mint_enroll_secret(app.state.enroll_secrets)
         _mint_growbot_secret(app.state.growbot_secrets)
         _mint_jcontrol_secret(app.state.jcontrol_secrets)
+        _mint_camaudio_secret(app.state.camaudio_secrets)
         # The box's narration of its own GPU work (model loads, evictions, renders), which
         # the vitals surface reads back so a pinned trace with an empty roster explains
         # itself. Wired per PROCESS, not per request: the writers sit inside the gateway
@@ -853,6 +881,36 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # jerv's camera tools and the PWA's /api/cameras routes.
         app.state.camera_views = CameraViewRepo(maker)
         app.state.camera_activity = CameraActivityRepo(maker)
+        # Motion detection's settings, zones and events (W3b), for the /api/cameras motion
+        # routes, the camera's webhook and the pipeline below.
+        app.state.camera_motion_settings = MotionSettingsRepo(maker)
+        app.state.camera_zones = ZoneRepo(maker)
+        app.state.camera_motion_events = MotionEventRepo(maker)
+        # The cameras' microphones and speakers (DOOR_TALK_PLAN.md A1), through the camaudio
+        # sidecar; the grants say which chat holds each one.
+        app.state.camera_talk_grants = TalkGrants()
+
+        def _camaudio_token() -> str:
+            raw = app.state.camaudio_secrets.read(internal_auth.CAMAUDIO)
+            return raw.decode() if raw else ""
+
+        app.state.camera_audio = (
+            CameraAudio(
+                Go2rtcApi(settings.camaudio_url, token=_camaudio_token),
+                ClipShelf(),
+                clip_base=settings.camaudio_clip_base,
+                rtsp_base=settings.camaudio_rtsp,
+                token=_camaudio_token,
+            )
+            if settings.camaudio_url
+            else None
+        )
+        app.state.sound_tagger = (
+            SoundTagger(settings.brain_tts_url) if settings.brain_tts_url else None
+        )
+        app.state.camera_stt = (
+            SttClient(settings.stt_url, timeout=120.0) if settings.stt_url else None
+        )
         # Clear any stranded code-mode box reservation at startup. The flag is persisted, but a
         # crash/reboot mid-code-session (e.g. earlyoom killing a process — the very incident this
         # guards) would otherwise leave it set with no code session running, wedging the box:
@@ -1690,6 +1748,27 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             views=app.state.camera_views,
             activity=app.state.camera_activity,
         )
+        if app.state.camera_audio is not None:
+
+            async def _camera_tts(words: str) -> dict[str, str]:
+                owner_id = await owner_principal_id(maker)
+                if owner_id is None:
+                    return panel_agent.tts_params(None, words)
+                voice = await panel_agent.owner_voice(
+                    settings_store, SessionContext(principal_id=owner_id, principal_kind="owner")
+                )
+                return panel_agent.tts_params(voice, words)
+
+            camera_handlers |= build_camera_audio_handlers(
+                lambda: app.state.settings_store,
+                app.state.camera_audio,
+                tts_url=settings.brain_tts_url,
+                tts_params=_camera_tts,
+                tagger=app.state.sound_tagger,
+                stt=app.state.camera_stt,
+                grants=app.state.camera_talk_grants,
+                proposals=app.state.agent_proposals,
+            )
         # jerv's web-image fetch (VIDEO_IMAGE_TOOLS_PLAN.md): fetch a web image's bytes
         # through the same SSRF-guarded fetcher web_fetch uses and persist it as a chat
         # image (analyze_image/compare_images read it by id) — jerv's only way to see a
@@ -1884,6 +1963,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             speak=app.state.panel_notices.voice_wav,
             # A YouTube link's card: its title and thumbnail, from the chat cards' fetcher.
             youtube=app.state.youtube_card_fetcher,
+            # A camera's live picture: the owner's cameras, by name (LAN_CAMERAS_PLAN.md W3d).
+            cameras=lambda ctx: load_cameras(settings_store, ctx),
         )
         app.state.agent_registry = build_registry(
             app.state.search_service,
@@ -2064,6 +2145,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.task_repo = TaskRepo(maker)
         app.state.task_groups = TaskGroupRepo(maker)
         app.state.task_runs = TaskRunRepo(maker)
+        # The files a task hands every run (docs/plans/TASK_ATTACHMENTS_PLAN.md).
+        app.state.task_attachments = TaskAttachmentRepo(maker, app.state.blob_store)
+        app.state.artifact_copier = ArtifactCopier(
+            maker=maker,
+            blobs=app.state.blob_store,
+            sessions=app.state.agent_sessions,
+            transcript=app.state.agent_transcript,
+            attachments=app.state.turn_attachments,
+            images=app.state.agent_image_repo,
+            music=app.state.generated_music_repo,
+            videos=app.state.generated_video_repo,
+        )
         app.state.task_runner = TaskRunner(
             sessions=app.state.agent_sessions,
             runlog=app.state.agent_runlog,
@@ -2074,6 +2167,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             notify=app.state.notify_bus,
             grants=app.state.settings_store,
             chat_search=ChatSearchAsks(maker),
+            files=RunFiles(
+                app.state.task_attachments, app.state.turn_attachments, app.state.blob_store
+            ),
         )
         # Crisis drills (docs/plans/CRISIS_DRILL_PLAN.md): jerv through a scripted scenario on
         # decoy tools, one at a time, kept apart from chat sessions. A run a restart cut short
@@ -2357,6 +2453,50 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ),
         )
         reminder_task = asyncio.create_task(run_reminder_loop(app.state.reminder_runner))
+        # Camera motion (LAN_CAMERAS_PLAN.md W3b): a wake is a jerv turn in the Camera
+        # alerts chat, run like a reminder's; the pipeline runs each camera trigger through
+        # the zones and rules, and sends an aimed-away camera back to its watch view.
+        app.state.camera_alert_runner = CameraAlertRunner(
+            events=app.state.camera_motion_events,
+            sessions=app.state.agent_sessions,
+            executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
+            runlog=app.state.agent_runlog,
+            transcript=app.state.agent_transcript,
+            live_turns=app.state.live_turns,
+            owner_principal_id=lambda: _owner_principal_id(maker),
+            load_still=camera_still_loader(maker, app.state.blob_store),
+            turn_starting=app.state.turn_starting,
+            max_concurrent=agent._MAX_CONCURRENT_TURNS,
+            notify=app.state.notify_bus,
+            runs=app.state.run_bus,
+            settings_store=app.state.settings_store,
+        )
+        app.state.motion_pipeline = MotionPipeline(
+            settings=app.state.camera_motion_settings,
+            zones=app.state.camera_zones,
+            events=app.state.camera_motion_events,
+            views=app.state.camera_views,
+            activity=app.state.camera_activity,
+            cameras=lambda ctx: load_cameras(app.state.settings_store, ctx),
+            camera_factory=lambda c: ThinginoCamera(c.host, c.user, c.password),
+            keep_still=camera_still_keeper(maker, app.state.blob_store, app.state.agent_image_repo),
+            notify=app.state.notify_bus,
+            timezone=app.state.settings_store.owner_timezone,
+            on_wake=app.state.camera_alert_runner.poke,
+        )
+        camera_alert_task = asyncio.create_task(
+            run_camera_alert_loop(app.state.camera_alert_runner)
+        )
+        camera_return_task = asyncio.create_task(
+            run_return_loop(app.state.motion_pipeline, SYSTEM_CTX)
+        )
+        # Camera events, the stills of dropped motion, the camera log and camera stills,
+        # each kept as long as its camera's detection settings say.
+        camera_retention_task = asyncio.create_task(
+            camera_retention_loop(
+                maker, app.state.blob_store, SYSTEM_CTX, app.state.camera_motion_settings
+            )
+        )
         # Messages one chat sent another: a turn in the chat they went to, once it is free.
         app.state.relay_runner = RelayRunner(
             task_holds_chat=app.state.task_runner.holds_chat,
@@ -2383,6 +2523,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # evaporate). Needs the blob store as well as the database, because the audio is
         # content-addressed and only `blob_refs` can say whether the file is still somebody
         # else's too.
+        # Every camera's go2rtc stream put again each minute (DOOR_TALK_PLAN.md A1), so a
+        # restarted camaudio, or a camera just added, has its `cam_<id>` back for the cast
+        # sidecar's live view as well as for jerv's audio tools.
+        camera_audio_sync_task: asyncio.Task[None] | None = None
+        if app.state.camera_audio is not None:
+
+            async def _owner_cameras() -> list[CameraConfig]:
+                owner_id = await owner_principal_id(maker)
+                if owner_id is None:
+                    return []
+                ctx = SessionContext(principal_id=owner_id, principal_kind="owner")
+                return await load_cameras(app.state.settings_store, ctx)
+
+            camera_audio_sync_task = asyncio.create_task(
+                camera_audio_sync_loop(app.state.camera_audio, _owner_cameras)
+            )
         jpanel_retention_task = asyncio.create_task(
             jpanel_retention_loop(maker, app.state.blob_store, SYSTEM_CTX)
         )
@@ -2546,10 +2702,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         plan_continuation_task.cancel()
         intake_reaper_task.cancel()
         jpanel_retention_task.cancel()
+        if camera_audio_sync_task is not None:
+            camera_audio_sync_task.cancel()
         chat_retention_task.cancel()
         tool_review_task.cancel()
         reminder_task.cancel()
         await app.state.reminder_runner.drain()
+        camera_alert_task.cancel()
+        camera_return_task.cancel()
+        camera_retention_task.cancel()
+        await app.state.camera_alert_runner.drain()
         relay_task.cancel()
         await app.state.relay_runner.drain()
         stranded_reaper_task.cancel()
@@ -2603,6 +2765,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.enroll_secrets = FsInternalSecrets(settings.enroll_secrets_dir)
     app.state.growbot_secrets = FsInternalSecrets(settings.growbot_secrets_dir)
     app.state.jcontrol_secrets = FsInternalSecrets(settings.jcontrol_secrets_dir)
+    app.state.camaudio_secrets = FsInternalSecrets(settings.camaudio_secrets_dir)
     # In memory only: the enrollment code is never written anywhere (owner_tunnel/enrollment.py).
     app.state.owner_enrollment = EnrollmentWindow()
     # The enroll route is unauthenticated until the MAC checks: ~10 tries a burst per source.
@@ -2685,6 +2848,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(debug_chat_relays.router, prefix="/api")
         app.include_router(home_network.debug_router, prefix="/api")
         app.include_router(jcontrol_api.debug_router, prefix="/api")
+        app.include_router(camera_audio_api.debug_router, prefix="/api")
         app.include_router(cast_notices.debug_router, prefix="/api")
         app.include_router(debug_panel.router, prefix="/api")
         app.include_router(panel_agent.debug_router, prefix="/api")
@@ -2833,6 +2997,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # The on-box wall display drives the pet here (internal network only, wall-token-gated;
     # safe 'general' domain) — never off-box via Caddy.
     app.include_router(pet_api.internal_router, prefix="/internal")
+    app.include_router(camera_audio_api.internal_router, prefix="/internal")
     app.include_router(owner_devices.internal_router, prefix="/internal")
     # The GrowBot sidecar's ticket and key checks and its model lane, on its own token.
     app.include_router(growbot.internal_router, prefix="/internal")
@@ -2875,9 +3040,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(tavily_settings_api.router, prefix="/api")
     app.include_router(brave_settings_api.router, prefix="/api")
     app.include_router(camera_settings_api.router, prefix="/api")
+    app.include_router(camera_audio_api.router, prefix="/api")
+    # A camera's live picture on a TV (LAN_CAMERAS_PLAN.md W3d), over the cast service.
+    app.include_router(camera_cast_api.router, prefix="/api")
     app.include_router(cameras_api.router, prefix="/api")
+    app.include_router(camera_motion_api.router, prefix="/api")
+    app.include_router(camera_motion_api.hook_router, prefix="/api")
     app.include_router(moltbook_settings_api.router, prefix="/api")
     app.include_router(tasks_api.router, prefix="/api")
+    app.include_router(task_attachments_api.router, prefix="/api")
     app.include_router(tiles.router, prefix="/api")
     app.include_router(wiki.router, prefix="/api")
     return app

@@ -61,12 +61,13 @@ any owner session can fetch it.
      TV's media status by other LAN devices, and the cast sidecar holds the code, which `wall-enroll` was kept apart to avoid. Treat the code
      as no secret: enrolling still takes the home network, and getting in takes the confirm below. The owner chose this
      on 2026-12-22.
-   - **Confirm needs more than a session** (the confirm route is built; other owner actions that change the
-     box as a whole deserve the same check)**.** Any owner session could confirm, from any site. A stolen session plus
-     one device on the LAN could arm, read the code off the frame, enroll and confirm itself, and that phone would
-     outlive the stolen session. A LAN-only rule does not help, since that device is on the LAN. So confirm must come
-     from an already confirmed phone, or carry the owner key typed again (the first phone always needs this; never
-     stored). Built before the code leaves the monitor.
+   - **Confirm takes the owner's session, and no owner key** (owner, 2026-12-22). It used to ask for the key typed
+     again, unless it came from a paired phone. The key is shown once and not kept, so the first phone could never be
+     confirmed. What is left against a stolen session: the phone has to enroll from the home network, and the owner sees
+     every phone in the list and can revoke it. A code shown in the PWA rather than on a TV is
+     good only from an address that is certainly home (`_from_home_network`), so a stolen session away from home cannot
+     use one by itself. Accepted: a stolen session plus a device on the home network (a PC paired with JControl counts) can add a
+     phone, which outlives the session until it is revoked.
    - **More words, and waiting phones lapse.** Five words were 40 bits, sized for a two-minute race at the monitor. With
      the code easier to read, an attacker could swap in a phone whose key was ground to show the same words. So: six
      words, made from the key and the box's random id for that enrollment (`enrollment.fingerprint`), so no key can be
@@ -88,8 +89,8 @@ any owner session can fetch it.
    that header from the api only, and nothing enforces that yet: the `edge` network has no fixed addresses, and allowing
    its whole range would let LAN clients that appear as the docker gateway forge an address. So 8443 is published
    **without** PROXY protocol, and wave T gives the gateway its own unpublished listener.
-4. **Path choice** in the app's proxy, per connection: on Wi-Fi or Ethernet try home first (jbrain.local, then the
-   last address that worked) with a short head start, then the tunnel. The owner-CA pin rejects any other host at that
+4. **Path choice** in the app's proxy, per connection: on Wi-Fi or Ethernet try home first (`HomePath`: IPv4 by
+   name or as the box last gave it, then IPv6, then the last address that worked) with a short head start, then the tunnel. The owner-CA pin rejects any other host at that
    address. Re-decide on every network change. Same origin on both paths, so cookies and storage carry over.
    Chat runs already resume (`/api/chat/runs/{id}/stream?after=`); check every other stream reconnects.
 5. **Native bridge.** Today no JS interface exists. Use `addWebMessageListener`, owner origin and main frame only,

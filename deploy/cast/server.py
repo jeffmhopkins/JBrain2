@@ -29,6 +29,12 @@ long as its cast. A clip is the same, at `/media/<nonce>.mp4`, with byte ranges.
     POST /tvs/<id>/youtube {"video_id", "seconds"[, "replace": true]}
                                       a YouTube video, live or not, in the TV's own
                                       YouTube app (tvs.py); 202 carries the `cast_id`
+    POST /tvs/<id>/live {"src", "seconds", "title"[, "replace": true]}
+                                      a camera's live picture: go2rtc's HLS for
+                                      stream `src`, relayed under a one-time
+                                      `/live/<nonce>/` (live.py); 202 carries the
+                                      `cast_id`
+    GET  /live/<nonce>/...            that relay, unauthenticated like a frame
     POST /tvs/<id>/stop {"cast_id"}   take that cast down now, if still ours
     GET  /mdns/jstream                every JStream announcing itself on the LAN
                                       (mdns.py): name, address, port
@@ -46,12 +52,14 @@ import secrets
 import threading
 import time
 from collections.abc import Callable
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Protocol
 from urllib.parse import parse_qs, urlparse
 
 import frame
 import gate
+import live
 import mdns
 import media
 
@@ -63,7 +71,7 @@ CAST_MAX_BODY = 8 * 1024 * 1024
 #: A card outlives its test by this much, for a TV that fetches late or twice.
 FRAME_GRACE_S = 60
 
-_TV = re.compile(r"^/tvs/([0-9a-f-]{36})(/history|/test|/cast|/youtube|/stop)?$")
+_TV = re.compile(r"^/tvs/([0-9a-f-]{36})(/history|/test|/cast|/youtube|/live|/stop)?$")
 #: YouTube's own id alphabet and length: the id is all the lounge API is ever sent.
 _VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 _PLAY = re.compile(r"^/tvs/([0-9a-f-]{36})/play$")
@@ -87,6 +95,9 @@ class FleetLike(Protocol):
         mime: str = "image/png",
         long: bool = False,
         replace: bool | str = False,
+    ) -> dict[str, Any]: ...
+    def live(
+        self, key: str, url: str, seconds: int, title: str, replace: bool | str = False
     ) -> dict[str, Any]: ...
     def youtube(
         self, key: str, video_id: str, seconds: int, replace: bool = False
@@ -168,6 +179,7 @@ def route(
     address_for: Callable[[str], str] | None = None,
     port: int = PORT,
     discover: Callable[[], list[mdns.Found]] = mdns.discover,
+    streams: live.Streams | None = None,
 ) -> Reply:
     url = urlparse(target)
     path = url.path
@@ -239,6 +251,7 @@ def route(
             except gate.Refused as exc:
                 return _refused(exc)
             frames.bind(str(out["cast_id"]), url_out)
+            _drop_replaced(out, frames, streams)
             return _json(202, out)
         if method == "POST" and leaf == "/youtube":
             try:
@@ -261,6 +274,38 @@ def route(
                 why = type(exc).__name__
                 error = f"the TV's YouTube app didn't take it ({why})"
                 return _json(502, {"error": error})
+            _drop_replaced(out, frames, streams)
+            return _json(202, out)
+        if method == "POST" and leaf == "/live":
+            if streams is None:
+                return _json(404, {"error": "no such route"})
+            try:
+                req = json.loads(body or b"{}")
+                src = str(req["src"])
+                seconds = gate.clamp_live_seconds(int(req.get("seconds", 300)))
+                title = str(req.get("title") or "jbrain")[:80]
+                asked = req.get("replace")
+                named = isinstance(asked, str) and _CAST_ID.fullmatch(asked)
+                replace = asked if named else asked is True
+            except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+                return _json(400, {"error": 'body must be {"src", "seconds", "title"}'})
+            if not live.valid_src(src):
+                return _json(400, {"error": "src is not a stream name"})
+            host = fleet.host_of(key)
+            nonce = streams.offer(src, ttl_s=seconds + FRAME_GRACE_S)
+            box = (address_for or _address_for)(host)
+            url_out = f"http://{box}:{port}/live/{nonce}/stream.m3u8"
+            try:
+                out = fleet.live(key, url_out, seconds, title, replace=replace)
+            except gate.Refused as exc:
+                streams.drop(nonce)
+                return _refused(exc)
+            except BaseException:
+                # Nothing went up: an unauthenticated camera URL must not outlive that.
+                streams.drop(nonce)
+                raise
+            streams.bind(str(out["cast_id"]), nonce)
+            _drop_replaced(out, frames, streams)
             return _json(202, out)
         if method == "POST" and leaf == "/stop":
             try:
@@ -270,6 +315,8 @@ def route(
             # Dropped even when the TV has moved on: the owner asked for it gone, and a
             # pairing code's frame must not outlive that (OWNER_TUNNEL_PLAN.md §3.5).
             frames.drop(cast_id)
+            if streams is not None:
+                streams.drop_cast(cast_id)
             return _json(200, {"id": key, "stopped": fleet.stop(key, cast_id)})
     except KeyError:
         return _json(404, {"error": f"no TV {key}"})
@@ -286,6 +333,8 @@ def play(
     token: Callable[[], bytes | None] = read_token,
     address_for: Callable[[str], str] | None = None,
     port: int = PORT,
+    streams: live.Streams | None = None,
+    frames: Frames | None = None,
 ) -> Reply:
     """`POST /tvs/<id>/play`: the body is the clip. Authorised and sized before a byte of
     it is read, then written to disk, then cast under the gate like a notice."""
@@ -320,12 +369,12 @@ def play(
     box = (address_for or _address_for)(host)
     url_out = f"http://{box}:{port}/media/{nonce}.mp4"
     try:
-        return _json(
-            202,
-            fleet.cast(
-                key, url_out, seconds, title, "video/mp4", long=True, replace=replace
-            ),
+        out = fleet.cast(
+            key, url_out, seconds, title, "video/mp4", long=True, replace=replace
         )
+        if frames is not None:
+            _drop_replaced(out, frames, streams)
+        return _json(202, out)
     except gate.Refused as exc:
         clips.drop(nonce)
         return _refused(exc)
@@ -385,6 +434,18 @@ def mime_of(data: bytes) -> str | None:
     return None
 
 
+def _drop_replaced(
+    out: dict[str, Any], frames: Frames, streams: live.Streams | None
+) -> None:
+    """The cast a new one took the place of is over, and so is what it served without
+    a token: its frame, and a camera's live stream above all."""
+    replaced = out.get("replaced")
+    if replaced:
+        frames.drop(str(replaced))
+        if streams is not None:
+            streams.drop_cast(str(replaced))
+
+
 def _refused(exc: gate.Refused) -> Reply:
     return _json(409, {"error": "not idle", "state": exc.state, "why": exc.why})
 
@@ -416,8 +477,14 @@ def _address_for(host: str) -> str:
 def serve(fleet: FleetLike, port: int = PORT) -> None:
     frames = Frames()
     clips = media.Media()
+    streams = live.Streams()
+    if hasattr(fleet, "on_live_end"):
+        fleet.on_live_end = streams.drop_cast  # type: ignore[attr-defined]
 
     class Handler(BaseHTTPRequestHandler):
+        #: A slow or stalled client gives its thread back rather than holding it.
+        timeout = 30
+
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
@@ -440,6 +507,7 @@ def serve(fleet: FleetLike, port: int = PORT) -> None:
                         fleet,
                         frames,
                         port=port,
+                        streams=streams,
                     )
                 except Exception as exc:  # noqa: BLE001 - the caller gets the reason
                     code, ctype, raw = _json(
@@ -460,7 +528,39 @@ def serve(fleet: FleetLike, port: int = PORT) -> None:
             self.end_headers()
             self.wfile.write(raw)
 
+        def _start(self, code: int, ctype: str, length: int | None) -> live.Sink:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            if length is not None:
+                self.send_header("Content-Length", str(length))
+            self.send_header("Cache-Control", "no-store")
+            # A TV's player is a web page on another origin: it fetches with CORS.
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            return self.wfile
+
         def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler's interface
+            if self.path.startswith("/live/"):
+                url = urlparse(self.path)
+                ask = streams.resolve(url.path, url.query)
+                if ask is None:
+                    self._send(404, "application/json", b'{"error": "no such stream"}')
+                    return
+                why = streams.enter(ask.nonce)
+                if why is not None:
+                    code = 404 if why == "gone" else 503
+                    err = b'{"error": "%s"}' % why.encode()
+                    self._send(code, "application/json", err)
+                    return
+                # Without go2rtc's length the body ends when the connection closes.
+                self.close_connection = True
+                try:
+                    live.relay(ask, self._start, live.open_upstream, streams.learn)
+                except (OSError, HTTPException):
+                    return
+                finally:
+                    streams.leave(ask.nonce)
+                return
             if self.path.startswith("/media/"):
                 code, headers, clip, start, length = media_reply(
                     urlparse(self.path).path, self.headers.get("Range", ""), clips
@@ -497,6 +597,8 @@ def serve(fleet: FleetLike, port: int = PORT) -> None:
                         fleet,
                         clips,
                         port=port,
+                        streams=streams,
+                        frames=frames,
                     )
                 except Exception as exc:  # noqa: BLE001 - the caller gets the reason
                     code, ctype, raw = _json(

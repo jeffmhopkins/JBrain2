@@ -40,6 +40,7 @@ _REACHES_THE_OWNER = frozenset(
         "cast_to_tv",
         "panel_notify",
         "camera_move",
+        "camera_say",
         "reminder",
         "future_task",
         "pronunciation",
@@ -68,10 +69,14 @@ _OWNER_READS = frozenset(
         "read_video",
         "grab_frame",
         "camera_look",
+        "camera_listen",
         "external_video",
         "research_report",
         "news_briefing",
         "search_chats",
+        # The shared pads are jerv's alone; a `shared:` name in a pad tool is refused to a
+        # helper by the pad code and the database too.
+        "shared_pads",
         "compare_images",
         "crop_regions",
         "track_score",

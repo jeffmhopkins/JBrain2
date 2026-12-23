@@ -230,6 +230,11 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "pad_write",
         "pad_edit",
         "pad_delete",
+        # Shared pads (docs/plans/SHARED_PADS_PLAN.md): notes that outlast the chat, reached
+        # through the pad tools as `shared:<pad>`; offered always, and the turn's pass decides
+        # what they may do, since a tool offered only once the owner switches pads on was
+        # denied by the chats that began without it (the lesson of search_chats).
+        "shared_pads",
         # Name, note or mark (final / source) a chat's artifact, and search them by name
         # (migration 0316): a long chat's renders stay findable without hunting for ids.
         "name_artifact",
@@ -310,6 +315,10 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # points and the next move undoes it (LAN_CAMERAS_PLAN.md).
         "camera_look",
         "camera_move",
+        # Speaking and hearing through a camera (agent/cameraaudiotools.py,
+        # DOOR_TALK_PLAN.md): only in a chat the owner has lent the camera, on a timed card.
+        "camera_say",
+        "camera_listen",
         # Per-conversation plans as tasks (JERV_PLANS_AND_TASKS_PLAN.md P1): `plan` writes the
         # whole task list (sub-tasks, statuses, one-line results), `update_task` moves one task
         # (status, a progress line, new sub-tasks) and with a `note` appends its findings, and
@@ -681,6 +690,16 @@ NOTE_INGEST_UNATTENDED_TOOLS: frozenset[str] = frozenset(
         "current_time",
     }
 )
+
+# The CAMERA-ALERT surface: what jerv holds on the turn a motion wake runs
+# (agent/camera_alerts.py). Nobody is present, and the picture in the brief is one anyone
+# who can walk past the camera can write on, so it is the note pass's argument again:
+# untrusted content + private data + egress is the whole trifecta, and the turn gets the
+# first and none of the rest. It may look again and read the clock; it may not move the
+# camera or its watch view, reach the web or a connector, message, cast, remind, write a
+# pad or a report, or spawn a crew. The owner replying in that chat is an ordinary `/chat`
+# turn and gets jerv's own set, as he does anywhere.
+CAMERA_ALERT_TOOLS: frozenset[str] = frozenset({"camera_look", "current_time", "analyze_image"})
 
 # The ON-REPLY surface (D8: "the full surface unlocks when you reply"). A SECOND frozenset
 # shaped like `JERV_TOOLS`/`ARCHIVIST_TOOLS`, chosen at turn assembly by
@@ -1188,6 +1207,11 @@ NOTE_INGEST_AGENT = "note_ingest"
 """The note-conversation persona. Named here because this module owns the two sets its
 turn assembly picks between; `analysis/converse.py` and `analysis/clarify.py` each keep
 their own spelling of it rather than importing the LLM stack for one string."""
+
+
+def camera_alert_profile() -> AgentProfile:
+    """jerv, narrowed to `CAMERA_ALERT_TOOLS` with no extra grants, for a motion wake."""
+    return replace(agent_for("jerv"), tools=CAMERA_ALERT_TOOLS, extra_tools=frozenset())
 
 
 def agent_for_owner_reply(name: str) -> AgentProfile:

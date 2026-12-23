@@ -1,6 +1,6 @@
 ---
 name: pad_read
-version: 2
+version: 3
 permission: web
 params:
   type: object
@@ -42,3 +42,6 @@ than recalling them: an edit only lands on text that is really there.
 Every save keeps a numbered version (the last 20). `history` lists them, `version` reads one,
 and `diff` shows what changed since one. To undo, restore a version: `pad_write
 content="pad:video.html@3"` (a tool that builds from your work takes `pad:<name>@<n>` for that version's text).
+
+A name `shared:<pad>` (for example `shared:Trip plans`) works on a shared pad instead of
+a file of this chat's; see shared_pads.

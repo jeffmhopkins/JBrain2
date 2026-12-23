@@ -8,10 +8,11 @@ from datetime import datetime
 from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from jbrain.agent.kept_artifacts import Kept, KeptArtifactRepo
+from jbrain.api.blob_cache import blob_file
 from jbrain.api.chat_attachments import BlobStoreDep
 from jbrain.api.deps import PrincipalDep, owner_only
 from jbrain.api.notes import ctx_for
@@ -70,18 +71,21 @@ async def list_kept(principal: PrincipalDep, repo: KeptDep) -> list[KeptOut]:
 
 @router.get("/{kept_id}/file")
 async def kept_file(
-    kept_id: str, principal: PrincipalDep, repo: KeptDep, blobs: BlobStoreDep
-) -> FileResponse:
+    kept_id: str, request: Request, principal: PrincipalDep, repo: KeptDep, blobs: BlobStoreDep
+) -> Response:
     k = await _one(repo, principal, kept_id)
     if not k.sha256:
         raise HTTPException(status_code=404, detail="no file kept")
-    # A saved web file is a site's bytes: never let a browser sniff it into something it runs.
-    return FileResponse(
+    # A saved web file is a site's bytes: `blob_file` sends nosniff, so a browser never sniffs
+    # it into something it runs. A kept row's file is set once.
+    return blob_file(
+        request,
         blobs.path_for(k.sha256),
+        k.sha256,
         media_type=k.media_type or "application/octet-stream",
+        immutable=True,
         # Always a name, so the file downloads rather than renders on the app's own origin.
         filename=k.filename or "kept-file",
-        headers={"X-Content-Type-Options": "nosniff"},
     )
 
 

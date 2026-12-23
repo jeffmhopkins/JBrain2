@@ -36,6 +36,56 @@ owner's pick of the mocks.
 scheduled task, or you), where it pointed before and after, and the still it took. A still
 you only look at in the PWA is not logged; a move you make there is.
 
+## Motion alerts (no screens yet)
+
+The box can tell you, or wake jerv, when something moves on a camera's watch view. The PWA
+screens for it wait for the mocks to be picked (plan wave W3c). Until they land, the settings
+and zones exist only as the owner's `/api/cameras/…/motion` and `/zones` routes, with no
+screen and no debug-console route: a gap W3c closes, and the reason detection stays off
+until then.
+
+- **Off until switched on.** A camera's detection starts off. It needs a *watch view* (save
+  one, or ask jerv to save "the gate as the watch view") and at least one *watch zone* drawn
+  on it. A scheduled task can't move the watch view: the zones are drawn on it.
+- **Zones** are drawn on the watch view, in percent of the picture. A *watch zone* says what
+  counts (person, vehicle, animal, package, or any motion), for how long, when, and what
+  happens: wake jerv with the still, tell your phone straight away, or just log it. An
+  *ignore zone* drops motion there before anything else looks at it. An object counts
+  where it stands, so draw the ground.
+- **While a camera points elsewhere** (you or jerv aimed it), alerts pause, and it goes back
+  to its watch view after the delay in its settings (2 minutes unless changed).
+- **Limits:** one alert per zone within the repeat time, at most so many jerv wakes a day
+  (then only logged until midnight), and quiet hours that either let jerv decide, only log,
+  or change nothing.
+- **When jerv is woken** it gets a turn in the **Camera alerts** chat with the still, and
+  says whether to tell you; what it says goes to your phone, with any link taken out. On
+  that turn jerv can only look again and read the picture: it can't move the camera, go
+  online or message anyone, so a sign held up to the camera can't talk it into anything.
+  Every woken turn stays in that chat, so you can check what it chose. If jerv can't get to
+  a wake within 10 minutes, or its turn breaks off, you get the plain line ("Person at
+  Path & gate (14:41)") instead, unless it was in quiet hours.
+- **The camera's own alarm** tells the box something moved: mint its webhook token (shown
+  once), and point the camera's Thingino webhook at
+  `/api/cameras/<camera id>/motion-hook` with the token in a header: `Authorization: Bearer
+  <token>` or `X-Camera-Token: <token>`. A token in the URL (`?token=`) is refused, because
+  URLs end up in logs. The box only accepts it from that camera's own address, and an
+  address refused ten times in a minute is told to slow down for the rest of it. A still the
+  camera sends along is used only if it reads as a normal-sized picture; otherwise the box
+  takes its own. Exactly what Thingino sends has not been checked on a real camera yet (plan
+  wave W2).
+- **Kept:** motion events for a week, stills of dropped motion for a day, and the camera log
+  with its stills for 30 days, each changeable per camera. A still you 📌 Keep stays.
+
+There is no object model yet: until one ships, the camera's alarm counts as plain *motion*,
+so a zone has to list "motion" to hear about it.
+**On a TV, live.** In **Cameras**, tap a camera's Cast button: it opens on **Live**. Pick
+the TVs and how long (1 min to *Until I stop*, which ends after 2 hours) and Cast. The TV
+runs a few seconds behind the door, so talk through your phone, not the TV. While it plays,
+the camera's card says **LIVE ON TV** with **+5 min** and **Stop**, and the Cast screen's Sent
+list has it. Or ask jerv: "someone's at the front door, put the porch camera on the big TV";
+it always asks on a cast card first. A TV already
+playing something is never covered: it is skipped and the reply says so.
+
 ## When it doesn't work
 
 - **"No cameras are set up yet"**: add one as above.
@@ -46,5 +96,14 @@ you only look at in the PWA is not logged; a move you make there is.
 - **Moves go the wrong way, or the position reads oddly**: the driver was written before a
   real Pan v3 was tried (plan wave W2). Tell jerv's builder what happened; the fix is one
   file, `backend/src/jbrain/cameras/thingino.py`.
+
+- **No motion alerts:** check the camera's detection is on, that it has a watch view with a
+  watch zone listing what you want, and that it sits at that view; the motion events list
+  says why each one was dropped.
+- **A live cast says it went up but the TV shows a spinner or an error**: the TV fetches the
+  stream from the box's `cast` sidecar, which relays it from the camera restream (`camaudio`).
+  If that isn't running yet, or hasn't put the camera's stream up, the TV gets nothing to
+  play. Try a Look first; then ask a session with the debug console to read the `cast` and
+  `camaudio` logs.
 
 The password is kept on the box and never shown again, not even to the debug console.

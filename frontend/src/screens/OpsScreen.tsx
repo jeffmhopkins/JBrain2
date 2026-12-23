@@ -18,6 +18,7 @@ import { Dialog } from "../components/Dialog";
 import { LocalEngineSection, engineGlance } from "../components/LocalEngineCard";
 import { OpsCard } from "../components/OpsCard";
 import { PageLayer } from "../components/PageLayer";
+import { PickOne } from "../components/PickOne";
 import { TimeSeriesPlot } from "../components/TimeSeriesPlot";
 import {
   BotIcon,
@@ -198,7 +199,7 @@ const SERVICE_GROUPS: { label: string; services: string[] }[] = [
   // Hardware and screens around the house, and the phones' location feed.
   {
     label: "Devices",
-    services: ["wall", "endpoint", "growbot", "cast", "sdr", "mqtt", "mqtt-ingest"],
+    services: ["wall", "endpoint", "growbot", "cast", "camaudio", "sdr", "mqtt", "mqtt-ingest"],
   },
   { label: "Apps", services: ["minecraft", "jlaunch"] },
   // Run-once maintenance containers — present only while one runs.
@@ -1167,19 +1168,13 @@ function HistoryBody({ refreshKey }: { refreshKey: number }) {
   const points = history?.points ?? [];
   return (
     <>
-      <div className="ops-range">
-        {HISTORY_RANGES.map((r) => (
-          <button
-            key={r}
-            type="button"
-            className={`ops-range-btn${r === range ? " active" : ""}`}
-            aria-pressed={r === range}
-            onClick={() => setRange(r)}
-          >
-            {r}
-          </button>
-        ))}
-      </div>
+      <PickOne
+        label="History range"
+        className="ops-range"
+        options={HISTORY_RANGES.map((r) => ({ key: r, label: r }))}
+        value={range}
+        onPick={setRange}
+      />
       {error && (
         <p className="error" role="alert">
           {error}

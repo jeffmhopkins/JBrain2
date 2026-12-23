@@ -3,13 +3,16 @@ is `test_kept_artifacts_rls`)."""
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from jbrain.agent.kept_artifacts import Kept, can_keep
 from jbrain.agent.session import AgentSessionInfo
+from jbrain.storage import FsBlobStore
 from tests.unit.test_agent_api import (  # noqa: F401
     NOW,
     FakeAgentSessions,
@@ -133,3 +136,23 @@ def test_the_shelf_lists_serves_and_removes(
 def test_a_narration_cant_be_kept_yet() -> None:
     assert not can_keep("narr:m") and not can_keep("plan:p") and not can_keep("crops:c")
     assert can_keep("img:a") and can_keep("doc:Go-bag list")
+
+
+def test_a_kept_file_is_kept_on_the_phone_for_good(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    kept: FakeKept,
+    tmp_path: Path,
+) -> None:
+    login(client, repo)
+    blobs = FsBlobStore(tmp_path)
+    client.app.state.blob_store = blobs  # type: ignore[attr-defined]
+    sha = asyncio.run(blobs.put(b"abc"))
+    kept.rows = {"k1": _kept("k1", sha=sha)}
+    got = client.get("/api/kept/k1/file")
+    assert got.status_code == 200 and got.content == b"abc"
+    assert got.headers["cache-control"] == "private, max-age=31536000, immutable"
+    assert got.headers["x-content-type-options"] == "nosniff"
+    assert "list.txt" in got.headers["content-disposition"]
+    again = client.get("/api/kept/k1/file", headers={"If-None-Match": got.headers["etag"]})
+    assert again.status_code == 304 and again.content == b""

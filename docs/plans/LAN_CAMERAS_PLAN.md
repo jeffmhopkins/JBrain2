@@ -1,6 +1,6 @@
 # LAN cameras: jerv looks through and steers the house's pan/tilt cameras
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** W1✅ W2◻️ W3a✅ W3b◻️ W3c🟡(the wall built; motion screens wait on W3b) W3d◻️
+> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** W1✅ W2◻️ W3a✅ W3b✅ W3c🟡(the wall built; motion screens next) W3d🟡(casting live built; the in-app live view is the door-talk work) W3e◻️
 
 The owner ordered two Wyze Cam Pan v3 cameras to flash with
 [Thingino](https://github.com/themactep/thingino-firmware), an open firmware that talks
@@ -33,7 +33,7 @@ through them and turn them, built before they arrive. Runbook:
 - **Shared aim.** `jbrain/cameras/aim.py` holds the percent-to-steps mapping, the clamp, and
   each move (`nudge`, `goto`, `view`, `home`, `where`), so a move from jerv and one from the
   PWA land on the same motor step.
-- **Saved views and the activity log** (migration 0356, both owner-only and refused to jmolt).
+- **Saved views and the activity log** (migration 0355, both owner-only and refused to jmolt).
   `app.camera_views` is a name and pan/tilt per camera, at most one of them the camera's
   *watch view* (a partial unique index). `app.camera_activity` is every look and move: the
   camera, who (jerv in a chat, a scheduled task, or the owner in the PWA), the chat and task
@@ -95,17 +95,91 @@ Owner-only `/api/cameras` (`api/cameras.py`), the API the W3c screens use:
 where the camera points now (so views can be made by asking jerv before the PWA has a screen
 for them); every answer names the saved view the camera sits at. Removing a camera in Settings drops its views.
 
-### W3b — motion: zones, rules, events and alerts (backend) ◻️
+### W3b — motion: zones, rules, events and alerts (backend) ✅
 
-Zones (watch / ignore polygons, in percent of the picture, tied to the watch view), per-zone
-rules, per-camera detection settings, a pure rules engine, a motion events table with
-retention, the camera's webhook trigger, and the alert path (wake jerv with the still, or
-notify the owner's phone). Research: `docs/mocks/camera-screens/motion-research.md`.
+Built ahead of the cameras and of the owner's review of the motion mocks, so the rules are
+data: pydantic models stored as JSON (`jbrain/cameras/motion_rules.py`), and changing what a
+rule can say needs no migration. Research: `docs/mocks/camera-screens/motion-research.md`.
 
-Carried from W3a's review: retention for camera stills and `camera_activity` rows (stills
-carry no chat stamp, so nothing reaps them yet), a `(created_at, id)` cursor for activity
-paging, and refusing `save_view` with `watch=true` from a scheduled task's session once
-zones hang off the watch view.
+- **Migration 0362**, all owner-only and refused to jmolt: `app.camera_motion_settings` (one
+  camera's `DetectionSettings` as JSON, and the sha-256 of its webhook token, never the
+  token), `app.camera_zones` (watch / ignore polygons in percent of the picture, each on the
+  saved view it was drawn on and gone with it, its `WatchRule` / `IgnoreRule` as JSON),
+  `app.camera_motion_events` (outcome, drop reason, zone, classes, box, still, the alert's
+  state, when it was claimed, and what jerv said). `camera_activity.actor` gains `motion`,
+  its camera index takes `id`, for the cursor, and `agent_sessions.origin` gains
+  `camera_alert`.
+- **Settings per camera:** on/off, sensitivity (a minimum confidence and box size), quiet
+  hours and what they do (jerv decides / log only / as usual), the repeat limit per zone,
+  the daily jerv-wake cap, how long events and the camera log are kept, keeping dropped
+  stills a day, and the delay before an aimed-away camera goes back to its watch view.
+- **Rules per watch zone:** classes (person, vehicle, animal, package, motion), minimum
+  dwell, hours, and action: wake jerv, tell the owner straight away, or log only. An ignore
+  zone drops everything or only some classes.
+- **The rules engine** (`motion_rules.evaluate`, pure): a camera off, with no watch view,
+  mid-move or aimed away is dropped before any still; then confidence and size, ignore zones
+  before watch zones, the box's foot point in the polygon, the zone's classes, hours and
+  dwell, then quiet hours, the repeat limit and the daily cap. Every hit (each detection in
+  each zone it reaches) goes through the limits, and the strongest outcome that survives
+  wins, so a zone held back by its repeat limit does not swallow another zone's alert; a
+  drop keeps the reason of the one that came closest. The verdict names its own hit's class
+  first. The motion mask places a frame-difference region at its foot point, as the ignore
+  check does.
+- **The pipeline** (`cameras/motion.py`): trigger → position read and the gate → still →
+  detector (none ships: until one does, motion is class `motion`, placed where the frame
+  differencer found it, or anywhere for the camera's own alarm) → engine → one event row →
+  a direct alert to the phone (`jbrain.notify`, kind `camera_motion`, `ref` the event), or a
+  wake left pending. A camera with detection on but no watch zone takes and keeps no still. `detect.py` holds
+  the frame-difference and object-detector interfaces; only test fakes implement them.
+- **The wake** (`agent/camera_alerts.py`): a jerv turn in the owner's Camera alerts chat
+  (origin `camera_alert`), run like a reminder's, with the still attached and the camera,
+  zone and classes fenced as data, and the seed saying anything written or shown in the
+  picture is scene, never instruction. The turn holds only `agents.CAMERA_ALERT_TOOLS`
+  (`camera_look`, `current_time`, `analyze_image`) and no crew (`root_tree=False`): the
+  picture is anyone's to write on, so no move, watch-view change, web, connector, message,
+  cast, reminder, pad, report or sub-agent. jerv's first line is `TELL: …` (that line, with
+  links stripped, goes to the phone as kind `camera_alert`, `ref` the chat) or `QUIET: …`;
+  an answer with neither, or a turn that fails or passes its 10-minute wall clock, tells the
+  plain hit line. A wake that waits past 10 minutes is expired and told as the hit line with
+  its time, unless it fell in quiet hours; one left running past the wall clock by a box
+  that went down is failed and told the same way. A shutdown mid-turn closes the run and
+  puts the wake back to pending, with no line sent.
+- **The webhook:** `POST /api/cameras/{id}/motion-hook`, its token minted in the API (shown
+  once) and sent in a header only (`Authorization: Bearer` or `X-Camera-Token`; no `?token=`),
+  accepted only from the camera's own LAN address and never through the tunnel. The address
+  is checked against a 30-second in-memory map of the cameras' hosts before any database
+  read, and an address with ten refusals in a minute gets 429 before any check. A JPEG body
+  is used as the still once `image_dimensions` passes it (the pixel-bomb guard); any other
+  body is ignored and the box takes its own. **The payload shape is
+  unverified until W2.**
+- **Back to the watch view:** every 30 s, read from the activity log; a camera whose last
+  move left it off its watch view for longer than its delay is sent back (actor `motion`).
+- **Retention** (`cameras/retention.py`, hourly): events and the camera log by each camera's
+  settings, dropped motion's stills after a day (unlinked and deleted in the same pass, both
+  capped per pass), and camera stills once their camera's history time is up, unless an
+  event holds one or the owner kept it. The freed rows' digests are written to a to-free
+  list in `app.settings` in the same transaction, and cleared only once offered to
+  `blob_refs`, so a pass that fails in between is retried, never orphaned. **By design, a
+  still an old chat's turn still shows is not spared**: once its camera's history time is
+  up the card in that chat shows it as gone. (The 📌 Keep and the Kept shelf are how to
+  hold one.)
+- **Carried from W3a:** a `(created_at, id)` cursor for the activity list (`before_id`), and
+  `save_view` with `watch` refused from any chat the owner did not start (only origins
+  `pwa` and `panel` may move the watch view: not a task's chat, the Camera alerts chat, or
+  one with no origin).
+- **API** (owner-only, `api/camera_motion.py`): `GET|PUT /cameras/{id}/motion/settings`,
+  `POST|DELETE /cameras/{id}/motion/webhook`, `POST /cameras/{id}/motion/clear-today`,
+  `GET|POST /cameras/{id}/zones` (the watch view's, or `?view_id=`),
+  `PATCH|DELETE /cameras/{id}/zones/{zone_id}`, `GET /cameras/motion/events` (`camera_id`,
+  `outcome`, `before`/`before_id`), `GET /cameras/motion/events/{id}`,
+  `GET /cameras/motion/counts?days=` (per day in the owner's zone, by outcome and reason).
+
+Left for later: the frame differencer and a detector (they need the RTSP stream, W3d, and a
+model whose licence fits), an image on the phone's notification (the feed carries text
+only), the Camera alerts chat's "Woken by" divider and the PWA screens (W3c), mapping the
+watch view to the camera's firmware preset, and "ignore things like this" from an event.
+Unverified until the cameras arrive: the webhook's wire, whether the camera mutes its alarm
+while the motors run, and how the sensitivity numbers feel on a real scene.
 
 ### W3c — the camera screens in the PWA 🟡
 
@@ -138,6 +212,67 @@ wall. Their events join Activity as a third kind of row with an
 Events chip (the hook is marked in `CamerasScreen.tsx`). Not built from mock A: a chat's
 camera still card gaining *Open in Cameras*.
 
-### W3d — live view and casting ◻️
+### W3d — live view and casting 🟡
 
-A live RTSP view in the PWA and casting a camera to a TV.
+A live RTSP view in the PWA and casting a camera to a TV. The live view in the PWA is built
+with the door-talk work, on the same `camaudio` go2rtc restream. Casting is built (owner,
+2026-12-22: "a path for cameras to be routed to chromecasts … hey someone's at the front door
+and have it automatically cast to a television"; mock `docs/mocks/camera-screens/live-cast.html`,
+approved the same day):
+
+- **The relay** (`deploy/cast/live.py`). A TV fetches what it plays and can't send a header,
+  and go2rtc is never on the LAN, so the api asks the cast sidecar for a live cast by stream
+  name alone (`POST /tvs/<id>/live {"src", "seconds", "title"}`, `src` = `cam_<camera id>`).
+  The sidecar offers it under a one-time `/live/<nonce>/stream.m3u8` and relays only
+  go2rtc's own HLS leaves for that stream (`api/stream.m3u8?src=`, `api/hls/playlist.m3u8`,
+  `api/hls/segment.ts`, plus the fMP4 `init.mp4` / `segment.m4s`) from `CAST_LIVE_UPSTREAM`
+  (default `http://127.0.0.1:1984`, go2rtc published to the host's loopback), with go2rtc's
+  Basic auth (user `jbrain`, the password from `camaudio.token` in `camaudio_secrets`,
+  mounted read-only at `/run/jbrain-camaudio`; no token fails closed). Legacy TS segments,
+  which the Default Media Receiver plays without being told the segment format; the TV
+  plays it as a `LIVE` stream, CORS open since the receiver fetches HLS from script. The
+  nonce lapses with the cast (+60 s), and Stop drops it at once.
+- **The gate is the TV gate.** A live cast goes only to a TV that is idle or off, as every
+  cast does; the owner chose that a door visit skips a busy TV too (2026-12-22). It is at
+  most 2 hours ("until I stop"), bounded in the sidecar (`gate.MAX_LIVE_S`).
+- **The service** (`CastService.live`): one `cast_notice` row per live cast (title
+  *Porch · live*, the camera's still or a plain card as its picture), so it is on the Cast
+  screen's Sent list like any notice, and an in-memory list of what is live now
+  (`live_now`, by camera) for the Cameras screen. More time recasts over its own casts
+  (`replace` with each TV's cast id) and closes the old record.
+- **API** (owner-only, `api/camera_cast.py`): `GET /cameras/live-casts`,
+  `POST /cameras/{id}/cast-live {"tv_ids", "seconds"}`,
+  `POST /cameras/live-casts/{notice}/extend {"seconds"}`, `POST /cameras/live-casts/{notice}/stop`.
+- **The Cameras screen.** Cast opens on **Live** (1 min, 5 min, 15 min, Until I stop) with
+  **Still** beside it (the old still cast; Aim's *Cast still* opens on it). A camera live on
+  a TV shows **LIVE ON TV** on its picture, *On Living room TV · 3:48 left*, **+5 min** and
+  **Stop**.
+- **jerv** (`cast_to_tv` v8): `camera` names a camera to show live, always on a cast card
+  (*Cast Porch live to Big TV*), even for a TV *This chat* freed for pictures: a live camera
+  is more than a picture, and the model naming it may have been steered by a page. The card
+  is enacted only for a camera the owner still has, under its current name. `status` and
+  `stop` work on it like any notice.
+- **The relay is held tight** (from the PR's security review): a playlist or segment must
+  name a go2rtc session this nonce's own master playlist handed out (`id` and `n` only), so a
+  nonce can't reach another camera's session; at most 3 reads at once per nonce and 8 in all;
+  a 30 s socket timeout; go2rtc's `Content-Length` forwarded; the nonce dropped when the cast
+  fails or is replaced. A live cast still empty 30 s after its resend is quit, so a dead
+  stream doesn't hold the TV for hours.
+
+Needs go2rtc's `hls` module and those five HLS paths allowed in `camaudio` (asked of the
+door-talk work, PR 2627, whose go2rtc otherwise serves only `/api`, `/api/streams`, `/api/ws`
+and the frame/mp4/mjpeg paths). A live cast that ends any way (its time, Stop, another cast
+in its place, or a dead stream given up on) ends its relay too (`Fleet.on_live_end`); the
+Cameras screen's list is the api's own and may show one the TV gave up on until its time.
+
+Not yet: a live cast in the camera Activity log (its `kind` CHECK needs a migration; it lands
+with W3e, after W3b's migration), and the measured delay on a real TV (go2rtc's HLS is a few
+seconds behind by design).
+
+### W3e — a door visit casts itself ◻️
+
+A person in the front door camera's watch zone puts that camera live on the TVs the owner
+picked in its Detection settings, with no card: the switch is his standing okay. Decided with
+the owner (2026-12-22): a busy TV is skipped (the phone still gets the alert), and it comes
+off 30 s after the last sighting, never past 3 minutes. Built on W3b's motion events once
+they land, with W3d's `CastService.live`.

@@ -250,6 +250,21 @@ describe("ImageScreen", () => {
     await waitFor(() => expect(screen.getByText(/seed 12009654/)).toBeInTheDocument());
   });
 
+  it("the lightbox picture pinch-zooms at full size, and a plain tap closes it", async () => {
+    stubFetch([img({ id: "seed-1", model: "flux2-klein-4b", seed: 12009654 })]);
+    render(<ImageScreen onClose={noop} />);
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Gallery 1" })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("tab", { name: "Gallery 1" }));
+    fireEvent.click(screen.getByRole("button", { name: /generate render 1024×1024/ }));
+    const card = await screen.findByLabelText("Render detail");
+    const frame = card.querySelector(".zoomimg") as HTMLElement;
+    // The pop-up loads the full render, never the gallery's thumbnail.
+    expect(frame.querySelector("img")?.getAttribute("src")).not.toMatch(/thumb/);
+    fireEvent.pointerDown(frame, { pointerId: 1, clientX: 0, clientY: 0 });
+    fireEvent.pointerUp(frame, { pointerId: 1, clientX: 0, clientY: 0 });
+    await waitFor(() => expect(screen.queryByLabelText("Render detail")).toBeNull());
+  });
+
   it("gallery tiles load the small thumbnail, lazily, with their place reserved", async () => {
     stubFetch([img({ id: "t1", width: 1024, height: 576 })]);
     render(<ImageScreen onClose={noop} />);

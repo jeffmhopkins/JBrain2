@@ -290,6 +290,11 @@ The location + family + intake slices shipped; build records are under
   Cameras with a Test. W2 checks the driver on the real cameras; W3 a live view, motion events
   and casting.
 
+- **Door talk** — In progress, A1 building (`plans/DOOR_TALK_PLAN.md`) — jerv hears and speaks
+  through the cameras (`camera_say`, `camera_listen`, through a `camaudio` go2rtc sidecar), only in
+  a chat the owner lends a camera to for a set time; then a conversation with visitors at the front
+  door that the owner can take over from the motion alert.
+
 - **Parakeet speech-to-text** — In progress, whisper retired, leftovers pending (`plans/PARAKEET_STT_PLAN.md`) — NVIDIA Parakeet TDT 0.6B v2 on the CPU in `tts-stt` is the box's only, English-only speech-to-text. Its encoder costs in proportion to the clip, where whisper's fixed 30 s window cost the room panel about 10 s per utterance. Whisper, its Settings switch, its fallback and its 1.6 GB model are gone.
 - **Gufo engine for Qwen4** — In progress, G0 passed and G1 measured on the box (`plans/GUFO_ENGINE_PLAN.md`) — Qwen4-35B-A3B on Gufo, an MIT Strix Halo engine with about 3.5-4x llama.cpp's prefill and 2x its decode with speculation (published numbers), first as a third engine in Ops → Engine and since 2026-12-22 the only on-box engine (`plans/GUFO_ONLY_ENGINE_PLAN.md`), patched for a fixed-size shared 2M pool and the Q8 engram table, and a q8_0 K/V cache from G1 so klein fits beside the full 2M pool. G0 measured stock Gufo on the box: about 3.5x our prefill, 2x our speculative decode, and the needle found at 1M. G1's on-box run passed everything but q8_0's greedy agreement with F16 (0.31 against llama.cpp's 0.40 over 43 prompts, borderline; F16 fallback deferred to the owner) and a forced pool reclaim: patched equals stock token for token, q8_0 is within 2% of F16's speed, 14 x 1M fits over the 2M pool (q8_0 24.8 GiB, F16 45.4 GiB), and needles are found to 1M.
 
@@ -697,15 +702,22 @@ turn books outright and any other turn asks, 3 per chat and 50 on the box, one a
 owner, shown under *Upcoming* on the Tasks page. F1 (the model and the `future_task` tool), F2 (the run lane), F3 (the chat's cards and its
 Settings section) and F4 (the Tasks page's Upcoming section and detail sheet) are built; the on-box sign-off is next. Mocks: `docs/mocks/future-tasks/`.
 
-**Scheduled:** task attachments and the task pad (build plan: `docs/plans/TASK_ATTACHMENTS_PLAN.md`,
+**In progress:** task attachments and the task pad (build plan: `docs/plans/TASK_ATTACHMENTS_PLAN.md`,
 waves A1–A4) — a standing task holds up to 10 fixed files (a how-to guide, a template, last week's video),
 uploaded or picked from Artifacts, that every run gets read only and opens by key, plus one pad of its own
 that carries over between runs, off by default. Mock: `docs/mocks/task-attachments/`.
 
-**In progress:** shared pads across chats (build plan: `docs/plans/SHARED_PADS_PLAN.md`, waves S1–S4; S1, the store and owner routes, is built) —
+**In progress:** shared pads across chats (build plan: `docs/plans/SHARED_PADS_PLAN.md`, waves S1–S4; S1, the store and owner routes, and S2, Jerv's tools, the per-turn block and source-block marks, are built) —
 named text pads outside any one chat that Jerv keeps up across the chats the owner switches them on in,
 Off by default and then Off, Read or Edit per pad; Jerv runs them with versions and Undo, and the box marks
 anything written by a chat that read outside text. Mock: `docs/mocks/shared-pads/`.
+
+**In progress:** images, artifacts and long chats kept on the phone (build plan:
+`docs/plans/MEDIA_CACHE_PLAN.md`, waves C1–C5; C1, sha ETags with 304s and immutable headers on the
+blob routes, is built) — small versions made on the box for every picture a chat or list shows, the
+full file only on open, a 2 GB per-device cache in the PWA's service worker (which covers the Android
+app) that clears the least recently opened first and keeps small versions last, a Settings view of it,
+and long chats that open from a saved copy and fetch only new turns.
 
 **Scheduled:** YuE2 as a third music model (build plan: `docs/plans/YUE2_MUSIC_PLAN.md`, waves Y0–Y4) —
 YuE2 3B on Gufo's experimental audio server, chosen per render beside ACE-Step standard and XL in jerv's

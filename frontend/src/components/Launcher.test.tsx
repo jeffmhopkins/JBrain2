@@ -202,7 +202,7 @@ describe("Launcher image tile gating", () => {
   });
 });
 
-// Any close — X/grab, swipe-down, Escape, or the platform back gesture — clears
+// Any close — X/grab, Escape, or the platform back gesture — clears
 // `open` in the parent; the launcher then plays its slide-down retreat and
 // unmounts. Closing this controlled way drops the nav depth immediately, so the
 // back gesture can't fall through and exit the app mid-animation.
@@ -646,25 +646,19 @@ describe("Launcher arranging", () => {
     expect((screen.getByRole("navigation", { hidden: true }) as HTMLElement).inert).toBe(true);
   });
 
-  // The launcher's own swipe-down dismiss and the arranging gestures share fingers.
-  describe("against the swipe-down dismiss", () => {
+  // Only back, Escape and ✕ close the launcher; a swipe down never does (owner, 2026-12-23).
+  describe("without a swipe-down dismiss", () => {
     const swipeDown = (el: HTMLElement) => {
       fireEvent.touchStart(el, { touches: [{ clientX: 0, clientY: 0 }] });
       fireEvent.touchMove(el, { touches: [{ clientX: 0, clientY: 200 }] });
     };
 
-    it("a swipe that starts on a tile still closes, and never turns on edit mode", () => {
+    it("a swipe down, on a tile or the open grid, leaves it open", () => {
       const onClose = vi.fn();
-      const { rerender } = render(<Launcher open onClose={onClose} onNavigate={() => {}} />);
-      fireEvent.pointerDown(tile("Pet"), pt());
+      render(<Launcher open onClose={onClose} onNavigate={() => {}} />);
       swipeDown(tile("Pet"));
-      expect(onClose).toHaveBeenCalled();
-
-      rerender(<Launcher open={false} onClose={onClose} onNavigate={() => {}} />);
-      act(() => vi.advanceTimersByTime(1_000));
-      rerender(<Launcher open onClose={onClose} onNavigate={() => {}} />);
-      expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
-      expect(tile("Pet")).not.toHaveClass("tile-editing");
+      swipeDown(screen.getByRole("navigation", { name: "Launcher" }));
+      expect(onClose).not.toHaveBeenCalled();
     });
 
     it("closing by ✕ mid-press doesn't reopen in edit mode", () => {
@@ -685,12 +679,10 @@ describe("Launcher arranging", () => {
       expect(onClose).not.toHaveBeenCalled();
     });
 
-    it("a swipe in edit mode doesn't dismiss; Done and ✕ still work", () => {
+    it("in edit mode ✕ still closes", () => {
       const onClose = vi.fn();
       render(<Launcher open onClose={onClose} onNavigate={() => {}} />);
       longPress("Pet");
-      swipeDown(screen.getByRole("navigation", { name: "Launcher" }));
-      expect(onClose).not.toHaveBeenCalled();
       fireEvent.click(screen.getAllByRole("button", { name: "Close launcher" })[1] as HTMLElement);
       expect(onClose).toHaveBeenCalled();
     });

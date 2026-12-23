@@ -35,8 +35,8 @@ from jbrain.sdr.roles import GAIN_CHOICES, GENERAL, UPCONVERTER_MAX_HZ, Radio
 _log = logging.getLogger(__name__)
 
 # The owner's home subnet as a CIDR (docs/plans/OWNER_TUNNEL_PLAN.md §3.5): phone enrollment
-# is refused from any client address outside it. Absent = no address rule, only the LAN site
-# and the QR. Changed only from the LAN site.
+# is refused from any client address outside it. Absent = any private address, on the LAN site.
+# Changed only from home.
 OWNER_ENROLL_SUBNET_KEY = "owner_enroll_subnet"
 
 ImageAnalysisMode = Literal["full", "ocr"]
