@@ -705,6 +705,19 @@ export interface LiveRun {
   waitingNotes?: { id: string; text: string; sentAt: number }[];
   /** The turn takes mid-turn messages (a plan step or a reminder's turn does not). */
   takesNotes?: boolean;
+  /** The turn's context meter so far. The stream resumes past the frames that set it, so
+   * without this an attached chat's meter read 0 until the next step ended. */
+  usage?: LiveMeter;
+}
+
+/** The live-run snapshot's meter: the last usage event's fill, the turn's carried floor, and
+ * each slot the turn filled. */
+export interface LiveMeter {
+  used: number;
+  base: number;
+  window: number;
+  slot?: string;
+  slots: Record<string, { used: number; window: number }>;
 }
 
 /** A turn starting or ending anywhere on the box (GET /api/chat/events): how an open chat

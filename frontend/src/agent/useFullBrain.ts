@@ -28,6 +28,7 @@ import type {
   ChatEvent,
   ChatRequest,
   CoderMode,
+  LiveMeter,
   LiveRun,
   RunAnnouncement,
   SessionCreate,
@@ -82,6 +83,10 @@ interface LiveTurn {
   stopped?: boolean;
   /** A reattached turn that takes no mid-turn messages (a plan step, a reminder's turn). */
   noNotes?: boolean;
+  /** A reattached turn's meter from the snapshot: its later steps shade the base the turn
+   * opened on (not the first resumed step's prompt), and a smaller research child after the
+   * attach doesn't lower the research slot's peak. */
+  meter?: LiveMeter;
 }
 const IMAGE_TOOLS = new Set(["generate_image", "edit_image"]);
 function turnKind(buffer: TranscriptMessage[] | undefined): TurnKind {
@@ -1424,12 +1429,12 @@ export function useFullBrain(
     // The turn's first usage event is its carried-forward floor (history + system +
     // new message, no tools yet); later steps in the same turn only stack transient
     // tool I/O on top. Captured once so the meter can shade base vs. transient.
-    let turnBase: number | null = null;
+    let turnBase: number | null = turn.meter?.base ?? null;
     // Whether the server's title for this chat arrived on the stream (`session_titled`).
     let titled = false;
     // The fullest research child this turn: children share one slot, so the slot's figure
     // is the one that came closest to its cap (the server files the same peak).
-    let researchPeak = -1;
+    let researchPeak = turn.meter?.slots.research?.used ?? -1;
     const { controller } = turn;
     let refusedAsk = false;
     // Fold one server event into the turn's own chat buffer (not whatever chat is on
@@ -1734,7 +1739,7 @@ export function useFullBrain(
     // live turn. A reattach never counts against the cap: the turn already runs server-side.
     if (turnsRef.current.has(turnSessionId)) return;
     const { runId, snapshot, frameIndex, elapsedMs, question, continuation, waitingNotes } = live;
-    const { takesNotes } = live;
+    const { takesNotes, usage: meter } = live;
     // The owner's words lead the in-flight turn: the stored transcript has them only once it
     // ends, and a turn started elsewhere (the desk panel) has no local bubble for them.
     const asked = question ? [userMessage(question)] : [];
@@ -1742,8 +1747,19 @@ export function useFullBrain(
       controller: new AbortController(),
       runId,
       ...(takesNotes ? {} : { noNotes: true }),
+      ...(meter ? { meter } : {}),
     };
     claimTurn(turnSessionId, turn);
+    // The stream resumes past the usage frames already sent, so the meter starts from the
+    // snapshot's figure, not 0 until the next step ends (minutes, on a slow fetch).
+    if (meter) {
+      const { slots, ...fill } = meter;
+      setUsageBySession((prev) => ({ ...prev, [turnSessionId]: fill }));
+      setLiveSlotsBySession((prev) => ({
+        ...prev,
+        [turnSessionId]: { ...prev[turnSessionId], ...slots },
+      }));
+    }
     // The streaming bubble the reattached stream folds into — seeded from the snapshot (the
     // render accumulated so far) so the card/answer show at once, not a blank bubble waiting
     // on frames the buffer may have evicted. `streaming` stays true so the resumed stream

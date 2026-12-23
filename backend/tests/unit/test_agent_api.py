@@ -4694,6 +4694,39 @@ def test_session_live_run_returns_render_snapshot_and_frame_offset(
     assert snap["tools"][0]["ok"] is None
 
 
+def test_session_live_run_carries_the_meter_so_far(client: TestClient, repo: FakeAuthRepo) -> None:
+    """An attaching client resumes past the usage frames already sent, so the snapshot carries
+    the meter: without it a new chat's first turn read 0 until its next step ended."""
+    from jbrain.agent.contracts import UsageEvent
+    from jbrain.agent.transcript_accumulator import TranscriptAccumulator
+
+    login(client, repo)
+    live = _LiveTurn("sess-1")
+    live.acc = TranscriptAccumulator()
+    client.app.state.live_turns["run-xyz"] = live  # type: ignore[attr-defined]
+    # Before the first usage event there is no figure to give.
+    assert client.get("/api/chat/sessions/sess-1/live-run").json()["usage"] is None
+
+    live.acc.feed(
+        UsageEvent(
+            input_tokens=52_000, output_tokens=0, context_window=1_048_576, slot="interactive"
+        )
+    )
+    live.acc.feed(
+        UsageEvent(
+            input_tokens=60_000, output_tokens=900, context_window=1_048_576, slot="interactive"
+        )
+    )
+    usage = client.get("/api/chat/sessions/sess-1/live-run").json()["usage"]
+    assert usage == {
+        "used": 60_900,
+        "base": 52_000,
+        "window": 1_048_576,
+        "slot": "interactive",
+        "slots": {"interactive": {"used": 60_900, "window": 1_048_576}},
+    }
+
+
 def test_session_live_run_reports_elapsed_since_the_turn_began(
     client: TestClient, repo: FakeAuthRepo
 ) -> None:
