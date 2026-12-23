@@ -393,3 +393,11 @@ def test_an_app_phone_quiet_for_49_minutes_is_silent_and_a_tracker_is_not() -> N
     assert DeviceSummaryOut.of(info, seen, NOW).silent is False
     recent = DeviceActivity("d", NOW - timedelta(minutes=20), None, None, None, 9)
     assert DeviceSummaryOut.of(info, recent, NOW, link).silent is False
+    paused = AppLink(
+        owner_device_id="od",
+        label="Pixel",
+        subject_id="d",
+        report={"tracking": "paused"},
+        report_at=NOW,
+    )
+    assert DeviceSummaryOut.of(info, seen, NOW, paused).silent is False
