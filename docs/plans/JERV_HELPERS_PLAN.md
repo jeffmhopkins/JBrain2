@@ -1,14 +1,16 @@
-# Jerv helpers — up to four streams in a chat turn
+# Jerv helpers — up to six streams in a chat turn
 
-> **Status:** In progress · **Last verified:** 2026-12-22 · **Waves:** H1✅ H2✅ C1✅ P1✅ H3◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** H1✅ H2✅ C1✅ P1✅ H3◻️
 
 The owner asked on 2026-12-19 to allow sub-agents again, cleanly: "I want to be able to run 4
 concurrent streams if it would be useful from within a chat from jerv coordinator", then "4
 agents at a time including the coordinator jerv". Three options were mocked up (the fan as it
 was, helpers beside jerv, parallel plan tasks), and the owner picked **helpers beside jerv**:
 `spawn_subagent` starts its children and returns at once, jerv keeps working in its own stream,
-and `wait_subagents` reads what they found. At most three helpers run at a time, so a turn is
-never more than four streams.
+and `wait_subagents` reads what they found. At most five helpers run at a time, so a turn is
+never more than six streams (raised from three helpers on 2026-12-23, owner: "maybe we can go
+to 5x helpers"). Six stays under the eight sessions Gufo batches in one decode step, and Gufo's
+14 sessions leave room for a Dave call beside a full crew.
 
 Builders, a second kind of child that makes files and artifacts beside these helpers, and the
 desk the crew passes files on, shipped in `archive/BUILDER_AGENTS_PLAN.md`; its B5 numbers on the
@@ -37,8 +39,8 @@ parallel slots once leaked one request's text into another's
 (`archive/FLASH_ENGINE_QWEN4_MTP_PLAN.md`). So local parallelism is Gufo-only until H3 measures
 the Pooled engine. Cloud routes keep running in parallel, as they always did.
 
-K/V: Gufo's 2M pool (q8_0, 24.8 GiB for 14 sessions) holds jerv at its 1M cap plus three
-helpers at the research slot's 512k only past the pool (2.5M). Caps are not reservations, a
+K/V: Gufo's 2M pool (q8_0, 24.8 GiB for 14 sessions) holds jerv at its 1M cap plus five
+helpers at the research slot's 512k only past the pool (3.5M, past even the 3M choice). Caps are not reservations, a
 helper rarely passes 100k, and Gufo reclaims idle sessions and then queues rather than failing
 a request. The 512k research cap is the owner's ("make research slots 500k"), so it stays; H3
 reads real helper sizes and brings a lower cap to the owner only if the pool is ever short.
@@ -47,7 +49,7 @@ reads real helper sizes and brings a lower cap to the owner only if the pool is 
 
 | | |
 |---|---|
-| Streams | jerv plus three helpers (`tree.MAX_PARALLEL` 3, one semaphore across every fan of the turn); twelve helpers a turn (`MAX_TOTAL_AGENTS_PER_TREE`). |
+| Streams | jerv plus four helpers (`tree.MAX_PARALLEL` 5, raised from 3 by the owner on 2026-12-23; one semaphore across every fan of the turn); twelve helpers a turn (`MAX_TOTAL_AGENTS_PER_TREE`). |
 | Lifetime | One turn. The turn cannot end with a helper unread, and Stop or any other end cancels every helper. Anything longer is a plan. |
 | Where parallel | Gufo and cloud routes. On any other local engine a helper beside jerv would be a second stream the engine cannot batch, so there `spawn_subagent` blocks as it always did. |
 | Plan steps | A plan continuation hop is a streaming root turn too, so it gets a crew; its helpers end with the hop, under the same caps. |
@@ -171,8 +173,11 @@ Left for the owner to pick (ranked in the report): a cost line on a blocking fan
 code guard on a blocking fan, a required `deliverable` field a task, and a size target for a
 helper's summary.
 
-**H3 — measured on the box.** A three-helper turn on Gufo: wall clock against serial, per-stream
-decode, peak pool use, and whether any request queued. Four-user decode on the Pooled engine
+**H3 — measured on the box.** A five-helper turn on Gufo: wall clock against serial, per-stream
+decode, peak pool use, and whether any request queued. Six-stream decode on Gufo is unmeasured (G0 stops at four users,
+208 tok/s; Gufo publishes 189 at four and 220 at eight, so six should total roughly 215-225,
+about 36-43 each). A Dave call beside a full crew gets a slower share, not a queue, but its
+first word can wait behind a helper's prefill pass; H3 measures that delay. Four-user decode on the Pooled engine
 decides whether it joins `_BATCHING_ENGINES`. Three streams on Gufo (jerv plus two helpers, the
 smallest fan P1 allows) are unmeasured. The P1 eval run on the box, and an eval of jerv's helper
 use past the first call: it keeps a part for itself, never redoes a helper's part, and calls

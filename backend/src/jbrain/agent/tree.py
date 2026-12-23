@@ -21,10 +21,11 @@ from dataclasses import dataclass, field
 # brief-laundering surface); multi-step work is a `plan`.
 MAX_DEPTH = 1
 MAX_CHILDREN_PER_PARENT = 6  # the largest fan a single spawn call may launch
-# The most children running at once across a whole root turn: three, so jerv's own stream makes
-# four (owner, 2026-12-19: "4 agents at a time including the coordinator jerv";
-# docs/plans/JERV_HELPERS_PLAN.md).
-MAX_PARALLEL = 3
+# The most children running at once across a whole root turn: five, so jerv's own stream makes
+# six (owner, 2026-12-23: "maybe we can go to 5x helpers", raised from 2026-12-19's three). Six
+# stays under the eight sessions Gufo batches per decode step, leaving room for a Dave call;
+# docs/plans/JERV_HELPERS_PLAN.md.
+MAX_PARALLEL = 5
 MAX_TOTAL_AGENTS_PER_TREE = 12  # every child across the whole root turn, all depths
 
 # Per-child RUNTIME bounds. The original tight caps (10 steps / 180s) were sized for a
