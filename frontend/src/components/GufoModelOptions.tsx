@@ -83,7 +83,7 @@ export function GufoModelOptions({
                     ? `${m.id === serving || m.id === selected ? `${m.quant} · ` : ""}now ${poolLabel(m.pool_cells)} pool, ~${Math.round(m.load_gb)} GB${
                         m.supports_vision ? " · vision" : ""
                       }`
-                    : "Not installed — install it under On-box models"}
+                    : "Not installed — download it in LLM Settings"}
                 </small>
               </span>
             </label>

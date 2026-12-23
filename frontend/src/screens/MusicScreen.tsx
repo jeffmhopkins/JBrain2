@@ -440,7 +440,7 @@ export function MusicScreen({
    * need not be in the library. */
   openSong?: string | null;
   onOpenSongConsumed?: () => void;
-  /** Opens LLM Settings, where On-box models → Image models installs the music model. */
+  /** Opens LLM Settings, whose Models catalog downloads the music model. */
   onOpenModels: () => void;
   /** Opens Box vitals from the GPU chart top right, as every other screen's top bar does. */
   onOpenVitals?: () => void;
@@ -1024,9 +1024,7 @@ export function MusicScreen({
                 <button type="button" className="mubtn" onClick={onOpenModels}>
                   <DownloadIcon size={18} /> Install music model
                 </button>
-                <p className="munote">
-                  opens LLM Settings → On-box models → Image models · no terminal
-                </p>
+                <p className="munote">opens LLM Settings → Models → Catalog · no terminal</p>
               </section>
             )}
             {gate === "disabled" && (

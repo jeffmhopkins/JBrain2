@@ -160,7 +160,7 @@ backstop is off.
 ```bash
 sudo jbrain enable-local-models
 ```
-Downloads the models you pick in Settings → On-box models (since 2026-12-22 only Gufo's
+Downloads the models you pick in Settings → LLM → Models (since 2026-12-22 only Gufo's
 Qwen4 and Flash-Next builds; an update prunes the retired ones from a box that still has them),
 generates the llama-swap config, builds the Gufo engine image when a Gufo model is among them,
 and starts the engine. With none chosen, the stack starts with no local engine.
@@ -187,16 +187,16 @@ memory** (the "Free-RAM headroom" control, 5–50%, read by the evictor in both 
 worker on the next load with no restart) or, at deploy time, via `LOCAL_LLM_FREE_RAM_FRACTION`;
 the stored control value overrides the env default. Lower it to co-reside more (e.g. keep the
 Q8 vision model hot beside gpt-oss-120b) at a thinner margin; raise it for more freeze safety.
-The Settings → On-box models screen exposes the same rule: **Staging** an available model is a
-transient *preview* — it dry-runs the eviction (`plan-load`) so you can see what loading it
-would evict before you commit, and **Load** applies exactly that. (There is no persisted
-keep-hot pin: models you use stay warm on their own via the restore above.) The **Catalog**
-tab also carries an **Available** switch per installed model: making one *unavailable* takes it
-out of the router's swap roster (and unloads it) without deleting the weights, so it flips back
-instantly — distinct from **Uninstall**, which prunes the weights. A model that
+Settings → LLM's Engine card sets the same rule (*Keep free before a load*). Since 2026-12-23
+there is no manual Stage or Load there: Gufo serves one model, and Change in the same card
+picks it. (There is no persisted keep-hot pin: models you use stay warm on their own via the
+restore above.) The Models card's **On the box** tab carries a switch per installed model:
+switching one off takes it out of the router's roster without deleting the weights, so it
+flips back instantly (the box refuses to switch off the model it serves) — distinct from the
+**Catalog** tab's **Remove**, which prunes the weights. A model that
 **can't fit the box at all** — its footprint exceeds total RAM even after evicting everything —
-is **refused, not attempted**, on every path (the manual Load 409s, an auto-load fails the
-completion), and nothing is evicted for it: loading it would only OOM-crash the box, so the
+is **refused, not attempted**, on every path (an auto-load fails the completion), and nothing
+is evicted for it: loading it would only OOM-crash the box, so the
 app declines rather than trying. That guard is the app's; earlyoom below is the OS-level
 backstop for the rest.
 
@@ -548,7 +548,7 @@ keeps its warm model), best-effort (a missing weight or down gateway never block
 evicts the affected resident models to reload at the corrected `-c` only when the served config
 actually changed.
 
-**Recommended on gpt-oss: a dedicated interactive slot (Settings → LLM → On-box models).** This
+**Recommended on gpt-oss: a dedicated interactive slot (retired with the engine).** This
 used to read "optional", on the reasoning that small background completions don't evict a large
 prefix. MEASURED 2026-08-21, and they do: on a single-slot gpt-oss the primed slot was found
 holding **2,164 tokens** against a ~36k jerv prefix, because the note-ingest turn,
@@ -633,9 +633,9 @@ one) → **Settings → LLM**:
 - Leave the rest on cloud or go fully local — per task, your call.
 
 ### Adding / removing models later — from the PWA, no shell
-Once hosting is on, **Settings → LLM → On-box models** lists the whole catalog,
+Once hosting is on, **Settings → LLM → Models → Catalog** lists the whole catalog,
 not just what's provisioned. Each un-provisioned model (e.g. **Qwen3.8 27B** at
-Q8, ~28 GB) has an **Install** button. Tapping it **starts the download
+Q8, ~28 GB) has a **Download** button. Tapping it **starts the download
 immediately** — a dedicated weight-sync one-shot, **not** a system update: it
 checks free disk, pulls the queued weights, adds them to `LOCAL_MODELS`, re-stamps
 the gateway config, and restarts the gateway — the same provisioning `enable-local-models`
@@ -645,11 +645,10 @@ so freeing space and waiting for the next sync is the whole retry. It had no che
 until 2026-08-19: the guarded path was `scripts/local-llm-setup.sh`, a shell script the owner
 cannot run, so the product pointed them at the unguarded one — queueing the ~85 GB Q8 coder
 with 40 GB free filled the filesystem that also holds the database, the blobs and the
-backups, and surfaced only as `hf` errors in the provision log after the fact. The drawer follows it live (a
-per-model GB bar reading the bytes on disk); the coarse phase and the verbose
-per-model download log stream into the queue banner. **Removing** is symmetric:
-an installed model's **Uninstall** button (on the Installed or Catalog tab) applies
-through the same sync one-shot, dropping it from `LOCAL_MODELS` and pruning its
+backups, and surfaced only as `hf` errors in the provision log after the fact. The Catalog row follows it live (its
+percentage, read from the bytes on disk); the coarse phase and the verbose download log stream
+into the queue bar under the list. **Removing** is symmetric: an installed model's **Remove**
+(Catalog, a second tap confirms) applies through the same sync one-shot, dropping it from `LOCAL_MODELS` and pruning its
 weights. A large model that can't co-reside (e.g. the ~85 GB Q8 coder) evicts
 down to at most a small low-tier model when loaded — it runs effectively
 standalone with the box to itself. Going the other way,
@@ -665,8 +664,8 @@ models* on an already-enabled stack.
 Q4_K_M, ~16.5 GB) carrying an *abliterated* build of the same Qwen3.8-27B the aligned twins serve:
 the refusal directions are edited out of the residual stream, so it answers prompts the aligned
 model declines. It is here to **exercise the sandbox's own controls** — checking what the guardrails
-around the model catch when the model itself catches nothing — not to do work. Install and uninstall
-it from the same **On-box models** drawer as anything else; nothing routes to it until you point a
+around the model catch when the model itself catches nothing — not to do work. Download and remove
+it from the same **Models** catalog as anything else; nothing routes to it until you point a
 task at it, and it is never in the recommended set.
 
 Two things to know before you point anything at it:
@@ -1412,8 +1411,8 @@ Standard gateway (`local-llm`, llama.cpp on Vulkan) and the Pooled engine (`flas
 llama.cpp's Flash-Next and Qwen4 builds) are retired. It runs in its own container (`gufo`,
 image `jbrain2-gufo:local`), and every step is in the PWA.
 
-1. **Install the weights.** Settings → LLM → **On-box models** → *Qwen4 35B-A3B · Q8 engram ·
-   vision + reasoning (Gufo engine)* → **Install**. It downloads only its own second shard and
+1. **Install the weights.** Settings → LLM → **Models** → **Catalog** → *Qwen4 35B-A3B Q8
+   engram* → **Download**. It downloads only its own second shard and
    projector and links the first shard and the engram from `qwen4-35b-a3b-q8e`, a hidden
    weights base it installs first when it is missing and keeps installed while the Gufo entry
    is. (That base can no longer be served on its own.)
@@ -1734,8 +1733,7 @@ steps below are what the hardening does and how to verify:
 3. **The app evicts to a RAM budget, so nothing over-commits the box** — every load frees
    the fewest resident models needed to keep ≥15% of RAM free (`LOCAL_LLM_FREE_RAM_FRACTION`)
    before it loads, and nothing is ever pinned beyond that floor. There is no keep-hot pin to
-   over-commit: a manual **Load** (Settings → LLM → On-box models) evicts to the same budget —
-   the **Stage** preview shows what it will evict first — and models you use stay warm via the
+   over-commit, and no manual Load since 2026-12-23: models you use stay warm via the
    end-of-turn restore, not a held pin. **The reservation ledger is the authority**
    (`jbrain.llm.ledger`, since 2026-08-23): the eviction plan runs `admission.admit` over the
    ledger's own pools and rows — the same arithmetic the load's charge applies — so the evict

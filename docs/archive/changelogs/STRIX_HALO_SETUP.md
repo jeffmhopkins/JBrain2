@@ -4,7 +4,9 @@
 > `../../runbooks/STRIX_HALO_SETUP.md`, moved here whole and in its order (newest first). It records
 > past edits: where the two disagree, that doc is right.
 
-ComfyUI keeps one copy of its weights: `--gpu-only`, and no pinning to copy them ("Image generation").
+Models are downloaded and removed from Settings → LLM → **Models → Catalog**, and switched off on its *On the box* tab; the manual Stage and Load are gone
+
+Prior: ComfyUI keeps one copy of its weights: `--gpu-only`, and no pinning to copy them ("Image generation").
 
 Prior: Every image model can be removed from Settings, and Update remembers a removed recommended model instead of downloading it again ("Image generation").
 

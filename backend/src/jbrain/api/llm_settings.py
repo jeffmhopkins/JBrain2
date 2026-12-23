@@ -1948,10 +1948,21 @@ async def set_local_available(
     toggle that keeps the weights (unlike Uninstall). Unavailable models drop out of the
     Available/Resident tabs and can't be staged/loaded; making one unavailable also unloads
     it if resident, to free the memory. The weights stay on disk, so it flips back instantly.
-    404 for an unprovisioned id; 409 when hosting is off. No gateway re-stamp — the model
+    404 for an unprovisioned id; 409 when hosting is off, or to switch off the model the engine
+    serves (it would unload every task's model). No gateway re-stamp — the model
     stays a swap-group member; availability is an app-side roster filter."""
     model = _require_provisioned(settings, model_id)
     ctx = ctx_for(principal)
+    if not body.available:
+        # Off unloads it, and the engine serves this one model for every task.
+        served = local_catalog.served_gufo_model(
+            await store.llm_local_gufo_model(ctx), settings.local_models or []
+        )
+        if served is not None and served.id == model_id:
+            raise HTTPException(
+                status_code=409,
+                detail=f"{model.label} is what the engine serves: Change to another model first",
+            )
     unavailable = await store.llm_local_unavailable(ctx)
     if body.available:
         unavailable = [u for u in unavailable if u != model_id]

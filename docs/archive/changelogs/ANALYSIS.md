@@ -4,7 +4,9 @@
 > `../../reference/ANALYSIS.md`, moved here whole and in its order (newest first). It records
 > past edits: where the two disagree, that doc is right.
 
-**One reasoning level on the engine**: every task runs at the owner's one pick, else the model's default, so the low bucket no longer runs light there ("The engine's one reasoning level")
+The settings screen no longer shows routing tiers ("Tiers track prompt strength")
+
+Prior: **One reasoning level on the engine**: every task runs at the owner's one pick, else the model's default, so the low bucket no longer runs light there ("The engine's one reasoning level")
 
 Prior: **Audio transcribes on Parakeet alone** (`../../plans/PARAKEET_STT_PLAN.md` R1): whisper is retired, transcription is English only and on whenever `brain_tts_url` is set.
 

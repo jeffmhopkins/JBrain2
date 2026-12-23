@@ -955,7 +955,7 @@ are still the engine-switch mock's.
   each with its quant, its own **Pool** buttons and what a load books, in the server's own
   figures (`gufo_models` on the engine read, whose `load_choices` price every pool and K/V
   type — the page never estimates one). An uninstalled model is a disabled radio reading *not
-  installed* with *Install in On-box models*. The **K/V cache** *q8_0 · default* | *f16*
+  installed* with *Download in LLM Settings*. The **K/V cache** *q8_0 · default* | *f16*
   buttons and a memory bar (*Loads N GB of T GB GTT · L GB left*, then *With C GB of
   checkpoints, N GB of the box's T GB · L GB left*, since checkpoints are system memory; the bar
   is drawn against the whole box, the load in steel and the checkpoints past it in amber, and the
@@ -1022,12 +1022,14 @@ are still the engine-switch mock's.
   403 — until the next foreground signal (a 404 is transient: mid-update the api is briefly
   an older build). They can never disagree about whether a switch is happening, and a
   header costs no request.
-- **LLM settings follows the engine**: a model that cannot load now (`loadable_now` false:
-  hosting off, the engine switching) keeps its **Stage** label but is disabled with the
-  server's `blocked_reason` beneath it; a remapped pick is marked with its `remap_note`
-  ("→ Gufo (engine active)") on the tier head and the task row; a Stage/Load refusal's 409
-  detail shows under the row instead of failing silently. With one engine there is no
-  off-engine model and no "switch engines" sentence.
+- **LLM settings follows the engine**: the model Gufo serves is locked on its Models list
+  (*Serving*: no switch, no Remove), and the box refuses to switch it off (409, shown under
+  the row). A model switched off in Settings is left out of Change's model choice
+  (`switched_off` on `gufo_models`), unless it is the one serving, and the box refuses a
+  switch to it (409). With one engine there is no off-engine model and no "switch engines"
+  sentence. LLM Settings' Engine card shows this section **compact** (`LocalEngineSection
+  compact`): the Engine row with Change and the Memory bar, without Decode, Last smoke or the
+  log, which stay on Ops.
 
 The page has **no prompt-cache knobs**: *Keep chats on disk* and *Prompt cache disk* set the
 retired llama.cpp engines' SSD cache and went with it (`docs/plans/GUFO_ONLY_ENGINE_PLAN.md`
@@ -1076,59 +1078,59 @@ the caps exceed the pool; B drew the overcommit best but was the tallest row (~3
 added a new chart pattern to LLM settings, and left Kid pet a sliver reachable only from
 its legend.
 
-**Flash-Next reasoning card** (GUI gate settled 2026-10-03 — chosen **B, its own card
-above the tiers**; binding mock `docs/mocks/flash-reasoning/b-flash-card.html`, rivals A
-"a second control inline in each tier card" and C "a Standard | Flash-Next toggle that swaps
-what the tiers edit" kept beside it with the round record in
-`docs/mocks/flash-reasoning/README.md`; behavior `docs/archive/FLASH_NEXT_ENGINE_PLAN.md` §4c).
-First drawn for Flash-Next on the Pooled engine; since 2026-12-22 it is Gufo's card, the only
-engine (`docs/plans/GUFO_ONLY_ENGINE_PLAN.md`). While Gufo serves, every task runs on its one
-model, at **one thinking level** (owner, 2026-12-23: the model is fast, so its own recommended
-level suits every task; the per-tier and per-task selects below were retired with that). The
-level is stored apart from the routing picks (`engine_efforts` on the LLM snapshot), which stay
-untouched.
+**LLM Settings: one page for what runs on the box** (owner, 2026-12-23: the old page was "all
+over the place"; "combine LLM and engine into one common GUI"; binding mock
+`docs/mocks/llm-settings-refresh/v2-one-level.html`, round record in its README). Three cards,
+then Code mode and AI usage:
 
-- **The card names the model the engine serves**, never the first catalog entry on it: Gufo
-  serves Flash-Next or a Qwen4 build, so its description (*every local task runs
-  on **Qwen4 35B-A3B***), the Keep earlier thinking hint and the Code mode line read the
-  server's `model_label` (the served catalog entry), cut to its name and build (*Qwen4 35B-A3B
-  Q8 engram*). An older server that sends none gets *the engine's model*.
-- **One card per engine with levels of its own**, above the tier cards. Today that is only
-  Gufo. It has a steel rail, **Gufo reasoning** and a badge: *In use* while the
-  engine serves, *Next time it serves* otherwise. The card is **always present**. It starts
-  open while the engine serves, and collapsed otherwise with a notice that the levels apply
-  next time. So the levels can be set before a switch.
-- **One Thinking select, since the model is fixed.** *Qwen4's default* first (the model's own
-  recommended level, `model_default`, offered once), then the other levels the model honors
-  (`levels`) by what they do: *Off* (none), *Light* (low), and *Medium* / *High* where a model
-  takes more. The hint under it says what runs (*Every task thinks as Qwen4 recommends.*, or
-  *Every task thinks at light. A chat's own pick still wins.*), and the closed card's header
-  names the level. A stored level the model no longer takes stays listed so the select can
-  show it; the box runs the default meanwhile.
-- **The routing tier cards hide while Gufo serves** (owner, 2026-10-03, first for Flash-Next):
-  every local task runs on the engine's model then, so the routing picks would describe
-  nothing that runs, and this card is the one that applies.
-- **The Code mode card drops its picks while Gufo serves** (owner, 2026-10-04, first for
-  Flash-Next): the executor and the planner both run on its one model, so the two model selects
-  give way to one line, *Runs on Qwen4 35B-A3B while Gufo serves — set its reasoning in
-  **Gufo reasoning ↑***. The link opens this card, scrolls to it and flashes it once (no flash
-  under reduced motion). The stored picks are kept. Code mode runs at the card's one level.
-- **On-box LLMs starts collapsed** on a new device (owner, 2026-10-03) and remembers the
-  owner's choice per device (`localStorage`, best-effort).
+- **Engine.** Ops → Engine's section, compact (the Engine row with *Change*, the Memory bar),
+  the served model's KV pool line, then **Thinking** and **Keep earlier thinking**, then
+  *Loading models*: **Keep free before a load** (a select; the default is marked and picking
+  it clears the override) and **Put models back after a turn** (a switch). The stale-gateway
+  warning sits here too.
+- **Images and music.** ComfyUI's state with Free / Stop / Start, the recommended set's
+  Download while one is missing, and **Keep loaded after a render**.
+- **Models.** One list for every model, language, image and music alike, under **On the box
+  | Catalog** tabs and an **All · Text · Image · Music** filter. Every row has one shape: the
+  name with a kind chip, one line of size and state, the control on the right. *On the box*
+  gives every installed model a switch (the one the engine serves reads *Serving*, locked).
+  *Catalog* gives every model **Download** or **Remove**: Remove takes a second tap to
+  confirm, a queued download shows its percentage and *Cancel*, a queued remove shows *Keep*,
+  and the language models' queue bar (*N to download · GB*, *Download now*) sits under the
+  list. FLUX.2 klein's generate and edit share their files, so the catalog shows the pair as
+  one row whose Remove takes both, while on the box each keeps its own switch.
+- **Retired with it**: the On-box models drawer and its shared meter, the routing tier cards
+  and per-task overrides, Stage / Load / Unload, *keep loaded* pins and the image detail
+  floor per model. Gufo serves one model, so none of them changed what runs.
+
+**The engine's one thinking level** (first drawn 2026-10-03 as the Flash-Next reasoning card,
+binding mock `docs/mocks/flash-reasoning/b-flash-card.html`; behavior
+`docs/archive/FLASH_NEXT_ENGINE_PLAN.md` §4c, Gufo-only since 2026-12-22,
+`docs/plans/GUFO_ONLY_ENGINE_PLAN.md`). While Gufo serves, every task runs on its one model at
+**one thinking level** (owner, 2026-12-23: the model is fast, so its own recommended level
+suits every task). The level is stored apart from the routing picks (`engine_efforts` on the
+LLM snapshot).
+
+- **It names the model the engine serves**, never the first catalog entry on it: the
+  Thinking default (*Qwen4's default*), the Keep earlier thinking hint and the Code mode line
+  read the server's `model_label`, cut to its name and build (*Qwen4 35B-A3B Q8 engram*). An
+  older server that sends none gets *the model's default* and *the engine's model*.
+- **One Thinking select.** The model's own recommended level (`model_default`) first, offered
+  once, then the other levels it honors (`levels`) by what they do: *Off* (none), *Light*
+  (low), and *Medium* / *High* where a model takes more. The hint says what runs (*Every task
+  thinks as Qwen4 recommends.*, or *Every task thinks at light. A chat's own pick still
+  wins.*). A stored level the model no longer takes stays listed so the select can show it;
+  the box runs the default meanwhile. While Gufo isn't serving, a note says the level applies
+  the next time it does, and the level can still be set.
+- **The Code mode card drops its picks while Gufo serves**: one line, *Runs on Qwen4 35B-A3B
+  while Gufo serves, at the thinking set in **Engine ↑***. The link scrolls to the Engine card
+  and flashes it once (no flash under reduced motion). The stored picks are kept.
 - **No optimistic state.** Every write returns the whole snapshot. Only its `engine_efforts`
-  is taken, so the rest of a snapshot cannot revert a Standard edit made meanwhile. A select
-  is locked while its own write is out. A refusal (422) shows its detail under it.
-- **The live poll refreshes the levels too**, so an engine switch flips the badge. A read is
-  dropped for the levels if any write was sent or settled while it was out (a write epoch
-  bumped on both). Otherwise a stale read could put an old level back for a cycle.
-- **An older server** sends no `engine_efforts`. The card and the links are then absent.
-
-B won because it leaves the existing tier cards untouched and keeps the Flash-Next levels
-editable while Standard serves. Its cost is two places to look for "how hard does this task
-think", with the tier list appearing twice on one screen. The link from each tier's remap
-marker carries that cost. A grew every tier card by about 90 px and every task row by a line,
-and hid the levels on Standard. C added a mode, so an edit made in the wrong mode was easy to
-miss.
+  is taken. A select is locked while its own write is out. A refusal (422) shows under it.
+- **The live poll refreshes the levels too.** A read is dropped for the levels if any write
+  was sent or settled while it was out (a write epoch bumped on both), so a stale read cannot
+  put an old level back for a cycle.
+- **An older server** sends no `engine_efforts`: the Thinking rows and the links are absent.
 
 **Ops Data card** (settled in a three-way review — inline card won over a
 backup-vault list and a guided transfer sheet): a "Data" section with two
@@ -2671,8 +2673,8 @@ unobtrusive "ask jerv in chat" note, never a chat affordance.
   style, composed for the chosen aspect; an edit instruction names its target, the change and
   what stays, and gives each attached reference a role. The model can't see the source, so an
   instruction never invents what is in it.
-- **How long the model stays loaded** is not on this screen: it is the Settings image row's
-  *keep loaded after a render* picker (Unload right away, 2 minutes, 5 minutes default, 10/30 minutes,
+- **How long the model stays loaded** is not on this screen: it is LLM Settings' Images and
+  music card's *Keep loaded after a render* select (Unload right away, 2 minutes, 5 minutes default, 10/30 minutes,
   1/4 hours, Never (until freed)), a native select beside the service's Free/Stop.
 - **Edit** leads with a **source**: a dropzone (upload) **or** "pick from gallery"; plus up to
   **2 reference** slots (compositing/style). The result shows the edit's **before→after
@@ -2866,8 +2868,8 @@ It is **not** a chat surface: one quiet line says jerv will take track requests 
 - **jerv's tracks** (the `generated_music` chat card) are not in the library until the card's
   **Add to library** chip adds one; the chip then reads *Library* with a check (named *In library*).
 - **States**: *Not installed* (the music model's catalog row in the image settings is not enabled)
-  locks the form and offers **Install music model**, which opens LLM Settings → On-box models →
-  Image models — never a terminal step. *No room* (a 503) is an amber card showing the backend's
+  locks the form and offers **Install music model**, which opens LLM Settings → Models → Catalog
+  — never a terminal step. *No room* (a 503) is an amber card showing the backend's
   detail verbatim, since it carries the memory numbers, with **Try again** and **Unload the
   language model and render**. That second one opens a confirm inside the card (what stops until
   the render ends, and that the model reloads on its own when it finishes, fails or is stopped)

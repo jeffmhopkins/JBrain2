@@ -714,7 +714,7 @@ export function App() {
   useNativeOpen(session.status === "in", openFromNotification);
 
   // The engine banner under every top bar reads one shared store; the shell keeps it fed
-  // (idle beat, fast while a switch runs) and tells it how to reach Ops and On-box models.
+  // (idle beat, fast while a switch runs) and tells it how to reach Ops and LLM Settings.
   useEnginePolling(session.status === "in");
   useEffect(() => {
     setEngineNavigator({

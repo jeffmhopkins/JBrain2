@@ -2080,6 +2080,7 @@ const IMAGE_SETTINGS: ImageSettings = {
       size_gb: 16.2,
       disk_gb: 16.1,
       vram_gb: 16.5,
+      switchable: true,
       note: "4 steps; renders beside the loaded language model.",
     },
     {
@@ -2091,6 +2092,7 @@ const IMAGE_SETTINGS: ImageSettings = {
       size_gb: 16.2,
       disk_gb: 16.1,
       vram_gb: 16.5,
+      switchable: true,
       note: "Same weights as generate; edits with up to 3 reference images.",
     },
     {
@@ -2102,6 +2104,7 @@ const IMAGE_SETTINGS: ImageSettings = {
       size_gb: 14.9,
       disk_gb: 13.9,
       vram_gb: 15.5,
+      switchable: true,
       note: "The high-def klein: 9B transformer, Qwen3-8B encoder, GGUF Q6_K.",
     },
     {
@@ -2113,6 +2116,7 @@ const IMAGE_SETTINGS: ImageSettings = {
       size_gb: 14.9,
       disk_gb: 13.9,
       vram_gb: 15.5,
+      switchable: true,
       note: "The 9B weights through the edit graph.",
     },
     {
@@ -2124,6 +2128,7 @@ const IMAGE_SETTINGS: ImageSettings = {
       size_gb: 9.3,
       disk_gb: 9.3,
       vram_gb: 9.5,
+      switchable: true,
       note: "Instrumental or sung tracks; renders beside the loaded language model.",
     },
     {
@@ -2135,6 +2140,7 @@ const IMAGE_SETTINGS: ImageSettings = {
       size_gb: 18.5,
       disk_gb: 18.5,
       vram_gb: 19,
+      switchable: true,
       note: "The larger ACE-Step; about twice the memory of the standard model.",
     },
   ],

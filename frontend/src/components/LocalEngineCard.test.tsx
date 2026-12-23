@@ -90,6 +90,17 @@ describe("LocalEngineSection", () => {
     expect(screen.getByText("No change recorded yet.")).toBeInTheDocument();
   });
 
+  it("keeps to the engine, Change and memory in its compact form", async () => {
+    stubEngine(engineState());
+    render(<LocalEngineSection compact />);
+    expect(await screen.findByRole("button", { name: "Change" })).toBeEnabled();
+    expect(screen.getByText("81.9 GB")).toBeInTheDocument();
+    // LLM Settings shows what serves; the run's history stays on Ops.
+    expect(screen.queryByText("Decode")).toBeNull();
+    expect(screen.queryByText("Last smoke")).toBeNull();
+    expect(screen.queryByText("No change recorded yet.")).toBeNull();
+  });
+
   it("reads a legacy engine id from an old switch record as sent, never blank", async () => {
     const sw = switchStatus({
       stage: "done",

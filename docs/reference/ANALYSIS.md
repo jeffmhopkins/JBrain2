@@ -848,10 +848,9 @@ provisioned on-box model; with nothing picked, a task follows the chat model, an
 model is the box default (above). **Vision-LLM is the first OCR backend [decided]** —
 Tesseract remains a later config option on the dispatcher's routing axis.
 
-**Tiers track prompt strength**: the settings screen groups tasks by their
-prompt `strength:` (high / low / vision), so the screen tells the truth about
-which work is heavy rather than a cosmetic grouping. New routable tasks the API
-returns outside those groups fall into an "Other" group, so nothing is dropped.
+**Tiers track prompt strength**: tasks carry their prompt `strength:` (high / low / vision)
+in the API. The settings screen no longer shows routing tiers (2026-12-23): Gufo serves every
+local task at one thinking level, so the per-tier picks described nothing that ran.
 
 **On-box models [required]**: with no cloud provider, a box needs local hosting to run any
 LLM task. The installer offers it with a default of yes (`JBRAIN_LOCAL_LLM_ENABLED` itself

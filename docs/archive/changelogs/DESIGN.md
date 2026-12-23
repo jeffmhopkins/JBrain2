@@ -4,7 +4,9 @@
 > `../../reference/DESIGN.md`, moved here whole and in its order (newest first). It records
 > past edits: where the two disagree, that doc is right.
 
-**Gufo reasoning is one Thinking select** for every task (*Qwen4's default* / *Light* / *Off*), replacing the per-tier and per-task selects ("Flash-Next reasoning card")
+**LLM Settings is one page in three cards** (owner 2026-12-23, binding mock `docs/mocks/llm-settings-refresh/v2-one-level.html`): Engine (Ops → Engine's row with Change, the memory bar, the KV pool, Thinking and the load rules), Images and music, and Models, one list for every model under *On the box* | *Catalog* with one row shape, a switch on the box and Download or Remove in the catalog; the routing tiers, Stage / Load and the On-box drawer are gone ("LLM Settings: one page for what runs on the box")
+
+Prior: **Gufo reasoning is one Thinking select** for every task (*Qwen4's default* / *Light* / *Off*), replacing the per-tier and per-task selects ("Flash-Next reasoning card")
 
 Prior: **The location sheet can start the app's tracker** (asked by the location back end, 2026-12-23): *Track this phone* inside the Android app, and a nudge when sharing turns back on ("The location screen replays a day")
 
