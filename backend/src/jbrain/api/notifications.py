@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 
 from jbrain.api.deps import OwnerDep
 from jbrain.notify.bus import Notification, NotifyBus
-from jbrain.notify.channels import routed
+from jbrain.notify.channels import CHANNELS, routed
 from jbrain.notify.outbox import OwnerMissing, SqlOwnerOutbox
 from jbrain.owner_tunnel.devices import OwnerDeviceInfo
 from jbrain.owner_tunnel.guard import STATE_KEY
@@ -150,6 +150,46 @@ async def notifications_stream(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+#: A test may land on any channel but the phone's own alarm one, which the box never rings.
+TEST_CHANNELS = tuple(c for c in CHANNELS if c != "alarms")
+
+
+class TestIn(BaseModel):
+    channel: str = "replies"
+
+
+class TestOut(BaseModel):
+    channel: str
+    # How many phone streams were open when it was sent: 0 means none will show it now. It is
+    # stored all the same, so a phone that connects later still gets it.
+    listening: int
+
+
+def send_test(bus: NotifyBus, channel: str) -> TestOut:
+    """One test notification down the path real ones take (stored, then fanned out), so a
+    phone can be checked without jerv. A tap opens the app's front page."""
+    if channel not in TEST_CHANNELS:
+        raise HTTPException(422, f"channel must be one of {', '.join(TEST_CHANNELS)}")
+    bus.publish(
+        Notification(
+            kind="test",
+            title="Test notification",
+            body=f"From the box, on the {channel.replace('_', ' ')} channel.",
+            channel=channel,
+            collapse="test",
+        )
+    )
+    return TestOut(channel=channel, listening=bus.listeners)
+
+
+@router.post("/notifications/test")
+async def notifications_test(
+    request: Request, principal: OwnerDep, body: TestIn | None = None
+) -> TestOut:
+    """Settings' "Send a test notification"."""
+    return send_test(_bus(request), (body or TestIn()).channel)
 
 
 class AckIn(BaseModel):

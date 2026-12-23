@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type CastTv, type OwnerDevice, api } from "../api/client";
 import { publicOrigin, setPublicOrigin } from "../publicOrigin";
-import { DevicesSettings, POLL_MS, seenText } from "./DevicesSettings";
+import { DevicesSettings, POLL_MS, TestNotification, seenText } from "./DevicesSettings";
 
 // What has to hold: a waiting phone is a banner whose two buttons confirm or revoke it, the
 // add-a-phone card counts down and shows the box's 409, a phone renames and revokes in two
@@ -502,5 +502,26 @@ describe("the Android app", () => {
     fakeBox();
     render(<DevicesSettings />);
     expect(await screen.findByText(/The box has none yet/)).toBeInTheDocument();
+  });
+});
+
+describe("the test notification", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("says whether a phone was listening for it", async () => {
+    const send = vi
+      .spyOn(api, "sendTestNotification")
+      .mockResolvedValueOnce({ channel: "replies", listening: 1 })
+      .mockResolvedValueOnce({ channel: "replies", listening: 0 })
+      .mockRejectedValueOnce(new Error("down"));
+    render(<TestNotification />);
+    const button = screen.getByRole("button", { name: "Send a test notification" });
+    fireEvent.click(button);
+    expect(await screen.findByText(/It should pop up on your phone now/)).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(await screen.findByText(/no phone is listening right now/)).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(await screen.findByText("Couldn't send one.")).toBeInTheDocument();
+    expect(send).toHaveBeenCalledTimes(3);
   });
 });

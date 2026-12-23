@@ -2738,3 +2738,18 @@ def test_fetch_route_flags_a_location_gate(debug_client: tuple[TestClient, str])
     _state(client).web_fetcher = WebFetcher(transport=httpx.MockTransport(handle))
     resp = client.post("/api/debug/fetch", headers=_auth(key), json={"url": "https://c.example/"})
     assert resp.status_code == 200 and resp.json()["gated"] is True
+
+
+def test_notify_test_sends_one_and_says_whether_a_phone_listens(
+    debug_client: tuple[TestClient, str],
+) -> None:
+    client, key = debug_client
+    assert client.post("/api/debug/notify-test").status_code == 401
+    bus = _state(client).notify_bus
+    q = bus.subscribe()
+    try:
+        r = client.post("/api/debug/notify-test?channel=reminders", headers=_auth(key))
+        assert r.status_code == 200
+        assert r.json() == {"channel": "reminders", "listening": 1}
+    finally:
+        bus.unsubscribe(q)

@@ -81,6 +81,11 @@ class NotifyBus:
     def unsubscribe(self, q: "asyncio.Queue[Notification]") -> None:
         self._subscribers.discard(q)
 
+    @property
+    def listeners(self) -> int:
+        """Streams open right now: 0 means no phone is listening, whatever it shows."""
+        return len(self._subscribers)
+
     def publish(self, note: Notification) -> None:
         if self._store is None or note.signal:
             self._fan_out(note)

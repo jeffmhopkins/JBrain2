@@ -1,0 +1,29 @@
+package com.jbrain.app
+
+import java.security.Provider
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import org.conscrypt.Conscrypt
+
+/** The TLS the app's own connections to the box speak: the notification stream, the alarms sync,
+ * the location tracker and the search for the box at home. The owner site takes only the hybrid
+ * post-quantum key exchange (deploy/proxy-owner-conf.sh), which the WebView offers and the
+ * platform's TLS may not, and then Caddy refuses the hello with a single alert. So this is
+ * Conscrypt, bundled, offering X25519MLKEM768 first. Off a phone (the JVM tests, where its native
+ * library won't load) it is the platform's, as before. */
+object BoxTls {
+    /** Post-quantum first; plain X25519 only for a box that has not turned it on. */
+    val GROUPS = arrayOf("X25519MLKEM768", "X25519")
+
+    private val provider: Provider? by lazy {
+        runCatching { if (Conscrypt.isAvailable()) Conscrypt.newProvider() else null }.getOrNull()
+    }
+
+    fun context(): SSLContext = provider?.let { SSLContext.getInstance("TLS", it) } ?: SSLContext.getInstance("TLS")
+
+    /** Before the handshake: which groups the hello offers. */
+    fun offer(socket: SSLSocket): SSLSocket {
+        if (provider != null && Conscrypt.isConscrypt(socket)) Conscrypt.setNamedGroups(socket, GROUPS)
+        return socket
+    }
+}

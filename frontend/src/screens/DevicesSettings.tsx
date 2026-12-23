@@ -152,6 +152,44 @@ function WaitingPhone({
   );
 }
 
+/** Sends one test notification and says whether a phone was listening for it: what a phone that
+ *  shows nothing needs checked first. */
+export function TestNotification() {
+  const [msg, setMsg] = useState<{ text: string; error: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try {
+      const { listening } = await api.sendTestNotification();
+      setMsg(
+        listening > 0
+          ? { text: "Sent. It should pop up on your phone now.", error: false }
+          : {
+              text: "Sent, but no phone is listening right now. It arrives when the app connects.",
+              error: true,
+            },
+      );
+    } catch {
+      setMsg({ text: "Couldn't send one.", error: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="settings-card">
+      <h2 className="settings-label">Notifications</h2>
+      <button type="button" className="devices-primary" disabled={busy} onClick={() => void send()}>
+        Send a test notification
+      </button>
+      {msg && (
+        <p className={`settings-meta devices-msg${msg.error ? " settings-error" : ""}`}>
+          {msg.text}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function DevicesSettings() {
   const [devices, setDevices] = useState<OwnerDevice[] | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -526,6 +564,8 @@ export function DevicesSettings() {
           </p>
         )}
       </section>
+
+      <TestNotification />
 
       <section className="settings-card">
         <h2 className="settings-label">Links you share</h2>

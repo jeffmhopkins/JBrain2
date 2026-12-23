@@ -28,7 +28,7 @@ class OwnerSite(
         val raw = dial()
         val tls = try {
             raw.soTimeout = TIMEOUT_MS
-            context(key, cert).socketFactory.createSocket(raw, OWNER_HOST, HomePath.PORT, true) as SSLSocket
+            BoxTls.offer(context(key, cert).socketFactory.createSocket(raw, OWNER_HOST, HomePath.PORT, true) as SSLSocket)
         } catch (e: Exception) {
             raw.close()
             throw e
@@ -56,7 +56,7 @@ class OwnerSite(
             setCertificateEntry("owner", ownerCa)
         }
         val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(anchors) }
-        return SSLContext.getInstance("TLS").apply {
+        return BoxTls.context().apply {
             init(arrayOf<KeyManager>(PhoneKey(key, cert)), trust.trustManagers, null)
         }
     }
