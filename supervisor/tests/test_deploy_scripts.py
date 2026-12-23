@@ -209,8 +209,11 @@ def test_jcode_retire_counts_down_inside_the_thirty_days(tmp_path: Path) -> None
     assert "kept 18 more day(s)" in out
 
 
-# "08" is bad octal to the shell: it must read as unreadable, not abort the script.
-@pytest.mark.parametrize("marker", ["", "garbage\n", "08\n", "0\n"])
+# "08" is bad octal to the shell and a 20-digit number overflows it: each must read as
+# unreadable, not abort the script.
+@pytest.mark.parametrize(
+    "marker", ["", "garbage\n", "08\n", "0\n", "99999999999999999999\n"]
+)
 def test_jcode_retire_keeps_the_volume_without_a_readable_date(
     tmp_path: Path, marker: str
 ) -> None:

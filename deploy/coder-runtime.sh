@@ -555,10 +555,11 @@ jcode_retire() {
   _volume="${COMPOSE_PROJECT}_jcode_work"
   docker volume inspect "$_volume" >/dev/null 2>&1 || return 0
   _since="$(cat "$_marker" 2>/dev/null)"
-  # Digits only and no leading zero: the shell would read 08 as bad octal and abort the
-  # whole script, taking every Coder step after this with it.
+  # Digits only, no leading zero and at most 10 of them: the shell would read 08 as bad
+  # octal, or overflow on a longer number, and abort the whole script, taking every Coder
+  # step after this with it.
   case "$_since" in
-    "" | *[!0-9]* | 0*)
+    "" | *[!0-9]* | 0* | ???????????*)
       echo "[coder] jcode: no readable retirement date; the $_volume volume is kept"
       return 0
       ;;
