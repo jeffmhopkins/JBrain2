@@ -10,15 +10,15 @@ that switch) shows in the camera's Activity with the TV and how long it ran.
 The settings themselves are JSON (`DetectionSettings.cast_live`, `cast_tvs`), so need no
 column. RLS is unchanged: both tables stay owner only.
 
-Revision ID: 0368
-Revises: 0367
+Revision ID: 0369
+Revises: 0368
 Create Date: 2026-12-23
 """
 
 from alembic import op
 
-revision = "0368"
-down_revision = "0367"
+revision = "0369"
+down_revision = "0368"
 branch_labels = None
 depends_on = None
 

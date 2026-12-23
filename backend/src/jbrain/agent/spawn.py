@@ -170,8 +170,8 @@ class _ChildPlan:
     persona: str
     label: str
     brief_text: str
-    # The spawner's chosen reasoning effort for this child (None → the child model's
-    # resolved default; ignored by the router for a non-reasoning model).
+    # The spawner's chosen reasoning effort for this child (None → the resolved default: on
+    # the engine its one level; ignored by the router for a non-reasoning model).
     effort: str | None = None
 
 
@@ -869,7 +869,8 @@ class SpawnService:
         1 on a local route whose engine does not batch. On the old single-GPU engine two
         children decoded at ~8 tok/s each against ~17-27 alone (2026-06-29), so parallel only
         pushed both past their wall clock. Gufo batches: four streams decode ~208 tok/s
-        together against ~117 for one (GUFO_ENGINE_PLAN G0). The Pooled engine has never
+        together against ~117 for one (GUFO_ENGINE_PLAN G0); six (jerv plus five helpers) are
+        unmeasured, though Gufo's own figures still rise to eight. The Pooled engine has never
         measured multi-user decode on Qwen4, so it stays serial until it does."""
         n = requested if isinstance(requested, int) and requested >= 1 else MAX_PARALLEL
         return min(n, MAX_PARALLEL) if await self._streams_together() else 1

@@ -38,4 +38,11 @@
     <string name="saved">Saved to Downloads</string>
     <string name="update_failed">Couldn\'t update the app</string>
     <string name="save_failed">Couldn\'t save that file</string>
+    <string name="channel_location">Location</string>
+    <string name="location_title">Location</string>
+    <string name="location_on">Sharing where you are with your box</string>
+    <string name="location_paused">Paused until %1$s</string>
+    <string name="location_off">Location sharing is off</string>
+    <string name="location_pause">Pause for an hour</string>
+    <string name="location_resume">Resume</string>
 </resources>
