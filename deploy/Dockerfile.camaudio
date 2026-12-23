@@ -1,0 +1,13 @@
+# The `camaudio` sidecar: stock go2rtc (MIT, AlexxIT) for the cameras' microphones and
+# speakers (docs/plans/DOOR_TALK_PLAN.md §2). Thingino takes sound for a camera's speaker on
+# the RTSP back channel, which ffmpeg cannot send; go2rtc can, and its image carries the
+# ffmpeg it plays a clip through. Pinned by digest: an update never pulls a new go2rtc.
+FROM docker.io/alexxit/go2rtc:1.11.0@sha256:9d36e11da12b098efae2342c50f11e4531874762f4b275151ddb23fe8f3e2a81
+
+COPY deploy/camaudio/entrypoint.sh /usr/local/bin/camaudio-entrypoint.sh
+
+# Fail the BUILD, not the first start: the box builds this during Ops -> Update with no
+# terminal to read an error with (CLAUDE.md #10).
+RUN command -v go2rtc >/dev/null && command -v ffmpeg >/dev/null && sh -n /usr/local/bin/camaudio-entrypoint.sh
+
+ENTRYPOINT ["/usr/local/bin/camaudio-entrypoint.sh"]

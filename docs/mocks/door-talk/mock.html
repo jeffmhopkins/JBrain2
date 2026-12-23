@@ -1,0 +1,160 @@
+<!doctype html><html data-theme="dark"><head><meta charset="utf-8"><title>Door talk: answering the front door from the motion alert</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="cameras.css">
+<style>
+body { background: #08090a; color: var(--text); padding: 28px; margin: 0; }
+.live { position: relative; }
+.live .pic { height: 300px; width: 100%; border-radius: 0; background-size: cover; background-position: center; }
+.tag { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 6px; }
+.big { min-height: 64px; font-size: var(--fs-title); border-radius: var(--r-card); flex-direction: column; gap: 2px; }
+.big small { font-size: var(--fs-micro); color: var(--text-2); font-weight: 400; }
+.big.jerv { background: var(--steel-tint); border-color: var(--steel); color: var(--steel-text); }
+.big.me { background: var(--green-tint); border-color: var(--green); color: var(--green); }
+.count { height: 4px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
+.count i { display: block; height: 100%; width: 65%; background: var(--steel); }
+.say { display: flex; flex-direction: column; gap: 8px; }
+.v { align-self: flex-start; max-width: 82%; background: var(--surface-2); border-radius: 16px 16px 16px 4px; padding: 8px 12px; font-size: var(--fs-body); }
+.j { align-self: flex-end; max-width: 82%; background: var(--steel-tint); color: var(--text); border-radius: 16px 16px 4px 16px; padding: 8px 12px; font-size: var(--fs-body); }
+.m { align-self: flex-end; max-width: 82%; background: var(--green-tint); border-radius: 16px 16px 4px 16px; padding: 8px 12px; font-size: var(--fs-body); }
+.who2 { font-size: var(--fs-micro); color: var(--text-3); margin-bottom: 2px; }
+.ptt { width: 112px; height: 112px; border-radius: 50%; border: 2px solid var(--green); background: var(--green-tint); color: var(--green); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: var(--fs-secondary); margin: 0 auto; }
+.ptt.on { box-shadow: 0 0 0 8px rgba(143,188,154,.18); }
+.notif { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; }
+.notif .appi { width: 28px; height: 28px; border-radius: 8px; background: var(--steel-tint); color: var(--steel); display: flex; align-items: center; justify-content: center; flex: none; }
+.lock { flex: 1; background: linear-gradient(#1b2330, #0e0f11); padding: 60px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+.clock { text-align: center; font-size: 64px; font-weight: 200; color: #dfe3ea; margin-bottom: 18px; }
+.set { display: flex; flex-direction: column; gap: 0; }
+.srow { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-top: 1px solid var(--border); font-size: var(--fs-body); }
+.srow:first-child { border-top: 0; }
+.srow .grow small { display: block; font-size: var(--fs-micro); color: var(--text-3); margin-top: 2px; }
+.tog { width: 38px; height: 22px; border-radius: 11px; background: var(--surface-2); border: 1px solid var(--border); position: relative; flex: none; }
+.tog::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--text-3); }
+.tog.on { background: var(--steel-tint); border-color: var(--steel); }
+.tog.on::after { left: 18px; background: var(--steel); }
+.radio { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--text-3); flex: none; }
+.radio.on { border-color: var(--steel); box-shadow: inset 0 0 0 4px var(--bg); background: var(--steel); }
+.val { font-size: var(--fs-secondary); color: var(--text-2); }
+.prop { border: 1px solid var(--border); border-radius: var(--r-card); background: var(--surface); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.prop .grants { display: flex; gap: 6px; flex-wrap: wrap; }
+.prop .grants .btn { min-height: 36px; padding: 0 10px; }
+</style></head>
+<body>
+<p class="dir">Door talk: answering the front door from the motion alert</p>
+<p class="dirsub">A person waits at the front door. The alert opens that camera's live view, where you choose <b>Let jerv answer</b> or <b>Talk myself</b>, and can switch either way mid-conversation. Below: what a chat needs to use a camera's mic and speaker, and the front door's settings.</p>
+
+<div class="row4" style="flex-wrap:wrap;row-gap:34px">
+
+<div><p class="cap" style="width:390px">1 · The alert. No buttons on it; a tap opens the live view.</p>
+<div class="phone"><div class="lock"><div class="clock">16:42</div>
+<div class="notif"><div class="appi"><svg class="ic s" viewBox="0 0 24 24"><circle cx="12" cy="10" r="6"/><circle cx="12" cy="10" r="2"/><path d="M8 20h8M12 16v4"/></svg></div>
+<div class="grow"><div class="row" style="gap:6px"><b style="font-size:var(--fs-secondary)">Front door</b><span class="micro dim3 grow">now</span></div>
+<div style="font-size:var(--fs-secondary);margin-top:2px">Someone is waiting at the door (12 s). Jerv will answer in 20 s unless you pick.</div></div>
+<div class="thumb" style="background-image:url(img/porch-person.jpg);width:46px;height:46px;border-radius:8px"></div></div>
+<div class="callout" style="margin-top:auto"><b>What starts this:</b> a knock, the doorbell, someone speaking at the door, or someone standing in the door zone for 10 s. A quick package drop or family walking in stays quiet.</div>
+</div></div></div>
+
+<div><p class="cap" style="width:390px">2 · The live view. Two clear choices, and jerv's countdown.</p>
+<div class="phone"><div class="topbar"><span class="chev">‹</span><span class="ttl">Front door</span><span class="badge rose">● live</span></div>
+<div class="live"><div class="pic" style="background-image:url(img/porch-person.jpg)"><div class="tr-badge"><span class="badge onimg">waiting 14 s</span></div></div>
+<div class="tag"><span class="badge onimg">person</span><span class="badge onimg">knock 0.62</span></div></div>
+<div class="body" style="gap:12px">
+<div class="micro dim">Listening. Nothing said yet.</div>
+<div class="row" style="gap:10px">
+<span class="btn big jerv grow">Let jerv answer<small>greets, takes a message</small></span>
+<span class="btn big me grow">Talk myself<small>hold to talk</small></span></div>
+<div class="count"><i></i></div>
+<div class="micro dim3">Jerv answers in 7 s if you don't pick · <u>Don't answer</u></div>
+<div class="callout"><b>Jerv says first:</b> "Hi, I'm the house assistant. This conversation is recorded. How can I help?"</div>
+</div></div></div>
+
+<div><p class="cap" style="width:390px">3 · Jerv is answering. The words come in as they're said.</p>
+<div class="phone"><div class="topbar"><span class="chev">‹</span><span class="ttl">Front door</span><span class="badge rose">● rec 0:41</span></div>
+<div class="live"><div class="pic" style="background-image:url(img/porch-person.jpg);height:200px"></div></div>
+<div class="body" style="gap:10px">
+<div class="say">
+<div><div class="who2">Jerv</div><div class="j">Hi, I'm the house assistant. This conversation is recorded. How can I help?</div></div>
+<div><div class="who2">Visitor</div><div class="v">Hi, I'm from the water company. We're checking meters on the street.</div></div>
+<div><div class="who2">Jerv</div><div class="j">Thanks. I'll pass that on. Do you need anyone to do anything?</div></div>
+<div><div class="who2">Visitor</div><div class="v">No, the meter's by the side gate. Just letting you know…</div></div>
+</div>
+<div class="row" style="gap:10px;margin-top:auto">
+<span class="btn big me grow">Talk myself<small>jerv stops at once</small></span>
+<span class="btn ghost" style="min-height:64px">End</span></div>
+</div></div></div>
+
+<div><p class="cap" style="width:390px">4 · Talking yourself. Hold to talk; hand back any time.</p>
+<div class="phone"><div class="topbar"><span class="chev">‹</span><span class="ttl">Front door</span><span class="badge rose">● rec 1:05</span></div>
+<div class="live"><div class="pic" style="background-image:url(img/porch-person.jpg);height:200px"></div></div>
+<div class="body" style="gap:10px">
+<div class="say">
+<div><div class="who2">Visitor</div><div class="v">No, the meter's by the side gate. Just letting you know.</div></div>
+<div><div class="who2">You</div><div class="m">Great, the gate's unlocked. Thanks for the heads up!</div></div>
+<div><div class="who2">Visitor</div><div class="v">Will do. Have a good one.</div></div>
+</div>
+<div class="ptt on" style="margin-top:auto"><svg class="ic l" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Hold to talk</div>
+<div class="row" style="gap:10px">
+<span class="btn big jerv grow" style="min-height:48px">Hand back to jerv</span>
+<span class="btn ghost" style="min-height:48px">End</span></div>
+<div class="micro dim3" style="text-align:center">Plays through the porch speaker about a second after you let go.</div>
+</div></div></div>
+
+<div><p class="cap" style="width:390px">5 · After: a summary, with the recording and transcript.</p>
+<div class="phone"><div class="topbar"><span class="chev">‹</span><span class="ttl">Cameras</span></div>
+<div class="body" style="gap:10px">
+<div class="segs"><b>Cameras</b><b>Events</b><b class="on">Visitors <span class="n">3</span></b></div>
+<div class="card"><div class="hrow"><div class="thumb" style="background-image:url(img/porch-person.jpg)"></div>
+<div class="grow"><div class="sm"><b>Water company</b> · checking meters, by the side gate</div>
+<div class="micro dim3" style="margin-top:3px">16:42 · 1 min 20 s · jerv, then you</div></div></div>
+<div class="row pad" style="gap:8px"><span class="btn grow"><svg class="ic s" viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></svg>Play</span><span class="btn grow">Transcript</span></div></div>
+<div class="card"><div class="hrow"><div class="thumb" style="background-image:url(img/porch-package.jpg)"></div>
+<div class="grow"><div class="sm"><b>Delivery</b> · left a package, no conversation</div>
+<div class="micro dim3" style="margin-top:3px">14:05 · jerv stayed quiet: no knock, gone in 6 s</div></div></div></div>
+<div class="callout">Recordings and transcripts are kept for the camera's history days, then deleted. Background listening keeps nothing.</div>
+</div></div></div>
+
+<div><p class="cap" style="width:390px">6 · Front door settings (Settings → Devices → Cameras → Porch).</p>
+<div class="phone"><div class="topbar"><span class="chev">‹</span><span class="ttl">Porch</span></div>
+<div class="body" style="gap:10px">
+<div class="card set">
+<div class="srow"><div class="grow">Outside camera<small>Visitors get the greeting, the recording notice and the door agent</small></div><span class="tog on"></span></div>
+<div class="srow"><div class="grow">Listen at the door<small>Hears knocks, the doorbell and speech. Keeps nothing.</small></div><span class="tog on"></span></div></div>
+<div class="sec">When someone comes to the door</div>
+<div class="card set">
+<div class="srow"><span class="radio on"></span><div class="grow">Wait for me, then jerv answers<small>after <b>20 s</b> if you haven't picked</small></div></div>
+<div class="srow"><span class="radio"></span><div class="grow">Jerv answers at once</div></div>
+<div class="srow"><span class="radio"></span><div class="grow">Just alert me</div></div></div>
+<div class="sec">Start on</div>
+<div class="card set">
+<div class="srow"><div class="grow">A knock or the doorbell</div><span class="tog on"></span></div>
+<div class="srow"><div class="grow">Someone speaking at the door</div><span class="tog on"></span></div>
+<div class="srow"><div class="grow">Someone standing at the door</div><span class="val">10 s ›</span></div>
+<div class="srow"><div class="grow">Quiet hours<small>alert only, jerv stays quiet</small></div><span class="val">23:00–7:00 ›</span></div></div>
+</div></div></div>
+
+<div><p class="cap" style="width:390px">7 · In any chat: using a camera's mic and speaker needs your OK.</p>
+<div class="phone"><div class="topbar"><span class="chev">‹</span><span class="ttl">Ask who's at the door</span></div>
+<div class="body" style="gap:10px">
+<div class="bubble-me">Ask whoever is at the front door what they need</div>
+<div class="step"><svg class="ic s" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/></svg>Spoke through a camera · Porch · waiting on you</div>
+<div class="prop"><div class="sm"><b>Let this chat talk and listen through camera Porch</b></div>
+<div class="micro dim">Jerv can talk and listen through this camera in this chat until the time runs out. Another chat that had it loses it.</div>
+<div class="grants"><span class="btn">15 min</span><span class="btn">1 hour</span><span class="btn">4 hours</span><span class="btn">This chat</span></div></div>
+<div class="reply dim">It's waiting on your OK to use the porch camera's speaker and mic.</div>
+<div class="callout" style="margin-top:auto">This card is built in the first PR. <b>This chat</b> lasts until the chat is archived, at most a week. Stills and moves don't need it.</div>
+</div></div></div>
+
+<div><p class="cap" style="width:390px">8 · A chat's Settings tab: cameras by name (next PR).</p>
+<div class="phone"><div class="topbar"><span class="chev">‹</span><span class="ttl">Chat settings</span></div>
+<div class="body" style="gap:10px">
+<div class="segs"><b>Chat</b><b>Artifacts</b><b class="on">Settings</b></div>
+<div class="sec">Cameras in this chat</div>
+<div class="card set">
+<div class="srow"><div class="grow">Porch<small>stills and clips without asking</small></div><span class="tog on"></span></div>
+<div class="srow"><div class="grow">Living room<small>stills and clips without asking</small></div><span class="tog"></span></div></div>
+<div class="sec">Mic and speaker</div>
+<div class="card set">
+<div class="srow"><div class="grow">Porch<small>this chat holds it · 38 min left</small></div><span class="btn" style="min-height:32px">Stop</span></div>
+<div class="srow"><div class="grow">Living room<small>asks you each time</small></div><span class="val">—</span></div></div>
+<div class="callout">Hearing and talking always need the card in 7, for a set time or this chat.</div>
+</div></div></div>
+
+</div></body></html>

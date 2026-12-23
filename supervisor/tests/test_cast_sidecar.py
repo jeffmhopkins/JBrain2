@@ -17,7 +17,7 @@ import sys
 import zlib
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -40,6 +40,7 @@ def _load(name: str, filename: str):
 gate = _load("gate", "gate.py")
 frame = _load("frame", "frame.py")
 media = _load("media", "media.py")
+live = _load("live", "live.py")
 server = _load("cast_server", "server.py")
 tvs = _load("cast_tvs", "tvs.py")
 
@@ -131,6 +132,7 @@ class FakeFleet:
         self.mimes: list[str] = []
         self.replaces: list[bool | str] = []
         self.videos: list[tuple[str, int, bool]] = []
+        self.lives: list[tuple[str, str, int, str]] = []
 
     def snapshot(self) -> list[dict[str, Any]]:
         return [{"id": TV, "state": "idle"}]
@@ -173,6 +175,16 @@ class FakeFleet:
         self.mimes.append(mime)
         return {"id": key, "seconds": seconds, "cast_id": "c1"}
 
+    def live(
+        self, key: str, url: str, seconds: int, title: str, replace: bool | str = False
+    ) -> dict[str, Any]:
+        if key != TV:
+            raise KeyError(key)
+        if self.refuse:
+            raise gate.Refused("busy", "Netflix · playing")
+        self.lives.append((key, url, seconds, title))
+        return {"id": key, "seconds": seconds, "cast_id": "c1"}
+
     def youtube(
         self, key: str, video_id: str, seconds: int, replace: bool = False
     ) -> dict[str, Any]:
@@ -203,6 +215,7 @@ def _route(
     body: bytes = b"",
     fleet=None,
     frames=None,
+    streams=None,
 ) -> tuple[int, str, bytes]:
     return server.route(
         method,
@@ -214,6 +227,7 @@ def _route(
         token=lambda: b"tok",
         address_for=lambda host: "192.168.1.10",
         port=19190,
+        streams=streams,
     )
 
 
@@ -393,8 +407,9 @@ class FakeCc:
         )
         self.media_controller.play_media = self._play
 
-    def _play(self, url: str, _mime: str, title: str) -> None:
+    def _play(self, url: str, _mime: str, title: str, **kw: Any) -> None:
         self.played.append((url, title))
+        self.kw = kw
         self.status.app_id = tvs.APP_MEDIA_RECEIVER
         self.media_controller.status.content_id = url
 
@@ -1098,3 +1113,365 @@ def test_stopping_a_cast_drops_its_frame() -> None:
     assert _route("GET", shown, auth="", frames=frames)[0] == 200
     _route("POST", stop, body=b'{"cast_id": "c1"}', fleet=fleet, frames=frames)
     assert _route("GET", shown, auth="", frames=frames)[0] == 404
+
+
+# --- a camera's live picture (live.py, LAN_CAMERAS_PLAN.md W3d) ---
+
+
+def test_a_live_cast_offers_the_stream_under_a_nonce_and_stop_ends_it() -> None:
+    fleet, streams = FakeFleet(), live.Streams(upstream="http://127.0.0.1:1984")
+    body = b'{"src": "porch", "seconds": 300, "title": "Porch"}'
+    code, _, raw = _route(
+        "POST", f"/tvs/{TV}/live", body=body, fleet=fleet, streams=streams
+    )
+    assert code == 202 and json.loads(raw)["cast_id"] == "c1"
+    ((_, url, seconds, title),) = fleet.lives
+    assert (seconds, title) == (300, "Porch")
+    assert url.startswith("http://192.168.1.10:19190/live/")
+    assert url.endswith("/stream.m3u8")
+    path = url.split(":19190", 1)[1]
+    ask = streams.resolve(path, "src=garage")
+    # The stream is the nonce's: a TV's query can't name another camera.
+    assert ask is not None
+    assert ask.url == "http://127.0.0.1:1984/api/stream.m3u8?src=porch"
+    nonce_dir = path.rsplit("/", 1)[0]
+    nonce = nonce_dir.rsplit("/", 1)[1]
+    # Only once this nonce's own master playlist named the session.
+    assert streams.resolve(f"{nonce_dir}/hls/segment.ts", "id=Ab1&n=3") is None
+    streams.learn(nonce, b"#EXTM3U\nhls/playlist.m3u8?id=Ab1\n")
+    seg = streams.resolve(f"{nonce_dir}/hls/segment.ts", "id=Ab1&n=3")
+    assert seg is not None and seg.content_type == "video/mp2t"
+    assert seg.url == "http://127.0.0.1:1984/api/hls/segment.ts?id=Ab1&n=3"
+    assert (
+        _route(
+            "POST",
+            f"/tvs/{TV}/stop",
+            body=b'{"cast_id": "c1"}',
+            fleet=fleet,
+            streams=streams,
+        )[0]
+        == 200
+    )
+    assert streams.resolve(path, "") is None
+
+
+@pytest.mark.parametrize(
+    ("path", "query"),
+    [
+        ("/live/" + "0" * 32 + "/stream.m3u8", ""),
+        ("NONCE/../config", ""),
+        ("NONCE/api/streams", ""),
+        ("NONCE/hls/segment.ts", "id=Ab1&url=http://evil"),
+        ("NONCE/hls/segment.ts", "id=%2F"),
+        ("NONCE/hls/segment.ts", "id=Other&n=1"),
+        ("NONCE/hls/segment.ts", "id=Ab1&id=Other"),
+        ("NONCE/hls/segment.ts", "id=Ab1&n=x"),
+        ("NONCE/hls/playlist.m3u8", ""),
+        ("NONCE/frame.jpeg", ""),
+    ],
+)
+def test_the_relay_answers_only_go2rtc_hls_leaves_for_a_live_nonce(
+    path: str, query: str
+) -> None:
+    streams = live.Streams(upstream="http://u")
+    nonce = streams.offer("porch", ttl_s=60)
+    streams.learn(nonce, b"hls/playlist.m3u8?id=Ab1")
+    assert streams.resolve(path.replace("NONCE", f"/live/{nonce}"), query) is None
+    # The same session, asked for properly, is let through.
+    ok = streams.resolve(f"/live/{nonce}/hls/segment.ts", "id=Ab1&n=2")
+    assert ok is not None and ok.url == "http://u/api/hls/segment.ts?id=Ab1&n=2"
+
+
+def test_another_nonces_session_is_not_this_ones() -> None:
+    streams = live.Streams(upstream="http://u")
+    a, b = streams.offer("porch", ttl_s=60), streams.offer("garage", ttl_s=60)
+    streams.learn(b, b"hls/playlist.m3u8?id=Garage1")
+    assert streams.resolve(f"/live/{a}/hls/playlist.m3u8", "id=Garage1") is None
+    assert streams.resolve(f"/live/{b}/hls/playlist.m3u8", "id=Garage1") is not None
+
+
+def test_relays_are_counted_per_nonce_and_in_all(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(live, "PER_NONCE", 2)
+    monkeypatch.setattr(live, "TOTAL", 3)
+    streams = live.Streams(upstream="http://u")
+    a, b = streams.offer("porch", ttl_s=60), streams.offer("garage", ttl_s=60)
+    assert [streams.enter(a), streams.enter(a), streams.enter(a)] == [
+        None,
+        None,
+        "busy",
+    ]
+    assert [streams.enter(b), streams.enter(b)] == [None, "busy"]
+    streams.leave(a)
+    assert streams.enter(b) is None
+    assert streams.enter("0" * 32) == "gone"
+
+
+def test_the_newest_sessions_are_kept_in_the_order_handed_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(live, "MAX_SESSIONS", 2)
+    streams = live.Streams(upstream="http://u")
+    n = streams.offer("porch", ttl_s=60)
+    for sid in ("S1", "S2", "S3"):
+        streams.learn(n, f"hls/playlist.m3u8?id={sid}".encode())
+    seg = f"/live/{n}/hls/playlist.m3u8"
+    assert [
+        streams.resolve(seg, f"id={i}") is not None for i in ("S1", "S2", "S3")
+    ] == [
+        False,
+        True,
+        True,
+    ]
+
+
+def test_a_live_nonce_lapses_with_its_cast() -> None:
+    now = [1000.0]
+    streams = live.Streams(upstream="http://u", now=lambda: now[0])
+    nonce = streams.offer("porch", ttl_s=60)
+    assert streams.resolve(f"/live/{nonce}/stream.m3u8", "") is not None
+    now[0] += 61
+    assert streams.resolve(f"/live/{nonce}/stream.m3u8", "") is None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"src": "../porch", "seconds": 60}',
+        b'{"src": "a b", "seconds": 60}',
+        b'{"seconds": 60}',
+        b'{"src": "porch", "seconds": "x"}',
+        b"[]",
+    ],
+)
+def test_a_live_cast_refuses_a_bad_body(body: bytes) -> None:
+    streams = live.Streams(upstream="http://u")
+    code = _route("POST", f"/tvs/{TV}/live", body=body, streams=streams)[0]
+    assert code == 400
+
+
+def test_a_live_cast_to_a_busy_tv_is_refused_and_offers_nothing() -> None:
+    streams = live.Streams(upstream="http://u")
+    code, _, raw = _route(
+        "POST",
+        f"/tvs/{TV}/live",
+        body=b'{"src": "porch"}',
+        fleet=FakeFleet(refuse=True),
+        streams=streams,
+    )
+    assert code == 409 and json.loads(raw)["state"] == "busy"
+    assert streams._live == {}
+
+
+def test_a_live_cast_needs_the_token_and_a_known_tv() -> None:
+    streams = live.Streams(upstream="http://u")
+    body = b'{"src": "porch"}'
+    assert (
+        _route("POST", f"/tvs/{TV}/live", auth="", body=body, streams=streams)[0] == 401
+    )
+    other = "0f4e6b0a-6c1e-4b0a-9a5e-000000000000"
+    assert _route("POST", f"/tvs/{other}/live", body=body, streams=streams)[0] == 404
+    assert streams._live == {}
+    # A sidecar started without the relay has no such route.
+    assert _route("POST", f"/tvs/{TV}/live", body=body)[0] == 404
+
+
+class _Body:
+    def __init__(self, data: bytes) -> None:
+        self.data, self.closed = data, False
+
+    def read(self, n: int, /) -> bytes:
+        out, self.data = self.data[:n], self.data[n:]
+        return out
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _Sink:
+    def __init__(self) -> None:
+        self.code, self.ctype, self.data = 0, "", b""
+
+    def start(self, code: int, ctype: str, length: int | None) -> _Sink:
+        self.code, self.ctype, self.length = code, ctype, length
+        return self
+
+    def write(self, b: bytes, /) -> int:
+        self.data += b
+        return len(b)
+
+
+def test_relay_learns_the_master_playlists_sessions_and_sends_its_length() -> None:
+    master = b"#EXTM3U\nhls/playlist.m3u8?id=x1\n"
+    body, sink = _Body(master), _Sink()
+    ask = live.Ask("http://u/api/stream.m3u8?src=porch", "a/b", "n1", master=True)
+    learned: list[tuple[str, bytes]] = []
+    out = live.relay(
+        ask, sink.start, lambda url: (200, body), lambda n, b: learned.append((n, b))
+    )
+    assert out == 200 and sink.data == master and sink.length == len(master)
+    assert learned == [("n1", master)] and body.closed
+
+
+def test_relay_forwards_the_segments_length_and_survives_a_stall() -> None:
+    class Stalls(_Body):
+        headers: ClassVar[dict[str, str]] = {"Content-Length": "10"}
+
+        def read(self, n: int, /) -> bytes:
+            if self.data:
+                return super().read(4)
+            raise TimeoutError
+
+    body, sink = Stalls(b"x" * 6), _Sink()
+    ask = live.Ask("http://u", "video/mp2t")
+    code = live.relay(ask, sink.start, lambda url: (200, body))
+    # The TV was told 10 and got 6: it reads the segment as cut short.
+    assert code == 200 and sink.length == 10 and sink.data == b"x" * 6 and body.closed
+
+
+def test_relay_caps_a_runaway_upstream(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(live, "MAX_BYTES", 10)
+    body, sink = _Body(b"x" * 100), _Sink()
+    live.relay(live.Ask("http://u", "video/mp2t"), sink.start, lambda url: (200, body))
+    assert len(sink.data) == 10
+
+
+def test_relay_says_502_when_the_camera_stream_is_down() -> None:
+    def down(url: str) -> Any:
+        raise ConnectionRefusedError
+
+    sink = _Sink()
+    assert live.relay(live.Ask("http://u", "video/mp2t"), sink.start, down) == 502
+    body, sink = _Body(b"nope"), _Sink()
+    ask = live.Ask("http://u", "video/mp2t")
+    assert live.relay(ask, sink.start, lambda url: (404, body)) == 502
+    assert b"nope" not in sink.data and body.closed
+
+
+def test_relay_reaches_a_real_upstream_with_no_proxy_and_no_redirects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """open_upstream against a local HTTP server, with a proxy set in the environment
+    that must be ignored, and a redirect that must not be followed."""
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+        def do_GET(self) -> None:
+            seen.append(self.headers.get("Authorization", ""))
+            if self.path.startswith("/api/stream.m3u8"):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"#EXTM3U")
+            else:
+                self.send_response(302)
+                self.send_header("Location", "http://169.254.169.254/")
+                self.end_headers()
+
+    seen: list[str] = []
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:9")
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    try:
+        code, body = live.open_upstream(
+            f"{base}/api/stream.m3u8?src=porch", token=lambda: "pw"
+        )
+        assert code == 200 and body.read(100) == b"#EXTM3U"
+        body.close()
+        # jbrain:pw
+        assert seen == ["Basic amJyYWluOnB3"]
+        code, body = live.open_upstream(
+            f"{base}/api/hls/segment.ts?id=1", token=lambda: "pw"
+        )
+        assert code == 302
+        # No token minted yet: go2rtc is never asked.
+        assert live.open_upstream(f"{base}/x", token=lambda: None)[0] == 503
+        assert len(seen) == 2
+    finally:
+        srv.shutdown()
+
+
+def test_a_live_cast_plays_as_a_live_hls_stream_under_the_gate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        tvs.threading,
+        "Thread",
+        lambda **_k: type("T", (), {"start": lambda self: None})(),
+    )
+    fleet, cc = _fleet_with_tv()
+    out = fleet.live(TV, "http://x/live/n/stream.m3u8", 99999, "Porch")
+    assert out["seconds"] == gate.MAX_LIVE_S
+    assert cc.played == [("http://x/live/n/stream.m3u8", "Porch")]
+    assert cc.kw == {"stream_type": "LIVE"}
+    # Ours on screen reads busy: a second live cast waits, as a notice does.
+    with pytest.raises(gate.Refused):
+        fleet.live(TV, "http://x/live/m/stream.m3u8", 60, "Porch")
+    assert fleet.stop(TV, out["cast_id"]) is True
+
+
+def test_a_live_cast_that_never_loads_gives_the_tv_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A dead camera stream would otherwise hold the TV on an empty receiver."""
+    slept: list[float] = []
+    monkeypatch.setattr(tvs.time, "sleep", slept.append)
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._tvs[TV]
+    tv.casting = ("c1", "http://x/live/n/stream.m3u8", tvs.APP_MEDIA_RECEIVER)
+    tv.ours.append("http://x/live/n/stream.m3u8")
+    cc.status.app_id = tvs.APP_MEDIA_RECEIVER
+    cc.media_controller.status.content_id = None
+    monkeypatch.setattr(fleet, "_empty_receiver", lambda _tv, _id: True)
+    fleet._end(tv, 7200, "c1", "live", "idle", start=lambda: None)
+    assert slept == [tvs.RESEND_AFTER_S, tvs.LIVE_GIVE_UP_S] and cc.quits == 1
+
+
+def test_a_live_cast_that_plays_runs_its_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr(tvs.time, "sleep", slept.append)
+    fleet, _cc = _fleet_with_tv()
+    tv = fleet._tvs[TV]
+    monkeypatch.setattr(fleet, "_empty_receiver", lambda _tv, _id: False)
+    monkeypatch.setattr(fleet, "_quit_if_ours", lambda *_a, **_k: True)
+    fleet._end(tv, 600, "c1", "live", "idle", start=lambda: None)
+    assert sum(slept) == 600
+
+
+def test_a_cast_that_takes_a_live_ones_place_ends_its_stream() -> None:
+    """A still put up over the box's own live camera must not leave that camera's
+    unauthenticated stream open until its time runs out."""
+
+    class Replaces(FakeFleet):
+        def cast(self, *a: Any, **k: Any) -> dict[str, Any]:
+            return {**super().cast(*a, **k), "replaced": "live-1"}
+
+    streams = live.Streams(upstream="http://u")
+    nonce = streams.offer("porch", ttl_s=600)
+    streams.bind("live-1", nonce)
+    body = json.dumps(
+        {"image_b64": base64.b64encode(PNG).decode(), "seconds": 30, "title": "t"}
+    ).encode()
+    code = _route(
+        "POST", f"/tvs/{TV}/cast", body=body, fleet=Replaces(), streams=streams
+    )[0]
+    assert code == 202
+    assert streams.resolve(f"/live/{nonce}/stream.m3u8", "") is None
+
+
+def test_a_live_casts_end_is_told_whatever_ended_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tvs.time, "sleep", lambda _s: None)
+    fleet, _cc = _fleet_with_tv()
+    ended: list[str] = []
+    fleet.on_live_end = ended.append
+    monkeypatch.setattr(fleet, "_empty_receiver", lambda _tv, _id: True)
+    fleet._end(fleet._tvs[TV], 7200, "c7", "live", "idle", start=lambda: None)
+    fleet._end(fleet._tvs[TV], 60, "c8", "notice", "idle", start=lambda: None)
+    assert ended == ["c7"]

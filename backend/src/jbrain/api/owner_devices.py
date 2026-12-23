@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Annotated, cast
 
 import segno
+import structlog
 from cryptography import x509
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
@@ -34,6 +35,8 @@ from jbrain.owner_tunnel.guard import STATE_KEY, kick_device
 from jbrain.owner_tunnel.pairing_tv import PairingTv, TvRefused
 from jbrain.settings_store import OWNER_ENROLL_SUBNET_KEY, SqlSettingsStore
 from jbrain.storage import FsOwnerKeyFiles
+
+log = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/owner-devices")
 # The wall's view of the enrollment window, for the QR on the box's own screen.
@@ -97,11 +100,9 @@ class DeviceOut(BaseModel):
     lapsed: bool
     # The key as words, to compare with the phone's own before confirming it.
     words: list[str]
-    # Whether confirming it from here takes the owner key (`confirm_device`).
-    needs_key: bool
 
     @classmethod
-    def of(cls, d: OwnerDeviceInfo, *, needs_key: bool) -> "DeviceOut":
+    def of(cls, d: OwnerDeviceInfo) -> "DeviceOut":
         return cls(
             id=d.id,
             label=d.label,
@@ -112,17 +113,11 @@ class DeviceOut(BaseModel):
             confirmed=d.confirmed,
             lapsed=d.lapsed,
             words=list(enrollment.fingerprint(d.key_hash, d.id)),
-            needs_key=needs_key and not d.confirmed and d.revoked_at is None,
         )
 
 
 class RenameIn(BaseModel):
     label: str = Field(min_length=1, max_length=80)
-
-
-class ConfirmIn(BaseModel):
-    # Bounded like the login's: it is hashed.
-    owner_key: str = Field(default="", max_length=1024)
 
 
 def _phone(request: Request) -> OwnerDeviceInfo | None:
@@ -155,11 +150,8 @@ async def mint_session(
 
 
 @router.get("")
-async def list_devices(
-    request: Request, owner: OwnerDep, devices: OwnerDeviceRepoDep
-) -> list[DeviceOut]:
-    needs_key = _phone(request) is None
-    return [DeviceOut.of(d, needs_key=needs_key) for d in await devices.list_all(_ctx(owner))]
+async def list_devices(owner: OwnerDep, devices: OwnerDeviceRepoDep) -> list[DeviceOut]:
+    return [DeviceOut.of(d) for d in await devices.list_all(_ctx(owner))]
 
 
 class AppOut(BaseModel):
@@ -226,27 +218,16 @@ async def revoke_device(
 @router.post("/{device_id}/confirm", status_code=204)
 async def confirm_device(
     device_id: str,
-    request: Request,
     owner: OwnerDep,
     devices: OwnerDeviceRepoDep,
-    repo: AuthRepoDep,
     window: EnrollmentWindowDep,
-    body: ConfirmIn | None = None,
 ) -> None:
     """The owner's word that a new phone is theirs, after its words matched: the code can be
     read off a screen, so a phone that scanned it has not yet shown the owner was there.
 
-    A session is not enough. A stolen one, with anything on the home network to read the code
-    and enroll, could confirm its own phone and outlive being signed out. So it takes a phone
-    already confirmed, or the owner key typed again. 403, never the 401 that signs the PWA out."""
-    if _phone(request) is None:
-        owner_key = (body.owner_key if body else "").strip()
-        if not owner_key:
-            raise HTTPException(status_code=403, detail="type your owner key to add this phone")
-        if not await service.is_owner_key(repo, owner_key):
-            # Unlimited tries, as at login: the key is 256 random bits, and a limit shared by
-            # every owner session would let a stolen one keep the owner's right key out.
-            raise HTTPException(status_code=403, detail="that isn't your owner key")
+    The owner's session is enough, from anywhere (owner, 2026-12-22): the owner key is shown once
+    and not kept, so asking for it here locked the owner out of the first phone. What keeps a
+    phone away from home out is `_from_home_network`, when it enrolled."""
     if not await devices.confirm(_ctx(owner), device_id):
         raise HTTPException(status_code=404, detail="no phone waiting")
     window.settle(_canonical(device_id))
@@ -276,9 +257,9 @@ async def show_code(
     settings: SettingsDep,
 ) -> ShowOut:
     """Open the window and show its code on a TV, or hand it back for the PWA to draw (owner,
-    2026-12-22). Any owner session may, from any site: the code is no secret, since enrolling
-    takes the home network and getting in takes `confirm_device`. Never over a phone just
-    added, whose words would be lost before the owner compares them."""
+    2026-12-22). Any owner session may, from any site, and may also confirm: so a code handed
+    back is good only from an address that is certainly home (`_from_home_network`). Never over
+    a phone just added, whose words would be lost before the owner compares them."""
     if window.in_use():
         raise HTTPException(
             status_code=409, detail="A phone was just added. Confirm it or turn it away first."
@@ -293,6 +274,7 @@ async def show_code(
         raise HTTPException(status_code=503, detail=f"No code to show: {problem}.")
     if body.tv_id is None:
         tv.take_down_soon()
+        window.hand_out(code)
         response.headers["Cache-Control"] = "no-store"
         return ShowOut(expires_at=expires_at, qr_svg=_qr_svg(payload))
     try:
@@ -340,18 +322,24 @@ async def _home_subnet(request: Request) -> str:
     return value if isinstance(value, str) else ""
 
 
-async def _from_home_network(request: Request) -> bool:
-    """The LAN site, not by way of the tunnel, and inside the home subnet when one is set.
-    Never "a private address": the docker networks are private too, and sandboxes run
-    arbitrary code on them. Defense in depth only; the QR is the proof."""
+async def _from_home_network(request: Request, code_handed_out: bool) -> bool:
+    """`client_ip.from_home`, but for docker's gateway, which hides where a connection began. It
+    is refused only when the code went to a browser: then a stolen session alone, away from home,
+    would hold the code and the word that lets the phone in, with this the one thing left. A code
+    on a TV has to be read off it, in the house or by a camera there. Refusing the gateway
+    outright could leave the owner unable to pair at all, so that waits only for the log to show
+    what this box sees for a phone at home."""
+    subnet = await _home_subnet(request)
+    home = client_ip.from_home(request, subnet)
+    address = client_ip.client_ip(request)
+    log.info("owner_enroll.from", address=address, home=home)
     if client_ip.ingress(request) != "lan" or client_ip.via_tunnel(request):
         return False
-    subnet = await _home_subnet(request)
-    if not subnet:
-        return True
-    address = client_ip.client_ip(request)
+    if home or code_handed_out or "cf-connecting-ip" in request.headers:
+        return home
     try:
-        return address is not None and ipaddress.ip_address(address) in ipaddress.ip_network(subnet)
+        seen = ipaddress.ip_address(address or "")
+        return seen.is_private and (not subnet or seen in ipaddress.ip_network(subnet))
     except ValueError:
         return False
 
@@ -389,8 +377,10 @@ async def enroll(
     limiter = cast(TokenBucket, request.app.state.owner_enroll_rate_limiter)
     if not limiter.allow(client_ip.client_ip(request) or "unknown"):
         raise HTTPException(status_code=429, detail="rate limited")
-    if not await _from_home_network(request):
-        raise HTTPException(status_code=403, detail="enrollment is open only on the home network")
+    if not await _from_home_network(request, window.handed_out):
+        raise HTTPException(
+            403, "only from the home network; if you are on it, show the code on a TV instead"
+        )
     label = _label(body.label)
     csr_pem = body.csr.encode()
     try:
@@ -453,7 +443,7 @@ def _require_home(request: Request) -> None:
 
 
 class SubnetIO(BaseModel):
-    # A CIDR such as 192.168.1.0/24; empty for no address rule.
+    # A CIDR such as 192.168.1.0/24; empty for any private address.
     subnet: str = Field(max_length=64)
 
 

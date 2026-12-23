@@ -1926,6 +1926,25 @@ export interface CameraStatus {
   watch_view: string | null;
 }
 
+/** A camera live on TVs (GET /api/cameras/live-casts, LAN_CAMERAS_PLAN.md W3d): the TVs that
+ * took it and when the box takes it down. */
+export interface CameraLiveCast {
+  notice_id: string;
+  camera_id: string;
+  camera_name: string;
+  sender: string;
+  until: string;
+  tvs: { tv_id: string; name: string; outcome: string; why: string }[];
+}
+
+/** POST /api/cameras/{id}/cast-live and .../extend: how each TV took it, and what is live now
+ * (null when no TV took it). */
+export interface CameraLiveResult {
+  notice_id: string;
+  tvs: { tv_id: string; name: string; outcome: string; why: string }[];
+  live: CameraLiveCast | null;
+}
+
 export type CameraMoveAction = "nudge" | "goto" | "home" | "where" | "view";
 export type CameraDirection = "left" | "right" | "up" | "down";
 
@@ -2270,8 +2289,6 @@ export interface OwnerDevice {
   /** Waited too long to be confirmed: it can only be scanned again. */
   lapsed: boolean;
   words: string[];
-  /** Confirming it from here takes the owner key; from a confirmed phone it does not. */
-  needs_key: boolean;
 }
 
 /** The address share links start with; `env_url` is the box's setup default under it. */
@@ -7732,6 +7749,37 @@ export const api = {
     return await response.blob();
   },
 
+  async cameraLiveCasts(): Promise<CameraLiveCast[]> {
+    const response = await request("/api/cameras/live-casts", { cache: "no-store" });
+    return ((await response.json()) as { live: CameraLiveCast[] }).live;
+  },
+
+  async castCameraLive(
+    id: string,
+    body: { tv_ids: string[]; seconds: number },
+  ): Promise<CameraLiveResult> {
+    const response = await request(
+      `/api/cameras/${encodeURIComponent(id)}/cast-live`,
+      jsonInit("POST", body),
+    );
+    return (await response.json()) as CameraLiveResult;
+  },
+
+  async extendCameraLive(noticeId: string, seconds: number): Promise<CameraLiveResult> {
+    const response = await request(
+      `/api/cameras/live-casts/${encodeURIComponent(noticeId)}/extend`,
+      jsonInit("POST", { seconds }),
+    );
+    return (await response.json()) as CameraLiveResult;
+  },
+
+  async stopCameraLive(noticeId: string): Promise<void> {
+    await request(
+      `/api/cameras/live-casts/${encodeURIComponent(noticeId)}/stop`,
+      jsonInit("POST", {}),
+    );
+  },
+
   async moveCamera(id: string, body: CameraMoveIn): Promise<CameraPosition> {
     const response = await request(
       `/api/cameras/${encodeURIComponent(id)}/move`,
@@ -8039,6 +8087,16 @@ export const api = {
   /** From a JControl approval card: its chat skips the card for a while, or (null) for good. */
   async grantJControl(proposalId: string, minutes: 5 | 30 | null): Promise<void> {
     await request("/api/jcontrol/grant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ proposal_id: proposalId, minutes }),
+    });
+  },
+
+  /** From a camera card: the card's chat holds that camera's microphone and speaker for
+   * 15, 60 or 240 minutes, or (null) for this chat, which lasts up to a week. */
+  async grantCameraTalk(proposalId: string, minutes: 15 | 60 | 240 | null): Promise<void> {
+    await request("/api/cameras/talk/grant", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ proposal_id: proposalId, minutes }),
@@ -8570,11 +8628,8 @@ export const api = {
     return (await response.json()) as OwnerApp | null;
   },
 
-  async confirmOwnerDevice(id: string, ownerKey: string): Promise<void> {
-    await request(
-      `/api/owner-devices/${encodeURIComponent(id)}/confirm`,
-      jsonInit("POST", { owner_key: ownerKey }),
-    );
+  async confirmOwnerDevice(id: string): Promise<void> {
+    await request(`/api/owner-devices/${encodeURIComponent(id)}/confirm`, { method: "POST" });
   },
 
   async revokeOwnerDevice(id: string): Promise<void> {

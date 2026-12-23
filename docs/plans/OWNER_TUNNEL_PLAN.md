@@ -226,15 +226,14 @@ gets in. Why the code need not be secret: `ANDROID_APP_PLAN.md` item 2.
 (`confirmed_at` null), the device guard refuses it with "waiting for the owner to confirm this
 phone", the session mint refuses it, and a session bound to it does not authenticate. The
 owner confirms with `POST /api/owner-devices/{id}/confirm` after the list's `words` match the
-phone. Confirming takes an already confirmed phone, or the owner key typed again: a session alone
-could be stolen, and its phone would outlive it (`ANDROID_APP_PLAN.md`).
+phone. The owner's session is enough (owner, 2026-12-22; `ANDROID_APP_PLAN.md`).
 The `login` context enrollment runs under may write the table, so a trigger (migration
 0253) holds it to the seen-stamp columns, lets only an owner session set `confirmed_at`, once
 and never at insert, and lets no one un-revoke a phone.
 Settings → Devices (A5b) shows the words beside a Confirm button. The box's screen is reachable by everything
 in the host network namespace (cast, minecraft, any host process), which can read a QR while a
 window is open and win the race to it, so the screen alone is not proof of presence; an owner
-confirmation, with the owner key or from a paired phone, is. The box also refuses to close over a phone just
+confirmation is. The box also refuses to close over a phone just
 added, so its words cannot be hidden.
 
 The `wall-enroll` token lives alone in the `enroll_secrets` volume, which only the api and the
@@ -245,22 +244,20 @@ The proof is the owner's confirm, not the code. The enrollment secret is never d
 data (an early draft keyed it on `hash_key(owner_key)`, which debug `/sql` can read), and the
 owner key is never typed into the app.
 
-**The enroll route is also LAN-only**, as defense in depth: the `lan` ingress marker,
-`X-Real-IP` not the `cloudflared` container, and inside the owner's home subnet (a Settings
-value, LAN-only to change; until it is set there is no address rule beyond the first two).
-Never "a private address": the docker networks are RFC 1918 too, and jcode and pysandbox
-containers run arbitrary code. `Cf-Connecting-IP`, `X-Forwarded-For` and `Host` are never
-consulted. Limits, recorded: in direct mode (no tunnel) the LAN site is reachable from the
-internet by SNI, so the subnet rule is the whole network check there. The docker gateway is
-not refused yet: if Caddy sees LAN clients as the gateway (docker's userland proxy), refusing
-it would refuse the owner's own phone. What the live box's Caddy sees is owed to the first
-real enrollment (wave D), which the debug API can read back; until then the gateway passes. If
-it is the gateway, the network rule stays as it is (fixing it needs host networking, a shell
-step) and enrollment rests on the QR alone, which is still the real proof. Importing a backup
-and changing the home subnet have no such proof behind them, so those two do refuse the gateway
-and every address on the box's container networks (`client_ip.from_home`), and Data → Restore shows the address the box
-saw. The tunnel must keep that true: a phone away from home never reaches Caddy with a
-private address of its own choosing.
+**The enroll route is also LAN-only**: the `lan` ingress marker, a private address that is not the
+`cloudflared` container's, nothing carrying Cloudflare's header, and inside the owner's home subnet
+where that setting is set (changed only from home). Since a session alone confirms, this is what
+keeps a phone away from home out. The one address that proves nothing is docker's gateway, which
+Caddy sees when docker relayed the connection (over IPv6, or from the box itself). It enrolls only
+with a code read off a TV or the box's screen, never one handed to a browser, whose holder may be
+anywhere (`_from_home_network`). Left open until then: a stolen session, a way in through the
+gateway and a house camera that can see the TV would together do. What the live box sees for a phone at home is logged at each
+enrollment (`owner_enroll.from`): once that is its own address, refuse the gateway outright. In
+direct mode (no tunnel), set the home subnet: a router may put its own address on what it forwards.
+
+Importing a backup and changing the home subnet or public address refuse the gateway already
+(`client_ip.from_home`), and Data → Restore shows the address the box saw. The tunnel must keep that
+true: a phone away from home never reaches Caddy with a private address of its own choosing.
 
 ### 3.6 The Android app
 
@@ -320,7 +317,7 @@ are not wiped by the signing switch below. Built on `OwnerActivity`, `OwnerWebVi
 | Cloudflare or a Cloudflare-account attacker reads or alters owner traffic | Yes | No: ciphertext only |
 | Edge-injected JS in the owner app / a tampered PWA update | Yes | No: assets arrive over the box-CA channel |
 | Stolen `CLOUDFLARE_TUNNEL_TOKEN` or repointed tunnel ingress (to `proxy:8443`, `proxy:443` by SNI, or `api:8000`) | Owner phishing and traffic | Ciphertext; mTLS and the LAN rules hold. Pointing at `api:8000` skips Caddy's `/api/jcode/llm` 404 and body caps, as it would today |
-| Leaked owner key used from outside | Full access | Nothing from outside: login is LAN-browser only and enrollment needs the home network, plus a code (the box's screen, and once wave H lands a TV or the PWA) and the key typed at confirm, which this attacker has (`ANDROID_APP_PLAN.md`) |
+| Leaked owner key used from outside | Full access | Nothing from outside: login is LAN-browser only and enrollment needs the home network, plus a code (the box's screen, a TV or the PWA) |
 | Stolen owner session cookie | Full access for up to a year | Useless off the enrolled device |
 | Debug grant seen in transit | Owner-grade bearer until expiry | After Wave E, the agent's own key never leaves it; nothing replayable crosses Cloudflare |
 | Stolen unlocked phone | n/a | No gate in the app yet (`ANDROID_APP_PLAN.md` change 9); 30-day sessions; revoke from a second device or at the box |

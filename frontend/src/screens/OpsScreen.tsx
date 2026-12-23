@@ -198,7 +198,7 @@ const SERVICE_GROUPS: { label: string; services: string[] }[] = [
   // Hardware and screens around the house, and the phones' location feed.
   {
     label: "Devices",
-    services: ["wall", "endpoint", "growbot", "cast", "sdr", "mqtt", "mqtt-ingest"],
+    services: ["wall", "endpoint", "growbot", "cast", "camaudio", "sdr", "mqtt", "mqtt-ingest"],
   },
   { label: "Apps", services: ["minecraft", "jlaunch"] },
   // Run-once maintenance containers — present only while one runs.

@@ -54,10 +54,12 @@ from jbrain.agent.proposals import (
     ProposalSpec,
 )
 from jbrain.agent.sandbox_inputs import ALL_KIND_TOOLS, ArtifactFetch, artifact_inputs
+from jbrain.cameras.config import CameraConfig, find_camera
 from jbrain.cast import clip as K
 from jbrain.cast import frame as F
 from jbrain.cast.service import (
     BODY_MAX,
+    LIVE_SECONDS_MAX,
     SECONDS_MAX,
     SECONDS_MIN,
     SENDER_LABELS,
@@ -90,6 +92,12 @@ _UP = frozenset({"shown", "woke"})
 _FILLER = frozenset({"the", "my", "our", "tv", "television", "screen", "s"})
 
 Granted = Callable[[SessionContext, str | None, str], Awaitable[bool]]
+#: The owner's cameras, read per call (`cameras.config.load_cameras` over the settings store).
+Cameras = Callable[[SessionContext], Awaitable[list[CameraConfig]]]
+#: A camera's live picture, until the owner says stop, or this (LAN_CAMERAS_PLAN.md W3d).
+LIVE_SECONDS_DEFAULT = 300
+#: The stream name the sidecar is sent is built from this; a stored card is checked again.
+_CAMERA_ID = re.compile(r"^[A-Za-z0-9_-]{1,60}$")
 Meta = Callable[[], Awaitable[str]]
 Speak = Callable[[str], Awaitable[bytes]]
 #: An announcement is a few sentences, not a reading.
@@ -179,6 +187,55 @@ async def youtube_still(
         return YOUTUBE_FALLBACK_TITLE, "", thumb
     title = meta.title.encode()[:TITLE_MAX].decode(errors="ignore").strip()
     return title or YOUTUBE_FALLBACK_TITLE, meta.author, thumb
+
+
+def _live_seconds(raw: Any) -> int | str:
+    if raw is None:
+        return LIVE_SECONDS_DEFAULT
+    try:
+        return max(SECONDS_MIN, min(LIVE_SECONDS_MAX, int(raw)))
+    except (TypeError, ValueError):
+        return f"`seconds` must be a whole number ({SECONDS_MIN}-{LIVE_SECONDS_MAX})."
+
+
+def live_words(view: CastView) -> tuple[str, bool]:
+    """How the one TV took a camera's live picture."""
+    if not view.tvs or view.tvs[0].outcome not in _UP:
+        return outcome_words(view)
+    tv = view.tvs[0]
+    mins = round(view.seconds / 60)
+    said = f"The camera is live on {tv.name} for {mins} min, a few seconds behind real time."
+    if tv.outcome == "woke":
+        said = (
+            f"{tv.name} was off; the cast woke it and the camera is live there for {mins} min."
+            " The TV stays on afterwards until its remote or its sleep timer turns it off."
+        )
+    return f"{said} Use stop to take it down sooner.", True
+
+
+async def live_cast(
+    casts: CastService,
+    tv_id: str,
+    camera_id: str,
+    camera_name: str,
+    frame: bytes,
+    seconds: int,
+    replace: bool,
+) -> CastView:
+    if not _CAMERA_ID.fullmatch(camera_id):
+        raise CastRefused("bad_field", field="camera")
+    # An update takes the place of the box's own cast there: a live one by its record (so
+    # that TV leaves it), anything else of ours as a plain replace.
+    old = next((v for v in casts.live_now() if tv_id in v.casts), None) if replace else None
+    return await casts.live(
+        sender="jerv",
+        camera_id=camera_id,
+        camera_name=camera_name,
+        poster=frame,
+        seconds=seconds,
+        tv_ids=[tv_id],
+        replace=old.notice_id if old else (True if replace else None),
+    )
 
 
 def media_kind(name: str) -> str | None:
@@ -461,11 +518,13 @@ def build_cast_handlers(
     fetch: ArtifactFetch | None = None,
     speak: Speak | None = None,
     youtube: YouTubeCardFetcher | None = None,
+    cameras: Cameras | None = None,
 ) -> dict[str, ToolHandler]:
     """`granted` is the owner's "This chat" on an earlier card for that TV, read per call;
     `meta` is the frame's top line ("Jerv · via jbrain · 13:05"); `proposals` stages the card;
     `fetch` reads a chat artifact (a track or video to play), `speak` says `say` aloud, and
-    `youtube` titles a YouTube link's card."""
+    `youtube` titles a YouTube link's card, and `cameras` names the cameras a live picture
+    can come from."""
 
     async def stage_card(
         ctx: ToolContext, tv_id: str, tv_name: str, label: str, preview: dict[str, Any]
@@ -590,6 +649,70 @@ def build_cast_handlers(
             },
         )
 
+    async def cast_camera(
+        arguments: dict[str, Any],
+        ctx: ToolContext,
+        tv_id: str,
+        tv_name: str,
+        state: str,
+        replace: bool,
+    ) -> str | ToolOutput:
+        if any(arguments.get(k) for k in ("artifact", "image_id", "attachment_id", "say")):
+            return "A camera plays live as it is: give `camera` alone, without a picture or `say`."
+        if cameras is None:
+            return "Not cast: no cameras are set up on this box."
+        wanted = str(arguments.get("camera") or "").strip()
+        found = find_camera(await cameras(ctx.session), wanted)
+        if found is None:
+            names = ", ".join(repr(c.name) for c in await cameras(ctx.session)) or "none"
+            return f"No camera called {wanted!r}. The cameras are: {names}."
+        seconds = _live_seconds(arguments.get("seconds"))
+        if isinstance(seconds, str):
+            return seconds
+        top = await meta()
+        title = f"{found.name} · live"
+        frame = await asyncio.to_thread(F.render, title, "Live from the camera", None, meta=top)
+        try:
+            row = await persist_chat_image(
+                maker,
+                ctx.session,
+                blobs,
+                images,
+                data=frame,
+                provenance=PROVENANCE_CAST,
+                model="cast",
+                prompt=title,
+            )
+        except (UndecodableImage, ImageTooLarge):
+            return "Not cast: the frame couldn't be kept."
+        # Always on a card, whatever "This chat" allowed for the TV: that grant was given
+        # for pictures and words, and a live camera (an indoor one, say) is more than that,
+        # while the model naming it may have been steered by a page it read.
+        mins = round(seconds / 60)
+        label = f"Update what's on {tv_name}" if replace else f"Cast {found.name} live to {tv_name}"
+        return await stage_card(
+            ctx,
+            tv_id,
+            tv_name,
+            label,
+            {
+                "tv_id": tv_id,
+                "tv_name": tv_name,
+                "woke": state == "standby",
+                "image": str(row.id),
+                "title": title,
+                "body": f"{found.name} camera, live, for {mins} min",
+                "text": "Live from the camera",
+                "seconds": seconds,
+                "meta": top,
+                # Read again when the owner approves (`cast_executor`): the stream is named
+                # from the id alone.
+                "camera": found.id,
+                "camera_name": found.name,
+                "replace": replace,
+            },
+        )
+
     async def cast_to_tv(arguments: dict[str, Any], ctx: ToolContext) -> str | ToolOutput:
         try:
             tvs = list((await casts.tvs()).get("tvs") or [])
@@ -632,6 +755,8 @@ def build_cast_handlers(
             )
         if str(arguments.get("youtube") or "").strip():
             return await cast_youtube(arguments, ctx, tv_id, tv_name, state, replace)
+        if str(arguments.get("camera") or "").strip():
+            return await cast_camera(arguments, ctx, tv_id, tv_name, state, replace)
         title = str(arguments.get("title") or "").strip()
         body = str(arguments.get("body") or "").strip()
         if len(title.encode()) > TITLE_MAX or len(body.encode()) > BODY_MAX:
@@ -805,6 +930,7 @@ def cast_executor(
     images: GeneratedImageRepo,
     fetch: ArtifactFetch | None = None,
     speak: Speak | None = None,
+    cameras: Cameras | None = None,
 ) -> LeafExecutor:
     """Cast an approved card's frame. The card is stored data, so its frame is read back from
     the chat image it names (owner-only, under the enacting owner's session) and drawn through
@@ -830,6 +956,35 @@ def cast_executor(
         sound_ref, video_ref = str(p.get("sound") or ""), str(p.get("video") or "")
         say = str(p.get("say") or "")
         replace = p.get("replace") is True
+        camera_id = str(p.get("camera") or "")
+        if camera_id:
+            # The card is stored data: only a camera the owner still has goes live, under
+            # the name it has now.
+            camera = next(
+                (c for c in (await cameras(ctx) if cameras else []) if c.id == camera_id),
+                None,
+            )
+            if camera is None:
+                raise LeafRefused("the camera on the card is no longer set up")
+            live_s = _live_seconds(p.get("seconds"))
+            try:
+                view = await live_cast(
+                    casts,
+                    tv_id,
+                    camera.id,
+                    camera.name,
+                    frame,
+                    live_s if isinstance(live_s, int) else LIVE_SECONDS_DEFAULT,
+                    replace,
+                )
+            except CastRefused as exc:
+                raise LeafRefused(refusal_words(exc)) from None
+            except HTTPException as exc:
+                raise LeafRefused(f"the TVs can't be reached ({exc.detail})") from None
+            said, shown = live_words(view)
+            if not shown:
+                raise LeafRefused(said)
+            return
         video_id = str(p.get("youtube") or "")
         if video_id:
             await _enact_youtube(tv_id, title, frame, video_id, p.get("seconds"), replace)

@@ -248,6 +248,8 @@ _AUTHORS_BRIEF = {
     "grab_frame",
     "camera_look",
     "camera_move",
+    "camera_say",
+    "camera_listen",
     "home_status",
     "jmolt_observe",
     "journal",
