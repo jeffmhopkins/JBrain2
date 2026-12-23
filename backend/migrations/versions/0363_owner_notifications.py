@@ -11,15 +11,15 @@ for the rows after the last one it acknowledged.
 
 RLS: owner only on both. Nothing but the owner's own server and phones reads these.
 
-Revision ID: 0362
-Revises: 0361
+Revision ID: 0363
+Revises: 0362
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0362"
-down_revision = "0361"
+revision = "0363"
+down_revision = "0362"
 branch_labels = None
 depends_on = None
 
