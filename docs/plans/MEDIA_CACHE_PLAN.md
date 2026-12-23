@@ -1,6 +1,6 @@
 # Keep images, artifacts and long chats on the phone, inside a size limit
 
-> **Status:** In progress · **Last verified:** 2026-12-23 — C1 built (`api/blob_cache.py`), C2 built (`api/small_versions.py`); 2 GB per device by default (owner, via the coordinator, 2026-12-23); the private-domain rule is still open · **Waves:** C1✅ C2✅ C3◻️ C4◻️ C5◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 — C1 built (`api/blob_cache.py`), C2 built (`api/small_versions.py`); 2 GB per device by default (owner, via the coordinator, 2026-12-23); health, finance and location files are cached like the rest (owner, 2026-12-23) · **Waves:** C1✅ C2✅ C3◻️ C4◻️ C5◻️
 
 Jeff (2026-12-22): "I think maybe we need to look into image or artifact caching now that we'll have
 the Android app as well. We should keep a certain amount of artifacts cache so it opens up faster,
@@ -118,5 +118,5 @@ way.
 ## 4. Open questions for the owner
 
 1. ~~The default limit~~ — 2 GB per device, changeable in Settings (2026-12-23).
-2. Whether health, finance and location files are kept on the phone at all, or always fetched
-   (card 2, after card 1).
+2. ~~Private domains~~ — health, finance and location files are cached like everything else;
+   sign-out and unpairing wipe them with the rest (owner, 2026-12-23).
