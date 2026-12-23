@@ -1,6 +1,6 @@
 # LAN cameras: jerv looks through and steers the house's pan/tilt cameras
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W1✅ W2◻️ W3a✅ W3b✅ W3c✅(the wall and the motion screens built) W3d🟡(casting live built; the in-app live view is the door-talk work) W3e◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W1✅ W2◻️ W3a✅ W3b✅ W3c✅(the wall and the motion screens built) W3d🟡(casting live built; the in-app live view is the door-talk work) W3e◻️ W3f✅(built; tuning waits for the cameras)
 
 The owner ordered two Wyze Cam Pan v3 cameras to flash with
 [Thingino](https://github.com/themactep/thingino-firmware), an open firmware that talks
@@ -130,7 +130,7 @@ rule can say needs no migration. Research: `docs/mocks/camera-screens/motion-res
   differencer found it, or anywhere for the camera's own alarm) → engine → one event row →
   a direct alert to the phone (`jbrain.notify`, kind `camera_motion`, `ref` the event), or a
   wake left pending. A camera with detection on but no watch zone takes and keeps no still. `detect.py` holds
-  the frame-difference and object-detector interfaces; only test fakes implement them.
+  the frame-difference and object-detector interfaces; W3f implements both.
 - **The wake** (`agent/camera_alerts.py`): a jerv turn in the owner's Camera alerts chat
   (origin `camera_alert`), run like a reminder's, with the still attached and the camera,
   zone and classes fenced as data, and the seed saying anything written or shown in the
@@ -174,8 +174,8 @@ rule can say needs no migration. Research: `docs/mocks/camera-screens/motion-res
   `outcome`, `before`/`before_id`), `GET /cameras/motion/events/{id}`,
   `GET /cameras/motion/counts?days=` (per day in the owner's zone, by outcome and reason).
 
-Left for later: the frame differencer and a detector (they need the RTSP stream, W3d, and a
-model whose licence fits), an image on the phone's notification (the feed carries text
+Left for later: the frame differencer and a detector (built in W3f), an image on the phone's
+notification (the feed carries text
 only), the Camera alerts chat's "Woken by" divider and the PWA screens (W3c), mapping the
 watch view to the camera's firmware preset, and "ignore things like this" from an event.
 Unverified until the cameras arrive: the webhook's wire, whether the camera mutes its alarm
@@ -317,3 +317,77 @@ picked in its Detection settings, with no card: the switch is his standing okay.
 the owner (2026-12-22): a busy TV is skipped (the phone still gets the alert), and it comes
 off 30 s after the last sighting, never past 3 minutes. Built on W3b's motion events once
 they land, with W3d's `CastService.live`.
+
+### W3f — the box's own motion: the stream read, frame differencing and a CPU detector ✅
+
+The camera's webhook was the only trigger, and with no detector every trigger was plain
+"motion". Now the box watches each armed camera itself (owner, 2026-12-22: "what is the small
+thing that is actually running and watching these video? Does it cost video ram?" — no: CPU
+only, measured below).
+
+- **The stream, through the relay** (`cameras/watcher.py`). A camera is read while it could
+  alert: detection on, a watch view, and a watch zone on it (re-read every 30 s). The api
+  asks `camaudio` for the camera's `ch1` substream as a second go2rtc stream,
+  `cam_<id>_sub` (`CameraAudio.video_url`, `rtsp_url(..., "ch1")`), and reads go2rtc's RTSP
+  restream (`?video`) with **ffmpeg**, already in the api image and already how the
+  microphones are read: `-vf fps=3,scale=640:360`, raw RGB up a pipe. So the api never
+  connects to a camera for video and go2rtc holds the one camera session. Chosen over PyAV
+  (not a dependency, and its decode would run inside the api's own process and GIL) and over
+  a new sidecar (the api already sits on the `cameras` network, and the pipeline it feeds is
+  the api's). A stream that ends is read again after 5 s; one that gave no frames is put to
+  go2rtc again and backs off to 2 minutes; 20 s without a frame is a stall.
+- **Frame differencing** (`cameras/framediff.py`, numpy and Pillow, no OpenCV in the api):
+  a 320 x 180 grey copy, a running-average background (slower where something moves), a
+  pixel threshold from the camera's sensitivity (45 grey levels at 0, 15 at 100), 10 px cells
+  counted busy at 20 % changed, neighbouring cells joined (one idle cell bridged) into
+  regions, the smallest region 4 cells at sensitivity 0 and 1 at 100. Ignore zones that drop
+  everything are a pixel mask. A change over 45 % of the unmasked picture (a turn, the lights, the IR
+  switch) resets the background instead of alerting. Regions are percent of the picture.
+- **When it moved, the pipeline runs** (source `stream`), at most every 2 s per camera and
+  never while that camera's last run is still going, with the frame as a JPEG (it becomes the
+  event's still) and the regions. A stream drop is recorded once per reason per camera per
+  5 minutes (`STREAM_DROP_EVERY_S`), so a tree in the wind is not an event every 2 s; the
+  webhook's are all recorded as before.
+- **The detector** (`deploy/rapidocr/objects.py`, `POST /detect/objects` on the `rapidocr`
+  sidecar, which already pins onnxruntime and OpenCV): **YOLOX-nano** (Megvii, Apache-2.0;
+  not Ultralytics, AGPL, or YOLOv9, GPL), 416 px input, COCO folded to person (person),
+  vehicle (bicycle, car, motorcycle, bus, truck, boat) and animal (bird to giraffe). One CPU
+  thread, the CPU execution provider only. Its 3.6 MB of weights are baked into the rapidocr
+  image by URL and sha256 (`ADD --checksum`, the YuNet and Depth Anything pattern), so Ops →
+  Update installs it with no terminal, and the build runs it on the committed public-domain
+  test picture and fails if it finds no person. CI builds the image on every PR that touches
+  it. The api's client (`cameras/objects.py`) sends only frames that moved, cropped to the
+  square around the motion (at least half the picture's height), and keeps only objects that
+  touch a motion region, so a parked car never alerts. COCO has no package: "package" stays a
+  jerv look.
+- **The camera's `detector` setting** (in `DetectionSettings`, no migration), on by default.
+  With it off, or with the sidecar unreachable (asked again after a minute), motion counts as
+  plain "motion" as before. With it on, a zone that lists "motion" still hears the regions.
+  `GET|PUT …/motion/settings` answer `detector_ready` (true, false, or null before the
+  first call) for the settings screen. **Follow-up:** the PWA has no control for the switch
+  yet: it is set only through `PUT …/motion/settings`, so the motion settings
+  screen needs a toggle for it.
+- **The webhook stays** an optional trigger; with the detector on, its still is checked by the
+  model too (the whole picture, since it has no regions).
+
+**Measured in container** (this build's CI-like container: 4 vCPU, no GPU and no `/dev/dri`;
+2 cameras, each a 640 x 360 20 fps H.264 sample of a figure walking across a yard, pushed over
+RTSP to the watcher's ffmpeg, the real sidecar over HTTP, 120 s, a figure in frame about two
+thirds of the time):
+
+| | CPU, % of one core | Memory |
+|---|---|---|
+| each ffmpeg reader | 1.6 % | 63 MiB RSS (26 MiB its own) |
+| the api's share (differencing, JPEG, the pipeline with fake camera and stores) | 6.5 % | +28 MiB RSS |
+| the rapidocr sidecar (YOLOX-nano) | 3.5 % | 72 MiB idle, 119 MiB with the net loaded |
+| a detector call | 30 ms median, 42 ms p95 in the sidecar; 61 ms round trip | 106 calls in 120 s |
+
+GPU and VRAM: zero. onnxruntime runs `CPUExecutionProvider` only, and neither the api nor
+rapidocr maps a GPU device. A still scene costs only the two ffmpeg decodes and the
+differencing; the detector runs only on motion.
+
+Unverified until the cameras arrive (W2): that Thingino serves `ch1` at 640 x 360 (another
+size is scaled to it, so a non-16:9 substream would be stretched), go2rtc's `?video` filter on
+its RTSP server, how the sensitivity numbers feel on a real scene by day and by IR at night,
+and the measured cost at the camera's real frame rate.
+

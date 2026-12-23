@@ -60,6 +60,13 @@ def stream_name(camera: CameraConfig) -> str:
     return f"cam_{camera.id}"
 
 
+def substream_name(camera: CameraConfig) -> str:
+    """The camera's small stream, for the motion detector (LAN_CAMERAS_PLAN.md W3f). Its own
+    go2rtc stream: go2rtc opens it on the camera only while something reads it, and every
+    reader shares that one session."""
+    return f"cam_{camera.id}_sub"
+
+
 def _fingerprint(src: str) -> str:
     return hashlib.sha256(src.encode()).hexdigest()
 
@@ -249,10 +256,12 @@ class CameraAudio:
     def shelf(self) -> ClipShelf:
         return self._shelf
 
-    async def _ensure(self, camera: CameraConfig, *, again: bool = False) -> str:
-        name = stream_name(camera)
+    async def _ensure(
+        self, camera: CameraConfig, *, again: bool = False, channel: str = "ch0"
+    ) -> str:
+        name = stream_name(camera) if channel == "ch0" else substream_name(camera)
         try:
-            src = rtsp_url(camera.host, camera.user, camera.password)
+            src = rtsp_url(camera.host, camera.user, camera.password, channel)
         except ValueError as exc:
             raise CameraAudioError(str(exc)) from None
         mark = _fingerprint(src)
@@ -260,6 +269,12 @@ class CameraAudio:
             await self._go2rtc.put_stream(name, src)
             self._known[name] = mark
         return name
+
+    async def video_url(self, camera: CameraConfig, *, again: bool = False) -> str:
+        """go2rtc's RTSP URL for the camera's substream, video only, put first if go2rtc lacks
+        it (`again` after a read failed: a restarted go2rtc has forgotten it)."""
+        name = await self._ensure(camera, again=again, channel="ch1")
+        return f"{self._with_creds(self._rtsp_base)}/{name}?video"
 
     async def listen(self, camera: CameraConfig, seconds: float) -> bytes:
         seconds = max(0.5, min(MAX_LISTEN_S, seconds))

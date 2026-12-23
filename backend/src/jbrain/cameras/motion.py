@@ -2,13 +2,16 @@
 camera saw, records the event, and raises the alert; and the camera's way back to its
 watch view (docs/plans/LAN_CAMERAS_PLAN.md W3b).
 
-A trigger is the camera's own motion alarm (the webhook) today, and the box's frame
-differencer once the stream is read (`detect.MotionFinder`). The checks that need no
+A trigger is the box's frame differencer on the camera's small stream (`watcher`, source
+`stream`), or the camera's own motion alarm (the webhook). The checks that need no
 picture run first, so a camera switched off, aimed away or mid-move costs one position
 read and no still. Then the still, the detector where it moved (`detect.ObjectDetector`, or
-plain "motion" while there is none), the zones and rules (`motion_rules.evaluate`), and one
-event row. A zone set to tell the owner straight away notifies the phone here; a wake is
-left pending for the alert runner (`agent.camera_alerts`), which runs jerv's turn.
+plain "motion" when the camera's detector is off or the box has none), the zones and rules
+(`motion_rules.evaluate`), and one event row. The stream triggers every couple of seconds
+while something moves, so a drop from it is recorded once per reason per
+`STREAM_DROP_EVERY_S`: a tree in the wind must not write an event every two seconds. A zone
+set to tell the owner straight away notifies the phone here; a wake is left pending for the
+alert runner (`agent.camera_alerts`), which runs jerv's turn.
 """
 
 from __future__ import annotations
@@ -25,13 +28,15 @@ import structlog
 from jbrain.cameras.activity import ActivityEntry, ActivityLog
 from jbrain.cameras.aim import Aimed, aim, pct_of, view_at
 from jbrain.cameras.config import CameraConfig
-from jbrain.cameras.detect import ObjectDetector
+from jbrain.cameras.detect import DetectorUnavailable, ObjectDetector
 from jbrain.cameras.motion_rules import (
     Box,
     Detection,
     DetectionSettings,
     Situation,
     Verdict,
+    WatchRule,
+    Zone,
     describe_hit,
     evaluate,
     gate,
@@ -60,6 +65,8 @@ NOTIFY_KIND = "camera_motion"
 MOVE_SETTLE_S = 8.0
 # How often the way back to the watch view is checked.
 RETURN_TICK_S = 30.0
+# A stream trigger dropped for the same reason as one recorded this recently is not recorded.
+STREAM_DROP_EVERY_S = 300.0
 
 
 class MotionCamera(Protocol):
@@ -147,6 +154,14 @@ class MotionPipeline:
         # so a restart starts it over; a dwell is seconds long.
         self._presence: dict[str, dict] = {}
         self._busy: set[str] = set()
+        self._dropped: dict[tuple[str, str], datetime] = {}
+
+    @property
+    def detector(self) -> ObjectDetector | None:
+        return self._detector
+
+    def busy(self, camera_id: str) -> bool:
+        return camera_id in self._busy
 
     async def cameras(self, ctx: SessionContext) -> list[CameraConfig]:
         return await self._cameras(ctx)
@@ -247,18 +262,39 @@ class MotionPipeline:
         if regions is not None and regions and not motion_in_view(regions, zones):
             verdict = Verdict("dropped", "ignore_zone", presence=presence)
         else:
-            detections = await self._detect(frame, regions)
+            detections = await self._detect(camera, frame, regions, settings, zones)
             verdict = evaluate(detections, zones, settings, situation)
         self._presence[camera.id] = dict(verdict.presence)
         return await self._record(ctx, camera, source, settings, verdict, frame)
 
-    async def _detect(self, frame: bytes, regions: Sequence[Box] | None) -> list[Detection]:
-        if self._detector is not None:
-            return list(await self._detector.detect(frame, regions))
-        # No model yet: the motion itself is what was seen, where it moved if that is known.
-        if regions:
-            return [Detection("motion", 1.0, r) for r in regions]
-        return [Detection("motion", 1.0, None)]
+    async def _detect(
+        self,
+        camera: CameraConfig,
+        frame: bytes,
+        regions: Sequence[Box] | None,
+        settings: DetectionSettings,
+        zones: Sequence[Zone],
+    ) -> list[Detection]:
+        # The motion itself, where it moved if that is known: what a zone watching "motion"
+        # hears, and all there is without a detector.
+        motion = (
+            [Detection("motion", 1.0, r) for r in regions]
+            if regions
+            else [Detection("motion", 1.0, None)]
+        )
+        if self._detector is None or not settings.detector:
+            return motion
+        try:
+            found = list(await self._detector.detect(frame, regions))
+        except DetectorUnavailable as exc:
+            log.info("camera.motion_detector_skipped", camera_id=camera.id, error=str(exc))
+            return motion
+        if any(
+            z.kind == "watch" and isinstance(z.rule, WatchRule) and "motion" in z.rule.classes
+            for z in zones
+        ):
+            found += motion
+        return found
 
     async def _record(
         self,
@@ -269,6 +305,13 @@ class MotionPipeline:
         verdict: Verdict,
         frame: bytes | None,
     ) -> MotionResult:
+        if source == "stream" and verdict.outcome == "dropped":
+            now = self._clock()
+            key = (camera.id, verdict.reason or "")
+            last = self._dropped.get(key)
+            if last is not None and (now - last).total_seconds() < STREAM_DROP_EVERY_S:
+                return MotionResult(verdict, None)
+            self._dropped[key] = now
         image_id = None
         if frame is not None and (verdict.outcome != "dropped" or settings.keep_dropped_stills):
             try:
