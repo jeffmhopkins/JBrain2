@@ -4622,30 +4622,11 @@ a.devices-primary {
   cursor: pointer;
 }
 
+/* The shared .seg-row, picked in the calendar's steel. */
 .cal-seg {
-  flex: none;
-  display: flex;
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
   margin: 6px 14px 8px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  padding: 3px;
-}
-.cal-seg button {
-  flex: 1;
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text-2);
-  background: none;
-  border: none;
-  border-radius: 8px;
-  padding: 8px 0;
-  cursor: pointer;
-}
-.cal-seg button.on {
-  background: var(--steel);
-  color: #0e0f11;
 }
 
 .cal-view {
@@ -6337,30 +6318,13 @@ button.small {
   gap: 8px;
   padding: 12px 14px 4px;
 }
+/* The shared .seg-row in the steel of the ops screen, taking the row's width beside Refresh. */
 .ops-seg {
-  display: flex;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  padding: 3px;
-}
-.ops-seg button {
-  font: inherit;
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  border: none;
-  background: none;
-  color: var(--text-2);
-  padding: 5px 12px;
-  border-radius: var(--r-pill);
-  cursor: pointer;
-}
-.ops-seg button.on {
-  background: var(--steel-tint);
-  color: var(--steel);
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
+  flex: 1;
 }
 .ops-mem-refresh {
-  margin-left: auto;
   font-size: var(--fs-micro);
 }
 
@@ -6793,17 +6757,8 @@ button.small {
   color: var(--text-2);
 }
 
+/* The note's tabs pick in the accent, not whatever mode tint the chrome around them carries. */
 .note-tabs {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  overflow: hidden;
-  /* Keep its height regardless of how tall the chrome column gets; the sibling
-     .seg-row guards the same way. */
-  flex: none;
-}
-
-.note-tabs .seg-on {
   --mode: var(--accent);
   --mode-tint: var(--accent-tint);
 }
@@ -6964,21 +6919,6 @@ button.small {
 }
 
 /* Attachments tab: manifest list (docs/reference/DESIGN.md "Note view"). */
-
-.tab-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  margin-left: 6px;
-  padding: 0 5px;
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font-size: var(--fs-micro);
-  font-weight: 500;
-}
 
 .att-summary {
   margin: 0;
@@ -8217,30 +8157,12 @@ button.small {
   border-color: transparent;
 }
 
-/* group-by segmented toggle (entity | time) */
-.rgroup-toggle {
-  display: inline-flex;
-  padding: 3px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-}
-
-.rgroup-toggle button {
-  appearance: none;
-  border: none;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  padding: 4px 12px;
-  border-radius: var(--r-pill);
-}
-
-.rgroup-toggle button[aria-pressed="true"] {
-  background: var(--steel-tint);
-  color: var(--steel);
-  font-weight: 600;
+/* The group-by pick (entity | time) in the review steel, a fixed width so the tools beside it
+   keep theirs; .pick-one is doubled in to outrank its own accent. */
+.pick-one.rgroup-toggle {
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
+  width: 160px;
 }
 
 /* per-entity groups: one collapsible card per subject */
@@ -21175,33 +21097,9 @@ button.auto-sect[aria-expanded="true"] > svg {
    automation-card chrome and the Catalog rows are new. */
 
 .auto-tabs {
-  flex: none;
-  display: flex;
-  gap: 4px;
-  padding: 10px 14px 4px;
-}
-
-.auto-tab {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 500;
-  padding: 9px;
-  border-radius: 11px;
-  min-height: 42px;
-  cursor: pointer;
-}
-.auto-tab[aria-selected="true"] {
-  background: var(--steel-tint);
-  color: var(--steel);
-  border-color: transparent;
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
+  margin: 10px 14px 4px;
 }
 
 .auto-card {
@@ -23125,30 +23023,11 @@ button.auto-sect[aria-expanded="true"] > svg {
   margin-bottom: 14px;
 }
 
+/* The shared .seg-row in the location teal, taking the row's width beside the recompute. */
 .loc-digest-toggle {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  overflow: hidden;
-}
-
-.loc-digest-toggle button {
-  padding: 5px 13px;
-  font-size: var(--fs-micro);
-  font-weight: 500;
-  color: var(--text-2);
-  background: none;
-  border: none;
-  cursor: pointer;
-}
-
-.loc-digest-toggle button.on {
-  background: var(--location-tint);
-  color: var(--text);
-}
-
-.loc-digest-toggle button + button {
-  border-left: 1px solid var(--border);
+  --mode: var(--location);
+  --mode-tint: var(--location-tint);
+  flex: 1;
 }
 
 .loc-digest-recompute {
@@ -23942,31 +23821,15 @@ button.auto-sect[aria-expanded="true"] > svg {
 }
 
 /* History sheet: Trail/Heat toggle + dual-handle time window. */
-.lm-seg {
-  display: flex;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  padding: 3px;
+/* The member sheet's pick rows in the location teal; .pick-one is doubled in to outrank its
+   own accent. */
+.pick-one.lm-seg {
+  --mode: var(--location);
+  --mode-tint: var(--location-tint);
   margin: 2px 0 14px;
 }
-.lm-seg button {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--fs-secondary);
-  font-weight: 600;
-  padding: 8px;
-  border-radius: 8px;
-  cursor: pointer;
-}
-.lm-seg button.on {
-  background: var(--location);
-  color: #04100f;
-}
 /* The 1h/8h/1d/7d time-window presets. */
-.lm-winpick {
+.pick-one.lm-winpick {
   margin: 0 0 12px;
 }
 /* Heat-view tuning sliders (Spot radius / Fix weight) — only shown in Heat mode. */
@@ -26155,31 +26018,14 @@ button.task-band:active {
   color: var(--steel);
   font-weight: 600;
 }
-.ted-seg {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  overflow: hidden;
+/* The task editor's pick rows and tabs, picked in its steel; .seg-row is doubled in so this
+   outranks .pick-one's own accent. */
+.seg-row.ted-seg {
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
 }
-.ted-segbtn {
-  flex: 1;
-  border: none;
-  border-left: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 500;
-  padding: 11px 6px;
-  cursor: pointer;
-}
-.ted-segbtn:first-child {
-  border-left: none;
-}
-.ted-segbtn.on {
-  background: var(--steel-tint);
-  color: var(--steel);
-  font-weight: 600;
+.ted-seg-gap {
+  margin-top: 10px;
 }
 .ted-hint {
   font-size: var(--fs-secondary);
@@ -26762,28 +26608,9 @@ button.task-band:active {
 
 /* new-session sheet content */
 .jcode-seg {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  overflow: hidden;
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
   margin-bottom: 11px;
-}
-.jcode-segbtn {
-  flex: 1;
-  padding: 0.7em 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-2);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-}
-.jcode-segbtn + .jcode-segbtn {
-  border-left: 1px solid var(--border);
-}
-.jcode-segbtn.on {
-  color: var(--text);
-  background: var(--steel-tint);
 }
 .jcode-inp {
   width: 100%;
@@ -26926,42 +26753,21 @@ button.task-band:active {
   margin: 4px 6px;
 }
 
-/* Session views as compact icon-only tabs, inline in the top bar beside the coder pill. */
-.jcode-tabsinline {
+/* Session views as icon-only tabs inline in the top bar beside the coder pill: the shared
+   .seg-row, each segment a fixed thumb-wide square since there is no label to share out a width.
+   Preview picks in teal, Terminal in the plain raised surface. */
+.jcode-tabsinline .seg {
   flex: none;
-  display: flex;
-  gap: 4px;
+  width: 44px;
+  padding: 0;
 }
-.jcode-tabin {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface);
-  color: var(--text-2);
-  cursor: pointer;
+.jcode-tabsinline .term {
+  --mode: var(--text);
+  --mode-tint: var(--surface-2);
 }
-/* Pin the glyph's box: the SVG carries only width/height attributes, which mobile
-   WebKit/WebView collapse to ~0 for a flex item inside this fixed-size button (the
-   icon vanishes, leaving an empty tab). An explicit CSS size — the convention used
-   by the app's other icon buttons — keeps it laid out everywhere. */
-.jcode-tabin svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  display: block;
-}
-.jcode-tabin.term.on {
-  background: var(--surface-2);
-  color: var(--text);
-}
-.jcode-tabin.prev.on {
-  background: var(--location-tint);
-  color: var(--teal);
-  border-color: color-mix(in srgb, var(--teal) 40%, var(--border));
+.jcode-tabsinline .prev {
+  --mode: var(--teal);
+  --mode-tint: var(--location-tint);
 }
 
 /* The terminal stage: fills the screen below the tabs and hosts either the live terminal
@@ -29936,17 +29742,6 @@ button.task-band:active {
 .rl-seg {
   margin-bottom: 10px;
 }
-.rl-seg .seg-on {
-  color: var(--amber);
-}
-.rl-seg-n {
-  font-size: 12px;
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-.rl-seg .seg-on .rl-seg-n {
-  color: var(--amber);
-}
 
 .rl-searchbar {
   display: flex;
@@ -30974,13 +30769,6 @@ button.task-band:active {
 }
 
 /* tab counts */
-.jl-tab-n {
-  font-size: 11px;
-  color: var(--text-3);
-  margin-left: 6px;
-  font-family: var(--font-mono);
-}
-
 /* job and run rows wear the Chats list's swipe menu (components/SwipeRow) */
 .jl-screen .swipe-tap {
   padding: 12px 13px;
@@ -31068,30 +30856,11 @@ button.task-band:active {
 }
 
 /* tabs */
+/* The shared .seg-row, picked in the launcher's amber. */
 .jl-tabs {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow: hidden;
+  --mode: var(--amber);
+  --mode-tint: var(--amber-tint);
   margin: 4px 0 12px;
-}
-.jl-tab {
-  flex: 1;
-  border-radius: 0;
-  padding: 0.7em 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-2);
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-}
-.jl-tab + .jl-tab {
-  border-left: 1px solid var(--border);
-}
-.jl-tab.on {
-  color: var(--text);
-  background: var(--amber-tint);
 }
 .jl-tab-live {
   display: inline-block;
@@ -44336,28 +44105,7 @@ span.cm-link {
 }
 
 .vc-tabs {
-  display: flex;
-  gap: 2px;
-  padding: 3px;
   margin: 0 0 10px;
-  border-radius: var(--r-seg);
-  background: var(--surface-2);
-}
-
-.vc-tabs button {
-  flex: 1;
-  min-height: 36px;
-  border: 0;
-  border-radius: calc(var(--r-seg) - 3px);
-  background: none;
-  color: var(--text-2);
-  font-size: var(--fs-secondary);
-}
-
-.vc-tabs button.on {
-  background: var(--surface);
-  color: var(--text);
-  font-weight: 600;
 }
 
 .vc-run {

@@ -640,7 +640,10 @@ export function ResearchScreen({ onOpen, onOpenInJerv, undoMs = UNDO_MS }: Resea
           aria-pressed={tab === "report"}
           onClick={() => setTab("report")}
         >
-          <FileIcon size={16} /> Reports <span className="rl-seg-n">{nReports}</span>
+          <span className="seg-ic">
+            <FileIcon size={16} />
+          </span>
+          Reports <span className="seg-n">{nReports}</span>
         </button>
         <button
           type="button"
@@ -648,7 +651,10 @@ export function ResearchScreen({ onOpen, onOpenInJerv, undoMs = UNDO_MS }: Resea
           aria-pressed={tab === "video"}
           onClick={() => setTab("video")}
         >
-          <VideoIcon size={16} /> Videos <span className="rl-seg-n">{nVideos}</span>
+          <span className="seg-ic">
+            <VideoIcon size={16} />
+          </span>
+          Videos <span className="seg-n">{nVideos}</span>
         </button>
       </div>
 

@@ -859,14 +859,14 @@ function NewSessionSheet({
 
   return (
     <Sheet title="New session" onClose={onClose}>
-      <div className="jcode-seg" role="tablist" aria-label="Workspace">
+      <div className="seg-row jcode-seg" role="tablist" aria-label="Workspace">
         {(["clone", "scratch", "external"] as const).map((m) => (
           <button
             key={m}
             type="button"
             role="tab"
             aria-selected={mode === m}
-            className={`jcode-segbtn${mode === m ? " on" : ""}`}
+            className={`seg${mode === m ? " seg-on" : ""}`}
             onClick={() => setMode(m)}
           >
             {m === "clone" ? "Clone repo" : m === "scratch" ? "Scratch" : "External"}

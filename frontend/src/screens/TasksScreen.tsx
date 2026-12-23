@@ -28,6 +28,7 @@ import { useBackLayer } from "../backLayers";
 import { CommandKeySheet } from "../components/CommandKeySheet";
 import { EngineBanner } from "../components/EngineBanner";
 import { MoveTaskSheet } from "../components/MoveTaskSheet";
+import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import {
   BellIcon,
@@ -1132,14 +1133,14 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
       {sheet === "schedule" && (
         <Sheet title="Schedule" onClose={closeSheet}>
           <div className="ted-sheet">
-            <div className="ted-seg" role="tablist">
+            <div className="seg-row ted-seg" role="tablist">
               {(["on_demand", "once", "repeat", "on_command"] as ScheduleKind[]).map((k) => (
                 <button
                   type="button"
                   key={k}
                   role="tab"
                   aria-selected={draft.kind === k}
-                  className={`ted-segbtn${draft.kind === k ? " on" : ""}`}
+                  className={`seg${draft.kind === k ? " seg-on" : ""}`}
                   onClick={() => set({ kind: k })}
                 >
                   {k === "on_demand"
@@ -1173,19 +1174,16 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
             )}
             {draft.kind === "repeat" && (
               <>
-                <div className="ted-seg" style={{ marginTop: 10 }}>
-                  {(["daily", "weekdays", "weekly"] as ScheduleFreq[]).map((f) => (
-                    <button
-                      type="button"
-                      key={f}
-                      className={`ted-segbtn${draft.freq === f ? " on" : ""}`}
-                      aria-pressed={draft.freq === f}
-                      onClick={() => set({ freq: f })}
-                    >
-                      {f === "daily" ? "Daily" : f === "weekdays" ? "Weekdays" : "Weekly"}
-                    </button>
-                  ))}
-                </div>
+                <PickOne
+                  label="How often"
+                  className="ted-seg ted-seg-gap"
+                  options={(["daily", "weekdays", "weekly"] as ScheduleFreq[]).map((f) => ({
+                    key: f,
+                    label: f === "daily" ? "Daily" : f === "weekdays" ? "Weekdays" : "Weekly",
+                  }))}
+                  value={draft.freq}
+                  onPick={(f) => set({ freq: f })}
+                />
                 {draft.freq === "weekly" && (
                   <div className="ted-days">
                     {DAY_KEYS.map((dayKey, i) => (
@@ -1239,23 +1237,21 @@ function Editor({ draft, onChange, onClose, onSave, saving }: EditorProps) {
                   so a replay is a spent code and a forged callsign fails. Nothing heard over the
                   air is ever put into the prompt.
                 </div>
-                <div className="ted-seg" style={{ marginTop: 10 }}>
-                  {(["always", "once", "window"] as const).map((a) => (
-                    <button
-                      type="button"
-                      key={a}
-                      className={`ted-segbtn${draft.armed === a ? " on" : ""}`}
-                      aria-pressed={draft.armed === a}
-                      onClick={() => set({ armed: a })}
-                    >
-                      {a === "always"
+                <PickOne
+                  label="When it listens"
+                  className="ted-seg ted-seg-gap"
+                  options={(["always", "once", "window"] as const).map((a) => ({
+                    key: a,
+                    label:
+                      a === "always"
                         ? "Armed always"
                         : a === "once"
                           ? "Armed once"
-                          : "Armed in a window"}
-                    </button>
-                  ))}
-                </div>
+                          : "Armed in a window",
+                  }))}
+                  value={draft.armed}
+                  onPick={(a) => set({ armed: a })}
+                />
                 {draft.armed === "once" && (
                   <p className="ted-hint">
                     Fires once and then disarms itself — hand out one code for one job. Arm it again

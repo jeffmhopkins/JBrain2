@@ -83,14 +83,14 @@ export function LocationDigestPanel({ deps }: { deps?: DigestDeps | undefined })
       {open && (
         <div className="loc-digest-body">
           <div className="loc-digest-ctl">
-            <div className="loc-digest-toggle" role="tablist" aria-label="Digest period">
+            <div className="seg-row loc-digest-toggle" role="tablist" aria-label="Digest period">
               {(["week", "night"] as Period[]).map((p) => (
                 <button
                   key={p}
                   type="button"
                   role="tab"
                   aria-selected={period === p}
-                  className={period === p ? "on" : ""}
+                  className={`seg${period === p ? " seg-on" : ""}`}
                   onClick={() => setPeriod(p)}
                 >
                   {p === "week" ? "This week" : "Last night"}
