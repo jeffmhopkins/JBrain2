@@ -101,6 +101,12 @@ class NowOut(BaseModel):
     until: datetime
     #: "live" for a camera's live picture, else "cast".
     kind: str
+    #: "yes", "no" (it ended: `ended_at` says when) or "unknown" (the TV can't be read).
+    on_screen: str
+    ended_at: datetime | None
+    #: "turned off", "something else took over", "replaced by another cast" or "closed
+    #: on the TV".
+    ended_why: str | None
 
 
 class NowList(BaseModel):

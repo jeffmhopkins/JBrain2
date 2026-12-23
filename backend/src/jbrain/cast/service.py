@@ -21,6 +21,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import structlog
+from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -104,9 +105,10 @@ class LiveUp:
 
 @dataclass(frozen=True)
 class NowUp:
-    """One TV showing one of the box's casts, as far as the record knows: what the floating
-    cast button lists (docs/mocks/cast-float/). A TV the remote turned off still reads up
-    until its time runs out; the sidecar can't say so yet."""
+    """One TV showing one of the box's casts: what the floating cast button lists
+    (docs/mocks/cast-float/). The record says what went up; the sidecar says whether it is
+    still on the screen, and the first time it is not, `ended_at` and `ended_why` say when
+    and how (the phone hides the row then)."""
 
     notice_id: str
     tv_id: str
@@ -117,6 +119,35 @@ class NowUp:
     until: datetime
     #: "live" for a camera's live picture, else "cast"; a finer kind is the record's to add.
     kind: str
+    #: "yes", "no" (it ended: see `ended_at`) or "unknown" (the TV can't be read now).
+    on_screen: str = "unknown"
+    ended_at: datetime | None = None
+    ended_why: str | None = None
+
+
+def _on_screen(tv: dict[str, Any] | None, row: Any) -> tuple[str, str]:
+    """Is this record's cast still on that TV, by the sidecar's reading: `("yes" | "no" |
+    "unknown", why it ended)`. A TV the sidecar found only after the cast went up (it
+    restarted since) has lost track of it, which is not the same as the cast ending."""
+    # No reading of it, or a sidecar a release behind that doesn't report it.
+    if tv is None or "on_screen" not in tv:
+        return "unknown", ""
+    seen = tv.get("on_screen")
+    if seen == "unknown":
+        return "unknown", ""
+    if seen is not None and seen == row.cast_id:
+        return "yes", ""
+    found = tv.get("found_at")
+    if isinstance(found, (int, float)) and found > row.created_at.timestamp():
+        return "unknown", ""
+    if seen is not None:
+        return "no", "replaced by another cast"
+    state = tv.get("state")
+    if state == "standby":
+        return "no", "turned off"
+    if state == "busy":
+        return "no", "something else took over"
+    return "no", "closed on the TV"
 
 
 def live_stream(camera_id: str) -> str:
@@ -133,6 +164,8 @@ class CastService:
         #: (notice, TV) pairs taken down one TV at a time: the notice stays open for the rest,
         #: so the record alone would still read them up. In memory like `_live`.
         self._ended: set[tuple[str, str]] = set()
+        #: (notice, TV) -> when and how the sidecar first saw it gone from the screen.
+        self._gone: dict[tuple[str, str], tuple[datetime, str]] = {}
 
     async def tvs(self) -> dict[str, Any]:
         return await self.screens.list()
@@ -509,7 +542,7 @@ class CastService:
                         """
                         SELECT DISTINCT ON (t.tv_id) n.id, n.sender, n.title, n.created_at,
                                n.created_at + make_interval(secs => n.seconds) AS until,
-                               n.stopped_at, t.tv_id, t.tv_name
+                               n.stopped_at, t.tv_id, t.tv_name, t.cast_id
                         FROM app.cast_notice n
                         JOIN app.cast_notice_tv t ON t.notice_id = n.id
                         WHERE t.cast_id IS NOT NULL AND t.outcome IN ('shown', 'woke')
@@ -520,23 +553,44 @@ class CastService:
             ).all()
         at = datetime.now(UTC)
         live = {(k, tv) for k, v in self._live.items() if v.until > at for tv in v.casts}
-        out = [
-            NowUp(
-                notice_id=str(r.id),
-                tv_id=r.tv_id,
-                tv_name=r.tv_name,
-                sender=r.sender,
-                title=r.title,
-                started_at=r.created_at,
-                until=r.until,
-                kind="live" if (str(r.id), r.tv_id) in live else "cast",
+        screens = await self._screens_now()
+        out = []
+        for r in rows:
+            key = (str(r.id), r.tv_id)
+            if r.stopped_at is not None or r.until <= at or key in self._ended:
+                continue
+            seen, why = _on_screen(screens.get(r.tv_id) if screens else None, r)
+            if seen == "no" and key not in self._gone:
+                self._gone[key] = (at, why)
+            gone = self._gone.get(key)
+            out.append(
+                NowUp(
+                    notice_id=key[0],
+                    tv_id=r.tv_id,
+                    tv_name=r.tv_name,
+                    sender=r.sender,
+                    title=r.title,
+                    started_at=r.created_at,
+                    until=r.until,
+                    kind="live" if key in live else "cast",
+                    # Once gone, gone: a reading that flickers back must not revive it.
+                    on_screen="no" if gone else seen,
+                    ended_at=gone[0] if gone else None,
+                    ended_why=gone[1] if gone else None,
+                )
             )
-            for r in rows
-            if r.stopped_at is None and r.until > at and (str(r.id), r.tv_id) not in self._ended
-        ]
         # A pair whose TV has a newer cast since can never be listed again.
-        self._ended &= {(str(r.id), r.tv_id) for r in rows}
+        newest = {(str(r.id), r.tv_id) for r in rows}
+        self._ended &= newest
+        self._gone = {k: v for k, v in self._gone.items() if k in newest}
         return sorted(out, key=lambda u: u.started_at, reverse=True)
+
+    async def _screens_now(self) -> dict[str, dict[str, Any]] | None:
+        try:
+            listed = await self.screens.list()
+        except HTTPException:
+            return None
+        return {str(t.get("id")): t for t in listed.get("tvs", [])}
 
     async def _mark_stopped(self, notice_id: str) -> None:
         async with scoped_session(self._maker, _OWNER) as s:

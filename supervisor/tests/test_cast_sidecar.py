@@ -1902,3 +1902,44 @@ def test_an_update_whose_app_never_speaks_leaves_our_own_cast_up(
     with pytest.raises(tvs.AppNotReady):
         fleet.cast(TV, "http://x/2.png", 30, "Two", replace=True)
     assert cc.quits == 0 and fleet._get(TV).casting[0] == first["cast_id"]
+
+
+def test_the_snapshot_says_which_of_our_casts_each_tv_shows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The floating cast button's ground truth: our cast while it plays, unknown while
+    the TV can't be read, and nothing once the remote took it off."""
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    cc.cast_info = SimpleNamespace(
+        friendly_name="Big TV",
+        model_name="m",
+        manufacturer="x",
+        cast_type="cast",
+        host="10.0.0.9",
+    )
+    assert fleet.snapshot()[0]["on_screen"] is None
+    out = fleet.cast(TV, "http://x/1.png", 30, "One")
+    assert fleet.snapshot()[0]["on_screen"] == out["cast_id"]
+    tv.connected = False
+    assert fleet.snapshot()[0]["on_screen"] == "unknown"
+    tv.connected = True
+    # Turned off with the remote: the receiver closed.
+    tvs._Listen(lambda: None, tv).new_cast_status(cc.status)
+    cc.status.app_id = None
+    assert fleet.snapshot()[0]["on_screen"] is None
+
+
+def test_a_cast_still_loading_reads_as_on_screen_until_the_box_gives_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    out = fleet.cast(TV, "http://x/1.png", 30, "One")
+    cc.status.app_id = None
+    cc.media_controller.status.content_id = None
+    assert fleet._on_screen(tv) == out["cast_id"]
+    tv.cast_at -= tvs.LOADING_GRACE_S + 1
+    assert fleet._on_screen(tv) is None

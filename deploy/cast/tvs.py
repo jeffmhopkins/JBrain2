@@ -92,6 +92,9 @@ LOCK_WAIT_S = 10.0
 LOST_RECENT_S = 60.0
 #: How long after its resend a live cast still showing nothing is given up on.
 LIVE_GIVE_UP_S = 30
+#: How long a cast sent but not yet seen up still reads as on the screen: past its
+#: resend and a live cast's give-up, after which the box itself has stopped waiting.
+LOADING_GRACE_S = RESEND_AFTER_S + LIVE_GIVE_UP_S + 5
 #: Our own frames and clips recently cast to a TV: media in the receiver that is none
 #: of these is somebody else's.
 OURS_KEPT = 8
@@ -126,6 +129,8 @@ class Tv:
     stopped: deque[str] = field(default_factory=lambda: deque(maxlen=OURS_KEPT))
     #: When the connection was last seen to drop: a cast waits for a reconnect only
     #: while one may still come, not on a TV gone for hours.
+    #: When the box last sent a cast here, for the grace while it loads.
+    cast_at: float = 0.0
     #: A TV just found counts as a fresh drop: its first connection may still come.
     lost_at: float | None = field(default_factory=time.monotonic)
 
@@ -292,6 +297,7 @@ class Fleet:
                     "reading": asdict(r),
                     "found_at": tv.found_at,
                     "last_test_at": tv.last_test_at,
+                    "on_screen": self._on_screen(tv),
                 }
             )
         return sorted(out, key=lambda t: str(t["name"] or "").lower())
@@ -489,6 +495,7 @@ class Fleet:
             cast_id=cast_id,
         )
         tv.casting = (cast_id, content, app_id)
+        tv.cast_at = time.monotonic()
         tv.ours.append(content)
         tv.foreign = False
         try:
@@ -815,6 +822,24 @@ class Fleet:
             display_name=r.display_name,
             content_id=tv.cc.media_controller.status.content_id,
         )
+
+    def _on_screen(self, tv: Tv) -> str | None:
+        """Which of the box's casts this TV shows now, for the floating cast button:
+        its cast id, "unknown" while the TV can't be read, or None for none of ours.
+        A cast still loading counts as up, for as long as the box itself gives it.
+        Standby is not read: the house's Philips sets report it while lit."""
+        r = reading(tv)
+        if not r.connected or not r.has_status:
+            return "unknown"
+        casting = tv.casting
+        if casting is None:
+            return None
+        if self._ours_on_screen(tv):
+            return casting[0]
+        loading = time.monotonic() - tv.cast_at < LOADING_GRACE_S
+        if loading and tv.opened != casting[0] and not tv.foreign:
+            return casting[0]
+        return None
 
     def _ours_on_screen(self, tv: Tv) -> bool:
         # The app id alone is not enough: a photo cast from a phone uses the same
