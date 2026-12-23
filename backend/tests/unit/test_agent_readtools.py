@@ -1401,10 +1401,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "e981a0f8dfba82921a821139dfead85c1b9065c04ef5be50034ba52b7d6f0dc2",
         ),
         # v2: only a tool that builds on the box takes a pad: reference.
+        # v4: text over ~3,000 characters goes here first, and a tool moves it here if not.
         "pad_write.tool": (
             "pad_write",
-            3,
-            "1b58cfa762e0591eee358af0b0048932dc599e159178d405bbc02ec44875e8c0",
+            4,
+            "192bc50bf6187ca6a5510f93edca1518a8408931e42f7031908a6cc56fc337fd",
         ),
         "pad_edit.tool": (
             "pad_edit",
@@ -2067,10 +2068,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # call with calc() widths and a viewBox in data units, no run_python first.
         # v16: which ops need a measured model or a height, and the per-figure show cap.
         # v17: scripts do not run (the renderer turns JavaScript off).
+        # v18: long markup goes in the pad first and is changed by pad_edit, never retyped.
         "canvas.tool": (
             "canvas",
-            17,
-            "bfe0c525537b1403a8caeb9e72958bd1607fee4ccd03d1735e35741ee53ea3dc",
+            18,
+            "122fe965cf43a0ec44b51de1dedd3ce6a1bdecf35e217e3fcf7c4b37ced79a8c",
         ),
         "crop_regions.tool": (
             "crop_regions",

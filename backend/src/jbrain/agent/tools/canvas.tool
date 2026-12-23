@@ -1,6 +1,6 @@
 ---
 name: canvas
-version: 17
+version: 18
 permission: web
 cost_class: standard
 # A call with `show: true` posts a card, so every canvas call counts as mutating for the
@@ -134,7 +134,14 @@ a page (no `on_...` id), write `html` components, which stack, and pass `show: t
 same call. The page is measured to fit. The app already frames the image, so no outer
 border, panel, rounded corner, shadow or margin around the page (`pad` is the gutter); style
 the content instead. Nothing you write executes (the owner gets pixels), so write the markup
-in the call, not first as a draft in your thinking.
+in the call or the pad, not first as a draft in your thinking.
+
+**Long markup goes in the pad first.** A diagram, a big SVG or anything past about 3,000
+characters: `pad_write` it (build a big one in parts with `append`), then pass the `html` as
+exactly `pad:<name>`. To change it, `pad_edit` the file and send the same name again, so a fix
+costs the lines that changed, never the whole figure typed out again. Split a large figure
+into components (a header, each box, the connectors as one SVG) so a change touches one.
+Inline html this long is moved to the pad for you, and the result names the file.
 
 **Charts are pages too, drawn now.** A bar chart, line chart or ranking of numbers you
 already have goes straight into this call: no `run_python` first, because the browser does

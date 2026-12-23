@@ -1,6 +1,6 @@
 ---
 name: pad_write
-version: 3
+version: 4
 permission: web
 params:
   type: object
@@ -27,6 +27,10 @@ exactly `pad:<name>` (a search, a fetch or anything that sends its arguments off
 one): `check_video html="pad:video.html"`, `write_document markdown="pad:letter.md"`,
 `run_python code="pad:make_shots.py"`. The tool gets the file's text. A pad holds 24 files of
 up to 1 MB each.
+
+Anything over about 3,000 characters belongs here before it goes to a tool. A tool that takes
+`pad:` and is sent text that long inline moves it here itself, as a file named for the tool and
+argument (`canvas-ops-0-html-3f9a1c.html`), and says so in its result; from then on change that file.
 
 A name `shared:<pad>` (for example `shared:Trip plans`) works on a shared pad instead of
 a file of this chat's; see shared_pads.
