@@ -1,6 +1,6 @@
 # New Android app: the PWA in a phone shell, paired by a scanned code, direct at home (scheduled)
 
-> **Status:** Scheduled · **Last verified:** 2026-12-22 · **Waves:** H◻️ T◻️ N◻️ L◻️
+> **Status:** Scheduled · **Last verified:** 2026-12-23 · **Waves:** H◻️ T◻️ N◻️ L◻️
 
 The owner, 2026-12-22: delete the current Android app and build a new one that embeds the PWA;
 show a pairing code and scan it; a direct connection on the home network, a
@@ -52,7 +52,8 @@ any owner session can fetch it.
    `SamplingPolicy`, `FixGate`, `FixQueue` (with the `LocationReport` it stores), `NavigationPolicy`.
 2. **Pairing code from Settings. Built.** Settings → Devices → Add a phone: pick a TV or this screen, then *Show the code for 5
    minutes*. No agent tool is involved, so no model sees any of it. For a TV the api renders the QR frame in memory and
-   casts it, never through the notice path (`cast.service` stores its frame as a blob and a record). The code goes down
+   casts it through `cast.screens`, the api's one way onto a TV, never through the notice path (`cast.service` stores
+   its frame as a blob and a record). The code goes down
    when it is spent, the window closes or the owner taps Stop. Never write the frame or payload to blobs, notices or
    logs. Keep the TV gate (never over a show). The box monitor's QR stays as it is.
    - **Threat model.** Section 3.5 of the tunnel plan shows the QR only on the box's loopback, so seeing it takes the

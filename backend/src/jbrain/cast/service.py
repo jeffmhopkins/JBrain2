@@ -12,7 +12,6 @@ owner-only (CLAUDE.md #3, migration 0250).
 from __future__ import annotations
 
 import asyncio
-import base64
 import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -22,12 +21,12 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import structlog
-from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from jbrain.blob_refs import blob_referenced
 from jbrain.cast import frame as F
+from jbrain.cast.screens import NOT_ON_NETWORK, UP, Screens, TvOutcome
 from jbrain.cast.sidecar import Sidecar
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.storage import BlobStore
@@ -45,20 +44,13 @@ CLIP_SECONDS_MAX = 1800
 #: Past a clip's end, so the box's quit never cuts its last moment: the quit is timed from the
 #: cast, and a TV may buffer or wake from off for several seconds before it starts playing.
 CLIP_TAIL_S = 10
-#: A clip of hundreds of megabytes crosses to the sidecar in one request.
-CLIP_UPLOAD_TIMEOUT_S = 180.0
 #: A YouTube video plays in the TV's own app, so the box can't know how long it runs; this is
 #: only when the box quits it if our video is still on (deploy/cast/gate.py MAX_YOUTUBE_S,
 #: migration 0341). A launch's coverage runs for hours.
 YOUTUBE_SECONDS_MAX = 12 * 3600
-#: The sidecar launches the TV's YouTube app and hands it the video over YouTube's lounge API
-#: before it answers, and an off TV first has to wake.
-YOUTUBE_TIMEOUT_S = 90.0
 #: A camera's live picture has no end of its own; "until I stop" is bounded by the sidecar's
 #: own ceiling (deploy/cast/gate.py MAX_LIVE_S, LAN_CAMERAS_PLAN.md W3d).
 LIVE_SECONDS_MAX = 2 * 3600
-#: go2rtc answers a stream's first playlist only once it holds a segment, a few seconds in.
-LIVE_TIMEOUT_S = 30.0
 #: How the top line of the frame names a sender (the mock: "Dad · via jbrain").
 SENDER_LABELS = {"owner": "Dad", "jerv": "Jerv", "ops": "Ops", "debug": "jbrain test"}
 
@@ -80,15 +72,6 @@ class CastRefused(Exception):
 
     def detail(self) -> dict[str, Any]:
         return {"reason": self.reason, **self.extra}
-
-
-@dataclass(frozen=True)
-class TvOutcome:
-    tv_id: str
-    name: str
-    outcome: str
-    why: str
-    cast_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -119,10 +102,6 @@ class LiveUp:
     tv_names: dict[str, str]
 
 
-#: The outcomes that mean the cast went up on that TV.
-_UP = frozenset({"shown", "woke"})
-
-
 def live_stream(camera_id: str) -> str:
     """The camera's go2rtc stream name (the camaudio restream's own naming)."""
     return f"cam_{camera_id}"
@@ -132,11 +111,11 @@ class CastService:
     def __init__(self, maker: async_sessionmaker, blobs: BlobStore, sidecar: Sidecar) -> None:
         self._maker = maker
         self._blobs = blobs
-        self._sidecar = sidecar
+        self.screens = Screens(sidecar)
         self._live: dict[str, LiveUp] = {}
 
     async def tvs(self) -> dict[str, Any]:
-        return await self._sidecar.call("GET", "/tvs")
+        return await self.screens.list()
 
     async def send(
         self,
@@ -172,7 +151,6 @@ class CastService:
                 png = await asyncio.to_thread(F.render, title, body, picture, meta=meta)
         except F.FrameError:
             raise CastRefused("bad_picture", status=415) from None
-        image_b64 = base64.b64encode(png).decode()
         return await self._deliver(
             sender,
             title,
@@ -180,7 +158,7 @@ class CastService:
             png,
             seconds,
             tv_ids,
-            lambda tv, name: self._cast_one(tv, name, image_b64, seconds, title, replace),
+            lambda tv, name: self.screens.frame(tv, name, png, seconds, title, replace),
         )
 
     async def play(
@@ -214,7 +192,7 @@ class CastService:
             png,
             seconds,
             tv_ids,
-            lambda tv, name: self._play_one(tv, name, clip, seconds, title, replace),
+            lambda tv, name: self.screens.clip(tv, name, clip, seconds, title, replace),
         )
 
     async def youtube(
@@ -249,7 +227,7 @@ class CastService:
             png,
             seconds,
             tv_ids,
-            lambda tv, name: self._youtube_one(tv, name, video_id, seconds, replace),
+            lambda tv, name: self.screens.youtube(tv, name, video_id, seconds, replace),
         )
 
     async def live(
@@ -295,7 +273,7 @@ class CastService:
             png,
             seconds,
             tv_ids,
-            lambda tv, name: self._live_one(
+            lambda tv, name: self.screens.live(
                 tv,
                 name,
                 stream,
@@ -304,7 +282,7 @@ class CastService:
                 old.casts.get(tv) if old else replace is True,
             ),
         )
-        up = {t.tv_id: t.cast_id for t in view.tvs if t.cast_id and t.outcome in _UP}
+        up = {t.tv_id: t.cast_id for t in view.tvs if t.cast_id and t.outcome in UP}
         if up:
             # Again now that it is recorded: a live cast to the same TV that finished in the
             # meantime would otherwise list that TV twice.
@@ -345,33 +323,6 @@ class CastService:
             del self._live[k]
         return sorted(self._live.values(), key=lambda v: v.until, reverse=True)
 
-    async def _live_one(
-        self,
-        tv_id: str,
-        name: str | None,
-        stream: str,
-        seconds: int,
-        title: str,
-        replace: str | bool | None,
-    ) -> TvOutcome:
-        if name is None:
-            return TvOutcome(tv_id, "TV", "skipped", "not on the network")
-        return await self._outcome(
-            tv_id,
-            name,
-            self._sidecar.call(
-                "POST",
-                f"/tvs/{tv_id}/live",
-                json={
-                    "src": stream,
-                    "seconds": seconds,
-                    "title": title[:80],
-                    **({"replace": replace} if replace else {}),
-                },
-                timeout_s=LIVE_TIMEOUT_S,
-            ),
-        )
-
     async def _deliver(
         self,
         sender: str,
@@ -380,7 +331,7 @@ class CastService:
         png: bytes,
         seconds: int,
         tv_ids: list[str],
-        cast_one: Callable[[str, str | None], Awaitable[TvOutcome]],
+        cast_one: Callable[[str, str], Awaitable[TvOutcome]],
     ) -> CastView:
         """Record the notice, cast it to each TV at once, and record how each took it."""
         names = {str(t["id"]): str(t.get("name") or "TV") for t in (await self.tvs())["tvs"]}
@@ -405,7 +356,7 @@ class CastService:
             ).scalar_one()
             await s.commit()
         unique = list(dict.fromkeys(tv_ids))
-        outcomes = await asyncio.gather(*(cast_one(tv, names.get(tv)) for tv in unique))
+        outcomes = await asyncio.gather(*(self._one(cast_one, tv, names.get(tv)) for tv in unique))
         async with scoped_session(self._maker, _OWNER) as s:
             for o in outcomes:
                 await s.execute(
@@ -427,7 +378,7 @@ class CastService:
                 )
             await s.commit()
         for gone in self._forget_live(
-            {o.tv_id for o in outcomes if o.outcome in _UP}, str(notice_id)
+            {o.tv_id for o in outcomes if o.outcome in UP}, str(notice_id)
         ):
             await self._mark_stopped(gone)
         log.info(
@@ -440,98 +391,13 @@ class CastService:
         assert view is not None
         return view
 
-    async def _cast_one(
-        self,
-        tv_id: str,
-        name: str | None,
-        image_b64: str,
-        seconds: int,
-        title: str,
-        replace: bool = False,
+    @staticmethod
+    async def _one(
+        cast_one: Callable[[str, str], Awaitable[TvOutcome]], tv_id: str, name: str | None
     ) -> TvOutcome:
         if name is None:
-            return TvOutcome(tv_id, "TV", "skipped", "not on the network")
-        return await self._outcome(
-            tv_id,
-            name,
-            self._sidecar.call(
-                "POST",
-                f"/tvs/{tv_id}/cast",
-                json={
-                    "image_b64": image_b64,
-                    "seconds": seconds,
-                    "title": title,
-                    "replace": replace,
-                },
-            ),
-        )
-
-    async def _play_one(
-        self,
-        tv_id: str,
-        name: str | None,
-        clip: bytes,
-        seconds: int,
-        title: str,
-        replace: bool = False,
-    ) -> TvOutcome:
-        if name is None:
-            return TvOutcome(tv_id, "TV", "skipped", "not on the network")
-        return await self._outcome(
-            tv_id,
-            name,
-            self._sidecar.call(
-                "POST",
-                f"/tvs/{tv_id}/play",
-                params={
-                    "seconds": seconds,
-                    "title": title[:80],
-                    **({"replace": "1"} if replace else {}),
-                },
-                content=clip,
-                timeout_s=CLIP_UPLOAD_TIMEOUT_S,
-            ),
-        )
-
-    async def _youtube_one(
-        self, tv_id: str, name: str | None, video_id: str, seconds: int, replace: bool
-    ) -> TvOutcome:
-        if name is None:
-            return TvOutcome(tv_id, "TV", "skipped", "not on the network")
-        return await self._outcome(
-            tv_id,
-            name,
-            self._sidecar.call(
-                "POST",
-                f"/tvs/{tv_id}/youtube",
-                json={"video_id": video_id, "seconds": seconds, "replace": replace},
-                timeout_s=YOUTUBE_TIMEOUT_S,
-            ),
-        )
-
-    async def _outcome(self, tv_id: str, name: str, call: Awaitable[dict[str, Any]]) -> TvOutcome:
-        try:
-            out = await call
-        except HTTPException as exc:
-            detail = exc.detail if isinstance(exc.detail, dict) else {"error": exc.detail}
-            if exc.status_code == 409:
-                return TvOutcome(tv_id, name, "skipped", str(detail.get("why") or "in use"))
-            if exc.status_code == 404:
-                return TvOutcome(tv_id, name, "skipped", "not on the network")
-            return TvOutcome(tv_id, name, "failed", str(detail.get("error") or detail)[:200])
-        woke = out.get("state_before") == "standby"
-        replaced = out.get("state_before") == "ours"
-        return TvOutcome(
-            tv_id,
-            name,
-            "woke" if woke else "shown",
-            "was off"
-            if woke
-            else "updated in place"
-            if replaced
-            else str(out.get("why_before") or ""),
-            str(out.get("cast_id") or "") or None,
-        )
+            return TvOutcome(tv_id, "TV", "skipped", NOT_ON_NETWORK)
+        return await cast_one(tv_id, name)
 
     async def get(self, notice_id: str) -> CastView | None:
         views = await self._read("WHERE n.id = CAST(:id AS uuid)", {"id": notice_id})
@@ -592,13 +458,7 @@ class CastService:
         for tv in view.tvs:
             if tv.cast_id is None or (tv_ids is not None and tv.tv_id not in tv_ids):
                 continue
-            try:
-                out = await self._sidecar.call(
-                    "POST", f"/tvs/{tv.tv_id}/stop", json={"cast_id": tv.cast_id}
-                )
-                stopped[tv.tv_id] = bool(out.get("stopped"))
-            except HTTPException:
-                stopped[tv.tv_id] = False
+            stopped[tv.tv_id] = await self.screens.stop(tv.tv_id, tv.cast_id)
         if tv_ids is not None:
             up = self._live.get(notice_id)
             if up is not None:

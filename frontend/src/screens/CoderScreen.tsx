@@ -24,7 +24,7 @@ import {
 import type { CoderSession, NetworkMode } from "../coder/types";
 import { Sheet } from "../components/Sheet";
 import { TopBarVitals } from "../components/TopBarVitals";
-import { ChevronLeftIcon, CodeIcon } from "../components/icons";
+import { AlertTriangleIcon, ChevronLeftIcon, CodeIcon } from "../components/icons";
 import type { SyncStatus } from "../notes/useNotes";
 import { CoderSessionScreen } from "./CoderSessionScreen";
 
@@ -388,7 +388,12 @@ function NewSessionSheet({
           <span className="coder-modeline">{modeLine}</span>
         </div>
         <DesktopSwitch on={desktop} onChange={setDesktop} />
-        <p className="coder-residual">⚠ Don't paste secrets here — the sandbox is untrusted.</p>
+        <p className="coder-residual">
+          <span className="ico-inline">
+            <AlertTriangleIcon />
+          </span>
+          Don't paste secrets here — the sandbox is untrusted.
+        </p>
         {error && (
           <p className="coder-refusal" role="alert">
             {error}

@@ -5081,12 +5081,12 @@ describe("CoderTerminal", () => {
 describe("deleteNote", () => {
   it("names what moves to Kept and what goes, in plain English", () => {
     const z = { kept: 0, images: 0, tracks: 0, videos: 0 };
-    expect(deleteNote(z)).toBe("Tag an artifact 📌 Keep first to save it past this chat.");
+    expect(deleteNote(z)).toBe("Tag an artifact Keep first to save it past this chat.");
     expect(deleteNote({ ...z, kept: 2, videos: 1 })).toBe(
       "2 kept artifacts move to Kept. 1 video goes with it for good.",
     );
     expect(deleteNote({ ...z, images: 1, tracks: 2, videos: 3 })).toBe(
-      "Tag an artifact 📌 Keep first to save it past this chat. 1 picture, 2 tracks and 3 videos go with it for good.",
+      "Tag an artifact Keep first to save it past this chat. 1 picture, 2 tracks and 3 videos go with it for good.",
     );
   });
 });
