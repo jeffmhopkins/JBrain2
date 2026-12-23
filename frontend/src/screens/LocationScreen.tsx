@@ -18,6 +18,7 @@ import {
   type SharingState,
   api,
 } from "../api/client";
+import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import {
   AlertTriangleIcon,
@@ -303,22 +304,20 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
   return (
     <main className="screen-body lr">
       <div className="lr-top">
-        <fieldset className="seg-row lr-span" aria-label="Span">
-          {(Object.keys(SPAN_LABEL) as Span[]).map((s) => (
-            <button
-              key={s}
-              type="button"
-              className={`seg${span === s ? " seg-on" : ""}`}
-              aria-pressed={span === s}
-              onClick={() => {
-                setSpan(s);
-                if (s === "day") setDay(new Date(d.now()));
-              }}
-            >
-              {SPAN_LABEL[s]}
-            </button>
-          ))}
-        </fieldset>
+        <PickOne
+          label="Span"
+          className="lr-span"
+          repick
+          options={(Object.keys(SPAN_LABEL) as Span[]).map((s) => ({
+            key: s,
+            label: SPAN_LABEL[s],
+          }))}
+          value={span}
+          onPick={(s) => {
+            setSpan(s);
+            if (s === "day") setDay(new Date(d.now()));
+          }}
+        />
         {sharing && (
           <button
             type="button"
@@ -421,22 +420,18 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
       {sheet === "layers" && (
         <Sheet title="Map" onClose={() => setSheet(null)}>
           <span className="lr-lab">Map style</span>
-          <fieldset className="seg-row" aria-label="Map style">
-            {(["dark", "light"] as TileScheme[]).map((s) => (
-              <button
-                key={s}
-                type="button"
-                className={`seg${tileScheme === s ? " seg-on" : ""}`}
-                aria-pressed={tileScheme === s}
-                onClick={() => {
-                  setTileScheme(s);
-                  writeTileScheme(s);
-                }}
-              >
-                {s === "dark" ? "Dark" : "Light"}
-              </button>
-            ))}
-          </fieldset>
+          <PickOne
+            label="Map style"
+            options={[
+              { key: "dark" as TileScheme, label: "Dark" },
+              { key: "light" as TileScheme, label: "Light" },
+            ]}
+            value={tileScheme}
+            onPick={(s) => {
+              setTileScheme(s);
+              writeTileScheme(s);
+            }}
+          />
           <div className="lr-row">
             <span className="lr-grow">Show saved places</span>
             <button
@@ -785,44 +780,31 @@ function SharingSheet({
 
   return (
     <Sheet title="Location sharing" onClose={onClose}>
-      <fieldset className="seg-row" aria-label="Location sharing">
-        {(["on", "paused", "off"] as SharingState[]).map((s) => (
-          <button
-            key={s}
-            type="button"
-            className={`seg${state === s ? " seg-on" : ""}`}
-            aria-pressed={state === s}
-            onClick={() => {
-              if (state !== s) void set(s, s === "paused" ? pauseUntil(pauseFor, now) : null);
-            }}
-          >
-            {CHIP_LABEL[s]}
-          </button>
-        ))}
-      </fieldset>
+      <PickOne
+        label="Location sharing"
+        options={(["on", "paused", "off"] as SharingState[]).map((s) => ({
+          key: s,
+          label: CHIP_LABEL[s],
+        }))}
+        value={state}
+        onPick={(s) => void set(s, s === "paused" ? pauseUntil(pauseFor, now) : null)}
+      />
       {state === "paused" && (
-        <fieldset className="seg-row lr-seg-sm" aria-label="Pause for">
-          {(
-            [
-              ["1h", "For 1 hour"],
-              ["3h", "For 3 hours"],
-              ["morning", "Until morning"],
-            ] as [PauseFor, string][]
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              className={`seg${pauseFor === k ? " seg-on" : ""}`}
-              aria-pressed={pauseFor === k}
-              onClick={() => {
-                setPauseFor(k);
-                void set("paused", pauseUntil(k, now));
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </fieldset>
+        <PickOne
+          label="Pause for"
+          className="lr-seg-sm"
+          repick
+          options={[
+            { key: "1h" as PauseFor, label: "For 1 hour" },
+            { key: "3h" as PauseFor, label: "For 3 hours" },
+            { key: "morning" as PauseFor, label: "Until morning" },
+          ]}
+          value={pauseFor}
+          onPick={(k) => {
+            setPauseFor(k);
+            void set("paused", pauseUntil(k, now));
+          }}
+        />
       )}
       <p className="loc-sheet-note">{line}</p>
       {failed && <p className="loc-sheet-error">couldn't change it. Try again.</p>}
