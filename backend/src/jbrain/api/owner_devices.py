@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from jbrain import public_base
-from jbrain.api import client_ip
+from jbrain.api import client_ip, growbot_flash
 from jbrain.api import endpoint as endpoint_api
 from jbrain.api.deps import AuthRepoDep, OwnerDep, SettingsDep
 from jbrain.api.internal_auth import require_wall_enroll
@@ -164,6 +164,18 @@ async def app_offered(_owner: OwnerDep, settings: SettingsDep) -> AppOut | None:
     """The Android app this box has signed, or null before an update has made one."""
     release = app_release.current(_key_files(settings))
     return AppOut(version=release.version, size=release.size) if release else None
+
+
+class HomeAddressOut(BaseModel):
+    address: str | None
+
+
+@router.get("/home-address")
+async def home_address(request: Request, _owner: OwnerDep, settings: SettingsDep) -> HomeAddressOut:
+    """The box's own IPv4 address on the home network, for the app to dial. Reached by name a
+    phone may come over IPv6, which docker relays under its gateway's address, and then nothing
+    here can tell that it is home (`client_ip.from_home`)."""
+    return HomeAddressOut(address=await growbot_flash._adguard_host(request, settings))
 
 
 @router.get("/app/jbrain.apk")
