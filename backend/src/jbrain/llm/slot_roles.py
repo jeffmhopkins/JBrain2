@@ -46,6 +46,7 @@ class SlotRole(StrEnum):
     SMALL = "small"  # titles, triage, one-shot vision reads, probes; the pet's overflow
     BROWSE = "browse"  # the browse sub-agent's steps (one run at a time)
     GROWBOT = "growbot"  # the desk robot's creature (api/growbot_llm.py)
+    VOICE = "voice"  # jerv light, the watch's spoken turns (agent.voice_turn)
 
 
 @dataclass(frozen=True)
@@ -170,7 +171,7 @@ FLASH_NEXT_POOL: Final = KvPool(
     reservations=(
         # jerv: the first stable-prefix role. Its warm slot and its conversations generalize
         # the chat pair (owner, 2026-10-06), which kept one of each in two fixed slots.
-        RoleReservation(SlotRole.INTERACTIVE, 262_144, 9, "jerv chat", stable_prefix=True),
+        RoleReservation(SlotRole.INTERACTIVE, 262_144, 10, "jerv chat", stable_prefix=True),
         RoleReservation(SlotRole.INGEST, 131_072, 7, "Ingest and analysis", stable_prefix=True),
         # Its calls vary per task, but the keeper keeps jerv's prefix restored in a warm slot
         # of this role (`warm_keeper.DISK_RESTORED_ROLES`): plan steps and the daily briefing
@@ -189,6 +190,11 @@ FLASH_NEXT_POOL: Final = KvPool(
         # ~45k in all, so a pet-sized cap doubled for the images. The owner gave it priority
         # (2026-11-11): his warm slot is freed only after every other role's but jerv's.
         RoleReservation(SlotRole.GROWBOT, 65_536, 8, "GrowBot", stable_prefix=True),
+        # jerv light on the watch (docs/plans/WATCH_APP_PLAN.md W1): a short persona with three
+        # tools and a talk of a few spoken turns, so the pet's cap holds it. Its own role so its
+        # prefix is primed on its own (`warm_keeper`) and a jerv chat never stands in its way;
+        # freed after GrowBot's, since the owner waits on its first word with the watch raised.
+        RoleReservation(SlotRole.VOICE, 32_768, 9, "jerv light (watch)", stable_prefix=True),
     ),
 )
 
@@ -318,6 +324,7 @@ TASK_ROLES: Final[Mapping[str, SlotRole]] = {
     "pet.turn": SlotRole.PET,
     "pet.thought": SlotRole.PET,
     "pet.statue": SlotRole.PET,
+    "agent.voice_turn": SlotRole.VOICE,
 }
 
 # Unknown names (debug routes, a task added without a row) get a big cap in a slot whose prefix
@@ -325,6 +332,7 @@ TASK_ROLES: Final[Mapping[str, SlotRole]] = {
 UNKNOWN_TASK_ROLE: Final = SlotRole.WORKSHOP
 JCODE_ROLE: Final = SlotRole.JCODE
 GROWBOT_ROLE: Final = SlotRole.GROWBOT
+VOICE_ROLE: Final = SlotRole.VOICE
 WARM_ROLE: Final = SlotRole.INTERACTIVE
 PROBE_ROLE: Final = SlotRole.SMALL
 

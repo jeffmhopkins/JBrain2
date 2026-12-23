@@ -571,3 +571,63 @@ async def test_a_one_shot_cut_on_a_loop_is_asked_again_then_refused() -> None:
     assert once.asked == ["read it", "read it"]
     with pytest.raises(LlmBadResponseError, match="looped again"):
         await _router(_Looping(loops=2)).complete("vision.ocr", system="s", user_text="read it")
+
+
+# ---- jerv light's voice turn (WATCH_APP_PLAN.md W1) ------------------------------------------
+
+
+async def test_the_voice_turn_runs_in_its_own_role_at_its_own_level() -> None:
+    from jbrain.llm.router import VOICE_TURN_EFFORT, VOICE_TURN_TASK
+
+    fake = FakeLlmClient()
+    router = LlmRouter({"local": fake}, {**TASKS, VOICE_TURN_TASK: ("local", FLASH)})
+    assert await router.context_window(VOICE_TURN_TASK) == POOL.cap(SlotRole.VOICE) == 32_768
+    await router.converse(
+        VOICE_TURN_TASK,
+        system="s",
+        messages=[UserMessage("what time does the hardware store close")],
+        max_tokens=1_024,
+        effort_override=VOICE_TURN_EFFORT,
+        fill_slot=True,
+    )
+    sent = fake.converse_calls[0]
+    # Not the chat's fill-the-slot budget: a spoken answer is short.
+    assert sent["max_tokens"] == 1_024
+    assert sent["reasoning_effort"] == "low"
+
+
+async def test_on_a_model_with_no_role_pool_the_voice_turn_shares_jervs_window() -> None:
+    """An off-catalog or unpooled model has no voice role to cap against: the turn runs on the
+    model's own window, as jerv's does, rather than refusing."""
+    from jbrain.llm.router import VOICE_TURN_TASK
+
+    fake = FakeLlmClient()
+    tasks = {"agent.turn": ("local", "off-catalog"), VOICE_TURN_TASK: ("local", "off-catalog")}
+    router = LlmRouter({"local": fake}, tasks)
+    window = await router.context_window("agent.turn")
+    assert await router.context_window(VOICE_TURN_TASK, slot_role=SlotRole.VOICE) == window
+    await router.converse(
+        VOICE_TURN_TASK, system="s", messages=[UserMessage("hi")], slot_role=SlotRole.VOICE
+    )
+    assert len(fake.converse_calls) == 1
+
+
+async def test_the_voice_turn_follows_agent_turn_until_it_has_a_pick_of_its_own() -> None:
+    from jbrain.llm.router import TASK_DEFAULTS, VOICE_TURN_TASK
+
+    assert TASK_DEFAULTS[VOICE_TURN_TASK] == TASK_DEFAULTS["agent.turn"]
+    overrides: dict[str, dict[str, str]] = {"agent.turn": {"spec": f"local:{FLASH}"}}
+
+    async def load() -> dict[str, dict[str, str]]:
+        return overrides
+
+    router = LlmRouter(
+        {"local": FakeLlmClient()},
+        {"agent.turn": ("local", "local"), VOICE_TURN_TASK: ("local", "local")},
+        overrides_loader=load,
+        local_enabled=True,
+    )
+    assert await router.effective_spec(VOICE_TURN_TASK) == ("local", FLASH)
+    qwen4 = local_catalog.GUFO_QWEN4_ID
+    overrides[VOICE_TURN_TASK] = {"spec": f"local:{qwen4}"}
+    assert await router.effective_spec(VOICE_TURN_TASK) == ("local", qwen4)

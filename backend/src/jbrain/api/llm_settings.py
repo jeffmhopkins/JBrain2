@@ -81,6 +81,7 @@ router = APIRouter(dependencies=[Depends(owner_only)])
 # Human labels for each routed task — the screen lists every TASK_DEFAULTS key.
 TASK_LABELS: dict[str, str] = {
     "agent.turn": "Agent turn",
+    "agent.voice_turn": "jerv light (watch voice)",
     "agent.vision": "Agent image analysis",
     "intake.materialize": "Intake materialize",
     "fact.adjudicate": "Fact adjudicate",

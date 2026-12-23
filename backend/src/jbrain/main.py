@@ -54,6 +54,7 @@ from jbrain.agent.genmodeltools import build_generation_model_handlers
 from jbrain.agent.gmailtools import build_gmail_handlers
 from jbrain.agent.grabtools import build_grab_frame_handlers
 from jbrain.agent.grokipediatools import build_grokipedia_handlers
+from jbrain.agent.handoff import HandoffRunner, build_handoff_handlers
 from jbrain.agent.hurricanetools import build_hurricane_handlers
 from jbrain.agent.imagegentools import build_image_handlers
 from jbrain.agent.imagemaketools import build_image_make_handlers
@@ -2065,6 +2066,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             desktop_handlers=desktop_handlers,
             chat_search_handlers=build_chat_search_handlers(maker),
             chat_message_handlers=build_chat_message_handlers(maker),
+            # Read per call: the runner below is built once the registry exists.
+            handoff_handlers=build_handoff_handlers(
+                lambda: getattr(app.state, "handoff_runner", None)
+            ),
             canvas_handlers=canvas_handlers,
             crop_handlers=crop_handlers,
             panel_handlers=panel_handlers,
@@ -2521,6 +2526,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ),
         )
         reminder_task = asyncio.create_task(run_reminder_loop(app.state.reminder_runner))
+        # jerv light's hand-off (WATCH_APP_PLAN.md W1): a new jerv chat with the owner's words,
+        # its turn run like a reminder's on the /chat engine and under the same live-turn cap.
+        app.state.handoff_runner = HandoffRunner(
+            sessions=app.state.agent_sessions,
+            executor=LoopTurnExecutor(
+                app.state.llm_router, app.state.agent_registry, position=turn_position
+            ),
+            runlog=app.state.agent_runlog,
+            transcript=app.state.agent_transcript,
+            live_turns=app.state.live_turns,
+            max_concurrent=agent._MAX_CONCURRENT_TURNS,
+            runs=app.state.run_bus,
+            settings_store=app.state.settings_store,
+        )
         # Camera motion (LAN_CAMERAS_PLAN.md W3b): a wake is a jerv turn in the Camera
         # alerts chat, run like a reminder's; the pipeline runs each camera trigger through
         # the zones and rules, and sends an aimed-away camera back to its watch view.
@@ -2828,8 +2847,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         # Keep the interactive model (agent.turn, when it routes local) resident AND primed
         # so the first jerv message after a restart/update is instant, not a cold weight-load
-        # + persona+tools prefill. Nothing else does this on boot: schedule_restore only undoes
-        # same-process displacements, and an on-demand load is bare. Detached + best-effort;
+        # + persona+tools prefill; jerv light's voice prefix (agent.voice_turn) rides along.
+        # Nothing else does this on boot: schedule_restore only undoes same-process
+        # displacements, and an on-demand load is bare. Detached + best-effort;
         # reconciles on boot and on an interval, so it also self-heals a gateway-only restart.
         # NB: WarmKeeper honors BOTH box reservations (code mode OR a jmolt night) via the
         # union, so during jmolt's hour it keeps gpt-oss primed and loads nothing else. The
@@ -2948,6 +2968,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(app.state.camera_follow.stop(), timeout=5.0)
         await app.state.camera_alert_runner.drain()
+        await app.state.handoff_runner.drain()
         relay_task.cancel()
         await app.state.relay_runner.drain()
         # After the drains, which can still publish: a stopped writer sends straight out.

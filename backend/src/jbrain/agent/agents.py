@@ -20,6 +20,10 @@ call, and whether it reads the owner's knowledge base:
   returns a place name only, never a coordinate, and jerv's prompt forbids
   volunteering it or sending it to the web. jerv still calls no knowledge-base tool
   and reads no note/entity/list/appointment.
+- `jerv_light` — jerv on the owner's watch (docs/plans/WATCH_APP_PLAN.md): answers in one to
+  three spoken sentences under its own quick router task (`agent.voice_turn`), with only the
+  web look-up and `pass_to_jerv`, which starts a new jerv chat for anything bigger. No
+  knowledge base and no notes, like jerv. Engine-opened, so no picker offers it.
 - `minecraft_dave` — the owner's Minecraft helper for the family Bedrock server: the
   server, players and worldgen tools, each player's goals, progress log and line-level
   memory, and the web for game knowledge. KB-less and closed, because world text is
@@ -385,6 +389,16 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         "link_back",
     }
 )
+
+# jerv light, the watch's spoken jerv (docs/plans/WATCH_APP_PLAN.md W1): a quick answer in a
+# few spoken words, so a short closed list keeps its prompt small and its prefix cheap to keep
+# primed. Like jerv it reads and writes no notes (owner, 2026-12-23). The web look-up jerv uses,
+# and the hand-off that starts a new jerv chat for anything bigger (agent/handofftools.py).
+# The time, sums and reminders come later as fields of its reply, not as agent-loop calls, so
+# a plain answer costs one model call.
+JERV_LIGHT_AGENT = "jerv_light"
+HANDOFF_TOOL = "pass_to_jerv"
+JERV_LIGHT_TOOLS = WEB_TOOLS | frozenset({HANDOFF_TOOL})
 
 # The archivist persona's allowlist: the Gmail organize-an-inbox tools and nothing
 # else (the `web` permission class, opt-in like jerv's). The archivist reads no
@@ -958,6 +972,14 @@ AGENTS: dict[str, AgentProfile] = {
         # the ceiling a two-wave spawn_subagent fan draws on, not a target.
         budget_multiplier=6,
     ),
+    # jerv light (WATCH_APP_PLAN.md W1). Engine-opened: the voice route opens its Watch chat,
+    # so it is in no picker. 1x: a spoken answer takes a look-up at most.
+    JERV_LIGHT_AGENT: _profile(
+        JERV_LIGHT_AGENT,
+        "jerv_light.prompt",
+        tools=JERV_LIGHT_TOOLS,
+        reads_knowledge_base=False,
+    ),
     "archivist": _profile(
         "archivist",
         "archivist.prompt",
@@ -1141,7 +1163,10 @@ CITES_COMPUTATIONS = frozenset({"curator", "jerv", "archivist"})
 #
 # `builder` is one because it only makes sense as jerv's child: its prompt works on jerv's desk
 # and hands its files back to jerv, so a chat an owner opened as it would have neither.
-ENGINE_ONLY_PERSONAS = frozenset({"note_ingest", CODER_AGENT, "builder"})
+#
+# `jerv_light` is one because its prompt speaks: a chat typed at it would get one-line spoken
+# answers with no Markdown, and its Watch chat is the voice route's to open (W1).
+ENGINE_ONLY_PERSONAS = frozenset({"note_ingest", CODER_AGENT, "builder", JERV_LIGHT_AGENT})
 
 # Personas only jerv's crew runs: a session of one is a child's record, never a chat the owner
 # talks in. A builder's canvas refuses owner pictures by id only as a child (depth > 0), so a

@@ -24,6 +24,7 @@ export const SLOT_SERVES: ReadonlyMap<string, string> = new Map([
   ["small", "Short one-off prompts."],
   ["browse", "The browser agent's steps, one run at a time."],
   ["growbot", "The GrowBot desk robot's creature."],
+  ["voice", "jerv light, answering out loud on your watch."],
 ]);
 
 // Not the screen's fmtTokens: that one goes decimal at M, and the pool and its caps are
