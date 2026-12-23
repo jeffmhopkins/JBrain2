@@ -30,6 +30,7 @@ import {
   useState,
 } from "react";
 import { type PetCommand, type PetState, type PetStep, api } from "../api/client";
+import { PickOne } from "../components/PickOne";
 import { COLOR_NAMES, FORMS, PANEL_H, PANEL_W, type Scene, drawScene } from "../pet/draw";
 import { type FaceKey, approach, isFaceKey, resolveFace } from "../pet/face";
 import { ACTIONS, actionForServerStep, figureFor, rigFor } from "../pet/rig";
@@ -464,19 +465,13 @@ export function PetFaceScreen({ onClose, deps = defaultDeps }: PetFaceScreenProp
           Back
         </button>
         <h1>Pet face — endpoint preview</h1>
-        <fieldset className="pf-seg">
-          <legend className="pf-sr">Panel size</legend>
-          {MODE_LABELS.map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={mode === key}
-              onClick={() => setMode(key)}
-            >
-              {label}
-            </button>
-          ))}
-        </fieldset>
+        <PickOne
+          label="Panel size"
+          className="pf-size"
+          options={MODE_LABELS.map(([key, label]) => ({ key, label }))}
+          value={mode}
+          onPick={setMode}
+        />
       </div>
 
       <div className="pf-body">

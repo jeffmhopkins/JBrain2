@@ -482,58 +482,25 @@
 
 /* ===== G4: personas, body, phones ===== */
 
-/* The three tabs (and a persona's own): a segmented control under the app's top bar. */
-.gb-seg {
-  flex: none;
-  display: flex;
-  gap: 4px;
+/* The three tabs (and a persona's own): the app's segmented bar, under the top bar. */
+.gb-tabs {
   margin: 8px 16px 0;
-  padding: 4px;
-  background: var(--surface-2);
-  border-radius: var(--r-seg);
 }
-.gb-seg button {
-  flex: 1;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--fs-note);
-  font-weight: 500;
-  transition: background 150ms ease-out, color 150ms ease-out;
-}
-.gb-seg button.on {
-  background: var(--accent-tint);
-  color: var(--text);
-}
-/* Labels never squeeze into each other: past the phone's width the row scrolls instead. */
-.gb-seg.inner {
+/* A persona's five tabs and their counts outgrow a phone: past its width the row scrolls,
+   each segment sized by its words so a label and its count stay on one line. */
+.gb-tabs.inner {
+  margin-top: 4px;
   overflow-x: auto;
   scrollbar-width: none;
-  margin-top: 4px;
-  padding: 3px;
-  gap: 2px;
 }
-/* Sized by their words, so a label and its count pill stay on one line at any text size. */
-.gb-seg.inner button {
+.gb-tabs.inner .seg {
   flex: 1 0 auto;
-  min-width: auto;
-  padding: 0 6px;
+  padding-inline: 10px;
   white-space: nowrap;
-  min-height: 40px;
-  font-size: var(--fs-secondary);
-  border-radius: 11px;
 }
-/* The brain log's window: the same control, as a pick inside a sheet. */
-.gb-seg.pick {
+/* A pick inside a sheet or the remote. */
+.gb-pick {
   margin: 0 0 14px;
-  border: 0;
-  min-width: 0;
 }
 .gb-page-name:focus {
   outline: none;
@@ -541,22 +508,6 @@
 .gb-page-name:focus-visible {
   outline: 2px solid var(--steel);
   outline-offset: 2px;
-}
-.gb-n {
-  margin-left: 6px;
-  display: inline-block;
-  min-width: 18px;
-  padding: 1px 7px;
-  box-sizing: border-box;
-  border-radius: var(--r-pill);
-  background: var(--surface);
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  text-align: center;
-}
-.gb-seg button.on .gb-n {
-  background: var(--steel-tint);
-  color: var(--steel-text);
 }
 .gb-screen > * {
   flex-shrink: 0;
@@ -1093,7 +1044,6 @@ details.gb-help[open] summary::after {
   .gb-banner.violet,
   .gb-toast,
   .gb-big,
-  .gb-seg button,
   details.gb-help summary::after {
     animation: none;
     transition: none;
@@ -1391,7 +1341,7 @@ details.gb-help[open] summary::after {
 /* The Body tab, 2026-11-16 redesign (variant A "remote plus rows",
    docs/mocks/growbot-body-tab/a-remote-rows.html): the remote fits about a screen, everything
    else is a row that opens a sheet, and the developer's tools fold away at the foot. */
-.gb-ctl .gb-seg.pick {
+.gb-ctl .gb-pick {
   margin: 10px 0 0;
 }
 /* Walking with: one row, the walk's short name, opening the Walk with sheet. */

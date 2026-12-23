@@ -39129,48 +39129,28 @@ button.wf-sigpill {
   font-weight: 400;
 }
 
-/* A segmented control: a real 44px per segment, 2×2 for four at phone-narrow widths. */
+/* Minecraft's radio groups draw as the app's segmented bar (.seg-row), tinted steel; four
+   fold 2×2 at phone-narrow widths. */
 .mc-seg {
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-input);
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
 }
 
-.mc-seg button {
-  appearance: none;
-  flex: 1;
+.mc-seg .seg {
   min-width: 0;
-  min-height: 44px;
   padding: 0 4px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--fs-secondary);
-  font-weight: 500;
 }
 
-.mc-seg button[aria-checked="true"] {
-  background: var(--steel-tint);
-  color: var(--text);
-}
-
-.mc-seg button[aria-busy="true"] {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.mc-seg .seg[aria-busy="true"] {
   gap: 4px;
   white-space: nowrap;
 }
 
-.mc-seg button[aria-busy="true"] .mc-spin {
+.mc-seg .seg[aria-busy="true"] .mc-spin {
   color: var(--warn-text);
 }
 
-.mc-seg button[aria-disabled="true"] {
+.mc-seg .seg[aria-disabled="true"] {
   cursor: default;
 }
 
@@ -39178,6 +39158,14 @@ button.wf-sigpill {
   .mc-seg.four {
     display: grid;
     grid-template-columns: 1fr 1fr;
+  }
+
+  .mc-seg.four .seg + .seg {
+    border-left: none;
+  }
+
+  .mc-seg.four .seg {
+    box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border);
   }
 }
 
@@ -39949,6 +39937,7 @@ button.wf-sigpill {
   box-shadow: var(--shadow-card);
 }
 
+/* Floats over the map, so it carries the card surface and shadow the map's other chrome does. */
 .mc-map-dims {
   flex: 1;
   max-width: 280px;
@@ -39957,7 +39946,7 @@ button.wf-sigpill {
   box-shadow: var(--shadow-card);
 }
 
-.mc-map-dims button {
+.mc-map-dims .seg {
   font-size: 13px;
   white-space: nowrap;
 }
@@ -40241,27 +40230,21 @@ span.mc-map-world {
 
 .mc-map-tabs {
   margin-left: auto;
-  flex: none;
 }
 
-.mc-map-tabs button {
-  display: inline-flex;
-  align-items: center;
+/* Sized by their words beside the world's title, not stretched across the header. */
+.mc-map-tabs .seg {
+  flex: none;
   gap: 6px;
   padding: 0 10px;
-  font-size: var(--fs-head);
-}
-
-.mc-map-tabs button:disabled {
-  color: var(--text-3);
 }
 
 @media (max-width: 360px) {
-  .mc-map-tabs svg {
+  .mc-map-tabs .seg-ic {
     display: none;
   }
 
-  .mc-map-tabs button {
+  .mc-map-tabs .seg {
     padding: 0 8px;
   }
 }
