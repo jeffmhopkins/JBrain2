@@ -332,7 +332,11 @@ helper none, and a refusal names the `role` that would take them; a document or 
 desk (`desk_share`) instead. A refused spawn is a plain result to the model but a failed step on
 the owner's screen. A finished child of the turn can be started again (`reopen` on a
 spawn task): a new child in the same role whose brief is its earlier brief, what it handed back,
-and what jerv says changed, so a recheck after a fix keeps what the first pass found.
+and what jerv says changed, so a recheck after a fix keeps what the first pass found. jerv can also give a child a
+`plan` (step titles) that it works with its own `work_step` tool, with no approval: statuses,
+one-line results, comments and its own sub-steps; jerv hears of each finished step in the helper
+news, and the child's summary comes back with the plan filled in. It lives only in the turn's
+crew, never in jerv's own plan or its approvals.
 
 ### Ways into a turn
 

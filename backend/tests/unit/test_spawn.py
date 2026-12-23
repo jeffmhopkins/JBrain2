@@ -14,7 +14,7 @@ from jbrain import model_calls
 from jbrain.agent import spawn as spawn_mod
 from jbrain.agent.agents import AGENTS, JERV_TOOLS
 from jbrain.agent.contracts import ViewPayload
-from jbrain.agent.crew import HelperCrew
+from jbrain.agent.crew import HelperCrew, HelperLink
 from jbrain.agent.crewroles import BUILDER, HELPER, NEVER_CREW_TOOLS
 from jbrain.agent.loop import AgentResult, ToolContext, ToolOutput
 from jbrain.agent.spawn import SpawnService, effective_child_tools
@@ -1551,3 +1551,160 @@ async def test_a_message_to_a_finished_helper_names_the_reopen(service: SpawnSer
     out = await svc.message_helper(ctx, {"id": cid, "text": "look again"})
     assert isinstance(out, ToolOutput) and out.failed
     assert f'{{"reopen": "{cid}", "brief":' in out
+
+
+# --- a plan for a child (owner 2026-12-23: "pass a helper ... a plan with the instructions") --
+
+
+async def test_a_child_works_the_plan_jerv_gave_it_and_hands_it_back_filled_in(
+    service: SpawnService,
+) -> None:
+    svc, ctx = _beside(), _crew_ctx()
+    _FakeLoop.calls = []
+    task = {
+        "role": "reviewer",
+        "brief": "proofread the spread",
+        "label": "Proof",
+        "plan": ["Check the left page", {"title": "Check the right page"}],
+    }
+    out = await _fan(svc, ctx, [task])
+    assert "refused" not in out.lower()
+    call = _FakeLoop.calls[-1]
+    assert "jerv gave you this plan" in call["conversation"][-1].text
+    assert "- [todo] t1 Check the left page" in call["conversation"][-1].text
+    assert "work_step" in call["tools_allow"]
+    assert ctx.crew is not None
+    (cid,) = ctx.crew.helpers
+    # What it hands back carries the plan as it stood when it ended.
+    ended = ctx.crew.finished_result(cid)
+    assert ended is not None and "The plan as worked" in ended.summary
+    assert '- [todo] t2 "Check the right page"' in ended.summary
+    # The run ended in the fake loop before any step moved; work it as the child would.
+    child = replace(ctx, depth=1, helper=HelperLink(ctx.crew, cid, None, chat="c", role="reviewer"))
+    moved = await svc.work_step(child, {"step": "t1", "add_substeps": ["Captions", "Columns"]})
+    assert "  - [todo] t1.1 Captions" in str(moved) and "  - [todo] t1.2 Columns" in str(moved)
+    done = await svc.work_step(
+        child, {"step": "t1.1", "status": "done", "result": "1 cut off", "note": "Column 1."}
+    )
+    assert "  - [done] t1.1 Captions — 1 cut off" in str(done)
+    news = ctx.crew.news()
+    assert "Proof (" in news and 'finished step t1.1, "Captions": "1 cut off"' in news
+    bad = await svc.work_step(child, {"step": "t9"})
+    assert isinstance(bad, ToolOutput) and bad.failed and "t1.2 Columns" in bad
+
+
+def _planned_child(svc: SpawnService, ctx: ToolContext) -> ToolContext:
+    assert ctx.crew is not None
+    (cid,) = ctx.crew.helpers
+    return replace(ctx, depth=1, helper=HelperLink(ctx.crew, cid, None, chat="c", role="reviewer"))
+
+
+async def _with_plan(svc: SpawnService, ctx: ToolContext, plan: list) -> ToolContext:
+    task = {"role": "reviewer", "brief": "proofread", "label": "Proof", "plan": plan}
+    await _fan(svc, ctx, [task])
+    return _planned_child(svc, ctx)
+
+
+async def test_a_step_done_again_tells_jerv_once(service: SpawnService) -> None:
+    """A web-steered child toggling done and todo cannot flood jerv's news."""
+    svc, ctx = _beside(), _crew_ctx()
+    child = await _with_plan(svc, ctx, ["One"])
+    for status in ("done", "todo", "done", "todo", "done"):
+        await svc.work_step(child, {"step": "t1", "status": status})
+    assert ctx.crew is not None and ctx.crew.news().count("finished step t1") == 1
+
+
+@pytest.mark.parametrize(
+    ("args", "why"),
+    [
+        ({"step": "t1", "status": "finished"}, "`status` is one of"),
+        ({"step": "t1", "add_substeps": [1, 2]}, "non-empty titles"),
+        ({"step": "t1", "add_substeps": "Captions"}, "non-empty titles"),
+        ({"step": "t1", "add_substeps": ["x"] * 16}, "more than 15 sub-tasks"),
+    ],
+)
+async def test_a_step_move_that_cannot_be_made_says_why(
+    service: SpawnService, args: dict, why: str
+) -> None:
+    svc, ctx = _beside(), _crew_ctx()
+    child = await _with_plan(svc, ctx, ["One"])
+    out = await svc.work_step(child, args)
+    assert isinstance(out, ToolOutput) and out.failed and why in out
+
+
+async def test_sub_steps_go_only_under_a_top_level_step(service: SpawnService) -> None:
+    svc, ctx = _beside(), _crew_ctx()
+    child = await _with_plan(svc, ctx, ["One"])
+    await svc.work_step(child, {"step": "t1", "add_substeps": ["A"]})
+    await svc.work_step(child, {"step": "t1.1", "status": "done", "result": "ok"})
+    nested = await svc.work_step(child, {"step": "t1.1", "add_substeps": ["deeper"]})
+    assert isinstance(nested, ToolOutput) and nested.failed
+    more = await svc.work_step(child, {"step": "t1", "add_substeps": ["B"]})
+    # The kept sub-step keeps its status and result; the new one continues its numbering.
+    assert "  - [done] t1.1 A — ok" in str(more) and "  - [todo] t1.2 B" in str(more)
+
+
+async def test_jerv_and_an_unplanned_child_hold_no_plan(service: SpawnService) -> None:
+    svc, ctx = _beside(), _crew_ctx()
+    assert "no plan" in str(await svc.work_step(ctx, {"step": "t1"}))
+    await _fan(svc, ctx, [{"role": "reviewer", "brief": "b", "label": "Proof"}])
+    assert "work_step" not in _FakeLoop.calls[-1]["tools_allow"]
+    assert "no plan" in str(await svc.work_step(_planned_child(svc, ctx), {"step": "t1"}))
+
+
+async def test_a_recheck_is_briefed_without_the_old_plan(service: SpawnService) -> None:
+    svc, ctx = _beside(), _crew_ctx()
+    await _with_plan(svc, ctx, ["Old step"])
+    _FakeLoop.calls = []
+    await _fan(svc, ctx, [{"reopen": "Proof", "brief": "fixed it"}])
+    call = _FakeLoop.calls[-1]
+    text = call["conversation"][-1].text
+    assert text.startswith("proofread\n\nYou worked this brief before")
+    assert "jerv gave you this plan" not in text and "work_step" not in call["tools_allow"]
+    _FakeLoop.calls = []
+    await _fan(svc, ctx, [{"reopen": "Proof", "brief": "again", "plan": ["New step"]}])
+    text = _FakeLoop.calls[-1]["conversation"][-1].text
+    assert text.count("jerv gave you this plan") == 1 and "Old step\n" not in text
+    assert "- [todo] t1 New step" in text
+
+
+async def test_the_returned_summary_carries_the_worked_plan(service: SpawnService) -> None:
+    from jbrain.agent.spawn import _worked_plan
+
+    steps = [
+        {"id": "t1", "title": "Left page", "status": "done", "result": "2 issues"},
+        {"id": "t2", "title": "Right page", "status": "todo"},
+    ]
+    text = _worked_plan(steps, {"t1": ['caption "overlaps"']})
+    assert '- [done] t1 "Left page" — "2 issues"' in text
+    assert "  - comment: \"caption 'overlaps'\"" in text
+    assert '- [todo] t2 "Right page"' in text
+
+
+async def test_a_long_worked_plan_is_cut_and_says_so(service: SpawnService) -> None:
+    from jbrain.agent.spawn import _WORKED_PLAN_MAX, _worked_plan
+
+    steps = [{"id": f"t{i}", "title": "x" * 200, "status": "todo"} for i in range(1, 31)]
+    notes = {f"t{i}": ["y" * 600] * 6 for i in range(1, 31)}
+    text = _worked_plan(steps, notes)
+    assert len(text) <= _WORKED_PLAN_MAX + 40 and text.endswith("[the rest of the plan cut]")
+
+
+@pytest.mark.parametrize(
+    ("plan", "why"),
+    [([], "non-empty list"), (["x"] * 31, "at most 30"), ([{"title": ""}], "needs a `title`")],
+)
+async def test_a_bad_plan_is_refused(service: SpawnService, plan: list, why: str) -> None:
+    svc, tree = _beside(), TreeState()
+    task = {"brief": "b", "label": "H", "plan": plan}
+    out = await svc.spawn_fan(_crew_ctx(tree), {"tasks": [task]})
+    assert out.startswith("Spawn refused: task 0 (H): `plan`: ") and why in out
+    assert tree.agents_spawned == 0
+
+
+async def test_a_plan_needs_the_child_beside_jerv(service: SpawnService) -> None:
+    tree = TreeState()
+    out = await service.spawn_fan(
+        _ctx(tree=tree), {"tasks": [{"brief": "b", "label": "H", "plan": ["one"]}]}
+    )
+    assert "a plan is worked only beside you" in out and tree.agents_spawned == 0

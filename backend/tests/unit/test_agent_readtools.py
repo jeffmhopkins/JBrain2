@@ -921,6 +921,8 @@ def test_build_registry_binds_the_shipped_sidecars() -> None:
         "ask_jerv",
         "report_progress",
         "tell_helper",
+        # A child's own plan from jerv (`plan` on a spawn task), worked step by step.
+        "work_step",
         "desk_share",
         "desk_handoff",
         # external_video is the `web`-classed (jerv-only) umbrella (search/list/read/show/
@@ -1930,10 +1932,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v14: the reviewer role, and which role takes which `handover` keys.
         # v15: `reopen` starts a finished child again on its brief and findings.
         # v16: a builder takes made videos and narration too; text goes by the desk.
+        # v17: `plan`, a step list a child works with work_step, no approval.
         "spawn_subagent.tool": (
             "spawn_subagent",
-            16,
-            "f6d7705224fd2a26f5890c038431329e84d1d40cf5d92708ae1e2adb773c8079",
+            17,
+            "fb43fea1ef42b358eca04891aab09b130f6567eb5755eb000090b4dfef7d262b",
         ),
         # v2 takes `timeout_s`: a wait that runs out hands back what finished and how the
         # rest are doing, so jerv decides again instead of blocking.
@@ -1980,6 +1983,11 @@ def test_sidecars_pinned_to_their_versions() -> None:
             "report_progress",
             1,
             "055651bdd895d40db6ef566f288f549cd846dff5adb2b6c1e88ac8914ca01b32",
+        ),
+        "work_step.tool": (
+            "work_step",
+            1,
+            "ed6e27820255a5a089f46b27bf2367d1d9cc9cced05cc2eba03b09faca3f9d01",
         ),
         "tell_helper.tool": (
             "tell_helper",

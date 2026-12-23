@@ -1517,6 +1517,7 @@ def build_registry(
             "message_helper": spawn_ref.message,
             "ask_jerv": spawn_ref.ask,
             "report_progress": spawn_ref.report,
+            "work_step": spawn_ref.step,
             "tell_helper": spawn_ref.tell,
             # The daily briefing engine, late-bound below once a router exists.
             "news_briefing": news_briefing_ref,
