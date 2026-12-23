@@ -56,6 +56,7 @@ import {
   summarize,
   visitAt,
 } from "./locationVisits";
+import { MAP_CREDIT } from "./tileScheme";
 
 export interface LocationDeps {
   listDevices: () => Promise<DeviceSummary[]>;
@@ -517,9 +518,7 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
             <span className="lr-dim">{places.length}</span>
             <ChevronRightIcon size={18} />
           </button>
-          <p className="loc-sheet-note">
-            Tiles come from your box, so no map company sees where your phone is.
-          </p>
+          <p className="lr-credit-line">Map data {MAP_CREDIT}</p>
         </Sheet>
       )}
       {sheet === "places" && (
