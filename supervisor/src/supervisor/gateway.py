@@ -362,7 +362,9 @@ _SECRET_NAME = (
 # Best effort: `ps` drops the quoting, so a secret holding a space is only half hidden.
 _COMMAND_SECRETS = (
     # Whole header values, up to the next flag.
-    re.compile(r"(?i)\b((?:(?:proxy-)?authorization|cookie)\s*[:=]\s*)\S.*?(?=\s-|\n|$)"),
+    re.compile(
+        r"(?i)\b((?:(?:proxy-)?authorization|cookie)\s*[:=]\s*)\S.*?(?=\s-|\n|$)"
+    ),
     re.compile(r"(?i)((?<![\w=-])(?:bearer|basic)\s+)[\w.~+/=-]{8,}"),
     # curl's cookies are name=X; llama-server's -b is a batch size.
     re.compile(r"((?<!\S)(?:-b|--cookie)(?:\s+|=)(?=[^\s=]+=))\S+"),
