@@ -1991,3 +1991,17 @@ def test_our_app_up_with_its_media_status_reset_is_unknown_not_gone() -> None:
     cc.status.app_id = tvs.APP_MEDIA_RECEIVER
     cc.media_controller.status.content_id = None
     assert fleet._on_screen(tv) == "unknown"
+
+
+def test_our_youtube_video_idle_between_an_ad_and_it_still_reads_as_ours() -> None:
+    """The box's own watch decides when a YouTube video has ended, not one idle look."""
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    tv.casting = ("y1", "abcdefghijk", tvs.APP_YOUTUBE)
+    tv.shown = "y1"
+    cc.status.app_id = tvs.APP_YOUTUBE
+    cc.media_controller.status.content_id = "abcdefghijk"
+    cc.media_controller.status.player_state = "IDLE"
+    assert fleet._on_screen(tv) == "y1"
+    cc.media_controller.status.content_id = "theirVideo1"
+    assert fleet._on_screen(tv) is None

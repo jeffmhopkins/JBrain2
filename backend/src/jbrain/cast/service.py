@@ -172,8 +172,8 @@ class CastService:
         self._ended: set[tuple[str, str]] = set()
         #: (notice, TV) -> when and how the sidecar first saw it gone from the screen.
         self._gone: dict[tuple[str, str], tuple[datetime, str]] = {}
-        #: The same, first seen gone but not for long enough yet to say so.
-        self._doubt: dict[tuple[str, str], tuple[datetime, str]] = {}
+        #: The same, seen gone but not for long enough yet to say so: (first, last, why).
+        self._doubt: dict[tuple[str, str], tuple[datetime, datetime, str]] = {}
 
     async def tvs(self) -> dict[str, Any]:
         return await self.screens.list()
@@ -568,16 +568,7 @@ class CastService:
             if r.stopped_at is not None or r.until <= at or key in self._ended:
                 continue
             seen, why = _on_screen(screens.get(r.tv_id) if screens else None, r)
-            if seen != "no":
-                self._doubt.pop(key, None)
-            elif key not in self._gone:
-                # One reading is not enough: an ad break, a reconnect or a slow load can
-                # each read gone for a moment, and an ended row never comes back.
-                first = self._doubt.setdefault(key, (at, why))
-                if at - first[0] >= END_AFTER:
-                    self._gone[key] = self._doubt.pop(key)
-                else:
-                    seen = "yes"
+            seen = self._settle(key, seen, why, at)
             gone = self._gone.get(key)
             out.append(
                 NowUp(
@@ -601,6 +592,25 @@ class CastService:
         self._gone = {k: v for k, v in self._gone.items() if k in newest}
         self._doubt = {k: v for k, v in self._doubt.items() if k in newest}
         return sorted(out, key=lambda u: u.started_at, reverse=True)
+
+    def _settle(self, key: tuple[str, str], seen: str, why: str, at: datetime) -> str:
+        """Hold a reading of gone until it has lasted END_AFTER, then record the end."""
+        if seen != "no":
+            self._doubt.pop(key, None)
+            return seen
+        if key in self._gone:
+            return seen
+        # One reading is not enough: an ad break, a reconnect or a slow load can each read
+        # gone for a moment, and an ended row never comes back. Only readings close
+        # together count: one from before the phone went quiet says nothing about now.
+        was = self._doubt.get(key)
+        first = was[0] if was is not None and at - was[1] <= END_AFTER else at
+        if at - first >= END_AFTER:
+            self._doubt.pop(key, None)
+            self._gone[key] = (first, why)
+            return seen
+        self._doubt[key] = (first, at, why)
+        return "yes"
 
     async def _screens_now(self) -> dict[str, dict[str, Any]] | None:
         try:

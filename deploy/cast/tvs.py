@@ -847,6 +847,14 @@ class Fleet:
                 return None
             if self._ours_on_screen(tv):
                 return casting[0]
+            # Our video still loaded in YouTube but idle (between an ad and the video,
+            # or just over): the box's own watch decides when it has ended and quits it.
+            if (
+                casting[2] == APP_YOUTUBE
+                and r.app_id == APP_YOUTUBE
+                and tv.cc.media_controller.status.content_id == casting[1]
+            ):
+                return casting[0]
             loading = time.monotonic() - tv.cast_at < LOADING_GRACE_S
             if loading and tv.shown != casting[0] and not tv.foreign:
                 return casting[0]
