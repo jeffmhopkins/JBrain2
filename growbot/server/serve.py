@@ -315,7 +315,6 @@ CODE_RE = re.compile(r"gb-[A-Za-z0-9]{1,32}")
 UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 # The api's growbot_phones id: what secrets.token_urlsafe(24) makes, within the table's CHECK.
 PHONE_RE = re.compile(r"[A-Za-z0-9_-]{16,43}")
-HASH_RE = re.compile(r"sha(256|384|512)-[A-Za-z0-9+/]+={0,2}")
 PWA_HOST_RE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)*")
 KOKORO_VOICE_RE = re.compile(r"kokoro-[a-z0-9_]{1,40}")
 LANG_RE = re.compile(r"[a-z]{2,3}")
@@ -472,21 +471,60 @@ class Config:
         )
 
 
+_SCRIPT = re.compile(r"<script(\s[^>]*)?>(.*?)</script>", re.S | re.I)
+_HTML_HANDLER = re.compile(r"\son[a-z]+=\"([^\"]*)\"", re.I)
+# Handlers written into innerHTML from a JS string: the attribute's value is the string's
+# text after JS unescaping, which is what the browser hashes.
+_JS_HANDLER = re.compile(r"\son[a-z]+=\"((?:[^\"\\]|\\.)*)\"", re.I)
+
+
+def _sha(data: bytes) -> str:
+    return "sha256-" + base64.b64encode(hashlib.sha256(data).digest()).decode()
+
+
+def _js_unescape(s: str) -> str:
+    return re.sub(r"\\(.)", r"\1", s)
+
+
+def csp_hashes(markup: str) -> tuple[set[str], bool]:
+    """The CSP hashes one HTML page needs, and whether it carries inline handlers."""
+    hashes: set[str] = set()
+    handlers = False
+    outside = _SCRIPT.sub(" ", markup)
+    for value in _HTML_HANDLER.findall(outside):
+        hashes.add(_sha(html.unescape(value).encode()))
+        handlers = True
+    for match in _SCRIPT.finditer(markup):
+        attrs, body = match.group(1) or "", match.group(2)
+        tag = "<script" + attrs + ">"
+        for value in _HTML_HANDLER.findall(tag):
+            hashes.add(_sha(html.unescape(value).encode()))
+            handlers = True
+        if re.search(r"\ssrc\s*=", attrs, re.I) is None:
+            hashes.add(_sha(body.encode()))
+            for value in _JS_HANDLER.findall(body):
+                hashes.add(_sha(_js_unescape(value).encode()))
+                handlers = True
+    return hashes, handlers
+
+
 def build_csp(site: Path) -> str:
-    """The page's CSP (plan §2 "No egress"). The patched site lists the hashes of the inline
-    scripts and handlers it still carries in `csp.json`, so script-src never needs
-    'unsafe-inline'. A missing or malformed file means no inline script runs at all."""
-    hashes: list[str] = []
+    """The page's CSP (plan §2 "No egress"), with the hashes of the inline scripts and handlers
+    the patched pages still carry, so script-src never needs 'unsafe-inline'. Read from the pages
+    themselves at start, not from a built list: each page edit changed a line of that list, so two
+    open changes to the pages always conflicted, and a clean merge left the wrong hash. A page
+    that can't be read runs no inline script."""
+    found: set[str] = set()
     unsafe_hashes = False
-    try:
-        spec = json.loads((site / "csp.json").read_text())
-    except (OSError, ValueError):
-        spec = {}
-    if isinstance(spec, dict):
-        listed = spec.get("script_hashes")
-        if isinstance(listed, list):
-            hashes = [h for h in listed if isinstance(h, str) and HASH_RE.fullmatch(h)]
-        unsafe_hashes = spec.get("unsafe_hashes") is True
+    for page in sorted(site.rglob("*.html")):
+        try:
+            markup = page.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            continue
+        page_hashes, page_handlers = csp_hashes(markup)
+        found |= page_hashes
+        unsafe_hashes = unsafe_hashes or page_handlers
+    hashes = sorted(found)
     script_src = ["'self'", "'wasm-unsafe-eval'", *(f"'{h}'" for h in hashes)]
     if unsafe_hashes and hashes:
         script_src.append("'unsafe-hashes'")

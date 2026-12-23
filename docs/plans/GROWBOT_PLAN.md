@@ -62,7 +62,7 @@ growbot/
   patches/         upstream.json (the pinned upstream commit + every vendored asset's URL and
                    SHA-256), apply.py (exact, counted replacements that fail loudly), growbot-box.js
   site/            the served app, BUILT by apply.py and committed: upstream app/ patched, plus
-                   the vendored assets at their upstream URL paths and csp.json
+                   the vendored assets at their upstream URL paths
   firmware/        upstream's MicroPython, patched to dial the box with its key (also built)
   server/          serve.py: static app + /api shim + relay
   sync.sh          fetch upstream at the pin and re-run apply.py; a sync is its own PR
@@ -110,8 +110,8 @@ needs no new mDNS alias, which would otherwise only be installed by a host updat
   data: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' blob:;
   font-src 'self' data:; form-action 'self'; object-src 'none'; base-uri 'self';
   frame-ancestors 'self'` (plus the PWA's own origin since 2026-11-13, so the GrowBot screen can
-  open the creature in place; growbot/README.md has the rule). Rather than rewriting upstream's inline code, `apply.py` hashes every
-  inline script and inline handler into `site/csp.json`, so `script-src` never needs
+  open the creature in place; growbot/README.md has the rule). Rather than rewriting upstream's inline code, `serve.py` hashes every
+  inline script and inline handler of the pages when it starts, so `script-src` never needs
   `'unsafe-inline'`, and the build refuses a handler shape it cannot hash.
   `'wasm-unsafe-eval'` is for ONNX Runtime and MediaPipe; `blob:` in `connect-src` is for the
   page's own iOS audio path. With that header the page cannot reach a non-box host even if a
