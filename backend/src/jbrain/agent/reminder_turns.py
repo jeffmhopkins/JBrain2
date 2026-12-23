@@ -55,6 +55,7 @@ from jbrain.agent.transcript_accumulator import TranscriptAccumulator
 from jbrain.db.session import SessionContext
 from jbrain.llm import UserMessage
 from jbrain.notify import Notification, NotifyBus, notify_owner
+from jbrain.plaintext import speakable
 
 if TYPE_CHECKING:
     from jbrain.agent.future_task_turns import FutureTaskLane
@@ -75,7 +76,10 @@ def notification(reminder: Reminder) -> Notification:
     if reminder.repeats:
         title = f"Reminder · {reminder.repeat_index + 1} of {reminder.repeat_count}"
     return Notification(
-        kind=NOTIFY_KIND, title=title, body=reminder.message, ref=reminder.session_id
+        kind=NOTIFY_KIND,
+        title=title,
+        body=speakable(reminder.message, stops=False),
+        ref=reminder.session_id,
     )
 
 

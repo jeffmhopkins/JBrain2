@@ -112,6 +112,16 @@ def test_a_long_answer_is_cut_at_a_word() -> None:
     assert len(note.body) <= 281 and note.body.endswith("…")
 
 
+def test_the_answer_shows_as_plain_words_not_markdown() -> None:
+    answer = (
+        "You're **near the park** now.\n\n- see [the map](https://example.com/m)\n"
+        "- `two` minutes out\n\n```\nraw\n```"
+    )
+    note = reply_notification(SID, replace(END, answer=answer), now=NOW)
+    assert note is not None
+    assert note.body == "You're near the park now. see the map. two minutes out."
+
+
 def test_an_unnamed_chat_is_titled_jerv() -> None:
     note = reply_notification(SID, replace(END, title=""), now=NOW)
     assert note is not None and note.title == "jerv"

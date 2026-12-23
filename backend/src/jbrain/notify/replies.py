@@ -10,8 +10,9 @@ Left out on purpose:
 - a desk panel chat, which answers aloud on the panel;
 - a reminder's turn, whose reminder already rang the phone when it came due.
 
-The phone drops the notification itself when that chat is on its screen, so the box needs no
-view of what the owner is looking at. A chat that reads a firewalled domain is sent `private`:
+The phone drops the notification itself while the app is on its screen (any chat: owner,
+2026-12-23, "If I'm in the app, I don't need these notifications"), so the box needs no view of
+what the owner is looking at. A chat that reads a firewalled domain is sent `private`:
 the phone shows the title on the lock screen, never the answer.
 """
 
@@ -33,6 +34,7 @@ from jbrain.agent.session import TASK_ORIGIN
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.agent import AgentSession, AgentTurn, Run
 from jbrain.notify.bus import Notification, NotifyBus, notify_owner
+from jbrain.plaintext import speakable
 
 log = structlog.get_logger()
 
@@ -135,7 +137,8 @@ async def read_turn_end(
 
 
 def _opening(answer: str) -> str:
-    text = " ".join(answer.split())
+    # A notification draws no Markdown: "**ten**" would show its stars (owner, 2026-12-23).
+    text = speakable(answer)
     if len(text) <= _BODY_CHARS:
         return text
     cut = text[:_BODY_CHARS].rsplit(" ", 1)[0]

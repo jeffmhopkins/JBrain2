@@ -1,7 +1,7 @@
 """Firing reminders: the notification goes out on time, and the turn waits for a free chat."""
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -136,6 +136,10 @@ def test_the_notification_opens_the_chat() -> None:
         "Retrying images",
         "chat-1",
     )
+
+
+def test_the_notification_drops_markdown_but_adds_no_stop() -> None:
+    assert notification(replace(_reminder(), message="Check the **oven**")).body == "Check the oven"
 
 
 def test_the_brief_carries_the_prompt_and_the_recent_work() -> None:
