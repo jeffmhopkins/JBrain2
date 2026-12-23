@@ -18,6 +18,7 @@ import {
   type SharedPadVersion,
   api,
 } from "../api/client";
+import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import { Listing } from "./PadFiles";
 
@@ -180,22 +181,13 @@ export function SharedPadsSection({
                   {p.top_lines ? " · loads its top" : ""}
                 </small>
               </span>
-              <fieldset className="spad-seg" aria-label={`${p.name} in this chat`}>
-                {MODES.map((m) => (
-                  <button
-                    key={m.key}
-                    type="button"
-                    aria-pressed={p.mode === m.key}
-                    className={m.key}
-                    disabled={busy}
-                    onClick={() => {
-                      if (p.mode !== m.key) act(() => api.setChatSharedPad(sessionId, p.id, m.key));
-                    }}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </fieldset>
+              <PickOne
+                label={`${p.name} in this chat`}
+                className="spad-pick"
+                options={MODES.map((m) => ({ ...m, disabled: busy }))}
+                value={p.mode}
+                onPick={(mode) => act(() => api.setChatSharedPad(sessionId, p.id, mode))}
+              />
             </div>
           ))}
         <div className="cp-row">

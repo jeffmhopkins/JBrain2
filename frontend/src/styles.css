@@ -44697,37 +44697,12 @@ span.cm-link {
   font-size: var(--fs-secondary);
   line-height: 1.35;
 }
-.spad-seg {
-  display: flex;
+/* The pick-one bar beside a pad's name keeps its own width; each segment a touch target. */
+.spad-pick {
   flex: none;
-  margin: 0;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  min-inline-size: 0;
 }
-.spad-seg button {
-  min-width: 44px;
-  min-height: 36px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-secondary);
-}
-.spad-seg button[aria-pressed="true"] {
-  background: var(--surface-2);
-  color: var(--text);
-  font-weight: 600;
-}
-.spad-seg button.read[aria-pressed="true"] {
-  background: var(--steel-tint);
-  color: var(--steel-text);
-}
-.spad-seg button.edit[aria-pressed="true"] {
-  background: var(--green-tint);
-  color: var(--ok-text);
+.spad-pick .seg {
+  min-width: 48px;
 }
 /* A pad's initial takes its mode's colour, so Off reads as muted at a glance. */
 .spad-initial.read {

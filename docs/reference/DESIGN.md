@@ -3924,8 +3924,8 @@ Named notes several chats share, all in `frontend/src/agent/SharedPads.tsx`.
 
 - **A chat's section.** A root Jerv chat's Settings tab has *Shared pads*: a switch, off by
   default and disabled under a public link. On, a row per pad gives its initial, size and an
-  **Off · Read · Edit** segment (Edit green, Read steel, Off muted, the initial in the same
-  colour), then *All pads · Open*.
+  **Off · Read · Edit** `PickOne` bar ("Pick-one control"), its initial coloured by the mode
+  (Edit green, Read steel, Off muted), then *All pads · Open*.
 - **All pads sheet.** It opens from that row, from Settings → Assistant → *Shared pads*, and
   from a receipt. The list shows *N of 12*, then a row per pad: name, size, chats, *loads its
   top*, and the last change by chat title or "by you". Below it are *+ New pad* and *Recently
@@ -4639,7 +4639,7 @@ showing its current value and opening the shared `Sheet` with that setting's con
   (a pad only this task's runs write, kept from one run to the next), with *Open <name>*
   once the pad exists, opening the shared-pads sheet on it without its Chats tab; a switch on
   before the first save says saving makes it. Then *Shared pads*: a row per pad with its
-  initial and an **Off · Read · Edit** segment, as a chat's Settings section has, a pad picked
+  initial and an **Off · Read · Edit** `PickOne` bar, as a chat's Settings section has, a pad picked
   and deleted since listed as *A deleted pad* so it can be set Off. The same amber note says
   the 30-minute limit and that a run never deletes or renames a pad. The value reads *Its own
   pad, 2 shared*, or *None*.

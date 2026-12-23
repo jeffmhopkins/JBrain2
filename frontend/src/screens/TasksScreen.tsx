@@ -31,6 +31,7 @@ import { useBackLayer } from "../backLayers";
 import { CommandKeySheet } from "../components/CommandKeySheet";
 import { EngineBanner } from "../components/EngineBanner";
 import { MoveTaskSheet } from "../components/MoveTaskSheet";
+import { PickOne } from "../components/PickOne";
 import { Sheet } from "../components/Sheet";
 import {
   BellIcon,
@@ -800,19 +801,13 @@ function PadsFields({
                 <span className="cp-meta">
                   <b>{name}</b>
                 </span>
-                <fieldset className="spad-seg" aria-label={`${name} on this task's runs`}>
-                  {MODES.map((m) => (
-                    <button
-                      key={m.key}
-                      type="button"
-                      aria-pressed={mode === m.key}
-                      className={m.key}
-                      onClick={() => pick(id, m.key)}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </fieldset>
+                <PickOne
+                  label={`${name} on this task's runs`}
+                  className="spad-pick"
+                  options={MODES}
+                  value={mode}
+                  onPick={(m) => pick(id, m)}
+                />
               </div>
             );
           })}
