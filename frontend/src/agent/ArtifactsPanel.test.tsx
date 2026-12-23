@@ -292,8 +292,27 @@ describe("ArtifactsPanel", () => {
 
   it("opens a still full-screen", () => {
     render(<ArtifactsPanel messages={messages} onClose={vi.fn()} />);
+    // The tiles show the box's small versions; the viewer opens the full file.
+    expect(
+      screen.getByRole("button", { name: "a fox · made in this chat" }).querySelector("img"),
+    ).toHaveAttribute("src", "/api/images/generated/g1/small/640");
+    expect(
+      screen.getByRole("button", { name: "dog.jpg · you attached" }).querySelector("img"),
+    ).toHaveAttribute("src", expect.stringMatching(/^\/api\/chat-attachments\/.+\/small\/640$/));
+    // A small version that fails (a GIF the box leaves whole) falls back to the full file.
+    const fox = screen
+      .getByRole("button", { name: "a fox · made in this chat" })
+      .querySelector("img") as HTMLImageElement;
+    fireEvent.error(fox);
+    expect(
+      screen.getByRole("button", { name: "a fox · made in this chat" }).querySelector("img"),
+    ).toHaveAttribute("src", "/api/images/generated/g1");
     fireEvent.click(screen.getByRole("button", { name: "a fox · made in this chat" }));
     expect(document.querySelector(".fb-lightbox")).not.toBeNull();
+    expect(document.querySelector(".fb-lightbox-img")).toHaveAttribute(
+      "src",
+      "/api/images/generated/g1",
+    );
   });
 
   it("pages the full-screen viewer through the shelf's stills in its order", () => {
@@ -550,6 +569,8 @@ describe("ArtifactsPanel", () => {
     expect(made).not.toHaveClass("art-tile-mine");
     const clip = upload.querySelector("video") as HTMLVideoElement;
     expect(clip).toHaveAttribute("src", "/api/chat-attachments/v1#t=0.1");
+    // Its small first frame shows before the clip's header arrives.
+    expect(clip).toHaveAttribute("poster", "/api/chat-attachments/v1/small/640");
     Object.defineProperty(clip, "videoWidth", { value: 720 });
     Object.defineProperty(clip, "videoHeight", { value: 1280 });
     Object.defineProperty(clip, "duration", { value: 9.6 });

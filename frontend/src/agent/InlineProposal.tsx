@@ -7,7 +7,7 @@
 // Artifacts panel (owner, 2026-12-14).
 
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, generatedImageUrl } from "../api/client";
+import { api, generatedImageSmallUrl } from "../api/client";
 import { CheckIcon, XIcon } from "../components/icons";
 import { MergeHead } from "./ProposalTree";
 import type { Decision, EnactResult, ProposalDetail, ProposalNode } from "./types";
@@ -706,7 +706,10 @@ function CastFrame({
   const plays = castPlays(preview);
   return (
     <div className="ip-cast">
-      <img src={generatedImageUrl(preview.image)} alt={`What goes on the TV: ${label}`} />
+      <img
+        src={generatedImageSmallUrl(preview.image, 1280)}
+        alt={`What goes on the TV: ${label}`}
+      />
       {plays && <span className="ip-cast-plays">{plays}</span>}
       {preview.woke === true && (
         <span className="ip-cast-note">The TV is off: this turns it on, and it stays on.</span>
@@ -741,7 +744,11 @@ function ClickSpot({
   const to = scalePoint(preview.to);
   return (
     <div className="ip-click">
-      <img src={generatedImageUrl(preview.image)} alt={`Where: ${label}`} loading="lazy" />
+      <img
+        src={generatedImageSmallUrl(preview.image, 1280)}
+        alt={`Where: ${label}`}
+        loading="lazy"
+      />
       <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
         {to && <line x1={at[0]} y1={at[1]} x2={to[0]} y2={to[1]} />}
         {to && <circle className="ip-click-to" cx={to[0]} cy={to[1]} r={10} />}

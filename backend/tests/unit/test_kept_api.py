@@ -4,6 +4,7 @@ is `test_kept_artifacts_rls`)."""
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -156,3 +157,25 @@ def test_a_kept_file_is_kept_on_the_phone_for_good(
     assert "list.txt" in got.headers["content-disposition"]
     again = client.get("/api/kept/k1/file", headers={"If-None-Match": got.headers["etag"]})
     assert again.status_code == 304 and again.content == b""
+
+
+def test_a_kept_photo_has_a_small_version(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    kept: FakeKept,
+    tmp_path: Path,
+) -> None:
+    import io
+
+    from PIL import Image
+
+    login(client, repo)
+    blobs = FsBlobStore(tmp_path)
+    client.app.state.blob_store = blobs  # type: ignore[attr-defined]
+    buf = io.BytesIO()
+    Image.new("RGB", (1600, 900), (0, 0, 0)).save(buf, format="PNG")
+    sha = asyncio.run(blobs.put(buf.getvalue()))
+    kept.rows = {"k1": replace(_kept("k1", sha=sha), media_type="image/png"), "k2": _kept("k2")}
+    got = client.get("/api/kept/k1/small/640")
+    assert got.status_code == 200 and got.headers["content-type"] == "image/webp"
+    assert client.get("/api/kept/k2/small/640").status_code == 404
