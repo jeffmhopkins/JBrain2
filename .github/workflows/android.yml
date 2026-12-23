@@ -41,6 +41,12 @@ jobs:
     defaults:
       run:
         working-directory: android
+    env:
+      # One list, because a cache is found again only under the same paths.
+      DOWNLOADS: |
+        ~/.gradle/wrapper/dists
+        ~/.gradle/caches/modules-2
+        ~/.m2/repository/org/robolectric
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v4
@@ -53,12 +59,41 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools platforms;android-37.0 build-tools;37.0.0
+      # Maven Central answers 429 when runners ask it for too much, so what was fetched once is
+      # kept: Gradle, its dependencies, and the Android runtime Robolectric fetches by itself.
+      # A new Gradle or Android plugin starts afresh, which stops old versions piling up.
+      - name: Restore the downloads
+        id: downloads
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DOWNLOADS }}
+          key: android-downloads-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/build.gradle.kts') }}-
+          restore-keys: android-downloads-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/build.gradle.kts') }}-
       # testDebugUnitTest runs the JVM suite, screens included (Robolectric); lintDebug fails
       # on errors only. On-device (emulator) tests need KVM and are out of CI scope.
       # The version is this workflow's run number, which only grows: a phone refuses an older one.
       - run: ./gradlew assembleRelease testDebugUnitTest lintDebug --no-daemon
         env:
           JBRAIN_VERSION_CODE: ${{ github.run_number }}
+      # Named after the files in it, so a run that fetched nothing new saves nothing. A failed
+      # run saves too: one cut short by a 429 leaves the next that much less to fetch.
+      - name: List the downloads
+        id: fetched
+        if: ${{ !cancelled() }}
+        working-directory: .
+        env:
+          PREFIX: ${{ steps.downloads.outputs.cache-primary-key }}
+        run: |
+          list=$(cd ~ && find .gradle/wrapper/dists .gradle/caches/modules-2/files-2.1 \
+            .m2/repository/org/robolectric -type f \( -name '*.jar' -o -name '*.aar' \
+            -o -name '*.pom' -o -name '*.module' \) 2>/dev/null | sort || true)
+          echo "key=$PREFIX$(sha256sum <<< "$list" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - name: Save the downloads
+        if: ${{ !cancelled() && steps.fetched.outputs.key != steps.downloads.outputs.cache-matched-key }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.DOWNLOADS }}
+          key: ${{ steps.fetched.outputs.key }}
       # `source` is what the app is made of. Publishing only when it changes is what keeps a
       # change to its tests, docs or CI from asking the owner to install the same app again.
       - name: Set the build aside with its description
