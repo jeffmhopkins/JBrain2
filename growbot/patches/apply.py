@@ -2220,7 +2220,7 @@ CLOCK_PATCHES: list[tuple[str, str, str, int]] = [
         "v3/prompts.js",
         "/* ---- the clean, gate-free system prompt.",
         "function gbBrainFields(){ try{ if(typeof window===\"undefined\"||window.__gbBoxBrain!==true)"
-        " return \"\"; }catch(e){ return \"\"; }\n"
+        " return GB_LOOK_OFF; }catch(e){ return GB_LOOK_OFF; }\n"
         "  return '\"brain\":\"OMIT almost always. when your person asks about their own life that"
         " is not in your memory (something they wrote down, a plan, a person, a list, a date), a"
         " few search words to look through their notes. write it as the FIRST key of your reply"
@@ -2230,7 +2230,8 @@ CLOCK_PATCHES: list[tuple[str, str, str, int]] = [
         "    '\"jot\":\"OMIT unless your person asks you to write something down or make a"
         " note in their notes: the note, in their words, complete enough to make sense later;"
         " say confirms it\",' +\n"
-        "    '\"web\":\"OMIT almost always. when your person asks you to look something up, or"
+        "    '\"web\":\"OMIT almost always. you CAN search the web, even if you said earlier that you"
+        " could not. when your person asks you to look something up, or"
         " asks about news, a score, the weather, hours, prices or anything that changes and is"
         " not in your memory or their notes, a few search words for the web (add near me for"
         " places close by). write it as the FIRST key of your reply (after visual_memory if you"
@@ -2242,6 +2243,18 @@ CLOCK_PATCHES: list[tuple[str, str, str, int]] = [
         " not for the house, which is where. write it as the FIRST key of your reply, before say;"
         " that say only says you are checking; you answer next thought\",'; }\n"
         "/* ---- the clean, gate-free system prompt.",
+        1,
+    ),
+    # Off on this phone (owner, 2026-12-22: "When I asked Dave to [search the internet], he said
+    # no"): opening a persona on another phone, or another browser, ends its brain access, so he
+    # says why and where it turns back on rather than that he never could.
+    (
+        "v3/prompts.js",
+        "function gbBrainFields(){",
+        "var GB_LOOK_OFF='\"web\":\"OMIT always. looking things up for your person (the web, where"
+        " they are, their notes) is switched off on this phone right now. if they ask you to, say"
+        " so, and that they can turn on Looking things up for this phone in your Manage tab in"
+        " JBrain\",';\nfunction gbBrainFields(){",
         1,
     ),
     ("v3/next.html", "_gbLive+=gbTiredLine();", "_gbLive+=gbTiredLine()+gbTimersLine();", 1),
@@ -5941,7 +5954,7 @@ PATCHES += [
     (
         "v3/next.html",
         "clock-tools2-quiet-since-travel-follow5-explore-short\"",
-        "clock-tools2-quiet-since-travel-follow5-explore-short-look\"",
+        "clock-tools2-quiet-since-travel-follow5-explore-short-look2\"",
         1,
     ),
 ]

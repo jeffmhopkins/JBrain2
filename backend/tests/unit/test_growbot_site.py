@@ -1057,7 +1057,7 @@ def test_the_system_prompt_holds_only_what_stays_put() -> None:
     ].replace("sys+=_gbLive;", "").replace(fixed, "")
     assert (
         '<script src="/v3/prompts.js?v=1221-motion-box-lang-eye-talk-recall-sleep-recall3-clock-'
-        'tools2-quiet-since-travel-follow5-explore-short-look"' in page
+        'tools2-quiet-since-travel-follow5-explore-short-look2"' in page
     )
     shim = (_SITE / "growbot-box.js").read_text(encoding="utf-8")
     assert "window.gbBoxLive = function (msgs, live)" in shim
@@ -3290,6 +3290,18 @@ def test_the_lookups_are_offered_beside_the_notes_and_asked_from_the_reply() -> 
     assert 'web: { icon: "🌐"' in status and 'gps: { icon: "📍"' in status
 
 
+def test_with_looking_up_off_he_says_where_to_turn_it_on_and_with_it_on_he_can() -> None:
+    """Owner, 2026-12-22: "When I asked Dave to [search the internet], he said no". Opening him
+    in another browser ends brain access; he should say so, and with it on, a past "I can't"
+    must not win."""
+    prompts = (_SITE / "v3" / "prompts.js").read_text(encoding="utf-8")
+    off = prompts[prompts.index("var GB_LOOK_OFF=") :]
+    off = off[: off.index("\n")]
+    assert "OMIT always" in off and "Looking things up for this phone" in off
+    fields = prompts[prompts.index("function gbBrainFields(){") :]
+    assert fields.index("return GB_LOOK_OFF;") < fields.index("you CAN search the web")
+
+
 def test_the_notes_tools_are_offered_only_where_the_box_said_so() -> None:
     page = (_SITE / "v3" / "next.html").read_text(encoding="utf-8")
     assert (
@@ -3303,7 +3315,9 @@ def test_the_notes_tools_are_offered_only_where_the_box_said_so() -> None:
         "const a=ctx.gbBrainFields();ctx.window={};const b=ctx.gbBrainFields();"
         "ctx.window={__gbBoxBrain:true};console.log(JSON.stringify([a,b,ctx.gbBrainFields()]));"
     )
-    assert isinstance(on, list) and on[:2] == ["", ""]
+    assert isinstance(on, list) and on[0] == on[1]
+    assert on[0].startswith('"web":"OMIT always.') and '"brain"' not in on[0]
+    assert '"jot"' not in on[0] and '"gps"' not in on[0]
     assert on[2].startswith('"brain":"OMIT almost always.') and '"jot":"OMIT unless' in on[2]
     box = (_GROWBOT / "patches" / "growbot-box.js").read_text(encoding="utf-8")
     assert "window.__gbBoxBrain = state.json.brain;" in box
