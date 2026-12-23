@@ -103,6 +103,7 @@ class NotifyService : Service() {
                 // Cut off, as one in the tunnel is when the phone comes home.
             }
             if (!running) return
+            if (heard) refusals = 0
             // A box that answers and then hangs up at once is not a line that held.
             if (heard && SystemClock.elapsedRealtime() - began > HELD_MS) backoff.reset()
             synchronized(lock) {
