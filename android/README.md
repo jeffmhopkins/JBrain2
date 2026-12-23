@@ -8,6 +8,8 @@ what comes next: `docs/plans/ANDROID_APP_PLAN.md`.
 - **Pairing.** The app opens on the camera. It reads the code that Settings → Devices shows, makes a key in the Android
   Keystore, and enrolls over the home network (`Enrollment`, `BoxClient`). It then shows six words to compare in Settings.
   The code and the reply are both checked against the owner CA built into the app, so a fake box can't pair with it.
+  For a watch, which has no camera, `POST /api/owner-devices/enroll/show` also returns what the QR holds (`qr_text`, the
+  same one-time code, owner only, never when a TV shows it), for the phone app to pass on (`docs/plans/WATCH_APP_PLAN.md`).
 - **The page.** A WebView loads `https://owner.jbrain.home.arpa`, a name that resolves nowhere. Its traffic goes through a
   CONNECT proxy inside the app (`BoxProxy`) that dials the box by whichever road `BoxPath` picks. TLS ends at the box, which
   asks for the phone's certificate; the app trusts only the owner CA for that name. Other links open in the browser.

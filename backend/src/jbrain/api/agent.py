@@ -29,7 +29,14 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from jbrain import model_calls
-from jbrain.agent import chat_replay, desktoptools, history_replay, jcontroltools, jstreamtools
+from jbrain.agent import (
+    chat_replay,
+    desktoptools,
+    history_replay,
+    jcontroltools,
+    jstreamtools,
+    reply_fields,
+)
 from jbrain.agent.agents import (
     CITES_COMPUTATIONS,
     CREW_ONLY_PERSONAS,
@@ -89,7 +96,7 @@ from jbrain.agent.inline_video import (
 )
 from jbrain.agent.item_edits import ItemEdits
 from jbrain.agent.live_turn import _LiveTurn, counts_toward_agent_cap
-from jbrain.agent.loop import AgentLoop, guardrails_for_effort, outside_seed
+from jbrain.agent.loop import AgentLoop, ToolContext, guardrails_for_effort, outside_seed
 from jbrain.agent.media_results import MediaResults
 from jbrain.agent.memory import MemoryService
 from jbrain.agent.minecrafttools import chat_intro as minecraft_chat_intro
@@ -103,7 +110,7 @@ from jbrain.agent.readtools import (
 from jbrain.agent.reflexion import SENSITIVE_SCOPES
 from jbrain.agent.relay_notes import RelayRead, RelayTake
 from jbrain.agent.relay_turns import RelayInbox
-from jbrain.agent.remindertools import owner_turn
+from jbrain.agent.remindertools import ReminderRepo, owner_turn, set_reminder
 from jbrain.agent.rpgtools import traveller_rules_prompt
 from jbrain.agent.run_bus import RunBus, announce
 from jbrain.agent.runlog import AgentRunLog, StepTally
@@ -265,6 +272,61 @@ def owner_spoke(request: Request, body: "ChatRequest", session: AgentSessionInfo
     if getattr(request.state, "debug_turn", False) or session.origin == "debug":
         return False
     return body.owner_authored
+
+
+async def fill_reply_fields(
+    request: Request,
+    body: "ChatRequest",
+    session: AgentSessionInfo,
+    read_ctx: SessionContext,
+    owner_tz: str | None,
+    acc: Any,
+    live: _LiveTurn,
+) -> None:
+    """jerv light's reply tags filled in (`agent/reply_fields.py`) before the answer is filed,
+    so the Watch chat and the watch read the box's time, sum and reminder, never the tag.
+    Here, inside the turn, not in the voice route: the turn runs on when the watch's stream is
+    cut off, and the reminder it asked for must be set all the same. Only a turn the owner
+    spoke may set one, and its words are the reminder's prompt."""
+    text = acc.answer_text
+    if session.agent != JERV_LIGHT_AGENT or not reply_fields.has_tags(text):
+        return
+    setter: reply_fields.Setter | None = None
+    repo = getattr(request.app.state, "reminders", None)
+    if repo is not None and owner_spoke(request, body, session):
+        ctx = ToolContext(
+            session=read_ctx, scopes=(), timezone=owner_tz, agent_session_id=str(session.id)
+        )
+
+        async def set_one(arguments: dict) -> Any:
+            return await set_reminder(cast(ReminderRepo, repo), arguments, ctx)
+
+        setter = set_one
+    # Only the final round's tags act: the words said before a tool call are already spoken
+    # and stored as their round, so their tags just go.
+    final = (acc.final_text() or "").rstrip()
+    body_text = text.rstrip()
+    if final and body_text.endswith(final):
+        prior = reply_fields.strip_tags(body_text[: len(body_text) - len(final)]).strip()
+    elif acc.final_text() is None:
+        prior, final = "", body_text
+    else:
+        # The final round's words aren't where the answer ends: fill nothing rather than let
+        # an earlier round's tags act or the final round's record take the whole answer.
+        acc.refill(reply_fields.strip_tags(text), final=reply_fields.strip_tags(final))
+        return
+    filled = await reply_fields.fill(
+        final, tz=owner_tz, set_reminder=setter, owner_words=body.message
+    )
+    acc.refill(" ".join(p for p in (prior, filled.text) if p), final=filled.text)
+    live.reminders_set = filled.reminders
+    log.info(
+        "agent.reply_fields",
+        session=str(session.id),
+        tags=filled.tags,
+        failed=filled.failed,
+        reminders=len(filled.reminders),
+    )
 
 
 class ChatRequest(BaseModel):
@@ -2311,6 +2373,10 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
                         # NOT recorded — Loop 1 is ephemeral and writes nothing durable.
                         live.emit(f"data: {event.model_dump_json()}\n\n".encode())
             if status == "done":
+                try:
+                    await fill_reply_fields(request, body, session, read_ctx, owner_tz, acc, live)
+                except Exception:  # noqa: BLE001 — the answer is filed with its tags, not lost
+                    log.warning("agent.reply_fields_failed", run_id=run_id, exc_info=True)
                 # The reasoning already streamed live during the turn (above); flush any
                 # residual, then stream the finished answer OUT to the wall display (opt-in).
                 if brain_stream and brain_emit is not None:

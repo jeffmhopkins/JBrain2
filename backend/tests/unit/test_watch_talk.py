@@ -337,3 +337,23 @@ def test_revoking_the_watch_ends_its_stream(
     assert sent[0]["status"] == 200
     got = b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body")
     assert panel_stream.END not in [k for k, _ in parse(got)], "cut off, never answered"
+
+
+def test_a_reminder_the_reply_set_comes_as_a_chip_before_the_answer(
+    box: SimpleNamespace,
+) -> None:
+    from datetime import UTC, datetime
+
+    from jbrain.agent.reply_fields import SetReminder
+    from tests.unit.test_panel_stream import _acc, _Live
+
+    at = datetime(2026, 12, 23, 23, 0, tzinfo=UTC)
+    live = _Live([], _acc("Okay, I'll remind you at 6 PM."))
+    live.reminders_set = [SetReminder("r1", at, "call Mum", "6:00 PM · call Mum")]  # type: ignore[attr-defined]
+    box.live = live
+    recs = parse(_talk(box).content)
+    kinds = [k for k, _ in recs]
+    chip = next(p for k, p in recs if k == panel_stream.REMINDER)
+    assert struct.unpack("<Q", chip[:8])[0] == int(at.timestamp())
+    assert chip[8:].decode() == "6:00 PM · call Mum"
+    assert kinds.index(panel_stream.REMINDER) == kinds.index(panel_stream.ANSWER) - 1

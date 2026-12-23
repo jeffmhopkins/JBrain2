@@ -9152,15 +9152,20 @@ export const api = {
     await request(`/api/owner-devices/${encodeURIComponent(id)}`, jsonInit("PATCH", { label }));
   },
 
-  /** Show the pairing code on a TV, or with none get it back as an SVG to draw here. */
+  /** Show the pairing code on a TV, or with none get it back as an SVG to draw here, and
+   * the QR's contents beside it (`qr_text`, for a watch, which has no camera). */
   async showPairingCode(
     tvId: string | null,
-  ): Promise<{ expires_at: string; qr_svg: string | null }> {
+  ): Promise<{ expires_at: string; qr_svg: string | null; qr_text?: string | null }> {
     const response = await request(
       "/api/owner-devices/enroll/show",
       jsonInit("POST", { tv_id: tvId }),
     );
-    return (await response.json()) as { expires_at: string; qr_svg: string | null };
+    return (await response.json()) as {
+      expires_at: string;
+      qr_svg: string | null;
+      qr_text?: string | null;
+    };
   },
 
   /** Whether a code is up, and on which TV; never the code. */

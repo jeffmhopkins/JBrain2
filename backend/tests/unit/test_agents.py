@@ -971,9 +971,11 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "d82366c2bb0f8e2b4c065980e171c0c857c92a2e477d64924e55b468093f0751",
         ),
         # jerv on the watch (WATCH_APP_PLAN.md W1): spoken answers, a look-up, a hand-off.
+        # v2: the time, sums and reminders as reply tags the box fills in.
+        # v3: no square brackets inside a tag; "tomorrow 9:00" and "in half an hour".
         "jerv_light": (
-            "agent-jerv-light-v1",
-            "58f237728d2af786fe97da3cd8a5c719d10cd527228d176f7bcd2be922812661",
+            "agent-jerv-light-v3",
+            "bab0336849781fa644392d8c98bf59771bc780f3ba0e787a20bf5a6fd2a25a56",
         ),
         # Never sent to a model: a Coder chat's turns run in its sandbox.
         "coder": (

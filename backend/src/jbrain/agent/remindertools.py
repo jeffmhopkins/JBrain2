@@ -641,20 +641,31 @@ def zone_for(name: str | None) -> ZoneInfo:
 _CLOCK = re.compile(r"^\s*(\d{1,2})(?::(\d{2}))?\s*([ap]\.?m\.?)?\s*$", re.IGNORECASE)
 
 
+def clock_time(raw: str) -> time | None:
+    """ "17:30", "5:30pm" or "7am" as a time of day; None for anything else or no such time."""
+    m = _CLOCK.match(raw)
+    if m is None:
+        return None
+    hour, minute, meridiem = int(m.group(1)), int(m.group(2) or 0), m.group(3)
+    if meridiem:
+        if not 1 <= hour <= 12:
+            return None
+        hour = hour % 12 + (12 if meridiem.lower().startswith("p") else 0)
+    if hour > 23 or minute > 59:
+        return None
+    return time(hour, minute)
+
+
 def _parse_at(raw: str, zone: ZoneInfo, now: datetime) -> datetime | None:
     """A wall-clock time ("17:30", "5:30pm", "7am") is the next one in the owner's zone, so
     "at 7" set in the evening means tomorrow morning; anything else must be an ISO date-time,
     read in the owner's zone when it names none."""
-    if m := _CLOCK.match(raw):
-        hour, minute, meridiem = int(m.group(1)), int(m.group(2) or 0), m.group(3)
-        if meridiem:
-            if not 1 <= hour <= 12:
-                return None
-            hour = hour % 12 + (12 if meridiem.lower().startswith("p") else 0)
-        if hour > 23 or minute > 59:
+    if _CLOCK.match(raw):
+        at = clock_time(raw)
+        if at is None:
             return None
         local_now = now.astimezone(zone)
-        candidate = datetime.combine(local_now.date(), time(hour, minute), tzinfo=zone)
+        candidate = datetime.combine(local_now.date(), at, tzinfo=zone)
         if candidate <= local_now:
             candidate += timedelta(days=1)
         return candidate.astimezone(UTC)
@@ -766,21 +777,116 @@ def repeat_words(r: Reminder) -> str:
     return f"{every_words(r.every_minutes or 0)}, {r.repeat_index + 1} of {r.repeat_count}"
 
 
-def build_reminder_handlers(repo: ReminderRepo) -> dict[str, ToolHandler]:
-    async def _chat(ctx: ToolContext) -> tuple[SessionContext, str, str] | str:
-        if not ctx.agent_session_id:
-            return "A reminder belongs to a chat, and this run has none."
-        resolved = await repo.session_context(ctx.session, ctx.agent_session_id)
-        if resolved is None:
-            return "This chat's reminders can't be reached from here."
-        scoped, domain = resolved
-        return scoped, domain, ctx.agent_session_id
+async def _chat_of(repo: ReminderRepo, ctx: ToolContext) -> tuple[SessionContext, str, str] | str:
+    if not ctx.agent_session_id:
+        return "A reminder belongs to a chat, and this run has none."
+    resolved = await repo.session_context(ctx.session, ctx.agent_session_id)
+    if resolved is None:
+        return "This chat's reminders can't be reached from here."
+    scoped, domain = resolved
+    return scoped, domain, ctx.agent_session_id
 
+
+async def set_reminder(
+    repo: ReminderRepo, arguments: dict, ctx: ToolContext, *, now: datetime | None = None
+) -> Reminder | str:
+    """The `reminder` tool's set, every guard and limit of it, for any caller that sets one
+    in a turn's chat: the tool itself, and jerv light's reply fields (agent/reply_fields.py),
+    which must not be a way around a single one. The made reminder, or why not, in words the
+    model can act on."""
+    zone = zone_for(ctx.timezone)
+    now = now or datetime.now(UTC)
+    chat = await _chat_of(repo, ctx)
+    if isinstance(chat, str):
+        return chat
+    scoped, domain, session_id = chat
+    message = " ".join(str(arguments.get("message") or "").split())
+    if not message:
+        return "set needs the message to show when it goes off."
+    if len(message) > MAX_MESSAGE_CHARS:
+        return f"Keep the message under {MAX_MESSAGE_CHARS} characters; it is a notification."
+    prompt = str(arguments.get("prompt") or "").strip()
+    if len(prompt) > MAX_PROMPT_CHARS:
+        return f"Keep the prompt under {MAX_PROMPT_CHARS} characters."
+    repeat = _repeat_from(arguments)
+    if isinstance(repeat, str):
+        return repeat
+    parent = reminder_depth.get()
+    if repeat is not None:
+        every, times = repeat
+        if parent is not None or not owner_turn.get():
+            return (
+                "Only the owner's own turn can start a repeating reminder. Set a one-off,"
+                " or tell the owner and let them ask for the repeat; don't promise to set it"
+                " again yourself."
+            )
+        if arguments.get("in_minutes") is None and not str(arguments.get("at") or "").strip():
+            arguments = {**arguments, "in_minutes": every}
+    when = _when_from(arguments, zone, now)
+    if isinstance(when, str):
+        return when
+    if when - now > LONG_PROMPT_AFTER and (len(prompt) > MAX_LINE_CHARS or "\n" in prompt):
+        return (
+            "That prompt is work, and it is more than a day out: book it with future_task"
+            " instead (it runs in this chat and tells the owner when it is done). A"
+            f" reminder past a day takes a prompt of one line, under {MAX_LINE_CHARS}"
+            " characters."
+        )
+    if repeat is not None:
+        every, times = repeat
+        last = when + timedelta(minutes=every * (times - 1))
+        if last - now > MAX_AHEAD:
+            return (
+                f"The last one would be {_local(last, zone, now)}, past 30 days ahead."
+                " Use fewer times or a shorter gap, and tell the owner where it will stop;"
+                " don't promise to set it again later."
+            )
+        if await repo.open_series(scoped, session_id) >= MAX_SERIES_PER_CHAT:
+            return (
+                f"This chat already has {MAX_SERIES_PER_CHAT} repeating reminders. Cancel"
+                " one first (action list shows them)."
+            )
+    depth = 0 if parent is None else parent + 1
+    if depth > MAX_DEPTH:
+        return (
+            f"This turn is already {MAX_DEPTH + 1} reminders down a chain, so it can't set"
+            " another. Tell the owner where things stand instead."
+        )
+    if await repo.turns_since(scoped, session_id, now - timedelta(days=1)) >= (MAX_TURNS_PER_DAY):
+        return (
+            f"This chat has run {MAX_TURNS_PER_DAY} reminder turns in the last day, so it"
+            " can't set another until tomorrow. Tell the owner where things stand."
+        )
+    if len(await repo.pending(scoped, session_id)) >= MAX_PENDING_PER_CHAT:
+        return (
+            f"This chat already has {MAX_PENDING_PER_CHAT} reminders waiting. Cancel one"
+            " first (action list shows them)."
+        )
+    try:
+        return await repo.create(
+            scoped,
+            session_id,
+            domain_code=domain,
+            message=message,
+            fire_at=when,
+            prompt=prompt,
+            depth=depth,
+            every_minutes=repeat[0] if repeat else None,
+            times=repeat[1] if repeat else None,
+        )
+    except TooManySeries:
+        return (
+            f"This chat already has {MAX_SERIES_PER_CHAT} repeating reminders. Cancel"
+            " one first (action list shows them)."
+        )
+
+
+def build_reminder_handlers(repo: ReminderRepo) -> dict[str, ToolHandler]:
     async def reminder_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
         action = str(arguments.get("action") or "set").strip().lower()
         zone = zone_for(ctx.timezone)
         now = datetime.now(UTC)
-        chat = await _chat(ctx)
+        chat = await _chat_of(repo, ctx)
         if isinstance(chat, str):
             return chat
         scoped, domain, session_id = chat
@@ -837,87 +943,11 @@ def build_reminder_handlers(repo: ReminderRepo) -> dict[str, ToolHandler]:
 
         if action != "set":
             return f"action must be set, list or cancel, not {action!r}."
-        message = " ".join(str(arguments.get("message") or "").split())
-        if not message:
-            return "set needs the message to show when it goes off."
-        if len(message) > MAX_MESSAGE_CHARS:
-            return f"Keep the message under {MAX_MESSAGE_CHARS} characters; it is a notification."
-        prompt = str(arguments.get("prompt") or "").strip()
-        if len(prompt) > MAX_PROMPT_CHARS:
-            return f"Keep the prompt under {MAX_PROMPT_CHARS} characters."
-        repeat = _repeat_from(arguments)
-        if isinstance(repeat, str):
-            return repeat
-        parent = reminder_depth.get()
-        if repeat is not None:
-            every, times = repeat
-            if parent is not None or not owner_turn.get():
-                return (
-                    "Only the owner's own turn can start a repeating reminder. Set a one-off,"
-                    " or tell the owner and let them ask for the repeat; don't promise to set it"
-                    " again yourself."
-                )
-            if arguments.get("in_minutes") is None and not str(arguments.get("at") or "").strip():
-                arguments = {**arguments, "in_minutes": every}
-        when = _when_from(arguments, zone, now)
-        if isinstance(when, str):
-            return when
-        if when - now > LONG_PROMPT_AFTER and (len(prompt) > MAX_LINE_CHARS or "\n" in prompt):
-            return (
-                "That prompt is work, and it is more than a day out: book it with future_task"
-                " instead (it runs in this chat and tells the owner when it is done). A"
-                f" reminder past a day takes a prompt of one line, under {MAX_LINE_CHARS}"
-                " characters."
-            )
-        if repeat is not None:
-            every, times = repeat
-            last = when + timedelta(minutes=every * (times - 1))
-            if last - now > MAX_AHEAD:
-                return (
-                    f"The last one would be {_local(last, zone, now)}, past 30 days ahead."
-                    " Use fewer times or a shorter gap, and tell the owner where it will stop;"
-                    " don't promise to set it again later."
-                )
-            if await repo.open_series(scoped, session_id) >= MAX_SERIES_PER_CHAT:
-                return (
-                    f"This chat already has {MAX_SERIES_PER_CHAT} repeating reminders. Cancel"
-                    " one first (action list shows them)."
-                )
-        depth = 0 if parent is None else parent + 1
-        if depth > MAX_DEPTH:
-            return (
-                f"This turn is already {MAX_DEPTH + 1} reminders down a chain, so it can't set"
-                " another. Tell the owner where things stand instead."
-            )
-        if await repo.turns_since(scoped, session_id, now - timedelta(days=1)) >= (
-            MAX_TURNS_PER_DAY
-        ):
-            return (
-                f"This chat has run {MAX_TURNS_PER_DAY} reminder turns in the last day, so it"
-                " can't set another until tomorrow. Tell the owner where things stand."
-            )
-        if len(await repo.pending(scoped, session_id)) >= MAX_PENDING_PER_CHAT:
-            return (
-                f"This chat already has {MAX_PENDING_PER_CHAT} reminders waiting. Cancel one"
-                " first (action list shows them)."
-            )
-        try:
-            made = await repo.create(
-                scoped,
-                session_id,
-                domain_code=domain,
-                message=message,
-                fire_at=when,
-                prompt=prompt,
-                depth=depth,
-                every_minutes=repeat[0] if repeat else None,
-                times=repeat[1] if repeat else None,
-            )
-        except TooManySeries:
-            return (
-                f"This chat already has {MAX_SERIES_PER_CHAT} repeating reminders. Cancel"
-                " one first (action list shows them)."
-            )
+        made = await set_reminder(repo, arguments, ctx, now=now)
+        if isinstance(made, str):
+            return made
+        when, message, prompt = made.fire_at, made.message, made.prompt
+        repeat = (made.every_minutes or 0, made.repeat_count or 0) if made.repeats else None
         at = _local(when, zone, now)
         then = (
             "you get a new turn in this chat with your prompt, as soon as no other turn is"

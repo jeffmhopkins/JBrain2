@@ -224,7 +224,9 @@ place a QR was shown. Since 2026-12-22 it is also shown on a TV or in the PWA (b
 
 **The window is opened from Settings → Devices** (`POST /api/owner-devices/enroll/show`, owner,
 2026-12-22): five minutes, the QR on a chosen TV (`owner_tunnel/pairing_tv.py`) or in the PWA, and
-on the monitor as before. The words are six, and a phone not confirmed within 15 minutes never
+on the monitor as before. In the PWA the response carries the QR's contents too (`qr_text`, beside
+`qr_svg`, 2026-12-23), so the phone app can hand them to a watch, which has no camera
+(`WATCH_APP_PLAN.md`); with a TV picked it carries neither. The words are six, and a phone not confirmed within 15 minutes never
 gets in. Why the code need not be secret: `ANDROID_APP_PLAN.md` item 2.
 
 **A new phone works only once the owner confirms it** (A5a): the device row starts pending
