@@ -40,7 +40,7 @@ from typing import Any
 import structlog
 
 from jbrain import model_calls
-from jbrain.agent.agents import SUBAGENT_PERSONAS, agent_for
+from jbrain.agent.agents import LOOK_TOOLS, SUBAGENT_PERSONAS, agent_for
 from jbrain.agent.chat_images import handover_key
 from jbrain.agent.clock import now_block
 from jbrain.agent.contracts import (
@@ -66,7 +66,7 @@ from jbrain.agent.crew import (
     said,
 )
 from jbrain.agent.crewroles import BUILDER, NEVER_CREW_TOOLS, ROLES, role_for
-from jbrain.agent.loop import AgentLoop, Guardrails, ToolContext, ToolOutput
+from jbrain.agent.loop import SYSTEM_STRENGTH, AgentLoop, Guardrails, ToolContext, ToolOutput
 from jbrain.agent.runlog import AgentRunLog, StepTally
 from jbrain.agent.session import AgentSessionInfo, AgentSessionRepo, read_context
 from jbrain.agent.toolregistry import ToolRegistry
@@ -355,14 +355,33 @@ class _ChildResult:
     desk: tuple[str, ...] = ()
 
 
+async def _sees_images(router: Any) -> bool:
+    """Whether a child's `agent.turn` model takes pictures, at the strength its loop calls it
+    with; a probe failure counts it blind, which still leaves it `analyze_image`."""
+    try:
+        return bool(await router.supports_vision("agent.turn", SYSTEM_STRENGTH))
+    except Exception:  # noqa: BLE001 — a routing probe must not cost the child its run
+        log.warning("spawn.vision_probe_failed", exc_info=True)
+        return False
+
+
 def effective_child_tools(
     persona_tools: frozenset[str] | None, parent_tools: frozenset[str]
 ) -> frozenset[str]:
     """The parent⊆child clamp: a child holds at most its persona's allowlist
     intersected with the parent's effective tools — never more than the parent, even
     if the persona lists a tool the parent lacks. Passed as the child loop's
-    `tools_allow` and re-enforced at dispatch."""
-    return (persona_tools or frozenset()) & parent_tools
+    `tools_allow` and re-enforced at dispatch.
+
+    `view_images` and `analyze_image` count as one tool here, the look a picture gets: a
+    turn offers whichever its model can use (`toolregistry.vision_hidden`), so jerv on a
+    seeing model holds `view_images` alone, and a child whose model is blind needs
+    `analyze_image`. Both read only what the child's crew can reach."""
+    persona = persona_tools or frozenset()
+    granted = persona & parent_tools
+    if parent_tools & LOOK_TOOLS:
+        granted |= persona & LOOK_TOOLS
+    return granted
 
 
 # Mirrors the frontend's INLINE_ARGS (agent/toolSummary.ts) for the web tools a
@@ -1283,6 +1302,11 @@ class SpawnService:
                 ),
                 slot_role=_CHILD_SLOT_ROLE,
             )
+            # The child's model sees pictures as an owner's turn on it would. Without this its
+            # loop counted it blind and hid `view_images`, and jerv's seeing turn had no
+            # `analyze_image` to pass down, so a reviewer handed a render had no way to look
+            # (owner 2026-12-23, "reviewer couldn't see an image").
+            loop.see_tool_images(await _sees_images(self._router))
             child_read_ctx = read_context(owner_ctx.principal_id, ())
             conversation = [
                 UserMessage(text=now_block(ctx.timezone)),

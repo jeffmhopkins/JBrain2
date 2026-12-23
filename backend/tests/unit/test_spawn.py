@@ -105,6 +105,13 @@ class _FakeRouter:
     async def effective_spec(self, task, strength=None):  # noqa: ANN001
         return (self.provider, "model-x")
 
+    sees: bool | Exception = True
+
+    async def supports_vision(self, task, strength=None):  # noqa: ANN001
+        if isinstance(self.sees, Exception):
+            raise self.sees
+        return self.sees
+
     async def context_window(self, task, slot_role=None):  # noqa: ANN001
         # The child's meter denominator — a fixed window for the fake.
         self.window_roles.append(slot_role)
@@ -118,10 +125,15 @@ class _FakeLoop:
     calls: list[dict] = []
     last_guardrails: object = None
     last_slot_role: object = None
+    last_sees: object = None
 
     def __init__(self, *_a, **_k) -> None:
         _FakeLoop.last_guardrails = _k.get("guardrails")
         _FakeLoop.last_slot_role = _k.get("slot_role")
+        _FakeLoop.last_sees = None
+
+    def see_tool_images(self, on: bool) -> None:
+        _FakeLoop.last_sees = on
 
     async def run(self, **kw):  # noqa: ANN003
         _FakeLoop.calls.append(kw)
@@ -1048,6 +1060,9 @@ class _SlowLoop:
     def __init__(self, *_a, **_k) -> None:  # noqa: ANN002, ANN003
         pass
 
+    def see_tool_images(self, on: bool) -> None:
+        pass
+
     async def run(self, **kw):  # noqa: ANN003
         import asyncio
 
@@ -1724,3 +1739,38 @@ async def test_a_plan_needs_the_child_beside_jerv(service: SpawnService) -> None
         _ctx(tree=tree), {"tasks": [{"brief": "b", "label": "H", "plan": ["one"]}]}
     )
     assert "a plan is worked only beside you" in out and tree.agents_spawned == 0
+
+
+# --- a reviewer can look (owner 2026-12-23: "Said reviewer couldn't see an image?") --------
+
+
+def test_a_child_keeps_the_look_whichever_of_the_two_its_parent_holds() -> None:
+    from jbrain.agent.agents import RESEARCH_TOOLS, REVIEW_TOOLS
+
+    # jerv on a seeing model holds view_images only; jerv on a blind one, analyze_image only.
+    for parent in ({"view_images", "web_search"}, {"analyze_image", "web_search"}):
+        got = effective_child_tools(REVIEW_TOOLS, frozenset(parent))
+        assert {"view_images", "analyze_image"} <= got
+        assert "web_fetch" not in got  # the clamp still holds for every other tool
+    assert not effective_child_tools(REVIEW_TOOLS, frozenset({"web_search"})) & {
+        "view_images",
+        "analyze_image",
+    }
+    # A persona that lists no look tool gains none from the pairing.
+    assert not effective_child_tools(RESEARCH_TOOLS, frozenset({"view_images"})) & {
+        "view_images",
+        "analyze_image",
+    }
+
+
+@pytest.mark.parametrize(
+    ("sees", "told"), [(True, True), (False, False), (RuntimeError("probe"), False)]
+)
+async def test_a_child_s_loop_is_told_whether_its_model_sees(
+    service: SpawnService, sees: bool | Exception, told: bool
+) -> None:
+    svc, ctx = _beside(), _crew_ctx()
+    svc._router.sees = sees  # type: ignore[attr-defined]
+    _FakeLoop.calls = []
+    await _fan(svc, ctx, [{"role": "reviewer", "brief": "look", "label": "Proof"}])
+    assert _FakeLoop.last_sees is told and _FakeLoop.calls  # a failed probe still runs it
