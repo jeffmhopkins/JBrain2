@@ -564,10 +564,10 @@ export function App() {
     );
   }
 
-  // Navigation is a tree: home → (swipe up) → launcher → (tap) → card screen. Only the
-  // launcher dismisses on a swipe down; a card screen climbs by its back chevron or the
-  // platform back gesture, never a swipe, so a drag that starts at the top of a page (a
-  // scroll, a map pan, a slider) can't drop the owner out of it (owner, 2026-12-14).
+  // Navigation is a tree: home → (swipe up) → launcher → (tap) → card screen. Every level,
+  // the launcher included, climbs by its chevron or ✕ or the platform back gesture, never a
+  // swipe down, so a drag that starts at the top of a page (a scroll, a map pan, a slider)
+  // can't drop the owner out of it (owner, 2026-12-14; the launcher's own 2026-12-23).
   //
   // The platform back gesture climbs one level, like the chevron: close
   // the topmost open layer, in the same z-order the overlays render. Sheets

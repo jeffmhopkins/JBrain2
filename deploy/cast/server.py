@@ -381,6 +381,10 @@ def play(
     except KeyError:
         clips.drop(nonce)
         return _json(404, {"error": f"no TV {key}"})
+    except BaseException:
+        # An app that never opened: nothing will fetch it, so it is not left on offer.
+        clips.drop(nonce)
+        raise
 
 
 def media_reply(

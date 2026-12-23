@@ -5,8 +5,9 @@
 // `docs/mocks/rpg/composer-turn-table-ask.html`, owner, 2026-12-10). The omnibox itself is bound
 // to the home modes, so this reuses its look rather than the component.
 
-import { type CSSProperties, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useRef, useState } from "react";
 import { ArrowRightIcon, HelpIcon, SendIcon, UsersIcon } from "../components/icons";
+import { useGrowBox } from "../growBox";
 
 export type MoveMode = "turn" | "table" | "ask";
 
@@ -90,13 +91,7 @@ export function RpgComposer<M extends string = MoveMode>({
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the text changes
-  useLayoutEffect(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [text]);
+  useGrowBox(inputRef, text);
 
   const enabled = typeof enabledFor === "function" ? enabledFor(mode) : enabledFor;
   const waiting = typeof waitingFor === "function" ? waitingFor(mode) : waitingFor;

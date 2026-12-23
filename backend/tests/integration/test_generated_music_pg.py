@@ -569,6 +569,13 @@ def test_generate_list_serve_and_delete(
     assert audio.status_code == 200 and audio.content == FAKE_MP3
     assert audio.headers["content-type"].startswith("audio/mpeg")
     assert audio.headers["x-content-type-options"] == "nosniff"
+    # A take is never replaced under its id, so the phone keeps it for good.
+    assert audio.headers["cache-control"] == "private, max-age=31536000, immutable"
+    kept = client.get(
+        f"/api/music/generated/{track['id']}/audio",
+        headers={"If-None-Match": audio.headers["etag"]},
+    )
+    assert kept.status_code == 304
 
     assert client.delete(f"/api/music/generated/{track['id']}").status_code == 204
     assert client.get(f"/api/music/generated/{track['id']}/audio").status_code == 404
@@ -797,6 +804,8 @@ def test_a_cover_is_drawn_kept_and_served(
     served = client.get(f"/api/music/generated/{music_id}/cover")
     assert served.status_code == 200 and served.content[:4] == b"\x89PNG"
     assert served.headers["content-type"].startswith("image/png")
+    # A new cover can replace this one under the same track: kept, but checked each open.
+    assert served.headers["cache-control"] == "private, no-cache"
     # The track itself is unchanged: the cover is the only column the route wrote.
     assert client.get(f"/api/music/generated/{music_id}").json()["prompt"].startswith("dark")
 

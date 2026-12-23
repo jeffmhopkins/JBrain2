@@ -1,6 +1,6 @@
 # New Android app: the PWA in a phone shell, paired by a scanned code, direct at home (scheduled)
 
-> **Status:** Scheduled · **Last verified:** 2026-12-22 · **Waves:** H◻️ T◻️ N◻️ L◻️
+> **Status:** Scheduled · **Last verified:** 2026-12-23 · **Waves:** H◻️ T◻️ N◻️ L◻️
 
 The owner, 2026-12-22: delete the current Android app and build a new one that embeds the PWA;
 show a pairing code and scan it; a direct connection on the home network, a
@@ -52,7 +52,8 @@ any owner session can fetch it.
    `SamplingPolicy`, `FixGate`, `FixQueue` (with the `LocationReport` it stores), `NavigationPolicy`.
 2. **Pairing code from Settings. Built.** Settings → Devices → Add a phone: pick a TV or this screen, then *Show the code for 5
    minutes*. No agent tool is involved, so no model sees any of it. For a TV the api renders the QR frame in memory and
-   casts it, never through the notice path (`cast.service` stores its frame as a blob and a record). The code goes down
+   casts it through `cast.screens`, the api's one way onto a TV, never through the notice path (`cast.service` stores
+   its frame as a blob and a record). The code goes down
    when it is spent, the window closes or the owner taps Stop. Never write the frame or payload to blobs, notices or
    logs. Keep the TV gate (never over a show). The box monitor's QR stays as it is.
    - **Threat model.** Section 3.5 of the tunnel plan shows the QR only on the box's loopback, so seeing it takes the
@@ -89,8 +90,8 @@ any owner session can fetch it.
    that header from the api only, and nothing enforces that yet: the `edge` network has no fixed addresses, and allowing
    its whole range would let LAN clients that appear as the docker gateway forge an address. So 8443 is published
    **without** PROXY protocol, and wave T gives the gateway its own unpublished listener.
-4. **Path choice** in the app's proxy, per connection: on Wi-Fi or Ethernet try home first (jbrain.local, then the
-   last address that worked) with a short head start, then the tunnel. The owner-CA pin rejects any other host at that
+4. **Path choice** in the app's proxy, per connection: on Wi-Fi or Ethernet try home first (`HomePath`: IPv4 by
+   name or as the box last gave it, then IPv6, then the last address that worked) with a short head start, then the tunnel. The owner-CA pin rejects any other host at that
    address. Re-decide on every network change. Same origin on both paths, so cookies and storage carry over.
    Chat runs already resume (`/api/chat/runs/{id}/stream?after=`); check every other stream reconnects.
 5. **Native bridge.** Today no JS interface exists. Use `addWebMessageListener`, owner origin and main frame only,

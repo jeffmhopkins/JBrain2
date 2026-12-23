@@ -232,6 +232,12 @@ def test_the_video_is_served_whole_and_by_range(rig: Rig) -> None:
     assert whole.headers["content-type"] == "video/mp4"
     assert whole.headers["accept-ranges"] == "bytes"
     assert whole.headers["x-content-type-options"] == "nosniff"
+    # A re-encode can swap the stream under the same id: kept, but asked about each open.
+    assert whole.headers["cache-control"] == "private, no-cache"
+    same = rig.client.get(
+        f"/api/videos/{row.id}/video", headers={"If-None-Match": whole.headers["etag"]}
+    )
+    assert same.status_code == 304 and same.content == b""
 
     part = rig.client.get(f"/api/videos/{row.id}/video", headers={"Range": "bytes=100-199"})
     assert part.status_code == 206

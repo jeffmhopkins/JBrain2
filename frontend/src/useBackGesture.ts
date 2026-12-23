@@ -8,8 +8,8 @@
 //    the base — and only a bare-screen back reaches the root trap, which we re-arm.
 //
 // 2. The native owner app (an Android WebView), which owns the system back button itself:
-//    it appends a UA marker and, on back, calls `window.__jbrainBack()` and BACKGROUNDS the
-//    app (never exits) when nothing was open. There the History API trap is skipped — the
+//    it appends a UA marker and, on back, calls `window.__jbrainBack()` and does nothing
+//    more, so with nothing open the gesture is swallowed. There the History API trap is skipped — the
 //    native handler is authoritative and a trap would only fight it — and this bridge is
 //    the single source of truth.
 
@@ -32,7 +32,7 @@ function nativeHost(): boolean {
 
 /** Wire the platform back gesture to `onBack` while `depth` layers are open. `onBack` must
  * close exactly one layer (the topmost), like the chevron. Back never exits the app: at
- * depth 0 the gesture is consumed (browser: root trap re-arms; native: app backgrounds). */
+ * depth 0 the gesture is consumed (browser: root trap re-arms; native: swallowed). */
 export function useBackGesture(depth: number, onBack: () => void): void {
   const onBackRef = useRef(onBack);
   onBackRef.current = onBack;
@@ -47,8 +47,8 @@ export function useBackGesture(depth: number, onBack: () => void): void {
   const muted = useRef(0);
 
   // Publish the imperative back bridge for a native host: close the top layer if one is
-  // open, and report whether we did — the host backgrounds the app (never exits) when we
-  // return false. Harmless in a browser, where nothing calls it.
+  // open, and report whether we did — the host does nothing
+  // more when we return false. Harmless in a browser, where nothing calls it.
   useEffect(() => {
     window.__jbrainBack = () => {
       if (depthRef.current > 0) {

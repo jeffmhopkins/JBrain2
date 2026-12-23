@@ -1,6 +1,6 @@
 # JBrain2 — Roadmap
 
-> **Status:** Living · **Last verified:** 2026-12-22
+> **Status:** Living · **Last verified:** 2026-12-23
 
 Each phase ends with something used daily. Phases 1–4 make it a daily phone
 companion; 5–6 add the self-organizing wiki; 7 extends to family and devices.
@@ -290,7 +290,7 @@ The location + family + intake slices shipped; build records are under
   Cameras with a Test. W2 checks the driver on the real cameras; W3 a live view, motion events
   and casting.
 
-- **Door talk** — In progress, A1 building (`plans/DOOR_TALK_PLAN.md`) — jerv hears and speaks
+- **Door talk** — In progress, A1 and A1b shipped (`plans/DOOR_TALK_PLAN.md`) — jerv hears and speaks
   through the cameras (`camera_say`, `camera_listen`, through a `camaudio` go2rtc sidecar), only in
   a chat the owner lends a camera to for a set time; then a conversation with visitors at the front
   door that the owner can take over from the motion alert.
@@ -711,6 +711,13 @@ that carries over between runs, off by default. Mock: `docs/mocks/task-attachmen
 named text pads outside any one chat that Jerv keeps up across the chats the owner switches them on in,
 Off by default and then Off, Read or Edit per pad; Jerv runs them with versions and Undo, and the box marks
 anything written by a chat that read outside text. Mock: `docs/mocks/shared-pads/`.
+
+**In progress:** images, artifacts and long chats kept on the phone (build plan:
+`docs/plans/MEDIA_CACHE_PLAN.md`, waves C1–C5; C1, sha ETags with 304s and immutable headers on the
+blob routes, is built) — small versions made on the box for every picture a chat or list shows, the
+full file only on open, a 2 GB per-device cache in the PWA's service worker (which covers the Android
+app) that clears the least recently opened first and keeps small versions last, a Settings view of it,
+and long chats that open from a saved copy and fetch only new turns.
 
 **Scheduled:** YuE2 as a third music model (build plan: `docs/plans/YUE2_MUSIC_PLAN.md`, waves Y0–Y4) —
 YuE2 3B on Gufo's experimental audio server, chosen per render beside ACE-Step standard and XL in jerv's
