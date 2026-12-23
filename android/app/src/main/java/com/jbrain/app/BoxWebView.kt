@@ -160,7 +160,11 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
         }
 
         // Whatever is wrong with it, it is not the box: there is no "proceed anyway".
-        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) = handler.cancel()
+        override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+            handler.cancel()
+            // Cancelled, a page that was to replace the start page is dropped without another word.
+            if (view().path == StartPage.PATH) host.lost()
+        }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (request.isForMainFrame) host.lost()
