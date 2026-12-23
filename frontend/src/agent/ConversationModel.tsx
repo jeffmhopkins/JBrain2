@@ -7,10 +7,11 @@
 import { type ReactNode, useEffect, useState } from "react";
 import type { ReasoningEffort } from "../api/client";
 import { api } from "../api/client";
+import { PickOne } from "../components/PickOne";
 
 interface Props {
   /** The open chat's current reasoning override, or null when it runs at the route's
-   * own effort (shown as the "(default)"-marked pill). */
+   * own effort (shown as the "(default)"-marked level). */
   effort: ReasoningEffort | null;
   /** Apply a reasoning level, or null to clear back to the route's default. */
   onChooseEffort: (effort: ReasoningEffort | null) => void;
@@ -26,7 +27,7 @@ const EFFORT_LABEL: Record<ReasoningEffort, string> = {
 // What a reasoning model runs at when the route carries no effort at all — the
 // model's own built-in default (the router's medium-bucket contract for agent.turn).
 // Only a last-resort fallback: the route's real effective effort (from the settings
-// snapshot) is preferred, so the marked pill reflects what a turn ACTUALLY runs at.
+// snapshot) is preferred, so the marked level reflects what a turn ACTUALLY runs at.
 const FALLBACK_DEFAULT: ReasoningEffort = "medium";
 
 export function ConversationModel({ effort, onChooseEffort }: Props): ReactNode {
@@ -39,7 +40,7 @@ export function ConversationModel({ effort, onChooseEffort }: Props): ReactNode 
   // non-reasoning route.
   const [routeReasons, setRouteReasons] = useState(false);
   // The levels the turn's model honors: an engine's model offers its own subset (Qwen4 has
-  // two thinking levels), so a pill that would run exactly like another is not offered.
+  // two thinking levels), so a level that would run exactly like another is not offered.
   const [levels, setLevels] = useState<ReasoningEffort[]>(EFFORTS);
 
   useEffect(() => {
@@ -50,7 +51,7 @@ export function ConversationModel({ effort, onChooseEffort }: Props): ReactNode 
         if (stale) return;
         // While an engine with levels of its own serves (Gufo) and agent.turn runs on
         // it, a turn carries THAT engine's level, not the Standard effort — so the marked
-        // pill reads the engine's effective level, else what its model does with none sent.
+        // level reads the engine's effective level, else what its model does with none sent.
         const engine = Object.values(s.engine_efforts ?? {}).find((e) => e.active);
         const onEngine = engine?.tasks.find((t) => t.id === "agent.turn" && t.applies);
         if (engine && onEngine) {
@@ -77,7 +78,7 @@ export function ConversationModel({ effort, onChooseEffort }: Props): ReactNode 
     if (kept != null && !offered.includes(kept)) offered.push(kept);
   }
 
-  // Tapping the "(default)"-marked pill clears the override (null), so the route's own effort keeps
+  // Tapping the "(default)"-marked level clears the override (null), so the route's own effort keeps
   // applying (and keeps tracking Settings).
   function armEffort(level: ReasoningEffort) {
     onChooseEffort(level === defaultLevel ? null : level);
@@ -88,23 +89,17 @@ export function ConversationModel({ effort, onChooseEffort }: Props): ReactNode 
       {routeReasons && (
         <>
           <p className="cp-sec">Reasoning</p>
-          <div className="seg-row model-effort-row" aria-label="Reasoning level">
-            {offered.map((e) => {
-              const on = (effort ?? defaultLevel) === e;
-              return (
-                <button
-                  key={e}
-                  type="button"
-                  className={`seg${on ? " seg-on" : ""}`}
-                  aria-pressed={on}
-                  onClick={() => armEffort(e)}
-                >
-                  <span>{EFFORT_LABEL[e]}</span>
-                  {e === defaultLevel && <span className="model-effort-default">(default)</span>}
-                </button>
-              );
-            })}
-          </div>
+          <PickOne
+            label="Reasoning level"
+            options={offered.map((e) => ({
+              key: e,
+              label: EFFORT_LABEL[e],
+              sub: e === defaultLevel ? "(default)" : undefined,
+            }))}
+            value={effort ?? defaultLevel}
+            onPick={armEffort}
+            repick
+          />
           <p className="cp-note">
             How hard the model thinks in this chat. Only this chat, until the app reloads.
           </p>
