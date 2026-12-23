@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from jbrain.agent.kept_artifacts import Kept, can_keep
 from jbrain.agent.session import AgentSessionInfo
-from jbrain.storage import FsBlobStore
+from jbrain.storage import FsBlobStore, FsDerivedStore
 from tests.unit.test_agent_api import (  # noqa: F401
     NOW,
     FakeAgentSessions,
@@ -172,6 +172,7 @@ def test_a_kept_photo_has_a_small_version(
     login(client, repo)
     blobs = FsBlobStore(tmp_path)
     client.app.state.blob_store = blobs  # type: ignore[attr-defined]
+    client.app.state.derived_store = FsDerivedStore(tmp_path / "derived")  # type: ignore[attr-defined]
     buf = io.BytesIO()
     Image.new("RGB", (1600, 900), (0, 0, 0)).save(buf, format="PNG")
     sha = asyncio.run(blobs.put(buf.getvalue()))
