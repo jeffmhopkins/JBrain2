@@ -46,7 +46,9 @@ export default defineConfig({
       // The share target's POST handler (public/panel-share-sw.js): Workbox routes only GETs,
       // and a shared photo arrives as a multipart POST the service worker must answer itself.
       workbox: {
-        importScripts: ["/panel-share-sw.js"],
+        // The media cache (src/sw/worker.ts, MEDIA_CACHE_PLAN C3) answers the box's photo,
+        // artifact and music routes from the phone; built by vite.sw.config.ts.
+        importScripts: ["/panel-share-sw.js", "/media-cache-sw.js"],
         // A JShare link (/s/<slug>/…) is someone's shared file or site, served by the box. The
         // SPA fallback would answer it with this app on the owner's own installed PWA.
         // An /api download (the box certificate) must reach the box, never be answered with

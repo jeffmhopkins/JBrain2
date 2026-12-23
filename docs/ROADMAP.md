@@ -714,7 +714,7 @@ anything written by a chat that read outside text. Mock: `docs/mocks/shared-pads
 
 **In progress:** images, artifacts and long chats kept on the phone (build plan:
 `docs/plans/MEDIA_CACHE_PLAN.md`, waves C1–C5; C1, sha ETags with 304s and immutable headers on the
-blob routes, and C2, small versions, are built) — small versions made on the box for every picture a chat or list shows, the
+blob routes, C2, small versions, and C3, the phone's own 2 GB cache, are built) — small versions made on the box for every picture a chat or list shows, the
 full file only on open, a 2 GB per-device cache in the PWA's service worker (which covers the Android
 app) that clears the least recently opened first and keeps small versions last, a Settings view of it,
 and long chats that open from a saved copy and fetch only new turns.

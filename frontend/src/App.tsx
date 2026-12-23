@@ -9,6 +9,7 @@ import { PresenceToast } from "./components/PresenceToast";
 import { TopBar } from "./components/TopBar";
 import { setEngineNavigator, useEnginePolling } from "./engineState";
 import { closeHomeBackLayer, useHomeBackDepth } from "./homeBack";
+import { clearMediaCache, mediaCacheSignedIn } from "./mediaCacheClient";
 import { type MapIntent, setMapOpener } from "./minecraftMapNav";
 import { setSongOpener } from "./musicSongNav";
 import { useNoteActions } from "./notes/useNoteActions";
@@ -276,7 +277,11 @@ export function App() {
 
   // Any 401 from the API means the cookie expired or was revoked.
   useEffect(() => {
-    setUnauthorizedHandler(() => setSession({ status: "anonymous" }));
+    setUnauthorizedHandler(() => {
+      // An expired or revoked session takes this device's cached photos and files with it.
+      void clearMediaCache();
+      setSession({ status: "anonymous" });
+    });
     return () => setUnauthorizedHandler(null);
   }, []);
 
@@ -286,6 +291,11 @@ export function App() {
       .then((principal) => setSession({ status: "in", principal }))
       .catch(() => setSession({ status: "anonymous" }));
   }, []);
+
+  const principalId = session.status === "in" ? session.principal.principal_id : "";
+  useEffect(() => {
+    if (principalId) void mediaCacheSignedIn(principalId);
+  }, [principalId]);
 
   // The public address share links start with; owner-only, so a member session skips it.
   const isOwner = session.status === "in" && session.principal.kind === "owner";
