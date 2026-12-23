@@ -149,10 +149,13 @@ class FsBlobStore:
         # are left alone — they cost an inode each and removing them races every put
         # that is midway through `mkdir`/`rename` into the same shard.
         path = self.path_for(sha256)
+        # A blob's small versions go with it: deleting a photo must not leave copies of it.
+        derived = FsDerivedStore(self._root / DERIVED_DIR)
 
         def _unlink() -> bool:
             existed = path.exists()
             path.unlink(missing_ok=True)
+            derived.delete_all_sync(sha256)
             return existed
 
         return await asyncio.to_thread(_unlink)
@@ -162,6 +165,9 @@ class FsBlobStore:
         total = 0
         if self._root.exists():
             for path in self._root.rglob("*"):
+                # Small versions are not blobs: a figure of what is stored leaves them out.
+                if path.is_relative_to(self._root / DERIVED_DIR):
+                    continue
                 if path.is_file() and not path.name.endswith(".tmp"):
                     count += 1
                     total += path.stat().st_size
@@ -188,6 +194,64 @@ class FsBlobStore:
 # the shared backups directory (nightly dumps, logs) stays invisible here.
 _EXPORT_RE = re.compile(r"^export-\d{8}-\d{6}\.jbrain\.tar$")
 _IMPORT_RE = re.compile(r"^import-\d{8}-\d{6}\.jbrain\.tar$")
+
+
+#: Where a blob store's derived files live, beside its shards (`ns-` as a namespace is).
+DERIVED_DIR = "ns-derived"
+
+
+class DerivedStore(Protocol):
+    """Files made from a blob and found again by that blob's digest (a small version of a
+    photo), not by their own: so a caller needs no table to remember which one is whose.
+    Anything here can be made again from its source, so losing it costs only time."""
+
+    async def get(self, source_sha256: str, kind: str) -> bytes | None: ...
+
+    async def put(self, source_sha256: str, kind: str, data: bytes) -> None: ...
+
+
+class FsDerivedStore:
+    """Sharded like `FsBlobStore`, one directory per kind (`small-640/ab/cd/<sha>`)."""
+
+    def __init__(self, root: str | Path):
+        self._root = Path(root)
+
+    def _path(self, source_sha256: str, kind: str) -> Path:
+        # Both parts become path segments: a digest is hex and a kind a short slug, so
+        # neither can climb out of the root.
+        if not re.fullmatch(r"[0-9a-f]{64}", source_sha256):
+            raise ValueError("not a sha256 digest")
+        if not re.fullmatch(r"[a-z][a-z0-9-]{0,40}", kind):
+            raise ValueError(f"not a derived kind: {kind!r}")
+        sha = source_sha256
+        return self._root / kind / sha[:2] / sha[2:4] / sha
+
+    async def get(self, source_sha256: str, kind: str) -> bytes | None:
+        path = self._path(source_sha256, kind)
+        try:
+            return await asyncio.to_thread(path.read_bytes)
+        except FileNotFoundError:
+            return None
+
+    async def put(self, source_sha256: str, kind: str, data: bytes) -> None:
+        target = self._path(source_sha256, kind)
+
+        def _write() -> None:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            # A unique temp name, so two requests making the same file never share one.
+            tmp = target.with_name(f"{target.name}.{uuid.uuid4().hex}.tmp")
+            tmp.write_bytes(data)
+            tmp.replace(target)
+
+        await asyncio.to_thread(_write)
+
+    def delete_all_sync(self, source_sha256: str) -> None:
+        """Every derived file of one blob, whatever its kind; called as the blob is deleted."""
+        if not self._root.exists():
+            return
+        for kind in self._root.iterdir():
+            if kind.is_dir():
+                self._path(source_sha256, kind.name).unlink(missing_ok=True)
 
 
 class BackupShelf(Protocol):
