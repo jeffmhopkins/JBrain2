@@ -11,6 +11,7 @@ import type {
 } from "../api/client";
 import { fmtTokens } from "../components/KvPoolSheet";
 import { LLMSettingsScreen, engineModelName } from "./LLMSettingsScreen";
+import { fmtTokens as fmtUsageTokens } from "./aiUsage";
 
 // The Engine card embeds Ops → Engine's section, which has its own tests and its own reads;
 // here it stands in as a marker. The served model comes from the engine store.
@@ -116,9 +117,20 @@ function initialSettings(): LlmSettings {
 const USAGE = {
   today: { input_tokens: 41_200, output_tokens: 12_400, cost_usd: 0.08 },
   month: { input_tokens: 1_240_000, output_tokens: 338_000, cost_usd: 2.41 },
-  all_time: { input_tokens: 48_900_000, output_tokens: 12_600_000, cost_usd: 94.7 },
+  all_time: {
+    input_tokens: 1_687_100_000,
+    cached_tokens: 1_402_000_000,
+    output_tokens: 33_100_000,
+    cost_usd: 94.7,
+  },
   by_task: [
-    { task: "note.extract", input_tokens: 982_000, output_tokens: 241_000, cost_usd: 1.83 },
+    {
+      task: "note.extract",
+      input_tokens: 982_000,
+      cached_tokens: 701_000,
+      output_tokens: 241_000,
+      cost_usd: 1.83,
+    },
     // No price-table entry: the line must omit the cost cleanly.
     { task: "vision.ocr", input_tokens: 2_400_000, output_tokens: 990, cost_usd: null },
   ],
@@ -1241,12 +1253,29 @@ describe("LLMSettingsScreen", () => {
     expect(await screen.findByText("41k in · 12k out · ~$0.08")).toBeInTheDocument();
     // The month line shows both in the collapsed-header summary and the row.
     expect(screen.getAllByText("1.2M in · 338k out · ~$2.41").length).toBeGreaterThan(0);
-    // All-time: a lifetime total well beyond the month, formatted in millions.
-    expect(screen.getByText("48.9M in · 12.6M out · ~$94.70")).toBeInTheDocument();
+    // All-time: a lifetime total past a billion reads in B, with the cache's share of it.
+    expect(screen.getByText("1.69B in · 1.4B cached · 33.1M out · ~$94.70")).toBeInTheDocument();
     expect(screen.getByText("note.extract")).toBeInTheDocument();
-    expect(screen.getByText("982k in · 241k out · ~$1.83")).toBeInTheDocument();
+    expect(screen.getByText("982k in · 701k cached · 241k out · ~$1.83")).toBeInTheDocument();
     // vision.ocr has no price-table entry — tokens only, no guessed cost.
     expect(screen.getByText("2.4M in · 990 out")).toBeInTheDocument();
+  });
+});
+
+describe("AI usage token counts", () => {
+  it("formats k, M and B, trimming trailing zeros", () => {
+    expect(fmtUsageTokens(950)).toBe("950");
+    expect(fmtUsageTokens(41_200)).toBe("41k");
+    expect(fmtUsageTokens(874_700_000)).toBe("874.7M");
+    expect(fmtUsageTokens(1_687_100_000)).toBe("1.69B");
+    expect(fmtUsageTokens(1_500_000_000)).toBe("1.5B");
+    expect(fmtUsageTokens(2_000_000_000)).toBe("2B");
+    // A count that would round up to 1000 of its tier reads in the next one.
+    expect(fmtUsageTokens(999_499)).toBe("999k");
+    expect(fmtUsageTokens(999_500)).toBe("1M");
+    expect(fmtUsageTokens(999_949_999)).toBe("999.9M");
+    expect(fmtUsageTokens(999_950_000)).toBe("1B");
+    expect(fmtUsageTokens(999_999_999)).toBe("1B");
   });
 });
 

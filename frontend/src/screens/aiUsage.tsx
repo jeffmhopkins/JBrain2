@@ -1,18 +1,27 @@
 import { useEffect, useState } from "react";
 import { type LlmUsage, type UsageTotals, api } from "../api/client";
 
-/** Compact token count: `41k`, `1.2M`. Shared with the Runs surface, which
- * shows per-run token spend in the same register. */
+/** Compact token count: `41k`, `1.2M`, `1.69B`. Shared with the Runs surface, which
+ * shows per-run token spend in the same register. B keeps two places because a lifetime
+ * total moves slowly there, and one place would hide a month's spend. */
 export function fmtTokens(n: number): string {
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  // Each tier starts where the one below would round up to 1000 of itself (999.95M is 1B,
+  // not "1000M").
+  if (n >= 999_950_000) return `${(n / 1_000_000_000).toFixed(2).replace(/\.?0+$/, "")}B`;
+  if (n >= 999_500) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
   if (n >= 1000) return `${Math.round(n / 1000)}k`;
   return String(n);
 }
 
-/** `41k in · 12k out · ~$0.08`; cost omitted when the price table has no
- * entry for the model — tokens only, never a guessed price. */
-function usageLine(totals: UsageTotals): string {
-  const parts = [`${fmtTokens(totals.input_tokens)} in`, `${fmtTokens(totals.output_tokens)} out`];
+/** `41k in · 30k cached · 12k out · ~$0.08`; cost omitted when the price table has no
+ * entry for the model — tokens only, never a guessed price. Cached is the share of `in`
+ * the prompt cache spared a prefill, left out when none was recorded (an older box, or
+ * rows from before the ledger kept it) and in the collapsed header, which has no room. */
+function usageLine(totals: UsageTotals, withCached = true): string {
+  const parts = [`${fmtTokens(totals.input_tokens)} in`];
+  const cached = totals.cached_tokens ?? 0;
+  if (withCached && cached > 0) parts.push(`${fmtTokens(cached)} cached`);
+  parts.push(`${fmtTokens(totals.output_tokens)} out`);
   if (totals.cost_usd !== null) parts.push(`~$${totals.cost_usd.toFixed(2)}`);
   return parts.join(" · ");
 }
@@ -41,7 +50,7 @@ export function AiUsageCard() {
     };
   }, []);
 
-  const summary = usage ? usageLine(usage.month) : "";
+  const summary = usage ? usageLine(usage.month, false) : "";
   return (
     <section className="llm-local">
       <button

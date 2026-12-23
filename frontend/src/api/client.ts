@@ -3687,6 +3687,8 @@ export interface ReviewReopened extends ReviewItem {
 export interface UsageTotals {
   input_tokens: number;
   output_tokens: number;
+  /** Of input_tokens, the ones served from the prompt cache. Absent from an older box. */
+  cached_tokens?: number;
   /** null = model missing from the price table; tokens only, never a guess. */
   cost_usd: number | null;
 }
