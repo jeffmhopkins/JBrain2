@@ -22146,6 +22146,10 @@ button.auto-sect[aria-expanded="true"] > svg {
   gap: 12px;
   padding-top: 4px;
 }
+/* Nothing in the column gives up its height; on a long day the page scrolls instead. */
+.lr > * {
+  flex-shrink: 0;
+}
 .lr-top {
   display: flex;
   align-items: center;
@@ -22191,8 +22195,10 @@ button.auto-sect[aria-expanded="true"] > svg {
   position: sticky;
   top: 0;
   z-index: 2;
-  flex: none;
-  height: max(240px, 38vh);
+  /* The map takes whatever height the controls and stays below it leave (owner
+     2026-12-23), and never less than this floor, so a long day scrolls under it. */
+  flex: 1 0 max(240px, 38vh);
+  min-height: max(240px, 38vh);
   margin: 0 -16px;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
