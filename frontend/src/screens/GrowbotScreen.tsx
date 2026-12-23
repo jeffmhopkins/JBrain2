@@ -51,6 +51,7 @@ import {
   noteCert,
   noteLaunchHere,
   onPhone,
+  opensInApp,
   phoneName,
   riderOf,
   robotName,
@@ -278,8 +279,9 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
   }
 
   /** Mint a one-time link and open the creature over this screen. The frame shows at once and
-   *  takes the link when it comes; from an address the creature can't be framed under, it
-   *  falls back to a link to tap, which opens a tab. */
+   *  takes the link when it comes. The Android app can't frame it, so it opens it as its own
+   *  page; from an address the creature can't be framed under, it falls back to a link to tap,
+   *  which opens a tab. */
   function openFrame(what: GrowbotTicketFor & { persona: string }, name: string) {
     const k = ++seq.current;
     openFrameK.current = k;
@@ -291,6 +293,9 @@ export function GrowbotScreen({ openAdd, onOpenAddConsumed }: GrowbotScreenProps
         if (!current()) return;
         if (framesHere(url)) {
           setFrame((f) => (f && f.k === k ? { ...f, url } : f));
+        } else if (opensInApp(url)) {
+          // The Android app shows it in place of this page; its Back comes back here.
+          closeFrame();
         } else {
           closeFrame();
           forgetLaunchHere(what.persona);

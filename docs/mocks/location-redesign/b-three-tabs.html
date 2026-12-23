@@ -1,0 +1,68 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Location B · Now, Timeline, Map</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="loc.css">
+<style>
+.mapcard { position: relative; border-radius: var(--r-card); overflow: hidden; border: 1px solid var(--border); flex: none; }
+.mapcard .map { width: 100%; height: 100%; }
+.hero { display: flex; flex-direction: column; gap: 4px; }
+.kv { display: flex; gap: 8px; flex-wrap: wrap; }
+.kv span { font-size: var(--fs-secondary); color: var(--text-2); }
+</style></head><body>
+<p class="dir">Location B · Three tabs: Now, Timeline, Map, and nothing ever sits on the map</p>
+<p class="dirsub">Keeps today's three tabs but gives each one job. <b>Now</b> replaces Phones: where you are, the Sharing / Paused / Off switch right on the page, and what this phone reports about itself. <b>Timeline</b> is the day as stops and trips, worked out from the phone's fixes (not only saved places), with a small map that frames whatever you tap. <b>Map</b> keeps Live, Trail and Heat, but the map is a plain card and every control sits under it, so nothing covers it. Try: switch tabs, flip the sharing switch, tap a stop on the timeline, change the map mode and range.</p>
+<div class="frames">
+  <div><p class="cap"><b>Now · dark</b> · what opens from the launcher.</p><div class="phone" data-theme="dark" data-mock></div></div>
+  <div><p class="cap"><b>Timeline · light</b> · today; the lunch stop is tapped.</p><div class="phone" data-theme="light" data-mock data-state='{"tab":"timeline","sel":6}'></div></div>
+  <div><p class="cap"><b>Map · dark · Trail</b> · controls under the map, not on it.</p><div class="phone" data-theme="dark" data-mock data-state='{"tab":"map"}'></div></div>
+  <div><p class="cap"><b>Map · light · Heat, 30 days</b>.</p><div class="phone" data-theme="light" data-mock data-state='{"tab":"map","mode":"heat","range":"30d"}'></div></div>
+</div>
+<script src="loc.js"></script>
+<script>
+LocMock.boot((st, a) => {
+  const { icon, pick } = a;
+  const tabs = pick('tab', [['now', 'Now'], ['timeline', 'Timeline'], ['map', 'Map']], st.tab).replace(/data-pick="tab"/g, 'data-tab');
+  let body = '';
+  if (st.tab === 'now') {
+    body = `
+    <div class="card pad hero">
+      <span class="lab">Where you are</span>
+      <div class="big">Home</div>
+      <div class="sm dim">Since 7:02 PM · ${st.share === 'on' ? 'updated 2 min ago' : 'last fix 7:41 PM'}</div>
+    </div>
+    <div class="mapcard" style="height:170px"><div class="map" data-mode="live"></div></div>
+    <div class="card pad col">
+      <div class="row"><span class="lab grow">Location sharing</span><span class="row sm" style="gap:6px"><span class="dot ${st.share}"></span>${a.SHARE_TXT[st.share]}</span></div>
+      ${pick('share', [['on', 'Sharing'], ['paused', 'Paused'], ['off', 'Off']], st.share)}
+      ${st.share === 'paused' ? pick('until', [['1h', 'For 1 hour'], ['9pm', 'Until 9 PM'], ['am', 'Until morning']], '9pm', 'sm') : ''}
+      <div class="note">${a.shareLine(st)}</div>
+    </div>
+    <span class="lab" style="padding:4px 4px 0">This phone</span>
+    ${a.sourceCard(st)}
+    <button class="btn quiet" style="justify-content:space-between">Older trackers<span class="row dim3" style="gap:4px">2 revoked${icon('chev')}</span></button>`;
+  } else if (st.tab === 'timeline') {
+    body = `${a.dayStrip(st)}
+    <div class="col" style="gap:6px">${a.band()}<div class="row xs dim3"><span class="grow">12 AM</span><span class="grow" style="text-align:center">Noon</span><span>Now</span></div></div>
+    <div class="mapcard" style="height:190px"><div class="map" data-mode="trail"></div></div>
+    <div class="row sm dim"><span class="grow">7 stops · ${a.totalMi.toFixed(1)} mi · ${st.sel == null ? 'tap a stop to see it' : 'tap again to see the whole day'}</span></div>
+    ${a.visits(st)}`;
+  } else {
+    const ranges = st.mode === 'heat' ? [['24h', '24h'], ['7d', '7 days'], ['30d', '30 days'], ['cal', '', 'cal']] : [['today', 'Today'], ['yday', 'Yesterday'], ['7d', '7 days'], ['cal', '', 'cal']];
+    if (st.mode !== 'heat' && !['today', 'yday', '7d'].includes(st.range)) st.range = 'today';
+    if (st.mode === 'heat' && !['24h', '7d', '30d'].includes(st.range)) st.range = '7d';
+    body = `
+    <div class="mapcard" style="height:470px"><div class="map"></div>
+      <button class="mbtn" style="right:10px;top:10px" data-open="layers" aria-label="Map layers">${icon('layers')}</button>
+      <button class="mbtn" style="right:10px;top:62px" aria-label="Center on me">${icon('locate')}</button></div>
+    ${pick('mode', [['live', 'Live', 'live'], ['trail', 'Trail', 'trail'], ['heat', 'Heat', 'heat']], st.mode)}
+    ${st.mode === 'live' ? `<div class="sm dim">Home · ±8 m · ${st.share === 'on' ? 'updated 2 min ago' : 'paused'}</div>` : pick('range', ranges, st.range)}
+    ${st.mode === 'heat' ? `<div class="legend">Less<span class="ramp" style="background:linear-gradient(90deg,color-mix(in srgb,var(--amber) 30%,transparent),var(--amber),var(--rose))"></span>More time</div>` : st.mode === 'trail' ? `<div class="legend"><span class="row" style="gap:5px"><i style="width:14px;height:4px;border-radius:2px;background:var(--green)"></i>Walking</span><span class="row" style="gap:5px"><i style="width:14px;height:4px;border-radius:2px;background:var(--steel)"></i>Driving</span><span class="row" style="gap:5px"><i style="width:14px;height:4px;border-radius:2px;background:var(--amber)"></i>Over 50 mph</span></div>` : ''}
+    <button class="btn quiet" data-open="places" style="justify-content:space-between">${icon('pin')}<span class="grow" style="text-align:left">Saved places</span><span class="row dim3" style="gap:4px">5${icon('chev')}</span></button>`;
+  }
+  return `
+  <div class="topbar"><button class="ibtn" aria-label="Back">${icon('back')}</button><span class="ttl">Location</span></div>
+  <div style="padding:0 16px 10px">${tabs}</div>
+  <div class="body">${body}</div>
+  <div class="scrim" data-close></div>
+  ${a.sheet('layers', 'Map', a.layersBody(st))}
+  ${a.sheet('places', 'Saved places', a.placesBody())}`;
+});
+</script></body></html>
