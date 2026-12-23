@@ -435,6 +435,8 @@ jobs:
       # Ryuk reaps leaked containers; the runner is ephemeral, so it is dead
       # weight here and its Docker Hub image pull is a recurring flake. Skip it.
       TESTCONTAINERS_RYUK_DISABLED: "true"
+      # Without a daemon every module here skips itself, which would read as a pass.
+      JBRAIN_REQUIRE_DOCKER: "1"
       COVERAGE_CORE: sysmon
     steps:
       - uses: actions/checkout@v5
@@ -767,11 +769,12 @@ jobs:
       # requests were waiting for, to rebuild an image whose inputs had not changed. Main now
       # builds each set of inputs once a week: the marker is this week's proof that exactly
       # these files built, and the week in its key is what still catches a base image or
-      # download that moved underneath them. A pull request and a tag always build.
+      # download that moved underneath them. A pull request, a tag and a run started by hand
+      # always build.
       - id: week
         run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
       - id: built
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/restore@v4
         with:
           path: gufo-image-built
@@ -792,7 +795,7 @@ jobs:
           docker run --rm --entrypoint sh jbrain2-gufo-gputests:ci -c \
             'ls /opt/gufo-bundle /opt/gufo-bundle/checked /opt/gufo-bundle/checked/tests && python3 --version'
           touch gufo-image-built
-      - if: github.ref == 'refs/heads/main' && steps.built.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.built.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: gufo-image-built

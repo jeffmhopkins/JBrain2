@@ -42,9 +42,14 @@ if TYPE_CHECKING:
 
 def docker_available() -> bool:
     """Integration tests need a daemon; Claude Code web sessions lack one."""
-    if shutil.which("docker") is None:
-        return False
-    return subprocess.run(["docker", "info"], capture_output=True, check=False).returncode == 0
+    found = (
+        shutil.which("docker") is not None
+        and subprocess.run(["docker", "info"], capture_output=True, check=False).returncode == 0
+    )
+    # In CI a shard whose daemon is down would otherwise skip every test it holds and pass.
+    if not found and os.environ.get("JBRAIN_REQUIRE_DOCKER"):
+        raise RuntimeError("no docker daemon answers but JBRAIN_REQUIRE_DOCKER is set")
+    return found
 
 
 def _free_host_postgres_port() -> None:

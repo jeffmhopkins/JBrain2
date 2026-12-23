@@ -155,6 +155,12 @@ def test_the_shards_between_them_run_every_test_file() -> None:
         if re.search(r"^\s*(pytestmark.*|@)?pytest\.mark\.integration", f.read_text(), re.M)
     ]
     assert not misplaced, f"integration tests backend-unit would deselect: {misplaced}"
+    unmarked = [
+        f.name
+        for f in (tests / "integration").glob("test_*.py")
+        if "pytest.mark.integration" not in f.read_text()
+    ]
+    assert not unmarked, f"backend-integration would deselect these: {unmarked}"
 
     jobs = _workflows()["ci.yml"]["jobs"]
     for name, folder in (("backend-unit", "unit"), ("backend-integration", "integration")):
@@ -179,6 +185,9 @@ def test_the_shards_between_them_run_every_test_file() -> None:
                 check=True,
             )
             dealt += done.stdout.split()
+        assert spec["env"].get("JBRAIN_REQUIRE_DOCKER") == (
+            "1" if folder == "integration" else None
+        )
         assert sorted(dealt) == sorted(
             str(f.relative_to(tests.parent)) for f in (tests / folder).glob("test_*.py")
         ), name
