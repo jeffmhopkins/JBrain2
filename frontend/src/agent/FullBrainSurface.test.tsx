@@ -117,6 +117,9 @@ function Harness({
       <button type="button" onClick={() => fb.stop()}>
         stop
       </button>
+      <button type="button" onClick={() => void fb.sendMidTurn(text)}>
+        send now
+      </button>
       <span data-testid="busy">{String(fb.busy)}</span>
       <span data-testid="usage">{fb.usage ? `${fb.usage.used}/${fb.usage.window}` : "none"}</span>
       <span data-testid="usage-base">{fb.usage ? String(fb.usage.base) : "none"}</span>
@@ -1485,6 +1488,43 @@ describe("FullBrainSurface", () => {
     fireEvent.scroll(chat);
     send("three");
     await waitFor(() => expect(chat.scrollTop).toBe(700));
+  });
+
+  it("brings the chat down to a message the owner sends mid-turn, even scrolled up", async () => {
+    let release: () => void = () => {};
+    async function* answer(): AsyncGenerator<ChatEvent> {
+      yield { type: "run", run_id: "r1" };
+      yield { type: "reasoning_delta", text: "working it out" };
+      await new Promise<void>((r) => {
+        release = r;
+      });
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const sendOwnerNote = vi.fn(async () => ({ id: "n1", sentAt: 1000 }));
+    render(<Harness d={deps({ chat: answer, sendOwnerNote })} />);
+    const chat = await waitFor(() => screen.getByLabelText("Conversation"));
+    Object.defineProperty(chat, "scrollHeight", { value: 1000, configurable: true });
+    Object.defineProperty(chat, "clientHeight", { value: 300, configurable: true });
+
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "find logos" } });
+    fireEvent.click(screen.getByRole("button", { name: "send" }));
+    await waitFor(() => expect(chat.scrollTop).toBe(700));
+
+    // A little short of the foot is enough to have let go of the follow.
+    chat.scrollTop = 640;
+    fireEvent.scroll(chat);
+    fireEvent.change(screen.getByLabelText("Composer"), { target: { value: "use a white logo" } });
+    fireEvent.click(screen.getByRole("button", { name: "send now" }));
+    await waitFor(() => expect(screen.getByText("use a white logo")).toBeInTheDocument());
+    await waitFor(() => expect(chat.scrollTop).toBe(700));
+
+    // Only a new message pins: scrolled up again, the same waiting one leaves the view be.
+    chat.scrollTop = 120;
+    fireEvent.scroll(chat);
+    chat.appendChild(document.createElement("pre"));
+    await new Promise((r) => requestAnimationFrame(() => r(null)));
+    expect(chat.scrollTop).toBe(120);
+    act(() => release());
   });
 
   it("re-pins the foot when the viewport resizes out of band (status line)", async () => {
