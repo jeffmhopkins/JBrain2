@@ -69,6 +69,8 @@ ANSWER_S = 3.0
 #: the box was already redoing) before the gate reads the TV as unknown and refuses.
 RECONNECT_WAIT_S = 12.0
 RECONNECT_POLL_S = 0.5
+#: A connection seen dropping this recently may still come back while a cast waits.
+LOST_RECENT_S = 60.0
 #: How long after its resend a live cast still showing nothing is given up on.
 LIVE_GIVE_UP_S = 30
 #: Our own frames and clips recently cast to a TV: media in the receiver that is none
@@ -95,6 +97,13 @@ class Tv:
     #: to resend over or close, even in the moment its status reads empty between loads.
     ours: deque[str] = field(default_factory=lambda: deque(maxlen=OURS_KEPT))
     foreign: bool = False
+    #: The last cast the TV was seen to open (its app up, or its media in it), and the
+    #: last one taken down: neither is ever resent as lost.
+    opened: str | None = None
+    stopped: str | None = None
+    #: When the connection was last seen to drop: a cast waits for a reconnect only
+    #: while one may still come, not on a TV gone for hours.
+    lost_at: float | None = None
 
 
 def local_address_for(host: str) -> str:
@@ -110,11 +119,17 @@ class _Listen(CastStatusListener, MediaStatusListener, ConnectionStatusListener)
         self._on_change, self._tv = on_change, tv
 
     def new_cast_status(self, status: CastStatus) -> None:
+        casting = self._tv.casting
+        if casting is not None and status.app_id == casting[2]:
+            self._tv.opened = casting[0]
         self._on_change()
 
     def new_media_status(self, status: MediaStatus) -> None:
         if status.content_id and status.content_id not in self._tv.ours:
             self._tv.foreign = True
+        casting = self._tv.casting
+        if casting is not None and status.content_id == casting[1]:
+            self._tv.opened = casting[0]
         self._on_change()
 
     def load_media_failed(self, queue_item_id: int, error_code: int) -> None:
@@ -122,6 +137,8 @@ class _Listen(CastStatusListener, MediaStatusListener, ConnectionStatusListener)
 
     def new_connection_status(self, status: ConnectionStatus) -> None:
         self._tv.connected = status.status == CONNECTION_STATUS_CONNECTED
+        if not self._tv.connected:
+            self._tv.lost_at = time.monotonic()
         self._tv.history.note("connection", status=status.status)
         self._on_change()
 
@@ -343,6 +360,8 @@ class Fleet:
         """Take a cast down now, if it is still the one on the screen, or if the receiver
         it opened is up and still empty (stopped before the TV had loaded it)."""
         tv = self._get(key)
+        # Whatever happens next, a stopped cast is never resent as lost.
+        tv.stopped = cast_id
         if self._quit_if_ours(tv, cast_id, "stop"):
             return True
         with tv.lock:
@@ -364,6 +383,9 @@ class Fleet:
         app_id: str,
         replace: bool | str = False,
     ) -> dict[str, Any]:
+        # Outside the lock: a stop must not queue behind a reconnect. The gate reads
+        # the TV afresh under the lock, after.
+        self._make_sure_connected(tv)
         with tv.lock:
             return self._play_locked(
                 tv, seconds, kind, start, content, app_id, replace
@@ -379,7 +401,6 @@ class Fleet:
         app_id: str,
         replace: bool | str,
     ) -> dict[str, Any]:
-        self._make_sure_connected(tv)
         before = reading(tv)
         state, why = gate.verdict(before)
         casting = tv.casting
@@ -443,8 +464,12 @@ class Fleet:
         """Before the gate reads the TV: a status round trip proves the connection is
         alive and freshens the reading the gate is about to judge. A TV that does not
         answer is reconnected and waited on, so its first cast lands instead of being
-        lost into a dead socket or refused as unknown."""
-        if self._answers(tv):
+        lost into a dead socket or refused as unknown. One whose connection has been
+        down a while is not waited on: the gate refuses it at once."""
+        if self._answers(tv, ANSWER_S):
+            return
+        recent = tv.lost_at is not None and time.monotonic() - tv.lost_at < LOST_RECENT_S
+        if not tv.connected and not recent:
             return
         tv.history.note("reconnecting", connected=tv.connected)
         if tv.connected:
@@ -452,15 +477,15 @@ class Fleet:
             # waiting on the heartbeat instead would hold the cast up to 20 s.
             tv.cc.socket_client._force_recon = True  # noqa: SLF001
         deadline = time.monotonic() + RECONNECT_WAIT_S
-        while time.monotonic() < deadline:
-            time.sleep(RECONNECT_POLL_S)
-            if self._answers(tv):
+        while (left := deadline - time.monotonic()) > 0:
+            time.sleep(min(RECONNECT_POLL_S, left))
+            if self._answers(tv, min(ANSWER_S, max(deadline - time.monotonic(), 0.01))):
                 tv.history.note("reconnected")
                 return
         tv.history.note("reconnect_timed_out")
 
-    def _answers(self, tv: Tv) -> bool:
-        probe = WaitResponse(ANSWER_S, "status")
+    def _answers(self, tv: Tv, timeout: float) -> bool:
+        probe = WaitResponse(timeout, "status")
         try:
             tv.cc.socket_client.receiver_controller.update_status(
                 callback_function=probe.callback
@@ -520,7 +545,7 @@ class Fleet:
         first = min(seconds, RESEND_AFTER_S)
         time.sleep(first)
         if start is not None:
-            self._resend_if_empty(tv, cast_id, kind, start)
+            self._resend_if_empty(tv, cast_id, kind, start, state_before)
         if kind == "live" and seconds - first > LIVE_GIVE_UP_S:
             # A camera stream that never loaded (the restream down, no such stream)
             # would hold the TV on an empty receiver, reading busy, for up to two hours.
@@ -568,32 +593,43 @@ class Fleet:
             and status.player_state not in gate.ACTIVE_PLAYER_STATES
         )
 
-    def _never_opened(self, tv: Tv, cast_id: str) -> bool:
+    def _never_opened(self, tv: Tv, cast_id: str, state_before: str) -> bool:
         """Our cast is still the last one sent, yet the TV never opened the receiver
         for it and still reads free: the cast was lost on the way (a connection that
         died as it was sent), not turned down by anybody."""
         casting = tv.casting
         if tv.foreign or casting is None or casting[0] != cast_id:
             return False
-        if casting[2] != APP_MEDIA_RECEIVER:
+        # Seen up once, it was not lost: somebody dismissed it, or turned the TV off.
+        if casting[2] != APP_MEDIA_RECEIVER or cast_id in (tv.opened, tv.stopped):
             return False
         r = reading(tv)
         if r.app_id is not None and r.app_id not in gate.IDLE_APP_IDS:
             return False
-        return gate.castable(gate.verdict(r)[0])
+        state = gate.verdict(r)[0]
+        # A TV that went off since an idle cast was turned off: never woken again.
+        return state == "idle" or (state == "standby" and state_before == "standby")
 
     def _resend_if_empty(
-        self, tv: Tv, cast_id: str, kind: str, start: Callable[[], None]
+        self,
+        tv: Tv,
+        cast_id: str,
+        kind: str,
+        start: Callable[[], None],
+        state_before: str = "idle",
     ) -> None:
+        with tv.lock:
+            lost = not self._empty_receiver(tv, cast_id) and self._never_opened(
+                tv, cast_id, state_before
+            )
+        if lost:
+            # Lost on the way, most likely into a dead connection: sent again only once
+            # the TV answers, and only if it still reads free.
+            self._make_sure_connected(tv)
         with tv.lock:
             if self._empty_receiver(tv, cast_id):
                 why = "empty"
-            elif self._never_opened(tv, cast_id):
-                # Lost on the way, most likely into a dead connection: sent again only
-                # once the TV answers, and only if it still reads free.
-                self._make_sure_connected(tv)
-                if not self._never_opened(tv, cast_id):
-                    return
+            elif lost and self._never_opened(tv, cast_id, state_before):
                 why = "never_opened"
             else:
                 return

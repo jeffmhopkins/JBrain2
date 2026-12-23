@@ -1527,6 +1527,7 @@ def test_a_cast_waits_for_a_connection_the_box_is_already_redoing(
     fleet, cc = _fleet_with_tv()
     tv = fleet._get(TV)
     tv.connected = False
+    tv.lost_at = tvs.time.monotonic()
     answer = cc.receiver.update_status
 
     def back(callback_function: Any) -> None:
@@ -1547,6 +1548,7 @@ def test_a_tv_that_never_comes_back_is_refused_not_cast_into_the_void(
     _quick_reconnect(monkeypatch)
     fleet, cc = _fleet_with_tv()
     fleet._get(TV).connected = False
+    fleet._get(TV).lost_at = tvs.time.monotonic()
     cc.receiver.dead_for = 10**6
     with pytest.raises(gate.Refused) as refused:
         fleet.cast(TV, "http://x/1.png", 30, "One")
@@ -1601,4 +1603,89 @@ def test_a_youtube_cast_is_never_resent_as_lost(
     fleet, _ = _fleet_with_tv()
     tv = fleet._get(TV)
     tv.casting = ("c1", "abcdefghijk", tvs.APP_YOUTUBE)
-    assert fleet._never_opened(tv, "c1") is False
+    assert fleet._never_opened(tv, "c1", "idle") is False
+
+
+def test_a_tv_gone_for_hours_is_refused_at_once_not_waited_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A notice to every TV must not wait on one that has been unplugged all day."""
+    _quick_reconnect(monkeypatch)
+    monkeypatch.setattr(tvs, "RECONNECT_WAIT_S", 60.0)
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    tv.connected = False
+    tv.lost_at = tvs.time.monotonic() - 3600
+    cc.receiver.dead_for = 10**6
+    began = tvs.time.monotonic()
+    with pytest.raises(gate.Refused):
+        fleet.cast(TV, "http://x/1.png", 30, "One")
+    assert tvs.time.monotonic() - began < 1 and cc.receiver.asked == 1
+
+
+def test_the_reconnect_wait_never_holds_the_tv(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A take-down asked for meanwhile must not queue behind it."""
+    _quick_reconnect(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    held: list[bool] = []
+    answer = cc.receiver.update_status
+
+    def look(callback_function: Any) -> None:
+        held.append(tv.lock._is_owned())  # type: ignore[attr-defined]
+        answer(callback_function)
+
+    cc.receiver.update_status = look
+    cc.receiver.dead_for = 1
+    fleet.cast(TV, "http://x/1.png", 30, "One")
+    assert held and not any(held)
+
+
+def test_a_cast_somebody_dismissed_is_never_resent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It showed, then Back or Home put the TV back on its idle screen."""
+
+    def seen_then_dismissed(cc: Any) -> None:
+        tv = cc.tv
+        tvs._Listen(lambda: None, tv).new_cast_status(cc.status)
+        _never_opened(cc)
+
+    timers: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        tvs.threading, "Thread", lambda **kw: timers.append(kw) or SimpleThread()
+    )
+    fleet, cc = _fleet_with_tv()
+    cc.tv = fleet._get(TV)
+    fleet.cast(TV, "http://x/1.png", 30, "One")
+    looks = iter([seen_then_dismissed, _never_opened])
+    monkeypatch.setattr(tvs.time, "sleep", lambda _s: next(looks)(cc))
+    timers[0]["target"](*timers[0]["args"])
+    assert len(cc.played) == 1 and "notice_resent" not in _events(fleet)
+
+
+def test_a_cast_stopped_before_it_opened_is_never_resent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timers: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        tvs.threading, "Thread", lambda **kw: timers.append(kw) or SimpleThread()
+    )
+    fleet, cc = _fleet_with_tv()
+    out = fleet.cast(TV, "http://x/1.png", 30, "One")
+    _never_opened(cc)
+    assert fleet.stop(TV, out["cast_id"]) is False
+    monkeypatch.setattr(tvs.time, "sleep", lambda _s: _never_opened(cc))
+    timers[0]["target"](*timers[0]["args"])
+    assert len(cc.played) == 1 and "notice_resent" not in _events(fleet)
+
+
+def test_a_tv_turned_off_after_an_idle_cast_is_never_woken_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def off(cc: Any) -> None:
+        _never_opened(cc)
+        cc.status.is_stand_by = True
+
+    fleet, cc = _ended(monkeypatch, off, off)
+    assert len(cc.played) == 1 and "notice_resent" not in _events(fleet)

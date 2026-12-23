@@ -22,11 +22,15 @@ Each is quit when its time is up, or on `POST /tvs/<id>/stop`, but only while it
 on the screen. Every cast first asks the TV for its status and waits up to 3 s for the answer.
 A TV left sitting on can hold a connection that is dead without either end knowing yet. A cast
 sent into it used to be lost with no error, and the second try, after the reconnect, worked.
-So a TV that doesn't answer is reconnected and waited on for up to 12 s. Only then does the
-gate read it, and it is refused as `unknown` if it never comes back. A frame or clip that
+So a TV that doesn't answer is reconnected and waited on for up to 12 s, outside the TV's
+lock so a take-down never queues behind it. Only then does the gate read it, and it is
+refused as `unknown` if it never comes back. A TV whose connection has been down for over a
+minute is not waited on, so a notice to every TV never stalls on one that is unplugged. A frame or clip that
 never loaded is sent again once, 12 s in. That covers a cast that woke a set from off and
 lost its connection as the receiver opened (measured 2026-12-22), and one that was lost
-before any receiver opened while the TV still reads free. A receiver our cast left open
+before any receiver opened while the TV still reads free. A cast the TV was ever seen to open
+(then dismissed), one taken down, or one whose idle TV has since been turned off is never
+resent. A receiver our cast left open
 with nothing in it is closed at the end, rather than left reading busy. An update (`"replace": true` on `/cast`, `replace=1` on `/play`) is
 let past the busy gate only while the screen still shows our own cast, and takes its place.
 

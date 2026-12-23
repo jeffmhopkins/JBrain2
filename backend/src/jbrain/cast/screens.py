@@ -4,7 +4,9 @@ Every cast the api makes goes through `Screens`, over the sidecar's protocol (de
 a notice's frame, a clip, a YouTube video, a camera's live picture, and the pairing code.
 It records nothing. `CastService` keeps the week-long record of notices on top of it. The
 pairing code uses it bare, because its frame holds an enrollment code that must never be
-kept. So `Screens` never logs or stores what it casts, only the outcome.
+kept. So `Screens` never logs or stores what it casts, only the outcome. The debug console's
+test card is the one cast that goes to the sidecar bare (api/debug_cast.py): a probe of the TV
+itself.
 """
 
 from __future__ import annotations
@@ -14,9 +16,12 @@ from collections.abc import Awaitable
 from dataclasses import dataclass
 from typing import Any
 
+import structlog
 from fastapi import HTTPException
 
 from jbrain.cast.sidecar import CAST_TIMEOUT_S, Sidecar
+
+log = structlog.get_logger()
 
 #: A clip of hundreds of megabytes crosses to the sidecar in one request.
 CLIP_UPLOAD_TIMEOUT_S = 180.0
@@ -132,8 +137,16 @@ class Screens:
         """Take that cast down, if it is still the one on the screen (the sidecar checks).
         False when it was not, or the sidecar could not be reached."""
         try:
-            out = await self._sidecar.call("POST", f"/tvs/{tv_id}/stop", json={"cast_id": cast_id})
-        except HTTPException:
+            out = await self._sidecar.call(
+                "POST",
+                f"/tvs/{tv_id}/stop",
+                json={"cast_id": cast_id},
+                # It may wait on a cast to that TV still reconnecting.
+                timeout_s=CAST_TIMEOUT_S,
+            )
+        except HTTPException as exc:
+            # The status alone: never what was cast.
+            log.warning("cast.stop_failed", status=exc.status_code)
             return False
         return bool(out.get("stopped"))
 

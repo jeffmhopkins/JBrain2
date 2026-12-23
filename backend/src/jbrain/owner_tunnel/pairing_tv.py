@@ -101,5 +101,6 @@ def _why(out: TvOutcome) -> str:
     if out.outcome == "skipped" and out.why == NOT_ON_NETWORK:
         return "The box can't see that TV right now."
     if out.outcome == "skipped":
-        return f"That TV is in use: {out.why or 'something is playing'}."
+        why = out.why if out.why not in ("", "in use") else "something is playing"
+        return f"That TV is in use: {why}."
     return "The box couldn't reach that TV."
