@@ -5980,6 +5980,62 @@ PATCHES += [
     ),
 ]
 
+# Ear off until the dream starts (owner, 2026-12-22: told he could sleep, he woke about 30 s
+# later "as he heard some stuff going on", and no dream ran; asked, the owner chose the ear off
+# from goodnight until the dream begins). While the leave to sleep stands, what the open mic
+# hears is not a turn and does not hold the dream back; typing, a tap and ▶ still reach him, and
+# the stop word still stops the body (gbEStop runs before this). A few seconds past the dream's
+# start cover a clip that was already on its way to the transcriber.
+SLEEP_EAR_PATCHES: list[tuple[str, str, str, int]] = [
+    (
+        "v3/next.html",
+        "var _gbSleepOK=false, _gbSleepAt=0,",
+        "var _gbDeafT=0, GB_DEAF_TAIL_MS=15000;\n"
+        "function gbSleepDeaf(){ return gbSleepAllowed()||Date.now()-_gbDeafT<GB_DEAF_TAIL_MS; }\n"
+        "function gbDeafDrop(){ try{ logEv(\"heard_drop\",{why:\"asleep\"}); }catch(e){} return true; }\n"
+        "var _gbSleepOK=false, _gbSleepAt=0,",
+        1,
+    ),
+    (
+        "v3/next.html",
+        "_dreamT0=Date.now(); if(_gbSleepOK||_gbDreamOnOpen)",
+        "_dreamT0=Date.now(); if(_gbSleepOK) _gbDeafT=Date.now(); if(_gbSleepOK||_gbDreamOnOpen)",
+        1,
+    ),
+    (
+        "v3/next.html",
+        'vadOn?"vad":_pcmLive?"pcm":',
+        'vadOn&&!(typeof gbSleepAllowed==="function"&&gbSleepAllowed())?"vad":_pcmLive&&!(typeof gbSleepAllowed==="function"&&gbSleepAllowed())?"pcm":',
+        1,
+    ),
+    (
+        "v3/next.html",
+        'window._sttBusy?"stt":Date.now()<vadHoldUntil?"hold":',
+        'window._sttBusy&&!(typeof gbSleepAllowed==="function"&&gbSleepAllowed())?"stt":Date.now()<vadHoldUntil&&!(typeof gbSleepAllowed==="function"&&gbSleepAllowed())?"hold":',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,txt,meta,detectedLang); return; }",
+        "if(meta&&meta.gbPiece){ _gbPiece(meta.gbPiece,txt,meta,detectedLang); return; }"
+        ' if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop()) return;',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "if(txt&&!_gbDead[p.id]){",
+        'if(txt&&!_gbDead[p.id]&&!(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop())){',
+        1,
+    ),
+    (
+        "v3/next.html",
+        "showYouSaid(txt); sendTxtFrom(txt,g.meta); }",
+        'if(typeof gbSleepDeaf==="function"&&gbSleepDeaf()&&gbDeafDrop()) return; showYouSaid(txt); sendTxtFrom(txt,g.meta); }',
+        1,
+    ),
+]
+PATCHES += SLEEP_EAR_PATCHES
+
 FIRMWARE_PATCHES: list[tuple[str, str, str, int]] = [
     (
         "relay_chip.py",
