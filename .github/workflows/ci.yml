@@ -257,16 +257,17 @@ jobs:
               - 'deploy/Dockerfile.comfyui'
               - '.github/workflows/ci.yml'
 
-  # NOTE: the area jobs always run so their status checks always post — the heavy
-  # steps are gated instead of the whole job, so this stays safe with branch
-  # protection whatever the required-check names are (a gated job still reports
-  # success in seconds). The gate is: this area changed on the PR, OR it's a push.
+  # An area job is SKIPPED whole when its area did not change, rather than started to do
+  # nothing: a started job holds one of the account's shared runner slots, and with nine such
+  # jobs per pull request the ones with real work waited up to ten minutes for a turn. A
+  # skipped job counts as passed, so the one job that reads other jobs' results (`backend`)
+  # checks for itself that each skip was meant.
   # The backend suite is the long pole, so it is split across runners that work in
   # PARALLEL rather than one job doing everything in sequence:
   #
   #   backend-checks       ruff + format + pyright        (~1 min, no tests)
   #   backend-unit         pytest -m "not integration"    (~4.2k tests, sharded x3)
-  #   backend-integration  pytest -m integration          (~1.1k tests, testcontainers)
+  #   backend-integration  pytest -m integration          (~3k tests, testcontainers, sharded x2)
   #   backend              combines their coverage and enforces the 80% gate
   #
   # Wall clock becomes the SLOWEST half rather than the sum of both, and a failure names
@@ -279,6 +280,7 @@ jobs:
   # unproven.
   backend-checks:
     needs: changes
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15  # ~4m observed, plus the rapidocr image's build
     defaults:
@@ -286,25 +288,19 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v5
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
           python-version: "3.13"
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        run: uv sync --all-extras
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run ruff check .
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run ruff format --check .
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run pyright
+      - run: uv sync --all-extras
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pyright
       # The Coder model route, its request checks, the MCP server and its web tools, the
       # network modes' checks, the ACP client, translator and its diff worker, and the
       # desktop viewer's ticket and socket, and Jerv's desktop calls (jbrain.coder.desktop), face a hostile sandbox: security paths, held at 100% line coverage by their own unit tests.
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        run: >-
+      - run: >-
           uv run pytest -q -m "not integration" tests/unit/test_coder_request_check.py
           tests/unit/test_coder_llm_route.py tests/unit/test_coder_mcp.py
           tests/unit/test_coder_secrets.py tests/unit/test_coder_pty.py
@@ -327,20 +323,17 @@ jobs:
       # and result — so a sidecar that would crash-loop on the box fails here instead.
       # `working-directory: .` because the job defaults to `backend/` and the image's
       # context is the repo root.
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        working-directory: .
+      - working-directory: .
         run: docker build -f deploy/Dockerfile.pysandbox .
       # The videorender sidecar's image, gated for the same reason. Its smoke step renders a
       # real 2 s page through the pinned HyperFrames and Chrome, so a CLI, browser or ffmpeg
       # that would fail on the box fails here.
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        working-directory: .
+      - working-directory: .
         run: docker build -f deploy/Dockerfile.videorender .
       # The rapidocr sidecar's image, gated for the same reason: its build fetches the pinned
       # YOLOX-nano and runs it on the committed test picture, so weights that moved or a
       # detector that finds no person fail here, not on the owner's Ops -> Update.
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        working-directory: .
+      - working-directory: .
         run: docker build -f deploy/Dockerfile.rapidocr .
       # The browser's egress proxy, built as a PR gate for the same reason: the box builds it
       # during Ops -> Update, and its `squid -k parse` step is what rejects a deny list Squid
@@ -348,8 +341,7 @@ jobs:
       # ...and then RUN it and assert its deny matrix (deploy/egress/fence-check.sh): every
       # internal destination 403s from Squid itself, a public site does not. The compose test
       # proves the config SAYS this; this proves the built proxy DOES it.
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        working-directory: .
+      - working-directory: .
         run: |
           docker build -f deploy/Dockerfile.egress -t jbrain2-egress:ci .
           docker run -d --name egress-ci -p 127.0.0.1:3128:3128 \
@@ -362,6 +354,7 @@ jobs:
 
   backend-unit:
     needs: changes
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20  # ~2m30s observed, plus the ffmpeg install
     # Sharded across runners because this half is the long pole: ~4.2k tests, and xdist
@@ -389,28 +382,23 @@ jobs:
       # ffmpeg/ffprobe back the analyze_video frame-sampling tests (jbrain.media),
       # which skip WHOLESALE without them -- see the action for why it is not a
       # plain `apt-get install`, and why it is one shared copy rather than two.
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        uses: ./.github/actions/setup-ffmpeg
+      - uses: ./.github/actions/setup-ffmpeg
       # test_owner_site.py runs the real Caddyfile in a real Caddy; JBRAIN_REQUIRE_CADDY
       # (job env above) turns its skip-without-a-binary into a failure here.
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        uses: ./.github/actions/setup-caddy
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        uses: astral-sh/setup-uv@v7
+      - uses: ./.github/actions/setup-caddy
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
           python-version: "3.13"
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        run: uv sync --all-extras
+      - run: uv sync --all-extras
       # No Docker here: everything Docker-backed carries the `integration` marker and runs
       # in the job below, so this half never waits on a container to come up.
       #
       # `-m "not integration"` still applies on top of the shard's file list: it is what
       # keeps a stray Docker-backed test out of a runner that has no container, and it
       # costs nothing when the list is already unit files.
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        run: |
+      - run: |
           files=($(ls tests/unit/test_*.py | sort))
           shard=()
           for i in "${!files[@]}"; do
@@ -418,10 +406,8 @@ jobs:
           done
           echo "shard $SHARD/$SHARDS: ${#shard[@]} of ${#files[@]} files"
           uv run pytest "${shard[@]}" -m "not integration" -n auto --dist loadscope --cov
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        run: mv .coverage .coverage.unit-${{ matrix.shard }}
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        uses: actions/upload-artifact@v4
+      - run: mv .coverage .coverage.unit-${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
         with:
           name: coverage-unit-${{ matrix.shard }}
           path: backend/.coverage.unit-${{ matrix.shard }}
@@ -430,12 +416,22 @@ jobs:
 
   backend-integration:
     needs: changes
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30  # ~6m observed, plus the ffmpeg install
+    timeout-minutes: 20  # ~6m a shard, plus the ffmpeg install
+    # Split like backend-unit, and for its reason: as one job this took 13 to 19 minutes and
+    # was the whole length of a run. Each shard brings up its own Postgres and migrates it
+    # once, about 20 s, so more shards than this buy little and take slots from other runs.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
     defaults:
       run:
         working-directory: backend
     env:
+      SHARD: ${{ matrix.shard }}
+      SHARDS: "2"
       # Ryuk reaps leaked containers; the runner is ephemeral, so it is dead
       # weight here and its Docker Hub image pull is a recurring flake. Skip it.
       TESTCONTAINERS_RYUK_DISABLED: "true"
@@ -444,30 +440,32 @@ jobs:
       - uses: actions/checkout@v5
       # Same ffmpeg install as backend-unit -- literally, now: one composite action,
       # so the two cannot drift.
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        uses: ./.github/actions/setup-ffmpeg
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        uses: astral-sh/setup-uv@v7
+      - uses: ./.github/actions/setup-ffmpeg
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
           python-version: "3.13"
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        run: uv sync --all-extras
+      - run: uv sync --all-extras
       # Runners have Docker, so the testcontainers RLS suite runs here. One
       # Postgres container is provisioned per xdist worker (session-scoped, shared
       # via a filelock) and each test module clones a fresh DB from the migrated
       # template — so spread modules across cores with xdist; loadscope keeps a
       # module (and its DB) on one worker so the module-scoped fixtures stay valid.
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run pytest -m integration -n auto --dist loadscope --cov
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        run: mv .coverage .coverage.integration
-      - if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true'
-        uses: actions/upload-artifact@v4
+      # test_ci_budgets.py holds every test file to one of the two folders the shards list.
+      - run: |
+          files=($(ls tests/integration/test_*.py | sort))
+          shard=()
+          for i in "${!files[@]}"; do
+            (( i % SHARDS == SHARD )) && shard+=("${files[$i]}")
+          done
+          echo "shard $SHARD/$SHARDS: ${#shard[@]} of ${#files[@]} files"
+          uv run pytest "${shard[@]}" -m integration -n auto --dist loadscope --cov
+      - run: mv .coverage .coverage.integration-${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
         with:
-          name: coverage-integration
-          path: backend/.coverage.integration
+          name: coverage-integration-${{ matrix.shard }}
+          path: backend/.coverage.integration-${{ matrix.shard }}
           include-hidden-files: true
           retention-days: 1
 
@@ -477,12 +475,28 @@ jobs:
   # separately would either fail honest code or force two meaningless thresholds.
   backend:
     needs: [changes, backend-checks, backend-unit, backend-integration]
+    # Runs even when they failed or were skipped, because a `backend` that is itself skipped
+    # reads as passed. The first step is what then turns a failure red.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15  # coverage merge only
     defaults:
       run:
         working-directory: backend
     steps:
+      - name: Every backend job passed, or was meant to be skipped
+        working-directory: .
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          WANTED: ${{ needs.changes.outputs.backend == 'true' || needs.changes.outputs.full == 'true' }}
+          CHECKS: ${{ needs.backend-checks.result }}
+          UNIT: ${{ needs.backend-unit.result }}
+          INTEGRATION: ${{ needs.backend-integration.result }}
+        run: |
+          [ "$WANTED" = true ] && want=success || want=skipped
+          echo "changes=$CHANGES; want $want: checks=$CHECKS unit=$UNIT integration=$INTEGRATION"
+          [ "$CHANGES" = success ] && [ "$CHECKS" = "$want" ] &&
+            [ "$UNIT" = "$want" ] && [ "$INTEGRATION" = "$want" ]
       - uses: actions/checkout@v5
         with:
           # Full history, for the revision check below: it diffs against main's tip.
@@ -528,26 +542,22 @@ jobs:
 
   supervisor:
     needs: changes
+    if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30  # ~20s of checks, plus a few minutes each for the sidecar image builds
+    timeout-minutes: 30  # ~2m of tests, plus a few minutes for the sidecar image builds
     defaults:
       run:
         working-directory: supervisor
     steps:
       - uses: actions/checkout@v5
-      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: supervisor/uv.lock
-      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        run: uv sync --all-extras
-      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run ruff check .
-      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run ruff format --check .
-      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run pyright
+      - run: uv sync --all-extras
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pyright
       # The Coder runtime and probe handling, the per-session network modes' rendering, and
       # the per-session gateway's request handling (deploy/coder/gateway, loaded by path like
       # deploy/sdr), are security paths: held at 100% line coverage. So are the desktop's
@@ -555,9 +565,8 @@ jobs:
       # supervisor/pyproject.toml, which says why), the agent's background-command
       # server (deploy/coder/shell: model output into a process it starts and signals),
       # and the image decoder (deploy/coder/decode: hostile PNG bytes).
-      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        run: >-
-          uv run pytest --cov=supervisor.coder --cov=supervisor.coder_smoke
+      - run: >-
+          uv run pytest -n auto --dist loadscope --cov=supervisor.coder --cov=supervisor.coder_smoke
           --cov=supervisor.coder_session --cov=supervisor.coder_netmode
           --cov=supervisor.coder_host --cov=supervisor.coder_docker --cov=../deploy/coder/gateway
           --cov=supervisor.coder_desktop --cov=supervisor.coder_reencode
@@ -571,49 +580,40 @@ jobs:
       # asserts `import server, SoapySDR, numpy` and the radio tools, and SoapySDR is
       # apt-only, so it can be proved nowhere else in CI. `working-directory: .` because
       # the job defaults to `supervisor/` and the image's context is the repo root.
-      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        working-directory: .
+      - working-directory: .
         run: docker build -f deploy/Dockerfile.sdr .
       # The Minecraft wrapper's image, for the same reason: built on the box, and its
       # build asserts `import server, bds, install`.
-      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        working-directory: .
+      - working-directory: .
         run: docker build -f deploy/Dockerfile.minecraft .
       # The cast sidecar's image: built on the box, and its build draws the test card.
-      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        working-directory: .
+      - working-directory: .
         run: docker build -f deploy/Dockerfile.cast .
       # The jcontrol sidecar's image: built on the box, and its build imports its modules.
-      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        working-directory: .
+      - working-directory: .
         run: docker build -f deploy/Dockerfile.jcontrol .
       # The house's DNS: built on the box, and its build runs htpasswd and pin.awk.
-      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        working-directory: .
+      - working-directory: .
         run: docker build -f deploy/Dockerfile.adguard .
       # The Coder sandbox image: built on the box by coder-runtime.sh, and its build runs
       # coder-probe's offline install and Vite build, so a cache that would need the
       # network on the box fails here first.
-      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        working-directory: .
+      - working-directory: .
         run: docker build -t jbrain2-coder:local -f deploy/Dockerfile.coder .
       # The Coder desktop image (C6): built on the box FROM the sandbox image just built,
       # as here, and its build loads the launcher, the MCP server and the probe and checks
       # every desktop tool is installed, so a stale apt pin fails here first.
-      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        working-directory: .
+      - working-directory: .
         run: docker build -f deploy/Dockerfile.coder-desktop .
       # The Coder gateway image: built on the box by coder-runtime.sh beside the sandbox
       # image, and it holds every session's secrets, so a broken build must fail here.
-      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        working-directory: .
+      - working-directory: .
         run: docker build -f deploy/Dockerfile.coder-gw .
       # coder-egress: built on the box by compose (its build asserts an OpenSSL Squid and runs
       # `squid -k parse`), then RUN on a copy of coder_core with a fresh ACL volume: a
       # gateway is refused while the ACL is deny, the api reaches only its address lookup,
       # and once opened the owner's names, IP literals and the cache manager stay refused.
-      - if: needs.changes.outputs.supervisor == 'true' || needs.changes.outputs.full == 'true'
-        working-directory: .
+      - working-directory: .
         run: |
           docker build -f deploy/Dockerfile.coder-egress -t jbrain2-coder-egress:ci .
           bash deploy/coder-egress/fence-check.sh jbrain2-coder-egress:ci
@@ -623,6 +623,7 @@ jobs:
   # CI needs no GPU/box. The box-only SDK + CLI live in jcode/Dockerfile.
   jcode:
     needs: changes
+    if: needs.changes.outputs.jcode == 'true' || needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10  # ~30s observed
     defaults:
@@ -630,26 +631,19 @@ jobs:
         working-directory: jcode
     steps:
       - uses: actions/checkout@v5
-      - if: needs.changes.outputs.jcode == 'true' || needs.changes.outputs.full == 'true'
-        uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: jcode/uv.lock
-      - if: needs.changes.outputs.jcode == 'true' || needs.changes.outputs.full == 'true'
-        run: uv sync --all-extras
-      - if: needs.changes.outputs.jcode == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run ruff check .
-      - if: needs.changes.outputs.jcode == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run ruff format --check .
-      - if: needs.changes.outputs.jcode == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run pyright
-      - if: needs.changes.outputs.jcode == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run pytest
+      - run: uv sync --all-extras
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pyright
+      - run: uv run pytest
       # The privilege drop (setuid, 0700 trees, git as the session uid, kill-by-uid, the
       # token-free shell env, closed inherited fds) is only exercised as root; the runner
       # isn't, so those tests skip above. Run them again under sudo so CI covers them.
-      - if: needs.changes.outputs.jcode == 'true' || needs.changes.outputs.full == 'true'
-        run: >-
+      - run: >-
           sudo -E env "PATH=$PATH" "$(command -v uv)" run --no-sync pytest
           tests/test_sandbox.py tests/test_workspace.py tests/test_terminal.py
           tests/test_sessions.py -p no:cacheprovider
@@ -660,6 +654,7 @@ jobs:
   # lives in jlaunch/Dockerfile.
   jlaunch:
     needs: changes
+    if: needs.changes.outputs.jlaunch == 'true' || needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10  # ~20s observed
     defaults:
@@ -667,24 +662,19 @@ jobs:
         working-directory: jlaunch
     steps:
       - uses: actions/checkout@v5
-      - if: needs.changes.outputs.jlaunch == 'true' || needs.changes.outputs.full == 'true'
-        uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           cache-dependency-glob: jlaunch/uv.lock
-      - if: needs.changes.outputs.jlaunch == 'true' || needs.changes.outputs.full == 'true'
-        run: uv sync --all-extras
-      - if: needs.changes.outputs.jlaunch == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run ruff check .
-      - if: needs.changes.outputs.jlaunch == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run ruff format --check .
-      - if: needs.changes.outputs.jlaunch == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run pyright
-      - if: needs.changes.outputs.jlaunch == 'true' || needs.changes.outputs.full == 'true'
-        run: uv run pytest
+      - run: uv sync --all-extras
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pyright
+      - run: uv run pytest
 
   frontend:
     needs: changes
+    if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15  # ~1m40s observed
     defaults:
@@ -692,22 +682,16 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v5
-      - if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.full == 'true'
-        uses: actions/setup-node@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.full == 'true'
-        run: npm ci
-      - if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.full == 'true'
-        run: npm run lint
-      - if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.full == 'true'
-        run: npm run typecheck
-      - if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.full == 'true'
-        run: npm run test
-      - if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.full == 'true'
-        run: npm run build
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test
+      - run: npm run build
 
   # The Gufo engine image applies carried patches to a pinned upstream commit
   # (docs/plans/GUFO_ENGINE_PLAN.md G1) and is built only on the box, so this is the one place
@@ -715,6 +699,7 @@ jobs:
   # git alone; the build and the HIP-free tests run in the image build.
   gufo-patches:
     needs: changes
+    if: needs.changes.outputs.gufo == 'true' || needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10  # a blobless clone and a few patches
     # It clones untrusted upstream code: no write token in reach of it.
@@ -724,8 +709,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - if: needs.changes.outputs.gufo == 'true' || needs.changes.outputs.full == 'true'
-        run: |
+      - run: |
           set -euo pipefail
           repo="$(sed -n 's/^ARG GUFO_REPO=//p' deploy/Dockerfile.gufo)"
           git clone --filter=blob:none "$repo" "$RUNNER_TEMP/gufo"
@@ -737,6 +721,7 @@ jobs:
   # drifted from the one Gufo ships at our PIN, shows up before an owner's Update does.
   comfyui-patch:
     needs: changes
+    if: needs.changes.outputs.comfyui == 'true' || needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10  # two blobless clones and one patch
     # It clones untrusted upstream code: no write token in reach of it.
@@ -746,8 +731,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - if: needs.changes.outputs.comfyui == 'true' || needs.changes.outputs.full == 'true'
-        run: |
+      - run: |
           set -euo pipefail
           arg() { sed -n "s/^ARG $1=//p" deploy/Dockerfile.comfyui; }
           patch="$PWD/deploy/patches/comfyui-rocr/rocr-fixed-cwsr.patch"
@@ -770,7 +754,6 @@ jobs:
   # owner's Update and a held engine; nothing here needs a GPU. Only when Gufo's inputs change.
   gufo-image:
     needs: changes
-    # A job, not a gated step like gufo-patches: skipped, it costs no runner.
     if: needs.changes.outputs.gufo == 'true' || needs.changes.outputs.full == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60  # the box builds both in ~10 min on 32 threads; the runner has 4
@@ -780,11 +763,27 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      # On main this ran for half an hour on EVERY merge, holding a runner the open pull
+      # requests were waiting for, to rebuild an image whose inputs had not changed. Main now
+      # builds each set of inputs once a week: the marker is this week's proof that exactly
+      # these files built, and the week in its key is what still catches a base image or
+      # download that moved underneath them. A pull request and a tag always build.
+      - id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      - id: built
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@v4
+        with:
+          path: gufo-image-built
+          key: gufo-image-built-${{ steps.week.outputs.week }}-${{ hashFiles('deploy/Dockerfile.gufo', 'deploy/patches/gufo/**', 'deploy/gufo/**', '.github/workflows/ci.yml') }}
       - name: Build the Gufo image
+        if: steps.built.outputs.cache-hit != 'true'
         run: docker build -f deploy/Dockerfile.gufo -t jbrain2-gufo:ci .
       - name: Build the GPU-test image
+        if: steps.built.outputs.cache-hit != 'true'
         run: docker build -f deploy/Dockerfile.gufo --target gputests -t jbrain2-gufo-gputests:ci .
       - name: Check what the probe reads from the image
+        if: steps.built.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           docker run --rm --entrypoint cat jbrain2-gufo:ci /opt/gufo-rocr.txt /opt/gufo-source.txt
@@ -792,6 +791,12 @@ jobs:
           head -n 3 version.txt
           docker run --rm --entrypoint sh jbrain2-gufo-gputests:ci -c \
             'ls /opt/gufo-bundle /opt/gufo-bundle/checked /opt/gufo-bundle/checked/tests && python3 --version'
+          touch gufo-image-built
+      - if: github.ref == 'refs/heads/main' && steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: gufo-image-built
+          key: ${{ steps.built.outputs.cache-primary-key }}
 
   # YuE2's music image (deploy/Dockerfile.gufo-music) is built on the box, so without this the
   # first build of a broken one would be the owner's Download in Settings. The build also runs

@@ -265,6 +265,16 @@ place, several mutations stayed live in the file, and the "clean" backup was the
 - **Superseded pull-request runs are canceled** (`concurrency` + a `github.ref`
   group). Pushes to `main` and tags are exempt — that run publishes images and
   must be allowed to finish.
+- **Runner slots are shared by every open pull request**, so a job with nothing to do is
+  skipped with a job-level `if:`, never started with its steps gated off. A skipped job
+  counts as passed: a job that sums up others (`backend`) must run anyway and check their
+  results itself.
+- **The two backend test halves are dealt across shards by file**, and within a shard
+  `--dist loadscope` gives a module to one worker. A module that mostly WAITS (real timers
+  in a subprocess) is listed in `_SPLIT_MODULES` (`backend/tests/conftest.py`) and dealt
+  test by test; prefer a fake clock, and make a node script exit once it has answered.
+- **App routes are built once per test process** (`backend/tests/route_cache.py`), because
+  `create_app` was the suite's largest cost. Keep per-test setup out of app start-up.
 - **Network installs are capped and cached, never left to a mirror.** ffmpeg
   comes from `.github/actions/setup-ffmpeg`: one composite action, shared by both
   backend test jobs, with the `.deb`s cached and the download wall-clock-capped.
