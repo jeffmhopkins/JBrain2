@@ -138,7 +138,8 @@ async def read_turn_end(
 
 def _opening(answer: str) -> str:
     # A notification draws no Markdown: "**ten**" would show its stars (owner, 2026-12-23).
-    text = speakable(answer)
+    # An answer that is all code or a link would strip to nothing: show it as written instead.
+    text = speakable(answer) or " ".join(answer.split())
     if len(text) <= _BODY_CHARS:
         return text
     cut = text[:_BODY_CHARS].rsplit(" ", 1)[0]

@@ -78,7 +78,7 @@ def notification(reminder: Reminder) -> Notification:
     return Notification(
         kind=NOTIFY_KIND,
         title=title,
-        body=speakable(reminder.message, stops=False),
+        body=speakable(reminder.message, stops=False) or reminder.message,
         ref=reminder.session_id,
     )
 

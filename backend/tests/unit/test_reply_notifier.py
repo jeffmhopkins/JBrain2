@@ -122,6 +122,11 @@ def test_the_answer_shows_as_plain_words_not_markdown() -> None:
     assert note.body == "You're near the park now. see the map. two minutes out."
 
 
+def test_an_answer_that_is_only_a_link_still_pings() -> None:
+    note = reply_notification(SID, replace(END, answer="https://example.com/x"), now=NOW)
+    assert note is not None and note.body == "https://example.com/x"
+
+
 def test_an_unnamed_chat_is_titled_jerv() -> None:
     note = reply_notification(SID, replace(END, title=""), now=NOW)
     assert note is not None and note.title == "jerv"
