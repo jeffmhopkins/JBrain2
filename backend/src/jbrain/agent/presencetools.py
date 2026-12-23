@@ -142,6 +142,8 @@ def build_presence_handlers(
 ) -> dict[str, ToolHandler]:
     async def current_location_tool(arguments: dict, ctx: ToolContext) -> str:
         if ctx.here is None:
+            if ctx.location_note:
+                return ToolOutput(ctx.location_note, result_brief="location off")
             return ToolOutput(_NO_FIX, result_brief="no fix")
         lat, lon = ctx.here
         ago = _staleness(ctx.here_as_of)
@@ -175,6 +177,8 @@ def build_presence_handlers(
         return ToolOutput(_coords_phrase(lat, lon, ago), result_brief=f"{lat:.3f}, {lon:.3f}")
 
     async def nearby_places_tool(arguments: dict, ctx: ToolContext) -> str:
+        if ctx.location_note:
+            return ToolOutput(ctx.location_note, result_brief="location off")
         if ctx.here is None:
             return ToolOutput(_NO_FIX, result_brief="no fix")
         if overpass is None or not overpass.enabled:

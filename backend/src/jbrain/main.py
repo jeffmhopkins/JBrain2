@@ -177,6 +177,7 @@ from jbrain.api import (
     jshare_public,
     lan_ca,
     llm_internal,
+    location_app,
     locations,
     minecraft_share,
     mqtt,
@@ -372,6 +373,7 @@ from jbrain.llm.residency import (
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.warm_keeper import WarmKeeper
 from jbrain.locations import SqlLocationRepo
+from jbrain.locations.appsource import SqlAppSource
 from jbrain.locations.pairing import SqlPairingRepo
 from jbrain.locations.ratelimit import TokenBucket
 from jbrain.media import ffmpeg_available
@@ -802,6 +804,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.intake_repo = SqlIntakeRepo(maker)
         app.state.device_repo = SqlDeviceRepo(maker)
         app.state.location_repo = SqlLocationRepo(maker)
+        app.state.location_app_source = SqlAppSource(maker)
         app.state.pairing_repo = SqlPairingRepo(maker)
         # Self-hosted owner notifications: the native app streams these over SSE and posts
         # them locally (task-ready, ...). Each is stored first, so a phone that was out of
@@ -3140,6 +3143,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pet_api.router, prefix="/api")
     app.include_router(llm_settings_api.router, prefix="/api")
     app.include_router(locations.router, prefix="/api")
+    # The phone's own location routes answer only to the owner site's guard; the owner's
+    # sharing switch takes an owner session (api/location_app.py).
+    app.include_router(location_app.phone_router, prefix="/api")
+    app.include_router(location_app.owner_router, prefix="/api")
     # The MQTT broker's go-auth HTTP backend calls these on the internal network
     # only — NOT under /api (Caddy never routes /internal off-box) — with its own token.
     app.include_router(mqtt.router, prefix="/internal")

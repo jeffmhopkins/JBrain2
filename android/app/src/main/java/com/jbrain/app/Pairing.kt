@@ -7,6 +7,7 @@ import java.security.cert.X509Certificate
 /** What this phone keeps of its pairing. None of it is secret: the key is in the Keystore, and the
  * certificate is no use without it. */
 class Pairing(context: Context) {
+    private val app = context.applicationContext
     private val prefs = context.getSharedPreferences("pairing", Context.MODE_PRIVATE)
 
     val certificate: X509Certificate? get() = prefs.getString("cert", null)?.let(Enrollment::certificate)
@@ -36,6 +37,8 @@ class Pairing(context: Context) {
         set(value) = prefs.edit { putString("address", value) }
 
     fun save(paired: Enrollment.Paired, certPem: String, key: DeviceKey, home: String) {
+        // The new pairing may be to another box.
+        LocationService.forget(app)
         prefs.edit(commit = true) {
             clear()
             putString("cert", certPem)
@@ -48,6 +51,7 @@ class Pairing(context: Context) {
     }
 
     fun forget() {
+        LocationService.forget(app)
         prefs.edit(commit = true) { clear() }
         DeviceKey.keepOnly(null)
     }
