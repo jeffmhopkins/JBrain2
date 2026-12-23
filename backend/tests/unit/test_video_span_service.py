@@ -14,7 +14,13 @@ import pytest
 
 from jbrain.models.video import GeneratedVideo
 from jbrain.video import render
-from jbrain.video.render import VideoProjectError, assets_kept, check_span
+from jbrain.video.render import (
+    VideoProjectError,
+    assets_kept,
+    check_span,
+    page_source,
+    with_source,
+)
 from jbrain.videorender import SPLICE_BASE, VideoRenderError
 
 # The autouse fixtures that patch the session and undo each rig's patches.
@@ -49,6 +55,7 @@ async def _earlier(rig: Rig, **over: Any) -> GeneratedVideo:
         "quality": "standard",
         "duration_s": 60.0,
         "blob_sha256": await rig.blobs.put(BASE),
+        "html_sha256": await rig.blobs.put(SPAN_PAGE.encode()),
     }
     values.update(over)
     return rig.videos.add(**values)
@@ -228,3 +235,132 @@ async def test_a_span_outside_the_page_records_nothing() -> None:
     with pytest.raises(VideoProjectError):
         await _span(rig, span=(61, 70))
     assert rig.videos.rows == {}
+
+
+def _page(text: str, root: str = "") -> str:
+    return SPAN_PAGE.replace('<div id="root"', f'<div id="root"{root}').replace(
+        "<title>t</title>", f"<title>{text}</title>"
+    )
+
+
+async def test_of_two_same_shape_videos_neither_known_this_pages_neither_is_guessed() -> None:
+    rig = await _rig()
+    one = await _earlier(rig, html_sha256=await rig.blobs.put(_page("one").encode()))
+    await _earlier(rig, html_sha256=await rig.blobs.put(_page("two").encode()))
+    row = await _span(rig, html=_page("one, revised"))
+    note = rig.service.span_note(row.id)
+    assert note.startswith("rendered whole: 2 earlier videos fit") and "into_video_id" in note
+    assert "start_s" not in await _done(rig, row)
+
+    named = await _span(rig, html=_page("one, revised"), into_video_id=one.id)
+    assert f"spliced into a copy of video {one.id}" in rig.service.span_note(named.id)
+    await _done(rig, named)
+
+
+async def test_the_only_video_that_fits_is_spliced_into_though_its_page_is_unknown() -> None:
+    rig = await _rig()
+    only = await _earlier(rig, html_sha256=await rig.blobs.put(_page("one").encode()))
+    row = await _span(rig, html=_page("one, revised"))
+    assert f"spliced into a copy of video {only.id}" in rig.service.span_note(row.id)
+    await _done(rig, row)
+
+
+async def test_a_draft_splices_into_its_own_pad_files_video_not_a_newer_others() -> None:
+    rig = await _rig()
+    own = await _earlier(
+        rig, html_sha256=await rig.blobs.put(with_source(_page("a"), "a.html").encode())
+    )
+    other = await _earlier(
+        rig, html_sha256=await rig.blobs.put(with_source(_page("b"), "b.html").encode())
+    )
+    draft = rig.drafts.add(await rig.blobs.put(with_source(_page("a2"), "a.html").encode()))
+    row = await _span(rig, html=None, draft_id=draft.id)
+    assert f"spliced into a copy of video {own.id}" in rig.service.span_note(row.id)
+    await _done(rig, row)
+
+    # Only the other pad file's video left: it is of another page, so the page renders whole.
+    rig.videos.rows.pop(own.id)
+    rig.videos.rows.pop(row.id)
+    row = await _span(rig, html=None, draft_id=draft.id)
+    assert f"video {other.id} is of another page" in rig.service.span_note(row.id)
+    await _done(rig, row)
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "spliced"),
+    [
+        (""" data-finish='{"grade":"warm"}'""", "", False),
+        (""" data-finish='{"grade":"warm"}'""", """ data-finish='{"grade": "cool"}'""", False),
+        (
+            """ data-finish='{"grade":"warm","grain":0.2}'""",
+            """ data-finish='{"grain": 0.2, "grade": "warm"}'""",
+            True,
+        ),  # fmt: skip
+        ("", ' data-mix="off"', False),
+        (' class="a"', ' class="b"', True),
+    ],
+)
+async def test_a_root_whose_look_changed_renders_whole(old: str, new: str, spliced: bool) -> None:
+    rig = await _rig()
+    await _earlier(rig, html_sha256=await rig.blobs.put(_page("p", old).encode()))
+    row = await _span(rig, html=_page("p", new))
+    note = rig.service.span_note(row.id)
+    assert ("spliced into" in note) is spliced, note
+    if not spliced:
+        assert note.startswith("rendered whole: the page's root changed data-")
+    await _done(rig, row)
+
+
+async def test_a_splice_rendered_whole_takes_its_stills_of_the_whole_video(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = await _rig()
+    await _earlier(rig)
+    asked: list[list[float]] = []
+
+    async def snapshots(
+        _project: bytes, at: list[float], *, spare: bool = False
+    ) -> list[tuple[float, bytes]]:
+        asked.append(at)
+        raise VideoRenderError("no stills here", status=422)
+
+    monkeypatch.setattr(rig.service._client, "snapshots", snapshots)
+    whole = {"span_note": "rendered whole: the earlier video could not be read"}
+    rig.sidecar.scripts.append(
+        [{**_running(0, 1800), **whole}] * 40 + [{"state": "done", "done": 1800, "total": 1800}]
+    )
+    row = await _span(rig)
+    await _strip_done(rig, row.id)
+    await _done(rig, row)
+    assert asked and min(asked[0]) < 20 and max(asked[0]) > 30
+
+
+async def test_a_spliced_span_takes_its_stills_of_the_span(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rig = await _rig()
+    await _earlier(rig)
+    asked: list[list[float]] = []
+
+    async def snapshots(
+        _project: bytes, at: list[float], *, spare: bool = False
+    ) -> list[tuple[float, bytes]]:
+        asked.append(at)
+        raise VideoRenderError("no stills here", status=422)
+
+    monkeypatch.setattr(rig.service._client, "snapshots", snapshots)
+    planned = {"span": [19.5, 30.5]}
+    rig.sidecar.scripts.append(
+        [{**_running(0, 330), **planned}] * 40 + [{"state": "done", "done": 330, "total": 330}]
+    )
+    row = await _span(rig)
+    await _strip_done(rig, row.id)
+    await _done(rig, row)
+    assert asked and all(20 <= t <= 30 for t in asked[0])
+
+
+def test_only_the_apis_own_pad_mark_counts() -> None:
+    typed = "<html></html>\n<!-- jbrain pad: evil.html -->\n<!-- jbrain pad: x.html -->\n"
+    assert page_source(typed) == ("<html></html>", "x.html")
+    assert with_source(typed, None) == "<html></html>"
+    assert page_source(with_source(typed, "mine.html")) == ("<html></html>", "mine.html")

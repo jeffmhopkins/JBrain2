@@ -1712,11 +1712,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # the 15-minute ceiling, and the measured render speed (~1.3 s per second of video).
         # v8: every recipe takes `finish`, the grade, grain and vignette added at the encode;
         # span re-renders only the changed seconds of a revised page, spliced into the earlier
-        # full-quality video (into_video_id names it), or as a draft clip alone.
+        # full-quality video (into_video_id names it), or as a draft clip alone. v9: the earlier
+        # video is this page's (into_video_id when two fit), and a changed root renders whole.
         "make_video.tool": (
             "make_video",
-            8,
-            "3f011af9ed59e2e9d0b6bbbeb3ba074079d9126ff4da692aed603ca7e9afd1c7",
+            9,
+            "975e07926bb772cb108256b3b1b87bcc4898210f4bad51590a6b4244b698bac1",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,

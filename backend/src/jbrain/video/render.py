@@ -30,6 +30,7 @@ import asyncio
 import base64
 import contextlib
 import io
+import json
 import re
 import time
 import uuid
@@ -47,6 +48,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from jbrain import blob_refs
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.models.agent import AgentSession
+from jbrain.models.pad import NAME
 from jbrain.models.video import (
     GeneratedVideo,
     GeneratedVideoRepo,
@@ -121,6 +123,9 @@ ALREADY = "a full-quality copy of this video is already rendering"
 
 # The chat's recent videos a span looks through for the earlier render to splice into.
 SPLICE_SCAN = 50
+# Draft span clips this process made, by id, so their length is checked against the span and
+# not the page; a restart forgets them (no column holds the span), and only a flag misfires.
+CLIP_MEMORY = 256
 
 # The live progress card's filmstrip: stills of the page at evenly spaced times, taken by the
 # sidecar's snapshot command beside the render. The render streams its frames straight into
@@ -547,6 +552,19 @@ class _Live:
     span: tuple[float, float] | None = None
     base_sha256: str | None = None
     span_note: str = ""
+    # The seconds the card's stills are of: the span, until the sidecar renders a splice whole.
+    # A splice's stills wait on `planned`, the sidecar's word on which it came to.
+    strip_span: tuple[float, float] | None = None
+    planned: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
+
+    def note_plan(self, job: RenderJob) -> None:
+        if self.planned.is_set() or self.base_sha256 is None:
+            return
+        if job.span_note:
+            self.strip_span = None
+        elif job.span is None:
+            return
+        self.planned.set()
 
 
 @dataclass(frozen=True)
@@ -599,6 +617,56 @@ def assets_kept(old: dict[str, Any] | None, new: dict[str, Any] | None) -> bool:
         return False
     kept = _asset_keys(new)
     return all(kept.get(name) == key for name, key in _asset_keys(old).items())
+
+
+# The pad file a draft follows, kept in the draft's stored page as a comment after </html> (one
+# before the doctype would put the page in quirks mode). video_drafts has no column for it, and
+# the page goes wherever the draft does, so no migration is needed to carry it. Here, beside
+# the render, because a span's earlier video must be of the same pad file's page.
+_SOURCE_MARK = re.compile(rf"\n<!-- jbrain pad: ({NAME.pattern}) -->\n?\Z")
+
+
+def page_source(stored: str) -> tuple[str, str | None]:
+    """A stored page as the pad holds it, and the pad file its draft follows (None if none).
+    Only the last mark is the api's own (`with_source` writes it after stripping the rest);
+    marks before it were typed into the page, and are dropped with it, never read."""
+    found = _SOURCE_MARK.search(stored)
+    source = found.group(1) if found else None
+    while found:
+        stored = stored[: found.start()]
+        found = _SOURCE_MARK.search(stored)
+    return stored, source
+
+
+def with_source(page: str, source: str | None) -> str:
+    """The page to store for a draft that follows `source`; a mark the text already carried,
+    typed in by the model, is never kept."""
+    page = page_source(page)[0]
+    return f"{page}\n<!-- jbrain pad: {source} -->\n" if source else page
+
+
+# Root attributes that shape every frame or the whole sound: a change to one shows outside any
+# span, so the earlier video no longer matches the page there.
+_WHOLE_VIDEO = ("data-composition-id", "data-width", "data-height", "data-finish", "data-mix")
+
+
+def _root_look(page: str) -> dict[str, object]:
+    root = page_root.find_root(page)
+    if root is None:
+        return {}
+    look: dict[str, object] = {k: root.attrs.get(k, "").strip() for k in _WHOLE_VIDEO}
+    look["data-duration"] = root.seconds()
+    with contextlib.suppress(ValueError):
+        # The same finish written with other spacing or key order is the same look.
+        look["data-finish"] = json.loads(str(look["data-finish"]) or "null")
+    return look
+
+
+def root_misfit(old_page: str, new_page: str) -> str:
+    """The root attributes the page changed that the whole video shows, or "" for none."""
+    old, new = _root_look(old_page), _root_look(new_page)
+    changed = [k for k in (*_WHOLE_VIDEO, "data-duration") if old.get(k) != new.get(k)]
+    return ", ".join(changed)
 
 
 def splice_misfit(row: GeneratedVideo, *, width: int, height: int, fps: int, seconds: float) -> str:
@@ -688,6 +756,7 @@ class VideoRenderService:
         # render queued behind a 14-minute one waits it out, not a flat ten minutes.
         self._held_until = 0.0
         self._live: dict[uuid.UUID, _Live] = {}
+        self._clips: dict[uuid.UUID, tuple[float, float]] = {}
         # Requests between their queue check and their row: they count against the queue.
         self._admitting = 0
         # (source video, quality) pairs a full-quality ask is preparing, held from before its
@@ -836,6 +905,9 @@ class VideoRenderService:
         seconds = page_root.declared_seconds(page) or 0.0
         width, height, fps = size
         why = "this chat has no full-quality video of this page's size and length to splice into"
+        # Videos that fit but cannot be told to be this page's: one alone is spliced into, but
+        # of two same-shape shorts in a chat, guessing would splice a span of one into the other.
+        unsure: list[SpanPlan] = []
         async with scoped_session(self._maker, ctx) as session:
             if into is not None:
                 found = await self._videos.get(session, into)
@@ -852,6 +924,10 @@ class VideoRenderService:
                 shaped = shaped or not misfit
                 if not misfit:
                     misfit = await self._assets_misfit(session, row, chat, manifest)
+                kin = into is not None
+                if not misfit:
+                    misfit, same = await self._page_misfit(row, page, named=kin)
+                    kin = kin or same
                 if not misfit:
                     base = row.source_sha256 or row.blob_sha256 or ""
                     base_size = await _size(self._blobs, base)
@@ -860,15 +936,48 @@ class VideoRenderService:
                     elif project_bytes + base_size > MAX_PROJECT_BYTES:
                         misfit = f"video {row.id} and the project together are over 1 GB"
                     else:
-                        return SpanPlan(
+                        plan = SpanPlan(
                             span=span,
                             base_sha256=base,
                             base_id=row.id,
                             note=f"{clock} rendered and spliced into a copy of video {row.id}",
                         )
+                        if kin:
+                            return plan
+                        unsure.append(plan)
+                        continue
                 if says:
                     why = misfit
+        if len(unsure) == 1:
+            return unsure[0]
+        if unsure:
+            ids = ", ".join(str(p.base_id) for p in unsure[:3])
+            why = (
+                f"{len(unsure)} earlier videos fit ({ids}) and none is known to be this page's;"
+                " pass into_video_id to name the one to splice into"
+            )
         return SpanPlan(note=f"rendered whole: {why}")
+
+    async def _page_misfit(
+        self, row: GeneratedVideo, page: str, *, named: bool
+    ) -> tuple[str, bool]:
+        """Why `row`'s page rules it out as the earlier render of `page` ("" if it does not),
+        and whether it is known to be the same page: the same text, or a draft of the same
+        pad file. One the model named is taken as this page's unless its root differs."""
+        try:
+            old = await self._read_page(row.html_sha256)
+        except VideoProjectError:
+            return f"video {row.id}'s page is no longer stored", False
+        old_source, source = page_source(old)[1], page_source(page)[1]
+        if not named and old_source and source and old_source != source:
+            return f"video {row.id} is of another page (the pad file {old_source})", False
+        if changed := root_misfit(old, page):
+            return (
+                f"the page's root changed {changed} since video {row.id}, and every frame"
+                " shows that",
+                False,
+            )
+        return "", old == page or (source is not None and source == old_source)
 
     async def _assets_misfit(
         self,
@@ -884,6 +993,10 @@ class VideoRenderService:
         if not assets_kept(old, manifest):
             return f"video {row.id} played assets or a track this page no longer has"
         return ""
+
+    def clip_span(self, video_id: uuid.UUID) -> tuple[float, float] | None:
+        """The span a draft clip rendered alone, while this process remembers it."""
+        return self._clips.get(video_id)
 
     def span_note(self, video_id: uuid.UUID) -> str:
         """What a span ask came to, while this process follows the render."""
@@ -997,8 +1110,13 @@ class VideoRenderService:
             span=plan.span if plan else None,
             base_sha256=plan.base_sha256 if plan else None,
             span_note=plan.note if plan else "",
+            strip_span=plan.span if plan else None,
         )
         self._live[row.id] = live
+        if plan is not None and plan.span is not None and plan.base_sha256 is None:
+            self._clips[row.id] = plan.span
+            while len(self._clips) > CLIP_MEMORY:
+                del self._clips[next(iter(self._clips))]
         self._spawn(self._run(row.id, live))
         return row
 
@@ -1142,8 +1260,11 @@ class VideoRenderService:
     async def _take_strip(self, live: _Live, project: bytes, seconds: float) -> None:
         """Fill the live card's filmstrip. A nicety beside the render: any failure here only
         leaves the card without pictures, and the render's end cancels it."""
+        if live.base_sha256 is not None:
+            await live.planned.wait()
         # A span job renders only its span, so the card's stills are of that, timed from it.
-        start, seconds = (live.span[0], live.span[1] - live.span[0]) if live.span else (0, seconds)
+        span = live.strip_span
+        start, seconds = (span[0], span[1] - span[0]) if span else (0, seconds)
         times = [round(start + t, 3) for t in strip_times(seconds)]
         if not times:
             return
@@ -1276,6 +1397,7 @@ class VideoRenderService:
         the render was cancelled under it."""
         seen = (-1, -1)
         while job.state == "running":
+            live.note_plan(job)
             if live.cancelled:
                 return None
             if time.monotonic() > until:

@@ -1,6 +1,6 @@
 ---
 name: make_video
-version: 8
+version: 9
 permission: web
 side_effecting: true
 cost_class: expensive
@@ -30,7 +30,7 @@ params:
       description: "With draft_id: [from_s, to_s], the only seconds your revision changed. At standard quality just that part is rendered and spliced into a copy of the chat's earlier full-quality video of this page; as a draft it renders that part alone as a short clip."
     into_video_id:
       type: string
-      description: With span, the earlier full-quality video to splice into (default the chat's newest one of the same size and length).
+      description: With span, the earlier full-quality video of this page to splice into (default the newest of this draft's page; needed when two of the chat's videos fit and neither is known to be this page's).
     title:
       type: string
       description: The video's name as the card shows it (default the recipe's title, else "Video").
@@ -63,5 +63,6 @@ render it all again: pass `span=[from_s, to_s]` covering every second your edits
 and only that part is rendered (widened to the nearest keyframes, a few seconds) and spliced
 into a copy of the earlier video, which becomes a new video and card. Give the whole changed
 stretch: anything outside the span keeps the earlier video's frames and sound. When nothing
-fits (another size or length, a replaced picture or track), it renders whole and says why. With
+fits (another size or length, a replaced picture or track, a root whose finish or mix
+changed), it renders whole and says why. With
 `quality="draft"`, the span renders alone as a short clip, to check one section's motion.

@@ -84,7 +84,9 @@ from jbrain.video.render import (
     VideoProjectError,
     VideoRenderService,
     build_project,
+    page_source,
     refused,
+    with_source,
 )
 from jbrain.video.view import video_view
 from jbrain.videorender import (
@@ -122,25 +124,6 @@ _NO_DRAFT = (
 # Seconds of render per second of video, as measured on the box: standard ~1.3 s
 # (deploy/videorender/server.py), a draft about a third of that.
 _RENDER_S_PER_S = {"standard": 1.3, "draft": 0.45}
-
-
-# The pad file a draft follows, kept in the draft's stored page as a comment after </html> (one
-# before the doctype would put the page in quirks mode). video_drafts has no column for it, and
-# the page goes wherever the draft does, so no migration is needed to carry it.
-_SOURCE_MARK = re.compile(rf"\n<!-- jbrain pad: ({NAME.pattern}) -->\n?\Z")
-
-
-def page_source(stored: str) -> tuple[str, str | None]:
-    """A stored page as the pad holds it, and the pad file its draft follows (None if none)."""
-    found = _SOURCE_MARK.search(stored)
-    return (stored[: found.start()], found.group(1)) if found else (stored, None)
-
-
-def with_source(page: str, source: str | None) -> str:
-    """The page to store for a draft that follows `source`; a mark the text already carried,
-    typed in by the model, is never kept."""
-    page = page_source(page)[0]
-    return f"{page}\n<!-- jbrain pad: {source} -->\n" if source else page
 
 
 class _Invalid(ValueError):
@@ -775,7 +758,7 @@ def build_video_make_handlers(
             except VideoProjectError as exc:
                 return _start_failed(exc, crew=ctx.depth > 0)
             there = await pad_text(ctx, source) if source else None
-            if there is not None and there != page:
+            if there is not None and page_source(there)[0] != page:
                 # The pad file is the draft's page: rendering the stored copy would quietly
                 # render an older page than the one the model has since edited.
                 return (
@@ -908,8 +891,12 @@ def build_video_make_handlers(
         """What a made video's automatic checks find; a check that cannot run is skipped, as
         the flags are a head start on watching it, never a verdict."""
         declared = None
-        with contextlib.suppress(VideoProjectError):
-            declared = declared_duration(page_source(await _page(blobs, row.html_sha256))[0])
+        if clip := service.clip_span(row.id):
+            # A draft clip of a span runs the span, not the page.
+            declared = round(clip[1] - clip[0], 3)
+        else:
+            with contextlib.suppress(VideoProjectError):
+                declared = declared_duration(page_source(await _page(blobs, row.html_sha256))[0])
         black = None
         if row.blob_sha256 and row.duration_s and await blobs.exists(row.blob_sha256):
             black = await qc.black_ends(

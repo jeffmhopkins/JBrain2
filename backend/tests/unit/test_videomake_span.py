@@ -4,6 +4,7 @@ test_videomaketools.py: the real service against the faked sidecar."""
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -30,6 +31,7 @@ async def _earlier(rig: Rig) -> Any:
         height=1080,
         duration_s=12.0,
         blob_sha256=await rig.blobs.put(BASE),
+        html_sha256=await rig.blobs.put(PAGE.encode()),
     )
 
 
@@ -88,3 +90,28 @@ async def test_a_bad_span_is_a_sentence_and_starts_nothing(args: dict[str, Any],
     out = await rig.call("make_video", args)
     assert says in out
     assert rig.videos.rows == {}
+
+
+async def test_a_draft_clip_of_a_span_is_not_flagged_as_short(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from jbrain.video import qc
+
+    rig = _rig()
+    monkeypatch.setattr(qc, "black_ends", lambda *_: asyncio.sleep(0, (0.0, 0.0)))
+    rig.sidecar.scripts.append(_done(120))
+    out = await rig.call(
+        "make_video", {"draft_id": await _draft(rig), "span": [4, 8], "quality": "draft"}
+    )
+    assert "draft clip of 4-8 s" in out
+    new = list(rig.videos.rows)[-1]
+    assert await rig.service.wait(new, 5)
+    row = rig.videos.rows[new]
+    row.status, row.duration_s = "ready", 4.0
+    status = await rig.call("video_status", {"video_id": str(new)})
+    assert "declares" not in status
+    # Its length is still checked, against the span it rendered.
+    row.duration_s = 2.0
+    assert "it runs 2 s, but its page declares 4 s" in await rig.call(
+        "video_status", {"video_id": str(new)}
+    )
