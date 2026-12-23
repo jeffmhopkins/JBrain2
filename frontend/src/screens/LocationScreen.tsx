@@ -68,7 +68,33 @@ export interface LocationDeps {
   setSharing: (state: SharingState, until: string | null) => Promise<LocationSharing>;
   filePlaceNote: (place: PlaceNoteInput) => Promise<void>;
   reverseGeocode: (lat: number, lon: number) => Promise<string | null>;
+  /** The Android app's "start tracking" hook, or null outside the app (or in one too old). */
+  appTracker: () => (() => void) | null;
   now: () => number;
+}
+
+declare global {
+  interface Window {
+    /** Set by the Android app (android PageBridge.kt): asks for location leave, then "all
+     *  the time", starts the tracker, and has it re-read the sharing switch. */
+    __jbrainTrackLocation?: (() => void) | undefined;
+  }
+}
+
+/** Read live, not once: the app can add the hook after this module loads. */
+function liveAppTracker(): (() => void) | null {
+  const f = typeof window === "undefined" ? undefined : window.__jbrainTrackLocation;
+  return typeof f === "function" ? () => f() : null;
+}
+
+/** Ask the app to (re)start its tracker, best-effort: a throw inside the app's hook must
+ * not undo the switch the owner just flipped. */
+function nudgeTracker(d: LocationDeps): void {
+  try {
+    d.appTracker()?.();
+  } catch {
+    // The phone picks the switch up again on its next answer from the box or on reopen.
+  }
 }
 
 const LIVE: LocationDeps = {
@@ -83,6 +109,7 @@ const LIVE: LocationDeps = {
   setSharing: api.setLocationSharing,
   filePlaceNote: defaultFilePlaceNote,
   reverseGeocode: api.reverseGeocode,
+  appTracker: liveAppTracker,
   now: () => Date.now(),
 };
 
@@ -400,7 +427,13 @@ export function LocationScreen({ deps }: { deps?: Partial<LocationDeps> }) {
           now={d.now()}
           phone={phone}
           others={devices.filter((x) => x.id !== phone?.id).length}
-          onSet={async (state, until) => setSharing(await d.setSharing(state, until))}
+          canTrack={d.appTracker() !== null}
+          onTrack={() => nudgeTracker(d)}
+          onSet={async (state, until) => {
+            setSharing(await d.setSharing(state, until));
+            // A phone whose switch was off has stopped listening and waits to be told.
+            if (state === "on") nudgeTracker(d);
+          }}
           onTrackers={() => setSheet("trackers")}
           onClose={() => setSheet(null)}
         />
@@ -748,6 +781,8 @@ function SharingSheet({
   now,
   phone,
   others,
+  canTrack,
+  onTrack,
   onSet,
   onTrackers,
   onClose,
@@ -756,6 +791,8 @@ function SharingSheet({
   now: number;
   phone: DeviceSummary | null;
   others: number;
+  canTrack: boolean;
+  onTrack: () => void;
   onSet: (state: SharingState, until: string | null) => Promise<void>;
   onTrackers: () => void;
   onClose: () => void;
@@ -810,6 +847,13 @@ function SharingSheet({
       )}
       <p className="loc-sheet-note">{line}</p>
       {failed && <p className="loc-sheet-error">couldn't change it. Try again.</p>}
+      {canTrack && state === "on" && phone?.app?.tracking !== "on" && (
+        <button type="button" className="lr-btn lr-btn-row" onClick={onTrack}>
+          <SmartphoneIcon size={18} />
+          <span className="lr-grow">Track this phone</span>
+          <span className="lr-dim">{trackingNote(phone?.app?.tracking ?? null)}</span>
+        </button>
+      )}
       {phone && <PhoneCard phone={phone} now={now} />}
       {others > 0 && (
         <button type="button" className="lr-btn lr-btn-row" onClick={onTrackers}>
@@ -820,6 +864,13 @@ function SharingSheet({
       )}
     </Sheet>
   );
+}
+
+function trackingNote(tracking: string | null): string {
+  if (tracking === "no_permission") return "Needs location leave";
+  if (tracking === "paused") return "Paused on the phone";
+  if (tracking === "off") return "Stopped";
+  return "Not started";
 }
 
 function PhoneCard({ phone, now }: { phone: DeviceSummary; now: number }) {
@@ -847,25 +898,33 @@ function PhoneCard({ phone, now }: { phone: DeviceSummary; now: number }) {
       )}
       {app && (
         <>
-          <Check
-            label="Location in the background"
-            ok={app.background_ok}
-            yes="Allowed"
-            no="Not allowed"
-          />
-          <Check label="Precise location" ok={app.precise_ok} yes="On" no="Off" />
-          <div className="lr-row lr-line">
-            <span className="lr-grow">Battery saver</span>
-            <span className={app.battery_saver ? "lr-warn" : "lr-dim"}>
-              {app.battery_saver ? "On" : "Off"}
-            </span>
-          </div>
-          <div className="lr-row lr-line">
-            <span className="lr-grow">Waiting to send</span>
-            <span className="lr-dim">
-              {app.queued} {app.queued === 1 ? "fix" : "fixes"}
-            </span>
-          </div>
+          {app.background_ok !== null && (
+            <Check
+              label="Location in the background"
+              ok={app.background_ok}
+              yes="Allowed"
+              no="Not allowed"
+            />
+          )}
+          {app.precise_ok !== null && (
+            <Check label="Precise location" ok={app.precise_ok} yes="On" no="Off" />
+          )}
+          {app.battery_saver !== null && (
+            <div className="lr-row lr-line">
+              <span className="lr-grow">Battery saver</span>
+              <span className={app.battery_saver ? "lr-warn" : "lr-dim"}>
+                {app.battery_saver ? "On" : "Off"}
+              </span>
+            </div>
+          )}
+          {app.queued !== null && (
+            <div className="lr-row lr-line">
+              <span className="lr-grow">Waiting to send</span>
+              <span className="lr-dim">
+                {app.queued} {app.queued === 1 ? "fix" : "fixes"}
+              </span>
+            </div>
+          )}
         </>
       )}
     </div>
