@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from jbrain.blob_refs import blob_referenced
 from jbrain.cast import frame as F
-from jbrain.cast.sidecar import Sidecar
+from jbrain.cast.sidecar import CAST_TIMEOUT_S, Sidecar
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.storage import BlobStore
 
@@ -463,6 +463,7 @@ class CastService:
                     "title": title,
                     "replace": replace,
                 },
+                timeout_s=CAST_TIMEOUT_S,
             ),
         )
 

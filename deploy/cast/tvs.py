@@ -34,6 +34,8 @@ from pychromecast.controllers.media import MediaStatus, MediaStatusListener
 from pychromecast.controllers.receiver import CastStatus, CastStatusListener
 from pychromecast.controllers.youtube import YouTubeController
 from pychromecast.dial import get_cast_type
+from pychromecast.error import PyChromecastError
+from pychromecast.response_handler import WaitResponse
 from pychromecast.discovery import CastBrowser, SimpleCastListener
 from pychromecast.socket_client import (
     CONNECTION_STATUS_CONNECTED,
@@ -58,6 +60,15 @@ YOUTUBE_LAUNCH_S = 45
 #: and refused every cast until somebody used the remote. A load that worked read
 #: BUFFERING within 3 s of the cast, from off included.
 RESEND_AFTER_S = 12
+#: A cast first asks the TV for its status, and the TV has this long to answer. A TV
+#: left sitting on can hold a connection that is dead with neither end knowing yet
+#: (pychromecast's heartbeat notices after 20 s): a cast written into it is lost with
+#: no error, nothing shows, and the next try, after the reconnect, works.
+ANSWER_S = 3.0
+#: How long a cast waits for a TV's connection to come back (one it found dead, or one
+#: the box was already redoing) before the gate reads the TV as unknown and refuses.
+RECONNECT_WAIT_S = 12.0
+RECONNECT_POLL_S = 0.5
 #: How long after its resend a live cast still showing nothing is given up on.
 LIVE_GIVE_UP_S = 30
 #: Our own frames and clips recently cast to a TV: media in the receiver that is none
@@ -368,6 +379,7 @@ class Fleet:
         app_id: str,
         replace: bool | str,
     ) -> dict[str, Any]:
+        self._make_sure_connected(tv)
         before = reading(tv)
         state, why = gate.verdict(before)
         casting = tv.casting
@@ -426,6 +438,37 @@ class Fleet:
             "seconds": seconds,
             "cast_id": cast_id,
         }
+
+    def _make_sure_connected(self, tv: Tv) -> None:
+        """Before the gate reads the TV: a status round trip proves the connection is
+        alive and freshens the reading the gate is about to judge. A TV that does not
+        answer is reconnected and waited on, so its first cast lands instead of being
+        lost into a dead socket or refused as unknown."""
+        if self._answers(tv):
+            return
+        tv.history.note("reconnecting", connected=tv.connected)
+        if tv.connected:
+            # pychromecast's own way to drop a connection it has stopped trusting;
+            # waiting on the heartbeat instead would hold the cast up to 20 s.
+            tv.cc.socket_client._force_recon = True  # noqa: SLF001
+        deadline = time.monotonic() + RECONNECT_WAIT_S
+        while time.monotonic() < deadline:
+            time.sleep(RECONNECT_POLL_S)
+            if self._answers(tv):
+                tv.history.note("reconnected")
+                return
+        tv.history.note("reconnect_timed_out")
+
+    def _answers(self, tv: Tv) -> bool:
+        probe = WaitResponse(ANSWER_S, "status")
+        try:
+            tv.cc.socket_client.receiver_controller.update_status(
+                callback_function=probe.callback
+            )
+            probe.wait_response()
+        except PyChromecastError:
+            return False
+        return tv.connected and tv.cc.status is not None
 
     def _close_if_empty(self, tv: Tv) -> None:
         """After a failed YouTube launch on a TV that was idle or off: if the app the
@@ -525,13 +568,36 @@ class Fleet:
             and status.player_state not in gate.ACTIVE_PLAYER_STATES
         )
 
+    def _never_opened(self, tv: Tv, cast_id: str) -> bool:
+        """Our cast is still the last one sent, yet the TV never opened the receiver
+        for it and still reads free: the cast was lost on the way (a connection that
+        died as it was sent), not turned down by anybody."""
+        casting = tv.casting
+        if tv.foreign or casting is None or casting[0] != cast_id:
+            return False
+        if casting[2] != APP_MEDIA_RECEIVER:
+            return False
+        r = reading(tv)
+        if r.app_id is not None and r.app_id not in gate.IDLE_APP_IDS:
+            return False
+        return gate.castable(gate.verdict(r)[0])
+
     def _resend_if_empty(
         self, tv: Tv, cast_id: str, kind: str, start: Callable[[], None]
     ) -> None:
         with tv.lock:
-            if not self._empty_receiver(tv, cast_id):
+            if self._empty_receiver(tv, cast_id):
+                why = "empty"
+            elif self._never_opened(tv, cast_id):
+                # Lost on the way, most likely into a dead connection: sent again only
+                # once the TV answers, and only if it still reads free.
+                self._make_sure_connected(tv)
+                if not self._never_opened(tv, cast_id):
+                    return
+                why = "never_opened"
+            else:
                 return
-            tv.history.note(f"{kind}_resent")
+            tv.history.note(f"{kind}_resent", why=why)
             try:
                 start()
             except Exception as exc:  # noqa: BLE001 - the quit at its end still runs

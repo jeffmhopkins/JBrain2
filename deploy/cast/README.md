@@ -1,6 +1,6 @@
 # cast — the house's Chromecast TVs
 
-> **Status:** Living · **Last verified:** 2026-12-22
+> **Status:** Living · **Last verified:** 2026-12-23
 
 The `cast` sidecar is the first build of jpanel Cast (`docs/mocks/jpanel-cast/README.md`): a
 spike that answers what each real TV reports before any notice is cast to one. It finds every
@@ -19,10 +19,15 @@ A YouTube video is the one cast the box does not serve (`POST /tvs/<id>/youtube`
 id alone): the TV's own YouTube app plays it, live streams included, launched through
 PyChromecast's `YouTubeController` and YouTube's lounge API, so this sidecar reaches youtube.com.
 Each is quit when its time is up, or on `POST /tvs/<id>/stop`, but only while it is still ours
-on the screen. A frame or clip that never loaded (measured 2026-12-22: a cast that woke a
-set from off lost its connection as the receiver opened) is sent again once, 12 s in, and a
-receiver our cast left open with nothing in it is closed at the end rather than left reading
-busy. An update (`"replace": true` on `/cast`, `replace=1` on `/play`) is
+on the screen. Every cast first asks the TV for its status and waits up to 3 s for the answer.
+A TV left sitting on can hold a connection that is dead without either end knowing yet. A cast
+sent into it used to be lost with no error, and the second try, after the reconnect, worked.
+So a TV that doesn't answer is reconnected and waited on for up to 12 s. Only then does the
+gate read it, and it is refused as `unknown` if it never comes back. A frame or clip that
+never loaded is sent again once, 12 s in. That covers a cast that woke a set from off and
+lost its connection as the receiver opened (measured 2026-12-22), and one that was lost
+before any receiver opened while the TV still reads free. A receiver our cast left open
+with nothing in it is closed at the end, rather than left reading busy. An update (`"replace": true` on `/cast`, `replace=1` on `/play`) is
 let past the busy gate only while the screen still shows our own cast, and takes its place.
 
 | File | What it is |

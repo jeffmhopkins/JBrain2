@@ -64,5 +64,10 @@ async def cast_test(
     instant of casting."""
     request.state.debug_detail = f"cast test {tv_id}"
     return await _call(
-        request, settings, "POST", f"/tvs/{tv_id}/test", json={"seconds": body.seconds}
+        request,
+        settings,
+        "POST",
+        f"/tvs/{tv_id}/test",
+        json={"seconds": body.seconds},
+        timeout_s=sidecar.CAST_TIMEOUT_S,
     )

@@ -388,6 +388,22 @@ def test_stop_names_the_cast() -> None:
     assert _route("POST", f"/tvs/{TV}/stop", body=b"{}")[0] == 400
 
 
+class FakeReceiver:
+    """pychromecast's receiver controller, as far as asking for a status goes: a TV
+    that answers calls back at once; one whose connection is dead never does."""
+
+    def __init__(self) -> None:
+        self.dead_for = 0
+        self.asked = 0
+
+    def update_status(self, callback_function: Any) -> None:
+        self.asked += 1
+        if self.dead_for:
+            self.dead_for -= 1
+            return
+        callback_function(True, {})
+
+
 class FakeCc:
     def __init__(self) -> None:
         from types import SimpleNamespace as NS
@@ -406,6 +422,10 @@ class FakeCc:
             status=NS(player_state=None, title=None, content_id=None)
         )
         self.media_controller.play_media = self._play
+        self.receiver = FakeReceiver()
+        self.socket_client = SimpleNamespace(
+            receiver_controller=self.receiver, _force_recon=False
+        )
 
     def _play(self, url: str, _mime: str, title: str, **kw: Any) -> None:
         self.played.append((url, title))
@@ -863,7 +883,7 @@ def _youtube_fleet(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any]:
     fleet, cc = _fleet_with_tv()
     cc.handlers = []
     cc.register_handler = cc.handlers.append
-    cc.socket_client = SimpleNamespace(unregister_handler=cc.handlers.remove)
+    cc.socket_client.unregister_handler = cc.handlers.remove
 
     def start_app(app_id: str, timeout: float) -> None:
         # As pychromecast does without force_launch: an app already up is left be.
@@ -1475,3 +1495,110 @@ def test_a_live_casts_end_is_told_whatever_ended_it(
     fleet._end(fleet._tvs[TV], 7200, "c7", "live", "idle", start=lambda: None)
     fleet._end(fleet._tvs[TV], 60, "c8", "notice", "idle", start=lambda: None)
     assert ended == ["c7"]
+
+
+def _quick_reconnect(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tvs, "ANSWER_S", 0.01)
+    monkeypatch.setattr(tvs, "RECONNECT_POLL_S", 0.01)
+    monkeypatch.setattr(tvs, "RECONNECT_WAIT_S", 0.2)
+    monkeypatch.setattr(tvs.threading, "Thread", lambda **kw: SimpleThread())
+
+
+def test_a_cast_to_a_tv_whose_connection_died_reconnects_and_lands(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A TV left sitting on can hold a connection dead on both ends: the first cast
+    used to be written into it and lost. The status ask finds it first."""
+    _quick_reconnect(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    cc.receiver.dead_for = 2
+    out = fleet.cast(TV, "http://x/1.png", 30, "One")
+    assert out["state_before"] == "idle"
+    assert cc.socket_client._force_recon is True
+    assert [u for u, _ in cc.played] == ["http://x/1.png"]
+    assert {"reconnecting", "reconnected"} <= set(_events(fleet))
+
+
+def test_a_cast_waits_for_a_connection_the_box_is_already_redoing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rather than refused as unknown, the TV is given a moment to come back."""
+    _quick_reconnect(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    tv = fleet._get(TV)
+    tv.connected = False
+    answer = cc.receiver.update_status
+
+    def back(callback_function: Any) -> None:
+        if cc.receiver.asked >= 2:
+            tv.connected = True
+        answer(callback_function)
+
+    cc.receiver.update_status = back
+    fleet.cast(TV, "http://x/1.png", 30, "One")
+    # Not connected when the wait began: nothing to drop, only to wait for.
+    assert cc.socket_client._force_recon is False
+    assert len(cc.played) == 1
+
+
+def test_a_tv_that_never_comes_back_is_refused_not_cast_into_the_void(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _quick_reconnect(monkeypatch)
+    fleet, cc = _fleet_with_tv()
+    fleet._get(TV).connected = False
+    cc.receiver.dead_for = 10**6
+    with pytest.raises(gate.Refused) as refused:
+        fleet.cast(TV, "http://x/1.png", 30, "One")
+    assert (refused.value.state, refused.value.why) == ("unknown", "not connected")
+    assert cc.played == [] and "reconnect_timed_out" in _events(fleet)
+
+
+def _never_opened(cc: Any) -> None:
+    # The cast went into a connection that died as it was sent: no receiver opened.
+    cc.status.app_id = None
+    cc.media_controller.status.content_id = None
+
+
+def test_a_cast_lost_before_the_receiver_opened_is_sent_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fleet, cc = _ended(monkeypatch, _never_opened, _shown)
+    assert [u for u, _ in cc.played] == ["http://x/1.png", "http://x/1.png"]
+    resent = [e for e in fleet.history(TV) if e.get("event") == "notice_resent"]
+    assert resent[0]["why"] == "never_opened"
+
+
+def test_a_lost_cast_is_not_sent_again_over_an_app_somebody_opened(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def netflix(cc: Any) -> None:
+        cc.status.app_id = "CA5E8412"
+        cc.status.display_name = "Netflix"
+        cc.media_controller.status.content_id = None
+
+    fleet, cc = _ended(monkeypatch, netflix, netflix)
+    assert len(cc.played) == 1 and cc.quits == 0
+    assert "notice_resent" not in _events(fleet)
+
+
+def test_a_lost_cast_is_not_sent_again_over_a_tv_now_on_another_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def console(cc: Any) -> None:
+        _never_opened(cc)
+        cc.status.is_active_input = False
+
+    fleet, cc = _ended(monkeypatch, console, console)
+    assert len(cc.played) == 1
+    assert "notice_resent" not in _events(fleet)
+
+
+def test_a_youtube_cast_is_never_resent_as_lost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only our own receiver's loads are resent; the YouTube watch has its own rules."""
+    fleet, _ = _fleet_with_tv()
+    tv = fleet._get(TV)
+    tv.casting = ("c1", "abcdefghijk", tvs.APP_YOUTUBE)
+    assert fleet._never_opened(tv, "c1") is False
