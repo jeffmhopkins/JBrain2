@@ -1776,6 +1776,17 @@ def test_sidecars_pinned_to_their_versions() -> None:
             2,
             "5646b75a980443d090a65fb030684eef20a137bcfba111e9800936910a534702",
         ),
+        # DOOR_TALK_PLAN.md A1: speaking and hearing through a camera, on a timed card.
+        "camera_say.tool": (
+            "camera_say",
+            1,
+            "9fdb217196c772915ae2404291cabd2b4d610a03e7649c5996d5026fd4908575",
+        ),
+        "camera_listen.tool": (
+            "camera_listen",
+            1,
+            "d7a93498e740353893cbc390d3c8d6b6828f33d12b24a946f28daeb47b6cee44",
+        ),
         # v3 points at save_file for a picture or file kept for the work; v4 at image_search,
         # and off a host that answers 429. v5: an Instagram link or a page with a preview
         # picture works, and a site that refuses sends jerv to another site.

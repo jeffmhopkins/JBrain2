@@ -37,9 +37,21 @@ export const INLINE_KINDS = new Set([
   // A picture Jerv wants to cast to one TV: one leaf showing the frame, and the foot offers
   // "Just once / This chat" (that TV only) in place of Enact.
   "cast",
+  // A chat asking to hold a camera's microphone and speaker: one leaf naming the camera, and
+  // the foot offers "15 min / 1 hour / 4 hours / This chat" in place of Enact.
+  "camera-talk",
 ]);
 
 // How long a JControl approval also frees its chat from asking (null: the rest of it).
+// A camera card always lends the camera for a while: there is no "just once", because a
+// conversation through a camera is many sayings and listens (owner, 2026-12-22).
+const CAMERA_TALK_GRANTS: { label: string; minutes: 15 | 60 | 240 | null }[] = [
+  { label: "15 min", minutes: 15 },
+  { label: "1 hour", minutes: 60 },
+  { label: "4 hours", minutes: 240 },
+  { label: "This chat", minutes: null },
+];
+
 const JCONTROL_GRANTS: { label: string; minutes: 5 | 30 | null | undefined }[] = [
   { label: "Just once", minutes: undefined },
   { label: "5 min", minutes: 5 },
@@ -69,6 +81,7 @@ interface Props {
   enactProposal?: (id: string) => Promise<EnactResult>;
   grantJControl?: (id: string, minutes: 5 | 30 | null) => Promise<void>;
   grantCast?: (id: string) => Promise<void>;
+  grantCameraTalk?: (id: string, minutes: 15 | 60 | 240 | null) => Promise<void>;
 }
 
 type LeafState = "in" | "out";
@@ -90,6 +103,7 @@ export function InlineProposal({
   enactProposal = api.enactProposal,
   grantJControl = api.grantJControl,
   grantCast = api.grantCast,
+  grantCameraTalk = api.grantCameraTalk,
 }: Props): ReactNode {
   const [detail, setDetail] = useState<ProposalDetail | null>(null);
   const [state, setState] = useState<Record<string, LeafState>>({});
@@ -223,6 +237,24 @@ export function InlineProposal({
       setBusy(true);
       try {
         await grantCast(proposalId);
+      } catch {
+        enacting.current = false;
+        setBusy(false);
+        return;
+      }
+    }
+    await run();
+  }
+
+  // A camera card's time choice lands first, like a JControl grant; Decline (nothing ready)
+  // skips it and the enact declines the card.
+  async function approveCameraTalk(minutes: 15 | 60 | 240 | null | undefined): Promise<void> {
+    if (busy || chatBusy || enacting.current) return;
+    enacting.current = true;
+    if (minutes !== undefined && readyCount > 0) {
+      setBusy(true);
+      try {
+        await grantCameraTalk(proposalId, minutes);
       } catch {
         enacting.current = false;
         setBusy(false);
@@ -369,6 +401,12 @@ export function InlineProposal({
             Win+R in this chat without asking, including when a screen tells it to.
           </span>
         )}
+        {detail.kind === "camera-talk" && readyCount > 0 && (
+          <span className="ip-grant-note">
+            Jerv can talk and listen through this camera in this chat until the time runs out.
+            Another chat that had it loses it.
+          </span>
+        )}
         {detail.kind === "cast" ? (
           <span className="ip-grants">
             {readyCount === 0 ? (
@@ -404,6 +442,38 @@ export function InlineProposal({
                   This chat
                 </button>
               </>
+            )}
+          </span>
+        ) : detail.kind === "camera-talk" ? (
+          <span className="ip-grants">
+            {readyCount === 0 ? (
+              <button
+                type="button"
+                className="ip-enact"
+                disabled={busy || chatBusy}
+                title={chatBusy ? "Wait for a running reply to finish" : undefined}
+                onClick={() => void approveCameraTalk(undefined)}
+              >
+                Decline
+              </button>
+            ) : (
+              CAMERA_TALK_GRANTS.map((g) => (
+                <button
+                  key={g.label}
+                  type="button"
+                  className="ip-enact"
+                  disabled={busy || chatBusy}
+                  title={chatBusy ? "Wait for a running reply to finish" : undefined}
+                  aria-label={
+                    g.minutes === null
+                      ? "Lend the camera to this chat"
+                      : `Lend the camera to this chat for ${g.label}`
+                  }
+                  onClick={() => void approveCameraTalk(g.minutes)}
+                >
+                  {g.label}
+                </button>
+              ))
             )}
           </span>
         ) : detail.kind === "jcontrol" ? (

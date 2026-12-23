@@ -8019,6 +8019,16 @@ export const api = {
     });
   },
 
+  /** From a camera card: the card's chat holds that camera's microphone and speaker for
+   * 15, 60 or 240 minutes, or (null) for this chat, which lasts up to a week. */
+  async grantCameraTalk(proposalId: string, minutes: 15 | 60 | 240 | null): Promise<void> {
+    await request("/api/cameras/talk/grant", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ proposal_id: proposalId, minutes }),
+    });
+  },
+
   /** From a cast approval card: Jerv may cast to that card's TV in its chat without asking. */
   async grantCast(proposalId: string): Promise<void> {
     await request("/api/cast/grant", {
