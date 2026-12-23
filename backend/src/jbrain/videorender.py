@@ -22,7 +22,7 @@ import math
 import re
 import tarfile
 from collections.abc import AsyncGenerator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import httpx
 
@@ -75,6 +75,8 @@ class RenderJob:
     # The render's own file, kept beside a lighter streaming `output` when the sidecar's
     # delivery pass re-encoded it. None when the output is the render's own file.
     source_bytes: int | None = None
+    # Wall seconds in each of the sidecar's stages.
+    timings: dict[str, float] = field(default_factory=dict)
 
 
 def remote_references(html: str) -> list[str]:
@@ -107,6 +109,7 @@ def pack_project(files: dict[str, bytes]) -> bytes:
 def _job(data: dict[str, object]) -> RenderJob:
     size = data.get("size_bytes")
     source = data.get("source_bytes") if data.get("has_source") else None
+    timings = data.get("timings")
     return RenderJob(
         id=str(data["id"]),
         state=str(data["state"]),
@@ -117,6 +120,9 @@ def _job(data: dict[str, object]) -> RenderJob:
         elapsed_s=float(str(data.get("elapsed_s", 0.0))),
         size_bytes=int(str(size)) if size is not None else None,
         source_bytes=int(str(source)) if source is not None else None,
+        timings=(
+            {str(k): float(str(v)) for k, v in timings.items()} if isinstance(timings, dict) else {}
+        ),
     )
 
 

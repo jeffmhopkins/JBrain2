@@ -32,7 +32,15 @@ import structlog
 
 from jbrain import box_events, model_calls
 from jbrain.config import Settings
-from jbrain.llm import cache_capture, gufo_cache, local_catalog, model_sampling, prefill, slot_roles
+from jbrain.llm import (
+    cache_capture,
+    engine_effort,
+    gufo_cache,
+    local_catalog,
+    model_sampling,
+    prefill,
+    slot_roles,
+)
 from jbrain.llm import engine as engines
 from jbrain.llm import live as live_parts
 from jbrain.llm.engine_effort import EngineEfforts
@@ -114,6 +122,9 @@ TASK_DEFAULTS: dict[str, str] = {
     # doubtful lines the timed whisper transcript shows were sung. Like the title it follows
     # agent.turn in the small slot, so it never evicts the chat's primed prefix.
     "music.lyrics": DEFAULT_SPEC,
+    # The door agent's reply to a visitor (doortalk/persona.py): a few words, fast. It follows
+    # agent.turn in the small slot, so a visitor at the door never evicts the chat's prefix.
+    "door.reply": DEFAULT_SPEC,
     # A stray foreign-script word in a streamed answer (agent/script_guard.py): one low-tier
     # one-shot names what the marked run meant. It follows agent.turn in the small slot, so the
     # repair runs on the model the owner is talking to and never evicts the chat's prefix.
@@ -187,6 +198,7 @@ TASK_REASONING_BUCKET: dict[str, str] = {
     "session.title": "low",
     "music.title": "low",
     "music.lyrics": "low",
+    "door.reply": "low",
     "agent.script_repair": "low",
     # One click per call: medium sent no level, so Flash-Next fell to its template's xhigh and
     # thought for up to a minute per click (BROWSER_AGENT_PLAN.md B1, 2026-10-05).
@@ -201,25 +213,16 @@ TASK_REASONING_BUCKET: dict[str, str] = {
 # override the sub-agent spawner's contract that "no chosen effort → the child
 # model's default" (a plain child must reach the client with reasoning_effort=None).
 # So a medium-bucket task resolves to None and lets the model use its native medium.
+# These are the STANDARD route's levels: on the engine every task, a plain child included, runs
+# at the engine's one level instead (`_engine_effort`, `engine_effort.level_on`).
 TASK_REASONING_DEFAULTS: dict[str, str] = {
     task: effort for task, effort in TASK_REASONING_BUCKET.items() if effort != "medium"
 }
 
-# The settings screen's role groups ("tiers"): the three reasoning buckets plus vision. A
-# per-engine reasoning level can be set on a tier and every task in it inherits it unless it
-# has its own (jbrain.llm.engine_effort). Not the prompt `strength` tiers below — those pick a
-# MODEL; these only group tasks for the effort a picked model runs at.
-# "code" is code mode's two roles: not router tasks (the jcode proxy forwards the sandbox's
-# own requests, nothing here routes them), but they run on the engine's model all the same, so
-# the owner sets their level beside the rest (api.jcode_llm applies it).
-CODE_TIER = "code"
-EFFORT_TIERS: tuple[str, ...] = ("high", "medium", "low", "vision", CODE_TIER)
-
-# Code mode's roles as engine-effort task keys: the executor is grok's default model, the
-# planner its `plan` subagent. The proxy tells them apart by the model a request names.
+# Code mode's roles, as the model-call log names them: the executor is grok's default model,
+# the planner its `plan` subagent. The proxy tells them apart by the model a request names.
 JCODE_EXECUTOR_TASK = "jcode.executor"
 JCODE_PLANNER_TASK = "jcode.planner"
-CODE_TASKS: tuple[str, ...] = (JCODE_EXECUTOR_TASK, JCODE_PLANNER_TASK)
 
 
 def is_vision_task(task: str) -> bool:
@@ -234,16 +237,6 @@ def is_vision_task(task: str) -> bool:
 TASK_REASONING_DEFAULTS |= {
     task: REASONING_DEFAULT for task in TASK_DEFAULTS if is_vision_task(task)
 }
-
-
-def task_tier(task: str) -> str | None:
-    """The role group `task` sits in on the settings screen, or None for a task in none. The
-    hidden title task counts as low: it follows the chat MODEL but keeps its own low effort."""
-    if task in CODE_TASKS:
-        return CODE_TIER
-    if is_vision_task(task):
-        return "vision"
-    return TASK_REASONING_BUCKET.get(task)
 
 
 # The one task whose model is "the model the operator is using" — the chat agent's turn.
@@ -261,6 +254,7 @@ _FOLLOW_PRIMARY_MODEL = frozenset(
         "session.title",
         "music.title",
         "music.lyrics",
+        "door.reply",
         "browse.step",
         "agent.script_repair",
         "agent.tool_review",
@@ -335,20 +329,26 @@ def _split_spec(label: str, spec: str) -> tuple[str, str]:
 
 
 def warm_reasoning_effort(
-    task: str, served_model: str, stored: str | None, engine_level: str | None = None
+    task: str,
+    served_model: str,
+    stored: str | None,
+    engine_level: str | None = None,
+    *,
+    engine_sets: bool = False,
 ) -> str | None:
     """The reasoning effort a `task` turn would carry on a LOCAL `served_model` — for the
     gateway's load-time warm-up, which must render the exact prompt a routed turn will
     send (the effort lands in the prompt's leading tokens; see
     `openai_compat.apply_local_reasoning`). Mirrors `_resolve_live`'s stored-override-else-
-    default fold, then its per-engine level (`engine_level`, the caller's resolution for the
-    engine `served_model` runs on), then gates on the model itself: the model being LOADED is
+    default fold, then its per-engine level (`engine_level`, the caller's `level_on` for the
+    engine `served_model` runs on, which replaces the fold even when None while `engine_sets`,
+    as `_engine_effort` does), then gates on the model itself: the model being LOADED is
     not always the model the task routes to, and a non-reasoning model must not carry the
     field."""
     effort = TASK_REASONING_DEFAULTS.get(task)
     if stored:
         effort = stored
-    if engine_level is not None:
+    if engine_sets or engine_level is not None:
         effort = engine_level
     if not _reasoning_capable(local_catalog.LOCAL_PROVIDER, served_model):
         return None
@@ -962,10 +962,10 @@ class LlmRouter:
         drops the effort param the resolved route would have carried.
 
         Effort precedence, lowest first: the task's bucket default, a stored Standard
-        effort, then — only when the route lands on a non-Standard engine's model after the
-        remap — the owner's per-engine level for the task, else its tier
-        (`_engine_effort`). A per-call `effort_override` is applied by the callers on top of
-        all of these (`converse`, `converse_stream`, `effective_reasoning_effort`)."""
+        effort, then — when the route lands on the engine's model after the remap and that model
+        has levels — the engine's one level, which replaces both (`_engine_effort`). A per-call
+        `effort_override` is applied by the callers on top of all of these (`converse`,
+        `converse_stream`, `effective_reasoning_effort`)."""
         provider, model = self._resolve(task, strength)
         # The task's bucket default (high/low deviations only) unless a stored
         # override replaces it below — so a fresh box runs at the right effort.
@@ -1029,20 +1029,22 @@ class LlmRouter:
         return provider, model, reasoning_effort
 
     async def _engine_effort(self, task: str, model: str, effort: str | None) -> str | None:
-        """`effort`, replaced by the owner's level for `task` on the engine `model` runs on —
-        the task's own row, else its tier's (jbrain.llm.engine_effort). Keyed off the model that
-        will run, AFTER the remap, so a stored pick naming a retired model, an env pin, a tier and
-        a per-call `spec_override` that all land on the served model get its level alike; a
-        failed read keeps `effort` rather than failing the call."""
+        """`effort` replaced by the engine's one level (`engine_effort.level_on`), whatever the
+        task: the Standard bucket's light level for a title or a click no longer applies on an
+        engine whose model has levels. Keyed off the model that will run, AFTER the remap, so a
+        stored pick naming a retired model, an env pin, a tier and a per-call `spec_override` that
+        all land on the served model get its level alike; a failed read runs the model's own
+        default rather than failing the call."""
         if self._engine_efforts_loader is None:
             return effort
         engine = local_catalog.engine_of(model)
+        if not engine_effort.levels_for(engine):
+            return effort
         try:
             efforts = await self._engine_efforts_loader()
         except Exception:  # noqa: BLE001 — EngineEffortCache never raises; a bare loader might
-            return effort
-        level, _scope = efforts.resolve(engine, task, task_tier(task))
-        return level if level is not None else effort
+            efforts = None
+        return engine_effort.level_on(efforts, engine)
 
     async def _replay_on(self, provider: str, model: str) -> bool:
         """The owner's toggle for showing `model` its own earlier thinking, on the engine it runs
@@ -2005,8 +2007,8 @@ def build_router(
     `admission_gate` the engine switch's drain (jbrain.llm.drain); both production callers
     pass the same instances their residency coordinator reads.
 
-    `engine_efforts_loader` (an `engine_effort.EngineEffortCache`'s `get`) applies the owner's
-    per-engine reasoning levels to calls that run on Flash-Next; without it they keep their
+    `engine_efforts_loader` (an `engine_effort.EngineEffortCache`'s `get`) gives every call that
+    runs on the engine its one level (`engine_effort.level_on`); without it they keep their
     Standard effort."""
     extra: dict[str, Any] = {"transport": transport}
     if sleep is not None:

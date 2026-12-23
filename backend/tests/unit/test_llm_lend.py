@@ -287,7 +287,7 @@ class _ImageRender(_Render):
         super().__init__()
         self.models: list[str | None] = []
 
-    def image_model(self, kind: str, model: str | None) -> object:
+    async def image_model(self, kind: str, model: str | None) -> object:
         return object()
 
     async def generate(self, *_: object, model: str | None = None, **__: object) -> object:
@@ -356,7 +356,7 @@ async def test_a_bad_lent_image_request_is_refused_before_anything_unloads(
     from jbrain.image_gen.render import RenderValidationError
 
     class _Picky(_ImageRender):
-        def image_model(self, kind: str, model: str | None) -> object:
+        async def image_model(self, kind: str, model: str | None) -> object:
             raise RenderValidationError(f"model {model!r} isn't an image {kind} model.")
 
     render, store, gw = _Picky(), FakeSettingsStore(), FakeLocalGateway(running={"qwen"})

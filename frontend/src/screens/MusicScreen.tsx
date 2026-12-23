@@ -23,6 +23,7 @@ import {
   musicFileExt,
 } from "../api/client";
 import { EngineBanner } from "../components/EngineBanner";
+import { PickOne } from "../components/PickOne";
 import { PictureSheet, usePictureEditor } from "../components/PictureEditor";
 import { TopBarVitals } from "../components/TopBarVitals";
 import { WriteHelp } from "../components/WriteHelp";
@@ -980,7 +981,10 @@ export function MusicScreen({
               </span>
             )}
             {id === "library" && tracks.length > 0 && (
-              <span className="mucnt"> {tracks.length}</span>
+              <>
+                {/* The space keeps the tab's name "Songs 2"; a flex gap draws none. */}{" "}
+                <span className="seg-n">{tracks.length}</span>
+              </>
             )}
           </button>
         ))}
@@ -1035,30 +1039,26 @@ export function MusicScreen({
             )}
 
             <fieldset className="muform" disabled={locked}>
-              <div className="mumoods">
-                {MOODS.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className={`mumood${form.mood === m.id ? " on" : ""}`}
-                    aria-pressed={form.mood === m.id}
-                    onClick={() => pickMood(m)}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className={`mumood${form.mood === "custom" ? " on" : ""}`}
-                  aria-pressed={form.mood === "custom"}
-                  onClick={() => {
-                    setForm((f) => ({ ...f, mood: "custom" }));
-                    promptRef.current?.focus();
-                  }}
-                >
-                  Custom
-                </button>
-              </div>
+              {/* repick: a picked mood re-fills the form, and Custom still focuses the prompt. */}
+              <PickOne
+                label="Mood"
+                className="mupick mumoods"
+                repick
+                options={[
+                  ...MOODS.map((m) => ({ key: m.id, label: m.label })),
+                  { key: "custom", label: "Custom" },
+                ]}
+                value={form.mood}
+                onPick={(id) => {
+                  const mood = MOODS.find((m) => m.id === id);
+                  if (mood) {
+                    pickMood(mood);
+                    return;
+                  }
+                  setForm((f) => ({ ...f, mood: "custom" }));
+                  promptRef.current?.focus();
+                }}
+              />
 
               <div className="mufield">
                 <label htmlFor="muPrompt">style &amp; mood</label>
@@ -1080,30 +1080,27 @@ export function MusicScreen({
 
               <div className="mufield">
                 <span className="mufield-label">vocals</span>
-                <div className="mumseg">
-                  {VOCALS.map((v) => (
-                    <button
-                      key={v.label}
-                      type="button"
-                      className={form.vocals === v.on ? "on" : ""}
-                      aria-pressed={form.vocals === v.on}
-                      onClick={() => {
-                        setForm((f) => ({
-                          ...f,
-                          vocals: v.on,
-                          // "auto" sizes from lyrics, so an instrumental falls back to a fixed length.
-                          durationS:
-                            f.model !== "yue2" && !v.on && f.durationS === AUTO_LEN
-                              ? AUTO_FALLBACK_S
-                              : f.durationS,
-                        }));
-                        if (form.vocals !== v.on) followVocals(v.on);
-                      }}
-                    >
-                      {v.label}
-                    </button>
-                  ))}
-                </div>
+                {/* repick: a second tap on Instrumental still drops a lyrics-sized "auto". */}
+                <PickOne
+                  label="Vocals"
+                  className="mupick"
+                  repick
+                  options={VOCALS.map((v) => ({ key: v.label, label: v.label }))}
+                  value={VOCALS.find((v) => v.on === form.vocals)?.label ?? null}
+                  onPick={(key) => {
+                    const on = VOCALS.find((v) => v.label === key)?.on ?? false;
+                    setForm((f) => ({
+                      ...f,
+                      vocals: on,
+                      // "auto" sizes from lyrics, so an instrumental falls back to a fixed length.
+                      durationS:
+                        f.model !== "yue2" && !on && f.durationS === AUTO_LEN
+                          ? AUTO_FALLBACK_S
+                          : f.durationS,
+                    }));
+                    if (form.vocals !== on) followVocals(on);
+                  }}
+                />
                 {form.vocals ? (
                   <>
                     <label className="mufield-sub" htmlFor="muLyrics">
@@ -1176,26 +1173,22 @@ export function MusicScreen({
                         <span className="murow-label">model</span>
                         <span className="murow-hint">{modelHint(form.model)}</span>
                       </div>
-                      <div className="mumseg">
-                        {MODELS.filter(
+                      <PickOne
+                        label="Model"
+                        className="mupick"
+                        options={MODELS.filter(
                           (m) =>
                             !offModels.has(m.choice) && (m.choice !== "yue2" || yue2Ready !== null),
-                        ).map((m) => (
-                          <button
-                            key={m.label}
-                            type="button"
-                            className={form.model === m.choice ? "on" : ""}
-                            aria-pressed={form.model === m.choice}
-                            disabled={
-                              (m.choice === "xl" && xlReady === false) ||
-                              (m.choice === "yue2" && yue2Ready === false)
-                            }
-                            onClick={() => pickModel(m.choice)}
-                          >
-                            {m.label}
-                          </button>
-                        ))}
-                      </div>
+                        ).map((m) => ({
+                          key: m.choice,
+                          label: m.label,
+                          disabled:
+                            (m.choice === "xl" && xlReady === false) ||
+                            (m.choice === "yue2" && yue2Ready === false),
+                        }))}
+                        value={form.model}
+                        onPick={pickModel}
+                      />
                       {/* Its own line, so XL's hint above still says what XL is. */}
                       {yue2Ready === false && !offModels.has("yue2") && (
                         <p className="munote">YuE2 isn't downloaded: Download it in Settings</p>
@@ -1217,67 +1210,48 @@ export function MusicScreen({
                               : "the model writes to this length"}
                         </span>
                       </div>
-                      <div className="mumseg">
-                        {yue2 ? (
-                          <button
-                            type="button"
-                            className={form.durationS === AUTO_LEN ? "on" : ""}
-                            aria-pressed={form.durationS === AUTO_LEN}
-                            title="YuE2 chooses the length"
-                            onClick={() => edit({ durationS: AUTO_LEN })}
-                          >
-                            auto
-                          </button>
-                        ) : null}
-                        {durations.map((d) => (
-                          <button
-                            key={d}
-                            type="button"
-                            className={!custom && form.durationS === d ? "on" : ""}
-                            aria-pressed={!custom && form.durationS === d}
-                            onClick={() => {
-                              setCustomLen(false);
-                              edit({ durationS: d });
-                            }}
-                          >
-                            {durLabel(d)}
-                          </button>
-                        ))}
-                        {form.vocals && !yue2 ? (
-                          <button
-                            type="button"
-                            className={form.durationS === AUTO_LEN ? "on" : ""}
-                            aria-pressed={form.durationS === AUTO_LEN}
-                            title="fits the length to the lyrics"
-                            onClick={() => {
-                              setCustomLen(false);
-                              edit({ durationS: AUTO_LEN });
-                            }}
-                          >
-                            auto
-                          </button>
-                        ) : null}
-                        {yue2 ? null : (
-                          <button
-                            type="button"
-                            className={custom ? "on" : ""}
-                            aria-pressed={custom}
-                            onClick={() => {
-                              if (custom) return;
-                              // The owner's last custom length, else six minutes.
-                              const last = Number.parseFloat(customText);
-                              const minutes = Number.isFinite(last)
-                                ? clampMinutes(last)
-                                : CUSTOM_FIRST_S / 60;
-                              setCustomLen(true);
-                              setCustomText(String(minutes));
-                              edit({ durationS: Math.round(minutes * 60) });
-                            }}
-                          >
-                            custom
-                          </button>
-                        )}
-                      </div>
+                      <PickOne
+                        label="Length"
+                        className="mupick"
+                        options={[
+                          ...(yue2
+                            ? [{ key: "auto", label: "auto", title: "YuE2 chooses the length" }]
+                            : []),
+                          ...durations.map((d) => ({ key: String(d), label: durLabel(d) })),
+                          ...(form.vocals && !yue2
+                            ? [
+                                {
+                                  key: "auto",
+                                  label: "auto",
+                                  title: "fits the length to the lyrics",
+                                },
+                              ]
+                            : []),
+                          ...(yue2 ? [] : [{ key: "custom", label: "custom" }]),
+                        ]}
+                        value={
+                          form.durationS === AUTO_LEN
+                            ? "auto"
+                            : custom
+                              ? "custom"
+                              : String(form.durationS)
+                        }
+                        onPick={(key) => {
+                          if (key === "custom") {
+                            // The owner's last custom length, else six minutes.
+                            const last = Number.parseFloat(customText);
+                            const minutes = Number.isFinite(last)
+                              ? clampMinutes(last)
+                              : CUSTOM_FIRST_S / 60;
+                            setCustomLen(true);
+                            setCustomText(String(minutes));
+                            edit({ durationS: Math.round(minutes * 60) });
+                            return;
+                          }
+                          setCustomLen(false);
+                          edit({ durationS: key === "auto" ? AUTO_LEN : Number(key) });
+                        }}
+                      />
                       {custom && (
                         <div className="mucustom">
                           <input
@@ -1405,19 +1379,13 @@ export function MusicScreen({
                       <div className="murow-head">
                         <span className="murow-label">time signature</span>
                       </div>
-                      <div className="mumseg">
-                        {SIGS.map((s) => (
-                          <button
-                            key={s.value}
-                            type="button"
-                            className={form.sig === s.value ? "on" : ""}
-                            aria-pressed={form.sig === s.value}
-                            onClick={() => edit({ sig: s.value })}
-                          >
-                            {s.label}
-                          </button>
-                        ))}
-                      </div>
+                      <PickOne
+                        label="Time signature"
+                        className="mupick"
+                        options={SIGS.map((s) => ({ key: s.value, label: s.label }))}
+                        value={form.sig}
+                        onPick={(sig) => edit({ sig })}
+                      />
                     </div>
                   </div>
                 )}
@@ -1626,7 +1594,7 @@ function TrackActions({
       {picking && track.loopBars == null && track.model !== MUSIC_YUE2_MODEL_ID && (
         <div className="muloop">
           <span className="munote">seamless loop of</span>
-          <div className="mumseg">
+          <div className="mucuts">
             {LOOP_BARS.map((b) => (
               <button
                 key={b ?? "longest"}

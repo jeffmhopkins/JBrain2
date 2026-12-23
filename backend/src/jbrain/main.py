@@ -45,8 +45,9 @@ from jbrain.agent.desktoptools import JervDesktop, build_desktop_handlers
 from jbrain.agent.drawtools import build_canvas_handlers
 from jbrain.agent.externaltools import build_external_handlers
 from jbrain.agent.fetchtools import build_fetch_image_handlers
+from jbrain.agent.future_task_board import FutureTaskBoard
 from jbrain.agent.future_task_turns import FutureTaskLane
-from jbrain.agent.futuretasktools import FutureTaskLaneRepo
+from jbrain.agent.futuretasktools import FutureTaskLaneRepo, FutureTaskRepo
 from jbrain.agent.genmodeltools import build_generation_model_handlers
 from jbrain.agent.gmailtools import build_gmail_handlers
 from jbrain.agent.grabtools import build_grab_frame_handlers
@@ -114,6 +115,8 @@ from jbrain.agent.weatherhistorytools import build_weather_history_handlers
 from jbrain.agent.weathertools import build_weather_handlers, build_weather_umbrella
 from jbrain.agent.webtools import build_web_handlers
 from jbrain.agent.wikiwritetools import build_wiki_write_handlers
+from jbrain.alarms import signal as alarm_signal
+from jbrain.alarms.repo import SqlAlarmRepo
 from jbrain.analysis.converse import NOTE_CONVERSE_SPEC
 from jbrain.analysis.hygiene import ENTITY_HYGIENE_SPEC
 from jbrain.analysis.rebuild import GRAPH_REBUILD_SPEC
@@ -141,7 +144,6 @@ from jbrain.api import (
     debug_video,
     devices,
     external_llm,
-    family,
     feed,
     growbot,
     growbot_body,
@@ -174,10 +176,9 @@ from jbrain.api import (
     jshare,
     jshare_public,
     lan_ca,
-    live,
     llm_internal,
+    location_app,
     locations,
-    member,
     minecraft_share,
     mqtt,
     music_assist,
@@ -202,12 +203,12 @@ from jbrain.api import (
     runs,
     sdr,
     search,
-    session_bridge,
     sessions,
     tiles,
     videos,
     wiki,
 )
+from jbrain.api import alarms as alarms_api
 from jbrain.api import (
     appointments as appointments_api,
 )
@@ -222,6 +223,7 @@ from jbrain.api import chat_search as chat_search_api
 from jbrain.api import client_frames as client_frames_api
 from jbrain.api import client_ip as client_ip_api
 from jbrain.api import dictate as dictate_api
+from jbrain.api import door_talk as door_talk_api
 from jbrain.api import drills as drills_api
 from jbrain.api import (
     endpoint as endpoint_api,
@@ -229,6 +231,7 @@ from jbrain.api import (
 from jbrain.api import (
     engine as engine_api,
 )
+from jbrain.api import future_tasks as future_tasks_api
 from jbrain.api import gmail_settings as gmail_settings_api
 from jbrain.api import image_settings as image_settings_api
 from jbrain.api import jcontrol as jcontrol_api
@@ -263,6 +266,7 @@ from jbrain.api.research_service import ResearchLibrary
 from jbrain.api.same_site import SameSiteGuard
 from jbrain.appointments.repo import SqlAppointmentsRepo
 from jbrain.audio.tagger import SoundTagger
+from jbrain.audio.tts import speak_wav
 from jbrain.auth.owner import owner_principal_id
 from jbrain.auth.repo import SqlAuthRepo
 from jbrain.cameras.activity import CameraActivityRepo
@@ -270,8 +274,9 @@ from jbrain.cameras.audio import CameraAudio, ClipShelf, Go2rtcApi
 from jbrain.cameras.audio import sync_loop as camera_audio_sync_loop
 from jbrain.cameras.chat_switches import ChatCameras, RunCameraOpener
 from jbrain.cameras.config import CameraConfig, load_cameras
+from jbrain.cameras.ear import Ear, run_ear_loop
 from jbrain.cameras.motion import MotionPipeline, run_return_loop
-from jbrain.cameras.motion_store import MotionEventRepo, MotionSettingsRepo, ZoneRepo
+from jbrain.cameras.motion_store import MotionEvent, MotionEventRepo, MotionSettingsRepo, ZoneRepo
 from jbrain.cameras.objects import ObjectDetectClient
 from jbrain.cameras.retention import camera_retention_loop
 from jbrain.cameras.stills import camera_still_keeper, camera_still_loader
@@ -304,10 +309,11 @@ from jbrain.connectors.repo import SqlConnectorCache
 from jbrain.connectors.service import ConnectorService
 from jbrain.db.session import SessionContext, scoped_session
 from jbrain.devices.repo import SqlDeviceRepo, count_unroled_reporting_devices
+from jbrain.doortalk.engine import DoorTalks
+from jbrain.doortalk.store import DoorTalkRepo
 from jbrain.drill.runner import DrillRunner, web_searcher
 from jbrain.drill.store import SqlDrillRuns
 from jbrain.embed import TeiEmbedClient
-from jbrain.family import SqlFamilyRepo
 from jbrain.geocode import NominatimReverseClient
 from jbrain.gmail import GmailClientProvider
 from jbrain.gmail.triage import TRIAGE_INBOX_SPEC
@@ -367,10 +373,9 @@ from jbrain.llm.residency import (
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.llm.warm_keeper import WarmKeeper
 from jbrain.locations import SqlLocationRepo
-from jbrain.locations.live import LiveBroadcaster, live_feeder
+from jbrain.locations.appsource import SqlAppSource
 from jbrain.locations.pairing import SqlPairingRepo
 from jbrain.locations.ratelimit import TokenBucket
-from jbrain.locations.viewscope import SqlViewScopeRepo
 from jbrain.media import ffmpeg_available
 from jbrain.minecraft.changelog import Changelog as MinecraftChangelog
 from jbrain.minecraft.door import DaveDoor, run_dave_door
@@ -382,6 +387,7 @@ from jbrain.models.telemetry import DeployHistoryRepo
 from jbrain.models.video import GeneratedVideoRepo, VideoAssetsRepo, VideoDraftRepo
 from jbrain.music.lyric_checker import LyricChecker
 from jbrain.music.stems import StemsClient
+from jbrain.nearbyplaces import OverpassClient
 from jbrain.notes.repo import SqlNotesRepo
 from jbrain.notify import Notification, NotifyBus, notify_owner
 from jbrain.notify.outbox import SqlOwnerOutbox, prune_loop
@@ -390,7 +396,6 @@ from jbrain.owner_tunnel.devices import SqlOwnerDeviceRepo
 from jbrain.owner_tunnel.enrollment import EnrollmentWindow
 from jbrain.owner_tunnel.guard import OwnerDeviceGuard
 from jbrain.owner_tunnel.pairing_tv import PairingTv
-from jbrain.push import SqlFcmTokenRepo
 from jbrain.pysandbox import PySandboxClient
 from jbrain.queue import SYSTEM_CTX, PgJobQueue
 from jbrain.rpg.campaign import Campaigns, SettingLibrary
@@ -799,36 +804,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.intake_repo = SqlIntakeRepo(maker)
         app.state.device_repo = SqlDeviceRepo(maker)
         app.state.location_repo = SqlLocationRepo(maker)
-        app.state.view_scope_repo = SqlViewScopeRepo(maker)
+        app.state.location_app_source = SqlAppSource(maker)
         app.state.pairing_repo = SqlPairingRepo(maker)
-        app.state.fcm_token_repo = SqlFcmTokenRepo(maker)
-        app.state.family_repo = SqlFamilyRepo(maker)
-        # The content-free poke notifier (M6). None until a Firebase project +
-        # service-account credentials are configured (the FcmNotifier + its OAuth
-        # token provider are wired at deploy / with the Android receiver); a None
-        # notifier makes every crossing's poke a no-op.
-        app.state.push_notifier = None
         # Self-hosted owner notifications: the native app streams these over SSE and posts
         # them locally (task-ready, ...). Each is stored first, so a phone that was out of
         # reach catches up when it reconnects (OWNER_NOTIFICATIONS_PLAN.md N1).
         app.state.notify_outbox = SqlOwnerOutbox(maker, lambda: owner_principal_id(maker))
         app.state.notify_bus = NotifyBus(store=app.state.notify_outbox)
+        # The owner's phone alarms and timers; the phone syncs them and rings from its own
+        # clock (OWNER_NOTIFICATIONS_PLAN.md N3).
+        app.state.alarm_repo = SqlAlarmRepo(maker)
+        # Every alarm write, whoever made it, pings the phone to sync.
+        unwatch_alarms = alarm_signal.watch(alarm_signal.to_bus(app.state.notify_bus))
         # Anti-brute-force on the unauthenticated redeem endpoint: ~10 attempts
         # burst per source IP, refilling 1 every 10s.
         app.state.pairing_rate_limiter = TokenBucket(capacity=10, refill_per_sec=0.1)
-        # The live feed's in-process fan-out, fed by an MQTT subscriber that runs
-        # only when the ingest identity is configured (same gate as the M1 consumer)
-        # — so a stock deploy / the tests never open a broker connection.
-        app.state.live_broadcaster = LiveBroadcaster()
         # The proxy's and tunnel connector's addresses, kept resolved off the request path:
         # every limiter keys on the client `client_ip` reads through them (api/client_ip.py).
         client_ip_task = asyncio.create_task(client_ip_api.refresh_forever())
         unroled_task = asyncio.create_task(_warn_unroled_panels(maker))
-        live_task: asyncio.Task[None] | None = None
-        if settings.mqtt_ingest_secret:
-            live_task = asyncio.create_task(
-                live_feeder(settings, app.state.auth_repo, app.state.live_broadcaster)
-            )
         # Server-side basemap tile proxy/cache: the map's Leaflet layer fetches
         # tiles only from this box (api/tiles.py); the upstream is fetched once and
         # cached. One independent service per selectable scheme (dark/light), each
@@ -1312,6 +1306,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.artifact_labels = ArtifactLabelRepo(maker, AgentSessionRepo(maker))
         # A chat's pending reminders, for the strip pinned under its title (migration 0329).
         app.state.reminders = ReminderRepo(maker, AgentSessionRepo(maker))
+        # Its future tasks, for the chat's cards and its Settings tab (migration 0358).
+        app.state.future_tasks = FutureTaskRepo(maker, AgentSessionRepo(maker))
+        # Every chat's future tasks at once, for the Tasks page's Upcoming section.
+        app.state.future_task_board = FutureTaskBoard(maker, AgentSessionRepo(maker))
         # The 24h paywall/bot-wall skip list (docs/archive/DOMAIN_HEALTH_PLAN.md): global SYSTEM
         # reference data (app.blocked_domains), so it needs only the sessionmaker — it reads and
         # records under SYSTEM_CTX. web_fetch short-circuits a listed host and records a fresh
@@ -1508,13 +1506,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ),
                 gufo_music=gufo_music,
                 gufo_memory=gufo_memory,
-                # ComfyUI's free keeps the weights in its RAM here: a restart gives them back.
+                # ComfyUI's free can leave gigabytes held here: a restart gives them back.
                 comfyui_process=SupervisorComfyUi(
                     lambda: getattr(app.state, "supervisor_client", None),
                     settings.supervisor_token,
                     app.state.comfyui_gateway,
                 ),
             )
+            # Dave's dream art and the RPG's pictures gate on the switches synchronously, so
+            # they must read the owner's set before the first render does, not after.
+            await app.state.image_render.models_off()
         else:
             app.state.image_gen = None
             app.state.comfyui_gateway = None
@@ -2005,6 +2006,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             app.state.city_geocoder,
             maker,
             external_reverse,
+            OverpassClient(settings.overpass_url),
             router=app.state.llm_router,
             settings=settings_store,
             # SearXNG, the URL fetcher and the feeds back the news briefing's deterministic gather
@@ -2185,7 +2187,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             transcript=app.state.agent_transcript,
             runs=app.state.task_runs,
             executor=LoopTurnExecutor(app.state.llm_router, app.state.agent_registry),
-            push=app.state.push_notifier,
             notify=app.state.notify_bus,
             grants=app.state.settings_store,
             chat_search=ChatSearchAsks(maker),
@@ -2345,7 +2346,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             repo=app.state.task_repo,
             runner=app.state.task_runner,
             notify=app.state.notify_bus,
-            push=app.state.push_notifier,
         )
 
         async def _offer_to_commands(row: dict[str, Any]) -> None:
@@ -2497,6 +2497,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             runs=app.state.run_bus,
             settings_store=app.state.settings_store,
         )
+
+        # The door agent answering an alert (DOOR_TALK_PLAN.md A3b), once the conversation
+        # service is up (it is made below, with camera audio).
+        def _answer_door(
+            ctx: SessionContext, camera: CameraConfig, event: MotionEvent, wait_s: float
+        ) -> None:
+            talks = getattr(app.state, "door_talks", None)
+            if talks is not None:
+                talks.answer_later(
+                    ctx,
+                    camera,
+                    event_id=event.id,
+                    started_by="sound" if event.source == "sound" else "motion",
+                    wait_s=wait_s,
+                )
+
         app.state.motion_pipeline = MotionPipeline(
             settings=app.state.camera_motion_settings,
             zones=app.state.camera_zones,
@@ -2511,11 +2527,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             notify=app.state.notify_bus,
             timezone=app.state.settings_store.owner_timezone,
             on_wake=app.state.camera_alert_runner.poke,
+            on_answer=_answer_door,
         )
         # The box's own motion trigger (W3f): each armed camera's substream, read from the
         # camaudio relay and differenced. Only with the relay: the api never reads a camera's
         # video straight off it.
         camera_watch_task: asyncio.Task[None] | None = None
+        camera_ear_task: asyncio.Task[None] | None = None
         if app.state.camera_audio is not None:
             camera_audio = app.state.camera_audio
 
@@ -2532,6 +2550,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 ctx=SYSTEM_CTX,
             )
             camera_watch_task = asyncio.create_task(run_watch_loop(app.state.motion_watcher))
+            # The ear (DOOR_TALK_PLAN.md A2): a knock, a doorbell or speech at a camera whose
+            # zones listen for one runs the same pipeline. Needs the box's sound tagger.
+            if app.state.sound_tagger is not None:
+
+                def _talking(camera_id: str) -> bool:
+                    talks = getattr(app.state, "door_talks", None)
+                    return talks is not None and talks.live_on(camera_id) is not None
+
+                app.state.camera_ear = Ear(
+                    pipeline=app.state.motion_pipeline,
+                    microphone=camera_audio,
+                    tagger=app.state.sound_tagger,
+                    settings=app.state.camera_motion_settings,
+                    zones=app.state.camera_zones,
+                    views=app.state.camera_views,
+                    cameras=lambda ctx: load_cameras(app.state.settings_store, ctx),
+                    ctx=SYSTEM_CTX,
+                    talking=_talking,
+                )
+                camera_ear_task = asyncio.create_task(run_ear_loop(app.state.camera_ear))
         camera_alert_task = asyncio.create_task(
             run_camera_alert_loop(app.state.camera_alert_runner)
         )
@@ -2575,7 +2613,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # restarted camaudio, or a camera just added, has its `cam_<id>` back for the cast
         # sidecar's live view as well as for jerv's audio tools.
         camera_audio_sync_task: asyncio.Task[None] | None = None
+        # The conversation at the door (DOOR_TALK_PLAN.md §6): the door agent on the router,
+        # the read-aloud voice, Parakeet, and the record of each one.
+        app.state.door_talk_repo = DoorTalkRepo(maker)
+        app.state.door_talks = None
+        # A restart left nothing talking, with camera audio or without: any row still live
+        # ends. A box whose database is not up yet keeps them until the next start.
+        with suppress(Exception):
+            door_owner = await owner_principal_id(maker)
+            if door_owner is not None:
+                await app.state.door_talk_repo.end_stale(
+                    SessionContext(principal_id=door_owner, principal_kind="owner")
+                )
         if app.state.camera_audio is not None:
+
+            async def _door_voice(words: str) -> bytes:
+                owner_id = await owner_principal_id(maker)
+                voice = (
+                    await panel_agent.owner_voice(
+                        settings_store,
+                        SessionContext(principal_id=owner_id, principal_kind="owner"),
+                    )
+                    if owner_id is not None
+                    else None
+                )
+                return await speak_wav(settings.brain_tts_url, panel_agent.tts_params(voice, words))
+
+            app.state.door_talks = DoorTalks(
+                audio=app.state.camera_audio,
+                repo=app.state.door_talk_repo,
+                router=app.state.llm_router,
+                speak=_door_voice,
+                stt=app.state.camera_stt,
+                blobs=app.state.blob_store,
+                notify=app.state.notify_bus,
+            )
 
             async def _owner_cameras() -> list[CameraConfig]:
                 owner_id = await owner_principal_id(maker)
@@ -2742,8 +2814,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await asyncio.wait_for(
                 asyncio.gather(warm_keeper_task, return_exceptions=True), timeout=10.0
             )
-        if live_task is not None:
-            live_task.cancel()
         client_ip_task.cancel()
         unroled_task.cancel()
         tasks_loop_task.cancel()
@@ -2766,6 +2836,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         jpanel_retention_task.cancel()
         if camera_audio_sync_task is not None:
             camera_audio_sync_task.cancel()
+        if app.state.door_talks is not None:
+            await app.state.door_talks.close()
         chat_retention_task.cancel()
         tool_review_task.cancel()
         reminder_task.cancel()
@@ -2780,6 +2852,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await asyncio.wait_for(
                     asyncio.gather(camera_watch_task, return_exceptions=True), timeout=5.0
                 )
+        if camera_ear_task is not None:
+            camera_ear_task.cancel()
+            with suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(
+                    asyncio.gather(camera_ear_task, return_exceptions=True), timeout=5.0
+                )
         camera_retention_task.cancel()
         await app.state.camera_alert_runner.drain()
         relay_task.cancel()
@@ -2787,6 +2865,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # After the drains, which can still publish: a stopped writer sends straight out.
         for task in notify_tasks:
             task.cancel()
+        # A second app in one process (the tests) must not ping this one's bus.
+        unwatch_alarms()
         stranded_reaper_task.cancel()
         if vitals_sampler_task is not None:
             vitals_sampler_task.cancel()
@@ -2922,6 +3002,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(home_network.debug_router, prefix="/api")
         app.include_router(jcontrol_api.debug_router, prefix="/api")
         app.include_router(camera_audio_api.debug_router, prefix="/api")
+        app.include_router(door_talk_api.debug_router, prefix="/api")
         app.include_router(cast_notices.debug_router, prefix="/api")
         app.include_router(debug_panel.router, prefix="/api")
         app.include_router(panel_agent.debug_router, prefix="/api")
@@ -2956,6 +3037,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(panel_messages.router, prefix="/api")
     # The desk panel's alarms: the PWA's editor and the panel's own sync and switch.
     app.include_router(panel_alarms.router, prefix="/api")
+    app.include_router(alarms_api.router, prefix="/api")
     # Its settings from the PWA (0.0.21): asked for here, taken by the panel, reported back.
     app.include_router(panel_settings.router, prefix="/api")
     # The panel's half of the debug relay. Mounted with or without debug access: with it
@@ -2979,7 +3061,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(dictate_api.router, prefix="/api")
     app.include_router(client_frames_api.router, prefix="/api")
     app.include_router(panel_ws_api.router, prefix="/api")
-    app.include_router(family.router, prefix="/api")
     app.include_router(feed.router, prefix="/api")
     app.include_router(growbot.router, prefix="/api")
     app.include_router(growbot_body.router, prefix="/api")
@@ -3062,8 +3143,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(pet_api.router, prefix="/api")
     app.include_router(llm_settings_api.router, prefix="/api")
     app.include_router(locations.router, prefix="/api")
-    app.include_router(live.router, prefix="/api")
-    app.include_router(member.router, prefix="/api")
+    # The phone's own location routes answer only to the owner site's guard; the owner's
+    # sharing switch takes an owner session (api/location_app.py).
+    app.include_router(location_app.phone_router, prefix="/api")
+    app.include_router(location_app.owner_router, prefix="/api")
     # The MQTT broker's go-auth HTTP backend calls these on the internal network
     # only — NOT under /api (Caddy never routes /internal off-box) — with its own token.
     app.include_router(mqtt.router, prefix="/internal")
@@ -3100,8 +3183,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(runs.router, prefix="/api")
     app.include_router(sdr.router, prefix="/api")
     app.include_router(search.router, prefix="/api")
-    app.include_router(session_bridge.router, prefix="/api")
     app.include_router(sessions.router, prefix="/api")
+    app.include_router(future_tasks_api.router, prefix="/api")
     app.include_router(shared_pads_api.router, prefix="/api")
     app.include_router(chat_search_api.sessions_router, prefix="/api")
     app.include_router(chat_search_api.router, prefix="/api")
@@ -3113,6 +3196,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(brave_settings_api.router, prefix="/api")
     app.include_router(camera_settings_api.router, prefix="/api")
     app.include_router(camera_audio_api.router, prefix="/api")
+    app.include_router(door_talk_api.router, prefix="/api")
     # A camera's live picture on a TV (LAN_CAMERAS_PLAN.md W3d), over the cast service.
     app.include_router(camera_cast_api.router, prefix="/api")
     app.include_router(cameras_api.router, prefix="/api")

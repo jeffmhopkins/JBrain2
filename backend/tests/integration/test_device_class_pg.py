@@ -57,9 +57,6 @@ async def test_the_role_decides_which_door_a_device_key_opens(maker: async_sessi
     for any_key in (phone.key, jpet.key, display.key):
         assert await service.authenticate_device(auth, any_key) is not None
 
-    assert await service.mint_dashboard_session(auth, phone.key) is not None
-    assert await service.mint_dashboard_session(auth, jpet.key) is None
-
 
 async def test_a_subjectless_device_key_stays_a_phone(maker: async_sessionmaker) -> None:
     """A key with no subject has no role: it keeps the phone paths it always had, and no
@@ -88,12 +85,6 @@ async def test_the_http_doors(
 
         assert client.get("/api/endpoint/settings", headers=bearer(panel.key)).status_code == 200
         assert client.get("/api/endpoint/settings", headers=bearer(phone.key)).status_code == 401
-        mint = client.post("/api/session/mint", json={"device_key": panel.key})
-        assert mint.status_code == 401
-        client.cookies.clear()
-        mint = client.post("/api/session/mint", json={"device_key": phone.key})
-        assert mint.status_code == 204
-        client.cookies.clear()
         loc = {"_type": "location", "lat": 40.0, "lon": -74.0, "tst": 1_800_000_000}
         assert client.post("/api/owntracks", json=loc, auth=("panel", panel.key)).status_code == 401
 

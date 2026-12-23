@@ -589,6 +589,24 @@ describe("useFullBrain — a turn stays attached to its own chat", () => {
     await waitFor(() => expect(result.current.activeTurns).toEqual([]));
   });
 
+  it("shows no owner bubble for an approval's outcome, only Jerv's answer", async () => {
+    // The outcome is server text: as a bubble it read as the owner saying "Enacted nothing
+    // … 0 approvals" (2026-12-23).
+    async function* chat(): AsyncGenerator<ChatEvent> {
+      yield { type: "run", run_id: "r1" };
+      yield { type: "text_delta", text: "It's up on the TV." };
+      yield { type: "done", stop_reason: "end_turn" };
+    }
+    const d = deps({ chat });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.active?.id).toBe("A"));
+    await act(async () => {
+      await result.current.send("Enacted 1 of 1.", { proposalOutcome: true });
+    });
+    await waitFor(() => expect(result.current.messages.at(-1)?.streaming).toBe(false));
+    expect(result.current.messages.map((m) => m.role)).toEqual(["assistant"]);
+  });
+
   it("keeps a thinking turn (reasoning, no answer yet) across a chat switch", async () => {
     // Same scoping, but a turn that's mid-THOUGHT rather than rendering: the live
     // reasoning/thinking state must survive A→B→A just like an image render does.
@@ -1673,5 +1691,92 @@ describe("useFullBrain — a chat opened from another", () => {
     act(() => result.current.open(session({ id: "C", agent: "jerv", domain_scopes: [] })));
     await waitFor(() => expect(result.current.active?.id).toBe("C"));
     expect(result.current.backChat).toBeNull();
+  });
+});
+
+describe("useFullBrain — the meter of a turn it attaches to", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("starts from the snapshot's fill, not 0, and keeps the turn's own base", async () => {
+    // A new chat's first turn read 0/1M minutes into a slow fetch after the app came back to
+    // it (2026-12-22): the resumed stream starts past the usage frames already sent.
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const sessionLiveRun = vi.fn(async () => ({
+      runId: "r1",
+      snapshot: null,
+      frameIndex: 40,
+      elapsedMs: 90_000,
+      usage: {
+        used: 61_000,
+        base: 52_000,
+        window: 1_048_576,
+        slot: "interactive",
+        slots: {
+          interactive: { used: 61_000, window: 1_048_576 },
+          research: { used: 90_000, window: 524_288 },
+        },
+      },
+    }));
+    const chatResume = vi.fn(async function* (): AsyncGenerator<ChatEvent> {
+      await gate;
+      yield {
+        type: "subagent_usage",
+        tool_call_id: "c1",
+        child_id: "k2",
+        used: 30_000,
+        context_window: 524_288,
+      };
+      yield {
+        type: "usage",
+        input_tokens: 70_000,
+        output_tokens: 400,
+        context_window: 1_048_576,
+        slot: "interactive",
+      };
+      yield { type: "done", stop_reason: "end_turn" };
+    });
+    const listSessions = vi.fn(async () => [session({ id: "A", last_run_status: "running" })]);
+    const d = deps({ sessionLiveRun, chatResume, listSessions });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.usage?.used).toBe(61_000));
+    expect(result.current.usage?.base).toBe(52_000);
+    expect(chatResume).toHaveBeenCalledWith("r1", 40, expect.anything());
+
+    act(() => release());
+    await waitFor(() => expect(result.current.usage?.used).toBe(70_400));
+    expect(result.current.usage?.base).toBe(52_000);
+    expect(result.current.usage?.slots?.research?.used).toBe(90_000);
+  });
+
+  it("adds an attached plan step's growth to the chat's own fill at once", async () => {
+    const sessionLiveRun = vi.fn(async () => ({
+      runId: "step-1",
+      snapshot: null,
+      frameIndex: 12,
+      elapsedMs: 30_000,
+      usage: {
+        used: 66_000,
+        base: 60_000,
+        window: 1_048_576,
+        slot: "scheduled",
+        slots: { scheduled: { used: 66_000, window: 1_048_576 } },
+      },
+    }));
+    const chatResume = vi.fn(async function* (): AsyncGenerator<ChatEvent> {
+      await new Promise<void>(() => {});
+    });
+    const stored = session({
+      id: "A",
+      last_run_status: "running",
+      context_tokens: 226_000,
+      context_window: 1_048_576,
+      context_slots: { interactive: { used: 226_000, window: 1_048_576 } },
+    });
+    const d = deps({ sessionLiveRun, chatResume, listSessions: vi.fn(async () => [stored]) });
+    const { result } = renderHook(() => useFullBrain("fullbrain", d));
+    await waitFor(() => expect(result.current.usage?.used).toBe(232_000));
   });
 });

@@ -138,14 +138,6 @@ class FakeExecutor:
         return self._executed
 
 
-class FakePush:
-    def __init__(self) -> None:
-        self.pokes: list[list[str]] = []
-
-    async def poke(self, tokens):  # type: ignore[no-untyped-def]
-        self.pokes.append(list(tokens))
-
-
 def _runner(  # type: ignore[no-untyped-def]
     *,
     sessions=None,
@@ -153,8 +145,6 @@ def _runner(  # type: ignore[no-untyped-def]
     transcript=None,
     runs=None,
     executor=None,
-    push=None,
-    tokens=(),
     notify=None,
 ) -> TaskRunner:
     return TaskRunner(
@@ -163,8 +153,6 @@ def _runner(  # type: ignore[no-untyped-def]
         transcript=transcript or FakeTranscript(),  # type: ignore[arg-type]
         runs=runs or FakeRuns(),  # type: ignore[arg-type]
         executor=executor or FakeExecutor(),
-        push=push,
-        push_tokens=tokens,
         notify=notify,
     )
 
@@ -257,19 +245,6 @@ async def test_a_failing_turn_is_a_recorded_error_not_a_raise() -> None:
     assert runlog.finished[0]["status"] == "error"
     # A failed turn writes no transcript exchange.
     assert transcript.recorded == []
-
-
-@pytest.mark.asyncio
-async def test_push_pokes_only_when_enabled_with_tokens() -> None:
-    push = FakePush()
-    runner = _runner(push=push, tokens=("tok-a",))
-    await runner.run(OWNER, _task(notify_push=True), trigger="schedule")
-    assert push.pokes == [["tok-a"]]
-
-    push2 = FakePush()
-    runner2 = _runner(push=push2, tokens=("tok-a",))
-    await runner2.run(OWNER, _task(notify_push=False), trigger="schedule")
-    assert push2.pokes == []
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Floating omnibox mock</title>
+<meta name="claude:search" content="An interactive phone mock-up of a chat screen where the message composer floats over the scrolling conversation as frosted glass. Scroll the chat, type in the box, and switch between glass, tinted and solid styles to compare how a bright playing video looks behind it. Dark app styling with a segmented Entry, Research, Brain header on the composer.">
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#0e0f11;--surface:#17181b;--surface-2:#1e2024;--border:#26282c;
+  --text:#e6e7e9;--text-2:#9a9da3;--text-3:#5c5f66;
+  --composer-rgb:20,21,24;--bg-rgb:14,15,17;
+  --steel:#7fa7c9;--steel-tint:rgba(127,167,201,.13);
+  --amber:#c9a36a;--amber-tint:rgba(201,163,106,.13);
+  --r-input:12px;--r-card:16px;--r-box:16px;--r-pill:999px;
+  --blur:18px;--tint:.62;--dim:.72;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+:root[data-theme=light]{
+  color-scheme:light;
+  --bg:#f7f7f5;--surface:#fff;--surface-2:#f0f0ee;--border:#e2e2df;
+  --text:#1b1c1e;--text-2:#5e6168;--text-3:#9a9da3;
+  --composer-rgb:255,255,255;--bg-rgb:247,247,245;--dim:1.06;
+}
+@media (prefers-color-scheme:light){:root:not([data-theme]){
+  color-scheme:light;
+  --bg:#f7f7f5;--surface:#fff;--surface-2:#f0f0ee;--border:#e2e2df;
+  --text:#1b1c1e;--text-2:#5e6168;--text-3:#9a9da3;
+  --composer-rgb:255,255,255;--bg-rgb:247,247,245;--dim:1.06;
+}}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:#050506;color:var(--text);font-size:16px;line-height:1.5;overflow:hidden}
+.shell{position:relative;height:100%;max-width:430px;margin:0 auto;background:var(--bg);overflow:hidden}
+
+/* ---- the scroller: runs the full height, under both bars ---- */
+.chat{position:absolute;inset:0;overflow-y:auto;overscroll-behavior:contain;
+  padding:calc(var(--top-h,56px) + 12px) 12px calc(var(--box-h,160px) + 20px)}
+.msg{margin:0 0 14px}
+.me{margin-left:16%;background:var(--surface-2);border:1px solid var(--border);border-radius:var(--r-card);padding:12px 14px}
+.ai{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:12px 14px}
+.ai p{margin:0 0 10px}.ai p:last-child{margin:0}
+.ai ul{margin:0 0 10px;padding-left:20px}
+.foot{display:flex;gap:16px;margin-top:10px;padding-top:8px;border-top:1px solid var(--border);color:var(--text-3);font-size:13px}
+.chip{display:inline-block;margin:2px 0 10px;padding:1px 9px;border:1px solid var(--border);border-radius:var(--r-pill);color:var(--text-3);font-size:13px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card);padding:10px;margin-bottom:14px}
+.video{position:relative;border-radius:12px;overflow:hidden;aspect-ratio:16/9;background:#000}
+.video canvas{display:block;width:100%;height:100%}
+.vctl{position:absolute;left:0;right:0;bottom:0;padding:22px 12px 8px;background:linear-gradient(transparent,rgba(0,0,0,.6));color:#fff;font-size:13px;display:flex;align-items:center;gap:10px}
+.vctl button{background:none;border:0;color:#fff;font-size:15px;width:44px;height:32px;cursor:pointer}
+.bar{flex:1;height:3px;background:rgba(255,255,255,.35);border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#fff}
+.vt{font-weight:600;margin:10px 4px 2px}
+.vm{color:var(--text-3);font-size:13px;margin:0 4px 8px}
+.btns{display:flex;gap:8px;margin:0 4px 4px}
+.btns span{border:1px solid var(--border);border-radius:var(--r-pill);padding:8px 16px;color:var(--text-2);font-size:14px}
+.end{text-align:center;color:var(--text-3);font-size:13px;margin:6px 0 0}
+
+/* ---- top bar ---- */
+.top{position:absolute;top:0;left:0;right:0;z-index:20;display:flex;align-items:center;justify-content:space-between;
+  padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;background:var(--bg);border-bottom:1px solid transparent}
+.top b{font-size:19px}
+.top small{color:var(--text-3);font-size:12px}
+[data-top=glass] .top{background:rgba(var(--bg-rgb),var(--tint));
+  -webkit-backdrop-filter:blur(var(--blur)) saturate(1.4) brightness(var(--dim));backdrop-filter:blur(var(--blur)) saturate(1.4) brightness(var(--dim));
+  border-bottom-color:rgba(255,255,255,.05)}
+
+/* ---- omnibox dock ---- */
+.dock{position:absolute;left:0;right:0;bottom:0;z-index:20;padding:8px 12px calc(10px + env(safe-area-inset-bottom))}
+/* solid = today: a band of page background the scroller stops above */
+[data-box=solid] .dock{background:var(--bg)}
+.box{border:1px solid var(--border);border-radius:var(--r-box);overflow:hidden;background:rgb(var(--composer-rgb))}
+[data-box=glass] .box{background:rgba(var(--composer-rgb),var(--tint));
+  -webkit-backdrop-filter:blur(var(--blur)) saturate(1.4) brightness(var(--dim));backdrop-filter:blur(var(--blur)) saturate(1.4) brightness(var(--dim));
+  border-color:rgba(255,255,255,.09);box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.05)}
+/* tinted = the no-blur fallback: denser tint, nothing for the GPU to re-blur each frame */
+[data-box=tint] .box{background:rgba(var(--composer-rgb),.95);border-color:rgba(255,255,255,.09);box-shadow:0 10px 30px rgba(0,0,0,.45)}
+/* a soft fade under the floating box so text dissolves rather than being cut at a hard line */
+.fade{position:absolute;left:0;right:0;bottom:0;height:calc(var(--box-h,160px) * .55);z-index:19;pointer-events:none;
+  background:linear-gradient(transparent,rgba(var(--bg-rgb),.85));opacity:0;transition:opacity .2s}
+[data-fade=on]:not([data-box=solid]) .fade{opacity:1}
+:root[data-theme=light] [data-box=glass] .box,:root[data-theme=light] [data-box=tint] .box{border-color:rgba(0,0,0,.08);box-shadow:0 10px 30px rgba(0,0,0,.12)}
+
+.seg{display:flex;border-bottom:1px solid var(--border)}
+.seg button{flex:1;height:48px;background:none;border:0;color:var(--text-2);font:inherit;font-size:15px;cursor:pointer}
+.seg button.on{color:var(--text);font-weight:600;background:var(--amber-tint)}
+.seg button.on[data-m=entry],.seg button.on[data-m=brain]{background:var(--steel-tint)}
+.body{padding:10px 14px 12px}
+textarea{width:100%;outline:none;min-height:48px;max-height:160px;resize:none;background:none;border:0;outline:0;color:var(--text);font:inherit;font-size:16px;line-height:1.45;padding:4px 0}
+textarea::placeholder{color:var(--text-3)}
+.row{display:flex;align-items:center;gap:10px;margin-top:6px}
+.meter{flex:1 1 60px;min-width:40px;height:3px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden}
+.meter i{display:block;width:41%;height:100%;background:var(--amber)}
+.ctx{color:var(--text-3);font-size:12px;white-space:nowrap}
+.pill{font-size:13px;color:var(--steel);background:var(--steel-tint);border-radius:var(--r-pill);padding:3px 10px;white-space:nowrap}
+.ico{width:44px;height:44px;display:grid;place-items:center;background:none;border:0;color:var(--text-2);cursor:pointer}
+.ico svg{width:22px;height:22px}
+.send{color:var(--amber)}
+
+/* ---- mock controls (not part of the design) ---- */
+.knob{position:absolute;top:calc(env(safe-area-inset-top) + 10px);right:12px;z-index:40;height:36px;padding:0 14px;border-radius:var(--r-pill);
+  border:1px solid var(--steel);background:#0b1620;color:var(--steel);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.sheet{position:absolute;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 54px);z-index:40;background:#101820;border:1px solid #2b3d4e;border-radius:16px;
+  padding:14px;color:#dfe8f0;font-size:14px;box-shadow:0 20px 50px rgba(0,0,0,.6);display:none;max-height:75%;overflow:auto}
+.sheet.open{display:block}
+.sheet h3{margin:0 0 2px;font-size:15px}
+.sheet .note{color:#8aa0b4;font-size:13px;margin:0 0 12px}
+.opt{margin:0 0 12px}
+.opt>span{display:block;color:#8aa0b4;font-size:13px;margin-bottom:5px}
+.pills{display:flex;flex-wrap:wrap;gap:6px}
+.pills button{min-height:38px;padding:0 12px;border-radius:10px;border:1px solid #2b3d4e;background:none;color:#dfe8f0;font:inherit;font-size:14px;cursor:pointer}
+.pills button.on{background:#7fa7c9;border-color:#7fa7c9;color:#0b1620;font-weight:600}
+input[type=range]{width:100%;accent-color:#7fa7c9;height:28px}
+.jump{display:flex;gap:6px}
+.jump button{flex:1;min-height:40px;border-radius:10px;border:1px solid #2b3d4e;background:#16222e;color:#dfe8f0;font:inherit;font-size:14px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--steel);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.fade{transition:none}}
+</style>
+</head>
+<body>
+<div class="shell" id="shell" data-box="glass" data-top="solid" data-fade="off">
+  <header class="top" id="top"><b>News</b><small>0%</small></header>
+
+  <main class="chat" id="chat">
+    <div class="msg ai"><p>Here's this morning's briefing, cut to about eleven minutes. The economy and space sections lead, and the sign-off now runs under a minute.</p>
+      <div class="foot"><span>Thought for 4m 12s</span><span>Worked · 12 steps</span></div></div>
+
+    <div class="msg me">Can the captions sit lower? They float a bit high and some lines end with a single word.</div>
+
+    <div class="msg ai"><p>Two fixes: anchor the caption band to the bottom edge, and merge one-word cues into the line before.</p>
+      <span class="chip">5 tools used</span>
+      <p>Both checked in the stills. Rendering the final now:</p>
+      <span class="chip">4 tools used</span>
+
+      <div class="card">
+        <div class="video"><canvas id="vid" width="320" height="180"></canvas>
+          <div class="vctl"><button id="play" aria-label="Pause">❚❚</button><span id="clock">0:00 / 11:10</span><div class="bar"><i id="prog"></i></div></div></div>
+        <div class="vt">Morning briefing, final cut</div>
+        <div class="vm">11:10 · 1920×1080 · 285 MB · −16 LUFS</div>
+        <div class="btns"><span>Download</span><span>Share</span></div>
+      </div>
+
+      <p>Done. The new master has both fixes:</p>
+      <ul><li><b>Captions bottom-anchored</b>, sitting right on the lower edge.</li>
+      <li><b>No orphan lines</b>: cues pack to 72 characters, so every line is full except natural sentence ends.</li></ul>
+      <p>It's marked final, superseding the earlier versions.</p>
+      <div class="foot"><span>Thought for 7m 55s</span><span>Worked · 9 steps</span></div></div>
+
+    <div class="msg me">Looks great. Can you also make a 60-second cut for the phone?</div>
+
+    <div class="msg ai"><p>Sure. I'll keep the economy headline and the launch clip, drop the weather, and render it vertical at 1080×1920 so it fills the phone screen.</p>
+      <p>This is the last message: scroll all the way down and it should clear the box completely.</p>
+      <div class="foot"><span>Thought for 38s</span><span>Worked · 3 steps</span></div></div>
+    <p class="end">Sample conversation for the mock-up.</p>
+  </main>
+
+  <div class="fade"></div>
+
+  <footer class="dock" id="dock">
+    <div class="box">
+      <div class="seg" id="seg">
+        <button data-m="entry">＋ Entry</button>
+        <button data-m="research" class="on">⌕ Research</button>
+        <button data-m="brain">Brain</button>
+      </div>
+      <div class="body">
+        <textarea id="ta" rows="2" placeholder="Ask the web, or work a problem…"></textarea>
+        <div class="row">
+          <div class="meter"><i></i></div><span class="ctx">421k/1M · 41%</span><span class="pill">● plan complete</span>
+          <button class="ico" aria-label="Attach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M21 11.5 12.6 20a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8"/></svg></button>
+          <button class="ico send" aria-label="Send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M21 3 3 10.5l7.5 3L13.5 21 21 3Zm-10.5 10.5L21 3"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <button class="knob" id="knob" aria-expanded="false" aria-controls="sheet">Mock controls</button>
+  <section class="sheet" id="sheet" aria-label="Mock controls">
+    <h3>Compare the options</h3>
+    <p class="note">Scroll the chat so the video passes under the box. Type a few lines to see the box grow.</p>
+    <div class="opt"><span>Omnibox</span><div class="pills" data-k="box">
+      <button data-v="glass">Glass (blur)</button><button data-v="tint">Tinted, no blur</button><button data-v="solid">Solid (today)</button></div></div>
+    <div class="opt"><span>Top bar</span><div class="pills" data-k="top">
+      <button data-v="solid">Solid (today)</button><button data-v="glass">Glass</button></div></div>
+    <div class="opt"><span>Fade under the box</span><div class="pills" data-k="fade">
+      <button data-v="off">Off</button><button data-v="on">On</button></div></div>
+    <div class="opt"><span>Blur strength <b id="blurv">18px</b></span><input type="range" id="blur" min="0" max="40" value="18" aria-label="Blur strength"></div>
+    <div class="opt"><span>Glass tint <b id="tintv">62%</b></span><input type="range" id="tint" min="20" max="95" value="62" aria-label="Glass tint"></div>
+    <div class="opt"><span>Theme</span><div class="pills" data-k="theme">
+      <button data-v="dark">Dark</button><button data-v="light">Light</button></div></div>
+    <div class="opt"><span>Jump to</span><div class="jump"><button id="toVid">Video under box</button><button id="toEnd">Last message</button></div></div>
+  </section>
+</div>
+
+<script>
+{
+  const $ = i => document.getElementById(i);
+  const shell = $('shell'), chat = $('chat'), root = document.documentElement;
+  const state = {box:'glass', top:'solid', fade:'off', theme:'dark', blur:18, tint:62};
+
+  // The scroller pads itself by the live heights of both bars, so the last message
+  // always scrolls fully clear of the box, however tall the box grows.
+  const sizes = new ResizeObserver(() => {
+    shell.style.setProperty('--box-h', $('dock').offsetHeight + 'px');
+    shell.style.setProperty('--top-h', $('top').offsetHeight + 'px');
+  });
+  sizes.observe($('dock')); sizes.observe($('top'));
+
+  function apply() {
+    shell.dataset.box = state.box; shell.dataset.top = state.top; shell.dataset.fade = state.fade;
+    root.dataset.theme = state.theme;
+    root.style.setProperty('--blur', state.blur + 'px');
+    root.style.setProperty('--tint', state.tint / 100);
+    $('blurv').textContent = state.blur + 'px'; $('tintv').textContent = state.tint + '%';
+    $('blur').value = state.blur; $('tint').value = state.tint;
+    document.querySelectorAll('.pills').forEach(p => p.querySelectorAll('button').forEach(b =>
+      b.classList.toggle('on', state[p.dataset.k] === b.dataset.v)));
+  }
+  document.querySelectorAll('.pills').forEach(p => p.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    state[p.dataset.k] = b.dataset.v; apply();
+  }));
+  $('blur').addEventListener('input', e => { state.blur = +e.target.value; apply(); });
+  $('tint').addEventListener('input', e => { state.tint = +e.target.value; apply(); });
+  $('knob').addEventListener('click', () => {
+    const open = $('sheet').classList.toggle('open');
+    $('knob').setAttribute('aria-expanded', open); $('knob').textContent = open ? 'Done' : 'Mock controls';
+  });
+  $('toVid').addEventListener('click', () => {
+    const v = document.querySelector('.video');
+    chat.scrollTo({top: v.offsetTop - chat.clientHeight + $('dock').offsetHeight + v.offsetHeight * .55, behavior:'smooth'});
+  });
+  $('toEnd').addEventListener('click', () => chat.scrollTo({top: chat.scrollHeight, behavior:'smooth'}));
+
+  document.querySelectorAll('#seg button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('#seg button').forEach(x => x.classList.toggle('on', x === b));
+    $('ta').placeholder = {entry:'Write an entry…', research:'Ask the web, or work a problem…', brain:'Ask your brain…'}[b.dataset.m];
+  }));
+  const ta = $('ta');
+  ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 160) + 'px'; });
+
+  // Stand-in video: bright moving colour so the blur is tested against something that
+  // repaints every frame, the way a playing <video> does.
+  const cv = $('vid'), cx = cv.getContext('2d');
+  let playing = true, t0 = performance.now(), paused = 0, pauseAt = 0;
+  const blobs = [['#ffcf3a',.3,.4],['#ff5a7a',.7,.3],['#3ad1ff',.5,.75],['#ffffff',.2,.8]];
+  function frame(now) {
+    if (playing) {
+      const t = (now - t0 - paused) / 1000;
+      const g = cx.createLinearGradient(0,0,320,180);
+      g.addColorStop(0,'#1e6fd9'); g.addColorStop(1,'#13a37a');
+      cx.fillStyle = g; cx.fillRect(0,0,320,180);
+      blobs.forEach(([c,x,y],i) => {
+        const r = 50 + 18 * Math.sin(t * 1.3 + i);
+        const px = 320 * (x + .18 * Math.sin(t * .7 + i * 2)), py = 180 * (y + .2 * Math.cos(t * .9 + i));
+        const rg = cx.createRadialGradient(px,py,0,px,py,r);
+        rg.addColorStop(0,c); rg.addColorStop(1,'rgba(255,255,255,0)');
+        cx.fillStyle = rg; cx.fillRect(0,0,320,180);
+      });
+      cx.fillStyle = '#fff'; cx.font = 'bold 22px system-ui'; cx.fillText('SLOW DOWN BEFORE YOU AGREE', 16, 40);
+      cx.fillStyle = 'rgba(0,0,0,.55)'; cx.fillRect(40,140,240,26);
+      cx.fillStyle = '#fff'; cx.font = '13px system-ui'; cx.fillText('Captions sit on the bottom edge now', 56, 158);
+      const s = Math.floor(t) % 670;
+      $('clock').textContent = Math.floor(s/60) + ':' + String(s%60).padStart(2,'0') + ' / 11:10';
+      $('prog').style.width = (s / 670 * 100) + '%';
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  $('play').addEventListener('click', () => {
+    const now = performance.now();
+    if (playing) pauseAt = now; else paused += now - pauseAt;
+    playing = !playing; $('play').textContent = playing ? '❚❚' : '▶';
+    $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play');
+  });
+
+  const hot = window.claude?.hot;
+  hot?.snapshot?.(() => state);
+  const start = d => { Object.assign(state, d || {}); apply(); requestAnimationFrame(() => $('toVid').click()); };
+  hot?.ready ? hot.ready(start) : start(hot?.data ?? {});
+}
+</script>
+</body>
+</html>

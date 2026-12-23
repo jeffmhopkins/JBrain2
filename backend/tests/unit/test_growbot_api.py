@@ -623,3 +623,39 @@ def test_the_sidecar_reads_the_lan_root_with_its_token(
     assert r.status_code == 200 and r.text == pem
     monkeypatch.setattr(endpoint, "_lan_ca", lambda: "")
     assert client.get("/internal/growbot/lan-root", headers=headers).status_code == 404
+
+
+class _Lexicon:
+    def __init__(self, lexicon: dict[str, str] | None) -> None:
+        self.lexicon = lexicon
+        self.contexts: list[SessionContext] = []
+
+    async def pronunciation_lexicon(self, ctx: SessionContext) -> dict[str, str]:
+        self.contexts.append(ctx)
+        if self.lexicon is None:
+            raise RuntimeError("db down")
+        return self.lexicon
+
+
+def test_the_sidecar_reads_the_owners_pronunciation_list_with_its_token(
+    tmp_path: Path, repo: FakeRepo
+) -> None:
+    app, headers = _app(tmp_path, repo)
+    client = TestClient(app)
+    store = _Lexicon({"Bluey": "Blue ee"})
+    app.state.settings_store = store
+    assert client.get("/internal/growbot/pronunciation").status_code == 401
+    r = client.get("/internal/growbot/pronunciation", headers=headers)
+    assert r.status_code == 200 and r.json() == {"lexicon": {"Bluey": "Blue ee"}}
+    assert store.contexts == [SessionContext(principal_kind="owner")]
+
+
+@pytest.mark.parametrize("store", [None, _Lexicon(None)])
+def test_an_unreadable_pronunciation_list_is_empty_not_an_error(
+    tmp_path: Path, repo: FakeRepo, store: _Lexicon | None
+) -> None:
+    app, headers = _app(tmp_path, repo)
+    if store is not None:
+        app.state.settings_store = store
+    r = TestClient(app).get("/internal/growbot/pronunciation", headers=headers)
+    assert r.status_code == 200 and r.json() == {"lexicon": {}}

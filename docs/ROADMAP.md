@@ -290,7 +290,7 @@ The location + family + intake slices shipped; build records are under
   Cameras with a Test. W2 checks the driver on the real cameras; W3 a live view, motion events
   and casting.
 
-- **Door talk** — In progress, A1 and A1b shipped (`plans/DOOR_TALK_PLAN.md`) — jerv hears and speaks
+- **Door talk** — In progress, A1, A1b, A2, A3 and A3b shipped (`plans/DOOR_TALK_PLAN.md`) — jerv hears and speaks
   through the cameras (`camera_say`, `camera_listen`, through a `camaudio` go2rtc sidecar), only in
   a chat the owner lends a camera to for a set time; then a conversation with visitors at the front
   door that the owner can take over from the motion alert.
@@ -691,7 +691,7 @@ game chats join.
 
 **Shipped:** a chat's panel, tabbed (build record: `docs/archive/CHAT_PANEL_TABS_PLAN.md`) —
 Artifacts, Settings and Sub agents behind the left swipe, jerv's past-chats ask as an inline
-approval card, per-chat retention (default Forever) and *Never* for past-chat search, the 📌 Keep
+approval card, per-chat retention (new chats archive after 90 days unless the owner picks another default) and *Never* for past-chat search, the 📌 Keep
 tag with one Kept shelf atop Chats, and a deleted chat's pictures, tracks and videos going with
 it unless something keeps them. Open: media left by chats deleted before that last part shipped
 are not swept up; a count of them and the owner's word come first.
@@ -699,8 +699,8 @@ are not swept up; a count of them and the owner's word come first.
 **In progress:** future tasks (build plan: `docs/plans/FUTURE_TASKS_PLAN.md`, waves F0–F5) — a chat books
 itself work for later, run as one turn in that chat when it comes due, once or a short repeat: only the owner's own
 turn books outright and any other turn asks, 3 per chat and 50 on the box, one at a time and never ahead of the
-owner, shown under *Upcoming* on the Tasks page. F1 (the model and the `future_task` tool) and F2 (the run lane) are built; the
-chat's cards and the Tasks page are next. Mocks: `docs/mocks/future-tasks/`.
+owner, shown under *Upcoming* on the Tasks page. F1 (the model and the `future_task` tool), F2 (the run lane), F3 (the chat's cards and its
+Settings section) and F4 (the Tasks page's Upcoming section and detail sheet) are built; the on-box sign-off is next. Mocks: `docs/mocks/future-tasks/`.
 
 **In progress:** task attachments and the task pad (build plan: `docs/plans/TASK_ATTACHMENTS_PLAN.md`,
 waves A1–A4) — a standing task holds up to 10 fixed files (a how-to guide, a template, last week's video),
@@ -740,7 +740,7 @@ notification store the plan depends on moved out as box-wide work of its own.
 
 **Scheduled:** New Android app (build plan: `docs/plans/ANDROID_APP_PLAN.md`, waves H, T, N, L) —
 the PWA in a phone shell, paired by scanning a code shown from Settings, direct at home and tunneled away, with
-notifications and location control. It replaces the old app and retires the family map.
+notifications and location control. It replaced the old app and the family map.
 
 **In progress:** Owner tunnel (build plan: `docs/plans/OWNER_TUNNEL_PLAN.md`, waves S0, A, E, F) —
 take Cloudflare out of the owner's trust path. Cloudflare terminates TLS and serves the PWA's

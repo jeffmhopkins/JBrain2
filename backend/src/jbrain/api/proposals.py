@@ -96,9 +96,18 @@ class EditIn(BaseModel):
     body: str
 
 
+class FailedLeafOut(BaseModel):
+    id: str
+    label: str
+    reason: str
+
+
 class EnactOut(BaseModel):
     enacted: list[str]
     held: list[str]
+    # Approved leaves the executor refused at enact, with why (a TV that turned the cast
+    # away), so the card can say it was tried and failed rather than "held".
+    failed: list[FailedLeafOut] = []
     # A server-authored summary of what this enact did (INLINE_APPROVALS_PLAN §3.1) —
     # the honest, DB-derived artifact the PWA sends back to the assistant so it follows
     # up. "" when nothing ran.
@@ -240,8 +249,12 @@ async def enact_proposal(request: Request, principal: OwnerDep, proposal_id: str
         raise HTTPException(status_code=403, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    labels = {n.id: (n.label or n.op or "").strip() for n in nodes}
     return EnactOut(
         enacted=list(plan.enactable),
         held=list(plan.held),
+        failed=[
+            FailedLeafOut(id=i, label=labels.get(i, ""), reason=why) for i, why in plan.refused
+        ],
         outcome=enact_outcome_summary(proposal, nodes, plan),
     )

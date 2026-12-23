@@ -1,0 +1,77 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Alarms B · Big-clock cards</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="alarms.css">
+<style>
+.hero { padding: 18px 18px 16px; display: flex; flex-direction: column; gap: 2px; background: linear-gradient(160deg, var(--steel-tint), transparent 70%), var(--surface); cursor: pointer; }
+.hero .clk { font-size: 68px; font-weight: 300; line-height: 1.05; letter-spacing: -0.02em; }
+.hero .clk small { font-size: 22px; color: var(--text-2); margin-left: 6px; letter-spacing: 0; }
+.hero .in { align-self: flex-start; margin-top: 8px; font-size: var(--fs-secondary); background: var(--steel-tint); color: var(--steel-text); border-radius: var(--r-pill); padding: 5px 12px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ac { padding: 14px 12px 8px 14px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; min-height: 158px; }
+.ac .clk { font-size: 38px; font-weight: 300; line-height: 1.05; letter-spacing: -0.02em; }
+.ac .clk small { font-size: var(--fs-secondary); color: var(--text-2); margin-left: 3px; letter-spacing: 0; }
+.ac.off .clk, .ac.off .clk small, .ac.off .lbl { color: var(--text-3); }
+.ac .lbl { font-size: var(--fs-secondary); line-height: 1.3; min-height: 2.6em; }
+.dots { display: flex; gap: 5px; font-size: 11px; font-weight: 600; }
+.dots span { width: 15px; text-align: center; color: var(--text-3); }
+.dots span.on { color: var(--steel-text); }
+.ac.off .dots span.on { color: var(--text-2); }
+.ac .foot { display: flex; align-items: center; justify-content: space-between; margin-top: auto; }
+.addtile { border: 1.5px dashed var(--border); border-radius: var(--r-card); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-note); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 158px; cursor: pointer; }
+.addtile .ic { width: 24px; height: 24px; }
+.tc { padding: 14px; display: flex; flex-direction: column; align-items: center; gap: 6px; position: relative; }
+.tc svg.ring { width: 128px; height: 128px; transform: rotate(-90deg); }
+.tc .ring circle { fill: none; stroke-width: 6; }
+.tc .ring .tr { stroke: var(--surface-2); }
+.tc .ring .pr { stroke: var(--amber); stroke-linecap: round; transition: stroke-dashoffset 1s linear; }
+.tc .mid { position: absolute; top: 14px; height: 128px; display: grid; place-items: center; }
+.tc .mid span { font-size: 26px; }
+.tc .x { position: absolute; right: 2px; top: 2px; }
+.tc .lbl { font-size: var(--fs-secondary); text-align: center; line-height: 1.3; }
+.panel-note { display: flex; gap: 8px; align-items: center; justify-content: center; font-size: var(--fs-secondary); color: var(--text-3); padding: 4px 0; }
+.panel-note .ic { width: 16px; height: 16px; }
+</style></head><body>
+<p class="dir">Alarms B · Big-clock cards</p>
+<p class="dirsub">The next alarm is the hero: its time large, with how long until it rings. Under it an Alarms | Timers switch. Alarms are a two-column grid of clock cards (time, label, a week of day letters lit where it repeats, the sound, a switch), ending in a dashed add tile. Timers are rings that drain as they count down, each with its own cancel. Tap a card to edit; tap the hero to edit the next one.</p>
+<div class="frames">
+  <div><p class="cap"><b>Dark</b> · Alarms tab, as it opens.</p><div class="phone" data-theme="dark" data-mock></div></div>
+  <div><p class="cap"><b>Light</b> · the same screen.</p><div class="phone" data-theme="light" data-mock></div></div>
+  <div><p class="cap"><b>Timers tab</b> · two running, one set by jerv.</p><div class="phone" data-theme="dark" data-mock data-tab="timers"></div></div>
+</div>
+<script src="alarms.js"></script>
+<script>
+AlarmMock.boot((api, body) => {
+  const { st, icon, t12 } = api;
+  const tab = st.tab || 'alarms';
+  const s = api.soonest(st);
+  const alarms = [...st.alarms].sort((a, b) => a.h * 60 + a.m - (b.h * 60 + b.m));
+  const L = 2 * Math.PI * 58;
+  const hx = s ? t12(s.a.h, s.a.m) : null;
+  body.innerHTML = `
+    <div class="card hero" ${s ? `data-edit="${s.a.id}"` : ''}>
+      <span class="lab">Next alarm</span>
+      ${s ? `<div class="clk">${hx.t}<small>${hx.ap}</small></div>
+      <div class="dim">${s.a.label || 'Alarm'} · ${api.dayWord(s.at)}</div>
+      <span class="in">Rings in <span data-in="${s.a.id}"></span></span>` : '<div class="dim" style="padding:12px 0">No alarms on</div>'}
+    </div>
+    <div class="seg"><button data-tab="alarms" class="${tab === 'alarms' ? 'on' : ''}">Alarms · ${st.alarms.length}</button><button data-tab="timers" class="${tab === 'timers' ? 'on' : ''}">Timers · ${st.timers.length}${st.timers.length ? ` · <span class="mono" data-left="${[...st.timers].sort((a, b) => a.ends - b.ends)[0].id}"></span>` : ''}</button></div>
+    ${tab === 'alarms' ? `<div class="grid">${alarms.map((a) => { const x = t12(a.h, a.m); return `<div class="card ac ${a.on ? '' : 'off'}" data-edit="${a.id}">
+        <div class="clk">${x.t}<small>${x.ap}</small></div>
+        <div class="lbl">${a.label || 'Alarm'}${a.by === 'jerv' ? ' <span class="chip violet">jerv</span>' : ''}</div>
+        <div class="dots">${a.days.length ? [1, 2, 3, 4, 5, 6, 0].map((i) => `<span class="${a.days.includes(i) ? 'on' : ''}">${api.DAY1[i]}</span>`).join('') : `<span style="width:auto" class="on">Once · ${api.dayWord(api.nextAt(a)).toLowerCase()}</span>`}</div>
+        <div class="foot"><span class="xs dim3 row" style="gap:4px">${icon('note')}${api.SOUNDS[a.sound]}</span><span class="swhit" data-sw="${a.id}" style="width:56px;margin-right:-4px"><button class="sw ${a.on ? 'on' : ''}" role="switch" aria-checked="${a.on}" aria-label="${a.label}"></button></span></div>
+      </div>`; }).join('')}<button class="addtile" data-add-alarm>${icon('plus')}New alarm</button></div>`
+    : `<div class="grid">${st.timers.map((t) => `<div class="card tc">
+        <svg class="ring" viewBox="0 0 128 128"><circle class="tr" cx="64" cy="64" r="58"/><circle class="pr" cx="64" cy="64" r="58" stroke-dasharray="${L}" data-len="${L}" data-frac="${t.id}"/></svg>
+        <div class="mid"><span class="mono" data-left="${t.id}"></span></div>
+        <button class="ibtn x" data-cancel="${t.id}" aria-label="Cancel ${t.label}">${icon('x')}</button>
+        <div class="lbl">${t.label}</div><div class="xs dim3">${Math.round(t.total / 60)} min${t.by === 'jerv' ? ' · <span class="chip violet">jerv</span>' : ''}</div>
+      </div>`).join('')}<button class="addtile" data-add-timer>${icon('timer')}New timer</button></div>`}
+    <div class="panel-note">${icon('panel')}The desk panel keeps its own alarms, apart from these.</div>`;
+  body.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => { st.tab = b.dataset.tab; api.rerender(); }));
+  body.querySelectorAll('[data-edit]').forEach((r) => (r.onclick = () => api.editAlarm(+r.dataset.edit)));
+  body.querySelectorAll('[data-sw]').forEach((w) => (w.onclick = (e) => { e.stopPropagation(); api.toggle(+w.dataset.sw); }));
+  body.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = () => api.cancelTimer(+b.dataset.cancel)));
+  const aa = body.querySelector('[data-add-alarm]'); if (aa) aa.onclick = () => api.editAlarm(null);
+  const at = body.querySelector('[data-add-timer]'); if (at) at.onclick = () => api.addTimer();
+});
+</script></body></html>

@@ -20,6 +20,7 @@ import {
   type PanelAlarms as PanelAlarmsOut,
   api,
 } from "../api/client";
+import { PickOne } from "../components/PickOne";
 
 /** While a change has not reached the panel, ask again this often. The panel fetches on its
  *  one-minute manifest pass, so a change lands within about a minute. */
@@ -286,22 +287,15 @@ export function PanelAlarms({ deviceId }: { deviceId: string }) {
                 rest.
               </p>
             )}
-            <fieldset className="jp-alarm-sounds">
-              <legend>Sound</legend>
-              <div className="jp-sound-seg">
-                {ALARM_SOUNDS.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    aria-pressed={form.sound === s}
-                    className={form.sound === s ? "on" : ""}
-                    onClick={() => setEditing({ ...editing, form: { ...form, sound: s } })}
-                  >
-                    {SOUND_NAMES[s]}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
+            <div className="jp-alarm-sounds">
+              <span aria-hidden="true">Sound</span>
+              <PickOne
+                label="Sound"
+                options={ALARM_SOUNDS.map((s) => ({ key: s, label: SOUND_NAMES[s] }))}
+                value={form.sound}
+                onPick={(s) => setEditing({ ...editing, form: { ...form, sound: s } })}
+              />
+            </div>
             <div className="jp-unit-actions">
               {editing.id !== "new" && (
                 <button

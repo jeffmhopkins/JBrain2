@@ -20,7 +20,7 @@ import time
 import uuid
 from collections.abc import AsyncGenerator, Collection, Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Any, Generic, Literal, TypeVar, cast
 
 import structlog
@@ -162,6 +162,7 @@ from jbrain.llm.errors import LlmContextOverflowError
 from jbrain.llm.providers import REASONING_EFFORTS
 from jbrain.llm.slot_roles import SlotRole
 from jbrain.locations import LocationToolRefusal, SqlLocationRepo
+from jbrain.locations.appsource import switch_note
 from jbrain.locations.presence import presence_block, read_owner_presence
 from jbrain.minecraft import guide as minecraft_guide
 from jbrain.models.agent import TURN_WALL_CLOCK
@@ -613,6 +614,15 @@ async def _me_block(request: Request, owner_ctx: SessionContext) -> str:
 _LAST_FIX_MAX_AGE_SECONDS = 6 * 60 * 60.0
 
 
+async def _location_note(request: Request, owner_ctx: SessionContext) -> str | None:
+    """What to say instead of a position while the owner's location switch isn't on, or None."""
+    source = getattr(request.app.state, "location_app_source", None)
+    if source is None:
+        # Not wired (a box mid-start): nothing can say the switch is on.
+        return "The box couldn't check the owner's location switch just now, so no position."
+    return await switch_note(source, owner_ctx, datetime.now(UTC))
+
+
 async def _resolve_here(
     request: Request, owner_ctx: SessionContext, live: tuple[float, float] | None
 ) -> tuple[tuple[float, float] | None, datetime | None]:
@@ -700,7 +710,8 @@ async def _record_transcript(
                 tools=tools,
                 reasoning=reasoning,
                 wire=wire,
-                # The finished analysis it answers from is a transcript or a page's text.
+                # The finished analysis it answers from is a transcript or a page's text, and
+                # an approval's outcome can carry a device's own words (a TV's refusal).
                 outside=True,
             )
             return
@@ -1808,9 +1819,10 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     attach_text = content.extra_text
     # What the owner put on the shelf since the last turn: named here, never loaded, and bound
     # to this turn's user row as it is recorded. A turn that records no owner message (an
-    # analysis resume, a chat-search answer) leaves them for the next one that does.
+    # analysis resume, a chat-search answer, an approval's outcome) leaves them for the next
+    # one that does.
     shelved: list[AttachmentInfo] = []
-    if not body.deferred_outcome and body.chat_search_ask is None:
+    if body.owner_authored:
         # Best-effort, like the attachments above: a failed read leaves them for the next
         # turn rather than failing this one with its run already open.
         try:
@@ -1960,7 +1972,12 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
     volatile: list[LlmMessage] = []
     # Never recorded with the turn (`_turn_input`): see `unrecorded` below.
     unrecorded: list[LlmMessage] = []
-    presence = await _presence_block(request, owner_ctx, session)
+    # The owner's location switch, read once for the turn: while it is off or paused neither
+    # the presence line nor a position reaches it.
+    location_note = await _location_note(request, owner_ctx)
+    presence = (
+        "" if location_note is not None else await _presence_block(request, owner_ctx, session)
+    )
     if presence:
         volatile.append(UserMessage(text=presence))
         unrecorded.append(volatile[-1])
@@ -2077,10 +2094,18 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
         else None
     )
     here_as_of = None
-    if "location" in session.domain_scopes:
+    if location_note is not None:
+        here = None
+    elif "location" in session.domain_scopes:
         here, here_as_of = await _resolve_here(request, owner_ctx, here)
+    if "location" not in session.domain_scopes:
+        # A session without the location scope isn't told the switch either.
+        location_note = None
 
-    answer_only = body.deferred_outcome or body.chat_search_ask is not None
+    # An inline approval's outcome is server text too: recorded as the owner's turn it
+    # replayed as a bubble in his voice ("Enacted nothing … 0 approvals", owner 2026-12-23).
+    # The card's own receipt says what happened; the answer stands after it.
+    answer_only = body.deferred_outcome or body.proposal_outcome or body.chat_search_ask is not None
 
     async def drive_turn(live: _LiveTurn) -> None:
         stop_reason = "error"
@@ -2180,6 +2205,7 @@ async def chat(request: Request, principal: OwnerDep, body: ChatRequest) -> Stre
             cite_computations=profile.name in CITES_COMPUTATIONS,
             here=here,
             here_as_of=here_as_of,
+            location_note=location_note,
             context_window=context_window,
             # The prior turn's persisted fill seeds the live meter's mid-stream base, so a
             # follow-up turn's running estimate starts at the real carried context (not a
@@ -2732,6 +2758,9 @@ class LiveRunOut(BaseModel):
     # Whether the turn takes mid-turn messages at all (a plan step or reminder turn does not),
     # so the composer offers Send only where it can land.
     takes_notes: bool = False
+    # The turn's context meter so far (`used`, `base`, `window`, `slot`, `slots`), so an
+    # attaching client's meter shows the live fill rather than 0 until the next step ends.
+    usage: dict[str, Any] | None = None
 
 
 def _waiting_notes(live: object) -> list[dict[str, Any]]:
@@ -2780,6 +2809,7 @@ async def session_live_run(request: Request, session_id: str) -> LiveRunOut:
                 continuation=getattr(live, "continuation", None),
                 waiting_notes=_waiting_notes(live),
                 takes_notes=isinstance(getattr(live, "owner_notes", None), OwnerInbox),
+                usage=acc.meter_snapshot() if acc is not None else None,
             )
     raise HTTPException(status_code=404, detail="no live run for session")
 

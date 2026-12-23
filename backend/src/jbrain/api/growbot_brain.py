@@ -36,6 +36,7 @@ from jbrain.db.session import SessionContext
 from jbrain.growbot import lookups
 from jbrain.growbot.calls import CallRecord
 from jbrain.growbot.personas import PersonaRepo
+from jbrain.locations.appsource import switch_note
 from jbrain.notes.service import UnknownDomain
 from jbrain.search.service import SearchResult, SearchService, WikiSearchResult
 from jbrain.web.search import WebSearchError
@@ -211,8 +212,22 @@ async def brain_note(request: Request, body: NoteIn) -> FiledOut:
     return FiledOut(ok=True)
 
 
+# What Dave hears while the owner's location switch is off or paused: that, and never the
+# last fix from before it.
+_SWITCH_OFF = "- they have paused or turned off location sharing, so where they are isn't known now"
+
+
+async def _switched_off(request: Request, ctx: SessionContext) -> bool:
+    source = getattr(request.app.state, "location_app_source", None)
+    if source is None:
+        return True
+    return await switch_note(source, ctx, datetime.now(UTC)) is not None
+
+
 async def _town(request: Request, ctx: SessionContext) -> str | None:
     state = request.app.state
+    if await _switched_off(request, ctx):
+        return None
     _, fix = await lookups.latest_fix(
         state.location_repo, state.device_repo, ctx, now=datetime.now(UTC)
     )
@@ -256,6 +271,9 @@ async def brain_where(request: Request, body: BrainIn) -> FoundOut:
     t0 = time.monotonic()
     ctx = await _owner(request, body)
     state = request.app.state
+    if await _switched_off(request, ctx):
+        _log(request, body, "where", "", True, _SWITCH_OFF, t0)
+        return FoundOut(n=1, text=_SWITCH_OFF)
     try:
         found = await lookups.where(
             state.location_repo, state.device_repo, state.city_geocoder, ctx

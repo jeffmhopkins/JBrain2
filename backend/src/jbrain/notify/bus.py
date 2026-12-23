@@ -2,14 +2,11 @@
 
 The native owner app holds one SSE connection per device to the notifications stream and
 posts a local Android notification per event; server-side subsystems publish here (the
-`notify_owner` helper). Unlike the FCM poke path — which is subject-scoped and PII-free
-by construction because it routes through Google — this is the OWNER's own device talking
-to the OWNER's own server, so events carry their title/body directly with no fetch
-round-trip.
+`notify_owner` helper). It is the OWNER's own device talking to the OWNER's own server,
+so events carry their title/body directly with no fetch round-trip.
 
-Mirrors `locations.live.LiveBroadcaster`: each subscriber gets a bounded queue, and on
-overflow the oldest event is dropped, so one slow or stuck connection can neither stall
-the others nor grow memory without bound.
+Each subscriber gets a bounded queue, and on overflow the oldest event is dropped, so one
+slow or stuck connection can neither stall the others nor grow memory without bound.
 
 With a store (`notify.outbox`), a published event is written first and fanned out with the
 sequence number it was stored under, so a phone that was offline catches up from the outbox
@@ -53,6 +50,9 @@ class Notification:
     collapse: str = ""
     # Hide the body on the lock screen (a chat that reads a firewalled domain).
     private: bool = False
+    # A hint to the phone's app, not a note for the owner (`alarms_changed`: sync now). Never
+    # stored or shown: a phone that missed it catches up on reconnect.
+    signal: bool = False
     # Set by the store: the outbox sequence number (0 = never stored) and the row's id.
     seq: int = 0
     id: str = ""
@@ -82,7 +82,7 @@ class NotifyBus:
         self._subscribers.discard(q)
 
     def publish(self, note: Notification) -> None:
-        if self._store is None:
+        if self._store is None or note.signal:
             self._fan_out(note)
             return
         # No writer running (before start-up finishes, or after shutdown stopped it): straight

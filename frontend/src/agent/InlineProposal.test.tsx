@@ -139,28 +139,26 @@ describe("InlineProposal", () => {
     expect(await screen.findByText("Be brief.")).toBeInTheDocument();
   });
 
-  it("renders the leaves, defaults all approved, and shows the ready tally", async () => {
+  it("asks its title as a question, every leaf ticked, with one Approve for them all", async () => {
     renderCard({});
-    expect(await screen.findByText("Update — BP meds")).toBeInTheDocument();
+    expect(await screen.findByText("Update — BP meds?")).toBeInTheDocument();
+    expect(screen.getByText("Needs your OK")).toBeInTheDocument();
     expect(screen.getByText("lisinopril")).toBeInTheDocument();
-    // 3 of 3 ready by default.
-    expect(screen.getByText("3")).toBeInTheDocument();
-    expect(screen.getByText(/of 3 ready/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Include lisinopril" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Approve 3" })).toBeEnabled();
   });
 
-  it("double-taps Enact: arms first, then approves every leaf, enacts, and returns the outcome", async () => {
+  it("approves in one tap: every leaf, the enact, and the outcome back to Jerv", async () => {
     const decideNode = vi.fn(async () => undefined);
     const enactProposal = vi.fn(async () => ok());
     const onOutcome = vi.fn(async () => true);
     const onEnacted = vi.fn();
     renderCard({ decideNode, enactProposal, onOutcome, onEnacted });
 
-    const btn = await screen.findByRole("button", { name: /^Enact 3$/ });
-    fireEvent.click(btn); // arm
-    expect(await screen.findByRole("button", { name: /Tap to enact 3/ })).toBeInTheDocument();
-    expect(enactProposal).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: /Tap to enact 3/ })); // enact
+    fireEvent.click(await screen.findByRole("button", { name: "Approve 3" }));
     await waitFor(() => expect(enactProposal).toHaveBeenCalledWith("p1"));
     expect(decideNode).toHaveBeenCalledTimes(3);
     expect(decideNode).toHaveBeenCalledWith("p1", "l1", "approve");
@@ -168,22 +166,21 @@ describe("InlineProposal", () => {
       "Enacted 3 of 3 — 3 approved. Returned to assistant as 3 approvals.",
     );
     expect(onEnacted).toHaveBeenCalled();
-    // Collapses to the resolved line.
-    expect(await screen.findByText(/one message sent to the assistant/)).toBeInTheDocument();
+    // Folds to the receipt.
+    expect(await screen.findByText(/3 of 3 done · Jerv was told/)).toBeInTheDocument();
   });
 
-  it("declines a leaf with a reason, which rides the reject decision", async () => {
+  it("unticks a leaf with a reason, which rides the reject decision", async () => {
     const decideNode = vi.fn(async () => undefined);
     renderCard({ decideNode });
 
-    // Decline the combination note (a dependent with nothing under it) so the ready
-    // count is unambiguous — declining a prerequisite would additionally hold l3.
-    fireEvent.click(await screen.findByRole("button", { name: "Decline combination note" }));
+    // The combination note has nothing under it, so the ready count is unambiguous —
+    // unticking a prerequisite would also hold l3.
+    fireEvent.click(await screen.findByRole("button", { name: "Include combination note" }));
     const reason = await screen.findByLabelText("Reason for declining combination note");
     fireEvent.change(reason, { target: { value: "redundant" } });
 
-    fireEvent.click(screen.getByRole("button", { name: /^Enact 2$/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Tap to enact 2/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve 2" }));
     await waitFor(() => expect(decideNode).toHaveBeenCalledWith("p1", "l3", "reject", "redundant"));
     expect(decideNode).toHaveBeenCalledWith("p1", "l1", "approve");
   });
@@ -199,31 +196,25 @@ describe("InlineProposal", () => {
     fireEvent.blur(input);
     expect(await screen.findByText(/· edited/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /^Enact 3$/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Tap to enact 3/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve 3" }));
     await waitFor(() => expect(editNode).toHaveBeenCalledWith("p1", "l2", "25 mg daily"));
     expect(decideNode).toHaveBeenCalledWith("p1", "l2", "approve");
   });
 
-  it("holds a dependent when its prerequisite is declined (held not counted as ready)", async () => {
+  it("holds a dependent when its prerequisite is unticked, and doesn't count it", async () => {
     renderCard({});
-    // Decline l1 → l3 (deps l1,l2) becomes held.
-    fireEvent.click(await screen.findByRole("button", { name: "Decline lisinopril" }));
-    expect(await screen.findByText(/a prerequisite is declined/)).toBeInTheDocument();
-    // ready drops to 1 (only l2), 1 declined, 1 held.
-    expect(screen.getByText(/of 3 ready/)).toBeInTheDocument();
-    expect(screen.getByText(/1 declined/)).toBeInTheDocument();
-    expect(screen.getByText(/1 held/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Include lisinopril" }));
+    expect(await screen.findByText("Waits on one you unticked")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve 1" })).toBeInTheDocument();
   });
 
-  it("shows a held count in the resolved line when the server holds a leaf", async () => {
+  it("says in the receipt when the server held a leaf", async () => {
     renderCard({ enactProposal: vi.fn(async () => ok({ enacted: ["l1", "l2"], held: ["l3"] })) });
-    fireEvent.click(await screen.findByRole("button", { name: /^Enact 3$/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Tap to enact 3/ }));
-    expect(await screen.findByText(/1 held/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Approve 3" }));
+    expect(await screen.findByText(/1 waited on a no/)).toBeInTheDocument();
   });
 
-  it("renders grouped leaves and a decline inside a group still reaches enact", async () => {
+  it("renders grouped leaves and an untick inside a group still reaches enact", async () => {
     const grouped = detail({
       nodes: [
         {
@@ -262,11 +253,10 @@ describe("InlineProposal", () => {
     renderCard({ getProposal: async () => grouped, decideNode });
     expect(await screen.findByText("Medications")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Decline HCTZ" }));
+    fireEvent.click(screen.getByRole("button", { name: "Include HCTZ" }));
     const reason = await screen.findByLabelText("Reason for declining HCTZ");
     fireEvent.change(reason, { target: { value: "not taking" } });
-    fireEvent.click(screen.getByRole("button", { name: /^Enact 1$/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Tap to enact 1/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve 1" }));
     await waitFor(() =>
       expect(decideNode).toHaveBeenCalledWith("p1", "m2", "reject", "not taking"),
     );
@@ -276,7 +266,6 @@ describe("InlineProposal", () => {
   it("reverting a correction to the original value drops the edit (no editNode call)", async () => {
     const editNode = vi.fn(async () => undefined);
     renderCard({ editNode });
-    // Edit HCTZ, then edit it back to the original.
     fireEvent.click(await screen.findByRole("button", { name: "Correct HCTZ" }));
     let input = await screen.findByLabelText("Correct HCTZ");
     fireEvent.change(input, { target: { value: "25 mg daily" } });
@@ -287,11 +276,9 @@ describe("InlineProposal", () => {
     input = await screen.findByLabelText("Correct HCTZ");
     fireEvent.change(input, { target: { value: "12.5 mg daily" } });
     fireEvent.blur(input);
-    // The "· edited" marker is gone and enact never calls editNode.
     await waitFor(() => expect(screen.queryByText(/· edited/)).not.toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /^Enact 3$/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Tap to enact 3/ }));
-    await waitFor(() => expect(screen.getByText(/message sent/)).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Approve 3" }));
+    await waitFor(() => expect(screen.getByText(/Jerv was told/)).toBeInTheDocument());
     expect(editNode).not.toHaveBeenCalled();
   });
 
@@ -303,8 +290,7 @@ describe("InlineProposal", () => {
     const input = await screen.findByLabelText("Correct HCTZ");
     fireEvent.change(input, { target: { value: "25 mg daily" } });
     fireEvent.blur(input);
-    fireEvent.click(screen.getByRole("button", { name: /^Enact 3$/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Tap to enact 3/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve 3" }));
     await waitFor(() => expect(enactProposal).toHaveBeenCalled());
     const editOrder = editNode.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER;
     const enactOrder = enactProposal.mock.invocationCallOrder[0] ?? 0;
@@ -334,28 +320,50 @@ describe("InlineProposal", () => {
         },
       ],
     });
-    renderCard({ getProposal: async () => merge });
+    const decideNode = vi.fn(async () => undefined);
+    renderCard({ getProposal: async () => merge, decideNode });
     expect(await screen.findByText("Bob Smith")).toBeInTheDocument();
     expect(screen.getByText("Robert Smith")).toBeInTheDocument();
     // The spelling the survivor takes is part of what Approve does.
     expect(screen.getByText("named “Robert Smith”")).toBeInTheDocument();
-    // Still decidable inline.
-    expect(
-      screen.getByRole("button", { name: 'Decline Merge "Bob" and "Robert"' }),
-    ).toBeInTheDocument();
+    // One leaf: the card's own no declines it.
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(decideNode).toHaveBeenCalledWith("p1", "m1", "reject", undefined));
   });
 
-  it("disables Enact while a chat turn is streaming, so the outcome isn't dropped", async () => {
+  it("disables its yes and no while a chat turn is streaming, so the outcome isn't dropped", async () => {
     renderCard({ chatBusy: true });
-    const btn = await screen.findByRole("button", { name: /^Enact 3$/ });
-    expect(btn).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Approve 3" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Decline all" })).toBeDisabled();
+  });
+
+  it("Try again re-ticks only the leaves that failed, never one the owner unticked", async () => {
+    const decideNode = vi.fn(async () => undefined);
+    const enactProposal = vi.fn(async () =>
+      ok({
+        enacted: [],
+        held: [],
+        failed: [
+          { id: "l1", label: "lisinopril", reason: "gone" },
+          { id: "l2", label: "HCTZ", reason: "gone" },
+        ],
+      }),
+    );
+    renderCard({ decideNode, enactProposal });
+    fireEvent.click(await screen.findByRole("button", { name: "Include combination note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve 2" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: "Include combination note" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(screen.getByRole("button", { name: "Approve 2" })).toBeEnabled();
   });
 
   it("tells the truth when the outcome couldn't be sent (turn dropped)", async () => {
     renderCard({ onOutcome: vi.fn(async () => false) });
-    fireEvent.click(await screen.findByRole("button", { name: /^Enact 3$/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Tap to enact 3/ }));
-    expect(await screen.findByText(/will hear this after the current reply/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Approve 3" }));
+    expect(await screen.findByText(/Jerv hears this after the current reply/)).toBeInTheDocument();
   });
 });
 
@@ -432,23 +440,23 @@ describe("a JControl card", () => {
         getProposal={async () => click}
       />,
     );
-    await screen.findByText("Press win+r on Desk PC", { selector: ".ip-leaf-label" });
+    await screen.findByText("Press win+r on Desk PC?");
     expect(screen.queryByAltText(/^Where:/)).toBeNull();
   });
 
   it("approves just once in one tap, with no grant", async () => {
     const { decideNode, enactProposal, grant } = renderJControl();
-    fireEvent.click(await screen.findByRole("button", { name: "Approve just once" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Do it" }));
     await waitFor(() => expect(enactProposal).toHaveBeenCalledWith("p1"));
     expect(decideNode).toHaveBeenCalledWith("p1", "k1", "approve");
     expect(grant).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["for 5 minutes", 5],
-    ["for 30 minutes", 30],
-    ["in this chat", null],
-  ])("grants %s before it runs", async (said, minutes) => {
+    ["5 min", 5],
+    ["30 min", 30],
+    ["This chat", null],
+  ])("grants %s before it runs", async (label, minutes) => {
     const order: string[] = [];
     const grant = vi.fn(async () => {
       order.push("grant");
@@ -458,9 +466,8 @@ describe("a JControl card", () => {
       order.push("enact");
       return ok({ enacted: ["k1"] });
     });
-    fireEvent.click(
-      await screen.findByRole("button", { name: `Approve, and don't ask again ${said}` }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: label }));
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
     await waitFor(() => expect(enactProposal).toHaveBeenCalled());
     expect(grant).toHaveBeenCalledWith("p1", minutes);
     expect(order).toEqual(["grant", "enact"]);
@@ -472,27 +479,25 @@ describe("a JControl card", () => {
         throw new Error("down");
       }),
     );
-    fireEvent.click(await screen.findByRole("button", { name: /for 5 minutes/ }));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Approve just once" })).toBeEnabled(),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "5 min" }));
+    fireEvent.click(screen.getByRole("button", { name: "Do it" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Do it" })).toBeEnabled());
     expect(enactProposal).not.toHaveBeenCalled();
   });
 
-  it("declines with the X, then one Decline tap, and says so", async () => {
+  it("declines in one tap of its plain no, and says so", async () => {
     const { decideNode, enactProposal, grant } = renderJControl();
     enactProposal.mockImplementation(async () => ok({ enacted: [], outcome: "" }));
-    fireEvent.click(await screen.findByRole("button", { name: /^Decline Press/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Don't" }));
     await waitFor(() => expect(enactProposal).toHaveBeenCalled());
     expect(decideNode).toHaveBeenCalledWith("p1", "k1", "reject", undefined);
     expect(grant).not.toHaveBeenCalled();
-    expect(await screen.findByText("Declined")).toBeInTheDocument();
+    expect(await screen.findByText(/You said no · Jerv was told/)).toBeInTheDocument();
   });
 
   it.each([
-    ["rejected", "declined"],
-    ["enacted", "approved"],
+    ["rejected", "You said no"],
+    ["enacted", "You said yes"],
   ])("reopened after it was %s, offers nothing", async (status, said) => {
     render(
       <InlineProposal
@@ -502,12 +507,15 @@ describe("a JControl card", () => {
       />,
     );
     expect(await screen.findByText(said)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Approve just once" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Do it" })).toBeNull();
   });
 
-  it("says a grant frees the chat from asking, screens included", async () => {
+  it("says a grant frees the chat from asking, screens included, once one is picked", async () => {
     renderJControl();
-    expect(await screen.findByText(/including when a screen tells it to/)).toBeInTheDocument();
+    await screen.findByRole("button", { name: "Do it" });
+    expect(screen.queryByText(/including when a screen tells it to/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "30 min" }));
+    expect(screen.getByText(/including when a screen tells it to/)).toBeInTheDocument();
   });
 
   it("shows each newline as the Enter it presses, and each tab", () => {
@@ -554,16 +562,20 @@ describe("a camera card", () => {
     return { decideNode, enactProposal, grant };
   }
 
-  it("is acted on inline with the four time choices and no just-once", async () => {
+  it("is acted on inline with the four time choices on one bar, an hour picked", async () => {
     expect(INLINE_KINDS.has("camera-talk")).toBe(true);
     renderCamera();
-    const buttons = await screen.findAllByRole("button", { name: /^Lend the camera/ });
-    expect(buttons.map((b) => b.textContent)).toEqual(["15 min", "1 hour", "4 hours", "This chat"]);
-    expect(screen.queryByText("Just once")).toBeNull();
-    expect(screen.getByText(/until the time runs out/)).toBeInTheDocument();
+    for (const label of ["15 min", "4 hours", "This chat"])
+      expect(await screen.findByRole("button", { name: label })).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+    expect(screen.getByRole("button", { name: "1 hour" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText("Ask again")).toBeNull();
+    expect(screen.getByText(/loses it/)).toBeInTheDocument();
   });
 
-  it("lends the camera for the chosen time before it enacts", async () => {
+  it("lends the camera for the picked time before it enacts", async () => {
     const order: string[] = [];
     const grant = vi.fn(async () => {
       order.push("grant");
@@ -573,9 +585,7 @@ describe("a camera card", () => {
       order.push("enact");
       return ok({ enacted: ["k1"] });
     });
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Lend the camera to this chat for 1 hour" }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Allow for 1 hour" }));
     await waitFor(() => expect(order).toEqual(["grant", "enact"]));
     expect(grant).toHaveBeenCalledWith("p3", 60);
     expect(decideNode).toHaveBeenCalledWith("p3", "k1", "approve");
@@ -583,7 +593,8 @@ describe("a camera card", () => {
 
   it("lends it for this chat with a null time", async () => {
     const { grant } = renderCamera();
-    fireEvent.click(await screen.findByRole("button", { name: "Lend the camera to this chat" }));
+    fireEvent.click(await screen.findByRole("button", { name: "This chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Allow for this chat" }));
     await waitFor(() => expect(grant).toHaveBeenCalledWith("p3", null));
   });
 
@@ -593,10 +604,12 @@ describe("a camera card", () => {
         throw new Error("offline");
       }),
     );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Lend the camera to this chat for 15 min" }),
+    fireEvent.click(await screen.findByRole("button", { name: "15 min" }));
+    fireEvent.click(screen.getByRole("button", { name: "Allow for 15 min" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Allow for 15 min" })).toBeEnabled(),
     );
-    await waitFor(() => expect(enactProposal).not.toHaveBeenCalled());
+    expect(enactProposal).not.toHaveBeenCalled();
   });
 });
 
@@ -633,10 +646,10 @@ describe("a card switching a camera on in the chat", () => {
         grantCameraTalk={grant}
       />,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Enact 1" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Tap to enact 1" }));
+    expect(await screen.findByRole("button", { name: "Allow" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "1 hour" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
     await waitFor(() => expect(enactProposal).toHaveBeenCalled());
-    expect(screen.queryByRole("button", { name: /^Lend the camera/ })).toBeNull();
     expect(grant).not.toHaveBeenCalled();
   });
 });
@@ -647,24 +660,34 @@ describe("a cast card", () => {
     kind: "cast",
     status: "staged",
     domain: "general",
-    title: "Cast to Parents",
+    title: "Play YouTube on Parents",
     nodes: [
       {
         id: "c1",
         parent_id: null,
         type: "leaf",
         op: "cast_frame",
-        label: "Cast to Parents",
-        preview: { tv_id: "tv-p", tv_name: "Parents", image: "img-9", woke },
+        label: "Play YouTube on Parents",
+        preview: {
+          tv_id: "tv-p",
+          tv_name: "Parents",
+          image: "img-9",
+          woke,
+          title: "Starbase live pad cam",
+        },
         deps: [],
         status: "pending",
       },
     ],
   });
 
-  function renderCast(woke = false, grant = vi.fn(async () => undefined)) {
+  function renderCast(
+    woke = false,
+    grant = vi.fn(async () => undefined),
+    enacted: EnactResult = ok({ enacted: ["c1"] }),
+  ) {
     const decideNode = vi.fn(async () => undefined);
-    const enactProposal = vi.fn(async () => ok({ enacted: ["c1"] }));
+    const enactProposal = vi.fn(async () => enacted);
     render(
       <InlineProposal
         proposalId="p2"
@@ -679,11 +702,14 @@ describe("a cast card", () => {
     return { decideNode, enactProposal, grant };
   }
 
-  it("is acted on inline, showing the frame the TV gets", async () => {
+  it("asks it, showing the frame the TV gets and what it is, without repeating the label", async () => {
     expect(INLINE_KINDS.has("cast")).toBe(true);
     renderCast();
-    const img = await screen.findByAltText("What goes on the TV: Cast to Parents");
+    expect(await screen.findByText("Play YouTube on Parents?")).toBeInTheDocument();
+    const img = screen.getByAltText("What goes on the TV: Play YouTube on Parents");
     expect(img.getAttribute("src")).toContain("img-9");
+    expect(screen.getByText("Starbase live pad cam")).toBeInTheDocument();
+    expect(screen.getAllByText(/Play YouTube on Parents/)).toHaveLength(1);
     expect(screen.queryByText(/stays on/)).toBeNull();
   });
 
@@ -692,12 +718,17 @@ describe("a cast card", () => {
     expect(await screen.findByText(/turns it on, and it stays on/)).toBeInTheDocument();
   });
 
-  it("casts once in one tap, with no grant", async () => {
+  it("casts in one tap, asking again next time by default", async () => {
     const { decideNode, enactProposal, grant } = renderCast();
-    fireEvent.click(await screen.findByRole("button", { name: "Cast just once" }));
+    expect(await screen.findByRole("button", { name: "Ask me again" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cast to Parents" }));
     await waitFor(() => expect(enactProposal).toHaveBeenCalledWith("p2"));
     expect(decideNode).toHaveBeenCalledWith("p2", "c1", "approve");
     expect(grant).not.toHaveBeenCalled();
+    expect(await screen.findByText(/You said yes · Jerv was told/)).toBeInTheDocument();
   });
 
   it("grants the chat that TV before it casts", async () => {
@@ -710,11 +741,8 @@ describe("a cast card", () => {
       order.push("enact");
       return ok({ enacted: ["c1"] });
     });
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Cast, and don't ask again for this TV in this chat",
-      }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Don't ask in this chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cast to Parents" }));
     await waitFor(() => expect(order).toEqual(["grant", "enact"]));
     expect(grant).toHaveBeenCalledWith("p2");
   });
@@ -726,15 +754,42 @@ describe("a cast card", () => {
         throw new Error("409");
       }),
     );
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Cast, and don't ask again for this TV in this chat",
-      }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Don't ask in this chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cast to Parents" }));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Cast just once" })).not.toBeDisabled(),
+      expect(screen.getByRole("button", { name: "Cast to Parents" })).not.toBeDisabled(),
     );
     expect(enactProposal).not.toHaveBeenCalled();
+  });
+
+  it("says the TV turned it away, why, and offers to try again", async () => {
+    // What happened on 2026-12-23: the tap landed, the TV refused, and the card said
+    // "Enacted 0 operations · 1 held".
+    const { enactProposal } = renderCast(
+      false,
+      undefined,
+      ok({
+        enacted: [],
+        held: [],
+        failed: [
+          {
+            id: "c1",
+            label: "Play YouTube on Parents",
+            reason: "the TV's YouTube app didn't take it",
+          },
+        ],
+        outcome: "Approved “Play YouTube on Parents”, but it didn't go through",
+      }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Cast to Parents" }));
+    expect(await screen.findByText("Didn't work: Play YouTube on Parents")).toBeInTheDocument();
+    expect(
+      screen.getByText(/The TV's YouTube app didn't take it\. Nothing ran\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/held/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Cast to Parents" }));
+    await waitFor(() => expect(enactProposal).toHaveBeenCalledTimes(2));
   });
 });
 

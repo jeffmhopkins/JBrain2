@@ -1,0 +1,323 @@
+"""The Android app's location routes and the sharing switch (api/location_app.py).
+
+The phone's routes take no session: the owner site's guard is the credential, so they must
+refuse anything it didn't vouch for, drop fixes captured while sharing was off, and store the
+rest under the phone's linked subject as the owner."""
+
+import asyncio
+import dataclasses
+import json
+import uuid
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from jbrain.api import client_ip
+from jbrain.auth import service as auth_service
+from jbrain.config import Settings
+from jbrain.locations import LocationFix
+from jbrain.locations.appsource import DEFAULT_SHARING, Sharing
+from jbrain.locations.ratelimit import TokenBucket
+from jbrain.main import create_app
+from tests.unit.fakes import FakeAppSource, FakeAuthRepo
+from tests.unit.test_owner_devices import PHONE, PROXY, FakeOwnerDeviceRepo, _site
+
+_DB = "postgresql+asyncpg://nobody@localhost:1/none"
+_COOKIE = "jbrain_session"
+NOW = datetime.now(UTC)
+
+
+@dataclasses.dataclass
+class FakeFixSink:
+    stored: list[tuple[str, str, LocationFix]] = dataclasses.field(default_factory=list)
+
+    async def ingest_fix(self, *, principal_id: str, subject_id: str, fix: LocationFix) -> bool:
+        key = (subject_id, fix.captured_at)
+        if any((s, f.captured_at) == key for _, s, f in self.stored):
+            return False
+        self.stored.append((principal_id, subject_id, fix))
+        return True
+
+
+@pytest.fixture
+def auth() -> FakeAuthRepo:
+    return FakeAuthRepo()
+
+
+@pytest.fixture
+def owner_key(auth: FakeAuthRepo) -> str:
+    async def go() -> str:
+        key = await auth_service.rotate_owner_key(auth)
+        return await auth_service.login(auth, key, "t")
+
+    return asyncio.run(go())
+
+
+@pytest.fixture
+def phones(auth: FakeAuthRepo) -> FakeOwnerDeviceRepo:
+    repo = FakeOwnerDeviceRepo(auth=auth)
+    repo.add(PHONE)
+    return repo
+
+
+@pytest.fixture
+def source() -> FakeAppSource:
+    return FakeAppSource()
+
+
+@pytest.fixture
+def sink() -> FakeFixSink:
+    return FakeFixSink()
+
+
+@pytest.fixture
+def client(
+    auth: FakeAuthRepo, phones: FakeOwnerDeviceRepo, source: FakeAppSource, sink: FakeFixSink
+) -> Iterator[TestClient]:
+    app = create_app(Settings(secure_cookies=False, database_url=_DB))
+    with client_ip.pinned(proxy=(PROXY,)), TestClient(app, client=(PROXY, 50000)) as c:
+        app.state.auth_repo = auth
+        app.state.owner_device_repo = phones
+        app.state.location_app_source = source
+        app.state.location_repo = sink
+        yield c
+
+
+def _fix(at: datetime, **extra: Any) -> dict[str, Any]:
+    return {"lat": 35.2, "lon": -80.8, "tst": int(at.timestamp()), "acc": 8, **extra}
+
+
+def test_the_phone_routes_answer_only_to_an_enrolled_phone(
+    client: TestClient, owner_key: str
+) -> None:
+    body = {"fixes": [_fix(NOW)]}
+    # No owner site: no phone in the scope, whatever a session says.
+    assert client.post("/api/locations/app/fixes", json=body).status_code == 403
+    with_cookie = {"cookie": f"{_COOKIE}={owner_key}"}
+    assert (
+        client.post("/api/locations/app/fixes", json=body, headers=with_cookie).status_code == 403
+    )
+    assert client.get("/api/locations/app/sharing", headers=with_cookie).status_code == 403
+    # On the owner site, an unknown key never reaches the route.
+    assert (
+        client.post("/api/locations/app/fixes", json=body, headers=_site("c" * 64)).status_code
+        == 403
+    )
+
+
+def test_a_pending_phone_is_refused(
+    client: TestClient, phones: FakeOwnerDeviceRepo, owner_key: str
+) -> None:
+    phones.add("d" * 64, confirmed=False)
+    resp = client.post("/api/locations/app/fixes", json={"fixes": []}, headers=_site("d" * 64))
+    assert resp.status_code == 403
+
+
+def test_fixes_store_as_the_owner_under_the_phones_subject(
+    client: TestClient, owner_key: str, source: FakeAppSource, sink: FakeFixSink, auth: FakeAuthRepo
+) -> None:
+    body = {
+        "fixes": [_fix(NOW - timedelta(minutes=2)), _fix(NOW - timedelta(minutes=1), batt=55)],
+        "report": {"background_ok": True, "queued": 0, "tracking": "on", "junk": "x"},
+    }
+    resp = client.post("/api/locations/app/fixes", json=body, headers=_site(PHONE))
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "sharing": {"state": "on", "until": None, "changed_at": None},
+        "stored": 2,
+        "dropped": 0,
+    }
+    owner = asyncio.run(auth.find_active_owner())
+    assert owner is not None
+    assert {(p, s) for p, s, _ in sink.stored} == {(owner.id, "subj-dev-0")}
+    assert sink.stored[1][2].battery_pct == 55
+    assert source.reports == [{"background_ok": True, "queued": 0, "tracking": "on"}]
+    assert all(c.principal_id == owner.id and c.principal_kind == "owner" for c in source.ctxs)
+    # A retry of the same batch stores nothing new.
+    again = client.post("/api/locations/app/fixes", json=body, headers=_site(PHONE))
+    assert again.json()["stored"] == 0
+
+
+def test_fixes_captured_while_paused_are_dropped(
+    client: TestClient, owner_key: str, source: FakeAppSource, sink: FakeFixSink
+) -> None:
+    source.state = Sharing(
+        state="paused",
+        until=NOW + timedelta(hours=1),
+        changed_at=NOW - timedelta(minutes=10),
+        last_pause_from=NOW - timedelta(minutes=10),
+    )
+    body = {"fixes": [_fix(NOW - timedelta(minutes=20)), _fix(NOW - timedelta(minutes=5))]}
+    resp = client.post("/api/locations/app/fixes", json=body, headers=_site(PHONE))
+    out = resp.json()
+    assert out["sharing"]["state"] == "paused" and out["sharing"]["until"]
+    assert (out["stored"], out["dropped"]) == (1, 1)
+    assert sink.stored[0][2].captured_at == datetime.fromtimestamp(
+        int((NOW - timedelta(minutes=20)).timestamp()), UTC
+    )
+
+
+def test_a_bad_batch_writes_nothing(client: TestClient, owner_key: str, sink: FakeFixSink) -> None:
+    bad = {"fixes": [_fix(NOW), {"lat": 99, "lon": 0, "tst": 1}]}
+    assert (
+        client.post("/api/locations/app/fixes", json=bad, headers=_site(PHONE)).status_code == 422
+    )
+    big = {"fixes": [_fix(NOW - timedelta(seconds=i)) for i in range(101)]}
+    assert (
+        client.post("/api/locations/app/fixes", json=big, headers=_site(PHONE)).status_code == 422
+    )
+    junk = client.post(
+        "/api/locations/app/fixes",
+        content=b"not json",
+        headers={**_site(PHONE), "content-type": "application/json"},
+    )
+    assert junk.status_code == 422
+    assert sink.stored == []
+
+
+def test_an_oversized_batch_is_refused_with_or_without_a_length(
+    client: TestClient, owner_key: str, sink: FakeFixSink
+) -> None:
+    big = json.dumps({"fixes": [_fix(NOW, tid="x" * 4000)] * 80}).encode()
+    site = {**_site(PHONE), "content-type": "application/json"}
+    assert client.post("/api/locations/app/fixes", content=big, headers=site).status_code == 413
+
+    def chunks() -> Iterator[bytes]:
+        for i in range(0, len(big), 4096):
+            yield big[i : i + 4096]
+
+    # A chunked upload has no length to check first; it is counted as it arrives.
+    chunked = client.post("/api/locations/app/fixes", content=chunks(), headers=site)
+    assert chunked.status_code == 413
+    assert sink.stored == []
+
+
+@pytest.mark.parametrize("tst", [-1, 10**15, "soon"])
+def test_a_fix_with_an_impossible_time_is_refused(
+    client: TestClient, owner_key: str, sink: FakeFixSink, tst: object
+) -> None:
+    body = {"fixes": [{"lat": 35.2, "lon": -80.8, "tst": tst}]}
+    resp = client.post("/api/locations/app/fixes", json=body, headers=_site(PHONE))
+    assert resp.status_code == 422
+    assert sink.stored == []
+
+
+def test_a_flooding_phone_is_rate_limited(client: TestClient, owner_key: str) -> None:
+    client.app.state.location_rate_limiter = TokenBucket(capacity=3, refill_per_sec=0.0)  # type: ignore[attr-defined]
+    body = {"fixes": [_fix(NOW - timedelta(seconds=i)) for i in range(5)]}
+    assert (
+        client.post("/api/locations/app/fixes", json=body, headers=_site(PHONE)).status_code == 429
+    )
+
+
+def test_a_page_riding_the_phones_key_cannot_post_fixes(
+    client: TestClient, owner_key: str, sink: FakeFixSink
+) -> None:
+    body = json.dumps({"fixes": [_fix(NOW)]})
+    url = "/api/locations/app/fixes"
+    # A no-preflight cross-site write is text/plain; a page also says where it came from.
+    plain = {**_site(PHONE), "content-type": "text/plain"}
+    assert client.post(url, content=body, headers=plain).status_code == 415
+    for page in ({"origin": "https://growbot.example"}, {"sec-fetch-site": "cross-site"}):
+        headers = {**_site(PHONE), "content-type": "application/json", **page}
+        assert client.post(url, content=body, headers=headers).status_code == 403
+    assert sink.stored == []
+
+
+def test_the_phone_reads_the_switch(client: TestClient, owner_key: str) -> None:
+    resp = client.get("/api/locations/app/sharing", headers=_site(PHONE))
+    assert resp.status_code == 200 and resp.json()["state"] == "on"
+
+
+def test_the_phone_pauses_and_resumes_from_its_notification(
+    client: TestClient, owner_key: str
+) -> None:
+    # The phone writes the time as Java's Instant does, in UTC with a Z.
+    until = (NOW + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    site = _site(PHONE)
+    paused = client.put(
+        "/api/locations/app/sharing", json={"state": "paused", "until": until}, headers=site
+    )
+    assert paused.status_code == 200, paused.text
+    assert paused.json()["state"] == "paused"
+    assert client.get("/api/locations/app/sharing", headers=site).json()["state"] == "paused"
+    # A pause held while away and sent after it ran out is refused; the box's word stands.
+    late = (NOW - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    stale = {"state": "paused", "until": late}
+    assert client.put("/api/locations/app/sharing", json=stale, headers=site).status_code == 422
+    resumed = client.put("/api/locations/app/sharing", json={"state": "on"}, headers=site)
+    assert resumed.json()["state"] == "on"
+    # Neither a session nor another key may flip it here.
+    cookie = {"cookie": f"{_COOKIE}={owner_key}"}
+    off = {"state": "off"}
+    assert client.put("/api/locations/app/sharing", json=off, headers=cookie).status_code == 403
+    other = _site("c" * 64)
+    assert client.put("/api/locations/app/sharing", json=off, headers=other).status_code == 403
+
+
+def test_the_owner_sets_the_switch(
+    client: TestClient, owner_key: str, source: FakeAppSource
+) -> None:
+    cookie = {"cookie": f"{_COOKIE}={owner_key}"}
+    until = (NOW + timedelta(hours=2)).isoformat()
+    resp = client.put(
+        "/api/locations/sharing", json={"state": "paused", "until": until}, headers=cookie
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["state"] == "paused"
+    assert client.get("/api/locations/sharing", headers=cookie).json()["state"] == "paused"
+    off = client.put("/api/locations/sharing", json={"state": "off"}, headers=cookie)
+    assert off.json() == {"state": "off", "until": None, "changed_at": off.json()["changed_at"]}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"state": "paused"},
+        {"state": "on", "until": (NOW + timedelta(hours=1)).isoformat()},
+        {"state": "paused", "until": (NOW - timedelta(hours=1)).isoformat()},
+        {"state": "paused", "until": (NOW + timedelta(days=8)).isoformat()},
+        {"state": "paused", "until": "2030-01-01T00:00:00"},
+        {"state": "maybe"},
+    ],
+)
+def test_the_switch_refuses_a_bad_setting(client: TestClient, owner_key: str, body: dict) -> None:
+    cookie = {"cookie": f"{_COOKIE}={owner_key}"}
+    assert client.put("/api/locations/sharing", json=body, headers=cookie).status_code == 422
+
+
+def test_the_switch_needs_the_owner(client: TestClient) -> None:
+    assert client.get("/api/locations/sharing").status_code == 401
+    assert client.put("/api/locations/sharing", json={"state": "off"}).status_code == 401
+
+
+def test_relinking_a_phone(client: TestClient, owner_key: str, source: FakeAppSource) -> None:
+    cookie = {"cookie": f"{_COOKIE}={owner_key}"}
+    phone = f"/api/locations/app/phones/{source.relinkable}/history"
+    assert client.put(phone, json={"subject_id": None}, headers=cookie).status_code == 204
+    other = "/api/locations/app/phones/00000000-0000-4000-8000-00000000000f/history"
+    miss = client.put(other, json={"subject_id": str(uuid.uuid4())}, headers=cookie)
+    assert miss.status_code == 404
+    # Not ids at all: refused before the database sees them.
+    bad = client.put(
+        "/api/locations/app/phones/nope/history", json={"subject_id": None}, headers=cookie
+    )
+    assert bad.status_code == 422
+    assert client.put(phone, json={"subject_id": "x"}, headers=cookie).status_code == 422
+
+
+def test_sharing_rules() -> None:
+    t = NOW
+    paused = Sharing("paused", t + timedelta(hours=1), t, last_pause_from=t)
+    assert not paused.allows(t + timedelta(minutes=1)) and paused.allows(t - timedelta(minutes=1))
+    over = paused.effective(t + timedelta(hours=2))
+    assert over.state == "on" and over.last_pause_to == t + timedelta(hours=1)
+    assert not over.allows(t + timedelta(minutes=30)) and over.allows(
+        t + timedelta(hours=1, minutes=1)
+    )
+    assert DEFAULT_SHARING.allows(t)
+    off = Sharing("off", None, t, last_pause_from=None)
+    assert not off.allows(t - timedelta(days=1))

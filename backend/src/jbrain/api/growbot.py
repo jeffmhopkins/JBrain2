@@ -13,8 +13,8 @@ Three routers over one repo (`jbrain.growbot.repo`):
 - `debug_router` — a debug token (`DebugDep`, mounted only with debug access on): the same
   six, because the owner runs the box with no terminal (CLAUDE.md #10).
 - `internal_router` — the GrowBot sidecar (`growbot.token`, mounted under `/internal`, which
-  Caddy never routes): redeem a ticket, verify a chip's key, and read the LAN root certificate
-  and the speech-to-text choice.
+  Caddy never routes): redeem a ticket, verify a chip's key, and read the LAN root certificate,
+  the speech-to-text choice and the owner's pronunciation list.
 
 The sidecar's checks run under the system owner context, the wall's `/internal/pet` shape:
 the token has been checked, and the tables are owner-only.
@@ -642,6 +642,26 @@ async def lan_root(request: Request) -> Response:
     if not pem:
         raise HTTPException(status_code=404, detail="no LAN certificate")
     return Response(content=pem.encode(), media_type="application/x-pem-file")
+
+
+class PronunciationOut(BaseModel):
+    lexicon: dict[str, str]
+
+
+@internal_router.get("/pronunciation")
+async def pronunciation(request: Request) -> PronunciationOut:
+    """The owner's respelling list (Settings and the voice cards), for the sidecar to apply to
+    every line a creature speaks: its voice goes straight to tts-stt, past `/api/brain/tts`, so
+    without this a word the owner fixed is still wrong in the creature's mouth. An unreadable
+    store is an empty list, never an error: the creature speaks either way."""
+    store = getattr(request.app.state, "settings_store", None)
+    if store is None:
+        return PronunciationOut(lexicon={})
+    try:
+        return PronunciationOut(lexicon=await store.pronunciation_lexicon(_SYSTEM_OWNER))
+    except Exception as exc:  # noqa: BLE001 — a respelling is a nicety, never a blocker
+        log.warning("growbot.pronunciation_unavailable", error=repr(exc))
+        return PronunciationOut(lexicon={})
 
 
 @internal_router.post("/robot/verify")

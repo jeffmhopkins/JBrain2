@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from jbrain.agent.chat_images import (
     PICTURE_LIFETIME,
+    VISION_READ_MAX_TOKENS,
     crew_reach,
     model_view,
     resolve_source,
@@ -223,6 +224,8 @@ def build_image_handlers(
                     user_text=prompt,
                     images=[image],
                     spec_override=vision_spec,
+                    # The read thinks at the engine's one level; a full trace must leave room.
+                    max_tokens=VISION_READ_MAX_TOKENS,
                 )
             except LlmError as exc:
                 log.warning("analyze_image_failed", error=str(exc))

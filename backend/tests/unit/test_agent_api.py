@@ -111,6 +111,14 @@ class FakeAgentSessions:
     async def set_past_chats_never(self, ctx, session_id, on):  # type: ignore[no-untyped-def]
         self._by_id[session_id] = replace(self._by_id[session_id], past_chats_never=on)
 
+    async def set_future_tasks(self, ctx, session_id, *, policy=None, listed=None):  # type: ignore[no-untyped-def]
+        info = self._by_id[session_id]
+        if policy is not None:
+            info = replace(info, future_tasks_policy=policy)
+        if listed is not None:
+            info = replace(info, future_tasks_listed=listed)
+        self._by_id[session_id] = info
+
     async def list(self, ctx):  # type: ignore[no-untyped-def]
         return list(self._by_id.values())
 
@@ -210,6 +218,7 @@ class FakeRunLog:
 class FakeTranscript:
     def __init__(self) -> None:
         self.recorded: list[dict] = []
+        self.answers: list[dict] = []
         self.turns: dict[str, list[TurnRecord]] = {}
         # (turn content, images) pairs the carry window (recent_image_turns) should hand
         # back for a session; empty by default so the chat path never re-injects unless a
@@ -242,6 +251,22 @@ class FakeTranscript:
         )
         # Hand back a user-turn id so the endpoint can bind the turn's attachments.
         return f"turn-{len(self.recorded)}"
+
+    async def record_answer(  # type: ignore[no-untyped-def]
+        self,
+        ctx,
+        *,
+        session_id,
+        run_id,
+        assistant_text,
+        tools,
+        reasoning="",
+        wire=None,
+        outside=False,
+    ):
+        self.answers.append(
+            {"session_id": session_id, "assistant": assistant_text, "outside": outside}
+        )
 
     async def load(self, ctx, session_id, *, with_wire=False):  # type: ignore[no-untyped-def]
         return self.turns.get(session_id, [])
@@ -1993,7 +2018,9 @@ def test_a_shelved_file_is_named_to_the_next_turn_and_bound_to_it_never_loaded(
     assert chat_attachments.bound == [(("general",), ["p1", "v1"], "turn-1")]
 
 
+@pytest.mark.parametrize("flag", ["deferred_outcome", "proposal_outcome"])
 def test_a_turn_with_no_owner_message_leaves_the_shelf_for_the_next(
+    flag: str,
     client: TestClient,
     repo: FakeAuthRepo,
     sessions_store: FakeAgentSessions,
@@ -2008,7 +2035,7 @@ def test_a_turn_with_no_owner_message_leaves_the_shelf_for_the_next(
     )
     router: LlmRouter = client.app.state.llm_router  # type: ignore[attr-defined]
     fake = cast(FakeLlmClient, router._clients["local"])
-    body = {"session_id": "sess-1", "message": "notice", "deferred_outcome": True}
+    body = {"session_id": "sess-1", "message": "notice", flag: True}
     client.post("/api/chat", json=body)
     assert all("att:v1" not in (m.text or "") for m in fake.stream_calls[0]["messages"])
     assert chat_attachments.bound == []
@@ -2880,13 +2907,16 @@ def test_patch_switches_search_without_renaming(
     assert sessions_store._by_id[sid].searchable
 
 
-def test_a_new_chat_is_kept_forever_unless_settings_set_a_default(
+def test_a_new_chat_is_archived_after_90_days_unless_settings_set_a_default(
     client: TestClient, repo: FakeAuthRepo
 ) -> None:
     login(client, repo)
     out = client.post("/api/sessions", json={"agent": "jerv"}).json()
-    assert (out["retention_days"], out["retention_action"]) == (None, "archive")
+    assert (out["retention_days"], out["retention_action"]) == (90, "archive")
     store = client.app.state.settings_store  # type: ignore[attr-defined]
+    store.values["chat_retention_default"] = {"days": None, "action": "archive"}
+    out = client.post("/api/sessions", json={"agent": "jerv"}).json()
+    assert (out["retention_days"], out["retention_action"]) == (None, "archive")
     store.values["chat_retention_default"] = {"days": 90, "action": "delete"}
     out = client.post("/api/sessions", json={"agent": "jerv"}).json()
     assert (out["retention_days"], out["retention_action"]) == (90, "delete")
@@ -3093,6 +3123,26 @@ def test_server_written_text_never_names_a_chat(
 
     assert fake.calls == []
     assert sessions_store._by_id["sess-1"].title == ""
+
+
+def test_an_approval_outcome_is_recorded_as_the_answer_alone(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    sessions_store: FakeAgentSessions,
+    transcript: FakeTranscript,
+) -> None:
+    """The outcome an approval card sends is the server's words: kept as a user turn it
+    replayed as a bubble in the owner's voice (owner, 2026-12-23). It still marks the chat
+    outside: a refusal's reason is a device's own words."""
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-1", "", "active", (), (), NOW, NOW, agent="jerv"))
+    client.post(
+        "/api/chat",
+        json={"session_id": "sess-1", "message": "Enacted 1 of 1.", "proposal_outcome": True},
+    )
+    assert transcript.recorded == []
+    assert len(transcript.answers) == 1
+    assert transcript.answers[0]["outside"] is True
 
 
 def test_a_persona_whose_chats_are_not_named_makes_no_title_call(
@@ -3636,6 +3686,10 @@ class _FakeDeviceRepo:
 def _wire_presence(client: TestClient, *, near, place, subs):  # noqa: ANN001, ANN202
     client.app.state.location_repo = _FakeLocationRepo(near=near, place=place)  # type: ignore[attr-defined]
     client.app.state.device_repo = _FakeDeviceRepo(subs)  # type: ignore[attr-defined]
+    # The switch is on; one that can't be read hides presence (fail closed).
+    from tests.unit.fakes import FakeAppSource
+
+    client.app.state.location_app_source = FakeAppSource()  # type: ignore[attr-defined]
 
 
 def _fresh_near() -> NearestFix:
@@ -3715,6 +3769,27 @@ def test_chat_presence_absent_when_no_fix(
     client.post("/api/chat", json={"session_id": "sess-nofix", "message": "hi"})
     joined = "\n".join(getattr(m, "text", "") for m in fake.stream_calls[0]["messages"])
     assert _PRESENCE_FRAME not in joined
+
+
+def test_chat_presence_absent_while_the_switch_is_paused(
+    client: TestClient, repo: FakeAuthRepo, sessions_store: FakeAgentSessions
+) -> None:
+    from jbrain.locations.appsource import Sharing
+    from tests.unit.fakes import FakeAppSource
+
+    login(client, repo)
+    sessions_store.add(AgentSessionInfo("sess-pause", "", "active", ("location",), (), NOW, NOW))
+    router, fake = _capturing_router()
+    client.app.state.llm_router = router  # type: ignore[attr-defined]
+    _wire_presence(client, near=_fresh_near(), place=LatestPlace("e", "Home", NOW), subs=["s1"])
+    now = datetime.now(UTC)
+    paused = Sharing("paused", now + timedelta(hours=1), now, last_pause_from=now)
+    client.app.state.location_app_source = FakeAppSource(state=paused)  # type: ignore[attr-defined]
+
+    client.post("/api/chat", json={"session_id": "sess-pause", "message": "where am I?"})
+    joined = "\n".join(getattr(m, "text", "") for m in fake.stream_calls[0]["messages"])
+    # The last fix before the pause names a place: a pause hides it.
+    assert _PRESENCE_FRAME not in joined and "Home" not in joined
 
 
 def test_chat_presence_carries_no_coordinate(
@@ -4692,6 +4767,39 @@ def test_session_live_run_returns_render_snapshot_and_frame_offset(
     # live spinner, not a failed step, because the turn is still running.
     assert snap["tools"][0]["name"] == "deep_research"
     assert snap["tools"][0]["ok"] is None
+
+
+def test_session_live_run_carries_the_meter_so_far(client: TestClient, repo: FakeAuthRepo) -> None:
+    """An attaching client resumes past the usage frames already sent, so the snapshot carries
+    the meter: without it a new chat's first turn read 0 until its next step ended."""
+    from jbrain.agent.contracts import UsageEvent
+    from jbrain.agent.transcript_accumulator import TranscriptAccumulator
+
+    login(client, repo)
+    live = _LiveTurn("sess-1")
+    live.acc = TranscriptAccumulator()
+    client.app.state.live_turns["run-xyz"] = live  # type: ignore[attr-defined]
+    # Before the first usage event there is no figure to give.
+    assert client.get("/api/chat/sessions/sess-1/live-run").json()["usage"] is None
+
+    live.acc.feed(
+        UsageEvent(
+            input_tokens=52_000, output_tokens=0, context_window=1_048_576, slot="interactive"
+        )
+    )
+    live.acc.feed(
+        UsageEvent(
+            input_tokens=60_000, output_tokens=900, context_window=1_048_576, slot="interactive"
+        )
+    )
+    usage = client.get("/api/chat/sessions/sess-1/live-run").json()["usage"]
+    assert usage == {
+        "used": 60_900,
+        "base": 52_000,
+        "window": 1_048_576,
+        "slot": "interactive",
+        "slots": {"interactive": {"used": 60_900, "window": 1_048_576}},
+    }
 
 
 def test_session_live_run_reports_elapsed_since_the_turn_began(
@@ -5675,6 +5783,11 @@ def test_presence_and_resume_are_sent_but_never_recorded_or_replayed(
         return [UserMessage(text="[UNCLAIMED ANALYSIS]")]
 
     monkeypatch.setattr(agent_api, "_presence_block", presence)
+
+    async def switch_on(*_a, **_kw):  # type: ignore[no-untyped-def]
+        return None
+
+    monkeypatch.setattr(agent_api, "_location_note", switch_on)
     monkeypatch.setattr(agent_api, "_plan_blocks", plan)
     monkeypatch.setattr(agent_api, "_pending_resume_blocks", resume)
     login(client, repo)

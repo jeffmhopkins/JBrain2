@@ -37,7 +37,7 @@ log = structlog.get_logger()
 
 TASK = "agent.script_repair"
 _PROMPT = load_prompt(Path(__file__).parent / "prompts" / "script_repair.prompt")
-# A few words of JSON, plus a low-effort thinking trace on a reasoning model.
+# A few words of JSON; thinking is off for this call (below).
 _MAX_TOKENS = 1024
 # The answer is stalled while this runs, so a busy slot must not hold it for long.
 _TIMEOUT_S = 8.0
@@ -176,6 +176,9 @@ def make_repairer(
                 max_tokens=_MAX_TOKENS,
                 spec_override=spec_override,
                 slot_role=SlotRole.SMALL,
+                # The answer waits on this inside an 8 s cap, and a word swap needs no thought:
+                # it keeps thinking off rather than run at the engine's one level.
+                effort_override="none",
             )
         parsed = result.parsed
         if not isinstance(parsed, dict):

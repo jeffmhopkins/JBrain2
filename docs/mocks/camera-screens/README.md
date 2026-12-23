@@ -17,7 +17,7 @@ the pages over `tokens.css` (lifted from `frontend/src/styles/tokens.css`) and `
 
 ## Motion alerts and zones
 
-Built to fit direction B. `motion_images.py` adds stills with a person, a box, a car, a cat and the
+Built to fit direction B; approved by the owner and built fitted to A, the wall (B's ⋯ menu is a ⋯ on each camera card, its history drawer is Activity; `../../plans/LAN_CAMERAS_PLAN.md` W3c). `motion_images.py` adds stills with a person, a box, a car, a cat and the
 dog over `gen_images.py`'s panoramas; `gen_motion.py` builds the pages over `motion.css` (reusing
 `gen.py`'s helpers); `node render-motion.js` renders them. Research behind it:
 `motion-research.md`.

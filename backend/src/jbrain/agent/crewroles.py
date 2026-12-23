@@ -42,6 +42,7 @@ _REACHES_THE_OWNER = frozenset(
         "camera_move",
         "camera_say",
         "reminder",
+        "alarm",
         "future_task",
         "pronunciation",
         "browse",
@@ -59,6 +60,7 @@ _REACHES_THE_OWNER = frozenset(
 _OWNER_READS = frozenset(
     {
         "current_location",
+        "nearby_places",
         "aprs_recent",
         "weather",
         "query_server_metrics",
@@ -134,7 +136,7 @@ HELPER = CrewRole(
     desk_tools=DESK_TOOLS,
 )
 # The helper extended (§4.1): the making tools, longer loops, and fewer of them. Its output is
-# output-heavy (a 20 KB page is ~5k tokens), so at most two of the crew's three streams and
+# output-heavy (a 20 KB page is ~5k tokens), so at most two of the crew's five streams and
 # four a turn, each admitted only while the tree's pool still holds a builder's worth.
 BUILDER = HELPER.extend(
     name="builder",

@@ -208,7 +208,7 @@ export function SeatSetup({
                 </select>
                 {who && (
                   <div
-                    className="seg-row rpg-mini rpg-plays"
+                    className="seg-row rpg-mini"
                     role="radiogroup"
                     aria-label={`Seat ${i + 1} plays as`}
                   >

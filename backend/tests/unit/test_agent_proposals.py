@@ -133,6 +133,14 @@ class TestEnactOutcomeSummary:
         assert out.startswith("Enacted nothing from “Update meds”")
         assert out.endswith("Returned to assistant as 0 approvals.")
 
+    def test_a_refused_leaf_reads_as_failed_with_its_reason(self) -> None:
+        nodes = [_row("a", label="Play YouTube on Parents", status="held")]
+        plan = EnactmentPlan(enactable=(), held=(), refused=(("a", "the TV's app said no"),))
+        out = enact_outcome_summary(self.prop, nodes, plan)
+        assert out.startswith("Approved “Update meds”, but it didn't go through")
+        assert "failed 1 (Play YouTube on Parents: the TV's app said no)" in out
+        assert "held" not in out
+
     def test_an_undecided_leaf_is_reported_not_dropped(self) -> None:
         # A leaf the owner never decided (still 'pending') is accounted for, so the
         # summary stays honest rather than silently under-counting.

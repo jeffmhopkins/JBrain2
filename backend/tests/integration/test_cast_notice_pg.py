@@ -17,6 +17,7 @@ import json
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +37,7 @@ from sqlalchemy.pool import NullPool
 
 from jbrain.auth import service
 from jbrain.auth.repo import SqlAuthRepo
+from jbrain.cast import service as cast_service
 from jbrain.cast import sidecar as cast_sidecar
 from jbrain.cast.service import CastService
 from jbrain.cast.sidecar import Sidecar
@@ -74,15 +76,21 @@ class FakeSidecar:
 
     casts: list[dict[str, Any]] = field(default_factory=list)
     stops: list[tuple[str, str]] = field(default_factory=list)
+    #: tv -> (on_screen, state) to report instead: by default each TV shows its last cast.
+    screen: dict[str, tuple[str | None, str]] = field(default_factory=dict)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         assert request.headers["Authorization"] == "Bearer cast-tok"
         path = request.url.path
         if path == "/tvs":
-            tvs = [
-                {"id": k, "name": v, "state": "standby" if k == OFF else "idle"}
-                for k, v in NAMES.items()
-            ]
+            tvs = []
+            for k, v in NAMES.items():
+                last = [c for c in self.casts if c["tv"] == k]
+                on, state = self.screen.get(
+                    k,
+                    (f"cast-{k[-1]}" if last else None, "standby" if k == OFF else "idle"),
+                )
+                tvs.append({"id": k, "name": v, "state": state, "on_screen": on, "found_at": 0})
             return httpx.Response(200, json={"tvs": tvs, "ignored": []})
         tv, leaf = path.removeprefix("/tvs/").split("/")
         if leaf == "play":
@@ -349,6 +357,7 @@ def test_an_unknown_notice_is_not_found(box: Box) -> None:
 def test_the_routes_are_the_owners(box: Box) -> None:
     box.client.cookies.clear()
     assert box.client.get("/api/cast/sent").status_code == 401
+    assert box.client.get("/api/cast/now").status_code == 401
     assert (
         box.client.post("/api/cast/send", json={"tv_ids": [IDLE], "title": "x"}).status_code == 401
     )
@@ -784,3 +793,123 @@ def test_a_tv_that_moves_off_a_live_camera_leaves_only_that_tv(box: Box) -> None
         )
     )
     assert first.id not in {u.notice_id for u in svc.live_now()}
+
+
+def test_now_lists_each_tv_showing_a_cast_and_stop_by_tv_takes_it_off(box: Box) -> None:
+    """The floating cast button's read (docs/mocks/cast-float/): one row per TV that took a
+    cast still within its time, the newest on each TV, and a Stop by TV drops that row alone."""
+    first = (
+        box.as_owner()
+        .post("/api/cast/send", json={"tv_ids": [IDLE, OFF, NETFLIX], "title": "Bed time"})
+        .json()
+    )
+    later = (
+        box.as_owner()
+        .post("/api/cast/send", json={"tv_ids": [IDLE], "title": "Teeth", "seconds": 60})
+        .json()
+    )
+    now = box.as_owner().get("/api/cast/now").json()["casts"]
+    # The skipped TV never showed it; the newer notice replaced the older on the Big TV.
+    assert [(c["tv_id"], c["notice_id"], c["title"]) for c in now] == [
+        (IDLE, later["id"], "Teeth"),
+        (OFF, first["id"], "Bed time"),
+    ]
+    assert now[0]["tv_name"] == "Big TV" and now[0]["sender"] == "owner"
+    assert now[0]["kind"] == "cast"
+    ends = datetime.fromisoformat(now[0]["until"]) - datetime.fromisoformat(now[0]["started_at"])
+    assert ends.total_seconds() == 60
+
+    out = box.as_owner().post(f"/api/cast/{first['id']}/stop", json={"tv_ids": [OFF]})
+    assert out.status_code == 200 and box.sidecar.stops == [(OFF, "cast-2")]
+    assert box.as_owner().get(f"/api/cast/{first['id']}").json()["stopped_at"] is None
+    now = box.as_owner().get("/api/cast/now").json()["casts"]
+    assert [c["tv_id"] for c in now] == [IDLE]
+
+    box.as_owner().post(f"/api/cast/{later['id']}/stop")
+    assert box.as_owner().get("/api/cast/now").json()["casts"] == []
+
+
+def test_now_drops_a_cast_whose_time_is_up(box: Box) -> None:
+    notice = (
+        box.as_owner()
+        .post("/api/cast/send", json={"tv_ids": [IDLE], "title": "Bed time", "seconds": 30})
+        .json()
+    )
+    _owner_exec(
+        box.maker,
+        "UPDATE app.cast_notice SET created_at = now() - interval '31 seconds'"
+        f" WHERE id = '{notice['id']}'",
+    )
+    assert box.as_owner().get("/api/cast/now").json()["casts"] == []
+
+
+def test_a_bad_stop_body_is_refused(box: Box) -> None:
+    notice = box.as_owner().post("/api/cast/send", json={"tv_ids": [IDLE], "title": "Bed"}).json()
+    resp = box.as_owner().post(f"/api/cast/{notice['id']}/stop", json={"tv_ids": []})
+    assert resp.status_code == 422
+    assert box.sidecar.stops == []
+
+
+def test_now_reads_a_live_camera_as_live(box: Box) -> None:
+    svc = box.client.app.state.cast_notices  # type: ignore[attr-defined]
+    view = asyncio.run(
+        svc.live(
+            sender="owner",
+            camera_id="a1b2c3d4e5f6",
+            camera_name="Porch",
+            poster=None,
+            seconds=600,
+            tv_ids=[IDLE],
+            meta="Dad",
+        )
+    )
+    (row,) = box.as_owner().get("/api/cast/now").json()["casts"]
+    assert (row["notice_id"], row["kind"], row["title"]) == (view.id, "live", "Porch · live")
+
+
+def test_stopping_every_tv_one_by_one_closes_the_notice(box: Box) -> None:
+    """The floating button always stops by TV; off every TV it reached, the notice is closed
+    in the record too, so Sent stops offering Take it down and a restart can't bring it back."""
+    notice = (
+        box.as_owner()
+        .post("/api/cast/send", json={"tv_ids": [IDLE, OFF, NETFLIX], "title": "Bed time"})
+        .json()
+    )
+    box.as_owner().post(f"/api/cast/{notice['id']}/stop", json={"tv_ids": [IDLE]})
+    assert box.as_owner().get(f"/api/cast/{notice['id']}").json()["stopped_at"] is None
+    box.as_owner().post(f"/api/cast/{notice['id']}/stop", json={"tv_ids": [OFF]})
+    assert box.as_owner().get(f"/api/cast/{notice['id']}").json()["stopped_at"] is not None
+    box.client.app.state.cast_notices._ended.clear()  # type: ignore[attr-defined]
+    assert box.as_owner().get("/api/cast/now").json()["casts"] == []
+
+
+def test_now_ends_a_cast_the_remote_took_off_and_never_revives_it(
+    box: Box, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The floating button hides a row once `ended_at` is set: the sidecar no longer reads
+    our cast on that TV, here because somebody turned it off."""
+    box.as_owner().post("/api/cast/send", json={"tv_ids": [IDLE], "title": "Bed time"})
+    (row,) = box.as_owner().get("/api/cast/now").json()["casts"]
+    assert (row["on_screen"], row["ended_at"], row["ended_why"]) == ("yes", None, None)
+
+    box.sidecar.screen[IDLE] = (None, "standby")
+    # One reading gone is not enough: an ad break or a reconnect reads so for a moment.
+    (row,) = box.as_owner().get("/api/cast/now").json()["casts"]
+    assert (row["on_screen"], row["ended_at"]) == ("yes", None)
+    monkeypatch.setattr(cast_service, "END_AFTER", timedelta(0))
+    (row,) = box.as_owner().get("/api/cast/now").json()["casts"]
+    assert row["on_screen"] == "no" and row["ended_why"] == "turned off or closed"
+    ended = row["ended_at"]
+    assert ended is not None
+
+    # A reading that flickers back must not bring the row back.
+    del box.sidecar.screen[IDLE]
+    (row,) = box.as_owner().get("/api/cast/now").json()["casts"]
+    assert (row["on_screen"], row["ended_at"]) == ("no", ended)
+
+
+def test_now_reads_a_tv_it_cannot_see_as_unknown_not_ended(box: Box) -> None:
+    box.as_owner().post("/api/cast/send", json={"tv_ids": [IDLE], "title": "Bed time"})
+    box.sidecar.screen[IDLE] = ("unknown", "unknown")
+    (row,) = box.as_owner().get("/api/cast/now").json()["casts"]
+    assert (row["on_screen"], row["ended_at"]) == ("unknown", None)

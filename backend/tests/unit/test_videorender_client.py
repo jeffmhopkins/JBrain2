@@ -81,6 +81,7 @@ class _Sidecar:
             "total": 9,
             "error": "boom" if state == "failed" else "",
             "elapsed_s": 1.0,
+            "timings": {"starting": 0.4, "capture": 0.6},
             "size_bytes": 70_004 if state == "done" else None,
             "source_bytes": 90_004 if state == "done" else None,
             "has_source": state == "done",
@@ -250,7 +251,8 @@ def test_a_probe_renders_the_synthetic_project_and_reports_its_cost() -> None:
         done = await _finish(started.id)
         assert done.state == "done"
         assert sidecar.params[0]["workers"] == "6" and done.workers == 6
-        assert done.size_bytes == 70_004
+        assert (done.size_bytes, done.source_bytes) == (70_004, 90_004)
+        assert done.timings == {"starting": 0.4, "capture": 0.6}
         assert done.free_before_gb == 21.0 and done.min_free_gb == 21.0
         assert done.realtime_factor is not None and done.render_s is not None
         with tarfile.open(fileobj=io.BytesIO(sidecar.projects[0])) as tar:

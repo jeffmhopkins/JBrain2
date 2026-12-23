@@ -20,6 +20,7 @@ from jbrain.db.session import SessionContext
 from jbrain.devices.repo import DeviceInfo, DeviceRole, DeviceScope
 from jbrain.llm.engine_effort import EngineEfforts
 from jbrain.llm.engine_effort import invalidate_cached as invalidate_engine_effort_cache
+from jbrain.locations.appsource import DEFAULT_SHARING, AppLink, Sharing
 from jbrain.locations.pairing import CODE_TTL, RedeemedDevice
 from jbrain.settings_store import (
     LLM_ENGINE_REPLAY_OFF_KEY,
@@ -123,8 +124,7 @@ class FakeAuthRepo:
                 for p in self.principals:
                     live = p.expires_at is None or p.expires_at > now
                     holder = p.kind in SESSION_KINDS
-                    phone = p.kind != "device_key" or p.device_role is None
-                    if p.id == s.principal_id and not p.revoked and live and holder and phone:
+                    if p.id == s.principal_id and not p.revoked and live and holder:
                         return _info(p)
         return None
 
@@ -387,16 +387,6 @@ def _external(p: FakePrincipal) -> ExternalSession:
 
 
 @dataclass
-class FakeViewScopeRepo:
-    """In-memory view-scope: the (viewer_subject, target_subject) pairs allowed to see."""
-
-    allowed: set[tuple[str, str]] = field(default_factory=set)
-
-    async def may_view(self, viewer_subject_id: str, target_subject_id: str) -> bool:
-        return bool(viewer_subject_id) and (viewer_subject_id, target_subject_id) in self.allowed
-
-
-@dataclass
 class FakePairingRepo:
     """In-memory pairing repo: records mints and redeems configured codes."""
 
@@ -427,6 +417,10 @@ class FakeDeviceRepo:
 
     devices: list[DeviceInfo] = field(default_factory=list)
     key_hashes: dict[str, str] = field(default_factory=dict)  # device id -> active key hash
+    owner_subjects: list[str] = field(default_factory=list)
+
+    async def owner_device_subjects(self, ctx: SessionContext) -> list[str]:
+        return list(self.owner_subjects)
 
     async def provision(
         self,
@@ -1406,3 +1400,38 @@ class FakeComfyUiGateway:
         if self.fail_free:
             raise ComfyUiGatewayError("simulated gateway failure")
         self.frees.append((unload_models, free_memory))
+
+
+@dataclass
+class FakeAppSource:
+    """`locations.appsource.SqlAppSource`: the sharing switch and app phones' links."""
+
+    state: Sharing = DEFAULT_SHARING
+    subjects: dict[str, str] = field(default_factory=dict)
+    reports: list[dict] = field(default_factory=list)
+    ctxs: list[SessionContext] = field(default_factory=list)
+
+    async def sharing(self, ctx: SessionContext, now: datetime) -> Sharing:
+        self.ctxs.append(ctx)
+        return self.state.effective(now)
+
+    async def set_sharing(self, ctx, state, until, now):  # noqa: ANN001, ANN201
+        self.ctxs.append(ctx)
+        self.state = Sharing(state=state, until=until, changed_at=now, last_pause_from=now)
+        return self.state
+
+    async def subject_for(self, ctx: SessionContext, device_id: str, label: str) -> str:
+        return self.subjects.setdefault(device_id, f"subj-{device_id}")
+
+    async def save_report(self, ctx, device_id, report, now) -> None:  # noqa: ANN001
+        self.reports.append(report)
+
+    link_map: dict[str, AppLink] = field(default_factory=dict)
+
+    async def links(self, ctx: SessionContext) -> dict[str, AppLink]:
+        return self.link_map
+
+    relinkable: str = "00000000-0000-4000-8000-000000000001"
+
+    async def relink(self, ctx, device_id, subject_id) -> bool:  # noqa: ANN001
+        return device_id == self.relinkable

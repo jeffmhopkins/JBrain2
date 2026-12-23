@@ -22,6 +22,7 @@ It is gated to jerv alone — a `web`-class (opt-in) tool the default knowledge 
 is never offered (see contracts.PermissionClass).
 """
 
+import math
 from datetime import UTC, datetime
 
 import structlog
@@ -29,6 +30,17 @@ import structlog
 from jbrain.agent.loop import ToolContext, ToolHandler, ToolOutput
 from jbrain.citygeocode import CityGeocoder
 from jbrain.geocode import NominatimReverseClient
+from jbrain.nearbyplaces import (
+    DEFAULT_RADIUS_M,
+    MAX_RADIUS_M,
+    OverpassClient,
+    Place,
+    clean_name,
+    overpass_query,
+    rank,
+    resolve_kind,
+    search_area,
+)
 
 log = structlog.get_logger()
 
@@ -92,11 +104,46 @@ def _brief(text: str, limit: int = 32) -> str:
     return flat if len(flat) <= limit else flat[: limit - 1] + "\u2026"
 
 
+_DEFAULT_LIMIT = 5
+_MAX_LIMIT = 10
+
+
+def _distance(m: float) -> str:
+    miles = m / 1609.344
+    return f"{miles:.1f} mi ({m / 1000:.1f} km)"
+
+
+def _place_line(i: int, p: Place) -> str:
+    kind = f" ({p.kind})" if p.kind else ""
+    bits = [f"{i}. {p.name}{kind}: {_distance(p.distance_m)} {p.bearing}"]
+    if p.address:
+        bits.append(p.address)
+    if p.opening_hours:
+        bits.append(f"hours {p.opening_hours}")
+    bits.append(
+        "directions https://www.google.com/maps/dir/?api=1&destination="
+        f"{p.latitude:.6f},{p.longitude:.6f}"
+    )
+    return " · ".join(bits)
+
+
+def _clamp(value: object, default: float, low: float, high: float) -> float:
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+    return default if math.isnan(number) else min(max(number, low), high)
+
+
 def build_presence_handlers(
-    city_geocoder: CityGeocoder, external_reverse: NominatimReverseClient | None = None
+    city_geocoder: CityGeocoder,
+    external_reverse: NominatimReverseClient | None = None,
+    overpass: OverpassClient | None = None,
 ) -> dict[str, ToolHandler]:
     async def current_location_tool(arguments: dict, ctx: ToolContext) -> str:
         if ctx.here is None:
+            if ctx.location_note:
+                return ToolOutput(ctx.location_note, result_brief="location off")
             return ToolOutput(_NO_FIX, result_brief="no fix")
         lat, lon = ctx.here
         ago = _staleness(ctx.here_as_of)
@@ -129,4 +176,54 @@ def build_presence_handlers(
         # No populated place close enough — the coordinate is the answer.
         return ToolOutput(_coords_phrase(lat, lon, ago), result_brief=f"{lat:.3f}, {lon:.3f}")
 
-    return {"current_location": current_location_tool}
+    async def nearby_places_tool(arguments: dict, ctx: ToolContext) -> str:
+        if ctx.location_note:
+            return ToolOutput(ctx.location_note, result_brief="location off")
+        if ctx.here is None:
+            return ToolOutput(_NO_FIX, result_brief="no fix")
+        if overpass is None or not overpass.enabled:
+            return ToolOutput("Nearby place search is turned off on this box.", result_brief="off")
+        query = " ".join(str(arguments.get("what") or "").split())
+        if not query:
+            return ToolOutput(
+                'Say what to look for, such as "gas station".', result_brief="no query"
+            )
+        lat, lon = ctx.here
+        radius = _clamp(arguments.get("radius_m"), DEFAULT_RADIUS_M, 200.0, MAX_RADIUS_M)
+        limit = int(_clamp(arguments.get("limit"), _DEFAULT_LIMIT, 1, _MAX_LIMIT))
+        kind = resolve_kind(query)
+        if kind is None and not clean_name(query):
+            return ToolOutput(
+                'Say what to look for as words, a kind such as "gas station" or a business'
+                " name, never coordinates.",
+                result_brief="no usable query",
+            )
+        elements = await overpass.elements(
+            overpass_query(search_area(lat, lon, radius), kind, query)
+        )
+        if elements is None:
+            return ToolOutput(
+                "The map search didn't answer just now. Try again in a minute; don't"
+                " browse map sites for this.",
+                result_brief="map search failed",
+            )
+        places = rank(elements, lat, lon, radius_m=radius, limit=limit)
+        ago = _staleness(ctx.here_as_of)
+        origin = (
+            "the owner's position" if ago is None else f"the owner's last known position ({ago})"
+        )
+        label = kind or f'"{query}"'
+        if not places:
+            return ToolOutput(
+                f"No {label} found within {_distance(radius)} of {origin} on OpenStreetMap."
+                " Offer a wider radius.",
+                result_brief=f"none within {radius / 1000:.0f} km",
+            )
+        head = f"Nearest {label} to {origin}, by straight-line distance (OpenStreetMap):"
+        lines = [_place_line(i, p) for i, p in enumerate(places, 1)]
+        return ToolOutput(
+            "\n".join([head, *lines]),
+            result_brief=_brief(f"{places[0].name}, {places[0].distance_m / 1609.344:.1f} mi"),
+        )
+
+    return {"current_location": current_location_tool, "nearby_places": nearby_places_tool}

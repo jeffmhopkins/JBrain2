@@ -17,6 +17,7 @@
 import { type TouchEvent, useEffect, useMemo, useRef, useState } from "react";
 import { edgePath, valueLabel } from "../analysis/format";
 import { type ReviewFilter, type ReviewItem, api } from "../api/client";
+import { PickOne } from "../components/PickOne";
 import { EntityTypeIcon } from "../entities/kinds";
 import { DomainDot } from "../review/DomainDot";
 import { NotesTab } from "../review/NotesTab";
@@ -377,22 +378,16 @@ function ListView({ lane, items, queue, onOpen }: ListViewProps) {
     <>
       {lane === "pending" && (
         <div className="rlist-tools">
-          <div className="rgroup-toggle">
-            <button
-              type="button"
-              aria-pressed={groupMode === "entity"}
-              onClick={() => setGroupMode("entity")}
-            >
-              entity
-            </button>
-            <button
-              type="button"
-              aria-pressed={groupMode === "time"}
-              onClick={() => setGroupMode("time")}
-            >
-              time
-            </button>
-          </div>
+          <PickOne
+            label="Group by"
+            className="rgroup-toggle"
+            options={[
+              { key: "entity", label: "entity" },
+              { key: "time", label: "time" },
+            ]}
+            value={groupMode}
+            onPick={setGroupMode}
+          />
           <button type="button" className="rtool" onClick={() => setSelecting((s) => !s)}>
             {selecting ? "done" : "select"}
           </button>
@@ -553,21 +548,21 @@ export function ReviewScreen({
     <main className="screen-body review-body">
       {detailItem === null ? (
         <>
-          <div className="review-segs" role="tablist">
+          <div className="seg-row review-segs" role="tablist" aria-label="Inbox">
             {(["notes", "wiki"] as InboxTab[]).map((t) => (
               <button
                 key={t}
                 type="button"
                 role="tab"
                 aria-selected={tab === t}
-                className={`review-seg${tab === t ? " seg-active" : ""}`}
+                className={`seg${tab === t ? " seg-on" : ""}`}
                 onClick={() => {
                   setTab(t);
                   setFilter("pending");
                 }}
               >
                 {t}
-                {counts[t] !== undefined && <span className="seg-count">{counts[t]}</span>}
+                {counts[t] !== undefined && <span className="seg-n">{counts[t]}</span>}
               </button>
             ))}
           </div>

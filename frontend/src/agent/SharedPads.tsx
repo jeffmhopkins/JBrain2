@@ -455,7 +455,7 @@ function PadView({
         )}
         <span className="spad-version">v{pad.version}</span>
       </div>
-      <div className="spad-tabs" role="tablist" aria-label="Pad">
+      <div className="seg-row spad-tabs" role="tablist" aria-label="Pad">
         {(
           [
             ["text", "Text", null],
@@ -468,6 +468,7 @@ function PadView({
             type="button"
             role="tab"
             aria-selected={tab === key}
+            className={`seg${tab === key ? " seg-on" : ""}`}
             onClick={() => setTab(key)}
           >
             {label}

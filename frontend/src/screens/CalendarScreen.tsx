@@ -296,14 +296,14 @@ export function CalendarScreen({
         </button>
       </div>
 
-      <div className="cal-seg" role="tablist" aria-label="Calendar view">
+      <div className="seg-row cal-seg" role="tablist" aria-label="Calendar view">
         {VIEWS.map((v) => (
           <button
             key={v}
             type="button"
             role="tab"
             aria-selected={view === v}
-            className={view === v ? "on" : ""}
+            className={`seg${view === v ? " seg-on" : ""}`}
             onClick={() => setView(v)}
           >
             {cap(v)}

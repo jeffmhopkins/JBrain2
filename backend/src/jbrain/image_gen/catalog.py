@@ -401,6 +401,13 @@ def get(model_id: str) -> ImageModel | None:
     return _BY_ID.get(model_id)
 
 
+def file_siblings(model: ImageModel) -> tuple[ImageModel, ...]:
+    """Every entry on exactly `model`'s files, itself included, in catalog order: klein's generate
+    and edit are one download used two ways, so they are downloaded and removed together."""
+    files = {(f.dest_subdir, f.repo_path) for f in model.files}
+    return tuple(m for m in CATALOG if {(f.dest_subdir, f.repo_path) for f in m.files} == files)
+
+
 def probe_only_ids() -> frozenset[str]:
     """The models only the debug probe may render until they are measured (`probe_only`)."""
     return frozenset(m.id for m in CATALOG if m.probe_only)

@@ -149,7 +149,7 @@ def _app(
     async def until_revoked(ws: Any, auth: Any, work: Any) -> None:
         await work
 
-    monkeypatch.setattr(pty_bridge, "origin_allowed", lambda ws, s: origin_ok)
+    monkeypatch.setattr(pty_bridge, "origin_allowed", lambda ws: origin_ok)
     monkeypatch.setattr(pty_bridge.service, "authenticate", authenticate)
     monkeypatch.setattr(pty_bridge, "session_token", lambda ws, s: "t")
     monkeypatch.setattr(pty_bridge, "device_key", lambda ws: None)

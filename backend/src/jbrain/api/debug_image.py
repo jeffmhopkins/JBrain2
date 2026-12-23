@@ -26,8 +26,8 @@ from pydantic import BaseModel, Field
 from jbrain.api.deps import DebugDep, SettingsDep
 from jbrain.api.image_settings import (
     COMFYUI_SERVICE,
-    change_opt_in_model,
-    opt_in_model,
+    catalog_model,
+    change_model,
     provision_status,
     start_provision,
     toggle_service,
@@ -158,13 +158,13 @@ async def image_model_change(
     settings: SettingsDep,
     _p: DebugDep,
 ) -> dict[str, object]:
-    """Download or remove one opt-in model (YuE2) from a token, as Settings does. Poll
+    """Download or remove one model from a token, as Settings does. Poll
     `GET /provision/status`."""
     # Logged only once the catalog knows the id, so the activity feed never carries a
     # caller's free text.
-    model = opt_in_model(model_id)
+    model = catalog_model(model_id)
     request.state.debug_detail = f"image model {action} {model.id}"
-    return await change_opt_in_model(request, settings, model.id, remove=action == "remove")
+    return await change_model(request, settings, model.id, remove=action == "remove")
 
 
 @router.get("/provision/status")

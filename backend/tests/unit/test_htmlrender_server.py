@@ -13,6 +13,7 @@ from __future__ import annotations
 import importlib.util
 import struct
 import sys
+import time
 import types
 from pathlib import Path
 from typing import Any
@@ -308,7 +309,9 @@ async def test_the_reaper_survives_a_browser_that_will_not_close(
     driver = _Playwright()
     monkeypatch.setattr(server, "_browser", _Unclosable(_Page()))
     monkeypatch.setattr(server, "_playwright", driver)
-    monkeypatch.setattr(server, "_last_used", 0.0)
+    # Idle by the reaper's own clock: monotonic time starts at boot, so 0.0 is not "long ago"
+    # on a runner that booted minutes before the test.
+    monkeypatch.setattr(server, "_last_used", time.monotonic() - server.IDLE_TTL_SECONDS - 1)
     await server._reap_once()
     assert server._browser is None and server._playwright is None
     assert driver.stopped == 1

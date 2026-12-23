@@ -69,8 +69,8 @@ async def test_the_owner_writes_and_the_routers_system_context_reads(
     )
     # The router's read, under a different owner principal, sees the owner's rows.
     efforts = await store.llm_engine_efforts(SYSTEM_CTX)
-    assert efforts.resolve(FLASH, "agent.turn", "medium") == ("high", "task")
-    assert efforts.resolve(FLASH, "wiki.rewrite", "medium") == ("low", "tier")
+    assert efforts.level(FLASH, "task", "agent.turn") == "high"
+    assert efforts.level(FLASH, "tier", "medium") == "low"
 
     # An upsert replaces in place; None deletes; one transaction for the batch.
     await store.set_llm_engine_efforts(
@@ -182,7 +182,7 @@ async def test_migration_0325_admits_gufo_rows_and_still_refuses_an_unknown_engi
     store = SqlSettingsStore(maker)
     await store.set_llm_engine_efforts(owner, {("gufo", "task", "agent.turn"): "low"})
     efforts = await store.llm_engine_efforts(SYSTEM_CTX)
-    assert efforts.resolve("gufo", "agent.turn", "medium") == ("low", "task")
+    assert efforts.level("gufo", "task", "agent.turn") == "low"
     with pytest.raises(DBAPIError):
         await store.set_llm_engine_efforts(owner, {("standard", "task", "agent.turn"): "low"})
     # Gufo's rows sit under the same firewall: a non-owner sees none of them.

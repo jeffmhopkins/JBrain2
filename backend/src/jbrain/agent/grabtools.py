@@ -39,6 +39,7 @@ from jbrain.agent.attachments import TurnAttachmentRepo, is_video_media_type
 from jbrain.agent.chat_images import (
     PICTURE_LIFETIME,
     PROVENANCE_FRAME,
+    VISION_READ_MAX_TOKENS,
     ImageTooLarge,
     UndecodableImage,
     chat_image_view,
@@ -162,7 +163,12 @@ def build_grab_frame_handlers(
         image = LlmImage(media_type=_sniff_media_type(frame), data=base64.b64encode(frame).decode())
         try:
             result = await router.complete(
-                "agent.vision", system=_VISION_SYSTEM, user_text=question, images=[image]
+                "agent.vision",
+                system=_VISION_SYSTEM,
+                user_text=question,
+                images=[image],
+                # The read thinks at the engine's one level; a full trace must leave room.
+                max_tokens=VISION_READ_MAX_TOKENS,
             )
         except LlmError as exc:
             # Degrade to just the image_id — the grab succeeded even if the read didn't.

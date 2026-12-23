@@ -435,10 +435,8 @@ class _Efforts:
         return self.value
 
 
-_LEVELS = {
-    ("gufo", "task", "jcode.executor"): "low",
-    ("gufo", "task", "jcode.planner"): "high",
-}
+# The engine's one level, which code mode's roles carry like every other task.
+_LEVELS = {("gufo", "tier", "all"): "low"}
 
 
 def _coder_app(rows: dict[tuple[str, str, str], str], *, store: _Store | None = None) -> FastAPI:
@@ -462,31 +460,21 @@ def _send(app: FastAPI, monkeypatch: pytest.MonkeyPatch, body: dict) -> dict:
 
 
 @pytest.mark.usefixtures("_fresh_ratio")
-@pytest.mark.parametrize(
-    ("requested", "level"),
-    [
-        # grok's default block is the executor; its `plan` pin is the planner. Both run on
-        # Flash-Next, each at its own level (our `high` is Qwen3.8's template `xhigh`).
-        (_FLASH, "low"),
-        (_Q4, "xhigh"),
-    ],
-)
-def test_each_role_runs_on_flash_next_at_its_own_level(
-    monkeypatch: pytest.MonkeyPatch, requested: str, level: str
+@pytest.mark.parametrize("requested", [_FLASH, _Q4])
+def test_both_roles_run_on_flash_next_at_the_engines_one_level(
+    monkeypatch: pytest.MonkeyPatch, requested: str
 ) -> None:
-    payload = _send(_coder_app(_LEVELS), monkeypatch, {"model": requested, "messages": []})
+    # grok's default block is the executor; its `plan` pin is the planner. Both run on
+    # Flash-Next at the one level, whatever per-role rows an older screen left behind.
+    rows = {**_LEVELS, ("gufo", "task", "jcode.planner"): "high"}
+    payload = _send(_coder_app(rows), monkeypatch, {"model": requested, "messages": []})
     assert payload["model"] == _FLASH
-    assert payload["chat_template_kwargs"] == {"enable_thinking": True, "reasoning_effort": level}
+    assert payload["chat_template_kwargs"] == {"enable_thinking": True, "reasoning_effort": "low"}
 
 
 @pytest.mark.usefixtures("_fresh_ratio")
-def test_a_role_without_a_row_takes_the_code_tier_and_none_turns_thinking_off(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    rows = {
-        ("gufo", "tier", "code"): "none",
-        ("gufo", "task", "jcode.executor"): "low",
-    }
+def test_none_turns_thinking_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = {("gufo", "tier", "all"): "none"}
     payload = _send(_coder_app(rows), monkeypatch, {"model": _Q4, "messages": []})
     assert payload["chat_template_kwargs"] == {"enable_thinking": False}
 
@@ -513,37 +501,21 @@ def test_the_owners_level_replaces_every_reasoning_field_grok_sent(
 
 
 @pytest.mark.usefixtures("_fresh_ratio")
-def test_with_no_row_grok_s_own_level_goes_through_untouched(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("broken", [False, True])
+def test_with_no_level_or_no_read_grok_runs_at_the_models_default(
+    monkeypatch: pytest.MonkeyPatch, broken: bool
 ) -> None:
-    body = {"model": _FLASH, "messages": [], "reasoning_effort": "medium"}
-    payload = _send(_coder_app({}), monkeypatch, body)
-    assert payload["reasoning_effort"] == "medium" and "chat_template_kwargs" not in payload
+    """grok sends one level to every model it talks to; the engine's model runs its own
+    recommended level instead (Qwen3.8's `xhigh`, our `high`)."""
 
-
-@pytest.mark.usefixtures("_fresh_ratio")
-@pytest.mark.parametrize(
-    "store",
-    [
-        _Store(planner="same"),  # single-model: the plan subagent is the executor
-        _Store(executor=_Q4, planner=_Q4),  # one model in both picks
-    ],
-)
-def test_single_model_code_mode_is_all_executor(
-    monkeypatch: pytest.MonkeyPatch, store: _Store
-) -> None:
-    payload = _send(_coder_app(_LEVELS, store=store), monkeypatch, {"model": _Q4, "messages": []})
-    assert payload["chat_template_kwargs"]["reasoning_effort"] == "low"
-
-
-@pytest.mark.usefixtures("_fresh_ratio")
-def test_a_failed_level_read_forwards_groks_own_level(monkeypatch: pytest.MonkeyPatch) -> None:
     class _Broken:
         async def get(self) -> EngineEfforts:
             raise RuntimeError("db down")
 
-    app = _coder_app(_LEVELS)
-    app.state.engine_efforts = _Broken()
-    body = {"model": _FLASH, "messages": [], "reasoning_effort": "medium"}
+    app = _coder_app({})
+    if broken:
+        app.state.engine_efforts = _Broken()
+    body = {"model": _FLASH, "messages": [], "reasoning_effort": "low"}
     payload = _send(app, monkeypatch, body)
-    assert payload["reasoning_effort"] == "medium" and "chat_template_kwargs" not in payload
+    assert "reasoning_effort" not in payload
+    assert payload["chat_template_kwargs"] == {"enable_thinking": True, "reasoning_effort": "xhigh"}

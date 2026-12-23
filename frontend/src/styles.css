@@ -404,6 +404,8 @@ button.vitals:focus-visible {
 }
 
 .screen-home {
+  /* The floating omnibox (.dock-float) pins to this box's bottom edge. */
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -425,7 +427,7 @@ button.vitals:focus-visible {
 .stream {
   flex: 1;
   overflow-y: auto;
-  padding: 0 16px;
+  padding: 0 16px var(--dock-h, 0px);
   display: flex;
   flex-direction: column;
 }
@@ -799,6 +801,43 @@ button.chip-ask {
   background: var(--bg);
 }
 
+/* Home's omnibox floats over the chat instead of stacking under it (owner's pick,
+   docs/mocks/omnibox-float/): same spot, same gutters, but out of the flow, so the
+   content above runs to the screen's bottom and scrolls behind the box. The scrollers pad
+   themselves by --dock-h, which the Omnibox measures, so the last line still clears it. */
+.dock-float {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  /* Under the lateral panels' sheets (80) and the launcher (50); over the chat. */
+  z-index: 10;
+  background: none;
+  /* The gutters and the fade are see-through, so they must be tap-through too. */
+  pointer-events: none;
+}
+.dock-float > * {
+  pointer-events: auto;
+}
+/* The fade: what scrolls down dissolves into the page before it reaches the glass, rather
+   than meeting the box's top edge as a hard cut. It starts a little above the box so the
+   agent's status line, which floats just over it, sits on the fade too. */
+.dock-float::before {
+  content: "";
+  position: absolute;
+  inset: calc(-36px * var(--font-scale)) 0 0;
+  z-index: -1;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 85%, transparent) 55%);
+  pointer-events: none;
+}
+/* Frosted glass: blurred and dimmed enough that a bright video behind it never fights the
+   words being typed. --glass-dim brightens instead in the light theme. */
+.dock-float .omnibox {
+  background: color-mix(in srgb, var(--surface-composer) 62%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4) brightness(var(--glass-dim));
+  backdrop-filter: blur(18px) saturate(1.4) brightness(var(--glass-dim));
+}
+
 .omnibox {
   background: var(--surface-composer);
   border: 1px solid var(--border);
@@ -870,6 +909,15 @@ button.chip-ask {
   flex: none;
 }
 
+/* A .seg-row is often a <fieldset>, for its group role, and the browser's own fieldset padding
+   left the picked segment's fill short of the bar's edges (the Data screen's Backup / Restore /
+   Reset). :where keeps this at zero specificity, so a caller's own margin still wins. */
+:where(fieldset.seg-row) {
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
 /* In the omnibox the segment row IS the box header: it sheds its own pill border
    and radius (the box clips the top corners to --r-box) and keeps only a divider
    beneath it. Elsewhere — .onbox-tabs, note tabs, the location screen — the
@@ -925,11 +973,13 @@ button.chip-ask {
 .seg-on {
   color: var(--text);
   font-weight: 600;
-  background: var(--mode-tint);
+  /* Only the omnibox and a few screens set a mode tint; elsewhere (Location's Phones /
+     Timeline / Map) the picked segment drew no fill at all, so it falls back to the accent. */
+  background: var(--mode-tint, var(--accent-tint));
 }
 
 .seg-on .seg-ic {
-  color: var(--mode);
+  color: var(--mode, var(--accent));
 }
 
 .seg-ic {
@@ -953,10 +1003,6 @@ button.chip-ask {
 .pick-one {
   --mode: var(--accent);
   --mode-tint: var(--accent-tint);
-  /* A <fieldset>, for its group role: shed the browser's own box so .seg-row's stands. */
-  margin: 0;
-  padding: 0;
-  min-inline-size: 0;
 }
 
 .pick-one .seg {
@@ -4486,14 +4532,11 @@ a.devices-primary {
   background: var(--rose-tint);
 }
 
-/* The ambient --mode-tint that .seg-on fills with isn't set on this screen, so
-   a selected segment had no fill and was nearly invisible in both themes. Tie
-   the selected reasoning/provider segment to its tier accent — a tinted fill
-   plus a hairline ring reads clearly on light and dark surfaces alike. */
-.llm-group .seg-on {
-  color: var(--text);
-  background: var(--llm-accent-tint, var(--accent-tint));
-  box-shadow: inset 0 0 0 1px var(--llm-accent, var(--accent));
+/* A group's reasoning bars pick in that tier's accent; .pick-one's own accent would
+   otherwise win. */
+.llm-group .seg-row {
+  --mode: var(--llm-accent, var(--accent));
+  --mode-tint: var(--llm-accent-tint, var(--accent-tint));
 }
 
 .llm-group-head {
@@ -4547,19 +4590,6 @@ a.devices-primary {
   padding: 9px 10px;
   font-size: var(--fs-secondary);
   font-family: inherit;
-}
-
-/* The reasoning control is a <fieldset> for its native group semantics; strip
-   the element's default chrome so it renders as a plain segmented row. */
-.llm-seg-row {
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-  /* Square the row: a selected end segment fills with a square inset ring, which
-     the rounded `.seg-row` corner + overflow:hidden would otherwise clip, leaving
-     the highlight looking cropped. Flush corners let the fill read whole. */
-  border-radius: 0;
 }
 
 /* Shown in place of the reasoning segments when the provider isn't grok. */
@@ -4631,12 +4661,10 @@ a.devices-primary {
   font-size: var(--fs-micro);
 }
 /* Single-letter (N/L/M/H) segments: a fixed compact width keeps the four
-   buttons legible and inside the card. Square corners so the selection ring on
-   the end buttons (N, H) sits flush instead of clashing with a rounded edge. */
+   buttons legible and inside the card, beside the provider select. */
 .llm-member-seg {
   width: auto;
   flex: none;
-  border-radius: 0;
 }
 .llm-member-seg .seg {
   min-width: 26px;
@@ -4732,30 +4760,11 @@ a.devices-primary {
   cursor: pointer;
 }
 
+/* The shared .seg-row, picked in the calendar's steel. */
 .cal-seg {
-  flex: none;
-  display: flex;
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
   margin: 6px 14px 8px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  padding: 3px;
-}
-.cal-seg button {
-  flex: 1;
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text-2);
-  background: none;
-  border: none;
-  border-radius: 8px;
-  padding: 8px 0;
-  cursor: pointer;
-}
-.cal-seg button.on {
-  background: var(--steel);
-  color: #0e0f11;
 }
 
 .cal-view {
@@ -5328,18 +5337,6 @@ a.devices-primary {
 .cal-link {
   color: var(--steel);
   text-decoration: underline;
-}
-
-.theme-picker {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  overflow: hidden;
-}
-
-.theme-picker .seg-on {
-  --mode: var(--accent);
-  --mode-tint: var(--accent-tint);
 }
 
 /* ===== Login ===== */
@@ -6447,30 +6444,13 @@ button.small {
   gap: 8px;
   padding: 12px 14px 4px;
 }
+/* The shared .seg-row in the steel of the ops screen, taking the row's width beside Refresh. */
 .ops-seg {
-  display: flex;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  padding: 3px;
-}
-.ops-seg button {
-  font: inherit;
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  border: none;
-  background: none;
-  color: var(--text-2);
-  padding: 5px 12px;
-  border-radius: var(--r-pill);
-  cursor: pointer;
-}
-.ops-seg button.on {
-  background: var(--steel-tint);
-  color: var(--steel);
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
+  flex: 1;
 }
 .ops-mem-refresh {
-  margin-left: auto;
   font-size: var(--fs-micro);
 }
 
@@ -6903,17 +6883,8 @@ button.small {
   color: var(--text-2);
 }
 
+/* The note's tabs pick in the accent, not whatever mode tint the chrome around them carries. */
 .note-tabs {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  overflow: hidden;
-  /* Keep its height regardless of how tall the chrome column gets; the sibling
-     .seg-row guards the same way. */
-  flex: none;
-}
-
-.note-tabs .seg-on {
   --mode: var(--accent);
   --mode-tint: var(--accent-tint);
 }
@@ -7074,21 +7045,6 @@ button.small {
 }
 
 /* Attachments tab: manifest list (docs/reference/DESIGN.md "Note view"). */
-
-.tab-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  margin-left: 6px;
-  padding: 0 5px;
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font-size: var(--fs-micro);
-  font-weight: 500;
-}
 
 .att-summary {
   margin: 0;
@@ -8229,56 +8185,6 @@ button.small {
   }
 }
 
-/* Segmented filter: pill row on --surface-2, accent-tint active. */
-.review-segs {
-  display: flex;
-  gap: 3px;
-  padding: 3px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  flex: none;
-}
-
-.review-seg {
-  flex: 1;
-  min-height: 38px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  /* Reset the global button chrome — the border lives on the .review-segs
-     track, not each segment, so inactive pills stay flush on --surface-2. */
-  background: transparent;
-  border: none;
-  border-radius: calc(var(--r-seg) - 3px);
-  font-size: var(--fs-note);
-  color: var(--text-2);
-  transition: background-color 150ms ease-out, color 150ms ease-out;
-}
-
-.review-seg.seg-active {
-  background: var(--accent-tint);
-  color: var(--text);
-  font-weight: 500;
-}
-
-.seg-count {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-  min-width: 18px;
-  padding: 0 5px;
-  line-height: 16px;
-}
-
-.review-seg.seg-active .seg-count {
-  color: var(--accent);
-  border-color: transparent;
-}
-
 .rlane-empty {
   padding: 32px 8px;
   text-align: center;
@@ -8332,30 +8238,12 @@ button.small {
   border-color: transparent;
 }
 
-/* group-by segmented toggle (entity | time) */
-.rgroup-toggle {
-  display: inline-flex;
-  padding: 3px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-pill);
-}
-
-.rgroup-toggle button {
-  appearance: none;
-  border: none;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  padding: 4px 12px;
-  border-radius: var(--r-pill);
-}
-
-.rgroup-toggle button[aria-pressed="true"] {
-  background: var(--steel-tint);
-  color: var(--steel);
-  font-weight: 600;
+/* The group-by pick (entity | time) in the review steel, a fixed width so the tools beside it
+   keep theirs; .pick-one is doubled in to outrank its own accent. */
+.pick-one.rgroup-toggle {
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
+  width: 160px;
 }
 
 /* per-entity groups: one collapsible card per subject */
@@ -10137,10 +10025,6 @@ button.small {
   .review-snack {
     animation: none;
   }
-
-  .review-seg {
-    transition: none;
-  }
 }
 
 .tile-badge {
@@ -11121,6 +11005,8 @@ button.small {
   overflow-y: auto;
   padding: calc(8px * var(--font-scale)) calc(16px * var(--font-scale))
     calc(4px * var(--font-scale));
+  /* Under a floating box: clear the box and the status line that floats over it. */
+  padding-bottom: calc(4px * var(--font-scale) + var(--dock-h, 0px) + var(--status-room, 0px));
   display: flex;
   flex-direction: column;
   gap: calc(10px * var(--font-scale));
@@ -12328,7 +12214,7 @@ button.small {
   font-size: calc(10.5px * var(--font-scale));
 }
 /* what became of the write. Tinted ground with the label in --text (the shipped
-   seg-active recipe), never an accent-colored word on its own — the WORD is what
+   seg-on recipe), never an accent-colored word on its own — the WORD is what
    carries the state, the tint only reinforces it. */
 .fb-shell .fbw-verb {
   padding: calc(2px * var(--font-scale)) calc(8px * var(--font-scale));
@@ -14915,6 +14801,17 @@ button.small {
   font-weight: 500;
   color: var(--text-2);
 }
+/* With the box floating, the chat runs under it, so the live status floats too: pinned just
+   over the box's top, on its fade, where it sat in the flow before. */
+:has(> .dock-float) {
+  --status-room: calc(24px * var(--font-scale));
+}
+:has(> .dock-float) .fb-shell .fb-status {
+  position: absolute;
+  left: 0;
+  bottom: var(--dock-h, 0px);
+  z-index: 11;
+}
 .fb-shell .fb-status-mark {
   width: calc(7px * var(--font-scale));
   height: calc(7px * var(--font-scale));
@@ -15136,6 +15033,8 @@ button.small {
 .fb-shell .panel {
   position: absolute;
   inset: 0;
+  /* Stops at a floating box's top, where the chat area ended before the box floated. */
+  bottom: var(--dock-h, 0px);
   background: var(--bg);
   z-index: 20;
   display: flex;
@@ -15258,7 +15157,9 @@ button.small {
   --mode: var(--steel);
   --mode-tint: var(--steel-tint);
 }
-.fb-shell .seg-n {
+/* A count in a tab bar segment (Chats' Today 2, GrowBot's Personas 2): the one count badge
+   every .seg-row uses. */
+.seg-n {
   font-size: calc(11px * var(--font-scale));
   color: var(--text-3);
   background: var(--surface-2);
@@ -15267,9 +15168,10 @@ button.small {
   min-width: calc(18px * var(--font-scale));
   text-align: center;
 }
-.fb-shell .seg-on .seg-n {
-  background: var(--steel-tint);
-  color: var(--steel);
+.seg-on .seg-n {
+  /* The bar's own hue, so a picked count reads on an amber or teal bar as well as a steel one. */
+  background: color-mix(in srgb, var(--mode, var(--accent)) 20%, transparent);
+  color: var(--mode, var(--accent));
 }
 .fb-shell .sect {
   font-size: var(--fs-micro);
@@ -16961,9 +16863,17 @@ button.small {
   stroke: var(--bg);
   stroke-width: 2;
 }
+/* Any Leaflet map in a chat turn: contain its z 400+ panes so they stay under the
+   floating omnibox when it scrolls behind it. */
+.fb-shell .fb-chat .leaflet-container {
+  isolation: isolate;
+}
 /* location_map: collapsed thumbnail the owner taps to expand. */
 .fb-shell .loc-map-thumb {
   position: relative;
+  /* Keeps Leaflet's panes (z 400+) and the z 500 overlay inside the card, or they paint
+     over the floating omnibox when the map scrolls behind it. */
+  isolation: isolate;
   height: 120px;
   border-radius: 12px;
   overflow: hidden;
@@ -17013,6 +16923,7 @@ button.small {
   background: var(--amber);
 }
 .fb-shell .loc-map-full {
+  isolation: isolate;
   height: 0;
   overflow: hidden;
   transition: height 0.18s ease-out;
@@ -17553,35 +17464,14 @@ button.small {
 .fb-shell .tv-hu-alert-head {
   color: var(--text-2);
 }
-/* tab bar */
+/* tab bar: the house bar in the storm's rose, as is the Impact tab's view pick */
+.fb-shell .tv-hu-tabs,
+.fb-shell .tv-hu-seg {
+  --mode: var(--rose);
+  --mode-tint: var(--rose-tint);
+}
 .fb-shell .tv-hu-tabs {
-  display: flex;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-}
-.fb-shell .tv-hu-tabs button {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font-size: 12.5px;
-  font-weight: 500;
-  padding: 9px 6px;
-  cursor: pointer;
-  position: relative;
-}
-.fb-shell .tv-hu-tabs button.on {
-  color: var(--text);
-}
-.fb-shell .tv-hu-tabs button.on::after {
-  content: "";
-  position: absolute;
-  left: 18%;
-  right: 18%;
-  bottom: -1px;
-  height: 2px;
-  background: var(--rose);
-  border-radius: 2px;
+  margin: 10px 13px 0;
 }
 /* Track tab — the cone/path/points map */
 .fb-shell .tv-hu-track {
@@ -17753,29 +17643,6 @@ button.small {
 /* Impact tab — the hazard grid + My-impact/Storm-stats toggle */
 .fb-shell .tv-hu-impact {
   padding: 11px 13px 12px;
-}
-.fb-shell .tv-hu-seg {
-  display: flex;
-  gap: 3px;
-  padding: 3px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-input);
-}
-.fb-shell .tv-hu-seg button {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font-size: 12.5px;
-  font-weight: 500;
-  padding: 6px;
-  border-radius: 9px;
-  cursor: pointer;
-}
-.fb-shell .tv-hu-seg button.on {
-  background: var(--surface);
-  color: var(--text);
 }
 .fb-shell .tv-hu-grid {
   display: grid;
@@ -19458,57 +19325,117 @@ button.small {
   font-size: var(--fs-secondary);
 }
 
-/* ===== Inline approval card (agent/InlineProposal; docs/mocks/inline-approvals/
-   d-one-tree.html) — one staged Proposal acted on IN the answer bubble: per-leaf
-   approve/decline-with-reason/correct-in-place and one double-tap Enact. ===== */
+/* ===== Inline approval card (agent/InlineProposal; the question card, binding mock
+   docs/mocks/approval-cards/a-question-card.html, owner's pick 2026-12-23) — the past-chats
+   ask's shape for every approval: icon tile, the question and a Needs your OK chip, the
+   thing itself, one green yes, the shared pick-one bar, a plain no. ===== */
 .fb-shell .fb-inline-prop {
   margin-top: calc(10px * var(--font-scale));
+  display: flex;
+  flex-direction: column;
+  gap: calc(12px * var(--font-scale));
+  padding: calc(14px * var(--font-scale));
   background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, var(--border));
+  border-radius: var(--r-card);
 }
 .fb-shell .fb-inline-prop.loading {
-  padding: calc(12px * var(--font-scale)) calc(13px * var(--font-scale));
   color: var(--text-3);
   font-size: var(--fs-secondary);
+  border-color: var(--border);
 }
+/* The receipt an answered card folds to: one line, a tinted mark, at most one action. */
 .fb-shell .fb-inline-prop.done {
-  display: flex;
-  align-items: flex-start;
-  gap: calc(9px * var(--font-scale));
-  padding: calc(12px * var(--font-scale)) calc(13px * var(--font-scale));
-  color: var(--ok);
-  font-size: var(--fs-secondary);
-  line-height: 1.45;
+  flex-direction: row;
+  align-items: center;
+  gap: calc(10px * var(--font-scale));
+  padding: calc(11px * var(--font-scale)) calc(12px * var(--font-scale));
+  border-color: var(--border);
+  font-size: var(--fs-note);
+  line-height: 1.35;
 }
-.fb-shell .fb-inline-prop.done .ip-check {
+.fb-shell .fb-inline-prop.done.bad {
+  border-color: color-mix(in srgb, var(--rose) 45%, var(--border));
+}
+.fb-shell .ip-mark {
   flex: none;
+  width: calc(28px * var(--font-scale));
+  height: calc(28px * var(--font-scale));
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.fb-shell .done.ok .ip-mark {
+  background: var(--green-tint);
+  color: var(--ok-text);
+}
+.fb-shell .done.no .ip-mark {
+  background: var(--surface);
+  color: var(--text-2);
+}
+.fb-shell .done.bad .ip-mark {
+  background: var(--rose-tint);
+  color: var(--danger-text);
+}
+.fb-shell .ip-done-text {
+  flex: 1;
+  min-width: 0;
 }
 .fb-shell .fb-inline-prop .ip-sub {
   display: block;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--fs-micro);
   margin-top: calc(2px * var(--font-scale));
+}
+.fb-shell .ip-again {
+  flex: none;
+  min-height: 44px;
+  padding: 0 calc(4px * var(--font-scale)) 0 calc(10px * var(--font-scale));
+  border: none;
+  background: none;
+  color: var(--steel-text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  cursor: pointer;
 }
 .fb-shell .ip-head {
   display: flex;
   align-items: center;
-  gap: calc(8px * var(--font-scale));
-  padding: calc(11px * var(--font-scale)) calc(12px * var(--font-scale));
-  border-bottom: 1px solid var(--border);
+  gap: calc(10px * var(--font-scale));
+}
+.fb-shell .ip-icon {
+  flex: none;
+  width: calc(34px * var(--font-scale));
+  height: calc(34px * var(--font-scale));
+  border-radius: 10px;
+  background: var(--amber-tint);
+  color: var(--amber);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .fb-shell .ip-title {
   flex: 1;
   min-width: 0;
-  font-size: var(--fs-secondary);
+  font-size: var(--fs-title);
   font-weight: 600;
+  line-height: 1.25;
 }
-.fb-shell .ip-domain {
+.fb-shell .ip-chip {
   flex: none;
+  font-size: var(--fs-micro);
+  color: var(--warn-text);
+  background: var(--amber-tint);
+  border-radius: var(--r-pill);
+  padding: calc(4px * var(--font-scale)) calc(9px * var(--font-scale));
 }
 .fb-shell .ip-tree {
-  padding: calc(4px * var(--font-scale)) calc(8px * var(--font-scale));
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: var(--surface);
+  padding: 0 calc(4px * var(--font-scale)) 0 calc(8px * var(--font-scale));
 }
 .fb-shell .ip-group-head {
   padding: calc(8px * var(--font-scale)) calc(6px * var(--font-scale)) calc(4px * var(--font-scale));
@@ -19526,8 +19453,13 @@ button.small {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: calc(6px * var(--font-scale)) calc(8px * var(--font-scale));
-  padding: calc(8px * var(--font-scale)) calc(6px * var(--font-scale));
-  align-items: start;
+  padding: calc(6px * var(--font-scale)) calc(2px * var(--font-scale));
+  align-items: center;
+}
+/* The card's only leaf is the card's body: no tick column, no row padding. */
+.fb-shell .ip-leaf.solo {
+  display: block;
+  padding: 0;
 }
 .fb-shell .ip-leaf + .ip-leaf {
   border-top: 1px solid var(--border);
@@ -19537,7 +19469,7 @@ button.small {
   min-width: 0;
 }
 .fb-shell .ip-leaf-label {
-  font-size: var(--fs-head);
+  font-size: var(--fs-note);
   color: var(--text);
 }
 /* A merge leaf is one row of chips: center it on the 44px controls beside it. Other
@@ -19637,13 +19569,17 @@ button.small {
   border: 1px solid var(--border);
   border-radius: 8px;
 }
+.fb-shell .ip-cast-what {
+  font-size: var(--fs-note);
+  color: var(--text);
+}
 .fb-shell .ip-cast-plays {
   color: var(--text-2);
-  font-size: calc(12px * var(--font-scale));
+  font-size: var(--fs-secondary);
 }
 .fb-shell .ip-cast-note {
-  color: var(--warn);
-  font-size: calc(12px * var(--font-scale));
+  color: var(--warn-text);
+  font-size: var(--fs-secondary);
 }
 .fb-shell .ip-leaf.corrected .ip-value-text {
   border-color: var(--warn);
@@ -19672,16 +19608,10 @@ button.small {
   padding: calc(2px * var(--font-scale)) calc(8px * var(--font-scale));
   border-radius: var(--r-pill);
 }
-.fb-shell .ip-ctl {
+/* A many-leaf card's tick: a 44px hit area (DESIGN.md's floor, never scaled) round a
+   26px box, filled green when the leaf is in (amber once corrected). */
+.fb-shell .ip-tick {
   grid-column: 2;
-  display: flex;
-  align-items: center;
-  gap: calc(6px * var(--font-scale));
-}
-/* A square 44px hit area (DESIGN.md's floor, never scaled) with the icon dead center.
-   The global `button` padding is zeroed here: left in, it widened the 30px box and
-   pushed the glyph off-center toward the bottom-right. */
-.fb-shell .ip-ctl button {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -19689,30 +19619,30 @@ button.small {
   width: 44px;
   height: 44px;
   padding: 0;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-3);
-  line-height: 0;
+  border: none;
+  background: none;
   cursor: pointer;
-  transition: background 0.13s, color 0.13s, border-color 0.13s;
 }
-.fb-shell .ip-ctl button svg {
-  display: block;
+.fb-shell .ip-tick-box {
+  width: calc(26px * var(--font-scale));
+  height: calc(26px * var(--font-scale));
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--text-3);
+  color: transparent;
+  line-height: 0;
+  transition: background 0.13s, border-color 0.13s, color 0.13s;
 }
-.fb-shell .ip-ok.on {
+.fb-shell .ip-tick.on .ip-tick-box {
   background: var(--ok);
   border-color: var(--ok);
-  color: var(--bg);
+  color: #0e0f11;
 }
-.fb-shell .ip-ok.on.corrected {
+.fb-shell .ip-tick.on.corrected .ip-tick-box {
   background: var(--warn);
   border-color: var(--warn);
-}
-.fb-shell .ip-no.on {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: var(--bg);
 }
 .fb-shell .ip-reason {
   grid-column: 1 / -1;
@@ -19734,73 +19664,63 @@ button.small {
   font-size: var(--fs-micro);
   color: var(--text);
 }
-.fb-shell .ip-foot {
-  display: flex;
-  align-items: center;
-  gap: calc(10px * var(--font-scale));
-  padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
-  border-top: 1px solid var(--border);
-}
-.fb-shell .ip-tally {
-  flex: 1;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-}
-.fb-shell .ip-tally b {
-  color: var(--text);
-}
-.fb-shell .ip-no {
-  color: var(--danger);
-}
-.fb-shell .ip-held {
-  color: var(--warn);
-}
-.fb-shell .ip-enact {
-  flex: none;
-  min-height: 44px;
-  padding: calc(10px * var(--font-scale)) calc(16px * var(--font-scale));
-  border: none;
-  border-radius: 11px;
-  background: var(--accent);
-  color: var(--bg);
-  font-size: var(--fs-secondary);
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.14s;
-}
-.fb-shell .ip-enact.armed {
-  background: var(--ok);
-}
 /* A JControl card's text keeps its line breaks, each shown as the Enter it presses. */
 .fb-shell .ip-leaf .ip-value-text {
   white-space: pre-wrap;
 }
+/* Dark ink on the pastel green in BOTH themes: light's --bg on it measured ~2:1. */
+.fb-shell .ip-yes {
+  min-height: max(44px, calc(50px * var(--font-scale)));
+  border: none;
+  border-radius: var(--r-input);
+  background: var(--ok);
+  color: #0e0f11;
+  font: inherit;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  cursor: pointer;
+}
+.fb-shell .ip-nope {
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  background: none;
+  color: var(--danger-text);
+  font: inherit;
+  font-size: var(--fs-note);
+  cursor: pointer;
+}
+.fb-shell .ip-yes:disabled,
+.fb-shell .ip-nope:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.fb-shell .ip-pick {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--font-scale));
+}
+.fb-shell .ip-pick-label {
+  font-size: var(--fs-micro);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.fb-shell .ip-pick .seg {
+  font-size: var(--fs-secondary);
+  padding: 0.6em 0.4em;
+  line-height: 1.2;
+}
+.fb-shell .ip-pick .seg-on {
+  background: var(--steel-tint);
+}
 .fb-shell .ip-grant-note {
-  flex-basis: 100%;
-  order: 2;
+  margin: 0;
   font-size: var(--fs-micro);
   color: var(--text-2);
 }
-/* A JControl card's four approvals: they wrap under the tally on a phone. */
-.fb-shell .ip-foot:has(.ip-grants) {
-  flex-wrap: wrap;
-}
-.fb-shell .ip-grants {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: calc(6px * var(--font-scale));
-}
-.fb-shell .ip-grants .ip-enact {
-  padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
-}
-.fb-shell .ip-enact:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
 @media (prefers-reduced-motion: reduce) {
-  .fb-shell .ip-ctl button,
-  .fb-shell .ip-enact {
+  .fb-shell .ip-tick-box {
     transition: none;
   }
 }
@@ -21314,33 +21234,9 @@ button.auto-sect[aria-expanded="true"] > svg {
    automation-card chrome and the Catalog rows are new. */
 
 .auto-tabs {
-  flex: none;
-  display: flex;
-  gap: 4px;
-  padding: 10px 14px 4px;
-}
-
-.auto-tab {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 500;
-  padding: 9px;
-  border-radius: 11px;
-  min-height: 42px;
-  cursor: pointer;
-}
-.auto-tab[aria-selected="true"] {
-  background: var(--steel-tint);
-  color: var(--steel);
-  border-color: transparent;
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
+  margin: 10px 14px 4px;
 }
 
 .auto-card {
@@ -23401,46 +23297,6 @@ button.auto-sect[aria-expanded="true"] > svg {
   color: var(--warn);
 }
 
-/* --- JBrain360 member dashboard (/dash) --------------------------------- */
-/* A standalone location-only surface in the forked app's WebView. Tokens only;
-   reuses .seg-row/.seg and .loc-card for tabs and roster cards. */
-.dash-frame {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-height: 100dvh;
-  padding: max(env(safe-area-inset-top), 12px) 12px env(safe-area-inset-bottom);
-  background: var(--bg);
-  color: var(--text);
-}
-
-.dash-center {
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-}
-
-.dash-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-}
-
-.dash-title {
-  font-size: var(--fs-screen);
-  font-weight: 600;
-  color: var(--location);
-}
-
-.dash-quiet {
-  font-size: var(--fs-secondary);
-  color: var(--text-2);
-}
-
-.dash-pad {
-  padding: 16px 4px;
-}
-
 /* --- JBrain360 pair-a-phone (owner) ------------------------------------- */
 .loc-qr {
   display: flex;
@@ -23465,52 +23321,13 @@ button.auto-sect[aria-expanded="true"] > svg {
   border-radius: var(--r-input);
 }
 
-/* --- JBrain360 member live map (full-screen; dock + pull-up sheets) ----- */
-.livemap {
-  position: fixed;
-  inset: 0;
-  background: var(--bg);
-}
-.livemap-canvas {
-  position: absolute;
-  inset: 0;
-  /* Leaflet gives its tile/control panes high internal z-indexes (up to ~1000).
-     A stacking context here keeps them contained below the floating chrome. */
-  z-index: 0;
-  isolation: isolate;
-}
+/* --- Location map (Leaflet) ------------------------------------------- */
 .leaflet-container {
   background: var(--surface-2);
   font: inherit;
 }
 
-/* Offline indicator: a small amber pill floating top-center over the map, above the
-   Leaflet panes but clear of the switcher. Reassures the member that fixes are still
-   being cached on-device while out of signal. */
-.dash-offline {
-  position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 10px);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 12px;
-  border-radius: var(--r-pill);
-  font-size: var(--fs-micro);
-  color: var(--amber);
-  background: var(--amber-tint);
-  backdrop-filter: blur(8px);
-}
-.dash-offline-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--amber);
-}
-
-/* Person palette — tokens only; --pc is shared by the avatar and the map pin. */
+/* Pin palette — tokens only. */
 .loc-pin-c0 {
   --pc: var(--steel);
 }
@@ -23528,16 +23345,6 @@ button.auto-sect[aria-expanded="true"] > svg {
 }
 .loc-pin-c5 {
   --pc: var(--amber);
-}
-
-.lm-float {
-  /* Near-opaque so the panels stay legible over a LIGHT (day) basemap — the old 80%
-     mix washed out and the muted labels blended into the bright map behind. */
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-  border: 1px solid var(--border);
-  box-shadow: 0 6px 22px var(--scrim);
 }
 
 /* Map pin — a colored teardrop with an upright initial. */
@@ -23574,514 +23381,6 @@ button.auto-sect[aria-expanded="true"] > svg {
   width: 32px;
   height: 32px;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--pc) 45%, transparent);
-}
-
-/* Person switcher (floating top). */
-.lm-people {
-  position: absolute;
-  top: max(env(safe-area-inset-top), 10px);
-  left: 10px;
-  right: 10px;
-  z-index: 8;
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 8px;
-  border-radius: 16px;
-  scrollbar-width: none;
-}
-.lm-people::-webkit-scrollbar {
-  display: none;
-}
-.lm-people-quiet {
-  font-size: var(--fs-secondary);
-  color: var(--text-2);
-  padding: 12px;
-}
-
-/* Basemap light/dark toggle — a single floating icon button on the line BELOW the
-   person switcher (the switcher is ~76px tall, so this clears it), right-aligned.
-   Tiles only, never the app chrome. Shares the legend's top so they line up. */
-.lm-tiles {
-  position: absolute;
-  top: calc(max(env(safe-area-inset-top), 10px) + 88px);
-  right: 10px;
-  z-index: 8;
-  width: 38px;
-  height: 38px;
-  border: 0;
-  border-radius: var(--r-pill);
-  color: var(--text);
-  cursor: pointer;
-  display: grid;
-  place-items: center;
-  padding: 0;
-}
-.lm-tiles svg {
-  width: 18px;
-  height: 18px;
-  display: block;
-}
-
-.lm-chip {
-  flex: 0 0 auto;
-  width: 56px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-  padding: 0;
-}
-.lm-av {
-  position: relative;
-  width: 42px;
-  height: 42px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--pc);
-  color: #0c1012;
-  font-weight: 700;
-  font-size: 15px;
-  border: 2px solid transparent;
-  transition: transform 0.12s;
-}
-.lm-av.sm {
-  width: 34px;
-  height: 34px;
-  font-size: 13px;
-  flex: 0 0 34px;
-}
-.lm-av-all {
-  --pc: var(--surface-2);
-  color: var(--text-2);
-  border-color: var(--border);
-}
-.lm-chip.on .lm-av {
-  border-color: var(--text);
-  transform: scale(1.06);
-}
-.lm-pres {
-  position: absolute;
-  right: -1px;
-  bottom: -1px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  border: 2px solid var(--bg);
-}
-.lm-pres.live {
-  background: var(--green);
-}
-.lm-pres.stale {
-  background: var(--amber);
-}
-.lm-chip-nm {
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  max-width: 56px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.lm-chip.on .lm-chip-nm {
-  color: var(--text);
-  font-weight: 600;
-}
-
-/* Persistent bottom bar (collapsed dock). */
-.lm-bar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 8;
-  display: flex;
-  align-items: stretch;
-  gap: 8px;
-  padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
-  border-top-left-radius: 20px;
-  border-top-right-radius: 20px;
-  border-top: 1px solid var(--border);
-}
-.lm-bar-quiet {
-  font-size: var(--fs-secondary);
-  color: var(--text-2);
-  padding: 16px;
-}
-/* The person area of the dock bar is the Details trigger (tap icon/name/anywhere
-   here); a button, reset to look like the old plain row. */
-.lm-bar-who {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 4px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  border-radius: 12px;
-}
-.lm-bar-who.on {
-  background: var(--surface-2);
-}
-.lm-bar-txt {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.lm-bar-nm {
-  font-size: var(--fs-secondary);
-  font-weight: 600;
-}
-.lm-bar-sub {
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-/* Current speed in the dock sub-line — the new info, so it reads brighter. */
-.lm-spd {
-  color: var(--text);
-  font-weight: 600;
-}
-.lm-pull {
-  flex: 0 0 auto;
-  width: 72px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  border: 0;
-  border-radius: 13px;
-  background: var(--surface-2);
-  color: var(--text-2);
-  cursor: pointer;
-  font-size: var(--fs-micro);
-  font-weight: 600;
-}
-.lm-pull.on {
-  background: var(--location);
-  color: #04100f;
-}
-.lm-pull:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.lm-pull-ic {
-  width: 15px;
-  height: 15px;
-}
-
-/* Pull-up sheets (Details / History) — one open at a time. */
-.lm-sheet {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 9;
-  border-top-left-radius: 22px;
-  border-top-right-radius: 22px;
-  border-top: 1px solid var(--border);
-  padding: 4px 16px calc(20px + env(safe-area-inset-bottom));
-  max-height: 74%;
-  overflow-y: auto;
-  transform: translateY(100%);
-  transition: transform 0.26s cubic-bezier(0.3, 0.7, 0.3, 1);
-}
-.lm-sheet.open {
-  transform: translateY(0);
-}
-.lm-grab {
-  display: block;
-  width: 40px;
-  height: 5px;
-  border: 0;
-  padding: 0;
-  border-radius: 3px;
-  background: var(--border);
-  margin: 8px auto 12px;
-  cursor: pointer;
-}
-.lm-sec-h {
-  font-size: var(--fs-micro);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-3);
-  font-weight: 700;
-  margin: 8px 2px;
-}
-
-/* Roster (Details / Everyone). */
-.lm-roster {
-  display: flex;
-  flex-direction: column;
-}
-.lm-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 2px;
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-  text-align: left;
-  width: 100%;
-}
-.lm-row:last-of-type {
-  border-bottom: 0;
-}
-.lm-row-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.lm-row-nm {
-  font-size: var(--fs-secondary);
-  font-weight: 600;
-}
-.lm-row-sub {
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.lm-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex: 0 0 8px;
-}
-.lm-dot.live {
-  background: var(--green);
-}
-.lm-dot.stale {
-  background: var(--amber);
-}
-
-/* Battery pill. */
-.lm-batt {
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
-}
-.lm-batt-cell {
-  width: 22px;
-  height: 11px;
-  border: 1px solid var(--text-3);
-  border-radius: 3px;
-  padding: 1px;
-}
-.lm-batt-fill {
-  display: block;
-  height: 100%;
-  border-radius: 1px;
-  background: var(--green);
-}
-.lm-batt-fill.low {
-  background: var(--amber);
-}
-
-/* Last-actions timeline (Details / a person). */
-.lm-card-quiet {
-  font-size: var(--fs-secondary);
-  color: var(--text-2);
-  padding: 4px 2px;
-}
-.lm-tl {
-  position: relative;
-  padding-left: 20px;
-}
-.lm-tl::before {
-  content: "";
-  position: absolute;
-  left: 5px;
-  top: 4px;
-  bottom: 6px;
-  width: 2px;
-  background: var(--border);
-}
-.lm-ev {
-  position: relative;
-  display: flex;
-  gap: 10px;
-  align-items: baseline;
-  padding: 6px 0;
-}
-.lm-ev-mk {
-  position: absolute;
-  left: -18px;
-  top: 9px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 2px solid var(--bg);
-  background: var(--text-3);
-}
-.lm-ev.in .lm-ev-mk {
-  background: var(--green);
-}
-.lm-ev.out .lm-ev-mk {
-  background: var(--amber);
-}
-.lm-ev-t {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-  flex: 0 0 60px;
-}
-.lm-ev-d {
-  font-size: var(--fs-secondary);
-  color: var(--text);
-}
-.lm-ev-day {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-}
-
-/* History sheet: Trail/Heat toggle + dual-handle time window. */
-.lm-seg {
-  display: flex;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  padding: 3px;
-  margin: 2px 0 14px;
-}
-.lm-seg button {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--fs-secondary);
-  font-weight: 600;
-  padding: 8px;
-  border-radius: 8px;
-  cursor: pointer;
-}
-.lm-seg button.on {
-  background: var(--location);
-  color: #04100f;
-}
-/* The 1h/8h/1d/7d time-window presets. */
-.lm-winpick {
-  margin: 0 0 12px;
-}
-/* Heat-view tuning sliders (Spot radius / Fix weight) — only shown in Heat mode. */
-.lm-heat {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 2px 0 14px;
-}
-.lm-heat-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: var(--fs-secondary);
-  color: var(--text-2);
-}
-.lm-heat-row > span {
-  flex: 0 0 70px;
-}
-.lm-heat-row input[type="range"] {
-  flex: 1;
-  min-width: 0;
-  accent-color: var(--location);
-}
-.lm-win {
-  margin-bottom: 4px;
-}
-.lm-winlbl {
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  margin-bottom: 4px;
-}
-.lm-winlbl b {
-  color: var(--text);
-}
-.lm-range {
-  position: relative;
-  height: 34px;
-}
-.lm-range-track {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 15px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--surface-2);
-}
-.lm-range-fill {
-  position: absolute;
-  top: 15px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--location);
-}
-.lm-range input {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 6px;
-  width: 100%;
-  height: 22px;
-  margin: 0;
-  background: none;
-  pointer-events: none;
-  -webkit-appearance: none;
-  appearance: none;
-}
-.lm-range input::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  pointer-events: auto;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--location);
-  border: 3px solid var(--bg);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
-  cursor: grab;
-}
-.lm-range input::-moz-range-thumb {
-  pointer-events: auto;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--location);
-  border: 3px solid var(--bg);
-  cursor: grab;
-}
-.lm-ticks {
-  display: flex;
-  justify-content: space-between;
-  font-size: 10px;
-  color: var(--text-3);
-  margin-top: 2px;
-}
-.lm-priv {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  margin-top: 14px;
 }
 
 /* ===== Audio transcript (AudioTranscript.tsx; spec: docs/mocks/audio-transcript-approved.html) ===== */
@@ -24397,27 +23696,11 @@ span.atx-w {
   height: calc(var(--fs-secondary) * 1.45 * 4);
   overflow-y: auto;
 }
-/* Tabs: a steel underline marks the active panel (self-contained, no --mode dep). */
+/* The house bar, inset to the panel's gutter, in the steel this card is drawn in. */
 .tv-vid-tabs {
-  display: flex;
-  background: var(--surface-2);
-  border-bottom: 1px solid var(--border);
-}
-.tv-vid-tab {
-  flex: 1;
-  padding: 0.7em 4px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 500;
-  cursor: pointer;
-}
-.tv-vid-tab.on {
-  color: var(--text);
-  border-bottom-color: var(--steel);
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
+  margin: 10px 14px 0;
 }
 .tv-vid-panel {
   padding: 13px 14px;
@@ -26169,31 +25452,14 @@ button.task-band:active {
   color: var(--steel);
   font-weight: 600;
 }
-.ted-seg {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  overflow: hidden;
+/* The task editor's pick rows and tabs, picked in its steel; .seg-row is doubled in so this
+   outranks .pick-one's own accent. */
+.seg-row.ted-seg {
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
 }
-.ted-segbtn {
-  flex: 1;
-  border: none;
-  border-left: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 500;
-  padding: 11px 6px;
-  cursor: pointer;
-}
-.ted-segbtn:first-child {
-  border-left: none;
-}
-.ted-segbtn.on {
-  background: var(--steel-tint);
-  color: var(--steel);
-  font-weight: 600;
+.ted-seg-gap {
+  margin-top: 10px;
 }
 .ted-hint {
   font-size: var(--fs-secondary);
@@ -26619,49 +25885,10 @@ button.task-band:active {
 }
 
 /* buckets */
-.seg-tabs,
 .jcode-buckets {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  overflow: hidden;
   margin-bottom: 11px;
-}
-.seg-tab,
-.jcode-bk {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 0.6em 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-2);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-}
-.seg-tab + .seg-tab,
-.jcode-bk + .jcode-bk {
-  border-left: 1px solid var(--border);
-}
-.seg-tab.on,
-.jcode-bk.on {
-  color: var(--text);
-  background: var(--steel-tint);
-}
-.jcode-bkpill {
-  font-size: 10.5px;
-  padding: 0 6px;
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-  color: var(--text-3);
-  min-width: 16px;
-}
-.jcode-bk.on .jcode-bkpill {
-  background: var(--steel);
-  color: var(--bg);
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
 }
 
 /* session rows */
@@ -26776,28 +26003,9 @@ button.task-band:active {
 
 /* new-session sheet content */
 .jcode-seg {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  overflow: hidden;
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
   margin-bottom: 11px;
-}
-.jcode-segbtn {
-  flex: 1;
-  padding: 0.7em 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-2);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-}
-.jcode-segbtn + .jcode-segbtn {
-  border-left: 1px solid var(--border);
-}
-.jcode-segbtn.on {
-  color: var(--text);
-  background: var(--steel-tint);
 }
 .jcode-inp {
   width: 100%;
@@ -26940,42 +26148,21 @@ button.task-band:active {
   margin: 4px 6px;
 }
 
-/* Session views as compact icon-only tabs, inline in the top bar beside the coder pill. */
-.jcode-tabsinline {
+/* Session views as icon-only tabs inline in the top bar beside the coder pill: the shared
+   .seg-row, each segment a fixed thumb-wide square since there is no label to share out a width.
+   Preview picks in teal, Terminal in the plain raised surface. */
+.jcode-tabsinline .seg {
   flex: none;
-  display: flex;
-  gap: 4px;
+  width: 44px;
+  padding: 0;
 }
-.jcode-tabin {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--surface);
-  color: var(--text-2);
-  cursor: pointer;
+.jcode-tabsinline .term {
+  --mode: var(--text);
+  --mode-tint: var(--surface-2);
 }
-/* Pin the glyph's box: the SVG carries only width/height attributes, which mobile
-   WebKit/WebView collapse to ~0 for a flex item inside this fixed-size button (the
-   icon vanishes, leaving an empty tab). An explicit CSS size — the convention used
-   by the app's other icon buttons — keeps it laid out everywhere. */
-.jcode-tabin svg {
-  width: 18px;
-  height: 18px;
-  flex: none;
-  display: block;
-}
-.jcode-tabin.term.on {
-  background: var(--surface-2);
-  color: var(--text);
-}
-.jcode-tabin.prev.on {
-  background: var(--location-tint);
-  color: var(--teal);
-  border-color: color-mix(in srgb, var(--teal) 40%, var(--border));
+.jcode-tabsinline .prev {
+  --mode: var(--teal);
+  --mode-tint: var(--location-tint);
 }
 
 /* The terminal stage: fills the screen below the tabs and hosts either the live terminal
@@ -27488,16 +26675,17 @@ button.task-band:active {
 .imgtabs {
   margin: 0 12px 8px;
 }
-/* The picked tab is filled in the image violet, as Music's is in its teal. */
-.imgtabs .seg-on {
-  color: var(--text);
-  background: var(--violet-tint);
-  box-shadow: inset 0 0 0 1px var(--violet);
+/* The tabs and pick-ones fill their picked segment in the image violet, as Music's do in its
+   teal; .pick-one's own accent would win over the screen's, so each bar names it. */
+.imgtabs,
+.pick-one.imgseg {
+  --mode: var(--img-accent);
+  --mode-tint: var(--img-tint);
 }
-.imgtabs-cnt {
-  margin-left: 4px;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
+/* An option shown only as the setting in force (an edit's "matches source image") stays
+   legible, not faded like one the box can't offer. */
+.imgseg .seg-on:disabled {
+  opacity: 1;
 }
 
 .imgscreen-residency {
@@ -27638,39 +26826,6 @@ button.task-band:active {
   color: var(--text-3);
   margin-left: auto;
   text-align: right;
-}
-
-/* mini segmented (config knobs) */
-.imgmseg {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.imgmseg button {
-  flex: 1;
-  min-width: 0;
-  font: inherit;
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  cursor: pointer;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  color: var(--text-2);
-  border-radius: 10px;
-  padding: 9px 6px;
-  transition: 0.13s;
-  white-space: nowrap;
-}
-.imgmseg button.on {
-  background: var(--violet-tint);
-  border-color: transparent;
-  color: var(--violet);
-}
-.imgmseg button:disabled {
-  cursor: default;
-}
-.imgmseg.five button {
-  flex: 0 0 calc((100% - 24px) / 5);
 }
 
 /* steps slider — visibly locks off the quality path */
@@ -28408,37 +27563,8 @@ button.task-band:active {
   opacity: 0.55;
 }
 
-/* mood presets: one row of chips, scrolling sideways on a narrow phone */
 .mumoods {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  margin: 14px -16px 0;
-  padding: 0 16px 2px;
-}
-.mumoods::-webkit-scrollbar {
-  display: none;
-}
-.mumood {
-  flex: none;
-  font: inherit;
-  font-size: var(--fs-secondary);
-  font-weight: 600;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-2);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.13s, color 0.13s;
-}
-.mumood.on {
-  background: var(--mu-tint);
-  border-color: transparent;
-  color: var(--mu);
+  margin: 14px 0 0;
 }
 
 .mufield {
@@ -28603,11 +27729,24 @@ button.task-band:active {
   flex: 1;
   min-width: 0;
 }
-.mumseg {
+/* Music's tabs and pick-ones fill their picked segment in its teal; .pick-one's own accent
+   would win over the screen's, so each bar names it. */
+.mutabs,
+.musongtabs,
+.mupick {
+  --mode: var(--mu);
+  --mode-tint: var(--mu-tint);
+}
+/* Custom in the stem presets is only the mix in force, never tappable: picked, it stays legible. */
+.mupick .seg-on:disabled {
+  opacity: 1;
+}
+/* The loop lengths cut a loop on a tap: actions, so loose buttons rather than a pick-one bar. */
+.mucuts {
   display: flex;
   gap: 6px;
 }
-.mumseg button {
+.mucuts button {
   flex: 1;
   min-width: 0;
   font: inherit;
@@ -28623,12 +27762,7 @@ button.task-band:active {
   white-space: nowrap;
   transition: background 0.13s, color 0.13s;
 }
-.mumseg button.on {
-  background: var(--mu-tint);
-  border-color: transparent;
-  color: var(--mu);
-}
-.mumseg button:disabled {
+.mucuts button:disabled {
   color: var(--text-3);
   cursor: default;
 }
@@ -28913,13 +28047,6 @@ button.task-band:active {
 .mutabs {
   margin: 0 12px 8px;
 }
-/* The picked tab is filled in the music teal, not only brighter text (owner, 2026-12-14):
-   `.seg-on` reads `--mode-tint`, which this screen never set. */
-.mutabs .seg-on {
-  color: var(--text);
-  background: var(--mu-tint);
-  box-shadow: inset 0 0 0 1px var(--mu);
-}
 .mueq {
   display: inline-flex;
   align-items: flex-end;
@@ -28953,9 +28080,6 @@ button.task-band:active {
     animation: none;
     height: 8px;
   }
-}
-.mutabs .mucnt {
-  margin-left: 4px;
 }
 .mucustom {
   display: flex;
@@ -29350,12 +28474,6 @@ button.task-band:active {
 }
 .musort {
   margin: 4px 0 10px;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-.musort button {
-  min-height: 36px;
 }
 .mutaghead {
   margin: 14px 2px 2px;
@@ -29445,8 +28563,7 @@ button.task-band:active {
   .murowx.fresh {
     animation: none;
   }
-  .mumood,
-  .mumseg button,
+  .mucuts button,
   .mucard-caret,
   .muwave rect {
     transition: none;
@@ -29510,31 +28627,11 @@ button.task-band:active {
 .fb-shell .tv-cc-delta.flat {
   color: var(--text-2);
 }
+/* A chart card's view tabs: the house bar, inset to the card's gutter, in chat's steel. */
 .fb-shell .tv-cc-seg {
-  display: flex;
-  gap: 2px;
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
   margin: 8px 12px 4px;
-  padding: 3px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-}
-.fb-shell .tv-cc-seg button {
-  flex: 1;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  padding: 6px;
-  border-radius: 9px;
-  cursor: pointer;
-  min-height: 36px;
-}
-.fb-shell .tv-cc-seg button.on {
-  background: var(--surface);
-  color: var(--text);
 }
 .fb-shell .tv-cc-readout {
   display: flex;
@@ -29901,16 +28998,9 @@ button.task-band:active {
   justify-content: flex-end;
   margin: 0 2px 4px;
 }
-.fb-shell .tv-bar-mode .tv-cc-seg {
-  margin: 0;
-  width: max-content;
-  padding: 2px;
-}
-.fb-shell .tv-bar-mode .tv-cc-seg button {
-  flex: 0 0 auto;
-  padding: 5px 12px;
-  min-height: 32px;
-  font-size: 11.5px;
+/* Two words over the chart's right edge, so each segment takes its word's width. */
+.fb-shell .tv-bar-mode .seg {
+  padding-inline: 1em;
 }
 .fb-shell .tv-bar-svg {
   width: 100%;
@@ -30019,17 +29109,6 @@ button.task-band:active {
 }
 .rl-seg {
   margin-bottom: 10px;
-}
-.rl-seg .seg-on {
-  color: var(--amber);
-}
-.rl-seg-n {
-  font-size: 12px;
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-.rl-seg .seg-on .rl-seg-n {
-  color: var(--amber);
 }
 
 .rl-searchbar {
@@ -31058,13 +30137,6 @@ button.task-band:active {
 }
 
 /* tab counts */
-.jl-tab-n {
-  font-size: 11px;
-  color: var(--text-3);
-  margin-left: 6px;
-  font-family: var(--font-mono);
-}
-
 /* job and run rows wear the Chats list's swipe menu (components/SwipeRow) */
 .jl-screen .swipe-tap {
   padding: 12px 13px;
@@ -31152,30 +30224,11 @@ button.task-band:active {
 }
 
 /* tabs */
+/* The shared .seg-row, picked in the launcher's amber. */
 .jl-tabs {
-  display: flex;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  overflow: hidden;
+  --mode: var(--amber);
+  --mode-tint: var(--amber-tint);
   margin: 4px 0 12px;
-}
-.jl-tab {
-  flex: 1;
-  border-radius: 0;
-  padding: 0.7em 0;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-2);
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-}
-.jl-tab + .jl-tab {
-  border-left: 1px solid var(--border);
-}
-.jl-tab.on {
-  color: var(--text);
-  background: var(--amber-tint);
 }
 .jl-tab-live {
   display: inline-block;
@@ -31834,7 +30887,8 @@ button.task-band:active {
   justify-content: flex-end;
   overflow: hidden;
   white-space: nowrap;
-  font-size: var(--fs-micro);
+  /* Read while it moves, so a size up from the card's micro numbers. */
+  font-size: var(--fs-secondary);
   color: var(--text-2);
   margin-top: 2px;
   mask-image: linear-gradient(to right, transparent, #000 2.5em);
@@ -31870,7 +30924,8 @@ button.task-band:active {
   height: calc(var(--vc-lines, 4) * var(--vc-lh));
 }
 
-.vc-live > span::after,
+/* The one-line view's glide is its sign of life; a caret riding the end of a line that
+   slides in from the right edge would mostly be out of sight. */
 .vc-live-lines > span::after {
   content: "";
   display: inline-block;
@@ -31889,7 +30944,6 @@ button.task-band:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vc-live > span::after,
   .vc-live-lines > span::after {
     animation: none;
   }
@@ -33020,25 +32074,7 @@ button.task-band:active {
   color: var(--accent);
 }
 .sdr-steps {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
   margin-top: 10px;
-}
-.sdr-stepopt {
-  font-size: var(--fs-micro);
-  color: var(--text-2);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  padding: 6px 10px;
-  cursor: pointer;
-}
-.sdr-stepopt-on {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-tint);
 }
 /* Counting in channels rather than kilohertz. The pill reads as a NAME rather than a
    setting — "Ch 19", not "10 KHZ" — so the case is dropped and the tracking with it. */
@@ -34251,12 +33287,12 @@ button.task-band:active {
 
 /* --- the station roster (F3, docs/mocks/aprs/e-stations.html) --------------------- */
 
-/* The range control REUSES `.seg-tabs`/`.seg-tab` — the same segmented control the Radio
+/* The range control REUSES `.seg-row`/`.seg` — the same segmented control the Radio
    tabs and the session list use. This screen's own test forbids inventing another one
    ("this screen had invented an underline tab bar — a second answer to a settled
    question"), and a near-identical clone under a different class name would have slipped
-   past that test while being exactly what it was written against. Only the count pill and
-   the tighter spacing are new. */
+   past that test while being exactly what it was written against. Only the tighter spacing
+   is new. */
 /* THE COMPACT VARIANT (DESIGN.md: "compact-variant rows may reduce to 36px height but
    never shrink tap areas below 44px including padding"). Measured on the owner's phone,
    these two rows plus their labels ate roughly a third of the screen before the first
@@ -34265,22 +33301,22 @@ button.task-band:active {
    two neighboring filters can never overlap into one another's target. */
 .aprs-ranges {
   margin-bottom: 8px;
-  /* The hit pad below reaches past the pill, and `.seg-tabs` clips to its radius — which
+  /* The hit pad below reaches past the pill, and `.seg-row` clips to its radius — which
      clips hit-testing too, not only paint. So this row keeps the radius on its segments
      (next rule) instead of on the container. */
   overflow: visible;
 }
-.aprs-ranges .seg-tab {
+.aprs-ranges .seg {
   position: relative;
   min-height: 36px;
   font-size: var(--fs-micro);
 }
 /* What `overflow: hidden` was doing for the container: without it the active segment's
    tint squares off the pill's rounded ends. Inset by the container's 1px border. */
-.aprs-ranges .seg-tab:first-child {
+.aprs-ranges .seg:first-child {
   border-radius: calc(var(--r-seg) - 1px) 0 0 calc(var(--r-seg) - 1px);
 }
-.aprs-ranges .seg-tab:last-child {
+.aprs-ranges .seg:last-child {
   border-radius: 0 calc(var(--r-seg) - 1px) calc(var(--r-seg) - 1px) 0;
 }
 /* The 8px the row gave up, handed back as tap area it does not have to paint. Invisible,
@@ -34289,25 +33325,12 @@ button.task-band:active {
    padding plus a negative margin, which cannot work for either of these: the segment is
    inside a clipping pill, and the chips WRAP, where negative margins would pull two rows
    of targets through each other. */
-.aprs-ranges .seg-tab::before,
+.aprs-ranges .seg::before,
 .aprs-chip::before {
   content: "";
   position: absolute;
   inset: -4px 0;
 }
-.seg-count {
-  font-size: 10.5px;
-  color: var(--text-3);
-}
-/* The counts are the reason these chips are worth their space, so they come UP to the
-   type scale's floor as the rows come down — scoped, because `.seg-count` is shared. */
-.aprs-ranges .seg-count {
-  font-size: var(--fs-micro);
-}
-.seg-tab.on .seg-count {
-  color: inherit;
-}
-
 /* Row-gap 8px is load-bearing: it is what the two chip rows' hit pads occupy when the row
    wraps. Column-gap can be tighter — nothing extends sideways. */
 .aprs-chips {
@@ -34636,36 +33659,10 @@ button.task-band:active {
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
-.wf-seg {
-  display: flex;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--r-seg);
-  overflow: hidden;
-}
-/* A real <legend> so the group is named for a screen reader, taken out of the flow
-   because the control is three words wide and the name would double its height. */
-.wf-seg legend {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.wf-seg button {
-  padding: 3px 9px;
-  border: 0;
-  background: transparent;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  cursor: pointer;
-}
-.wf-seg button.on {
-  background: var(--surface-2);
-  color: var(--text);
+/* Three short words beside the Signals title: the segments take the label's own width
+   plus room, not an equal share of a full-width bar. */
+.wf-marks-pick .seg {
+  padding-inline: 0.9em;
 }
 .wf-clear {
   padding: 3px 9px;
@@ -34854,47 +33851,17 @@ button.wf-sigpill {
 /* --- the omnibox radio sheet (SdrRadiosSheet.tsx, shape D) ------------------------
    docs/mocks/omnibox-radios/d-radio-then-task.html: pick the radio, then see and change
    what it is doing. The row is drawn only when there is more than one radio. */
-.radio-tabs {
-  display: flex;
-  gap: 6px;
+.radio-pick {
   margin-bottom: 10px;
-}
-.radio-tab {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 44px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--fs-micro);
-}
-.radio-tab[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--surface-2);
-  color: var(--text);
-}
-.radio-tab-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.radio-tab-job {
-  margin-left: auto;
-  font-size: var(--fs-micro);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
 }
 /* Colored by JOB, unlike `.dot` on the Radios tab, which is colored by health: on
    this row every radio is working, and the only question is which one is doing what. */
 .radio-dot {
+  display: inline-block;
   width: 7px;
   height: 7px;
-  flex: none;
+  margin-right: 6px;
+  vertical-align: middle;
   border-radius: 50%;
   background: var(--text-3);
 }
@@ -37037,54 +36004,6 @@ button.wf-sigpill {
   color: var(--text-3);
   line-height: 1.4;
 }
-.llm-fxt {
-  border-top: 1px solid var(--border);
-}
-.llm-fxb > .llm-fxt:first-of-type {
-  border-top: none;
-}
-.llm-fxt-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 16px 8px 8px;
-}
-.llm-fxt-name {
-  flex: 1;
-  min-width: 0;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 0 0 8px;
-  text-align: left;
-  background: none;
-  border: none;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-}
-.llm-fxt-name .llm-exp-caret {
-  margin-left: auto;
-  color: var(--text-3);
-}
-.llm-fxt-rail {
-  width: 3px;
-  align-self: stretch;
-  border-radius: 2px;
-  background: var(--llm-accent);
-  flex: none;
-}
-.llm-fxt-n {
-  display: block;
-  font-size: var(--fs-secondary);
-  font-weight: 500;
-}
-.llm-fxt-c {
-  display: block;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-}
 .llm-fx-select {
   width: auto;
   flex: none;
@@ -37093,37 +36012,9 @@ button.wf-sigpill {
   padding: 7px 8px;
   font-size: var(--fs-micro);
 }
-.llm-fxk .llm-fx-select {
-  min-width: 118px;
-}
 .llm-fx-select.llm-fx-set {
   border-color: var(--steel);
   background: var(--steel-tint);
-}
-.llm-fxt-tasks {
-  background: var(--surface-2);
-}
-.llm-fxk-wrap {
-  border-top: 1px solid var(--border);
-}
-.llm-fxk {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 16px 9px 27px;
-}
-.llm-fx-setnote {
-  color: var(--steel);
-}
-.llm-fx-res {
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-  line-height: 1.45;
-  margin: 0;
-}
-.llm-fx-cloud {
-  padding: 8px 16px 10px 27px;
-  border-top: 1px solid var(--border);
 }
 .llm-fx-error {
   margin: 0;
@@ -39143,48 +38034,28 @@ button.wf-sigpill {
   font-weight: 400;
 }
 
-/* A segmented control: a real 44px per segment, 2×2 for four at phone-narrow widths. */
+/* Minecraft's radio groups draw as the app's segmented bar (.seg-row), tinted steel; four
+   fold 2×2 at phone-narrow widths. */
 .mc-seg {
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--r-input);
+  --mode: var(--steel);
+  --mode-tint: var(--steel-tint);
 }
 
-.mc-seg button {
-  appearance: none;
-  flex: 1;
+.mc-seg .seg {
   min-width: 0;
-  min-height: 44px;
   padding: 0 4px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--fs-secondary);
-  font-weight: 500;
 }
 
-.mc-seg button[aria-checked="true"] {
-  background: var(--steel-tint);
-  color: var(--text);
-}
-
-.mc-seg button[aria-busy="true"] {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.mc-seg .seg[aria-busy="true"] {
   gap: 4px;
   white-space: nowrap;
 }
 
-.mc-seg button[aria-busy="true"] .mc-spin {
+.mc-seg .seg[aria-busy="true"] .mc-spin {
   color: var(--warn-text);
 }
 
-.mc-seg button[aria-disabled="true"] {
+.mc-seg .seg[aria-disabled="true"] {
   cursor: default;
 }
 
@@ -39192,6 +38063,14 @@ button.wf-sigpill {
   .mc-seg.four {
     display: grid;
     grid-template-columns: 1fr 1fr;
+  }
+
+  .mc-seg.four .seg + .seg {
+    border-left: none;
+  }
+
+  .mc-seg.four .seg {
+    box-shadow: 1px 0 0 var(--border), 0 1px 0 var(--border);
   }
 }
 
@@ -39963,6 +38842,7 @@ button.wf-sigpill {
   box-shadow: var(--shadow-card);
 }
 
+/* Floats over the map, so it carries the card surface and shadow the map's other chrome does. */
 .mc-map-dims {
   flex: 1;
   max-width: 280px;
@@ -39971,7 +38851,7 @@ button.wf-sigpill {
   box-shadow: var(--shadow-card);
 }
 
-.mc-map-dims button {
+.mc-map-dims .seg {
   font-size: 13px;
   white-space: nowrap;
 }
@@ -40255,27 +39135,21 @@ span.mc-map-world {
 
 .mc-map-tabs {
   margin-left: auto;
-  flex: none;
 }
 
-.mc-map-tabs button {
-  display: inline-flex;
-  align-items: center;
+/* Sized by their words beside the world's title, not stretched across the header. */
+.mc-map-tabs .seg {
+  flex: none;
   gap: 6px;
   padding: 0 10px;
-  font-size: var(--fs-head);
-}
-
-.mc-map-tabs button:disabled {
-  color: var(--text-3);
 }
 
 @media (max-width: 360px) {
-  .mc-map-tabs svg {
+  .mc-map-tabs .seg-ic {
     display: none;
   }
 
-  .mc-map-tabs button {
+  .mc-map-tabs .seg {
     padding: 0 8px;
   }
 }
@@ -43164,11 +42038,6 @@ button.lyc-pill {
 .musongtabs {
   margin: 14px 0 10px;
 }
-.musongtabs .seg-on {
-  color: var(--text);
-  background: var(--mu-tint);
-  box-shadow: inset 0 0 0 1px var(--mu);
-}
 /* Notation reads as paper in both themes: abcjs draws in currentColor on a light sheet. */
 .munotation {
   margin: 0 0 10px;
@@ -43220,18 +42089,6 @@ button.lyc-pill {
   border: 1px solid var(--mu);
   border-radius: 14px;
   background: var(--surface);
-}
-.muabswitch .seg {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.muabswitch .seg-on {
-  color: var(--text);
-  background: var(--mu-tint);
-  box-shadow: inset 0 0 0 1px var(--mu);
 }
 .muabrow {
   display: flex;
@@ -43353,28 +42210,7 @@ button.lyc-pill {
   background: var(--mu);
 }
 .mustempresets {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
   margin: 0 0 8px;
-}
-.mustempresets button {
-  padding: 7px 0;
-  border-radius: 16px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-2);
-  font: inherit;
-  font-size: 12.5px;
-}
-.mustempresets button.on {
-  border-color: var(--mu);
-  background: var(--mu-tint);
-  color: var(--text);
-  font-weight: 600;
-}
-.mustempresets button:disabled:not(.on) {
-  opacity: 0.6;
 }
 .mustemrow {
   display: flex;
@@ -43832,6 +42668,696 @@ button.lyc-pill {
 }
 .fb-shell .cp-delete.armed {
   background: var(--danger-tint);
+}
+
+/* Future tasks (agent/FutureTasks.tsx; FUTURE_TASKS_PLAN §6, §8; docs/mocks/future-tasks/ E-H):
+   the future_task card in the chat and the Settings tab's Future tasks rows. Amber is the
+   pending colour, so the calendar tile, the repeat glyph and an ask's border are amber. */
+.ft-ic {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--amber-tint);
+  color: var(--amber);
+}
+.ft-ic.muted {
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+.ft-card .ft-title {
+  font-size: var(--fs-note);
+}
+.ft-chip {
+  flex: none;
+  white-space: nowrap;
+  font-size: var(--fs-micro);
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.ft-chip.ok {
+  background: var(--green-tint);
+  color: var(--ok-text);
+}
+.ft-chip.amb {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.ft-ask {
+  border-color: color-mix(in srgb, var(--amber) 45%, var(--border));
+}
+.ft-date {
+  width: 56px;
+  flex: none;
+  text-align: center;
+  border-radius: 10px;
+  background: var(--surface-2);
+  padding: 4px 0 5px;
+}
+.ft-d1 {
+  display: block;
+  font-size: var(--fs-micro);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  font-weight: 600;
+}
+.ft-d2 {
+  display: block;
+  white-space: nowrap;
+  font-size: var(--fs-note);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ft-date.soon {
+  background: var(--amber-tint);
+}
+.ft-date.soon .ft-d1,
+.ft-date.soon .ft-d2 {
+  color: var(--warn-text);
+}
+.ft-when,
+.ft-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.ft-when {
+  padding: 2px 13px 0;
+}
+.ft-m {
+  flex: 1;
+  min-width: 0;
+}
+.ft-t {
+  display: block;
+  font-size: var(--fs-note);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+}
+.ft-row .ft-t {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ft-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+}
+.ft-rg {
+  margin-right: 3px;
+  color: var(--warn-text);
+  font-weight: 700;
+}
+.ft-fine,
+.ft-words {
+  margin: 0;
+  padding: 8px 13px 12px;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+  line-height: 1.4;
+}
+.ft-words {
+  padding-top: 2px;
+  color: var(--text-2);
+}
+.ft-note {
+  margin: 10px 13px 0;
+  padding: 8px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--amber) 45%, transparent);
+  background: var(--surface-2);
+  border-radius: 0 8px 8px 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ft-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 13px 13px;
+}
+.ft-acts .plan-mini,
+.ft-receipt .plan-mini {
+  min-height: 44px;
+  padding: 0 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+.ft-card .ft-rose,
+.ft-receipt .ft-rose {
+  background: transparent;
+  color: var(--danger-text);
+  border-color: color-mix(in srgb, var(--rose) 35%, transparent);
+}
+.ft-card .ft-amb {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+  border-color: color-mix(in srgb, var(--amber) 35%, transparent);
+}
+.ft-ask-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 12px 12px;
+}
+.ft-act {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-note);
+  text-align: left;
+  cursor: pointer;
+}
+.ft-act small {
+  color: var(--text-3);
+  font-size: var(--fs-secondary);
+}
+/* The pastel green is light in both themes, so its words stay dark in both (as elsewhere). */
+.ft-act.ft-yes {
+  background: var(--green);
+  border-color: var(--green);
+  color: #0e0f11;
+  font-weight: 600;
+}
+.ft-act.ft-yes small {
+  color: rgba(14, 15, 17, 0.7);
+}
+.ft-act.ft-no {
+  background: transparent;
+  color: var(--danger-text);
+}
+.ft-act:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.ft-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.ft-pick input {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+.fb-shell .tool-view:has(.ft-receipt) {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+.fb-shell .cp-group.ft-set > .ft-row {
+  min-height: calc(62px * var(--font-scale));
+  padding: calc(8px * var(--font-scale)) calc(4px * var(--font-scale)) calc(8px * var(--font-scale))
+    calc(14px * var(--font-scale));
+}
+.ft-x {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: 16px;
+  cursor: pointer;
+}
+/* The Tasks page's Upcoming section and the detail sheet (tasks/Upcoming.tsx,
+   tasks/FutureTaskSheet.tsx; FUTURE_TASKS_PLAN §7, mocks A, D and I). Amber is pending: the
+   Upcoming chip, a day block within a day, Waiting and the budget bar. Rose is missed. */
+.task-chip.upcoming {
+  color: var(--warn-text);
+}
+.task-chip.upcoming .task-chip-n {
+  color: var(--warn-text);
+}
+.task-chip.upcoming.on {
+  background: var(--amber-tint);
+  border-color: var(--amber);
+}
+.ftu {
+  margin-bottom: 6px;
+}
+.ftu-hdr .ftu-next {
+  margin-left: auto;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+}
+.ftu-budget {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 2px 4px;
+  padding: 11px 13px;
+  border-radius: var(--r-card);
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, var(--border));
+  background: var(--surface);
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.ftu-budget b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.ftu-bn {
+  flex: none;
+}
+.ftu-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.ftu-bar span {
+  display: block;
+  height: 100%;
+  background: var(--amber);
+  border-radius: inherit;
+}
+.ftu-left {
+  flex: none;
+  color: var(--warn-text);
+  font-variant-numeric: tabular-nums;
+}
+.ftu-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  margin-bottom: 11px;
+  overflow: hidden;
+}
+.ftu-card.hid {
+  border-style: dashed;
+}
+.ftu-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 48px;
+  padding: 8px 12px 8px 14px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-3);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ftu-cname {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--fs-note);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ftu-chip {
+  flex: none;
+  font-size: var(--fs-micro);
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+  background: var(--violet-tint);
+  color: var(--violet);
+}
+.ftu-chip.dom-health {
+  background: var(--rose-tint);
+  color: var(--danger-text);
+}
+.ftu-chip.dom-finance {
+  background: var(--violet-tint);
+  color: var(--violet);
+}
+.ftu-chip.dom-location {
+  background: var(--green-tint);
+  color: var(--ok-text);
+}
+.ftu-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 0 4px 0 0;
+}
+.ftu-row + .ftu-row {
+  border-top: 1px solid var(--border);
+}
+.ftu-rowbtn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 0 10px 14px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ftu-m {
+  flex: 1;
+  min-width: 0;
+}
+.ftu-t {
+  display: block;
+  font-size: var(--fs-note);
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ftu-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ftu-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-secondary);
+}
+.ftu-pill.amb {
+  background: var(--amber-tint);
+  color: var(--warn-text);
+}
+.ftu-pill.rose {
+  background: var(--rose-tint);
+  color: var(--danger-text);
+}
+.ftu-pill.ok {
+  background: var(--green-tint);
+  color: var(--ok-text);
+}
+.ftu-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+  animation: ftu-pulse 1.4s ease-in-out infinite;
+}
+@keyframes ftu-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ftu-pulse {
+    animation: none;
+  }
+}
+.ft-date.ended {
+  background: var(--rose-tint);
+}
+.ft-date.ended .ft-d1,
+.ft-date.ended .ft-d2 {
+  color: var(--danger-text);
+}
+.ftu-x {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: 16px;
+  cursor: pointer;
+}
+.ftu-acts {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 10px 12px 81px;
+}
+.ftu-act {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--r-input);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-note);
+  cursor: pointer;
+}
+.ftu-act.amb {
+  background: var(--amber-tint);
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  color: var(--warn-text);
+}
+.ftu-act.rose {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--rose) 40%, transparent);
+  color: var(--danger-text);
+}
+.ftu-hidden {
+  margin: 0 4px 14px;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+}
+.ftu-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--steel);
+  cursor: pointer;
+  min-height: 0;
+}
+.ftu-empty {
+  margin: 6px 4px 14px;
+}
+.ftu-ranhdr {
+  margin: 14px 2px 9px;
+}
+.ftu-ranrow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 14px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+/* The detail sheet (mock D). */
+.fts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fts-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: -4px 0 6px;
+}
+.fts-from {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+  line-height: 1.4;
+}
+.fts-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 4px;
+  padding: 0;
+  border: 0;
+  font-size: var(--fs-secondary);
+  color: var(--text-2);
+}
+.fts-field input,
+.fts-field textarea,
+.fts-when {
+  font: inherit;
+  font-size: var(--fs-note);
+  min-height: 44px;
+  padding: 10px 13px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-input);
+  color: var(--text);
+}
+.fts-field textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+.fts-hint {
+  color: var(--text-3);
+}
+.fts-nudges,
+.fts-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.fts-nudges {
+  margin-top: 4px;
+}
+.fts-nudge {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-note);
+  cursor: pointer;
+}
+.fts-repeat {
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+}
+.fts-reprow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 56px;
+  padding: 8px 0;
+  background: none;
+  border: 0;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fts-reprow b {
+  display: block;
+  font-weight: 500;
+  font-size: var(--fs-note);
+}
+.fts-reprow small {
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+}
+.fts-chev {
+  color: var(--text-3);
+  font-size: 20px;
+}
+.fts-runs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 0 10px;
+  font-size: var(--fs-secondary);
+  color: var(--text-3);
+}
+.fts-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.fts-step button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 18px;
+}
+.fts-ping {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.fts-ping small {
+  color: var(--text-3);
+}
+.settings-switch.ftu-switch.on {
+  background: color-mix(in srgb, var(--green) 22%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--green) 45%, transparent);
+}
+.settings-switch.ftu-switch.on .knob {
+  background: var(--green);
+}
+.fts-foot {
+  flex-wrap: nowrap;
+  margin-top: 10px;
+}
+.fts-btn {
+  flex: 1;
+  min-height: 48px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-note);
+  cursor: pointer;
+}
+.fts-btn.rose {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--rose) 45%, transparent);
+  color: var(--danger-text);
+}
+.fts-btn.amb {
+  background: var(--amber-tint);
+  border-color: color-mix(in srgb, var(--amber) 45%, transparent);
+  color: var(--warn-text);
+  font-weight: 600;
+}
+.fts-btn:disabled,
+.fts-nudge:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+/* The divider above a future task's turn: amber rules and amber words (mock F). */
+.fb-shell .fb-future-task-ran::before,
+.fb-shell .fb-future-task-ran::after {
+  background: color-mix(in srgb, var(--amber) 40%, transparent);
+}
+.fb-shell .fb-future-task-ran .fb-reminder-off-msg {
+  color: inherit;
 }
 
 /* The Kept tag on a shelf tile: a teal chip at the picture's bottom-left, or above a card's
@@ -44491,28 +44017,7 @@ span.cm-link {
 }
 
 .vc-tabs {
-  display: flex;
-  gap: 2px;
-  padding: 3px;
   margin: 0 0 10px;
-  border-radius: var(--r-seg);
-  background: var(--surface-2);
-}
-
-.vc-tabs button {
-  flex: 1;
-  min-height: 36px;
-  border: 0;
-  border-radius: calc(var(--r-seg) - 3px);
-  background: none;
-  color: var(--text-2);
-  font-size: var(--fs-secondary);
-}
-
-.vc-tabs button.on {
-  background: var(--surface);
-  color: var(--text);
-  font-weight: 600;
 }
 
 .vc-run {
@@ -44645,7 +44150,34 @@ span.cm-link {
   margin: 6px 0;
   font-size: var(--fs-body);
   line-height: 1.5;
-  white-space: pre-line;
+}
+
+.vtp-said > :first-child {
+  margin-top: 0;
+}
+
+.vtp-said > :last-child {
+  margin-bottom: 0;
+}
+
+/* Thinking still being written: its newest four lines, in the trace's own voice. */
+.vtp-think-live {
+  display: block;
+}
+
+.vtp-think-live .vc-live-lines {
+  color: inherit;
+  margin-top: 0;
+}
+
+/* The peek's own heading over its calls. Not the page's sticky section head: inside the
+   sheet that pinned over the calls it heads, on a background of the wrong shade. */
+.vtp-head {
+  margin: 18px 2px 8px;
+  font-size: var(--fs-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
 }
 
 .vtp-tool {
@@ -44831,27 +44363,6 @@ span.cm-link {
   align-items: center;
   justify-content: space-between;
 }
-.spad-tabs {
-  display: flex;
-  padding: 3px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-input);
-}
-.spad-tabs button {
-  flex: 1;
-  min-height: 40px;
-  border: 0;
-  border-radius: 9px;
-  background: none;
-  color: var(--text-2);
-  font: inherit;
-  font-size: var(--fs-note);
-}
-.spad-tabs button[aria-selected="true"] {
-  background: var(--surface-2);
-  color: var(--text);
-  font-weight: 600;
-}
 .spad-tabs small {
   margin-left: 4px;
   color: var(--text-3);
@@ -44966,4 +44477,237 @@ span.cm-link {
 .ico-inline svg {
   width: 1.1em;
   height: 1.1em;
+}
+
+/* ===== The floating cast button (owner's pick, docs/mocks/cast-float/) =====
+   While anything of the box's is on a TV: one round button at the top right of every screen,
+   the tucked timer bell's size and spot, steel not amber with a red live dot so it never reads
+   as a timer. Over the screens (60), under the sheets (80). */
+.cast-float {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 56px + 6px * var(--font-scale));
+  right: calc(14px * var(--font-scale));
+  z-index: 70;
+  width: calc(46px * var(--font-scale));
+  height: calc(46px * var(--font-scale));
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--steel) 55%, transparent);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--steel-text);
+  box-shadow: 0 0 0 3px var(--steel-tint), 0 6px 18px rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  animation: cast-float-in 0.18s ease;
+}
+/* Under the chat's tucked timer bell, never over it: the bell keeps its spot so it never
+   jumps, and the cast button takes the next one down. */
+.shell:has(.screen-home:not(.screen-hidden) .fb-shell > .rem-tuck) .cast-float {
+  top: calc(env(safe-area-inset-top, 0px) + 56px + 60px * var(--font-scale));
+}
+/* The chat's pinned helpers already make room for the bell; with no bell they make it here. */
+.shell:has(> .cast-float) .fb-shell .fb-hsm-pin {
+  padding-right: calc(68px * var(--font-scale));
+}
+@keyframes cast-float-in {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cast-float {
+    animation: none;
+  }
+}
+.cast-float-live {
+  position: absolute;
+  left: -2px;
+  bottom: -1px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--danger);
+  border: 2px solid var(--bg);
+}
+.cast-float-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: calc(15px * var(--font-scale));
+  padding: 0 calc(4px * var(--font-scale));
+  border-radius: var(--r-pill);
+  background: var(--steel);
+  /* Dark ink on steel in both themes, as the bell's badge is on amber. */
+  color: #0b1520;
+  font-size: calc(10px * var(--font-scale));
+  font-weight: 700;
+  line-height: calc(15px * var(--font-scale));
+  text-align: center;
+}
+.cast-float-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 71;
+  background: var(--scrim);
+}
+.cast-float-panel {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 56px);
+  left: calc(10px * var(--font-scale));
+  right: calc(10px * var(--font-scale));
+  z-index: 72;
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 80px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+  animation: cast-panel-in 0.18s ease-out;
+}
+@keyframes cast-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cast-float-panel {
+    animation: none;
+  }
+}
+.cast-float-head {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--font-scale));
+  padding: calc(4px * var(--font-scale)) calc(6px * var(--font-scale)) calc(4px * var(--font-scale))
+    calc(14px * var(--font-scale));
+  border-bottom: 1px solid var(--border);
+  color: var(--steel-text);
+}
+.cast-float-head b {
+  flex: 1;
+  color: var(--text);
+  font-size: var(--fs-body);
+}
+.cast-float-close {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.cast-float-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+.cast-float-row {
+  display: flex;
+  align-items: center;
+  gap: calc(11px * var(--font-scale));
+  padding: calc(11px * var(--font-scale)) calc(14px * var(--font-scale));
+  border-bottom: 1px solid var(--border);
+}
+.cast-float-row:last-child {
+  border-bottom: 0;
+}
+.cast-float-row.stopping {
+  opacity: 0.5;
+}
+.cast-float-thumb {
+  position: relative;
+  flex: none;
+  width: calc(64px * var(--font-scale));
+  height: calc(36px * var(--font-scale));
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--surface-2);
+  color: var(--text-3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.cast-float-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cast-float-tag {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--danger);
+  color: #1d0d0e;
+  font-size: calc(9px * var(--font-scale));
+  font-weight: 700;
+}
+.cast-float-words {
+  flex: 1;
+  min-width: 0;
+}
+.cast-float-t1,
+.cast-float-t2 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cast-float-t1 {
+  font-size: var(--fs-note);
+}
+.cast-float-t2 {
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+.cast-float-t3 {
+  color: var(--text-3);
+  font-size: var(--fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+.cast-float-stop {
+  flex: none;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 calc(12px * var(--font-scale));
+  border: 0;
+  background: none;
+  color: var(--danger-text);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  cursor: pointer;
+}
+.cast-float-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 calc(6px * var(--font-scale)) 0 calc(14px * var(--font-scale));
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-micro);
+}
+.cast-float-all {
+  min-height: 44px;
+  padding: 0 calc(8px * var(--font-scale));
+  border: 0;
+  background: none;
+  color: var(--danger-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }

@@ -17,13 +17,14 @@ SSID/BSSID metadata, which is location-revealing and stays server-side.
 """
 
 from datetime import UTC, datetime, timedelta
-from typing import cast
+from typing import Literal, cast
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from jbrain.api.deps import PrincipalDep, owner_only
+from jbrain.api.location_app import get_app_source
 from jbrain.api.notes import ctx_for
 from jbrain.api.settings import get_settings_store
 from jbrain.citygeocode import CityGeocoder
@@ -37,8 +38,10 @@ from jbrain.locations import (
     TimelineEntry,
     devicehealth,
 )
+from jbrain.locations.appsource import AppLink
 from jbrain.locations.digest import DayTrack, Digest, PlaceSeen, PlaceSegment, Trip, compute_digest
 from jbrain.locations.presence import Presence, read_owner_presence
+from jbrain.locations.visits import Stay, Visit, name_stays, segment
 
 router = APIRouter(prefix="/locations", dependencies=[Depends(owner_only)])
 
@@ -51,8 +54,11 @@ _TIMELINE_LIMIT = 500
 # The digest windows: the weekly view (the default) covers the trailing 7 local days;
 # the nightly view the trailing 24h (the owner toggles between them). Compute-on-read,
 # so these are read-time spans, not a stored cadence.
-_DIGEST_WEEK = timedelta(days=7)
-_DIGEST_NIGHT = timedelta(days=1)
+_DIGEST_SPANS = {
+    "night": timedelta(days=1),
+    "week": timedelta(days=7),
+    "month": timedelta(days=30),
+}
 # The home anchor is resolved by name (case-insensitive), exactly as the dwell tools
 # resolve nights-away; a saved place named any of these counts as "home".
 _HOME_NAMES = ("home",)
@@ -86,6 +92,31 @@ def _parse(ts: str | None) -> datetime | None:
         raise HTTPException(status_code=400, detail=f"invalid timestamp: {ts!r}") from exc
 
 
+class AppReportOut(BaseModel):
+    """The app phone's own word on whether it can track, as of `reported_at`."""
+
+    background_ok: bool | None = None
+    precise_ok: bool | None = None
+    battery_saver: bool | None = None
+    tracking: str | None = None
+    queued: int | None = None
+    app_version: int | None = None
+    reported_at: str | None = None
+
+    @classmethod
+    def of(cls, link: AppLink) -> "AppReportOut":
+        r = link.report or {}
+        return cls(
+            background_ok=r.get("background_ok"),
+            precise_ok=r.get("precise_ok"),
+            battery_saver=r.get("battery_saver"),
+            tracking=r.get("tracking"),
+            queued=r.get("queued"),
+            app_version=r.get("app_version"),
+            reported_at=link.report_at.isoformat() if link.report_at else None,
+        )
+
+
 class DeviceSummaryOut(BaseModel):
     """A provisioned device for the Devices tab: stable identity + its current
     activity. `revoked` means it has no active key; `last_seen` is None until the
@@ -104,18 +135,34 @@ class DeviceSummaryOut(BaseModel):
     connection: str | None
     velocity_mps: float | None
     fix_count: int
+    # "app" once a paired JBrain app phone reports into this history (wave L of
+    # ANDROID_APP_PLAN.md); "owntracks" for the old tracker's. An app phone needs no
+    # OwnTracks key, so it is never `revoked` while it is enrolled.
+    source: Literal["app", "owntracks"] = "owntracks"
+    owner_device_id: str | None = None
+    app: AppReportOut | None = None
 
     @classmethod
-    def of(cls, d: DeviceInfo, a: DeviceActivity | None, now: datetime) -> "DeviceSummaryOut":
+    def of(
+        cls,
+        d: DeviceInfo,
+        a: DeviceActivity | None,
+        now: datetime,
+        link: AppLink | None = None,
+    ) -> "DeviceSummaryOut":
         last_seen = a.last_seen if a else None
+        revoked = d.revoked and link is None
         return cls(
             id=d.id,
             label=d.label,
             created_at=d.created_at.isoformat(),
-            revoked=d.revoked,
+            revoked=revoked,
             last_seen=last_seen.isoformat() if last_seen else None,
             age_seconds=devicehealth.fix_age_seconds(last_seen, now),
-            silent=devicehealth.is_silent(last_seen, now, revoked=d.revoked),
+            silent=devicehealth.is_silent(last_seen, now, revoked=revoked),
+            source="app" if link else "owntracks",
+            owner_device_id=link.owner_device_id if link else None,
+            app=AppReportOut.of(link) if link else None,
             battery_pct=a.battery_pct if a else None,
             connection=a.connection if a else None,
             velocity_mps=a.velocity_mps if a else None,
@@ -210,7 +257,8 @@ async def list_devices(request: Request, principal: PrincipalDep) -> list[Device
     # buried in them. Panels are managed on the jpanel screen, where their telemetry is.
     devices = await get_device_repo(request).list(ctx, scope="phones")
     activity = await get_location_repo(request).device_activity(ctx)
-    return [DeviceSummaryOut.of(d, activity.get(d.id), now) for d in devices]
+    links = await get_app_source(request).links(ctx)
+    return [DeviceSummaryOut.of(d, activity.get(d.id), now, links.get(d.id)) for d in devices]
 
 
 @router.get("/fixes")
@@ -228,18 +276,6 @@ async def list_fixes(
     repo = get_location_repo(request)
     ctx = ctx_for(principal)
     rows = await repo.fixes(ctx, subject_id=subject_id, since=start, until=end, limit=_FIXES_LIMIT)
-    # Who-saw-whom: record that this viewer read this subject's track (M3a). The
-    # audit is an append-only side-effect; a write failure must not break the read.
-    try:
-        await repo.record_view(
-            ctx,
-            viewer_principal_id=principal.id,
-            viewer_subject_id=principal.subject_id,
-            target_subject_id=subject_id,
-            path="history",
-        )
-    except Exception as exc:  # noqa: BLE001 - audit failure is logged, never a 500
-        log.warning("locations.audit_failed", error=repr(exc))
     return [FixPointOut.of(f) for f in rows]
 
 
@@ -266,22 +302,6 @@ async def list_places(request: Request, principal: PrincipalDep) -> list[PlaceOu
     is the derived mirror; the geofence editor edits a place note, never this."""
     rows = await get_location_repo(request).places(ctx_for(principal))
     return [PlaceOut.of(p) for p in rows]
-
-
-class ShareRequest(BaseModel):
-    shared: bool
-
-
-@router.put("/places/{place_entity_id}/share", status_code=204)
-async def set_place_share(
-    request: Request, principal: PrincipalDep, place_entity_id: str, body: ShareRequest
-) -> None:
-    """Toggle whether a geofenced place is shared with family members (M4c). Owner
-    only (the router gate + the `place_share` write RLS). Sharing surfaces the
-    place's name + fence in members' overlay/timeline; un-sharing removes it."""
-    await get_location_repo(request).set_place_shared(
-        ctx_for(principal), place_entity_id=place_entity_id, shared=body.shared
-    )
 
 
 class AddressOut(BaseModel):
@@ -377,6 +397,12 @@ class TripOut(BaseModel):
         )
 
 
+class PlaceHoursOut(BaseModel):
+    name: str
+    hours: float
+    visits: int
+
+
 class DigestOut(BaseModel):
     """The computed place digest for the period — per-day tracks + headline rollups.
     Coordinate-free by construction (every field is a name, a time, or a count)."""
@@ -392,6 +418,11 @@ class DigestOut(BaseModel):
     longest_trip: TripOut | None
     seen: list[PlaceSeenOut]
     computed_at: str
+    # From the fixes themselves (locations/visits.py), so they count with no saved place.
+    distance_m: float = 0.0
+    trips: int = 0
+    places: list[PlaceHoursOut] = []
+    unnamed_stays: int = 0
 
     @classmethod
     def of(cls, d: Digest, *, computed_at: datetime) -> "DigestOut":
@@ -449,17 +480,37 @@ async def place_digest(
     narrowed owner, so the route's `owner_only` dependency + the
     repo's `require_full_owner` are the barrier — RLS will not fail this closed. A
     narrowed/non-owner session never reaches here (403/refused). Names + times only."""
-    if period not in ("week", "night"):
-        raise HTTPException(status_code=400, detail="period must be 'week' or 'night'")
+    if period not in _DIGEST_SPANS:
+        raise HTTPException(status_code=400, detail="period must be 'night', 'week' or 'month'")
     ctx = ctx_for(principal)
     repo = get_location_repo(request)
     devices = get_sql_device_repo(request)
     now = datetime.now(UTC)
-    since = now - (_DIGEST_NIGHT if period == "night" else _DIGEST_WEEK)
+    since = now - _DIGEST_SPANS[period]
     # `places()` is full-owner gated and reads place_geofence — it both names "home"
     # and is the first weak-table read the gate must pass before any dwell is fetched.
     places = await repo.places(ctx)
-    dwells = await _owner_dwells(repo, devices, ctx, since=since, until=now)
+    sid = await owner_history_subject(request, ctx)
+    visits = (await _visits(request, ctx, sid, since, now))[0] if sid else []
+    stays = [v for v in visits if isinstance(v, Stay)]
+    trips = [v for v in visits if not isinstance(v, Stay)]
+    named = [s for s in stays if s.place_name is not None]
+    # Stays the fixes show are the better record once there are any; crossings alone
+    # still serve a window the phone never reported in.
+    dwells = (
+        [
+            Dwell(
+                place_entity_id=s.place_entity_id or "",
+                place_name=s.place_name or "",
+                entered_at=s.started_at,
+                exited_at=s.ended_at,
+                seconds=s.seconds,
+            )
+            for s in named
+        ]
+        if named
+        else await _owner_dwells(repo, devices, ctx, since=since, until=now)
+    )
     tz = await get_settings_store(request).owner_timezone(ctx)
     digest = compute_digest(
         dwells,
@@ -470,7 +521,158 @@ async def place_digest(
         period=period,
         computed_at=now,
     )
-    return DigestOut.of(digest, computed_at=now)
+    hours: dict[str, tuple[float, int]] = {}
+    for s in named:
+        total, count = hours.get(s.place_name or "", (0.0, 0))
+        hours[s.place_name or ""] = (total + s.seconds / 3600, count + 1)
+    out = DigestOut.of(digest, computed_at=now)
+    out.distance_m = sum(t.distance_m for t in trips)
+    out.trips = len(trips)
+    out.places = sorted(
+        (PlaceHoursOut(name=n, hours=round(h, 2), visits=c) for n, (h, c) in hours.items()),
+        key=lambda p: -p.hours,
+    )
+    out.unnamed_stays = len(stays) - len(named)
+    return out
+
+
+# ===== Visits: stays and trips from the fixes (locations/visits.py) =====
+
+_VISITS_DEFAULT = timedelta(days=1)
+_VISITS_MAX = timedelta(days=32)
+# Enough for a month at the app's moving cadence; past it the answer says it was cut.
+_VISITS_FIX_LIMIT = 120_000
+
+
+class VisitOut(BaseModel):
+    """A stay (`kind="stay"`: where, from when to when) or a trip between two stays.
+    A stay's lat/lon are for drawing it on the owner's map, as `/fixes` are."""
+
+    kind: Literal["stay", "trip"]
+    started_at: str
+    ended_at: str
+    seconds: float
+    place_entity_id: str | None = None
+    place_name: str | None = None
+    near: str | None = None
+    lat: float | None = None
+    lon: float | None = None
+    radius_m: float | None = None
+    distance_m: float | None = None
+    max_speed_mps: float | None = None
+    gap: bool | None = None
+
+
+class VisitsOut(BaseModel):
+    subject_id: str | None
+    since: str
+    until: str
+    visits: list[VisitOut]
+    truncated: bool
+
+
+_NEVER = datetime.min.replace(tzinfo=UTC)
+
+
+async def owner_history_subject(request: Request, ctx) -> str | None:  # noqa: ANN001
+    """The owner's own phone history: the one an app phone reports into, else the newest
+    phone "Me" operates."""
+    links = await get_app_source(request).links(ctx)
+    if links:
+        return max(links.values(), key=lambda link: link.report_at or _NEVER).subject_id
+    subs = await get_sql_device_repo(request).owner_device_subjects(ctx)
+    if not subs:
+        return None
+    activity = await get_location_repo(request).device_activity(ctx)
+
+    def last(sid: str) -> datetime:
+        a = activity.get(sid)
+        return a.last_seen if a is not None and a.last_seen is not None else _NEVER
+
+    return max(subs, key=last)
+
+
+async def _visits(
+    request: Request,
+    ctx,
+    subject_id: str,
+    since: datetime,
+    until: datetime,  # noqa: ANN001
+) -> tuple[list[Visit], bool]:
+    repo = get_location_repo(request)
+    fixes = await repo.fixes(
+        ctx, subject_id=subject_id, since=since, until=until, limit=_VISITS_FIX_LIMIT
+    )
+    places = await repo.places(ctx)
+    return name_stays(segment(fixes), places), len(fixes) >= _VISITS_FIX_LIMIT
+
+
+def _visit_out(v: Visit, city: CityGeocoder) -> VisitOut:
+    if isinstance(v, Stay):
+        near = None
+        if v.place_name is None:
+            try:
+                hit = city.nearest(v.latitude, v.longitude)
+            except Exception:  # noqa: BLE001 - a name is a nicety; the stay stands without it
+                hit = None
+            near = hit.label if hit else None
+        return VisitOut(
+            kind="stay",
+            started_at=v.started_at.isoformat(),
+            ended_at=v.ended_at.isoformat(),
+            seconds=v.seconds,
+            place_entity_id=v.place_entity_id,
+            place_name=v.place_name,
+            near=near,
+            lat=v.latitude,
+            lon=v.longitude,
+            radius_m=v.radius_m,
+        )
+    return VisitOut(
+        kind="trip",
+        started_at=v.started_at.isoformat(),
+        ended_at=v.ended_at.isoformat(),
+        seconds=v.seconds,
+        distance_m=v.distance_m,
+        max_speed_mps=v.max_speed_mps,
+        gap=v.gap,
+    )
+
+
+@router.get("/visits")
+async def list_visits(
+    request: Request,
+    principal: PrincipalDep,
+    since: str | None = None,
+    until: str | None = None,
+    subject_id: str | None = None,
+) -> VisitsOut:
+    """The owner's stays and trips in `[since, until)` (default the last day, at most 32),
+    worked out from the fixes on read. `subject_id` picks a phone history; by default the
+    owner's own."""
+    ctx = ctx_for(principal)
+    end = _parse(until) or datetime.now(UTC)
+    start = _parse(since) or end - _VISITS_DEFAULT
+    if start >= end or end - start > _VISITS_MAX:
+        raise HTTPException(status_code=400, detail="since must be before until, at most 32 days")
+    sid = subject_id or await owner_history_subject(request, ctx)
+    if sid is None:
+        return VisitsOut(
+            subject_id=None,
+            since=start.isoformat(),
+            until=end.isoformat(),
+            visits=[],
+            truncated=False,
+        )
+    visits, truncated = await _visits(request, ctx, sid, start, end)
+    city = get_city_geocoder(request)
+    return VisitsOut(
+        subject_id=sid,
+        since=start.isoformat(),
+        until=end.isoformat(),
+        visits=[_visit_out(v, city) for v in visits],
+        truncated=truncated,
+    )
 
 
 # ===== L7b — the app-open presence read (the owner's own latest place) =====

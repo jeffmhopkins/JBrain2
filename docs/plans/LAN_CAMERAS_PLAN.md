@@ -1,6 +1,6 @@
 # LAN cameras: jerv looks through and steers the house's pan/tilt cameras
 
-> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W1✅ W2◻️ W3a✅ W3b✅ W3c🟡(the wall built; motion screens next) W3d🟡(casting live built; the in-app live view is the door-talk work) W3e◻️ W3f✅(built; tuning waits for the cameras)
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W1✅ W2◻️ W3a✅ W3b✅ W3c✅(the wall and the motion screens built) W3d🟡(casting live built; the in-app live view is the door-talk work) W3e◻️ W3f✅(built; tuning waits for the cameras)
 
 The owner ordered two Wyze Cam Pan v3 cameras to flash with
 [Thingino](https://github.com/themactep/thingino-firmware), an open firmware that talks
@@ -181,7 +181,7 @@ watch view to the camera's firmware preset, and "ignore things like this" from a
 Unverified until the cameras arrive: the webhook's wire, whether the camera mutes its alarm
 while the motors run, and how the sensitivity numbers feel on a real scene.
 
-### W3c — the camera screens in the PWA 🟡
+### W3c — the camera screens in the PWA ✅
 
 The owner picked mock A, **Camera wall** (`docs/mocks/camera-screens/a-camera-wall.html`;
 two cameras, always). Built against W3a's API and a fake one in `npm run dev:mock`:
@@ -206,11 +206,52 @@ two cameras, always). Built against W3a's API and a fake one in `npm run dev:moc
   / You); a row shows the look's still, and opens jerv's chat (a task's run is a chat too),
   else the Tasks screen. The owner's own moves open nothing.
 
-Still to come, with W3b's backend: the motion screens (zones, events, alerts, detection
-settings) from `motion-*.html`, which were drawn over direction B and need fitting to the
-wall. Their events join Activity as a third kind of row with an
-Events chip (the hook is marked in `CamerasScreen.tsx`). Not built from mock A: a chat's
-camera still card gaining *Open in Cameras*.
+- **Motion screens** (`CameraMotion.tsx`, rules in `cameraMotion.ts`), the owner-approved
+  `motion-*.html` mocks fitted to the wall: they were drawn over direction B's viewfinder, so
+  B's ⋯ menu became a ⋯ on each camera card (Detection settings, Zones, Motion events) and B's
+  history drawer became Activity. Each is a page inside the Cameras screen with a back chevron
+  (back from Zones returns to Detection when opened from it), over W3b's API:
+  - **Detection settings** per camera: on/off, the watch view, the return-to-watch delay
+    (1 min / 2 min / 10 min / Never), zones (a count, opening the editor), sensitivity (a slider
+    that saves once it settles), what it looks for and who hears (read from the watch zones'
+    classes and actions, since those are per zone in the API), quiet hours and what happens in
+    them, the repeat limit, the daily wake cap, how long events are kept, keeping dropped
+    stills, and the camera's own motion alarm: *Make a token* shows it once with a copy button
+    and the header to send, *New token* asks twice, *Clear* drops it. *Turn off and clear
+    today's events* is a second tap. Every change saves at once and is put back if refused.
+  - **Zone editor** on the watch view's live still: Watch / Ignore, corners (tap the first to
+    close) or a dragged box, undo, today's motion as amber dots with a switch, a name and (for
+    ignore) everything or some classes, then the zones listed with their rules in a line.
+    Drawing is off while the camera points elsewhere, with *Go to Gate to draw*; a camera with
+    no watch view is sent to Aim. A watch zone's **rules sheet** opens after it is saved or
+    tapped: name, classes, *Only if it stays* (any / 2 s / 5 s / 30 s), Always or set hours,
+    and *Then*: wake jerv, tell me straight away, or just log; Delete on a second tap.
+  - **Activity** merges motion events with the camera log as a third kind of row (the still
+    with its box, *Person · Path & gate*, a violet *woke jerv · told you*, steel *told you* or
+    gray *logged* tag), adjacent dropped motion folds into one *N dropped · 11:05 to 14:40* row
+    whose sheet says why (an ignore zone by name) with some of them and *Edit zones*, and an
+    **Events** chip shows motion alone. A today's-counts strip (motion / dropped / logged /
+    woke jerv, per camera with a camera chip) heads it. The two lists page back together, so
+    nothing shows out of order.
+  - **The event** (what a motion alert opens): the still with the detection box and the zone
+    it hit, its class, zone and outcome tags, jerv's take, **Look now** (Aim), **Ask jerv**
+    (the Camera alerts chat, when jerv was woken), **Dismiss**, and *Not interesting: ignore
+    things like this*: an ignore zone around the box (anything, or only that class), or the
+    zone set to just log.
+  - **Not watching**: an amber note on a card while detection is on and the camera points off
+    its watch view, with when it goes back (*Back to Gate in 1:40*, counted from its last move)
+    and **Go back now**.
+  - **Notification taps**: `?notify=camera_motion&ref=<event>` (or
+    `window.__jbrainNotification(kind, ref)` from a host already showing the app) opens the
+    event over the wall, and `camera_alert` with a chat id opens that chat.
+- Left out, because the API doesn't do them yet: snoozing an alert for a while, telling jerv
+  why something isn't interesting, a zone's on/off switch, moving an existing zone's corners
+  (delete and redraw), a camera-wide class filter and per-device who-hears switches (a panel,
+  a TV), *Stay 30 min* away from the watch view, an hourly histogram (the counts are per day),
+  and Dismiss marking an event seen (it closes the page). The Android owner app doesn't yet
+  hand a tapped notification's kind and ref to the page, so a phone tap still opens the app
+  where it was; that is an Android change. Not built from mock A: a chat's camera still card
+  gaining *Open in Cameras*.
 
 ### W3d — live view and casting 🟡
 

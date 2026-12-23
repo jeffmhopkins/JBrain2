@@ -1,0 +1,110 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Alarms C · Timeline of the day</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="alarms.css">
+<style>
+.next .big { font-size: var(--fs-screen); font-weight: 500; }
+.daystrip { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; flex: none; }
+.daystrip button { flex: none; border: 1px solid var(--border); background: none; color: var(--text-2); border-radius: 14px; font: inherit; min-width: 52px; min-height: 56px; padding: 4px 10px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
+.daystrip button b { font-size: var(--fs-secondary); font-weight: 600; }
+.daystrip button span { font-size: var(--fs-micro); }
+.daystrip button i { display: flex; gap: 3px; height: 5px; }
+.daystrip button i u { width: 5px; height: 5px; border-radius: 50%; background: var(--steel); }
+.daystrip button.on { background: var(--steel-tint); border-color: transparent; color: var(--steel-text); }
+.tl { position: relative; padding-left: 76px; }
+.tl::before { content: ""; position: absolute; left: 63px; top: 8px; bottom: 8px; width: 2px; background: var(--border); }
+.ev { position: relative; min-height: 44px; display: flex; align-items: center; }
+.ev .when { position: absolute; left: -80px; width: 52px; text-align: right; font-size: var(--fs-micro); color: var(--text-2); line-height: 1.25; }
+.ev .when b { display: block; font-size: var(--fs-secondary); color: var(--text); font-weight: 500; }
+.ev .node { position: absolute; left: -19px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg); border: 2px solid var(--steel); }
+.ev.timer .node { border-color: var(--amber); background: var(--amber); }
+.ev.nowm .node { width: 10px; height: 10px; left: -17px; background: var(--steel); border: 0; box-shadow: 0 0 0 4px var(--steel-tint); }
+.ev.off .node { border-style: dashed; border-color: var(--text-3); }
+.ev .card { flex: 1; padding: 8px 4px 8px 12px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.ev.off .card { background: none; border-style: dashed; box-shadow: none; }
+.ev.off .ttl2, .ev.off .tm { color: var(--text-3); }
+.ev .tm { font-size: 24px; font-weight: 400; line-height: 1.1; }
+.ev .tm small { font-size: var(--fs-micro); color: var(--text-2); margin-left: 3px; }
+.ev.timer .card { border-color: color-mix(in srgb, var(--amber) 40%, var(--border)); }
+.ev.timer .tm { color: var(--warn-text); }
+.gap { position: relative; display: flex; align-items: center; cursor: pointer; }
+.gap span { font-size: var(--fs-micro); color: var(--text-3); display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 8px; min-height: 28px; }
+.gap:hover span, .gap:active span { background: var(--surface-2); color: var(--text-2); }
+.gap .ic { width: 14px; height: 14px; }
+.gap.night::before { content: ""; position: absolute; left: -16px; top: 0; bottom: 0; width: 8px; border-radius: 4px; background: var(--violet-tint); }
+.dock { flex: none; border-top: 1px solid var(--border); background: var(--surface-composer); padding: 10px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
+.dock .adds { display: flex; gap: 8px; }
+.dock .adds .btn { flex: 1; }
+.panel-note { display: flex; gap: 8px; align-items: center; justify-content: center; font-size: var(--fs-micro); color: var(--text-3); }
+.panel-note .ic { width: 14px; height: 14px; }
+.empty { color: var(--text-3); font-size: var(--fs-secondary); padding: 12px 0; }
+</style></head><body>
+<p class="dir">Alarms C · Timeline of the day</p>
+<p class="dirsub">The screen reads as the next 24 hours: a line from now down through the night to tomorrow, with running timers near the top (amber) and each alarm where it falls, its switch on its card. An alarm that is off but would fall in the window shows dashed, so it can be switched back on. The day strip shows any other day of the week; its dots count what rings that day. The gap between two things says how long it is; tap it to add an alarm there. Add Alarm and Timer stay in a dock at the bottom.</p>
+<div class="frames">
+  <div><p class="cap"><b>Dark</b> · Next 24 h, as it opens.</p><div class="phone" data-theme="dark" data-mock></div></div>
+  <div><p class="cap"><b>Light</b> · the same screen.</p><div class="phone" data-theme="light" data-mock></div></div>
+  <div><p class="cap"><b>Saturday picked</b> · a weekend day, its alarm off.</p><div class="phone" data-theme="dark" data-mock data-day="6"></div></div>
+</div>
+<script src="alarms.js"></script>
+<script>
+const R = (api, body) => {
+  const { st, icon, t12 } = api;
+  const phone = body.closest('.phone');
+  if (!phone.querySelector('.dock')) {
+    const dock = document.createElement('div'); dock.className = 'dock';
+    dock.innerHTML = `<div class="adds"><button class="btn primary" data-add-alarm>${icon('plus')}Alarm</button><button class="btn ghost" data-add-timer>${icon('timer')}Timer</button></div><div class="panel-note">${icon('panel')}The desk panel keeps its own alarms, apart from these.</div>`;
+    phone.insertBefore(dock, phone.querySelector('.scrim'));
+    dock.querySelector('[data-add-alarm]').onclick = () => api.editAlarm(null);
+    dock.querySelector('[data-add-timer]').onclick = () => api.addTimer();
+  }
+  const N = api.now(), n0 = new Date(N);
+  const dayStart = (i) => new Date(n0.getFullYear(), n0.getMonth(), n0.getDate() + i).getTime();
+  // Day chips: Next 24 h, then the next seven dates.
+  const chips = [{ k: null, top: 'Next', bot: '24 h' }];
+  for (let i = 1; i <= 7; i++) { const d = new Date(dayStart(i)); chips.push({ k: d.getDay(), off: i, top: api.DAY[d.getDay()], bot: d.getDate() }); }
+  const sel = chips.find((c) => c.k === st.day) || chips[0];
+  const from = sel.k === null ? N : dayStart(sel.off), to = sel.k === null ? N + 864e5 : dayStart(sel.off + 1);
+  const occ = (a, lo, hi) => {
+    const out = [];
+    for (let i = -1; i <= 8; i++) {
+      const c = new Date(n0.getFullYear(), n0.getMonth(), n0.getDate() + i, a.h, a.m).getTime();
+      if (c < lo || c >= hi) continue;
+      if (a.days.length ? a.days.includes(new Date(c).getDay()) : c === api.nextAt(a)) out.push(c);
+    }
+    return out;
+  };
+  const ringsOn = (c) => st.alarms.filter((a) => a.on && occ(a, dayStart(c.off), dayStart(c.off + 1)).length).length;
+  let evs = [];
+  st.alarms.forEach((a) => occ(a, from, to).forEach((at) => evs.push({ kind: 'alarm', a, at })));
+  if (sel.k === null) st.timers.forEach((t) => evs.push({ kind: 'timer', t, at: t.ends }));
+  evs.sort((x, y) => x.at - y.at);
+  if (sel.k === null) evs.unshift({ kind: 'now', at: N });
+  const hm = (ts) => { const d = new Date(ts); return t12(d.getHours(), d.getMinutes()); };
+  const night = (a, b) => { const ha = new Date(a).getHours(), hb = new Date(b).getHours(); return b - a > 3 * 36e5 && (ha >= 21 || ha < 5 || hb <= 7 || new Date(a).getDate() !== new Date(b).getDate()); };
+  const gap = (a, b) => {
+    const min = (b - a) / 6e4; const h = Math.max(30, Math.min(96, 14 * Math.log2(1 + min / 4)));
+    const nt = night(a, b);
+    return `<div class="gap ${nt ? 'night' : ''}" style="height:${h}px" data-gapat="${new Date(a + (b - a) / 2).getHours()}"><span>${nt ? icon('moon') : ''}${api.fmtIn(b - a)}${nt ? ' · overnight' : ''}</span></div>`;
+  };
+  let html = '';
+  evs.forEach((e, i) => {
+    if (i) html += gap(evs[i - 1].at, e.at);
+    const w = hm(e.at);
+    if (e.kind === 'now') html += `<div class="ev nowm"><span class="when"><b data-clock></b>now</span><span class="node"></span><span class="sm dim">${n0.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</span></div>`;
+    if (e.kind === 'timer') html += `<div class="ev timer"><span class="when"><b>${w.t}</b>${w.ap}</span><span class="node"></span><div class="card"><div class="grow"><div class="row" style="gap:8px"><span class="tm mono" data-left="${e.t.id}"></span><span class="xs dim3">left</span></div><div class="sm ttl2 ell">${e.t.label}${e.t.by === 'jerv' ? ' <span class="chip violet">jerv</span>' : ''}</div></div><button class="ibtn" data-cancel="${e.t.id}" aria-label="Cancel ${e.t.label}">${icon('x')}</button></div></div>`;
+    if (e.kind === 'alarm') { const a = e.a, x = t12(a.h, a.m); html += `<div class="ev ${a.on ? '' : 'off'}"><span class="when"><b>${x.t}</b>${x.ap}</span><span class="node"></span><div class="card" data-edit="${a.id}"><div class="grow"><div class="sm ttl2 ell">${a.label || 'Alarm'}${a.by === 'jerv' ? ' <span class="chip violet">jerv</span>' : ''}</div><div class="xs dim3">${api.repeatText(a)} · ${api.SOUNDS[a.sound]}</div></div><span class="swhit" data-sw="${a.id}"><button class="sw ${a.on ? 'on' : ''}" role="switch" aria-checked="${a.on}" aria-label="${a.label}"></button></span></div></div>`; }
+  });
+  if (sel.k !== null && !evs.length) html = `<div class="empty">Nothing rings ${api.DAY[sel.k]}. Tap Alarm to add one.</div>`;
+  const offCount = st.alarms.filter((a) => !a.on).length;
+  body.innerHTML = `
+    <div class="next"><div class="big" data-next></div></div>
+    <div class="daystrip">${chips.map((c) => `<button data-day="${c.k === null ? '' : c.k}" class="${c === sel ? 'on' : ''}"><b>${c.top}</b><span>${c.bot}</span><i>${c.k === null ? '' : '<u></u>'.repeat(ringsOn(c))}</i></button>`).join('')}</div>
+    <div class="tl">${html}</div>
+    <div class="note">${st.alarms.length} alarms · ${offCount} off${sel.k === null ? ' · pick a day to see the rest' : ''}</div>`;
+  body.querySelectorAll('[data-day]').forEach((b) => (b.onclick = () => { st.day = b.dataset.day === '' ? null : +b.dataset.day; api.rerender(); }));
+  body.querySelectorAll('[data-edit]').forEach((r) => (r.onclick = () => api.editAlarm(+r.dataset.edit)));
+  body.querySelectorAll('[data-sw]').forEach((w) => (w.onclick = (e) => { e.stopPropagation(); api.toggle(+w.dataset.sw); }));
+  body.querySelectorAll('[data-cancel]').forEach((b) => (b.onclick = () => api.cancelTimer(+b.dataset.cancel)));
+  body.querySelectorAll('[data-gapat]').forEach((g) => (g.onclick = () => api.editAlarm(null, { h: +g.dataset.gapat, m: 0, days: sel.k === null ? [] : [sel.k] })));
+};
+AlarmMock.boot(R);
+</script></body></html>

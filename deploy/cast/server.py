@@ -14,7 +14,8 @@ long as its cast. A clip is the same, at `/media/<nonce>.mp4`, with byte ranges.
 
     GET  /healthz
     GET  /tvs                         every TV found, its live verdict and reading,
-                                      and the non-screen devices set aside
+                                      which of our casts it shows (`on_screen`), and
+                                      the non-screen devices set aside
     GET  /tvs/<id>/history?since=<t>  that TV's timeline of readings and events
     POST /tvs/<id>/test {"seconds": n}
                                       gate, cast the card, quit after n s if ours

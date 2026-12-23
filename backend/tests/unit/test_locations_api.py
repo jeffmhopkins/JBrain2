@@ -15,8 +15,9 @@ from jbrain.citygeocode import CityHit
 from jbrain.config import Settings
 from jbrain.devices.repo import DeviceInfo
 from jbrain.locations import DeviceActivity, FixPoint, PlaceGeofence, TimelineEntry
+from jbrain.locations.appsource import AppLink
 from jbrain.main import create_app
-from tests.unit.fakes import FakeAuthRepo, FakeDeviceRepo
+from tests.unit.fakes import FakeAppSource, FakeAuthRepo, FakeDeviceRepo
 
 NOW = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
 
@@ -107,6 +108,11 @@ def devices() -> FakeDeviceRepo:
 
 
 @pytest.fixture
+def source() -> FakeAppSource:
+    return FakeAppSource()
+
+
+@pytest.fixture
 def locs() -> FakeLocationRepo:
     return FakeLocationRepo()
 
@@ -117,6 +123,7 @@ def client(
     devices: FakeDeviceRepo,
     locs: FakeLocationRepo,
     geocoder: FakeGeocoder,
+    source: FakeAppSource,
 ) -> Iterator[TestClient]:
     settings = Settings(
         secure_cookies=False, database_url="postgresql+asyncpg://nobody@localhost:1/none"
@@ -127,6 +134,7 @@ def client(
         app.state.device_repo = devices
         app.state.location_repo = locs
         app.state.city_geocoder = geocoder
+        app.state.location_app_source = source
         yield test_client
 
 
@@ -292,3 +300,81 @@ def test_reverse_geocode_fails_closed_to_null(
 
 def test_geocode_requires_owner(client: TestClient) -> None:
     assert client.get("/api/locations/geocode", params={"lat": 0, "lon": 0}).status_code == 401
+
+
+def test_an_app_phone_is_never_revoked_and_says_how_it_tracks(
+    client: TestClient,
+    repo: FakeAuthRepo,
+    devices: FakeDeviceRepo,
+    locs: FakeLocationRepo,
+    source: FakeAppSource,
+) -> None:
+    login(client, repo)
+    # An app phone's history has no live OwnTracks key, which used to read as revoked.
+    devices.devices = [DeviceInfo(id="d-app", label="Pixel", created_at=NOW, revoked=True)]
+    source.link_map = {
+        "d-app": AppLink(
+            owner_device_id="od-1",
+            label="Pixel",
+            subject_id="d-app",
+            report={"background_ok": False, "queued": 4, "tracking": "on"},
+            report_at=NOW,
+        )
+    }
+    (row,) = client.get("/api/locations/devices").json()
+    assert row["revoked"] is False and row["source"] == "app"
+    assert row["owner_device_id"] == "od-1"
+    assert row["app"]["background_ok"] is False and row["app"]["queued"] == 4
+    assert row["app"]["reported_at"] == NOW.isoformat()
+
+
+def _day_fixes() -> list[FixPoint]:
+    home, shop = (40.0, -74.0), (40.05, -74.05)
+    fixes = [FixPoint(NOW + timedelta(minutes=m), *home, 10.0, 80) for m in range(0, 40, 10)]
+    fixes += [
+        FixPoint(
+            NOW + timedelta(minutes=40 + k), 40.0 + 0.005 * k, -74.0 - 0.005 * k, 10.0, 80, 12.0
+        )
+        for k in range(1, 10)
+    ]
+    fixes += [FixPoint(NOW + timedelta(minutes=50 + m), *shop, 10.0, 80) for m in range(0, 30, 5)]
+    return fixes
+
+
+def test_visits_are_stays_and_trips_named_by_place_or_town(
+    client: TestClient, repo: FakeAuthRepo, locs: FakeLocationRepo, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    login(client, repo)
+    rows = _day_fixes()
+
+    async def fixes(ctx, *, subject_id, since, until, limit):  # noqa: ANN001, ANN202
+        return rows
+
+    monkeypatch.setattr(locs, "fixes", fixes)
+    resp = client.get(
+        "/api/locations/visits",
+        params={
+            "subject_id": "sub-1",
+            "since": NOW.isoformat(),
+            "until": (NOW + timedelta(hours=2)).isoformat(),
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    out = resp.json()
+    assert [v["kind"] for v in out["visits"]] == ["stay", "trip", "stay"]
+    home, trip, shop = out["visits"]
+    assert home["place_name"] == "Office" and home["near"] is None
+    assert shop["place_name"] is None and shop["near"] == "Townsville, New York, United States"
+    assert trip["distance_m"] > 5000 and trip["max_speed_mps"] == 12.0
+    assert out["truncated"] is False
+
+
+def test_visits_refuse_a_bad_window_and_need_the_owner(
+    client: TestClient, repo: FakeAuthRepo
+) -> None:
+    assert client.get("/api/locations/visits").status_code == 401
+    login(client, repo)
+    long = {"since": NOW.isoformat(), "until": (NOW + timedelta(days=40)).isoformat()}
+    assert client.get("/api/locations/visits", params=long).status_code == 400
+    # No phone history at all: an empty answer, not an error.
+    assert client.get("/api/locations/visits").json()["visits"] == []

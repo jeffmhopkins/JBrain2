@@ -32,9 +32,9 @@ _TASK = "research.title"
 _TITLE = load_prompt(
     Path(__file__).parents[1] / "agent" / "prompts" / "research_report_title.prompt"
 )
-# A headline plus the low-tier model's thinking trace, which on Qwen4 can run several
-# hundred tokens; a cap it fills returns no title.
-_TITLE_MAX_TOKENS = 1536
+# A headline plus the model's thinking trace, at the engine's one level (Qwen's full thinking
+# unless the owner set it lighter); a cap it fills returns no title.
+_TITLE_MAX_TOKENS = 4096
 # The raw question can be a long paragraph; only its opening is needed to name it, and
 # the excerpt grounds the title in what the report actually covered.
 _QUESTION_CAP = 1200

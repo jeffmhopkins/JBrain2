@@ -26,7 +26,6 @@ one transmission — an echo, a digipeat, a second receiver — cannot fire twic
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol, cast
@@ -47,7 +46,6 @@ from jbrain.sdr.command import (
     verify,
 )
 from jbrain.tasks.repo import TaskInfo
-from jbrain.tasks.runner import PushPoke
 
 if TYPE_CHECKING:
     from sqlalchemy import CursorResult
@@ -122,15 +120,11 @@ class CommandGate:
         repo: Finds,
         runner: Fires,
         notify: NotifyBus | None = None,
-        push: PushPoke | None = None,
-        push_tokens: Sequence[str] = (),
     ) -> None:
         self._maker = maker
         self._repo = repo
         self._runner = runner
         self._notify = notify
-        self._push = push
-        self._push_tokens = list(push_tokens)
 
     async def offer(self, heard: Heard) -> Attempt | None:
         """Consider one frame. None means it was not a command — which is almost every
@@ -351,11 +345,6 @@ class CommandGate:
                 channel="results" if attempt.accepted else "needs_you",
             ),
         )
-        if self._push is not None and self._push_tokens:
-            # Best-effort and content-free, like the task runner's: a push only wakes the
-            # PWA, which then fetches over its authenticated channel.
-            with contextlib.suppress(Exception):
-                await self._push.poke(self._push_tokens)
 
 
 def heard_from_row(row: dict[str, Any]) -> Heard:
