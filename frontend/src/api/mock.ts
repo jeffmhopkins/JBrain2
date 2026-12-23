@@ -1664,6 +1664,9 @@ const SETTINGS: AppSettings = {
   brain_llm_stream: false,
   growbot_priority: true,
   plans_auto_approve: false,
+  // New chats archive after 90 days unless the owner picks otherwise, as on the server.
+  chat_retention_days: 90,
+  chat_retention_action: "archive",
   brain_read_aloud: false,
   brain_answer_voice: "kokoro-af_heart",
   // The opaque "on-box" engine marker (Kokoro on the box, native fallback).
@@ -8226,6 +8229,15 @@ export const mockFetch: typeof fetch = async (input, init) => {
       } else if (key === "plans_auto_approve") {
         if (typeof value !== "boolean") return json({ detail: "bad plans_auto_approve" }, 422);
         SETTINGS.plans_auto_approve = value;
+      } else if (key === "chat_retention_days") {
+        if (value !== null && ![7, 30, 90, 365].includes(value as number))
+          return json({ detail: "bad chat_retention_days" }, 422);
+        SETTINGS.chat_retention_days = value as number | null;
+        if (value === null) SETTINGS.chat_retention_action = "archive";
+      } else if (key === "chat_retention_action") {
+        if (value !== "archive" && value !== "delete")
+          return json({ detail: "bad chat_retention_action" }, 422);
+        SETTINGS.chat_retention_action = value;
       } else if (key === "growbot_priority") {
         if (typeof value !== "boolean") return json({ detail: "bad growbot_priority" }, 422);
         SETTINGS.growbot_priority = value;
