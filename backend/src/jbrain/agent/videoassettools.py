@@ -16,6 +16,7 @@ unless all of it succeeds. Every failure is a sentence for the model, not a stac
 
 from __future__ import annotations
 
+import asyncio
 import re
 import statistics
 import uuid
@@ -79,7 +80,7 @@ _PICTURE_EXT = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "
 # What Chromium in the sidecar plays; the other uploadable containers (mkv, mpeg) it does not.
 _CLIP_EXT = {"video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm"}
 # (bytes, sha, media type, bpm hint, sung lines) of a track.
-_Source = tuple[bytes, str, str, float | None, list[dict[str, Any]]]
+_Source = tuple[Path, str, str, float | None, list[dict[str, Any]]]
 
 _AUDIO_EXT = {
     "audio/mpeg": "mp3",
@@ -280,13 +281,17 @@ def build_video_asset_handlers(
             if info.size_bytes > MAX_MEDIA_BYTES:
                 raise _Refused("The audio file is over 100 MB, too large for a video.")
             sha, media_type, hint = info.sha256, info.media_type, None
+        # ffmpeg reads the stored file in place: a 100 MB track is never held in memory.
+        path = blobs.path_for(sha)
         try:
-            data = await blobs.get(sha)
-        except FileNotFoundError:
+            if not await blobs.exists(sha):
+                raise FileNotFoundError(sha)
+            size = (await asyncio.to_thread(path.stat)).st_size
+        except OSError:
             raise _Refused(f"Audio {raw} is no longer available on the box.") from None
-        if len(data) > MAX_MEDIA_BYTES:
+        if size > MAX_MEDIA_BYTES:
             raise _Refused("The audio file is over 100 MB, too large for a video.")
-        return data, sha, media_type, hint, sung
+        return path, sha, media_type, hint, sung
 
     async def _chat_work(session: AsyncSession, chat: uuid.UUID) -> list[str]:
         """The chat's pages and videos, newest first, as lines: what a later turn, which may
@@ -368,11 +373,16 @@ def build_video_asset_handlers(
         )
 
     async def _track(source: _Source, ctx: ToolContext) -> dict:
-        data, sha, media_type, hint, sung = source
+        path, sha, media_type, hint, sung = source
         if ctx.emit_progress is not None:
             ctx.emit_progress(0, 0, None, "Finding the track's beats and bars")
         try:
-            analysis = await run_analysis(data, bpm_hint=hint)
+            analysis = await run_analysis(path, bpm_hint=hint)
+        except audio_data.AudioTooLongError as exc:
+            raise _Refused(
+                f"{exc} A video runs at most {audio_data.MAX_SECONDS / 60:g} minutes, so use a"
+                " shorter track or a cut of this one."
+            ) from None
         except audio_data.AudioDataError as exc:
             raise _Refused(f"{exc} Try another file (MP3, WAV, M4A, OGG or FLAC).") from None
         data_sha = await blobs.put(audio_data.to_js(analysis, sung))

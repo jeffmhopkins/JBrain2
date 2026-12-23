@@ -261,6 +261,8 @@ class FakeSidecar:
     started: list[dict[str, str]] = field(default_factory=list)
     # What GET /healthz names as the job it is busy with.
     busy: str | None = None
+    # A job that holds the renderer (409 to every start) until it is deleted.
+    busy_while: FakeJob | None = None
     # Answers given to GET /jobs/{id} before any scripted state, in turn: status codes.
     status_errors: list[int] = field(default_factory=list)
     output_status: int = 200
@@ -278,9 +280,13 @@ class FakeSidecar:
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         parts = request.url.path.strip("/").split("/")
+        if self.busy_while is not None and self.busy_while.deleted:
+            self.busy, self.busy_while = None, None
         if parts == ["healthz"]:
             return httpx.Response(200, json={"ok": True, "busy_job": self.busy})
         if request.method == "POST" and parts == ["jobs"]:
+            if self.busy_while is not None:
+                return httpx.Response(409, json={"detail": "a render is already running"})
             if self.busy_starts:
                 self.busy_starts -= 1
                 return httpx.Response(409, json={"detail": "a render is already running"})
@@ -519,15 +525,118 @@ async def test_renders_run_one_at_a_time() -> None:
 
 
 async def test_a_second_render_that_waits_too_long_is_refused_with_a_reason() -> None:
+    """A holder stuck before it makes any progress (here its page read never returns) gives
+    the queued render up after the queue's wait."""
     rig = await _rig(queue_wait_s=0.1)
-    rig.sidecar.scripts.append([_running(1, 2)])  # the first never finishes
+    stuck, real_get = asyncio.Event(), rig.blobs.get
+    calls = 0
+
+    async def get(sha: str) -> bytes:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            await stuck.wait()
+        return await real_get(sha)
+
+    rig.blobs.get = get  # type: ignore[method-assign]
     first = await _start(rig)
     second = await _start(rig)
     assert await rig.service.wait(second.id, 5) is True
     assert second.status == "failed"
-    assert "another video held the renderer" in (second.error or "")
+    assert "another video held the renderer for 1 minute without progress" in (second.error or "")
     assert first.status == "rendering"
+    stuck.set()
     await rig.service.close()
+
+
+async def test_a_queued_render_waits_out_a_long_render_past_the_queue_wait() -> None:
+    """The holder is following its job within its own limit: the render behind it waits for
+    that, not the flat queue wait (a 14-minute full render failed the one queued behind it)."""
+    rig = await _rig(queue_wait_s=0.05, follow_limit_s=0.6)
+    rig.sidecar.scripts.append([_running(1, 2)])  # the first runs to its follow limit
+    first = await _start(rig)
+    second = await _start(rig)
+    assert await rig.service.wait(second.id, 5) is True
+    assert (first.status, first.error) == ("failed", TOO_LONG)
+    assert second.status == "ready"
+
+
+async def test_a_busy_job_nothing_here_follows_is_dropped_so_renders_can_start() -> None:
+    """A job whose status and delete both went unanswered runs on in the sidecar; seen busy
+    twice with no render or probe here owning it, it is deleted and the render starts."""
+    rig = await _rig()
+    orphan = render_orphan(rig)
+    row = await _start(rig)
+    assert await rig.service.wait(row.id, 5) is True
+    assert row.status == "ready"
+    assert orphan.deleted
+
+
+async def test_a_busy_job_a_debug_probe_may_own_is_left_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(render, "_probing", lambda: True)
+    rig = await _rig(queue_wait_s=0.1)
+    orphan = render_orphan(rig)
+    row = await _start(rig)
+    assert await rig.service.wait(row.id, 5) is True
+    assert (row.status, row.error) == ("failed", BUSY)
+    assert not orphan.deleted
+
+
+async def test_a_stop_while_the_project_builds_ends_it_at_the_next_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """stop_video says the renderer is free: a stop mid-build must not let the build run on
+    and start a sidecar job anyway."""
+    rig = await _rig()
+    in_mix, release = asyncio.Event(), asyncio.Event()
+    real_mix = render.apply_mix
+
+    async def slow_mix(*a: Any, **k: Any) -> Any:
+        in_mix.set()
+        await release.wait()
+        return await real_mix(*a, **k)
+
+    packed: list[int] = []
+    real_pack = render.pack_project
+    monkeypatch.setattr(render, "apply_mix", slow_mix)
+    monkeypatch.setattr(render, "pack_project", lambda f: packed.append(1) or real_pack(f))
+    row = await _start(rig)
+    await asyncio.wait_for(in_mix.wait(), 5)
+    ended = rig.service.ended(row.id)
+    assert ended is not None
+    assert await rig.service.stop(OWNER, row.id) is True
+    release.set()
+    await asyncio.wait_for(ended.wait(), 5)
+    assert rig.sidecar.started == [] and packed == []  # the 1 GB tar was never made
+    assert (row.status, row.error) == ("failed", STOPPED)
+
+
+async def test_a_sidecar_refusal_of_the_project_says_what_it_refused() -> None:
+    rig = await _rig()
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/jobs":
+            return httpx.Response(413, json={"detail": "video is 1200 s; the most is 900 s"})
+        return rig.sidecar.handler(request)
+
+    rig.service._client = VideoRenderClient(  # noqa: SLF001 - one route answered differently
+        "http://videorender", transport=httpx.MockTransport(refuse)
+    )
+    row = await _start(rig)
+    await rig.service.wait(row.id, 5)
+    assert row.status == "failed"
+    assert row.error == "the renderer refused the project: video is 1200 s; the most is 900 s"
+
+
+def render_orphan(rig: Rig) -> FakeJob:
+    """A running sidecar job no row names, which answers 409 to every start while it lives."""
+    job = FakeJob(id="orphan", script=[_running(1, 2)])
+    rig.sidecar.jobs[job.id] = job
+    rig.sidecar.busy = job.id
+    rig.sidecar.busy_while = job
+    return job
 
 
 async def test_a_wait_that_runs_out_turns_into_a_notification() -> None:

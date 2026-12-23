@@ -33,7 +33,9 @@ from jbrain.media import INPUT_PROTOCOLS, run_media_proc
 from jbrain.music.loop import beat_levels
 
 RATE = 44100
-MAX_SECONDS = 600.0
+# A video's own ceiling (the sidecar's 900 s). Analysis is chunked, so memory grows with the
+# samples alone: 900 s of mono float32 is ~160 MB, its 16-bit decode ~80 MB more.
+MAX_SECONDS = 900.0
 # §7: 100 MB per audio file, checked before ffmpeg is asked to read it.
 MAX_BYTES = 100 * 1024 * 1024
 WINDOW = 4096
@@ -81,6 +83,14 @@ _TRIM = 0.5
 
 class AudioDataError(ValueError):
     """Why this audio cannot be analyzed; the message is a sentence for a person."""
+
+
+class AudioTooLongError(AudioDataError):
+    """The audio is longer than any video: another format would not help, a shorter cut would."""
+
+
+def _too_long() -> AudioTooLongError:
+    return AudioTooLongError(f"The audio is over {MAX_SECONDS / 60:g} minutes.")
 
 
 @dataclass(frozen=True, eq=False)
@@ -142,10 +152,17 @@ def _decode_cmd(src: Path, *, rate: int = RATE, fmt: str = "s16le") -> list[str]
     ]
 
 
-def _check_input(audio: bytes) -> None:
-    if not audio:
+def _check_input(audio: bytes | Path) -> None:
+    if isinstance(audio, Path):
+        try:
+            size = audio.stat().st_size
+        except OSError:
+            raise AudioDataError("The audio file is no longer stored.") from None
+    else:
+        size = len(audio)
+    if not size:
         raise AudioDataError("The audio file is empty.")
-    if len(audio) > MAX_BYTES:
+    if size > MAX_BYTES:
         raise AudioDataError("The audio file is over 100 MB.")
     if shutil.which("ffmpeg") is None:
         raise AudioDataError("This box has no ffmpeg to decode audio with.")
@@ -175,16 +192,23 @@ def decode(audio: bytes) -> np.ndarray:
     return _pcm(proc.returncode, proc.stdout, proc.stderr)
 
 
-async def decode_async(audio: bytes) -> np.ndarray:
-    """`decode` as a cancel-safe subprocess (`media.run_media_proc`)."""
+async def decode_async(audio: bytes | Path) -> np.ndarray:
+    """`decode` as a cancel-safe subprocess (`media.run_media_proc`). A `Path` is a file
+    already on disk (a stored blob's `path_for`), read in place rather than copied."""
     _check_input(audio)
+    if isinstance(audio, Path):
+        return await _decode_file(audio)
     with tempfile.TemporaryDirectory(prefix="jbrain-audio-") as tmp:
         src = Path(tmp) / "track"
         src.write_bytes(audio)
-        try:
-            code, out, err = await run_media_proc(_decode_cmd(src), timeout_s=_DECODE_TIMEOUT_S)
-        except (OSError, TimeoutError) as exc:
-            raise AudioDataError(f"ffmpeg did not finish: {type(exc).__name__}") from None
+        return await _decode_file(src)
+
+
+async def _decode_file(src: Path) -> np.ndarray:
+    try:
+        code, out, err = await run_media_proc(_decode_cmd(src), timeout_s=_DECODE_TIMEOUT_S)
+    except (OSError, TimeoutError) as exc:
+        raise AudioDataError(f"ffmpeg did not finish: {type(exc).__name__}") from None
     return _pcm(code, out, err)
 
 
@@ -206,7 +230,7 @@ async def wav_async(audio: bytes, *, rate: int) -> bytes:
         why = err.decode("utf-8", "replace").strip()[-200:]
         raise AudioDataError(f"ffmpeg could not read the audio: {why}")
     if len(out) > MAX_SECONDS * rate * 2:
-        raise AudioDataError(f"The audio is over {MAX_SECONDS / 60:g} minutes.")
+        raise _too_long()
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(1)
@@ -225,7 +249,7 @@ def analyze(audio: bytes, *, bpm_hint: float | None = None, fps: int = 30) -> Au
 
 
 async def analyze_async(
-    audio: bytes, *, bpm_hint: float | None = None, fps: int = 30
+    audio: bytes | Path, *, bpm_hint: float | None = None, fps: int = 30
 ) -> AudioAnalysis:
     """`analyze` with a cancel-safe decode; the numpy work runs in a thread."""
     import asyncio  # noqa: PLC0415
@@ -245,7 +269,7 @@ def analyze_samples(
     if len(x) == 0:
         raise AudioDataError("The audio has no samples.")
     if len(x) > MAX_SECONDS * RATE + RATE // 100:
-        raise AudioDataError(f"The audio is over {MAX_SECONDS / 60:g} minutes.")
+        raise _too_long()
     duration = len(x) / RATE
     hop = round(RATE / fps)
     frames = max(1, math.ceil(len(x) / hop))

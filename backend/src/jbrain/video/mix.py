@@ -40,6 +40,7 @@ import numpy as np
 import structlog
 
 from jbrain.media import AV_FORMATS, INPUT_PROTOCOLS, run_media_proc
+from jbrain.video import page_root
 
 log = structlog.get_logger(__name__)
 
@@ -98,6 +99,7 @@ _UNGATED_LUFS = -70.0
 # trim and a ride's lift come on top, and the master limiter is what holds those.
 PEAK_HEADROOM_DB = 6.0
 _CACHE_MAX = 64
+MEASURE_AT_ONCE = 4
 
 GLUE_CHAIN = {
     "version": 1,
@@ -238,17 +240,29 @@ async def measure_bytes(data: bytes) -> Loudness | None:
             result = await measure_file(src)
     except OSError as exc:  # a full scratch disk costs this file its reading, not the build
         raise LoudnessError(f"could not stage the audio: {type(exc).__name__}") from None
+    _remember(key, result)
+    return result
+
+
+async def measure_stored(sha: str, path: Path) -> Loudness | None:
+    """`measure_file` for a stored blob, remembered by its sha like `measure_bytes`."""
+    if sha in _cache:
+        _cache.move_to_end(sha)
+        return _cache[sha]
+    result = await measure_file(path)
+    _remember(sha, result)
+    return result
+
+
+def _remember(key: str, result: Loudness | None) -> None:
     _cache[key] = result
     while len(_cache) > _CACHE_MAX:
         _cache.popitem(last=False)
-    return result
 
 
 # ---- the page ------------------------------------------------------------------------------
 
 _AUDIO_TAG = re.compile(r"<audio\b[^>]*>", re.IGNORECASE)
-_ROOT_OPEN = re.compile(r"<[a-zA-Z][^>]*\bdata-composition-id\b[^>]*>")
-_INERT = re.compile(r"<!--.*?-->|<template\b.*?</template\s*>", re.IGNORECASE | re.DOTALL)
 _ATTR = re.compile(r"""\s([\w:.-]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?""")
 _GROUP_TAG = re.compile(r"<hf-audio-group\b[^>]*>", re.IGNORECASE)
 
@@ -476,15 +490,14 @@ def mix_page(
     """The page with its mix written in. `loudness` maps an `<audio>` src (as the page writes
     it) to that file's reading, None where it could not be read. Pure, so tests need no
     ffmpeg."""
-    visible = _INERT.sub(lambda m: " " * len(m.group(0)), page)
-    root = _ROOT_OPEN.search(visible)
+    visible = page_root.visible(page)
+    root = page_root.find_root(page)
     if root is None:
         return page, MixReport((), False)
-    root_tag = page[root.start() : root.end()]
-    root_attrs = _attrs(root_tag)
+    root_tag, root_attrs = root.tag, root.attrs
     if root_attrs.get("data-mix", "").strip().lower() == "off":
         return page, MixReport(("data-mix=off: left as written",), False)
-    clips = _clips(page, visible, root.end(), loudness)
+    clips = _clips(page, visible, root.end, loudness)
     lines: list[str] = []
     new_tags: dict[int, str] = {}
 
@@ -566,25 +579,39 @@ def mix_page(
     if "data-fx-chain" not in root_attrs and clips:
         new_root = _set_attr(root_tag, "data-fx-chain", _chain(GLUE_CHAIN))
         lines.append(f"master: glue compressor, true-peak ceiling {CEILING_DBTP:g} dBTP")
-    out = out[: root.start()] + new_root + insert + out[root.end() :]
+    out = out[: root.start] + new_root + insert + out[root.end :]
     return out, MixReport(tuple(lines), out != page)
 
 
-async def apply_mix(page: str, files: dict[str, bytes]) -> tuple[str, MixReport]:
+async def apply_mix(
+    page: str, files: dict[str, bytes], *, stored: Mapping[str, tuple[str, Path]] | None = None
+) -> tuple[str, MixReport]:
     """`mix_page` with every `<audio>` file the project holds measured (cached by content).
-    A file ffmpeg cannot read is mixed unmeasured: still bussed, ducked and limited."""
-    visible = _INERT.sub(lambda m: " " * len(m.group(0)), page)
-    root = _ROOT_OPEN.search(visible)
-    loudness: dict[str, Loudness | None] = {}
-    for m in _AUDIO_TAG.finditer(visible, root.end() if root else len(visible)):
+    `stored` maps a project path to its blob's (sha, file) where the bytes are already on
+    disk: ffmpeg reads that file rather than a copy staged from memory. A file ffmpeg cannot
+    read is mixed unmeasured: still bussed, ducked and limited."""
+    visible = page_root.visible(page)
+    root = page_root.find_root(page)
+    srcs: list[str] = []
+    for m in _AUDIO_TAG.finditer(visible, root.end if root else len(visible)):
         src = _attrs(page[m.start() : m.end()]).get("src", "")
-        if src in loudness or src not in files:
-            continue
-        try:
-            loudness[src] = await measure_bytes(files[src])
-        except LoudnessError as exc:
-            log.warning("video.mix_unmeasured", src=src, error=str(exc))
-            loudness[src] = None
+        if src not in srcs and src in files:
+            srcs.append(src)
+    # A long video has dozens of narration lines: read a few at once, not all, since each is
+    # its own ffmpeg beside a render that may be using every core.
+    gate = asyncio.Semaphore(MEASURE_AT_ONCE)
+
+    async def one(src: str) -> Loudness | None:
+        async with gate:
+            try:
+                if stored is not None and src in stored:
+                    return await measure_stored(*stored[src])
+                return await measure_bytes(files[src])
+            except LoudnessError as exc:
+                log.warning("video.mix_unmeasured", src=src, error=str(exc))
+                return None
+
+    loudness = dict(zip(srcs, await asyncio.gather(*(one(s) for s in srcs)), strict=True))
     out, report = mix_page(page, loudness)
     if report.lines:
         log.info("video.mix", lines=list(report.lines))

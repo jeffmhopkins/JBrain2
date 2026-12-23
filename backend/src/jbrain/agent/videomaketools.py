@@ -23,6 +23,7 @@ Every failure is a sentence for the model.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
@@ -54,9 +55,11 @@ from jbrain.models.video import (
     GeneratedVideoRepo,
     VideoAssets,
     VideoAssetsRepo,
+    VideoDraft,
     VideoDraftRepo,
 )
 from jbrain.storage import BlobStore
+from jbrain.video import page_root
 from jbrain.video.audio_data import gl_transitions
 from jbrain.video.recipes import (
     RECIPES,
@@ -96,16 +99,18 @@ DEFAULT_SNAPSHOTS = 4
 _MAX_FINDINGS = 12
 _MAX_SCENES = 40
 _PREFIX_MIN = 8
+# How long stop_video waits to say the renderer is free: a stop lands between build steps.
+STOP_SETTLE_S = 5.0
 _RECENT_SCAN = 500
 _HEX_PREFIX = re.compile(r"^[0-9a-f-]+$")
-# The sidecar's own reading of a page's declared length (jbrain.video.render).
-_DURATION = (
-    re.compile(r'data-composition-id="[^"]*"[^>]*?data-duration="([\d.]+)"'),
-    re.compile(r'data-duration="([\d.]+)"[^>]*?data-composition-id='),
-)
-_ROOT_TAG = re.compile(r"<[^>]*\bdata-composition-id=[^>]*>")
 _NO_CHAT = "Videos are made in a chat; this turn has none, so nothing was made."
-_DRAFT_GONE = "The video could not be started: the chat's video draft is gone."
+_NO_DRAFT = (
+    "No draft with that id is in this chat. video_assets with no arguments lists the chat's"
+    " drafts by draft_id."
+)
+# Seconds of render per second of video, as measured on the box: standard ~1.3 s
+# (deploy/videorender/server.py), a draft about a third of that.
+_RENDER_S_PER_S = {"standard": 1.3, "draft": 0.45}
 
 
 class _Invalid(ValueError):
@@ -143,14 +148,10 @@ def _size(arguments: dict) -> tuple[int, int]:
 
 def declared_size(html: str) -> tuple[int, int] | None:
     """The size a page's composition root declares, which is the size it renders at."""
-    root = _ROOT_TAG.search(html)
-    if root is None:
+    size = page_root.declared_size(html)
+    if size is None:
         return None
-    w = re.search(r'\bdata-width="(\d{1,5})"', root.group(0))
-    h = re.search(r'\bdata-height="(\d{1,5})"', root.group(0))
-    if w is None or h is None:
-        return None
-    width, height = int(w.group(1)), int(h.group(1))
+    width, height = size
     return (width, height) if 64 <= width <= 4096 and 64 <= height <= 4096 else None
 
 
@@ -172,23 +173,43 @@ def _recipe(arguments: dict) -> tuple[str, dict[str, object]]:
     return recipe, params
 
 
-def _draft_key(arguments: dict) -> uuid.UUID:
-    try:
-        return uuid.UUID(_text(arguments, "draft_id"))
-    except ValueError:
+def _draft_wanted(arguments: dict) -> str:
+    wanted = _text(arguments, "draft_id").lower()
+    if len(wanted) < _PREFIX_MIN or not _HEX_PREFIX.match(wanted):
         raise _Invalid(
-            "draft_id must be the full id a check_video or read_video result gave."
-        ) from None
+            "draft_id must be a draft id a check_video or read_video result gave, or its first"
+            " 8+ characters."
+        )
+    return wanted
+
+
+async def find_chat_draft(
+    session: AsyncSession, drafts: VideoDraftRepo, wanted: str, chat: uuid.UUID
+) -> VideoDraft | str:
+    """The chat's draft by full id or a unique prefix, as video ids are taken."""
+    try:
+        key = uuid.UUID(wanted)
+    except ValueError:
+        key = None
+    if key is not None:
+        return await drafts.get(session, key, agent_session_id=chat) or _NO_DRAFT
+    matches = [
+        d
+        for d in await drafts.in_chat(session, chat, limit=_RECENT_SCAN)
+        if str(d.id).startswith(wanted)
+    ]
+    if len(matches) > 1:
+        return f"{len(matches)} drafts in this chat start {wanted}; give more of the id."
+    return matches[0] if matches else _NO_DRAFT
 
 
 def declared_duration(html: str) -> float | None:
-    for pattern in _DURATION:
-        if (match := pattern.search(html)) is not None:
-            try:
-                return float(match.group(1))
-            except ValueError:
-                return None
-    return None
+    return page_root.declared_seconds(html)
+
+
+def _render_estimate(quality: str) -> str:
+    per = _RENDER_S_PER_S.get(quality, _RENDER_S_PER_S["standard"])
+    return f"about {per:g} s for every second of video at {quality} quality"
 
 
 def _clock(seconds: float | None) -> str:
@@ -429,11 +450,17 @@ def _scene(scene: dict[str, object]) -> str:
 
 
 def _rendered(
-    row: GeneratedVideo, *, can_watch: bool = False, card: bool = True, crew: bool = False
+    row: GeneratedVideo,
+    *,
+    can_watch: bool = False,
+    card: bool = True,
+    crew: bool = False,
+    draft_id: uuid.UUID | None = None,
 ) -> ToolOutput:
     """The sentence for a render where it now stands. `card` is False for a status check: the
     chat already shows make_video's card, which follows the render by itself. `crew` is a
-    builder's render: the owner is not notified of it, and jerv places it."""
+    builder's render: the owner is not notified of it, and jerv places it. `draft_id` is the
+    chat's draft holding the page, named when a failure sends the model back to it."""
     size = brief_size = f"{row.width}x{row.height}"
     if row.quality == "draft":
         small = "x".join(str(side) for side in draft_size(row.width, row.height))
@@ -460,8 +487,12 @@ def _rendered(
             + (
                 " To change it, check_video its page again and make_video the new draft."
                 if crew
-                else " To change it, read_video gives a draft to edit, or make_video again with"
-                " other params."
+                else " To change it, read_video gives a draft to edit"
+                + (
+                    f", or make_video recipe={row.recipe} again with other params."
+                    if row.recipe
+                    else "."
+                )
             )
         )
         brief = f"{_clock(row.duration_s)} · {brief_size}"
@@ -476,17 +507,22 @@ def _rendered(
                 else "Its card in the chat follows the render and becomes the player when it is"
                 " done, and the owner is notified then"
             )
-            + ". It renders on its own, about a second for every 2-3 seconds of"
-            " video: carry on with anything else the ask needs. To see where it is, call"
+            + f". It renders on its own, {_render_estimate(row.quality)}: carry on with"
+            " anything else the ask needs. To see where it is, call"
             f" video_status video_id={row.id}; to have the finished video before going on,"
             " call video_status with wait_s to wait until it is done. Don't call make_video"
             " again for it."
         )
         brief = "rendering"
     else:
-        text = (
-            f"The video failed: {row.error or 'the renderer could not make it'}. Run its page"
-            " through check_video to see the lint findings and stills, or use a recipe."
+        text = f"Video {row.id} failed: {row.error or 'the renderer could not make it'}." + (
+            f" It was the {row.recipe} recipe: make_video recipe={row.recipe} again with"
+            " changed params."
+            if row.recipe
+            else f" Its page is draft_id {draft_id}: check_video it to see the lint findings"
+            " and stills."
+            if draft_id
+            else f" read_video video_id={row.id} gives a draft of its page to check_video."
         )
         brief = "failed"
     return ToolOutput(text, view=video_view(row) if card else None, result_brief=brief)
@@ -514,6 +550,20 @@ class StillsLog:
 
     def add(self, chat: uuid.UUID) -> None:
         self.times.setdefault(chat, deque()).append(self._clock())
+
+
+def _refused(exc: VideoRenderError) -> bool:
+    """A refusal of the project itself (too long, too big), which a retry cannot change; a
+    409 is a busy slot and a 404 a lost job, both worth asking again."""
+    return exc.status is not None and 400 <= exc.status < 500 and exc.status not in (404, 409)
+
+
+async def _settled(ended: asyncio.Event) -> bool:
+    try:
+        await asyncio.wait_for(ended.wait(), timeout=STOP_SETTLE_S)
+    except TimeoutError:
+        return False
+    return True
 
 
 def _start_failed(exc: VideoProjectError, *, crew: bool = False) -> str:
@@ -612,6 +662,7 @@ def build_video_make_handlers(
         recipe: str | None = None
         params: dict[str, object] = {}
         draft: uuid.UUID | None = None
+        wanted = ""
         try:
             quality = _quality(arguments)
             if has_recipe:
@@ -619,19 +670,20 @@ def build_video_make_handlers(
                 recipe, params = _recipe(arguments)
             else:
                 width, height = 0, 0
-                draft = _draft_key(arguments)
+                wanted = _draft_wanted(arguments)
         except _Invalid as exc:
             return str(exc)
         title = _text(arguments, "title")
         html: str | None = None
         manifest_id: uuid.UUID | None = None
-        if draft is not None:
+        if wanted:
             # A draft renders at the size its page declares: an aspect argument cannot change
             # a page's layout, only mislabel it.
             async with scoped_session(maker, ctx.session) as session:
-                found = await drafts.get(session, draft, agent_session_id=chat)
-            if found is None:
-                return _DRAFT_GONE
+                found = await find_chat_draft(session, drafts, wanted, chat)
+            if isinstance(found, str):
+                return found
+            draft = found.id
             try:
                 size = declared_size(await _page(blobs, found.html_sha256))
             except VideoProjectError as exc:
@@ -692,7 +744,7 @@ def build_video_make_handlers(
             return _start_failed(exc, crew=ctx.depth > 0)
         if ctx.depth > 0 and tree is not None:
             tree.crew_videos.append(row.id)
-        return _rendered(row, crew=ctx.depth > 0)
+        return _rendered(row, crew=ctx.depth > 0, draft_id=draft)
 
     async def chat_video(arguments: dict, ctx: ToolContext) -> GeneratedVideo | str:
         chat = _chat(ctx)
@@ -725,12 +777,19 @@ def build_video_make_handlers(
                     result_brief="ended",
                 )
             row = ended_row
+        draft_id: uuid.UUID | None = None
+        chat = _chat(ctx)
+        if row.status == "failed" and not row.recipe and chat is not None:
+            async with scoped_session(maker, ctx.session) as session:
+                pages = await drafts.in_chat(session, chat, limit=_RECENT_SCAN)
+            draft_id = next((d.id for d in pages if d.html_sha256 == row.html_sha256), None)
         return _rendered(
             row,
             can_watch="watch_video" in ctx.agent_tools,
             card=False,
             # A builder's video, whether the builder or jerv asks after it.
-            crew=ctx.depth > 0 or row.agent_session_id != _chat(ctx),
+            crew=ctx.depth > 0 or row.agent_session_id != chat,
+            draft_id=draft_id,
         )
 
     async def stop_video_tool(arguments: dict, ctx: ToolContext) -> ToolOutput | str:
@@ -738,11 +797,20 @@ def build_video_make_handlers(
         if isinstance(row, str):
             return row
         if row.status == "rendering":
+            ended = service.ended(row.id)
             if await service.stop(ctx.session, row.id):
+                # A stop that lands mid-build takes effect at the build's next step.
+                freed = ended is None or await _settled(ended)
                 return ToolOutput(
                     f"Stopped the render of video {row.id}; nothing of it was kept. Its card"
                     " in the chat now says it was stopped. Start the one you want with"
-                    " make_video; the renderer is free for it now.",
+                    " make_video; "
+                    + (
+                        "the renderer is free for it now."
+                        if freed
+                        else "the renderer frees as soon as the step it was on ends, and a"
+                        " render started now waits for it."
+                    ),
                     result_brief="stopped",
                 )
             # It ended on its own while the stop went in: say how.
@@ -751,8 +819,8 @@ def build_video_make_handlers(
         if row.status == "ready":
             return (
                 f"Video {row.id} had already finished, so there was nothing to stop; it is"
-                " kept. Say so if it is not the one to keep: the owner can delete it from its"
-                " card."
+                " kept. Say so in your reply if it is not the one to keep; its card has no"
+                " delete button, so do not tell the owner to delete it there."
             )
         return f"Video {row.id} is not rendering ({row.error or 'it failed'}): nothing to stop."
 
@@ -779,11 +847,11 @@ def build_video_make_handlers(
         manifest_id = manifest.id if manifest else None
         try:
             if mode == "draft_id":
-                key = _draft_key(arguments)
                 async with scoped_session(maker, ctx.session) as session:
-                    found = await drafts.get(session, key, agent_session_id=chat)
-                if found is None:
-                    return "No draft with that id is in this chat."
+                    found = await find_chat_draft(session, drafts, _draft_wanted(arguments), chat)
+                if isinstance(found, str):
+                    return found
+                key = found.id
                 try:
                     page = await _page(blobs, found.html_sha256)
                 except VideoProjectError as exc:
@@ -806,7 +874,7 @@ def build_video_make_handlers(
                         manifest_id=manifest_id,
                     )
                 if draft is None:
-                    return "No draft with that id is in this chat."
+                    return _NO_DRAFT
                 if manifest is None and draft.manifest_id is not None:
                     # The chat has no current manifest row visible, so the draft keeps its own.
                     async with scoped_session(maker, ctx.session) as session:
@@ -857,13 +925,20 @@ def build_video_make_handlers(
             files = await build_project(
                 page, manifest.manifest if manifest else None, blobs, depth=service.depth
             )
-            packed = pack_project(files)
+            # Off the loop: a project of long clips tars up to 1 GB.
+            packed = await asyncio.to_thread(pack_project, files)
         except (VideoProjectError, VideoRenderError) as exc:
             return f"{head} It cannot become a video yet: {exc}."
+        del files
         try:
             report = await client.lint(packed)
         except VideoRenderError as exc:
             log.info("agent.check_video.lint_failed", error=str(exc))
+            if _refused(exc):
+                return (
+                    f"{head} The renderer refused it: {exc}. Change the page: as it is, it"
+                    " fails the same way every time."
+                )
             return f"{head} The renderer could not lint it ({exc}); try again in a moment."
         errors, warnings, lines = _findings(report)
         duration = declared_duration(page)

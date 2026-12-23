@@ -1700,11 +1700,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
         # v3: spectrum takes two colors to blend ("purple and cyan"). v4: no longer says the
         # render cannot be watched; the result says whether it can. v5: returns as the render
         # starts, and points at video_status. v6: a draft is a third the size and much
-        # faster, offered first for a long video's review.
+        # faster, offered first for a long video's review. v7: every recipe's params in full,
+        # the 15-minute ceiling, and the measured render speed (~1.3 s per second of video).
         "make_video.tool": (
             "make_video",
-            6,
-            "e73d8e0b6fd9ba2ca73284604ee9b54300f787c637f851d07dce2db152dd878a",
+            7,
+            "69baa9e1a0a6ea3f91363ac3a75a1c72bb2a857474b68bafae286e07a6ecd33e",
         ),
         # Where a render started in the chat stands, checked while the turn does other work.
         # v2: waits with wait_s until the render ends. v3: a made video's `audio` (loudness,
