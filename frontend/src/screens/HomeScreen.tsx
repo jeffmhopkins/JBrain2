@@ -477,6 +477,7 @@ export function HomeScreen({
   return (
     <>
       <TopBar
+        floating
         syncStatus={notes.syncStatus}
         session={fbSession}
         {...(noteOpen

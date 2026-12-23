@@ -116,6 +116,25 @@ h3 {
   flex-direction: column;
 }
 
+/* TopBar's wrapper: invisible to layout unless home floats it. */
+.top-flow {
+  display: contents;
+}
+/* Home's top bar floats over the chat as the omnibox does (owner 2026-12-23: "the same
+   transparency to the very top bar too"): same spot, out of the flow, the same glass, so
+   the chat scrolls up behind it instead of being cut off at its bottom edge. The engine
+   banner rides inside it. The scrollers pad by --top-h, which TopBar measures. */
+.top-float {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  background: color-mix(in srgb, var(--bg) 45%, transparent);
+  -webkit-backdrop-filter: blur(10px) saturate(1.3) brightness(var(--glass-dim));
+  backdrop-filter: blur(10px) saturate(1.3) brightness(var(--glass-dim));
+}
+
 .top-bar {
   display: flex;
   align-items: center;
@@ -427,7 +446,8 @@ button.vitals:focus-visible {
 .stream {
   flex: 1;
   overflow-y: auto;
-  padding: 0 16px var(--dock-h, 0px);
+  padding: var(--top-h, 0px) 16px var(--dock-h, 0px);
+  scroll-padding: var(--top-h, 0px) 0 var(--dock-h, 0px);
   display: flex;
   flex-direction: column;
 }
@@ -10370,9 +10390,21 @@ button.small {
   transition: transform 0.18s ease, opacity 0.18s ease;
   touch-action: pan-y;
 }
+/* Under a floating top bar the chat starts at the screen's top. The reminder strip and the
+   tucked bell step down below the bar; with the strip showing, it is what holds the top, so
+   the chat under it needs no extra pad. */
+.fb-shell {
+  --chat-top: var(--top-h, 0px);
+}
+.fb-shell:has(> .rem-strip) {
+  --chat-top: 0px;
+}
+.fb-shell > .rem-strip {
+  margin-top: calc(6px * var(--font-scale) + var(--top-h, 0px));
+}
 .fb-shell .rem-tuck {
   position: absolute;
-  top: calc(6px * var(--font-scale));
+  top: calc(6px * var(--font-scale) + var(--top-h, 0px));
   right: calc(14px * var(--font-scale));
   z-index: 3;
   width: calc(46px * var(--font-scale));
@@ -10523,6 +10555,12 @@ button.small {
     calc(4px * var(--font-scale));
   /* Under a floating box: clear the box and the status line that floats over it. */
   padding-bottom: calc(4px * var(--font-scale) + var(--dock-h, 0px) + var(--status-room, 0px));
+  /* Under a floating top bar: clear it too, unless a reminder strip already holds the top. */
+  padding-top: calc(8px * var(--font-scale) + var(--chat-top, 0px));
+  /* Padding doesn't move where scrollIntoView lands a row; this keeps it out from under the
+     floating bars. */
+  scroll-padding-top: var(--chat-top, 0px);
+  scroll-padding-bottom: calc(var(--dock-h, 0px) + var(--status-room, 0px));
   display: flex;
   flex-direction: column;
   gap: calc(10px * var(--font-scale));
@@ -13018,7 +13056,7 @@ button.small {
    helper ends. Over the chat rather than in it, at the chat's own side padding. */
 .fb-shell .fb-hsm-pin {
   position: absolute;
-  top: 0;
+  top: var(--chat-top, 0px);
   left: 0;
   right: 0;
   z-index: 3;
@@ -14557,7 +14595,9 @@ button.small {
 .fb-shell .panel {
   position: absolute;
   inset: 0;
-  /* Stops at a floating box's top, where the chat area ended before the box floated. */
+  /* Stops at the floating bars' edges, where the chat area ended before they floated. The
+     full-height docks below override both. */
+  top: var(--top-h, 0px);
   bottom: var(--dock-h, 0px);
   background: var(--bg);
   z-index: 20;

@@ -1,4 +1,6 @@
+import { useRef } from "react";
 import type { SyncStatus } from "../notes/useNotes";
+import { usePublishHeight } from "../publishHeight";
 import { EngineBanner } from "./EngineBanner";
 import { TopBarVitals } from "./TopBarVitals";
 import { ChevronLeftIcon, NoteIcon, RadioIcon } from "./icons";
@@ -23,6 +25,11 @@ interface TopBarProps {
    *  because the icon IS the lease — its presence and the radio being held are one
    *  fact rather than two that can disagree. Undefined the rest of the time. */
   radio?: { onOpen: () => void } | undefined;
+  /** Float the bar (and the engine banner under it) over the content below as frosted glass,
+   * at the spot it held in the flow, publishing its height as `--top-h` on its parent. Home
+   * only, the twin of the floating omnibox (owner 2026-12-23: "the same transparency to the
+   * very top bar too"). */
+  floating?: boolean;
 }
 
 export function TopBar({
@@ -33,9 +40,12 @@ export function TopBar({
   note,
   onOpenVitals,
   radio,
+  floating = false,
 }: TopBarProps) {
+  const barRef = useRef<HTMLDivElement>(null);
+  usePublishHeight(barRef, "--top-h", floating);
   return (
-    <>
+    <div className={floating ? "top-float" : "top-flow"} ref={barRef}>
       <header className="top-bar">
         {title ? (
           <button type="button" className="back-btn" onClick={onBack} aria-label="Back">
@@ -88,6 +98,6 @@ export function TopBar({
       {/* The engine banner rides every top bar, so what local answers run on is never a
         thing the owner has to open Ops to learn (DESIGN.md "Status banner"). */}
       <EngineBanner />
-    </>
+    </div>
   );
 }
