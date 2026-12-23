@@ -289,7 +289,8 @@ def test_a_chats_switch_and_its_pad_modes(
             }
         ],
     }
-    assert client.put(f"/api/sessions/{CHAT}/shared-pads", json={"on": True}).json()["on"]
+    turned = client.put(f"/api/sessions/{CHAT}/shared-pads", json={"on": True}).json()
+    assert turned["on"] and turned["pads"][0]["mode"] == "edit"
     other = uuid.uuid4()
     pads.switches[other] = False
     refused = client.put(f"/api/sessions/{other}/shared-pads", json={"on": True})
@@ -307,6 +308,26 @@ def test_a_chats_switch_and_its_pad_modes(
     assert off["pads"][0]["mode"] == "off"
     missing = client.put(f"/api/sessions/{CHAT}/shared-pads/{uuid.uuid4()}", json={"mode": "read"})
     assert missing.status_code == 404
+
+
+def test_turning_pads_on_gives_every_pad_edit_but_keeps_a_picked_mode(
+    client: TestClient,  # noqa: F811
+    repo: FakeAuthRepo,  # noqa: F811
+    pads: FakeRepo,
+) -> None:
+    login(client, repo)
+    gifts = client.post("/api/shared-pads", json={"name": "Gift ideas"}).json()["id"]
+    meals = client.post("/api/shared-pads", json={"name": "Meal plan"}).json()["id"]
+    client.put(f"/api/sessions/{CHAT}/shared-pads/{gifts}", json={"mode": "read"})
+    on = client.put(f"/api/sessions/{CHAT}/shared-pads", json={"on": True}).json()
+    assert {p["id"]: p["mode"] for p in on["pads"]} == {gifts: "read", meals: "edit"}
+    # Already on: the switch leaves an Off the owner picked since alone.
+    client.put(f"/api/sessions/{CHAT}/shared-pads/{meals}", json={"mode": "off"})
+    again = client.put(f"/api/sessions/{CHAT}/shared-pads", json={"on": True}).json()
+    assert {p["id"]: p["mode"] for p in again["pads"]} == {gifts: "read", meals: "off"}
+    # Off turns nothing on.
+    client.put(f"/api/sessions/{CHAT}/shared-pads", json={"on": False})
+    assert pads.grants_[CHAT] == {uuid.UUID(gifts): "read"}
 
 
 def test_the_rules_the_repo_checks_before_the_database() -> None:
