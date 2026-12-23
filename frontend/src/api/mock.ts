@@ -5435,7 +5435,6 @@ const MOCK_OWNER_DEVICES: OwnerDevice[] = [
     confirmed: true,
     lapsed: false,
     words: ["amber", "harbor", "willow", "orbit", "cinder", "pine"],
-    needs_key: false,
   },
   {
     id: "od-pixel6",
@@ -5447,7 +5446,6 @@ const MOCK_OWNER_DEVICES: OwnerDevice[] = [
     confirmed: true,
     lapsed: false,
     words: ["tundra", "pepper", "socket", "meadow", "glint", "otter"],
-    needs_key: false,
   },
 ];
 let mockOwnerArmedUntil = 0;
@@ -9777,7 +9775,6 @@ export const mockFetch: typeof fetch = async (input, init) => {
         confirmed: false,
         lapsed: false,
         words: ["ember", "falcon", "river", "lantern", "quartz", "maple"],
-        needs_key: true,
       });
     }, 5_000);
     return json({
@@ -9825,12 +9822,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
     );
     if (!target) return json({ detail: "no such device" }, 404);
     if (ownerDevice[2] === "/confirm" && method === "POST") {
-      const { owner_key } = JSON.parse(String(init?.body ?? "{}")) as { owner_key?: string };
-      if (target.needs_key && !owner_key) {
-        return json({ detail: "type your owner key to add this phone" }, 403);
-      }
       target.confirmed = true;
-      target.needs_key = false;
     } else if (ownerDevice[2] === "/revoke" && method === "POST") target.revoked = true;
     else if (!ownerDevice[2] && method === "PATCH") {
       target.label = (JSON.parse(String(init?.body ?? "{}")) as { label: string }).label.trim();

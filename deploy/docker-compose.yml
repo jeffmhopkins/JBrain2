@@ -183,6 +183,8 @@ services:
       JBRAIN_ADGUARD_URL: ${ADGUARD_URL:-http://host.docker.internal:3053}
       # The `jcontrol` sidecar (Jerv on the owner's PCs), on the bridge gateway likewise.
       JBRAIN_JCONTROL_URL: ${JCONTROL_URL:-http://host.docker.internal:19191}
+      # The cameras' microphones and speakers (deploy/camaudio, DOOR_TALK_PLAN.md §2).
+      JBRAIN_CAMAUDIO_URL: ${CAMAUDIO_URL:-http://camaudio:1984}
       JBRAIN_MINECRAFT_TOKEN: ${MINECRAFT_TOKEN:-}
       # The radio sidecar (docs/plans/SDR_RADIO_PLAN.md). Deliberately defaults EMPTY
       # rather than to http://sdr:8000: the service is profile-gated and absent on a box
@@ -287,6 +289,9 @@ services:
       # The `jcontrol` sidecar's token alone (`jcontrol.token`), mounted by the api and
       # that sidecar and nothing else: it runs a binary fetched from GitHub.
       - jcontrol_secrets:/run/jbrain-jcontrol
+      # The `camaudio` sidecar's token alone (`camaudio.token`), split out the same way: it
+      # is go2rtc's API password, and the host-networked `cast` reads it too.
+      - camaudio_secrets:/run/jbrain-camaudio
       # The owner tunnel's keys (docs/plans/OWNER_TUNNEL_PLAN.md §3.1), written by the
       # `owner-keys ensure` one-shot each update. `owner_keys` holds the CA private keys and
       # is mounted nowhere else; `owner_site` is what the proxy will read.
@@ -332,6 +337,8 @@ services:
       browser:
       fetchers:
       growbot_lane:
+      # The cameras' go2rtc (camaudio): only it and the api join `cameras`.
+      cameras:
     # `host.docker.internal` -> the host, for the host-networked Minecraft sidecar.
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -1500,6 +1507,36 @@ services:
     volumes:
       - minecraft:/data
 
+  # The cameras' microphones and speakers (docs/plans/DOOR_TALK_PLAN.md §2): stock go2rtc,
+  # pinned. STOCK STACK: it does nothing until a camera is set up in Settings, and the api
+  # puts each camera's stream through its API. Its only network is `cameras` (it and the
+  # api), which has a gateway because go2rtc must reach the cameras on the LAN; the api only
+  # ever hands it an RTSP URL built from a camera row whose address passed the LAN guard.
+  # Its API is also published on the host's LOOPBACK only, for the host-networked `cast`
+  # sidecar's live view, behind Basic auth with `camaudio.token` (local_auth on, so loopback
+  # is no exception). Its config and the streams it saves live in a tmpfs: each stream's URL
+  # carries the camera's password.
+  camaudio:
+    logging: *logbound
+    image: jbrain2-camaudio:local
+    build:
+      context: ./src
+      dockerfile: deploy/Dockerfile.camaudio
+    restart: unless-stopped
+    mem_limit: ${CAMAUDIO_MEM_LIMIT:-256m}
+    read_only: true
+    tmpfs:
+      - /run/go2rtc:size=1m,mode=0700
+      - /tmp:size=16m
+    ports:
+      - "127.0.0.1:1984:1984"
+    volumes:
+      - camaudio_secrets:/run/jbrain-camaudio:ro
+    # The api mints camaudio.token; a camaudio first on a fresh box would give the volume
+    # its own root-owned mount point, which the api could then never write.
+    depends_on: [api]
+    networks: [cameras]
+
   # The house's Chromecast TVs (the jpanel Cast spike, docs/mocks/jpanel-cast/README.md):
   # watches every TV the box can find and casts a test card to one that is idle or off.
   # STOCK STACK, like `endpoint`, for the CLAUDE.md #10 reason: a profile would make
@@ -1525,6 +1562,8 @@ services:
       CAST_LIVE_UPSTREAM: ${CAST_LIVE_UPSTREAM:-http://127.0.0.1:1984}
     volumes:
       - internal_secrets:/run/jbrain-internal:ro
+      # go2rtc's API password, for a camera's live view (camaudio's loopback publish).
+      - camaudio_secrets:/run/jbrain-camaudio:ro
 
   # Jerv's way onto the owner's PCs through JControl (docs/runbooks/JCONTROL.md): runs
   # JControl's headless `jcontrol mcp --remote` agent, one process per PC JBrain pairs
@@ -1738,6 +1777,10 @@ networks:
   # sidecar reaches the two services it calls and has no route to anything else on the box.
   growbot_lane:
     internal: true
+  # The cameras' go2rtc (camaudio) and the api. NOT internal: go2rtc reaches the cameras on
+  # the house LAN through its gateway. Nothing else joins it, so go2rtc's API and RTSP
+  # server are the api's alone on this side.
+  cameras:
   # The egress proxy's internet side. Only `egress` joins it, so nothing else gains a route
   # out through it and the proxy itself has no route to `internal`.
   browser_out:
@@ -1773,6 +1816,8 @@ volumes:
   growbot_secrets:
   # jcontrol.token alone (api writes, jcontrol reads), split out like growbot_secrets.
   jcontrol_secrets:
+  # camaudio.token alone (api writes, camaudio and cast read), split out like jcontrol_secrets.
+  camaudio_secrets:
   # The jcontrol sidecar's keys (its machine identity, JBrain's agent key, the pinned PCs)
   # and the headless binaries it fetched. Not backed up: losing it means pairing again.
   jcontrol_data:

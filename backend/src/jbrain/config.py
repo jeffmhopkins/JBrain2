@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     # The jcontrol sidecar's token alone, in a volume only the api and that sidecar mount:
     # the sidecar runs a binary fetched from GitHub (docs/runbooks/JCONTROL.md).
     jcontrol_secrets_dir: str = "/run/jbrain-jcontrol"
+    camaudio_secrets_dir: str = "/run/jbrain-camaudio"
     # The Coder relay-secret key, in the `coder_secrets` volume only the api mounts
     # (docs/plans/CODER_SESSIONS_PLAN.md §3 step 1).
     coder_secrets_dir: str = "/var/lib/jbrain/coder_secrets"
@@ -354,6 +355,13 @@ class Settings(BaseSettings):
     # disables the debug routes, which then say so.
     minecraft_url: str = "http://host.docker.internal:19180"
     minecraft_token: str = ""
+    # The `camaudio` sidecar (deploy/camaudio, docs/plans/DOOR_TALK_PLAN.md §2): go2rtc, the
+    # cameras' microphones and speakers. Its API and RTSP server answer on the `cameras`
+    # network, which only it and the api join; `camaudio_clip_base` is where its ffmpeg fetches
+    # a saying from the api. An empty `camaudio_url` leaves the box without camera audio.
+    camaudio_url: str = ""
+    camaudio_rtsp: str = "rtsp://camaudio:8554"
+    camaudio_clip_base: str = "http://api:8000/internal/camaudio/clip"
     # The cast sidecar (deploy/cast, the jpanel Cast spike): the house's Chromecast TVs.
     # Host-networked like Minecraft, for mDNS; its bearer is `cast.token` from the
     # internal secrets, so there is no setting for it. Empty disables the debug routes.

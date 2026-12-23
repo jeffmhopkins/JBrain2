@@ -169,7 +169,7 @@ OPTIONAL_GRAB_TOOL = frozenset({"grab_frame"})
 # jerv's LAN cameras (agent/cameratools.py), wired in main.py; a registry built without them
 # (tests, the worker) drops the sidecars. With no camera set up they stay offered and say
 # where to add one, since the list is read from settings at call time.
-OPTIONAL_CAMERA_TOOLS = frozenset({"camera_look", "camera_move"})
+OPTIONAL_CAMERA_TOOLS = frozenset({"camera_look", "camera_move", "camera_say", "camera_listen"})
 # jerv's web-image fetch (VIDEO_IMAGE_TOOLS_PLAN.md) and `save_file`, which keeps a web
 # picture or file in the chat's Artifacts, dropped when the web fetcher is unconfigured.
 OPTIONAL_FETCH_IMAGE_TOOL = frozenset({"fetch_image", "save_file"})
