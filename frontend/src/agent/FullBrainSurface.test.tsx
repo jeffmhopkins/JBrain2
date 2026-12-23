@@ -1227,8 +1227,11 @@ describe("FullBrainSurface", () => {
     });
     expect(trace).toHaveAttribute("data-trace-live");
     // The chat eases it: its runway is on it, as on a live answer.
-    await waitFor(() => expect(trace).toHaveAttribute("data-live-runway"));
-    rect.mockRestore();
+    try {
+      await waitFor(() => expect(trace).toHaveAttribute("data-live-runway"));
+    } finally {
+      rect.mockRestore();
+    }
     expect(screen.getByRole("button", { name: "Stop this helper" })).toBeInTheDocument();
     await act(async () => release());
     await waitFor(() =>
