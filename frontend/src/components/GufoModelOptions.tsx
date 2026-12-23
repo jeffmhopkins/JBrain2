@@ -4,6 +4,7 @@
 // per model.
 
 import type { GufoModel } from "../api/client";
+import { PickOne } from "./PickOne";
 
 /** "Qwen4 35B-A3B · vision + reasoning (Gufo engine)" → "Qwen4 35B-A3B". */
 export function shortModelLabel(label: string): string {
@@ -87,22 +88,19 @@ export function GufoModelOptions({
               </span>
             </label>
             {m.installed && m.pool_choices.length > 1 && (
-              <fieldset className="fmodel-pool" aria-label={`${shortModelLabel(m.label)} pool`}>
+              <div className="fmodel-pool">
                 <span className="fmodel-pl">Pool</span>
-                {m.pool_choices.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-pressed={cells === c}
-                    onClick={() => {
-                      onPick(m.id);
-                      onPool(m.id, c);
-                    }}
-                  >
-                    {poolLabel(c)}
-                  </button>
-                ))}
-              </fieldset>
+                <PickOne
+                  label={`${shortModelLabel(m.label)} pool`}
+                  options={m.pool_choices.map((c) => ({ key: String(c), label: poolLabel(c) }))}
+                  value={String(cells)}
+                  repick={!sel}
+                  onPick={(c) => {
+                    onPick(m.id);
+                    onPool(m.id, Number(c));
+                  }}
+                />
+              </div>
             )}
           </div>
         );

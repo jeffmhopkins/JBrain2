@@ -314,8 +314,9 @@ JERV_TOOLS = WEB_TOOLS | frozenset(
         # each cast waits on the owner's card unless he allowed that TV for the chat.
         "cast_to_tv",
         # The owner's pan/tilt cameras on the house network (agent/cameratools.py): a still,
-        # and a move. `web`-gated; a move runs uncarded because it only changes where the lens
-        # points and the next move undoes it (LAN_CAMERAS_PLAN.md).
+        # and a move. `web`-gated; both run uncarded on a camera switched on in the chat (its
+        # Settings tab, agent/camerachat.py) and ask once on one switched off. A move needs no
+        # card of its own: it only changes where the lens points and the next move undoes it.
         "camera_look",
         "camera_move",
         # Speaking and hearing through a camera (agent/cameraaudiotools.py,

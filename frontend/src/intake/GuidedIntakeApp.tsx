@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api } from "../api/client";
+import { ShieldIcon } from "../components/icons";
 import { useFootFollow } from "../footFollow";
 import { useStreamFade } from "../streamFade";
 import { parseIntakeSecret } from "./share";
@@ -222,7 +223,9 @@ export function GuidedIntakeApp(): JSX.Element {
               </div>
             )}
             <div className="intake-consent">
-              <span aria-hidden="true">🛡️</span>
+              <span className="ico-lead">
+                <ShieldIcon size={16} />
+              </span>
               <span>
                 What you share is sent privately to the link's owner for their own records. They
                 review it before anything is saved. You can stop at any time.

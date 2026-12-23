@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable
 import structlog
 
 from jbrain.agent.briefs import FEED_TAG, neutralize_boundary
+from jbrain.agent.camerachat import CAMERA_SEE_OP, CAMERA_TALK_OP, CAMERA_TALK_PROPOSAL_KIND
 from jbrain.agent.cameratools import _which
 from jbrain.agent.contracts import ProposalRef
 from jbrain.agent.jcontroltools import card_scope
@@ -39,6 +40,7 @@ from jbrain.audio.hearing import hear
 from jbrain.audio.tagger import SoundTagger, Tag
 from jbrain.audio.tts import SpeechUnavailable, speak_wav
 from jbrain.cameras.audio import CameraAudio, CameraAudioError
+from jbrain.cameras.chat_switches import ChatCameras
 from jbrain.cameras.config import CameraConfig, CameraStore, load_cameras
 from jbrain.cameras.talk_grants import DEFAULT_MINUTES, TalkGrants
 from jbrain.db.session import SessionContext
@@ -46,8 +48,7 @@ from jbrain.transcribe import TranscribeClient
 
 log = structlog.get_logger()
 
-CAMERA_TALK_PROPOSAL_KIND = "camera-talk"
-CAMERA_TALK_OP = "camera_talk_grant"
+__all__ = ["CAMERA_TALK_OP", "CAMERA_TALK_PROPOSAL_KIND", "build_camera_audio_handlers"]
 
 MAX_SAY_CHARS = 400
 MIN_LISTEN_S = 2.0
@@ -199,19 +200,26 @@ def build_camera_audio_handlers(
     return {"camera_say": camera_say_tool, "camera_listen": camera_listen_tool}
 
 
-def camera_talk_executor(store: Callable[[], CameraStore], grants: TalkGrants) -> LeafExecutor:
-    """An approved camera-talk card. The owner's time choice lands first
-    (`POST /api/cameras/talk/grant`); a card approved without one gives the chat the camera
-    for DEFAULT_MINUTES. The camera and chat are the card's own, never the caller's."""
+def camera_talk_executor(
+    store: Callable[[], CameraStore], grants: TalkGrants, switches: ChatCameras | None = None
+) -> LeafExecutor:
+    """An approved camera card. A talk card's time choice lands first
+    (`POST /api/cameras/talk/grant`); one approved without it gives the chat the camera for
+    DEFAULT_MINUTES. Either card switches the camera on in its chat (`chat_switches`). The
+    camera and chat are the card's own, never the caller's."""
 
     async def execute(ctx: SessionContext, proposal: ProposalRow, node: NodeRow) -> None:
-        if node.op != CAMERA_TALK_OP:
+        if node.op not in (CAMERA_TALK_OP, CAMERA_SEE_OP):
             return
         if proposal.kind != CAMERA_TALK_PROPOSAL_KIND or not proposal.session_id:
             raise LeafRefused("not a camera card from a chat")
         camera_id = str(node.preview.get("camera_id") or "")
         if not camera_id:
             raise LeafRefused("no camera on the card")
+        if switches is not None:
+            await switches.switch(store(), ctx, proposal.session_id, [camera_id], on=True)
+        if node.op != CAMERA_TALK_OP:
+            return
         if not await grants.held_by(store(), ctx, camera_id, proposal.session_id):
             await grants.grant(store(), ctx, camera_id, proposal.session_id, DEFAULT_MINUTES)
 

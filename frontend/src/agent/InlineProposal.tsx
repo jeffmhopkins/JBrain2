@@ -354,6 +354,10 @@ export function InlineProposal({
   }
 
   const topLevel = detail.nodes.filter((n) => n.parent_id === null);
+  // A camera card is either the timed microphone-and-speaker card or the one that switches a
+  // camera on in this chat (op camera_chat_on), which has no time to pick: the plain buttons.
+  const cameraTalk =
+    detail.kind === "camera-talk" && detail.nodes.some((n) => n.op === "camera_talk_grant");
   const declinedCount = leaves.filter((n) => state[n.id] === "out").length;
   const heldCount = leaves.filter((n) => state[n.id] === "in" && held(n.id)).length;
   const handlers: LeafHandlers = {
@@ -401,7 +405,7 @@ export function InlineProposal({
             Win+R in this chat without asking, including when a screen tells it to.
           </span>
         )}
-        {detail.kind === "camera-talk" && readyCount > 0 && (
+        {cameraTalk && readyCount > 0 && (
           <span className="ip-grant-note">
             Jerv can talk and listen through this camera in this chat until the time runs out.
             Another chat that had it loses it.
@@ -444,7 +448,7 @@ export function InlineProposal({
               </>
             )}
           </span>
-        ) : detail.kind === "camera-talk" ? (
+        ) : cameraTalk ? (
           <span className="ip-grants">
             {readyCount === 0 ? (
               <button
