@@ -851,6 +851,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "agent-teacher-v4",
             "dfba7cd7bc1247bc8a6e0a1c7b082ce53f58341ba3f4313f0006a992dd046296",
         ),
+        # v121: a video draft follows its pad file, a made video is watched before it is
+        # reported done, and the JBFX catalogue comes from check_video reference=true.
         "jerv": (
             "agent-jerv-v121",
             "0a88e89c266ef76740df5c75a7da6e527f1e3f1436879d6b139713ef8ae4f084",
@@ -864,6 +866,8 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "cbde2e871b52e90810eaf365763be3739a9d722bb13133a424324ce1e7a9bdf0",
         ),
         # A helper with the making tools and more room (BUILDER_AGENTS_PLAN.md B2).
+        # v10: a draft follows its desk file; a made video is watched before the summary; the
+        # JBFX catalogue comes from check_video reference=true.
         "builder": (
             "agent-builder-v10",
             "fe4b64412c468c880f8e794d96b7130d910bdcd8792314c193290fce04daf5c2",

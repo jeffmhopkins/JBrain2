@@ -1,6 +1,6 @@
 # HTML video: Jerv writes the video as an animated page, the box renders it to MP4
 
-> **Status:** In progress · **Last verified:** 2026-12-23 (JBFX names what it could not do: an unknown option (checked against each helper's keys, with the nearest name), look, style, kind, transition, gl cut, param or colour, a second look on a shot, a lost WebGL context, each once in `JBFX.issues` and on the console, and `check_video` lists them under `JBFX issues`; the JBFX catalogue left the every-turn `check_video` text for `check_video reference=true`, §V2 `check_video`; prior: a queued render waits while the one ahead makes progress, not a flat 10 minutes; a busy job nothing follows is dropped at the next start; a page over 900 s or with an odd side is refused at the check; one root reader for every quoting, §V1 hardening; prior: each capture worker has its own encoder and 8 workers are the default, §Render speed; prior: narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 (a draft follows its pad file, its one copy: edits are saved there, `check_video draft_id` alone reads it again, make_video refuses a draft whose file moved on, and read_video names the file it wrote, §V2 `check_video`; a made video's `video_status` names what cheap automatic checks found (silent, loud, length, black ends) and asks Jerv to watch it before saying it is done, §V2 `make_video`; prior: JBFX names what it could not do: an unknown option (checked against each helper's keys, with the nearest name), look, style, kind, transition, gl cut, param or colour, a second look on a shot, a lost WebGL context, each once in `JBFX.issues` and on the console, and `check_video` lists them under `JBFX issues`; the JBFX catalogue left the every-turn `check_video` text for `check_video reference=true`, §V2 `check_video`; prior: a queued render waits while the one ahead makes progress, not a flat 10 minutes; a busy job nothing follows is dropped at the next start; a page over 900 s or with an odd side is refused at the check; one root reader for every quoting, §V1 hardening; prior: each capture worker has its own encoder and 8 workers are the default, §Render speed; prior: narration speaks three lines at once on a pool of Kokoro sessions and logs where each line's time went, §Narration bullet; prior: the live card's stills are asked again while the sidecar's check slot is busy, and a project up to 512 MB gets them; prior: the mix is measured and automatic, `AUDIO_MIXING_PLAN.md`, §4 Mixing; prior: the page check adds `hyperframes check`'s load of the page in Chrome to lint, so a page whose script throws comes back with a `page_error` instead of passing clean, §V2 `check_video`; prior: `stop_video` ends a render Jerv no longer wants, a stale page or the owner's ask, freeing the renderer and keeping the row failed as stopped, §V2; prior: a draft is the same page painted a third the size each way, in about 40% of the time, for review before the full render, §V2 `make_video`; prior: `check_video` sets no count of revisions, drafts or stills, §5; prior: make_video returns as the render starts and `video_status` checks it, the card keeps the live view, §V2 `make_video`; prior: a video takes up to 200 pictures, was 40, and 256 assets in all, §V2 `video_assets`; prior: the live render card shows the frames as they render, §V2 `make_video`; a crossfade holds the outgoing shot opaque under the incoming one) · **Waves:** V0✅ V1✅ V2✅ V3◻️
 
 The owner wants Jerv to make videos from a short ask in chat (2026-12-14). Jerv is in
 control and the owner prompts as little as possible: "here are these images and this MP3,
@@ -309,7 +309,14 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    renders (owner, 2026-12-20: a 4-minute wait had handed over mid-render, the live view
    swapped for the plain card, and the turn ended on a promise to watch the video later).
    `video_status` says where a render stands, as text with no second card; to have the
-   finished video before going on, Jerv waits with `wait` and checks again. `stop_video`
+   finished video before going on, Jerv waits with `wait` and checks again. A made video's
+   answer carries its loudness and what checks that need no model found (`video/qc.py`):
+   silent, off target or clipping (the mix's own `audio_check`), a rendered length off the
+   page's declared one, and black for a second or more at the start or end (one ffmpeg
+   `blackdetect` pass over the stream's first and last 2 s, remembered by sha). When Jerv can
+   watch, it is told to watch the video at `watch_video`'s defaults and fix or flag what it
+   finds before telling the owner it is done, unless the owner asked it not to wait (owner,
+   2026-12-23). `stop_video`
    ends a render Jerv no longer wants (owner, 2026-12-21: Jerv rendered a stale page, saw it,
    and could only start the right one beside it): the render leaves the queue or its sidecar
    job is deleted, the row is kept as failed with "the render was stopped before it
@@ -352,8 +359,21 @@ to jerv's list in `agent/agents.py`. Each has a `.tool` file in `agent/tools/`.
    `jbrain/video/jb_fx_reference.txt`) is not in the tool text, which every turn of every
    chat carries (about 10.9 KB, now about 6.4 KB): `check_video reference=true` answers it,
    once a chat before the first page, and the tool keeps the page rules and helper names.
+
+   A draft follows one pad file, its only copy (2026-12-23: edits changed the stored page but
+   not the file, so a later `pad_edit` and `html="pad:video.html"` undid them, and
+   read_video's `video-<id8>.html` beside the taught `video.html` let Jerv render an old
+   page). The file is the one `html="pad:<name>"` came from (the pad wrapper tells
+   check_video, `PAD_SOURCE`), the recipe's `recipe-<name>.html` or read_video's
+   `video-<id8>.html`. It is kept in the draft's stored page as a comment after `</html>`,
+   since `video_drafts` has no column for it and a comment there costs no migration. Edits
+   start from the file as it stands and are saved to it; `draft_id` alone checks the file
+   again; a revision from another file is said aloud; `make_video` refuses a draft whose file
+   has changes no check has stored. `edits` stay, because recipe and read_video drafts and
+   small fixes lean on them and they no longer fork the page.
 4. **`read_video`**: returns a stored video's outline (scenes, times, assets) and a fresh
-   `draft_id` of its page. It does not return the page itself, so it doesn't pour 8k tokens
+   `draft_id` of its page, which follows the pad file it names (`video-<id8>.html`, a file
+   already there kept with its fixes). It does not return the page itself, so it doesn't pour 8k tokens
    back into context.
 
 **The loop is Jerv's to end.** `check_video` sets no count of revisions, new drafts or

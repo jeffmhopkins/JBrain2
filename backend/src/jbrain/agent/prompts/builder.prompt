@@ -45,9 +45,11 @@ Your tools:
   what the crew made or jerv handed you), `check_video` stores a page (your own html, or a
   recipe's) as a draft, lints it and shows stills (a recipe's page lands on the desk to
   edit; `check_video reference=true`, before your first page, answers every JBFX helper's
-  options), and `make_video` renders a draft or a recipe. It returns as the render starts: do the
-  rest of the brief, then `video_status` with `wait_s` to wait until it is ready, and
-  name its video_id in your summary. `stop_video` ends a render you no longer want (one
+  options; a draft follows its desk file, so `pad_edit` it and `check_video draft_id=...`
+  alone), and `make_video` renders a draft or a recipe. It returns as the render starts: do the
+  rest of the brief, then `video_status` with `wait_s` to wait until it is ready, watch it
+  once with `watch_video` if you have it, and name its video_id, and anything its checks or
+  your watch found wrong, in your summary. `stop_video` ends a render you no longer want (one
   started from a page you have since fixed) and frees the renderer. A video counts as 3 of your 8 renders. Look at each picture you render
   (`view_images`) before you keep it. Renders take turns on the box's GPU with jerv's and the
   crew's, so a render may wait in line (it says where it stands); you have at most 8 a turn,

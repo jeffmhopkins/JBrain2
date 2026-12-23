@@ -17,6 +17,7 @@ from jbrain.agent import padtools, pythontools
 from jbrain.agent.agents import JERV_TOOLS
 from jbrain.agent.loop import ToolContext
 from jbrain.agent.padtools import (
+    PAD_SOURCE,
     EditError,
     apply_edits,
     build_pad_handlers,
@@ -218,6 +219,27 @@ async def test_a_pad_reference_is_swapped_for_the_files_text_at_any_depth() -> N
     # Only a whole value is a reference; a sentence that mentions one is left as written.
     assert seen[0]["note"] == "see pad:video.html for it"
     assert seen[0]["count"] == 3
+
+
+async def test_check_video_is_told_which_pad_file_its_html_came_from() -> None:
+    pad = FakePad()
+    pad.files[CHAT] = {"video.html": "<html>page</html>"}
+    pad.versions[(CHAT, "video.html")] = {1: "<html>old</html>"}
+    seen: list[dict] = []
+
+    async def tool(arguments: dict, ctx: ToolContext) -> str:
+        seen.append(arguments)
+        return "ran"
+
+    check = with_pad_refs("check_video", tool, None, pad)  # type: ignore[arg-type]
+    await check({"html": "pad:video.html"}, _ctx())
+    await check({"html": "pad:video.html@1"}, _ctx())
+    # A model cannot name the source itself: with inline html there is none.
+    await check({"html": "<html>x</html>", PAD_SOURCE: "video.html"}, _ctx())
+    assert [a.get(PAD_SOURCE) for a in seen] == ["video.html", "video.html", None]
+    other = with_pad_refs("write_document", tool, None, pad)  # type: ignore[arg-type]
+    await other({"html": "pad:video.html"}, _ctx())
+    assert PAD_SOURCE not in seen[-1]
 
 
 async def test_a_reference_to_a_missing_file_refuses_the_call() -> None:
