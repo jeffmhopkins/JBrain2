@@ -446,10 +446,34 @@ class MainActivity : ComponentActivity(), BoxWebView.Host {
         }
     }
 
-    override fun save(name: String, type: String, keep: Keep) = when {
+    override fun save(name: String, type: String, keep: Keep, size: Long): PageBridge.Saver = when {
         keep != Keep.DOWNLOADS -> Pictures.open(this, name, type, keep)
-        Updater.isApp(name, type) -> updater.open()
-        else -> Downloads(this).open(name, type)
+        Updater.isApp(name, type) -> handedOn(updater.open(), DownloadNote(this, name, size))
+        else -> {
+            // Its notification may be off, and a big file is minutes coming: say at once it started.
+            if (size == 0L || size >= Downloads.SLOW_BYTES) {
+                Toast.makeText(this, getString(R.string.downloading, Downloads.safeName(name)), Toast.LENGTH_SHORT).show()
+            }
+            Downloads(this).open(name, type, size)
+        }
+    }
+
+    /** The app's own update shows how far it has got, then gives way to Android's installer. */
+    private fun handedOn(saver: PageBridge.Saver, note: DownloadNote) = object : PageBridge.Saver {
+        override fun write(chunk: ByteArray) {
+            saver.write(chunk)
+            note.add(chunk.size)
+        }
+
+        override fun finish() {
+            note.cancel()
+            saver.finish()
+        }
+
+        override fun abandon() {
+            saver.abandon()
+            note.failed()
+        }
     }
 
     override fun saved(ok: Boolean, name: String, keep: Keep) {
