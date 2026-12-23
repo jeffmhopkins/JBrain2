@@ -126,6 +126,51 @@ async def _local_llm_unload() -> int:
     return 0
 
 
+# Not 1 or 2: a crash and an api image from before the command exit those, and neither is an
+# answer. The update reads any non-zero as "take the engine down".
+KEEP_ENGINE_REFUSED_EXIT = 3
+
+
+async def _local_llm_keep() -> int:
+    """Whether an update may leave the on-box engine loaded (deploy/local-engine.sh
+    `local_engine_keepable`, which has already checked that nothing it runs changed): a model
+    is ready and answering, and no install or uninstall is queued, since those need the engine
+    down. An Update is also how the owner recovers a stuck engine with no terminal, so an
+    engine that does not answer is refused. Prints the reason either way."""
+    from jbrain.llm.local_gateway import STATE_READY, LocalGatewayClient
+
+    settings = get_settings()
+    if not settings.local_llm_enabled:
+        print("[keep] local hosting off")
+        return KEEP_ENGINE_REFUSED_EXIT
+    engine = create_async_engine(settings.database_url)
+    try:
+        store = SqlSettingsStore(async_sessionmaker(engine, expire_on_commit=False))
+        queued = [
+            *await store.llm_local_provision_requested(SYSTEM_CTX),
+            *await store.llm_local_remove_requested(SYSTEM_CTX),
+        ]
+    except Exception as exc:  # noqa: BLE001 — unknown is not empty
+        print(f"[keep] the model queues could not be read ({type(exc).__name__})")
+        return KEEP_ENGINE_REFUSED_EXIT
+    finally:
+        await engine.dispose()
+    if queued:
+        print("[keep] a model install or uninstall is queued — the engine restarts for it")
+        return KEEP_ENGINE_REFUSED_EXIT
+    gateway = LocalGatewayClient(settings.local_llm_url)
+    states = await gateway.running_states()
+    if not states:
+        print("[keep] no model is loaded")
+        return KEEP_ENGINE_REFUSED_EXIT
+    for served, state in sorted(states.items()):
+        if state != STATE_READY or not await gateway.answers(served):
+            print(f"[keep] {served} is not answering ({state or 'unknown state'})")
+            return KEEP_ENGINE_REFUSED_EXIT
+    print(f"[keep] {', '.join(sorted(states))} is loaded and answering")
+    return 0
+
+
 # Not 1: a crash, an import error and most `docker compose` failures also exit 1, and
 # none of those is the owner saying "off".
 BASE_IMAGE_REFRESH_OFF_EXIT = 3
@@ -314,6 +359,11 @@ def main(argv: list[str] | None = None) -> int:
         help="first wait (at most 5 minutes) for in-flight Coder completions to finish",
     )
     sub.add_parser(
+        "local-llm-keep",
+        help="exit 0 if an update may leave the on-box engine loaded, after waiting (at most "
+        "5 minutes) for in-flight Coder completions",
+    )
+    sub.add_parser(
         "base-image-refresh",
         help="exit 0 if the owner has the weekly base-image refresh on, 3 if off",
     )
@@ -352,6 +402,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.wait_for_coder:
             asyncio.run(wait_for_coder_streams())
         return asyncio.run(_local_llm_unload())
+    if args.command == "local-llm-keep":
+        refused = asyncio.run(_local_llm_keep())
+        if not refused:
+            asyncio.run(wait_for_coder_streams())
+        return refused
     if args.command == "base-image-refresh":
         return asyncio.run(_print_base_image_refresh())
     if args.command == "owner-keys":

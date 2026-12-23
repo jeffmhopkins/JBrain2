@@ -4,7 +4,9 @@
 > `../../reference/SERVICES.md`, moved here whole and in its order (newest first). It records
 > past edits: where the two disagree, that doc is right.
 
-The `rapidocr` row also detects the cameras' objects (YOLOX-nano, Apache-2.0, baked into its image by sha256, one CPU thread, `POST /detect/objects`), and `camaudio` also restreams each camera's `ch1` substream (`cam_<id>_sub`), which the api reads with ffmpeg for motion (`../../plans/LAN_CAMERAS_PLAN.md` W3f).
+The `gufo` row: an update leaves Gufo loaded when nothing it runs changed
+
+Prior: The `rapidocr` row also detects the cameras' objects (YOLOX-nano, Apache-2.0, baked into its image by sha256, one CPU thread, `POST /detect/objects`), and `camaudio` also restreams each camera's `ch1` substream (`cam_<id>_sub`), which the api reads with ffmpeg for motion (`../../plans/LAN_CAMERAS_PLAN.md` W3f).
 
 Prior: The `camaudio` row: go2rtc for the cameras' microphones and speakers, on its own `cameras` network with the api, its API on the host's loopback behind `camaudio.token` (`../../plans/DOOR_TALK_PLAN.md` A1).
 

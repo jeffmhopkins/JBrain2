@@ -329,6 +329,18 @@ coder_desktop_build_hash() {
   } | sha256sum | cut -c1-64
 }
 
+# Whether the image builds below have real work, read from the labels they leave, so the
+# update can make room first. With every label current they are cache hits.
+coder_images_due() {
+  _due_build="$(coder_build_hash)"
+  for _due in "$CODER_IMAGE $_due_build" "$CODER_GW_IMAGE $_due_build" \
+      "$CODER_DESKTOP_IMAGE $(coder_desktop_build_hash)"; do
+    [ "$(docker image inspect -f '{{index .Config.Labels "jbrain.coder.build"}}' \
+      "${_due% *}" 2>/dev/null)" = "${_due##* }" ] || return 0
+  done
+  return 1
+}
+
 coder_runtime_main() {
   REASON=""
   UNITS_CHANGED=""
@@ -509,6 +521,7 @@ coder_runtime_main() {
 
 # Sourced by the tests to drive the steps against a temporary tree; run, by the update.
 if [ -z "${CODER_RUNTIME_SOURCED:-}" ]; then
+  if [ "${1:-}" = --images-due ]; then coder_images_due; exit $?; fi
   coder_runtime_main
   exit 0
 fi
