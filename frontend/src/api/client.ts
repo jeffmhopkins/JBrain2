@@ -21,6 +21,7 @@ import type {
   Decision,
   EnactResult,
   LinkedItem,
+  LiveMeter,
   LiveRun,
   PastChatAnswer,
   PastChatAsk,
@@ -10980,9 +10981,11 @@ export const api = {
         continuation?: TurnMarker | null;
         waiting_notes?: { id: string; text: string; sent_at: number }[];
         takes_notes?: boolean;
+        usage?: LiveMeter | null;
       };
       return {
         runId: body.run_id,
+        ...(body.usage ? { usage: body.usage } : {}),
         snapshot: body.snapshot ?? null,
         frameIndex: body.frame_index ?? 0,
         elapsedMs: body.elapsed_ms ?? 0,

@@ -9,10 +9,12 @@ from jbrain.agent.contracts import (
     PlanEvent,
     ReasoningDelta,
     ReasoningReclassify,
+    SubagentUsageEvent,
     TextDelta,
     ToolCallEvent,
     ToolResultEvent,
     ToolViewEvent,
+    UsageEvent,
     ViewPayload,
 )
 from jbrain.agent.transcript_accumulator import RoundRecord, TranscriptAccumulator
@@ -391,3 +393,33 @@ def test_the_wire_record_names_each_results_clips_with_their_length() -> None:
     assert wire is not None and "images" not in wire
     assert wire["videos"] == {"c1": [{"media_type": "video/mp4", "sha": sha, "seconds": 20.0}]}
     assert acc.tool_media_blobs() == {sha: b"a clip"}
+
+
+def test_meter_snapshot_keeps_the_turn_base_and_each_slot() -> None:
+    # The first figure is the turn's carried floor; the research slot keeps its fullest child.
+    acc = TranscriptAccumulator()
+    assert acc.meter_snapshot() is None
+    acc.feed(UsageEvent(input_tokens=40_000, output_tokens=0, context_window=262_144))
+    acc.feed(
+        SubagentUsageEvent(tool_call_id="c1", child_id="k1", used=90_000, context_window=524_288)
+    )
+    acc.feed(
+        SubagentUsageEvent(tool_call_id="c1", child_id="k2", used=30_000, context_window=524_288)
+    )
+    acc.feed(
+        UsageEvent(
+            input_tokens=45_000, output_tokens=500, context_window=262_144, slot="interactive"
+        )
+    )
+    assert acc.meter_snapshot() == {
+        "used": 45_500,
+        "base": 40_000,
+        "window": 262_144,
+        "slot": "interactive",
+        "slots": {
+            "research": {"used": 90_000, "window": 524_288},
+            "interactive": {"used": 45_500, "window": 262_144},
+        },
+    }
+    # The meter is display only: it never lands in the stored turn.
+    assert "usage" not in acc.render_snapshot()

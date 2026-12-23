@@ -2737,6 +2737,9 @@ class LiveRunOut(BaseModel):
     # Whether the turn takes mid-turn messages at all (a plan step or reminder turn does not),
     # so the composer offers Send only where it can land.
     takes_notes: bool = False
+    # The turn's context meter so far (`used`, `base`, `window`, `slot`, `slots`), so an
+    # attaching client's meter shows the live fill rather than 0 until the next step ends.
+    usage: dict[str, Any] | None = None
 
 
 def _waiting_notes(live: object) -> list[dict[str, Any]]:
@@ -2785,6 +2788,7 @@ async def session_live_run(request: Request, session_id: str) -> LiveRunOut:
                 continuation=getattr(live, "continuation", None),
                 waiting_notes=_waiting_notes(live),
                 takes_notes=isinstance(getattr(live, "owner_notes", None), OwnerInbox),
+                usage=acc.meter_snapshot() if acc is not None else None,
             )
     raise HTTPException(status_code=404, detail="no live run for session")
 
