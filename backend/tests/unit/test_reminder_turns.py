@@ -381,11 +381,11 @@ async def test_the_owners_own_change_starts_a_turn_that_tells_jerv() -> None:
     # that tells jerv what happened.
     runner, bus, executor, _, transcript = _runner(Repo([]))
     later = datetime(2026, 12, 19, 17, 30, tzinfo=UTC)
-    runner.owner_changed(OwnerChange("chat-1", "moved", "Check the oven", later))
+    runner.owner_changed(OwnerChange("chat-1", "moved", "Check the oven", later, at=NOW))
     assert await runner.tick(now=NOW) == 1
     await asyncio.gather(*runner._turns)
     seed = executor.calls[0]["conversation"][-1].text
-    assert "the owner just moved 'Check the oven' to Sat 17:30" in seed
+    assert "the owner, at 16:00, moved 'Check the oven' to Sat 17:30" in seed
     assert "don't set it again" in seed
     assert transcript.answers[0]["continuation"] == {
         "reminder_change": "moved",
@@ -433,3 +433,17 @@ def test_the_change_marker_keeps_the_answer_off_the_phone() -> None:
         stop_reason="end_turn",
     )
     assert reply_notification("chat-1", end, now=NOW) is None
+
+
+async def test_a_change_turn_that_could_not_start_keeps_its_changes() -> None:
+    runner, _, executor, runlog, _ = _runner(Repo([]))
+
+    async def broken(ctx, *, session_id, prompt_version):
+        raise RuntimeError("db down")
+
+    runlog.start = broken  # type: ignore[method-assign]
+    runner.owner_changed(OwnerChange("chat-1", "moved", "Oven", NOW))
+    assert await runner.tick(now=NOW) == 1
+    await asyncio.gather(*runner._turns)
+    assert executor.calls == []
+    assert [c.message for c in runner._changes["chat-1"]] == ["Oven"]

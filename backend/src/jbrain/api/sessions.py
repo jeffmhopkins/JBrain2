@@ -669,7 +669,7 @@ async def snooze_reminder(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if moved is None:
         raise HTTPException(status_code=404, detail="no such reminder")
-    _tell_jerv(request, OwnerChange(session_id, "moved", moved.message, moved.fire_at))
+    _tell_jerv(request, OwnerChange(moved.session_id, "moved", moved.message, moved.fire_at))
     return ReminderOut.of(moved)
 
 
@@ -698,7 +698,7 @@ async def move_reminder(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if moved is None:
         raise HTTPException(status_code=404, detail="no such reminder")
-    _tell_jerv(request, OwnerChange(session_id, "moved", moved.message, moved.fire_at))
+    _tell_jerv(request, OwnerChange(moved.session_id, "moved", moved.message, moved.fire_at))
     return ReminderOut.of(moved)
 
 
@@ -718,7 +718,8 @@ async def cancel_reminder(
     if was is not None:
         left = (was.repeat_count - was.repeat_index) if was.repeat_count else 1
         _tell_jerv(
-            request, OwnerChange(session_id, "stopped", was.message, was.fire_at, max(1, left))
+            request,
+            OwnerChange(was.session_id, "stopped", was.message, was.fire_at, max(1, left)),
         )
 
 

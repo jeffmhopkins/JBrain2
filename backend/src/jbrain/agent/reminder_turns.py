@@ -96,6 +96,8 @@ class OwnerChange:
     message: str
     fire_at: datetime
     left: int = 1
+    # When the owner made it: a turn held back (a busy chat, the night hold) says so.
+    at: datetime = field(default_factory=lambda: datetime.now(UTC))
 
 
 def change_marker(changes: list[OwnerChange]) -> dict[str, object]:
@@ -115,11 +117,13 @@ def change_marker(changes: list[OwnerChange]) -> dict[str, object]:
 
 
 def change_words(change: OwnerChange, tz: str | None) -> str:
-    at = change.fire_at.astimezone(zone_for(tz))
+    zone = zone_for(tz)
+    at = change.fire_at.astimezone(zone)
+    when = f"at {change.at.astimezone(zone):%H:%M}, "
     if change.action == "moved":
-        return f"moved {change.message!r} to {at:%a %H:%M}"
+        return f"{when}moved {change.message!r} to {at:%a %H:%M}"
     rest = f", and the {change.left - 1} after it in its series" if change.left > 1 else ""
-    return f"stopped {change.message!r} (it was due {at:%a %H:%M}{rest})"
+    return f"{when}stopped {change.message!r} (it was due {at:%a %H:%M}{rest})"
 
 
 def change_conversation(
@@ -131,7 +135,7 @@ def change_conversation(
     what = "; ".join(change_words(c, tz) for c in changes)
     seed = (
         "(System event — the owner's own action, not a message. In this chat's reminder list,"
-        f" the owner just {what}. That is done: don't set it again, move it back or set a"
+        f" the owner, {what}. That is done: don't set it again, move it back or set a"
         " replacement unless the owner asks. Acknowledge it in one short sentence, and say if"
         " it changes anything you were going to do in this chat.)"
     )
@@ -339,6 +343,10 @@ class ReminderRunner:
         async def brief(turns: list[TurnRecord] | None, tz: str | None) -> list[UserMessage]:
             return change_conversation(changes, recent_work(turns), tz)
 
+        async def requeue() -> None:
+            # Nothing ran: the changes go back ahead of any made since.
+            self._changes[sid] = changes + self._changes.get(sid, [])
+
         self._spawn(
             self._drive(
                 sid,
@@ -349,6 +357,7 @@ class ReminderRunner:
                 brief=brief,
                 marker=change_marker(changes),
                 purpose="You changed a reminder",
+                unclaim=requeue,
             )
         )
         return True
