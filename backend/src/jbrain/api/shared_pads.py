@@ -449,7 +449,8 @@ async def switch_chat_pads(
             await repo.set_switch(db, chat, body.on)
             if body.on and not was:
                 # Turning pads on means using them: every pad starts at Edit (owner,
-                # 2026-12-23), and a mode the owner already picked here stands.
+                # 2026-12-23). A Read already held here stands; Off is no row, so it
+                # becomes Edit too.
                 grants = await repo.grants(db, chat)
                 for p in await repo.list(db):
                     if p.id not in grants:
