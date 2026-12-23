@@ -3,7 +3,8 @@ answer to a chat's camera card (docs/plans/DOOR_TALK_PLAN.md §4).
 
 - `router` (owner): which chat holds each camera's microphone and speaker, the card's time
   choice, letting go of a camera early, and the owner's own saying and listening (the owner
-  needs no grant: the grant is how the owner lends a camera to a chat).
+  needs no grant: the grant is how the owner lends a camera to a chat), and each chat's
+  per-camera switches for its Settings tab (A1b).
 - `debug_router` (a debug token): the same saying and listening, so a session can test the
   real camera's audio from the console with no terminal (CLAUDE.md #10), but only on a camera
   the owner has lent to a chat right now: a token handed to a coding session must not be a
@@ -38,6 +39,7 @@ from jbrain.audio.hearing import Heard, hear
 from jbrain.audio.tts import SpeechUnavailable, speak_wav
 from jbrain.auth.owner import owner_principal_id
 from jbrain.cameras.audio import CameraAudio, CameraAudioError
+from jbrain.cameras.chat_switches import ChatCameras
 from jbrain.cameras.config import CameraConfig, load_cameras
 from jbrain.cameras.talk_grants import GRANT_MINUTES, TalkGrants
 from jbrain.db.session import SessionContext
@@ -108,6 +110,30 @@ class HolderOut(BaseModel):
 
 class HoldersOut(BaseModel):
     holders: list[HolderOut]
+
+
+class ChatCameraOut(BaseModel):
+    id: str
+    name: str
+    # Stills and moves without asking in this chat; `until` is a task run's window (null:
+    # until the owner switches it off).
+    on: bool
+    until: float | None
+    # This chat holds the camera's microphone and speaker until then; null when it doesn't.
+    talk_until: float | None
+    # Another chat holds them now.
+    talk_elsewhere: bool
+
+
+class ChatCamerasOut(BaseModel):
+    cameras: list[ChatCameraOut]
+    # Whether this box can hear and speak through a camera at all (the camaudio sidecar).
+    audio: bool
+
+
+class SwitchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    on: bool
 
 
 def _audio(request: Request) -> CameraAudio:
@@ -199,6 +225,55 @@ async def talk_grant(body: GrantIn, request: Request, principal: OwnerDep) -> No
 @router.post("/{camera_id}/talk/release", status_code=204)
 async def talk_release(camera_id: str, request: Request, principal: OwnerDep) -> None:
     await _grants(request).release(request.app.state.settings_store, ctx_for(principal), camera_id)
+
+
+def _chat_id(raw: str) -> str:
+    try:
+        return str(uuid.UUID(raw))
+    except ValueError:
+        raise HTTPException(404, "no such chat") from None
+
+
+@router.get("/chat/{chat_id}")
+async def chat_cameras(chat_id: str, request: Request, principal: OwnerDep) -> ChatCamerasOut:
+    """A chat's Settings tab: each camera's switch in this chat, and who holds its audio."""
+    chat = _chat_id(chat_id)
+    ctx = ctx_for(principal)
+    store = request.app.state.settings_store
+    switches: ChatCameras = request.app.state.camera_chat_switches
+    on = await switches.windows(store, ctx, chat)
+    holders = await _grants(request).all(store, ctx)
+    out = []
+    for camera in await load_cameras(store, ctx):
+        held = holders.get(camera.id)
+        out.append(
+            ChatCameraOut(
+                id=camera.id,
+                name=camera.name,
+                on=camera.id in on,
+                until=on.get(camera.id),
+                talk_until=held.until if held and held.chat_id == chat else None,
+                talk_elsewhere=held is not None and held.chat_id != chat,
+            )
+        )
+    audio = getattr(request.app.state, "camera_audio", None) is not None
+    return ChatCamerasOut(cameras=out, audio=audio)
+
+
+@router.put("/chat/{chat_id}/{camera_id}", status_code=204)
+async def switch_chat_camera(
+    chat_id: str, camera_id: str, body: SwitchIn, request: Request, principal: OwnerDep
+) -> None:
+    """Switch a camera on or off in one chat. Off also takes back its microphone and speaker
+    if this chat holds them: a camera switched off in a chat is off for everything."""
+    chat = _chat_id(chat_id)
+    ctx = ctx_for(principal)
+    store = request.app.state.settings_store
+    camera = await _camera(request, ctx, camera_id)
+    switches: ChatCameras = request.app.state.camera_chat_switches
+    await switches.switch(store, ctx, chat, [camera.id], on=body.on)
+    if not body.on and await _grants(request).held_by(store, ctx, camera.id, chat):
+        await _grants(request).release(store, ctx, camera.id)
 
 
 @router.post("/{camera_id}/say")

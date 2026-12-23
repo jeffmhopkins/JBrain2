@@ -18,6 +18,7 @@ its quit.
 
 from __future__ import annotations
 
+import importlib
 import socket
 import threading
 import time
@@ -32,8 +33,10 @@ import zeroconf
 from pychromecast.config import APP_MEDIA_RECEIVER, APP_YOUTUBE
 from pychromecast.controllers.media import MediaStatus, MediaStatusListener
 from pychromecast.controllers.receiver import CastStatus, CastStatusListener
-from pychromecast.controllers.youtube import YouTubeController
+from pychromecast.controllers.youtube import YOUTUBE_NAMESPACE, YouTubeController
 from pychromecast.dial import get_cast_type
+from pychromecast.error import PyChromecastError
+from pychromecast.response_handler import WaitResponse
 from pychromecast.discovery import CastBrowser, SimpleCastListener
 from pychromecast.socket_client import (
     CONNECTION_STATUS_CONNECTED,
@@ -44,6 +47,11 @@ from pychromecast.socket_client import (
 import gate
 import live
 
+# casttube pairs with the TV's YouTube app under this name, and the TV shows it as who is
+# casting: "Python" unless told otherwise. Its lounge binding sends the dict as is. By
+# module path: the package exports a class of the same name over it.
+importlib.import_module("casttube.YouTubeSession").BIND_DATA["name"] = "JBrain"
+
 TEST_TITLE = "jbrain cast test"
 #: How often a YouTube cast is looked at, so a video that ended is quit then rather
 #: than holding the TV busy until its ceiling; and how long after the launch before the
@@ -52,17 +60,45 @@ YOUTUBE_POLL_S = 30
 YOUTUBE_GRACE_S = 90
 #: How long the YouTube app may take to open, from off included.
 YOUTUBE_LAUNCH_S = 45
+#: How long the Default Media Receiver may take to open, from off included.
+RECEIVER_LAUNCH_S = 20
+#: An app the TV says is open may not yet list what it speaks. Measured 2026-12-22 on
+#: the Parents set, waking from off: the Default Media Receiver and YouTube were each
+#: reported up first with only the Cast framework's namespaces. pychromecast sent the
+#: load at once, failed on the missing namespace, and the TV closed the app half a
+#: second after it opened: the first cast failed and the second, to a warm app, worked.
+#: So the box waits this long for the app's own namespace before sending anything.
+APP_READY_S = 10.0
+APP_READY_POLL_S = 0.25
+MEDIA_NAMESPACE = "urn:x-cast:com.google.cast.media"
 #: When a frame or clip that never loaded is sent again. Measured 2026-12-22: a cast
 #: that woke a Philips set from off lost its connection as the receiver opened, and the
 #: media never arrived; the receiver then sat open with nothing in it, reading busy,
 #: and refused every cast until somebody used the remote. A load that worked read
 #: BUFFERING within 3 s of the cast, from off included.
 RESEND_AFTER_S = 12
+#: A cast first asks the TV for its status, and the TV has this long to answer. A TV
+#: left sitting on can hold a connection that is dead with neither end knowing yet
+#: (pychromecast's heartbeat notices after 20 s): a cast written into it is lost with
+#: no error, nothing shows, and the next try, after the reconnect, works.
+ANSWER_S = 3.0
+#: How long a cast waits for a TV's connection to come back (one it found dead, or one
+#: the box was already redoing) before the gate reads the TV as unknown and refuses.
+RECONNECT_WAIT_S = 12.0
+RECONNECT_POLL_S = 0.5
+#: How long a cast waits on another cast to the same TV still launching.
+LOCK_WAIT_S = 10.0
+#: A connection seen dropping this recently may still come back while a cast waits.
+LOST_RECENT_S = 60.0
 #: How long after its resend a live cast still showing nothing is given up on.
 LIVE_GIVE_UP_S = 30
 #: Our own frames and clips recently cast to a TV: media in the receiver that is none
 #: of these is somebody else's.
 OURS_KEPT = 8
+
+
+class AppNotReady(Exception):
+    """The app opened but never said it speaks what the cast needs."""
 
 
 @dataclass
@@ -84,6 +120,14 @@ class Tv:
     #: to resend over or close, even in the moment its status reads empty between loads.
     ours: deque[str] = field(default_factory=lambda: deque(maxlen=OURS_KEPT))
     foreign: bool = False
+    #: The last cast the TV was seen to open (its app up, or its media in it), and the
+    #: ones recently taken down: none is ever resent as lost.
+    opened: str | None = None
+    stopped: deque[str] = field(default_factory=lambda: deque(maxlen=OURS_KEPT))
+    #: When the connection was last seen to drop: a cast waits for a reconnect only
+    #: while one may still come, not on a TV gone for hours.
+    #: A TV just found counts as a fresh drop: its first connection may still come.
+    lost_at: float | None = field(default_factory=time.monotonic)
 
 
 def local_address_for(host: str) -> str:
@@ -99,18 +143,29 @@ class _Listen(CastStatusListener, MediaStatusListener, ConnectionStatusListener)
         self._on_change, self._tv = on_change, tv
 
     def new_cast_status(self, status: CastStatus) -> None:
+        casting = self._tv.casting
+        if casting is not None and status.app_id == casting[2]:
+            self._tv.opened = casting[0]
         self._on_change()
 
     def new_media_status(self, status: MediaStatus) -> None:
         if status.content_id and status.content_id not in self._tv.ours:
             self._tv.foreign = True
+        casting = self._tv.casting
+        if casting is not None and status.content_id == casting[1]:
+            self._tv.opened = casting[0]
         self._on_change()
 
     def load_media_failed(self, queue_item_id: int, error_code: int) -> None:
         self._tv.history.note("load_failed", error_code=error_code)
 
     def new_connection_status(self, status: ConnectionStatus) -> None:
+        was = self._tv.connected
         self._tv.connected = status.status == CONNECTION_STATUS_CONNECTED
+        # Only a live connection going down: pychromecast's endless retries on a TV
+        # gone for hours each report a failure, and must not read as a fresh drop.
+        if was and not self._tv.connected:
+            self._tv.lost_at = time.monotonic()
         self._tv.history.note("connection", status=status.status)
         self._on_change()
 
@@ -255,6 +310,7 @@ class Fleet:
         tv.last_test_at = time.time()
 
         def start() -> None:
+            self._open_app(tv, APP_MEDIA_RECEIVER, MEDIA_NAMESPACE, RECEIVER_LAUNCH_S)
             tv.cc.media_controller.play_media(url, "image/png", title=TEST_TITLE)
 
         seconds = gate.clamp_seconds(seconds)
@@ -282,6 +338,7 @@ class Fleet:
         tv = self._get(key)
 
         def start() -> None:
+            self._open_app(tv, APP_MEDIA_RECEIVER, MEDIA_NAMESPACE, RECEIVER_LAUNCH_S)
             tv.cc.media_controller.play_media(url, mime, title=title)
 
         out = self._play(tv, seconds, "notice", start, url, APP_MEDIA_RECEIVER, replace)
@@ -296,6 +353,7 @@ class Fleet:
         tv = self._get(key)
 
         def start() -> None:
+            self._open_app(tv, APP_MEDIA_RECEIVER, MEDIA_NAMESPACE, RECEIVER_LAUNCH_S)
             tv.cc.media_controller.play_media(
                 url, live.CONTENT_TYPE, title=title, stream_type="LIVE"
             )
@@ -314,7 +372,7 @@ class Fleet:
         def start() -> None:
             # Opened and waited on first: the controller's own launch waits only 10 s,
             # too short for a TV waking from off.
-            tv.cc.start_app(APP_YOUTUBE, timeout=YOUTUBE_LAUNCH_S)
+            self._open_app(tv, APP_YOUTUBE, YOUTUBE_NAMESPACE, YOUTUBE_LAUNCH_S)
             # A fresh controller per cast, dropped after: the lounge session it binds
             # is tied to the app instance that answered.
             yt = YouTubeController()
@@ -332,6 +390,8 @@ class Fleet:
         """Take a cast down now, if it is still the one on the screen, or if the receiver
         it opened is up and still empty (stopped before the TV had loaded it)."""
         tv = self._get(key)
+        # Whatever happens next, a stopped cast is never resent as lost.
+        tv.stopped.append(cast_id)
         if self._quit_if_ours(tv, cast_id, "stop"):
             return True
         with tv.lock:
@@ -353,10 +413,49 @@ class Fleet:
         app_id: str,
         replace: bool | str = False,
     ) -> dict[str, Any]:
-        with tv.lock:
-            return self._play_locked(
-                tv, seconds, kind, start, content, app_id, replace
+        # Outside the lock: a stop must not queue behind a reconnect. The gate reads
+        # the TV under the lock, after.
+        since = tv.casting
+        self._make_sure_connected(tv)
+        # Bounded: a cast queued behind another's launch would go up after the api had
+        # given up on it, with no cast id anybody could take it down by.
+        if not tv.lock.acquire(timeout=LOCK_WAIT_S):
+            tv.history.note(f"{kind}_refused", state="busy", why="starting")
+            raise gate.Refused("busy", "another cast is starting")
+        try:
+            return self._play_checked(
+                tv, seconds, kind, start, content, app_id, replace, since
             )
+        finally:
+            tv.lock.release()
+
+    def _play_checked(
+        self,
+        tv: Tv,
+        seconds: int,
+        kind: str,
+        start: Callable[[], None],
+        content: str,
+        app_id: str,
+        replace: bool | str,
+        since: tuple[str, str, str] | None,
+    ) -> dict[str, Any]:
+        if tv.casting is not since:
+            # Another cast went up while this one checked the TV, so what the TV
+            # said then is stale. One still loading reads idle until it opens:
+            # refused rather than silently replaced, unless this is its update.
+            starting = tv.casting
+            if (
+                starting is not None
+                and tv.opened != starting[0]
+                and replace not in (True, starting[0])
+            ):
+                tv.history.note(f"{kind}_refused", state="busy", why="starting")
+                raise gate.Refused("busy", "another cast is starting")
+            self._answers(tv, ANSWER_S)
+        return self._play_locked(
+            tv, seconds, kind, start, content, app_id, replace
+        )
 
     def _play_locked(
         self,
@@ -412,6 +511,15 @@ class Fleet:
                     daemon=True,
                     name="cast-youtube-close",
                 ).start()
+            elif app_id == APP_MEDIA_RECEIVER and before.app_id != APP_MEDIA_RECEIVER:
+                self._close_if_empty(tv, APP_MEDIA_RECEIVER)
+                # A launch that timed out may still open the receiver after the reply.
+                threading.Thread(
+                    target=self._close_late,
+                    args=(tv, tv.casting, APP_MEDIA_RECEIVER),
+                    daemon=True,
+                    name="cast-receiver-close",
+                ).start()
             raise
         threading.Thread(
             target=self._end,
@@ -427,25 +535,96 @@ class Fleet:
             "cast_id": cast_id,
         }
 
-    def _close_if_empty(self, tv: Tv) -> None:
-        """After a failed YouTube launch on a TV that was idle or off: if the app the
-        box opened is up with nothing playing, nobody else is using it; close it so
-        the TV doesn't read busy with no cast of ours to quit."""
+    def _make_sure_connected(self, tv: Tv) -> None:
+        """Before the gate reads the TV: a status round trip proves the connection is
+        alive and freshens the reading the gate is about to judge. A TV that does not
+        answer is reconnected and waited on, so its first cast lands instead of being
+        lost into a dead socket or refused as unknown. One whose connection has been
+        down a while is not waited on: the gate refuses it at once."""
+        since = tv.casting
+        if self._answers(tv, ANSWER_S):
+            return
+        recent = tv.lost_at is not None and time.monotonic() - tv.lost_at < LOST_RECENT_S
+        if not tv.connected and not recent:
+            return
+        tv.history.note("reconnecting", connected=tv.connected)
+        # Not when another cast went out meanwhile: a TV slow to answer while it
+        # launches that cast has a live connection, and dropping it would cut the load.
+        if tv.connected and tv.casting is since:
+            # pychromecast's own way to drop a connection it has stopped trusting;
+            # waiting on the heartbeat instead would hold the cast up to 20 s.
+            tv.cc.socket_client._force_recon = True  # noqa: SLF001
+        deadline = time.monotonic() + RECONNECT_WAIT_S
+        while (left := deadline - time.monotonic()) > 0:
+            time.sleep(min(RECONNECT_POLL_S, left))
+            if self._answers(tv, min(ANSWER_S, max(deadline - time.monotonic(), 0.01))):
+                tv.history.note("reconnected")
+                return
+        tv.history.note("reconnect_timed_out")
+
+    def _answers(self, tv: Tv, timeout: float) -> bool:
+        probe = WaitResponse(timeout, "status")
+        try:
+            tv.cc.socket_client.receiver_controller.update_status(
+                callback_function=probe.callback
+            )
+            probe.wait_response()
+        except PyChromecastError:
+            return False
+        return tv.connected and tv.cc.status is not None
+
+    def _open_app(self, tv: Tv, app_id: str, namespace: str, launch_s: float) -> None:
+        """Open `app_id` (left be if it is up already) and return once it says it speaks
+        `namespace`, asking the TV again meanwhile: the status that lists it is not
+        always pushed. Raises AppNotReady if it never does."""
+        tv.cc.start_app(app_id, timeout=launch_s)
+        deadline = time.monotonic() + APP_READY_S
+        waited = False
+        while not (
+            tv.cc.status is not None
+            and tv.cc.status.app_id == app_id
+            and namespace in tv.cc.socket_client.app_namespaces
+        ):
+            if time.monotonic() >= deadline:
+                tv.history.note("app_not_ready", app_id=app_id)
+                raise AppNotReady(app_id)
+            waited = True
+            time.sleep(APP_READY_POLL_S)
+            self._answers(tv, ANSWER_S)
+        if waited:
+            tv.history.note("app_ready_after_wait", app_id=app_id)
+
+    def _close_if_empty(self, tv: Tv, app_id: str = APP_YOUTUBE) -> None:
+        """After a failed launch on a TV that was idle or off: if the app the box
+        opened is up with nothing playing, nobody else is using it; close it so the TV
+        doesn't read busy with no cast of ours to quit."""
+        what = "youtube" if app_id == APP_YOUTUBE else "receiver"
+        if tv.foreign:
+            # Somebody else's media came in meanwhile: theirs, whatever it reads.
+            return
         try:
             status = tv.cc.media_controller.status
-            if reading(tv).app_id == APP_YOUTUBE and (
-                status.player_state not in gate.ACTIVE_PLAYER_STATES
+            loaded = status.content_id
+            if (
+                reading(tv).app_id == app_id
+                and status.player_state not in gate.ACTIVE_PLAYER_STATES
+                and (not loaded or loaded in tv.ours)
             ):
                 tv.cc.quit_app()
-                tv.history.note("youtube_closed")
+                tv.history.note(f"{what}_closed")
         except Exception as exc:  # noqa: BLE001 - best-effort cleanup after a failure
-            tv.history.note("youtube_close_failed", error=type(exc).__name__)
+            tv.history.note(f"{what}_close_failed", error=type(exc).__name__)
 
-    def _close_late(self, tv: Tv, casting: tuple[str, str, str] | None) -> None:
+    def _close_late(
+        self,
+        tv: Tv,
+        casting: tuple[str, str, str] | None,
+        app_id: str = APP_YOUTUBE,
+    ) -> None:
         time.sleep(YOUTUBE_POLL_S)
         with tv.lock:
             if tv.casting == casting:
-                self._close_if_empty(tv)
+                self._close_if_empty(tv, app_id)
 
     def _end(
         self,
@@ -477,7 +656,13 @@ class Fleet:
         first = min(seconds, RESEND_AFTER_S)
         time.sleep(first)
         if start is not None:
-            self._resend_if_empty(tv, cast_id, kind, start)
+            self._resend_if_empty(tv, cast_id, kind, start, state_before)
+        if cast_id in tv.stopped and (
+            self._quit_if_ours(tv, cast_id, kind, state_before=state_before)
+            or self._quit_if_empty(tv, cast_id, kind, state_before=state_before)
+        ):
+            # A stop that came while it was still loading found nothing to take down.
+            return
         if kind == "live" and seconds - first > LIVE_GIVE_UP_S:
             # A camera stream that never loaded (the restream down, no such stream)
             # would hold the TV on an empty receiver, reading busy, for up to two hours.
@@ -525,13 +710,51 @@ class Fleet:
             and status.player_state not in gate.ACTIVE_PLAYER_STATES
         )
 
+    def _never_opened(self, tv: Tv, cast_id: str, state_before: str) -> bool:
+        """Our cast is still the last one sent, yet the TV never opened the receiver
+        for it and still reads free: the cast was lost on the way (a connection that
+        died as it was sent), not turned down by anybody."""
+        casting = tv.casting
+        if tv.foreign or casting is None or casting[0] != cast_id:
+            return False
+        # Seen up once, it was not lost: somebody dismissed it, or turned the TV off.
+        if casting[2] != APP_MEDIA_RECEIVER or cast_id == tv.opened:
+            return False
+        if cast_id in tv.stopped:
+            return False
+        r = reading(tv)
+        if r.app_id is not None and r.app_id not in gate.IDLE_APP_IDS:
+            return False
+        state = gate.verdict(r)[0]
+        # A TV that went off since an idle cast was turned off: never woken again.
+        return state == "idle" or (state == "standby" and state_before == "standby")
+
     def _resend_if_empty(
-        self, tv: Tv, cast_id: str, kind: str, start: Callable[[], None]
+        self,
+        tv: Tv,
+        cast_id: str,
+        kind: str,
+        start: Callable[[], None],
+        state_before: str = "idle",
     ) -> None:
         with tv.lock:
-            if not self._empty_receiver(tv, cast_id):
+            lost = not self._empty_receiver(tv, cast_id) and self._never_opened(
+                tv, cast_id, state_before
+            )
+        if lost:
+            # Lost on the way, most likely into a dead connection: sent again only once
+            # the TV answers, and only if it still reads free.
+            self._make_sure_connected(tv)
+        with tv.lock:
+            if cast_id in tv.stopped:
                 return
-            tv.history.note(f"{kind}_resent")
+            if self._empty_receiver(tv, cast_id):
+                why = "empty"
+            elif lost and self._never_opened(tv, cast_id, state_before):
+                why = "never_opened"
+            else:
+                return
+            tv.history.note(f"{kind}_resent", why=why)
             try:
                 start()
             except Exception as exc:  # noqa: BLE001 - the quit at its end still runs

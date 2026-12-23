@@ -4628,6 +4628,8 @@ interface MockCamera {
   pan: number;
   tilt: number;
 }
+// Which cameras each chat has switched on (the chat Settings tab, DOOR_TALK_PLAN.md A1b).
+const mockChatCameras: Record<string, Set<string>> = {};
 const MOCK_CAMERAS: MockCamera[] = [
   { id: "cam-porch", name: "Porch", pan: 48, tilt: 40 },
   { id: "cam-living", name: "Living room", pan: 40, tilt: 30 },
@@ -4832,6 +4834,32 @@ async function mockCameras(path: string, method: string, url: URL, init?: Reques
         };
       }),
     });
+  }
+  const cc = path.match(/^\/api\/cameras\/chat\/([^/]+)(?:\/([^/]+))?$/);
+  if (cc?.[1]) {
+    const chat = cc[1];
+    const on = mockChatCameras[chat] ?? new Set(["cam-porch"]);
+    mockChatCameras[chat] = on;
+    if (method === "PUT" && cc[2]) {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { on?: boolean };
+      if (body.on) on.add(cc[2]);
+      else on.delete(cc[2]);
+      return new Response(null, { status: 204 });
+    }
+    return json({
+      audio: true,
+      cameras: MOCK_CAMERAS.map((c) => ({
+        id: c.id,
+        name: c.name,
+        on: on.has(c.id),
+        until: null,
+        talk_until: c.id === "cam-porch" && on.has(c.id) ? Date.now() / 1000 + 38 * 60 : null,
+        talk_elsewhere: false,
+      })),
+    });
+  }
+  if (/^\/api\/cameras\/[^/]+\/talk\/release$/.test(path) && method === "POST") {
+    return new Response(null, { status: 204 });
   }
   if (path === "/api/cameras/activity" && method === "GET") {
     const cam = url.searchParams.get("camera_id");

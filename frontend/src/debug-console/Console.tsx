@@ -14,6 +14,7 @@
 
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { BanIcon, PauseIcon } from "../components/icons";
 import { type DebugToken, decodeToken } from "./payload";
 
 type CmdType =
@@ -474,7 +475,10 @@ export function Console() {
         <span className="dbg-spacer" />
         {session === "active" && (
           <button className="dbg-btn dbg-suspend" type="button" onClick={() => void suspend()}>
-            ⏸ Suspend
+            <span className="ico-inline">
+              <PauseIcon />
+            </span>
+            Suspend
           </button>
         )}
         {session !== "revoked" && (
@@ -484,7 +488,16 @@ export function Console() {
             onClick={() => (confirmRevoke ? void revoke() : setConfirmRevoke(true))}
             onBlur={() => setConfirmRevoke(false)}
           >
-            {confirmRevoke ? "Tap to confirm" : "⛔ Revoke"}
+            {confirmRevoke ? (
+              "Tap to confirm"
+            ) : (
+              <>
+                <span className="ico-inline">
+                  <BanIcon />
+                </span>
+                Revoke
+              </>
+            )}
           </button>
         )}
       </header>
