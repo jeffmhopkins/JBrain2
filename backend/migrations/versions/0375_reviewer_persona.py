@@ -5,15 +5,15 @@ desk file) and report, never edit it (owner 2026-12-23). Each one runs in its ow
 session, so its name must be admitted by the two agent CHECKs, last widened by 0374. It is
 engine-only, like the builder, and adds no table.
 
-Revision ID: 0375
-Revises: 0374
+Revision ID: 0376
+Revises: 0375
 Create Date: 2026-12-23
 """
 
 from alembic import op
 
-revision = "0375"
-down_revision = "0374"
+revision = "0376"
+down_revision = "0375"
 branch_labels = None
 depends_on = None
 
