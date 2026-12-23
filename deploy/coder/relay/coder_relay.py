@@ -96,7 +96,7 @@ REPLAY_BYTES = 128 * 1024 * 1024
 RELAY_FRAME_CAP = ACP_LINE_LIMIT + 16
 KIND_AGENT, KIND_RELAY = 0, 1
 FIRST_MESSAGE_TIMEOUT_S = 30.0
-# The preview proxy: the dev servers' port pool (as jcode's), a request body cap, and
+# The preview proxy: the dev servers' port pool (5173-5199), a request body cap, and
 # the same per-response cap the gateway holds.
 PREVIEW_PORTS = range(5173, 5200)
 # The optional desktop (C6b): its launcher, kept running beside the relay, and the

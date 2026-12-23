@@ -13,7 +13,6 @@ import time
 from collections.abc import Awaitable, Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -23,7 +22,7 @@ from fastapi.testclient import TestClient
 
 from jbrain import box_events
 from jbrain.api import engine as engine_api
-from jbrain.api import jcode_llm, llm_settings
+from jbrain.api import llm_settings
 from jbrain.api.deps import current_principal
 from jbrain.auth import service as auth_service
 from jbrain.auth.service import PrincipalInfo
@@ -900,68 +899,6 @@ def test_chat_capabilities_describe_the_model_that_runs(
     assert caps["supports_vision"] is True and caps["context_window"] == 262144
 
 
-# --- the jcode proxy -----------------------------------------------------------------------
-
-
-def _jcode_app(engine_now: dict[str, Any], sent: dict[str, Any]) -> TestClient:
-    from fastapi import FastAPI
-
-    app = FastAPI()
-    app.include_router(jcode_llm.router, prefix="/api")
-    app.state.settings = SimpleNamespace(
-        jcode_gateway_token="t",
-        local_llm_enabled=True,
-        local_models=_INSTALLED,
-        local_llm_url="http://gw/v1",
-        jcode_model="gpt-oss-120b",
-    )
-    app.state.active_engine = engines.ActiveEngine(_engine_loader(engine_now), ttl_s=0.0)
-    calls: list[str] = []
-
-    class _Res:
-        async def ensure_room(self, served: str) -> None:
-            calls.append(served)
-
-    app.state.residency = _Res()
-    sent["admitted"] = calls
-
-    class _Stream:
-        async def __aenter__(self) -> _Stream:
-            return self
-
-        async def __aexit__(self, *a: object) -> None:
-            return None
-
-        async def aiter_raw(self):  # noqa: ANN202
-            yield b"{}"
-
-    class _Client:
-        def __init__(self, **kw: object) -> None:
-            pass
-
-        def stream(self, method: str, path: str, *, json: object, **_k: object) -> _Stream:
-            sent["payload"] = json
-            return _Stream()
-
-        async def aclose(self) -> None:
-            return None
-
-    app.state.jcode_llm_client_factory = _Client
-    return TestClient(app)
-
-
-def test_jcode_proxy_remaps_a_stale_name_onto_flash_next() -> None:
-    sent: dict[str, Any] = {}
-    client = _jcode_app({"engine": engines.GUFO}, sent)
-    resp = client.post(
-        "/api/jcode/llm/v1/chat/completions",
-        headers={"Authorization": "Bearer t"},
-        json={"model": "gpt-oss-120b", "messages": []},
-    )
-    assert resp.status_code == 200
-    assert sent["payload"]["model"] == FN and sent["admitted"] == [FN]
-
-
 @pytest.mark.asyncio
 async def test_text_and_image_probes_are_thinking_off_and_resident_only() -> None:
     bodies: list[dict[str, Any]] = []
@@ -1211,8 +1148,6 @@ def test_engine_affecting_routes_refuse_while_a_switch_runs(
             ("POST", "/api/ops/local-provision", None),
             ("POST", "/api/ops/export", None),
             ("POST", "/api/ops/reset", None),
-            ("POST", "/api/jcode/power", {"on": True}),
-            ("POST", "/api/jcode/model/warm", None),
         ):
             resp = client.request(method, path, json=body)
             assert resp.status_code == 409, (path, resp.status_code, resp.text)

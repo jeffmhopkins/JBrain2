@@ -872,11 +872,10 @@ same turn, once calls record queue time and a turn id.
 
 **In progress:** Coder sessions (build plan: `docs/plans/CODER_SESSIONS_PLAN.md`) — replace jcode
 with OpenCode over ACP in a per-session gVisor container, rendered like a jerv chat; local models
-only. C0 (gVisor via Ops → Update + a build-speed probe) shipped and signed off; C1 (model path + on-box smoke) shipped, the owner chose Go on 2026-12-07; C2 (sandbox lifecycle), C2b (per-session network modes) and C3 (the chat bridge) shipped and checked on the box on 2026-12-12; C4 (the PWA screen) built; C6 (an optional desktop with Chromium the agent drives): C6a (the image and its probe) checked on the box, C6b part 1 (the per-session switch) built; C5 retires jcode.
+only. C0 (gVisor via Ops → Update + a build-speed probe) shipped and signed off; C1 (model path + on-box smoke) shipped, the owner chose Go on 2026-12-07; C2 (sandbox lifecycle), C2b (per-session network modes) and C3 (the chat bridge) shipped and checked on the box on 2026-12-12; C4 (the PWA screen) built; C6 (an optional desktop with Chromium the agent drives): C6a (the image and its probe) checked on the box, C6b part 1 (the per-session switch) built; C5 (jcode retired, 2026-12-23: its service, screens, share links and code-mode settings removed, External LLM moved to Settings → Access, and `jcode_work` deleted by an update 30 or more days after the first one without jcode) built. Open from C5: drop the leftover `jcode_sessions` table and the `principals` jcode columns once the 30-day window has passed (kept so a revert needs no migration); a PWA setting for the preview base host (`JCODE_PREVIEW_BASE_HOST`, still `.env`-only, CLAUDE.md #10); renaming `/api/jcode/external` and the `jcode` slot role and settings keys to Coder names.
 
-**In progress:** jcode grok internet (build plan: `docs/plans/JCODE_GROK_INTERNET_PLAN.md`) —
-SearXNG-bridged `web-search`/`web-fetch` shell helpers for the sandbox CLIs plus the discovery
-hook. S1–S5 shipped (#971, #981); E1 (raw-egress toggle) deferred on the shared-container caveat.
+**Superseded** (retired with jcode in `plans/CODER_SESSIONS_PLAN.md` C5): jcode grok internet (build plan: `docs/archive/JCODE_GROK_INTERNET_PLAN.md`) —
+SearXNG-bridged `web-search`/`web-fetch` shell helpers for the sandbox CLIs. S1–S5 shipped (#971, #981); E1 never built.
 
 **Superseded** (`plans/JERV_PLANS_AND_TASKS_PLAN.md` P4; the presets live on as plan templates): Report presets (build plan: `docs/archive/REPORT_PRESET_PLAN.md`) — P1 (checked-in
 `{{variable}}`-parameterized report presets; the `candidate_profile` preset) shipped; P2 (batch
@@ -947,6 +946,5 @@ adventure record, story layers, NPC memories and a rule-based narration check (m
 - **One run-log entry with the term bound**: M6 logs `rpg.narration_unbacked` on its own; fold
   it into the term bound's flag once the mechanics work builds that.
 
-**Parked:** jcode session isolation (build plan: `docs/plans/JCODE_SESSION_ISOLATION_PLAN.md`) —
-per-session network namespace; parked after the P1 spike (the P0 substrate reverted), kept for a
-future revisit.
+**Superseded** (by `plans/CODER_SESSIONS_PLAN.md`'s per-session gVisor containers): jcode session isolation (build plan: `docs/archive/JCODE_SESSION_ISOLATION_PLAN.md`) —
+per-session network namespace; parked after the P1 spike, then retired with jcode.

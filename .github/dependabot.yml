@@ -12,7 +12,7 @@
 version: 2
 updates:
   - package-ecosystem: uv
-    directories: ["/backend", "/supervisor", "/jcode", "/jlaunch"]
+    directories: ["/backend", "/supervisor", "/jlaunch"]
     schedule: { interval: weekly }
     open-pull-requests-limit: 0
     groups:

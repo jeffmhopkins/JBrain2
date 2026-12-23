@@ -10,7 +10,7 @@
 #
 # We deliberately avoid `docker compose down --remove-orphans`: the update paths
 # that call this run without the profile-gated services active (tunnel, gufo,
-# comfyui, jcode, tools, mqtt), so `--remove-orphans` would reap those running
+# comfyui, tools, mqtt), so `--remove-orphans` would reap those running
 # containers as "orphans" too. Instead we compute the set of services the file
 # defines under ANY profile and remove only project-labeled containers whose
 # service is not among them — profile-gated services are defined, so they survive.

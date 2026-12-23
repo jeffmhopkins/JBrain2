@@ -1,5 +1,5 @@
 // The Jobs launcher (jlaunch) — the self-contained full-screen overlay the "Jobs" tile
-// opens (like JcodeScreen/Tasks). Three tabs: Jobs (the registered computations as compact
+// opens (like CoderScreen/Tasks). Three tabs: Jobs (the registered computations as compact
 // rows that expand to their notes and a Start button), Runs (past and current runs) and
 // Archived. Jobs and runs wear the Chats list's swipe-left menu: archive (or unarchive)
 // and a tap-again delete. Picking a run opens the tabbed job screen (Overview · Terminal ·

@@ -1,6 +1,6 @@
 """Long-lived WebSockets re-check their session (security plan S3.1, F10).
 
-The jcode terminal and the jlaunch terminal authenticate on the handshake
+The terminals (jlaunch's here, the Coder pty in test_coder_pty.py) authenticate on the handshake
 and then re-resolve the same session token on a tick; a revoked or lapsed session closes
 the socket 4401. The tick is shortened per app here (`ws_reauth_interval_s`) so a test
 waits milliseconds, not the production 30 s.
@@ -10,17 +10,15 @@ import asyncio
 import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from jbrain.api import jcode_terminal, jlaunch_terminal
+from jbrain.api import jlaunch_terminal
 from jbrain.auth import service as auth_service
 from jbrain.config import Settings
-from jbrain.jcode.client import FakeJcodeClient
 from jbrain.main import create_app
 from tests.unit.fakes import FakeAuthRepo
 
@@ -86,106 +84,26 @@ def _closed_with(ws: Any) -> int | None:
     return message.get("code")
 
 
-# --- jcode terminal ------------------------------------------------------------------
-
-
-@pytest.fixture
-def jcode(
-    monkeypatch: pytest.MonkeyPatch,
-) -> Iterator[tuple[FastAPI, TestClient, FakeAuthRepo, _FakeConnect]]:
-    connect = _FakeConnect()
-    monkeypatch.setattr(jcode_terminal.websockets, "connect", connect)
-    app = _app(jcode_url="http://jcode:9100", jcode_token="t")
-    repo = FakeAuthRepo()
-    with TestClient(app) as client:
-        app.state.auth_repo = repo
-        app.state.jcode_client = FakeJcodeClient()
-        app.state.ws_reauth_interval_s = _TICK
-        yield app, client, repo, connect
-
-
-def _share_cookie(repo: FakeAuthRepo, sid: str) -> tuple[str, str]:
-    key, record = asyncio.run(auth_service.mint_jcode_share(repo, sid, "guest", 24.0))
-    redeemed = asyncio.run(auth_service.redeem_jcode_share(repo, key))
-    assert redeemed is not None
-    return redeemed[0], record.id
-
-
-def test_a_revoked_shares_terminal_closes(
-    jcode: tuple[FastAPI, TestClient, FakeAuthRepo, _FakeConnect],
-) -> None:
-    _, client, repo, connect = jcode
-    token, share_id = _share_cookie(repo, "sess-a")
-    client.cookies.set(_COOKIE, token)
-    with client.websocket_connect("/api/jcode/sessions/sess-a/terminal") as ws:
-        ws.send_bytes(b"ls\n")
-        assert ws.receive_bytes() == b"ls\n"  # the share's terminal works while it's live
-        assert asyncio.run(repo.revoke_jcode_share(share_id, "sess-a"))
-        assert _closed_with(ws) == 4401
-    assert connect.upstreams[0].closed  # the upstream PTY socket is dropped too
-
-
-def test_revoking_a_share_closes_its_terminal_at_once(
-    jcode: tuple[FastAPI, TestClient, FakeAuthRepo, _FakeConnect],
-) -> None:
-    # A tick far longer than the test: only the revoke route's kick can close it.
-    app, client, repo, _ = jcode
-    app.state.ws_reauth_interval_s = 600.0
-    token, share_id = _share_cookie(repo, "sess-a")
-    owner = TestClient(app)
-    owner.cookies.set(_COOKIE, _owner_token(repo))
-    client.cookies.set(_COOKIE, token)
-    with client.websocket_connect("/api/jcode/sessions/sess-a/terminal") as ws:
-        ws.send_bytes(b"x")
-        assert ws.receive_bytes() == b"x"
-        assert owner.delete(f"/api/jcode/sessions/sess-a/shares/{share_id}").status_code == 204
-        assert _closed_with(ws) == 4401
-
-
-def test_an_expired_shares_terminal_closes(
-    jcode: tuple[FastAPI, TestClient, FakeAuthRepo, _FakeConnect],
-) -> None:
-    _, client, repo, _ = jcode
-    token, share_id = _share_cookie(repo, "sess-a")
-    client.cookies.set(_COOKIE, token)
-    with client.websocket_connect("/api/jcode/sessions/sess-a/terminal") as ws:
-        for p in repo.principals:
-            if p.id == share_id:
-                p.expires_at = datetime(2000, 1, 1, tzinfo=UTC)
-        assert _closed_with(ws) == 4401
-
-
-def test_the_owner_jcode_terminal_stays_open_across_ticks(
-    jcode: tuple[FastAPI, TestClient, FakeAuthRepo, _FakeConnect],
-) -> None:
-    _, client, repo, _ = jcode
-    client.cookies.set(_COOKIE, _owner_token(repo))
-    with client.websocket_connect("/api/jcode/sessions/sess-a/terminal") as ws:
-        time.sleep(_TICK * 4)
-        ws.send_bytes(b"still here")
-        assert ws.receive_bytes() == b"still here"
-
-
 # --- jlaunch terminal ----------------------------------------------------------------
 
 
 @pytest.fixture
 def jlaunch(
     monkeypatch: pytest.MonkeyPatch,
-) -> Iterator[tuple[TestClient, FakeAuthRepo]]:
+) -> Iterator[tuple[FastAPI, TestClient, FakeAuthRepo]]:
     monkeypatch.setattr(jlaunch_terminal.websockets, "connect", _FakeConnect())
     app = _app(jlaunch_url="http://jlaunch:9101", jlaunch_token="t")
     repo = FakeAuthRepo()
     with TestClient(app) as client:
         app.state.auth_repo = repo
         app.state.ws_reauth_interval_s = _TICK
-        yield client, repo
+        yield app, client, repo
 
 
 def test_the_jlaunch_terminal_closes_on_logout_and_survives_ticks(
-    jlaunch: tuple[TestClient, FakeAuthRepo],
+    jlaunch: tuple[FastAPI, TestClient, FakeAuthRepo],
 ) -> None:
-    client, repo = jlaunch
+    _, client, repo = jlaunch
     token = _owner_token(repo)
     client.cookies.set(_COOKIE, token)
     with client.websocket_connect("/api/jlaunch/jobs/job1/terminal") as ws:
@@ -225,74 +143,48 @@ def _flaky_owner_terminal(app: FastAPI, client: TestClient, fails: int) -> _Flak
 
 
 def test_a_transient_check_failure_keeps_the_terminal_open(
-    jcode: tuple[FastAPI, TestClient, FakeAuthRepo, _FakeConnect],
+    jlaunch: tuple[FastAPI, TestClient, FakeAuthRepo],
 ) -> None:
-    app, client, _, _ = jcode
+    app, client, _ = jlaunch
     repo = _flaky_owner_terminal(app, client, fails=2)
-    with client.websocket_connect("/api/jcode/sessions/sess-a/terminal") as ws:
+    with client.websocket_connect("/api/jlaunch/jobs/job1/terminal") as ws:
         time.sleep(_TICK * 6)
         assert repo.fail_rechecks == 0  # both failures were spent, and retried past
-        ws.send_bytes(b"still here")
-        assert ws.receive_bytes() == b"still here"
+        ws.send_text("still here")
+        assert ws.receive_text() == "still here"
 
 
 def test_persistent_check_failures_close_1011_not_4401(
-    jcode: tuple[FastAPI, TestClient, FakeAuthRepo, _FakeConnect],
+    jlaunch: tuple[FastAPI, TestClient, FakeAuthRepo],
 ) -> None:
-    app, client, _, _ = jcode
+    app, client, _ = jlaunch
     _flaky_owner_terminal(app, client, fails=10**6)
-    with client.websocket_connect("/api/jcode/sessions/sess-a/terminal") as ws:
+    with client.websocket_connect("/api/jlaunch/jobs/job1/terminal") as ws:
         assert _closed_with(ws) == 1011
 
 
 def test_a_revoke_after_a_failed_check_still_closes_4401(
-    jcode: tuple[FastAPI, TestClient, FakeAuthRepo, _FakeConnect],
+    jlaunch: tuple[FastAPI, TestClient, FakeAuthRepo],
 ) -> None:
-    app, client, _, _ = jcode
+    app, client, _ = jlaunch
     repo = _flaky_owner_terminal(app, client, fails=1)
-    with client.websocket_connect("/api/jcode/sessions/sess-a/terminal") as ws:
+    with client.websocket_connect("/api/jlaunch/jobs/job1/terminal") as ws:
         time.sleep(_TICK * 3)
         _revoke_principal(repo, repo.principals[0].id)
         assert _closed_with(ws) == 4401
 
 
 def test_a_recheck_does_not_stamp_last_seen(
-    jcode: tuple[FastAPI, TestClient, FakeAuthRepo, _FakeConnect],
+    jlaunch: tuple[FastAPI, TestClient, FakeAuthRepo],
 ) -> None:
-    _, client, repo, _ = jcode
+    _, client, repo = jlaunch
     client.cookies.set(_COOKIE, _owner_token(repo))
-    with client.websocket_connect("/api/jcode/sessions/sess-a/terminal") as ws:
-        ws.send_bytes(b"x")
-        assert ws.receive_bytes() == b"x"
+    with client.websocket_connect("/api/jlaunch/jobs/job1/terminal") as ws:
+        ws.send_text("x")
+        assert ws.receive_text() == "x"
         before = repo.touches
         time.sleep(_TICK * 4)
         assert repo.touches == before
-
-
-def test_a_revoke_by_a_differently_spelled_id_closes_at_once(
-    jcode: tuple[FastAPI, TestClient, FakeAuthRepo, _FakeConnect],
-) -> None:
-    app, client, repo, _ = jcode
-    app.state.ws_reauth_interval_s = 600.0
-    token, share_id = _share_cookie(repo, "sess-a")
-    owner = TestClient(app)
-    owner.cookies.set(_COOKIE, _owner_token(repo))
-    client.cookies.set(_COOKIE, token)
-    with client.websocket_connect("/api/jcode/sessions/sess-a/terminal") as ws:
-        ws.send_bytes(b"x")
-        assert ws.receive_bytes() == b"x"
-        url = f"/api/jcode/sessions/sess-a/shares/{share_id.upper()}"
-        assert owner.delete(url).status_code == 204
-        assert _closed_with(ws) == 4401
-
-
-def test_a_malformed_share_id_is_404(
-    jcode: tuple[FastAPI, TestClient, FakeAuthRepo, _FakeConnect],
-) -> None:
-    app, _, repo, _ = jcode
-    owner = TestClient(app)
-    owner.cookies.set(_COOKIE, _owner_token(repo))
-    assert owner.delete("/api/jcode/sessions/sess-a/shares/not-a-uuid").status_code == 404
 
 
 # --- the bridge itself ---------------------------------------------------------------
@@ -321,7 +213,7 @@ class _Blocking:
         return await self._forever("upstream")
 
 
-@pytest.mark.parametrize("module", [jcode_terminal, jlaunch_terminal])
+@pytest.mark.parametrize("module", [jlaunch_terminal])
 def test_cancelling_the_bridge_cancels_both_pumps(module: Any) -> None:
     async def scenario() -> list[str]:
         ends = _Blocking()

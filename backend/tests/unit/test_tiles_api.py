@@ -74,7 +74,7 @@ def login_guest(client: TestClient, repo: FakeAuthRepo) -> None:
     repo.principals.append(
         FakePrincipal(
             id="guest-1",
-            kind="jcode_share_link",
+            kind="intake_link",
             key_hash=keys.hash_key("guest-secret"),
             label="guest",
         )
@@ -132,7 +132,7 @@ def test_tile_miss_is_404(client: TestClient, repo: FakeAuthRepo, tiles: FakeTil
     assert client.get("/api/tiles/dark/5/1/1.png").status_code == 404
 
 
-@pytest.mark.parametrize("kind", ["jcode_share_link", "intake_link"])
+@pytest.mark.parametrize("kind", ["intake_link"])
 def test_a_share_or_intake_session_cannot_spend_the_tile_proxy(
     client: TestClient, repo: FakeAuthRepo, tiles: FakeTileService, kind: str
 ) -> None:

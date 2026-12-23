@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   EngineEffortInfo,
   ImageSettings,
@@ -110,15 +110,6 @@ function initialSettings(): LlmSettings {
     host_memory: null,
     free_ram: { fraction: 0.15, default: 0.15, override: null },
     auto_restore: true,
-    jcode: {
-      enabled: false,
-      model: "",
-      default: "qwen3-coder-next",
-      planner: "gpt-oss-120b",
-      planner_default: "gpt-oss-120b",
-      planner_same: "same",
-      options: [],
-    },
   };
 }
 
@@ -140,8 +131,6 @@ const USAGE = {
 function stubLlmFetch(seed?: LlmSettings, image?: ImageSettings) {
   const state = seed ?? initialSettings();
   const puts: { tasks: Record<string, { provider: string; reasoning_effort?: string }> }[] = [];
-  const jcodePuts: string[] = [];
-  const jcodePlannerPuts: string[] = [];
   const freeRamPuts: (number | null)[] = [];
   const autoRestorePuts: boolean[] = [];
   const imageFloorPuts: (number | null)[] = [];
@@ -167,26 +156,6 @@ function stubLlmFetch(seed?: LlmSettings, image?: ImageSettings) {
       const body = JSON.parse(String(init?.body)) as { enabled: boolean };
       autoRestorePuts.push(body.enabled);
       state.auto_restore = body.enabled;
-      return new Response(JSON.stringify(state), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-    // The code-mode executor selector PUTs here and gets the full snapshot back.
-    if (path === "/api/settings/llm/jcode-model") {
-      const body = JSON.parse(String(init?.body)) as { model: string };
-      jcodePuts.push(body.model);
-      state.jcode.model = body.model || state.jcode.default;
-      return new Response(JSON.stringify(state), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-    // The planner selector PUTs here; "" reverts to the split default, "same" is single-model.
-    if (path === "/api/settings/llm/jcode-planner") {
-      const body = JSON.parse(String(init?.body)) as { planner: string };
-      jcodePlannerPuts.push(body.planner);
-      state.jcode.planner = body.planner || state.jcode.planner_default;
       return new Response(JSON.stringify(state), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -254,8 +223,6 @@ function stubLlmFetch(seed?: LlmSettings, image?: ImageSettings) {
   vi.stubGlobal("fetch", fetchMock);
   return {
     puts,
-    jcodePuts,
-    jcodePlannerPuts,
     freeRamPuts,
     autoRestorePuts,
     imageFloorPuts,
@@ -281,13 +248,6 @@ async function modelRow(name: string): Promise<HTMLElement> {
 }
 
 describe("LLMSettingsScreen", () => {
-  it("hides the code-mode model card when jcode is disabled", async () => {
-    // Default fixture has jcode.enabled = false.
-    render(<LLMSettingsScreen />);
-    await screen.findByRole("region", { name: "Models" });
-    expect(screen.queryByLabelText("Code mode executor model")).not.toBeInTheDocument();
-  });
-
   it("shows the free-RAM headroom control and PUTs a chosen fraction (hosting on)", async () => {
     const seed = initialSettings();
     seed.local_hosting_enabled = true;
@@ -572,57 +532,6 @@ describe("LLMSettingsScreen", () => {
     expect(screen.queryByRole("combobox", { name: "Keep free before a load" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Put models back after a turn" })).toBeNull();
     expect(screen.getByText("On-box language models are off on this box.")).toBeInTheDocument();
-  });
-
-  function jcodeSeed(): LlmSettings {
-    const seed = initialSettings();
-    seed.local_hosting_enabled = true;
-    seed.jcode = {
-      enabled: true,
-      model: "qwen3-coder-next",
-      default: "qwen3-coder-next",
-      planner: "gpt-oss-120b",
-      planner_default: "gpt-oss-120b",
-      planner_same: "same",
-      options: [
-        { id: "qwen3-coder-next", label: "Qwen3-Coder-Next 80B" },
-        { id: "qwen3-vl-30b", label: "Qwen3-VL 30B" },
-        { id: "gpt-oss-120b", label: "GPT-OSS 120B" },
-      ],
-    };
-    return seed;
-  }
-
-  it("changes the code-mode executor model via the jcode card", async () => {
-    const { jcodePuts } = stubLlmFetch(jcodeSeed());
-    render(<LLMSettingsScreen />);
-    const select = (await screen.findByLabelText("Code mode executor model")) as HTMLSelectElement;
-    expect(select.value).toBe("qwen3-coder-next");
-    fireEvent.change(select, { target: { value: "qwen3-vl-30b" } });
-    await waitFor(() => expect(jcodePuts).toContain("qwen3-vl-30b"));
-
-    // The card now matches the role-tier styling (.llm-group) and sits LAST — at the
-    // bottom of the list, under the vision tier.
-    const groupNodes = Array.from(document.querySelectorAll(".llm-group"));
-    const codeMode = document.querySelector(".llm-group.llm-jcode");
-    expect(codeMode).not.toBeNull();
-    expect(groupNodes[groupNodes.length - 1]).toBe(codeMode);
-  });
-
-  it("changes the planner and collapses to a single model via the jcode card", async () => {
-    const { jcodePlannerPuts } = stubLlmFetch(jcodeSeed());
-    render(<LLMSettingsScreen />);
-    const planner = (await screen.findByLabelText("Code mode planner model")) as HTMLSelectElement;
-    // The split default (the reasoner) is the current planner selection.
-    expect(planner.value).toBe("gpt-oss-120b");
-
-    // Picking a specific model PUTs its id.
-    fireEvent.change(planner, { target: { value: "qwen3-vl-30b" } });
-    await waitFor(() => expect(jcodePlannerPuts).toContain("qwen3-vl-30b"));
-
-    // Picking "Same as executor" PUTs the single-model sentinel.
-    fireEvent.change(planner, { target: { value: "same" } });
-    await waitFor(() => expect(jcodePlannerPuts).toContain("same"));
   });
 
   it("surfaces the image service: its state, rows, and stop/free", async () => {
@@ -1787,67 +1696,6 @@ describe("Gufo reasoning card (GUI gate B)", () => {
     const fx = await card();
     expect(within(fx).queryByRole("combobox", { name: "Thinking" })).toBeNull();
     expect(within(fx).getByTestId("engine-section")).toHaveAttribute("data-compact", "true");
-  });
-
-  describe("code mode on Gufo", () => {
-    // Code mode on, its two roles in the server's "code" tier, and Flash-Next installed so the
-    // Code mode card can name the model it runs on.
-    function codeSeed(active: boolean, enabled = true): LlmSettings {
-      const seed = fxSeed(active);
-      seed.local_models = [
-        lm({ id: "qwen3.8-flash-next-gufo", label: "Qwen3.8 Flash-Next", engine: "gufo" }),
-      ];
-      seed.jcode = {
-        enabled,
-        model: "qwen3-coder-next",
-        default: "qwen3-coder-next",
-        planner: "gpt-oss-120b",
-        planner_default: "gpt-oss-120b",
-        planner_same: "same",
-        options: [{ id: "qwen3-coder-next", label: "Qwen3-Coder-Next 80B" }],
-      };
-      return seed;
-    }
-
-    it("replaces the Code mode picks with the model it runs on and a link to its levels", async () => {
-      const scrolled = vi.fn();
-      const original = Element.prototype.scrollIntoView;
-      Element.prototype.scrollIntoView = scrolled;
-      onTestFinished(() => {
-        Element.prototype.scrollIntoView = original;
-      });
-      stubFx(codeSeed(true));
-      render(<LLMSettingsScreen />);
-      const codeCard = await screen.findByRole("region", { name: "Code mode model card" });
-      expect(within(codeCard).queryByLabelText("Code mode executor model")).toBeNull();
-      expect(within(codeCard).queryByLabelText("Code mode planner model")).toBeNull();
-      expect(codeCard).toHaveTextContent(
-        "Runs on Qwen3.8 Flash-Next while Gufo serves, at the thinking set in Engine ↑",
-      );
-      // The link jumps to the Engine card, where the one level is set.
-      const fx = await card();
-      fireEvent.click(
-        within(codeCard).getByRole("button", { name: "Set code mode reasoning on Gufo" }),
-      );
-      await waitFor(() => expect(scrolled).toHaveBeenCalled());
-      expect(fx).toHaveClass("llm-fx-flash");
-    });
-
-    it("leaves the Code mode card's picks alone while Standard serves", async () => {
-      stubFx(codeSeed(false));
-      render(<LLMSettingsScreen />);
-      const codeCard = await screen.findByRole("region", { name: "Code mode model card" });
-      expect(within(codeCard).getByLabelText("Code mode executor model")).toBeInTheDocument();
-      expect(within(codeCard).getByLabelText("Code mode planner model")).toBeInTheDocument();
-      expect(codeCard).not.toHaveTextContent(/Runs on/);
-    });
-
-    it("shows no Code mode card while code mode is off", async () => {
-      stubFx(codeSeed(true, false));
-      render(<LLMSettingsScreen />);
-      await card();
-      expect(screen.queryByRole("region", { name: "Code mode model card" })).toBeNull();
-    });
   });
 
   describe("live poll", () => {

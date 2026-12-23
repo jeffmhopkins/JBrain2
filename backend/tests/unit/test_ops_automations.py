@@ -161,7 +161,7 @@ def test_automations_require_owner(client: TestClient) -> None:
 def test_non_owner_forbidden(client: TestClient, repo: FakeAuthRepo) -> None:
     # A non-owner principal authenticates but the owner_only dep rejects it (403),
     # for both the reads and the mutations — the engine config is owner-only.
-    asyncio.run(repo.create_principal("jcode_share_link", "key-h", "agent"))
+    asyncio.run(repo.create_principal("intake_link", "key-h", "agent"))
     principal = repo.principals[-1]
     token = "tok-agent"
     asyncio.run(repo.create_session(principal.id, keys.hash_token(token), "agent"))

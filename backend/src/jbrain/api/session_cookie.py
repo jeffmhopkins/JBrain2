@@ -2,8 +2,8 @@
 
 With `secure_cookies` on (every real deploy) the cookie is `__Host-<session_cookie>`. The
 prefix makes the browser refuse it unless it is Secure, Path=/ and host-only, so a page on
-a sibling subdomain (a jcode preview at `<slug>-preview.<host>`) can neither set nor
-shadow it with a parent-domain `jbrain_session` of its own (cookie tossing).
+a sibling subdomain (one the tunnel wildcard serves, such as `growbot.<host>`) can neither
+set nor shadow it with a parent-domain `jbrain_session` of its own (cookie tossing).
 
 Cookies minted before the rename still carry the legacy name and keep working: an owner
 request that authenticates by the legacy cookie alone is marked here, and `SameSiteGuard`

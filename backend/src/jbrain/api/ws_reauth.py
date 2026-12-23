@@ -1,7 +1,7 @@
 """Re-authentication for long-lived WebSockets (security plan S3.1, F10).
 
 A WS authenticates once, on its handshake; without this a socket opened before its
-session or principal was revoked (a member removed, a jcode share revoked, a share link
+session or principal was revoked (a member removed, a share link
 lapsing) would keep streaming for as long as the browser held it open. `SocketAuth`
 re-resolves the handshake's own session token on a ~30 s tick and resolves `revoked()`
 the first time it no longer names the same principal, so the caller closes 4401.

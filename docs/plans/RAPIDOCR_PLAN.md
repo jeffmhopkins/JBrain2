@@ -1,6 +1,6 @@
 # RapidOCR — deterministic CPU OCR: sidecar, cross-validation, jerv + sandbox tools
 
-> **Status:** In progress · **Last verified:** 2026-12-17 · **Waves:** R0✅ R1✅ R2✅ R3✅ R4✅ R5◻️ (R1–R4 all shipped on-branch; CI covers the client/pipeline/tools/bridge with fakes + a localhost stub and real-Postgres for the store-both round trip. R5 = on-box sign-off against the live RapidOCR sidecar — image + PDF quality, idle load/unload timing — plus a decision on whether to build the `rapidocr` image in CI, deliberately left out for now to keep the image job light.)
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** R0✅ R1✅ R2✅ R3✅ R4✅ R5◻️ (R1–R4 all shipped on-branch; CI covers the client/pipeline/tools/bridge with fakes + a localhost stub and real-Postgres for the store-both round trip. R5 = on-box sign-off against the live RapidOCR sidecar — image + PDF quality, idle load/unload timing — plus a decision on whether to build the `rapidocr` image in CI, deliberately left out for now to keep the image job light.)
 
 > The sidecar also serves `/detect/faces` (YuNet, `AGENT_CANVAS_PLAN.md` W5) and, since
 > 2026-12-17, `/depth` (Depth Anything V2 Small, for the video helpers' 2.5D parallax;
@@ -132,7 +132,7 @@ service stays a dumb, stateless OCR box. The `api` is the sole caller (pinned
 - **Tests**: returns text; missing attachment; service-off message; registry wiring.
 
 ### R4 — sandbox `ocr` shell tool (grok / claude)
-- `POST /api/jcode/llm/v1/ocr` bridge (shared-token auth) → `RapidOcrClient`; accepts the
+- (Retired with CODER_SESSIONS_PLAN C5, along with the jcode sandbox tool.) `POST /api/jcode/llm/v1/ocr` bridge (shared-token auth) → `RapidOcrClient`; accepts the
   posted image bytes; rasterizes a PDF in the bridge (reuse `pdf_page_images`).
 - `ocr <image|pdf>` helper on PATH in the jcode image (Python stdlib, like `web-search`):
   reads the local file, POSTs it, prints the text. **Always-on — no `JCODE_INTERNET_*`

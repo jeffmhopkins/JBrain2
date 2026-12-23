@@ -1,5 +1,5 @@
-// Guided-intake share-link URL helpers, isolated so the parse is unit-testable. Mirrors
-// the jcode share pattern: the secret rides the URL FRAGMENT (#t=…), which the browser
+// Guided-intake share-link URL helpers, isolated so the parse is unit-testable. The
+// secret rides the URL FRAGMENT (#t=…), which the browser
 // never sends to the server — only the same-origin redeem POST carries it. The recipient
 // app mounts on the PATH alone (/intake), so a reload after the secret is stripped still
 // lands on the intake surface (its dead-link state) rather than the owner app.

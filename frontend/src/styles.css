@@ -3080,6 +3080,27 @@ fieldset.settings-field > legend {
 .debug-token-name.off {
   color: var(--text-2);
 }
+/* Settings → Access → External LLM: each endpoint row opens its screen, so the whole row is
+   the 44px-tall tap target. */
+.ext-llm-list {
+  margin-top: 14px;
+}
+.ext-llm-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.ext-llm-row .settings-meta {
+  display: block;
+}
 .debug-token-x {
   flex: none;
   min-width: 44px;
@@ -3568,11 +3589,6 @@ a.devices-primary {
      their content past the rounded corners. Pin natural height; let the body
      scroll instead. */
   flex: none;
-}
-
-.llm-jcode {
-  --llm-accent: var(--steel);
-  --llm-accent-tint: var(--steel-tint);
 }
 
 /* "Manage local models" drawer — a read-only roster of self-hosted models that
@@ -10694,34 +10710,34 @@ button.small {
    <Markdown> (a plan's step text + notes prose) but the Sheet is portaled OUTSIDE `.fb-shell`,
    so without it inline code/tables/etc. rendered unstyled there while the inline card (inside
    `.fb-shell`) got the chip treatment — the "code renders as plain mono in the modal" bug. */
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-p {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-p {
   margin: 0;
   line-height: 1.45;
 }
 /* Headings scale with the prose they sit in (em, not a fixed token): a fixed --fs-note made
    every heading SMALLER than the 20px chat body, which read as fine while the models wrote
    bold lines and broke once Flash-Next wrote real `###` headings. `#` → h3, `##` → h4. */
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-h {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-h {
   margin: calc(6px * var(--font-scale)) 0 0;
   font-size: 1.05em;
   font-weight: 600;
   line-height: 1.3;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) h3.md-h {
+:is(.fb-shell, .rl-md, .plan-sheet) h3.md-h {
   font-size: 1.25em;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) h4.md-h {
+:is(.fb-shell, .rl-md, .plan-sheet) h4.md-h {
   font-size: 1.15em;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-ul,
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-ol {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-ul,
+:is(.fb-shell, .rl-md, .plan-sheet) .md-ol {
   margin: 0;
   padding-left: calc(20px * var(--font-scale));
   display: flex;
   flex-direction: column;
   gap: calc(3px * var(--font-scale));
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-code {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-code {
   font-family: var(--font-mono);
   font-size: 0.9em;
   background: var(--surface-2);
@@ -10729,7 +10745,7 @@ button.small {
   border-radius: 5px;
   padding: 0 calc(4px * var(--font-scale));
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-pre {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-pre {
   margin: 0;
   background: var(--surface-2);
   border: 1px solid var(--border);
@@ -10737,7 +10753,7 @@ button.small {
   padding: calc(10px * var(--font-scale)) calc(12px * var(--font-scale));
   overflow-x: auto;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-pre code {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-pre code {
   font-family: var(--font-mono);
   font-size: var(--fs-micro);
   line-height: 1.5;
@@ -10750,12 +10766,12 @@ button.small {
    dim gutter column that a selection skips, so copying takes only the code. Both columns
    are one line per row and never wrap, so they align; the gutter sticks to the left edge
    while a long line scrolls under it. */
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-pre-numbered {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-pre-numbered {
   display: grid;
   grid-template-columns: auto 1fr;
   padding-left: 0;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-gutter {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-gutter {
   position: sticky;
   left: 0;
   font-family: var(--font-mono);
@@ -10793,7 +10809,7 @@ button.small {
 :is(.md-pre, .fb-code) .hl-m {
   color: var(--syn-meta);
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-quote {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-quote {
   margin: 0;
   padding: calc(2px * var(--font-scale)) 0 calc(2px * var(--font-scale))
     calc(12px * var(--font-scale));
@@ -10803,19 +10819,19 @@ button.small {
 /* A recognized pipe table — rendered as a real grid (models emit these as
    ragged ASCII that never lines up; the renderer reflows them here). The wrapper
    scrolls horizontally so a wide table stays inside the bubble on a phone. */
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-table-wrap {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: var(--r-input);
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-table {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-table {
   border-collapse: collapse;
   width: 100%;
   font-size: var(--fs-head);
   line-height: 1.4;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-table th,
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-table td {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-table th,
+:is(.fb-shell, .rl-md, .plan-sheet) .md-table td {
   padding: calc(6px * var(--font-scale)) calc(10px * var(--font-scale));
   text-align: left;
   vertical-align: top;
@@ -10832,11 +10848,11 @@ button.small {
   min-width: 4em;
   max-width: 22em;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-table th:last-child,
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-table td:last-child {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-table th:last-child,
+:is(.fb-shell, .rl-md, .plan-sheet) .md-table td:last-child {
   border-right: none;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-table thead th {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-table thead th {
   background: var(--surface-2);
   font-weight: 600;
   color: var(--text-2);
@@ -10844,31 +10860,31 @@ button.small {
      single no-wrap line — a long header ("Expected range in a classic
      presentation") no longer blows its column out to the full sentence width. */
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-table tbody tr:last-child td {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-table tbody tr:last-child td {
   border-bottom: none;
 }
 /* KaTeX-typeset math. Inline math sits in the prose at the surrounding size;
    display math is centered on its own line in a horizontally scrollable wrapper so
    a wide equation stays bounded inside the bubble on a phone (mirrors the table
    treatment). KaTeX ships its own font sizing, so we only set flow/scroll here. */
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-math {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-math {
   font-size: 1.05em;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-math-wrap {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-math-wrap {
   overflow-x: auto;
   overflow-y: hidden;
   padding: calc(2px * var(--font-scale)) 0;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-math-block {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-math-block {
   display: block;
 }
 /* A formula whose LaTeX hasn't fully streamed in yet — a quiet stand-in held until
    the body completes, so the bubble never flashes KaTeX's red parse error. */
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-math-pending {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-math-pending {
   color: var(--text-3);
   font-style: italic;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-link {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-link {
   color: var(--steel);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -11460,13 +11476,13 @@ button.small {
   cursor: pointer;
 }
 /* a quiet temporal chip — styled, not yet tappable (calendar is unbuilt) */
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-temporal {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-temporal {
   border-bottom: 1px dotted var(--text-3);
   cursor: help;
 }
 /* an inline entity link — the name reads as prose with a domain-tinted dotted
    underline (border color set per entity), tapping opens its page */
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-entity {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-entity {
   border: none;
   border-bottom: 1.5px dotted var(--text-3);
   background: none;
@@ -11478,7 +11494,7 @@ button.small {
   border-radius: 2px;
   transition: background 0.12s;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-entity:hover {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-entity:hover {
   background: var(--surface-2);
 }
 /* a past chat jerv names, tapped to open it: the entity link's quiet underline, with a chat glyph */
@@ -11500,11 +11516,11 @@ button.small {
   color: var(--text-2);
 }
 /* a tappable [^n] source citation superscript */
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-cite {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-cite {
   vertical-align: super;
   margin-left: calc(1px * var(--font-scale));
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-cite button {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-cite button {
   font: inherit;
   font-size: calc(10px * var(--font-scale));
   font-weight: 600;
@@ -11522,12 +11538,12 @@ button.small {
    number, so the icon reads as provenance while the number keeps the source nameable
    and matchable to the roster. The favicon is served on-box (no third-party load); a
    load failure drops the icon and keeps the number, so the link is never lost. */
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-webcite {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-webcite {
   font-size: calc(10px * var(--font-scale));
   font-weight: 600;
   line-height: 1;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-webcite-btn {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-webcite-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -11541,13 +11557,13 @@ button.small {
   text-decoration: none;
   cursor: pointer;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-webcite-btn-on {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-webcite-btn-on {
   background: var(--accent-tint);
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-cite-n {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-cite-n {
   font-variant-numeric: tabular-nums;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-favicon {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-favicon {
   width: calc(11px * var(--font-scale));
   height: calc(11px * var(--font-scale));
   border-radius: 3px;
@@ -11557,14 +11573,14 @@ button.small {
 /* a place pin trailing a detected address / GPS pair — taps through to Google
    Maps; the glyph follows the steel link color and nudges down to sit on the
    text baseline */
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-place {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-place {
   display: inline-flex;
   align-items: center;
   vertical-align: -2px;
   margin-left: calc(3px * var(--font-scale));
   color: var(--steel);
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-place:hover {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-place:hover {
   color: var(--text);
 }
 /* Full Brain glyphs are inlined line-art SVGs that carry no fill/stroke
@@ -11620,18 +11636,18 @@ button.small {
    reader sees which prose is unverified, without a solid highlight block —
    warning=amber (DESIGN.md). Paired with the inline ⚠; the end-of-bubble fallback
    carries no .md-claim. */
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-claim {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-claim {
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--amber) 70%, transparent);
   text-underline-offset: 2px;
   background: color-mix(in srgb, var(--amber) 14%, transparent);
   border-radius: 3px;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-flag-wrap {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-flag-wrap {
   position: relative;
   white-space: nowrap;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-flag {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-flag {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -11648,15 +11664,15 @@ button.small {
   color: var(--amber);
   cursor: pointer;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-flag svg {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-flag svg {
   width: 1em;
   height: 1em;
 }
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-flag[aria-expanded="true"] {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-flag[aria-expanded="true"] {
   outline: 1px solid var(--amber);
 }
 /* the reason note: a calm amber-tinted inline aside the tap reveals */
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-flag-note {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-flag-note {
   display: inline-block;
   white-space: normal;
   margin-left: calc(6px * var(--font-scale));
@@ -11670,7 +11686,7 @@ button.small {
 }
 /* the graceful fallback row: an end-of-bubble flag when a claim couldn't anchor
    in the prose */
-:is(.fb-shell, .jcode-bubble, .rl-md, .plan-sheet) .md-flag-fallback {
+:is(.fb-shell, .rl-md, .plan-sheet) .md-flag-fallback {
   margin: calc(6px * var(--font-scale)) 0 0;
 }
 
@@ -22146,6 +22162,10 @@ button.auto-sect[aria-expanded="true"] > svg {
   gap: 12px;
   padding-top: 4px;
 }
+/* Nothing in the column gives up its height; on a long day the page scrolls instead. */
+.lr > * {
+  flex-shrink: 0;
+}
 .lr-top {
   display: flex;
   align-items: center;
@@ -22191,8 +22211,10 @@ button.auto-sect[aria-expanded="true"] > svg {
   position: sticky;
   top: 0;
   z-index: 2;
-  flex: none;
-  height: max(240px, 38vh);
+  /* The map takes whatever height the controls and stays below it leave (owner
+     2026-12-23), and never less than this floor, so a long day scrolls under it. */
+  flex: 1 0 max(240px, 38vh);
+  min-height: max(240px, 38vh);
   margin: 0 -16px;
   border-top: 1px solid var(--border);
   border-bottom: 1px solid var(--border);
@@ -25226,19 +25248,8 @@ button.task-band:active {
   background: var(--surface-2);
 }
 
-/* ===== Code mode (jcode) — Wave J3 (docs/reference/DESIGN.md "jcode") ===== */
-/* The share-link boot states (opening / closed / invalid) — a centered full-screen
-   message, shown before/instead of the session screen. */
-.jcode-shareboot {
-  position: fixed;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  text-align: center;
-  background: var(--bg);
-}
+/* ===== The full-screen code surfaces (External LLM endpoint, Coder): the jcode-* classes
+   outlived jcode itself (CODER_SESSIONS_PLAN C5) ===== */
 .jcode-screen {
   position: fixed;
   inset: 0;
@@ -25263,118 +25274,6 @@ button.task-band:active {
   padding: 0 10px;
   border-bottom: 1px solid var(--border);
 }
-.jcode-bar-title {
-  font-size: var(--fs-title);
-  font-weight: 600;
-  margin: 0;
-}
-.jcode-dot {
-  color: var(--steel);
-}
-/* Master power switch in the launcher bar — a labeled pill toggle, pushed to the right. */
-.jcode-power {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: transparent;
-  border: 0;
-  padding: 6px 4px 6px 8px;
-  font: inherit;
-  color: var(--text-2);
-  cursor: pointer;
-}
-.jcode-power:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.jcode-power-label {
-  font-size: var(--fs-micro);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-.jcode-power-track {
-  width: 38px;
-  height: 22px;
-  border-radius: var(--r-pill);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  position: relative;
-  transition: background 0.2s ease;
-}
-.jcode-power-track.on {
-  background: var(--green);
-  border-color: var(--green);
-}
-.jcode-power-knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: var(--r-pill);
-  background: #fff;
-  transition: transform 0.2s ease;
-}
-.jcode-power-track.on .jcode-power-knob {
-  transform: translateX(16px);
-}
-/* Powered-off body: the switch is the way back up, so this explains the state, not an error. */
-.jcode-poweroff {
-  text-align: center;
-  padding: 40px 20px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-.jcode-poweroff h3 {
-  margin: 0;
-  font-size: var(--fs-title);
-  font-weight: 600;
-}
-.jcode-poweroff p {
-  margin: 0;
-  max-width: 340px;
-  color: var(--text-2);
-  font-size: 13px;
-  line-height: 1.5;
-}
-/* Bring-up / shut-down modal: the jcode-only services as a checklist. */
-.jcode-power-steps {
-  list-style: none;
-  margin: 2px 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.jcode-power-step {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 13px;
-  color: var(--text-2);
-}
-.jcode-power-step.done {
-  color: var(--text);
-}
-.jcode-power-stepdot {
-  width: 9px;
-  height: 9px;
-  border-radius: var(--r-pill);
-  background: var(--text-3);
-  flex: none;
-}
-.jcode-power-step.done .jcode-power-stepdot {
-  background: var(--green);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 18%, transparent);
-}
-.jcode-power-stepstate {
-  margin-left: auto;
-  font-size: var(--fs-micro);
-  color: var(--text-3);
-}
 .jcode-body {
   flex: 1;
   overflow-y: auto;
@@ -25387,74 +25286,6 @@ button.task-band:active {
   text-align: center;
   line-height: 1.5;
 }
-
-/* new-session button (resume-first launcher) */
-.jcode-newbtn {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  width: 100%;
-  padding: 14px;
-  border: 1px solid color-mix(in srgb, var(--steel) 45%, var(--border));
-  border-radius: var(--r-card);
-  background: var(--steel-tint);
-  color: var(--text);
-  cursor: pointer;
-  margin-bottom: 18px;
-  text-align: left;
-}
-.jcode-newplus {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: var(--steel);
-  color: var(--bg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-}
-.jcode-newtitle {
-  font-weight: 600;
-  font-size: 15px;
-}
-.jcode-newsub {
-  display: block;
-  font-size: 12px;
-  color: var(--text-2);
-  margin-top: 1px;
-}
-
-/* buckets */
-.jcode-buckets {
-  margin-bottom: 11px;
-  --mode: var(--steel);
-  --mode-tint: var(--steel-tint);
-}
-
-/* session rows */
-.jcode-rows {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  overflow: hidden;
-}
-.jcode-row {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  width: 100%;
-  padding: 12px 13px;
-  border: none;
-  border-top: 1px solid var(--border);
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-  text-align: left;
-}
-.jcode-row:first-child {
-  border-top: none;
-}
 .jcode-sd {
   width: 9px;
   height: 9px;
@@ -25466,10 +25297,6 @@ button.task-band:active {
   background: var(--green);
   box-shadow: 0 0 0 3px var(--green-tint);
 }
-.jcode-main {
-  flex: 1;
-  min-width: 0;
-}
 .jcode-repo {
   font-family: ui-monospace, Menlo, Consolas, monospace;
   font-size: 13px;
@@ -25477,142 +25304,6 @@ button.task-band:active {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.jcode-sub {
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 11px;
-  color: var(--text-3);
-  margin-top: 2px;
-  display: block;
-}
-.jcode-status {
-  font-size: 11px;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  flex: none;
-  color: var(--text-3);
-}
-.jcode-row > svg {
-  color: var(--text-3);
-  flex: none;
-}
-
-/* Swipe rail on a launcher row (rename · archive · delete), mirroring the
-   agent-sessions manager. The slide sits over an absolutely-positioned rail and
-   follows the finger; release snaps open/closed (notes/swipe). */
-.jcode-rowwrap {
-  position: relative;
-  overflow: hidden;
-}
-.jcode-rowwrap + .jcode-rowwrap {
-  border-top: 1px solid var(--border);
-}
-.jcode-rowwrap .jcode-row {
-  border-top: none;
-}
-.jcode-rail {
-  position: absolute;
-  inset: 0 0 0 auto;
-  display: flex;
-  overflow: hidden;
-}
-/* Three actions split the same RAIL_WIDTH (192px) as the chats rail. */
-.jcode-rail.rail-3 .rail-btn {
-  width: 64px;
-}
-.jcode-rail .rail-archive {
-  background: var(--steel-tint);
-  color: var(--steel);
-}
-.jcode-slide {
-  position: relative;
-  transition: transform 150ms ease-out;
-  background: var(--surface);
-}
-.jcode-rename {
-  width: 100%;
-  padding: 12px 13px;
-  border: none;
-  background: var(--surface);
-  color: var(--text);
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 13px;
-}
-.jcode-rename:focus {
-  outline: 2px solid var(--steel);
-  outline-offset: -2px;
-}
-
-/* new-session sheet content */
-.jcode-seg {
-  --mode: var(--steel);
-  --mode-tint: var(--steel-tint);
-  margin-bottom: 11px;
-}
-.jcode-inp {
-  width: 100%;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  color: var(--text);
-  font: inherit;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 13px;
-  padding: 11px 12px;
-  outline: none;
-  margin-bottom: 9px;
-}
-.jcode-inp:focus {
-  border-color: var(--steel);
-}
-.jcode-modelcard {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 11px 12px;
-  border: 1px solid color-mix(in srgb, var(--amber) 30%, var(--border));
-  border-radius: 12px;
-  background: var(--amber-tint);
-  margin-top: 4px;
-}
-.jcode-mcname {
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 12.5px;
-}
-.jcode-mcbadge {
-  margin-left: auto;
-  font-size: 10px;
-  color: var(--green);
-  border: 1px solid color-mix(in srgb, var(--green) 32%, var(--border));
-  border-radius: var(--r-pill);
-  padding: 1px 8px;
-}
-.jcode-mcnote {
-  font-size: 11.5px;
-  color: var(--text-2);
-  line-height: 1.5;
-  margin: 9px 2px 0;
-}
-.jcode-err {
-  font-size: 12.5px;
-  color: var(--rose);
-  margin: 9px 2px 0;
-}
-.jcode-start {
-  width: 100%;
-  margin-top: 13px;
-  padding: 12px;
-  border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--steel) 45%, var(--border));
-  background: var(--steel-tint);
-  color: var(--steel);
-  font: inherit;
-  font-weight: 600;
-  font-size: 14px;
-  cursor: pointer;
-}
-.jcode-start:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 
 /* session header */
@@ -25630,16 +25321,6 @@ button.task-band:active {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.jcode-modelchip {
-  margin-left: auto;
-  font-size: 10.5px;
-  color: var(--amber);
-  border: 1px solid color-mix(in srgb, var(--amber) 32%, var(--border));
-  border-radius: var(--r-pill);
-  padding: 2px 8px;
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  flex: none;
-}
 
 /* 2-tab session (Variant A): the slim header lets the session info take the row, the ⋯
    actions menu holds Reset/Share/Stop/Delete, and the terminal stage gets everything
@@ -25647,121 +25328,6 @@ button.task-band:active {
 .jcode-bar .jcode-sesshead {
   flex: 1;
   overflow: hidden;
-}
-.jcode-menuwrap {
-  position: relative;
-  flex: none;
-}
-.jcode-menu {
-  position: absolute;
-  right: 0;
-  top: 40px;
-  z-index: 20;
-  min-width: 184px;
-  padding: 5px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
-}
-.jcode-menu-item {
-  display: block;
-  width: 100%;
-  text-align: left;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  color: var(--text);
-  font: inherit;
-  font-size: 14px;
-  padding: 10px 11px;
-  border-radius: 8px;
-}
-.jcode-menu-item:hover {
-  background: var(--surface);
-}
-.jcode-menu-item.danger {
-  color: var(--rose);
-}
-.jcode-menu-sep {
-  height: 1px;
-  background: var(--border);
-  margin: 4px 6px;
-}
-
-/* Session views as icon-only tabs inline in the top bar beside the coder pill: the shared
-   .seg-row, each segment a fixed thumb-wide square since there is no label to share out a width.
-   Preview picks in teal, Terminal in the plain raised surface. */
-.jcode-tabsinline .seg {
-  flex: none;
-  width: 44px;
-  padding: 0;
-}
-.jcode-tabsinline .term {
-  --mode: var(--text);
-  --mode-tint: var(--surface-2);
-}
-.jcode-tabsinline .prev {
-  --mode: var(--teal);
-  --mode-tint: var(--location-tint);
-}
-
-/* The terminal stage: fills the screen below the tabs and hosts either the live terminal
-   or a load / loading / stopped overlay in its place. */
-.jcode-stage {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.jcode-stage > .jcode-clipanel,
-.jcode-stage > .jcode-panel,
-.jcode-stage > .jcode-pvframe {
-  flex: 1;
-  min-height: 0;
-}
-.jcode-overlay {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 26px;
-  color: var(--text-2);
-  background: #0b0b0c;
-}
-.jcode-overlay > svg {
-  color: var(--text-3);
-}
-.jcode-overlay h3 {
-  margin: 10px 0 4px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text);
-}
-.jcode-overlay p {
-  margin: 0 0 16px;
-  font-size: 13px;
-  line-height: 1.55;
-  max-width: 300px;
-}
-.jcode-overlay .jcode-modelask,
-.jcode-overlay .jcode-modelload {
-  width: 100%;
-  max-width: 320px;
-  margin: 0;
-  text-align: left;
-}
-
-/* session actions row */
-.jcode-actions {
-  flex: none;
-  display: flex;
-  gap: 7px;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border);
 }
 .jcode-act {
   font-size: 12px;
@@ -25782,43 +25348,6 @@ button.task-band:active {
   background: var(--rose);
   border-color: var(--rose);
 }
-
-/* Share-link manager (owner): a centered overlay panel over the session. */
-.jcode-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 18px;
-  background: color-mix(in srgb, var(--bg) 70%, transparent);
-}
-.jcode-modal-card {
-  width: 100%;
-  max-width: 460px;
-  max-height: 86vh;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 16px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-lg, 14px);
-}
-.jcode-modal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-weight: 600;
-  color: var(--text);
-}
-.jcode-share-mint {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
 .jcode-share-input {
   width: 100%;
   font-size: 13px;
@@ -25827,63 +25356,6 @@ button.task-band:active {
   border: 1px solid var(--border);
   border-radius: var(--r-pill);
   padding: 8px 12px;
-}
-.jcode-share-ttl {
-  display: flex;
-  gap: 7px;
-}
-.jcode-share-ttl .jcode-act {
-  flex: 1;
-}
-.jcode-share-minted {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.jcode-share-error {
-  color: var(--rose);
-}
-.jcode-share-list {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.jcode-share-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-.jcode-share-name {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text);
-}
-.jcode-share-state {
-  margin-left: 8px;
-  font-size: 11px;
-  color: var(--text-2);
-}
-.jcode-share-state.used {
-  color: var(--teal);
-}
-
-/* External LLM endpoints — launcher list section + the endpoint screen. */
-.jcode-extlist {
-  margin-top: 18px;
-}
-.jcode-extlist-head {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-2);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  padding: 0 4px 6px;
 }
 .jcode-extbody {
   display: flex;
@@ -26007,66 +25479,6 @@ button.task-band:active {
   transform: translateX(18px);
 }
 
-.jcode-panel {
-  flex: 1;
-  overflow-y: auto;
-  padding: 14px;
-}
-
-/* "loading model" bar — shown while the coder cold-loads onto the box */
-.jcode-modelload {
-  margin-bottom: 12px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-.jcode-modelload-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: 13px;
-  color: var(--text-2);
-  margin-bottom: 8px;
-}
-.jcode-modelload-pct {
-  font-variant-numeric: tabular-nums;
-  color: var(--accent);
-}
-.jcode-modelload-track {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--accent-tint);
-  overflow: hidden;
-}
-.jcode-modelload-fill {
-  height: 100%;
-  background: var(--accent);
-  border-radius: 3px;
-  transition: width 0.4s ease;
-}
-
-/* The load prompt shown before swapping the coder onto the box (asks first so opening
-   code mode never silently evicts a resident model). */
-.jcode-modelask {
-  margin-bottom: 12px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-.jcode-modelask-head {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text);
-  margin-bottom: 4px;
-}
-.jcode-modelask-body {
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--text-2);
-  margin: 0 0 10px;
-}
-
 /* The interactive CLI fills its panel; xterm paints into .jcode-cli (it manages its own
    scrollback). The panel drops its padding so the terminal goes edge to edge, and stacks
    the terminal above the mobile key row. */
@@ -26129,43 +25541,6 @@ button.task-band:active {
   background: var(--amber-tint);
   border-color: var(--amber);
   color: var(--amber);
-}
-
-/* jcode preview tab (Wave J4) — a live tunnel renders full-bleed as an iframe; the
-   copy-address / stop controls live in the session ⋯ menu so the page gets the whole panel. */
-.jcode-pvframe {
-  position: relative;
-  display: flex;
-  background: #fff;
-}
-.jcode-pviframe {
-  flex: 1;
-  width: 100%;
-  border: 0;
-  background: #fff;
-}
-/* Floating reload for the preview: a dev server with no HMR won't refresh the iframe on
-   its own, so this force-reloads it past the browser cache. Unobtrusive, top-right. */
-.jcode-pvrefresh {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  color: var(--text-2);
-  cursor: pointer;
-  backdrop-filter: blur(4px);
-}
-.jcode-pvrefresh:hover {
-  color: var(--teal);
-  border-color: color-mix(in srgb, var(--teal) 40%, var(--border));
 }
 .jcode-act.teal {
   color: var(--teal);
@@ -35502,36 +34877,6 @@ button.wf-sigpill {
 .llm-fx-error {
   margin: 0;
   padding: 0 16px 8px 27px;
-}
-.llm-fx-link {
-  border: 0;
-  background: none;
-  padding: 0;
-  font: inherit;
-  font-weight: 500;
-  color: var(--steel);
-  cursor: pointer;
-}
-/* The row a link jumped to, so the eye lands on it after the scroll. */
-.llm-fx-flash {
-  animation: llm-fx-flash 1.2s ease-out 1;
-}
-@keyframes llm-fx-flash {
-  0% {
-    box-shadow: inset 0 0 0 2px var(--steel);
-  }
-  100% {
-    box-shadow: inset 0 0 0 0 transparent;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .llm-fx-flash {
-    animation: none;
-  }
-}
-/* The Code mode card's one line while an engine with a single model serves. */
-.llm-jcode-serving {
-  margin-top: 8px;
 }
 
 /* A tool mark on its own line (`placeMarks`, owner 2026-10-06): a quiet row between the prose

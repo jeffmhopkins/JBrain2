@@ -312,11 +312,11 @@ def test_transient_residency_refusals_are_busy(error: Exception) -> None:
     assert session.stats.busy == 1 and up.sent == []
 
 
-def test_code_mode_hold_is_a_hard_error_not_a_hold() -> None:
-    app, _, _ = _app(residency=Residency(ResidencyError("Code mode is holding the box")))
+def test_a_box_hold_is_a_hard_error_not_a_hold() -> None:
+    app, _, _ = _app(residency=Residency(ResidencyError("The box is held")))
     r = _client(app).post(URL, json=_body(), headers=AUTH)
     assert r.status_code == 409 and "x-coder-hold" not in r.headers
-    assert "Code mode" in r.json()["error"]["message"]
+    assert "The box is held" in r.json()["error"]["message"]
 
 
 def test_an_engine_switch_under_the_session_is_a_hard_error() -> None:

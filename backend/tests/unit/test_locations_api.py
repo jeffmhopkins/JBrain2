@@ -378,3 +378,26 @@ def test_visits_refuse_a_bad_window_and_need_the_owner(
     assert client.get("/api/locations/visits", params=long).status_code == 400
     # No phone history at all: an empty answer, not an error.
     assert client.get("/api/locations/visits").json()["visits"] == []
+
+
+def test_an_app_phone_quiet_for_49_minutes_is_silent_and_a_tracker_is_not() -> None:
+    # The app sends a fix every 15 minutes even while still, so 49 quiet minutes is a stopped
+    # tracker; the location screen stayed green beside "No signal" under the hour-long horizon.
+    from jbrain.api.locations import DeviceSummaryOut
+    from jbrain.locations import DeviceActivity
+
+    info = DeviceInfo(id="d", label="Pixel", created_at=NOW, revoked=False)
+    seen = DeviceActivity("d", NOW - timedelta(minutes=49), None, None, None, 9)
+    link = AppLink(owner_device_id="od", label="Pixel", subject_id="d", report=None, report_at=None)
+    assert DeviceSummaryOut.of(info, seen, NOW, link).silent is True
+    assert DeviceSummaryOut.of(info, seen, NOW).silent is False
+    recent = DeviceActivity("d", NOW - timedelta(minutes=20), None, None, None, 9)
+    assert DeviceSummaryOut.of(info, recent, NOW, link).silent is False
+    paused = AppLink(
+        owner_device_id="od",
+        label="Pixel",
+        subject_id="d",
+        report={"tracking": "paused"},
+        report_at=NOW,
+    )
+    assert DeviceSummaryOut.of(info, seen, NOW, paused).silent is False

@@ -52,7 +52,6 @@ from jbrain.models.archivist import ArchivistMemory
 from jbrain.models.core import Base, DeviceSession, Domain, OwnerDevice, Principal, Subject
 from jbrain.models.images import GeneratedImage
 from jbrain.models.intake import IntakeLink, IntakeSession, IntakeSubmission
-from jbrain.models.jcode import JcodeSession
 from jbrain.models.jpet import PetMemory, PetState
 from jbrain.models.location import GeofenceState, LocationFix, PlaceGeofence
 from jbrain.models.music import GeneratedMusic
@@ -93,7 +92,6 @@ __all__ = [
     "IntakeLink",
     "IntakeSession",
     "IntakeSubmission",
-    "JcodeSession",
     "LlmUsage",
     "LocationFix",
     "NoteAnalysis",

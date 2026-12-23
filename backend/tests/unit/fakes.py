@@ -41,8 +41,6 @@ class FakePrincipal:
     expires_at: datetime | None = None
     last_used_at: datetime | None = None
     suspended_at: datetime | None = None
-    jcode_session_id: str = ""
-    redeemed_at: datetime | None = None
     ext_in_tokens: int = 0
     ext_out_tokens: int = 0
     ext_requests: int = 0
@@ -227,79 +225,6 @@ class FakeAuthRepo:
                 return True
         return False
 
-    async def create_jcode_share(
-        self, key_hash: str, label: str, session_id: str, expires_at: datetime
-    ) -> CapabilityToken:
-        p = FakePrincipal(
-            str(uuid.uuid4()),
-            "jcode_share_link",
-            key_hash,
-            label,
-            expires_at=expires_at,
-            jcode_session_id=session_id,
-        )
-        self.principals.append(p)
-        return _capability(p)
-
-    async def find_active_jcode_share_by_key_hash(self, key_hash: str) -> PrincipalInfo | None:
-        now = datetime.now(UTC)
-        for p in self.principals:
-            live = p.expires_at is None or p.expires_at > now
-            if p.key_hash == key_hash and p.kind == "jcode_share_link" and not p.revoked and live:
-                p.last_used_at = now
-                return _info(p)
-        return None
-
-    async def consume_jcode_share(self, key_hash: str) -> PrincipalInfo | None:
-        now = datetime.now(UTC)
-        for p in self.principals:
-            live = p.expires_at is None or p.expires_at > now
-            if (
-                p.key_hash == key_hash
-                and p.kind == "jcode_share_link"
-                and not p.revoked
-                and p.redeemed_at is None
-                and live
-            ):
-                p.redeemed_at = now  # single-use: claimed, never claimable again
-                return _info(p)
-        return None
-
-    async def list_jcode_shares(self, session_id: str) -> list[CapabilityToken]:
-        return [
-            _capability(p)
-            for p in self.principals
-            if p.kind == "jcode_share_link" and p.jcode_session_id == session_id and not p.revoked
-        ]
-
-    async def list_all_jcode_shares(self) -> list[tuple[CapabilityToken, str]]:
-        now = datetime.now(UTC)
-        return [
-            (_capability(p), p.jcode_session_id or "")
-            for p in self.principals
-            if p.kind == "jcode_share_link"
-            and not p.revoked
-            and (p.expires_at is None or p.expires_at > now)
-        ]
-
-    async def jcode_share_session(self, share_id: str) -> str | None:
-        for p in self.principals:
-            if p.id == share_id and p.kind == "jcode_share_link" and not p.revoked:
-                return p.jcode_session_id
-        return None
-
-    async def revoke_jcode_share(self, share_id: str, session_id: str) -> bool:
-        for p in self.principals:
-            if (
-                p.id == share_id
-                and p.kind == "jcode_share_link"
-                and p.jcode_session_id == session_id
-                and not p.revoked
-            ):
-                p.revoked = True
-                return True
-        return False
-
     async def create_external_llm(
         self, key_hash: str, label: str, expires_at: datetime | None
     ) -> ExternalSession:
@@ -354,7 +279,6 @@ def _info(p: FakePrincipal) -> PrincipalInfo:
         kind=p.kind,
         label=p.label,
         subject_id=p.subject_id,
-        jcode_session_id=p.jcode_session_id,
         expires_at=p.expires_at,
     )
 
@@ -368,7 +292,6 @@ def _capability(p: FakePrincipal) -> CapabilityToken:
         last_used_at=p.last_used_at,
         revoked_at=p.created_at if p.revoked else None,
         suspended_at=p.suspended_at,
-        redeemed_at=p.redeemed_at,
     )
 
 
@@ -691,15 +614,6 @@ class FakeSettingsStore:
     async def set_moltbook_night_hour(self, ctx: object, hour: int) -> None:
         self.values["moltbook_night_hour"] = max(0, min(23, int(hour)))
 
-    async def code_mode_hold_names(self, ctx: object) -> frozenset[str]:
-        raw = self.values.get("code_mode_hold_name", [])
-        if not isinstance(raw, list):
-            return frozenset()
-        return frozenset(x for x in raw if isinstance(x, str) and x)
-
-    async def set_code_mode_hold_names(self, ctx: object, served_models: Sequence[str]) -> None:
-        self.values["code_mode_hold_name"] = sorted({m for m in served_models if m})
-
     async def night_hold_names(self, ctx: object) -> frozenset[str]:
         raw = self.values.get("jmolt_night_hold_name", [])
         if not isinstance(raw, list):
@@ -719,14 +633,10 @@ class FakeSettingsStore:
         self.values["render_hold_until"] = until
 
     async def load_hold_names(self, ctx: object) -> frozenset[str]:
-        return await self.code_mode_hold_names(ctx) | await self.render_hold_names(ctx)
+        return await self.render_hold_names(ctx)
 
     async def box_hold_names(self, ctx: object) -> frozenset[str]:
-        return (
-            await self.code_mode_hold_names(ctx)
-            | await self.night_hold_names(ctx)
-            | await self.render_hold_names(ctx)
-        )
+        return await self.night_hold_names(ctx) | await self.render_hold_names(ctx)
 
     async def mark_growbot_awake(self, ctx: object, now: float | None = None) -> None:
         marks = self.values.get("growbot_awake_marks", 0)
@@ -752,22 +662,6 @@ class FakeSettingsStore:
 
     async def set_moltbook_verify_fail_streak(self, ctx: object, n: int) -> None:
         self.values["moltbook_verify_fail_streak"] = int(n)
-
-    async def jcode_model(self, ctx: object) -> str:
-        raw = self.values.get("jcode_model", "")
-        return raw if isinstance(raw, str) else ""
-
-    async def set_jcode_model(self, ctx: object, model_id: str) -> str:
-        self.values["jcode_model"] = model_id
-        return model_id
-
-    async def jcode_planner_model(self, ctx: object) -> str:
-        raw = self.values.get("jcode_planner_model", "")
-        return raw if isinstance(raw, str) else ""
-
-    async def set_jcode_planner_model(self, ctx: object, model_id: str) -> str:
-        self.values["jcode_planner_model"] = model_id
-        return model_id
 
     async def workflow_dispatch_mode(self, ctx: object) -> str:
         mode = self.values.get("workflow_dispatch_mode", "shadow")

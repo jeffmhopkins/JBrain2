@@ -1,11 +1,11 @@
 """Refuse cookie-bearing requests that a sibling subdomain's page could forge.
 
-SameSite cookies stop cross-SITE forgery, but a jcode preview at `<slug>-preview.<host>`
-runs arbitrary code on the SAME site as the app, so the browser attaches even Strict
-cookies to its requests and WebSocket handshakes. The fetch-metadata and Origin headers
-are what still tell such a request apart, and a page cannot forge them. This guard is
-pure ASGI because `@app.middleware("http")` never sees WebSocket handshakes, which are
-where the owner's shell lives.
+SameSite cookies stop cross-SITE forgery, but a page on a sibling subdomain (GrowBot at
+`growbot.<host>`, any site the tunnel wildcard serves) runs on the SAME site as the app, so
+the browser attaches even Strict cookies to its requests and WebSocket handshakes. The
+fetch-metadata and Origin headers are what still tell such a request apart, and a page
+cannot forge them. This guard is pure ASGI because `@app.middleware("http")` never sees
+WebSocket handshakes, which are where the owner's shell lives.
 
 Requests without a session cookie, and non-browser clients that send neither header
 (OkHttp, curl, firmware), pass untouched.
@@ -83,8 +83,8 @@ def origin_matches_host(origin: str, host: str | None) -> bool:
 
 def origin_allowed(websocket: WebSocket) -> bool:
     """CSWSH gate. An absent `Origin` (a native, non-browser client) passes. A present one
-    must name the very host the handshake was sent to. Fail closed: a same-site page (a
-    jcode preview on a sibling subdomain) gets the victim's cookies attached, and only its
+    must name the very host the handshake was sent to. Fail closed: a same-site page (on a
+    sibling subdomain) gets the victim's cookies attached, and only its
     Origin gives it away. The Host check ignores the scheme because the tunnel hands the api
     plain HTTP."""
     origin = websocket.headers.get("origin")
@@ -122,7 +122,6 @@ def refusal_reason(headers: Headers, method: str | None, path: str) -> str | Non
     return None
 
 
-PREVIEW_PREFIX = "/__jcode_preview/"
 # GETs whose handlers authenticate by a token in the URL and never read the session cookie.
 # The owner opening one from webmail sends the Lax cookie on a cross-site navigation, and
 # there is nothing for the guard to protect. Kept in step with the route matrix's
@@ -146,11 +145,6 @@ class SameSiteGuard:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] not in ("http", "websocket"):
-            await self.app(scope, receive, send)
-            return
-        # The jcode preview proxy reads no cookie and strips it before the sandbox; a cookie
-        # planted on the parent domain by one preview must not 403 every preview load.
-        if scope["path"].startswith(PREVIEW_PREFIX):
             await self.app(scope, receive, send)
             return
         settings = cast(Settings, scope["app"].state.settings)

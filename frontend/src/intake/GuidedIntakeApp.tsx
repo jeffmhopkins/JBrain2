@@ -1,5 +1,5 @@
 // The guided-intake recipient PWA (W5): a self-contained, public stepper a stranger
-// holding a share link walks — Welcome → Interview → Review → Done. Mirrors the jcode
+// holding a share link walks — Welcome → Interview → Review → Done. Follows the
 // share-app pattern (redeem the fragment secret for a session cookie, then run a scoped
 // surface) and the binding mock docs/mocks/guided-intake/intake-b-stepper.html.
 
@@ -43,7 +43,7 @@ export function GuidedIntakeApp(): JSX.Element {
   const started = useRef(false);
 
   // Redeem the fragment secret once, then strip it from the URL so it can't linger in
-  // history or be re-shared — exactly the jcode share flow.
+  // history or be re-shared.
   useEffect(() => {
     if (started.current) return;
     started.current = true;

@@ -1,18 +1,11 @@
 #!/bin/sh
-# Generate Caddy's optional host-mode web-preview site from
-# JBRAIN_JCODE_PREVIEW_BASE_HOST (docs/archive/JCODE_PREVIEW_HOST_PLAN.md).
+# Generate Caddy's optional tunnel wildcard sites from JBRAIN_JCODE_PREVIEW_BASE_HOST (the key
+# is named for the retired jcode preview, docs/archive/JCODE_PREVIEW_HOST_PLAN.md, which first
+# put a wildcard tunnel route on the box).
 #
-# When set (e.g. hopkinsbrain.com) we write a wildcard site http://*.<host> that routes
-# ONLY <slug>-preview.<host> requests to the api's internal /__jcode_preview/<slug> prefix
-# (the HMR WebSocket included), and 404s every other subdomain — so the catch-all wildcard
-# can't serve anything but a preview. Unset -> no file, so Caddy's
-# `import /etc/caddy/preview/*.caddy` glob matches nothing and nothing changes (stock
-# deploys, and tunnel mode without host preview, are unaffected).
-#
-# Host preview rides the Cloudflare tunnel (TLS terminates at the edge), so the site is
-# plain HTTP on :80 like the main site in tunnel mode. The slug is matched loosely here
-# ([0-9a-f]+, avoiding a {16} that would clash with Caddy's {…} placeholders); the api
-# enforces the exact 16-hex slug AND that the Host is <slug>-preview.<host>.
+# When set (e.g. hopkinsbrain.com) we write growbot.<host> and a catch-all http://*.<host> that
+# 404s every other subdomain, so the wildcard route can serve nothing but GrowBot. Unset -> no
+# file, so Caddy's `import /etc/caddy/preview/*.caddy` glob matches nothing and nothing changes.
 #
 # Split out from the entrypoint so it can be exercised against a throwaway output dir.
 set -eu
@@ -25,9 +18,9 @@ rm -f "$dir"/*.caddy
 host="${JBRAIN_JCODE_PREVIEW_BASE_HOST:-}"
 [ -n "$host" ] || exit 0
 
-# Host preview rides the Cloudflare tunnel (TLS at the edge); the rendered site is plain
-# HTTP on :80. In direct / auto-TLS mode (JBRAIN_SITE_ADDR is a bare host) an http://*
-# site would serve previews with no certificate — skip rather than misconfigure.
+# The sites ride the Cloudflare tunnel (TLS at the edge), so they are plain HTTP on :80. In
+# direct / auto-TLS mode (JBRAIN_SITE_ADDR is a bare host) an http://* site would serve with no
+# certificate — skip rather than misconfigure.
 case "${JBRAIN_SITE_ADDR:-}" in
 	http://*) : ;;
 	*)
@@ -38,7 +31,7 @@ esac
 
 # Fail closed on a malformed host: a bad value (space, newline, braces) would emit an
 # invalid Caddy site address and crash-loop the WHOLE proxy — taking the main site down,
-# not just the preview. A hostname is only letters, digits, dots, and hyphens.
+# not just these sites. A hostname is only letters, digits, dots, and hyphens.
 case "$host" in
 	*[!A-Za-z0-9.-]*)
 		echo "preview: invalid JBRAIN_JCODE_PREVIEW_BASE_HOST '$host'; skipping" >&2
@@ -48,24 +41,12 @@ esac
 
 cat > "$dir/preview.caddy" <<EOF
 http://*.${host} {
-	@preview header_regexp Host ^([0-9a-f]+)-preview\.
-	handle @preview {
-		rewrite * /__jcode_preview/{re.preview.1}{uri}
-		reverse_proxy api:8000 {
-			flush_interval -1
-			header_up X-Real-IP {remote_host}
-			header_up X-JBrain-Ingress preview
-			header_up X-JBrain-Device ""
-		}
-	}
-	handle {
-		respond 404
-	}
+	respond 404
 }
 EOF
 
 # GrowBot away from home: the creature on growbot.<host>, so the PWA opens it from anywhere
-# (owner, 2026-11-11). It rides the same wildcard tunnel route as the previews, so it needs no
+# (owner, 2026-11-11). It rides the box's wildcard tunnel route, so it needs no
 # Cloudflare change, and a name of its own beats the wildcard above. It is the LAN site's
 # :8444 block with three doors shut: the setup page and the box's certificate are for a phone
 # on the home network, and a robot dials the relay there too, so a cookieless /d/ (a chip,

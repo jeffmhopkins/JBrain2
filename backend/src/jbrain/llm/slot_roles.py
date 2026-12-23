@@ -40,7 +40,7 @@ class SlotRole(StrEnum):
     INGEST = "ingest"  # note analysis and extraction: disambiguate, adjudicate, OCR, captions
     SCHEDULED = "scheduled"  # scheduled tasks, plan continuations, jmolt night, daily briefing
     RESEARCH = "research"  # sub-agents and deep research
-    JCODE = "jcode"  # the jcode proxy
+    JCODE = "jcode"  # Coder sessions and External LLM (the value keeps the retired name)
     WORKSHOP = "workshop"  # wiki, note conversations, guided intake, video summaries
     PET = "pet"  # the jpanel kid pet
     SMALL = "small"  # titles, triage, one-shot vision reads, probes; the pet's overflow
@@ -177,7 +177,7 @@ FLASH_NEXT_POOL: Final = KvPool(
         # send jerv's prompt from the worker, where no router restore runs.
         RoleReservation(SlotRole.SCHEDULED, 262_144, 6, "Scheduled tasks", stable_prefix=True),
         RoleReservation(SlotRole.RESEARCH, 262_144, 4, "Research and sub-agents"),
-        RoleReservation(SlotRole.JCODE, 262_144, 5, "jcode"),
+        RoleReservation(SlotRole.JCODE, 262_144, 5, "Coder"),
         RoleReservation(SlotRole.WORKSHOP, 131_072, 3, "Wiki, notes, intake", stable_prefix=True),
         RoleReservation(SlotRole.PET, 32_768, 2, "Kid pet", stable_prefix=True),
         RoleReservation(SlotRole.SMALL, 65_536, 0, "Small prompts"),

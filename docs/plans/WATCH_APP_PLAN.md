@@ -1,0 +1,137 @@
+# Pixel Watch voice app: a spoken back-and-forth with jerv light (in progress)
+
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** W0🟡 W1◻️ W2◻️ W3◻️
+
+The owner, 2026-12-23: *"Can we start pixel watch app too? With full interactive voice? So a growbot
+style conversation, but with a 'jerv light'?"* A Wear OS app for his Pixel Watch 3 (Wi-Fi and
+Bluetooth, no LTE; Wear OS 7 since June 2026) beside the phone app in `android/`, installed and paired
+from the phone app with an in-app walkthrough. The plan below was reviewed six times against this
+repo and the Wear OS docs before the build started; the owner's choices are in "Choices for Jeff".
+
+## Waves
+
+- **W0 (watch test) 🟡** The plan's first unknowns, answered on the real watch before anything leans on
+  them: does a watch app install its own update once the phone grants it the right, how long Wi-Fi
+  takes to come up, and how its mic and speaker do. `android/watch-spike` (builds 1 and 2, the first
+  carrying the second) rides inside the phone app, whose **Watch test** screen (the app icon's
+  long-press menu) pairs with the watch over wireless debugging (Kadb), installs build 1, grants it
+  the install right, and reads its results back into the trail (`android/README.md` "Watch test").
+  Built; waiting on the owner's watch.
+- **W1 (box) ◻️** jerv light (`agent/agents.py`, the five tools, no notes), its voice role and router
+  task, the voice route with resumable talks under the owner-device guard, the Watch chat, a watch
+  reminder's tool-less turn, and the QR contents beside the picture from `/enroll/show`.
+- **W2 (watch app) ◻️** The phone app's connection code moved into a shared module, the `android/watch`
+  app (Wi-Fi first, pairing through the phone, the talk, the widget and complication). Its screens pass
+  the GUI gate first: three mocks for the owner to pick from.
+- **W3 (walkthrough and updates) ◻️** Add a watch, the step-by-step walkthrough in the phone app (GUI
+  gate too), CI building the watch app and the box signing it, and the watch's own updates from the box
+  with the wireless-debugging fallback.
+
+## Owner decisions (2026-12-23)
+
+- Pixel Watch 3, no LTE. Wi-Fi first in version 1, the phone's Bluetooth only when there is no Wi-Fi.
+- jerv light has no notes access. Its tools: the time, reminders, math, web look-up, hand-off to full jerv.
+- Install and pair from the phone app, with a good in-app walkthrough of every step.
+
+## What using it feels like
+
+You tap the jerv widget or the complication on your watch face and just start talking. The watch shows a small listening ring, jerv answers out loud from the watch speaker (or your earbuds) within about two seconds for a plain answer (longer when it uses a tool), and the words scroll on the screen as it speaks. Then it keeps listening, so a follow-up needs no second tap.
+
+- **A real back-and-forth.** Like Dave in GrowBot: you talk, it answers, you talk again. About 20 seconds of quiet, “thanks”, or a tap on the screen ends it.
+- **Short answers.** jerv light answers in one to three spoken sentences and uses only a few quick tools: the time, a reminder, math, a web look-up. It has no access to your notes.
+- **Bigger asks go to full jerv.** “Plan my trip” gets “I’ve passed that to jerv, it’ll be in the app”, and the work lands in a normal jerv chat on your phone.
+- **Everything is kept.** Each talk is saved to a Watch chat you can read in the app afterward, the way the Desk panel chat works today.
+- **Tap to cut it off.** A tap while it speaks stops it. Talking over it comes in a later version.
+
+There is no “Hey jerv” wake word. Wear OS lets an app use the mic only while you have it open (or from a service it started while open), and a mic on all day would empty the battery, so a tap or a watch-face shortcut always starts a talk.
+
+## First version: small enough to try soon
+
+The first version is a conversation app on the watch that reaches the box on its own, by Wi-Fi when it can, plus a jerv light on the box with five tools. It reuses almost everything the box already has for the desk panel and GrowBot.
+
+1. **The watch app** (`android/watch`, next to the phone app in the same Gradle project). One screen: listening ring, live captions, tap to stop. A Wear Widget (the next step from tiles; a tile still works as a fallback) and a complication open it in one tap. It targets Wear OS 7 (Android 17, API 37), which the Pixel Watch 3 has run since June 2026, so the watch app declares and asks for the local-network permission itself (plus the Wi-Fi-state permission for the Add network screen), and runs the talk in a microphone foreground service, from version 1.
+2. **Wi-Fi first.** The watch is its own paired device with its own key, like a phone. When a talk starts it asks for Wi-Fi and keeps asking through the talk: on home Wi-Fi it goes straight to the box’s `:8443`, on any other Wi-Fi through the Cloudflare tunnel. Until Wi-Fi is up it starts on the tunnel over the phone’s Bluetooth link, holding the speech it has heard until that connection is ready, and moves to Wi-Fi at the next turn once Wi-Fi arrives. You are already talking while it connects, so the wait is mostly hidden.
+3. **The phone app’s connection code, shared.** Pairing, `BoxPath`, the tunnel and the post-quantum TLS (`BoxTls`, bundled Conscrypt) move into a module both apps use, so the watch speaks exactly what the box’s owner site requires.
+4. **A streaming voice route on the box.** One talk at a time, kept on the box so it survives a change of connection: audio up; back come what it heard, a line per tool, and the reply spoken a sentence at a time. It is the desk panel’s streamed turn (`panel_stream`) made to stay open for the next thing you say.
+5. **jerv light**, a new agent next to jerv: a short spoken-answer prompt, its own quick model setup (below), and five tools. It hands bigger asks to full jerv.
+6. **The box’s own voice, every word.** Parakeet hears (the box's only speech-to-text since 2026-12-22), Kokoro speaks in your read-aloud voice with your pronunciation list, as GrowBot and the panel do.
+7. **Install and pair from the phone app** (next section). Updates come with Ops → Update like the phone app’s: CI builds the watch app too, and the box signs it with the phone app’s key.
+
+Not in the first version: talking over jerv, a watch-face answer tile, and more tools.
+
+### Installing it from the phone app
+
+The watch can’t install a file you hand it the way a phone can, so the phone app does it once over Wear OS’s wireless debugging, which needs no computer:
+
+**The phone app walks you through all of it** (Jeff, 2026-12-23). Add a watch is a step-by-step screen, one step per page: a picture of the watch screen to look for, the exact menu path, a check that turns green when the phone sees the step done (Wi-Fi shared, watch found, paired, installed, enrolled, words confirmed), and a plain fix when a step fails, such as “the watch isn’t on your Wi-Fi” or “the code expired, tap Pair new device again”. It can be left and resumed where it stopped. The watch app shows the matching step on its own screen.
+
+1. On the watch, turn on Developer options (Settings → System → About → Versions → tap Build number seven times), then ADB debugging and Wireless debugging. Watch and phone on the same Wi-Fi.
+2. In the phone app, Settings → Devices → Add a watch. On the watch tap Pair new device and type the six-digit code it shows into the phone. The phone app finds the ports itself.
+3. The phone app installs the watch app it got from the box and lets it install its own updates from then on. Pairing is once; after a restart or a Wi-Fi change wireless debugging needs reconnecting, which only matters for the fallback below.
+4. The watch has no camera, so the phone app pairs it. The box gives the phone app the pairing QR’s contents (returned beside the picture that Settings → Devices gets today), and the phone app passes them to the watch over the same wireless-debugging link, as a file only the watch app can read, never on a command line. The watch, with the box’s owner certificate built in like the phone app, makes its key and enrolls itself bound to home Wi-Fi, and you compare the six words on the watch with Settings → Devices, as for a phone.
+5. After that, each Ops → Update makes a new watch build too. The watch fetches it from the box itself, and you tap Install on the watch.
+
+If Wear OS refuses the watch’s own installs, step 5 falls back to turning Wireless debugging on for each update; the phone app reconnects and installs it. No Android doc promises the self-install works on Wear OS, so it is the first thing to test on your watch.
+
+## How it works
+
+```
+Watch app ──home Wi-Fi──▶ box :8443 ─┐
+    │                                 ├─▶ voice route ─▶ Parakeet ─▶ jerv light ─▶ Kokoro ─▶ back to the watch
+    └─other Wi-Fi, or the phone's ────┘                                │
+      Bluetooth ─▶ Cloudflare tunnel                                   └─hand-off─▶ full jerv (a new chat)
+```
+
+The watch listens, plays and holds its own connection to the box. The box does the hearing, thinking and speaking. The phone is only a pipe when the watch has no Wi-Fi.
+
+- **Watch app.** Kotlin with Compose for Wear OS, its own module beside `android/app`. It notices speech on the watch itself (the Silero detector GrowBot runs in its page) and sends only that, which saves battery and radio. In version 1 it mutes its mic while it speaks, so it never hears itself.
+- **Picking the road.** At the tap the watch asks Wear OS for Wi-Fi with the high-bandwidth request from the Wear OS network guide. Wi-Fi may be off while Bluetooth is up and is not instant to bring up, and it never comes up with no saved network in range, so the talk starts on Bluetooth and moves over when Wi-Fi arrives. The request only joins a saved network and can’t override Wi-Fi switched off, so the app offers the watch’s Add network screen when Wi-Fi never shows up. Then the phone app’s `BoxPath` rule decides: the box seen on this Wi-Fi means straight to `:8443`, otherwise the tunnel. Each connection is bound to its network, and the Wi-Fi request is released when the talk ends.
+- **Its own key and TLS.** A P-384 key in the watch’s Keystore, a client certificate from the box, and Conscrypt offering X25519MLKEM768 first, as in the phone app. Revoking the watch in Settings → Devices ends its stream at once, as for a phone. Wear OS 7 requires the local-network permission for the home road; the watch app asks for it on the watch.
+- **Voice route.** A new owner-device route shaped like the desk panel’s `/api/endpoint/converse` with `jt=2`: what it heard, a line per tool, then speech a sentence at a time. It differs in taking speech chunks, not one recording, and in keeping each talk on the box under an id: a turn on a new socket (the move to Wi-Fi, or a dropped network) resumes the same talk. Every stream is held by the owner-device guard, so revoking the watch ends it at once.
+- **jerv light.** A new entry in `agent/agents.py` next to jerv, with its own short tool list and the spoken-turn note the desk panel uses (`SPOKEN_TURN_BLOCK` in `api/agent.py`). It runs as you, so every tool keeps its normal approvals: a Proposal it stages waits for your tap in the app. Like jerv, it has no access to your notes: it can neither read nor write them (Jeff, 2026-12-23). Reminders from the watch are the one new write path, so they get their own security review.
+- **Why not just full jerv**, which the desk panel already speaks? Speed. Every agent runs on `agent.turn` today. jerv light gets its own router task (say `agent.voice_turn`): low effort and a short, stable prompt, run in a new voice role with a warm slot, so the prompt stays primed. The priming and warm-keeping code knows only agent.turn today, so it learns the new task too. That copies how GrowBot is quick: a small model in a primed slot of its own, the box’s background work paused while it is awake (growbot\_awake\_until), and look-ups that skip the agent loop. jerv light pauses background work during a talk the same way, and answers the time, does math and sets reminders as fields of its reply rather than agent-loop tool calls. Math uses jerv’s existing calculate tool and its safe expression grammar, worked out by the voice route, so a sum costs no extra model call. A reminder field goes through the same reminder code as the tool, with all its limits. Its prompt is your own words as heard, never model text, and when it goes off the box runs a short turn in the Watch chat with no tools, whose reply is the reminder. A phone that was offline gets the notification when it reconnects, and the Watch chat reply leads with it. A web look-up or a hand-off still costs one more model call, so the 2 s target is for answers without one. On a model with no role pool it shares jerv’s slot and is slower.
+- **Hand-off.** New behavior: “pass this to jerv” starts a separate new jerv chat with your words, and the watch says where to read it. (Today a desk panel turn runs full jerv in one rolling Desk panel chat instead.)
+
+## Later versions
+
+- **Talk over it.** Barge-in the way GrowBot does it since 2026-12-14: your voice has to be well above jerv’s own echo for a second before it stops. On a watch the speaker sits next to the mic, so this waits for real measurements.
+- **Leave the phone at home.** Version 1 already works with the phone at home whenever the watch is on Wi-Fi. Jeff’s Pixel Watch 3 has no LTE, so away from Wi-Fi it still needs the phone; nothing more to build here unless a later watch has LTE.
+- **More tools** for jerv light, picked from how you actually use it (where am I, home status, lists, calendar, a camera check).
+- **Glanceable answers.** A tile that shows jerv’s last answer and any reminder it set.
+- **Faster starts.** A shortcut from the watch’s side button if Wear OS allows remapping it, and starting with the screen off once the talk is open.
+- **Dave on the wrist.** The same route with Dave’s persona, if you want it.
+
+## Main risks
+
+| Risk | Why it matters | What we do |
+| --- | --- | --- |
+| The watch won’t install its own updates | Wear OS often hides “install unknown apps”, and no Android doc promises a granted watch app can install its own builds | Grant the right once over wireless debugging and test it first; if refused, each update goes through the phone app’s wireless-debugging install |
+| Wireless debugging is fiddly | It needs ADB debugging on too, pairing and connecting use different ports, and it needs reconnecting after a restart or a Wi-Fi change | The phone app finds the ports itself and walks you through one screen; it is needed once if self-updates work |
+| A stranger with your watch | A stranger could, through jerv light or the hand-off, reach your rough location, reminders, scheduled tasks and the web | jerv light and the hand-off work only while the watch is on a wrist and unlocked; pairing requires a screen lock on the watch; nothing is approved from the watch; revoke it in Settings → Devices |
+| Battery | Wi-Fi uses more power than Bluetooth, and an open mic and the speaker add to it | Wi-Fi only for the length of a talk; talks end on 20 s of quiet; the watch sends only speech; measure a week of use |
+| Wi-Fi takes a moment to come up | It may be off while Bluetooth is connected, and never comes up with no saved network in range | Ask for it at the tap and keep asking; start on the tunnel over Bluetooth, hold heard speech until connected, move to Wi-Fi at the next turn |
+| Delay | A web look-up or hand-off adds a full model call on top of the \~2 s target | Own voice role with a warm slot and primed prompt, background work paused, time and reminders as reply fields; stream everything; speak the first clause early as GrowBot does; log each turn’s wait by road, like GrowBot’s `voice_wait` |
+| Post-quantum TLS on the watch | The box’s owner site takes only X25519MLKEM768, and the watch’s own TLS may not offer it, as on the phone | Bundle the same Conscrypt the phone app uses (PR 2717) and check the handshake on the watch first |
+| Pairing without a camera | Phones pair by scanning the QR, and the box hands out only a picture of it | The box also returns the QR’s contents to the phone app, which passes them on as a private file; the six-word check and the box’s signature stay the same; the watch enrolls bound to home Wi-Fi |
+| The mic is cut when the app is not on screen | Wear OS 7, which the watch runs now, limits background mic and audio to services started while you use the app | The talk runs in a mic service started from the open app, so a wrist-down mid-talk keeps going |
+
+## Choices for Jeff
+
+| Choice | Options | Recommendation |
+| --- | --- | --- |
+| Which watch | Pixel Watch 3, Wi-Fi and Bluetooth, no LTE (Jeff) | Build for Wear OS 7 (Android 17, API 37), which the Pixel Watch 3 has run since June 2026. It has wireless debugging, so installing from the phone app works. With no LTE, the watch can reach the box without the phone only over Wi-Fi |
+| How the watch reaches the box | Wi-Fi first, the phone’s Bluetooth when there is no Wi-Fi (Jeff chose this, 2026-12-23) | Decided. Costs about one extra wave of work in version 1: the shared connection module and pairing the watch through the phone app |
+| jerv light’s tools | Any of: time, reminder or timer, web look-up, hand off to full jerv, where am I, home status, lists, calendar | Decided: five tools, time, reminder, math, web look-up and hand off to full jerv, and no notes access (Jeff, 2026-12-23). Add more after a week of use |
+| jerv light’s model | Its own quick voice task (low effort, its own role with a warm slot, primed prompt), or the same setup as jerv (agent.turn) | Its own quick voice task. A spoken reply wants the first word in about 2 s; full jerv is one hand-off away |
+| Where talks are saved | A Watch chat in the app, or not kept | A Watch chat, like the Desk panel chat, so you can read back what was said |
+| How a talk ends | After 20 s of quiet, or only on a tap | 20 s of quiet or “thanks”, plus a tap. Kinder to the battery |
+
+## Sources
+
+- [Wear OS 7 on Pixel Watch 2, 3 and 4](https://9to5google.com/2026/06/16/pixel-watch-wear-os-7-june-2026-update/): rolling out from 2026-06-16, Wi-Fi models included. [Wear Widgets explained](https://9to5google.com/2026/05/22/google-explains-new-wear-os-widgets/): the next step from tiles, which are still supported.
+- [Wear OS 7 behavior changes](https://developer.android.com/training/wearables/versions/7/changes): background audio needs a while-in-use foreground service; apps targeting API 37 need the local-network permission.
+- [Wear OS network access](https://developer.android.com/training/wearables/data/network-access): a watch near its phone sends traffic through the phone by default; Wi-Fi only when asked for, and not instantly.
+- [Debug a Wear OS app over Wi-Fi](https://developer.android.com/training/wearables/get-started/debug-wifi): ADB debugging plus Wireless debugging, pairing code and ports.
+- [WearLoad](https://wearload.github.io/index_en.html): Wear OS often hides “install unknown apps”; a one-time wireless-debugging step grants it.
+- [Kadb](https://klibs.io/project/flyfishxu/Kadb): a Kotlin library that pairs with wireless debugging and installs apps from a phone, the likely base for Add a watch.
+- In the repo: `docs/plans/GROWBOT_PLAN.md` (voice path, barge-in, measured waits), `backend/src/jbrain/api/endpoint.py` and `panel_agent.py` (the desk panel’s spoken jerv), `api/owner_devices.py` (pairing codes), `android/README.md` and `BoxTls.kt` (pairing, home or away, post-quantum TLS).

@@ -1806,7 +1806,7 @@ function mockPoolRoles(top: number): KvPoolSlot[] {
     ["ingest", "Ingest and analysis", 131072],
     ["scheduled", "Scheduled tasks", top],
     ["research", "Research and sub-agents", Math.min(top, 524288)],
-    ["jcode", "jcode", top],
+    ["jcode", "Coder", top],
     ["workshop", "Wiki, notes, intake", 131072],
     ["pet", "Kid pet", 32768],
     ["small", "Small prompts", 65536],
@@ -2045,19 +2045,6 @@ const LLM_SETTINGS: LlmSettings = {
   host_memory: null,
   free_ram: { fraction: 0.15, default: 0.15, override: null },
   auto_restore: true,
-  jcode: {
-    enabled: true,
-    model: "qwen3-coder-next",
-    default: "qwen3-coder-next",
-    planner: "gpt-oss-120b",
-    planner_default: "gpt-oss-120b",
-    planner_same: "same",
-    options: [
-      { id: "qwen3-coder-next", label: "Qwen3-Coder-Next 80B · coding agent" },
-      { id: "qwen3-vl-30b", label: "Qwen3-VL 30B · vision" },
-      { id: "gpt-oss-120b", label: "GPT-OSS 120B · reasoning" },
-    ],
-  },
 };
 
 // The on-box image service for the drawer's image subsection + shared meter. On,
@@ -6416,68 +6403,9 @@ let mockSharing: { state: "on" | "paused" | "off"; until: string | null; changed
   changed_at: new Date().toISOString(),
 };
 
-// --- Code mode (jcode) fixtures (dev:mock) ---
-interface MockJcodeSession {
-  id: string;
-  repo: string;
-  branch: string;
-  work_branch: string;
-  status: string;
-  title: string;
-  archived: boolean;
-  created_at: string;
-  last_active_at: string;
-}
-const jcodeSessions: MockJcodeSession[] = [
-  {
-    id: "j1",
-    repo: "github.com/jeffmhopkins/scratch-todo",
-    branch: "main",
-    work_branch: "jcode/spike",
-    status: "ready",
-    title: "",
-    archived: false,
-    created_at: "2026-06-25T12:00:00Z",
-    last_active_at: new Date().toISOString(),
-  },
-  {
-    id: "j2",
-    repo: "github.com/jeffmhopkins/JBrain2",
-    branch: "main",
-    work_branch: "jcode/local-mode",
-    status: "ready",
-    title: "",
-    archived: false,
-    created_at: "2026-06-20T09:00:00Z",
-    last_active_at: "2026-06-20T09:00:00Z",
-  },
-];
-let jcodeN = 2;
-let jcodeModelPolls = 0;
-// The coder isn't on the box until the owner confirms the swap (POST /jcode/model/warm);
-// before that the screen shows the load prompt naming what gets evicted.
-let jcodeWarmStarted = false;
-// The master power switch (dev:mock): on by default; toggling it flips the service states
-// the launcher's switch + modal read back.
-let jcodePowerOn = true;
-const jcodePreview = new Map<string, string>();
-// Per-session share links the owner has minted (dev:mock), so the share manager UI has
-// something to list and revoke.
-const jcodeShares: Record<
-  string,
-  {
-    id: string;
-    label: string;
-    created_at: string;
-    expires_at: string | null;
-    last_used_at: string | null;
-    redeemed_at: string | null;
-  }[]
-> = {};
-let jcodeShareN = 1;
-// External-LLM endpoints the owner has minted (dev:mock), so the launcher's external
-// section + the external screen have something to list, toggle, and revoke.
-const jcodeExternal: {
+// External-LLM endpoints the owner has minted (dev:mock), so Settings → Access and the
+// endpoint screen have something to list, toggle, and revoke.
+const externalLlm: {
   id: string;
   label: string;
   enabled: boolean;
@@ -6488,7 +6416,7 @@ const jcodeExternal: {
   out_tokens: number;
   requests: number;
 }[] = [];
-let jcodeExternalN = 1;
+let externalLlmN = 1;
 
 // JShare (dev:mock): the owner's uploads, newest first. The image's url is a data URI so its
 // thumbnail paints with no backend; the rest point at a host that only has to look real.
@@ -6579,16 +6507,6 @@ const jshareLinks: SharedLink[] = [
     last_viewed_at: "2026-10-16T19:00:00Z",
     view_count: 12,
     detail: "BlockyFox",
-  },
-  {
-    kind: "jcode",
-    id: "jc-1",
-    title: "for Sam",
-    created_at: "2026-10-18T08:00:00Z",
-    expires_at: "2026-10-19T08:00:00Z",
-    last_viewed_at: null,
-    view_count: null,
-    detail: "not opened yet",
   },
 ];
 
@@ -7806,181 +7724,15 @@ export const mockFetch: typeof fetch = async (input, init) => {
     return json({ supports_vision: true, can_analyze_images: true, context_window: 262144 });
   }
 
-  // --- Code mode (jcode) ---
-  // Model status: until the owner confirms the swap, report the coder absent with another
-  // model resident (the screen shows the load prompt). After the warm POST, report
-  // "loading" for a couple of polls, then resident — so the loading bar advances, then
-  // completes.
-  if (path === "/api/jcode/model" && method === "GET") {
-    if (!jcodeWarmStarted) {
-      return json({
-        model: "qwen3-coder-next",
-        served: "qwen3-coder-next",
-        loaded: false,
-        warming: false,
-        progress: null,
-        hosting: true,
-        size_gb: 49.6,
-        context_window: 262144,
-        resident: ["gpt-oss-120b"],
-      });
-    }
-    jcodeModelPolls += 1;
-    const ready = jcodeModelPolls > 2;
-    return json({
-      model: "qwen3-coder-next",
-      served: "qwen3-coder-next",
-      loaded: ready,
-      warming: !ready,
-      // Climb the real load fraction over the polls so the bar tracks it, then settle.
-      progress: ready ? 1 : Math.min(0.9, jcodeModelPolls * 0.35),
-      hosting: true,
-      size_gb: 49.6,
-      context_window: 262144,
-      resident: ready ? ["qwen3-coder-next"] : [],
-    });
-  }
-  if (path === "/api/jcode/model/warm" && method === "POST") {
-    jcodeWarmStarted = true;
-    jcodeModelPolls = 0;
-    return json({
-      model: "qwen3-coder-next",
-      served: "qwen3-coder-next",
-      loaded: false,
-      warming: true,
-      progress: 0,
-      hosting: true,
-      size_gb: 49.6,
-      context_window: 262144,
-      resident: [],
-    });
-  }
-  // Master power switch: report/toggle the jcode-only services + coder residency.
-  if (path === "/api/jcode/power" && (method === "GET" || method === "POST")) {
-    if (method === "POST") {
-      const pbody = JSON.parse(String(init?.body)) as { on?: boolean };
-      jcodePowerOn = pbody.on ?? jcodePowerOn;
-      if (!jcodePowerOn) jcodeWarmStarted = false; // powering off unloads the coder
-    }
-    const services = ["gufo", "jcode"].map((name) => ({
-      name,
-      running: jcodePowerOn,
-    }));
-    return json({
-      on: jcodePowerOn,
-      provisioned: true,
-      services,
-      coder_loaded: jcodePowerOn && jcodeWarmStarted && jcodeModelPolls > 2,
-      warming: jcodePowerOn && jcodeWarmStarted && jcodeModelPolls <= 2,
-      model: "qwen3-coder-next",
-      size_gb: 49.6,
-      hosting: true,
-      live_sessions: jcodePowerOn ? jcodeSessions.filter((s) => s.status !== "stopped").length : 0,
-      active_turn: false,
-      active_kind: "",
-    });
-  }
-  if (path === "/api/jcode/sessions" && method === "GET") return json(jcodeSessions);
-  if (path === "/api/jcode/sessions" && method === "POST") {
-    const body = JSON.parse(String(init?.body)) as {
-      repo: string;
-      branch: string;
-      work_branch: string;
-    };
-    jcodeN += 1;
-    const id = `j${jcodeN}`;
-    const now = new Date().toISOString();
-    const s: MockJcodeSession = {
-      id,
-      repo: body.repo,
-      branch: body.branch || "main",
-      work_branch: body.work_branch || `jcode/${id}`,
-      status: "ready",
-      title: "",
-      archived: false,
-      created_at: now,
-      last_active_at: now,
-    };
-    jcodeSessions.unshift(s);
-    return json(s, 201);
-  }
-  // Rename / archive / unarchive — the launcher's swipe-rail actions (owner-only).
-  if (path.startsWith("/api/jcode/sessions/") && path.endsWith("/archive") && method === "POST") {
-    const s = jcodeSessions.find((x) => x.id === path.split("/")[4]);
-    if (s) s.archived = true;
-    return new Response(null, { status: 204 });
-  }
-  if (path.startsWith("/api/jcode/sessions/") && path.endsWith("/unarchive") && method === "POST") {
-    const s = jcodeSessions.find((x) => x.id === path.split("/")[4]);
-    if (s) s.archived = false;
-    return new Response(null, { status: 204 });
-  }
-  if (path.startsWith("/api/jcode/sessions/") && method === "PATCH") {
-    const s = jcodeSessions.find((x) => x.id === path.split("/")[4]);
-    const body = JSON.parse(String(init?.body)) as { title?: string };
-    if (s) s.title = body.title ?? "";
-    return new Response(null, { status: 204 });
-  }
-  if (path.startsWith("/api/jcode/sessions/") && path.endsWith("/reset") && method === "POST") {
-    const s = jcodeSessions.find((x) => x.id === path.split("/")[4]);
-    return s ? json(s) : json({ detail: "unknown session" }, 404);
-  }
-  // Stop pauses (keeps the checkout); restart resumes — the terminal-exit lifecycle.
-  if (path.startsWith("/api/jcode/sessions/") && path.endsWith("/stop") && method === "POST") {
-    const s = jcodeSessions.find((x) => x.id === path.split("/")[4]);
-    if (s) s.status = "stopped";
-    return s ? json(s) : json({ detail: "unknown session" }, 404);
-  }
-  if (path.startsWith("/api/jcode/sessions/") && path.endsWith("/restart") && method === "POST") {
-    const s = jcodeSessions.find((x) => x.id === path.split("/")[4]);
-    if (s) s.status = "ready";
-    return s ? json(s) : json({ detail: "unknown session" }, 404);
-  }
-  // Share-link routes (owner mint/list/revoke) — before the session DELETE so the
-  // revoke DELETE on /shares/{id} doesn't get swallowed by the session DELETE below.
-  if (path.startsWith("/api/jcode/sessions/") && path.endsWith("/share") && method === "POST") {
-    const sid = path.split("/")[4] ?? "";
-    const body = JSON.parse(String(init?.body)) as { label?: string; ttl_hours?: number };
-    const id = `share-${jcodeShareN++}`;
-    const expires_at = new Date(Date.now() + (body.ttl_hours ?? 24) * 3600_000).toISOString();
-    const share = {
-      id,
-      label: body.label || "shared link",
-      created_at: new Date().toISOString(),
-      expires_at,
-      last_used_at: null,
-      redeemed_at: null,
-    };
-    jcodeShares[sid] = jcodeShares[sid] ?? [];
-    jcodeShares[sid].unshift(share);
-    return json({ id, label: share.label, expires_at, token: `mock-share-secret-${id}` }, 201);
-  }
-  if (path.startsWith("/api/jcode/sessions/") && path.endsWith("/shares") && method === "GET") {
-    return json(jcodeShares[path.split("/")[4] ?? ""] ?? []);
-  }
-  if (path.includes("/shares/") && method === "DELETE") {
-    const parts = path.split("/");
-    const sid = parts[4] ?? "";
-    const shareId = parts[6] ?? "";
-    const list = jcodeShares[sid] ?? [];
-    const i = list.findIndex((s) => s.id === shareId);
-    if (i < 0) return json({ detail: "unknown share link" }, 404);
-    list.splice(i, 1);
-    return new Response(null, { status: 204 });
-  }
-  if (path === "/api/jcode/share/redeem" && method === "POST") {
-    return json({ session_id: jcodeSessions[0]?.id ?? "j1" });
-  }
-
   // External-LLM sessions (owner): mint/list/toggle/revoke a public coder endpoint.
-  if (path === "/api/jcode/external" && method === "GET") return json(jcodeExternal);
+  if (path === "/api/jcode/external" && method === "GET") return json(externalLlm);
   if (path === "/api/jcode/external" && method === "POST") {
     const body = JSON.parse(String(init?.body)) as { label?: string; ttl_hours?: number };
-    const id = `ext-${jcodeExternalN++}`;
+    const id = `ext-${externalLlmN++}`;
     const expires_at = body.ttl_hours
       ? new Date(Date.now() + body.ttl_hours * 3600_000).toISOString()
       : null;
-    jcodeExternal.unshift({
+    externalLlm.unshift({
       id,
       label: body.label || "external session",
       enabled: true,
@@ -8005,39 +7757,16 @@ export const mockFetch: typeof fetch = async (input, init) => {
   if (path.startsWith("/api/jcode/external/") && path.endsWith("/enabled") && method === "POST") {
     const id = path.split("/")[4] ?? "";
     const body = JSON.parse(String(init?.body)) as { enabled: boolean };
-    const s = jcodeExternal.find((x) => x.id === id);
+    const s = externalLlm.find((x) => x.id === id);
     if (s) s.enabled = body.enabled;
     return json({ enabled: body.enabled });
   }
   if (path.startsWith("/api/jcode/external/") && method === "DELETE") {
     const id = path.split("/")[4] ?? "";
-    const i = jcodeExternal.findIndex((x) => x.id === id);
-    if (i >= 0) jcodeExternal.splice(i, 1);
+    const i = externalLlm.findIndex((x) => x.id === id);
+    if (i >= 0) externalLlm.splice(i, 1);
     return new Response(null, { status: 204 });
   }
-  // Preview routes first — the DELETE here would otherwise match the session DELETE.
-  if (path.startsWith("/api/jcode/sessions/") && path.endsWith("/preview")) {
-    const sid = path.split("/")[4] ?? "";
-    if (method === "GET") return json({ enabled: true, url: jcodePreview.get(sid) ?? null });
-    if (method === "POST") {
-      const url = `https://demo-${sid}.trycloudflare.com`;
-      jcodePreview.set(sid, url);
-      return json({ enabled: true, url });
-    }
-    if (method === "DELETE") {
-      jcodePreview.delete(sid);
-      return new Response(null, { status: 204 });
-    }
-  }
-  if (path.startsWith("/api/jcode/sessions/") && method === "DELETE") {
-    const i = jcodeSessions.findIndex((x) => x.id === path.split("/")[4]);
-    if (i >= 0) jcodeSessions.splice(i, 1);
-    return new Response(null, { status: 204 });
-  }
-  if (path.startsWith("/api/jcode/runs/") && path.endsWith("/cancel") && method === "POST") {
-    return new Response(null, { status: 202 });
-  }
-
   // --- A note's own conversation (Entry's main view) ---
   // The one fixture thread, on the fully-analyzed note: `GET /notes/{id}/thread` answers
   // which session a note has, `/api/sessions` lists it, and its transcript is a real
@@ -8657,26 +8386,6 @@ export const mockFetch: typeof fetch = async (input, init) => {
       tasks: Record<string, { provider: LlmProviderId; reasoning_effort?: ReasoningEffort }>;
     };
     for (const [taskId, patch] of Object.entries(body.tasks)) applyLlmPatch(taskId, patch);
-    return json(LLM_SETTINGS);
-  }
-  if (path === "/api/settings/llm/jcode-model" && method === "PUT") {
-    const body = JSON.parse(String(init?.body)) as { model: string };
-    // Mirror the API: "" reverts to the default; else it must be an offered option.
-    const valid = body.model === "" || LLM_SETTINGS.jcode.options.some((o) => o.id === body.model);
-    if (!valid) return new Response("model must be installed + tool-capable", { status: 422 });
-    LLM_SETTINGS.jcode.model = body.model || LLM_SETTINGS.jcode.default;
-    return json(LLM_SETTINGS);
-  }
-  if (path === "/api/settings/llm/jcode-planner" && method === "PUT") {
-    const body = JSON.parse(String(init?.body)) as { planner: string };
-    // Mirror the API: "" reverts to the split default; the "same" sentinel is single-model;
-    // else it must be an offered option.
-    const valid =
-      body.planner === "" ||
-      body.planner === LLM_SETTINGS.jcode.planner_same ||
-      LLM_SETTINGS.jcode.options.some((o) => o.id === body.planner);
-    if (!valid) return new Response("planner must be installed + tool-capable", { status: 422 });
-    LLM_SETTINGS.jcode.planner = body.planner || LLM_SETTINGS.jcode.planner_default;
     return json(LLM_SETTINGS);
   }
   const unloadMatch = path.match(/^\/api\/settings\/llm\/local-models\/(.+)\/unload$/);

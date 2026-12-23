@@ -45,6 +45,7 @@ import type {
   CoderSettings,
   NetworkMode,
 } from "../coder/types";
+import type { ExternalMint, ExternalSession } from "../externalLlm";
 import type {
   IntakeConfig,
   IntakeConfigPatch,
@@ -56,17 +57,6 @@ import type {
   IntakeSubmission,
   IntakeSubmissionDetail,
 } from "../intake/types";
-import type {
-  ExternalMint,
-  ExternalSession,
-  JcodeModelStatus,
-  JcodePowerStatus,
-  JcodePreview,
-  JcodeSession,
-  JcodeShare,
-  JcodeShareToken,
-  NewSessionInput,
-} from "../jcode/types";
 import { jlaunchLiveUrl } from "../jlaunch/live";
 import type {
   JlaunchJob,
@@ -3084,32 +3074,6 @@ export interface LoadedLocalModels {
   reachable: boolean;
 }
 
-/** One option in the code-mode (jcode) model dropdown. */
-export interface JcodeModelChoice {
-  id: string;
-  label: string;
-}
-
-/** The code-mode agent's model selector (a card on the LLM screen). */
-export interface JcodeModelInfo {
-  /** Code mode is enabled — the screen renders the card only when true. */
-  enabled: boolean;
-  /** The effective EXECUTOR model id the agent runs (stored override, else `default`). */
-  model: string;
-  /** The config default (JBRAIN_JCODE_MODEL) — the value when no override is set. */
-  default: string;
-  /** The planner selection (grok's `plan` subagent): a model id, or `planner_same`
-   * meaning single-model (planner == executor, no separate model). */
-  planner: string;
-  /** The config split-planner default (JBRAIN_JCODE_PLANNER_MODEL) — the model the card
-   * suggests when a separate planner is enabled. */
-  planner_default: string;
-  /** The magic value the planner select uses for its "Same as executor" option. */
-  planner_same: string;
-  /** Installed, tool-capable local models both dropdowns offer. */
-  options: JcodeModelChoice[];
-}
-
 export interface LlmSettings {
   providers: LlmProvider[];
   reasoning_efforts: ReasoningEffort[];
@@ -3147,8 +3111,6 @@ export interface LlmSettings {
    * window can exceed it and the turn fails as a client timeout, with nothing saying the
    * model was still working. */
   local_llm_timeout_s?: number | null;
-  /** Code mode's model selector. Always present; `enabled` gates the card. */
-  jcode: JcodeModelInfo;
   /** The owner's reasoning levels per engine (only "gufo"), kept apart from the per-task
    * picks above. Absent from an older server, and empty for an engine with no levels to offer. */
   engine_efforts?: Record<string, EngineEffortInfo> | undefined;
@@ -3528,7 +3490,7 @@ export interface ShareItem {
 /** Every other live share link on the box (`/api/jshare/links`): chats, research, maps, job
  *  results, code sessions and intake forms. No URL: those features keep only a hash of each
  *  token, so a link is shown once when it is made and can only be revoked from here. */
-export type SharedLinkKind = "chat" | "research" | "minecraft" | "jlaunch" | "jcode" | "intake";
+export type SharedLinkKind = "chat" | "research" | "minecraft" | "jlaunch" | "intake";
 
 export interface SharedLink {
   kind: SharedLinkKind;
@@ -9012,20 +8974,6 @@ export const api = {
     return (await response.json()) as LlmSettings;
   },
 
-  /** Choose the model the code-mode (jcode) agent runs; "" reverts to the default.
-   * Returns the full settings snapshot. */
-  async setJcodeModel(model: string): Promise<LlmSettings> {
-    const response = await request("/api/settings/llm/jcode-model", jsonInit("PUT", { model }));
-    return (await response.json()) as LlmSettings;
-  },
-
-  /** Choose the planner model for code mode's grok `plan` subagent; "" reverts to the
-   * config split default, `planner_same` collapses to a single model. Returns the snapshot. */
-  async setJcodePlanner(planner: string): Promise<LlmSettings> {
-    const response = await request("/api/settings/llm/jcode-planner", jsonInit("PUT", { planner }));
-    return (await response.json()) as LlmSettings;
-  },
-
   /** Mark a provisioned model available / unavailable to the router (keeps the weights);
    * returns the full snapshot. */
   async setLocalAvailable(id: string, available: boolean): Promise<LlmSettings> {
@@ -11431,51 +11379,6 @@ export const api = {
     return ((await response.json()) as { claimed: boolean }).claimed;
   },
 
-  // --- Code mode (jcode), Wave J3. Owner-only; routes 404 when jcode isn't enabled. ---
-
-  /** The launcher's session index (owner-only `jcode_sessions`). */
-  async jcodeSessions(): Promise<JcodeSession[]> {
-    return (await request("/api/jcode/sessions")).json();
-  },
-
-  /** One session — reachable by the owner OR a redeemed share scoped to it (the launcher
-   * list is owner-only, so a share opens straight to the session via this). */
-  async jcodeGetSession(id: string): Promise<JcodeSession> {
-    return (await request(`/api/jcode/sessions/${encodeURIComponent(id)}`)).json();
-  },
-
-  /** Mint a copy-link for this session (owner only): a scoped, expiring, revocable
-   * secret. Returned ONCE — build the share URL from it; it can't be re-read. */
-  async jcodeMintShare(id: string, ttlHours = 24): Promise<JcodeShareToken> {
-    return (
-      await request(
-        `/api/jcode/sessions/${encodeURIComponent(id)}/share`,
-        jsonInit("POST", { ttl_hours: ttlHours }),
-      )
-    ).json();
-  },
-
-  /** The live (non-revoked) share links for a session (owner only) — metadata only. */
-  async jcodeListShares(id: string): Promise<JcodeShare[]> {
-    return (await request(`/api/jcode/sessions/${encodeURIComponent(id)}/shares`)).json();
-  },
-
-  /** Revoke a share link (owner only). Idempotent from the UI's view — a 404 (already
-   * gone) is swallowed by the caller's reload. */
-  async jcodeRevokeShare(id: string, shareId: string): Promise<void> {
-    await request(
-      `/api/jcode/sessions/${encodeURIComponent(id)}/shares/${encodeURIComponent(shareId)}`,
-      { method: "DELETE" },
-    );
-  },
-
-  /** Redeem a share secret on any browser: sets a session cookie scoped to that one
-   * session and returns its id. 401 (ApiError) on an invalid / expired / revoked /
-   * already-claimed link (share links are single-use — first browser binds it). */
-  async jcodeRedeemShare(token: string): Promise<{ session_id: string }> {
-    return (await request("/api/jcode/share/redeem", jsonInit("POST", { token }))).json();
-  },
-
   // --- Coder sessions (CODER_SESSIONS_PLAN C4). Owner-only; 503 when Coder is not on this
   // box. A refusal's `detail` (one model at a time, the live cap, …) is the ApiError's
   // message, which the screen shows as it is.
@@ -11763,7 +11666,8 @@ export const api = {
   },
 
   /** External-LLM sessions (owner only): a token-gated public endpoint exposing the
-   * on-box coder to a remote Claude. List metadata + cumulative usage. */
+   * on-box coder to a remote client. List metadata + cumulative usage. The path keeps its jcode
+   * name; jcode itself is retired (CODER_SESSIONS_PLAN C5). */
   async externalSessions(): Promise<ExternalSession[]> {
     return (await request("/api/jcode/external")).json();
   },
@@ -11786,87 +11690,6 @@ export const api = {
   /** Revoke (delete) an external session. */
   async externalRevoke(id: string): Promise<void> {
     await request(`/api/jcode/external/${encodeURIComponent(id)}`, { method: "DELETE" });
-  },
-
-  /** Spin a new sandboxed session (clone a repo or scratch). */
-  async jcodeCreateSession(body: NewSessionInput): Promise<JcodeSession> {
-    return (await request("/api/jcode/sessions", jsonInit("POST", body))).json();
-  },
-
-  async jcodeResetSession(id: string): Promise<JcodeSession> {
-    return (
-      await request(`/api/jcode/sessions/${encodeURIComponent(id)}/reset`, { method: "POST" })
-    ).json();
-  },
-
-  async jcodeDeleteSession(id: string): Promise<void> {
-    await request(`/api/jcode/sessions/${encodeURIComponent(id)}`, { method: "DELETE" });
-  },
-
-  /** Pause a session: the sandbox kills its processes but keeps the checkout, so it can
-   * be restarted. The shell-exit path does this server-side; this is the explicit call. */
-  async jcodeStopSession(id: string): Promise<JcodeSession> {
-    return (
-      await request(`/api/jcode/sessions/${encodeURIComponent(id)}/stop`, { method: "POST" })
-    ).json();
-  },
-
-  /** Resume a paused session (its checkout is still on disk). */
-  async jcodeRestartSession(id: string): Promise<JcodeSession> {
-    return (
-      await request(`/api/jcode/sessions/${encodeURIComponent(id)}/restart`, { method: "POST" })
-    ).json();
-  },
-
-  /** Rename a session (the launcher's swipe rail). "" clears the label back to the repo. */
-  async jcodeRenameSession(id: string, title: string): Promise<void> {
-    await request(`/api/jcode/sessions/${encodeURIComponent(id)}`, jsonInit("PATCH", { title }));
-  },
-
-  /** Tidy a session out of the live list without deleting it (launcher rail). */
-  async jcodeArchiveSession(id: string): Promise<void> {
-    await request(`/api/jcode/sessions/${encodeURIComponent(id)}/archive`, { method: "POST" });
-  },
-
-  /** Restore an archived session to the live list (launcher rail). */
-  async jcodeUnarchiveSession(id: string): Promise<void> {
-    await request(`/api/jcode/sessions/${encodeURIComponent(id)}/unarchive`, { method: "POST" });
-  },
-
-  /** Per-session web preview (Wave J4): an ephemeral tunnel to the sandbox dev server. */
-  async jcodePreviewStatus(id: string): Promise<JcodePreview> {
-    return (await request(`/api/jcode/sessions/${encodeURIComponent(id)}/preview`)).json();
-  },
-
-  async jcodePreviewOpen(id: string, port?: number): Promise<JcodePreview> {
-    return (
-      await request(
-        `/api/jcode/sessions/${encodeURIComponent(id)}/preview`,
-        jsonInit("POST", { port: port ?? null }),
-      )
-    ).json();
-  },
-
-  /** Whether the coder model is resident in the gateway — polled by the loading bar. */
-  async jcodeModelStatus(): Promise<JcodeModelStatus> {
-    return (await request("/api/jcode/model")).json();
-  },
-
-  /** Explicitly warm the coder onto the box (evicts the other resident models). Called
-   * after the owner confirms the swap; returns the fresh status. */
-  async jcodeWarmModel(): Promise<JcodeModelStatus> {
-    return (await request("/api/jcode/model/warm", { method: "POST" })).json();
-  },
-
-  /** The master on/off state for code mode (services up + coder), for the launcher switch. */
-  async jcodePower(): Promise<JcodePowerStatus> {
-    return (await request("/api/jcode/power")).json();
-  },
-
-  /** Bring the jcode-only services up (on) or down (off); returns the fresh power state.
-   * Powering on only starts the services — the caller then warms the coder separately. */
-  async jcodeSetPower(on: boolean): Promise<JcodePowerStatus> {
-    return (await request("/api/jcode/power", jsonInit("POST", { on }))).json();
   },
 
   async getProposal(id: string): Promise<ProposalDetail> {

@@ -2,9 +2,9 @@
 
 docs/plans/GROWBOT_PLAN.md §2. The sidecar's `/api/llm[-stream]?target=openrouter` shim lands
 here, so the stock app's think lane (text, and camera frames as `image_url` parts) runs on the
-box and nothing leaves the house. The `jcode_llm.py` shape, not its routes or token: residency
-makes room for the model before the gateway would load it on demand (the sidecar never talks
-to llama-swap itself), the request is held to the GrowBot role's cap on a pooled engine.
+box and nothing leaves the house. The retired jcode proxy's shape, not its routes or token:
+residency makes room for the model before the gateway would load it on demand (the sidecar never
+talks to llama-swap itself), the request is held to the GrowBot role's cap on a pooled engine.
 
 The box, not the page, picks the model. Upstream's app names a different model per lane (fast,
 active, dream) and runs on a LAN phone, so honoring its names would let vendored page code

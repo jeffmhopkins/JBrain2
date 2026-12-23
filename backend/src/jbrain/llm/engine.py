@@ -96,7 +96,7 @@ class ActiveEngine:
     `ttl_s` seconds.
 
     One per process, shared by everything that must agree on which gateway is running —
-    residency's admission gate and the jcode proxy's model list. A failed read keeps the last
+    residency's admission gate and the code model route. A failed read keeps the last
     known value (the default before any read): a settings hiccup must not flip which engine
     the box believes it is running."""
 

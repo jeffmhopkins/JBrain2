@@ -592,27 +592,11 @@ def _sanitize_pronunciation_lexicon(raw: object) -> dict[str, str]:
     return clean
 
 
-# The served-model id code mode (jcode) runs its coding agent against — the live
-# control surface for "which model does the jcode agent use". Absent/non-string =
-# "" (unset): the api falls back to the JBRAIN_JCODE_MODEL config default. The
-# /settings/llm/jcode-model PUT validates the id against the live installed +
-# tool-capable choices before storing, so a junk/unprovisioned id can't land here.
-JCODE_MODEL_KEY = "jcode_model"
-
-# Box-exclusivity flag for code mode: while non-empty, it holds the served-model name the
-# coder (jcode) has reserved the unified-memory box for. Set on jcode power ON, cleared on
-# OFF. Read box-wide (via SYSTEM_CTX) by the residency coordinator — which then refuses to
-# load ANY other model (no eviction of the coder, no contending big-model load) — and by the
-# worker loop, which pauses its background job/scheduler work. This makes code mode fully
-# exclusive: on a 128 GB Strix Halo box two ~60 GB models (gpt-oss-120b + the coder) can't
-# co-reside, and a background deep-research load contending with an open jcode session OOM'd
-# the box; reserving the box for the coder removes that contention by construction.
-CODE_MODE_HOLD_KEY = "code_mode_hold_name"
-# The same box-reservation mechanism, held by jmolt's nightly hour instead of jcode: while a
-# night is in flight the worker pauses its job loop so nothing loads a competing local model
-# and evicts gpt-oss mid-hour. Unioned with the code-mode hold by `box_hold_names`.
+# A box reservation held by jmolt's nightly hour: while a night is in flight the worker pauses
+# its job loop so nothing loads a competing local model and evicts gpt-oss mid-hour. Unioned
+# with the render hold by `box_hold_names`.
 NIGHT_HOLD_KEY = "jmolt_night_hold_name"
-# A third box reservation, held while a music render the owner OK'd runs with the language
+# A second box reservation, held while a music render the owner OK'd runs with the language
 # model unloaded (owner, 2026-12-14: unload the main LLM for the big ones, with my okay, and
 # reload it after). Stored as the time it lapses rather than a list of names, so a record a
 # crash strands expires on its own instead of wedging the box until the next boot clears it.
@@ -620,18 +604,6 @@ RENDER_HOLD_KEY = "render_hold_until"
 # The name the render hold reports: no LLM is served by it, so every load is refused and the
 # keeper reloads nothing while it stands.
 RENDER_HOLD_NAME = "music-render"
-
-# The planner model for code mode's grok `plan` subagent — the second half of the jcode
-# LLM card. Absent/non-string = "" (unset): the api falls back to the
-# JBRAIN_JCODE_PLANNER_MODEL config default. The sentinel JCODE_PLANNER_SAME means
-# "single model" — the executor plans too, so no separate planner pin. The
-# /settings/llm/jcode-planner PUT validates the value against the installed set (or the
-# sentinel) before storing.
-JCODE_PLANNER_MODEL_KEY = "jcode_planner_model"
-# Stored planner value meaning "same as the executor" — one model for the whole card.
-# Distinct from "" (unset → config default) so an explicit single-model choice sticks
-# instead of silently reverting to the split default.
-JCODE_PLANNER_SAME = "same"
 
 
 def is_valid_timezone(tz: str) -> bool:
@@ -1610,41 +1582,11 @@ class SqlSettingsStore:
         await self.upsert(ctx, PRONUNCIATION_LEXICON_KEY, clean)
         return clean
 
-    async def jcode_model(self, ctx: SessionContext) -> str:
-        """The selected served-model id for the code-mode (jcode) agent, or "" when
-        unset (the api then falls back to the JBRAIN_JCODE_MODEL config default). A
-        non-string store reads as unset — junk never reads as a model id."""
-        raw = await self.get(ctx, JCODE_MODEL_KEY, "")
-        return raw if isinstance(raw, str) else ""
-
-    async def set_jcode_model(self, ctx: SessionContext, model_id: str) -> str:
-        """Store the code-mode model id (the API validates it against the live
-        installed + tool-capable choices first); "" clears it back to the default."""
-        await self.upsert(ctx, JCODE_MODEL_KEY, model_id)
-        return model_id
-
-    async def code_mode_hold_names(self, ctx: SessionContext) -> frozenset[str]:
-        """The served-model names code mode has reserved the box for while it's ON (jcode's own
-        executor + planner), or an empty set when code mode is off. While non-empty, residency
-        refuses to load any OTHER model and the worker pauses its job loop — code mode owns the
-        unified-memory box, which prevents the OOM from a background load contending with it.
-        Defensive: a non-list store, or any non-string / empty entry, is dropped."""
-        raw = await self.get(ctx, CODE_MODE_HOLD_KEY, [])
-        if not isinstance(raw, list):
-            return frozenset()
-        return frozenset(x for x in raw if isinstance(x, str) and x)
-
-    async def set_code_mode_hold_names(
-        self, ctx: SessionContext, served_models: Sequence[str]
-    ) -> None:
-        """Reserve the box for jcode's models (power ON), or release it with [] (OFF / boot)."""
-        await self.upsert(ctx, CODE_MODE_HOLD_KEY, sorted({m for m in served_models if m}))
-
     async def night_hold_names(self, ctx: SessionContext) -> frozenset[str]:
         """The served-model names jmolt's nightly hour has reserved the box for while a night is
         in flight (docs/plans/JMOLT_SITTINGS_PLAN.md — the box-reservation wave), or an empty set
-        otherwise. Same shape and defensive parsing as `code_mode_hold_names`; the two are unioned
-        by `box_hold_names` so every place that honors the code-mode hold honors this one too."""
+        otherwise. A non-list store, or any non-string / empty entry, is dropped. Unioned by
+        `box_hold_names`, so the worker pause and the WarmKeeper honor it."""
         raw = await self.get(ctx, NIGHT_HOLD_KEY, [])
         if not isinstance(raw, list):
             return frozenset()
@@ -1668,33 +1610,15 @@ class SqlSettingsStore:
         await self.upsert(ctx, RENDER_HOLD_KEY, until)
 
     async def load_hold_names(self, ctx: SessionContext) -> frozenset[str]:
-        """The holds that refuse an on-demand load: code mode's and a render's. A jmolt night is
-        left out, so an owner turn at 3am can still load (see `box_hold_names`)."""
-        return await self.code_mode_hold_names(ctx) | await self.render_hold_names(ctx)
+        """The holds that refuse an on-demand load: a render's. A jmolt night is left out, so an
+        owner turn at 3am can still load (see `box_hold_names`)."""
+        return await self.render_hold_names(ctx)
 
     async def box_hold_names(self, ctx: SessionContext) -> frozenset[str]:
-        """The union of every box reservation — code mode, a jmolt night, or a render. A
+        """The union of every box reservation — a jmolt night or a render. A
         background local load / the worker's job loop defers while this is non-empty. One
         accessor so the worker pause and the WarmKeeper honor every hold through a single read."""
-        return (
-            await self.code_mode_hold_names(ctx)
-            | await self.night_hold_names(ctx)
-            | await self.render_hold_names(ctx)
-        )
-
-    async def jcode_planner_model(self, ctx: SessionContext) -> str:
-        """The stored planner selection for code mode: a served-model id, the
-        JCODE_PLANNER_SAME sentinel (single-model — the executor plans too), or "" when
-        unset (the api then falls back to the JBRAIN_JCODE_PLANNER_MODEL config default).
-        A non-string store reads as unset — junk never reads as a model id."""
-        raw = await self.get(ctx, JCODE_PLANNER_MODEL_KEY, "")
-        return raw if isinstance(raw, str) else ""
-
-    async def set_jcode_planner_model(self, ctx: SessionContext, model_id: str) -> str:
-        """Store the code-mode planner selection (the API validates it first): a model id,
-        JCODE_PLANNER_SAME for single-model, or "" to clear back to the config default."""
-        await self.upsert(ctx, JCODE_PLANNER_MODEL_KEY, model_id)
-        return model_id
+        return await self.night_hold_names(ctx) | await self.render_hold_names(ctx)
 
     async def llm_local_context_windows(self, ctx: SessionContext) -> dict[str, int]:
         """Per-model context-window overrides, keyed by catalog id, sanitized.

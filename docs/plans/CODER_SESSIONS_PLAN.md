@@ -1,6 +1,6 @@
 # Coder sessions — OpenCode in a per-session gVisor sandbox, rendered like jerv
 
-> **Status:** In progress · **Last verified:** 2026-12-19 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6a✅ C6b◻️ C5◻️
+> **Status:** In progress · **Last verified:** 2026-12-23 · **Waves:** C0✅ C1✅ C2✅ C2b✅ C3✅ C4◻️ C6a✅ C6b◻️ C5✅ (built; its on-box sign-off is the next update)
 
 Replace jcode with a **Coder** session: an off-the-shelf coding agent (OpenCode) running in
 its own gVisor container per session, driven over the Agent Client Protocol (ACP), with its
@@ -58,7 +58,7 @@ jcode (`../reference/SERVICES.md`, the `jcode` row) is one shared container on t
 session its own uid, checkout and pty; the owner drives xAI's Grok Build CLI in an xterm.
 Its isolation is a uid in a shared kernel and filesystem: cross-session reads are a
 documented residual, and the per-session network namespace was parked
-(`JCODE_SESSION_ISOLATION_PLAN.md`) because it needed `CAP_SYS_ADMIN` in that shared
+(`../archive/JCODE_SESSION_ISOLATION_PLAN.md`) because it needed `CAP_SYS_ADMIN` in that shared
 container.
 
 | Concern | jcode today | Coder |
@@ -1647,6 +1647,29 @@ allowlist is unchanged.
   `jcode_fenced` network (compose leaves orphaned volumes and networks, and the owner has
   no terminal to remove them).
 - On-box sign-off: after an Ops → Update no jcode container, volume or network remains.
+- **Built 2026-12-23, ahead of the soak at the owner's ask** ("the new one is working well").
+  What landed differs from the list above in five places:
+  - **External LLM moved in C5, not C4:** C4 never moved it, so it lived only on the jcode
+    screen. It is now Settings → Access → External LLM (`ExternalLlmCard`), over the same
+    `/api/jcode/external` routes, which kept their name rather than gaining a redirect. Its
+    pinned model stays `settings.jcode_model`; the code-mode model card (executor and planner)
+    went with jcode.
+  - **No migration:** `jcode_sessions` and the `principals` jcode columns stay in the db, unmapped
+    or unused, so a revert of the C5 PR needs nothing undone. A leftover jcode share session is
+    refused (`SESSION_KINDS` no longer names it). Dropping them is a ROADMAP residual for after the
+    30-day window.
+  - **jcode share links went too** (owner, 2026-12-23, on a decision card): Coder has no sharing.
+  - **The preview base-host PWA setting was not built:** with `deploy/jcode-preview-setup.sh` gone
+    the key is set only in `.env`, as GrowBot's away site already needed. It stays a ROADMAP
+    residual (CLAUDE.md #10).
+  - **The `jcode` slot role and `JCODE_*` constant names stay:** Coder and External LLM run in
+    that role; only its owner-facing label became "Coder". The frontend's terminal helpers moved
+    from `src/jcode/` to `src/terminal/`, and the jcode-* CSS classes the endpoint and Coder screens
+    still use were kept.
+  - The volume step is `jcode_retire` in `deploy/coder-runtime.sh`: it writes
+    `$CODER_STATE_DIR/jcode-retired-at` on its first run, removes the jcode networks and image at
+    once, and removes `jcode_work` only on an update 30 or more days later. The jcode container
+    itself goes with `deploy/prune-orphans.sh`, as any service compose no longer defines.
 
 ## 6. Threat model
 

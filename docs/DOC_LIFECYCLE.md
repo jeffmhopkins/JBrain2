@@ -1,6 +1,6 @@
 # JBrain2 — Doc Lifecycle
 
-> **Status:** Living · **Last verified:** 2026-10-12
+> **Status:** Living · **Last verified:** 2026-12-23
 
 Binding process for how a document is born, changes, and dies alongside the
 feature it describes. It exists because the `docs/` folder drifted into a
@@ -134,8 +134,8 @@ Each transition is an edit that lands *in the PR that triggers it*.
    change to product behavior a Living doc asserts.
 6. **Off-ramps (from any state):**
    - *Park* — flip to `Parked`, add a one-line "why parked / what would revive
-     it" banner. Doc stays put (e.g. `JCODE_SESSION_ISOLATION_PLAN`, parked after
-     its spike with the shipped substrate reverted).
+     it" banner. Doc stays put (e.g. `JCODE_SESSION_ISOLATION_PLAN` was, parked after
+     its spike with the shipped substrate reverted, until Coder superseded it).
    - *Reject / abandon* — flip to `Rejected`, record the reason, `git mv` to
      `archive/`. A killed design is not icebox; it does not belong in `proposed/`.
      **If some waves had already merged** before the abandon, carry their

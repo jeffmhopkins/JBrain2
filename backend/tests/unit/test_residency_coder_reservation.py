@@ -152,10 +152,10 @@ async def test_a_foreign_resident_model_is_sized_by_the_catalog() -> None:
         await coord.admit_reservation(NAME, host_gb=6.25, device_gb=6.25)
 
 
-async def test_code_mode_hold_refuses_outright() -> None:
+async def test_a_box_hold_refuses_outright() -> None:
     gw = FakeLocalGateway(running=set())
     coord, _ = _coord(gw, Ledger([], free_gb=100.0), held=frozenset({FLASH}))
-    with pytest.raises(ResidencyError, match="jcode code mode is holding the box"):
+    with pytest.raises(ResidencyError, match="The box is held for"):
         await coord.admit_reservation(NAME, host_gb=6.25, device_gb=6.25)
 
 

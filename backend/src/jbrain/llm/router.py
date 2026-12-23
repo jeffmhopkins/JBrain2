@@ -219,10 +219,9 @@ TASK_REASONING_DEFAULTS: dict[str, str] = {
     task: effort for task, effort in TASK_REASONING_BUCKET.items() if effort != "medium"
 }
 
-# Code mode's roles, as the model-call log names them: the executor is grok's default model,
-# the planner its `plan` subagent. The proxy tells them apart by the model a request names.
+# A Coder session's model calls, as the model-call log names them (the name predates Coder:
+# it was jcode's executor role, and the log's history keeps it).
 JCODE_EXECUTOR_TASK = "jcode.executor"
-JCODE_PLANNER_TASK = "jcode.planner"
 
 
 def is_vision_task(task: str) -> bool:

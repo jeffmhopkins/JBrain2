@@ -1498,34 +1498,6 @@ def selected(ids: Sequence[str]) -> tuple[LocalModel, ...]:
     return tuple(m for m in CATALOG if m.id in wanted)
 
 
-def jcode_models(
-    local_llm_enabled: bool,
-    local_models: Sequence[str],
-    engine: engines.Engine = engines.DEFAULT_ENGINE,
-) -> tuple[LocalModel, ...]:
-    """Installed, tool-capable local models — the set code mode (jcode) can run, in catalog
-    order. The single source of truth for three consumers that must agree: the jcode model
-    dropdown (llm_settings), the sandbox's grok `/model` list, and the residency-aware jcode
-    proxy's allow-list (api.jcode_llm). jcode is a tool-using agent, so non-tool models are
-    excluded; empty when local hosting is off (nothing installed to serve).
-
-    Only the model the engine serves (`_engine_roster`): its config names that one alone, so
-    offering another would offer a load that cannot be served. Never a weights base."""
-    installed = set(local_models)
-    return _engine_roster(
-        tuple(
-            m
-            for m in CATALOG
-            if local_llm_enabled
-            and m.id in installed
-            and m.supports_tools
-            and m.serves
-            and engines.parse(m.engine) == engine
-        ),
-        engine,
-    )
-
-
 def _engine_roster(
     models: tuple[LocalModel, ...], engine: engines.Engine
 ) -> tuple[LocalModel, ...]:
@@ -1543,8 +1515,8 @@ def growbot_models(
     engine: engines.Engine = engines.DEFAULT_ENGINE,
 ) -> tuple[LocalModel, ...]:
     """Installed local models of `engine` — the set the GrowBot creature may think on, and the
-    allow-list of its proxy (api.growbot_llm). A chat with no tools, so unlike `jcode_models`
-    no tool support is required; `supports_vision` says which can see the camera."""
+    allow-list of its proxy (api.growbot_llm). A chat with no tools, so no tool
+    support is required; `supports_vision` says which can see the camera."""
     installed = set(local_models)
     return _engine_roster(
         tuple(

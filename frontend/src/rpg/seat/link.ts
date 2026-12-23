@@ -1,7 +1,7 @@
 // Seat-link URL helpers (SCIFI_RPG_PLAN.md §3b), apart from the page so the parse is
 // unit-testable. The token rides the URL FRAGMENT (#t=…), which the browser never sends to the
 // server, and the page sends it only in a header. Once read it leaves the address bar (as the
-// jcode share does) so it is not left in history or copied on by accident; the tab keeps it in
+// intake link does) so it is not left in history or copied on by accident; the tab keeps it in
 // sessionStorage so a reload still plays the seat.
 
 import { publicOrigin } from "../../publicOrigin";

@@ -470,7 +470,7 @@ def test_the_replay_route_is_the_owners_and_has_a_debug_twin(
     client, store, key = box
     app: Any = client.app
     app.dependency_overrides[current_principal] = lambda: PrincipalInfo(
-        id="other", kind="device_key", label="not the owner", jcode_session_id="s1"
+        id="other", kind="device_key", label="not the owner"
     )
     try:
         assert client.put(_REPLAY, json={"on": False}).status_code == 403
@@ -524,14 +524,14 @@ def test_the_routes_need_a_session() -> None:
         assert anon.put(_BASE, json={"level": "low"}).status_code == 401
 
 
-@pytest.mark.parametrize("kind", ["device_key", "jcode_share_link", "capability_token"])
+@pytest.mark.parametrize("kind", ["device_key", "intake_link", "capability_token"])
 def test_a_non_owner_session_is_refused_and_writes_nothing(
     box: tuple[TestClient, FakeSettingsStore, str], kind: str
 ) -> None:
     client, store, _ = box
     app: Any = client.app
     app.dependency_overrides[current_principal] = lambda: PrincipalInfo(
-        id="other", kind=kind, label="not the owner", jcode_session_id="s1"
+        id="other", kind=kind, label="not the owner"
     )
     try:
         assert client.put(_BASE, json={"level": "low"}).status_code == 403

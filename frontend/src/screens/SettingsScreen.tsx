@@ -40,6 +40,7 @@ import { voiceLabel } from "../voices";
 import { CameraSettings } from "./CameraSettings";
 import { DebugAccessCard } from "./DebugAccessCard";
 import { DevicesSettings } from "./DevicesSettings";
+import { ExternalLlmCard } from "./ExternalLlmCard";
 import { ReadTextScreen } from "./ReadTextScreen";
 
 // The settings grew past one scroll, so the screen opens on a launcher-style tile grid
@@ -1733,6 +1734,7 @@ export function SettingsScreen({ deviceLabel, onLogout, initialCategory }: Setti
           {category === "access" && (
             <>
               <DebugAccessCard />
+              <ExternalLlmCard />
 
               <section className="settings-card">
                 <h2 className="settings-label">Session</h2>

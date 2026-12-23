@@ -92,9 +92,8 @@ def test_every_site_sets_both_headers() -> None:
     assert 'header_up X-JBrain-Device "{args[1]}"' in snippet
     assert 'import app public ""' in caddyfile
     assert 'import app lan ""' in (_DEPLOY / "proxy-lan-conf.sh").read_text()
-    preview = (_DEPLOY / "proxy-preview-conf.sh").read_text()
-    assert "header_up X-JBrain-Ingress preview" in preview
-    assert 'header_up X-JBrain-Device ""' in preview
+    # The tunnel wildcard sites never reach the api, so they stamp nothing.
+    assert "X-JBrain-Ingress" not in (_DEPLOY / "proxy-preview-conf.sh").read_text()
     assert "import /etc/caddy/owner/*.caddy" in caddyfile
 
 
@@ -388,9 +387,6 @@ def test_no_site_lets_a_client_choose_its_headers(stack: _Stack, tmp_path: Path)
     lan_tls.verify_mode = ssl.CERT_NONE
     lan = stack.get("lan", f"jbrain.local:{stack.ports['lan']}", tls=lan_tls)
     assert (lan["x-jbrain-ingress"], lan["x-jbrain-device"]) == ("lan", "")
-
-    preview = stack.get("http", "0123abcd-preview.preview.test")
-    assert (preview["x-jbrain-ingress"], preview["x-jbrain-device"]) == ("preview", "")
 
     signed = _client_cert(
         stack.files.read("enroll-ca.key") or b"", stack.files.read("enroll-ca.crt") or b""

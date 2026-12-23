@@ -206,11 +206,10 @@ sync_python() { # sync_python <dir>
 
 sync_python backend
 sync_python supervisor
-sync_python jcode
 sync_python jlaunch
 
 # --- Frontend (React/Vite, vitest, biome) ---
-# npm deps of note: katex (math), leaflet (maps), xterm (jcode), @novnc/novnc (the Coder
+# npm deps of note: katex (math), leaflet (maps), xterm (the Coder and Jobs terminals), @novnc/novnc (the Coder
 # desktop viewer), lowlight + highlight.js
 # (chat code-block syntax color — a lazy chunk, curated grammars only), abcjs (a YuE2
 # song's score drawn as notation on the song page — a lazy chunk, MIT).
@@ -348,17 +347,6 @@ fi
 # own fetch_textures.sh. Blender is a multi-hundred-MB apt install that no build, test
 # or CI job needs, so it is deliberately not installed here. Mentioned per the
 # dev-setup single-source-of-truth rule (CLAUDE.md rule #8).
-
-# --- Code mode / jcode (Python deps synced above; CLI + model are opt-in) ---
-# The jcode control server (jcode/) is a normal Python service whose deps `uv sync`
-# installs above, so its unit tests run in dev/CI against a fake agent — no model,
-# no network. The box-only runtime — the coding CLI the owner runs in the session
-# shell (xAI's official Grok Build binary) and the on-box coder model — is provided by
-# the jcode IMAGE (jcode/Dockerfile) and enabled SEPARATELY by
-# scripts/jcode-setup.sh (it builds the image and starts the `jcode` profile). Empty
-# JBRAIN_JCODE_URL (the default) disables the feature, so this is a no-op in dev/CI.
-# Mentioned here per the dev-setup single-source-of-truth rule (CLAUDE.md rule #8);
-# see docs/archive/JCODE_PLAN.md.
 
 # --- Gmail archivist (opt-in, NOT bootstrapped here) ---
 # The `archivist` persona organizes a Gmail history via gmail_* tools over a thin

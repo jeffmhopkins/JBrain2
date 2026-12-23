@@ -32,6 +32,33 @@ android {
     testOptions.unitTests.isIncludeAndroidResources = true
 }
 
+// The watch test build rides inside this app (docs/plans/WATCH_APP_PLAN.md, wave 0): build 1 of
+// android/watch-spike, which itself carries build 2.
+abstract class CarryWatch : DefaultTask() {
+    @get:InputFile
+    abstract val apk: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val out: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val dir = out.get().asFile.resolve("watch")
+        dir.deleteRecursively()
+        dir.mkdirs()
+        apk.get().asFile.copyTo(dir.resolve("watch-spike.apk"))
+    }
+}
+
+val carryWatch = tasks.register<CarryWatch>("carryWatch") {
+    dependsOn(":watch-spike:assembleFirstDebug")
+    apk.set(rootProject.layout.projectDirectory.file("watch-spike/build/outputs/apk/first/debug/watch-spike-first-debug.apk"))
+    out.set(layout.buildDirectory.dir("generated/watch"))
+}
+androidComponents {
+    onVariants { variant -> variant.sources.assets?.addGeneratedSourceDirectory(carryWatch, CarryWatch::out) }
+}
+
 // A build that trusts a stand-in can pair with nothing, and would look like a broken box.
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     val ca = file("src/main/res/raw/owner_ca.pem")
@@ -53,6 +80,12 @@ dependencies {
     implementation("com.google.zxing:core:3.5.4")
     // The phone's own TLS with the post-quantum key exchange the owner site requires (BoxTls).
     implementation("org.conscrypt:conscrypt-android:2.10.0")
+    // Wear OS's wireless debugging from the phone, to put the watch app on the watch (watch/). Its
+    // pairing uses the Conscrypt above; the hidden-API bypass it would fall back to is left out.
+    implementation("com.flyfishxu:kadb-android:2.1.1") {
+        exclude(group = "org.lsposed.hiddenapibypass")
+    }
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("androidx.test:core:1.7.0")

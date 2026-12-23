@@ -66,7 +66,7 @@ class TestTheMatrix:
             assert cip.client_ip(conn) == "192.168.1.50"
 
     def test_a_sandbox_peer_cannot_forge_x_real_ip(self) -> None:
-        """A jcode or pysandbox container reaches the api directly, so it is its own peer."""
+        """A pysandbox container reaches the api directly, so it is its own peer."""
         with cip.pinned(proxy=(PROXY,), tunnel=(TUNNEL,)):
             conn = _conn("172.30.0.5", x_real_ip=TUNNEL, cf_connecting_ip="1.2.3.4")
             assert cip.client_ip(conn) == "172.30.0.5"
@@ -276,8 +276,10 @@ class TestIngressAndDevice:
 
     def test_each_site_is_read_from_caddy(self) -> None:
         with cip.pinned(proxy=(PROXY,)):
-            for name in ("public", "lan", "owner-tunnel", "preview"):
+            for name in ("public", "lan", "owner-tunnel"):
                 assert cip.ingress(_conn(PROXY, x_jbrain_ingress=name)) == name
+            # The retired jcode preview site's name; nothing stamps it now.
+            assert cip.ingress(_conn(PROXY, x_jbrain_ingress="preview")) is None
 
     def test_not_from_caddy_is_no_ingress(self) -> None:
         with cip.pinned(proxy=(PROXY,)):

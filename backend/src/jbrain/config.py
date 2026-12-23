@@ -2,8 +2,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from jbrain.transcribe import stt_url
 
-# Code mode's shipped executor/planner, and the fallback when a stored pick or the box's
-# JCODE_MODEL names a model a catalog cut retired (local_catalog.live_pick). Gufo's Qwen4 (Q8
+# The External LLM endpoint's shipped model, and the fallback when the box's JCODE_MODEL
+# names a model a catalog cut retired (local_catalog.live_pick). Gufo's Qwen4 (Q8
 # engram), `local_catalog.GUFO_QWEN4_ID`: Gufo is the only engine left (owner, 2026-12-21).
 JCODE_DEFAULT_MODEL = "qwen4-35b-a3b-q8e-gufo"
 
@@ -574,48 +574,24 @@ class Settings(BaseSettings):
     gmail_api_url: str = "https://gmail.googleapis.com/gmail/v1"
     gmail_token_url: str = "https://oauth2.googleapis.com/token"
 
-    # OPT-IN code mode (docs/archive/JCODE_PLAN.md): a sandboxed coding-session
-    # SIDECAR running xAI's Grok Build (`grok`) against an on-box coder model, fronted
-    # by the PWA. NOT a knowledge agent — it reads no notes and is not in the agent
-    # loop; the api only PROXIES its control surface to the owner (Wave J2). EMPTY
-    # `jcode_url` DISABLES the feature (fail-closed): no jcode routes, no launcher tile
-    # — the same graceful degrade as comfyui_url. `jcode_token` is the
-    # shared bearer the api presents to the internal control server; `jcode_enabled`
-    # mirrors the install-time choice for parity with the other opt-in services.
-    jcode_url: str = ""
-    jcode_enabled: bool = False
-    jcode_token: str = ""
+    # The model the External LLM endpoint pins (api.external_llm), from the box's JCODE_MODEL
+    # (the name outlived code mode, which C5 of CODER_SESSIONS_PLAN retired).
     jcode_model: str = JCODE_DEFAULT_MODEL
-    # The planner model for code mode's grok `plan` subagent (routed to
-    # `[subagents.models] plan`). Split from jcode_model so the owner can run a separate
-    # reasoner for planning while the coder executes — the second half of the jcode LLM
-    # card. The api resolves the stored override (Settings → LLM), the "same" sentinel
-    # (single-model: planner == executor, no separate pin), or this default, and passes
-    # the served name per session as JCODE_GROK_PLAN_MODEL — grok-config.sh omits the pin
-    # when it's empty. Both default to Gufo's Qwen4, the engine's own model.
-    jcode_planner_model: str = JCODE_DEFAULT_MODEL
-    # Host-mode web preview (docs/archive/JCODE_PREVIEW_HOST_PLAN.md): the zone previews hang
-    # under, so a session is reachable at https://<slug>-preview.<jcode_preview_base_host>.
-    # The preview proxy enforces this in-process (the request Host must be exactly
-    # `<slug>-preview.<base>`) so a sandbox-run dev app can never be served on the owner
-    # origin even if the edge is misconfigured. Empty (the default) fail-closes the proxy.
+    # The zone the box's tunnel wildcard site hangs under (deploy/proxy-preview-conf.sh): GrowBot
+    # away from home serves at growbot.<jcode_preview_base_host>. Named for the retired jcode
+    # preview that introduced it; empty (the default) renders no such site.
     jcode_preview_base_host: str = ""
     # Caddy's main site address (JBRAIN_SITE_ADDR): `http://<name>` in Cloudflare tunnel mode,
     # a bare name when Caddy fetches its own certificate. Only tunnel mode renders the GrowBot
     # away site (deploy/proxy-preview-conf.sh), so only it may hand out its link.
     site_addr: str = ""
-    # The shared jcode token the in-sandbox grok CLI presents to the api's residency-aware
-    # jcode LLM proxy (Authorization: Bearer). The external-LLM endpoint forwards straight
-    # to the local-llm gateway (JBRAIN_LOCAL_LLM_URL), so it needs no separate shim URL;
-    # off the jcode profile the coder isn't resident and that endpoint fail-closes.
-    jcode_gateway_token: str = ""
 
     # OPT-IN job launcher (docs/archive/JLAUNCH_PLAN.md): a sidecar control server that runs
     # a registered long-running one-shot computation (the Erdos-Straus census is the first
     # spec) as a supervised job with a live terminal, start/stop/kill, and a public,
     # shareable results page + artifact. EMPTY `jlaunch_url` DISABLES the feature
     # (fail-closed): no jlaunch routes, no launcher tile — the same graceful degrade as
-    # jcode/comfyui. `jlaunch_token` is the shared bearer the api presents to the internal
+    # comfyui. `jlaunch_token` is the shared bearer the api presents to the internal
     # control server; `jlaunch_enabled` mirrors the install-time choice for parity.
     jlaunch_url: str = ""
     jlaunch_enabled: bool = False

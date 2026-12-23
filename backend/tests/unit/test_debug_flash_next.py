@@ -256,16 +256,6 @@ def test_engine_read_502s_on_an_unreachable_supervisor(box: tuple[TestClient, st
 # --- engine-aware logs ------------------------------------------------------------------
 
 
-def test_jcode_logs_follow_the_active_engine(box: tuple[TestClient, str, Any]) -> None:
-    client, key, state = box
-
-    resp = client.get("/api/debug/jcode/logs", headers=_auth(key))
-
-    assert resp.status_code == 200
-    assert "===== gufo =====" in resp.text
-    assert state.supervisor_client.events == ["logs jcode", "logs gufo"]
-
-
 def test_gateway_and_upstream_logs_name_the_engine(box: tuple[TestClient, str, Any]) -> None:
     client, key, state = box
     state.local_gateway.logs_text = "a\nb"
@@ -315,9 +305,9 @@ def test_an_unreadable_engine_setting_reads_as_the_default(
         raise RuntimeError("db down")
 
     monkeypatch.setattr(state.settings_store, "llm_local_engine_effective", broken)
-    resp = client.get("/api/debug/jcode/logs", headers=_auth(key))
-    assert resp.status_code == 200
-    assert state.supervisor_client.events == ["logs jcode", "logs gufo"]
+    state.local_gateway.logs_text = "a"
+    resp = client.get("/api/debug/llm/gateway-logs", headers=_auth(key))
+    assert resp.status_code == 200 and resp.headers["X-JBrain-Engine"] == "gufo"
 
 
 # --- slot save/restore probe ------------------------------------------------------------

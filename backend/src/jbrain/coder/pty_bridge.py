@@ -1,7 +1,7 @@
 """`/api/coder/sessions/{sid}/pty`: the owner's terminal into a Coder sandbox
 (CODER_SESSIONS_PLAN §5 C2).
 
-Not a port of `jcode_terminal.py`, which opens its upstream with `max_size=None`: the relay
+Not a port of the retired jcode terminal, which opened its upstream with `max_size=None`: the relay
 runs as the same user as model-written code, so anything in the sandbox can answer on port
 7000. Here the upstream is opened with `max_size` 1 MiB and a bounded `max_queue`, a browser
 frame over 1 MiB closes the socket, and at most 4 pty sockets are open per session. The

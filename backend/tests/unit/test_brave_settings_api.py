@@ -87,11 +87,11 @@ def test_requires_auth() -> None:
         assert anon.post("/api/settings/brave/test").status_code == 401
 
 
-@pytest.mark.parametrize("kind", ["device_key", "jcode_share_link", "capability_token"])
+@pytest.mark.parametrize("kind", ["device_key", "intake_link", "capability_token"])
 def test_a_non_owner_is_refused_and_changes_nothing(client: Box, kind: str) -> None:
     test_client, app, store, sent = client
     app.dependency_overrides[current_principal] = lambda: PrincipalInfo(
-        id="other", kind=kind, label="not the owner", jcode_session_id="s1"
+        id="other", kind=kind, label="not the owner"
     )
     try:
         assert test_client.get("/api/settings/brave").status_code == 403
