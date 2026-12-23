@@ -263,14 +263,16 @@ def test_the_gufo_config_is_pinned_by_its_golden_file(tmp_path: Path) -> None:
     assert text == _GOLDEN.read_text()
 
 
-def test_llama_swap_never_refuses_a_request_gufo_would_take(tmp_path: Path) -> None:
-    """llama-swap's own limit is 10 when unset, so it turned away an eleventh reply."""
+def test_nothing_refuses_a_request_gufos_scheduler_would_take(tmp_path: Path) -> None:
+    """Unset, llama-swap stops at 10 requests and Gufo's HTTP server at 16 connections."""
     _lay_down(tmp_path)
     text = llama_swap_config.render(_manifest(), str(tmp_path), engine=engines.GUFO)
     (served,) = yaml.safe_load(text)["models"].values()
     most_sessions = max(slot_roles.QWEN4_POOL_SLOTS, *slot_roles.QWEN4_POOL_SLOT_CHOICES)
-    gufo_queue = 16  # `gufo serve`'s max_pending_requests default
-    assert served["concurrencyLimit"] > most_sessions + gufo_queue
+    gufo_queue = 16  # `gufo serve`'s --max-pending default
+    server_args = served["cmd"].split(" llm ")[0].split()
+    connections = int(server_args[server_args.index("--max-connections") + 1])
+    assert min(served["concurrencyLimit"], connections) > most_sessions + gufo_queue
 
 
 def test_the_render_carries_the_owner_kv_type_and_pool_size(tmp_path: Path) -> None:
