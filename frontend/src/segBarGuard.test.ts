@@ -20,14 +20,12 @@ const CSS = files("src", /\.css$/).map((path) => ({ path, src: readFileSync(path
 
 /** Strips which the owner picked as their own drawing, each from a binding mock. */
 const OWN_TABLISTS = new Set([
-  // A row of family members' avatars over the live map (JBrain360 member dashboard).
-  "lm-people",
   // Tasks' group filter chips, the owner's pick B of docs/mocks/task-grouping/.
   "task-chiprow",
 ]);
 
 /** The tabs inside those strips. */
-const OWN_TABS = new Set(["lm-chip", "task-chip"]);
+const OWN_TABS = new Set(["task-chip"]);
 
 /** Bespoke pick rows kept because each option draws what it picks. */
 const OWN_PICKS = new Set([
