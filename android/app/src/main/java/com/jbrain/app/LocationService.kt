@@ -1,0 +1,303 @@
+package com.jbrain.app
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
+import android.location.LocationRequest
+import android.os.BatteryManager
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import androidx.core.content.edit
+import java.io.File
+import java.text.DateFormat
+import java.util.Date
+import java.util.concurrent.Executors
+
+/** Records where the phone is and hands it to the box: the owner's location source. It runs as a
+ * foreground service, so its notification is always there to say so and to pause it. It records only
+ * while the owner's switch is on; a pause or an off stops the receiver, not just the upload, so a
+ * paused phone keeps nothing. Away from home the fixes wait in the queue until the box answers. */
+class LocationService : Service() {
+    private val main = Handler(Looper.getMainLooper())
+    private val work = Executors.newSingleThreadExecutor()
+    private val policy = SamplingPolicy()
+    private lateinit var places: LocationManager
+    private lateinit var state: PrefsTrackState
+    private lateinit var queue: FileFixQueue
+    private lateinit var site: OwnerSite
+    private var listening: RequestParams? = null
+    private var lastFlushMs = 0L
+    private var backoffMs = RETRY_MS
+    private val listener = LocationListener(::onLocation)
+    private val tick = Runnable { flushNow() }
+    private val wake = Runnable { apply() }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val app = application as App
+        places = getSystemService(LocationManager::class.java)
+        state = PrefsTrackState(this)
+        site = app.ownerSite
+        work.execute { queue = FileFixQueue(File(filesDir, QUEUE)) }
+        channel(this)
+        try {
+            startForeground(NOTE, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        } catch (_: RuntimeException) {
+            // No location permission, or started from the background without leave to: nothing to run.
+            stopSelf()
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val now = System.currentTimeMillis()
+        when (intent?.action) {
+            PAUSE -> change(Sharing(Sharing.PAUSED, now + PAUSE_MS))
+            RESUME -> change(Sharing(Sharing.ON))
+        }
+        apply()
+        flushNow()
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        stopListening()
+        main.removeCallbacksAndMessages(null)
+        work.shutdown()
+        super.onDestroy()
+    }
+
+    /** The owner's own change, from the notification: it holds here at once, and reaches the box
+     * when the box can next be reached. */
+    private fun change(to: Sharing) {
+        state.sharing = to
+        state.pending = to
+    }
+
+    /** Follows the switch: listen while it is on, wake when a pause runs out, stop when it is off. */
+    private fun apply() {
+        main.removeCallbacks(wake)
+        val now = System.currentTimeMillis()
+        val sharing = state.sharing
+        if (!allowed(this)) return stopSelf()
+        if (sharing.state == Sharing.OFF && state.pending == null) {
+            // The box must say it is on again; the app checks when it is next opened.
+            stopListening()
+            return stopSelf()
+        }
+        if (sharing.recording(now)) {
+            if (listening == null) listen(policy.params())
+        } else {
+            stopListening()
+            sharing.untilMs?.let { main.postDelayed(wake, (it - now).coerceAtLeast(0) + 1_000) }
+        }
+        notifications().notify(NOTE, note())
+    }
+
+    private fun listen(params: RequestParams) {
+        stopListening()
+        val provider = if (places.hasProvider(LocationManager.FUSED_PROVIDER)) {
+            LocationManager.FUSED_PROVIDER
+        } else {
+            LocationManager.GPS_PROVIDER
+        }
+        val quality = if (params == policy.movingParams) {
+            LocationRequest.QUALITY_HIGH_ACCURACY
+        } else {
+            LocationRequest.QUALITY_BALANCED_POWER_ACCURACY
+        }
+        val request = LocationRequest.Builder(params.intervalMs)
+            .setMinUpdateDistanceMeters(params.displacementM)
+            .setQuality(quality)
+            .build()
+        try {
+            places.requestLocationUpdates(provider, request, mainExecutor, listener)
+            listening = params
+        } catch (_: SecurityException) {
+            stopSelf()
+        } catch (_: IllegalArgumentException) {
+            // No such provider on this phone; nothing to listen to.
+            stopSelf()
+        }
+    }
+
+    private fun stopListening() {
+        if (listening != null) places.removeUpdates(listener)
+        listening = null
+    }
+
+    private fun onLocation(fix: Location) {
+        val now = System.currentTimeMillis()
+        if (!state.sharing.recording(now)) return stopListening()
+        val accuracy = if (fix.hasAccuracy()) fix.accuracy.toInt() else null
+        if (!FixGate.accept(accuracy)) return
+        val report = LocationReport(
+            lat = fix.latitude,
+            lon = fix.longitude,
+            tst = fix.time / 1000,
+            accuracyM = accuracy,
+            velocityKmh = if (fix.hasSpeed()) (fix.speed * 3.6f).toInt() else null,
+            courseDeg = if (fix.hasBearing()) fix.bearing.toInt() else null,
+            batteryPct = battery(),
+        )
+        work.execute { queue.enqueue(report) }
+        val wanted = policy.onFix(fix.latitude, fix.longitude, fix.time)
+        if (wanted != listening) listen(wanted)
+        if (now - lastFlushMs >= FLUSH_MS) flushNow()
+    }
+
+    private fun flushNow() {
+        main.removeCallbacks(tick)
+        lastFlushMs = System.currentTimeMillis()
+        work.execute {
+            val outcome = Uplink.flush(queue, state, ::status, site::call)
+            val waiting = queue.size()
+            main.post {
+                backoffMs = if (outcome == Uplink.Outcome.SENT) RETRY_MS else (backoffMs * 2).coerceAtMost(HEARTBEAT_MS)
+                main.postDelayed(tick, if (outcome == Uplink.Outcome.SENT && waiting == 0) HEARTBEAT_MS else backoffMs)
+                apply()
+            }
+        }
+    }
+
+    private fun status(): Status {
+        val now = System.currentTimeMillis()
+        val sharing = state.sharing
+        val tracking = when {
+            !allowed(this) -> "no_permission"
+            sharing.recording(now) -> Sharing.ON
+            else -> sharing.state
+        }
+        return Status(
+            tracking = tracking,
+            backgroundOk = granted(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION),
+            preciseOk = granted(this, Manifest.permission.ACCESS_FINE_LOCATION),
+            batterySaver = getSystemService(PowerManager::class.java).isPowerSaveMode,
+            queued = queue.size(),
+            appVersion = packageManager.getPackageInfo(packageName, 0).longVersionCode,
+        )
+    }
+
+    private fun battery(): Int? =
+        getSystemService(BatteryManager::class.java)
+            .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            .takeIf { it in 0..100 }
+
+    private fun notifications() = getSystemService(NotificationManager::class.java)
+
+    private fun note(): Notification {
+        val sharing = state.sharing
+        val now = System.currentTimeMillis()
+        val (text, action) = when {
+            sharing.recording(now) -> getString(R.string.location_on) to
+                Notification.Action.Builder(null, getString(R.string.location_pause), self(PAUSE)).build()
+            sharing.state == Sharing.PAUSED && sharing.untilMs != null -> getString(
+                R.string.location_paused,
+                DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(sharing.untilMs)),
+            ) to Notification.Action.Builder(null, getString(R.string.location_resume), self(RESUME)).build()
+            else -> getString(R.string.location_off) to
+                Notification.Action.Builder(null, getString(R.string.location_resume), self(RESUME)).build()
+        }
+        val open = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_location)
+            .setContentTitle(getString(R.string.location_title))
+            .setContentText(text)
+            .setContentIntent(open)
+            .addAction(action)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .build()
+    }
+
+    private fun self(action: String): PendingIntent = PendingIntent.getService(
+        this,
+        action.hashCode(),
+        Intent(this, LocationService::class.java).setAction(action),
+        PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    companion object {
+        private const val CHANNEL = "location"
+        private const val NOTE = 0x10c
+        private const val QUEUE = "fixes.ndjson"
+        private const val PAUSE = "com.jbrain.app.location.PAUSE"
+        private const val RESUME = "com.jbrain.app.location.RESUME"
+        private const val PAUSE_MS = 60 * 60_000L
+        private const val FLUSH_MS = 60_000L
+        private const val RETRY_MS = 2 * 60_000L
+        private const val HEARTBEAT_MS = 15 * 60_000L
+
+        private fun granted(context: Context, permission: String) =
+            context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+        /** Paired, let in by the owner, and allowed to know where the phone is. */
+        fun allowed(context: Context): Boolean {
+            val pairing = (context.applicationContext as App).pairing
+            return pairing.confirmed && pairing.keyAlias != null && pairing.certificate != null &&
+                (granted(context, Manifest.permission.ACCESS_FINE_LOCATION) ||
+                    granted(context, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+
+        /** Starts the tracker if it may run. From the background Android allows that only with
+         * leave to track all the time, and refuses it otherwise; either way there is nothing to do. */
+        fun start(context: Context) {
+            if (!allowed(context)) return
+            runCatching { context.startForegroundService(Intent(context, LocationService::class.java)) }
+        }
+
+        fun channel(context: Context) {
+            val channel = NotificationChannel(
+                CHANNEL,
+                context.getString(R.string.channel_location),
+                NotificationManager.IMPORTANCE_LOW,
+            )
+            context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+}
+
+/** The tracker's memory, in its own preferences file. */
+class PrefsTrackState(context: Context) : TrackState {
+    private val prefs = context.getSharedPreferences("location", Context.MODE_PRIVATE)
+
+    override var sharing: Sharing
+        get() = read("state", "until") ?: Sharing.DEFAULT
+        set(value) = write("state", "until", value)
+
+    override var pending: Sharing?
+        get() = read("pending", "pending_until")
+        set(value) = write("pending", "pending_until", value)
+
+    private fun read(stateKey: String, untilKey: String): Sharing? =
+        prefs.getString(stateKey, null)?.let { Sharing(it, prefs.getLong(untilKey, -1).takeIf { at -> at >= 0 }) }
+
+    private fun write(stateKey: String, untilKey: String, value: Sharing?) = prefs.edit(commit = true) {
+        if (value == null) {
+            remove(stateKey)
+            remove(untilKey)
+        } else {
+            putString(stateKey, value.state)
+            if (value.untilMs != null) putLong(untilKey, value.untilMs) else remove(untilKey)
+        }
+    }
+}
