@@ -158,6 +158,8 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
 
     /** Precise or approximate, then leave to keep going with the app closed. Android asks for the
      * second on a page of its own, and only once the first is given. */
+    private var sentToSettings = false
+
     private fun askToTrack() {
         val where = listOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)
         host.ask(where) { granted ->
@@ -170,7 +172,12 @@ class BoxWebView(val web: WebView, private val app: App, private val host: Host)
                     // Once refused, Android answers the ask itself without showing a thing, and the
                     // tracker dies with the app; only the app's own settings page can allow it now.
                     val unseen = android.os.SystemClock.elapsedRealtime() - askedAt < SILENT_ASK_MS
-                    if (allowed.isEmpty() && unseen) host.openAppSettings()
+                    // Once a run: a recheck from the page mustn't send someone who chose
+                    // "only while open" to settings every time.
+                    if (allowed.isEmpty() && unseen && !sentToSettings) {
+                        sentToSettings = true
+                        host.openAppSettings()
+                    }
                 }
             }
         }

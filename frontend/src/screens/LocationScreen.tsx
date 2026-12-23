@@ -954,7 +954,8 @@ function SharingSheet({
           </button>
         )}
       {trouble === "foreground_only" &&
-        (canTrack && appPhones <= 1 && !starting ? (
+        phone?.app?.tracking === "on" &&
+        (canTrack && !starting ? (
           <button type="button" className="lr-btn lr-btn-row lr-warn" onClick={onTrack}>
             <AlertTriangleIcon size={18} />
             <span className="lr-grow">Allow location all the time</span>

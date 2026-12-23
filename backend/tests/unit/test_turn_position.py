@@ -72,12 +72,19 @@ async def test_a_newer_cached_fix_beats_the_tracker() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_fix_stamped_after_now_is_not_taken() -> None:
-    # nearest_fix looks either side of `now`; a later stamp is a clock skew, not a position.
-    tracked = {"phone": NearestFix(_point(NOW + timedelta(minutes=5)), 300.0)}
+async def test_a_fix_stamped_well_after_now_is_not_taken() -> None:
+    # nearest_fix looks either side of `now`; far ahead is a broken clock, not a position.
+    tracked = {"phone": NearestFix(_point(NOW + timedelta(minutes=20)), 1200.0)}
     assert (
         await newest_owner_fix(_Fixes(None, tracked), _Devices(["phone"]), OWNER, now=NOW) is None
     )
+
+
+@pytest.mark.asyncio
+async def test_a_phone_clock_a_little_fast_still_counts_as_now() -> None:
+    tracked = {"phone": NearestFix(_point(NOW + timedelta(seconds=20)), 20.0)}
+    fix = await newest_owner_fix(_Fixes(None, tracked), _Devices(["phone"]), OWNER, now=NOW)
+    assert fix is not None and fix.captured_at == NOW
 
 
 @pytest.mark.asyncio

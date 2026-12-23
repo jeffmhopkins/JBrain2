@@ -9,7 +9,7 @@ reminder's turn said no fix was known while the phone tracker had one from an ho
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 import structlog
@@ -23,6 +23,7 @@ log = structlog.get_logger(__name__)
 # Past this a fix isn't worth resurfacing as where the owner is; the same bound a typed turn's
 # cached PWA fix has (`api/agent.py`).
 MAX_AGE_SECONDS = 6 * 60 * 60.0
+_CLOCK_SKEW = timedelta(minutes=5)
 
 
 class _Fixes(Protocol):
@@ -72,8 +73,11 @@ async def newest_owner_fix(
             near = await locations.nearest_fix(
                 ctx, subject_id=sid, at=now, max_gap_seconds=max_age_seconds
             )
-            if near is not None and near.fix.captured_at <= now:
-                found.append(OwnerFix(near.fix.captured_at, near.fix.latitude, near.fix.longitude))
+            # The nearest fix may sit just after `now` when the phone's clock runs fast; that
+            # is the newest one, not a reason to drop the tracker. Further ahead is no position.
+            if near is not None and near.fix.captured_at <= now + _CLOCK_SKEW:
+                at = min(near.fix.captured_at, now)
+                found.append(OwnerFix(at, near.fix.latitude, near.fix.longitude))
     except Exception as exc:  # noqa: BLE001 - as above
         log.warning("location.turn_tracked_fix_failed", error=repr(exc))
     return max(found, key=lambda f: f.captured_at, default=None)
