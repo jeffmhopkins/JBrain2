@@ -117,6 +117,7 @@ _TASKS: set[asyncio.Task[None]] = set()
 # What a router task is, in the owner's words. A task missing here still lists, by its name.
 _TASK_LABELS: dict[str, str] = {
     "agent.turn": "assistant turn",
+    "agent.voice_turn": "jerv light answering",
     "agent.vision": "looking at an image",
     "browse.step": "browsing a page",
     "agent.tool_review": "reviewing tool use",
@@ -145,6 +146,7 @@ _TASK_LABELS: dict[str, str] = {
 _ASSISTANT_TASKS = frozenset(
     {
         "agent.turn",
+        "agent.voice_turn",
         "agent.vision",
         "browse.step",
         "research.title",

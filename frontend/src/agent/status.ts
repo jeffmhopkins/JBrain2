@@ -143,9 +143,22 @@ const STOP_LABELS: Record<string, string> = {
   context_overflow:
     "This model ran out of context — raise its window in Settings or start a new chat",
   kv_pool_busy: "The model's memory is busy — try again shortly",
+  // The hard turn wall-clock ended it (`api/agent.py`), work and all.
+  turn_timeout: "Stopped — the turn ran past its time limit",
   error: "Something went wrong",
   refused: "Not sent",
 };
+
+/** What a settled turn that ended on a failure says on the turn itself, or null for a turn that
+ * finished, was stopped by the owner, or failed in a way its own note already reports (a loop's
+ * `LoopNote`). The status line says it too, but only for the newest turn, and only while the
+ * owner is looking at it: a jerv turn that ran out of engine memory read as a finished answer
+ * with no answer in it (2026-12-23). On the newest turn the two say the same words, on purpose:
+ * the status line goes once the owner sends again, and the turn's own note stays. */
+export function stopNote(stop: string | undefined): string | null {
+  if (!stop || stop === "repetition" || stop === "refused") return null;
+  return STOP_LABELS[stop] ?? null;
+}
 
 /** The status of the live turn's current phase, without its turn identity. */
 function phaseStatus(last: TranscriptMessage): AgentStatus {

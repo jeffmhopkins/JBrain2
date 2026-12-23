@@ -2159,6 +2159,12 @@ def test_sidecars_pinned_to_their_versions() -> None:
             4,
             "70667a6e7a4fd85be9f5c48adbca236ce8d0f9b7990d45842d64c89358b49dfc",
         ),
+        # jerv light's hand-off to a new jerv chat (agent/handoff.py, WATCH_APP_PLAN.md W1).
+        "pass_to_jerv.tool": (
+            "pass_to_jerv",
+            1,
+            "7051da5efe0084bfb50f4932102ca6a26d9aeec51e491b19aadc08d95290de1d",
+        ),
         # A question to the owner about such a message, from the turn reading it (X4).
         "ask_back.tool": (
             "ask_back",

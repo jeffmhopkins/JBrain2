@@ -2677,6 +2677,40 @@ describe("FullBrainSurface", () => {
     await screen.findByText(/Stopped: the model got stuck repeating itself again/);
   });
 
+  it("still says a turn broke off when it is reopened, not only while it streams", async () => {
+    // A jerv turn that ran out of engine memory read as a finished answer on reopen, because
+    // only a loop's stop was replayed (2026-12-23).
+    const getTranscript = vi.fn(async () => [
+      { role: "user" as const, content: "draw it", tools: [], reasoning: "" },
+      {
+        role: "assistant" as const,
+        content: "Height cap hit, rebuilding.",
+        reasoning: "",
+        tools: [],
+        stop_reason: "kv_pool_busy",
+      },
+    ]);
+    render(<Harness d={deps({ getTranscript })} />);
+    const notes = await screen.findAllByText(/The model's memory is busy/);
+    expect(notes.some((n) => n.closest(".fb-loopnote"))).toBe(true);
+  });
+
+  it("adds no failure note to a turn that finished", async () => {
+    const getTranscript = vi.fn(async () => [
+      { role: "user" as const, content: "hi", tools: [], reasoning: "" },
+      {
+        role: "assistant" as const,
+        content: "Hello.",
+        reasoning: "",
+        tools: [],
+        stop_reason: "end_turn",
+      },
+    ]);
+    const { container } = render(<Harness d={deps({ getTranscript })} />);
+    await screen.findByText("Hello.");
+    expect(container.querySelector(".fb-loopnote")).toBeNull();
+  });
+
   it("opens the trace for a call being written after the answer, and closes it with no reasoning", async () => {
     // Every call streams its arguments first (`tool_call_delta`), so the draft must not hold
     // the turn in "thinking": the trace opens for the draft. With no reasoning the landed

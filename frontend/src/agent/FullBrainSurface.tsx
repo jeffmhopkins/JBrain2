@@ -103,6 +103,7 @@ import {
   loadForChat,
   modelLoadStatus,
   planWaitingStatus,
+  stopNote,
 } from "./status";
 import { charCount } from "./status";
 import { groupSteps, groupSummary, groupedResult, stepFailed } from "./stepGroups";
@@ -1671,7 +1672,8 @@ function Bubble({
     message.views.length === 0 &&
     !message.reasoning &&
     !message.loops &&
-    message.stopReason !== "repetition"
+    message.stopReason !== "repetition" &&
+    !stopNote(message.stopReason)
   ) {
     return null;
   }
@@ -1969,6 +1971,10 @@ function Bubble({
         retrying={message.streaming && message.stopReason === undefined}
       />
     ) : null;
+  // Any other failure the turn ended on is told on the turn too, so a reopened turn that broke
+  // off doesn't read as a finished one.
+  const failed = message.streaming || loopNote ? null : stopNote(message.stopReason);
+  const stopLine = failed ? <StopNote text={failed} /> : null;
 
   // A settled spawn turn whose fan was interrupted before it produced a roster (a Stop,
   // a dropped connection, a timeout: the spawn step persisted failed with no
@@ -2115,6 +2121,7 @@ function Bubble({
             {interruptedSpawn && <InterruptedSubagentsNote />}
             {generalKnowledge && <GeneralKnowledgeNote />}
             {loopNote}
+            {stopLine}
           </div>
         )}
         {standaloneFanBlocks}
@@ -2174,6 +2181,7 @@ function Bubble({
       {interruptedSpawn && <InterruptedSubagentsNote />}
       {generalKnowledge && <GeneralKnowledgeNote />}
       {loopNote}
+      {stopLine}
       {activityLine}
     </>
   );
@@ -3073,6 +3081,19 @@ function GeneralKnowledgeNote(): ReactNode {
 // A round the router stopped for repeating itself, or one the output cap cut off inside a tool
 // call (`loop_stopped`). The amber warning register (DESIGN.md: warning=amber): it is a failure
 // on the turn, retried or final.
+function StopNote({ text }: { text: string }): ReactNode {
+  return (
+    <p className="fb-genknow fb-loopnote" role="note">
+      <svg className="fb-genknow-ic" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 3 2 20h20L12 3Z" />
+        <path d="M12 10v4" />
+        <path d="M12 17h.01" />
+      </svg>
+      {text}
+    </p>
+  );
+}
+
 function LoopNote({
   again,
   cutOff,

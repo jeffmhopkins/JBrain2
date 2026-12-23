@@ -44,7 +44,7 @@ from jbrain.agent.toolfile import load_tool
 from jbrain.agent.toolregistry import NEVER_DEFAULT, RegisteredTool, ToolRegistry
 
 
-def test_thirteen_agents_are_defined() -> None:
+def test_fourteen_agents_are_defined() -> None:
     assert (
         frozenset(
             {
@@ -61,6 +61,7 @@ def test_thirteen_agents_are_defined() -> None:
                 "minecraft_dave",
                 "coder",
                 "traveller_rules",
+                "jerv_light",
             }
         )
         == AGENT_NAMES
@@ -946,6 +947,11 @@ def test_persona_prompts_pinned_to_their_versions() -> None:
             "agent-traveller-rules-v4",
             "d82366c2bb0f8e2b4c065980e171c0c857c92a2e477d64924e55b468093f0751",
         ),
+        # jerv on the watch (WATCH_APP_PLAN.md W1): spoken answers, a look-up, a hand-off.
+        "jerv_light": (
+            "agent-jerv-light-v1",
+            "58f237728d2af786fe97da3cd8a5c719d10cd527228d176f7bcd2be922812661",
+        ),
         # Never sent to a model: a Coder chat's turns run in its sandbox.
         "coder": (
             "agent-coder-v1",
@@ -1107,3 +1113,46 @@ def test_a_retired_persona_resolves_to_a_sandboxed_leaf_never_the_curator(name: 
         assert profile.name in SUBAGENT_PERSONAS
         assert profile.tools is not None
         assert profile.reads_knowledge_base is False
+
+
+# --- jerv light, jerv on the watch (WATCH_APP_PLAN.md W1) ---------------------------------
+
+
+def test_jerv_light_reads_no_notes_and_holds_only_the_look_up_and_the_hand_off() -> None:
+    """Owner, 2026-12-23: like jerv, no notes access, neither read nor write. The time, sums
+    and reminders come as reply fields later, never as loop tools."""
+    from jbrain.agent.agents import HANDOFF_TOOL, JERV_LIGHT_AGENT, JERV_LIGHT_TOOLS
+
+    profile = agent_for(JERV_LIGHT_AGENT)
+    assert profile.name == JERV_LIGHT_AGENT
+    assert profile.reads_knowledge_base is False
+    assert profile.tools == JERV_LIGHT_TOOLS == WEB_TOOLS | {HANDOFF_TOOL}
+    assert profile.extra_tools == frozenset()
+    assert agent_for_owner_reply(JERV_LIGHT_AGENT) == profile
+    # Every tool it holds is the opt-in web class or the web look-up: no read of owner data.
+    for name in JERV_LIGHT_TOOLS:
+        assert load_tool(TOOLS_DIR / f"{name}.tool").spec.permission == "web", name
+
+
+def test_jerv_light_is_engine_opened_and_stored_but_never_picked() -> None:
+    from jbrain.agent.agents import JERV_LIGHT_AGENT
+
+    assert JERV_LIGHT_AGENT in ENGINE_ONLY_PERSONAS
+    assert not is_owner_agent(JERV_LIGHT_AGENT)
+    assert JERV_LIGHT_AGENT in STORABLE_OWNER_AGENTS
+    assert JERV_LIGHT_AGENT not in SUBAGENT_PERSONAS
+
+
+def test_jerv_lights_prompt_speaks_as_the_desk_panels_turn_does() -> None:
+    """Its answers are read out, so its prompt carries the spoken-turn rule the desk panel's
+    turn note gives (`api.agent.SPOKEN_TURN_BLOCK`), held in step here, at one to three
+    sentences."""
+    from jbrain.agent.agents import JERV_LIGHT_AGENT
+    from jbrain.api.agent import SPOKEN_TURN_BLOCK
+
+    prompt = " ".join(AGENTS[JERV_LIGHT_AGENT].prompt.split())
+    rule = "in plain spoken words: no lists, tables, links or Markdown."
+    assert rule in SPOKEN_TURN_BLOCK
+    assert rule in prompt
+    assert "one to three sentences" in prompt
+    assert "pass_to_jerv" in prompt

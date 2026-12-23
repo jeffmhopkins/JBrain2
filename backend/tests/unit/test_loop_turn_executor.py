@@ -352,3 +352,32 @@ async def test_a_turn_with_no_position_source_gets_none(monkeypatch: pytest.Monk
         acc=_FakeAcc(),  # type: ignore[arg-type]
     )
     assert _FakeLoop.seen_kwargs["here"] is None and _FakeLoop.seen_kwargs["location_note"] is None
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "watching"),
+    [
+        ({}, False),
+        ({"supervised": True}, True),
+        # A plan step's room no longer hangs on whether the app polled in the last 15s: a 16k
+        # cap cut one off mid-think and the plan began the step again (2026-12-23).
+        ({"owners_work": True}, True),
+    ],
+)
+async def test_the_owners_own_work_gets_the_room_of_a_watched_turn(
+    monkeypatch: pytest.MonkeyPatch, kwargs: dict, watching: bool
+) -> None:
+    monkeypatch.setattr(runner_mod, "AgentLoop", _FakeLoop)
+    executor = LoopTurnExecutor(router=_router(), registry=object())  # type: ignore[arg-type]
+    await executor.run_turn(
+        profile=agent_for("jerv"),
+        read_ctx=OWNER,
+        read_scopes=(),
+        conversation=[],
+        timezone=None,
+        recorder=object(),
+        agent_session_id="sess-1",
+        acc=_FakeAcc(),  # type: ignore[arg-type]
+        **kwargs,
+    )
+    assert _FakeLoop.init_kwargs.get("owner_watching") is watching

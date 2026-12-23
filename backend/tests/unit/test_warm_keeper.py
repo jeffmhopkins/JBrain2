@@ -726,3 +726,73 @@ async def test_a_failing_reread_is_given_up_after_a_few_tries(fresh_gufo_cache: 
     keeper._note_chats_lost()  # a read that takes the engine down is not tried forever either
     assert await keeper.reconcile_once() is True
     assert _reread(router) == []
+
+
+# ---- jerv light's voice prefix (WATCH_APP_PLAN.md W1) ----------------------------------------
+
+
+def _voice(router: _FakeRouter) -> list[tuple[dict[str, Any], object, object]]:
+    """The keeper's sends of jerv light's prefix, each with its role and level."""
+    return [
+        (c, role, effort)
+        for c, role, effort in zip(router.converses, router.roles, router.efforts, strict=False)
+        if c["task"] == "agent.voice_turn"
+    ]
+
+
+async def test_gufo_primes_jerv_lights_prefix_as_its_spoken_turn_sends_it() -> None:
+    """The watch's first answer wants its prefix cached: the keeper sends it under the voice
+    task, in the voice role and at the voice level, so the bytes match a real talk's."""
+    from jbrain.agent.agents import AGENTS, JERV_LIGHT_AGENT
+
+    keeper, _gateway, router = _gufo_keeper()
+    assert await keeper.reconcile_once() is True  # jerv's own first prime
+    assert _voice(router) == []
+    assert await keeper.reconcile_once() is True
+    [(sent, role, effort)] = _voice(router)
+    assert sent["system"] == AGENTS[JERV_LIGHT_AGENT].prompt
+    assert sent["messages"] == [UserMessage(text="warmup")]
+    assert role is SlotRole.VOICE
+    assert effort == "low"
+    assert await keeper.reconcile_once() is True  # too soon to send again
+    assert len(_voice(router)) == 1
+    keeper._voice_at -= warm_keeper.SELF_CACHED_REPRIME_S
+    assert await keeper.reconcile_once() is True
+    assert len(_voice(router)) == 2
+
+
+async def test_jerv_lights_prefix_waits_for_a_quiet_owner_and_an_idle_engine() -> None:
+    busy: list[dict[str, object]] = [{"id": 0, "is_processing": False}]
+    keeper, _gateway, router = _gufo_keeper(slots=busy)
+    assert await keeper.reconcile_once() is True
+    gufo_cache.owner_waiting()
+    assert await keeper.reconcile_once() is True
+    assert _voice(router) == []
+    gufo_cache._waiting_at -= warm_keeper.REREAD_QUIET_S  # noqa: SLF001
+    busy[0]["is_processing"] = True
+    assert await keeper.reconcile_once() is True
+    assert _voice(router) == []
+    busy[0]["is_processing"] = False
+    assert await keeper.reconcile_once() is True
+    assert len(_voice(router)) == 1
+
+
+async def test_jerv_lights_prefix_is_sent_again_after_the_cache_is_lost() -> None:
+    keeper, _gateway, router = _gufo_keeper()
+    assert await keeper.reconcile_once() is True
+    assert await keeper.reconcile_once() is True
+    assert len(_voice(router)) == 1
+    keeper.note_prefix_lost(local_catalog.GUFO_QWEN4_ID)
+    assert await keeper.reconcile_once() is True  # jerv's prefix first
+    assert await keeper.reconcile_once() is True
+    assert len(_voice(router)) == 2
+
+
+async def test_a_failed_voice_prime_is_tried_on_the_next_tick() -> None:
+    keeper, _gateway, router = _gufo_keeper()
+    assert await keeper.reconcile_once() is True
+    router.fail = True
+    assert await keeper.reconcile_once() is True
+    router.fail = False
+    assert await keeper.reconcile_once() is True
+    assert len(_voice(router)) == 1

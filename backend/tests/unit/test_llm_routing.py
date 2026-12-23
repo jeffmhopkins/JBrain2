@@ -16,6 +16,7 @@ EXPECTED_TASKS = {
     "vision.ocr",
     "vision.caption",
     "agent.turn",
+    "agent.voice_turn",
     "agent.vision",
     "video.summarize",
     "research.title",

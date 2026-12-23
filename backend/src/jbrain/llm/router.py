@@ -88,6 +88,11 @@ TASK_DEFAULTS: dict[str, str] = {
     # The tool-using personal agent's turn (docs/reference/ASSISTANT.md). Strong tier by
     # default — agent reasoning over tools is the high-stakes path.
     "agent.turn": DEFAULT_SPEC,
+    # jerv light's spoken turn on the watch (docs/plans/WATCH_APP_PLAN.md W1): its own task so
+    # it runs in its own role (`SlotRole.VOICE`) at its own level and the call log tells it
+    # apart. On the default route it follows agent.turn (`_follows_primary`); a pick of its own
+    # in Settings still wins.
+    "agent.voice_turn": DEFAULT_SPEC,
     # jerv's `analyze_image` tool: a vision read the turn delegates so a text-only
     # agent model (e.g. local gpt-oss) can still "see" an attached/generated image.
     # An operator with a text-only primary model points it at a local vision model
@@ -206,6 +211,7 @@ TASK_REASONING_BUCKET: dict[str, str] = {
     "triage.classify": "low",
     "pet.turn": "low",
     "pet.thought": "low",
+    "agent.voice_turn": "low",
 }
 
 # The deviations the router must ACTIVELY put on the wire. Medium is omitted on
@@ -279,6 +285,13 @@ _MIN_CALIBRATION_TOKENS = 2048
 
 # The chat turn (jerv's and every agent's): what Gufo's RAM cache keeps checkpoints for.
 AGENT_TURN_TASK = "agent.turn"
+# jerv light's turn, and the level every one of its calls carries. The engine runs every task
+# at one level (`engine_effort`), chosen for chats; a spoken answer wants its first word in about
+# two seconds, so the voice route (a later wave) passes this as its per-call override, as
+# GrowBot's dial does. Until then only the keeper sends it, priming with it because the level is
+# in the rendered prompt.
+VOICE_TURN_TASK = "agent.voice_turn"
+VOICE_TURN_EFFORT = "low"
 
 JSON_NUDGE = (
     "\n\nYour previous reply was not valid JSON."
@@ -1311,8 +1324,9 @@ class LlmRouter:
         )
         # The owner's chat alone may run to its slot's room: a background step has no one watching
         # to press Stop, and a fixed cap only cut a long think off with no answer. A plan step
-        # the owner has open is watched too (`owner_watching`), though it runs in the scheduled
-        # role: the base cap cut one off inside a 16k-token tool call (2026-12-17). Gufo backs a
+        # is the owner's too (`owner_watching`), though it runs in the scheduled role and whether
+        # or not the owner has it open: the base cap cut one off inside a 16k-token tool call
+        # (2026-12-17) and another mid-think, unwatched (2026-12-23). Gufo backs a
         # session's K/V page by page and reclaims idle sessions itself, so nothing tends the room
         # as it grows; the base stop point had cut a Research turn off mid-think (2026-12-19). No
         # ceiling under the slot's room: a 32k one meant only for runaways cut real work off, and

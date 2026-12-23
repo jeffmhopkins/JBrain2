@@ -198,7 +198,7 @@ console, instead of needing a catalog edit, a release and an Ops → Update per 
   is a 422, never a silent drop.
 - `POST /api/debug/complete` (and `/complete-async`), `/tool-probe` and `/replay` take an optional
   `slot_role` (`interactive`, `ingest`, `scheduled`, `research`, `jcode` (Coder and External LLM; the role keeps the retired name), `workshop`, `pet`,
-  `small`): on a pooled model (Flash-Next's shared KV pool) it names the slot the call is pinned
+  `small`, `browse`, `growbot`, `voice`): on a pooled model (Flash-Next's shared KV pool) it names the slot the call is pinned
   to and the cap it is held to. Without it the task's own role applies — except that a task
   whose role is `interactive` (`agent.turn`) runs in `workshop` instead, because a console probe
   pinned to jerv's slot would evict the owner's live chat prefix. Pass `interactive` explicitly to
