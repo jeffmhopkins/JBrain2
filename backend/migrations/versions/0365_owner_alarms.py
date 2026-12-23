@@ -21,15 +21,15 @@ box out of reach.
 
 RLS: owner only.
 
-Revision ID: 0364
-Revises: 0363
+Revision ID: 0365
+Revises: 0364
 Create Date: 2026-12-22
 """
 
 from alembic import op
 
-revision = "0364"
-down_revision = "0363"
+revision = "0365"
+down_revision = "0364"
 branch_labels = None
 depends_on = None
 
