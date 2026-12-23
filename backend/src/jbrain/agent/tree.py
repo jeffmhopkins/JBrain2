@@ -68,7 +68,8 @@ def child_steps_for(effort: str | None) -> int:
 # the top so the root can always synthesize even after a fan drains the children's
 # pool; and a fan is admitted only if each child could get a viable slice of what's
 # left. Sized generously (~15M children pool with jerv's 1.2M root cap) so the runtime
-# caps above — not budget exhaustion — are what stop a child.
+# caps above — not budget exhaustion — are what stop a child. A full crew of five with two
+# builders can reach the pool first (2 × 4.8M + 3 × 2.4M); the total stays bounded.
 SPAWN_MULTIPLIER = 50.0 / 3.0  # tree_budget = base_max_cost_tokens × this (~20M for jerv).
 # The 50/3 means the children pool (tree_budget − the 25% root reserve, i.e. × 0.75, which
 # cancels the /3) is 12.5× the root cap: 10.0M at jerv's former 800k, 15.0M at its 1.2M (6×).
