@@ -281,7 +281,8 @@ def build_alarm_handlers(
             except TooMany:
                 return "There are already 50 alarms and timers; delete one first."
             return ToolOutput(
-                f"Started timer {made.id[:8]} for {minutes:g} min. It rings on the owner's phone.",
+                f"Started timer {made.id[:8]} for {minutes:g} min. It counts down on the owner's"
+                " phone and pops up once when done.",
                 result_brief=f"timer {minutes:g} min",
             )
 

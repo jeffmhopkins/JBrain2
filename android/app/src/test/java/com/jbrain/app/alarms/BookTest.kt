@@ -210,4 +210,18 @@ class BookTest {
         assertFalse(b.done("a", at(23, 6, 30)))
         assertTrue(b.late(at(23, 9, 31)).isEmpty())
     }
+
+    @Test
+    fun `a timer pops up instead of ringing, and only once`() {
+        val end = now + Duration.ofMinutes(2)
+        assertTrue(alarm().rings)
+        assertFalse(timer(fireAt = end).rings)
+        // The pop-up marks it handled as a ring does, so a second call from the system shows nothing.
+        val b = book()
+        b.apply(listOf(timer(fireAt = end)), 1)
+        assertFalse(b.done("t", end))
+        b.rang("t", end)
+        assertTrue(b.done("t", end))
+        assertNull(b.next("t", end))
+    }
 }

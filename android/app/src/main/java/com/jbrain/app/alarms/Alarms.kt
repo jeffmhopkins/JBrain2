@@ -82,9 +82,15 @@ class Alarms private constructor(private val context: Context) {
                     .putExtra(Channels.EXTRA_OPEN, Tapped.ALARMS),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-            // One alarm the system refuses must not leave every one after it unarmed.
+            // One alarm the system refuses must not leave every one after it unarmed. A timer is
+            // exact too, but not an alarm clock: the status bar's next alarm is a real one.
             runCatching {
-                manager.setAlarmClock(AlarmManager.AlarmClockInfo(at.toEpochMilli(), show), ring(alarm.id, at.toEpochMilli()))
+                val call = ring(alarm.id, at.toEpochMilli())
+                if (alarm.rings) {
+                    manager.setAlarmClock(AlarmManager.AlarmClockInfo(at.toEpochMilli(), show), call)
+                } else {
+                    manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at.toEpochMilli(), call)
+                }
                 armed += alarm.id
             }
         }
@@ -94,7 +100,13 @@ class Alarms private constructor(private val context: Context) {
         for (late in book.late(now)) {
             // Ringing now, or waiting its turn behind another: it is being rung, not missed.
             if (RingService.busy(late.alarm.id)) continue
-            if (book.missed(late, now, LATE)) {
+            if (!late.alarm.rings) {
+                // A pop-up is the whole of a timer's ring, however late: it says when it was done.
+                book.rang(late.alarm.id, late.due)
+                book.tell(late.alarm.id, STOPPED, now)
+                runCatching { TimerDone.post(context, late.alarm, late.due) }
+                work.execute { runCatching(::flush) }
+            } else if (book.missed(late, now, LATE)) {
                 book.rang(late.alarm.id, late.due)
                 book.tell(late.alarm.id, MISSED, now)
                 runCatching { RingService.missedNote(context, late.alarm, late.due, null) }
@@ -131,6 +143,16 @@ class Alarms private constructor(private val context: Context) {
                 sync()
             }
         }
+    }
+
+    /** A timer's time came: its pop-up, and the box told it is over, as a stopped ring would.
+     * On [arm]'s lock, whose late path could otherwise pop the same timer up between the check
+     * and the post. */
+    @Synchronized
+    fun timerDone(alarm: Alarm, at: Instant) {
+        if (!alarm.enabled || book.done(alarm.id, at)) return
+        runCatching { TimerDone.post(context, alarm, at) }
+        ended(alarm.id, at, STOPPED)
     }
 
     /** A ring has begun: marked at once, so a crash or a restart mid-ring can't ring it again. */
