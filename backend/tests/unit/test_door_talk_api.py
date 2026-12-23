@@ -213,3 +213,27 @@ async def test_debug_reaches_only_a_lent_camera() -> None:
     assert (await api.debug_get(talk.id, req, OWNER, CTX)).live
     await api.debug_end(talk.id, req, OWNER, CTX)
     await req.app.state.door_talks.close()
+
+
+async def test_the_door_says_what_is_waiting_and_the_owner_can_leave_it() -> None:
+    req = _request()
+    talks = req.app.state.door_talks
+    gate = asyncio.Event()
+
+    async def wait(_s: float) -> None:
+        await gate.wait()
+
+    talks._wait = wait
+    state = await api.door_state(CAM_ID, req, OWNER)
+    assert (state.waiting, state.talk_id) == (False, None)
+    camera = await api._camera(req, CTX, CAM_ID)
+    assert talks.answer_later(CTX, camera, event_id=EVENT, started_by="motion", wait_s=20)
+    assert (await api.door_state(CAM_ID, req, OWNER)).waiting
+    await api.hold_answer(CAM_ID, req, OWNER)
+    assert not (await api.door_state(CAM_ID, req, OWNER)).waiting
+    talk = await api.start_talk(CAM_ID, api.StartIn(), req, OWNER)
+    assert (await api.door_state(CAM_ID, req, OWNER)).talk_id == talk.id
+    await talks.close()
+    with pytest.raises(HTTPException) as err:
+        await api.door_state("nope", req, OWNER)
+    assert err.value.status_code == 404
