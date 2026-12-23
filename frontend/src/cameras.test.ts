@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CameraActivity, CameraStatus } from "./api/client";
 import {
+  LIVE_SECONDS,
   activitySub,
   activityTitle,
   blobBase64,
@@ -8,6 +9,8 @@ import {
   camerasTile,
   cardLine,
   filterActivity,
+  liveLine,
+  liveSecondsLabel,
   opensTo,
   shortAgo,
   stillAge,
@@ -179,4 +182,27 @@ describe("the card's and the tile's lines", () => {
 
 it("turns a still into bare base64", async () => {
   expect(await blobBase64(new Blob([new Uint8Array([0xff, 0xd8, 0xff])]))).toBe("/9j/");
+});
+
+describe("live casts", () => {
+  const at = Date.parse("2026-12-22T14:00:00Z");
+  it("says where it is up and the time left", () => {
+    const live = { until: "2026-12-22T14:03:48Z", tvs: [{ name: "Big TV" }] };
+    expect(liveLine(live, at)).toBe("On Big TV · 4 min left");
+    expect(liveLine({ ...live, tvs: [{ name: "A" }, { name: "B" }] }, at)).toBe(
+      "On 2 TVs · 4 min left",
+    );
+    expect(liveLine({ ...live, until: "2026-12-22T15:30:00Z" }, at)).toBe(
+      "On Big TV · 1 h 30 min left",
+    );
+    expect(liveLine({ ...live, until: "2026-12-22T13:00:00Z" }, at)).toBe("On Big TV · ending");
+  });
+  it("names the picks", () => {
+    expect(LIVE_SECONDS.map(liveSecondsLabel)).toEqual([
+      "1 min",
+      "5 min",
+      "15 min",
+      "Until I stop",
+    ]);
+  });
 });

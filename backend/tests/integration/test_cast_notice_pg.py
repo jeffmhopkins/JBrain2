@@ -642,3 +642,142 @@ def test_a_youtube_video_is_sent_by_id_and_kept_for_hours(box: Box) -> None:
     }
     frame = box.as_owner().get(f"/api/cast/{view.id}/frame")
     assert frame.status_code == 200
+
+
+def test_a_camera_goes_live_by_its_stream_name_and_more_time_takes_its_place(box: Box) -> None:
+    """A camera's live picture (LAN_CAMERAS_PLAN.md W3d): each TV is sent the camera's stream
+    name alone, the record keeps a plain card when there is no still, only the TVs that took it
+    are listed live, +5 min recasts over its own casts and closes the old record, and Stop ends
+    it."""
+    svc = box.client.app.state.cast_notices  # type: ignore[attr-defined]
+    view = asyncio.run(
+        svc.live(
+            sender="owner",
+            camera_id="a1b2c3d4e5f6",
+            camera_name="Porch",
+            poster=None,
+            seconds=99999,
+            tv_ids=[IDLE, OFF, NETFLIX],
+            meta="Dad",
+        )
+    )
+    assert view.title == "Porch · live" and view.seconds == 7200
+    assert {t.tv_id: t.outcome for t in view.tvs} == {
+        IDLE: "shown",
+        OFF: "woke",
+        NETFLIX: "skipped",
+    }
+    assert {c["tv"]: (c["src"], c["seconds"]) for c in box.sidecar.casts} == {
+        IDLE: ("cam_a1b2c3d4e5f6", 7200),
+        OFF: ("cam_a1b2c3d4e5f6", 7200),
+        NETFLIX: ("cam_a1b2c3d4e5f6", 7200),
+    }
+    assert "replace" not in box.sidecar.casts[0]
+    frame = box.as_owner().get(f"/api/cast/{view.id}/frame")
+    assert frame.status_code == 200
+    (up,) = svc.live_now()
+    assert up.notice_id == view.id and up.casts == {IDLE: "cast-1", OFF: "cast-2"}
+
+    box.sidecar.casts.clear()
+    more = asyncio.run(
+        svc.live(
+            sender="owner",
+            camera_id="a1b2c3d4e5f6",
+            camera_name="Porch",
+            poster=frame.content,
+            seconds=300,
+            tv_ids=[IDLE, OFF],
+            replace=view.id,
+        )
+    )
+    assert {c["tv"]: c["replace"] for c in box.sidecar.casts} == {
+        IDLE: "cast-1",
+        OFF: "cast-2",
+    }
+    assert [u.notice_id for u in svc.live_now()] == [more.id]
+    old = asyncio.run(svc.get(view.id))
+    assert old is not None and old.stopped_at is not None
+
+    asyncio.run(svc.stop(more.id))
+    assert svc.live_now() == []
+    assert sorted(box.sidecar.stops) == sorted([(IDLE, "cast-1"), (OFF, "cast-2")])
+
+
+def test_more_time_on_a_live_cast_that_is_gone_is_refused(box: Box) -> None:
+    from jbrain.cast.service import CastRefused
+
+    svc = box.client.app.state.cast_notices  # type: ignore[attr-defined]
+    with pytest.raises(CastRefused) as err:
+        asyncio.run(
+            svc.live(
+                sender="owner",
+                camera_id="a1b2c3d4e5f6",
+                camera_name="Porch",
+                poster=None,
+                seconds=60,
+                tv_ids=[IDLE],
+                replace=str(uuid.uuid4()),
+            )
+        )
+    assert err.value.reason == "not_live" and box.sidecar.casts == []
+
+
+def test_a_live_cast_that_no_tv_took_is_not_listed_live(box: Box) -> None:
+    svc = box.client.app.state.cast_notices  # type: ignore[attr-defined]
+    view = asyncio.run(
+        svc.live(
+            sender="owner",
+            camera_id="a1b2c3d4e5f6",
+            camera_name="Porch",
+            poster=None,
+            seconds=60,
+            tv_ids=[NETFLIX, BROKEN],
+        )
+    )
+    assert {t.outcome for t in view.tvs} == {"skipped", "failed"}
+    assert svc.live_now() == []
+
+
+def test_a_tv_that_moves_off_a_live_camera_leaves_only_that_tv(box: Box) -> None:
+    """jerv updating one TV of a camera live on two leaves the other live and listed, and its
+    record open; a still put up in its place on the last TV ends it."""
+    svc = box.client.app.state.cast_notices  # type: ignore[attr-defined]
+    first = asyncio.run(
+        svc.live(
+            sender="owner",
+            camera_id="a1b2c3d4e5f6",
+            camera_name="Porch",
+            poster=None,
+            seconds=300,
+            tv_ids=[IDLE, OFF],
+        )
+    )
+    asyncio.run(
+        svc.live(
+            sender="jerv",
+            camera_id="b1",
+            camera_name="Garage",
+            poster=None,
+            seconds=300,
+            tv_ids=[IDLE],
+            replace=first.id,
+        )
+    )
+    by_notice = {u.notice_id: set(u.casts) for u in svc.live_now()}
+    assert by_notice[first.id] == {OFF}
+    old = asyncio.run(svc.get(first.id))
+    assert old is not None and old.stopped_at is None
+
+    asyncio.run(
+        svc.send(
+            sender="jerv",
+            tv_ids=[OFF],
+            title="Dinner",
+            body="",
+            picture=None,
+            seconds=30,
+            meta="J",
+            replace=True,
+        )
+    )
+    assert first.id not in {u.notice_id for u in svc.live_now()}

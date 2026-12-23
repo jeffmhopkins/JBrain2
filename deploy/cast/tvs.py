@@ -42,6 +42,7 @@ from pychromecast.socket_client import (
 )
 
 import gate
+import live
 
 TEST_TITLE = "jbrain cast test"
 #: How often a YouTube cast is looked at, so a video that ended is quit then rather
@@ -57,6 +58,8 @@ YOUTUBE_LAUNCH_S = 45
 #: and refused every cast until somebody used the remote. A load that worked read
 #: BUFFERING within 3 s of the cast, from off included.
 RESEND_AFTER_S = 12
+#: How long after its resend a live cast still showing nothing is given up on.
+LIVE_GIVE_UP_S = 30
 #: Our own frames and clips recently cast to a TV: media in the receiver that is none
 #: of these is somebody else's.
 OURS_KEPT = 8
@@ -142,6 +145,9 @@ class Fleet:
         self._lock = threading.Lock()
         self._zconf: zeroconf.Zeroconf | None = None
         self._browser: CastBrowser | None = None
+        #: Told each live cast's id once its run is over, however it ended, so the
+        #: server can end its unauthenticated stream with it (server.serve sets it).
+        self.on_live_end: Callable[[str], None] | None = None
 
     def start(self) -> None:
         self._zconf = zeroconf.Zeroconf()
@@ -279,6 +285,22 @@ class Fleet:
             tv.cc.media_controller.play_media(url, mime, title=title)
 
         out = self._play(tv, seconds, "notice", start, url, APP_MEDIA_RECEIVER, replace)
+        return {"id": key, **out}
+
+    def live(
+        self, key: str, url: str, seconds: int, title: str, replace: bool | str = False
+    ) -> dict[str, Any]:
+        """A camera's live picture (live.py) in the Default Media Receiver, as a LIVE
+        stream so the player keeps to the live edge, under the same gate as a notice."""
+        seconds = gate.clamp_live_seconds(seconds)
+        tv = self._get(key)
+
+        def start() -> None:
+            tv.cc.media_controller.play_media(
+                url, live.CONTENT_TYPE, title=title, stream_type="LIVE"
+            )
+
+        out = self._play(tv, seconds, "live", start, url, APP_MEDIA_RECEIVER, replace)
         return {"id": key, **out}
 
     def youtube(
@@ -437,10 +459,32 @@ class Fleet:
         if kind == "youtube":
             self._watch_youtube(tv, seconds, cast_id, state_before)
             return
+        try:
+            self._run(tv, seconds, cast_id, kind, state_before, start)
+        finally:
+            if kind == "live" and self.on_live_end is not None:
+                self.on_live_end(cast_id)
+
+    def _run(
+        self,
+        tv: Tv,
+        seconds: int,
+        cast_id: str,
+        kind: str,
+        state_before: str,
+        start: Callable[[], None] | None,
+    ) -> None:
         first = min(seconds, RESEND_AFTER_S)
         time.sleep(first)
         if start is not None:
             self._resend_if_empty(tv, cast_id, kind, start)
+        if kind == "live" and seconds - first > LIVE_GIVE_UP_S:
+            # A camera stream that never loaded (the restream down, no such stream)
+            # would hold the TV on an empty receiver, reading busy, for up to two hours.
+            time.sleep(LIVE_GIVE_UP_S)
+            if self._quit_if_empty(tv, cast_id, kind, state_before=state_before):
+                return
+            first += LIVE_GIVE_UP_S
         time.sleep(seconds - first)
         if self._quit_if_empty(tv, cast_id, kind, state_before=state_before):
             return

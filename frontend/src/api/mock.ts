@@ -10,6 +10,7 @@ import type {
   AttachmentExtract,
   AttachmentOut,
   CameraActivity,
+  CameraLiveCast,
   CameraView,
   CastNotice,
   CastSendIn,
@@ -4650,6 +4651,33 @@ function mockActivity(): CameraActivity[] {
   ];
 }
 let mockCameraActivity: CameraActivity[] | null = null;
+let mockLiveCasts: CameraLiveCast[] = [];
+let mockLiveN = 0;
+
+/** A live cast to the castable TVs picked, the way the box gates it (busy ones skipped). */
+function mockLive(camera: { id: string; name: string }, tvIds: string[], seconds: number) {
+  const took = MOCK_CAST_TVS.filter((t) => tvIds.includes(t.id));
+  const tvs = took.map((t) => ({
+    tv_id: t.id,
+    name: t.name,
+    outcome: t.castable ? (t.state === "standby" ? "woke" : "shown") : "skipped",
+    why: t.castable ? "" : t.why,
+  }));
+  mockLiveN += 1;
+  const up = tvs.filter((t) => t.outcome !== "skipped");
+  const live: CameraLiveCast | null = up.length
+    ? {
+        notice_id: `mock-live-${mockLiveN}`,
+        camera_id: camera.id,
+        camera_name: camera.name,
+        sender: "owner",
+        until: new Date(Date.now() + seconds * 1000).toISOString(),
+        tvs: up,
+      }
+    : null;
+  if (live) mockLiveCasts = [live, ...mockLiveCasts.filter((l) => l.camera_id !== camera.id)];
+  return json({ notice_id: `mock-live-${mockLiveN}`, tvs, live });
+}
 
 function mockStillSvg(name: string): string {
   const porch = name === "Porch";
@@ -4690,6 +4718,31 @@ async function mockCameras(path: string, method: string, url: URL, init?: Reques
       (a) => (!cam || a.camera_id === cam) && (!before || a.created_at < before),
     );
     return json({ items: rows.slice(0, Number(url.searchParams.get("limit") ?? 50)) });
+  }
+  if (path === "/api/cameras/live-casts" && method === "GET") {
+    const now = Date.now();
+    mockLiveCasts = mockLiveCasts.filter((l) => Date.parse(l.until) > now);
+    return json({ live: mockLiveCasts });
+  }
+  const lv = path.match(/^\/api\/cameras\/live-casts\/([^/]+)\/(extend|stop)$/);
+  if (lv && method === "POST") {
+    const old = mockLiveCasts.find((l) => l.notice_id === lv[1]);
+    if (!old) return json({ detail: { reason: "not_live" } }, 404);
+    mockLiveCasts = mockLiveCasts.filter((l) => l !== old);
+    if (lv[2] === "stop") return json({ stopped: { [old.tvs[0]?.tv_id ?? ""]: true } });
+    const { seconds } = JSON.parse(String(init?.body ?? "{}")) as { seconds: number };
+    return mockLive(
+      { id: old.camera_id, name: old.camera_name },
+      old.tvs.map((t) => t.tv_id),
+      seconds,
+    );
+  }
+  const cl = path.match(/^\/api\/cameras\/([^/]+)\/cast-live$/);
+  if (cl && method === "POST") {
+    const camera = MOCK_CAMERAS.find((c) => c.id === cl[1]);
+    if (!camera) return json({ detail: "no such camera" }, 404);
+    const body = JSON.parse(String(init?.body ?? "{}")) as { tv_ids: string[]; seconds: number };
+    return mockLive(camera, body.tv_ids, body.seconds);
   }
   const m = path.match(/^\/api\/cameras\/([^/]+)\/(still|move|views)(?:\/([^/]+))?$/);
   const cam = m ? MOCK_CAMERAS.find((c) => c.id === m[1]) : undefined;
@@ -5382,7 +5435,6 @@ const MOCK_OWNER_DEVICES: OwnerDevice[] = [
     confirmed: true,
     lapsed: false,
     words: ["amber", "harbor", "willow", "orbit", "cinder", "pine"],
-    needs_key: false,
   },
   {
     id: "od-pixel6",
@@ -5394,7 +5446,6 @@ const MOCK_OWNER_DEVICES: OwnerDevice[] = [
     confirmed: true,
     lapsed: false,
     words: ["tundra", "pepper", "socket", "meadow", "glint", "otter"],
-    needs_key: false,
   },
 ];
 let mockOwnerArmedUntil = 0;
@@ -9724,7 +9775,6 @@ export const mockFetch: typeof fetch = async (input, init) => {
         confirmed: false,
         lapsed: false,
         words: ["ember", "falcon", "river", "lantern", "quartz", "maple"],
-        needs_key: true,
       });
     }, 5_000);
     return json({
@@ -9772,12 +9822,7 @@ export const mockFetch: typeof fetch = async (input, init) => {
     );
     if (!target) return json({ detail: "no such device" }, 404);
     if (ownerDevice[2] === "/confirm" && method === "POST") {
-      const { owner_key } = JSON.parse(String(init?.body ?? "{}")) as { owner_key?: string };
-      if (target.needs_key && !owner_key) {
-        return json({ detail: "type your owner key to add this phone" }, 403);
-      }
       target.confirmed = true;
-      target.needs_key = false;
     } else if (ownerDevice[2] === "/revoke" && method === "POST") target.revoked = true;
     else if (!ownerDevice[2] && method === "PATCH") {
       target.label = (JSON.parse(String(init?.body ?? "{}")) as { label: string }).label.trim();

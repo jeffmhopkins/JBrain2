@@ -21,6 +21,7 @@ COPY deploy/cast/frame.py ./frame.py
 COPY deploy/cast/tvs.py ./tvs.py
 COPY deploy/cast/mdns.py ./mdns.py
 COPY deploy/cast/media.py ./media.py
+COPY deploy/cast/live.py ./live.py
 COPY deploy/cast/server.py ./server.py
 
 # Fail the BUILD, not the first probe: the box builds this during Ops -> Update with no

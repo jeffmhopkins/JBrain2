@@ -78,6 +78,13 @@ until then.
 
 There is no object model yet: until one ships, the camera's alarm counts as plain *motion*,
 so a zone has to list "motion" to hear about it.
+**On a TV, live.** In **Cameras**, tap a camera's Cast button: it opens on **Live**. Pick
+the TVs and how long (1 min to *Until I stop*, which ends after 2 hours) and Cast. The TV
+runs a few seconds behind the door, so talk through your phone, not the TV. While it plays,
+the camera's card says **LIVE ON TV** with **+5 min** and **Stop**, and the Cast screen's Sent
+list has it. Or ask jerv: "someone's at the front door, put the porch camera on the big TV";
+it always asks on a cast card first. A TV already
+playing something is never covered: it is skipped and the reply says so.
 
 ## When it doesn't work
 
@@ -93,5 +100,10 @@ so a zone has to list "motion" to hear about it.
 - **No motion alerts:** check the camera's detection is on, that it has a watch view with a
   watch zone listing what you want, and that it sits at that view; the motion events list
   says why each one was dropped.
+- **A live cast says it went up but the TV shows a spinner or an error**: the TV fetches the
+  stream from the box's `cast` sidecar, which relays it from the camera restream (`camaudio`).
+  If that isn't running yet, or hasn't put the camera's stream up, the TV gets nothing to
+  play. Try a Look first; then ask a session with the debug console to read the `cast` and
+  `camaudio` logs.
 
 The password is kept on the box and never shown again, not even to the debug console.

@@ -516,6 +516,90 @@ describe("a JControl card", () => {
   });
 });
 
+describe("a camera card", () => {
+  const card = (): ProposalDetail => ({
+    id: "p3",
+    kind: "camera-talk",
+    status: "staged",
+    domain: "general",
+    title: "Let this chat talk and listen through camera Porch",
+    nodes: [
+      {
+        id: "k1",
+        parent_id: null,
+        type: "leaf",
+        op: "camera_talk_grant",
+        label: "Let this chat talk and listen through camera Porch",
+        preview: { camera_id: "a1b2c3d4e5f6", camera: "Porch", taking_over: false },
+        deps: [],
+        status: "pending",
+      },
+    ],
+  });
+
+  function renderCamera(grant = vi.fn(async () => undefined)) {
+    const decideNode = vi.fn(async () => undefined);
+    const enactProposal = vi.fn(async () => ok({ enacted: ["k1"] }));
+    render(
+      <InlineProposal
+        proposalId="p3"
+        onOutcome={vi.fn(async () => true)}
+        getProposal={async () => card()}
+        decideNode={decideNode}
+        editNode={vi.fn(async () => undefined)}
+        enactProposal={enactProposal}
+        grantCameraTalk={grant}
+      />,
+    );
+    return { decideNode, enactProposal, grant };
+  }
+
+  it("is acted on inline with the four time choices and no just-once", async () => {
+    expect(INLINE_KINDS.has("camera-talk")).toBe(true);
+    renderCamera();
+    const buttons = await screen.findAllByRole("button", { name: /^Lend the camera/ });
+    expect(buttons.map((b) => b.textContent)).toEqual(["15 min", "1 hour", "4 hours", "This chat"]);
+    expect(screen.queryByText("Just once")).toBeNull();
+    expect(screen.getByText(/until the time runs out/)).toBeInTheDocument();
+  });
+
+  it("lends the camera for the chosen time before it enacts", async () => {
+    const order: string[] = [];
+    const grant = vi.fn(async () => {
+      order.push("grant");
+    });
+    const { enactProposal, decideNode } = renderCamera(grant);
+    enactProposal.mockImplementation(async () => {
+      order.push("enact");
+      return ok({ enacted: ["k1"] });
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Lend the camera to this chat for 1 hour" }),
+    );
+    await waitFor(() => expect(order).toEqual(["grant", "enact"]));
+    expect(grant).toHaveBeenCalledWith("p3", 60);
+    expect(decideNode).toHaveBeenCalledWith("p3", "k1", "approve");
+  });
+
+  it("lends it for this chat with a null time", async () => {
+    const { grant } = renderCamera();
+    fireEvent.click(await screen.findByRole("button", { name: "Lend the camera to this chat" }));
+    await waitFor(() => expect(grant).toHaveBeenCalledWith("p3", null));
+  });
+
+  it("enacts nothing when the grant fails", async () => {
+    const { enactProposal } = renderCamera(
+      vi.fn(async () => {
+        throw new Error("offline");
+      }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Lend the camera to this chat for 15 min" }),
+    );
+    await waitFor(() => expect(enactProposal).not.toHaveBeenCalled());
+  });
+});
+
 describe("a cast card", () => {
   const card = (woke = false): ProposalDetail => ({
     id: "p2",
