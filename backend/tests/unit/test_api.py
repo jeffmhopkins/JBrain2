@@ -328,6 +328,106 @@ async def test_ops_vitals_stream_carries_the_in_flight_load(
     ]
 
 
+async def test_a_prompt_read_is_resent_between_the_whole_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """At 1 Hz the omnibox's prefill bar trailed the read and still read 80% once the answer
+    was streaming (owner, 2026-12-23). While a prefill row is open the `loading` half goes out
+    four times a second as its own event, and the first sub-tick that finds it over says so."""
+    from jbrain.api import ops
+
+    clock = [1000.0]
+
+    def to_next(interval: float, *, now: float | None = None) -> float:
+        return interval - (clock[0] % interval)
+
+    async def sleep(seconds: float) -> None:
+        clock[0] = round(clock[0] + seconds, 6)
+
+    monkeypatch.setattr(ops, "seconds_to_next_tick", to_next)
+    monkeypatch.setattr(ops.asyncio, "sleep", sleep)
+    reads = iter(
+        [
+            {"kind": "model_load", "others": [{"kind": "prefill", "percent": 0.5}]},
+            {"kind": "prefill", "percent": 0.6},
+            None,
+        ]
+    )
+
+    async def loading() -> dict[str, object] | None:
+        return next(reads)
+
+    frames = [
+        frame
+        async for frame in ops.vitals_frames(
+            _stops_after(3), lambda _after: {"gpu_busy_percent": 90.0}, loading
+        )
+    ]
+
+    assert frames[0].startswith(b"data: {")
+    assert frames[1:] == [
+        b'event: loading\ndata: {"loading": {"kind": "prefill", "percent": 0.6}}\n\n',
+        b'event: loading\ndata: {"loading": null}\n\n',
+    ]
+    assert clock[0] == 1001.0, "the read ended, so the stream went back to whole seconds"
+
+
+async def test_a_stalled_prompt_read_hands_back_to_the_whole_second(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The probe holds its last prefill through a stall, so the sub-ticks would otherwise
+    keep going and starve the frames that carry the gauge."""
+    from jbrain.api import ops
+
+    clock = [1000.0]
+    monkeypatch.setattr(ops, "seconds_to_next_tick", lambda i, *, now=None: i - (clock[0] % i))
+
+    async def sleep(seconds: float) -> None:
+        clock[0] = round(clock[0] + seconds, 6)
+
+    monkeypatch.setattr(ops.asyncio, "sleep", sleep)
+    times = iter([0.0, 2.0])
+    monkeypatch.setattr(
+        ops.asyncio, "get_running_loop", lambda: SimpleNamespace(time=lambda: next(times))
+    )
+
+    async def loading() -> dict[str, object]:
+        return {"kind": "prefill", "percent": 0.5}
+
+    frames = [
+        frame
+        async for frame in ops.vitals_frames(
+            _stops_after(2), lambda _after: {"gpu_busy_percent": 90.0}, loading
+        )
+    ]
+    assert [f.split(b" ", 1)[0] for f in frames] == [b"data:", b"event:"]
+    assert clock[0] == 1001.0
+
+
+async def test_no_sub_ticks_without_a_prompt_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    from jbrain.api import ops
+
+    monkeypatch.setattr(ops, "_VITALS_PERIOD_S", 1.0)
+    slept: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr(ops.asyncio, "sleep", sleep)
+
+    async def loading() -> dict[str, object]:
+        return {"kind": "model_load", "percent": 0.4}
+
+    frames = [
+        frame
+        async for frame in ops.vitals_frames(
+            _stops_after(2), lambda _after: {"gpu_busy_percent": 90.0}, loading
+        )
+    ]
+    assert len(frames) == 2 and all(f.startswith(b"data: ") for f in frames)
+    assert len(slept) == 2
+
+
 async def test_ops_vitals_stream_asks_only_for_samples_the_client_lacks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -568,6 +568,18 @@ function openStream(): void {
       // A malformed frame must not kill the stream — the next tick is a second away.
     }
   };
+  // While a prompt is being read the box re-sends `loading` four times a second between the
+  // whole-second frames, as its own event so the graph's per-second history never sees it.
+  // The gauge keeps the frame's reading; only the load moves.
+  stream.addEventListener("loading", (event: MessageEvent<string>) => {
+    armSilenceWatchdog(stream);
+    try {
+      const frame = JSON.parse(event.data) as { loading?: unknown };
+      publish(published, loadFromFrame(frame.loading));
+    } catch {
+      // As a malformed frame: the next one is a quarter-second away.
+    }
+  });
   // Drop to `unknown`, NOT `absent`: the reading has stopped being current, but nothing
   // has said the gauge went away.
   stream.onerror = () => {

@@ -2053,11 +2053,14 @@ local append with an amber "pending sync" chip until the outbox clears.
   reads the chat's own fill until its next turn). **While the box reads this chat's prompt**
   (owner's pick C of `docs/mocks/prefill-meter/`, 2026-12-21) the meter is that read's progress
   bar: a dotted lane for the prompt's new part (the cached prefix left out, since it is most of
-  the prompt on most turns) and a fill for what is read, eased over the box's once-a-second
-  report, labelled with the counts and percent only (*59k/168k · 35%*, from the vitals load's
-  `prompt_tokens` / `cached_tokens` / `read_tokens` on Gufo; an engine that sends none
-  reads the percent alone). It keeps the meter's hue and goes back to used/window
-  at the first token.
+  the prompt on most turns) and a fill for what is read, eased over the box's report (four a
+  second while a read is open: the vitals stream sends `loading` as its own `event: loading`
+  between the whole-second frames), labelled with the counts and percent only (*59k/168k ·
+  35%*, from the vitals load's `prompt_tokens` / `cached_tokens` / `read_tokens` on Gufo; an
+  engine that sends none reads the percent alone). It is **violet**, the Box vitals prefill
+  trace's colour, so a read never passes for the context fill (owner, 2026-12-23), and goes
+  back to used/window at the first token: the chat's own stream closes it the moment the turn
+  writes anything, before the box's next report says the read is over.
 - **Per-conversation reasoning pick** (the chat panel's Settings tab): long-pressing
   (or right-clicking) the **Research** or **Full Brain** tab opens the open chat's
   left-swipe panel on its **Settings** tab (owner 2026-12-22; the bottom sheet that held

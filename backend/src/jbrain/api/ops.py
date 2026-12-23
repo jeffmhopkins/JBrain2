@@ -496,6 +496,12 @@ _PROCESS_CMD_MAX = 200
 # owner watches it to see the box respond as a turn runs.
 _VITALS_PERIOD_S = 1.0
 
+# While a prompt is being read, the `loading` half is re-sent this often between the whole
+# seconds. At 1 Hz the omnibox's prefill bar trailed the read by up to two seconds and still
+# read 80% while the answer was streaming (owner, 2026-12-23); a prefill is short enough
+# that a second is a large share of it.
+_PREFILL_TICK_S = 0.25
+
 
 def _gpu_busy(request: Request) -> float | None:
     """The gauge — from the ONE sampler, never a fresh sysfs read.
@@ -522,10 +528,10 @@ def _gpu_busy(request: Request) -> float | None:
 # rather than whichever principal's frame happened to trigger the refresh.
 _BOX_CTX = SessionContext(principal_id="box", principal_kind="owner")
 
-# How long one reading of "what is loading" is reused. Matched to the frame period: the
-# surfaces are 1 Hz, so anything finer buys nothing and anything coarser makes the percent
-# visibly lag the bar it drives.
-_LOAD_PROBE_TTL_S = 1.0
+# How long one reading of "what is loading" is reused. Under the prefill sub-tick
+# (`_PREFILL_TICK_S`), so each quarter-second frame carries a fresh read; idle, the frames
+# are 1 Hz and the box still pays one read a second however many clients are watching.
+_LOAD_PROBE_TTL_S = 0.2
 
 # How long that reading may take before it is abandoned for the tick.
 #
@@ -553,11 +559,12 @@ class _LoadProbe:
     that reports it.
 
     Shared because the cost is per-READ, not per-client. The three surfaces that want it
-    (the chat status line, the vitals event list, the top bar's probe) are all 1 Hz, on a
+    (the chat status line, the vitals event list, the top bar's probe) are 1 Hz (4 Hz while a
+    prompt is read, `_PREFILL_TICK_S`), on a
     screen that may have several open at once, and each read is a database round trip. Read
     per client per frame, a box with four open streams would make four of them a second
     during a load, which is the one minute the box has nothing to spare. Cached here it is
-    one query per second no matter how many are watching.
+    one query per tick no matter how many are watching.
 
     Single-flight, not merely cached: without the lock, N frames landing together on an
     expired entry all miss and all go to the box — the stampede the cache exists to stop.
@@ -606,8 +613,10 @@ class _LoadProbe:
                 # so we go quiet rather than keep asserting it.
                 self._value, self._value_at = None, None
             # Stamped either way: the next frame must not be sent straight back into the
-            # same stall. The whole tick is what has to stay cheap, not each attempt.
-            self._read_at = after
+            # same stall. The whole tick is what has to stay cheap, not each attempt. A read
+            # that landed is stamped from its start, so a 60 ms read does not make the next
+            # quarter-second tick find it still fresh and resend it.
+            self._read_at = now if landed else after
         return self._value
 
     async def _bounded(self, request: Request) -> tuple[bool, dict[str, object] | None]:
@@ -757,7 +766,8 @@ async def vitals_frames(
     loading: Callable[[], Awaitable[dict[str, object] | None]] | None = None,
     prefill: Callable[[], Awaitable[float | None]] | None = None,
 ) -> AsyncIterator[bytes]:
-    """SSE frames of host vitals, one per `_VITALS_PERIOD_S`, until the client goes.
+    """SSE frames of host vitals, one per `_VITALS_PERIOD_S` (plus `loading` sub-ticks while
+    a prompt is read), until the client goes.
 
     Every frame is sent whether or not the value moved: the constant tick doubles as
     the liveness signal that tells the meter its reading is still current, so a
@@ -787,13 +797,41 @@ async def vitals_frames(
         samples = cast(list[dict[str, Any]], payload.get("samples") or [])
         if samples:
             sent_ms = int(samples[-1]["at_ms"])
-        payload["loading"] = await loading() if loading else None
+        load = await loading() if loading else None
+        payload["loading"] = load
         # The box's prefill speed this second, from every route (`llm.prefill_meter`); null
         # when nothing is reading a prompt. Its own key rather than inside `loading`, which
         # only exists while a load or a narrated prefill row is open.
         payload["prefill_tps"] = await prefill() if prefill else None
         yield f"data: {json.dumps(payload)}\n\n".encode()
+        # A named event, so the whole-second frame stays the only one that feeds the graph's
+        # one-slot-per-second history; a client that knows no `loading` event ignores it.
+        # Stops at the tick that finds the read over, which is what closes the bar.
+        while (
+            loading is not None
+            and _is_prefill(load)
+            and seconds_to_next_tick(_VITALS_PERIOD_S) > 1.5 * _PREFILL_TICK_S
+        ):
+            await asyncio.sleep(seconds_to_next_tick(_PREFILL_TICK_S))
+            if await disconnected():
+                return
+            began = asyncio.get_running_loop().time()
+            load = await loading()
+            yield f"event: loading\ndata: {json.dumps({'loading': load})}\n\n".encode()
+            if asyncio.get_running_loop().time() - began > _PREFILL_TICK_S:
+                # A stalled read: the probe holds its last prefill, so staying here would
+                # starve the whole-second frames that carry the gauge.
+                break
         await asyncio.sleep(seconds_to_next_tick(_VITALS_PERIOD_S))
+
+
+def _is_prefill(load: dict[str, object] | None) -> bool:
+    """Whether any open row in the frame is a prompt read: the newest may be a load or another
+    run's, with the chat's own read among `others`."""
+    if load is None:
+        return False
+    rows = [load, *cast("list[dict[str, object]]", load.get("others") or [])]
+    return any(row.get("kind") == "prefill" for row in rows)
 
 
 class CallStampOut(BaseModel):
@@ -1531,7 +1569,7 @@ async def report_client_vitals(body: ClientVitalsReport, request: Request) -> No
 
 @router.get("/vitals/stream")
 async def vitals_stream(request: Request) -> StreamingResponse:
-    """Host vitals as SSE at 1 Hz, for the top bar's GPU reading.
+    """Host vitals as SSE at 1 Hz (prompt reads at 4 Hz), for the top bar's GPU reading.
 
     The headers are load-bearing, not decoration. An intermediary that BUFFERS a
     `text/event-stream` turns this into a socket that connects, reports itself healthy,

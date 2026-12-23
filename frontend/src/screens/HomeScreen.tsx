@@ -4,6 +4,7 @@ import { NoteConversation } from "../agent/NoteConversation";
 import { PastChatsContext, usePastChats } from "../agent/PastChats";
 import { PlanSheet } from "../agent/PlanSheet";
 import { answeredCount } from "../agent/asked";
+import { useReadUntilWritten } from "../agent/liveRead";
 import { shelveFiles } from "../agent/shelf";
 import { loadForChat } from "../agent/status";
 import type { AppointmentRef } from "../agent/types";
@@ -395,6 +396,8 @@ export function HomeScreen({
   // different models. Read here rather than in the surface so the conversation surface
   // keeps taking all its live state from this screen.
   const modelLoad = useModelLoad();
+  // The chat's own prompt read for the meter, closed as soon as its turn writes.
+  const ownRead = useReadUntilWritten(loadForChat(modelLoad, fb.active?.id), fb.messages);
   // The radio, if one is held. `listening` non-null is exactly the icon's condition,
   // so the composer and the tuner sheet read one fact rather than two.
   const sdr = useSdrSession();
@@ -662,7 +665,7 @@ export function HomeScreen({
         // ...and the meter only once there is a window to fill: on Entry a note whose
         // thread has not opened would otherwise read "0/262k · 0%" about nothing.
         contextUsage={conversational && fb.active ? fb.usage : null}
-        prefill={conversational && fb.active ? loadForChat(modelLoad, fb.active.id) : null}
+        prefill={conversational && fb.active ? ownRead : null}
         contextSessionId={conversational ? (fb.active?.id ?? null) : null}
         // A file picked for a chat can go on its Artifacts shelf instead of into the turn: never
         // in a note's thread, whose files are the note's, nor in a helper's chat, which takes no

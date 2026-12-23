@@ -86,6 +86,7 @@ import {
 } from "./entityWrites";
 import { BrainGlyph } from "./glyphs";
 import { helperAnswer, helperTimeline } from "./helperChat";
+import { useReadUntilWritten } from "./liveRead";
 import {
   type CalcTarget,
   type CiteTarget,
@@ -569,7 +570,8 @@ export function AgentTranscript({
   // with no turn at all: a load the owner kicked off from Settings, or one the worker
   // started, is the reason the next thing they type will sit there, and saying so before
   // they type it is the point.
-  const ownLoad = loadForChat(modelLoad, fb.active?.id);
+  // A read closes when the turn writes, not a frame later (`useReadUntilWritten`).
+  const ownLoad = useReadUntilWritten(loadForChat(modelLoad, fb.active?.id), fb.messages);
   const loadStatus = ownLoad
     ? modelLoadStatus(
         ownLoad.model,

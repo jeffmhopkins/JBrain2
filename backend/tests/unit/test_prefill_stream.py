@@ -108,11 +108,11 @@ async def test_the_bar_measures_the_fresh_tokens_and_skips_a_short_wait() -> Non
         counts.append(prompt)
 
     watch = prefill.StreamedPrefill(publish, clock)
-    for at, processed in ((100.5, 181_000), (102.0, 184_000), (102.2, 184_500), (104.0, 192_000)):
+    for at, processed in ((100.5, 181_000), (102.0, 184_000), (102.1, 184_500), (104.0, 192_000)):
         clock.at = at
         watch.observe(PromptProgress(total=192_000, cached=180_000, processed=processed))
         await asyncio.sleep(0)
-    # Nothing in the first second, nothing closer than half a second to the last, and the
+    # Nothing in the first second, nothing closer than a fifth of a second to the last, and the
     # 180k already in the cache never counted as work.
     assert [round(f, 3) for f, _ in seen] == [0.333, 1.0]
     assert seen[-1][1] == pytest.approx(12_000 / 4.0)
